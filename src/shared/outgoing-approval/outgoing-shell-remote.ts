@@ -86,20 +86,28 @@ export function callsServer(shell: string): boolean {
   )
 }
 
-// Why (owner 22.12, a database client that writes): `grep "INSERT INTO" src/` names SQL and runs none.
+// Why only beside a search (review r2, 22.12): a list of clients always left one out, and
+// `grep "INSERT INTO" src/` names SQL and runs none.
+const SEARCHES = /\b(?:[ef]?grep|rg)\s/
 const RUNS_SQL =
   /\b(?:psql|mysql|mariadb|sqlite3|mongo(?:sh)?|redis-cli|clickhouse(?:-client)?|cqlsh|sqlcmd|dbshell)\b|\bwp\s+db\b|\.(?:execute\w*|exec|fetch\w*|query|raw|run|unsafe|(?:insert|update|delete|replace|bulk)_?\w*)\s*\(/i
 
 const SQL_CLIENT = String.raw`\b(?:psql|mysql|mariadb|sqlite3|mongosh?|redis-cli|clickhouse(?:-client)?|cqlsh|sqlcmd)\b`
 // What a client runs from a file: its text is judged only when this command writes that file too.
 const SQL_FILE = new RegExp(
-  String.raw`${SQL_CLIENT}[^\n;|&]*?(?:<(?!<)\s*|\s(?:-\w*f|--file)[=\s]+|[\s'"]source\s+|\\i\s+|\.(?:read|restore|import)\s+)['"]?([^\s'";|&)<>]+)`,
-  'g'
+  String.raw`${SQL_CLIENT}(?:(?:(?!\bselect\b)[^\n;|&])*?<(?!<)\s*|[^\n;|&]*?(?:\$\(cat\s+|\s(?:-\w*f|--file)[=\s]+|[\s'"]source\s+|\\i\s+|\.(?:read|restore|import)\s+))['"]?([^\s'";|&)<>]+)`,
+  'gi'
 )
 // What a pipe feeds a client is read only from an echo or a heredoc; a client that has its own statement
 // or a filter that names one (`| grep mysql`) reads no SQL there.
 const SQL_PIPE = new RegExp(
   String.raw`\|(?!\|)\s*(?!(?:[efz]?grep|rg|head|tail|awk|sed|sort|wc|cut|tr|jq|less|cat|tee|xargs|while)\b)[^\n;|&]*${SQL_CLIENT}(?![^\n;|&]*\s(?:-\w*[ce]|--(?:command|execute|eval))[=\s])`,
+  'g'
+)
+
+// A statement the text does not show: `-c "$(python3 fix.py)"`, `-e "$SQL"` with SQL set from elsewhere.
+const SQL_HIDDEN = new RegExp(
+  String.raw`${SQL_CLIENT}[^\n;|&]*?\s(?:-\w*[ce]|--(?:command|execute|eval))[=\s]+\\?["']?\\?\$(?:\((?!cat\s|<)|\{?(\w+))`,
   'g'
 )
 
@@ -110,10 +118,19 @@ function stepBefore(shell: string, pipe: number): string {
 }
 
 /** A database client runs a file or a pipe whose text this command does not show. */
-export function runsUnseenSql(shell: string): boolean {
+export function runsUnseenSql(command: string): boolean {
+  // Why: the `|` of `psql -F'|' -f fix.sql` ends no call.
+  const shell = command.replace(/(['"])[|;&]+\1/g, '')
   if (
     [...shell.matchAll(SQL_PIPE)].some(
       ({ index }) => !/\b(?:echo|printf)\b|<</.test(stepBefore(shell, index))
+    )
+  ) {
+    return true
+  }
+  if (
+    [...shell.matchAll(SQL_HIDDEN)].some(
+      ([, name]) => !name || !new RegExp(`\\b${name}(?:=(?!["']?\\$)| in )`).test(shell)
     )
   ) {
     return true
@@ -127,18 +144,27 @@ export function runsUnseenSql(shell: string): boolean {
   })
 }
 
+// Why a dot in the name: `@db:5432` is a container on this machine.
+const REMOTE_DB =
+  /\b[a-z]\w*(?:sql|maria|mongo|redis|clickhouse)?\w*(?:\+\w+)*:\/\/[^\s'"@/]*@(?!127\.)[\w-]+\.[\w.-]|\bhost\s*=\s*\\?["'](?!127\.)[\w-]+\.[\w.-]|\.env\.prod/i
+
 /** A server's database is written by any client: SQL, a migration, or a drop without SQL. */
 export function writesServerDatabase(shell: string): boolean {
   return (
+    (callsServer(shell) || REMOTE_DB.test(shell)) &&
+    !isExplicitSqlRead(shell) &&
     (SCHEMA_MIGRATION.test(shell) ||
-      (writesSql(shell) && RUNS_SQL.test(shell)) ||
+      ((!SEARCHES.test(shell) || RUNS_SQL.test(shell)) && writesSql(shell)) ||
       DROPS_DATA.test(shell) ||
       (MONGO.test(shell) && MONGO_WRITE.test(shell)) ||
-      runsUnseenSql(shell)) &&
-    callsServer(shell) &&
-    !isExplicitSqlRead(shell)
+      runsUnseenSql(shell))
   )
 }
+
+// Why wider than a file write (review r2, 22.12): on a host off the list a checkout, an unpacked archive or a
+// stopped service is a change too. What this misses still passes, as everything unknown does.
+const CHANGES_MACHINE =
+  /\bgit\s(?:[^\n;|&]*?\s)?(?:reset|clean|checkout|switch|restore|pull|merge|rebase|stash|apply)(?![\w-])|\bdocker\b[^\n;|&]*?\s(?:up|down|rm|rmi|stop|kill|build|load|prune|cp)\b|\b(?:systemctl|service|launchctl)\s(?![^\n;|&]*\b(?:status|is-\w+|show|cat|list[\w-]*)\b)|\btar\s+-?-?[a-z]*x|(?<![\w./-])(?:unzip|mkdir|chmod|chown|touch|user(?:add|del|mod)|passwd|reboot|shutdown|p?kill|killall|make)\s|\b(?:apt(?:-get)?|yum|dnf|apk|brew|pip3?|npm|pnpm|yarn|bun|snap)\s(?:[^\n;|&]*?\s)?(?:install|ci|add|remove|upgrade|run|purge|uninstall)\b/
 
 // Why any pipe: what `… | ssh h` reads lands on that server.
 const PIPED_TO_SERVER = /\|\s*(?:\S*\/)?ssh\s/
@@ -156,6 +182,7 @@ export function changesForeignHost(shell: string): boolean {
     sendsToServer(shell) ||
     PIPED_TO_SERVER.test(shell) ||
     writesFiles(there) ||
+    CHANGES_MACHINE.test(there) ||
     REMOTE_DESTRUCTION.test(there)
   )
 }

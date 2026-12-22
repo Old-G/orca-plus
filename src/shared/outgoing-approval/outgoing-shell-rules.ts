@@ -9,7 +9,6 @@ import {
   holdsRemoteDestruction,
   holdsRemoteWrite,
   REMOTE_CALL,
-  runsUnseenSql,
   START
 } from './outgoing-shell-remote'
 import { isDestructiveGitPush } from './outgoing-git-push-rules'
@@ -22,9 +21,9 @@ import {
   type ShellRule
 } from './outgoing-irreversible-rules'
 import { uploadsEnvFile } from './outgoing-remote-upload'
-import { writesSql } from './outgoing-remote-write'
+import { APPROVALS_DB, writesApprovalsDb } from './outgoing-approvals-db'
 import { envAccessRule } from './outgoing-remote-read'
-import { withoutFileText } from './outgoing-file-text'
+import { withoutFileText, withoutMessageText } from './outgoing-file-text'
 import { withoutNoteHeredocs } from './outgoing-note-heredoc'
 
 const SCRIPT_SEND =
@@ -39,25 +38,21 @@ const MESSAGE_PATH = [
   { host: /^desk\.zoho\.[a-z.]+$/i, path: /\/sendReply\b/i },
   { host: /^api\.clickup\.com$/i, path: /\/chat\// }
 ]
+// Why by address, whatever calls it (review r2, 22.12): curl, wget, httpie and a plain GET to Telegram all send.
+const SEND_ADDRESS =
+  /\bslack\.com\/api\/(?:chat\.(?:post|schedule|update|me)|files\.(?:upload|complete))|\bhooks\.slack\.com\/|\bapi\.telegram\.org\/bot[^\s'"]*\/(?:send|edit|forward|copy)/i
+// Why by name: the address of a chat's webhook is a secret, so it comes from a variable.
+const WEBHOOK = /[$({]\s*\w*(?:slack|discord|teams|telegram)\w*(?:hook|url)/i
 // Why by name (review 22.12): a library sends without an address in the text.
 const LIBRARY_SEND = /\bchat[._]?post\w+\s*\(|\bsend_?message\s*\(|\bsmtplib\b|\bsendmail\b/i
 
-const MONEY_PATH = /\/(?:refunds?|payouts?|transfers?|charges?|captures?|withdrawals?)(?:\/|$)/i
+// Why inside a name too: an HTTP tool gateway spells it `/tools/refund_order`.
+// Why no URL parsing (review r2, 22.12): the address starts with a variable as often as with `https://`.
+const MONEY_PATH =
+  /(?:https?:\/\/(?!localhost|127\.)|\$\w|\{\w)[^\s'"]*[/_-](?:refunds?|payouts?|transfers?|charges?|rebill|captures?|withdrawals?)(?![a-z])/i
+const MONEY_LIBRARY = /\b(?:refunds?|payouts?|transfers?|charges?)\.create\s*\(/i
 // Why anywhere in the command (review 22.12): a script or a variable keeps the address off the call.
-const sendsMoney = (_segment: string, command: string): boolean =>
-  urlsIn(command).some((url) => MONEY_PATH.test(url.pathname) && !LOCAL_HOST.test(url.hostname))
-
-const APPROVALS_DB = /orca-plus-pulse\.db/
-const OPENS_DATABASE = /\bsqlite3[ \t][^\n;|&]*|\bconnect\([^\n]*/g
-const READ_ONLY = /mode=ro\b|immutable=1|-readonly\b/
-const REPLACES_APPROVALS_DB =
-  /(?:\b(?:cp|mv|ln|rm|dd|rsync|truncate)\s|>)[^\n;|&]*orca-plus-pulse\.db['"]?\s*(?:$|[\n;|&)])/
-
-/** Why each call (review 22.12): one read-only label excused the next call, which wrote. */
-function onlyReadsDatabases(command: string): boolean {
-  const calls = command.match(OPENS_DATABASE) ?? []
-  return calls.length > 0 && calls.every((call) => READ_ONLY.test(call))
-}
+const sendsMoney = (_segment: string, command: string): boolean => MONEY_PATH.test(command)
 
 // Lead 22.12: agent settings, hooks and HQ autonomy.yaml — journaled until the owner decides on a card.
 const SETTINGS = String.raw`(?:\.claude/|claude-profiles/[^\s'"]*/)(?:settings(?:\.local)?\.json|hooks/)|\bautonomy\.yaml`
@@ -112,9 +107,23 @@ const SHELL_RULES: ShellRule[] = [
     pattern: CURL_SEND,
     // Why the whole command (review 22.12): the address may be kept in a variable.
     holds: (_segment, command, cwd) =>
-      urlsIn(command).some(isMessageUrl) && !isOwnerTelegramPreview(command, urlHosts(command), cwd)
+      sendsToPeople(command) && !isOwnerTelegramPreview(command, urlHosts(command), cwd)
   },
-  { service: 'HTTP', operation: 'script message', hold: 'message', pattern: LIBRARY_SEND },
+  {
+    service: 'HTTP',
+    operation: 'script message',
+    hold: 'message',
+    pattern: /^/,
+    // Why: `grep "sendMessage("` and a commit message name the call and send nothing.
+    holds: (_segment, command, cwd) => {
+      const calls = withoutMessageText(command)
+      return (
+        LIBRARY_SEND.test(calls) ||
+        (SEND_ADDRESS.test(calls) && !isOwnerTelegramPreview(command, urlHosts(command), cwd))
+      )
+    }
+  },
+  { service: 'HTTP', operation: 'move money', hold: 'prod', pattern: MONEY_LIBRARY },
   {
     service: 'HTTP',
     operation: 'move money',
@@ -150,7 +159,7 @@ const SHELL_RULES: ShellRule[] = [
     hold: 'message',
     pattern: SCRIPT_SEND,
     holds: (_segment, command, cwd) =>
-      urlsIn(command).some(isMessageUrl) && !isOwnerTelegramPreview(command, urlHosts(command), cwd)
+      sendsToPeople(command) && !isOwnerTelegramPreview(command, urlHosts(command), cwd)
   },
   {
     service: 'remote',
@@ -185,9 +194,7 @@ const SHELL_RULES: ShellRule[] = [
     operation: 'write to the approvals database',
     hold: 'prod',
     pattern: APPROVALS_DB,
-    holds: (_segment, command) =>
-      REPLACES_APPROVALS_DB.test(command) ||
-      ((writesSql(command) || runsUnseenSql(command)) && !onlyReadsDatabases(command))
+    holds: (_segment, command) => writesApprovalsDb(command)
   },
   {
     service: 'shell',
@@ -202,6 +209,13 @@ const SHELL_RULES: ShellRule[] = [
 /** Why: a backslash-newline continues one command, so a flag on the next line still belongs to it. */
 function joinShellContinuations(command: string): string {
   return command.replace(/\\\r?\n/g, ' ')
+}
+
+const ARGV_CALL = /["'](?:\S*\/)?(?:ssh|scp|rsync|docker|kubectl|git|psql|mysql|curl)["']\s*,/
+
+/** Why: a script hands a call over as a list, `["ssh", "host-a", "rm -rf x"]`; joined, it reads as the shell's. */
+function joinArgvLists(command: string): string {
+  return ARGV_CALL.test(command) ? command.replace(/["']\s*,\s*\[?\s*["']/g, ' ') : command
 }
 
 function actionFor(rule: ShellRule, command: string, normalized: string): OutgoingAction {
@@ -228,8 +242,8 @@ export function classifyShellCommandAll(
   }
   // Owner 22.12: a note's text is judged as data, never as commands; the card still shows the whole call.
   const judged = withoutNoteHeredocs(command)
-  const normalized = joinShellContinuations(judged)
-  const shell = joinShellContinuations(withoutFileText(judged))
+  const normalized = joinArgvLists(joinShellContinuations(judged))
+  const shell = joinArgvLists(joinShellContinuations(withoutFileText(judged)))
   return [
     ...IRREVERSIBLE_RULES.filter((rule) => isHeld(rule, shell, cwd, shell)),
     ...SHELL_RULES.filter((rule) => isHeld(rule, normalized, cwd, judged))
@@ -270,6 +284,16 @@ function isMessageUrl(url: URL): boolean {
   return (
     MESSAGE_HOST.test(url.hostname) ||
     MESSAGE_PATH.some((entry) => entry.host.test(url.hostname) && entry.path.test(url.pathname))
+  )
+}
+
+// Why only these: a ClickUp comment to nobody passes, by an MCP tool and by curl alike.
+const COMMENT_TO_A_PERSON =
+  /api\.clickup\.com\/[^\s'"]*\/(?:comment|reply)\b[\s\S]*(?:notify_all\W{1,6}true|assignee\W{1,6}\d|\btag\b)/i
+
+function sendsToPeople(command: string): boolean {
+  return (
+    WEBHOOK.test(command) || COMMENT_TO_A_PERSON.test(command) || urlsIn(command).some(isMessageUrl)
   )
 }
 

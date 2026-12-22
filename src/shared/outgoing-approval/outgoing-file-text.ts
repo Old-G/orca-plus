@@ -11,14 +11,18 @@ const MAY_RUN_TEXT =
 // Why: a script that starts processes may run the command it quotes, and one that names another
 // machine's database may write there.
 const RUNS_ON_ITS_OWN =
-  /subprocess|os\.(?:system|popen|exec|spawn)|\bpopen\b|child_process|\bexec(?:File)?Sync\b|\bspawn(?:Sync)?\b|paramiko|pexpect|\bfabric\b/i
+  /subprocess|os\.(?:system|popen|exec|spawn)|\bpopen\b|child_process|\bexec(?:File)?Sync\b|\bspawn(?:Sync)?\b|paramiko|pexpect|\bfabric\b|(?<!sqlite3\.)\bconnect\(|create_engine|create_pool/i
 
 // What this shell runs inside an unquoted heredoc; the time on a note is no command to judge.
 const RUNS_INSIDE = /(?<!\\)(?:\$\(|\x60)/
 const TIME_STAMP = /\$\(date\b[^()\n\x60]*\)/g
 
+// Why only these (review r2, 22.12): ruby, perl, bun or osascript given a heredoc run it as well.
+const WRITES_OR_READS_IT =
+  /(?:^|[\s;&|(/])(?:cat|tee|read|git|gh|glab|orca(?:-plus)?|python[\d.]*|node)\s[^\n;|&]*$/
+
 /** First line of a heredoc's body, and one past its last. */
-type Heredoc = { from: number; to: number; quoted: boolean }
+type Heredoc = { from: number; to: number; quoted: boolean; readable: boolean }
 
 /** The command's lines outside heredoc bodies, and where those stand; null when one never ends. */
 function splitHeredocs(lines: string[]): { shell: string; docs: Heredoc[] } | null {
@@ -37,7 +41,12 @@ function splitHeredocs(lines: string[]): { shell: string; docs: Heredoc[] } | nu
       if (to === lines.length) {
         return null
       }
-      docs.push({ from, to, quoted: opener[5] === undefined || opener[4] !== '' })
+      docs.push({
+        from,
+        to,
+        quoted: opener[5] === undefined || opener[4] !== '',
+        readable: WRITES_OR_READS_IT.test(line.slice(0, opener.index))
+      })
       i = to
     }
   }
@@ -52,7 +61,7 @@ const QUOTED = String.raw`'[^']*'|"(?:[^"\\]|\\[\s\S])*"`
 // Why quoted words come first: they are stepped over whole, so a commit inside `ssh h "…"` is no call here.
 const TEXT_CALLS = new RegExp(String.raw`${QUOTED}|\\[\s\S]|(${TEXT_CALL})`, 'g')
 
-function withoutMessageText(command: string): string {
+export function withoutMessageText(command: string): string {
   return command.replace(TEXT_CALLS, (all, call: string | undefined) =>
     call ? call.replace(new RegExp(QUOTED, 'g'), '""') : all
   )
@@ -65,10 +74,12 @@ export function withoutFileText(command: string): string {
   if (!split || MAY_RUN_TEXT.test(withoutMessageText(split.shell))) {
     return withoutMessageText(command)
   }
-  const dropped = split.docs.filter(({ from, to, quoted }) => {
+  const dropped = split.docs.filter(({ from, to, quoted, readable }) => {
     const body = lines.slice(from, to).join('\n')
     return (
-      (quoted || !RUNS_INSIDE.test(body.replace(TIME_STAMP, ''))) && !RUNS_ON_ITS_OWN.test(body)
+      readable &&
+      (quoted || !RUNS_INSIDE.test(body.replace(TIME_STAMP, ''))) &&
+      !RUNS_ON_ITS_OWN.test(body)
     )
   })
   return withoutMessageText(

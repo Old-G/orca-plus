@@ -6,6 +6,7 @@ import type { OutgoingHoldClass } from './outgoing-action'
 import { isDestructiveGitPush, rewritesSharedBranch } from './outgoing-git-push-rules'
 import { deletesWholeRepo, dropsDockerVolumes } from './outgoing-hold-class'
 import { removesServerData } from './outgoing-remote-own-rules'
+import { serverPlaces } from './outgoing-remote-scope'
 import { REMOTE_DB_URL_RULE } from './outgoing-remote-write'
 import {
   changesForeignHost,
@@ -13,6 +14,7 @@ import {
   START,
   writesServerDatabase
 } from './outgoing-shell-remote'
+import { contextKeys } from './outgoing-shell-words'
 
 export type ShellRule = {
   service: string
@@ -28,8 +30,9 @@ export type ShellRule = {
 
 export const DELETE_METHOD = String.raw`['"]?DELETE\b`
 
+// Why a `;` does not end the call: `-H "Content-Type: application/json; charset=utf-8" -d …`.
 export const CURL_SEND = new RegExp(
-  String.raw`${START}curl\b[^\n;|]*?\s(?:-[A-Za-z]*[dFT][A-Za-z]*(?=[\s'"@{=]|$)|--data[\w-]*|--form[\w-]*|--json|--upload-file|-[A-Za-z]*X\s*['"]?(?:POST|PUT|PATCH)\b|--request[=\s]+['"]?(?:POST|PUT|PATCH)\b)`
+  String.raw`${START}curl\b[^\n|]*?\s(?:-[A-Za-z]*[dFT][A-Za-z]*(?=[\s'"@{=]|$)|--data[\w-]*|--form[\w-]*|--json|--upload-file|-[A-Za-z]*X\s*['"]?(?:POST|PUT|PATCH)\b|--request[=\s]+['"]?(?:POST|PUT|PATCH)\b)`
 )
 export const GIT_PUSH = new RegExp(
   String.raw`${START}git\s+(?:(?:-C|-c|--git-dir|--work-tree)\s+\S+\s+|--?[\w-]+(?:=\S+)?\s+)*push\b`
@@ -113,7 +116,8 @@ export const IRREVERSIBLE_RULES: ShellRule[] = [
     hold: 'prod',
     pattern: RSYNC_DELETE,
     // Why any colon (Codex r2): a quoted, bracketed or `-e` destination is remote too; any doubt holds.
-    holds: (segment) => /:/.test(segment) || /\s-e\b/.test(segment)
+    holds: (segment, shell, _cwd, at) =>
+      /:/.test(segment) || /\s-e\b/.test(segment) || serverPlaces(shell, contextKeys(shell))(at)
   },
   {
     // Codex pre-ship 22.12: a remote Docker context is no ssh call; lost volumes are lost anywhere.

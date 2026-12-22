@@ -1,7 +1,13 @@
 // Custom build (remote-own-work, plan 15.17; approve-short-list, owner 22.12): what is the agent's own on a
 // server — the owner's hosts and work folders from HQ autonomy.yaml `remote_no_approve`, and temp paths.
 import type { HqRemoteNoApprove } from '../hq-autonomy'
-import { serverPlaces, serverText, SSH_CALL, sshHost } from './outgoing-remote-scope'
+import {
+  callsOtherEngine,
+  serverPlaces,
+  serverText,
+  SSH_CALL,
+  sshHost
+} from './outgoing-remote-scope'
 import { bindingsIn, contextKeys, readWords, type Binding, type Word } from './outgoing-shell-words'
 
 let own: HqRemoteNoApprove = { hosts: [], rmPaths: [] }
@@ -23,7 +29,8 @@ const DRY_RUN = /^(?:-[a-zA-Z]*n[a-zA-Z]*|--dry-run|--list-only)$/
 /**
  * An scp or rsync sends something to a server.
  * Why by what a download looks like: that ends in one plain place on this machine; every spelling of an
- * upload (quotes, a space in the path, `scp://`, a variable host) has a colon in or near its end.
+ * upload (quotes, a space in the path, `scp://`, a variable host) has a colon in or near its end, or is
+ * a variable alone.
  */
 export function sendsToServer(command: string): boolean {
   return [...command.matchAll(COPY_CALL)].some(([call]) => {
@@ -32,18 +39,26 @@ export function sendsToServer(command: string): boolean {
       .trim()
       .split(/\s+/)
     const last = words.at(-1) ?? ''
+    if (words[0].endsWith('rsync') && words.some((word) => DRY_RUN.test(word))) {
+      return false
+    }
+    if (!words.some((word) => word.includes(':'))) {
+      return /^["']?\$/.test(last)
+    }
     return (
-      words.some((word) => word.includes(':')) &&
-      !(words[0].endsWith('rsync') && words.some((word) => DRY_RUN.test(word))) &&
       // Why the quotes: an odd one closes a place whose path has a space in it.
-      ((last.match(/['"]/g) ?? []).length % 2 === 1 ||
-        words.some((word, at) => word.includes(':') && /^(?:-|$)/.test(words[at + 1] ?? '')))
+      (last.match(/['"]/g) ?? []).length % 2 === 1 ||
+      words.some((word, at) => word.includes(':') && /^(?:-|$)/.test(words[at + 1] ?? ''))
     )
   })
 }
 
-/** Every ssh, scp and rsync call goes to a host on the owner's list; a host the text hides does not. */
-export function goesOnlyToOwnHosts(command: string): boolean {
+// Why: the ssh rsync is told to use names no host; the copy's own address does.
+const RSYNC_SHELL = /\s(?:-\w*e|--rsh)[=\s]\s*(?:"ssh\b[^"\n]*"|'ssh\b[^'\n]*'|ssh(?=\s))/g
+
+/** Every call to a server goes to a host on the owner's list; one the text hides does not. */
+export function goesOnlyToOwnHosts(text: string): boolean {
+  const command = text.replace(RSYNC_SHELL, ' ')
   const hosts = [
     ...[...command.matchAll(SSH_CALL)].map((call) => sshHost(command, call.index + call[0].length)),
     ...[...command.matchAll(COPY_CALL)].flatMap(([call]) => {
@@ -52,11 +67,16 @@ export function goesOnlyToOwnHosts(command: string): boolean {
       return found.length > 0 || !/[:$]/.test(call) ? found : [null]
     })
   ]
-  return hosts.length > 0 && hosts.every((host) => host !== null && own.hosts.includes(host))
+  return (
+    hosts.length > 0 &&
+    hosts.every((host) => host !== null && own.hosts.includes(host)) &&
+    !callsOtherEngine(command)
+  )
 }
 
-// Why a named first letter: `/tmp/x*` is the agent's scratch, `/tmp/*` and `/tmp/.x` are everyone's.
-const TEMP_PATH = /^(?:\/private)?\/(?:var\/)?tmp\/[\w${@+-]/
+// Why a named first letter: `/tmp/x*` is the agent's scratch, `/tmp/*` and `/tmp/.x` are everyone's, and
+// `/tmp/$X` is all of it when the variable is empty.
+const TEMP_PATH = /^(?:\/private)?\/(?:var\/)?tmp\/[\w{@+-]/
 const HIDDEN = /\$\(|\x60|(?:^|\/)\.\.(?:\/|$)/
 
 const MKTEMP = Symbol('mktemp')
@@ -103,8 +123,10 @@ function isListed(path: string): boolean {
 const REMOVE = /(?<![\w.-])(?:rm|find)(?=\s)/g
 const RECURSIVE = /^(?:-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)$/
 const DATABASE_FILE = /\.(?:db|sqlite3?|mdb|rdb)\b/
-// Why: what was moved or linked under a temp name goes with it (security review, 04.11).
-const MOVES_DATA = /(?:^|[\s;&|('"/])(?:mv|ln|mount)\s/
+// Why: what was moved, linked or mounted under a temp name goes with it (security review, 04.11), and
+// xargs hands `rm` more names than the text shows.
+const MOVES_DATA =
+  /(?:^|[\s;&|('"/])(?:mv|ln|mount|xargs)\s|\bdocker\s[^\n;|&]*\brun\s[^\n;|&]*\s(?:-v|--volume|--mount)[=\s]/
 
 /**
  * Something on a server is deleted for good: a folder (`rm -r`, `find … -delete`) or a database file that is
@@ -114,6 +136,9 @@ export function removesServerData(command: string): boolean {
   const keys = contextKeys(command)
   const onServer = serverPlaces(command, keys)
   const removals = [...command.matchAll(REMOVE)].filter(({ index }) => onServer(index))
+  if ([...command.matchAll(/\brmtree\s*\(/g)].some(({ index }) => onServer(index))) {
+    return true
+  }
   if (removals.length === 0) {
     return false
   }

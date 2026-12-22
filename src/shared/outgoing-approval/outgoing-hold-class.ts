@@ -50,6 +50,11 @@ const DOCKER_DROP = /(?<![-\w./])(?:rm|remove|down|prune)\b/i
 const DOCKER_VOLUME_FLAG = /(?<![-\w])(?:-(?=[a-z]*v)[a-z]+|--volumes)\b/i
 // Why: `docker rm -f probe; docker logs app | grep -v INFO` — that `-v` is grep's (5 of 26 cards a day).
 const GREP_FLAGS = /\b[ef]?grep(?:\s+-[\w-]+)+/gi
+// Why (review r2, 22.12): `docker rm -f probe; docker run -v …` — that `-v` is the next call's.
+const NEXT_DOCKER = /[\n;&|]\s*(?:sudo\s+)?docker\b/i
+// A named volume emptied from inside a container that mounts it.
+const VOLUME_EMPTIED =
+  /\bdocker\s[^\n;|&]*\brun\s[^\n;|&]*\s(?:-v|--volume)[=\s]\s*["']?[\w][\w.-]*:[^\n;|&]*\brm\s+-\w*r/i
 const DOCKER_VOLUME_DROP = /\bvolume["']?\s+["']?(?:rm|remove|prune)\b/i
 
 function textAfter(text: string, word: RegExp): string | null {
@@ -68,8 +73,14 @@ export function dropsDockerVolumes(command: string): boolean {
   if (call === null) {
     return false
   }
-  const dropped = textAfter(call, DOCKER_DROP)?.replace(GREP_FLAGS, ' ')
-  return DOCKER_VOLUME_DROP.test(call) || (!!dropped && DOCKER_VOLUME_FLAG.test(dropped))
+  return (
+    DOCKER_VOLUME_DROP.test(call) ||
+    VOLUME_EMPTIED.test(command) ||
+    call.split(NEXT_DOCKER).some((one) => {
+      const dropped = textAfter(one, DOCKER_DROP)?.replace(GREP_FLAGS, ' ')
+      return !!dropped && DOCKER_VOLUME_FLAG.test(dropped)
+    })
+  )
 }
 
 // Why: deleting a list, a folder or a database takes its contents along; one comment or event does not.
