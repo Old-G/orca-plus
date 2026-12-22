@@ -21,6 +21,8 @@ backup="$root/backup"
 mkdir -p "$profile/nested dir" "$backup/profile"
 sed -n '/^copy_databases() {$/,/^}$/p' "$source_script" | sed 's/timeout 10000/timeout 1000/' >"$root/copy.sh"
 grep -q '^copy_databases() {$' "$root/copy.sh"
+step() { echo "$*" >>"$root/log"; }
+touch "$root/log"
 
 db="$profile/agent-session-domain.db"
 sqlite3 "$db" "PRAGMA journal_mode=WAL; CREATE TABLE big(x BLOB); CREATE TABLE a(n INTEGER); CREATE TABLE b(n INTEGER);
@@ -84,4 +86,6 @@ test "$(sqlite3 "$backup/profile/nested dir/plain.sqlite" 'SELECT n FROM t')" = 
 test "$(cat "$backup/profile/fake.db")" = "not a database"
 # Locked past the timeout in the middle of a write: the plain copy needs the -journal to undo the half-written half.
 test "$(sqlite3 "$backup/profile/locked.db" 'PRAGMA integrity_check; SELECT min(n), max(n), count(*) FROM t')" = $'ok\n1|1|2000'
+# The log names the files that got only a plain copy, and no others.
+test "$(grep -o '[^ ]*\.db\|[^ ]*\.sqlite' "$root/log" | sort | tr '\n' ' ')" = 'fake.db locked.db '
 echo "PASS: databases copied whole while written"
