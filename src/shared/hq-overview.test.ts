@@ -128,10 +128,10 @@ it('a finished report is not a needs-you card on the phone', () => {
   )
   expect(cards.map((card) => [card.workId, workStatus(card), overviewStatus(card)])).toEqual([
     ['live card', 'Needs you', 'needs'],
+    ['open chat asks', 'Needs you', 'needs'],
     ['live, unrouted', 'Needs you', 'needs'],
     ['old answer, unrouted', 'Check routing', 'unled'],
     ['worker asks, no lead', 'Needs you', 'needs'],
-    ['open chat asks', 'Needs you', 'needs'],
     ['finished', 'Reported', 'quiet'],
     ['worker asks its open lead', 'In progress', 'going'],
     ['old record', 'Reminder', 'reminder'],
