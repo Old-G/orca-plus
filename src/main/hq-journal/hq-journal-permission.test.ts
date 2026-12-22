@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { draftJournal } from './hq-journal-adapters'
+import { permissionJournal } from './hq-journal-permission'
 import type { PulseDecision, PulseDraft } from '../../shared/pulse-types'
+import { pulsePermissionAnswer } from '../../shared/pulse-permission'
 import { readOutgoingSentContext } from '../../shared/outgoing-approval/outgoing-sent-context'
 
 const place = () => ({ room: 'orca-custom', project: 'orca-custom', hq: false, firm: true })
@@ -48,9 +50,8 @@ describe('agent permission drafts in the journal', () => {
   })
 })
 
-// Why (Codex 19.12, P1): a decision the asking chat never got keeps its buttons, so the owner can resend it.
 describe('a permission decision not yet delivered', () => {
-  const decided = (permissionDelivery: 'pending' | 'delivered'): PulseDecision => ({
+  const decided = (context: Record<string, unknown>): PulseDecision => ({
     id: 'x1',
     kind: 'approval',
     title: 't',
@@ -62,20 +63,34 @@ describe('a permission decision not yet delivered', () => {
     source: 'owner',
     decidedAt: 2,
     mirroredPath: null,
-    sentContext: readOutgoingSentContext({ agentSessionId: 'sess-1', permissionDelivery })
+    sentContext: readOutgoingSentContext(
+      JSON.parse(JSON.stringify({ agentSessionId: 'sess-1', ...context }))
+    )
   })
+  const asked = draft({ source: 'permission', target: 'sess-1', status: 'approved' })
+  const rows = (context: Record<string, unknown>) =>
+    permissionJournal(asked, place, decided(context)).map((row) => [row.status, row.source])
 
-  it('stays open until the chat takes it', () => {
-    const asked = draft({ source: 'permission', target: 'sess-1', status: 'approved' })
-    expect(draftJournal(asked, place, decided('pending')).status).toBe('open')
-    expect(draftJournal(asked, place, decided('delivered')).status).toBe('done')
-    expect(draftJournal(asked, place, null).status).toBe('done')
+  // Why: Orca+ carries a saved answer itself; only one the chat did not take needs the owner again.
+  it('asks the owner only when the chat did not take the answer', () => {
+    expect(rows({ permissionDelivery: 'pending' })).toEqual([['done', 'agent-permission-sending']])
+    expect(rows({ permissionDelivery: 'delivered' })).toEqual([['done', 'agent-permission']])
+    expect(rows({ permissionDelivery: 'failed', permissionFailures: 1 })).toEqual([
+      ['done', 'agent-permission'],
+      ['open', 'agent-permission-resend']
+    ])
+    expect(rows({ permissionDelivery: 'pending', permissionFailures: 1 })).toEqual([
+      ['done', 'agent-permission'],
+      ['done', 'agent-permission-sending']
+    ])
   })
+})
 
-  it('keeps the delivery state through the stored JSON', () => {
-    expect(
-      readOutgoingSentContext(JSON.parse(JSON.stringify(decided('pending').sentContext)))
-        ?.permissionDelivery
-    ).toBe('pending')
-  })
+it('a note after the decision does not say it is not decided yet', () => {
+  expect(pulsePermissionAnswer('note', 'Permission: Deploy', 'use staging')).toContain(
+    'not decided yet'
+  )
+  const after = pulsePermissionAnswer('note', 'Permission: Deploy', 'use staging', true)
+  expect(after).not.toContain('not decided yet')
+  expect(after).toContain('use staging')
 })
