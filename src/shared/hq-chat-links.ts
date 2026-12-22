@@ -125,6 +125,8 @@ export type HqLeadReassignResult = {
   /** Messages held for the old Lead that went to the new one with its notice. */
   heldHandedOver: number
   toldNewLead: boolean
+  /** No chat was open to move, but the old Lead's successor is on record now (in a dry run, would be). */
+  handover?: true
   /** Absent: the old Lead's tab is left as it was (a part of the team moved, or it was not open). */
   oldLeadTab?: HqLeadReassignOldLeadTab
   /** Custom build (hq-close-keeps-messages, T2c): the unsent messages that kept its tab open. */

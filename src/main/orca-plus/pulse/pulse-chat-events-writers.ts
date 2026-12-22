@@ -222,14 +222,22 @@ export function leadMoveChatEvents(
     dedupe: `lead_move:${chat}:${fromLead}:${toLead}:${at}`
   })
   if (input.handover) {
-    appendChatEvent(core, {
-      kind: 'lead_handover',
-      at,
-      sessionId: input.toSessionId,
-      detail: { fromLead, toLead },
-      dedupe: `lead_handover:${fromLead}:${toLead}:${at}`
-    })
+    leadHandoverChatEvent(core, input)
   }
+}
+
+export function leadHandoverChatEvent(
+  core: PulseCore,
+  input: { fromLead: string; toLead: string; toSessionId: string; at: number }
+): void {
+  const { fromLead, toLead, at } = input
+  appendChatEvent(core, {
+    kind: 'lead_handover',
+    at,
+    sessionId: input.toSessionId,
+    detail: { fromLead, toLead },
+    dedupe: `lead_handover:${fromLead}:${toLead}:${at}`
+  })
 }
 
 /** An auto row's outcome rewritten (the owner's OK / Wrong chat, or the router's runner-up): the outcome as

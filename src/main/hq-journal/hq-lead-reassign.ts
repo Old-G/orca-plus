@@ -11,6 +11,7 @@ import {
   type HqLeadReassignChat,
   type HqLeadReassignResult
 } from '../../shared/hq-chat-links'
+import { hqChatLeadRoleFromName, hqChatRoleLeads } from '../../shared/hq-chat-role'
 import type { HqLiveSession } from '../../shared/hq-sessions'
 import type { HqPlanLead } from './hq-lead-plan-line'
 import {
@@ -144,6 +145,14 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
     return { moved, kept }
   }
 
+  const makeLead = (from: Spot | null, to: Spot, at: number): void => {
+    if (hqChatRoleLeads(deps.pulse.roleOf(to.sessionId))) {
+      return
+    }
+    const role = from && deps.pulse.roleOf(from.sessionId) === 'sublead' ? 'sublead' : 'lead'
+    deps.pulse.setRole({ sessionId: to.sessionId, role, at })
+  }
+
   return {
     async reassign(caller, request) {
       if (!deps.enabled()) {
@@ -211,13 +220,30 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
         plans: done.plans ?? [],
         heldHandedOver: done.heldHandedOver ?? 0,
         toldNewLead: done.toldNewLead ?? false,
+        ...(done.handover ? { handover: done.handover } : {}),
         ...(oldLeadTab ? { oldLeadTab } : {}),
         ...(oldLeadWaiting ? { oldLeadWaiting } : {})
       })
       if (moved.length === 0) {
         // Why: nothing moved, so the old Lead still leads; its tab is not touched.
         oldLeadTab = undefined
-        return result({})
+        // Why (22.12): a Lead whose chats had all closed left no trace of who leads after it.
+        const leads =
+          from !== null &&
+          hqChatRoleLeads(deps.pulse.roleOf(from.sessionId) ?? hqChatLeadRoleFromName(from.name))
+        if (asked !== null || !from || !to || !leads) {
+          return result({})
+        }
+        if (!request.dryRun) {
+          deps.chats.recordHandover({
+            fromLead: from.key,
+            toLead: to.key,
+            toSessionId: to.sessionId,
+            at
+          })
+          makeLead(from, to, at)
+        }
+        return result({ handover: true })
       }
       if (request.dryRun) {
         return result({ plans: await rewrite(true) })
@@ -234,10 +260,8 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
           whole
         })
       }
-      const toRole = to ? deps.pulse.roleOf(to.sessionId) : null
-      if (to && toRole !== 'lead' && toRole !== 'sublead') {
-        const role = from && deps.pulse.roleOf(from.sessionId) === 'sublead' ? 'sublead' : 'lead'
-        deps.pulse.setRole({ sessionId: to.sessionId, role, at })
+      if (to) {
+        makeLead(from, to, at)
       }
       // Why: a team moved in part leaves the plan with the old Lead; the forward catches strays.
       const plans = await rewrite(false)
