@@ -81,6 +81,18 @@ export function useStructuredChatNaming(
   }, [note, sourceSavedName])
 }
 
+/** The same shown name read once, for a caller that is not a component. */
+export function readStructuredChatName(
+  feed: StructuredAgentSessionStatusFeedOwner,
+  sessionId: string
+): string | null {
+  const note = feed.getNamingSnapshot().get(sessionId)
+  const shown = note
+    ? agentSessionShownName(note, structuredChatForkSourceSavedName(feed, note) ?? undefined)
+    : null
+  return isAgentSessionConversationName(shown) ? shown : null
+}
+
 const NAMING_ERROR_MESSAGE_LIMIT = 1024
 
 /** Why the owning host could not name this chat, while it still applies; null otherwise. */
