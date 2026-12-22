@@ -6,7 +6,13 @@ import {
   taskProjects,
   type RouterWaitings
 } from './hq-router-work'
-import { guessedHqChat, hqChatOfBinding, hqThreadRoute, taskHeldInRoom } from './hq-router-hq-chat'
+import {
+  cardBinding,
+  guessedHqChat,
+  hqChatOfBinding,
+  hqThreadRoute,
+  taskHeldInRoom
+} from './hq-router-hq-chat'
 import { hqPlanLeadPassedOn, hqPlanLeadRefsOf } from '../hq-journal/hq-lead-plan-line'
 import type { HqSession } from '../../shared/hq-journal'
 import { readHqRouterDmContext } from './hq-router-dm-context'
@@ -94,7 +100,8 @@ export function hqRouterContext(
                 hqBound,
                 'The chat this thread is bound to is closed; this HQ chat seems to continue its work'
               ),
-              askFirst: true
+              askFirst: true,
+              guessedChat: true
             }
           : hqThreadRoute(hqBound, 'This thread is bound to the work this HQ chat leads now')
       }
@@ -129,10 +136,12 @@ export function hqRouterContext(
         ...lookup,
         linked: lookup.linked?.channel === draft.channel ? lookup.linked : null
       })
-      hqBound = hqChatOfBinding(runtime, scope, binding)
-      if (binding && !hqBound) {
-        hqBound = guessedHqChat(runtime, scope, binding)
-        guessedFrom = hqBound ? binding.chat : null
+      // Why the card's own lookup: the last check before a send reads it, a choice on a root message too.
+      const thread = cardBinding(runtime, draft)
+      hqBound = hqChatOfBinding(runtime, scope, thread)
+      if (thread && !hqBound) {
+        hqBound = guessedHqChat(runtime, scope, thread)
+        guessedFrom = hqBound ? thread.chat : null
       }
       if (
         binding &&

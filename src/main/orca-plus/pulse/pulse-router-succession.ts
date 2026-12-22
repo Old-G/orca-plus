@@ -177,9 +177,9 @@ function launchedLeadByAddress(core: PulseCore, sessionId: string): string | nul
       `SELECT l.session_id, s.address, r.role FROM chat_links l
          JOIN sessions s ON s.session_id = l.session_id
          LEFT JOIN chat_roles r ON r.session_id = l.session_id
-         WHERE l.parent_session_id = ? AND l.via = 'launch' ORDER BY l.at DESC`
+         WHERE l.parent_session_id = ? AND l.via = 'launch' AND s.workspace = ? ORDER BY l.at DESC`
     )
-    .all(sessionId)
+    .all(sessionId, HQ_JOURNAL_ALL_ROOMS)
     .find((row) => {
       const address = typeof row.address === 'string' ? row.address : ''
       const itsRole = row.role ? String(row.role) : hqChatLeadRoleFromAddress(address)
