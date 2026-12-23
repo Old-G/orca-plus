@@ -86,6 +86,18 @@ describe('ClickUp waiting replies', () => {
     expect(parseClickUpCommentRef('slack:C1:1.2')).toBeNull()
   })
 
+  it('a comment of our own service account answers nothing', async () => {
+    const { deps: d, recorded } = deps(
+      [waiting('clickup:DEV-18114:900')],
+      [comment('900', ASKED_AT, 'me', 'вопрос')],
+      { '900': [comment('r1', ASKED_AT + 60_000, 'acme-agent')] }
+    )
+    const ownAccounts = async (): Promise<ReadonlySet<string>> => new Set(['acme-agent'])
+    expect(await pollHqClickUpWaitingReplies({ ...d, ownAccounts })).toBe(0)
+    expect(recorded).toEqual([])
+    expect(await pollHqClickUpWaitingReplies(d)).toBe(1)
+  })
+
   it('records the newest answer from someone else, in the thread or on the task', async () => {
     const { deps: d, recorded } = deps(
       [waiting('clickup:DEV-18114:900')],

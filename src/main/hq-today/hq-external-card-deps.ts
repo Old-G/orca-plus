@@ -1,11 +1,7 @@
 // Custom build (owner 10.12): the ClickUp / mail / GitLab Router cards (hq-external-card) wired to Orca+ —
 // pulse's inbox, the router's chat names, the small model — installed once while the app runs, only while
 // the router is on.
-import { hqRouterReview } from './hq-router-work'
-import { routerWorkSession } from './hq-router-chats'
-import type { HqRouterScope } from './hq-router-scope'
 import { routerScopeReader } from './hq-router-source'
-import { hqSessionClosed } from '../../shared/hq-sessions'
 import type { PulseWaiting } from '../../shared/pulse-types'
 import { hqSameExternalMessage } from '../../shared/hq-intake-external'
 import { hqSourceService } from '../../shared/hq-source-link'
@@ -14,7 +10,6 @@ import { applyNoChat, hqRouterNoChatNow } from './hq-router-fallback'
 import { HQ_INTAKE_KIND, hqIntakeKey } from '../../shared/hq-slack-intake'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
-import type { HqRoute } from '../../shared/hq-router'
 import type { HqLedgerResult, HqLedgerSignal } from '../../shared/hq-ledger'
 import { ASK_FRESH_MS } from './hq-gitlab-mr-notes'
 import { hqExternalAskCard } from './hq-external-card'
@@ -25,6 +20,8 @@ import {
 } from './hq-external-card'
 import { logHqRouterReader, type HqRouterReaderSource } from './hq-router-reader-log'
 import { HQ_CLICKUP_LEDGER_READER } from './hq-clickup-ledger-reader'
+import { hqOwnMessageFor } from './hq-own-message-deps'
+import { hqTaskChatRoute } from './hq-task-chat-route'
 import { generateHqText } from './hq-task-questions'
 import { hqGmailThreadLink } from './hq-mail-ledger-reader'
 import { hqMailboxGeneration, hqMailCardsUntilDisconnect } from './hq-mail-forget'
@@ -86,6 +83,7 @@ export function hqExternalCardDepsFor(
       )
       return result.ok ? result.text : null
     },
+    own: hqOwnMessageFor(store, runtime),
     now: Date.now,
     warn: (message) => console.warn(message)
   }
@@ -118,6 +116,8 @@ export function hqExternalAnswerCard(waiting: PulseWaiting, chat: string): void 
     {
       link,
       author: waiting.replyAuthor || 'Someone',
+      authorId: waiting.replyAuthorId,
+      linkIsQuestion: !waiting.replyLink,
       text: waiting.reply,
       label: waiting.title || null,
       at: waiting.repliedAt ?? 0
@@ -125,104 +125,6 @@ export function hqExternalAnswerCard(waiting: PulseWaiting, chat: string): void 
     chat,
     { via: 'forward', question: waiting.title }
   ).catch((error: unknown) => console.warn('[hq-external-card] answer card not raised:', error))
-}
-
-/** A chat suggestion the code can tell without a model: the router's route shape, asked first. */
-function hqMechanicalRoute(
-  target: { chat: string; title: string | null; project: string | null },
-  why: string
-): HqRoute {
-  return {
-    target: target.chat,
-    targetTitle: target.title,
-    repoId: null,
-    project: target.project,
-    level: 'worker',
-    how: 'ref',
-    why,
-    auto: false,
-    askFirst: true,
-    alternatives: [],
-    confidence: null,
-    model: null
-  }
-}
-
-const RECENT_CHATS_MS = 14 * 24 * 60 * 60_000
-
-/** Owner 10.12: the chat a «Where to?» card suggests, without a model — the chat that waits on the task,
- *  else a live chat that names it (its task, its address). Null when nothing names it. */
-export function hqTaskChatRoute(
-  runtime: Pick<
-    OrcaRuntimeService,
-    'pulseListWaitings' | 'pulseListRecentSessions' | 'pulseRouter' | 'pulseGetSession'
-  >,
-  link: string | null,
-  taskIds: readonly string[],
-  scope?: HqRouterScope
-): HqRoute | null {
-  // Why whole ids: DEV-12 must not pick the chat of DEV-123.
-  const ids = taskIds.map(
-    (id) =>
-      new RegExp(`(^|[^a-z0-9])${id.toLowerCase().replace(/[^a-z0-9]/g, '\\$&')}($|[^a-z0-9])`)
-  )
-  const names = (value: string | null | undefined): boolean =>
-    !!value && ids.some((id) => id.test(value.toLowerCase()))
-  const prefixOf = (ref: string): boolean =>
-    !!link && link.startsWith(ref) && !/^[a-z0-9]/i.test(link.slice(ref.length))
-  const waitings = (
-    scope
-      ? runtime.pulseRouter().roomTaskWaitings(scope)
-      : runtime.pulseListWaitings({ direction: 'on-them' })
-  ).filter(
-    (entry) =>
-      entry.status === 'open' &&
-      entry.agentSessionId &&
-      ((entry.sourceRef && prefixOf(entry.sourceRef)) ||
-        names(entry.sourceRef) ||
-        names(entry.title))
-  )
-  const manual = () =>
-    scope
-      ? {
-          ...hqRouterReview('Check the existing assignments before choosing a chat'),
-          scope: scope.key
-        }
-      : null
-  const route = (chat: string, why: string): HqRoute | null => {
-    const session = runtime.pulseGetSession(chat)
-    if (scope && (!session || !routerWorkSession(runtime, scope, session))) {
-      return manual()
-    }
-    const choice = hqMechanicalRoute(
-      { chat, title: runtime.pulseRouter().chatName(chat), project: session?.project ?? null },
-      why
-    )
-    return scope ? { ...choice, scope: scope.key, worktreeId: session?.worktreeId } : choice
-  }
-  const waiting = waitings[0]
-  if (waitings.some((w) => w.agentSessionId !== waiting?.agentSessionId)) {
-    return manual()
-  }
-  if (waiting?.agentSessionId) {
-    return route(waiting.agentSessionId, `it waits on this: «${waiting.title.slice(0, 80)}»`)
-  }
-  if (ids.length === 0) {
-    return null
-  }
-  const since = Date.now() - RECENT_CHATS_MS
-  const chats = (
-    scope
-      ? runtime.pulseRouter().roomSessions(scope.room, since)
-      : runtime.pulseListRecentSessions(since)
-  ).filter(
-    (session) => !hqSessionClosed(session) && (names(session.taskRef) || names(session.address))
-  )
-  if (chats.length > 1) {
-    return manual()
-  }
-  const chat = chats[0]
-  return chat ? route(chat.sessionId, `the chat names ${taskIds[0]}`) : null
 }
 
 // Why `added: false`: a reader counts only what reached the ledger; a card is not that.
@@ -300,6 +202,7 @@ export async function hqAskCardOfSignal(
     {
       link,
       author: signal.author ?? 'Someone',
+      authorId: signal.authorId,
       text: signal.text,
       label: signal.title,
       parentText,
@@ -328,6 +231,7 @@ export const HQ_ASK_OUTCOME: Record<HqExternalCardOutcome, string> = {
   'not-work': 'skip: the model said not work',
   'check-failed': 'skip: the model check failed (asked again next pass)',
   unverified: 'skip: could not verify the original ClickUp event and account',
+  own: 'skip: our own message',
   'no-ref': 'skip: no source link'
 }
 

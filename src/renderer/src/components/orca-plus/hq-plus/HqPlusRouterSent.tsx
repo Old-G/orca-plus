@@ -272,9 +272,10 @@ export function HqPlusRouterTakenActions({
   )
 }
 
-/** Router v3 T9: a card the router already delivered reads «✓ Delivered to …», not «→». */
+/** Router v3 T9: a card the router already delivered reads «✓ Delivered to …», not «→». Router T1b: a chat
+ *  that answered in the thread itself was sent nothing. */
 export function HqPlusRouterArrow({ intake }: { intake: HqIntake }): React.JSX.Element {
-  const delivered = Boolean(intake.sent && !intake.taken)
+  const delivered = Boolean(intake.sent && !intake.taken && intake.aiVia !== 'reply')
   return (
     <span className="hqr-arr" aria-hidden="true" data-sent={delivered ? 'true' : undefined}>
       {delivered ? '✓' : '→'}
@@ -295,15 +296,22 @@ export function hqPlusRouterToLine(intake: HqIntake, target: string | null): str
     const state = sent.done
       ? translate('auto.hqPlus.router.sentDone', 'done')
       : translate('auto.hqPlus.router.sentWorking', 'working')
-    return translate(
-      'auto.hqPlus.router.delivered',
-      'Delivered to «{{chat}}» · {{at}} · {{state}}',
-      {
-        chat: sent.title ?? sent.chat,
-        at: new Date(sent.at).toTimeString().slice(0, 5),
-        state
-      }
-    )
+    const values = {
+      chat: sent.title ?? sent.chat,
+      at: new Date(sent.at).toTimeString().slice(0, 5),
+      state
+    }
+    return intake.aiVia === 'reply'
+      ? translate(
+          'auto.hqPlus.router.answeredBy',
+          'Answered by «{{chat}}» · {{at}} · {{state}}',
+          values
+        )
+      : translate(
+          'auto.hqPlus.router.delivered',
+          'Delivered to «{{chat}}» · {{at}} · {{state}}',
+          values
+        )
   }
   const limit = intake.noChat?.limit
   if (limit) {
