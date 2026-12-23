@@ -142,16 +142,13 @@ async function refreshClickUpCard(
   if (open?.id !== prior.id || open.refId !== prior.refId) {
     return 'kept'
   }
+  const marked = { ...intake, ...hqExternalHandMark(intake, open.card) }
   deps.rewrite(
     open.id,
     hqIntakeBellItem(
       room
-        ? { ...intake, ...hqExternalHandMark(intake, open.card), sourceScope: room.key }
-        : {
-            ...intake,
-            ...hqExternalHandMark(intake, open.card),
-            summary: 'Confirm the source room before choosing a chat.'
-          }
+        ? { ...marked, sourceScope: room.key }
+        : { ...marked, summary: 'Confirm the source room before choosing a chat.' }
     )
   )
   return 'updated'
