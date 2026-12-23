@@ -50,6 +50,8 @@ const WAKE_NOTE: Record<HqClosedAskerDelivery['how'], string> = {
 export type HqReplyRoutingDeps = {
   /** Every waiting on someone else, open or not. */
   listWaitings: () => PulseWaiting[]
+  /** The same with the answers held for review, which `listWaitings` may leave out. */
+  everyWaiting?: () => PulseWaiting[]
   /** The small model's text; null when it could not be asked. */
   judge: (prompt: string) => Promise<string | null>
   /** The owner's own «Pass to chat», with the rule's framing. */
@@ -84,6 +86,8 @@ export type HqReplyRoutingDeps = {
 export type HqReplyRouteOptions = { dryRun: boolean; since?: number }
 
 export type HqReplyRouting = {
+  /** T18: closes the owner's lines whose answer is handled or whose question closed; asks no model. */
+  settle: () => void
   route: (rule: HqReplyRule | null, options: HqReplyRouteOptions) => Promise<HqReplyRouteAction[]>
   /** For the bell: hold an answer still being judged; else why it waits for the owner. */
   note: (waiting: PulseWaiting) => { hold: boolean; why: string | null }
@@ -319,12 +323,27 @@ export function createHqReplyRouting(deps: HqReplyRoutingDeps): HqReplyRouting {
     return card
   }
 
-  /** A card the owner has since passed or skipped is nobody's move any more. */
-  const settleHandled = (rows: Map<string, HqJournalEntry>, all: readonly PulseWaiting[]): void => {
-    const byKey = new Map(all.map((waiting) => [decidedKey(waiting), waiting]))
-    const handled = [...rows.values()].filter((row) => {
-      const waiting = row.dedupeKey ? byKey.get(row.dedupeKey) : undefined
-      return row.status === 'open' && (!waiting || !pendingAnswer(waiting))
+  /** A card the owner has since passed or skipped, or whose question closed, is nobody's move any more. */
+  const settleHandled = (): void => {
+    // Why no time window: a line outlives any window while it is open.
+    const open = deps.pulse
+      .list({
+        kind: HQ_ROUTING_KIND.action,
+        source: HQ_ROUTING_SOURCE,
+        status: 'open',
+        limit: HQ_JOURNAL_MAX_LIMIT
+      })
+      .filter((row) => row.refKind === REF_KIND && row.dedupeKey)
+    if (open.length === 0) {
+      return
+    }
+    const all = (deps.everyWaiting ?? deps.listWaitings)()
+    const pending = new Map(all.filter(pendingAnswer).map((w) => [w.id, decidedKey(w)]))
+    const lines = new Set(open.map((row) => row.dedupeKey))
+    // Why: a newer answer takes the line over only once it has a line of its own.
+    const handled = open.filter((row) => {
+      const key = pending.get(row.refId ?? '')
+      return !key || (key !== row.dedupeKey && lines.has(key))
     })
     if (handled.length > 0) {
       deps.pulse.record(handled.map((row) => journalEntryAsInput(row, { status: 'done' })))
@@ -451,7 +470,7 @@ export function createHqReplyRouting(deps: HqReplyRoutingDeps): HqReplyRouting {
     const passes = rule?.do === 'send_to_asking_session'
     const all = deps.listWaitings()
     if (!options.dryRun) {
-      settleHandled(rows, all)
+      settleHandled()
     }
     const since = options.since ?? rule?.since ?? null
     // Why: answers are judged in the order they came; the store lists newest first.
@@ -528,6 +547,14 @@ export function createHqReplyRouting(deps: HqReplyRoutingDeps): HqReplyRouting {
   }
 
   return {
+    settle() {
+      try {
+        settleHandled()
+      } catch (error) {
+        deps.log(`replies: closing answered lines failed: ${String(error)}`)
+      }
+    },
+
     async route(rule, options) {
       activeRule = rule?.do === 'send_to_asking_session'
       const rows = decided()
