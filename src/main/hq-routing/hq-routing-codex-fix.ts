@@ -5,6 +5,7 @@ import type { HqJournalEntry } from '../../shared/hq-journal'
 import { hqThreadAddress } from '../../shared/hq-journal'
 import type { HqRouteAction, HqRouting } from '../../shared/hq-routing'
 import { hqFindingRuleFor } from './hq-routing-rules'
+import { hqUnclearMrActions } from './hq-routing-unclear-mr'
 
 const LEVEL = /^\[P(\d)\]/
 const WHERE_FILE = /^`([^`]+?)(?::\d+(?:-\d+)?)?`/
@@ -87,6 +88,8 @@ export type HqCodexFixPlanInput = {
   rounds?: ReadonlyMap<string, number>
   /** Custom build (codex-fix-skip, owner 20.12): findings of a codex_fix_skip project in no open MR — a chat takes them. */
   outsideMr?: ReadonlySet<string>
+  /** Custom build (codex-fix-skip, owner 23.12): findings nobody can place, with why — no chat, but shown. */
+  unclearMr?: ReadonlyMap<string, string>
 }
 
 /** Custom build (codex-fix-skip, owner 20.12): Fixer fixes only open MRs; a finding outside one stays Orca+'s. */
@@ -104,6 +107,7 @@ export function planHqCodexFix(input: HqCodexFixPlanInput): HqRouteAction[] {
   const dayStart = hqStartOfDay(input.now)
   const byProject = new Map<string, { workspace: string; ids: string[] }>()
   const rethink = new Map<string, { workspace: string; ids: string[] }>()
+  const leftToFixer: HqJournalEntry[] = []
   for (const finding of input.findings) {
     const level = hqFindingLevel(finding)
     const rule = level === null ? null : hqFindingRuleFor(input.routing, level)
@@ -120,9 +124,12 @@ export function planHqCodexFix(input: HqCodexFixPlanInput): HqRouteAction[] {
       finding.status !== 'open' ||
       finding.address !== null ||
       !finding.project ||
-      hqLeftToFixer(input.autonomy, finding, input.outsideMr) ||
       (since !== null && finding.at < since)
     ) {
+      continue
+    }
+    if (hqLeftToFixer(input.autonomy, finding, input.outsideMr)) {
+      leftToFixer.push(finding)
       continue
     }
     // Why: the same mistake back after three fixes means the approach is wrong; a fourth chat would loop.
@@ -197,7 +204,11 @@ export function planHqCodexFix(input: HqCodexFixPlanInput): HqRouteAction[] {
       note: null
     }
   })
-  return [...fixActions, ...rethinkActions]
+  return [
+    ...fixActions,
+    ...rethinkActions,
+    ...hqUnclearMrActions(input.autonomy, leftToFixer, input.unclearMr)
+  ]
 }
 
 /** The commits the evening review read for the section holding these findings; short shas. */
