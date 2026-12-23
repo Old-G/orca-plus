@@ -193,7 +193,7 @@ export async function readSlackRequests({
     if (direct && !raw.trim() && !Array.isArray(match.files)) {
       continue
     }
-    const { voiceOnly, transcript, files } = slackMessageVoice(match)
+    const { voiceOnly, transcript, files, note } = slackMessageVoice(match)
     const spoken = transcript ? slackVoiceText(transcript.slice(0, HQ_INTAKE_TEXT_MAX - 20)) : ''
     drafts.push({
       channel,
@@ -206,6 +206,7 @@ export async function readSlackRequests({
       text: voiceOnly ? spoken : plainSlackText(raw).slice(0, HQ_INTAKE_TEXT_MAX),
       links: slackTextLinks(raw),
       files,
+      ...(note ? { voiceNote: note } : {}),
       permalink,
       at,
       via: 'mention'
