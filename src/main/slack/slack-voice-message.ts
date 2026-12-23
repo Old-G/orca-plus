@@ -109,7 +109,8 @@ export function askVoiceWords(
     { channel, ts, ...(opts.keep ? { match: message } : {}) },
     files.flatMap((file) => {
       const id = asString(file.id)
-      return id ? [{ id, slackHeard: !!slackWords(file) }] : []
+      const slackBusy = asSlackRecord(file.transcription).status === 'processing'
+      return id ? [{ id, slackHeard: !!slackWords(file), slackBusy }] : []
     })
   )
 }

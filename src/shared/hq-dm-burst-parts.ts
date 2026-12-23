@@ -83,6 +83,7 @@ export function hqJoinDm<T extends HqDmBurstDraft>(burst: T[]): T {
     text: burst.map((draft) => draft.text).join('\n'),
     links: [...new Set(burst.flatMap((draft) => draft.links))],
     files: [...new Set(burst.flatMap((draft) => draft.files))],
+    ...(burst.some((draft) => draft.ownerSpoke) ? { ownerSpoke: true } : {}),
     more: [...new Set(burst.flatMap((draft) => [draft.ts, ...(draft.more ?? [])]))].slice(1),
     dmParts: burst.map(({ ts, at, dmSeenAt, text, links, files, permalink, more }) => ({
       ts,

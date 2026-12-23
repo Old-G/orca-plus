@@ -13,6 +13,8 @@ const LATER_FIRST_MS = 5 * 60_000
 const LATER_MAX_MS = 60 * 60_000
 /** How long a message the owner marked himself waits for its words before its card goes up without them. */
 const SOON_MS = 5 * 60_000
+/** Slack transcribes a clip within a minute or two when it does; after that this Mac does. */
+const SLACK_BUSY_MS = 3 * 60_000
 /** Why two: a poll can fail after it read. Why no more: the search cannot see a later answer to it. */
 const LATE_READS = 2
 
@@ -36,10 +38,11 @@ type VoiceState = { files: Record<string, VoiceRecord>; late: Record<string, Lat
 
 export type SlackVoiceBook = {
   textOf: (fileId: string) => string | undefined
-  /** Queues what neither Slack nor this Mac has heard yet. `slackHeard`: Slack gave its words itself. */
+  /** Queues what neither Slack nor this Mac has heard yet. `slackHeard`: Slack gave its words itself;
+   *  `slackBusy`: it is still at it. */
   ask: (
     message: { channel: string; ts: string; match?: Record<string, unknown> },
-    files: readonly { id: string; slackHeard: boolean }[]
+    files: readonly { id: string; slackHeard: boolean; slackBusy?: boolean }[]
   ) => 'soon' | 'waiting' | 'done'
   /** Messages whose words came; the search may no longer reach them. Each is given to two reads. */
   late: () => Record<string, unknown>[]
@@ -221,6 +224,10 @@ export function createSlackVoiceBook(deps: SlackVoiceBookDeps): SlackVoiceBook {
     ask: ({ channel, ts, match }, files) => {
       const now = deps.now()
       const at = Math.round(Number(ts) * 1000)
+      const slackAtIt = files.some(({ id, slackBusy }) => slackBusy && !state.files[id])
+      if (slackAtIt && deps.enabled() && now - at < SLACK_BUSY_MS) {
+        return 'soon'
+      }
       let changed = false
       for (const { id, slackHeard } of files) {
         const record = state.files[id]
