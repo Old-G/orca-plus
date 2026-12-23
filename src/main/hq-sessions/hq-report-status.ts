@@ -11,7 +11,9 @@ const DONE = /^(?:\S*\d\S*\s*[:·-]?\s*)?DONE(?![\p{L}\p{N}])/u
 
 /** The status the report's first line gives; null when it is neither done nor waiting. */
 export function hqReportStatus(body: string | null | undefined): HqReportStatus | null {
-  const first = (body ?? '').split('\n').find((line) => line.trim() !== '') ?? ''
+  // Why without marks: a finished turn's raw text says `**DONE · T1**`, as much a DONE as the plain word.
+  const text = (body ?? '').replace(/[`*_#>~]/g, '')
+  const first = text.split('\n').find((line) => line.trim() !== '') ?? ''
   if (hqLeadUrgent(first)) {
     return 'waiting'
   }
