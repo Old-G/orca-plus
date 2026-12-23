@@ -14,7 +14,7 @@ import { isTelemetryEnabled } from '../telemetry/client'
 import { captureAgentTokenUsageDaily } from '../telemetry/agent-token-usage-capture'
 import type { UsageWorktreeSource } from '../usage/worktree-attribution/usage-worktree-metadata'
 import { windowOfSender } from '../window/app-window-registry'
-import { desktopRendererHtmlPath } from '../window/desktop-bundle-paths'
+import { trustedRendererHtmlPaths } from '../window/desktop-bundle-paths'
 import { isRendererDocumentNavigation } from '../window/security/renderer-document-navigation'
 import {
   DESKTOP_SECRETS_SEAL_METHOD,
@@ -46,8 +46,8 @@ export function backendDocumentRole(contents: WebContents): BackendDocumentRole 
   const url = contents.getURL()
   const roots = process.env.ELECTRON_RENDERER_URL
     ? [process.env.ELECTRON_RENDERER_URL]
-    : ['index.html', 'space.html', 'popout.html'].map(
-        (name) => pathToFileURL(desktopRendererHtmlPath(name)).href
+    : ['index.html', 'space.html', 'popout.html'].flatMap((name) =>
+        trustedRendererHtmlPaths(name).map((path) => pathToFileURL(path).href)
       )
   if (!roots.some((root) => isRendererDocumentNavigation(root, url))) {
     return null
