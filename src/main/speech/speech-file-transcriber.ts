@@ -15,6 +15,7 @@ export const FILE_SPEECH_MODEL: GgufSpeechModelId = 'parakeet-tdt-0.6b-v3-int8'
 
 const OWNER = 'recording'
 const IDLE_UNLOAD_MS = 60_000
+/** Beside the recording's own length three times over: a busy computer hears slower than real time. */
 const TRANSCRIBE_TIMEOUT_MS = 5 * 60_000
 const FEED_SECONDS = 30
 
@@ -67,7 +68,7 @@ async function transcribeWith(
   failed.promise.catch(() => undefined)
   const timer = setTimeout(
     () => failed.reject(new Error('speech_timed_out')),
-    TRANSCRIBE_TIMEOUT_MS
+    TRANSCRIBE_TIMEOUT_MS + (samples.length / sampleRate) * 3000
   )
   let text = ''
   const run = async (): Promise<string> => {
