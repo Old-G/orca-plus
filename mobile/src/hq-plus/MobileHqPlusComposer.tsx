@@ -143,8 +143,7 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     paddingHorizontal: 10,
     borderTopWidth: 1,
-    borderTopColor: hqp.line,
-    backgroundColor: hqp.bg
+    borderTopColor: hqp.line
   },
   box: {
     flex: 1,
