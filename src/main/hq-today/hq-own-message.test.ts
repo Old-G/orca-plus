@@ -230,8 +230,13 @@ describe('the card of a finished message', () => {
 
   it('only a ✅ on the message counts as finished, not a refused or missing one', async () => {
     const row = (ts: string): HqAiMarkRow => ({
-      ...{ channel: 'C1', ts, chat: 's1', liveChat: 's1' },
-      ...{ via: 'reply', at: 1, doneAt: null }
+      channel: 'C1',
+      ts,
+      chat: 's1',
+      liveChat: 's1',
+      via: 'reply',
+      at: 1,
+      doneAt: null
     })
     const store: HqAiMarksStore = {
       aiTaken: () => true,
