@@ -51,6 +51,7 @@ export type ClickUpChangeEvent = {
   /** Lines the description gained, for the triage to read. */
   added: string
   attachmentsAdded: number
+  /** No edit in it is older: the look before the one that saw the first of them. */
   firstAt: number
   lastAt: number
 }
@@ -133,7 +134,8 @@ export function mergeClickUpChange(
   pending: readonly ClickUpChangeEvent[],
   task: ClickUpWatchedTask,
   change: Pick<ClickUpChangeEvent, 'kinds' | 'added' | 'attachmentsAdded'>,
-  now: number
+  now: number,
+  notBefore = now
 ): ClickUpChangeEvent[] {
   const current = pending.find((event) => event.taskId === task.id)
   const rest = pending.filter((event) => event.taskId !== task.id)
@@ -149,7 +151,7 @@ export function mergeClickUpChange(
       kinds: [...new Set([...(current?.kinds ?? []), ...change.kinds])],
       added: added.length > ADDED_MAX ? `${added.slice(0, ADDED_MAX - 1)}…` : added,
       attachmentsAdded: (current?.attachmentsAdded ?? 0) + change.attachmentsAdded,
-      firstAt: current?.firstAt ?? now,
+      firstAt: current?.firstAt ?? notBefore,
       lastAt: now
     }
   ]

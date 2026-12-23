@@ -36,6 +36,7 @@ import type { PulseBellChange } from '../../../shared/pulse-bell-change'
 import { onPulseChanged, pulseChangeTouches } from '../pulse/pulse-change-events'
 import { routerScopeReader } from '../../hq-today/hq-router-source'
 import { hqWaitingReviews } from '../../hq-today/hq-waiting-review'
+import { hqOwnClickUpAccounts } from '../../hq-today/hq-own-message-deps'
 import { startHqClickUpWaitingReplies } from '../../hq-today/hq-clickup-waiting-replies'
 import { hqForwardingRecordReply } from '../../hq-today/register-hq-reply-forward'
 import { startHqScoutContext } from '../../hq-today/hq-scout-context'
@@ -431,6 +432,7 @@ export function registerPulseBell(
       listComments: reader.bind(listWaitingTaskComments),
       listReplies: reader.bind(listWaitingReplies),
       viewer: reader.viewer,
+      ownAccounts: () => hqOwnClickUpAccounts(store.getSettings().hqPath),
       accountCurrent: reader.current,
       checks: () => runtime.pulseClickUpChecks(),
       chat: reader.bind(getClickUpChat),

@@ -1,4 +1,3 @@
-import { hqAnswerMayForward, hqRouterMayForward } from './hq-router-mode'
 import { incomingManual, holdWaiting } from './hq-incoming-hold'
 // Custom build (hq-feed-mechanical, owner 02.12): the live wiring of the mechanical feed's answer
 // forwarding — the chat that asked, its lead, or the closed chat brought back — shared by the Slack,
@@ -23,13 +22,17 @@ import {
 import { hqFeedMechanical } from '../../shared/hq-feed-mode'
 import type { PulseWaiting, PulseWaitingReply } from '../../shared/pulse-types'
 import { hqMarkAnswerDelivered } from './hq-ai-marks-deps'
-
-/** Everything here goes by itself, so the router mode holds it as the review does. */
-const held = (waiting: PulseWaiting): boolean =>
-  holdWaiting(waiting) || !hqAnswerMayForward(waiting)
+import {
+  hqAnswerByHand,
+  hqAutoAnswerDelivery,
+  hqKeepsUnreadAnswer
+} from './hq-router-answer-by-hand'
 
 const WAKE_TRIES = 15
 const WAKE_STEP_MS = 1_000
+/** An answer that goes nowhere by itself now; all this file sends is without the owner's press. */
+const held = (waiting: PulseWaiting): boolean => holdWaiting(waiting) || hqAnswerByHand(waiting)
+
 function canRecover(runtime: OrcaRuntimeService, waiting: PulseWaiting, live: string): boolean {
   if (held(waiting)) {
     return false
@@ -192,17 +195,11 @@ export function hqDeliverToClosedAsker(
       : null
 }
 
-/** `waitingReplyDelivery` for a pass nobody pressed: the mode is read again right before the turn goes. */
-export const hqAutomaticReplyDelivery: typeof waitingReplyDelivery = {
-  ...waitingReplyDelivery,
-  deliver: (waiting, prompt, valid) =>
-    waitingReplyDelivery.deliver(waiting, prompt, () => !held(waiting) && valid())
-}
-
 export function hqReplyForwardDeps(store: Store, runtime: OrcaRuntimeService): HqReplyForwardDeps {
   const passDeps = {
     listOpen: () => runtime.pulseListWaitings({ status: 'open' }),
-    ...hqAutomaticReplyDelivery,
+    ...waitingReplyDelivery,
+    deliver: hqAutoAnswerDelivery(waitingReplyDelivery.deliver),
     answerTarget: (id: string, ts: string) => runtime.pulseRouter().answerTarget(id, ts),
     // Router v3 T3: handoffs and Lead handovers (plan, reassign) followed.
     liveChat: (sessionId: string) => runtime.pulseRouter().liveChat(sessionId),
@@ -215,8 +212,7 @@ export function hqReplyForwardDeps(store: Store, runtime: OrcaRuntimeService): H
     log: (message: string) => console.log('[hq-reply-forward]', message)
   }
   return {
-    mechanical: () =>
-      !incomingManual() && hqRouterMayForward() && hqFeedMechanical(store.getSettings()),
+    mechanical: () => !incomingManual() && hqFeedMechanical(store.getSettings()),
     pass: (waitingId, replyTs, prompt) => passHqWaitingReply(passDeps, waitingId, replyTs, prompt),
     liveChat: (sessionId) => runtime.pulseRouter().liveChat(sessionId),
     ...hqClosedAskerDeps(runtime),
@@ -236,7 +232,13 @@ export function hqForwardingRecordReply(
     (id, reply) =>
       runtime.pulseRecordWaitingReply(
         id,
-        incomingManual() ? { ...reply, keepUnread: true } : reply
+        incomingManual() ||
+          hqKeepsUnreadAnswer(
+            runtime.pulseListWaitings({ status: 'open' }).find((entry) => entry.id === id),
+            reply
+          )
+          ? { ...reply, keepUnread: true }
+          : reply
       ),
     hqReplyForwardDeps(store, runtime)
   )

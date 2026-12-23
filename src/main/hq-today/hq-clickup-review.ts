@@ -1,5 +1,5 @@
-import { hqRouterMayForward } from './hq-router-mode'
 import { holdRequest } from './hq-incoming-hold'
+import { hqRouterMayForward } from './hq-router-mode'
 // Custom build (hq-clickup-review): «Разобрать» on a ClickUp change — Claude in the task's project looks
 // into it and hands back a draft comment. A later change of the same task goes to that chat, and a
 // project switched on for it starts the chat by itself, within the day's limit and the Claude limit.
@@ -33,6 +33,8 @@ export type HqClickUpReviewDeps = {
   limit: (sessionId: string) => Promise<boolean>
   /** False when the chat is closed and cannot take the message. */
   deliver: (sessionId: string, prompt: string, validate: () => void) => Promise<boolean>
+  /** Closes a chat this launch opened and nobody used. */
+  discard?: (worktreeId: string, chat: { sessionId: string; tabId?: string }) => Promise<void>
   /** Null when the active Claude account's usage is unread. */
   freePercent: () => number | null
   now: () => number
@@ -74,30 +76,27 @@ function opened(review: Pick<HqClickUpReview, 'worktreeId' | 'tabId'>): HqClickU
   }
 }
 
+/** `auto`: no press of the owner's behind it, so the router mode is asked too. */
+const held = (card: HqSlackScoutDraft, auto: boolean): boolean =>
+  holdRequest(card.id) ||
+  (auto && (!!card.byHand || !hqRouterMayForward(Date.parse(card.foundAt) || Date.now())))
+
 async function deliverReview(
   deps: HqClickUpReviewDeps,
-  id: string,
+  card: HqSlackScoutDraft,
   chat: string,
   prompt: string,
-  /** Nobody pressed «Разобрать»: the router mode decides, up to the send itself. */
   auto: boolean
 ) {
   const validate = () => {
-    if (auto && !hqRouterMayForward()) {
-      throw new Error('The router is in Manual.')
-    }
-    if (holdRequest(id)) {
+    if (held(card, auto)) {
       throw new Error('Review this request on the Board first.')
     }
   }
   try {
-    return (
-      !holdRequest(id) &&
-      (!auto || hqRouterMayForward()) &&
-      (await deps.deliver(chat, prompt, validate))
-    )
+    return !held(card, auto) && (await deps.deliver(chat, prompt, validate))
   } catch (error) {
-    if (holdRequest(id) || (auto && !hqRouterMayForward())) {
+    if (held(card, auto)) {
       return false
     }
     throw error
@@ -110,15 +109,15 @@ async function continueReview(
   card: HqSlackScoutDraft,
   taskId: string,
   review: HqClickUpReview | undefined,
-  deps: HqClickUpReviewDeps,
-  auto: boolean
+  auto: boolean,
+  deps: HqClickUpReviewDeps
 ): Promise<boolean> {
   if (
-    holdRequest(card.id) ||
+    held(card, auto) ||
     !review ||
     !(await deliverReview(
       deps,
-      card.id,
+      card,
       review.sessionId,
       hqClickUpReviewFollowUp(card, taskId),
       auto
@@ -160,6 +159,9 @@ async function launchReview(
     if (holdRequest(card.id) || !workspace) {
       return { ok: false, error: `Project ${card.project} is not open in Orca.` }
     }
+    if (held(card, auto)) {
+      return { ok: false, error: 'This request waits for you: press «Разобрать».' }
+    }
     const launched = await deps.launch(workspace.worktreeId)
     if (!launched.ok) {
       return launched
@@ -172,7 +174,12 @@ async function launchReview(
       }
     }
     const prompt = hqClickUpReviewPrompt(card, taskId, workspace.name)
-    if (!(await deliverReview(deps, card.id, launched.sessionId, prompt, auto))) {
+    if (!(await deliverReview(deps, card, launched.sessionId, prompt, auto))) {
+      if (held(card, auto)) {
+        await deps
+          .discard?.(workspace.worktreeId, launched)
+          .catch((error: unknown) => console.warn('[hq-clickup-review] unused chat kept:', error))
+      }
       return { ok: false, error: 'The chat did not take the task.' }
     }
     const review: HqClickUpReview = {
@@ -208,7 +215,7 @@ export async function startHqClickUpReview(
     return opened(card.review)
   }
   const review = (await readReviews(hqPath))[card.clickupTaskId]
-  if (review && (await continueReview(hqPath, card, card.clickupTaskId, review, deps, false))) {
+  if (review && (await continueReview(hqPath, card, card.clickupTaskId, review, false, deps))) {
     return opened(review)
   }
   return launchReview(hqPath, card, false, deps)
@@ -253,11 +260,11 @@ export async function routeHqClickUpReviews(
     (await readText(join(hqPath, HQ_SLACK_SCOUT_DIR, HQ_SLACK_SCOUT_CONFIG_FILE))) ?? ''
   )
   for (const { card, taskId } of fresh) {
-    if (holdRequest(card.id) || !hqRouterMayForward()) {
+    if (held(card, true)) {
       continue
     }
     const reviews = await readReviews(hqPath)
-    if (await continueReview(hqPath, card, taskId, reviews[taskId], deps, true)) {
+    if (await continueReview(hqPath, card, taskId, reviews[taskId], true, deps)) {
       continue
     }
     const allowed = hqClickUpAutostartAllowed({
@@ -267,7 +274,7 @@ export async function routeHqClickUpReviews(
       freePercent: deps.freePercent(),
       now: deps.now()
     })
-    if (allowed && hqRouterMayForward()) {
+    if (allowed && !held(card, true)) {
       const started = await launchReview(hqPath, card, true, deps)
       if (!started.ok) {
         console.warn('[hq-clickup-review] autostart failed:', started.error)

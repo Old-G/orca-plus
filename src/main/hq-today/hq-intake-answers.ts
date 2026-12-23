@@ -1,6 +1,5 @@
 // Custom build (hq-intake-one-card, T7): which Slack messages are a person's answer to a waiting — the
 // answer's own card (REPLY) stands for them, so they raise no second «To work».
-import { hqRouterMayForward } from './hq-router-mode'
 import { hqReplySpeech } from '../../shared/hq-waiting-intent'
 import { hqIntakeKey } from '../../shared/hq-slack-intake'
 import type { HqIntakeDraft } from './hq-slack-intake-suggest'
@@ -141,10 +140,6 @@ export async function hqPassMarkedAnswers(
       toRoute.add(draft.ts)
       continue
     }
-    // Why: a 👾 is no press of a button — in Manual the answer stays on its own card.
-    if (!hqRouterMayForward(draft.at)) {
-      continue
-    }
     // Why before the pass: a push landing while it runs must still find the 👾 doubted.
     const exact = deps.sightings?.exact(key) ?? false
     const pass = await deps
@@ -155,6 +150,10 @@ export async function hqPassMarkedAnswers(
         markedAfter: deps.sightings?.madeAfter(key) ?? null
       })
       .catch(() => 'failed' as const)
+    // Why no record of the 👾: the answer's own card has it, and the owner passes it from there.
+    if (pass === 'by-hand') {
+      continue
+    }
     if (pass === 'chat-closed' || pass === 'no-chat') {
       toRoute.add(draft.ts)
     }
@@ -263,8 +262,16 @@ export type HqAnswerMarks = {
 }
 
 /** `gone`: not passable now (a pass of it is running, or a newer answer took its place); `delivered`
- *  (fix 05.12): the answer already reached its chat before this call. */
-export type HqAnswerPass = 'passed' | 'delivered' | 'gone' | 'chat-closed' | 'no-chat' | 'failed'
+ *  (fix 05.12): the answer already reached its chat before this call. `by-hand`: the router mode leaves it
+ *  on its card. */
+export type HqAnswerPass =
+  | 'passed'
+  | 'delivered'
+  | 'gone'
+  | 'chat-closed'
+  | 'no-chat'
+  | 'failed'
+  | 'by-hand'
 
 /** Passes a marked answer to its waiting's chat; `place` is the marked message (R5a: its ✅ and thanks). */
 export type HqPassAnswer = (
@@ -285,5 +292,6 @@ const HQ_ANSWER_PASS_NOTE: Record<HqAnswerPass, string> = {
   delivered: 'answer passed before the 👾, routed as a 👾',
   'chat-closed': 'answer: the waiting chat is closed, routed instead',
   'no-chat': 'answer: the waiting has no chat, routed instead',
-  failed: 'answer not passed (error)'
+  failed: 'answer not passed (error)',
+  'by-hand': 'answer left on its card by the router mode'
 }

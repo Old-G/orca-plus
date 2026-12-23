@@ -2,7 +2,6 @@
 // goes straight to the chat that asked. For a closed worker, try its eligible open Lead, then the worker,
 // and last a new chat from its handoff (T14, Codex 11.12) — one order for every entry, deliverToClosedAsker. Each pass leaves a router.outcome line
 // (how=reply) for HQ+'s Activity. An answer that reached no chat keeps its REPLY card, as before.
-import { hqAnswerMayForward, hqRouterMayForward } from './hq-router-mode'
 import {
   HQ_JOURNAL_ALL_ROOMS,
   HQ_JOURNAL_KIND,
@@ -12,6 +11,7 @@ import {
 } from '../../shared/hq-journal'
 import { holdIntake } from './hq-incoming-hold'
 import { holdAnswerRecovery } from './hq-waiting-reply-pass'
+import { hqAnswerByHand } from './hq-router-answer-by-hand'
 import { hqWaitingReplyPrompt, quotable } from '../../shared/hq-waiting-replies'
 import type { HqWaitingReplyPassResult } from '../../shared/hq-waiting-reply-bell'
 import type { PulseWaiting, PulseWaitingReply } from '../../shared/pulse-types'
@@ -141,11 +141,14 @@ export async function forwardHqWaitingReply(
   deps: HqReplyForwardDeps,
   waiting: PulseWaiting
 ): Promise<HqReplyForwardOutcome> {
-  if (!deps.mechanical() || !hqAnswerMayForward(waiting)) {
+  if (!deps.mechanical()) {
     return 'off'
   }
   if (!waiting.agentSessionId) {
     return 'no-chat'
+  }
+  if (hqAnswerByHand(waiting)) {
+    return 'kept'
   }
   const replyTs = waiting.replyTs ?? undefined
   const went = (sessionId: string): void =>
@@ -189,7 +192,8 @@ export async function deliverToClosedAsker(
   prompt: string
 ): Promise<HqClosedAskerDelivery | null> {
   return holdAnswerRecovery<HqClosedAskerDelivery | null>(waiting.id, async () => {
-    const valid = () => !deps.canRecover || deps.canRecover(waiting, live)
+    const valid = () =>
+      !hqAnswerByHand(waiting) && (!deps.canRecover || deps.canRecover(waiting, live))
     if (!valid()) {
       return null
     }
@@ -272,8 +276,6 @@ export type HqMrNoteForward = {
   mrUrl: string
   link: string
   author: string | null
-  /** When it was written, ms. */
-  at?: number
   /** The comment, with its diff place in front when it has one. */
   text: string
   project: string | null
@@ -307,7 +309,8 @@ export function hqMrNoteDedupeKey(noteId: string): string {
 export async function forwardHqMrNote(
   deps: HqMrNoteForwardDeps,
   chat: string,
-  note: HqMrNoteForward
+  note: HqMrNoteForward,
+  may: () => boolean = () => true
 ): Promise<boolean> {
   const ref = `gitlab:${note.noteId}`
   if (deps.forwarded(hqMrNoteDedupeKey(note.noteId))) {
@@ -315,8 +318,11 @@ export async function forwardHqMrNote(
   }
   const held = () => holdIntake({ channel: 'gitlab', ts: `note:${note.noteId}` })
   const validate = () => {
-    if (held() || !hqRouterMayForward(note.at)) {
+    if (held()) {
       throw new Error('GitLab comment now requires owner review.')
+    }
+    if (!may()) {
+      throw new Error('The router mode holds this GitLab comment for the owner.')
     }
   }
   if (held() || !(await deps.deliver(chat, hqMrNotePrompt(note), validate))) {

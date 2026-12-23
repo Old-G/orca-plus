@@ -1,4 +1,5 @@
 import { bindIncomingHold } from './hq-incoming-hold'
+import { bindHqRouterMode } from './hq-router-mode'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -66,6 +67,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   bindIncomingHold(undefined)
+  bindHqRouterMode(null)
   await rm(hq, { recursive: true, force: true })
 })
 
@@ -166,5 +168,50 @@ describe('«Разобрать»', () => {
     expect(d.launch).toHaveBeenCalledOnce()
     const file = JSON.parse(await readFile(join(hq, 'slack-scout', 'clickup-reviews.json'), 'utf8'))
     expect(file.t1).toMatchObject({ auto: true, sessionId: 's1', cardId: 'c1' })
+  })
+
+  it('manual mode starts no ClickUp review by itself', async () => {
+    const d = deps()
+    await writeCards([card('c1')], 'clickup_review_autostart: [acme_support_service]\n')
+    bindHqRouterMode(() => ({ hqRouterMode: 'manual', hqRouterModeAt: 1 }))
+    await routeHqClickUpReviews(hq, [card('c1')], d)
+    expect(d.launch).not.toHaveBeenCalled()
+    expect((await shown())[0]).toMatchObject({ id: 'c1', needsReview: true })
+
+    expect(await startHqClickUpReview(hq, 'c1', d)).toMatchObject({ ok: true })
+    expect(d.deliver).toHaveBeenCalledOnce()
+
+    await writeCards([card('c2')], 'clickup_review_autostart: [acme_support_service]\n')
+    await routeHqClickUpReviews(hq, [card('c2')], d)
+    expect(d.launch).toHaveBeenCalledOnce()
+    expect(d.deliver).toHaveBeenCalledOnce()
+  })
+
+  it('a change made in Manual starts nothing after the return to Auto', async () => {
+    const d = deps()
+    const config = 'clickup_review_autostart: [acme_support_service]\n'
+    bindHqRouterMode(() => ({ hqRouterMode: 'auto', hqRouterModeAt: 1 }))
+    const byHand = { ...card('c1'), byHand: true }
+    await writeCards([byHand], config)
+    await routeHqClickUpReviews(hq, [byHand], d)
+    expect(d.launch).not.toHaveBeenCalled()
+    expect((await shown())[0]).toMatchObject({ id: 'c1', needsReview: true })
+    expect(await startHqClickUpReview(hq, 'c1', d)).toMatchObject({ ok: true })
+  })
+
+  it('Manual pressed while the ClickUp review starts keeps the task out of the chat', async () => {
+    let mode: 'auto' | 'manual' = 'auto'
+    bindHqRouterMode(() => ({ hqRouterMode: mode, hqRouterModeAt: 1 }))
+    const discard = vi.fn(async () => undefined)
+    const d = { ...deps(), discard }
+    d.limit.mockImplementation(async () => {
+      mode = 'manual'
+      return true
+    })
+    await writeCards([card('c1')], 'clickup_review_autostart: [acme_support_service]\n')
+    await routeHqClickUpReviews(hq, [card('c1')], d)
+    expect(d.deliver).not.toHaveBeenCalled()
+    expect(discard).toHaveBeenCalledWith('repo::/p', expect.objectContaining({ sessionId: 's1' }))
+    expect((await shown())[0]?.review).toBeUndefined()
   })
 })

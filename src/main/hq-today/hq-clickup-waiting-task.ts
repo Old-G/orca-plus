@@ -34,7 +34,8 @@ function answerComments(
   comments: readonly ClickUpComment[],
   after: number,
   viewer: { id: string; username: string },
-  askedIn: string | null
+  askedIn: string | null,
+  ownAccounts?: ReadonlySet<string>
 ): ClickUpComment[] {
   const seen = new Set<string>()
   return comments
@@ -45,6 +46,7 @@ function answerComments(
         (comment.createdAt ?? 0) <= after ||
         comment.id === askedIn ||
         comment.author?.id === viewer.id ||
+        (comment.author && ownAccounts?.has(comment.author.id)) ||
         seen.has(comment.id)
       ) {
         return false
@@ -145,7 +147,8 @@ export async function readAnswers(
   parents: Map<string, string | null>,
   ownerCut: Map<string, number>,
   takenBy: ReadonlyMap<string, string>,
-  baseline: number
+  baseline: number,
+  ownAccounts?: ReadonlySet<string>
 ): Promise<AnswerRead> {
   const root =
     ref.parentId ??
@@ -191,7 +194,7 @@ export async function readAnswers(
   const candidates = thread
     ? [...replies.filter(counts), ...comments.filter(onTask)]
     : [...replies, ...comments.filter(onTask)]
-  const answering = answerComments(candidates, after, viewer, ref.commentId)
+  const answering = answerComments(candidates, after, viewer, ref.commentId, ownAccounts)
   if (deps.accountCurrent && !deps.accountCurrent()) {
     throw new Error('ClickUp account changed')
   }

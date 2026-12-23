@@ -52,6 +52,8 @@ export type HqReplyRoutingDeps = {
   listWaitings: () => PulseWaiting[]
   /** The same with the answers held for review, which `listWaitings` may leave out. */
   everyWaiting?: () => PulseWaiting[]
+  /** The router mode leaves this answer on its card for the owner: no rule, no «thanks» settles it. */
+  byHand?: (waiting: PulseWaiting) => boolean
   /** The small model's text; null when it could not be asked. */
   judge: (prompt: string) => Promise<string | null>
   /** The owner's own «Pass to chat», with the rule's framing. */
@@ -127,6 +129,8 @@ export function createHqReplyRouting(deps: HqReplyRoutingDeps): HqReplyRouting {
   /** Card notes by decision key, from this run and the journal. */
   const notes = new Map<string, string>()
   let activeRule = false
+
+  const byHand = (waiting: PulseWaiting): boolean => deps.byHand?.(waiting) ?? false
 
   const decided = (): Map<string, HqJournalEntry> => {
     const rows = deps.pulse.list({
@@ -309,6 +313,9 @@ export function createHqReplyRouting(deps: HqReplyRoutingDeps): HqReplyRouting {
       )
       return done
     }
+    if (byHand(waiting)) {
+      return action(waiting, 'wait', { note: 'the router mode leaves it to the owner' })
+    }
     // Why: an unreviewed answer may only resume the live chat that asked, never start a new one.
     const reasons = [HQ_REPLY_CARD_REASON.chatClosed]
     const note = hqReplyCardNote(reasons, null)
@@ -417,7 +424,7 @@ export function createHqReplyRouting(deps: HqReplyRoutingDeps): HqReplyRouting {
     // Why: a `--wake` waiting is routed as if the rule passed answers on (C2), not sorted here.
     for (const waiting of deps
       .listWaitings()
-      .filter((entry) => pendingAnswer(entry) && !entry.wake)) {
+      .filter((entry) => pendingAnswer(entry) && !entry.wake && !byHand(entry))) {
       const id = key(waiting)
       if (sorted.has(id)) {
         continue
@@ -428,7 +435,8 @@ export function createHqReplyRouting(deps: HqReplyRoutingDeps): HqReplyRouting {
         continue
       }
       const owner = await talkOf(waiting)
-      if (owner === null) {
+      // Why asked again: the owner may have pressed Manual while the model read.
+      if (owner === null || byHand(waiting)) {
         continue
       }
       sorted.set(id, owner)
@@ -480,7 +488,7 @@ export function createHqReplyRouting(deps: HqReplyRoutingDeps): HqReplyRouting {
       .filter((waiting) =>
         options.dryRun && options.since !== undefined
           ? waiting.direction === 'on-them' && waiting.repliedAt !== null && waiting.reply
-          : pendingAnswer(waiting) && !rows.has(decidedKey(waiting))
+          : pendingAnswer(waiting) && !rows.has(decidedKey(waiting)) && !byHand(waiting)
       )
       .sort((a, b) => (a.repliedAt ?? 0) - (b.repliedAt ?? 0))
     const actions: HqReplyRouteAction[] = []
@@ -500,6 +508,9 @@ export function createHqReplyRouting(deps: HqReplyRoutingDeps): HqReplyRouting {
           )
           continue
         }
+        if (!options.dryRun && byHand(waiting)) {
+          continue
+        }
         if (owner !== 'chat') {
           actions.push(
             options.dryRun
@@ -517,6 +528,9 @@ export function createHqReplyRouting(deps: HqReplyRoutingDeps): HqReplyRouting {
         actions.push(
           action(waiting, 'wait', { note: 'the model did not answer; asked again later' })
         )
+        continue
+      }
+      if (!options.dryRun && byHand(waiting)) {
         continue
       }
       const reasons: HqReplyCardReason[] =
@@ -582,6 +596,9 @@ export function createHqReplyRouting(deps: HqReplyRoutingDeps): HqReplyRouting {
       const known = notes.get(decidedKey(waiting))
       if (known) {
         return { hold: false, why: known }
+      }
+      if (byHand(waiting)) {
+        return { hold: false, why: null }
       }
       const fresh = (waiting.repliedAt ?? 0) > deps.now() - HQ_REPLY_HOLD_MS
       // Why: with the rule off an answer waits only until it is sorted, so the owner's talk never pops.

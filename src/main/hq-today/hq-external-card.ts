@@ -4,9 +4,6 @@
 // took by itself (hq-ai-marks-card). Nobody has it → «Where to?» with a chat picker and, when the code can
 // tell, a chat suggestion. Only work gets a card: «спасибо», «ок», «привет» get none (the small model
 // decides; repeated failures go to the owner). Nothing is sent to people.
-import { hqRouterByHand } from './hq-router-mode'
-import type { PulseBellInput } from '../../shared/pulse-bell'
-import type { PulseInboxItem } from '../../shared/pulse-types'
 import {
   HQ_INTAKE_TEXT_MAX,
   hqIntakeBellItem,
@@ -18,54 +15,22 @@ import {
 import { hqExternalRefOfLink, hqClickUpCardIds } from '../../shared/hq-intake-external'
 import { hqUnassigned } from './hq-router-triage'
 import type { HqRouterScope } from './hq-router-scope'
+import { hqNamesNoMessage } from './hq-own-message'
+import { hqRouterByHand } from './hq-router-mode'
+import type {
+  HqExternalCardDeps,
+  HqExternalCardOutcome,
+  HqExternalSource
+} from './hq-external-card-types'
 import type { HqRoute } from '../../shared/hq-router'
-import { checkKey, isWork, type CheckFailure } from './hq-external-work-check'
+import { checkKey, isWork } from './hq-external-work-check'
 import { hqIntakeFallbackSummary } from './hq-slack-intake-suggest'
 
-/** What a card knows of its source. */
-export type HqExternalSource = {
-  /** The comment's, letter's or note's own link — the card's key comes from it. */
-  link: string
-  author: string
-  text: string
-  /** «DEV-123: title», a letter's subject, «!12 title». */
-  label: string | null
-  /** A verified parent in the same discussion, visible before this reply. */
-  parentText?: string
-  sourceAccount?: string
-  /** Live for the originating read only. Never serialized on the card. */
-  current?: () => boolean
-  /** Its chat is known, so no model is asked whether it is work. */
-  certain?: boolean
-  /** When it was written, ms; 0 unknown. */
-  at: number
-}
-
-export type HqExternalCardDeps = {
-  /** Cards of the intake kind; with `includeDone` the closed ones too. */
-  cards: (includeDone: boolean) => readonly Pick<PulseInboxItem, 'id' | 'refId' | 'dedupeKey'>[]
-  add: (item: PulseBellInput) => void
-  rewrite: (id: string, item: PulseBellInput) => void
-  retire?: (id: string) => void
-  triage?: (card: HqIntake, current: () => boolean) => Promise<HqIntake | null>
-  scopeOf?: (card: HqIntake) => Promise<HqRouterScope | null>
-  chatTitle: (chat: string) => string | null
-  /** The small model; null when it failed or is not set up. */
-  ask: (prompt: string) => Promise<string | null>
-  noteCheck: (provider: string, fingerprint: string, reason: CheckFailure | null) => number
-  now: () => number
-  warn?: (message: string) => void
-}
-
-/** `check-failed`: the small model did not answer (no card, asked again on the next read). */
-export type HqExternalCardOutcome =
-  | 'added'
-  | 'updated'
-  | 'kept'
-  | 'not-work'
-  | 'check-failed'
-  | 'unverified'
-  | 'no-ref'
+export type {
+  HqExternalCardDeps,
+  HqExternalCardOutcome,
+  HqExternalSource
+} from './hq-external-card-types'
 
 /** The card for a source before it has a chat; null for a link no card can stand for. */
 export function hqExternalIntake(source: HqExternalSource): HqIntake | null {
@@ -87,8 +52,8 @@ export function hqExternalIntake(source: HqExternalSource): HqIntake | null {
     permalink: source.link,
     ...(source.sourceAccount ? { sourceAccount: source.sourceAccount } : {}),
     at: source.at,
-    ...(hqRouterByHand(source.at || Date.now()) ? { byHand: true as const } : {}),
     ...(source.label ? { source: source.label } : {}),
+    ...(hqRouterByHand(source.at || Date.now()) ? { byHand: true as const } : {}),
     repoId: null,
     project: null,
     summary: hqIntakeFallbackSummary(text)
@@ -96,6 +61,17 @@ export function hqExternalIntake(source: HqExternalSource): HqIntake | null {
 }
 
 const MAX_CHECKS = 3
+
+async function isOwn(
+  deps: HqExternalCardDeps,
+  intake: HqIntake,
+  source: HqExternalSource
+): Promise<boolean> {
+  const parts = intake.channel === 'clickup' ? hqClickUpCardIds(intake.permalink) : []
+  const ts = source.linkIsQuestion ? [] : parts.length > 0 ? parts : [intake.ts]
+  const said = { channel: intake.channel, ts, authorId: source.authorId ?? null }
+  return (await deps.own?.(said)) ?? false
+}
 
 function findCard(
   deps: HqExternalCardDeps,
@@ -220,6 +196,10 @@ export async function hqExternalSentCard(
   if (prior) {
     return prior
   }
+  const ours = options.via === 'agent' && hqNamesNoMessage(intake.ts)
+  if (ours || (await isOwn(deps, intake, source))) {
+    return 'own'
+  }
   const work = await isWork(deps, intake, options.question ?? null)
   const arrived = existing()
   if (arrived) {
@@ -257,6 +237,9 @@ export async function hqExternalAskCard(
   if (refreshOnly || prior || judged.has(version)) {
     return 'kept'
   }
+  if (await isOwn(deps, intake, source)) {
+    return 'own'
+  }
   const readScope = () => deps.scopeOf?.(intake).catch(() => null)
   const scoped = typeof route === 'function'
   const room = scoped && intake.sourceAccount ? await readScope() : null
@@ -275,8 +258,7 @@ export async function hqExternalAskCard(
   if (room) {
     intake.sourceScope = room.key
   }
-  const work =
-    source.certain || (await isWork(deps, intake, null, source.parentText, source.current))
+  const work = await isWork(deps, intake, null, source.parentText, source.current)
   if (room && (await readScope())?.key !== room.key) {
     return 'check-failed'
   }

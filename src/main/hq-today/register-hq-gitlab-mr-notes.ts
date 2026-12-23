@@ -1,4 +1,3 @@
-import { hqRouterMayForward } from './hq-router-mode'
 import { holdIntake, intakeKeys } from './hq-incoming-hold'
 import { isIncomingReview } from '../../shared/hq-incoming-review'
 import { HQ_INTAKE_KIND, readHqIntake } from '../../shared/hq-slack-intake'
@@ -24,13 +23,10 @@ import {
 } from './hq-gitlab-mr-notes'
 import { logHqRouterReader, withHqRouterReaderError } from './hq-router-reader-log'
 import { hqExternalAskCard, hqExternalSentCard, type HqExternalSource } from './hq-external-card'
-import {
-  HQ_ASK_OUTCOME,
-  hqExternalCards,
-  hqMechanicalRoute,
-  hqTaskChatRoute
-} from './hq-external-card-deps'
-import { forwardHqMrNote, hqMrNoteDedupeKey } from './hq-reply-forward'
+import { HQ_ASK_OUTCOME, hqExternalCards } from './hq-external-card-deps'
+import { hqTaskChatRoute } from './hq-task-chat-route'
+import { hqMrNoteDedupeKey } from './hq-reply-forward'
+import { forwardOrKeepHqMrNote } from './hq-mr-note-by-hand'
 import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { hqFeedMechanical } from '../../shared/hq-feed-mode'
 import { hqGlabRetry } from './hq-glab-transient'
@@ -47,6 +43,7 @@ function mrNoteSource(
   return {
     link: `${mr.url}#note_${note.id}`,
     author: signal.author ?? note.authorName ?? note.authorUsername ?? 'Someone',
+    authorId: note.authorUsername,
     text: signal.text,
     label: `!${String(mr.iid)} ${mr.title}`.trim(),
     at: note.createdAt
@@ -137,29 +134,8 @@ export function registerHqGitLabMrNotes(
         )
       },
       forward: async (chat, mr, note, signal) => {
-        const byHand = async () => {
-          const cards = hqExternalCards()
-          if (!cards) {
-            return false
-          }
-          const session = runtime.pulseGetSession(chat)
-          const source = { ...mrNoteSource(mr, note, signal), certain: true }
-          const route = hqMechanicalRoute(
-            {
-              chat,
-              title: runtime.pulseRouter().chatName(chat),
-              project: session?.project ?? signal.project ?? null
-            },
-            'this chat works on the branch of the merge request'
-          )
-          const outcome = await hqExternalAskCard(cards, source, route, judged)
-          logHqRouterReader('gitlab', source.link, HQ_ASK_OUTCOME[outcome])
-          return true
-        }
-        if (!hqRouterMayForward(note.createdAt)) {
-          return byHand()
-        }
-        const passed = await forwardHqMrNote(
+        const source = mrNoteSource(mr, note, signal)
+        const outcome = await forwardOrKeepHqMrNote(
           {
             forwarded: (dedupeKey) => runtime.pulseListJournal({ dedupeKey, limit: 1 }).length > 0,
             deliver: (sessionId, prompt, validate) =>
@@ -169,6 +145,11 @@ export function registerHqGitLabMrNotes(
             journal: (rows) => void runtime.pulseRecordJournal(rows),
             now: Date.now
           },
+          {
+            cards: hqExternalCards,
+            owner: () => owner,
+            log: (line) => logHqRouterReader('gitlab', source.link, line)
+          },
           chat,
           {
             noteId: note.id,
@@ -177,24 +158,16 @@ export function registerHqGitLabMrNotes(
             link: signal.link ?? mr.url,
             author: signal.author ?? null,
             text: signal.text,
-            at: note.createdAt,
             project: signal.project ?? null
-          }
-        ).catch((error: unknown) => {
-          if (hqRouterMayForward(note.createdAt)) {
-            throw error
-          }
-          return false
-        })
-        if (!passed && !hqRouterMayForward(note.createdAt)) {
-          return byHand()
-        }
+          },
+          source
+        )
         const cards = hqExternalCards()
         // Owner 10.12: «✓ went to <chat>» for the comment Orca+ passed.
-        if (passed && cards) {
-          await hqExternalSentCard(cards, mrNoteSource(mr, note, signal), chat, { via: 'forward' })
+        if (outcome === 'sent' && cards) {
+          await hqExternalSentCard(cards, source, chat, { via: 'forward' })
         }
-        return passed
+        return outcome !== 'failed'
       },
       askNoChat: async (mr, note, signal) => {
         const source = mrNoteSource(mr, note, signal)

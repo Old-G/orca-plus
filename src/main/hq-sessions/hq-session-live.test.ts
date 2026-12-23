@@ -85,10 +85,12 @@ describe('HQ+ session dispatcher: what each chat is doing now', () => {
     })
   })
 
-  it('omits a closed checkout remnant only with retirement proof and no new tab activity', () => {
+  it('a chat already marked closed does not keep its tab open', () => {
     const ids = [
       'gone',
-      'manual',
+      // A restart made its tab anew, after the close.
+      'restarted',
+      'looked-at',
       'pinned',
       'visible',
       'waiting',
@@ -142,8 +144,8 @@ describe('HQ+ session dispatcher: what each chat is doing now', () => {
         worktreeId: 'r-api::/w/api',
         focused: false,
         pinned: sessionId === 'pinned',
-        createdAt: sessionId === 'manual' ? NOW : NOW - 2000,
-        lastFocusedAt: null
+        createdAt: sessionId === 'restarted' ? NOW : NOW - 2000,
+        lastFocusedAt: sessionId === 'looked-at' ? NOW : null
       })),
       retired: hqChatInventory(ps, record).retired,
       asking: new Set(['waiting']),
@@ -154,7 +156,7 @@ describe('HQ+ session dispatcher: what each chat is doing now', () => {
       windowFocused: false,
       now: NOW
     })
-    expect(live.filter((s) => !s.tabOpen).map((s) => s.sessionId)).toEqual(['gone'])
+    expect(live.filter((s) => !s.tabOpen).map((s) => s.sessionId)).toEqual(['gone', 'restarted'])
     expect(live.find((s) => s.sessionId === 'gone')?.state).toBe('closed')
   })
 

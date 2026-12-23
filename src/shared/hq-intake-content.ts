@@ -1,8 +1,13 @@
 import { readHqIntake, type HqIntake } from './hq-slack-intake'
 
-/** What a card says. The «Delivering» badge and the Manual stamp come and go while its message stays. */
+/** What a card says: the badge, the Manual stamp and the no-chat suggestion change under the same message. */
 export function hqIntakeContent(card: HqIntake): string {
-  return JSON.stringify({ ...card, deliveryPending: undefined, byHand: undefined })
+  return JSON.stringify({
+    ...card,
+    deliveryPending: undefined,
+    byHand: undefined,
+    noChat: undefined
+  })
 }
 
 /** Whether an open row still holds the card the owner pressed. */

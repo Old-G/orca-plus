@@ -10,7 +10,7 @@ import {
   type HqExternalCardDeps,
   type HqExternalSource
 } from './hq-external-card'
-import { hqTaskChatRoute } from './hq-external-card-deps'
+import { hqTaskChatRoute } from './hq-task-chat-route'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
 
 const CLICKUP = 'https://app.clickup.com/t/31632516/DEV-123?comment=900'
