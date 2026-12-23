@@ -3,11 +3,12 @@ import type { HqRouterModeSettings } from '../../shared/hq-router-mode'
 import { hqRouterModeUpdate } from '../../shared/hq-router-mode'
 import { readHqIntake } from '../../shared/hq-slack-intake'
 import { HQ_MR_HOST } from '../../shared/hq-mr-watch'
+import { HQ_REACTION_REPLY_MARK } from '../../shared/hq-waiting-replies'
 import type { PulseBellInput } from '../../shared/pulse-bell'
 import type { PulseWaiting } from '../../shared/pulse-types'
 import { createHqReplyRouting } from '../hq-routing/hq-routing-replies'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
-import { hqExternalIntake, type HqExternalCardDeps } from './hq-external-card'
+import { hqExternalAskCard, hqExternalIntake, type HqExternalCardDeps } from './hq-external-card'
 import { hqPassMarkedAnswers } from './hq-intake-answers'
 import { forwardOrKeepHqMrNote } from './hq-mr-note-by-hand'
 import { deliverToClosedAsker, forwardHqWaitingReply } from './hq-reply-forward'
@@ -233,6 +234,28 @@ describe('a person’s answer in the router modes', () => {
   })
 })
 
+it('a 👾 made after the answer reached its chat is routed in Manual too', async () => {
+  const waiting = answered()
+  expect(await passHqWaitingReply(passDeps(), waiting.id, TS)).toMatchObject({ ok: true })
+  press('manual', SAID - 1)
+  const delivered = stored(waiting.id)
+  const markedAfter = (delivered.replyDeliveredAt ?? 0) + 1
+  expect(await passHqMarkedAnswer(passDeps(), delivered, waiting.id, TS, markedAfter)).toBe(
+    'delivered'
+  )
+  expect(sent).toEqual(['chat-1'])
+})
+
+it('a reaction is as old as when it was seen, not as the question it is on', () => {
+  const reaction = { ...answered(HQ_REACTION_REPLY_MARK), repliedAt: SAID + 2 }
+  press('manual', SAID - 1)
+  press('auto', SAID + 1)
+  expect(hqAnswerByHand(reaction)).toBe(false)
+  expect(hqAnswerByHand({ ...reaction, reply: 'Sun–Thu' })).toBe(true)
+  press('manual', SAID + 3)
+  expect(hqAnswerByHand(reaction)).toBe(true)
+})
+
 it('a 👾 on an answer to a question no chat asked is still routed', async () => {
   press('manual', SAID - 1)
   const waiting = db.addWaiting({
@@ -263,7 +286,7 @@ describe('an MR comment in the router modes', () => {
     label: '!12 Orders',
     at: SAID
   }
-  const run = (during: () => void = () => undefined) => {
+  const run = (during: () => void = () => undefined, text = note.text) => {
     const added: PulseBellInput[] = []
     const cards: HqExternalCardDeps = {
       cards: () =>
@@ -295,8 +318,8 @@ describe('an MR comment in the router modes', () => {
         },
         { cards: () => cards, owner: () => 'me', log: () => undefined },
         'chat-1',
-        note,
-        source
+        { ...note, text },
+        { ...source, text }
       )
     return { added, go }
   }
@@ -314,6 +337,16 @@ describe('an MR comment in the router modes', () => {
       byHand: true,
       route: { target: 'chat-1', auto: false, askFirst: true }
     })
+  })
+
+  it('a hub journal step raises no card in Manual, so none is there to close', async () => {
+    press('manual', SAID - 1)
+    const step =
+      '**Отозвано: main moved ahead** — @ann\n\n<sub>Журнал MCP к hub: запись о шаге, не обсуждение.</sub>'
+    const { added, go } = run(undefined, step)
+    expect(await go()).toBe('card')
+    expect(added).toEqual([])
+    expect(sent).toEqual([])
   })
 
   it('a card made while the mode was unreadable is not sent once it reads as Auto', async () => {
@@ -342,6 +375,25 @@ describe('an MR comment in the router modes', () => {
     press('auto', SAID + 1)
     expect(hqExternalIntake(source)?.byHand).toBe(true)
     expect(hqExternalIntake({ ...source, at: SAID + 2 })?.byHand).toBeUndefined()
+  })
+
+  it('a card whose work check outlived the press of Manual stays by hand', async () => {
+    const added: PulseBellInput[] = []
+    const cards: HqExternalCardDeps = {
+      cards: () => [],
+      add: (item) => void added.push(item),
+      rewrite: () => undefined,
+      chatTitle: () => null,
+      ask: async () => {
+        press('manual', SAID + 1)
+        return '{"work": 1}'
+      },
+      noteCheck: () => 0,
+      now: () => SAID + 1_000
+    }
+    await hqExternalAskCard(cards, source, null, new Set())
+    expect(added).toHaveLength(1)
+    expect(readHqIntake(added[0]?.refId ?? null)?.byHand).toBe(true)
   })
 
   it('goes to the chat in Auto', async () => {
