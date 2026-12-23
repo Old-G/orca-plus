@@ -44,7 +44,7 @@ describe('the sweep logs why a chat stays open (T17a)', () => {
       launch: () => null,
       hasReport: () => true,
       lastSaid: said,
-      planLeads: [],
+      planLeads: [{ file: 'p.md', current: ['lead'], was: [], text: '', openRows: true }],
       now: T0
     }
     const reasons = new Map<string, string>()
@@ -57,7 +57,7 @@ describe('the sweep logs why a chat stays open (T17a)', () => {
     expect(closed.map((action) => action.sessionId)).toEqual(['free', 'read'])
     expect([...reasons.keys()].sort()).toEqual(['lead', 'seen'])
     expect(reasons.get('seen')).toMatch(/^inSight/)
-    expect(reasons.get('lead')).toBe('lead')
+    expect(reasons.get('lead')).toBe('plan has open rows: p.md')
 
     const lines: string[] = []
     const log = hqSweepHeldLog(

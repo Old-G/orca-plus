@@ -15,6 +15,7 @@ export type HqPlanRow = {
 // Why \p{L}: JS \W without the u flag counts Cyrillic as non-word, so «ждёт: DONE T1» read as done.
 const DONE =
   /^[^\p{L}\p{N}]*(?:(?:DONE|CANCEL(?:L?ED)?|\u0441\u043b\u0438\u0442\u043e|\u0432\u043b\u0438\u0442\u043e?|\u0437\u0430\u043a\u0440\u044b\u0442\u043e?|\u043e\u0442\u043c\u0435\u043d[\u0435\u0451]\u043d\u043e?|\u043e\u0442\u043c\u0435\u043d[\u0435\u0451]\u043d)(?![\p{L}\p{N}])|\u2705)/iu
+const STATUS_HEAD = /status|\u0441\u0442\u0430\u0442\u0443\u0441/i
 const ROW_ID = /^[A-Z][A-Za-z0-9]{0,23}$/
 
 /** A status cell that says the row is finished (DONE, ✅, влит, отменён…). */
@@ -27,6 +28,40 @@ function cells(line: string): string[] {
   return parts.length >= 2 ? parts.slice(1, -1).map((cell) => cell.trim()) : []
 }
 
+const SEPARATOR = /^[\s:-]*$/
+const HASH_HEAD = /^\W*(?:#|id|\u2116)\W*$/i
+
+/** Custom build (T15 23.12): a row of the plan still waits for work. Why not hqPlanRows: it leaves out ids like
+ *  «1», «retro» or «T1 (AC-1)», later tables and rows after a blank line, and a Lead that closes on this must
+ *  miss none. Rows with no status column anywhere count as open: nobody can read them as finished. */
+export function hqPlanHasOpenRow(text: string): boolean {
+  const lines = text
+    .split('\n')
+    .map((line) => (line.trimStart().startsWith('|') ? cells(line) : null))
+  const isSeparator = (row: string[] | null | undefined): boolean =>
+    !!row && row.length > 0 && row.every((cell) => SEPARATOR.test(cell))
+  // The table the rows belong to: its status column, -1 without one, null for a table that is not the plan's.
+  let status: number | null = -1
+  let withStatus = false
+  let unread = false
+  for (const [i, row] of lines.entries()) {
+    if (!row || row.length === 0 || isSeparator(row)) {
+      continue
+    }
+    if (HASH_HEAD.test(row[0])) {
+      status = row.findIndex((cell) => STATUS_HEAD.test(cell))
+      withStatus ||= status !== -1
+    } else if (isSeparator(lines[i + 1])) {
+      status = null
+    } else if (status === -1) {
+      unread = true
+    } else if (status !== null && !hqPlanRowDone(row[status] ?? '')) {
+      return true
+    }
+  }
+  return unread && !withStatus
+}
+
 /** The rows of the plan's table — the first table whose header starts with `#` and has a status column. */
 export function hqPlanRows(text: string): HqPlanRow[] {
   const lines = text.split('\n')
@@ -35,9 +70,7 @@ export function hqPlanRows(text: string): HqPlanRow[] {
       continue
     }
     const head = cells(lines[i])
-    const status = head.findIndex((cell) =>
-      /status|\u0441\u0442\u0430\u0442\u0443\u0441/i.test(cell)
-    )
+    const status = head.findIndex((cell) => STATUS_HEAD.test(cell))
     if (head[0] !== '#' || status === -1) {
       continue
     }

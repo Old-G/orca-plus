@@ -224,6 +224,8 @@ export function createHqSend(
     const ownerTyping = scope.kind === 'overview' && !scope.sessionId
     const hold =
       batch !== null &&
+      // Why (T15): a held batch needs an open tab; sent now, it reopens a closed Lead.
+      deps.openTabs?.()?.has(target.sessionId) !== false &&
       !ownerTyping &&
       scope.sessionId !== target.sessionId &&
       !hqLeadUrgent(message.text)

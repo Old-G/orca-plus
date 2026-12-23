@@ -100,6 +100,8 @@ export type HqSessionsDeps = {
   ) => Promise<boolean>
   /** Custom build (hq-close-keeps-messages, T2c): why the chat stays open for its queue; null when nothing waits. */
   queueHold?: (sessionId: string) => Promise<string | null>
+  /** Custom build (T15): reports held for this Lead; null, or absent, when not read — then it stays open. */
+  reportsHeld?: (session: HqLiveSession) => boolean | null
   /** Custom build (hq-dispatcher-cleanup, A5): the sweep's own closes; absent, it closes nothing. */
   cleanupMode?: () => HqDispatcherCleanupMode
   /** The live chats on a plan row (row holders followed through their handoffs); null when unknown. */
