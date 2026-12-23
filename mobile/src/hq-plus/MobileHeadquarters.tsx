@@ -20,6 +20,7 @@ import type { HqFeedResult } from '../../../src/shared/hq-plus-screen'
 import { hqPlusPhoneChatSession } from './hq-plus-phone-feed'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
 import { MobileBoardInbox, useBoardInbox } from './MobileBoardInbox'
+import { HeadquartersCards, useHeadquartersCards } from './MobileHeadquartersCards'
 import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
 import { BoardOutbox, MobileWorkReview } from './MobileBoardReview'
 import { MobileBoard } from './MobileBoard'
@@ -94,7 +95,7 @@ export function MobileHeadquarters({
   const locale = useMobileUiLocale()
   const palette = useOverviewPalette()
   const [inbox, setInbox] = useState(false)
-  const incoming = useBoardInbox(feed, search)
+  const incoming = useBoardInbox(feed, board ? search : null)
   const [selection, setSelection] = useState<HeadquartersSelection | null>(
     initialWorkId ? { workId: initialWorkId, lead: null } : null
   )
@@ -158,6 +159,23 @@ export function MobileHeadquarters({
       open(card)
     }
   }, [cards, open])
+  const toOverview = useCallback(() => {
+    linked.current = null
+    setSelection(null)
+    if (initialWorkId) {
+      onLeaveLink?.()
+    }
+  }, [initialWorkId, onLeaveLink])
+  const asks = useHeadquartersCards({
+    ctx: board ? undefined : inboxContext,
+    rows: incoming,
+    works: cards,
+    workId,
+    gone: !!workId && !selected && snapshot?.room === room,
+    focusCard,
+    onWork: open,
+    onOverview: toOverview
+  })
   if (board && !workId) {
     return (
       <View style={styles.feed}>
@@ -218,18 +236,14 @@ export function MobileHeadquarters({
       </View>
     )
   }
-  const leave = () => {
-    linked.current = null
-    setSelection(null)
-    if (initialWorkId) {
-      onLeaveLink?.()
-    }
-  }
   // The work's live parts, shared by the Board and the overview details.
   const body = board ? styles.body : [styles.body, { color: palette.fg }]
   const hint = board ? hqpStyles.hint : [hqpStyles.hint, { color: palette.mute }]
   const rest = selected ? (
     <>
+      {!board && inboxContext ? (
+        <HeadquartersCards rows={asks.page} focus={focusCard} ctx={inboxContext} />
+      ) : null}
       {selected.stopped ? (
         <>
           <Text style={hint}>
@@ -287,7 +301,9 @@ export function MobileHeadquarters({
           {s.last ? new Date(s.last).toLocaleString() : t('headquarters.noEvents', 'No events yet')}
         </Text>
       ))}
-      {inboxContext && <MobileBoardInbox rows={incoming} ctx={inboxContext} work={selected} />}
+      {board && inboxContext ? (
+        <MobileBoardInbox rows={incoming} ctx={inboxContext} work={selected} />
+      ) : null}
       {selected.decisions
         .filter((d) => !inboxContext || !incoming.some((i) => i.id === d.id))
         .map((d) => (
@@ -337,7 +353,11 @@ export function MobileHeadquarters({
           importantForAccessibility={workId ? 'no-hide-descendants' : 'auto'}
         >
           <MobileHeadquartersOverview
-            cards={cards}
+            cards={asks.works}
+            loose={asks.loose}
+            focus={focusCard}
+            focused={asks.focused}
+            inboxContext={inboxContext}
             search={search}
             now={now}
             recentWorkId={recent}
@@ -353,7 +373,7 @@ export function MobileHeadquarters({
           />
         </View>
         {workId ? (
-          <MobileHeadquartersDetail card={selected} onBack={leave}>
+          <MobileHeadquartersDetail card={asks.settled(selected)} onBack={toOverview}>
             {rest}
           </MobileHeadquartersDetail>
         ) : null}
@@ -362,7 +382,7 @@ export function MobileHeadquarters({
   }
   return (
     <ScrollView contentContainerStyle={styles.detail}>
-      <Pressable accessibilityRole="button" style={styles.action} onPress={leave}>
+      <Pressable accessibilityRole="button" style={styles.action} onPress={toOverview}>
         <Text style={hqpStyles.link}>‹ Back to Board</Text>
       </Pressable>
       {selected ? (
