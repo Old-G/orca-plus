@@ -75,10 +75,10 @@ describe('board rows name their project (T5g)', () => {
     expect(container.querySelector('.hqw-proj')).toBeNull()
   })
 
-  it('the label stays inside the name cell: the board grid columns are unchanged', () => {
+  it('the label stays inside the name cell: the board grid gets no project column', () => {
     const css = readFileSync(join(__dirname, 'hq-plus-board.css'), 'utf8')
     expect(css).toContain(
-      'grid-template-columns: minmax(0, 2fr) minmax(0, 72px) minmax(0, 1.6fr) minmax(0, 46px) 34px;'
+      'grid-template-columns: minmax(0, 2fr) minmax(0, 72px) 0 minmax(0, 46px) 34px;'
     )
     expect(css).toMatch(/\.hqw-board \.hqw-proj\s*\{[^}]*text-overflow: ellipsis/)
   })
