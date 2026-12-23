@@ -16,6 +16,7 @@ import {
   hqDmUncertain
 } from './hq-dm-burst-topic'
 import { HQ_INTAKE_TEXT_MAX, hqIntakeKey } from './hq-slack-intake'
+import { hqUnheardVoice } from './hq-voice-message'
 import {
   hqDmParts,
   hqDmThreadKey,
@@ -126,7 +127,7 @@ function sameThought(
   )
 }
 
-export type HqDmDropped = 'noise' | 'owner_after' | 'owner_talk'
+export type HqDmDropped = 'voice' | 'noise' | 'owner_after' | 'owner_talk'
 
 /** A mark stands alone. Sent members never reappear as independent requests. */
 export function hqFoldDmBursts<T extends HqDmBurstDraft>(
@@ -166,6 +167,10 @@ export function hqFoldDmBursts<T extends HqDmBurstDraft>(
       replies.set(draft.channel, seen)
     }
     if (closed.members.has(key) && !keep.has(key)) {
+      continue
+    }
+    if (!hqIsDirectDm(draft) && !keep.has(key) && hqUnheardVoice(draft)) {
+      dropped.push({ burst: [draft], reason: 'voice' })
       continue
     }
     if (!hqIsDirectDm(draft) || keep.has(key) || closed.heads.has(key)) {
@@ -216,7 +221,9 @@ export function hqFoldDmBursts<T extends HqDmBurstDraft>(
     }
     for (const burst of bursts) {
       const talk = talks.get(channel)
-      const onlyNoise = burst.every(
+      // Why: nobody can read an unheard voice message, so the words beside it decide alone.
+      const read = burst.filter((draft) => !hqUnheardVoice(draft))
+      const onlyNoise = read.every(
         (draft) =>
           !draft.files.length &&
           !draft.links.length &&
@@ -227,7 +234,11 @@ export function hqFoldDmBursts<T extends HqDmBurstDraft>(
         dropped.push({ burst, reason: 'owner_after' })
         continue
       }
-      if (onlyNoise && !shown && !hqDmStillOpen(burst, talk, asked)) {
+      if (!read.length) {
+        dropped.push({ burst, reason: 'voice' })
+        continue
+      }
+      if (onlyNoise && !shown && !hqDmStillOpen(read, talk, asked)) {
         dropped.push({ burst, reason: 'noise' })
         continue
       }
