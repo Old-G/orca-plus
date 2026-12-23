@@ -1,8 +1,6 @@
 // Router v3 T4: the no-chat step wired to Orca+ — a background chat in the project's workspace (HQ's own
 // for the dispatcher), Claude's free limit from the rate-limit reading, sends in router_sends.
-import { projectLeadPrompt, withProjectLead } from './hq-project-lead'
 import { heldLeadLine, projectOfCard, type HeldLead } from './hq-project-lead-held'
-import { canReceiveProjectIntake, projectChats } from './hq-project-launch'
 import { hqRouterAdmission } from './hq-router-guard'
 import { claudeActiveFreePercent } from '../../shared/claude-limit-guard'
 import { HQ_ROUTER_NO_CHAT_MIN_FREE } from '../../shared/hq-router-fallback'
@@ -14,11 +12,7 @@ import { intakeTurn } from './hq-intake-turn'
 import { launchHqBackgroundChat, limitHqChatToAuto } from './hq-background-chat'
 import { HQ_INTAKE_WINDOW_MS } from './hq-slack-intake'
 import { redactSecretLike } from '../../shared/crash-reporting/crash-report-redaction'
-import {
-  hqIntakePrompt,
-  hqIntakeHasNoSlackMessage,
-  type HqIntake
-} from '../../shared/hq-slack-intake'
+import { hqIntakeHasNoSlackMessage, type HqIntake } from '../../shared/hq-slack-intake'
 import type { Store } from '../persistence/loading-store/store'
 import type { RateLimitService } from '../rate-limits/service/rate-limit-service'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
@@ -28,18 +22,11 @@ import {
 } from '../claude-limit-guard/claude-background-gate'
 import { newMarkChatDeps } from './hq-new-mark-chat-deps'
 import type { HqRouterNoChatDeps } from './hq-router-fallback'
-import { projectLeadStop } from './hq-project-lead-stop'
+import { placeWithProjectLead } from './hq-router-project-lead'
 import { hqRouterUntouched } from './hq-router-untouched'
 import { hqRouterInDelivery } from './hq-router-in-delivery'
 import { hqRouterHqAppend } from './hq-router-hq-append'
-import {
-  HqRouterStopError,
-  hqRouterRefusal,
-  hqRouterUnsettled,
-  type HqRouterPending,
-  type HqRouterRefused,
-  type HqRouterStarted
-} from './hq-router-start-result'
+import { HqRouterStopError, hqRouterRefusal, hqRouterUnsettled } from './hq-router-start-result'
 import type { HqRouterStop } from '../../shared/hq-router-stop'
 
 export function hqRouterNoChatDeps(
@@ -190,84 +177,21 @@ export function hqRouterNoChatDeps(
         if (store.getRepo(project.repoId)?.path === path) {
           return { refused: 'hq-repo' }
         }
-        const place = async (
-          heir?: string
-        ): Promise<HqRouterStarted | HqRouterPending | HqRouterRefused | { held: HeldLead }> => {
-          const leads = await projectChats(runtime, store, {
-            repoId: project.repoId,
-            project: project.name,
-            room: admission.room
-          })
-          const forward = hqIntakePrompt(
-            { ...card, route: undefined },
-            { projectName: project.name, note: '', triage: true }
-          )
-          const instruction = projectLeadPrompt(project.name, admission.room, forward)
-          if (redactSecretLike(instruction) !== instruction) {
-            return { refused: 'secret' as const }
-          }
-          let lead = leads.find()
-          if (heir && lead?.sessionId !== heir) {
-            return { refused: 'changed' as const }
-          }
-          if (lead && !canReceiveProjectIntake(lead.sessionId)) {
-            const stop = projectLeadStop(lead.sessionId)
-            if (review && stop === 'lead-permission') {
-              return { held: { project: project.name, chat: lead.sessionId } }
-            }
-            return { refused: stop }
-          }
-          const launched = !lead
-          const chosen = lead?.sessionId
-          const validate = () =>
+        const placed = await placeWithProjectLead({
+          runtime,
+          store,
+          card,
+          admission,
+          project,
+          review,
+          bind,
+          requireCurrent: () =>
             requireCurrent(
               () =>
                 resolve()?.repoId === project.repoId &&
-                chats.workspaceFor(project.repoId)?.worktreeId === worktreeId &&
-                (!lead || canReceiveProjectIntake(lead.sessionId)) &&
-                leads.find()?.sessionId === lead?.sessionId
+                chats.workspaceFor(project.repoId)?.worktreeId === worktreeId
             )
-          // Why (22.12): the lead changed before anything was sent, so its recorded successor takes it, once.
-          const successor = (stop: unknown) => {
-            const next = !heir && chosen ? runtime.pulseRouter().liveChat(chosen) : chosen
-            return stop instanceof HqRouterStopError && stop.stop === 'changed' && next !== chosen
-              ? next
-              : undefined
-          }
-          let result: Awaited<ReturnType<typeof intakeTurn>>
-          try {
-            result = await intakeTurn(runtime, {
-              card,
-              scope: admission.scope,
-              prompt: instruction,
-              settleReceipt: true,
-              validate,
-              discardUnused: leads.discard,
-              target:
-                lead?.sessionId ??
-                (async () => {
-                  lead = await leads.launch()
-                  return lead
-                })
-            })
-          } catch (error) {
-            const next = successor(error)
-            if (next) {
-              return place(next)
-            }
-            throw error
-          }
-          if (result.state !== 'accepted') {
-            const next = result.state === 'refused' ? successor(result.stopped) : undefined
-            if (next) {
-              return place(next)
-            }
-            return hqRouterUnsettled(result, launched, project)
-          }
-          bind(result.sessionId)
-          return { sessionId: result.sessionId, title: `Lead · ${project.name}`, project }
-        }
-        const placed = await withProjectLead(project.repoId, () => place()).catch(hqRouterRefusal)
+        })
         if (!('held' in placed)) {
           return placed
         }
