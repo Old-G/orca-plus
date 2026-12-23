@@ -23,7 +23,8 @@ import {
 } from './hq-gitlab-mr-notes'
 import { logHqRouterReader, withHqRouterReaderError } from './hq-router-reader-log'
 import { hqExternalAskCard, hqExternalSentCard, type HqExternalSource } from './hq-external-card'
-import { HQ_ASK_OUTCOME, hqExternalCards, hqTaskChatRoute } from './hq-external-card-deps'
+import { HQ_ASK_OUTCOME, hqExternalCards } from './hq-external-card-deps'
+import { hqTaskChatRoute } from './hq-task-chat-route'
 import { forwardHqMrNote, hqMrNoteDedupeKey } from './hq-reply-forward'
 import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { hqFeedMechanical } from '../../shared/hq-feed-mode'
@@ -41,6 +42,7 @@ function mrNoteSource(
   return {
     link: `${mr.url}#note_${note.id}`,
     author: signal.author ?? note.authorName ?? note.authorUsername ?? 'Someone',
+    authorId: note.authorUsername,
     text: signal.text,
     label: `!${String(mr.iid)} ${mr.title}`.trim(),
     at: note.createdAt

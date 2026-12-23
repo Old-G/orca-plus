@@ -90,22 +90,19 @@ describe('hq-ai-marks card: a message a chat took by itself shows in the router'
     expect(w.readDraft).not.toHaveBeenCalled()
   })
 
-  it('reply → a card, its words read from Slack', async () => {
+  it('our reply in a thread raises no router card', async () => {
     const w = wired()
     w.service.take([{ channel: 'C1', ts: '111.1' }], 's2', 'reply')
     await w.settle()
-    expect(w.readDraft).toHaveBeenCalledTimes(1)
-    const card = readHqIntake(w.added[0].refId ?? null)
-    expect(card?.sent?.chat).toBe('s2')
-    expect(card?.sent?.title).toBeNull()
-    expect(card?.aiVia).toBe('reply')
+    expect(w.readDraft).not.toHaveBeenCalled()
+    expect(w.added).toHaveLength(0)
   })
 
   it('the same message taken again → no second card', async () => {
     const w = wired()
-    w.service.take([{ channel: 'C1', ts: '111.1' }], 's1', 'reply')
-    w.service.take([{ channel: 'C1', ts: '111.1' }], 's1', 'reply')
     w.service.take([{ channel: 'C1', ts: '111.1' }], 's1', 'answer', draft)
+    w.service.take([{ channel: 'C1', ts: '111.1' }], 's1', 'answer', draft)
+    w.service.take([{ channel: 'C1', ts: '111.1' }], 's1', 'reply')
     await w.settle()
     expect(w.added).toHaveLength(1)
   })
@@ -219,7 +216,7 @@ describe('hq-ai-marks card: a message a chat took by itself shows in the router'
       await hqAiTakenCard(b.deps, {
         messages: [{ channel: 'C1', ts: '111.1' }],
         chat: 's1',
-        via: 'reply'
+        via: 'answer'
       })
     ).toBe('unread')
     expect(b.added).toHaveLength(0)

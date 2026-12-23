@@ -59,6 +59,8 @@ export type HqAiMarksDeps = {
     draft?: HqIntakeDraft
     threadTs?: string | null
   }) => void
+  /** Router T1b: the chat finished and the ✅ stands — the card still up for the message closes. */
+  closeCards?: (mark: HqAiMarkRow, thanked: (channel: string, ts: string) => boolean) => void
   /** Owner 10.12: of the messages a chat took by itself (answer, reply), the one that gives it work —
    *  only that one gets the 🤖, the record and the card; null — none does, or the check failed. */
   worth?: (input: {
@@ -196,6 +198,10 @@ export function createHqAiMarks(deps: HqAiMarksDeps): HqAiMarks {
       .catch((error: unknown) => warn(`[hq-ai-marks] not checked: ${errorText(error)}`))
     return news
   }
+  // Why in memory: a row is also «done» when its message gave no work, so doneAt alone proves no ✅. After a
+  // restart a card of several messages stays for the owner.
+  const thankedKeys = new Set<string>()
+  const keyOf = (channel: string, ts: string): string => `${channel}:${ts}`
   return {
     take: (messages, chat, via, draft, question) => {
       if (!chat || chat === 'new') {
@@ -226,6 +232,14 @@ export function createHqAiMarks(deps: HqAiMarksDeps): HqAiMarks {
         if (FINAL.has(result)) {
           deps.store().aiFinished({ ...mark, at: deps.now() })
           thanked += result === 'done' ? 1 : 0
+          if (result === 'done' || result === 'already') {
+            thankedKeys.add(keyOf(mark.channel, mark.ts))
+            try {
+              deps.closeCards?.(mark, (channel, ts) => thankedKeys.has(keyOf(channel, ts)))
+            } catch (error) {
+              warn(`[hq-ai-marks] card not closed: ${errorText(error)}`)
+            }
+          }
         }
       }
       return thanked

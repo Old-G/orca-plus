@@ -6,7 +6,14 @@ import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { slackOwnerAck, slackOwnerReaction } from '../slack/slack-owner-actions'
 import { createSlackReaderCache, type SlackReaderCache } from '../slack/slack-reader-api'
 import { HQ_INTAKE_KIND } from '../../shared/hq-slack-intake'
-import { hqAiTakenCard, hqAnswerCardDraft, type HqAiCardDeps } from './hq-ai-marks-card'
+import {
+  hqAiTakenCard,
+  hqAnswerCardDraft,
+  hqCloseFinishedCards,
+  type HqAiCardDeps
+} from './hq-ai-marks-card'
+import { hqOwnMessageFor } from './hq-own-message-deps'
+import { HQ_INTAKE_SETTLED_ACTION } from './hq-slack-intake'
 import { readHqSlackMessageDraft } from './hq-slack-message-draft'
 import { hqAiPickWorth, type HqAiWorthDeps } from './hq-ai-marks-worth'
 import { generateHqText } from './hq-task-questions'
@@ -27,7 +34,11 @@ const DONE_CHECK_MS = 60_000
 const DONE_SINCE_MS = 24 * 60 * 60_000
 
 /** Owner 10.12: the Router card of a message a chat took by itself — only while the router is on. */
-export function hqAiCardDeps(runtime: OrcaRuntimeService, cache: SlackReaderCache): HqAiCardDeps {
+export function hqAiCardDeps(
+  store: Store,
+  runtime: OrcaRuntimeService,
+  cache: SlackReaderCache
+): HqAiCardDeps {
   return {
     openCards: () => runtime.pulseListInbox(false, { kind: HQ_INTAKE_KIND }),
     add: (item) => void runtime.pulseAddInboxItem({ ...item, kind: HQ_INTAKE_KIND }),
@@ -39,6 +50,7 @@ export function hqAiCardDeps(runtime: OrcaRuntimeService, cache: SlackReaderCach
       }),
     chatTitle: (chat) => runtime.pulseRouter().chatName(chat),
     readDraft: (message, threadTs) => readHqSlackMessageDraft(cache, { ...message, threadTs }),
+    own: hqOwnMessageFor(store, runtime),
     now: Date.now,
     warn: (message) => console.warn(message)
   }
@@ -50,9 +62,14 @@ export function hqAiWorthDeps(
   runtime: OrcaRuntimeService,
   cache: SlackReaderCache
 ): HqAiWorthDeps {
+  const own = hqOwnMessageFor(store, runtime)
   return {
-    readText: async (message, threadTs) =>
-      (await readHqSlackMessageDraft(cache, { ...message, threadTs }))?.text ?? null,
+    readText: async (message, threadTs) => {
+      const draft = await readHqSlackMessageDraft(cache, { ...message, threadTs })
+      const said = { channel: message.channel, ts: [message.ts] }
+      // Router T1b: our own words give the chat no work — no 🤖.
+      return draft && !(await own({ ...said, authorId: draft.authorSlackId })) ? draft.text : null
+    },
     ask: async (prompt) => {
       const hqPath = store.getSettings().hqPath
       if (!hqPath) {
@@ -78,7 +95,7 @@ export function hqAiMarksFor(
   runtime: OrcaRuntimeService,
   cache: SlackReaderCache = createSlackReaderCache()
 ): HqAiMarks {
-  const cardDeps = hqAiCardDeps(runtime, cache)
+  const cardDeps = hqAiCardDeps(store, runtime, cache)
   const worthDeps = hqAiWorthDeps(store, runtime, cache)
   return createHqAiMarks({
     store: () => runtime.pulseRouter(),
@@ -91,6 +108,17 @@ export function hqAiMarksFor(
     },
     now: Date.now,
     worth: (input) => hqAiPickWorth(worthDeps, input),
+    closeCards: (mark, thanked) =>
+      hqCloseFinishedCards(
+        {
+          openCards: cardDeps.openCards,
+          close: (id) => void runtime.pulseMarkInboxDone(id, HQ_INTAKE_SETTLED_ACTION),
+          done: (channel, ts) =>
+            thanked(channel, ts) && !!runtime.pulseRouter().aiMarkOf(channel, ts)?.doneAt,
+          marked: (channel, ts) => runtime.pulseRouter().aiOwnerMarked(channel, ts)
+        },
+        mark
+      ),
     card: (input) => {
       if (store.getSettings().hqRouter === 'off') {
         return
@@ -119,7 +147,7 @@ export function startHqAiMarks(
   const marks = hqAiMarksFor(store, runtime, cache)
   installHqAiMarks(marks)
   const uninstallExternal = installHqExternalCards(store, runtime)
-  slackCards = { store, deps: hqAiCardDeps(runtime, cache ?? createSlackReaderCache()) }
+  slackCards = { store, deps: hqAiCardDeps(store, runtime, cache ?? createSlackReaderCache()) }
   let running = false
   const tick = (): void => {
     if (running) {
