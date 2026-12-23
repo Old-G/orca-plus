@@ -116,6 +116,7 @@ export function useHqPlusPhoneData(
     if (closes === 0) {
       return
     }
+    reload()
     const timer = setTimeout(reload, HQP_CLOSE_SETTLE_MS)
     return () => clearTimeout(timer)
   }, [closes, reload])
