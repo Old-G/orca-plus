@@ -97,7 +97,8 @@ export async function tellLeadNoReport(
   label: string
 ): Promise<void> {
   try {
-    const leadId = deps.launchOf?.(sessionId)?.by
+    // Why not the launcher: after a Lead change or in a later chat of the task it is not the Lead.
+    const leadId = deps.reportLeadOf?.(sessionId)
     const lead = leadId ? deps.pulse.getSession(leadId) : null
     // A housekeeping notice must not bring a retired Lead back from History.
     if (!lead?.address || hqSessionClosed(lead)) {
