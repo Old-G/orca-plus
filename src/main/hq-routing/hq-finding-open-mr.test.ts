@@ -64,7 +64,8 @@ describe('createHqFindingOpenMrCheck', () => {
       onMr: false,
       why: null,
       commits: [landed.slice(0, 10)],
-      unlanded: []
+      unlanded: [],
+      main: 'origin/main'
     })
     expect(await check(repo, { body: '`b:1`', commits })).toMatchObject({ onMr: true })
     // In both, or naming no reviewed file: nobody may guess.
@@ -100,6 +101,46 @@ describe('createHqFindingOpenMrCheck', () => {
     expect(await checkWith(['feature'])(repo, { body: '`b:1`', commits })).toMatchObject({
       onMr: true
     })
+  })
+
+  it('code of an open MR that was not reviewed never decides alone', async () => {
+    commit('a', '1\n2\n3\n4\n5\n6\n7\n8\nnine\n')
+    git(repo, 'push', '-q', 'origin', 'feature')
+    git(repo, 'checkout', '-q', 'main')
+    const own = commit('c')
+    git(repo, 'merge', '-q', '--no-edit', 'feature')
+    const check = checkWith(['feature'])
+    const reviewed = [landed, own, git(repo, 'rev-parse', 'HEAD')]
+    expect(await check(repo, { body: '`c:1`', commits: reviewed })).toMatchObject({ onMr: false })
+    expect(await check(repo, { body: '`c:1`\n\nAlso: b:1. x', commits: reviewed })).toMatchObject({
+      onMr: null
+    })
+  })
+
+  it('another commit of the same author and second is not a rebased copy', async () => {
+    const date = '2026-01-02T03:04:05Z'
+    git(repo, 'checkout', '-q', 'feature')
+    writeFileSync(join(repo, 'd'), 'd')
+    git(repo, 'add', 'd')
+    git(repo, 'commit', '-qm', 'pushed', '--date', date)
+    git(repo, 'push', '-q', 'origin', 'feature')
+    git(repo, 'checkout', '-q', 'main')
+    writeFileSync(join(repo, 'e'), 'e')
+    git(repo, 'add', 'e')
+    git(repo, 'commit', '-qm', 'local', '--date', date)
+    const local = git(repo, 'rev-parse', 'HEAD')
+    expect(await checkWith(['feature'])(repo, { body: '`e:1`', commits: [local] })).toMatchObject({
+      onMr: false
+    })
+  })
+
+  it('one dropped answer from the provider is asked again', async () => {
+    const answers = [null, true]
+    const check = createHqFindingOpenMrCheck({
+      fetch: true,
+      openReview: async () => answers.shift() ?? null
+    })
+    expect(await check(repo, { body: '`b:1`', commits })).toMatchObject({ onMr: true })
   })
 
   it('no open review means a chat; an unread provider or remote means nobody knows', async () => {
