@@ -5,6 +5,8 @@
 #   scripts/orca-plus-ship.sh             back up → build → stage → quit Orca+ → swap app → launch → verify
 #   scripts/orca-plus-ship.sh --no-build  ship the existing dist/mac-*/Orca Plus.app
 #   scripts/orca-plus-ship.sh --accept-findings  ship although Codex found P0/P1 (the owner said so)
+#   scripts/orca-plus-ship.sh --review-later     ship first; the evening review reads these commits (owner 23.12).
+#                                                Not for code that sends to people, deletes data or migrates a database
 #   node scripts/verify-orca-plus-mac.mjs <full commit>  verify dist only, without shipping
 #   scripts/orca-plus-ship.sh --drop-shipped     ship although HEAD lacks commits of the installed build
 #
@@ -21,6 +23,7 @@ dry=0
 build=1
 detached=0
 accept_findings=0
+review_later=0
 drop_shipped=0
 for arg in "$@"; do
   case "$arg" in
@@ -28,6 +31,7 @@ for arg in "$@"; do
     --no-build) build=0 ;;
     --detached) detached=1 ;;
     --accept-findings) accept_findings=1 ;;
+    --review-later) review_later=1 ;;
     --drop-shipped) drop_shipped=1 ;;
     *) echo "orca-plus-ship: unknown option $arg" >&2; exit 2 ;;
   esac
@@ -280,6 +284,11 @@ drop_unused_backup() { [ -e "$backup/Orca Plus.app.old" ] || rm -rf "${backup:?}
 review_before_build() {
   local out rc=0 args=(ship --repo "$repo")
   [ "$accept_findings" = 1 ] && args+=(--accept-findings)
+  if [ "$review_later" = 1 ]; then
+    review_said="review skipped: --review-later; the evening review takes these commits"
+    step "$review_said"
+    return 0
+  fi
   if [ ! -f "$reviewer" ]; then
     review_said="review skipped: no reviewer at $reviewer"
     step "$review_said"
@@ -403,7 +412,7 @@ if [ "$dry" = 0 ] && [ "$detached" = 0 ]; then
 fi
 
 shipped_commits || true
-if [ "$dry" = 1 ]; then
+if [ "$dry" = 1 ] && [ "$review_later" = 0 ]; then
   echo "  would run: Codex review of the unreviewed commits ($reviewer ship)"
 else
   review_before_build || exit 1
