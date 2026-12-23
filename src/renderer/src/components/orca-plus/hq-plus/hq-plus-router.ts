@@ -15,6 +15,7 @@ import {
   type HqWaitingReplyRef
 } from '../../../../../shared/hq-waiting-reply-bell'
 import type { HqPlusLogItem } from '../../../../../shared/hq-plus-log'
+import type { HqPlusLayout } from './hq-plus-layout'
 
 export type HqPlusRouterCard = { item: PulseInboxItem; intake: HqIntake }
 /** A person's answer to a chat's question that the owner passes himself. */
@@ -68,11 +69,19 @@ export function hqPlusRouterCards(
     .filter(
       (entry) =>
         'reply' in entry ||
+        // Why: a 🆕 asks for a new chat besides the answer, and a conversation may hold newer messages.
+        entry.intake.newMark ||
+        entry.intake.conversationId ||
         ![entry.intake.ts, ...(entry.intake.more ?? [])].every((ts) =>
           answered.has(`${entry.intake.channel}|${ts}`)
         )
     )
     .sort((a, b) => b.item.createdAt - a.item.createdAt)
+}
+
+/** Whether this screen has the Router page and can read its cards; where not, the feed keeps them. */
+export function hqPlusHasRouterPage(layout: HqPlusLayout, webClient: boolean): boolean {
+  return !webClient && (layout === 'board' || layout === 'work' || layout === 'metro')
 }
 
 /** The feed beside the chats, without the cards that wait on the Router page. Why its rows and not the

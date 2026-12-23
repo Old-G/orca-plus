@@ -242,8 +242,9 @@ export function hqMarkSightings(): HqMarkSightings {
     },
     pushed: (key, at) => {
       if (at !== null) {
-        // Why: in Manual a 👾 put again on a settled answer asks for its card back.
-        if (at > (exact.get(key) ?? at) && hqRouterByHand()) {
+        // Why: in Manual a 👾 put again on a settled answer asks for its card back; the first push after a
+        // restart may be such a one, and its time against the answer's closing tells.
+        if (at > (exact.get(key) ?? 0) && hqRouterByHand()) {
           doubted.add(key)
         }
         exact.set(key, at)
