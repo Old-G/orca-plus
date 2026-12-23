@@ -108,7 +108,7 @@ export async function readSlackRequests({
   const pages = await Promise.allSettled(
     queries.map((query) => searchPages(token, query, since, state))
   )
-  const matches: { entry: unknown; floor: number }[] = []
+  const matches: { entry: unknown; floor: number; late?: true }[] = []
   for (const page of pages) {
     if (page.status === 'fulfilled') {
       const { rows, floor } = page.value
@@ -123,7 +123,7 @@ export async function readSlackRequests({
   }
   // Why without a floor: the words of a voice message can come after the search has moved on.
   const late = slackVoiceBook()?.late() ?? []
-  matches.push(...late.map((entry) => ({ entry, floor: 0 })))
+  matches.push(...late.map((entry) => ({ entry, floor: 0, late: true as const })))
   const seen = new Set<string>()
   const drafts: HqIntakeDraft[] = []
   // Only the intake uses this context to check whether a specific message was answered.
@@ -132,7 +132,7 @@ export async function readSlackRequests({
   if (state) {
     state.talk = talk
   }
-  for (const { entry, floor } of matches) {
+  for (const { entry, floor, late: old } of matches) {
     const match = asSlackRecord(entry)
     const channel = asString(asSlackRecord(match.channel).id)
     const ts = asString(match.ts)
@@ -208,10 +208,14 @@ export async function readSlackRequests({
       author: await name(user),
       authorSlackId: user,
       venue: slackVenue(channel),
-      text: voiceOnly ? ((!unheard && spoken) || '') : plainSlackText(raw).slice(0, HQ_INTAKE_TEXT_MAX),
+      text: voiceOnly
+        ? (!unheard && spoken) || ''
+        : plainSlackText(raw).slice(0, HQ_INTAKE_TEXT_MAX),
       links: slackTextLinks(raw),
       files,
       ...(note ? { voiceNote: note } : {}),
+      // Why his card only: his answer to it may be older than this search reads.
+      ...(old && direct ? { ownerSpoke: true as const } : {}),
       permalink,
       at,
       via: 'mention'
