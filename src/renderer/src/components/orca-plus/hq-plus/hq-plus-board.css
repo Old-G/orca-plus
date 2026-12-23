@@ -40,7 +40,7 @@
 /* the tree's table fits the middle zone: no project column; the project's name sits under the chat's (T5g) */
 /* T5b: every column may shrink and clips inside its own cell, so a narrow tree never pushes Age past the card */
 .hqw-board .hqw-tr {
-  grid-template-columns: minmax(0, 2fr) minmax(0, 72px) minmax(0, 1.6fr) minmax(0, 46px) 34px;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 72px) 0 minmax(0, 46px) 34px;
   min-width: 0;
   gap: 2px 8px;
   padding-inline: 8px;
@@ -557,23 +557,6 @@ button.hqw-identity:hover strong {
   border-start-start-radius: 0;
   border-end-start-radius: 0;
 }
-/* Owner 22.12: what stands under a chat's name is one small tight block. */
-.hqw-board .hqw-tr > .hqw-under {
-  grid-column: 1 / -1;
-  padding-top: 2px;
-  color: var(--hqp-mute);
-  font-size: 11.5px;
-  line-height: 16px;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.hqw-board .hqw-under > .hqw-ask {
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  color: var(--hqp-amber);
-}
 .hqw-team .hqw-tr[data-lead] .hqw-tt {
   font-weight: 600;
 }
@@ -582,7 +565,7 @@ button.hqw-identity:hover strong {
 }
 @container board-chats (min-width: 501px) {
   .hqw-board .hqw-tr[data-urgent] {
-    grid-template-columns: minmax(0, 2fr) auto minmax(0, 1.6fr) 46px 34px;
+    grid-template-columns: minmax(0, 2fr) auto 0 46px 34px;
   }
 }
 .hqw-board .hqw-tr[data-urgent] .hqw-last {
@@ -593,116 +576,6 @@ button.hqw-identity:hover strong {
   font-size: 11px;
 }
 
-/* Owner 22.12: two lines under a lead — its summary and the newest answer, or two lines of the summary —
-   as quiet as a worker's last report. */
-.hqw-board .hqw-under .hqw-summary,
-.hqw-board .hqw-under .hqw-newer {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 1;
-}
-.hqw-board .hqw-under .hqw-summary[data-alone] {
-  -webkit-line-clamp: 2;
-}
-/* Two such boxes trade places, one folding while the other unfolds: hq-plus-fold-swap.tsx. */
-.hqw-board .hqw-fold {
-  display: block;
-  height: 0;
-  overflow: hidden;
-  interpolate-size: allow-keywords;
-  opacity: 0;
-  transition:
-    height 0.18s ease-out,
-    opacity 0.18s ease-out;
-}
-.hqw-board .hqw-fold[data-open='true'] {
-  height: auto;
-  opacity: 1;
-}
-/* Only a press moves it: a row drawn already open stands still. */
-@starting-style {
-  .hqw-board .hqw-fold[data-open='true'][data-moving] {
-    height: 0;
-    opacity: 0;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .hqw-board .hqw-fold {
-    transition: none;
-  }
-}
-.hqw-board .hqw-fold > span {
-  display: block;
-}
-.hqw-board .hqw-under > .hqw-fold:not(:last-child) > span {
-  padding-bottom: 2px;
-}
-/* «Show all» stands in the «last report» column, which a row with a summary leaves empty. */
-.hqw-board .hqw-whole {
-  position: absolute;
-  top: 6px;
-  right: 104px;
-  min-height: 26px;
-  padding-inline: 6px;
-  border-radius: var(--radius-md);
-  color: var(--hqp-mute);
-  font-size: 12px;
-}
-.hqw-board .hqw-whole:hover {
-  color: var(--hqp-ice);
-  background: var(--hqp-soft-2);
-}
-.hqw-board .hqw-whole:focus-visible {
-  outline: 2px solid var(--hqp-ice);
-}
-.hqw-board .hqw-full {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-  padding: 8px 12px 10px;
-  border-bottom: 1px solid var(--hqp-soft-2);
-  background: color-mix(in srgb, var(--hqp-room, transparent) 7%, transparent);
-  box-shadow: inset 3px 0 0 var(--hqp-room, transparent);
-}
-.hqw-board .hqw-full-h {
-  color: var(--hqp-mute);
-  font-size: 11px;
-}
-.hqw-board .hqw-full .hqp-md {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  color: var(--hqp-fg);
-  font-size: inherit;
-}
-.hqw-board .hqw-full .hqp-md pre {
-  overflow: auto;
-}
-.hqw-board .hqw-full .hqp-md :is(p, ul, ol) {
-  margin: 0 0 8px;
-}
-.hqw-board .hqw-full .hqp-md :is(ul, ol) {
-  padding-left: 20px;
-}
-@container board-chats (max-width: 500px) {
-  .hqw-board .hqw-row[data-summary='true'] > .hqw-acts {
-    top: 32px;
-    bottom: auto;
-  }
-  .hqw-board .hqw-whole {
-    top: 36px;
-    right: auto;
-    left: 2px;
-    min-height: 22px;
-  }
-}
-/* the buttons stay on the row's first line, off the summary */
-@container board-chats (min-width: 501px) {
-  .hqw-board .hqw-row[data-summary='true'] > .hqw-acts {
-    top: 6px;
-    transform: none;
-  }
-}
 .hqw-board .hqw-wait-line {
   overflow: hidden;
   text-overflow: ellipsis;
