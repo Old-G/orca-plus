@@ -6,6 +6,7 @@ import { resolveProjectIdentity } from '../../../../shared/hq-project-key'
 import { readPulseBellSessionId } from '../../../../shared/pulse-bell'
 import { defineMethod } from '../core'
 import {
+  HqChatOpenedParams,
   HqFeedParams,
   HqStoppedSeenParams
 } from '../../../../shared/rpc-contract/hq-journal-params'
@@ -58,6 +59,18 @@ export const HQ_STOPPED_SEEN_METHOD = defineMethod({
   params: HqStoppedSeenParams,
   handler: async ({ sessionId }, { runtime }) => {
     runtime.pulseStoppedLineSeen(sessionId)
+    return { ok: true as const }
+  }
+})
+
+export const HQ_CHAT_OPENED_METHOD = defineMethod({
+  name: 'hq.chatOpened',
+
+  permission: 'workspace',
+  share: 'not-shared',
+  params: HqChatOpenedParams,
+  handler: async ({ sessionId, byOwner }, { runtime }) => {
+    runtime.pulseChatEvents().opened(sessionId, byOwner, Date.now())
     return { ok: true as const }
   }
 })

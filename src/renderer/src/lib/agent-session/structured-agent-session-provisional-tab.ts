@@ -30,6 +30,7 @@ import {
   openDeclinedTerminal,
   opensAtAction
 } from './launch/structured-agent-session-action-launch'
+import { noteChatOpened } from './launch/note-chat-opened'
 import { holdEmptyWorkspaceDefaultSurfaceForLaunch } from '../workspace/activation/initial-surface/empty-workspace-default-surface-claims'
 import type { OpenedAgentSessionTab } from './launch/pane/structured-agent-session-tab-open-through-layout-owner'
 import {
@@ -92,9 +93,22 @@ export type ProvisionalLaunchArgs = {
   declinedOpensCallerSurface?: true
   /** The caller already asked the host whether another terminal runs the resumed conversation. */
   resumeWritersChecked?: true
+  /** Custom build (T23): false — the router or a night run starts the chat, not the owner. */
+  byOwner?: false
 }
 
 export function beginStructuredAgentSessionProvisionalLaunch(
+  args: ProvisionalLaunchArgs
+): StructuredAgentSessionProvisionalLaunch | null {
+  const launch = openProvisionalLaunch(args)
+  // Why only with a prompt: in an empty chat the first message itself says who typed it.
+  if (launch && args.plan.prompt?.trim()) {
+    noteChatOpened(launch.settlement, args.byOwner !== false)
+  }
+  return launch
+}
+
+function openProvisionalLaunch(
   args: ProvisionalLaunchArgs
 ): StructuredAgentSessionProvisionalLaunch | null {
   const focusIntent = args.focusIntent

@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
     promptDeliveryResult: Promise.resolve({ delivered: true })
   })),
   setTabCustomLabel: vi.fn(),
+  setActiveWorktree: vi.fn(),
   openShown: vi.fn(() => true),
   openHqChat: vi.fn(),
   toast: { error: vi.fn(), success: vi.fn() },
@@ -33,7 +34,9 @@ vi.mock('@/store', () => ({
     getState: () => ({
       settings: {},
       unifiedTabsByWorktree: mocks.tabs,
-      setTabCustomLabel: mocks.setTabCustomLabel
+      setTabCustomLabel: mocks.setTabCustomLabel,
+      setActiveWorktree: mocks.setActiveWorktree,
+      getKnownWorktreeById: () => ({ id: 'wt-acme' })
     })
   }
 }))
@@ -68,7 +71,7 @@ vi.mock('./hq-chat-open', () => ({
   openHqChat: mocks.openHqChat
 }))
 
-import { startHqChatWithPrompt } from './hq-ask-chat'
+import { launchHqCommand, startHqChatWithPrompt } from './hq-ask-chat'
 import { sendHqRoutePromptTo } from '../pulse-bell/hq-route-send'
 import { hqChatKey } from './hq-chat-list'
 import { openHqHistoryEntry, tryOpenHqHistoryEntry } from './hq-history-open'
@@ -164,6 +167,23 @@ describe('HQ+: a chat the router or a reply starts', () => {
     await startHqChatWithPrompt('wt-acme', 'hi', 'Acme chat')
     expect(mocks.launch).toHaveBeenCalledWith(expect.not.objectContaining({ activate: false }))
     expect(mocks.openShown).toHaveBeenCalledWith('wt-acme', 'tab-ann')
+  })
+
+  it('a chat the owner starts from HQ is shown to him', async () => {
+    expect(launchHqCommand('wt-acme', 'hi')).toEqual({ ok: true })
+    await vi.waitFor(() => expect(mocks.openShown).toHaveBeenCalledWith('wt-acme', 'tab-ann'))
+    vi.clearAllMocks()
+    // A night run takes nothing on his screen.
+    expect(launchHqCommand('wt-acme', 'hi', { show: false })).toEqual({ ok: true })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(mocks.launch).toHaveBeenCalledWith(expect.objectContaining({ activate: false }))
+    expect(mocks.setActiveWorktree).not.toHaveBeenCalled()
+    expect(mocks.openShown).not.toHaveBeenCalled()
+  })
+
+  it('a refused launch is a failure (Codex 15.11)', () => {
+    mocks.launch.mockReturnValueOnce({ refused: { ok: false, reason: 'not-ready' } })
+    expect(launchHqCommand('wt-acme', 'go')).toMatchObject({ ok: false })
   })
 
   it('a chat the owner picks while his own new chat starts keeps his selection (Codex r2)', async () => {

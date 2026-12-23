@@ -7,6 +7,7 @@ import {
 } from '../../../../../shared/hq-reports'
 import { translate } from '@/i18n/i18n'
 import { launchAgentInNewTabWithOutcome } from '@/lib/agent-session/launch/new-tab/launch-agent-in-new-tab'
+import type { LaunchAgentInNewTabResult } from '@/lib/agent-session/launch/new-tab/launch-agent-in-new-tab-host-agents'
 import { captureNativeChatComposerFocusIntent } from '@/components/native-chat/composer/focus/native-chat-composer-focus-intent'
 import { createNonSecureContextUuid } from '../../../../../shared/identifiers/non-secure-context-uuid'
 import {
@@ -64,10 +65,10 @@ const SETTLEMENT_WAIT_MS = 5_000
  *  chat appearing in the same workspace meanwhile is never labelled or opened as this one. */
 async function launchedChat(
   worktreeId: string,
-  settlement: Promise<StructuredAgentLaunchSettlement> | undefined,
-  paneKey: string | null,
-  surfaceTabId: string | null
+  { structuredSettlement: settlement, surface }: NonNullable<LaunchAgentInNewTabResult>,
+  paneKey: string | null
 ): Promise<StructuredAgentSendTarget | null> {
+  const surfaceTabId = 'tabId' in surface ? surface.tabId : null
   const targets = (): StructuredAgentSendTarget[] => structuredTargets(worktreeId)
   if (!settlement) {
     return targets().find((target) => target.paneKey === paneKey) ?? null
@@ -149,12 +150,7 @@ export async function startHqChatWithPrompt(
     }
   }
   const paneKey = await waitForNewAgentPane(worktreeId, before)
-  const chat = await launchedChat(
-    worktreeId,
-    launched.structuredSettlement,
-    paneKey,
-    'tabId' in launched.surface ? launched.surface.tabId : null
-  )
+  const chat = await launchedChat(worktreeId, launched, paneKey)
   if (chat) {
     // Why: otherwise the chat is named after its first prompt, skill prefix included.
     useAppStore.getState().setTabCustomLabel(chat.tabId, name, { recordInteraction: false })
@@ -173,6 +169,54 @@ export async function startHqChatWithPrompt(
     delivered,
     sessionId: launchedSessionId(launched.structuredSettlement, chat)
   }
+}
+
+/** Opens the HQ workspace and starts Claude there with the prompt submitted once it is ready. Custom build
+ *  (T23 23.12): with HQ in front the chat opens in HQ — the workspace alone changed behind it. */
+export function launchHqCommand(
+  worktreeId: string,
+  prompt: string,
+  /** False — a night run: nothing on the owner's screen moves. */
+  { show = true }: { show?: boolean } = {}
+): HqActionResult {
+  const state = useAppStore.getState()
+  const executionHostId = getExecutionHostIdForWorktree(state, worktreeId)
+  if (!state.getKnownWorktreeById(worktreeId, executionHostId)) {
+    return {
+      ok: false,
+      message: translate('auto.hq.today.noHqWorkspace', 'The HQ workspace is not open in Orca.')
+    }
+  }
+  const before = agentPaneKeys(worktreeId)
+  if (show) {
+    state.setActiveWorktree(worktreeId, executionHostId)
+  }
+  const stillAsked = show ? hqNewChatAsk() : null
+  const launched = launchAgentInNewTabWithOutcome({
+    requestId: createNonSecureContextUuid(),
+    agent: 'claude',
+    worktreeId,
+    prompt: prompt.trim(),
+    promptDelivery: 'submit-after-ready',
+    launchSource: 'unknown',
+    ...(show ? {} : { activate: false as const })
+  })
+  if (!launched || 'refused' in launched) {
+    return {
+      ok: false,
+      message: translate('auto.hq.today.launchFailed', "Couldn't start Claude in HQ.")
+    }
+  }
+  if (stillAsked) {
+    void waitForNewAgentPane(worktreeId, before)
+      .then((paneKey) => launchedChat(worktreeId, launched, paneKey))
+      .then((chat) => {
+        if (chat && stillAsked()) {
+          openChatInShownHq(worktreeId, chat.tabId)
+        }
+      })
+  }
+  return { ok: true }
 }
 
 // Why: a launch that settles late must not replace the standing chat a newer question started.

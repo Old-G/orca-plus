@@ -37,6 +37,8 @@ export type LaunchWorkItemDirectArgs = {
     current: () => Promise<boolean>
     submit: (worktreeId: string, prompt: string) => Promise<boolean>
   }
+  /** Custom build (T23): false — a night run starts it, not the owner. */
+  byOwner?: false
   signal?: AbortSignal
   onCreateAccepted?: () => void
   onFailureNotified?: () => void

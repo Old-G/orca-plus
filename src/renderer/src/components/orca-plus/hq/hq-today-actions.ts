@@ -1,19 +1,16 @@
-// Custom build (hq): what the HQ «Today» tab's buttons do — nudge an agent, and start a Claude
-// session in the HQ folder's workspace for a command or a reminder.
+// Custom build (hq): what the HQ «Today» tab's buttons do — nudge an agent, and find the HQ
+// folder's workspace and its panes.
 import type { DashboardCard } from '../../../../../shared/agent-status/presentation/dashboard-snapshot'
 import type { Repo } from '../../../../../shared/repository/repo-types'
 import type { Worktree } from '../../../../../shared/worktree/types'
 import { translate } from '@/i18n/i18n'
 import { activeAgentNotesSendFailureMessage } from '@/lib/agent-session/messaging/terminal/active-agent-note-send-result'
 import { sendMessageToAgent } from '@/lib/agent-session/messaging/agent-message-send'
-import { launchAgentInNewTabWithOutcome } from '@/lib/agent-session/launch/new-tab/launch-agent-in-new-tab'
-import { createNonSecureContextUuid } from '../../../../../shared/identifiers/non-secure-context-uuid'
 import {
   deriveRunningAgentSendTargets,
   deriveStatuslessStructuredAgentSendTargets,
   runningAgentMessageTarget
 } from '@/lib/agent-session/messaging/running-agent-targets'
-import { getExecutionHostIdForWorktree } from '@/lib/workspace/ownership/worktree-runtime-owner'
 import { useAppStore } from '@/store'
 
 export type HqActionResult = { ok: true } | { ok: false; message: string }
@@ -76,33 +73,6 @@ export async function sendHqAgentMessage(
           explicitTarget: true,
           code: result.code
         })
-      }
-}
-
-/** Opens the HQ workspace and starts Claude there with the prompt submitted once it is ready. */
-export function launchHqCommand(worktreeId: string, prompt: string): HqActionResult {
-  const state = useAppStore.getState()
-  const executionHostId = getExecutionHostIdForWorktree(state, worktreeId)
-  if (!state.getKnownWorktreeById(worktreeId, executionHostId)) {
-    return {
-      ok: false,
-      message: translate('auto.hq.today.noHqWorkspace', 'The HQ workspace is not open in Orca.')
-    }
-  }
-  state.setActiveWorktree(worktreeId, executionHostId)
-  const launched = launchAgentInNewTabWithOutcome({
-    requestId: createNonSecureContextUuid(),
-    agent: 'claude',
-    worktreeId,
-    prompt: prompt.trim(),
-    promptDelivery: 'submit-after-ready',
-    launchSource: 'unknown'
-  })
-  return launched && !('refused' in launched)
-    ? { ok: true }
-    : {
-        ok: false,
-        message: translate('auto.hq.today.launchFailed', "Couldn't start Claude in HQ.")
       }
 }
 

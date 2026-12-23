@@ -20,6 +20,7 @@ import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waitin
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import { getClaudeHandoffLauncher, onClaudeHandoffOffersChanged } from '../ipc/claude-handoff'
 import { hqLeadReportsHeld } from '../hq-journal/register-hq-lead-batch'
+import { readOwnerOpened } from '../hq-today/hq-stopped-lines'
 import { readHqLastReply } from './hq-last-reply'
 import { hqLeadHandoverDeps } from './register-hq-lead-handover'
 import { claudeLimitStoppedNow } from '../ipc/claude-limit-guard'
@@ -115,7 +116,8 @@ export function registerHqSessions(
         forget()
       })
     }
-    hqShownChats.report(`window:${windowId}`, tabIds)
+    const looking = BrowserWindow.fromWebContents(sender)?.isFocused() ?? false
+    hqShownChats.report(`window:${windowId}`, tabIds, undefined, looking)
   })
   registerHqChatRolesIpc(() => runtime.pulseChats())
   ipcMain.handle('hqProjects:startProjectLead', (_event, ref: unknown) =>
@@ -289,6 +291,12 @@ export function registerHqSessions(
     },
     reportsHeld: hqLeadReportsHeld,
     lastReply: readHqLastReply,
+    ownerOpened: async (sessionIds) => {
+      const said = runtime.pulseChatEvents().openedBy(sessionIds)
+      const typed = await readOwnerOpened(sessionIds.filter((id) => !said.has(id)))
+      return new Set(sessionIds.filter((id) => said.get(id) ?? typed.has(id)))
+    },
+    seenAt: hqShownChats.seenAt,
     cleanupMode,
     // Custom build (hq-cold-handoff, L3): off unless the owner turns it on.
     coldChatHandoff: () => store.getSettings().hqColdChatHandoff === true,

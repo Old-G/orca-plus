@@ -121,6 +121,9 @@ describe('the close follows the turn, not the two-minute sweep (T2)', () => {
   /** The chats something waits in, and what happens while a queue is read. */
   let waits: Set<string>
   let reading: (() => void) | null
+  /** The chats the owner opened himself, and when he last had each in front of him. */
+  let his: Set<string>
+  let seen: Map<string, number>
 
   beforeEach(() => {
     vi.useFakeTimers({ now: T0 })
@@ -132,6 +135,8 @@ describe('the close follows the turn, not the two-minute sweep (T2)', () => {
     why = new Map()
     waits = new Set()
     reading = null
+    his = new Set()
+    seen = new Map()
     service = createHqSessions({
       queueHold: async (sessionId) => {
         reading?.()
@@ -167,6 +172,8 @@ describe('the close follows the turn, not the two-minute sweep (T2)', () => {
       sync: async () => {},
       now: Date.now,
       lastReply: async (sessionId) => replies[sessionId] ?? null,
+      ownerOpened: async (ids) => new Set(ids.filter((id) => his.has(id))),
+      seenAt: (sessionId) => seen.get(sessionId) ?? 0,
       log: () => {}
     } as Partial<HqSessionsDeps> as HqSessionsDeps)
     finished = createHqFinishedChats((ids, retry) => service.closeFinished(ids, retry))
@@ -240,6 +247,56 @@ describe('the close follows the turn, not the two-minute sweep (T2)', () => {
     }
     await vi.advanceTimersByTimeAsync(12 * SEC)
     expect(closed).toEqual(['mine'])
+  })
+
+  it('a chat the owner opened stays open until he has seen its last reply', async () => {
+    his.add('mine')
+    // He looked at it before the answer came, then went elsewhere.
+    seen.set('mine', T0 - SEC)
+    turnEnds('mine', CAN_CLOSE)
+    await vi.advanceTimersByTimeAsync(10 * MIN)
+    await service.sweep({ run: true })
+    expect(closed).toEqual([])
+    expect(why.get('mine')).toMatch(/^unseen: /)
+  })
+
+  it('a chat the owner opened closes by itself once he has seen the reply and left', async () => {
+    his.add('mine')
+    turnEnds('mine', CAN_CLOSE)
+    await vi.advanceTimersByTimeAsync(MIN)
+    live = live.map((session) => ({ ...session, shown: true, ownerAt: Date.now() }))
+    await vi.advanceTimersByTimeAsync(MIN)
+    expect(closed).toEqual([])
+    live = live.map((session) => ({ ...session, shown: false }))
+    seen.set('mine', Date.now())
+    finished.ended('mine')
+    await vi.advanceTimersByTimeAsync(12 * SEC)
+    expect(closed).toEqual(['mine'])
+  })
+
+  it('an automation run that says it can close still closes at once', async () => {
+    his.add('mine')
+    turnEnds('mine', CAN_CLOSE)
+    turnEnds('run', CAN_CLOSE)
+    await vi.advanceTimersByTimeAsync(12 * SEC)
+    expect(closed).toEqual(['run'])
+  })
+
+  it('a newer reply that lands before the close is checked anew', async () => {
+    his.add('mine')
+    turnEnds('mine', CAN_CLOSE)
+    seen.set('mine', Date.now())
+    waits.add('mine')
+    // The close reads the queue last; until then the reply he saw is replaced by one he has not.
+    const first = replies.mine
+    let reads = 0
+    Object.defineProperty(replies, 'mine', {
+      get: () => (reads++ < 2 ? first : { text: CAN_CLOSE, at: T0 + SEC })
+    })
+    waits.clear()
+    await vi.advanceTimersByTimeAsync(12 * SEC)
+    expect(closed).toEqual([])
+    expect(why.get('mine')).toMatch(/^unseen: /)
   })
 
   it('a chat with anything in its queue stays open', async () => {

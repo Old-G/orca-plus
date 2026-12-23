@@ -77,6 +77,21 @@ it('finds the chats the owner typed in, not a teammate, an agent, a brief or a h
   })
 })
 
+it('finds the chats the owner opened by their first message, not by a later one', () => {
+  wrote('his', { by: 'host' })
+  wrote('his', undefined, { sequence: 2 })
+  wrote('phone', { by: 'device', deviceId: 'd1' })
+  wrote('teammate', { by: 'device', deviceId: 'd2', own: false })
+  wrote('automation', undefined)
+  wrote('automation', { by: 'host' }, { sequence: 2 })
+
+  const all = ['his', 'phone', 'teammate', 'automation', 'unknown']
+  expect(readJournalSqlDatabase(db, { kind: 'owner-opened-chats', sessionIds: all })).toEqual({
+    kind: 'owner-opened-chats',
+    sessionIds: ['his', 'phone']
+  })
+})
+
 it("reads a chat's last answer whole, and none when its last message got no answer", () => {
   const long = `Ready.\n\n${'All the tickets match the report. '.repeat(100)}`.trim()
   wrote('ended', { by: 'host' })

@@ -34,7 +34,9 @@ export const CHAT_EVENT_KINDS = [
   // Router v4 T5: the owner sent a 👾 to another chat than the offered one — the chats and the gold line.
   'route_fix',
   // The owner opened HQ's line about a chat that closed or stopped (hq-stopped-line).
-  'line_seen'
+  'line_seen',
+  // T23: the window started the chat with a prompt; `byOwner` false — the router or a night run did.
+  'opened'
 ] as const
 export type ChatEventKind = (typeof CHAT_EVENT_KINDS)[number]
 
@@ -316,10 +318,34 @@ export function pruneChatEvents(core: PulseCore, now: number, days?: number | nu
   return Number(result.changes)
 }
 
+/** Custom build (T23): of `ids`, who a window said started each; a chat no window started with a prompt is absent. */
+export function chatsOpenedBy(core: PulseCore, ids: readonly string[]): Map<string, boolean> {
+  const read = core.db.prepare(
+    "SELECT detail FROM chat_events WHERE session_id = ? AND kind = 'opened'"
+  )
+  const found = new Map<string, boolean>()
+  for (const id of ids) {
+    const row = read.get(id)
+    if (typeof row?.detail === 'string') {
+      found.set(id, JSON.parse(row.detail).byOwner === true)
+    }
+  }
+  return found
+}
+
 export function pulseChatEvents(core: () => PulseCore) {
   return {
     append: (event: ChatEventInput): void => appendChatEvent(core(), event),
     of: (sessionId: string, limit?: number) => chatEventsOf(core(), sessionId, limit),
+    opened: (sessionId: string, byOwner: boolean, at: number): void =>
+      appendChatEvent(core(), {
+        kind: 'opened',
+        at,
+        sessionId,
+        detail: { byOwner },
+        dedupe: `opened:${sessionId}`
+      }),
+    openedBy: (ids: readonly string[]) => chatsOpenedBy(core(), ids),
     atPlace: (channel: string, threadTs: string, limit?: number) =>
       chatEventsAtPlace(core(), channel, threadTs, limit),
     prune: (now: number, days?: number | null): number => pruneChatEvents(core(), now, days)
