@@ -3,7 +3,7 @@
 
 const STOPS = {
   'router-off': { text: 'the router is off' },
-  manual: { text: 'the router is in Manual or Pause' },
+  manual: { text: 'the router is in Manual' },
   'auto-off': { text: 'starting project chats by itself is off' },
   'review-off': { text: 'the HQ review is off' },
   'too-old': { text: 'the message is older than the HQ review window' },

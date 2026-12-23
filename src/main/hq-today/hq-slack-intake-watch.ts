@@ -19,6 +19,8 @@ const FIRST_POLL_MS = 25_000
 // Why: reactions.list may not show a mark the instant Slack pushes it; one more quick look covers it.
 const PUSH_RETRY_MS = 2_000
 
+export type HqSlackIntakeRouter = Partial<HqSlackIntakeDeps>
+
 export type HqIntakePushDeps = {
   /** The owner's Slack user id (the reader token's), null while none is saved. */
   owner: () => string | null
@@ -73,6 +75,8 @@ export function hqIntakeOwnerPushes(
 
 export function startHqSlackIntake(
   deps: HqSlackIntakeDeps & {
+    /** The router's part, asked on each pass: it may be switched on meanwhile. */
+    router?: () => HqSlackIntakeRouter
     onError?: (message: string) => void
     /** Router v2 T7: calls `kick` when Slack pushes one of the owner's marks; returns the unsubscribe. */
     pushes?: (kick: () => void) => () => void
@@ -113,7 +117,7 @@ export function startHqSlackIntake(
         nextDm = Infinity
       }
       const read = await pollHqSlackIntake(
-        { ...deps, wakeDmAt },
+        { ...deps, ...deps.router?.(), wakeDmAt },
         {
           quick,
           background: claudeBackgroundAllows('Slack mentions and card routes')

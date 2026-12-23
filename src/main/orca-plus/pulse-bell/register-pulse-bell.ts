@@ -1,3 +1,4 @@
+import { registerHqRouterMode } from '../../hq-today/register-hq-router-mode'
 import { bindScoutReader } from '../../hq-today/hq-incoming-slack-refresh'
 import { registerIncomingReview } from '../../hq-today/hq-incoming-service'
 import { holdWaiting } from '../../hq-today/hq-incoming-hold'
@@ -247,6 +248,8 @@ export function registerPulseBell(
       }),
     onAdded: notifyHqSlackScoutChanged
   })
+  // Before any reader starts: they and every send ask it.
+  registerHqRouterMode(store)
   // Custom build (hq-mail-intake): GitLab and ClickUp emails join the requests and close waitings.
   registerHqMailIntake(store, runtime)
   // Custom build (keychain-lockout, T6): a start the Keychain refused says so, not an hourly line.
