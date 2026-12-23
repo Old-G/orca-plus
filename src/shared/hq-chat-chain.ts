@@ -22,3 +22,44 @@ export function hqSameChainAddress(
   // Why the base must exist: `w-dev-100` and `w-dev-101` are two tasks, not chats of `w-dev`.
   return before?.[1] === next[1] && Number(next[2]) > Number(before[2]) && threadExists(next[1])
 }
+
+/** The plan row a worker's address names (`w-t3f-…`), or null. */
+const ROW = /\/w-([a-z]{1,4}\d+[a-z0-9]*)(?:-|$)/
+const TICKET = /(?:\/|-)dev-(\d{4,})(?=-|$)/g
+/** A thread named as the next chat of a task: «chat 2», «продолжи…», «continue from …». */
+const NEXT_CHAT = /[/-](?:chat-(?:[2-9]|[1-9]\d)(?:-|$)|prodolzh|continue-from)/
+const SAME_WORDS = 4
+
+function taskWords(address: string): string[] {
+  return address
+    .slice(address.indexOf('/') + 1)
+    .replace(/^w-/, '')
+    .split('-')
+}
+
+/** True when the later chat `child` goes on with `parent`'s task, by their recorded addresses. Outside one
+ *  chain of addresses only for a chat `parent` launched itself: the same plan row or ticket, a thread named
+ *  as the next chat, or the same first words. Two different plan rows are two tasks. */
+export function hqSameTaskAddress(
+  child: string,
+  parent: string,
+  known: { launchedByIt: boolean; threadExists: (address: string) => boolean }
+): boolean {
+  if (hqSameChainAddress(child, parent, known.threadExists)) {
+    return true
+  }
+  if (!known.launchedByIt) {
+    return false
+  }
+  const rows = [ROW.exec(child)?.[1], ROW.exec(parent)?.[1]]
+  if (rows[0] && rows[1]) {
+    return rows[0] === rows[1]
+  }
+  const tickets = new Set([...parent.matchAll(TICKET)].map((match) => match[1]))
+  if ([...child.matchAll(TICKET)].some((match) => tickets.has(match[1])) || NEXT_CHAT.test(child)) {
+    return true
+  }
+  const before = taskWords(parent)
+  const words = taskWords(child)
+  return words.length >= SAME_WORDS && words.slice(0, SAME_WORDS).every((w, i) => w === before[i])
+}

@@ -10,7 +10,7 @@ import {
   HQ_OWNER_CLOSE_AFTER_MS,
   HQ_REPORT_GRACE_MS,
   hqCoordinators,
-  hqHandedToLive,
+  hqFreedByHandoff,
   hqLastWordsHold,
   hqLeadHoldWhy,
   hqSaidItCanClose,
@@ -121,7 +121,8 @@ export async function carryOutHqCleanup(
   // Why: the sweep's snapshot may be minutes old by now; a chat the owner opened or that started a turn stays.
   const fresh = await deps.live()
   const now = fresh.find((chat) => chat.sessionId === action.sessionId)
-  if (now && (now.role === 'lead' || !hqHandedToLive(now, fresh))) {
+  const freedByNext = !!now && hqFreedByHandoff(now, fresh, plans, deps.liveSessionOf)
+  if (now && !freedByNext) {
     if (!plans) {
       stay('the plans could not be read')
       return
@@ -160,7 +161,7 @@ export async function carryOutHqCleanup(
       stay(UNSEEN_WHY)
       return
     }
-  } else if (deps.lastReply && !(now && hqHandedToLive(now, fresh))) {
+  } else if (deps.lastReply && !freedByNext) {
     // Custom build (hq-smart-close, 07.12): any chat's newest words that wait for the owner keep it; words
     // not read keep even a launch that looks unused (Codex 07.12, r2).
     if (words === undefined) {
@@ -188,7 +189,8 @@ export async function carryOutHqCleanup(
   }
   // Why (Codex 02.12): a NEEDS DECISION / BLOCKED that reached the journal since the sweep's read (the close
   // check synced) keeps the chat open for the owner, whatever freed it.
-  if (hqCleanupReportStatus(deps, journal, [now])(action.sessionId) === 'waiting') {
+  // Why not once a live chat goes on with it (T29): that question is the successor's now.
+  if (!freedByNext && hqCleanupReportStatus(deps, journal, [now])(action.sessionId) === 'waiting') {
     stay('waiting: it reported NEEDS DECISION or BLOCKED, or its report is not with its Lead yet')
     return
   }
