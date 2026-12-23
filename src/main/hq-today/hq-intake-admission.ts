@@ -5,7 +5,7 @@ import { ACTION_CUE } from '../../shared/hq-dm-noise'
 import { hqDmNegativeStatus, hqDmQuestion, hqDmRequest } from '../../shared/hq-dm-burst-topic'
 import { hqDmAnswersOpenLine } from '../../shared/hq-dm-open-question'
 import { hqLoopAsk } from '../../shared/hq-open-loop-text'
-import type { HqDmTalkLine } from '../../shared/hq-dm-burst-parts'
+import { hqDmParts, type HqDmTalkLine } from '../../shared/hq-dm-burst-parts'
 import { hqIntakeKey } from '../../shared/hq-slack-intake'
 import type {
   RouterThreadLookup,
@@ -54,7 +54,7 @@ function lastTurn(talk: readonly HqDmTalkLine[], threadTs: string, at: number): 
     .map((line) => line.text)
 }
 
-/** A reply with no clear request, in a thread our records show as settled and with nothing of ours to answer. */
+/** A reply with no clear request, in a thread the owner himself closed and with nothing of ours to answer. */
 function startsNoChat(
   draft: HqIntakeDraft,
   read: (input: RouterThreadLookup) => RouterThreadState | null,
@@ -70,7 +70,7 @@ function startsNoChat(
   }
   // Why the DM lines too: a question the owner typed himself is not in our records.
   const ours = [...state.ours, ...lastTurn(talk, threadTs, at)]
-  return !ours.some(asks) && !hqDmAnswersOpenLine(draft.text, ours)
+  return !ours.some(asks) && !hqDmParts(draft).some((part) => hqDmAnswersOpenLine(part.text, ours))
 }
 
 /** Every reply of a poll, with `noStart` decided anew: a saved card's part may carry an older answer. */

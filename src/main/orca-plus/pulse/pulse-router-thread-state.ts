@@ -1,10 +1,11 @@
 // Custom build (router T1): what our own records say of a Slack thread at the moment a reply came — was
 // everything before it settled, and do we still wait for an answer there. Read only.
 import { parseSlackThreadRef } from '../../../shared/hq-waiting-replies'
+import { incomingHash } from '../../hq-today/hq-incoming-hold'
 import type { PulseCore } from './pulse-core'
 
 export type RouterThreadState = {
-  /** The person had asked something there, and it was all settled or answered before this reply. */
+  /** Every earlier message there that had a card was closed by the owner himself, Send or Skip. */
   handled: boolean
   /** A question of ours on this thread is still on the waiting list. */
   waiting: boolean
@@ -20,14 +21,18 @@ export type RouterThreadLookup = {
   at: number
 }
 
-// Why a list: `gone` or an unknown close is not the owner's or the router's decision.
-const SETTLED: ReadonlySet<string> = new Set([
-  'sent',
-  'router-sent',
-  'done',
-  'skipped',
-  'note-closed'
-])
+// Why only these: `router-sent`, `done` and `gone` are not his word that the talk is over.
+const OWNER_CLOSED: ReadonlySet<string> = new Set(['sent', 'skipped'])
+
+/** The HQ review chat closes cards with the same two words; its operation tells them apart. */
+function reviewed(core: PulseCore, id: string): boolean {
+  return !!core.db
+    .prepare(
+      'SELECT 1 FROM hq_incoming_operations ' +
+        "WHERE item = ? AND state IN ('accepted', 'skipped') LIMIT 1"
+    )
+    .get(incomingHash(id))
+}
 
 /** The card's message is an earlier one of this thread. Why its own time, not the row's: a request said
  *  before the reply may come up only after it. */
@@ -51,40 +56,32 @@ export function routerThreadState(
 ): RouterThreadState | null {
   const { channel, threadTs, ts, at } = lookup
   try {
-    let settledAt = 0
-    let goneAt = 0
-    let open = false
+    /** Of each earlier message, its last card: one message may have come up more than once. */
+    const last = new Map<string, { id: string; doneAt: number; action: string }>()
     for (const prefix of [`hq-intake:${channel}:`, `router:${channel}:`]) {
       const own = new Set(ts.map((id) => prefix + id))
       const rows = core.db
         .prepare(
-          'SELECT dedupe_key, ref_id, done_at, done_action FROM inbox ' +
+          'SELECT id, dedupe_key, ref_id, done_at, done_action FROM inbox ' +
             'WHERE dedupe_key >= ? AND dedupe_key < ?'
         )
         .all(prefix, `${prefix.slice(0, -1)};`)
       for (const row of rows) {
-        if (own.has(String(row.dedupe_key)) || !earlierInThread(row.ref_id, lookup)) {
+        const key = String(row.dedupe_key)
+        if (own.has(key) || !earlierInThread(row.ref_id, lookup)) {
           continue
         }
-        const doneAt = Number(row.done_at ?? 0)
-        if (!doneAt || doneAt > at) {
-          open = true
-        } else if (SETTLED.has(String(row.done_action))) {
-          settledAt = Math.max(settledAt, doneAt)
-        } else {
-          goneAt = Math.max(goneAt, doneAt)
+        const doneAt = Number(row.done_at ?? 0) || Infinity
+        if (doneAt >= (last.get(key)?.doneAt ?? 0)) {
+          last.set(key, { id: String(row.id), doneAt, action: String(row.done_action) })
         }
       }
     }
-    const sent = core.db
-      .prepare(
-        // Why two reads and «+kind»: else SQLite walks every send by its kind index.
-        "SELECT MAX(at) AS at FROM (SELECT at FROM chat_events WHERE +kind = 'send' AND channel = ?1 " +
-          "AND thread_ts = ?2 AND at <= ?3 UNION ALL SELECT at FROM chat_events WHERE +kind = 'send' " +
-          'AND channel = ?1 AND ts = ?2 AND at <= ?3)'
+    const handled =
+      last.size > 0 &&
+      [...last.values()].every(
+        (card) => card.doneAt <= at && OWNER_CLOSED.has(card.action) && !reviewed(core, card.id)
       )
-      .get(channel, threadTs, at)
-    const sentAt = Number(sent?.at ?? 0)
     const lines = core.db
       .prepare(
         'SELECT m.ts, m.direction, m.text, m.at FROM conversation_messages m ' +
@@ -93,11 +90,9 @@ export function routerThreadState(
       )
       .all(`slack:${channel}:${threadTs}`, at)
       .filter((line) => !ts.includes(String(line.ts)))
-    const last = lines.findIndex((line) => line.direction === 'out')
-    const turn = last === -1 ? [] : lines.slice(last)
+    const first = lines.findIndex((line) => line.direction === 'out')
+    const turn = first === -1 ? [] : lines.slice(first)
     const theirs = turn.findIndex((line) => line.direction === 'in')
-    // Why: a thread that opens with our own message has no request of theirs for a send to answer.
-    const answered = lines.some((line) => line.direction === 'in' && Number(line.at) < sentAt)
     const waiting = core.db
       .prepare(
         // Why every status by name: the index starts with it.
@@ -111,8 +106,7 @@ export function routerThreadState(
         return ref?.channel === channel && ref.threadTs === threadTs
       })
     return {
-      // Only our own answer settles a request that is gone; closing another card says nothing of it.
-      handled: !open && (goneAt ? sentAt > goneAt : settledAt > 0 || answered),
+      handled,
       waiting,
       ours: (theirs === -1 ? turn : turn.slice(0, theirs)).map((line) => String(line.text))
     }
