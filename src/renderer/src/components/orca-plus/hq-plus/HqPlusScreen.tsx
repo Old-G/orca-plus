@@ -965,6 +965,27 @@ export function HqPlusScreen({
     const chat = hqChatOfKey(key)
     return chat && (() => void openExactBoardChat(chat))
   }
+  // Why: a request may be taken a minute after its click; the chat that has it opens only while the owner is
+  // still where that click left them, and not typing.
+  const placeWith = (takeId: string | null): string =>
+    JSON.stringify([takeId, routerOpen, tab, chatKey, chatFolded, panelCard, layout])
+  const openTaker = useRef<(sessionId: string | null, from: string) => void>(() => {})
+  openTaker.current = (sessionId, from) => {
+    const typing = document.activeElement?.matches('input, textarea, [contenteditable="true"]')
+    if (
+      placeWith(take?.id ?? null) === from &&
+      !typing &&
+      hqPlusChatOfSession(chatItems, sessionId)
+    ) {
+      openChat(sessionId, null, { afterTake: true })?.()
+    }
+  }
+  useEffect(
+    () => () => {
+      openTaker.current = () => {}
+    },
+    []
+  )
   const pickProject = (project: string, sessionId: string | null): void => {
     const live = liveOf(sessionId)
     const newest = all.findLast((item) => item.project === project && item.address)
@@ -1561,9 +1582,11 @@ export function HqPlusScreen({
                 setTake(null)
                 // Why: from the router the owner goes on to its next card, not into the chat. Only a
                 // chat on the list: a closed one is being brought back by the send itself.
-                if (!routerOpen && hqPlusChatOfSession(chatItems, sessionId)) {
-                  openChat(sessionId, null, { afterTake: true })?.()
+                if (routerOpen || !hqPlusChatOfSession(chatItems, sessionId)) {
+                  return undefined
                 }
+                const from = placeWith(null)
+                return (takenBy) => openTaker.current(takenBy, from)
               }}
             />
           ) : routerOpen ? (

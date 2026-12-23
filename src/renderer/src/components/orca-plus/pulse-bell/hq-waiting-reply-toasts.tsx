@@ -30,8 +30,9 @@ import {
 } from '../hq-plus/hq-card-settling'
 import { HqRouteForm } from './HqRouteForm'
 import { hqRouteTargetFor } from './hq-intake-toasts'
+import { NOT_SENT } from './hq-route-delivery'
 import type { HqRouteTarget } from './hq-route-send'
-import { sendHqWaitingReplyTo } from './hq-waiting-reply-reservation'
+import { sendHqWaitingReplyTo, skipHqWaitingReply } from './hq-waiting-reply-reservation'
 import {
   HQ_ROUTE_NEW_CHAT,
   hqRepoOfWorktree,
@@ -184,12 +185,12 @@ function HqWaitingReplyToast({
           'The answer was not sent to the chat.'
         )
         // Why (Codex 04.12): Pass, Reopen or New chat may be delivering this answer; one chat takes it.
-        const sent = await sendHqWaitingReplyTo(ref, target, prompt, (said) => {
+        const { sent } = await sendHqWaitingReplyTo(ref, target, prompt, (said) => {
           reason = said
         }).catch((error: unknown) => {
           reason = String(error)
           toast.error(reason)
-          return false
+          return NOT_SENT
         })
         if (!sent) {
           return { ok: false, message: reason }
@@ -201,11 +202,7 @@ function HqWaitingReplyToast({
     )
   }
   const skipAll = (): Promise<unknown> =>
-    Promise.all(
-      targets.map((target) =>
-        window.api.pulseBell.skipWaitingReply(target.ref.waitingId, target.ref.replyTs)
-      )
-    )
+    Promise.all(targets.map((target) => skipHqWaitingReply(target.ref)))
   return (
     <div
       ref={setPortal}

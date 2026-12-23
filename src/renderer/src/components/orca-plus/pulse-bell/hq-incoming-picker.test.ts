@@ -69,7 +69,7 @@ afterEach(() => {
 
 it('does not fall back to a renderer launch when admission refuses the original answer', async () => {
   const { bridge } = entry()
-  expect(await sendHqWaitingReplyTo(ref, target, prompt)).toBe(false)
+  expect((await sendHqWaitingReplyTo(ref, target, prompt)).sent).toBe(false)
   expect(bridge.prepareIntakeStart).toHaveBeenCalledWith('work', prompt, { id: 'item', refId })
   expect(mocks.start).not.toHaveBeenCalled()
   expect(bridge.skipWaitingReply).not.toHaveBeenCalled()
@@ -99,7 +99,7 @@ it('retains the original identity on reopen and stops retries once that answer i
     prompt
   )
   await vi.advanceTimersByTimeAsync(2000)
-  expect(await send).toBe(false)
+  expect((await send).sent).toBe(false)
   expect(bridge.sendToChat).toHaveBeenCalledExactlyOnceWith('other', prompt, { id: 'item', refId })
   expect(bridge.skipWaitingReply).not.toHaveBeenCalled()
 })
@@ -118,7 +118,7 @@ it('does not reopen a destination when the first attempted delivery became held'
     },
     prompt
   )
-  expect(result).toBe(false)
+  expect(result.sent).toBe(false)
   expect(mocks.open).not.toHaveBeenCalled()
   expect(bridge.skipWaitingReply).not.toHaveBeenCalled()
 })
