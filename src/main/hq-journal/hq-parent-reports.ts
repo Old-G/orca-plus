@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto'
 import {
   HQ_JOURNAL_ALL_ROOMS,
   HQ_JOURNAL_KIND,
@@ -8,12 +7,12 @@ import {
 import { hqSessionClosed } from '../../shared/hq-sessions'
 import { journalEntryAsInput } from './hq-journal-adapters'
 import type { HqThreadsDeps } from './hq-journal-threads'
-import { currentReport } from './hq-current-report'
-import { coversReport, notification, statusOf } from './hq-report-notice'
+import { hqReportStatus } from '../hq-sessions/hq-report-status'
+import { DELIVERY_CARD_SOURCE, previousReportAt } from './hq-current-report'
+import { coversReport, notification } from './hq-report-notice'
+import { PENDING, SOURCE, createHqReportOutcome, operationIdOf } from './hq-report-outcome'
 import { SUCCESSOR_GRACE, closedSince, reportRoute, sameHostPath } from './hq-report-route'
 
-const PENDING = 'chat.report-delivery'
-const SOURCE = 'worker-report'
 const DAY = 24 * 60 * 60_000
 const BATCH = 64
 
@@ -73,93 +72,56 @@ export function createHqParentReports(deps: RelayDeps) {
     )
   }
 
-  function recover(job: HqJournalEntry, report: HqJournalEntry, reason: string) {
-    const asking = report.needs.startsWith('owner:') && report.status === 'open'
-    pulse.record([
-      journalEntryAsInput(job, { status: 'dropped' }),
-      journalEntryAsInput(job, {
-        at: deps.now(),
-        kind: asking ? PENDING : HQ_JOURNAL_KIND.chatReport,
-        title: `Check report delivery · ${reason}. Review the supervising chat.`,
-        body: report.body ?? report.title,
-        status: asking ? 'done' : 'open',
-        needs: asking ? 'nobody' : 'owner:decide',
-        refId: job.sessionId,
-        source: 'worker-report-recovery',
-        dedupeKey: `${SOURCE}:recovery:${report.id}`
-      })
-    ])
-  }
+  const { asks, continuationOf, continued, recover, standing, accepted } =
+    createHqReportOutcome(deps)
 
-  function accepted(job: HqJournalEntry, report: HqJournalEntry, receipt: NativeReceipt) {
-    const receiver = pulse.getSession(receipt.sessionId)
-    if (!receiver) {
-      return
-    }
-    pulse.record([
-      journalEntryAsInput(job, { status: 'done' }),
-      journalEntryAsInput(job, {
-        workspace: receiver.workspace,
-        project: receiver.project,
-        address: receiver.address,
-        sessionId: receipt.sessionId,
-        kind: HQ_JOURNAL_KIND.chatMessage,
-        at: receipt.at,
-        title: `${statusOf(report)} · ${receipt.kind} · ${report.address ?? job.sessionId}`,
-        refId: job.sessionId,
-        status: 'done',
-        dedupeKey: `${SOURCE}:accepted:${report.id}`
-      })
-    ])
-  }
-
-  async function offer(job: HqJournalEntry) {
+  /** With `card`, one more try for a report the owner was already asked about: a failed one leaves the card. */
+  async function offer(job: HqJournalEntry, card?: HqJournalEntry) {
     const child = job.sessionId
     const original = job.refId
     const report = job.replyTo ? pulse.getEntry(job.replyTo) : null
-    const drop = () => pulse.record([journalEntryAsInput(job, { status: 'dropped' })])
     if (!original || !child || !report || report.sessionId !== child) {
-      drop()
+      if (!card) {
+        pulse.record([journalEntryAsInput(job, { status: 'dropped' })])
+      }
       return
     }
-    const operationId = `${String(job.at).padStart(13, '0')}-${createHash('sha256')
-      .update(job.id)
-      .digest('hex')
-      .slice(0, 32)}`
+    // The host refuses a new operation older than a day, so a card's tries are dated by the card's day.
+    const day = card ? card.at + Math.floor((deps.now() - card.at) / DAY) * DAY : job.at
+    const operationId = operationIdOf(card ?? job, day)
+    const earlier = card ? [operationIdOf(job), operationIdOf(card, day - DAY)] : []
     // A host can commit before Pulse records the acceptance, including across a Lead change.
     let prior: NativeReceipt | null | undefined
     try {
-      prior = await deps.receipt?.(operationId)
+      for (const id of [...earlier, operationId]) {
+        prior ??= await deps.receipt?.(id)
+      }
     } catch (error) {
-      if (deps.now() - job.at < DAY) {
+      if (card || deps.now() - job.at < DAY) {
         throw error
       }
       recover(job, report, 'check the delivery receipt')
       return
     }
     if (prior) {
-      accepted(job, report, prior)
+      accepted(job, report, prior, card)
       return
     }
-    const current = () => {
-      const { recent, latest } = currentReport(pulse, child)
-      if (
-        latest?.id !== report.id ||
-        latest.status === 'dropped' ||
-        (report.needs.startsWith('owner:') && latest.status !== 'open')
-      ) {
-        return null
-      }
-      return { since: latest.id === recent[0]?.id ? (recent[1]?.at ?? 0) + 1 : report.at }
-    }
-    const turn = current()
-    if (!turn) {
-      drop()
+    if (!standing(report)) {
+      const status = card ? 'done' : 'dropped'
+      pulse.record([journalEntryAsInput(card ?? job, { status })])
       return
     }
-    const assignment = deps.parent(child)
+    const since = previousReportAt(pulse, report) + 1
+    // A continued chat has no Lead of its own; its work's Lead is that of the chat that continues it.
+    const author = continuationOf(child) ?? child
+    if (author !== child && !asks(report) && hqReportStatus(report.body) !== 'done') {
+      pulse.record([journalEntryAsInput(job, { status: 'dropped' })])
+      return
+    }
+    const assignment = deps.parent(author)
     const direct = assignment?.sessionId
-    const routed = reportRoute(deps, child)
+    const routed = reportRoute(deps, author)
     const parent = routed.target ?? undefined
     const forwarded = (id: string) =>
       pulse
@@ -167,7 +129,7 @@ export function createHqParentReports(deps: RelayDeps) {
           sessionId: id,
           kind: HQ_JOURNAL_KIND.chatMessage,
           source: 'chat-send',
-          since: Math.max(turn.since, assignment && assignment.at <= report.at ? assignment.at : 0),
+          since: Math.max(since, assignment && assignment.at <= report.at ? assignment.at : 0),
           limit: 500
         })
         .some((row) => coversReport(row, report))
@@ -176,41 +138,41 @@ export function createHqParentReports(deps: RelayDeps) {
       (parent && parent !== original && forwarded(parent)) ||
       (direct && direct !== original && direct !== parent && forwarded(direct))
     ) {
-      pulse.record([journalEntryAsInput(job, { status: 'done' })])
+      pulse.record(
+        [job, ...(card ? [card] : [])].map((x) => journalEntryAsInput(x, { status: 'done' }))
+      )
       return
     }
-    if (deps.now() - job.at >= DAY) {
-      recover(job, report, 'delivery expired')
+    const giveUp = (reason: string) => {
+      if (!card) {
+        recover(job, report, reason)
+      }
+    }
+    if (!card && deps.now() - job.at >= DAY) {
+      giveUp('delivery expired')
       return
     }
     if (direct && !parent && routed.skipped.length) {
       if (deps.now() - closedSince(pulse, routed.skipped) < SUCCESSOR_GRACE) {
         return
       }
-      if (statusOf(report) === 'TURN REPORT') {
-        pulse.record([journalEntryAsInput(job, { status: 'done' })])
-      } else {
-        recover(job, report, 'no open supervising chat')
-      }
+      giveUp('no open supervising chat')
       return
     }
+    // The assignment can move until admission; whoever holds the work now is the one to tell.
     const confirmed = () => {
-      const target = deps.parent(child)
-      if (!target || target.sessionId !== direct || direct === child) {
+      if ((continuationOf(child) ?? child) !== author || direct === child) {
         return false
       }
-      const now = reportRoute(deps, child)
-      if (now.target !== parent || now.skipped.join() !== routed.skipped.join()) {
-        return false
-      }
-      if (direct === original) {
-        return target.at <= report.at
-      }
-      const successor = deps.successor ?? pulse.deliverySession
-      return successor?.(original) === direct
+      const now = reportRoute(deps, author)
+      return (
+        deps.parent(author)?.sessionId === direct &&
+        now.target === parent &&
+        now.skipped.join() === routed.skipped.join()
+      )
     }
-    if (!parent || !confirmed()) {
-      recover(job, report, 'assignment changed')
+    if (!parent || parent === child || !confirmed()) {
+      giveUp('assignment changed')
       return
     }
     const ready = () =>
@@ -247,8 +209,8 @@ export function createHqParentReports(deps: RelayDeps) {
         (room(to) === room(from) || to.kind === 'overview') &&
         receiver.worktreeId === to.worktreeId &&
         worker.worktreeId === from.worktreeId &&
-        deps.now() - job.at < DAY &&
-        current() &&
+        (card ? pulse.getEntry(card.id)?.status === 'open' : deps.now() - job.at < DAY) &&
+        standing(report) &&
         confirmed() &&
         !forwarded(parent) &&
         (original === parent || !forwarded(original)) &&
@@ -267,31 +229,66 @@ export function createHqParentReports(deps: RelayDeps) {
       accepted(
         job,
         report,
-        result === true ? { sessionId: parent, at: deps.now(), kind: 'journaled' } : result
+        result === true ? { sessionId: parent, at: deps.now(), kind: 'journaled' } : result,
+        card
       )
     }
   }
 
-  const pending = { kind: PENDING, source: SOURCE, status: 'open' } as const
-  let running: Promise<void> | null = null
-  let afterEntry: string | undefined
-  async function drain() {
-    if (!deps.enabled()) {
+  /** An open card closes by itself when nothing is left to ask the owner. */
+  async function review(card: HqJournalEntry) {
+    const report = card.replyTo ? pulse.getEntry(card.replyTo) : null
+    if (!report || !card.sessionId) {
       return
     }
-    const jobs = pulse.list({ ...pending, oldestFirst: true, afterEntry, limit: BATCH })
-    afterEntry = jobs.length === BATCH ? jobs.at(-1)?.id : undefined
-    for (const job of jobs) {
-      try {
-        await offer(job)
-      } catch {
-        console.warn('[hq-worker-report] pending delivery will be retried')
+    if (!asks(report) || continued(card.sessionId)) {
+      pulse.record([journalEntryAsInput(card, { status: 'done' })])
+      return
+    }
+    const job = pulse.list({ dedupeKey: `${SOURCE}:${report.id}`, limit: 1 })[0]
+    if (job) {
+      await offer(job, card)
+    }
+  }
+
+  const pending = { kind: PENDING, source: SOURCE, status: 'open' } as const
+  const cards = {
+    kind: HQ_JOURNAL_KIND.chatReport,
+    source: DELIVERY_CARD_SOURCE,
+    status: 'open'
+  } as const
+  let running: Promise<void> | null = null
+  function pages(
+    query: typeof pending | typeof cards,
+    run: (row: HqJournalEntry) => Promise<void>
+  ) {
+    let afterEntry: string | undefined
+    return async () => {
+      const rows = pulse.list({ ...query, oldestFirst: true, afterEntry, limit: BATCH })
+      afterEntry = rows.length === BATCH ? rows.at(-1)?.id : undefined
+      for (const row of rows) {
+        try {
+          await run(row)
+        } catch {
+          console.warn('[hq-worker-report] pending delivery will be retried')
+        }
+      }
+    }
+  }
+  // Cards first: one made in this pass gets its next try in the next one.
+  const passes = [pages(cards, review), pages(pending, (job) => offer(job))]
+  async function drain() {
+    for (const pass of passes) {
+      if (deps.enabled()) {
+        await pass()
       }
     }
   }
   return {
     observe,
-    pending: () => deps.enabled() && pulse.list({ ...pending, limit: 1 }).length > 0,
+    pending: () =>
+      deps.enabled() &&
+      [pending, cards].some((query) => pulse.list({ ...query, limit: 1 }).length > 0),
     flush: () =>
       (running ??= drain().finally(() => {
         running = null

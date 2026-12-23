@@ -28,6 +28,9 @@ export function coversReport(row: HqJournalEntry, report: HqJournalEntry): boole
   return !!content && (text === content || (content.length >= 8 && text.includes(content)))
 }
 
+// The plain Russian for BLOCKED, where the first line opens with it: «T1 заблокирован: …».
+const BLOCKED_RU = /^\s*(?:Done:\s*)?(?:\S*\d\S*\s*[:·-]?\s*)?заблокирован[аоы]?(?![а-яё])/iu
+
 export function statusOf(report: HqJournalEntry): string {
   // Why without marks (Codex 22.12): `**WAITING FOR LEAD** · …` asks the Lead as much as the plain words do.
   const text = (report.body ?? report.title).replace(/[`*_#>~]/g, '')
@@ -38,13 +41,13 @@ export function statusOf(report: HqJournalEntry): string {
   if (
     report.needs.startsWith('owner:') ||
     urgency === 'NEEDS DECISION' ||
-    /(?:только после|жду|нужн[ыоа]?|после|без)\s+(?:тво(?:его|ё|е|ей)|вашего)\s+[«"“]?(?:да[»"”]|подтвержден|решени|разрешени|согласи|команд)|(?:^|\s)жду\s+(?:тво(?:его|ей)\s+|вашего\s+)?ответа[.!]?[ \t]*(?:\n|$)|\bNEEDS DECISION\b|(?:waiting for|requires?) your (?:approval|confirmation|decision)/iu.test(
+    /(?:только после|жду|нужн[ыоа]?|после|без|до)\s+(?:тво(?:его|ё|е|ей)|вашего)\s+[«"“]?(?:да[»"”]|подтвержден|решени|разрешени|согласи|команд)|(?:^|\s)до\s+(?:твоего|вашего)\s+ответа(?![а-яё])|(?<!не\s)(?<![а-яё])жд(?:у|[её]т)\s+решения\s+лида|(?:^|\s)жду\s+(?:тво(?:его|ей)\s+|вашего\s+)?ответа[.!]?[ \t]*(?:\n|$)|\bNEEDS DECISION\b|(?:waiting for|requires?) your (?:approval|confirmation|decision)/iu.test(
       text
     )
   ) {
     return 'NEEDS DECISION'
   }
-  if (report.needs.startsWith('person:') || urgency === 'BLOCKED') {
+  if (report.needs.startsWith('person:') || urgency === 'BLOCKED' || BLOCKED_RU.test(text)) {
     return 'BLOCKED'
   }
   return 'TURN REPORT'
