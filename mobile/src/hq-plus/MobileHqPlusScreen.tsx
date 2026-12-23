@@ -8,7 +8,7 @@
 import { useLocalSearchParams } from 'expo-router'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Text, View, type GestureResponderEvent } from 'react-native'
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { HqChatWireItem } from '../../../src/shared/hq-chat-wire'
 import {
   hqPlusProjectCardOf,
@@ -24,7 +24,7 @@ import { runRpcOperation } from '../transport/rpc/rpc-operation'
 import { hqPlusPhoneChatOf, hqPlusPhoneRoomOf, strictRoomChats } from './hq-plus-phone-feed'
 import { useHqpMacPaletteRead } from './hq-plus-mac-palette-choice'
 import { hqPlusSettingsRead } from './hq-plus-phone-operations'
-import { hqpScreenStyles as styles, useHqpThemeVariables } from './hq-plus-phone-theme'
+import { hqpScreenStyles as styles } from './hq-plus-phone-theme'
 import { HqpCardSettling, useHqpCardSettling } from './hqp-card-settling'
 import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
 import type { HqpView } from './mobile-hq-plus-views-model'
@@ -63,7 +63,6 @@ export function MobileHqPlusScreen() {
   const [now, setNow] = useState(() => Date.now())
   const t = useMobileTranslation()
   useHqpMacPaletteRead(client)
-  useHqpThemeVariables()
   const initialWorkId = firstParam(params.workId) ?? null
   const [room, setRoom] = useState(remembered.room)
   const { linkWork, recentLink, leaveLink, clearLink } = useHeadquartersLink(initialWorkId)
@@ -239,8 +238,7 @@ export function MobileHqPlusScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.root} edges={['top']} testID="mobile-hq-plus-screen">
-      <MobileHqPlusGround />
+    <MobileHqPlusGround testID="mobile-hq-plus-screen">
       <View style={styles.screen} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
         <MobileHqPlusHeader
           layout={layout}
@@ -413,6 +411,6 @@ export function MobileHqPlusScreen() {
         ) : null}
       </View>
       <MobileVoicePromptSheet client={client} showToast={setNotice} />
-    </SafeAreaView>
+    </MobileHqPlusGround>
   )
 }
