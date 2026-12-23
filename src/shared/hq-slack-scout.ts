@@ -71,6 +71,8 @@ export const HqSlackScoutDraftSchema = z.object({
   urgent: z.boolean().optional().catch(undefined),
   /** Custom build (hq-clickup-review): a task change the small model left for a look at code or data. */
   needsReview: z.boolean().optional().catch(undefined),
+  /** Custom build (hq-router mode): changed in Manual, so only the owner's press sends it to a chat. */
+  byHand: z.boolean().optional().catch(undefined),
   /** The chat looking into it, laid over the card when HQ reads it; never written to a file. */
   review: z
     .object({

@@ -22,6 +22,7 @@ import {
 } from './hq-clickup-review'
 import { notifyHqSlackScoutChanged } from './hq-slack-scout'
 import { generateHqText } from './hq-task-questions'
+import { closeUnusedRouterChat } from './hq-router-unused-chat'
 import { launchHqBackgroundChat, limitHqChatToAuto } from './hq-background-chat'
 
 // Why: sorting a handful of edits is a small model's job; the HQ text model stays for writing.
@@ -54,6 +55,8 @@ function reviewDeps(
     limit: (sessionId) => limitHqChatToAuto(sessionId, 'hq-clickup-review'),
     deliver: (sessionId, prompt, validate) =>
       deliverToNativeChat(sessionId, prompt, 'hq-clickup-review', undefined, validate),
+    discard: (worktreeId, chat) =>
+      closeUnusedRouterChat(runtime, store, worktreeId, chat.sessionId, chat.tabId),
     freePercent: () => {
       const settings = store.getSettings()
       return claudeActiveFreePercent(

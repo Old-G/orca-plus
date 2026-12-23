@@ -233,6 +233,19 @@ describe('a person’s answer in the router modes', () => {
   })
 })
 
+it('a 👾 on an answer to a question no chat asked is still routed', async () => {
+  press('manual', SAID - 1)
+  const waiting = db.addWaiting({
+    direction: 'on-them',
+    title: 'Phone hours?',
+    source: 'slack',
+    sourceRef: 'slack:DANN001:1792184199.000100'
+  })
+  const answer = db.recordWaitingReply(waiting.id, { text: 'Sun–Thu', author: 'Ann', ts: TS })
+  expect(await passHqMarkedAnswer(passDeps(), answer, waiting.id, TS, null)).toBe('no-chat')
+  expect(sent).toEqual([])
+})
+
 describe('an MR comment in the router modes', () => {
   const note = {
     noteId: '77',
@@ -301,6 +314,19 @@ describe('an MR comment in the router modes', () => {
       byHand: true,
       route: { target: 'chat-1', auto: false, askFirst: true }
     })
+  })
+
+  it('a card made while the mode was unreadable is not sent once it reads as Auto', async () => {
+    bindHqRouterMode(() => {
+      throw new Error('settings are gone')
+    })
+    const { added, go } = run()
+    expect(await go()).toBe('card')
+    press('auto', SAID - 1)
+    bindHqRouterMode(() => saved)
+    expect(await go()).toBe('card')
+    expect(sent).toEqual([])
+    expect(added).toHaveLength(1)
   })
 
   it('Manual pressed before the send turns it into the card', async () => {
