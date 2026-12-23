@@ -30,7 +30,9 @@ export function joinHqKeptClickUpCards(
   let joined = card
   for (const draft of kept) {
     const quote = [draft.quote, joined.quote].filter(Boolean).join('\n')
+    // Why a quote: an attachment-only change is told by the card's own line, which a join would drop.
     if (
+      draft.quote &&
       card.needsReview &&
       draft.clickupTaskId === card.clickupTaskId &&
       quote.length <= quoteMax

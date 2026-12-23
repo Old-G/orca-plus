@@ -92,7 +92,7 @@ export function applyClickUpChanges(
     // Custom build (hq-ledger-feed): fields changed, but which and to what is not kept — a card saying
     // only that was noise (owner, 30.10). With a change we can show, it still goes along.
     if (change.kinds.some((kind) => kind !== 'fields')) {
-      pending = mergeClickUpChange(pending, task, change, now)
+      pending = mergeClickUpChange(pending, task, change, now, since)
     }
     snapshots[task.id] = snapshotOf(task, snapshots[task.id], now)
   }
