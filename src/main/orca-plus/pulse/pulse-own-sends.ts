@@ -51,9 +51,7 @@ function reaches(target: string, message: OwnSendLookup): boolean {
  *  answers for the owner what was asked on the task. */
 function approvedComment(core: PulseCore, ts: string): boolean {
   return !!core.db
-    .prepare(
-      'SELECT 1 FROM conversation_messages WHERE decision_id IS NOT NULL AND ts = ? LIMIT 1'
-    )
+    .prepare('SELECT 1 FROM conversation_messages WHERE decision_id IS NOT NULL AND ts = ? LIMIT 1')
     .get(ts)
 }
 
