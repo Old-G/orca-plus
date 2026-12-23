@@ -9,7 +9,7 @@ import type { HqThreadsDeps } from './hq-journal-threads'
 
 /** False when nothing was written: HQ+ is off, or Orca+ never saw the old chat. */
 export function hqHandOff(
-  deps: Pick<HqThreadsDeps, 'pulse' | 'enabled' | 'now'>,
+  deps: Pick<HqThreadsDeps, 'pulse' | 'enabled' | 'now' | 'onHandoff'>,
   fromSessionId: string,
   toSessionId: string
 ): boolean {
@@ -104,5 +104,6 @@ export function hqHandOff(
       dedupeKey
     }
   ])
+  deps.onHandoff?.(fromSessionId, toSessionId)
   return true
 }

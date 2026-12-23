@@ -36,6 +36,8 @@ import type { HqLeadResult } from '../../shared/hq-lead-of'
 export type HqThreadsDeps = {
   enabled: () => boolean
   onReport?: (entry: HqJournalEntry) => void
+  /** Custom build (handoff-on-screen, T24): told once of each handoff, whichever path started it. */
+  onHandoff?: (fromSessionId: string, toSessionId: string) => void
   scope: (caller: HqCaller) => Promise<HqCallerScope>
   pulse: HqThreadsPulseBase & {
     deliverySession?: (id: string) => string | null
