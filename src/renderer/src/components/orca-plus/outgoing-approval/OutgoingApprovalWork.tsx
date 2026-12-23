@@ -1,6 +1,5 @@
 // Custom build (router v2 T1, owner 28.11): «Work: X» on an approval card — the work (a task's chain of
-// chats) an answer to this message will be routed to. Approve confirms it; a pick here rebinds it, and
-// the footer above shows the id it will carry.
+// chats) an answer to this message will be routed to. Approve confirms it; a pick here rebinds it.
 import { Waypoints } from 'lucide-react'
 import type { OutgoingWorkOptions } from '../../../../../shared/outgoing-approval/outgoing-approval-options'
 import { Button } from '@/components/ui/button'

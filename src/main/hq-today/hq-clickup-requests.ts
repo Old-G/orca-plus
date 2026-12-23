@@ -3,6 +3,7 @@
 import { hqReaderInterval } from './hq-reader-interval'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import type { HqOwnClickUpComment } from './hq-own-message-deps'
 import type { ClickUpComment, ClickUpTaskSummary } from '../../shared/clickup-types'
 import {
   HQ_CLICKUP_OWN_FILE,
@@ -33,6 +34,8 @@ export type HqClickUpRequestsDeps = {
   viewer: () => Promise<{ id: string; username: string }>
   /** HQ project slug of a ClickUp list, from HQ's list bindings. */
   projectForList: (listId: string | null) => string | null
+  /** Our chats sent this comment of the owner's. */
+  ours?: HqOwnClickUpComment
   now: () => number
 }
 
@@ -103,7 +106,7 @@ export function hqClickUpRequestFrom(
   }
 }
 
-// Why: an agent's comment carries the footer Approve adds; it is the owner's own message.
+// Why kept: comments sent before 24.12 end with this footer; newer ones only our send record knows.
 export const ORCA_FOOTER = /↳ [^\n]*\bref [0-9a-z]{6}(?![0-9a-z])/
 
 function ownCommentsOn(
@@ -182,8 +185,8 @@ export function asksTheOwner(comment: ClickUpComment, username: string): boolean
 }
 
 /** Adds a request per task whose newest comment since the owner last wrote there asks him something;
- *  the owner's own comment answers what was asked before it. The agents' account and comments with
- *  Orca+'s footer are not people. Returns how many were added. */
+ *  the owner's own comment answers what was asked before it. The agents' account and comments
+ *  our chats sent are not people. Returns how many were added. */
 export async function collectHqClickUpRequests(
   hqPath: string,
   deps: HqClickUpRequestsDeps
@@ -214,7 +217,8 @@ export async function collectHqClickUpRequests(
         (comment.createdAt ?? 0) > since &&
         comment.author &&
         !ignored.has(comment.author.id) &&
-        !ORCA_FOOTER.test(comment.body)
+        !ORCA_FOOTER.test(comment.body) &&
+        !deps.ours?.(task, comment)
     )
     const lastOwn = relevant.findLastIndex((comment) => comment.author?.id === viewer.id)
     // Why: the owner's own comment answers whatever was asked on the task before.

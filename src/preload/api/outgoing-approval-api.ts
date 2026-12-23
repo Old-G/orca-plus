@@ -14,7 +14,7 @@ export type OutgoingApprovalApi = {
     editedText?: string,
     choice?: OutgoingApprovalChoice
   ) => Promise<boolean | undefined>
-  /** Custom build (outgoing-footer): the footer and other choices the card offers. */
+  /** Custom build (outgoing-venue): the choices the card offers. */
   options: (draftId: string) => Promise<OutgoingApprovalOptions>
   /** Custom build (hq-plus-side-blocks): settles a draft an agent added by hand (no held call). */
   settleAgentDraft: (draftId: string, outcome: 'approved' | 'rejected') => Promise<void>

@@ -1,10 +1,9 @@
 // Custom build (slack-owner-post, owner 30.11): on Approve Orca+ posts the agent's Slack message itself,
-// as the owner, with the footer small and grey under the text; Slack adds no «Sent using @Claude». The
+// as the owner, nothing added to the text; Slack adds no «Sent using @Claude» either. The
 // agent's call does not run: it hears the result instead, and the message goes into the ledger and the
 // router's bindings as its finished call would have put it. No token, a missing scope or any refusal
-// leaves the agent's own call to send it, footer in the text, as before; a post Slack never answered
+// leaves the agent's own call to send it, as before; a post Slack never answered
 // does not, since it may have landed — the agent checks the channel first.
-import { withOutgoingFooter } from '../../../shared/outgoing-approval/outgoing-footer'
 import {
   slackOwnerPostPlan,
   slackOwnerPostReply,
@@ -31,11 +30,11 @@ const UNSURE =
 /** What the agent hears in place of its call; null when its own call should send the message. */
 export async function postApprovedAsOwner(
   decided: PulseDraft,
-  release: { footer: string | null; threadTs: string | null },
+  release: { threadTs: string | null },
   deps: OwnerPostDeps
 ): Promise<string | null> {
   const call = decided.call
-  const plan = slackOwnerPostPlan(call, decided.body, release.footer, release.threadTs)
+  const plan = slackOwnerPostPlan(call, decided.body, release.threadTs)
   if (!call || !plan) {
     return null
   }
@@ -65,7 +64,7 @@ export async function postApprovedAsOwner(
         tool_name: call.toolName,
         tool_input: {
           ...call.toolInput,
-          message: withOutgoingFooter(plan.text, release.footer),
+          message: plan.text,
           ...(plan.threadTs ? { thread_ts: plan.threadTs } : {})
         },
         tool_response: [{ type: 'text', text: slackOwnerPostResult(posted) }]

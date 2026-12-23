@@ -1,5 +1,4 @@
 import type { OutgoingDraftCall } from '../../../shared/outgoing-approval/outgoing-action'
-import { withOutgoingFooter } from '../../../shared/outgoing-approval/outgoing-footer'
 import { outgoingWaitingFollowUp } from '../../../shared/outgoing-approval/outgoing-waiting-prompt'
 import type { PulseDraft } from '../../../shared/pulse-types'
 import type { PulseDb } from '../pulse/pulse-db'
@@ -11,10 +10,8 @@ export type GateReply =
   | { state: 'pending'; id: string }
   | { state: 'final'; output: GateHookOutput }
 
-/** Custom build (outgoing-footer): what the owner's answer adds to the call it releases. */
+/** What the owner's answer adds to the call it releases. */
 export type GateRelease = {
-  /** Appended to the call's text field. */
-  footer?: string | null
   /** Custom build (outgoing-venue): a Slack thread the message goes into instead of the channel. */
   threadTs?: string | null
   /** A rejection that tells the agent where to send the text instead. */
@@ -76,7 +73,7 @@ export function preToolUse(
   }
 }
 
-/** The input the approved call runs with: the original, or with the edited text (and footer) in its field. */
+/** The input the approved call runs with: the original, or with the edited text in its field. */
 export function approvedToolInput(
   draft: PulseDraft,
   call: OutgoingDraftCall,
@@ -84,7 +81,7 @@ export function approvedToolInput(
 ): Record<string, unknown> | null {
   const input = { ...call.toolInput }
   if (call.editField) {
-    input[call.editField] = withOutgoingFooter(draft.body, release.footer ?? null)
+    input[call.editField] = draft.body
   }
   if (release.threadTs) {
     input.thread_ts = release.threadTs
@@ -141,7 +138,6 @@ export function replyFor(
         deps.releases.delete(draft.id)
       }
       const input = approvedToolInput(draft, call, release)
-      // Why: a footer alone is not the owner's edit; the agent should not hunt for one.
       const edited = call.editField !== null && call.toolInput[call.editField] !== draft.body
       return {
         state: 'final',

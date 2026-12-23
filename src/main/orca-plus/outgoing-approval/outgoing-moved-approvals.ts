@@ -15,7 +15,6 @@ type MovedApproval = {
   to: 'clickup' | 'slack'
   text: string
   until: number
-  footer: boolean
   /** The task ids a moved comment may go to; a moved Slack message goes to a DM only. */
   taskIds: readonly string[]
   allowed: MovedTextAllowance
@@ -50,8 +49,8 @@ export class MovedApprovals {
     this.moved.push({ ...entry, until: this.now() + MOVE_WINDOW_MS })
   }
 
-  /** The approval this held call fulfils, used up; null when it is a new message. */
-  take(draft: PulseDraft): { footer: boolean } | null {
+  /** True when this held call fulfils such an approval, used up; false for a new message. */
+  take(draft: PulseDraft): boolean {
     const now = this.now()
     for (let index = this.moved.length - 1; index >= 0; index -= 1) {
       if (this.moved[index].until < now) {
@@ -67,9 +66,9 @@ export class MovedApprovals {
         carriesMovedText(entry.text, draft.body, entry.allowed)
     )
     if (index === -1) {
-      return null
+      return false
     }
-    const [entry] = this.moved.splice(index, 1)
-    return { footer: entry.footer }
+    this.moved.splice(index, 1)
+    return true
   }
 }

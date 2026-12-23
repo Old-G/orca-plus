@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { outgoingFooter } from './outgoing-approval/outgoing-footer'
 import { hqCrumbChatId, hqCrumbIdMatches, parseHqCrumbs } from './hq-router-crumb'
 
 const SESSION = '5a7fefad-4a7f-4676-bd5e-b46493c68fe9'
@@ -12,18 +11,9 @@ describe('router crumbs', () => {
     expect(hqCrumbIdMatches('5a7f', SESSION)).toBe(false)
   })
 
-  it('writes project › Lead › chat · task · ref · w <work> and reads it back', () => {
-    const footer = outgoingFooter({
-      task: { id: 'DEV-1234', url: 'https://app.clickup.com/t/9/DEV-1234', name: null },
-      project: 'acme-bot',
-      chatName: 'W · T3 refunds',
-      leadName: 'LEAD · Refunds',
-      workId: SESSION,
-      ref: 'abc123'
-    })
-    expect(footer).toBe(
+  it('reads project › Lead › chat · task · ref · w <work> of a message from before 24.12', () => {
+    const footer =
       '↳ acme-bot › LEAD · Refunds › «W · T3 refunds» · [DEV-1234](https://app.clickup.com/t/9/DEV-1234) · ref abc123 · w 5a7fefad'
-    )
     const [crumb] = parseHqCrumbs(`Ann, see above\n\n_${footer}_`)
     expect(crumb).toMatchObject({
       ref: 'abc123',
@@ -76,18 +66,8 @@ describe('router crumbs', () => {
   // Custom build (slack-owner-post, owner 30.11): a Slack footer opens with `via Claude`, and Orca+
   // posts it in a context block the readers add after the text as a plain line.
   it('reads the `via Claude` footer, from the text or from its context block line', () => {
-    const footer = outgoingFooter({
-      task: { id: 'DEV-1234', url: 'https://app.clickup.com/t/9/DEV-1234', name: null },
-      project: 'acme-bot',
-      chatName: 'W · T3 refunds',
-      leadName: 'LEAD · Refunds',
-      workId: SESSION,
-      ref: 'abc123',
-      via: 'Claude'
-    })
-    expect(footer).toBe(
+    const footer =
       '↳ via Claude · acme-bot › LEAD · Refunds › «W · T3 refunds» · [DEV-1234](https://app.clickup.com/t/9/DEV-1234) · ref abc123 · w 5a7fefad'
-    )
     const expected = {
       ref: 'abc123',
       workId: '5a7fefad',

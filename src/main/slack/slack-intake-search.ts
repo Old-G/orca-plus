@@ -22,15 +22,21 @@ function mentionsOwner(text: string, owner: string): boolean {
   return text.includes(`<@${owner}>`) || text.includes(`<@${owner}|`)
 }
 
-// Why the text too: an agent can post through the owner's own app login, which leaves no bot id.
-function typedByHand(match: Record<string, unknown>): boolean {
+// Why the text too: a message from before 24.12 carries a signature; a newer one only our send record knows.
+function typedByHand(match: Record<string, unknown>, sent: SlackSearchState['ours']): boolean {
   const text = asString(match.text) ?? ''
   return (
     !match.bot_id &&
     match.subtype !== 'bot_message' &&
     !slackFooterBlockText(match) &&
     !text.includes(HQ_CRUMB_MARK) &&
-    !/\b(?:via Claude|Sent using)\b/i.test(text)
+    !/\b(?:via Claude|Sent using)\b/i.test(text) &&
+    !sent?.({
+      channel: String(asSlackRecord(match.channel).id),
+      ts: String(match.ts),
+      at: Math.round(Number(match.ts) * 1000),
+      text
+    })
   )
 }
 
@@ -39,6 +45,8 @@ export type SlackSearchState = {
   partial: () => void
   /** What was said in each DM, kept across polls: an answer often comes long after its question. */
   talk?: Map<string, Map<string, HqDmTalkLine>>
+  /** Our chats sent this message of the owner's. */
+  ours?: (message: { channel: string; ts: string; at: number; text: string }) => boolean
 }
 
 const TALK_LINES = 60
@@ -159,7 +167,7 @@ export async function readSlackRequests({
         (words ?? plainSlackText(asString(match.text) ?? '')).slice(-TALK_TEXT_MAX) +
         (files.length ? '\n[file]' : '')
       const mine = user === owner
-      const hand = mine && typedByHand(match)
+      const hand = mine && typedByHand(match, state?.ours)
       lines.set(ts, { ts, at, root: threadTs, mine, ...(hand ? { hand } : {}), text })
       talk.set(channel, lines)
     }
