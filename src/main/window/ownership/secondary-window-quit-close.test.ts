@@ -53,6 +53,7 @@ class FakeWebContents extends EventEmitter {
   }
   isDestroyed = (): boolean => this.destroyed
   isCrashed = (): boolean => this.crashed
+  getURL = (): string => 'file:///app/renderer/index.html'
   reload = (): void => {
     this.reloadCalls += 1
   }

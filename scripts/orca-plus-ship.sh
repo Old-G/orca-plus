@@ -5,6 +5,8 @@
 #   scripts/orca-plus-ship.sh             back up → build → stage → quit Orca+ → swap app → launch → verify
 #   scripts/orca-plus-ship.sh --no-build  ship the existing dist/mac-*/Orca Plus.app
 #   scripts/orca-plus-ship.sh --accept-findings  ship although Codex found P0/P1 (the owner said so)
+#   scripts/orca-plus-ship.sh --review-later     ship first; the evening review reads these commits (owner 23.12).
+#                                                Refused with an open P0/P1 or a risky path of REVIEW.md
 #   node scripts/verify-orca-plus-mac.mjs <full commit>  verify dist only, without shipping
 #   scripts/orca-plus-ship.sh --drop-shipped     ship although HEAD lacks commits of the installed build
 #
@@ -21,6 +23,7 @@ dry=0
 build=1
 detached=0
 accept_findings=0
+review_later=0
 drop_shipped=0
 for arg in "$@"; do
   case "$arg" in
@@ -28,6 +31,7 @@ for arg in "$@"; do
     --no-build) build=0 ;;
     --detached) detached=1 ;;
     --accept-findings) accept_findings=1 ;;
+    --review-later) review_later=1 ;;
     --drop-shipped) drop_shipped=1 ;;
     *) echo "orca-plus-ship: unknown option $arg" >&2; exit 2 ;;
   esac
@@ -285,6 +289,22 @@ review_before_build() {
     step "$review_said"
     return 0
   fi
+  if [ "$review_later" = 1 ]; then
+    out=$(python3 -I "$repo/scripts/orca-plus-review-later.py" "$reviewer" "$repo" 2>&1) || rc=$?
+    [ -z "$out" ] || printf '%s\n' "$out" | tail -20 | sed 's/^/  /'
+    if [ "$rc" = 0 ]; then
+      review_said="review skipped: --review-later; the evening review takes these commits"
+      step "$review_said"
+      return 0
+    fi
+    if [ "$rc" = 3 ]; then
+      step "STOPPED — --review-later does not cover these commits; nothing changed. Ship without it"
+      return 1
+    fi
+    step "--review-later: could not check what is open (exit $rc), so the usual review runs"
+    rc=0
+    [ "$dry" = 0 ] || return 0
+  fi
   step "Codex review of the unreviewed commits (up to 15 minutes)"
   out=$(env $(env | sed -nE 's/^((ORCA|CLAUDE)[A-Z0-9_]*)=.*/-u \1/p') python3 -I "$reviewer" "${args[@]}" 2>&1) || rc=$?
   printf '%s\n' "$out" | sed 's/^/  /'
@@ -361,8 +381,29 @@ refuse_dropped_commits() {
     --found "ship stopped ($(git -C "$repo" rev-parse --short "$ship_head")): the installed build ${since:0:11} has $n commits this HEAD lacks — merge its branch in, or --drop-shipped on the owner's word" >/dev/null || true
   return 1
 }
+# Custom build (orca-plus-screen): a screen change shipped without a restart lives in the profile and is
+# ignored by a new main, so a HEAD without its commit would quietly take it off the owner's screen.
+refuse_dropped_screen() {
+  local screen
+  screen=$(python3 -c 'import json, re, sys
+try:
+    pointer = json.load(open(sys.argv[1]))
+    commit = pointer["rendererCommit"] if pointer["mainCommit"] == sys.argv[2] else ""
+except FileNotFoundError:
+    commit = ""
+print(commit if re.fullmatch(r"([0-9a-f]{40})?", commit) else "unreadable")' \
+    "$profile/renderer-overlay/current.json" "$(installed_bundle_commit)" 2>/dev/null) || screen=unreadable
+  [ -n "$screen" ] || return 0
+  git -C "$repo" merge-base --is-ancestor "$screen" "$ship_head" 2>/dev/null && return 0
+  if [ "$drop_shipped" = 1 ]; then
+    step "WARNING — this build drops the screen change $screen; --drop-shipped given"
+    return 0
+  fi
+  step "STOPPED — Orca+ shows the screen change $screen, which this HEAD lacks. Merge it first, or --drop-shipped on the owner's word"
+  [ "$dry" = 1 ]
+}
 # Why: detached, the caller already passed this check; exit 4 = stopped for dropped commits.
-if [ "$detached" = 0 ] && ! refuse_dropped_commits; then
+if [ "$detached" = 0 ] && ! { refuse_dropped_commits && refuse_dropped_screen; }; then
   exit 4
 fi
 
@@ -382,7 +423,7 @@ if [ "$dry" = 0 ] && [ "$detached" = 0 ]; then
 fi
 
 shipped_commits || true
-if [ "$dry" = 1 ]; then
+if [ "$dry" = 1 ] && [ "$review_later" = 0 ]; then
   echo "  would run: Codex review of the unreviewed commits ($reviewer ship)"
 else
   review_before_build || exit 1
@@ -407,75 +448,7 @@ prune_backups
 step "backup profile → $backup"
 run mkdir -p "$backup"
 [ "$dry" = 0 ] && trap drop_unused_backup EXIT
-# Why: the profile is live — an agent can delete a temp file mid-copy (rsync 24, or 23 when it goes
-# between listing and open); one more pass picks up the rest. state_files are checked below.
-# Claude's per-process session records (sessions/<pid>.json) come and go every second; a backup needs none.
-# Custom build (orca-plus-ship): Chromium's caches and Claude's rotating .claude.json copies churn the same
-# way (31.10: three passes in a row failed on Cache_Data) and are rebuilt by themselves. A file gone between
-# listing and open (23) is as live as one gone mid-copy (24): 02.11, two ships died on Local Storage's leveldb.
-# Why (Codex 03.11, twice): 23 also means a file that could not be read or written. Only the sender
-# losing a source file of the live profile is churn: a line that names the backup, or a receiver step
-# (mkstemp, rename), is a failed copy even when it says «No such file or directory».
-only_vanished_sources() {
-  local line
-  while IFS= read -r line; do
-    case "$line" in
-      '' | *'some files/attrs were not transferred'*) continue ;;
-    esac
-    case "$line" in
-      *"$backup"* | *mkstemp* | *rename* | *receiver* | *generator* | *recv_*) return 1 ;;
-    esac
-    case "$line" in
-      *"$profile/"*'No such file or directory'* | *'vanished'*"$profile/"*) ;;
-      *) return 1 ;;
-    esac
-  done <"$1"
-}
-# Custom build (orca-plus-ship, 03.11): live SQLite files and sockets stay out of rsync. A database written
-# mid-copy fails rsync's check («hash does not match, will redo») and macOS openrsync then dies on the
-# redo («unexpected end of file»): three ships out of four on 03.11. Each database is copied below by
-# SQLite's own backup, a whole snapshot even while it is written; a socket is nothing to restore.
-sqlite_files=(--exclude '*.db' --exclude '*.db-wal' --exclude '*.db-shm' --exclude '*.db-journal'
-  --exclude '*.sqlite' --exclude '*.sqlite-wal' --exclude '*.sqlite-shm' --exclude '*.sqlite-journal')
-copy_profile() {
-  local errors="$backup/rsync-errors.log"
-  rsync -a --exclude '/claude-profiles/*/home/sessions/' --exclude '/claude-profiles/*/home/backups/' \
-    --exclude '/Cache/' --exclude '/Code Cache/' --exclude '/GPUCache/' \
-    --exclude '/DawnGraphiteCache/' --exclude '/DawnWebGPUCache/' --exclude '*.sock' \
-    "${sqlite_files[@]}" "$profile/" "$backup/profile/" 2>"$errors" && return 0
-  local code=$?
-  [ "$code" = 24 ] && return 0
-  if [ "$code" = 23 ] && only_vanished_sources "$errors"; then
-    return 0
-  fi
-  cat "$errors" >&2
-  return "$code"
-}
-# Why: macOS openrsync fails the whole pass on one vanished file, so one retry was not always enough.
-# Why a plain copy when the snapshot fails: a file named .db that is not SQLite, or one locked past the
-# timeout, is still kept; it may be torn, which is what rsync gave before.
-copy_databases() {
-  local src rel dst
-  while IFS= read -r -d '' src; do
-    rel="${src#"$profile/"}"
-    dst="$backup/profile/$rel"
-    mkdir -p "$(dirname "$dst")"
-    # Why BEGIN and a read: without one open snapshot every commit of the running app starts the copy over; the
-    # 6 GB chat database never finished (22.12, stopped after 35 minutes; 1 minute with it).
-    sqlite3 -cmd '.timeout 10000' "$src" 'BEGIN' 'SELECT count(*) FROM sqlite_master' ".backup '$dst'" \
-      >/dev/null 2>&1 && continue
-    step "WARNING: $rel — no SQLite snapshot (locked or not a database), copied as a plain file"
-    # Why the -wal too (Codex 03.11): rsync left it out, and without it the copy lacks what is not
-    # checkpointed yet. The -journal is what undoes a half-written commit in a database without a WAL.
-    cp -p "$src" "$dst" || return 1
-    for side in -wal -shm -journal; do
-      [ ! -f "$src$side" ] || cp -p "$src$side" "$dst$side" || return 1
-    done
-  done < <(find "$profile" \( -path "$profile/Cache" -o -path "$profile/Code Cache" -o -path "$profile/GPUCache" \
-    -o -path "$profile/claude-profiles/*/home/sessions" -o -path "$profile/claude-profiles/*/home/backups" \) -prune \
-    -o -type f \( -name '*.db' -o -name '*.sqlite' \) -print0)
-}
-backup_profile() { { copy_profile || copy_profile || copy_profile; } && copy_databases; }
+backup_profile() { PATH="$build_path" node "$repo/scripts/orca-plus-profile-copy.mjs" "$profile" "$backup/profile"; }
 run backup_profile
 
 # A list that cannot be read or written keeps the one saved earlier in this ship; returns 1 when there is none.
@@ -594,7 +567,7 @@ on_error() {
 trap 'on_error "$LINENO" "$BASH_COMMAND"' ERR
 
 # Why: another ship may have installed a build while this one built or waited; check again before the swap.
-if ! refuse_dropped_commits; then
+if ! { refuse_dropped_commits && refuse_dropped_screen; }; then
   rm -f "$restart_marker"
   drop_unused_backup
   exit 4
