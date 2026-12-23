@@ -108,9 +108,8 @@ export async function runOwnCall(
   const text = typeof input.message === 'string' ? input.message : decided.body
   const channel = typeof input.channel_id === 'string' ? input.channel_id : ''
   const threadTs = typeof input.thread_ts === 'string' ? input.thread_ts : null
-  // Custom build (slack-owner-post, owner 30.11): the footer small and grey under the text, as for an
-  // agent's message; a text Slack's markdown block cannot hold keeps the footer in the text.
-  const plan = slackOwnerPostPlan(call, decided.body, release.footer ?? null, threadTs)
+  // A text Slack's markdown block cannot hold goes as plain text.
+  const plan = slackOwnerPostPlan(call, decided.body, threadTs)
   const result = plan
     ? await post(plan)
     : channel

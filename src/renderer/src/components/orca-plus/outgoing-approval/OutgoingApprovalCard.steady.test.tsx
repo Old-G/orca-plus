@@ -14,7 +14,6 @@ vi.mock('../hq/use-hq-spaces', () => ({
 // The venue loaded at once, so the card has the button that took the misclick (owner, 24.11).
 vi.mock('./use-outgoing-approval-options', () => ({
   useOutgoingApprovalOptions: () => ({
-    footer: null,
     move: { to: 'clickup', task: { id: 'TASK-1', name: 'A task' } },
     threads: []
   })

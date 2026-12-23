@@ -51,41 +51,36 @@ const toTask = {
 describe('MovedApprovals', () => {
   it('lets the moved text through once, from the same chat, to the chosen place', () => {
     const moved = new MovedApprovals(() => 0)
-    moved.add({ ...toTask, footer: false })
-    expect(moved.take(draft('Slack', 'send message', text))).toBeNull()
-    expect(moved.take(draft('ClickUp', 'create comment', text, 'chat-2'))).toBeNull()
+    moved.add(toTask)
+    expect(moved.take(draft('Slack', 'send message', text))).toBe(false)
+    expect(moved.take(draft('ClickUp', 'create comment', text, 'chat-2'))).toBe(false)
     expect(
       moved.take(draft('ClickUp', 'create comment', `[@Петя](#user_mention#1), ${text}`))
-    ).toEqual({ footer: false })
-    expect(moved.take(draft('ClickUp', 'create comment', text))).toBeNull()
+    ).toBe(true)
+    expect(moved.take(draft('ClickUp', 'create comment', text))).toBe(false)
   })
 
   it('lets it through only to the chosen task, or for Slack only to a DM', () => {
     const moved = new MovedApprovals(() => 0)
-    moved.add({ ...toTask, footer: true })
-    expect(moved.take(draft('ClickUp', 'create comment', text, 'chat-1', 'DEV-2'))).toBeNull()
-    expect(moved.take(draft('ClickUp', 'create comment', text, 'chat-1', '86abc1234'))).toEqual({
-      footer: true
-    })
+    moved.add(toTask)
+    expect(moved.take(draft('ClickUp', 'create comment', text, 'chat-1', 'DEV-2'))).toBe(false)
+    expect(moved.take(draft('ClickUp', 'create comment', text, 'chat-1', '86abc1234'))).toBe(true)
     moved.add({
       agentSessionId: 'chat-1',
       to: 'slack',
       text,
-      footer: true,
       taskIds: [],
       allowed: { mentions: false, links: [] }
     })
-    expect(moved.take(draft('Slack', 'send message', text, 'chat-1', 'C0AAAAAAAAA'))).toBeNull()
-    expect(moved.take(draft('Slack', 'send message', text, 'chat-1', 'U0AAAAAAAAA'))).toEqual({
-      footer: true
-    })
+    expect(moved.take(draft('Slack', 'send message', text, 'chat-1', 'C0AAAAAAAAA'))).toBe(false)
+    expect(moved.take(draft('Slack', 'send message', text, 'chat-1', 'U0AAAAAAAAA'))).toBe(true)
   })
 
   it('forgets a move after ten minutes', () => {
     let now = 0
     const moved = new MovedApprovals(() => now)
-    moved.add({ ...toTask, footer: true })
+    moved.add(toTask)
     now = 11 * 60_000
-    expect(moved.take(draft('ClickUp', 'create comment', text))).toBeNull()
+    expect(moved.take(draft('ClickUp', 'create comment', text))).toBe(false)
   })
 })
