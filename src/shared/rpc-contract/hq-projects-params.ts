@@ -158,5 +158,7 @@ export const HqPersonParams = z.object({ key: z.string().min(1).max(200) })
 
 // Custom build (chat-kept-while-shown, web): the chat tabs a paired web client shows now.
 export const HqShownChatsParams = z.object({
-  tabIds: z.array(z.string().max(300)).max(32)
+  tabIds: z.array(z.string().max(300)).max(32),
+  /** Custom build (T23b): the page is visible and in focus; absent: unknown, so nothing counts as read. */
+  focused: z.boolean().optional()
 })
