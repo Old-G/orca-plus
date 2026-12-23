@@ -13,6 +13,7 @@ import {
   readHqSlackRequestRef
 } from '../../shared/hq-slack-request-bell'
 import { HQ_WAITING_REPLY_KIND, readHqWaitingReplyRef } from '../../shared/hq-waiting-reply-bell'
+import { hqPassableWaitings } from './hq-held-answers'
 import { isRepoOnCatalogHost } from '../../shared/execution-host/execution-host'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import type { Store } from '../persistence/loading-store/store'
@@ -83,8 +84,7 @@ export function legacyChoice(
   }
   const original = incomingSnapshot(item)
   const generation = legacyGeneration()
-  const liveWaiting = () =>
-    runtime.pulseListWaitings({ status: 'open' }).find((row) => row.id === waiting?.waitingId)
+  const liveWaiting = () => hqPassableWaitings(runtime).find((row) => row.id === waiting?.waitingId)
   const pinned = waiting ? liveWaiting() : undefined
   const available = () => {
     const current = read()

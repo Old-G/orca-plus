@@ -99,6 +99,7 @@ import { hqSweepDraftOf, startHqRouterSweep } from './hq-router-sweep'
 import { hqRouterTakenOf } from './hq-router-card-state-deps'
 import { hqIntakeMessages, hqRouterSeriesMs } from './hq-router-taken'
 import { hqAiAlreadyLine, hqAiMarks } from './hq-ai-marks'
+import { reopenHqIntake } from './hq-intake-reopen'
 import { hqNoteRaisedKeys, hqNotesInConversations, startHqNoteCards } from './hq-note-cards'
 import { HQ_SLACK_REQUEST_BELL_KIND } from '../../shared/hq-slack-request-bell'
 import { hqIntakeAlreadyWith, routedCardInPrompt } from './hq-router-taken'
@@ -322,18 +323,25 @@ export function registerHqSlackIntake(
       }),
     raised: () =>
       new Map(
-        runtime
-          .pulseListInbox(true, { kind: HQ_INTAKE_KIND, since: Date.now() - RAISED_LOOKBACK_MS })
-          .flatMap((item) => {
-            if (
-              !item.dedupeKey ||
-              (item.doneAction === INBOX_GONE_ACTION && readHqIntake(item.refId)?.directRequest)
-            ) {
-              return []
-            }
-            return [[item.dedupeKey, item.refId] as const]
-          })
+        [
+          ...runtime.pulseListInbox(true, {
+            kind: HQ_INTAKE_KIND,
+            since: Date.now() - RAISED_LOOKBACK_MS
+          }),
+          // Why last: an open card older than the look back still counts, and wins over a closed one.
+          ...runtime.pulseListInbox(false, { kind: HQ_INTAKE_KIND })
+        ].flatMap((item) => {
+          if (
+            !item.dedupeKey ||
+            (item.doneAction === INBOX_GONE_ACTION && readHqIntake(item.refId)?.directRequest)
+          ) {
+            return []
+          }
+          return [[item.dedupeKey, item.refId] as const]
+        })
       ),
+    reopen: (key, after, taken) =>
+      void reopenHqIntake(runtime, Date.now() - RAISED_LOOKBACK_MS, key, after, taken),
     handled: () =>
       hqIntakeOwnerHandled(
         runtime.pulseListInbox(true, {

@@ -36,6 +36,10 @@ export type HqWaitingReplyRef = {
   replyLink?: string | null
   /** Custom build (hq-reply-source-link): where it was said — the answer, else the question. */
   link: string | null
+  /** The router leaves it to the owner (Manual): its card is on HQ+'s Router page, not in the feed. */
+  byHand?: true
+  /** With `byHand`: every message the answer is made of. */
+  replyParts?: string[]
 }
 
 export type HqWaitingReplyPassResult =
@@ -47,7 +51,11 @@ export type HqWaitingReplyPassResult =
 
 /** Custom build (hq-plus-person-replies): the routing rule's word on an answer — held while it is
  *  still being judged, else why it was left for the owner. */
-export type HqWaitingReplyNote = (waiting: PulseWaiting) => { hold: boolean; why: string | null }
+export type HqWaitingReplyNote = (waiting: PulseWaiting) => {
+  hold: boolean
+  why: string | null
+  byHand?: boolean
+}
 
 export function hqWaitingReplyBellItems(
   open: readonly PulseWaiting[],
@@ -55,7 +63,7 @@ export function hqWaitingReplyBellItems(
   note?: HqWaitingReplyNote
 ): PulseBellInput[] {
   return open.flatMap((waiting) => {
-    const routed = note?.(waiting) ?? { hold: false, why: null }
+    const routed: ReturnType<HqWaitingReplyNote> = note?.(waiting) ?? { hold: false, why: null }
     if (
       routed.hold ||
       waiting.direction !== 'on-them' ||
@@ -87,7 +95,13 @@ export function hqWaitingReplyBellItems(
         clickUpWaitingUrl(waiting.replyLink, null) ??
         waiting.replyLink ??
         slackThreadUrl(waiting.sourceRef) ??
-        clickUpWaitingUrl(waiting.questionLink ?? (waiting.sourceRef || waiting.source), null)
+        clickUpWaitingUrl(waiting.questionLink ?? (waiting.sourceRef || waiting.source), null),
+      ...(routed.byHand
+        ? {
+            byHand: true as const,
+            ...(waiting.replyParts?.length ? { replyParts: [...waiting.replyParts] } : {})
+          }
+        : {})
     }
     const chat = waiting.agentSessionId !== null
     return [
@@ -137,6 +151,7 @@ export function readHqWaitingReplyRef(refId: string | null): HqWaitingReplyRef |
   if (!waitingId || !replyTs) {
     return null
   }
+  const parts: unknown = Reflect.get(raw, 'replyParts')
   return {
     waitingId,
     sessionId: field('sessionId'),
@@ -152,6 +167,17 @@ export function readHqWaitingReplyRef(refId: string | null): HqWaitingReplyRef |
     reply: field('reply') ?? '',
     questionLink: field('questionLink'),
     replyLink: field('replyLink'),
-    link: field('link')
+    link: field('link'),
+    ...(Reflect.get(raw, 'byHand') === true ? { byHand: true as const } : {}),
+    ...(Array.isArray(parts)
+      ? { replyParts: parts.filter((ts): ts is string => typeof ts === 'string') }
+      : {})
   }
+}
+
+/** The same answer to the same question: the router mode may change who passes it under an open picker. */
+export function sameHqWaitingReply(a: HqWaitingReplyRef | null, b: HqWaitingReplyRef): boolean {
+  const content = (ref: HqWaitingReplyRef | null): string =>
+    JSON.stringify(ref && { ...ref, byHand: undefined, replyParts: undefined })
+  return content(a) === content(b)
 }

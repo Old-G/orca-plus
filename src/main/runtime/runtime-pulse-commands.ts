@@ -336,6 +336,14 @@ export class RuntimePulseCommands {
     this.db().setInboxCard(id, change)
   }
 
+  /** Custom build (hq-router mode): a closed card opens again in its own row. */
+  pulseReopenInboxCard(
+    id: string,
+    change: { title: string; body: string | null; refId: string | null }
+  ): void {
+    this.db().reopenInboxCard(id, change)
+  }
+
   pulseMarkInboxDone(id: string, action?: string): PulseInboxItem {
     return this.db().markInboxDone(id, action)
   }

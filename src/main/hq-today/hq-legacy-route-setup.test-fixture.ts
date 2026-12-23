@@ -78,7 +78,9 @@ export function setup(scout = false, noAsker = false) {
       connectionId: null,
       workspace: { id: 'root', folderPath: '/workspace', projectGroupId: 'group' }
     }),
-    pulseListWaitings: () => db.listWaitings({ status: 'open' })
+    pulseListWaitings: (filter: Parameters<PulseDb['listWaitings']>[0]) => db.listWaitings(filter),
+    pulseListInbox: (includeDone: boolean, options: object) =>
+      db.listInbox({ includeDone, ...options })
   } as unknown as OrcaRuntimeService
   const store = {
     getRepo: () => ({ id: 'repo', kind: 'git', path: '/fixture' }),

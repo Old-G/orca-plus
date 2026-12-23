@@ -9,6 +9,7 @@ import type { PulseWaiting } from '../../shared/pulse-types'
 import {
   HQ_INTAKE_TEXT_MAX,
   hqIntakeBellItem,
+  hqIntakeKey,
   readHqIntake,
   type HqIntake
 } from '../../shared/hq-slack-intake'
@@ -31,6 +32,8 @@ export type HqAiCardDeps = {
   readDraft: (message: HqSlackMessage, threadTs: string | null) => Promise<HqIntakeDraft | null>
   /** Router T1b: the owner, our agents or our accounts wrote it — no card. */
   own?: HqOwnMessage
+  /** The owner already closed this message's card (by its key): an agent passing it on is no news. */
+  decided?: (key: string) => boolean
   now: () => number
   warn?: (message: string) => void
 }
@@ -108,7 +111,10 @@ export async function hqAiTakenCard(
     deps.rewrite(item.id, hqIntakeBellItem({ ...card, sent, aiVia: input.via, ...fromOf(input) }))
     return 'updated'
   }
-  if (input.via === 'reply') {
+  if (
+    input.via === 'reply' ||
+    input.messages.every((message) => deps.decided?.(hqIntakeKey(message)))
+  ) {
     return 'kept'
   }
   const draft =
@@ -152,7 +158,15 @@ export function hqCloseFinishedCards(
 ): void {
   for (const item of deps.openCards()) {
     const card = readHqIntake(item.refId)
-    if (!card || !covers(card, mark) || card.taken || card.pasted || card.waitingReview) {
+    // Why byHand: a card that came in Manual waits for the owner's own press.
+    if (
+      !card ||
+      !covers(card, mark) ||
+      card.taken ||
+      card.pasted ||
+      card.waitingReview ||
+      card.byHand
+    ) {
       continue
     }
     const messages = cardMessages(card)

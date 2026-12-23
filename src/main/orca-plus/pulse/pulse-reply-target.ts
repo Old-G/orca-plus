@@ -39,13 +39,19 @@ function checkpointText(raw: unknown): string {
 }
 
 // Automatic delivery requires a unique, continuous chain in the question's original room.
-export function answerTarget(core: PulseCore, id: string, ts: string): AnswerTarget | null {
+/** `closed`: the owner's own press may pass an answer whose question was closed before he decided. */
+export function answerTarget(
+  core: PulseCore,
+  id: string,
+  ts: string,
+  closed = false
+): AnswerTarget | null {
   const waiting = getWaiting(core, id)
   const asker = waiting?.agentSessionId
   if (
     !waiting ||
     !asker ||
-    waiting.status !== 'open' ||
+    (waiting.status !== 'open' && !closed) ||
     waiting.replyTs !== ts ||
     waiting.replyDeliveredAt !== null ||
     conflictingSlackReply(waiting.sourceRef, waiting.replyLink)
