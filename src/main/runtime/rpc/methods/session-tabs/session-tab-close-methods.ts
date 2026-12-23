@@ -11,6 +11,8 @@ import { assertAgentSessionTabDestructiveMutationSupported } from './session-tab
 import { projectSessionTabsForClient } from './session-tabs-inventory'
 import { resolveSessionTabTarget } from './session-tab-target'
 import { finishRetiredChatClose } from './finish-retired-chat-close'
+import { structuredAgentSessionIdOfTab } from '../../../../../shared/agent-session/view/structured-agent-session-tab'
+import { resolveChatTabActivation } from '../../../session-tabs/chat/agent-session-tab-identity'
 import { callerTabPerson } from '../../../../bots/team-share/teammate-rules'
 
 export const SESSION_TAB_CLOSE_METHODS = [
@@ -39,6 +41,12 @@ export const SESSION_TAB_CLOSE_METHODS = [
           params.retiredChatSessionId
         )
       }
+      // Custom build (phone-close, T35): HQ+ on the phone names a chat by its session. A desktop's
+      // `agent-session:` id is one tab: its late close must not take the tab the chat reopened in.
+      const tabId =
+        context.clientKind === 'mobile' || structuredAgentSessionIdOfTab(params.tabId)
+          ? resolveChatTabActivation((await tabTarget.list()).tabs, params.tabId)
+          : params.tabId
       if (context.clientKind) {
         const raw = await tabTarget.list()
         const visible = projectSessionTabsForClient(
@@ -48,10 +56,10 @@ export const SESSION_TAB_CLOSE_METHODS = [
           context.runtime,
           tabTarget.watched
         )
-        assertProjectedSessionTabVisible(visible, params.tabId)
+        assertProjectedSessionTabVisible(visible, tabId)
         assertAgentSessionTabDestructiveMutationSupported(
           raw,
-          params.tabId,
+          tabId,
           context.clientKind,
           context.clientCapabilities
         )
@@ -66,27 +74,23 @@ export const SESSION_TAB_CLOSE_METHODS = [
         async (span) => {
           // Preserve legacy runtime closes: user clicks and cleanup have identical wire shapes.
           if (!params.reason && requiresIntent) {
-            const result = await context.runtime.refuseUnattributedMobileSessionTabClose(
-              params.tabId,
-              { ...tabTarget, person: tabTarget.person }
-            )
+            const result = await context.runtime.refuseUnattributedMobileSessionTabClose(tabId, {
+              ...tabTarget,
+              person: tabTarget.person
+            })
             span.setAttribute('decision', `refused-${result.refusalReason ?? 'missing-intent'}`)
             return result
           }
-          const result = await context.runtime.closeMobileSessionTab(
-            params.worktree,
-            params.tabId,
-            {
-              person: tabTarget.person,
-              reason: 'user',
-              // Only explicit reasons prove confirmation; legacy reasonless closes do not.
-              ...(params.force && params.reason !== undefined ? { force: true } : {}),
-              ...(params.terminal ? { expectedTerminalHandle: params.terminal } : {}),
-              ...(tabTarget.clientNavigationId
-                ? { clientNavigationId: tabTarget.clientNavigationId }
-                : {})
-            }
-          )
+          const result = await context.runtime.closeMobileSessionTab(params.worktree, tabId, {
+            person: tabTarget.person,
+            reason: 'user',
+            // Only explicit reasons prove confirmation; legacy reasonless closes do not.
+            ...(params.force && params.reason !== undefined ? { force: true } : {}),
+            ...(params.terminal ? { expectedTerminalHandle: params.terminal } : {}),
+            ...(tabTarget.clientNavigationId
+              ? { clientNavigationId: tabTarget.clientNavigationId }
+              : {})
+          })
           span.setAttribute(
             'decision',
             result.refused ? `refused-${result.refusalReason ?? 'unknown'}` : 'allowed'
@@ -101,7 +105,7 @@ export const SESSION_TAB_CLOSE_METHODS = [
             origin: context.clientKind ?? 'in-process',
             deviceId: context.pairedDeviceId ?? 'in-process',
             worktree: params.worktree,
-            tabId: params.tabId,
+            tabId,
             closeReason:
               params.reason ??
               (requiresIntent
