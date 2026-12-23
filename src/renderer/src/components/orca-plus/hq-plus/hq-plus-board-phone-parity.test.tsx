@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { HqBoardProject, HqBoardRow } from '../../../../../shared/hq-board-wire'
-import { HqBoardWireSchema } from '../../../../../shared/hq-board-wire'
+import { hqBoardSearch, HqBoardWireSchema } from '../../../../../shared/hq-board-wire'
 import { hqPlusShortAge } from '../../../../../shared/hq-plus-short-age'
 import type { HqChatItem } from '../hq/hq-chat-list'
 
@@ -168,4 +168,34 @@ it('a project with any open chat is never under other projects', () => {
   })
   expect(names(phone.active)).toEqual(['Acme Store', 'Help desk', 'Billing'])
   expect(names(phone.other)).toEqual(['Lab', 'Notes'])
+})
+
+it("the phone finds a part repo by its own name and slug, as the Mac's search does", () => {
+  const { facts } = hqPlusBoardSample(NOW)
+  const { model, projects, readers } = hqPlusBoardOf({
+    ...facts,
+    repos: facts.repos.map((repo) =>
+      repo.id === 'billing' ? { ...repo, displayName: 'Ledger' } : repo
+    ),
+    slugOfRepo: new Map([...facts.slugOfRepo, ['billing', 'acme-money']]),
+    links: { ...facts.links!, projectParts: { 'acme-money': 'store' } }
+  })
+  const room = HqBoardWireSchema.parse({
+    computedAt: NOW,
+    rooms: [
+      hqPlusBoardWireRoom({
+        room: 'acme',
+        model,
+        projects,
+        readers,
+        reads: { titleOf: () => '', replyOf: () => null, summaryOf: () => undefined },
+        now: NOW
+      })
+    ]
+  }).rooms[0]
+  for (const needle of ['ledger', 'acme-money']) {
+    const mac = boardSections(projects, needle, actionsOf(readers), () => false)
+    expect(mac.active.map(({ name }) => name)).toEqual(['Acme Store'])
+    expect(hqBoardSearch(room, needle).active.map(({ name }) => name)).toEqual(['Acme Store'])
+  }
 })

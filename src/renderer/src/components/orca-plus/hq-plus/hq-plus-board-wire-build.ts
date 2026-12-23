@@ -83,10 +83,11 @@ export function hqPlusBoardWireRoom({
       at: item.sortAt || 0
     }
   }
-  const projectOf = ({ repoId, slug, name, runs }: BoardProject): HqBoardProject => ({
+  const projectOf = ({ repoId, slug, name, runs, folded }: BoardProject): HqBoardProject => ({
     key: repoId,
     slug: cut(slug, 200),
     name: cut(name, 200),
+    ...(folded ? { folded: folded.map((term) => cut(term, 200)) } : {}),
     runs: runs.map((run) => {
       const head = run.hub ?? run.rows[0]?.item
       return {
