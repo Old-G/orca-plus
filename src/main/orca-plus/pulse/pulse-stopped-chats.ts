@@ -3,8 +3,9 @@
 import type { HqSession } from '../../../shared/hq-journal'
 import { readHqFinishedChat, type HqFinishedChat } from '../../../shared/hq-chat-history'
 import { hqSessionClosed } from '../../../shared/hq-sessions'
-import { leadSummaryText } from '../../../shared/agent-session/requests/lead-summary-pin'
-import { PULSE_BELL_KIND } from '../../../shared/pulse-bell'
+import { leadSummaryBlock } from '../../../shared/agent-session/requests/lead-summary-pin'
+import { agentFinishedChatKey, PULSE_BELL_KIND } from '../../../shared/pulse-bell'
+import type { SqliteRow } from '../../sqlite/sqlite-statement'
 import { reportParentOf } from './pulse-chat-supervision'
 import { successorsOf } from './pulse-chat-chain'
 import { appendChatEvent } from './pulse-chat-events'
@@ -23,11 +24,11 @@ const CLOSE_READS_OFF_MS = 4_000
 const CLOSE_BEFORE_NOTICE_MS = 5_000
 const REREAD_MS = 10_000
 const MAX_CHATS = 64
-const TEXT_MAX = 600
 
 export type StoppedChat = {
   session: HqSession
   title: string
+  /** What the notice kept of the last answer: 200 characters. hq-stopped-lines.ts reads the rest. */
   text: string
   /** When the line was due. */
   at: number
@@ -76,12 +77,12 @@ export function stoppedChats(core: PulseCore, room: string | null, now: number):
     stopped.push({
       session,
       title: chat?.title ?? session.address ?? sessionId,
-      text: leadSummaryText(chat?.fullMessage ?? chat?.lastMessage ?? '').slice(0, TEXT_MAX),
+      text: leadSummaryBlock(chat?.fullMessage ?? chat?.lastMessage ?? ''),
       ...line,
       chain: workBefore(core, sessionId)
     })
   }
-  for (const row of rows) {
+  const consider = (row: SqliteRow, closedOnly: boolean): void => {
     const finishedAt = integer(row, 'created_at')
     const item = notice.get(text(row, 'id'))
     const chat = item
@@ -93,14 +94,17 @@ export function stoppedChats(core: PulseCore, room: string | null, now: number):
         })
       : null
     if (!chat?.sessionId || said.has(chat.sessionId)) {
-      continue
+      return
     }
     said.set(chat.sessionId, chat)
     const session = getSession(core, chat.sessionId)
     if (!session || (room && session.workspace !== room)) {
-      continue
+      return
     }
     const over = hqSessionClosed(session)
+    if (closedOnly && !over) {
+      return
+    }
     const closedAt = over ? closedByOrca(core, session, finishedAt) : null
     const at = closedAt ?? finishedAt + STOPPED_AFTER_MS
     const action = optionalText(row, 'done_action')
@@ -112,6 +116,21 @@ export function stoppedChats(core: PulseCore, room: string | null, now: number):
     ) {
       const workedOn = action === INBOX_GONE_ACTION && doneAt !== null
       add(session, { at, finishedAt, closed: over }, workedOn ? doneAt : finishedAt)
+    }
+  }
+  for (const row of rows) {
+    consider(row, false)
+  }
+  // Why apart: the cleanup closes a chat days after its last answer, so its notice is not among the day's.
+  const lastNotice = core.db.prepare(
+    `SELECT id,created_at,done_at,done_action FROM inbox INDEXED BY inbox_by_dedupe
+       WHERE dedupe_key>=? AND dedupe_key<? ORDER BY created_at DESC LIMIT 1`
+  )
+  for (const sessionId of closedSince(core, now - KEPT_MS)) {
+    const key = agentFinishedChatKey(sessionId)
+    const row = said.has(sessionId) ? undefined : lastNotice.get(key, `${key}~`)
+    if (row) {
+      consider(row, true)
     }
   }
   return stopped
@@ -133,6 +152,17 @@ function lineSeenAt(core: PulseCore, sessionId: string): number {
     .prepare("SELECT MAX(at) AS at FROM chat_events WHERE session_id=? AND kind='line_seen'")
     .get(sessionId)
   return (row && optionalInteger(row, 'at')) ?? 0
+}
+
+/** The chats Orca+ closed by itself since then. */
+function closedSince(core: PulseCore, since: number): string[] {
+  return core.db
+    .prepare(
+      `SELECT DISTINCT session_id FROM journal INDEXED BY journal_by_kind_at
+         WHERE kind='session.close' AND at>=? AND source='hq-sessions' AND session_id IS NOT NULL`
+    )
+    .all(since)
+    .map((row) => text(row, 'session_id'))
 }
 
 /** When Orca+ closed the chat by itself; null for a tab closed by hand, which writes no journal row. */

@@ -1,5 +1,6 @@
 // Custom build (headquarters)
 import { getIntlLocale, translate } from '@/i18n/i18n'
+import { leadSummaryText } from '../../../../../shared/agent-session/requests/lead-summary-pin'
 import { ownerNeed, workStatus, type HeadquartersCard } from '../../../../../shared/hq-headquarters'
 import { overviewAge, overviewLine, overviewStatus } from '../../../../../shared/hq-overview'
 
@@ -92,7 +93,7 @@ export function summaryLine(card: HeadquartersCard, title: string) {
   const line = overviewLine(card, title)
   const status = overviewStatus(card)
   if (status === 'stopped' && card.stopped) {
-    return card.stopped.text
+    return leadSummaryText(card.stopped.text)
   }
   if (!line || status === 'waiting' || status === 'unled') {
     return line

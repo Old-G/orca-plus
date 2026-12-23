@@ -14,7 +14,9 @@ import { HQ_JOURNAL_MAX_LIMIT } from '../../../../shared/hq-journal'
 import { HQ_FEED_DEFAULT_LIMIT, HQ_PLUS_FEED_WINDOW_MS } from '../../../../shared/hq-plus-screen'
 import { HQ_PLUS_CARD_KINDS, isHqPlusOwnerMessage } from '../../../../shared/hq-plus-log'
 import {
+  LastAnswers,
   OwnerWroteIn,
+  readLastAnswers,
   readOwnerTyped,
   stoppedLines,
   withStoppedLines
@@ -28,6 +30,7 @@ import { HQ_FEED_NO_LEDGER, hqFeedModelCard } from '../../../../shared/hq-feed-m
 // Custom build (p1c-feed-delta): one per process; a screen that names a version gets only the change.
 const deltas = new HqFeedDeltaEncoder()
 const ownerWroteIn = new OwnerWroteIn(readOwnerTyped)
+const lastAnswers = new LastAnswers(readLastAnswers)
 
 async function stoppedLinesOf(runtime: OrcaRuntimeService, room: string | null) {
   const now = Date.now()
@@ -35,12 +38,16 @@ async function stoppedLinesOf(runtime: OrcaRuntimeService, room: string | null) 
   const tabs = new Map(
     hqChatTabs(runtime.requireStore()).map((tab) => [tab.sessionId, tab.lastFocusedAt ?? 0])
   )
-  return stoppedLines(
+  const lines = await stoppedLines(
     runtime.pulseStoppedChats(room, now),
     ownerWroteIn,
     (id) => Math.max(records?.getRecord(id)?.reopenedAt ?? 0, tabs.get(id) ?? 0),
     now
   )
+  return lastAnswers.whole(lines).catch((error: unknown) => {
+    console.warn('[hq-stopped-line] the whole answers could not be read:', error)
+    return lines
+  })
 }
 
 export const HQ_STOPPED_SEEN_METHOD = defineMethod({

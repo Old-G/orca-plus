@@ -25,7 +25,7 @@ import {
   readJournalSqlRunningRootChats,
   readJournalSqlUsageLimitChats
 } from './journal-sql-usage-limit-lookup'
-import { readMessageChats, readOwnerTypedChats } from './journal-chat-lookups'
+import { readLastAnswers, readMessageChats, readOwnerTypedChats } from './journal-chat-lookups'
 import { readJournalSqlBotPeer } from './journal-sql-bot-peer-reads'
 import { journalRowSizeExpression } from './journal-domain-import-discard'
 import { JOURNAL_EPOCH_TABLES } from './journal-domain-maintenance'
@@ -258,6 +258,8 @@ function read(
         kind: 'owner-typed-chats',
         sessionIds: readOwnerTypedChats(db, operation.sessionIds)
       }
+    case 'last-answers':
+      return { kind: 'last-answers', answers: readLastAnswers(db, operation.sessionIds) }
     case 'turn-overlaps':
     case 'turns-ran-since':
     case 'bot-memory-sources-batch':

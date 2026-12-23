@@ -2,7 +2,12 @@ import { afterEach, beforeEach, expect, it } from 'vitest'
 import { agentFinishedBellItem } from '../../../shared/pulse-bell'
 import { overviewStatus } from '../../../shared/hq-overview'
 import { withOpenChats } from '../../../shared/hq-headquarters-chats'
-import { OwnerWroteIn, stoppedLines, withStoppedLines } from '../../hq-today/hq-stopped-lines'
+import {
+  LastAnswers,
+  OwnerWroteIn,
+  stoppedLines,
+  withStoppedLines
+} from '../../hq-today/hq-stopped-lines'
 import { PulseCore } from './pulse-core'
 import { addInboxItem, markInboxDone } from './pulse-inbox'
 import { recordJournal } from './pulse-journal'
@@ -140,6 +145,31 @@ it('a chat closed after more work than its last notice tells still leaves its li
   expect(await lines(['a'])).toEqual([['a', true, 'Report is ready']])
 })
 
+it('a chat closed long after its last answer still leaves one line in HQ', async () => {
+  chat('a')
+  const first = finish('a', 'First answer')
+  now += MIN
+  markInboxDone(core, first, 'gone')
+  finish('a')
+  chat('seen')
+  const seen = finish('seen')
+  chat('back')
+  finish('back')
+  now += 48 * 60 * MIN
+  markInboxDone(core, seen, 'seen')
+  now += MIN
+  expect(await lines(['a', 'seen', 'back'])).toEqual([])
+  close('a')
+  close('seen')
+  close('back')
+  core.db.prepare("UPDATE sessions SET state='done',closed_at=NULL WHERE session_id='back'").run()
+  expect(await lines(['a', 'seen', 'back'])).toEqual([['a', true, 'Report is ready']])
+  now += 23 * 60 * MIN
+  expect(await lines(['a'])).toHaveLength(1)
+  markStoppedLineSeen(core, 'a')
+  expect(await lines(['a'])).toEqual([])
+})
+
 it('opening the line clears it, and closing the chat after that adds no second one', async () => {
   chat('a')
   finish('a')
@@ -230,4 +260,30 @@ it('reads who wrote in a chat once, and again only after a new reply', async () 
   await wrote.read(['other'], 10, 30)
   await wrote.read(['other'], 25, 40)
   expect(asked).toEqual([['mine', 'other'], ['other']])
+})
+
+it('a line carries the whole last answer, read once, and the notice words when the journal has none', async () => {
+  chat('a')
+  chat('b')
+  finish('a', 'Report is')
+  finish('b', 'Notice words')
+  close('a')
+  close('b')
+  const asked: string[][] = []
+  const answers = new LastAnswers(async (ids) => {
+    asked.push([...ids].toSorted())
+    return new Map([['a', 'Report is ready.\n\n**Tickets** match the till.']])
+  })
+  const shown = await stoppedLines(
+    stoppedChats(core, null, now),
+    new OwnerWroteIn(async (ids) => new Set(ids)),
+    () => undefined,
+    now
+  )
+  const texts = async () =>
+    Object.fromEntries((await answers.whole(shown)).map((line) => [line.sessionId, line.text]))
+  const whole = { a: 'Report is ready.\nTickets match the till.', b: 'Notice words' }
+  expect(await texts()).toEqual(whole)
+  expect(await texts()).toEqual(whole)
+  expect(asked).toEqual([['a', 'b']])
 })
