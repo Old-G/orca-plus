@@ -96,6 +96,12 @@ export function getSpeechSttService(store: SpeechSettingsStore): SttService {
   return sttService
 }
 
+/** Its own process and model, so work in the background never takes the engine from a dictation.
+ *  Why no GPU: a crash of this process would be recorded as a broken GPU and slow every dictation down. */
+export function createSeparateSttService(store: SpeechSettingsStore): SttService {
+  return requireFactories().createSttService(getSpeechModelManager(store), () => false)
+}
+
 /** The service only if something already created it, so a host with voice off never builds one. */
 export function findSpeechSttService(): SttService | null {
   return sttService

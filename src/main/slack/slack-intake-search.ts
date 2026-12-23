@@ -6,7 +6,8 @@ import { asSlackRecord, slackRequest } from './slack-request'
 import { slackFooterBlockText } from './slack-footer-block'
 import { HQ_CRUMB_MARK } from '../../shared/hq-router-crumb'
 import { slackTextLinks, slackVenue } from './slack-intake-links'
-import { slackMessageVoice } from './slack-voice-message'
+import { slackVoiceBook } from './slack-voice-book'
+import { askVoiceWords, slackMessageVoice } from './slack-voice-message'
 
 function asString(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value : null
@@ -120,6 +121,9 @@ export async function readSlackRequests({
       console.warn('[hq-slack-intake] one Slack search failed, keeping the other results')
     }
   }
+  // Why without a floor: the words of a voice message can come after the search has moved on.
+  const late = slackVoiceBook()?.late() ?? []
+  matches.push(...late.map((entry) => ({ entry, floor: 0 })))
   const seen = new Set<string>()
   const drafts: HqIntakeDraft[] = []
   // Only the intake uses this context to check whether a specific message was answered.
@@ -193,6 +197,8 @@ export async function readSlackRequests({
     if (direct && !raw.trim() && !Array.isArray(match.files)) {
       continue
     }
+    // Why no part of it: a card made from one clip of two would change when the other is heard.
+    const unheard = askVoiceWords(match, channel, { keep: true }) !== 'done'
     const { voiceOnly, spoken, files, note } = slackMessageVoice(match)
     drafts.push({
       channel,
@@ -202,7 +208,7 @@ export async function readSlackRequests({
       author: await name(user),
       authorSlackId: user,
       venue: slackVenue(channel),
-      text: voiceOnly ? (spoken ?? '') : plainSlackText(raw).slice(0, HQ_INTAKE_TEXT_MAX),
+      text: voiceOnly ? ((!unheard && spoken) || '') : plainSlackText(raw).slice(0, HQ_INTAKE_TEXT_MAX),
       links: slackTextLinks(raw),
       files,
       ...(note ? { voiceNote: note } : {}),
@@ -217,6 +223,7 @@ export async function readSlackRequests({
       state?.windows.set(queries[i], page.value.next)
     }
   })
+  slackVoiceBook()?.lateRead(late)
   for (const [channel, lines] of talk) {
     const newest = [...lines.values()].toSorted((a, b) => a.at - b.at).slice(-TALK_LINES)
     talk.set(channel, new Map(newest.map((line) => [line.ts, line])))

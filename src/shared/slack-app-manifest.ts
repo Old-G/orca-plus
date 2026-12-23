@@ -31,6 +31,8 @@ export const SLACK_READER_SCOPES = [
   'reactions:read',
   // Custom build (hq-slack-mentions): search.messages finds the messages that @mention the owner.
   'search:read',
+  // Custom build (hq-router voice): the audio of a voice message Slack did not transcribe.
+  'files:read',
   // Custom build (router feedback R5a): the owner's ✅ on a message whose 👾 task is done, and the
   // «Сделано: …» reply he approved, posted as him.
   'reactions:write',
