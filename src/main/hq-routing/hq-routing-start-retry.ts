@@ -22,6 +22,9 @@ const MORE_KEY = HQ_FIX_MORE_KEY
 const SKIP_KEY = 'routing:codex-fix-retry-skipped:'
 const GAVE_UP_KEY = 'routing:codex-fix-start-failed:'
 
+/** `release`: findings this chat must not take any more (in an open MR, or not known). */
+export type HqFixRetryTask = ({ prompt: string } | { skip: string }) & { release?: string[] }
+
 export type HqFixStartRetryDeps = {
   list: (query: { kind: string; source: string; since: number; limit: number }) => HqJournalEntry[]
   record: (inputs: HqJournalInput[]) => void
@@ -29,10 +32,9 @@ export type HqFixStartRetryDeps = {
   fixerStart: (sessionId: string) => Promise<HqFixerStart | null>
   redeliver: (sessionId: string, prompt: string) => Promise<boolean>
   /** The task for the chat now: today's level, the open findings. Null (with why) when it cannot be built. */
-  buildPrompt?: (
-    launch: HqJournalEntry,
-    findings: HqJournalEntry[]
-  ) => Promise<{ prompt: string } | { skip: string }>
+  buildPrompt?: (launch: HqJournalEntry, findings: HqJournalEntry[]) => Promise<HqFixRetryTask>
+  /** Takes findings back from a chat that never started: routing decides about them again. */
+  release?: (findingIds: readonly string[], address: string) => void
   log: (message: string) => void
   /** Project autonomy now: a project whose fixing level fell to 0 is not handed the task again. */
   allowed?: (project: string) => boolean
@@ -116,7 +118,10 @@ export async function hqRetryStartFailed(
       continue
     }
     // Why: findings the chat (or the owner) already closed need no second start.
-    const openFindings = deps.findingsById(ids).filter((finding) => finding.status === 'open')
+    const openFindings = deps
+      .findingsById(ids)
+      // Why (codex-fix-skip): a finding taken back from this chat is not its to retry.
+      .filter((finding) => finding.status === 'open' && finding.address === launch.address)
     if (openFindings.length === 0) {
       continue
     }
@@ -200,13 +205,21 @@ export async function hqRetryStartFailed(
     }
     // Why (Codex 12.12): the old prompt carries the old level; the task is built again for today's one.
     const built = deps.buildPrompt
-      ? await deps.buildPrompt(launch, openFindings).catch((): { skip: string } => ({
+      ? await deps.buildPrompt(launch, openFindings).catch((): HqFixRetryTask => ({
           skip: 'the prompt could not be built'
         }))
       : start.prompt
         ? { prompt: start.prompt }
         : { skip: 'the chat has no first prompt' }
+    const release = built.release ?? []
     if ('skip' in built) {
+      // Why: a chat that began meanwhile works from its first task and keeps its findings.
+      if (
+        release.length > 0 &&
+        (await deps.fixerStart(sessionId).catch(() => null))?.state === 'failed'
+      ) {
+        deps.release?.(release, launch.address ?? '')
+      }
       if (!dryRun) {
         deps.record([
           row(
@@ -241,6 +254,10 @@ export async function hqRetryStartFailed(
         now
       )
     ])
+    // Why: before the send — a finding left out of the task and still on the chat would look taken for good.
+    if (release.length > 0) {
+      deps.release?.(release, launch.address ?? '')
+    }
     const sent = await deps.redeliver(sessionId, built.prompt).catch(() => false)
     deps.log(
       `routing: ${launch.address} did not start; retry ${attempt} ${sent ? 'sent' : 'refused'}`

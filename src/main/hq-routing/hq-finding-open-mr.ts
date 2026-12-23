@@ -137,6 +137,14 @@ async function writersAt(
   return [...writers]
 }
 
+/** Who wrote a place no reviewed commit touched: its lines' authors, or the file's last commit. */
+async function writersOf(repoPath: string, tip: string, place: HqFindingPlace): Promise<string[]> {
+  const { file, start, end } = place
+  return start !== null && end !== null
+    ? writersAt(repoPath, tip, [], { file, start, end })
+    : ((await hqGitLines(repoPath, ['log', '-1', '--format=%H', tip, '--', file])) ?? [])
+}
+
 async function decide(
   repoPath: string,
   repo: HqRepoCommits,
@@ -166,6 +174,7 @@ async function decide(
     return unclear('the reviewed commits could not be read')
   }
   const behind = new Set<string>()
+  let lost: string | null = null
   const answers: (HqCommitPlace | null)[] = []
   const judge = async (shas: readonly string[]): Promise<void> => {
     const own = shas.filter((sha) => reviewed.includes(sha))
@@ -179,13 +188,11 @@ async function decide(
     const around = shas.filter((sha) => !own.includes(sha))
     answers.push(...ownPlaces, ...(await Promise.all(around.map((sha) => repo.place(sha)))))
   }
-  const untouched: { file: string; start: number; end: number }[] = []
+  const untouched: HqFindingPlace[] = []
   for (const { file, start, end } of hqFindingPlaces(finding.body)) {
     const touching = reviewed.filter((sha) => files.get(sha)?.has(file))
     if (touching.length === 0) {
-      if (start !== null && end !== null) {
-        untouched.push({ file, start, end })
-      }
+      untouched.push({ file, start, end })
       continue
     }
     const known: string[][] = []
@@ -215,9 +222,17 @@ async function decide(
     }
   } else {
     // Why: a place outside the reviewed changes may still be another open MR's code; the finding is then in both.
-    for (const place of untouched) {
-      const [tip] = await tipsOf(repoPath, reviewed)
-      await judge(tip ? await writersAt(repoPath, tip, [], place) : [])
+    // Why the spaces: «Also: the same in the exporter» is prose, not a file.
+    for (const place of untouched.filter(({ file }) => !/\s/.test(file))) {
+      let writers: string[] = []
+      for (const tip of await tipsOf(repoPath, reviewed)) {
+        writers = writers.length > 0 ? writers : await writersOf(repoPath, tip, place)
+      }
+      if (writers.length === 0) {
+        lost = place.file
+        answers.push(null)
+      }
+      await judge(writers)
     }
   }
   const onMr = together(answers)
@@ -233,7 +248,9 @@ async function decide(
     onMr !== null
       ? null
       : answers.includes(null)
-        ? 'the open MRs could not be read'
+        ? lost
+          ? `${lost} is not in the reviewed commits`
+          : 'the open MRs could not be read'
         : 'its code is partly in an open MR'
   return { onMr, why, commits, unlanded, main: await repo.main() }
 }

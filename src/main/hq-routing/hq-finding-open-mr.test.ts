@@ -134,6 +134,26 @@ describe('createHqFindingOpenMrCheck', () => {
     })
   })
 
+  it('a look-alike in the MR with another patch, or a cited file nobody finds, stays unknown', async () => {
+    const date = '2026-01-02T03:04:05Z'
+    const same = (name: string, text: string): string => {
+      writeFileSync(join(repo, name), text)
+      git(repo, 'add', name)
+      git(repo, 'commit', '-qm', 'sync', '--date', date)
+      return git(repo, 'rev-parse', 'HEAD')
+    }
+    git(repo, 'checkout', '-q', 'feature')
+    same('d', 'd')
+    git(repo, 'push', '-q', 'origin', 'feature')
+    git(repo, 'checkout', '-q', 'main')
+    const local = same('e', 'e')
+    const check = checkWith(['feature'])
+    expect(await check(repo, { body: '`e:1`', commits: [local] })).toMatchObject({ onMr: null })
+    expect(await check(repo, { body: '`a:2`\n\nAlso: src/none.ts. x', commits })).toMatchObject({
+      onMr: null
+    })
+  })
+
   it('one dropped answer from the provider is asked again', async () => {
     const answers = [null, true]
     const check = createHqFindingOpenMrCheck({
