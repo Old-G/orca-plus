@@ -33,7 +33,9 @@ function hideUntilClosed(tabId: string, onRefused?: () => void): void {
   setClosing(tabId, true)
   afterPendingTab(tabId, (closed) => {
     setClosing(tabId, false)
-    if (closed === null) {
+    // Why the store: a tab deleted with its workspace is answered null too, and is gone.
+    const tabs = Object.values(useAppStore.getState().unifiedTabsByWorktree).flat()
+    if (closed === null && tabs.some((tab) => tab.id === tabId)) {
       onRefused?.()
       toast.error(
         translate(

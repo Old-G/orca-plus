@@ -3,11 +3,13 @@
 import React, { useState } from 'react'
 import {
   hqCardSettleError,
+  hqCardsWatched,
   hqInboxCardId,
   isHqCardInFlight,
   heldHqDrafts,
   settleHqCard
 } from '../hq-plus/hq-card-settling'
+import { toast } from 'sonner'
 import { TriangleAlert } from 'lucide-react'
 import type { PulseApprovalOutcome, PulseInboxItem } from '../../../../../shared/pulse-types'
 import {
@@ -122,6 +124,10 @@ export function OutgoingApprovalDecision({
         onFailed: (message) => {
           setError(message)
           setBusy(false)
+          // Why: with HQ+ closed meanwhile, nobody sees the card come back.
+          if (!hqCardsWatched()) {
+            toast.error(message)
+          }
         }
       }
     )

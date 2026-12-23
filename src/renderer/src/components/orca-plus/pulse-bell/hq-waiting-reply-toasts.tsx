@@ -20,6 +20,7 @@ import { resolveAgentSessionTabTitle } from '../../tab-bar/model/tab-bar-item-mo
 import { hqWaitingReplyPrompt } from '../../../../../shared/hq-waiting-replies'
 import { comebackToastIds, showMeasuredCustomToast } from '../measured-custom-toast'
 import {
+  dropDoubleClick,
   heldHqDrafts,
   hqCardSettleError,
   hqInboxCardId,
@@ -208,6 +209,7 @@ function HqWaitingReplyToast({
     <div
       ref={setPortal}
       role="alertdialog"
+      onClickCapture={dropDoubleClick}
       aria-label={translate('auto.hqWaitingReply.title', '{{name}} replied', {
         name: first.author
       })}

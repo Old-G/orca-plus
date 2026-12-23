@@ -56,6 +56,7 @@ import type { HqPlusLook } from '../../../../../shared/hq-plus-kinds'
 import { readHqSlackRequestRef } from '../../../../../shared/hq-slack-request-bell'
 import { HqPlusText } from './HqPlusText'
 import { HqPlusBrainLink } from './HqPlusBrainLink'
+import { hqPlusSettleKey } from '../../../../../shared/hq-plus-settled'
 import { hqPlusSaid } from '../../../../../shared/hq-plus-said'
 import { HqPlusComposer } from './HqPlusComposer'
 import { HQ_FIX_NOW_DONE_PREFIX } from '../../../../../shared/hq-fix-now'
@@ -494,7 +495,8 @@ export function HqPlusCardView({
   settleError?: string | null
 }): React.JSX.Element {
   const setExpanded = onExpand
-  const [text, setText] = useState(() => replyDrafts.read(card.id) ?? '')
+  const settleKey = hqPlusSettleKey(card)
+  const [text, setText] = useState(() => replyDrafts.read(settleKey) ?? '')
   const resend = card.entry?.source === HQ_PERMISSION_RESEND_SOURCE
   const permission =
     card.type === 'approve' &&
@@ -504,10 +506,11 @@ export function HqPlusCardView({
   const hidden = useRef(false)
   const { busy, pending, error, run } = useHqPlusRun(
     (key) => {
-      hidden.current = false
-      if (settleError) {
+      // Why not after a settle: its mark holds the card off until the read, a retry's as well.
+      if (settleError && !hidden.current) {
         onSettling?.(null)
       }
+      hidden.current = false
       setText('')
       // Why: opening the chat on the right decides nothing, so the card stays open where it was
       // (owner 09.11: the card folded and the feed jumped on «Open chat»).
@@ -532,12 +535,12 @@ export function HqPlusCardView({
   // Custom build (hq-plus-instant, owner 13.11: «нажимаешь — и не ждёшь»): an answer that closes the
   // card closes it on the click; the write goes on behind, and a failure brings the card back with it.
   const settle = (action: () => Promise<HqPlusResult>, key: string, done: string): void => {
-    if (busy || isHqCardInFlight(card.id)) {
+    if (busy || isHqCardInFlight(settleKey)) {
       return
     }
     hidden.current = Boolean(onSettling)
     onSettling?.({ by: 'action', action: done, at: Date.now() })
-    run(() => trackHqCard(card.id, action), key)
+    run(() => trackHqCard(settleKey, action), key)
   }
   // Custom build (hq-plus-clickup-reply): Reply on a ClickUp comment opens its reply box here.
   const clickUpReply = useHqPlusClickUpReply(() => run(async () => ({ ok: true })))
@@ -698,12 +701,12 @@ export function HqPlusCardView({
       return
     }
     // Why the box and not `value`: an option's click leaves what he typed beside it.
-    replyDrafts.keep(card.id, text)
+    replyDrafts.keep(settleKey, text)
     settle(
       async () => {
         const sent = await write()
         if (sent.ok) {
-          replyDrafts.drop(card.id)
+          replyDrafts.drop(settleKey)
         }
         return sent
       },

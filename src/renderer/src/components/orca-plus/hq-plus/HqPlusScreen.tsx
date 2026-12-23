@@ -19,7 +19,7 @@ import {
   type HqPlusLogItem
 } from '../../../../../shared/hq-plus-log'
 import { hqPlusFeedRows, hqPlusFoldFeed } from '../../../../../shared/hq-plus-conversations'
-import { hqPlusWithSettled } from '../../../../../shared/hq-plus-settled'
+import { hqPlusSettleKey, hqPlusWithSettled } from '../../../../../shared/hq-plus-settled'
 import {
   hqPlusFoldChats,
   hqPlusLiftActiveChats,
@@ -439,7 +439,11 @@ export function HqPlusScreen({
     // Why only after a read: an empty screen on its way up closes nothing.
     if (feedRead) {
       pruneHqCardSettling(
-        new Set(feedRows.flatMap((item) => (item.kind === 'card' && item.open ? [item.id] : [])))
+        new Set(
+          feedRows.flatMap((item) =>
+            item.kind === 'card' && item.open ? [hqPlusSettleKey(item)] : []
+          )
+        )
       )
     }
   }, [feedRead, feedRows])
