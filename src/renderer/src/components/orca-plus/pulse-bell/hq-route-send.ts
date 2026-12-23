@@ -2,7 +2,7 @@ import { isIncomingReview } from '../../../../../shared/hq-incoming-review'
 // Custom build (hq-slack-intake, hq-reply-approve): hands a prompt to the chosen chat — an open chat
 // through its composer (a closed one is brought back first), or a new chat of the chosen project.
 import type { HqIntakeSelection } from '../../../../../shared/hq-slack-intake'
-import { toast } from 'sonner'
+import { toast, type ExternalToast } from 'sonner'
 import { structuredAgentSessionTabId } from '../../../../../shared/agent-session/view/structured-agent-session-projection'
 import { translate } from '@/i18n/i18n'
 import { useAppStore } from '@/store'
@@ -101,10 +101,11 @@ export async function sendHqRoutePromptTo(
   target: HqRouteTarget,
   prompt: string,
   chosen?: HqIntakeSelection,
-  available?: () => Promise<boolean>
+  available?: () => Promise<boolean>,
+  say?: (reason: string) => void
 ): Promise<Sent> {
   if (!chosen) {
-    return deliver(target, prompt, chosen, available)
+    return deliver(target, prompt, chosen, available, say)
   }
   // Why: the card is open in more than one place; the send already under way closes it.
   if (delivering.has(chosen.id)) {
@@ -112,7 +113,7 @@ export async function sendHqRoutePromptTo(
   }
   delivering.add(chosen.id)
   try {
-    return await deliver(target, prompt, chosen, available)
+    return await deliver(target, prompt, chosen, available, say)
   } finally {
     delivering.delete(chosen.id)
   }
@@ -122,24 +123,30 @@ async function deliver(
   target: HqRouteTarget,
   prompt: string,
   chosen?: HqIntakeSelection,
-  available?: () => Promise<boolean>
+  available?: () => Promise<boolean>,
+  say?: (reason: string) => void
 ): Promise<Sent> {
   let waited = false
+  const failed = (reason: string, options?: ExternalToast): void => {
+    toast.error(reason, options)
+    say?.(reason)
+  }
   const refused = () => {
     if (waited) {
-      toast.info(
-        translate(
-          'auto.hqRoute.changedWhileDelivering',
-          'The card changed while the message was being delivered. Check it in Board.'
-        )
+      const reason = translate(
+        'auto.hqRoute.changedWhileDelivering',
+        'The card changed while the message was being delivered. Check it in Board.'
       )
+      toast.info(reason)
+      say?.(reason)
       return NOT_SENT
     }
     if (available) {
       suggestBoardReview()
+      say?.(translate('auto.hqIncoming.open', 'Review in Board → Approve'))
       return { sent: false, sessionId: null }
     }
-    toast.error(
+    failed(
       translate(
         'auto.hqRoute.cardGone',
         'This card is already handled or has changed. Open it again in Board to send.'
@@ -171,7 +178,8 @@ async function deliver(
       if ('status' in checked) {
         return intakeFailure(
           checked.status,
-          'waitingFor' in checked ? checked.waitingFor : undefined
+          'waitingFor' in checked ? checked.waitingFor : undefined,
+          say
         )
       }
       if ('sessionId' in checked) {
@@ -212,13 +220,13 @@ async function deliver(
     const taken = started.ok && (await started.delivered) === true
     if (!taken) {
       if (!started.ok) {
-        toast.error(started.message)
+        failed(started.message)
         return { sent: false, sessionId: null }
       }
       // Why (Codex 03.12 r1): the chat may exist with the prompt unsent — say so and let the owner
       // look at it before starting another.
       const shown = started.chat
-      toast.error(
+      failed(
         translate(
           'auto.hqRoute.newChatNotTaken',
           'The new chat has not confirmed it took the prompt — check it before sending again'
@@ -298,7 +306,7 @@ async function deliver(
     return { sent: true, sessionId: target.chat.sessionId }
   }
   if (result.intakeStatus) {
-    return intakeFailure(result.intakeStatus, result.waitingFor)
+    return intakeFailure(result.intakeStatus, result.waitingFor, say)
   }
   if (available && result.reason === 'gone') {
     return refused()
@@ -306,7 +314,7 @@ async function deliver(
   if (chosen && (result.reason === 'no-chat' || result.reason === 'gone')) {
     return refused()
   }
-  toast.error(
+  failed(
     translate('auto.hqRoute.notTaken', 'The chat could not take it — open the chat and send again')
   )
   return { sent: false, sessionId: null }

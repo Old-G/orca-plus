@@ -21,7 +21,7 @@ import { HqRouteForm } from '../pulse-bell/HqRouteForm'
 import { hqRouteTargetFor } from '../pulse-bell/hq-intake-toasts'
 import { useHqRouteLeads } from '../pulse-bell/use-hq-route-leads'
 import { hqSentNote } from '../pulse-bell/hq-route-delivery'
-import { sendHqRoutePromptTo } from '../pulse-bell/hq-route-send'
+import { sendHqRoutePromptTo, type HqRouteTarget } from '../pulse-bell/hq-route-send'
 import { replyPrompt, sendHqWaitingReplyTo } from '../pulse-bell/hq-waiting-reply-reservation'
 import {
   HQ_ROUTE_NEW_CHAT,
@@ -35,6 +35,8 @@ import {
   type HqWaitingReplyRef
 } from '../../../../../shared/hq-waiting-reply-bell'
 import { hqPlusSaid } from '../../../../../shared/hq-plus-said'
+import { heldHqDrafts, hqInboxCardId, isHqCardInFlight, settleHqCard } from './hq-card-settling'
+import type { HqPlusResult } from './hq-plus-actions'
 import { doHqSlackRequest } from '../slack-requests/hq-slack-request-actions'
 import { hqPlusTakeChatChoice, hqPlusTakeHint, hqPlusTakeHintRepo } from './hq-plus-take-hint'
 import { hqPlusWorktreeOfSession } from './hq-plus-router'
@@ -55,6 +57,19 @@ type Request = {
   /** Custom build (hq-intake-thread): a Slack thread read whole — `text` holds it; its links go along. */
   thread?: { links: string[] }
 }
+
+/** Custom build (hq-plus-instant): the panel closes on the click; what he chose and typed waits here
+ *  for a send that is refused. `refId`: the request it was typed for. */
+type TakeDraft = {
+  refId: string | null
+  repoId: string | null
+  chat: string
+  text: string
+  note: string
+  kind: string
+  why: string
+}
+const takeDrafts = heldHqDrafts<TakeDraft>()
 
 async function loadRequest(item: PulseInboxItem): Promise<Request | null> {
   if (isIncomingReview(item)) {
@@ -128,12 +143,15 @@ async function slugOfRepo(repoId: string): Promise<string | null> {
 
 export function HqPlusTakePanel({
   item,
-  onDone,
+  onSent,
+  onChanged,
   onCancel
 }: {
   item: PulseInboxItem
-  /** The chat it went to, when it went to one that already exists. */
-  onDone: (sessionId: string | null) => void
+  /** The click: the send is on its way, to this chat when it goes to one that already exists. */
+  onSent: (sessionId: string | null) => void
+  /** The send is over, taken or refused. */
+  onChanged: () => void
   onCancel: () => void
 }): React.JSX.Element {
   const [request, setRequest] = useState<Request | null | 'loading'>('loading')
@@ -141,7 +159,6 @@ export function HqPlusTakePanel({
   const [chat, setChat] = useState<string>(HQ_ROUTE_NEW_CHAT)
   const [text, setText] = useState('')
   const [note, setNote] = useState('')
-  const [busy, setBusy] = useState(false)
   const leads = useHqRouteLeads(repoId)
   // Custom build (hq-attribution-log): what the panel opened on, judged against what is sent.
   const proposed = useRef<{ repoId: string | null; chat: string; kind: string | null }>({
@@ -194,12 +211,17 @@ export function HqPlusTakePanel({
       const proposedKind = hint?.guess?.kind ?? null
       proposed.current = { repoId: repo, chat: chatValue, kind: proposedKind }
       setKind(proposedKind ?? (loaded?.reply ? 'reply' : 'do'))
-      setWhy('')
       setRequest(loaded)
-      setRepoId(repo)
-      setChat(chatValue)
-      setText(loaded?.text ?? '')
-      setNote('')
+      const kept = takeDrafts.read(item.id)
+      setWhy(kept?.why ?? '')
+      setRepoId(kept ? kept.repoId : repo)
+      setChat(kept?.chat ?? chatValue)
+      // Why only for the same words: a request that changed since is read anew.
+      setText(kept && kept.refId === item.refId ? kept.text : (loaded?.text ?? ''))
+      setNote(kept?.note ?? '')
+      if (kept) {
+        setKind(kept.kind)
+      }
     })
     return () => {
       live = false
@@ -229,8 +251,9 @@ export function HqPlusTakePanel({
     )
   }
 
-  const send = async (): Promise<void> => {
-    if (!repoId) {
+  const cardId = hqInboxCardId(item.id)
+  const send = (): void => {
+    if (!repoId || isHqCardInFlight(cardId)) {
       return
     }
     const sentRepo = repoId
@@ -258,105 +281,139 @@ export function HqPlusTakePanel({
       )
     const projectName = repoName(repoId)
     const draft = request.draft
-    // Why: the scout's take path drops the owner's note and a ClickUp task's edited text; with
-    // either, the prompt path below carries both.
-    const plainTake =
-      !note.trim() && (draft?.source !== 'clickup' || text.trim() === request.text.trim())
-    if (draft && chat === HQ_ROUTE_NEW_CHAT && plainTake) {
-      const slug = await slugOfRepo(repoId)
-      if (slug) {
-        const taken = await doHqSlackRequest({ ...draft, project: slug, description: text })
-        if (taken) {
-          recordTake()
-          onDone(null)
-        }
-        return
-      }
-    }
     const target = hqRouteTargetFor(
       repoId,
       chat,
       (draft?.title ?? request.title).slice(0, 60),
       leads
     )
-    if (!target) {
-      toast.error(translate('auto.hqIntake.noTarget', 'Pick a project and a chat first'))
-      return
+    const noTarget = (say?: (reason: string) => void): false => {
+      const reason = translate('auto.hqIntake.noTarget', 'Pick a project and a chat first')
+      toast.error(reason)
+      say?.(reason)
+      return false
     }
-    const reply = request.reply
-    if (reply) {
-      // Why (Codex 04.12): one reservation with Pass, Reopen and New chat; the waiting stays his.
-      if (
-        !(await sendHqWaitingReplyTo(
-          reply,
-          target,
-          replyPrompt(reply, text, { projectName, note })
-        ))
-      ) {
-        return
+    const deliver = async (to: HqRouteTarget, say: (reason: string) => void): Promise<boolean> => {
+      const where = to.kind === 'chat' ? `«${to.chat.title}»` : `a new chat «${to.name}»`
+      const reply = request.reply
+      if (reply) {
+        // Why (Codex 04.12): one reservation with Pass, Reopen and New chat; the waiting stays his.
+        const prompt = replyPrompt(reply, text, { projectName, note })
+        if (!(await sendHqWaitingReplyTo(reply, to, prompt, say))) {
+          return false
+        }
+        toast.success(translate('auto.hqPlus.take.sent', 'Sent to {{where}}', { where }))
+        return true
       }
-      const sentTo =
-        target.kind === 'chat' ? `«${target.chat.title}»` : `a new chat «${target.name}»`
-      toast.success(translate('auto.hqPlus.take.sent', 'Sent to {{where}}', { where: sentTo }))
-      recordTake()
-      onDone(target.kind === 'chat' ? target.chat.sessionId : null)
+      const intake = draft ? null : readHqIntake(item.refId)
+      const prompt = intake
+        ? hqIntakePrompt(
+            request.thread
+              ? {
+                  ...intake,
+                  text,
+                  wholeThread: true,
+                  links: [...new Set([...intake.links, ...request.thread.links])]
+                }
+              : { ...intake, text },
+            { projectName, note }
+          )
+        : hqRequestTakePrompt(
+            {
+              source: draft?.source === 'clickup' ? 'ClickUp' : 'Slack',
+              author: request.author,
+              link: draft?.permalink || null,
+              text
+            },
+            { projectName, note }
+          )
+      const result = await sendHqRoutePromptTo(
+        to,
+        prompt,
+        intake || (draft && window.api.pulseBell.incomingReview)
+          ? { id: item.id, refId: item.refId, note, ...(!request.thread ? { text } : {}) }
+          : undefined,
+        undefined,
+        say
+      )
+      if (!result.sent) {
+        return false
+      }
+      if (intake) {
+        const { closeIntake } = window.api.pulseBell
+        await closeIntake(item.id, 'sent', hqSentNote(result, where), result.sessionId, item.refId)
+      } else if (draft) {
+        await window.api.hqProjects.takeSlackDraft({ id: draft.id })
+      }
+      if (!result.recovered) {
+        toast.success(translate('auto.hqPlus.take.sent', 'Sent to {{where}}', { where }))
+      }
+      return true
+    }
+    // Custom build (hq-plus-instant): the panel goes on the click, the send runs behind it; a refusal
+    // brings the card back with the reason, and its To work opens on the same words.
+    const leave = (
+      work: (say: (reason: string) => void) => Promise<boolean>,
+      sessionId: string | null
+    ): void => {
+      takeDrafts.keep(item.id, { refId: item.refId, repoId, chat, text, note, kind, why })
+      let reason = translate(
+        'auto.hqPlus.take.notSent',
+        'It was not sent — the card is back, and To work keeps your text.'
+      )
+      const write = async (): Promise<HqPlusResult> => {
+        try {
+          const sent = await work((said) => {
+            reason = said
+          }).catch((error: unknown) => {
+            // Why here too: the panel is closed, so the toast is the only word away from the card.
+            reason = String(error)
+            toast.error(reason)
+            return false
+          })
+          if (!sent) {
+            return { ok: false, message: reason }
+          }
+          takeDrafts.drop(item.id)
+          recordTake()
+          return { ok: true }
+        } finally {
+          onChanged()
+        }
+      }
+      if (settleHqCard(cardId, write)) {
+        onSent(sessionId)
+      }
+    }
+    // Why: the scout's take path drops the owner's note and a ClickUp task's edited text; with
+    // either, the prompt path below carries both.
+    const plainTake =
+      !note.trim() && (draft?.source !== 'clickup' || text.trim() === request.text.trim())
+    if (draft && chat === HQ_ROUTE_NEW_CHAT && plainTake) {
+      leave(async (say) => {
+        const slug = await slugOfRepo(sentRepo)
+        if (slug) {
+          return doHqSlackRequest({ ...draft, project: slug, description: text })
+        }
+        if (!target) {
+          return noTarget(say)
+        }
+        return deliver(target, say)
+      }, null)
       return
     }
-    const intake = draft ? null : readHqIntake(item.refId)
-    const prompt = intake
-      ? hqIntakePrompt(
-          request.thread
-            ? {
-                ...intake,
-                text,
-                wholeThread: true,
-                links: [...new Set([...intake.links, ...request.thread.links])]
-              }
-            : { ...intake, text },
-          { projectName, note }
-        )
-      : hqRequestTakePrompt(
-          {
-            source: draft?.source === 'clickup' ? 'ClickUp' : 'Slack',
-            author: request.author,
-            link: draft?.permalink || null,
-            text
-          },
-          { projectName, note }
-        )
-    const result = await sendHqRoutePromptTo(
-      target,
-      prompt,
-      intake || (draft && window.api.pulseBell.incomingReview)
-        ? { id: item.id, refId: item.refId, note, ...(!request.thread ? { text } : {}) }
-        : undefined
-    )
-    if (!result.sent) {
+    if (!target) {
+      noTarget()
       return
     }
-    const where = target.kind === 'chat' ? `«${target.chat.title}»` : `a new chat «${target.name}»`
-    if (intake) {
-      const { closeIntake } = window.api.pulseBell
-      await closeIntake(item.id, 'sent', hqSentNote(result, where), result.sessionId, item.refId)
-    } else if (draft) {
-      await window.api.hqProjects.takeSlackDraft({ id: draft.id })
-    }
-    if (!result.recovered) {
-      toast.success(translate('auto.hqPlus.take.sent', 'Sent to {{where}}', { where }))
-    }
-    recordTake()
-    onDone(target.kind === 'chat' ? result.sessionId : null)
+    leave((say) => deliver(target, say), target.kind === 'chat' ? target.chat.sessionId : null)
   }
-
   return (
     <form
       className="hqp-take"
       onSubmit={(event) => {
         event.preventDefault()
-        setBusy(true)
-        void send()
-          .catch((error: unknown) => toast.error(String(error)))
-          .finally(() => setBusy(false))
+        send()
       }}
     >
       <p className="hqp-agents-sum">
@@ -378,7 +435,7 @@ export function HqPlusTakePanel({
         note={note}
         onNoteChange={setNote}
         pinned={{ label: translate('auto.hqRoute.leads', 'Leads of this work'), chats: leads }}
-        disabled={busy}
+        disabled={false}
         portal={null}
       />
       {guess ? (
@@ -393,7 +450,7 @@ export function HqPlusTakePanel({
           }
           why={why}
           onWhyChange={setWhy}
-          disabled={busy}
+          disabled={false}
         />
       ) : null}
       <label className="hqp-take-l">
@@ -402,12 +459,7 @@ export function HqPlusTakePanel({
             ? translate('auto.hqPlus.take.answer', 'Answer')
             : translate('auto.hqPlus.take.request', 'Request')}
         </span>
-        <Textarea
-          value={text}
-          disabled={busy}
-          rows={8}
-          onChange={(event) => setText(event.target.value)}
-        />
+        <Textarea value={text} rows={8} onChange={(event) => setText(event.target.value)} />
       </label>
       <div className="hqp-opts hqp-take-acts">
         <span className="hqp-spacer" />
@@ -418,7 +470,7 @@ export function HqPlusTakePanel({
           type="submit"
           className="hqp-opt"
           data-main="true"
-          disabled={busy || !repoId || !text.trim()}
+          disabled={!repoId || !text.trim()}
         >
           {chat === HQ_ROUTE_NEW_CHAT
             ? translate('auto.hqPlus.take.startNew', 'Start a new chat')
