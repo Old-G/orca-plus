@@ -16,7 +16,9 @@ import {
 } from '@/store/workspaces/catalog/workspace-record-fields'
 
 /** Build in-window snapshots from the store; pop-out windows instead receive the bridge’s serialized version of the same builder. */
-export function useLiveDashboardSnapshot(): DashboardSnapshot {
+export function useLiveDashboardSnapshot({
+  includeOpenChats = false
+}: { includeOpenChats?: boolean } = {}): DashboardSnapshot {
   const repos = useAppStoreKey('repos')
   const worktreesByRepo = useAppStore((s) => selectWorktreesByRepo(s))
   const tabsByWorktree = useAppStoreKey('tabsByWorktree')
@@ -114,10 +116,11 @@ export function useLiveDashboardSnapshot(): DashboardSnapshot {
         },
         // oxlint-disable-next-line react/purity -- dashboard snapshot intentionally captures wall time on recompute.
         Date.now(),
-        { reuse: reuse.current }
+        { reuse: reuse.current, includeOpenChats }
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
+      includeOpenChats,
       repos,
       worktreesByRepo,
       tabsByWorktree,
