@@ -59,6 +59,7 @@ it('a card a chat took stays taken until it closes or its words change', () => {
   const deliveries = ownerDeliveries()
   deliveries.note('id', card, 'lead')
   expect(deliveries.takenBy('id', { ...card, deliveryPending: true })).toBe('lead')
+  expect(deliveries.takenBy('id', { ...card, byHand: true })).toBe('lead')
   expect(deliveries.takenBy('id', { ...card, text: 'And one more thing' })).toBeNull()
   deliveries.forget('id')
   expect(deliveries.takenBy('id', card)).toBeNull()

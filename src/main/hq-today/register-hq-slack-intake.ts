@@ -5,6 +5,7 @@ import {
   startLegacyRoute
 } from './hq-legacy-route'
 import { hqRouterOff } from '../../shared/hq-router-mode'
+import { sameHqIntakeContent } from '../../shared/hq-intake-content'
 import { incomingSlackAccount } from './hq-incoming-source-account'
 import { holdIntake, incomingManual, protectIncoming, legacyPromptHeld } from './hq-incoming-hold'
 // Custom build (hq-slack-intake): the 👾 watch and the «To work» card's buttons, wired to Orca+.
@@ -523,17 +524,8 @@ export function registerHqSlackIntake(
     if (protectIncoming(item)) {
       return null
     }
-    const live = item ? readHqIntake(item.refId) : null
-    if (!live || item?.refId === chosen.refId) {
-      return live
-    }
-    const original = readHqIntake(chosen.refId)
-    // A pending badge can arrive while the journal is checking this very submission.
-    return original &&
-      JSON.stringify({ ...original, deliveryPending: undefined }) ===
-        JSON.stringify({ ...live, deliveryPending: undefined })
-      ? live
-      : null
+    // A badge or the Manual stamp can arrive while this very submission runs.
+    return item && sameHqIntakeContent(item.refId, chosen.refId) ? readHqIntake(item.refId) : null
   }
   const deliveries = ownerDeliveries()
   const settleRouter = projectReceiptPass(runtime, () => store.getSettings().hqPath, {
