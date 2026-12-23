@@ -47,12 +47,14 @@ import { hqShownChats } from './hq-shown-chats'
 import { hqSweepHeldLog } from './hq-sweep-held-log'
 import { recheckHqHandoffs } from './hq-session-handoff-recheck'
 import { hqChatHold } from './hq-chat-queue'
-import { hqNoteTabClosed } from './hq-session-tab-closed'
+import { hqNoteTabClosed, hqTabCloses } from './hq-session-tab-closed'
 
 const SWEEP_MS = 2 * 60_000
 const SENDER = 'hq-sessions'
 // Why: a week back covers every chat the dispatcher could continue (12 h) or report as lost.
 const SESSIONS_BACK_MS = 7 * 24 * 60 * 60_000
+// Why two days: «closed today» on any clock, a day of 25 hours too.
+const CLOSES_BACK_MS = 2 * 24 * 60 * 60_000
 const CONTEXT_READ_MS = 3_000
 const WORKTREE_PS_LIMIT = 500
 // Why: the sweep after a new handoff runs just past its grace, not on the edge of it.
@@ -121,6 +123,7 @@ export function registerHqSessions(
   ipcMain.handle('hqProjects:startProjectLead', (_event, ref: unknown) =>
     startProjectLead(runtime, store, journal, ref)
   )
+  const tabCloses = hqTabCloses(() => runtime.pulseChatEvents(), Date.now)
   const service = createHqSessions({
     mode: () => store.getSettings().hqSessionDispatcher ?? HQ_SESSION_DISPATCH_DEFAULT_MODE,
     enabled: () => store.getSettings().hqPlusJournalEnabled !== false,
@@ -166,6 +169,7 @@ export function registerHqSessions(
         .getWorktreePs(WORKTREE_PS_LIMIT, true, false, undefined, { includeSidebarHidden: true })
         .catch(() => null)
       const tabs = hqChatTabs(store)
+      tabCloses.read(tabs)
       const seen = hqLiveSessions({
         sessions,
         stored: (sessionId) => runtime.pulseGetSession(sessionId),
@@ -189,6 +193,7 @@ export function registerHqSessions(
         windowFocused: BrowserWindow.getAllWindows().some(
           (window) => !window.isDestroyed() && window.isFocused()
         ),
+        closes: runtime.pulseChatEvents().closesSince(now - CLOSES_BACK_MS),
         now
       })
       const { live, notes } = hqAddressOpenChats(
@@ -208,7 +213,8 @@ export function registerHqSessions(
         sessions,
         live: seen,
         tabs,
-        shown: hqShownChats.shown()
+        shown: hqShownChats.shown(),
+        closes: tabCloses
       })
       const coordinators = runtime
         .pulseChats()

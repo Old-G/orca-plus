@@ -140,11 +140,47 @@ describe('HQ+ «Work» view', () => {
     ])
   })
 
-  it('lists the closed work chats active today, newest first', () => {
-    expect(view.closedActiveToday.map((closed) => closed.sessionId)).toEqual(['closed-lead'])
+  it('a closed chat with no links is listed', () => {
+    expect(view.closedActiveToday.map((closed) => closed.sessionId)).toEqual([
+      'not-in-work',
+      'closed-lead'
+    ])
   })
 
-  it('names that list by the activity it filters on, not by the closing time it does not know', () => {
+  it('a chat closed today that last spoke yesterday is listed', () => {
+    const { closedActiveToday } = hqPlusWorkView({
+      tree: [],
+      links: null,
+      sessions: [
+        { ...session('spoke-yesterday', DAY - 1), closedAt: DAY + 7 },
+        { ...session('closed-yesterday', DAY - 5), closedAt: DAY - 2 },
+        { ...session('reopened', DAY - 1, true), closedAt: DAY + 8 },
+        session('spoke-today', DAY + 3)
+      ],
+      since: DAY
+    })
+    expect(closedActiveToday.map((closed) => closed.sessionId)).toEqual([
+      'spoke-yesterday',
+      'spoke-today'
+    ])
+  })
+
+  it('a closed chat is listed once', () => {
+    const facts = links([
+      ['worker', 'closed-lead'],
+      ['closed-lead', 'root']
+    ])
+    const closed = session('closed-lead', DAY + 5)
+    const { closedActiveToday } = hqPlusWorkView({
+      tree: [],
+      links: facts,
+      sessions: [closed, { ...closed, closedAt: DAY + 6 }],
+      since: DAY
+    })
+    expect(closedActiveToday.map((row) => row.sessionId)).toEqual(['closed-lead'])
+  })
+
+  it('names that list by the activity it filters on, as the owner knows it', () => {
     expect(HQ_PLUS_WORK_CLOSED_HEADING).not.toMatch(/closed today/i)
     expect(HQ_PLUS_WORK_CLOSED_HEADING).toMatch(/active today/i)
   })

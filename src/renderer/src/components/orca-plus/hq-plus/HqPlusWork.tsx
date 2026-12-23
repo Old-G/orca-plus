@@ -1,25 +1,18 @@
 // Custom build (hq-plus-work-view, owner 06.11): HQ+'s «Work» view — the «By work» tree on the whole
 // screen. «Needs you» on top (the tree's chats that wait on the owner, each opens on the right), then a
-// block per lead with its chats as a table, and the work's chats closed today folded at the bottom.
+// block per lead with its chats as a table, and every closed chat of the day folded at the bottom.
 // Facts only: the last report is the chat's own first line, the MR the one its reply names.
 import { useState } from 'react'
 import { translate } from '@/i18n/i18n'
-import { formatRelativeTime } from '@/components/activity/threads/activity-thread-presentation'
 import { Input } from '@/components/ui/input'
 import { boardSections, type BoardProject } from './hq-plus-board-projects'
 import { hqPlusRunCount, plural } from './hq-plus-board-model'
-import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible'
 import type { HqLiveSession } from '../../../../../shared/hq-sessions'
 import type { HqChatItem } from '../hq/hq-chat-list'
 import { useHqChatTitle } from '../hq/HqChatAvatar'
 import type { HqPlusTreeRow } from './hq-plus-chat-tree'
-import {
-  HQ_PLUS_WORK_CLOSED_HEADING,
-  type HqPlusWorkModel,
-  type HqPlusWorkRun
-} from './hq-plus-work-view'
+import type { HqPlusWorkModel, HqPlusWorkRun } from './hq-plus-work-view'
 import { useHqPlusChatChip } from './use-hq-plus-chat-chip'
-import { hqPlusDraftChip } from './hq-plus-draft-chip'
 import type { HqPlusOtherWait } from './HqPlusSideQueues'
 import type { HqPlusTile } from './HqPlusChatRow'
 import type { HqPlusChatCloser } from './HqPlusCloseChat'
@@ -29,7 +22,8 @@ import {
   saveHqPlusBoardFold,
   type HqPlusBoardFold
 } from './hq-plus-board-folds'
-import { WorkRow, ProjectChip, StatusChip } from './HqPlusWorkRow'
+import { HqPlusClosedToday } from './HqPlusClosedToday'
+import { WorkRow } from './HqPlusWorkRow'
 import { boardUrgency, lastReportOf } from './hq-plus-row-text'
 export { lastReportOf }
 
@@ -207,7 +201,6 @@ export function HqPlusWork({
   /** Board layout (T5): the tree sits in the middle zone, so its table drops the project column. */
   board?: boolean
 }): React.JSX.Element {
-  const [showClosed, setShowClosed] = useState(false)
   const [showOther, setShowOther] = useState(false)
   const [query, setQuery] = useState('')
   const needle = query.trim().toLowerCase()
@@ -356,62 +349,7 @@ export function HqPlusWork({
         </>
       ) : null}
       {!needle && model.closedActiveToday.length > 0 ? (
-        <Collapsible open={showClosed} onOpenChange={setShowClosed}>
-          <button
-            type="button"
-            className="hqp-idle-h hqw-closed-h"
-            aria-expanded={showClosed}
-            onClick={() => setShowClosed(!showClosed)}
-          >
-            <span className="hqp-caret" data-open={showClosed} aria-hidden="true">
-              ▸
-            </span>
-            {translate('auto.hqPlus.work.closedActiveToday', HQ_PLUS_WORK_CLOSED_HEADING, {
-              count: model.closedActiveToday.length
-            })}
-          </button>
-          <CollapsibleContent animation="height">
-            <div className="hqw-closed">
-              {model.closedActiveToday.map((session) => (
-                <button
-                  key={session.sessionId}
-                  type="button"
-                  className="hqw-closed-row"
-                  title={translate('auto.hqPlus.bringBackChat', 'Bring back chat')}
-                  onClick={() => actions.onOpenClosed(session)}
-                >
-                  <span className="hqw-tt">
-                    {session.name ?? translate('auto.hqPlus.chat', 'chat')}
-                    {/* Custom build (hq-plus-draft-status): a closed chat keeps its unsent words. */}
-                    {actions.draftOfSession?.(session.sessionId)?.trim() ? (
-                      <>
-                        {' '}
-                        <StatusChip
-                          chip={hqPlusDraftChip(
-                            { label: translate('auto.hqPlus.work.closedChat', 'closed'), tone: '' },
-                            actions.draftOfSession(session.sessionId)
-                          )}
-                          draft={actions.draftOfSession(session.sessionId)}
-                        />
-                      </>
-                    ) : null}
-                  </span>
-                  {session.project ? (
-                    <ProjectChip
-                      name={session.project}
-                      color={actions.colorOfProject(session.project)}
-                    />
-                  ) : (
-                    <span />
-                  )}
-                  <span className="hqw-age">
-                    {formatRelativeTime(session.lastActivityAt, actions.now)}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </CollapsibleContent>
-        </Collapsible>
+        <HqPlusClosedToday sessions={model.closedActiveToday} actions={actions} />
       ) : null}
     </div>
   )

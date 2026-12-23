@@ -291,6 +291,25 @@ export function chatEventsOf(core: PulseCore, sessionId: string, limit = 500): C
     .map(toRow)
 }
 
+/** T21: each chat's latest close at or after `since`. */
+export function chatClosesSince(core: PulseCore, since: number): Map<string, number> {
+  try {
+    return new Map(
+      core.db
+        .prepare(
+          "SELECT session_id, MAX(at) AS at FROM chat_events WHERE kind = 'close' AND at >= ? " +
+            'AND session_id IS NOT NULL GROUP BY session_id'
+        )
+        .all(since)
+        .map((row) => [String(row.session_id), Number(row.at)])
+    )
+  } catch (error) {
+    // The log is a side record: without it the chats list still answers.
+    console.warn('[chat-events] closes not read', error)
+    return new Map()
+  }
+}
+
 /** The events at one Slack thread (by its root) or message, oldest first. */
 export function chatEventsAtPlace(
   core: PulseCore,
@@ -322,6 +341,7 @@ export function pulseChatEvents(core: () => PulseCore) {
     of: (sessionId: string, limit?: number) => chatEventsOf(core(), sessionId, limit),
     atPlace: (channel: string, threadTs: string, limit?: number) =>
       chatEventsAtPlace(core(), channel, threadTs, limit),
+    closesSince: (since: number) => chatClosesSince(core(), since),
     prune: (now: number, days?: number | null): number => pruneChatEvents(core(), now, days)
   }
 }
