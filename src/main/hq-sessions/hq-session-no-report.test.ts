@@ -106,6 +106,7 @@ describe('the sweep closes a chat without a report to its Lead (C5)', () => {
   let sent: { address: string; text: string }[]
   let doneRows: Set<string>
   let onSync: () => void
+  let currentLead: string | null
   let service: HqSessionsService
 
   beforeEach(() => {
@@ -115,6 +116,7 @@ describe('the sweep closes a chat without a report to its Lead (C5)', () => {
     sent = []
     doneRows = new Set()
     onSync = () => {}
+    currentLead = 'claude_lead'
     db.noteSessions([
       {
         sessionId: 'claude_lead',
@@ -168,6 +170,7 @@ describe('the sweep closes a chat without a report to its Lead (C5)', () => {
       doneRowNote: async (sessionId) =>
         sessionId === 'rowdone' ? 'T6: проверка типов 0 ошибок' : null,
       launchOf: () => ({ by: 'claude_lead', at: T0 - 5 * HOUR }),
+      reportLeadOf: (sessionId) => db.chats.reportParent(sessionId)?.sessionId ?? currentLead,
       coldChatHandoff: () => false,
       contextTokens: async () => 10_000,
       sync: async () => onSync(),
@@ -321,6 +324,44 @@ describe('the sweep closes a chat without a report to its Lead (C5)', () => {
     expect(sent).toHaveLength(1)
     expect(sent[0]?.address).toBe('acme-api/lead')
     expect(sent[0]?.text).toContain('T6 закончен без отчёта: проверка типов 0 ошибок')
+  })
+
+  it('a chat finished without a report tells its current Lead', async () => {
+    currentLead = null
+    doneRows = new Set(['rowdone'])
+    const seen = (sessionId: string, address: string) => ({
+      sessionId,
+      address,
+      agent: 'claude',
+      worktreeId: 'r-api::/w/api',
+      workspace: 'acme',
+      project: 'acme-api',
+      state: 'done' as const,
+      contextPct: null,
+      parentSessionId: null,
+      taskRef: null,
+      at: T0 - 6 * MIN
+    })
+    db.noteSessions([seen('rowdone', 'acme-api/rowdone'), seen('new_lead', 'acme-api/lead-2')])
+    db.chats.link({
+      sessionId: 'rowdone',
+      parentSessionId: 'claude_lead',
+      via: 'launch',
+      at: T0 - 5 * HOUR
+    })
+    db.chats.moveLead({
+      chat: 'acme-api/rowdone',
+      sessionId: 'rowdone',
+      fromLead: 'acme-api/lead',
+      toLead: 'acme-api/lead-2',
+      toSessionId: 'new_lead',
+      at: T0 - HOUR
+    })
+    db.recordJournal([journal({ sessionId: 'rowdone' })])
+    live = [chat('rowdone')]
+    await service.sweep({ run: true })
+    expect(closed).toEqual(['rowdone'])
+    expect(sent.map((message) => message.address)).toEqual(['acme-api/lead-2'])
   })
 
   it('keeps a closed Lead in History when a DONE worker left no report', async () => {
