@@ -65,6 +65,8 @@ export async function readHqLastReply(
       if (body.state !== 'completed' || body.outcome !== 'success' || parts.length === 0) {
         throw new Error('the latest turn has no confirmed reply')
       }
+      // Why (T23): a text row keeps the time its first words came; the reply ends with its turn.
+      at = Math.max(at, body.completedAt ?? 0)
       reachedStart = true
       break
     }

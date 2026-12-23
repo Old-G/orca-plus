@@ -196,6 +196,8 @@ export type HqCleanupInput = {
   /** Custom build (hq-owner-autoclose, T1): the chat's last reply in the journal and when it ended; null when
    *  it has none. Custom build (hq-smart-close): undefined — not read (yet) — closes nothing but a handoff. */
   lastSaid?: (sessionId: string) => { text: string; at: number } | null | undefined
+  /** Custom build (T23 23.12): the owner's own chats whose last reply he has not seen; their word closes none. */
+  unseen?: ReadonlySet<string>
   /** Custom build (hq-smart-close, 07.12): the plans' `Lead chat:` lines; a chat named there is no one's to close. */
   planLeads?: readonly HqPlanLeadRef[] | null
   /** Custom build (T15): reports held for this Lead; null, or absent, when not read. */
@@ -261,6 +263,8 @@ export function notClosableWhy(
   return session.worktreeId === null ? 'no worktree' : null
 }
 
+export const UNSEEN_WHY = 'unseen: the owner opened it and has not seen its last reply'
+
 export const TOO_FRESH_WHY = `tooFresh: its turn ended under ${HQ_OWNER_CLOSE_AFTER_MS / 1000} s ago`
 
 /** Custom build (T2 22.12): the hold ends by itself in a moment — a report on its way to the journal or to a
@@ -280,6 +284,9 @@ function ownerCloseHeldWhy(session: HqLiveSession, input: HqCleanupInput): strin
   }
   if (input.reportStatus?.(session.sessionId) === 'waiting') {
     return 'waiting: it reported NEEDS DECISION or BLOCKED, or its report is not with its Lead yet'
+  }
+  if (input.unseen?.has(session.sessionId)) {
+    return UNSEEN_WHY
   }
   if (assigned && !input.hasReport(session.sessionId)) {
     return 'noReport: no turn report in the journal'
@@ -379,6 +386,9 @@ function explicitClose(
     return null
   }
   if (!hqSaidItCanClose(session, input.lastSaid?.(session.sessionId))) {
+    return null
+  }
+  if (input.unseen?.has(session.sessionId)) {
     return null
   }
   if (assigned && !input.hasReport(session.sessionId)) {

@@ -289,7 +289,8 @@ export async function launchWorkItemDirect(
       launchPlatform: args.launchPlatform,
       isEnvironmentTarget: context.target.kind === 'environment',
       onFailureNotified: () => args.onFailureNotified?.(),
-      reportFailure
+      reportFailure,
+      ...(args.byOwner === false ? { byOwner: false as const } : {})
     }).ok
   } catch (error) {
     if (!creationAccepted && args.signal?.aborted) {

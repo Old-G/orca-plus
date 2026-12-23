@@ -194,6 +194,12 @@ export const HqStoppedSeenParams = z.object({
   sessionId: requiredString('A chat is required')
 })
 
+// Custom build (T23): who started a chat created with its prompt — the owner, or the router / a night run.
+export const HqChatOpenedParams = z.object({
+  sessionId: requiredString('A chat is required'),
+  byOwner: z.boolean()
+})
+
 // Custom build (hq-ledger-feed): the owner fixes a conversation's project from its card's chip.
 export const HqConversationProjectParams = z.object({
   key: requiredString('A conversation key is required'),

@@ -9,6 +9,7 @@
 // file, and undoing it is `DROP TABLE chat_events` (and its step marks, `chat_events_steps`) — no other
 // table changes.
 import type { PulseCore } from './pulse-core'
+import { chatsOpenedBy, firstOfHandoffs } from './pulse-chat-opened'
 import { CHAT_EVENTS_BACKFILL, CHAT_EVENTS_PLAN_HANDOVERS } from './pulse-chat-events-backfill'
 
 export { CHAT_EVENTS_BACKFILL }
@@ -34,7 +35,9 @@ export const CHAT_EVENT_KINDS = [
   // Router v4 T5: the owner sent a 👾 to another chat than the offered one — the chats and the gold line.
   'route_fix',
   // The owner opened HQ's line about a chat that closed or stopped (hq-stopped-line).
-  'line_seen'
+  'line_seen',
+  // T23: the window started the chat with a prompt; `byOwner` false — the router or a night run did.
+  'opened'
 ] as const
 export type ChatEventKind = (typeof CHAT_EVENT_KINDS)[number]
 
@@ -339,6 +342,16 @@ export function pulseChatEvents(core: () => PulseCore) {
   return {
     append: (event: ChatEventInput): void => appendChatEvent(core(), event),
     of: (sessionId: string, limit?: number) => chatEventsOf(core(), sessionId, limit),
+    opened: (sessionId: string, byOwner: boolean, at: number): void =>
+      appendChatEvent(core(), {
+        kind: 'opened',
+        at,
+        sessionId,
+        detail: { byOwner },
+        dedupe: `opened:${sessionId}`
+      }),
+    firstOfHandoffs: (sessionId: string) => firstOfHandoffs(core(), sessionId),
+    openedBy: (ids: readonly string[]) => chatsOpenedBy(core(), ids),
     atPlace: (channel: string, threadTs: string, limit?: number) =>
       chatEventsAtPlace(core(), channel, threadTs, limit),
     closesSince: (since: number) => chatClosesSince(core(), since),

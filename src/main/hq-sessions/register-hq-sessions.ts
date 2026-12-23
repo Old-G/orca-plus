@@ -20,6 +20,7 @@ import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waitin
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import { getClaudeHandoffLauncher, onClaudeHandoffOffersChanged } from '../ipc/claude-handoff'
 import { hqLeadReportsHeld } from '../hq-journal/register-hq-lead-batch'
+import { readOwnerOpened } from '../hq-today/hq-stopped-lines'
 import { readHqLastReply } from './hq-last-reply'
 import { hqLeadHandoverDeps } from './register-hq-lead-handover'
 import { claudeLimitStoppedNow } from '../ipc/claude-limit-guard'
@@ -102,6 +103,7 @@ export function registerHqSessions(
   const cleanupMode = () =>
     store.getSettings().hqDispatcherCleanup ?? HQ_DISPATCHER_CLEANUP_DEFAULT_MODE
   const shownReporters = new Set<number>()
+  const focusedSince = new Map<number, number>()
   // Custom build (chat-kept-while-shown): each window says which chats it shows now.
   ipcMain.handle('hqProjects:shownChats', (event, tabIds: unknown): void => {
     const sender = event.sender
@@ -112,12 +114,27 @@ export function registerHqSessions(
       const forget = (): void => hqShownChats.forget(`window:${windowId}`)
       sender.on('did-navigate', forget)
       sender.on('render-process-gone', forget)
+      const window = BrowserWindow.fromWebContents(sender)
+      if (window?.isFocused()) {
+        focusedSince.set(windowId, Date.now())
+      }
+      window?.on('focus', () => focusedSince.set(windowId, Date.now()))
+      window?.on('blur', () => {
+        const since = focusedSince.get(windowId)
+        focusedSince.delete(windowId)
+        if (since !== undefined) {
+          hqShownChats.blurred(`window:${windowId}`, Date.now() - since)
+        }
+      })
       sender.once('destroyed', () => {
         shownReporters.delete(windowId)
+        focusedSince.delete(windowId)
         forget()
       })
     }
-    hqShownChats.report(`window:${windowId}`, tabIds)
+    const since = focusedSince.get(windowId)
+    const focusedMs = since === undefined ? null : Date.now() - since
+    hqShownChats.report(`window:${windowId}`, tabIds, undefined, focusedMs)
   })
   registerHqChatRolesIpc(() => runtime.pulseChats())
   ipcMain.handle('hqProjects:startProjectLead', (_event, ref: unknown) =>
@@ -295,6 +312,17 @@ export function registerHqSessions(
     },
     reportsHeld: hqLeadReportsHeld,
     lastReply: readHqLastReply,
+    ownerOpened: async (sessionIds) => {
+      const events = runtime.pulseChatEvents()
+      // Why the first of the chain: a chat that goes on with his own by a handoff starts with an agent's words.
+      const first = new Map(sessionIds.map((id) => [id, events.firstOfHandoffs(id)]))
+      const firsts = [...new Set(first.values())]
+      const said = events.openedBy(firsts)
+      const typed = await readOwnerOpened(firsts.filter((id) => !said.has(id)))
+      const his = new Set(firsts.filter((id) => said.get(id) ?? typed.has(id)))
+      return new Set(sessionIds.filter((id) => his.has(first.get(id) ?? id)))
+    },
+    seenAt: hqShownChats.seenAt,
     cleanupMode,
     // Custom build (hq-cold-handoff, L3): off unless the owner turns it on.
     coldChatHandoff: () => store.getSettings().hqColdChatHandoff === true,

@@ -25,7 +25,7 @@ import {
   readJournalSqlRunningRootChats,
   readJournalSqlUsageLimitChats
 } from './journal-sql-usage-limit-lookup'
-import { readLastAnswers, readMessageChats, readOwnerTypedChats } from './journal-chat-lookups'
+import * as chatLookups from './journal-chat-lookups'
 import { readJournalSqlBotPeer } from './journal-sql-bot-peer-reads'
 import { journalRowSizeExpression } from './journal-domain-import-discard'
 import { JOURNAL_EPOCH_TABLES } from './journal-domain-maintenance'
@@ -238,7 +238,10 @@ function read(
     case 'deleted-chats':
       return { kind: 'deleted-chats', chats: readDeletedChats(db) }
     case 'message-chats':
-      return { kind: 'message-chats', sessionIds: readMessageChats(db, operation.messageId) }
+      return {
+        kind: 'message-chats',
+        sessionIds: chatLookups.readMessageChats(db, operation.messageId)
+      }
     case 'chat-bytes':
       return { kind: 'chat-bytes', bytes: readJournalDomainChatBytes(db, operation.sessionIds) }
     case 'stored-output-prepare-oversized':
@@ -254,12 +257,16 @@ function read(
         sessionIds: readJournalSqlRunningRootChats(db, operation.sessionIds)
       }
     case 'owner-typed-chats':
-      return {
-        kind: 'owner-typed-chats',
-        sessionIds: readOwnerTypedChats(db, operation.sessionIds)
-      }
+    case 'owner-opened-chats': {
+      const typed = operation.kind === 'owner-typed-chats'
+      const read = typed ? chatLookups.readOwnerTypedChats : chatLookups.readOwnerOpenedChats
+      return { kind: operation.kind, sessionIds: read(db, operation.sessionIds) }
+    }
     case 'last-answers':
-      return { kind: 'last-answers', answers: readLastAnswers(db, operation.sessionIds) }
+      return {
+        kind: 'last-answers',
+        answers: chatLookups.readLastAnswers(db, operation.sessionIds)
+      }
     case 'turn-overlaps':
     case 'turns-ran-since':
     case 'bot-memory-sources-batch':

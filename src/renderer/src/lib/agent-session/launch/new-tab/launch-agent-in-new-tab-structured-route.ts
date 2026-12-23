@@ -44,7 +44,8 @@ export function launchStructuredAgentFromNewTab(args: {
     plan,
     hooks: {},
     ...(args.focusIntent ? { focusIntent: args.focusIntent } : {}),
-    ...(args.activate === false ? { activate: false } : {}),
+    // A chat started behind the owner's open one is the router's or a night run's.
+    ...(args.activate === false ? { activate: false, byOwner: false as const } : {}),
     target: { worktreeId: args.worktreeId },
     ...(args.groupId ? { targetGroupId: args.groupId } : {}),
     ...(args.onHostDeclined ? { declinedOpensCallerSurface: true as const } : {}),

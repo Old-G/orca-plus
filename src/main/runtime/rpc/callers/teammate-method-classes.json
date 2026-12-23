@@ -1014,6 +1014,7 @@
     "hq.boardReview",
     "hq.brain",
     "hq.chatLinks",
+    "hq.chatOpened",
     "hq.context",
     "hq.conversationDone",
     "hq.conversationNotInWork",
