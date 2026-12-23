@@ -1,10 +1,14 @@
 // Custom build (hq-plus-work-view, owner 06.11): HQ+'s «Work» view — the «By work» tree on the whole
 // screen. On top, the tree's chats that wait on the owner; below, one block per lead (a chat that
-// started others) with its chats in tree order; at the bottom, the work's closed chats active today.
+// started others) with its chats in tree order; at the bottom, every chat closed or active today that is now closed.
 // Built from the same tree as «By work», so its links are the recorded facts, never names.
 import { hqStripRoleLabel } from '../../../../../shared/hq-chat-role'
 import type { HqChatLinksResult } from '../../../../../shared/hq-chat-links'
-import type { HqLiveSession } from '../../../../../shared/hq-sessions'
+import {
+  hqClosedActiveSince,
+  hqLastTouchedAt,
+  type HqLiveSession
+} from '../../../../../shared/hq-sessions'
 import { compareHqChatPlacement, type HqChatItem } from '../hq/hq-chat-list'
 import type { HqPlusTreeRow } from './hq-plus-chat-tree'
 
@@ -29,8 +33,8 @@ export type HqPlusWorkModel = {
   needsYou: HqChatItem[]
   runs: HqPlusWorkRun[]
   /**
-   * Closed chats of the work (a recorded link names them) whose last activity is since `since`, newest
-   * first. Why not «closed since»: nothing records when a tab was closed, only when the chat last spoke.
+   * T21 (owner 23.12): every closed chat that spoke or was closed since `since`, linked or not, once,
+   * the last touched first.
    */
   closedActiveToday: HqLiveSession[]
   /**
@@ -214,24 +218,21 @@ export function hqPlusWorkView({
       run.rows.flatMap((row) => (row.item.kind === 'chat' ? [row.item.tab.entityId] : []))
     )
   )
-  const linked = new Set(
-    (links?.links ?? []).flatMap((link) => [link.sessionId, link.parentSessionId])
-  )
   const ordered = order ? hqPlusStableRunOrder(runs, order) : runs
   return {
     needsYou: ordered.flatMap((run) =>
       run.rows.filter((row) => row.item.group === 'needs').map((row) => row.item)
     ),
     runs: ordered,
-    closedActiveToday: sessions
-      .filter(
-        (session) =>
-          !session.tabOpen &&
-          !onView.has(session.sessionId) &&
-          linked.has(session.sessionId) &&
-          session.lastActivityAt >= since
-      )
-      .sort((a, b) => b.lastActivityAt - a.lastActivityAt)
+    closedActiveToday: [
+      ...new Map(
+        sessions
+          .filter(
+            (session) => hqClosedActiveSince(session, since) && !onView.has(session.sessionId)
+          )
+          .map((session) => [session.sessionId, session])
+      ).values()
+    ].sort((a, b) => hqLastTouchedAt(b) - hqLastTouchedAt(a))
   }
 }
 

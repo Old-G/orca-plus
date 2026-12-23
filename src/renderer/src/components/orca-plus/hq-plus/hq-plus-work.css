@@ -362,6 +362,10 @@ button.hqw-tr:focus-visible,
   font-size: 13px;
   color: var(--hqp-mute);
 }
+.hqw-closed-all {
+  align-self: flex-start;
+  margin: 4px 10px;
+}
 .hqw-closed-row .hqw-chip {
   justify-self: start;
 }

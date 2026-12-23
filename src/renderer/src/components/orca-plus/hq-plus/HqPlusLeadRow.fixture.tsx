@@ -3,7 +3,8 @@ import { getStructuredAgentSessionStatusFeed } from '@/runtime/native-chat/statu
 import type { AgentSessionStatusSummary } from '../../../../../shared/agent-session/agent-session-wire'
 import type { HqChatItem } from '../hq/hq-chat-list'
 import { HqPlusWork, type HqPlusWorkActions } from './HqPlusWork'
-import type { HqPlusWorkModel } from './hq-plus-work-view'
+import { hqPlusWorkView, type HqPlusWorkModel } from './hq-plus-work-view'
+import type { HqLiveSession } from '../../../../../shared/hq-sessions'
 import './hq-plus.css'
 import './hq-plus-work.css'
 import './hq-plus-board.css'
@@ -135,6 +136,59 @@ const board = (width: number) =>
       </div>
     )
   })
+
+const CLOSED: HqLiveSession[] = Array.from({ length: 34 }, (_, index) => ({
+  sessionId: `closed-${index}`,
+  role: null,
+  address: null,
+  project: PROJECTS[index % PROJECTS.length][0],
+  workspace: 'acme',
+  worktreeId: null,
+  name: index % 3 ? `W · T${index} · Refund button, step ${index}` : `Question ${index} from Ann`,
+  state: 'closed',
+  midTurn: false,
+  lastActivityAt: AT - index * 9 * 60_000,
+  contextPct: null,
+  ownerAt: null,
+  onScreen: false,
+  tabOpen: false
+}))
+
+/** T21: the day's closed chats; every third one has no links. */
+export const closed = defineFixture({
+  width: 760,
+  render: () => (
+    <div
+      className="hq-plus"
+      style={{ position: 'static', height: 'auto', maxHeight: 'none', overflow: 'visible' }}
+    >
+      <div className="hqw-board" style={{ padding: 8 }}>
+        <HqPlusWork
+          model={hqPlusWorkView({
+            tree: [],
+            links: {
+              links: CLOSED.filter((_, index) => index % 3).map(({ sessionId }, at) => ({
+                sessionId,
+                parentSessionId: 'lead',
+                via: 'launch',
+                at
+              })),
+              continues: []
+            },
+            sessions: CLOSED,
+            since: AT - 24 * 60 * 60_000
+          })}
+          actions={actions}
+          board
+        />
+      </div>
+    </div>
+  ),
+  interact: async (frame) => {
+    frame.querySelector<HTMLButtonElement>('.hqw-closed-h')?.click()
+    await new Promise((resolve) => setTimeout(resolve, 400))
+  }
+})
 
 export const wide = board(980)
 export const middle = board(600)
