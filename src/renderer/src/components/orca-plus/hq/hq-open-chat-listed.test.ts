@@ -39,6 +39,7 @@ const HIDDEN = 'repo-1::/elsewhere/acme-fix'
 const ARCHIVED = 'repo-1::/work/acme-old'
 const DELETED = 'repo-1::/work/acme-gone'
 const UNKNOWN = 'repo-9::/work/beta'
+const UNREAD = 'repo-2::/work/gamma-fix'
 
 const tabs = [
   chatTab('listed', LISTED),
@@ -46,6 +47,7 @@ const tabs = [
   chatTab('archived', ARCHIVED),
   chatTab('deleted', DELETED),
   chatTab('unknown', UNKNOWN),
+  chatTab('unread', UNREAD),
   chatTab('floating', FLOATING_TERMINAL_WORKTREE_ID)
 ]
 
@@ -58,7 +60,8 @@ const state = {
     ]
   },
   detectedWorktreesByRepo: {
-    'repo-1': { worktrees: [worktree('/elsewhere/acme-fix', 'fix/limit')] }
+    'repo-1': { authoritative: true, worktrees: [worktree('/elsewhere/acme-fix', 'fix/limit')] },
+    'repo-2': { authoritative: false, worktrees: [] }
   },
   unifiedTabsByWorktree: Object.fromEntries(tabs.map((tab) => [tab.worktreeId, [tab]])),
   tabsByWorktree: {},
@@ -84,9 +87,13 @@ it('an open chat whose folder is unknown is still listed', () => {
     ['listed', 'repo-1', 'acme', 'main'],
     ['hidden', 'repo-1', 'acme', 'fix/limit'],
     ['archived', 'repo-1', 'acme', 'old'],
-    ['deleted', 'repo-1', 'acme', 'acme-gone'],
-    ['unknown', 'repo-9', 'beta', 'beta']
+    ['unknown', 'repo-9', 'beta', 'beta'],
+    ['unread', 'repo-2', 'gamma-fix', 'gamma-fix']
   ])
+})
+
+it('a chat whose folder was deleted is not listed', () => {
+  expect(listOf(true).map((item) => item.worktreeId)).not.toContain(DELETED)
 })
 
 it('the board outside HQ keeps to the workspaces Orca lists', () => {
