@@ -38,6 +38,7 @@ describe('parseClaudeHandoffFile', () => {
   it('reads the frontmatter and the text block under ## Prompt', () => {
     expect(parseClaudeHandoffFile(handoff(), SESSION)).toEqual({
       session: SESSION,
+      workspace: '/work/orca',
       created: '2026-09-27T11:44:15+03:00',
       branch: 'custom',
       head: 'f54a8d79001',

@@ -7,6 +7,8 @@ export type ClaudeHandoffFile = {
   branch: string | null
   head: string | null
   pushed: string | null
+  /** The folder the agent says it worked in; Strata writes it since 0.19. */
+  workspace?: string
   prompt: string
 }
 
@@ -34,6 +36,8 @@ export type ClaudeHandoffOffer = {
    * «New chat after a handoff» on, only an offer with this is shown — the card is the fallback.
    */
   autoStartError?: string
+  /** Custom build (T19): its new chat opened, but may not have the prompt; no automatic start tries again. */
+  opened?: true
 }
 
 /** The offers the owner sees: all with auto-start off; with it on, only the ones it could not start. */
@@ -54,8 +58,13 @@ const MAX_PROMPT_LENGTH = 20_000
 const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/
 
 /** Null for an id that could climb out of the handoff folder. */
+export function claudeHandoffFileName(sessionId: string): string | null {
+  return SESSION_ID_PATTERN.test(sessionId) ? `handoff-${sessionId}.md` : null
+}
+
 export function claudeHandoffRelativePath(sessionId: string): string | null {
-  return SESSION_ID_PATTERN.test(sessionId) ? `.claude/handoff/handoff-${sessionId}.md` : null
+  const name = claudeHandoffFileName(sessionId)
+  return name ? `.claude/handoff/${name}` : null
 }
 
 function readFrontmatter(lines: string[]): { fields: Map<string, string>; end: number } | null {
@@ -131,6 +140,7 @@ export function parseClaudeHandoffFile(
     branch: fields.get('branch') || null,
     head: fields.get('head') || null,
     pushed: fields.get('pushed') || null,
+    ...(fields.get('workspace') ? { workspace: fields.get('workspace') } : {}),
     prompt
   }
 }
