@@ -1,7 +1,7 @@
 // Custom build (phone-hq-cards): a card decided on the phone's HQ view leaves at once and stays away; a
 // refusal brings it back with the reason. Kept above the cards, as a card moves between the overview
 // and a work's page, and what was typed must outlive that.
-import { useSyncExternalStore } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import { hqPlusNotNowKey, type HqPlusCard } from '../../../src/shared/hq-plus-log'
 
 /** After a success the card may show again only if the Mac still lists it this much later. */
@@ -27,18 +27,21 @@ export class HqpCardSettling {
 
   readonly snapshot = (): number => this.version
 
-  private set(key: string, state: State | null): void {
-    if (state) {
-      this.states.set(key, state)
-    } else {
-      this.states.delete(key)
+  private set(card: HqPlusCard, state: State | null): void {
+    for (const key of [hqPlusNotNowKey(card), card.id]) {
+      if (state) {
+        this.states.set(key, state)
+      } else {
+        this.states.delete(key)
+      }
     }
     this.version++
     this.listeners.forEach((listener) => listener())
   }
 
   hidden(card: HqPlusCard, now = Date.now()): boolean {
-    const state = this.states.get(hqPlusNotNowKey(card))
+    // Why card.id: between two reads the journal row may stand alone, its bell item already done.
+    const state = this.states.get(hqPlusNotNowKey(card)) ?? this.states.get(card.id)
     return state?.kind === 'sending' || (state?.kind === 'done' && now < state.until)
   }
 
@@ -48,12 +51,12 @@ export class HqpCardSettling {
     const state = this.states.get(key)
     return {
       reason: state?.kind === 'refused' ? state.reason : null,
-      draft: this.drafts.get(key) ?? {},
+      draft: () => this.drafts.get(key) ?? {},
       begin: () => {
         if (this.hidden(card)) {
           return false
         }
-        this.set(key, { kind: 'sending' })
+        this.set(card, { kind: 'sending' })
         return true
       },
       end: (reason) => {
@@ -61,22 +64,24 @@ export class HqpCardSettling {
           return
         }
         if (reason !== null) {
-          this.set(key, { kind: 'refused', reason })
+          this.set(card, { kind: 'refused', reason })
           return
         }
         this.drafts.delete(key)
         // Why: an approval is decided once; no later read can make it open again.
         const until = card.type === 'approve' ? Infinity : Date.now() + DONE_HOLD_MS
-        this.set(key, { kind: 'done', until })
+        this.set(card, { kind: 'done', until })
       },
       keep: (draft) => {
         this.drafts.set(key, { ...this.drafts.get(key), ...draft })
       },
+      read: () => {
+        if (this.states.get(key)?.kind === 'refused') {
+          this.set(card, null)
+        }
+      },
       forget: () => {
         this.drafts.delete(key)
-        if (this.states.get(key)?.kind === 'refused') {
-          this.set(key, null)
-        }
       }
     }
   }
@@ -85,12 +90,14 @@ export class HqpCardSettling {
 export type HqpCardHold = {
   /** Why the last press did not go through. */
   reason: string | null
-  draft: HqpDraft
+  draft: () => HqpDraft
   /** False when this card is already on its way: the press sends nothing. */
   begin: () => boolean
   /** Null when it went through. */
   end: (reason: string | null) => void
   keep: (draft: HqpDraft) => void
+  /** The reason gave way to a fresh look at the card. */
+  read: () => void
   forget: () => void
 }
 
@@ -104,4 +111,17 @@ export function useHqpCardSettling(settling: HqpCardSettling | undefined): void 
     settling?.snapshot ?? zero,
     settling?.snapshot ?? zero
   )
+}
+
+/** A typed answer: on the HQ view it outlives its card, elsewhere it lives with it. */
+export function useHeldReply(hold: HqpCardHold | undefined) {
+  const [text, setText] = useState(hold?.draft().reply ?? '')
+  return {
+    text,
+    type: (value: string): void => {
+      setText(value)
+      hold?.keep({ reply: value })
+    },
+    clear: () => setText('')
+  }
 }

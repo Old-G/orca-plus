@@ -186,8 +186,10 @@ export function MobileOutgoingReview({
   function show(next: BoardPreview) {
     setPreview(next)
     // Why: an edit of a text the agent has changed since would send the old words.
-    setEdit(hold?.draft.body === next.body ? (hold.draft.edit ?? null) : null)
-    setNote(hold?.draft.note ?? '')
+    const kept = hold?.draft()
+    setEdit(kept?.body === next.body ? (kept.edit ?? null) : null)
+    setNote(kept?.note ?? '')
+    hold?.read()
   }
   function type(value: string) {
     if (choice === 'edit') {
