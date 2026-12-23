@@ -36,7 +36,7 @@ const item: PulseInboxItem = {
   doneAction: null
 }
 
-const decide = vi.fn((..._args: unknown[]) => Promise.resolve())
+const decide = vi.fn((..._args: unknown[]) => Promise.resolve(true))
 
 beforeEach(() => {
   Object.defineProperty(window, 'api', {

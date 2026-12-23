@@ -22,11 +22,11 @@ import { comebackToastIds, showMeasuredCustomToast } from '../measured-custom-to
 import {
   dropDoubleClick,
   heldHqDrafts,
-  hqCardSettleError,
   hqInboxCardId,
   isHqCardSettling,
   onHqCardSettling,
-  settleHqCard
+  settleHqCard,
+  useHqCardSettleError
 } from '../hq-plus/hq-card-settling'
 import { HqRouteForm } from './HqRouteForm'
 import { hqRouteTargetFor } from './hq-intake-toasts'
@@ -117,7 +117,7 @@ function HqWaitingReplyToast({
 }: {
   targets: Target[]
   onLater: () => void
-  /** The chat did not take the answer: the popup is due again. */
+  /** The chat did not take the answer, or has not said so yet: the popup is due again. */
   onRefused: () => void
 }): React.JSX.Element | null {
   const first = targets[0]?.ref
@@ -126,10 +126,7 @@ function HqWaitingReplyToast({
   const [kept] = useState(
     () => targets.map((target) => answerDrafts.read(target.itemId)).find(Boolean) ?? null
   )
-  const [failure] = useState(
-    () =>
-      targets.map((target) => hqCardSettleError(hqInboxCardId(target.itemId))).find(Boolean) ?? null
-  )
+  const failure = useHqCardSettleError(targets.map((target) => hqInboxCardId(target.itemId)))
   const [repoId, setRepoId] = useState<string | null>(() =>
     kept ? kept.repoId : first ? hqRepoOfWorktree(useAppStore.getState(), first.worktreeId) : null
   )
@@ -196,7 +193,7 @@ function HqWaitingReplyToast({
         answerDrafts.drop(itemId)
         return { ok: true }
       },
-      { onFailed: onRefused }
+      { onFailed: onRefused, onOverdue: onRefused }
     )
   }
   const skipAll = (): Promise<unknown> =>
