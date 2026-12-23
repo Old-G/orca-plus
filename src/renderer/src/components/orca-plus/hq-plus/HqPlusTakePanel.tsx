@@ -26,7 +26,7 @@ import {
   hqRepoOfWorktree,
   hqRouteChatValue
 } from '../pulse-bell/hq-route-targets'
-import { hqInboxCardId, isHqCardInFlight, settleHqCard } from './hq-card-settling'
+import { hqInboxCardId, refuseSecondHqAnswer, settleHqCard } from './hq-card-settling'
 import type { HqPlusResult } from './hq-plus-actions'
 import { doHqSlackRequest } from '../slack-requests/hq-slack-request-actions'
 import { hqPlusTakeChatChoice, hqPlusTakeHint, hqPlusTakeHintRepo } from './hq-plus-take-hint'
@@ -154,7 +154,7 @@ export function HqPlusTakePanel({
 
   const cardId = hqInboxCardId(item.id)
   const send = (): void => {
-    if (!repoId || isHqCardInFlight(cardId)) {
+    if (!repoId || refuseSecondHqAnswer(cardId)) {
       return
     }
     const sentRepo = repoId

@@ -1,8 +1,10 @@
 // Custom build (hq-plus-instant): cards the owner just answered, off his eyes while the answer is
 // written. One place for the feed, the popups and the To work panel: it outlives whichever was
 // clicked, so a refusal is not lost with a closed panel and a second click finds the first at work.
-import { useSyncExternalStore } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import type React from 'react'
+import { toast } from 'sonner'
+import { translate } from '@/i18n/i18n'
 import type { HqPlusDone } from '../../../../../shared/hq-plus-log'
 import type { HqPlusResult } from './hq-plus-actions'
 
@@ -10,6 +12,9 @@ import type { HqPlusResult } from './hq-plus-actions'
 export const HQ_CARD_SENDING = 'sending'
 /** How long a confirmed card waits for the read that has it closed. */
 const HOLD_MS = 60_000
+/** How long an answer may stay unconfirmed before the owner is told. Not a failure: a delivery may
+ *  lawfully take minutes more. */
+export const HQ_ANSWER_WAIT_MS = 60_000
 
 type Settling = {
   settling: ReadonlyMap<string, { done: HqPlusDone }>
@@ -19,6 +24,8 @@ type Settling = {
 
 let state: Settling = { settling: new Map(), errors: new Map() }
 const inFlight = new Set<string>()
+/** In flight past the wait: the card is back on screen, and what it showed waits here for the answer. */
+const overdue = new Map<string, { done: HqPlusDone }>()
 /** Answered for good: main took the decision, so no stale read brings the card back. */
 const final = new Set<string>()
 const timers = new Map<string, ReturnType<typeof setTimeout>>()
@@ -45,6 +52,10 @@ function stopTimer(id: string): void {
 
 /** Shows the card settled; null takes that back, with the failure that brought the card back. */
 export function markHqCardSettling(id: string, done: HqPlusDone | null, failure?: string): void {
+  // Why: another action on a card brought back unanswered must not take its reason off.
+  if (!done && failure === undefined && overdue.has(id)) {
+    return
+  }
   stopTimer(id)
   if (done && !inFlight.has(id)) {
     holdForRead(id)
@@ -67,21 +78,57 @@ function holdForRead(id: string): void {
   )
 }
 
-/** Runs a card's answer; the card stays off for as long as it takes. */
+function noAnswerYet(): string {
+  return translate(
+    'auto.hqPlus.noAnswerYet',
+    'No confirmation yet — check the chat before sending again.'
+  )
+}
+
+function bringBackUnanswered(id: string, onOverdue?: () => void): void {
+  const held = state.settling.get(id)
+  if (!held) {
+    return
+  }
+  overdue.set(id, held)
+  put({
+    settling: without(state.settling, id),
+    errors: new Map(state.errors).set(id, noAnswerYet())
+  })
+  if (onOverdue) {
+    onOverdue()
+  } else if (!hqCardsWatched()) {
+    // Why: with HQ+ closed meanwhile, nobody sees the card come back.
+    toast(noAnswerYet())
+  }
+}
+
+/** Runs a card's answer. One that takes too long brings the card back, still locked, with the reason;
+ *  a late success takes it off again. */
 export async function trackHqCard<T extends { ok: boolean }>(
   id: string,
   action: () => Promise<T>,
-  { decides = false }: { decides?: boolean } = {}
+  { decides = false, onOverdue }: { decides?: boolean; onOverdue?: () => void } = {}
 ): Promise<T> {
   inFlight.add(id)
   stopTimer(id)
+  const watchdog = setTimeout(() => bringBackUnanswered(id, onOverdue), HQ_ANSWER_WAIT_MS)
   try {
     const result = await action()
     if (result.ok && decides) {
       final.add(id)
     }
+    const held = overdue.get(id)
+    if (result.ok && held) {
+      put({
+        settling: new Map(state.settling).set(id, held),
+        errors: without(state.errors, id)
+      })
+    }
     return result
   } finally {
+    clearTimeout(watchdog)
+    overdue.delete(id)
     inFlight.delete(id)
     if (state.settling.has(id) && !final.has(id)) {
       holdForRead(id)
@@ -94,9 +141,18 @@ export async function trackHqCard<T extends { ok: boolean }>(
 export function settleHqCard(
   id: string,
   action: () => Promise<HqPlusResult>,
-  { decides, onFailed }: { decides?: boolean; onFailed?: (message: string) => void } = {}
+  {
+    decides,
+    onFailed,
+    onOverdue
+  }: {
+    decides?: boolean
+    onFailed?: (message: string) => void
+    /** The card is back without an answer; for popups that have to be shown again. */
+    onOverdue?: () => void
+  } = {}
 ): boolean {
-  if (inFlight.has(id)) {
+  if (refuseSecondHqAnswer(id)) {
     return false
   }
   const fail = (message: string): void => {
@@ -104,7 +160,7 @@ export function settleHqCard(
     onFailed?.(message)
   }
   // Why started before the card is marked: the mark must find it in flight, so no hold runs out.
-  const written = trackHqCard(id, action, { decides })
+  const written = trackHqCard(id, action, { decides, onOverdue })
   markHqCardSettling(id, { by: 'action', action: HQ_CARD_SENDING, at: Date.now() })
   void written.then(
     (result) => {
@@ -117,7 +173,12 @@ export function settleHqCard(
   return true
 }
 
-export function isHqCardInFlight(id: string): boolean {
+/** True when an answer of this card is already on its way; on a card brought back without one, the
+ *  click also says why it sends nothing. */
+export function refuseSecondHqAnswer(id: string): boolean {
+  if (overdue.has(id)) {
+    toast(noAnswerYet(), { id: `hq-card-unanswered-${id}` })
+  }
   return inFlight.has(id)
 }
 
@@ -126,8 +187,16 @@ export function isHqCardSettling(id: string): boolean {
   return state.settling.has(id)
 }
 
-export function hqCardSettleError(id: string): string | null {
-  return state.errors.get(id) ?? null
+/** Why this card is back: a late refusal replaces the reason on a card already drawn, and a feed read
+ *  that forgets the reason leaves it there. */
+export function useHqCardSettleError(ids: readonly string[]): string | null {
+  const { errors } = useHqCardSettling()
+  const live = ids.map((id) => errors.get(id)).find((reason) => reason !== undefined) ?? null
+  const [last, setLast] = useState(live)
+  if (live !== null && live !== last) {
+    setLast(live)
+  }
+  return live ?? last
 }
 
 /** A read of the feed is in: a card it has closed needs no hold and no explanation any more. */
@@ -135,7 +204,7 @@ export function pruneHqCardSettling(open: ReadonlySet<string>): void {
   const settling = new Map(
     [...state.settling].filter(([id]) => open.has(id) || inFlight.has(id) || final.has(id))
   )
-  const errors = new Map([...state.errors].filter(([id]) => open.has(id)))
+  const errors = new Map([...state.errors].filter(([id]) => open.has(id) || overdue.has(id)))
   if (settling.size !== state.settling.size || errors.size !== state.errors.size) {
     put({ settling, errors })
   }

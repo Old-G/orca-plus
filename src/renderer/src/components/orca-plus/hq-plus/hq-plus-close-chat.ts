@@ -7,10 +7,13 @@ import {
   isTabClosePending
 } from '@/runtime/workspace-layout/intents/layout-owner-pending-tabs'
 import type { HqChatItem } from '../hq/hq-chat-list'
+import { HQ_ANSWER_WAIT_MS } from './hq-card-settling'
 
 // Custom build (hq-plus-instant): main owns the layout and takes seconds to drop a tab; HQ+ leaves
 // the chat out of its own lists from the click, and shows it in its place again if main refused.
 let closing: ReadonlySet<string> = new Set()
+/** Closes main has yet to answer, the ones back in the list included. */
+const unanswered = new Set<string>()
 const listeners = new Set<() => void>()
 
 function setClosing(tabId: string, on: boolean): void {
@@ -27,11 +30,34 @@ function setClosing(tabId: string, on: boolean): void {
 }
 
 function hideUntilClosed(tabId: string, onRefused?: () => void): void {
-  if (!isTabClosePending(tabId) || closing.has(tabId)) {
+  if (!isTabClosePending(tabId)) {
     return
   }
+  const bringBack = (): void => {
+    setClosing(tabId, false)
+    onRefused?.()
+    toast(
+      translate(
+        'auto.hqPlus.closeChat.noAnswerYet',
+        'No confirmation yet that the chat closed — it is back in the list.'
+      ),
+      { id: `hq-chat-unclosed-${tabId}` }
+    )
+  }
+  if (unanswered.has(tabId)) {
+    // Why: a repeat close joins the pending one, so there is nothing new to wait for.
+    if (!closing.has(tabId)) {
+      // Why after the click: the screen dismisses the chat's card once this returns.
+      queueMicrotask(bringBack)
+    }
+    return
+  }
+  unanswered.add(tabId)
   setClosing(tabId, true)
+  const watchdog = setTimeout(bringBack, HQ_ANSWER_WAIT_MS)
   afterPendingTab(tabId, (closed) => {
+    clearTimeout(watchdog)
+    unanswered.delete(tabId)
     setClosing(tabId, false)
     // Why the store: a tab deleted with its workspace is answered null too, and is gone.
     const tabs = Object.values(useAppStore.getState().unifiedTabsByWorktree).flat()

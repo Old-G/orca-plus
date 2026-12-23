@@ -1,13 +1,13 @@
 // Custom build (outgoing-approval): a held outgoing call in the bell — read the whole text, then approve,
 // edit or reject. The agent waits on this answer.
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import {
-  hqCardSettleError,
   hqCardsWatched,
   hqInboxCardId,
-  isHqCardInFlight,
   heldHqDrafts,
-  settleHqCard
+  refuseSecondHqAnswer,
+  settleHqCard,
+  useHqCardSettleError
 } from '../hq-plus/hq-card-settling'
 import { toast } from 'sonner'
 import { TriangleAlert } from 'lucide-react'
@@ -26,6 +26,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { formatRelativeTime } from '@/components/activity/threads/activity-thread-presentation'
 import { translate } from '@/i18n/i18n'
 import { cn } from '@/lib/class-names'
+import { answerOutgoingApproval } from './answer-outgoing-approval'
 import { useOutgoingApprovalOptions } from './use-outgoing-approval-options'
 import { OutgoingApprovalVenue } from './OutgoingApprovalVenue'
 import { OutgoingApprovalSource } from './OutgoingApprovalSource'
@@ -64,13 +65,17 @@ export function OutgoingApprovalDecision({
   const cardId = hqInboxCardId(item.id)
   const [kept] = useState(() => approvalDrafts.read(cardId))
   const [editing, setEditing] = useState<string | null>(kept?.editing ?? null)
-  const [error, setError] = useState<string | null>(() => hqCardSettleError(cardId))
+  const error = useHqCardSettleError([cardId])
   const [withFooter, setWithFooter] = useState(kept?.withFooter ?? true)
   const [threadTs, setThreadTs] = useState<string | null>(kept?.threadTs ?? null)
   // Custom build (router v2 T1): the work the owner picked on the card; null keeps the card's own.
   const [workId, setWorkId] = useState<string | null>(kept?.workId ?? null)
   // Custom build (HX T2c): «Always for this», kept only with a plain Approve.
   const [always, setAlways] = useState(kept?.always ?? false)
+  useEffect(
+    () => approvalDrafts.keep(cardId, { editing, withFooter, threadTs, workId, always }),
+    [cardId, editing, withFooter, threadTs, workId, always]
+  )
   const options = useOutgoingApprovalOptions(item.refId)
   const footer =
     (workId ? options.work?.choices.find((choice) => choice.id === workId)?.footer : null) ??
@@ -100,29 +105,30 @@ export function OutgoingApprovalDecision({
   ): void => {
     const { refId } = item
     // Why also in flight: the same card may be answered in the feed, the popup and the bell.
-    if (!refId || busy || isHqCardInFlight(cardId)) {
+    if (!refId || busy || refuseSecondHqAnswer(cardId)) {
       return
     }
     // Why busy stays on success: the card is decided, wherever it is still drawn.
     setBusy(true)
-    setError(null)
+    // Why again: the same card open elsewhere may have written its own picks since.
     approvalDrafts.keep(cardId, { editing, withFooter, threadTs, workId, always })
     settleHqCard(
       cardId,
       async () => {
-        await window.api.outgoingApproval.decide(refId, outcome, editedText, {
+        const result = await answerOutgoingApproval(refId, outcome, editedText, {
           footer: withFooter,
           ...(threadTs ? { threadTs } : {}),
           ...(workId ? { workId } : {}),
           ...extra
         })
-        approvalDrafts.drop(cardId)
-        return { ok: true }
+        if (result.ok) {
+          approvalDrafts.drop(cardId)
+        }
+        return result
       },
       {
         decides: true,
         onFailed: (message) => {
-          setError(message)
           setBusy(false)
           // Why: with HQ+ closed meanwhile, nobody sees the card come back.
           if (!hqCardsWatched()) {
