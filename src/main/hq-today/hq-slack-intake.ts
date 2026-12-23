@@ -101,7 +101,7 @@ function folded({ noStart, ...card }: HqIntake, draft: HqIntakeDraft): HqIntake 
 }
 
 /** A card that holds anything from Manual stays the owner's to send. */
-function handOf(...from: readonly ({ byHand?: true } | undefined)[]): { byHand?: true } {
+function handOf(...from: readonly ({ byHand?: true } | null | undefined)[]): { byHand?: true } {
   return from.some((one) => one?.byHand) ? { byHand: true } : {}
 }
 
