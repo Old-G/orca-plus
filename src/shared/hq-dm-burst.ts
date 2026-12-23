@@ -16,7 +16,7 @@ import {
   hqDmUncertain
 } from './hq-dm-burst-topic'
 import { HQ_INTAKE_TEXT_MAX, hqIntakeKey } from './hq-slack-intake'
-import { hqUnheardVoice } from './hq-voice-message'
+import { hqCutVoice, hqUnheardVoice } from './hq-voice-message'
 import {
   hqDmParts,
   hqDmThreadKey,
@@ -227,6 +227,7 @@ export function hqFoldDmBursts<T extends HqDmBurstDraft>(
         (draft) =>
           !draft.files.length &&
           !draft.links.length &&
+          !hqCutVoice(draft.text) &&
           (hqDmCloses(draft.text) || (!!talk && hqDmMayClose(draft.text)))
       )
       const shown = burst.some((draft) => raised.has(hqIntakeKey(draft)))
@@ -239,7 +240,7 @@ export function hqFoldDmBursts<T extends HqDmBurstDraft>(
         continue
       }
       if (onlyNoise && !shown && !hqDmStillOpen(read, talk, asked)) {
-        dropped.push({ burst, reason: 'noise' })
+        dropped.push({ burst, reason: read.length < burst.length ? 'voice' : 'noise' })
         continue
       }
       const owned = shown ? null : hqDmOwnerTalk(burst, talk, now)

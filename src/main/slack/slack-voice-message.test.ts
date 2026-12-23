@@ -142,6 +142,22 @@ it('a voice message with a transcript is routed by its text', async () => {
   expect((await poll([said(0, '', [heard('Спасибо большое')])])).cards).toEqual([])
 })
 
+it('what the voice message does not say in full never hides it', async () => {
+  // Slack gave only the start: a greeting there is not the whole message.
+  const cut = await poll([said(0, '', [heard('Привет', true)])])
+  expect(cut.cards.map(({ text }) => text)).toEqual(['Привет…\n:voice_message:'])
+
+  const nameless = await poll([said(0, '', [voice(), { id: 'F1', mode: 'hidden_by_limit' }])])
+  expect(nameless.cards[0].files).toEqual(['audio_message.m4a', 'file'])
+
+  const shared = { ...said(0, '', [voice()]), attachments: [{ text: 'Please pay the invoice' }] }
+  expect((await poll([shared])).cards[0].files).toEqual(['audio_message.m4a', 'attachment'])
+
+  const beside = await poll([said(300, 'Привет'), said(320, '', [voice()])])
+  expect(beside.cards).toEqual([])
+  expect(beside.notes).toContain('no card: a voice message without a transcript')
+})
+
 it('a voice message sent with text is routed by the text', async () => {
   const text = 'Посмотри задачу про оплату'
   const one = await poll([said(0, text, [voice()])])

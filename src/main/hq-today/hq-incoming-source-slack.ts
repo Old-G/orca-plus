@@ -9,6 +9,7 @@ import {
 import { withSlackReader } from '../slack/slack-reader'
 import { getSlackReaderMetadata } from '../slack/slack-reader-token-store'
 import { asSlackRecord, slackRequest } from '../slack/slack-request'
+import { slackMessageAsHeard } from '../slack/slack-voice-message'
 import { plainSlackText } from '../slack/slack-plain-text'
 import { incomingSlackAccount } from './hq-incoming-source-account'
 import {
@@ -239,7 +240,7 @@ export async function verifySlackSource(
     const versions: unknown[] = []
     let edited = false
     for (const [index, ts] of ids.entries()) {
-      const message = selected[index]
+      const message = input.waiting ? selected[index] : slackMessageAsHeard(selected[index])
       if (
         !message ||
         message.type !== 'message' ||
