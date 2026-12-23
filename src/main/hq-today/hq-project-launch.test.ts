@@ -227,8 +227,23 @@ it("a lead open in HQ is the project's lead and no second one starts", async () 
   // The plan still names the chat before the handoff: its recorded successor leads.
   open({ id: 'export-next', plan: '' }, 'export-lead')
   expect(await pick()).toBe('export-next')
+  // Two chats continue it: whichever spoke last is a guess, so the choice is the owner's.
+  open({ id: 'export-rival', plan: '' }, 'export-lead')
+  await expect(pick()).rejects.toThrow('Choose one of the open project leads')
   tabs[hqTree] = []
   expect(await pick()).toBeNull()
+})
+
+it('follows a lead that a plan names by its short id, with or without task rows', async () => {
+  const { pick, open } = hqLeads([])
+  const first = '12345678-1111-2222-3333-444444444444'
+  open({ id: first, plan: '' })
+  open({ id: 'export-next', plan: '' }, first)
+  const plan = join(hqPath, 'runs', '2026-12-01-export-short.md')
+  for (const rows of ['| # | Task | Status |\n| --- | --- | --- |\n| T1 | Work | going |\n', '']) {
+    writeFileSync(plan, `Lead chat: lead (${first.slice(0, 8)})\n${rows}`)
+    expect(await pick()).toBe('export-next')
+  }
 })
 
 it('a lead of another room is never picked for this room', async () => {

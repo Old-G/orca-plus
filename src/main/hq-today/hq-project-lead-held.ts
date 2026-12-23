@@ -30,16 +30,16 @@ export function projectOfCard(
     : null
 }
 
-/** The lead of the card's project when its mode keeps incoming messages out. */
-export async function heldLeadOf(
+/** The leads of the card's project whose mode keeps incoming messages out, also when several are open. */
+export async function heldLeadsOf(
   store: Store,
   runtime: OrcaRuntimeService,
   admission: Pick<RouterAdmission, 'room' | 'source'>,
   card: HqIntake
-): Promise<HeldLead | null> {
+): Promise<HeldLead[]> {
   const project = projectOfCard(store, runtime, admission, card)
   if (!project) {
-    return null
+    return []
   }
   try {
     const { repoId, name } = project
@@ -48,11 +48,14 @@ export async function heldLeadOf(
       project: name,
       room: admission.room
     })
-    const chat = leads.find()?.sessionId
-    return chat && !canReceiveProjectIntake(chat) && projectLeadStop(chat) === 'lead-permission'
-      ? { project: name, chat }
-      : null
+    return leads
+      .candidates()
+      .map(({ sessionId }) => sessionId)
+      .filter(
+        (chat) => !canReceiveProjectIntake(chat) && projectLeadStop(chat) === 'lead-permission'
+      )
+      .map((chat) => ({ project: name, chat }))
   } catch {
-    return null
+    return []
   }
 }

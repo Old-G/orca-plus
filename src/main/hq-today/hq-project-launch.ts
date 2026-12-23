@@ -50,7 +50,7 @@ export async function projectChats(runtime: OrcaRuntimeService, store: Store, ta
   }
   const worktreeId = getRepoMainWorktreeId(repo)
   const pulse = runtime.pulseChats()
-  const { refs, finished, leadsProject, leadsFromHq } = await projectLeadPlans(
+  const { refs, finished, leadsProject, leadsFromHq, isGuess } = await projectLeadPlans(
     runtime,
     path,
     target
@@ -66,7 +66,8 @@ export async function projectChats(runtime: OrcaRuntimeService, store: Store, ta
       throw new HqRouterStopError('changed', 'The project changed.')
     }
   }
-  const find = (parent?: string): Chat | null => {
+  /** Every open chat that could be the pick; `find` settles on one. */
+  const candidates = (parent?: string): Chat[] => {
     current()
     const pending = pendingOpening(openingKey(target.repoId))
     if (pending && (!parent || pending.chat.sessionId === parent)) {
@@ -125,11 +126,14 @@ export async function projectChats(runtime: OrcaRuntimeService, store: Store, ta
       }
     }
     // Why its own first: a part's lead stands in only while nobody leads the whole project.
-    const fitting = leads.size ? leads : partLeads
-    if (fitting.size > 1) {
+    return [...(leads.size ? leads : partLeads).values()]
+  }
+  const find = (parent?: string): Chat | null => {
+    const [chat, ...others] = candidates(parent)
+    if (others.length || (chat && !parent && isGuess(chat.sessionId))) {
       throw new HqRouterStopError('several-leads', 'Choose one of the open project leads.')
     }
-    return fitting.values().next().value ?? null
+    return chat ?? null
   }
   const discard = async (chat: { sessionId: string; tabId?: string }) => {
     await closeUnusedRouterChat(runtime, store, worktreeId, chat.sessionId, chat.tabId).catch(
@@ -192,7 +196,7 @@ export async function projectChats(runtime: OrcaRuntimeService, store: Store, ta
       throw error
     }
   }
-  return { find, launch, discard, name: target.project ?? repo.displayName }
+  return { find, candidates, launch, discard, name: target.project ?? repo.displayName }
 }
 
 export async function startProjectLead(
