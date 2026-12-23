@@ -12,6 +12,7 @@ import type { PulseInboxItem } from '../../../../../shared/pulse-types'
 import { Button } from '@/components/ui/button'
 import { translate } from '@/i18n/i18n'
 import { runPulseBellAction } from '../pulse-bell/pulse-bell-actions'
+import { dropDoubleClick } from '../hq-plus/hq-card-settling'
 import { showMeasuredCustomToast } from '../measured-custom-toast'
 
 // Why: main raises every pending request right after launch; those are old news, not new ones.
@@ -39,6 +40,7 @@ function HqSlackRequestToast({ item }: { item: PulseInboxItem }): React.JSX.Elem
   return (
     <div
       role="alertdialog"
+      onClickCapture={dropDoubleClick}
       aria-label={item.title}
       className="flex w-[var(--width)] max-w-[calc(100vw-32px)] flex-col gap-1.5 rounded-lg border border-border bg-popover p-3 text-popover-foreground shadow-xs"
     >

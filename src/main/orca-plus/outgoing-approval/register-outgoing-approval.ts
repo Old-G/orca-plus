@@ -325,17 +325,14 @@ export function registerOutgoingApproval(
 
   ipcMain.handle(
     'outgoingApproval:decide',
-    (_event, id: unknown, outcome: unknown, text: unknown, choice: unknown) => {
+    (_event, id: unknown, outcome: unknown, text: unknown, choice: unknown): true => {
       const known = OUTCOMES.find((candidate) => candidate === outcome)
       if (typeof id !== 'string' || !known) {
         throw new Error('outgoingApproval:decide needs a draft id and an outcome')
       }
-      decide(
-        id,
-        known,
-        typeof text === 'string' ? text : undefined,
-        readOutgoingApprovalChoice(choice)
-      )
+      const words = typeof text === 'string' ? text : undefined
+      decide(id, known, words, readOutgoingApprovalChoice(choice))
+      return true
     }
   )
 }

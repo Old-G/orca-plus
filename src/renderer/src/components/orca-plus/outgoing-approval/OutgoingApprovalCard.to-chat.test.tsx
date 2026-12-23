@@ -15,7 +15,7 @@ vi.mock('./use-outgoing-approval-options', () => ({
   useOutgoingApprovalOptions: () => NO_OUTGOING_APPROVAL_OPTIONS
 }))
 
-const decide = vi.fn(() => Promise.resolve())
+const decide = vi.fn(() => Promise.resolve(true))
 
 const item: PulseInboxItem = {
   id: 'inbox-1',

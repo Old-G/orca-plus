@@ -7,12 +7,13 @@ import type {
 } from '../../shared/outgoing-approval/outgoing-approval-options'
 
 export type OutgoingApprovalApi = {
+  /** True once the answer is recorded. */
   decide: (
     draftId: string,
     outcome: PulseApprovalOutcome,
     editedText?: string,
     choice?: OutgoingApprovalChoice
-  ) => Promise<void>
+  ) => Promise<boolean | undefined>
   /** Custom build (outgoing-footer): the footer and other choices the card offers. */
   options: (draftId: string) => Promise<OutgoingApprovalOptions>
   /** Custom build (hq-plus-side-blocks): settles a draft an agent added by hand (no held call). */
