@@ -693,13 +693,7 @@ export function HqPlusCardView({
 
   const replyRef = card.type === 'reply' ? readHqWaitingReplyRef(card.inbox?.refId ?? null) : null
   const choices = card.report?.options.length ? card.report.options : hqPlusChoices(card.body)
-  const reply = (value: string): void => {
-    const write = (): Promise<HqPlusResult> =>
-      card.job ? replyOnHqPlusJob(card, value) : replyOnHqPlusCard(card, value, hqPath)
-    if (!open || !value.trim()) {
-      run(write)
-      return
-    }
+  const sendWords = (write: () => Promise<HqPlusResult>, key: string): void => {
     // Why the box and not `value`: an option's click leaves what he typed beside it.
     replyDrafts.keep(settleKey, text)
     settle(
@@ -710,9 +704,18 @@ export function HqPlusCardView({
         }
         return sent
       },
-      'reply',
+      key,
       HQ_CARD_SENDING
     )
+  }
+  const reply = (value: string): void => {
+    const write = (): Promise<HqPlusResult> =>
+      card.job ? replyOnHqPlusJob(card, value) : replyOnHqPlusCard(card, value, hqPath)
+    if (open && value.trim()) {
+      sendWords(write, 'reply')
+    } else {
+      run(write)
+    }
   }
   const canReply =
     card.type === 'move' &&
@@ -1000,7 +1003,7 @@ export function HqPlusCardView({
         to={translate('auto.hqPlus.tellAgentTo', 'agent, not sent')}
         sendLabel={translate('auto.hqPlus.tellAgent', 'Tell agent')}
         onChange={setText}
-        onSubmit={() => run(() => tellHqPlusDraftingAgent(card, text))}
+        onSubmit={() => sendWords(() => tellHqPlusDraftingAgent(card, text), 'tell-agent')}
       />
     ) : open && canReply ? (
       <HqPlusComposer
@@ -1015,6 +1018,10 @@ export function HqPlusCardView({
         onSubmit={() => reply(text)}
       />
     ) : null
+
+  // Why: a held call's own decision block says why it is back.
+  const heldCall = open && !bare && card.type === 'approve' && Boolean(card.inbox)
+  const shownError = error ?? (heldCall ? null : settleError)
 
   // Custom build (hq-closed-loop): an item with its own «Not now» (a handoff) shows it once.
   const trailing: HqPlusCardButton[] =
@@ -1043,7 +1050,7 @@ export function HqPlusCardView({
       buttons={buttons}
       composer={clickUpReply.composer ?? composer}
       trailing={trailing}
-      error={error ?? settleError}
+      error={shownError}
       footer={{ onCollapse: collapse }}
     >
       {bare || (open && permission) ? (
