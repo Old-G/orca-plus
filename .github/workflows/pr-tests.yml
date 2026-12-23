@@ -1,0 +1,37 @@
+name: PR tests
+
+# The full check on every pull request, on GitHub instead of the author's machine. A pull request is
+# tested merged with its base, so a clash with a change that landed meanwhile shows up here.
+# Run it by hand on any branch with `gh workflow run pr-tests.yml --ref <branch>`.
+# Known failures and flaky files are handled by scripts/sync-upstream-tests.sh.
+
+on:
+  pull_request:
+    branches: [custom]
+    paths-ignore: ['**/*.md', 'docs/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    uses: ./.github/workflows/stack-checks.yml
+    with:
+      ref: ${{ github.sha }}
+
+  passed:
+    name: PR tests passed
+    # Why always(): a skipped job reads as green, so a failed check must fail this one.
+    if: ${{ always() }}
+    needs: [checks]
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.checks.result }}
