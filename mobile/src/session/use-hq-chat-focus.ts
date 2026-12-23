@@ -32,7 +32,7 @@ export function useHqChatFocus(args: {
   const [pinned, setPinned] = useState<{ paneKey: string; tabId: string; shown: boolean } | null>(
     null
   )
-  const [closing, setClosing] = useState(false)
+  const [closing, setClosing] = useState<'asked' | 'closed' | null>(null)
   const [missed, setMissed] = useState(false)
   const pin = pinned?.paneKey === paneKey ? pinned : null
   const listed = (id: string | null) => id !== null && sessionTabs.some((tab) => tab.id === id)
@@ -74,18 +74,18 @@ export function useHqChatFocus(args: {
     return null
   }
   return {
-    view: shown && !closing ? 'chat' : missing && missed ? 'gone' : 'loading',
+    view:
+      closing === 'closed' || (missing && missed) ? 'gone' : shown && !closing ? 'chat' : 'loading',
     closeTab: async (tab, close) => {
       if (tab.id !== latest.current.tabId) {
         return close()
       }
       // Closing moves to a neighbour before the host answers; that neighbour is never this screen's chat.
-      setClosing(true)
+      setClosing('asked')
       const closed = await close()
+      setClosing(closed ? 'closed' : null)
       if (closed) {
         latest.current.leave()
-      } else {
-        setClosing(false)
       }
       return closed
     }

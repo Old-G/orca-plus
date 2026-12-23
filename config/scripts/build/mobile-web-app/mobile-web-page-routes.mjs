@@ -35,17 +35,6 @@ const SESSION_OPTIONAL_GRANTS = [
   'terminalKeyRail',
   DEVICE_STORE_GRANT
 ]
-const HQ_GRANTS = [
-  'navigate',
-  'storage',
-  'externalLink',
-  'haptics',
-  'native.clipboard.write',
-  'native.audio.start',
-  'native.audio.read',
-  'native.audio.stop'
-]
-
 const DECLARED_PAGE_ROUTES = [
   // Home needs navigate/storage for session hops and app pins; shared protocol-wall Update action needs externalLink. Wide ownsHostArea permits sidebar.
   // New bot's import copies the message for the old bot; Shared links' Copy link writes and From a link's Paste reads.
@@ -71,11 +60,10 @@ const DECLARED_PAGE_ROUTES = [
   // audio verbs for the composer's mic, which is the session screen's dictation (all three or none).
   {
     pathname: '/h/[hostId]/hq',
-    grants: HQ_GRANTS,
     // A chat tapped in HQ+ opens inside this document, so Back is HQ+ itself: that takes every grant of the session's.
-    optionalGrants: [...SESSION_GRANTS, ...SESSION_OPTIONAL_GRANTS].filter(
-      (grant) => !HQ_GRANTS.includes(grant)
-    )
+    // Required, as the shell caps optionalGrants at 16; the audio verbs HQ+ always needed shipped after the rest.
+    grants: SESSION_GRANTS,
+    optionalGrants: SESSION_OPTIONAL_GRANTS
   },
   // Tasks needs navigate/storage plus provider externalLink and comment-review clipboard writes; grants persist from opening route.
   {

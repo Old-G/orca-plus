@@ -10,12 +10,8 @@ import type { BridgeInitRoute } from '../mobile-web-shell/bridge/protocol/bridge
 import { BRIDGE_OPEN_ROUTE_PARAM } from '../mobile-web-shell/bridge/page-lifecycle/bridge-route-update'
 import { usePageBridgeClient } from '../transport/connection/client-context.web'
 import { createRefusalReporter, handOffRoute, servedHere } from './route-handoff.web'
-import {
-  hqChatPaneOf,
-  HQ_ORIGIN_PARAM,
-  HQ_PANE_PARAM,
-  isStandaloneSessionHref
-} from './host-stack-navigation'
+import { isStandaloneSessionHref } from './host-stack-navigation'
+import { hqChatPaneOf, HQ_ORIGIN_PARAM, HQ_PANE_PARAM } from './hq-chat-route'
 
 type StackState = ReturnType<typeof Navigator.useContext>['state']
 type StackRoute = { name: string; params?: object }

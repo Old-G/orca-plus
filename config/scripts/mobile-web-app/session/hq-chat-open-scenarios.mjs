@@ -1,0 +1,253 @@
+// Custom build (hq-chat-open): a chat tapped in HQ+ opens alone over HQ+, in the built phone page.
+const WORKTREE_ID = 'repo-1::/tmp/orca-mobile-repro/orca/worktrees/manta-1'
+const LEAF = 'f47ac10b-58cc-4372-a567-0e02b2c3d479'
+const CHAT_PANE = `chat-tab-1:${LEAF}`
+const CHAT_TEXT = 'why is my deploy failing?'
+const NEIGHBOUR = 'neighbour-tab'
+
+const chatItem = (index, fields = {}) => ({
+  key: `chat-${index}`,
+  group: 'working',
+  worktreeId: WORKTREE_ID,
+  paneKey: `filler-${index}:${LEAF}`,
+  executionHostId: null,
+  projectName: 'acme-app',
+  worktreeName: 'main',
+  title: `Background job ${index}`,
+  preview: 'Running',
+  agentType: 'claude',
+  unseen: false,
+  sortAt: Date.now() - index * 60_000,
+  color: '#4a2e54',
+  repoId: 'repo-1',
+  ...fields
+})
+
+const terminalTab = (id, title, isActive, fields = {}) => ({
+  type: 'terminal',
+  id: `${id}::${LEAF}`,
+  title,
+  parentTabId: id,
+  leafId: LEAF,
+  status: 'ready',
+  terminal: `${id}-term`,
+  isActive,
+  ...fields
+})
+
+const chatTab = () =>
+  terminalTab('chat-tab-1', 'Deploy check', false, {
+    launchAgent: 'omp',
+    viewMode: 'chat',
+    agentStatus: {
+      state: 'working',
+      prompt: '',
+      updatedAt: Date.now(),
+      stateStartedAt: Date.now(),
+      agentType: 'omp',
+      paneKey: CHAT_PANE,
+      terminalHandle: 'chat-tab-1-term',
+      stateHistory: [],
+      providerSession: { key: 'session_id', id: 'mock-chat-session' }
+    }
+  })
+
+function tabsResult(tabs) {
+  const ids = tabs.map((tab) => tab.parentTabId)
+  return {
+    worktree: WORKTREE_ID,
+    publicationEpoch: 'hq-chat-open',
+    snapshotVersion: 1,
+    activeGroupId: 'group-1',
+    activeTabId: tabs[0].id,
+    activeTabType: 'terminal',
+    tabGroups: [{ id: 'group-1', activeTabId: ids[0], tabOrder: ids }],
+    tabs
+  }
+}
+
+/** HQ+ and one workspace: the Mac shows the neighbour, the chat is open beside it unless `closed`. */
+const repliesWith =
+  ({ closed = false } = {}) =>
+  (frame) => {
+    const tabs = [terminalTab('neighbour', NEIGHBOUR, true), ...(closed ? [] : [chatTab()])]
+    switch (frame.method) {
+      case 'mobileWeb.bundle.manifest':
+        return {}
+      case 'native.audio.stop':
+        return { stopped: true }
+      case 'hq.boardReview':
+        return {}
+      case 'hq.feed':
+        return { now: Date.now(), sessions: [], entries: [], inbox: [] }
+      case 'hqProjects.spaces':
+        return {
+          ok: true,
+          spaces: [
+            {
+              slug: 'acme',
+              name: 'Acme',
+              color: '#3b82f6',
+              repoIds: ['repo-1'],
+              projects: ['acme-app'],
+              isDefault: true
+            }
+          ]
+        }
+      case 'hqProjects.chatList':
+        return {
+          publishedAt: Date.now(),
+          items: [
+            ...Array.from({ length: 24 }, (_, index) => chatItem(index + 1)),
+            chatItem(30, { key: 'chat', paneKey: CHAT_PANE, title: 'Deploy check' })
+          ]
+        }
+      case 'pulse.snapshot':
+        return { people: [], waitings: [], decisions: [] }
+      case 'hqProjects.settings':
+        return { hqVoicePromptsEnabled: false }
+      case 'session.tabs.list':
+        return tabsResult(tabs)
+      case 'session.tabs.subscribe':
+        return [
+          { type: 'snapshot', ...tabsResult(tabs) },
+          { type: 'updated', ...tabsResult(tabs) }
+        ]
+      case 'session.tabs.close':
+        return { closed: true, retirementConfirmed: true }
+      default:
+        return undefined
+    }
+  }
+
+const HQ_ROUTE = '/h/mock-host/hq'
+const header = (page) => page.getByTestId('mobile-hq-chat-header')
+
+/** Records any moment the neighbour's name is painted, however short. */
+async function watchForNeighbour(page) {
+  await page.evaluate((name) => {
+    globalThis.neighbourSeen = false
+    const look = () => {
+      globalThis.neighbourSeen ||= document.body.innerText.includes(name)
+      requestAnimationFrame(look)
+    }
+    look()
+  }, NEIGHBOUR)
+}
+
+async function assertNeighbourNeverShown(page) {
+  if (await page.evaluate(() => globalThis.neighbourSeen)) {
+    throw new Error("the workspace's other tab was shown")
+  }
+}
+
+async function openFromDrawer(page) {
+  await page.getByRole('button', { name: 'Menu: waiting on you, chats, views' }).click()
+  const row = page.getByText('Deploy check').first()
+  await row.scrollIntoViewIfNeeded()
+  const place = await row.boundingBox()
+  await row.click()
+  return place
+}
+
+async function assertAtHq(page) {
+  await page.waitForFunction((path) => location.pathname === path, HQ_ROUTE)
+  await header(page).waitFor({ state: 'detached' })
+}
+
+const shared = {
+  initialRoute: { pathname: HQ_ROUTE },
+  initialStorage: { 'orca:defaultSessionView': 'chat' },
+  mockOptions: { nativeChat: { enabled: true, chatAgent: 'omp' } }
+}
+
+export const HQ_CHAT_OPEN_SCENARIOS = [
+  {
+    ...shared,
+    id: 'hq-chat-alone',
+    routes: ['/h/[hostId]/hq', '/h/[hostId]/session/[worktreeId]'],
+    replies: repliesWith(),
+    async run({ page, shot }) {
+      await watchForNeighbour(page)
+      const place = await openFromDrawer(page)
+      await page.getByText(CHAT_TEXT).waitFor()
+      await header(page).getByText('Deploy check').waitFor()
+      await shot('chat')
+      await assertNeighbourNeverShown(page)
+      await header(page).getByRole('button', { name: 'Back to HQ+' }).click()
+      await assertAtHq(page)
+      await shot('back')
+      const after = await page.getByText('Deploy check').first().boundingBox()
+      if (Math.abs((after?.y ?? 0) - place.y) > 1) {
+        throw new Error(`HQ+ came back scrolled elsewhere: ${place.y} -> ${after?.y}`)
+      }
+    }
+  },
+  {
+    ...shared,
+    id: 'hq-chat-close',
+    routes: ['/h/[hostId]/hq', '/h/[hostId]/session/[worktreeId]'],
+    replies: repliesWith(),
+    async run({ page, shot }) {
+      await watchForNeighbour(page)
+      await openFromDrawer(page)
+      await page.getByText(CHAT_TEXT).waitFor()
+      await header(page).getByRole('button', { name: 'More session actions' }).click()
+      await shot('menu')
+      await page.getByText('Close tab', { exact: true }).click()
+      await shot('closing')
+      await assertAtHq(page)
+      await assertNeighbourNeverShown(page)
+    }
+  },
+  {
+    ...shared,
+    id: 'hq-chat-restored',
+    routes: ['/h/[hostId]', '/h/[hostId]/hq'],
+    // What the shell reopens a dropped document with, from the location the page reported.
+    initialRoute: {
+      pathname: '/h/mock-host',
+      params: {
+        open: `/h/mock-host/session/${encodeURIComponent(WORKTREE_ID)}?paneKey=${encodeURIComponent(CHAT_PANE)}&from=hq&hqPane=${encodeURIComponent(CHAT_PANE)}`
+      }
+    },
+    replies: repliesWith(),
+    async run({ page }) {
+      await page.getByText(CHAT_TEXT).waitFor()
+      await header(page).getByRole('button', { name: 'Back to HQ+' }).click()
+      await assertAtHq(page)
+    }
+  },
+  {
+    ...shared,
+    id: 'hq-chat-closed',
+    routes: ['/h/[hostId]/hq'],
+    replies: repliesWith({ closed: true }),
+    async run({ page, shot }) {
+      await watchForNeighbour(page)
+      await openFromDrawer(page)
+      await page.getByText('This chat is closed').waitFor()
+      await shot('closed')
+      await assertNeighbourNeverShown(page)
+      await page.getByRole('button', { name: 'Back to HQ+' }).last().click()
+      await assertAtHq(page)
+    }
+  },
+  {
+    ...shared,
+    id: 'hq-chat-outside',
+    routes: ['/h/[hostId]/session/[worktreeId]'],
+    initialRoute: {
+      pathname: `/h/mock-host/session/${encodeURIComponent(WORKTREE_ID)}`,
+      params: { name: 'manta-1', paneKey: CHAT_PANE }
+    },
+    replies: repliesWith(),
+    async run({ page, shot }) {
+      await page.getByText(CHAT_TEXT).waitFor()
+      await shot('outside')
+      if ((await header(page).count()) !== 0) {
+        throw new Error('a chat opened outside HQ+ lost the workspace header')
+      }
+    }
+  }
+]

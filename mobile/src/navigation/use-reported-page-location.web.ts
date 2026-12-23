@@ -3,7 +3,8 @@ import { useGlobalSearchParams, useSegments } from 'expo-router'
 import { usePageBridgeClient } from '../transport/connection/client-context.web'
 import { firstParam, readWorkspaceRouteExecutionHost } from './route-param-reader'
 import { workspaceRouteHref } from './workspace-execution-host'
-import { hqChatPaneOf, hqChatQuery, STANDALONE_SESSION_PARAM } from './host-stack-navigation'
+import { STANDALONE_SESSION_PARAM } from './host-stack-navigation'
+import { hqChatPaneOf, hqChatQuery } from './hq-chat-route'
 
 // Tell the shell which session this document shows, so it can treat a notification for it as already seen.
 export function useReportedPageLocation(): void {
