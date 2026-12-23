@@ -35,10 +35,8 @@ import { splitWorktreeId } from '../../shared/worktree/id'
 import { getHqThreads } from '../hq-journal/hq-journal-threads'
 import type { HqChatRole } from '../../shared/hq-chat-role'
 import { hqSubagentsHold } from '../hq-sessions/hq-live-subagents'
-import {
-  claudeHandoffSuccessorStarted,
-  readClaudeHandoffWorktreeFile
-} from '../claude-handoff/claude-handoff-worktree-files'
+import { readClaudeHandoffWorktreeFile } from '../claude-handoff/claude-handoff-worktree-files'
+import { createClaudeHandoffSources } from '../claude-handoff/claude-handoff-sources'
 import {
   claudeHandoffSuccessorSessionOptions,
   claudeHandoffSuccessorWorktreeId,
@@ -84,36 +82,24 @@ export function describeWorktree(store: Store, worktreeId: string): string {
   return repo && repo.displayName !== name ? `${repo.displayName} / ${name}` : name
 }
 
-/** The gate marker lives in this machine's TMPDIR, so only a local workspace can be checked. */
-function isLocalWorktree(store: Store, worktreeId: string): boolean {
-  const parsed = splitWorktreeId(worktreeId)
-  const repo = parsed ? store.getRepo(parsed.repoId) : undefined
-  return Boolean(repo && !repo.connectionId && !repo.executionHostId?.startsWith('runtime:'))
-}
-
 export function registerClaudeHandoffHandlers(
   store: Store,
   runtime: OrcaRuntimeService
 ): ClaudeHandoffOffers {
   setClaudeHandoffAutoStart(() => store.getSettings().hqHandoffAutoStart !== false)
   const dispatcher = new RpcDispatcher({ runtime, methods: AGENT_LAUNCH_METHODS })
+  const sources = createClaudeHandoffSources(store, runtime)
   const offers = createClaudeHandoffOffers({
     readWorktreeFile: (worktreeId, relativePath) =>
       readClaudeHandoffWorktreeFile(store, worktreeId, relativePath),
     describeWorktree: (worktreeId) => describeWorktree(store, worktreeId),
     onOffersChanged: broadcastOffers,
     contextGateFired: async (worktreeId, sessionId) =>
-      isLocalWorktree(store, worktreeId) ? strataContextGateFired(sessionId) : null,
+      sources.isLocalWorktree(worktreeId) ? strataContextGateFired(sessionId) : null,
     handled: createFileHandledStore(join(app.getPath('userData'), 'claude-handoff-handled.json')),
-    successorStarted: (handoff) => claudeHandoffSuccessorStarted(store, runtime, handoff),
-    siblingWorktrees: (worktreeId) => {
-      const repoId = splitWorktreeId(worktreeId)?.repoId
-      return repoId
-        ? Object.keys(store.getAllWorktreeMeta()).filter(
-            (id) => id !== worktreeId && splitWorktreeId(id)?.repoId === repoId
-          )
-        : []
-    }
+    readProfileHandoffs: sources.readProfileHandoffs,
+    successorStarted: sources.successorStarted,
+    siblingWorktrees: sources.siblingWorktrees
   })
   // Custom build (hq-handoff-once, owner 27.11): every start path asks the journal whether the chat is
   // already continued — the chat's own `orca agent launch`, a click, the sweep, «Continue in new chat».
@@ -236,8 +222,7 @@ export function registerClaudeHandoffHandlers(
       const worktreeId = claudeHandoffSuccessorWorktreeId(resolved.offer)
       const started = await startClaudeHandoffOnce({
         fromSessionId: nativeChatSessionId(resolved.offer.tabId),
-        ownStarted: () =>
-          claudeHandoffSuccessorStarted(store, runtime, resolved.offer).catch(() => false),
+        ownStarted: () => sources.successorStarted(resolved.offer).catch(() => false),
         dismiss: () => offers.dismiss(id),
         start: () =>
           startSuccessor({
@@ -251,6 +236,10 @@ export function registerClaudeHandoffHandlers(
         card: { runtime, task: resolved.file.prompt }
       })
       if (!started.ok) {
+        // Custom build (T19): the offer went as the chat opened; without a card nobody would learn of it.
+        if (started.opened) {
+          offers.markOpened(resolved.offer, started.error)
+        }
         return started
       }
       return { ok: true, worktreeId, ...(started.tabId ? { tabId: started.tabId } : {}) }
@@ -286,7 +275,8 @@ export function registerClaudeHandoffHandlers(
     // Custom build (hq-plus-all-open-chats, owner 02.11): a successor started for him leaves the old chat
     // open; he closes it himself once he sees the new one took over.
     launch: (id) => launch(id, 'background', true),
-    notStarted: (id, why) => offers.markNotStarted(id, why)
+    notStarted: (id, why) => offers.markNotStarted(id, why),
+    recheck: offers.recheck
   })
   return offers
 }
@@ -297,6 +287,8 @@ export type ClaudeHandoffLauncher = {
   launch: (id: string) => Promise<ClaudeHandoffLaunchResult>
   /** Custom build (hq-handoff-once): the sweep could not start it; the owner's card shows, with why. */
   notStarted: (id: string, why: string) => void
+  /** Custom build (T19): the sweep's look for a handoff whose chat's `done` was missed. */
+  recheck: ClaudeHandoffOffers['recheck']
 }
 
 let launcher: ClaudeHandoffLauncher | null = null
