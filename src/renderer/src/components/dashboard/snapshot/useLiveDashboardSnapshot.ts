@@ -54,6 +54,7 @@ export function useLiveDashboardSnapshot({
   const workspaceStatuses = useAppStoreKey('workspaceStatuses')
   // Watch every host-profile input like the pop-out bridge; an idle board has no later status event to repair stale byte routing.
   const detectedWorktreesByRepo = useAppStore((s) => selectDetectedWorktreesByRepo(s))
+  const worktreeCatalogAuthorityByRepoHost = useAppStoreKey('worktreeCatalogAuthorityByRepoHost')
   // Folder workspace host resolution uses these slices instead of git-worktree rows.
   const folderWorkspaces = useAppStore((s) => selectFolderWorkspaces(s))
   const projectGroups = useAppStoreKey('projectGroups')
@@ -99,6 +100,7 @@ export function useLiveDashboardSnapshot({
           settings,
           workspaceStatuses,
           detectedWorktreesByRepo,
+          worktreeCatalogAuthorityByRepoHost,
           folderWorkspaces,
           projectGroups,
           sshTargetLabels,
@@ -138,6 +140,7 @@ export function useLiveDashboardSnapshot({
       settings,
       workspaceStatuses,
       detectedWorktreesByRepo,
+      worktreeCatalogAuthorityByRepoHost,
       folderWorkspaces,
       projectGroups,
       sshTargetLabels,
