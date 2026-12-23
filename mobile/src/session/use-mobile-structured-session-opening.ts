@@ -12,6 +12,8 @@ import {
 import type { StructuredSessionOpenSource } from '../../../src/shared/agent-session/view/open-structured-agent-session'
 import { mobileStructuredSessionOpenMessage } from './native-chat/agent-session/mobile-structured-session-open-message'
 import { translate } from '../i18n/mobile-i18n'
+import { hqChatQuery } from '../navigation/hq-chat-route'
+import { chatPaneKey } from '../../../src/shared/agent-session/view/structured-agent-session-projection'
 import { isStructuredAgentId } from '../../../src/shared/agent-session/lifecycle/provider-handles/agent-session-provider-handle-encoding'
 import { worktreeIdsEqual } from '../../../src/shared/worktree/id'
 import type { MobileSessionTab } from './tabs/mobile-session-tabs'
@@ -63,12 +65,13 @@ export function useMobileStructuredSessionOpening(
     }
   }, [owner])
   return useCallback(
+    /** False when the Mac never answered: a dropped link or a newer pick. */
     async (
       opening: StructuredSessionOpenSource | MobileNativeSessionStart,
       options?: OpenMobileNativeSessionOptions
-    ) => {
+    ): Promise<boolean> => {
       if (!client || connState !== 'connected' || client.getState() !== 'connected') {
-        return
+        return false
       }
       const ticket = ++attempt.current
       const switchSeq = ++scope.tabState.tabSwitchSeqRef.current
@@ -110,14 +113,14 @@ export function useMobileStructuredSessionOpening(
           : scope.tabState.selectedSessionTabIdRef.current === selected)
       const source = typeof opening === 'function' ? await opening(hostUpdate.message) : opening
       if (!current()) {
-        return
+        return false
       }
       if ('refusal' in source) {
         showToast(
           source.refusal ?? translate('bots.chatStartFailed', 'Couldn’t start the chat'),
           3_000
         )
-        return
+        return true
       }
       const result = await openMobileStructuredSession({
         client,
@@ -133,11 +136,17 @@ export function useMobileStructuredSessionOpening(
         }
       })
       if (!current()) {
-        return
+        return false
       }
       if (result.kind === 'opened') {
         if (!worktreeIdsEqual(result.target.worktreeId, worktreeId)) {
-          router.push(mobileStructuredSessionHref(hostId, result.target))
+          const href = mobileStructuredSessionHref(hostId, result.target)
+          // From a chat shown alone, a linked chat in another workspace shows alone too.
+          router.push(
+            scope.route.hqChatPane === null
+              ? href
+              : `${href}&${hqChatQuery(chatPaneKey(result.target.sessionId))}`
+          )
         } else if (isStructuredAgentId(result.tab.agent)) {
           const existing = scope.tabState.sessionTabsRef.current.find(
             (tab) => tab.id === result.tab.id
@@ -156,6 +165,10 @@ export function useMobileStructuredSessionOpening(
         // The workspace router adds this route's server, so the room opens on the same computer.
         router.push(botGroupRouteHref(hostId, result.groupId, undefined, result.threadId))
       } else if (result.kind === 'failed' && result.failure.reason === 'workspace-missing') {
+        // The HQ+ chat screen says the chat is closed itself.
+        if (scope.route.hqChatPane !== null) {
+          return true
+        }
         router.replace(hostRouteWithNotice(hostId, 'worktree-missing'))
       } else if (result.kind === 'failed') {
         showToast(
@@ -173,6 +186,10 @@ export function useMobileStructuredSessionOpening(
           3_000
         )
       }
+      return (
+        result.kind !== 'superseded' &&
+        (result.kind !== 'failed' || result.failure.reason !== 'unreachable')
+      )
     },
     [
       owner,

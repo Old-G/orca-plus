@@ -50,7 +50,7 @@ import {
 } from '../../terminal/session/streaming/mobile-terminal-stream-subscribe'
 
 export function useMobileSessionTabApplication(scope: MobileSessionTabApplicationScope) {
-  const { hostId, worktreeId } = scope.route
+  const { hostId, worktreeId, hqChatPane } = scope.route
   const { setTerminals, terminalsRef } = scope.terminalState
   const {
     setSessionTabs,
@@ -85,7 +85,8 @@ export function useMobileSessionTabApplication(scope: MobileSessionTabApplicatio
         return { accepted: false }
       }
       applySenderResult(result, source, listFence)
-      const followsHost = result.navigationIntent === 'follow'
+      // A chat opened alone from HQ+ stays put when the desktop navigates.
+      const followsHost = result.navigationIntent === 'follow' && hqChatPane === null
       const kept = keepUnlistedCreatedTab(
         followsHost ? null : pendingSelectionRef.current,
         keepChatsHostCannotRead(result, sessionTabsRef.current)
@@ -211,7 +212,7 @@ export function useMobileSessionTabApplication(scope: MobileSessionTabApplicatio
       const resolved = resolveActiveSessionTab(nextTabs, {
         pendingActiveSessionTabId,
         selectedSessionTabId: selectedSessionTabIdRef.current,
-        navigationIntent: result.navigationIntent
+        navigationIntent: followsHost ? 'follow' : undefined
       })
       let active = resolved.activeTab
       let selectionSource: string = resolved.selectionSource

@@ -7,6 +7,7 @@ import { workspacePeerHref } from './workspace-peer-route'
 import { stringifyRouteHref } from './route-href'
 import { STANDALONE_SESSION_PARAM } from './host-stack-navigation'
 import { useWorkspacePeerRouteSupport } from './use-workspace-peer-route-support.web'
+import { hqChatPaneOf, hqChatQuery } from './hq-chat-route'
 
 // Tell the shell which session this document shows, so it can treat a notification for it as already seen,
 // and the stack that led there, so a document that replaces this one can rebuild it.
@@ -21,15 +22,23 @@ export function useReportedPageLocation(trail: string[] | undefined, opening: bo
     executionHost?: string | string[]
     standalone?: string | string[]
     expectedPeerFingerprint?: string | string[]
+    from?: string | string[]
+    hqPane?: string | string[]
   }>()
   const host = `/h/${encodeURIComponent(firstParam(params.hostId))}`
   const worktreeId = firstParam(params.worktreeId)
   // Keep standalone so a restored document again opens without the list beneath.
   const standalone = firstParam(params[STANDALONE_SESSION_PARAM]) === '1'
+  // Keep the HQ+ chat so a restored document again shows it alone over HQ+.
+  const hqPane = hqChatPaneOf({ from: firstParam(params.from), hqPane: firstParam(params.hqPane) })
+  const query = [
+    ...(standalone ? [`${STANDALONE_SESSION_PARAM}=1`] : []),
+    ...(hqPane ? [`paneKey=${encodeURIComponent(hqPane)}`, hqChatQuery(hqPane)] : [])
+  ].join('&')
   const href =
     segments.at(-2) === 'session' && worktreeId !== ''
       ? workspaceRouteHref(
-          `${host}/session/${encodeURIComponent(worktreeId)}${standalone ? `?${STANDALONE_SESSION_PARAM}=1` : ''}`,
+          `${host}/session/${encodeURIComponent(worktreeId)}${query === '' ? '' : `?${query}`}`,
           readWorkspaceRouteExecutionHost(params.executionHost)
         )
       : host

@@ -2,7 +2,13 @@ import { useState } from 'react'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useLocalSearchParams } from 'expo-router'
 import { useRouteHandoff } from '../navigation/route-handoff'
-import { ITEM_ONLY_PARAM, STANDALONE_SESSION_PARAM } from '../navigation/host-stack-navigation'
+import {
+  HQ_ORIGIN_PARAM,
+  HQ_PANE_PARAM,
+  hqChatPaneOf,
+  ITEM_ONLY_PARAM,
+  STANDALONE_SESSION_PARAM
+} from '../navigation/host-stack-navigation'
 import { HOST_DOCK_MIN_WIDTH } from '../storage/preferences'
 import { useForceReconnect } from '../transport/connection/host-client-hooks'
 import { useWorkspaceClient } from '../worktree/execution-hosts/use-workspace-client'
@@ -35,7 +41,9 @@ export function useMobileSessionFoundation() {
     [CREATED_SETUP_UPDATE_PARAM]: setupParam,
     [CREATED_HOST_WARNING_PARAM]: hostWarningParam,
     [STANDALONE_SESSION_PARAM]: standaloneParam,
-    [ITEM_ONLY_PARAM]: itemOnlyParam
+    [ITEM_ONLY_PARAM]: itemOnlyParam,
+    [HQ_ORIGIN_PARAM]: from,
+    [HQ_PANE_PARAM]: hqPane
   } = useLocalSearchParams<{
     hostId: string
     worktreeId: string
@@ -46,7 +54,10 @@ export function useMobileSessionFoundation() {
     [CREATED_HOST_WARNING_PARAM]?: string
     [STANDALONE_SESSION_PARAM]?: string
     [ITEM_ONLY_PARAM]?: string
+    [HQ_ORIGIN_PARAM]?: string
+    [HQ_PANE_PARAM]?: string
   }>()
+  const hqChatPane = hqChatPaneOf({ from, hqPane })
   const isFolderWorkspaceRoute = worktreeId.startsWith('folder:')
   const isFloatingWorkspaceRoute = isFloatingWorkspaceWorktreeId(worktreeId)
   const router = useRouteHandoff()
@@ -86,7 +97,12 @@ export function useMobileSessionFoundation() {
     hostId,
     worktreeId,
     resolution: worktreeResolution,
-    bounce: (id) => router.replace(hostRouteWithNotice(id, 'worktree-missing'))
+    // A chat opened from HQ+ says it is closed and offers Back instead.
+    bounce: (id) => {
+      if (hqChatPane === null) {
+        router.replace(hostRouteWithNotice(id, 'worktree-missing'))
+      }
+    }
   })
   const { isWideLayout } = useResponsiveLayout()
   const [activePanel, setActivePanel] = useState<ActivePanel>(null)
@@ -131,6 +147,7 @@ export function useMobileSessionFoundation() {
       router,
       standalone: standaloneParam === '1',
       itemOnly: itemOnlyParam === '1',
+      hqChatPane,
       initialCreateWarning
     },
     connection: {
