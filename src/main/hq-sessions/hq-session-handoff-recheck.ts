@@ -4,7 +4,7 @@ import type { HqLiveSession } from '../../shared/hq-sessions'
 import type { AgentSessionRecord } from '../../shared/agent-session/lifecycle/agent-session-record'
 import { CLAUDE_HANDOFF_SUCCESSOR_WINDOW_MS } from '../claude-handoff/claude-handoff-claims'
 import { claudeSessionIdOf } from '../claude-handoff/claude-handoff-profile-files'
-import { NATIVE_CHAT_TAB } from '../claude-handoff/claude-handoff-close-chat'
+import { NATIVE_CHAT_TAB } from '../claude-handoff/native-chat-tab'
 
 /** Chats whose turn is over and that no chat continues, quiet no longer than a handoff counts as fresh. */
 export function hqHandoffRecheckChats(

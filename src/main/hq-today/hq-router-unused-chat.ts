@@ -1,4 +1,5 @@
-import { closeHandedOffChat, NATIVE_CHAT_TAB } from '../claude-handoff/claude-handoff-close-chat'
+import { closeHandedOffChat } from '../claude-handoff/claude-handoff-close-chat'
+import { NATIVE_CHAT_TAB } from '../claude-handoff/native-chat-tab'
 import { hqShownChats } from '../hq-sessions/hq-shown-chats'
 import { readStructuredJournalPage } from '../runtime/orchestration/workers/archives/structured-worker-journal-page'
 import type { Store } from '../persistence/loading-store/store'

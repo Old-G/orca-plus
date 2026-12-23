@@ -8,8 +8,7 @@ import { getHqSessions } from '../hq-sessions/hq-sessions'
 import { hqChatHold } from '../hq-sessions/hq-chat-queue'
 import { hqSweepHeldLog } from '../hq-sessions/hq-sweep-held-log'
 import { closeClaudeHandedOffChat } from './claude-handoff-successor'
-
-export const NATIVE_CHAT_TAB = 'structured-agent-session-'
+import { NATIVE_CHAT_TAB } from './native-chat-tab'
 
 const held = hqSweepHeldLog()
 
