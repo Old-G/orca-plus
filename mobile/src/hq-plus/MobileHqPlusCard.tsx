@@ -19,6 +19,7 @@ import {
   runHqPlusPhoneBellAction
 } from './hq-plus-phone-actions'
 import { hqp, hqpStyles } from './hq-plus-phone-theme'
+import { useHeldReply } from './hqp-card-settling'
 import {
   HQP_OPEN_CHAT_ACTIONS,
   hqpChoices,
@@ -56,7 +57,8 @@ export function MobileHqPlusCard({
   const [expanded, setExpanded] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [text, setText] = useState('')
+  const hold = ctx.settling?.of(card, ctx.client)
+  const { text, type, clear } = useHeldReply(hold)
   const chat = ctx.chatOf(card.sessionId)
   const report = card.type === 'report' ? hqpReportPath(card) : null
   const source = hqpSourceLink(card)
@@ -64,15 +66,16 @@ export function MobileHqPlusCard({
   const client = ctx.client
 
   const run = (key: string, action: () => Promise<HqPlusPhoneResult>): void => {
-    if (busy) {
+    if (busy || (hold && !hold.begin())) {
       return
     }
     setBusy(key)
     setError(null)
     void action()
       .then((result) => {
+        hold?.end(result.ok ? null : result.message)
         if (result.ok) {
-          setText('')
+          clear()
           setExpanded(false)
           ctx.onChanged()
         } else {
@@ -188,7 +191,7 @@ export function MobileHqPlusCard({
         <View style={styles.replyRow}>
           <TextInput
             value={text}
-            onChangeText={setText}
+            onChangeText={type}
             editable={busy === null}
             placeholder="Answer this chat…"
             placeholderTextColor={hqp.faint}
@@ -204,7 +207,9 @@ export function MobileHqPlusCard({
           />
         </View>
       ) : null}
-      {error ? <Text style={hqpStyles.error}>{error}</Text> : null}
+      {(error ?? (card.type === 'approve' ? null : hold?.reason)) ? (
+        <Text style={hqpStyles.error}>{error ?? hold?.reason}</Text>
+      ) : null}
       {sourceLink}
       {expanded ? (
         <Pressable accessibilityRole="button" onPress={() => setExpanded(false)}>
