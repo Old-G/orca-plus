@@ -1,4 +1,5 @@
 // Router A T4c (owner 21.12): one HQ chat per author an hour — the author's next unsure message joins it.
+import { hqRouterOff } from '../../shared/hq-router-mode'
 import { hqRouterAdmission } from './hq-router-guard'
 import {
   hqRouterDispatcherFollowUp,
@@ -40,7 +41,7 @@ export function hqRouterHqAppend(
     const stopped = (): HqRouterStop | null =>
       store.getSettings().hqPath !== path
         ? 'hq-moved'
-        : store.getSettings().hqRouter === 'off'
+        : hqRouterOff(store.getSettings())
           ? 'router-off'
           : (unavailable(card) ?? (hqChat() ? null : 'chat-closed'))
     const early = stopped()

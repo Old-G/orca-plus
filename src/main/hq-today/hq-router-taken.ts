@@ -1,6 +1,7 @@
 // Router v3 T1 (owner 03.12): a message a chat took by itself carries the owner's 🤖 in Slack (as ✅ does
 // for done work), a person's messages in a row in one thread or DM are one request, and «Send» to the chat
 // the router already gave the message does not send it again.
+import { hqRouterOff, type HqRouterModeSettings } from '../../shared/hq-router-mode'
 import type { HqRoute } from '../../shared/hq-router'
 import {
   HQ_INTAKE_PROMPT_HEADS,
@@ -17,15 +18,14 @@ export const HQ_ROUTER_TAKEN_EMOJI = 'robot_face'
 /** A person's messages this close together in one thread or DM are one request; unset = 10 minutes. */
 export const HQ_ROUTER_SERIES_MINUTES = 10
 
-export type HqRouterTakenSettings = {
-  hqRouter?: 'off' | 'trial'
+export type HqRouterTakenSettings = HqRouterModeSettings & {
   hqRouterTakenMark?: string
   hqRouterSeriesMinutes?: number
 }
 
 /** The 🤖's emoji name; null while the router is off or the setting is an empty string. */
 export function hqRouterTakenMarkName(settings: HqRouterTakenSettings): string | null {
-  if (settings.hqRouter === 'off') {
+  if (hqRouterOff(settings)) {
     return null
   }
   const name = (settings.hqRouterTakenMark ?? HQ_ROUTER_TAKEN_EMOJI).trim().replace(/^:|:$/g, '')

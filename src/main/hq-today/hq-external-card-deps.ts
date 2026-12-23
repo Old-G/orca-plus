@@ -1,6 +1,7 @@
 // Custom build (owner 10.12): the ClickUp / mail / GitLab Router cards (hq-external-card) wired to Orca+ —
 // pulse's inbox, the router's chat names, the small model — installed once while the app runs, only while
 // the router is on.
+import { hqRouterOff } from '../../shared/hq-router-mode'
 import { routerScopeReader } from './hq-router-source'
 import type { PulseWaiting } from '../../shared/pulse-types'
 import { hqSameExternalMessage } from '../../shared/hq-intake-external'
@@ -98,7 +99,7 @@ export function installHqExternalCards(store: Store, runtime: OrcaRuntimeService
 
 /** The cards' deps while the router is on; null off or before install. */
 export function hqExternalCards(): HqExternalCardDeps | null {
-  return installed && installed.store.getSettings().hqRouter !== 'off' ? installed.deps : null
+  return installed && !hqRouterOff(installed.store.getSettings()) ? installed.deps : null
 }
 
 /** A ClickUp / GitLab / mail answer to a waiting reached its chat: «✓ went to <chat>». Slack answers have

@@ -1,5 +1,6 @@
 import { holdIntake } from './hq-incoming-hold'
 // Fresh, unassigned requests go to a verified project lead or an internal HQ review.
+import { hqRouterMaySend } from './hq-router-mode'
 import {
   hqRouterDispatcherPrompt,
   hqRouterNoChatChoice,
@@ -244,6 +245,7 @@ export async function applyNoChat(
       // Why from the card: a rule's refusal, or a message a chat gave back, outlives a restart.
       (!stop || hqRouterStopRetries(stop)) &&
       (deps.routerOn?.() ?? true) &&
+      hqRouterMaySend(card) &&
       (review ||
         ((!raised.has(key) || tried.due(keys, deps.now())) &&
           mayStartItself(placed) &&
