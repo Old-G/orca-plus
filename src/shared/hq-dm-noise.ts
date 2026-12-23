@@ -78,8 +78,9 @@ const SOFT_REMARK =
   /(?:^|\s)(?:тоже не (?:считал|думал)[аи]?(?=\s|$)|(?:хорошо|отлично|супер) что (?:ты |вы )?(?:уточнил|сказал|написал|спросил|предупредил|напомнил|заметил|подсказал)[аи]?(?: мне| это| об этом)?(?: (?:большое )?спасибо(?: большое)?)?$)/
 const WHEN_CUE =
   /(?:^|\s)(?:понедельник|вторник|сред[ауые]|четверг|пятниц|суббот|воскресень|недел|месяц|январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр|ноябр|декабр|утр|вечер|обед|час|минут|послезавтра)/
+const PROPOSE_CUE = /(?:^|\s)давай\S*(?=\s|$)/
 const REQUEST_CUE =
-  /(?:^|\s)(?:давай\S*|пожалуйста|плиз|можешь\S*|можно|нужн\S*|надо|сделай\S*|проверь\S*|посмотри\S*|поправь\S*|напиши\S*|скинь\S*|пришли\S*|завтра|сегодня|позже|потом|когда|но|а|если|будем|будет|буду|please|can|could|need|let)(?=\s|$)|(?:йте|ите|ьте|мся|мся)(?=\s|$)/
+  /(?:^|\s)(?:пожалуйста|плиз|можешь\S*|можно|нужн\S*|надо|сделай\S*|проверь\S*|посмотри\S*|поправь\S*|напиши\S*|скинь\S*|пришли\S*|завтра|сегодня|позже|потом|когда|но|а|если|будем|будет|буду|please|can|could|need|let)(?=\s|$)|(?:йте|ите|ьте|мся|мся)(?=\s|$)/
 
 // Codex 18.12: an imperative after the acknowledgement («хорошо, вышли договор») is a request.
 export const ACTION_CUE =
@@ -227,9 +228,16 @@ export function hqIsDmNoise(text: string): boolean {
     flat.slice(0, remark).split(' ').filter(Boolean).every(known) &&
     !freeEnglish &&
     !WHEN_CUE.test(flat) &&
+    !PROPOSE_CUE.test(flat) &&
     !REQUEST_CUE.test(flat) &&
     !ACTION_CUE.test(flat)
   )
+}
+
+/** A word that often comes with a request or a date. «Давай» alone is not one: it also opens a remark. */
+export function hqDmCue(text: string): boolean {
+  const flat = (text.toLowerCase().match(/\p{L}+/gu) ?? []).join(' ')
+  return WHEN_CUE.test(flat) || REQUEST_CUE.test(flat)
 }
 
 /** Noise, or an offer to write if anything is needed: closing words in a DM. */
