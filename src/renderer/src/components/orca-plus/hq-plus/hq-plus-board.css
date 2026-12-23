@@ -40,7 +40,7 @@
 /* the tree's table fits the middle zone: no project column; the project's name sits under the chat's (T5g) */
 /* T5b: every column may shrink and clips inside its own cell, so a narrow tree never pushes Age past the card */
 .hqw-board .hqw-tr {
-  grid-template-columns: minmax(0, 2fr) minmax(0, 72px) minmax(0, 1.6fr) minmax(0, 46px) 34px;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 72px) 0 minmax(0, 46px) 34px;
   min-width: 0;
   gap: 2px 8px;
   padding-inline: 8px;
@@ -565,7 +565,7 @@ button.hqw-identity:hover strong {
 }
 @container board-chats (min-width: 501px) {
   .hqw-board .hqw-tr[data-urgent] {
-    grid-template-columns: minmax(0, 2fr) auto minmax(0, 1.6fr) 46px 34px;
+    grid-template-columns: minmax(0, 2fr) auto 0 46px 34px;
   }
 }
 .hqw-board .hqw-tr[data-urgent] .hqw-last {

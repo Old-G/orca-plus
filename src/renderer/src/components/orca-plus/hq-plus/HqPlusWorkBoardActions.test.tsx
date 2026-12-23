@@ -97,14 +97,10 @@ describe('board row actions (T5e)', () => {
     expect(runNew?.closest('[data-worktree]')?.getAttribute('data-worktree')).toBe('wt-r1')
   })
 
-  it('a row’s tooltip is the reply of that row’s own chat', () => {
+  it('a board row’s tooltip names the project, not what the chat said', () => {
     const { container } = render(<HqPlusWork model={model} actions={actions()} board />)
     const rows = [...container.querySelectorAll('button.hqw-tr')]
-    expect(rows.map((row) => row.getAttribute('title'))).toEqual([
-      'proj-r1 · reply of lead',
-      'proj-r1 · reply of a',
-      'proj-r2 · reply of b'
-    ])
+    expect(rows.map((row) => row.getAttribute('title'))).toEqual(['proj-r1', 'proj-r1', 'proj-r2'])
   })
 
   it('outside the board a row has no extra buttons', () => {
