@@ -35,18 +35,12 @@ import {
   hqRouteChatValue,
   type HqRouteChat
 } from './hq-route-targets'
-import { showMeasuredCustomToast } from '../measured-custom-toast'
+import { comebackToastIds, showMeasuredCustomToast } from '../measured-custom-toast'
 
 // Why: a burst (marks made on the phone while the Mac slept) must not wall the screen.
 const MAX_SHOWN = 3
 
-// Why a new id for a card that comes back: sonner takes a dismissed id's popup down 200 ms later,
-// the returned one with it.
-const comebacks = new Map<string, number>()
-const toastId = (itemId: string): string => {
-  const back = comebacks.get(itemId)
-  return `intake-toast-${itemId}${back ? `-${back}` : ''}`
-}
+const popups = comebackToastIds('intake-toast')
 
 /** Custom build (hq-plus-instant): the owner's picks, kept until the send is taken. */
 type IntakeDraft = { repoId: string | null; chat: string; note: string }
@@ -100,8 +94,7 @@ function HqIntakeCard({
   // Why a state: the card is drawn once when it pops, so its age is read then.
   const [shownAt] = useState(() => Date.now())
   const close = (): void => {
-    toast.dismiss(toastId(item.id))
-    comebacks.set(item.id, (comebacks.get(item.id) ?? 0) + 1)
+    popups.dismiss(item.id)
     memory.shown.delete(item.id)
   }
   // Custom build (hq-plus-instant): the popup goes on the click; a refusal pops it again with the
@@ -315,7 +308,7 @@ export function showHqIntakeCard(item: PulseInboxItem): boolean {
   memory.seen.add(item.id)
   memory.shown.add(item.id)
   showMeasuredCustomToast(() => <HqIntakeCard item={item} intake={intake} />, {
-    id: toastId(item.id),
+    id: popups.id(item.id),
     duration: Number.POSITIVE_INFINITY,
     unstyled: true,
     dismissible: false,
@@ -339,7 +332,7 @@ export function syncHqIntakeToasts(items: readonly PulseInboxItem[]): void {
   )
   for (const id of memory.shown) {
     if (!open.has(id)) {
-      toast.dismiss(toastId(id))
+      popups.dismiss(id)
       memory.shown.delete(id)
     }
   }

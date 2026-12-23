@@ -35,6 +35,27 @@ export function hqSentNote(result: Sent, picked: string): string {
   return title ? `Sent to «${title}»` : 'Delivery confirmed'
 }
 
+/** The same card sent twice at once: the first send goes on, the second says so. */
+export function alreadySending(say?: (reason: string) => void): Sent {
+  say?.(
+    translate(
+      'auto.hqRoute.alreadySending',
+      'This card is already on its way to a chat — no second copy is sent.'
+    )
+  )
+  return NOT_SENT
+}
+
+export function changedWhileDelivering(say?: (reason: string) => void): Sent {
+  const reason = translate(
+    'auto.hqRoute.changedWhileDelivering',
+    'The card changed while the message was being delivered. Check it in Board.'
+  )
+  toast.info(reason)
+  say?.(reason)
+  return NOT_SENT
+}
+
 export function intakeFailure(
   status: 'pending' | 'rejected' | 'remote' | 'routed',
   waitingFor?: string,
