@@ -16,6 +16,7 @@ import { hqExternalRefOfLink, hqClickUpCardIds } from '../../shared/hq-intake-ex
 import { hqUnassigned } from './hq-router-triage'
 import type { HqRouterScope } from './hq-router-scope'
 import { hqNamesNoMessage } from './hq-own-message'
+import { hqRouterByHand } from './hq-router-mode'
 import type {
   HqExternalCardDeps,
   HqExternalCardOutcome,
@@ -52,6 +53,7 @@ export function hqExternalIntake(source: HqExternalSource): HqIntake | null {
     ...(source.sourceAccount ? { sourceAccount: source.sourceAccount } : {}),
     at: source.at,
     ...(source.label ? { source: source.label } : {}),
+    ...(hqRouterByHand(source.at || Date.now()) ? { byHand: true as const } : {}),
     repoId: null,
     project: null,
     summary: hqIntakeFallbackSummary(text)
