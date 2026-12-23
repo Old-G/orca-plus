@@ -23,6 +23,7 @@ import { useAppStore } from '@/store'
 import { hqSentNote } from '../pulse-bell/hq-route-delivery'
 import { checkHqRouteDelivery } from '../pulse-bell/hq-route-check'
 import { sendHqRoutePromptTo } from '../pulse-bell/hq-route-send'
+import { hqInboxCardId, settleHqCard, useHqCardSettling } from './hq-card-settling'
 import {
   hqPlusRouterCards,
   hqPlusRouterOthers,
@@ -168,13 +169,17 @@ export function HqPlusRouterCardView({
   const { item, intake } = card
   const route = intake.route ?? null
   const [busy, setBusy] = useState(false)
+  const cardId = hqInboxCardId(item.id)
+  const { errors } = useHqCardSettling()
+  const failure = errors.get(cardId) ?? null
   const target = hqPlusRouterSendsTo(intake)
   const sure = sureOf(intake)
   const sendTo = async (
     sessionId: string,
     title: string,
-    known: string | null | undefined
-  ): Promise<void> => {
+    known: string | null | undefined,
+    say?: (reason: string) => void
+  ): Promise<boolean> => {
     // Why (owner 26.11): a done or closed chat is reopened to take it — by its tab, else its worktree.
     const worktreeId = hqPlusRouterChatWorktree(
       useAppStore.getState().unifiedTabsByWorktree,
@@ -185,12 +190,32 @@ export function HqPlusRouterCardView({
     const result = await sendHqRoutePromptTo(
       { kind: 'chat', chat: { sessionId, worktreeId, title } },
       prompt,
-      { id: item.id, refId: item.refId }
+      { id: item.id, refId: item.refId },
+      undefined,
+      say
     )
     if (result.sent) {
       // Why with the chat: the owner's choice binds the thread and goes into the router's log.
       await close(item.id, 'sent', hqSentNote(result, `«${title}»`), result.sessionId, item.refId)
     }
+    return result.sent
+  }
+  // Custom build (hq-plus-instant): Send takes the card off at once; a refusal brings it back.
+  const sendBehind = (sessionId: string, title: string, known: string | null | undefined): void => {
+    let reason = translate(
+      'auto.hqIntake.retry',
+      'Could not finish this action. Check the request and retry.'
+    )
+    settleHqCard(cardId, async () => {
+      const sent = await sendTo(sessionId, title, known, (said) => {
+        reason = said
+      }).catch((error: unknown) => {
+        reason = String(error)
+        toast.error(reason)
+        return false
+      })
+      return sent ? { ok: true } : { ok: false, message: reason }
+    })
   }
   const run = (work: () => Promise<void>): void => {
     setBusy(true)
@@ -209,7 +234,7 @@ export function HqPlusRouterCardView({
   // While a chat has yet to take it, the button only looks at that delivery.
   const pending = !!intake.deliveryPending
   const send = (): void =>
-    target ? run(() => sendTo(target, route?.targetTitle ?? target, route?.worktreeId)) : pick()
+    target ? sendBehind(target, route?.targetTitle ?? target, route?.worktreeId) : pick()
   const skip = () => close(item.id, 'skipped', 'Skipped in the router', null, item.refId)
   const check = (): void =>
     run(async () => {
@@ -262,7 +287,9 @@ export function HqPlusRouterCardView({
           sent={sent}
           busy={busy}
           run={run}
-          onOther={(other) => sendTo(other.sessionId, other.title, other.worktreeId)}
+          onOther={async (other) => {
+            await sendTo(other.sessionId, other.title, other.worktreeId)
+          }}
           onPick={pick}
         />
       ) : (
@@ -285,7 +312,7 @@ export function HqPlusRouterCardView({
               className="hqp-opt"
               disabled={busy}
               title={translate('auto.hqRouter.other', 'Pick this chat instead')}
-              onClick={() => run(() => sendTo(other.sessionId, other.title, other.worktreeId))}
+              onClick={() => sendBehind(other.sessionId, other.title, other.worktreeId)}
             >
               {other.title.slice(0, 40)}
             </button>
@@ -307,6 +334,7 @@ export function HqPlusRouterCardView({
           </button>
         </div>
       )}
+      {failure ? <p className="hqp-error">{failure}</p> : null}
     </article>
   )
 }
@@ -344,7 +372,8 @@ export function HqPlusRouter({
   /** The full picker («To work» on the right) for a card. */
   onTake: (item: PulseInboxItem) => void
 }): React.JSX.Element {
-  const cards = useHqPlusRouterCards()
+  const { settling } = useHqCardSettling()
+  const cards = useHqPlusRouterCards().filter((card) => !settling.has(hqInboxCardId(card.item.id)))
   const [text, setText] = useState('')
   const [pending, setPending] = useState(0)
   const submit = (): void => {

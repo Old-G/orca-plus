@@ -45,7 +45,12 @@ export function HqPlusCardButtons({
           aria-busy={button.pending ? 'true' : undefined}
           disabled={button.disabled}
           title={button.hint}
-          onClick={button.onClick}
+          onClick={(event) => {
+            // Why: an answered card leaves on the click, and a double click would press the next one's.
+            if (event.detail < 2) {
+              button.onClick(event)
+            }
+          }}
         >
           {button.label}
         </button>
@@ -115,6 +120,9 @@ export function HqPlusCardHead({
   )
 }
 
+/** Why no tick on «… sending»: the chat has not taken it yet. */
+const ticked = (done: string): string => (done.startsWith('…') ? done : `✓ ${done}`)
+
 /** A card folded to two lines: what it is about, and what became of it; a click opens it. */
 export function HqPlusCardFold({
   line,
@@ -130,7 +138,7 @@ export function HqPlusCardFold({
       <span className="l1">
         <HqPlusText text={line} maxLines={1} />
       </span>
-      {done ? <span className="l2">✓ {done}</span> : null}
+      {done ? <span className="l2">{ticked(done)}</span> : null}
     </button>
   )
 }
@@ -184,7 +192,7 @@ export function HqPlusCardShell({
     <>
       {head}
       {children}
-      {done ? <p className="hqp-done">✓ {done}</p> : null}
+      {done ? <p className="hqp-done">{ticked(done)}</p> : null}
       <HqPlusCardButtons buttons={buttons} />
       {composer}
       <HqPlusCardButtons buttons={trailing} />

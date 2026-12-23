@@ -1,13 +1,74 @@
 import { useAppStore } from '@/store'
 import { toast } from 'sonner'
+import { useMemo, useSyncExternalStore } from 'react'
+import { translate } from '@/i18n/i18n'
+import {
+  afterPendingTab,
+  isTabClosePending
+} from '@/runtime/workspace-layout/intents/layout-owner-pending-tabs'
 import type { HqChatItem } from '../hq/hq-chat-list'
+
+// Custom build (hq-plus-instant): main owns the layout and takes seconds to drop a tab; HQ+ leaves
+// the chat out of its own lists from the click, and shows it in its place again if main refused.
+let closing: ReadonlySet<string> = new Set()
+const listeners = new Set<() => void>()
+
+function setClosing(tabId: string, on: boolean): void {
+  const next = new Set(closing)
+  if (on) {
+    next.add(tabId)
+  } else {
+    next.delete(tabId)
+  }
+  closing = next
+  for (const listener of listeners) {
+    listener()
+  }
+}
+
+function hideUntilClosed(tabId: string, onRefused?: () => void): void {
+  if (!isTabClosePending(tabId) || closing.has(tabId)) {
+    return
+  }
+  setClosing(tabId, true)
+  afterPendingTab(tabId, (closed) => {
+    setClosing(tabId, false)
+    if (closed === null) {
+      onRefused?.()
+      toast.error(
+        translate(
+          'auto.hqPlus.closeChat.refused',
+          'The chat did not close — it is back in the list.'
+        )
+      )
+    }
+  })
+}
+
+/** The chats HQ+ lists: without the ones the owner is closing. */
+export function useHqPlusOpenChats(items: HqChatItem[]): HqChatItem[] {
+  const hidden = useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    () => closing
+  )
+  return useMemo(
+    () =>
+      hidden.size === 0
+        ? items
+        : items.filter((item) => item.kind !== 'chat' || !hidden.has(item.tab.id)),
+    [items, hidden]
+  )
+}
 
 function changed(): false {
   toast.error('This tab changed. Select the chat again before closing it.')
   return false
 }
 
-export function closeHqPlusChat(item: HqChatItem): boolean {
+export function closeHqPlusChat(item: HqChatItem, onRefused?: () => void): boolean {
   const state = useAppStore.getState()
   const all = Object.values(state.unifiedTabsByWorktree).flat()
   if (item.kind === 'chat') {
@@ -23,10 +84,12 @@ export function closeHqPlusChat(item: HqChatItem): boolean {
     ) {
       return changed()
     }
-    return !!state.closeUnifiedTab(tab.id, {
+    const closed = !!state.closeUnifiedTab(tab.id, {
       preserveWorktreeSelection: true,
       preserveAgentSession: true
     })
+    hideUntilClosed(tab.id, onRefused)
+    return closed
   }
   const { tabId, worktreeId } = item.card
   const tabs = all.filter(

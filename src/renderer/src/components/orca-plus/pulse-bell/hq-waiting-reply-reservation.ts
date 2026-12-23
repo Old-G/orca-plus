@@ -73,15 +73,20 @@ export async function legacyReplyAvailable(ref: HqWaitingReplyRef): Promise<bool
 export async function sendHqWaitingReplyTo(
   ref: HqWaitingReplyRef,
   target: HqRouteTarget,
-  prompt: string
+  prompt: string,
+  say?: (reason: string) => void
 ): Promise<boolean> {
   const sent = await withHqWaitingReplyReserved(ref, null, async () => {
     const chosen = await legacySelection(ref)
     if (chosen === false) {
       return false
     }
-    const result = await sendHqRoutePromptTo(target, prompt, chosen, () =>
-      legacyReplyAvailable(ref)
+    const result = await sendHqRoutePromptTo(
+      target,
+      prompt,
+      chosen,
+      () => legacyReplyAvailable(ref),
+      say
     )
     if (result.sent) {
       // Why: the answer reached that chat — handled, and recorded as that chat's.
@@ -95,12 +100,12 @@ export async function sendHqWaitingReplyTo(
     return result.sent
   })
   if (sent === null) {
-    toast.error(
-      translate(
-        'auto.hqWaitingReply.delivering',
-        'This answer is on its way to a chat — wait for it before sending it again'
-      )
+    const reason = translate(
+      'auto.hqWaitingReply.delivering',
+      'This answer is on its way to a chat — wait for it before sending it again'
     )
+    toast.error(reason)
+    say?.(reason)
   }
   return sent === true
 }
