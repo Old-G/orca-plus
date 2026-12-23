@@ -105,7 +105,6 @@ async function phone(first: HqChatWireItem[]) {
       chats: data.chats,
       push: () => {},
       onNotice: (text) => notices.push(text),
-      onChanged: data.reload,
       closing: data.closing
     })
     return null

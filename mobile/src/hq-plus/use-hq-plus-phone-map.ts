@@ -45,11 +45,10 @@ export function useHqPlusPhoneMap(input: {
   chats: readonly HqChatWireItem[]
   push: (href: string) => void
   onNotice: (text: string) => void
-  onChanged: () => void
   closing: HqpChatClosing
 }): HqPlusPhoneMap {
   const { shown, client, hostId, spaces, room, items, waits, chats, push } = input
-  const { onNotice, onChanged, closing } = input
+  const { onNotice, closing } = input
   const [project, setProject] = useState<HqpMapPick | null>(null)
   const [sheet, setSheet] = useState(false)
   const rooms = useMemo(
@@ -85,9 +84,8 @@ export function useHqPlusPhoneMap(input: {
           finish(false)
           onNotice(`Could not reach the Mac to close «${name}».`)
         })
-        .finally(onChanged)
     },
-    [client, onNotice, onChanged, closing]
+    [client, onNotice, closing]
   )
   const workspaceOf = useCallback(
     (slug: string) => {
