@@ -2,12 +2,31 @@ import {
   HQ_JOURNAL_KIND,
   HQ_JOURNAL_REPORT_SOURCE,
   type HqJournalEntry,
+  type HqJournalInput,
   type HqJournalQuery
 } from '../../shared/hq-journal'
+import { journalEntryAsInput } from './hq-journal-adapters'
 import type { HqThreadsDeps } from './hq-journal-threads'
 import { statusOf } from './hq-report-notice'
 
 export const DELIVERY_CARD_SOURCE = 'worker-report-recovery'
+export const REPORT_DELIVERY_KIND = 'chat.report-delivery'
+
+export const carriedQuestionKey = (reportId: string) => `worker-report:carried:${reportId}`
+
+/** A question whose chat another one continues: off the owner's list, still offered to that chat's Lead. */
+export function carriedQuestion(row: HqJournalEntry, reportId: string, at: number): HqJournalInput {
+  return journalEntryAsInput(row, {
+    at,
+    kind: REPORT_DELIVERY_KIND,
+    title: 'Question awaiting the Lead of the chat that continues this one',
+    status: 'open',
+    needs: 'nobody',
+    replyTo: reportId,
+    source: DELIVERY_CARD_SOURCE,
+    dedupeKey: carriedQuestionKey(reportId)
+  })
+}
 
 export function currentReport(pulse: Pick<HqThreadsDeps['pulse'], 'list'>, child: string) {
   // A delivery card is a row of the same chat and kind, but never the chat's own words.
