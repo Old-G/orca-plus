@@ -30,7 +30,8 @@ function continuable(session: HqLiveSession): boolean {
   )
 }
 
-/** `sessions` with `handedOffTo` set on each open chat whose task a later, open and working chat took over. */
+/** `sessions` with `handedOffTo` set on each open chat whose task a later, open and working chat took over;
+ *  a closed one gets `wentOnIn` instead. */
 export function withHqContinuations(input: HqContinuationInput): HqLiveSession[] {
   const { sessions, launch } = input
   const byId = new Map(sessions.map((session) => [session.sessionId, session]))
@@ -68,7 +69,7 @@ export function withHqContinuations(input: HqContinuationInput): HqLiveSession[]
   }
 
   return sessions.map((session) => {
-    if (!open(session) || !continuable(session)) {
+    if (!continuable(session)) {
       return session
     }
     const chain = new Set([session.sessionId])
@@ -85,8 +86,11 @@ export function withHqContinuations(input: HqContinuationInput): HqLiveSession[]
     }
     const at = launch(end.sessionId)?.at ?? 0
     const works = end.midTurn || end.lastActivityAt - at >= STARTED_AFTER_MS
-    return works && !input.coordinates(session.sessionId, chain)
+    if (!works || input.coordinates(session.sessionId, chain)) {
+      return session
+    }
+    return open(session)
       ? { ...session, handedOffTo: end.sessionId, handoffInferred: true as const }
-      : session
+      : { ...session, wentOnIn: end.sessionId }
   })
 }

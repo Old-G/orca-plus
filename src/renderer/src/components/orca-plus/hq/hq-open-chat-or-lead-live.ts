@@ -59,14 +59,12 @@ async function goesOnIn(chat: HqChatTarget): Promise<HqChatTarget | null> {
     return null
   }
   const reply = await call('hq.sessions', {})
-  const sessions = isHqSessionsResult(reply) ? reply.sessions : []
-  const next = sessions.find((session) => session.sessionId === chat.sessionId)?.handedOffTo
-  return next
-    ? {
-        sessionId: next,
-        worktreeId: sessions.find((session) => session.sessionId === next)?.worktreeId ?? null
-      }
-    : null
+  const row = isHqSessionsResult(reply)
+    ? reply.sessions.find((session) => session.sessionId === chat.sessionId)
+    : undefined
+  const next = row?.wentOnIn ?? row?.handedOffTo
+  // No worktree: its open tab names the place better than the journal does (withWorktree).
+  return next ? { sessionId: next, worktreeId: null } : null
 }
 
 function leadSessionOf(reply: unknown): string | null {
