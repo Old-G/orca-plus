@@ -68,6 +68,8 @@ export type HqRouteAction = {
   /** Custom build (Codex 07.12, r2): a level-0 suggestion because HQ autonomy.yaml was refused, kept apart from
    *  `note`, which a busy or failed start replaces. */
   refused?: boolean
+  /** Custom build (codex-fix-skip, owner 23.12): it waits because Orca+ cannot tell whether the code is in an open MR. */
+  unclearMr?: boolean
 }
 
 /** Custom build (hq-fix-now-all): a finding «Fix now» left alone — a chat already has it. */

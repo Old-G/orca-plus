@@ -35,7 +35,7 @@ import { hqMarkAnswerDelivered } from '../hq-today/hq-ai-marks-deps'
 import { runHqReopenChatOnDesktop } from '../hq-today/hq-request-on-desktop'
 import { readHqFixerStart } from './hq-fixer-start-read'
 import { baseBranch } from './hq-routing-base-branch'
-import { hqCommitsOnOpenMr } from './hq-commits-open-mr'
+import { createHqFindingOpenMrCheck } from './hq-finding-open-mr'
 
 const EVERY_MS = 5 * 60_000
 const SENDER = 'hq-routing'
@@ -81,7 +81,7 @@ export function registerHqRouting(
       return repo ? { repoId: repo.id, repoPath: repo.path, name: repo.displayName } : null
     },
     baseBranch,
-    commitsOnOpenMr: hqCommitsOnOpenMr,
+    findingOpenMrCheck: createHqFindingOpenMrCheck,
     launch: (target) => launchHqBackgroundChat(runtime, { kind: 'new-worktree', ...target }),
     limit: (sessionId) => openHqChatWithFullAccess(sessionId, SENDER, { runtime, store }),
     nameChat: async (sessionId, name) => {
