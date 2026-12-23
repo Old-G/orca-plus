@@ -120,7 +120,7 @@ import { readHqWaitingReplyRef } from '../../../../../shared/hq-waiting-reply-be
 import { HqPlusTakePanel } from './HqPlusTakePanel'
 import { HqPlusRouter, HqPlusRouterRow } from './HqPlusRouter'
 import { useHqRouterSide } from './HqPlusRouterMode'
-import { hqPlusSideRows } from './hq-plus-router'
+import { hqPlusHasRouterPage, hqPlusSideRows } from './hq-plus-router'
 import {
   HQ_PLUS_VIEW_TABS,
   flushHqPlusViewState,
@@ -438,6 +438,7 @@ export function HqPlusScreen({
   const { settling, errors: settleErrors } = useHqCardSettling()
   useEffect(() => watchHqCards(), [])
   const routerManual = useHqRouterSide() === 'manual'
+  const onRouterPage = hqPlusHasRouterPage(layout, isWebClientLocation())
   const feedRead = data.feed !== null && data.feed !== undefined
   useEffect(() => {
     // Why only after a read: an empty screen on its way up closes nothing.
@@ -452,17 +453,17 @@ export function HqPlusScreen({
     }
   }, [feedRead, feedRows])
   // Why: settled before the fold, so a conversation drops the part and closes with its last one.
-  const feedLog = useMemo(
-    () =>
-      data.feed
-        ? hqPlusFoldFeed(
-            data.feed,
-            hqPlusSideRows(hqPlusWithSettled(feedRows, settling), routerManual),
-            dayStart
-          )
-        : [],
-    [data.feed, feedRows, settling, dayStart, routerManual]
-  )
+  const feedLog = useMemo(() => {
+    if (!data.feed) {
+      return []
+    }
+    const rows = hqPlusWithSettled(feedRows, settling)
+    return hqPlusFoldFeed(
+      data.feed,
+      onRouterPage ? hqPlusSideRows(rows, routerManual) : rows,
+      dayStart
+    )
+  }, [data.feed, feedRows, settling, dayStart, routerManual, onRouterPage])
   const all = useMemo(
     () =>
       feedLog.map((item): HqPlusLogItem => {

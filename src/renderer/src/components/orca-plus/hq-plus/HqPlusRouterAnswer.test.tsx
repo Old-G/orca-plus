@@ -4,14 +4,18 @@ import { act, cleanup, render, screen } from '@testing-library/react'
 import { afterEach, expect, it } from 'vitest'
 import type { HqPlusCard } from '../../../../../shared/hq-plus-log'
 import { hqRouterModeUpdate, type HqRouterMode } from '../../../../../shared/hq-router-mode'
-import { HQ_INTAKE_KIND, hqIntakeBellItem } from '../../../../../shared/hq-slack-intake'
+import {
+  HQ_INTAKE_KIND,
+  hqIntakeBellItem,
+  type HqIntake
+} from '../../../../../shared/hq-slack-intake'
 import {
   HQ_WAITING_REPLY_KIND,
   type HqWaitingReplyRef
 } from '../../../../../shared/hq-waiting-reply-bell'
 import type { PulseInboxItem } from '../../../../../shared/pulse-types'
 import { useAppStore } from '@/store'
-import { hqPlusRouterCards, hqPlusSideRows } from './hq-plus-router'
+import { hqPlusHasRouterPage, hqPlusRouterCards, hqPlusSideRows } from './hq-plus-router'
 import { HqPlusRouterRow } from './HqPlusRouter'
 
 afterEach(cleanup)
@@ -47,7 +51,12 @@ const item = (id: string, kind: string, refId: string | null): PulseInboxItem =>
 })
 const answer = (id: string, extra: Partial<HqWaitingReplyRef> = {}): PulseInboxItem =>
   item(id, HQ_WAITING_REPLY_KIND, JSON.stringify({ ...ref, ...extra }))
-const intake = (id: string, ts: string, more?: string[]): PulseInboxItem =>
+const intake = (
+  id: string,
+  ts: string,
+  more?: string[],
+  extra: Partial<HqIntake> = {}
+): PulseInboxItem =>
   item(
     id,
     HQ_INTAKE_KIND,
@@ -67,7 +76,8 @@ const intake = (id: string, ts: string, more?: string[]): PulseInboxItem =>
       project: null,
       summary: '',
       byHand: true,
-      ...(more ? { more } : {})
+      ...(more ? { more } : {}),
+      ...extra
     }).refId ?? null
   )
 const row = (inbox: PulseInboxItem): HqPlusCard =>
@@ -93,6 +103,21 @@ it('manual mode puts an answer from a person on the Router page, not in the side
     'a',
     'wider'
   ])
+  // A 🆕 on the answer asks for a new chat; a conversation may hold a newer request.
+  const own = [{ newMark: true }, { conversationId: 'c1', lastTs: '1792184290.000100' }]
+  for (const extra of own) {
+    expect(ids([answer('a'), intake('own', TS, undefined, extra)], true).router).toEqual([
+      'a',
+      'own'
+    ])
+  }
+})
+
+it('a screen without the Router page keeps the cards in its feed', () => {
+  expect(hqPlusHasRouterPage('board', false)).toBe(true)
+  expect(hqPlusHasRouterPage('board', true)).toBe(false)
+  expect(hqPlusHasRouterPage('current', false)).toBe(false)
+  expect(hqPlusHasRouterPage('map', false)).toBe(false)
 })
 
 it('the Router counter counts answers held in manual', async () => {
