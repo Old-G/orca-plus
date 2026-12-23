@@ -13,7 +13,7 @@ import type { PulseInboxItem } from '../../shared/pulse-types'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import { hqCloseFinishedCards } from './hq-ai-marks-card'
 import { hqHeldAnswers, hqPassableWaitings, type HqHeldAnswersSource } from './hq-held-answers'
-import { hqMarkSightings } from './hq-intake-answers'
+import { hqMarkSightings, hqPassMarkedAnswers } from './hq-intake-answers'
 import { reopenHqIntake } from './hq-intake-reopen'
 import { hqAnswerByHand, passHqMarkedAnswer } from './hq-router-answer-by-hand'
 import { bindHqRouterMode } from './hq-router-mode'
@@ -193,5 +193,43 @@ it('a mark in manual brings its card back to the Router page', async () => {
   db.markInboxDone(first!.id, 'skipped')
   await poll(sightings)
   expect(openCards(HQ_INTAKE_KIND)).toEqual([])
+  expect(sent).toEqual([])
+})
+
+it('a 👾 put again after a restart brings a skipped answer back, the old one does not', async () => {
+  const id = answered()
+  now += 1_000
+  skipHqWaitingReply(passDeps(), id, TS)
+  const afterRestart = async (pushedAt: number) => {
+    const sightings = hqMarkSightings()
+    sightings.pushed(key, pushedAt)
+    const states = new Map([[key, 'settled' as const]])
+    return hqPassMarkedAnswers(
+      {
+        passAnswer: (waitingId, replyTs, place) =>
+          passHqMarkedAnswer(
+            passDeps(),
+            stored(waitingId),
+            waitingId,
+            replyTs,
+            place?.markedAfter ?? null
+          ),
+        now: () => now,
+        sightings,
+        answerMarks: {
+          of: (mark) => states.get(mark) ?? null,
+          mark: () => undefined,
+          correct: () => undefined,
+          started: () => true,
+          start: () => undefined
+        }
+      },
+      [message],
+      [{ channel: message.channel, ts: TS, at: SAID, authorSlackId: null, waitingId: id }],
+      WEEK
+    )
+  }
+  expect([...(await afterRestart(now - 500))]).toEqual([])
+  expect([...(await afterRestart(now + 500))]).toEqual([TS])
   expect(sent).toEqual([])
 })
