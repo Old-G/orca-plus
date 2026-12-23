@@ -342,6 +342,8 @@ export type HqReportInput = {
   links?: string[]
   /** Names this chat's thread; kept for later reports and handoffs. */
   address?: string
+  /** The chat turn it reports; kept only when it is the chat's current or latest one. */
+  turn?: string
 }
 
 export type HqReportResult = { entry: HqJournalEntry; address: string }

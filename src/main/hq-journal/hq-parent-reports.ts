@@ -10,6 +10,7 @@ import type { HqThreadsDeps } from './hq-journal-threads'
 import { hqReportStatus } from '../hq-sessions/hq-report-status'
 import { carriedQuestion, DELIVERY_CARD_SOURCE, previousReportAt } from './hq-current-report'
 import { coversReport, notification } from './hq-report-notice'
+import { toldInTurn } from './hq-report-turn'
 import { PENDING, SOURCE, createHqReportOutcome, operationIdOf } from './hq-report-outcome'
 import { SUCCESSOR_GRACE, closedSince, reportRoute, sameHostPath } from './hq-report-route'
 
@@ -133,21 +134,22 @@ export function createHqParentReports(deps: RelayDeps) {
     const direct = assignment?.sessionId
     const routed = reportRoute(deps, author)
     const parent = routed.target ?? undefined
-    const forwarded = (id: string) =>
-      pulse
-        .list({
-          sessionId: id,
-          kind: HQ_JOURNAL_KIND.chatMessage,
-          source: 'chat-send',
-          since: Math.max(since, assignment && assignment.at <= report.at ? assignment.at : 0),
-          limit: 500
-        })
-        .some((row) => coversReport(row, report))
-    if (
-      forwarded(original) ||
-      (parent && parent !== original && forwarded(parent)) ||
-      (direct && direct !== original && direct !== parent && forwarded(direct))
-    ) {
+    const assignedAt = assignment && assignment.at <= report.at ? assignment.at : 0
+    const sentTo = (id: string, from: number) =>
+      pulse.list({
+        sessionId: id,
+        kind: HQ_JOURNAL_KIND.chatMessage,
+        source: 'chat-send',
+        since: Math.max(from, assignedAt),
+        limit: 500
+      })
+    const told = () =>
+      [...new Set([original, parent, direct])].some(
+        (id) => id && sentTo(id, since).some((row) => coversReport(row, report))
+      ) ||
+      // Only who gets the report now: an outcome sent to a former Lead is news to this one.
+      (!!parent && toldInTurn(sentTo(parent, 0), report))
+    if (told()) {
       pulse.record(
         [job, ...(card ? [card] : [])].map((x) => journalEntryAsInput(x, { status: 'done' }))
       )
@@ -222,9 +224,7 @@ export function createHqParentReports(deps: RelayDeps) {
         (card ? pulse.getEntry(card.id)?.status === 'open' : deps.now() - job.at < DAY) &&
         standing(report) &&
         confirmed() &&
-        !forwarded(parent) &&
-        (original === parent || !forwarded(original)) &&
-        (!direct || direct === parent || direct === original || !forwarded(direct))
+        !told()
       )
     }
     if (!valid()) {

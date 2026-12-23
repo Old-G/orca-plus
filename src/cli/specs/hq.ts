@@ -31,7 +31,7 @@ export const HQ_COMMAND_SPECS: CommandSpec[] = [
     path: ['hq', 'report'],
     summary: "Report this turn: what was done, the owner's question, what comes next",
     usage:
-      'orca hq report --done <text> [--ask <question> --options <a|b|c>] [--next <text>] [--blocked-by <person>] [--link <url>]... [--address <project>/<task>] [--json]',
+      'orca hq report --done <text> [--ask <question> --options <a|b|c>] [--next <text>] [--blocked-by <person>] [--link <url>]... [--address <project>/<task>] [--turn <id>] [--json]',
     allowedFlags: [
       ...GLOBAL_FLAGS,
       'done',
@@ -40,13 +40,15 @@ export const HQ_COMMAND_SPECS: CommandSpec[] = [
       'next',
       'blocked-by',
       'link',
-      'address'
+      'address',
+      'turn'
     ],
     repeatableFlags: ['link'],
     notes: [
       'It lands in the journal as chat.report. Where a Stop hook already writes the turn report from your answer (first line = what was done, a question at the end = the owner’s move), run this only for what the answer cannot carry: --blocked-by, --next, --link; a second report for the same turn doubles the entry.',
       'The first report names the thread <project>/<chat name>; --address names it yourself, and the name stays across handoffs.',
-      "--ask makes it the owner's move; --blocked-by <name> makes it that person's."
+      "--ask makes it the owner's move; --blocked-by <name> makes it that person's.",
+      '--turn is for the Stop hook: the id of the turn it reports, so a Lead the chat already told in that turn is not told twice.'
     ],
     examples: [
       'orca hq report --done "Journal sync ships behind a switch" --next "Step 17.2: reports"',

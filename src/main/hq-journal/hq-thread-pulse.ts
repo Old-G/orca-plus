@@ -1,5 +1,14 @@
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
+import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import type { HqThreadsDeps } from './hq-journal-threads'
+import type { HqChatTurns } from './hq-report-turn'
+
+export function hqChatTurns(sessionId: string): HqChatTurns | null {
+  const work = getStructuredAgentSessionHost()?.publishedWork(sessionId)
+  return work
+    ? { active: work.activeTurn?.turnId ?? null, latest: work.latestTurn?.turn.turnId ?? null }
+    : null
+}
 
 export function hqThreadPulse(runtime: OrcaRuntimeService) {
   return {

@@ -32,6 +32,7 @@ export function finishedAgentFromNotification(
     return null
   }
   const repo = request.repoLabel?.trim() || null
+  const cause = request.structuredOrigin?.cause
   const worktree = request.worktreeLabel?.trim() || null
   return {
     paneKey: request.paneKey,
@@ -39,7 +40,8 @@ export function finishedAgentFromNotification(
     agentLabel: formatAgentTypeLabel(request.agentType),
     place: repo && worktree && repo !== worktree ? `${repo} / ${worktree}` : (worktree ?? repo),
     sessionTitle: request.terminalTitle?.trim() || null,
-    lastMessage: request.agentLastAssistantMessage ?? null
+    lastMessage: request.agentLastAssistantMessage ?? null,
+    turnId: cause?.kind === 'completion' ? cause.requestId : null
   }
 }
 

@@ -39,7 +39,8 @@ export const HqReportParams = z.object({
   next: OptionalString,
   blockedBy: OptionalString,
   links: z.array(z.string().max(1000)).max(20).optional(),
-  address: OptionalString
+  address: OptionalString,
+  turn: OptionalString
 })
 
 export const HqThreadParams = z.object({ ...CallerFields, address: OptionalString })

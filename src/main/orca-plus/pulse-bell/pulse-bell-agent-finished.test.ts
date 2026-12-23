@@ -56,7 +56,8 @@ describe('finishedAgentFromNotification', () => {
       agentLabel: 'Claude',
       place: 'support-bot / docs-refresh',
       sessionTitle: 'Docs refresh',
-      lastMessage: 'Готово: wiki обновлена,\n  тесты зелёные.'
+      lastMessage: 'Готово: wiki обновлена,\n  тесты зелёные.',
+      turnId: null
     })
   })
 

@@ -5,7 +5,6 @@
 // Custom build (chat-send-live, A2): the CLI reaches an open chat only — a closed one on --revive.
 // HX T1 (owner 10.12): a closed Lead is always brought back — a report to it never bounces.
 // Custom build (hq-lead-of, A1): `lead` is the Lead of the sender's plan.
-import { randomUUID } from 'node:crypto'
 import {
   HQ_JOURNAL_ALL_ROOMS,
   HQ_JOURNAL_KIND,
@@ -18,6 +17,7 @@ import type { HqCallerScope } from './hq-journal-rooms'
 import type { HqThreads, HqThreadsDeps } from './hq-journal-threads'
 import { hqLeadBatchSession } from './hq-lead-delivery'
 import { hqLeadBatchPrompt, hqLeadUrgent } from './hq-lead-batch'
+import { chatSendKey } from './hq-report-turn'
 import { hqLeadPassedOnLine, hqLeadSuccessorOf } from './hq-lead-successor'
 import {
   hqColdChat,
@@ -112,6 +112,8 @@ export function createHqSend(
   }
 
   return guardOwnerReplies(deps, async (scope, message, validate) => {
+    // Why first: the delivery is awaited, and the sender's turn can end meanwhile.
+    const turnId = scope.sessionId ? deps.turnsOf?.(scope.sessionId)?.active : null
     const onClosed = message.onClosed ?? 'revive'
     // Why (Codex 19.12, P1): an owner's go-ahead answers the chat that asked, not whoever took its work.
     const exact = message.exact === true
@@ -302,9 +304,7 @@ export function createHqSend(
     const addressedLead = message.address.trim().toLowerCase() === HQ_SEND_TO_LEAD
     const parentHint = tookOver ? originalTarget : addressedLead ? 'current' : null
     const stamp = parentHint ? `lead:${encodeURIComponent(parentHint)}:` : ''
-    const dedupeKey = scope.sessionId
-      ? `chat-send:${scope.sessionId}:${stamp}${operationId ?? randomUUID()}`
-      : `owner-send:${operationId ?? randomUUID()}`
+    const dedupeKey = chatSendKey(scope.sessionId, stamp, operationId, turnId)
     deps.pulse.record([
       {
         workspace: target.workspace,

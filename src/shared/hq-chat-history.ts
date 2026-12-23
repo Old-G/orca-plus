@@ -84,12 +84,14 @@ function details(item: HqHistorySource): Details {
 export type HqFinishedChat = Omit<HqHistoryEntry, 'finishes'> & {
   /** Custom build (hq-plus-ui-v5): the whole last reply with its lines, when the item kept it. */
   fullMessage: string | null
+  /** The turn that finished; null for an item written before it was kept. */
+  turnId: string | null
 }
 
-function fullMessageOf(refId: string | null): string | null {
+function refText(refId: string | null, field: string): string | null {
   try {
     const parsed: unknown = refId ? JSON.parse(refId) : null
-    return parsed && typeof parsed === 'object' ? text(Reflect.get(parsed, 'full')) : null
+    return parsed && typeof parsed === 'object' ? text(Reflect.get(parsed, field)) : null
   } catch {
     return null
   }
@@ -112,7 +114,8 @@ export function readHqFinishedChat(item: HqHistorySource): HqFinishedChat | null
       : null,
     finishedAt: item.createdAt,
     ...details(item),
-    fullMessage: fullMessageOf(item.refId)
+    fullMessage: refText(item.refId, 'full'),
+    turnId: refText(item.refId, 'turn')
   }
 }
 

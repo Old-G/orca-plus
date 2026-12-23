@@ -11,7 +11,7 @@ import { hqPlaceOf } from './hq-journal-rooms'
 import { provideAutoEffortLog } from '../native-chat/auto-effort/native-chat-auto-effort'
 import { registerHqParentReports } from './register-hq-parent-reports'
 import { registerHqBoard } from './register-hq-board'
-import { hqThreadPulse } from './hq-thread-pulse'
+import { hqChatTurns, hqThreadPulse } from './hq-thread-pulse'
 import { createHqThreads, provideHqThreads } from './hq-journal-threads'
 import { registerHqLeadBatch } from './register-hq-lead-batch'
 import { registerHqSessions } from '../hq-sessions/register-hq-sessions'
@@ -225,6 +225,7 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
   provideHqThreads(
     createHqThreads({
       ...delivery,
+      turnsOf: hqChatTurns,
       onReport: parentReports.observe,
       onHandoff: handoffOnScreen(runtime, (id) => record(id)?.location.workspaceId ?? null),
       enabled,

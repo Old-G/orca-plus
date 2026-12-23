@@ -14,6 +14,7 @@ import { readHqFinishedChat, type HqHistorySource } from '../../shared/hq-chat-h
 import type { PulseDecision, PulseDraft, PulseWaiting } from '../../shared/pulse-types'
 import { HQ_FEED_SESSION_SAID_MIN } from '../hq-today/hq-feed-work'
 import type { HqPlace, HqRoomRef } from './hq-journal-rooms'
+import { turnKeyEnd } from './hq-report-turn'
 import {
   HQ_PERMISSION_JOURNAL_SOURCE,
   isPulsePermissionDraft,
@@ -288,7 +289,7 @@ export function finishedChatJournal(
           refKind: 'inbox',
           refId: item.id,
           source: 'chat-finished',
-          dedupeKey: `${HQ_JOURNAL_KIND.chatReport}:${item.id}`
+          dedupeKey: `${HQ_JOURNAL_KIND.chatReport}:${item.id}${turnKeyEnd(chat.turnId)}`
         }
       : null
   const session: HqSessionInput | null = chat.sessionId

@@ -130,6 +130,8 @@ export type FinishedAgent = {
   /** The tab or chat name, so two agents in one worktree read apart. */
   sessionTitle: string | null
   lastMessage: string | null
+  /** The native chat's turn that finished. */
+  turnId?: string | null
 }
 
 // Why: the journal keeps up to 4 KB of a body; the rest of a long reply stays in the chat.
@@ -153,6 +155,7 @@ export function agentFinishedBellItem(agent: FinishedAgent): PulseBellInput {
       paneKey: agent.paneKey,
       tabId: parsePaneKey(agent.paneKey)?.tabId ?? null,
       worktreeId: agent.worktreeId,
+      turn: agent.turnId ?? null,
       // Why: HQ's history reads these apart; the body only joins them for the bell.
       agent: agent.agentLabel,
       place: agent.place,

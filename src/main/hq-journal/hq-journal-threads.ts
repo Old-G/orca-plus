@@ -2,7 +2,6 @@
 // what was said there. A chat reports its turn (`orca hq report`), reads a thread (`orca hq
 // thread`), and hands a message to another chat's thread (`orca chat send`), with the quote of
 // what it answers. A handoff keeps the address, so the next chat continues the same thread.
-import { randomUUID } from 'node:crypto'
 import {
   HQ_JOURNAL_KIND,
   HQ_JOURNAL_MAX_LIMIT,
@@ -28,6 +27,7 @@ import type { HqCaller, HqCallerScope } from './hq-journal-rooms'
 import { hqNewChatAddress } from './hq-journal-chat-role'
 import { hqHandOff } from './hq-journal-handoff'
 import type { HqLeadBatch } from './hq-lead-batch'
+import { chatReportKey, type HqChatTurns } from './hq-report-turn'
 import { createHqSend, HQ_JOURNAL_OFF as JOURNAL_OFF, hqRoomOf as roomOf } from './hq-journal-send'
 import type { HqSendOnClosed } from './hq-journal-send-live'
 import type { HqLeadOfAsk, HqLeadSuccessorAsk } from './hq-lead-of'
@@ -62,6 +62,8 @@ export type HqThreadsDeps = {
   sessionName: (sessionId: string) => string | null
   sessionWorkspace: (sessionId: string) => string | null
   sessionLocation?: (sessionId: string) => string | null
+  /** The turn a chat is in and its latest one; null when the chat host does not know the chat. */
+  turnsOf?: (sessionId: string) => HqChatTurns | null
   /** True once the native chat took the turn, sent or queued. With `operationId`, a retry under the same
    *  id replays the first answer, and a turn the chat refused after admission throws. */
   deliver: (
@@ -202,7 +204,7 @@ export function createHqThreads(deps: HqThreadsDeps): HqThreads {
           at
         }
       ])
-      const dedupeKey = `${HQ_JOURNAL_REPORT_SOURCE}:${sessionId}:${at}:${randomUUID()}`
+      const dedupeKey = chatReportKey(sessionId, at, input.turn, deps.turnsOf?.(sessionId))
       const row: HqJournalInput = {
         workspace,
         placement: 'firm',

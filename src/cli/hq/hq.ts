@@ -128,7 +128,8 @@ export const HQ_HANDLERS: Record<string, CommandHandler> = {
       next: getOptionalStringFlag(flags, 'next'),
       blockedBy: getOptionalStringFlag(flags, 'blocked-by'),
       links: getRepeatedStringFlag(flags, 'link'),
-      address: getOptionalStringFlag(flags, 'address')
+      address: getOptionalStringFlag(flags, 'address'),
+      turn: getOptionalStringFlag(flags, 'turn')
     })
     printResult(result, json, (r) => `Reported in ${r.address} (${r.entry.needs}).  ${r.entry.id}`)
   },
