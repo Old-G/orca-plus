@@ -78,6 +78,8 @@
     "../src/wsl-guest/**/*",
     "../src/types/**/*"
   ],
+  // Its JSX is checked by the web project.
+  "exclude": ["../src/shared/hq-plus-views/**/*.tsx"],
   "compilerOptions": {
     "composite": true,
     "rewriteRelativeImportExtensions": true,

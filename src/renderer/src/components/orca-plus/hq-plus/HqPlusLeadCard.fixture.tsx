@@ -9,7 +9,7 @@ import { chatPaneKey } from '../../../../../shared/agent-session/view/chat-pane-
 import type { HqPlusLogItem } from '../../../../../shared/hq-plus-log'
 import type { HqPlusLogContext } from './HqPlusLog'
 import { ChatCard } from './HqPlusChatCard'
-import './hq-plus.css'
+import '../../../../../shared/hq-plus-views/hq-plus.css'
 
 const SESSION = '11111111-2222-4333-8444-555555555555'
 const AT = new Date().setHours(17, 43, 0, 0)

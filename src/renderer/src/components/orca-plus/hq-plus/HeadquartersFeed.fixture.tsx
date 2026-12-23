@@ -2,7 +2,7 @@ import { defineFixture } from '../../../component-fixtures/component-fixture'
 import type { HeadquartersCard } from '../../../../../shared/hq-headquarters'
 import { HeadquartersFeed } from './HeadquartersFeed'
 import { WorkCheckpoint } from './HeadquartersCheckpoint'
-import './hq-plus.css'
+import '../../../../../shared/hq-plus-views/hq-plus.css'
 
 const card: HeadquartersCard = {
   workId: 'work',

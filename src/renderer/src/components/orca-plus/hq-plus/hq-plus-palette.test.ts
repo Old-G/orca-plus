@@ -23,7 +23,10 @@ describe('applyHqPlusPalette', () => {
 })
 
 describe('hq-plus-palette.css', () => {
-  const css = readFileSync(join(__dirname, 'hq-plus-palette.css'), 'utf8')
+  const css = readFileSync(
+    join(__dirname, '../../../../../shared/hq-plus-views/hq-plus-palette.css'),
+    'utf8'
+  )
   const rules = css.replace(/\/\*[\s\S]*?\*\//g, '')
 
   it('matches nothing unless the palette attribute is on <html> (classic = the old look)', () => {
