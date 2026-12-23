@@ -47,7 +47,7 @@ import {
   HQ_CARD_SENDING,
   heldHqDrafts,
   hqCardsWatched,
-  isHqCardInFlight,
+  refuseSecondHqAnswer,
   trackHqCard
 } from './hq-card-settling'
 import { toast } from 'sonner'
@@ -496,7 +496,16 @@ export function HqPlusCardView({
 }): React.JSX.Element {
   const setExpanded = onExpand
   const settleKey = hqPlusSettleKey(card)
-  const [text, setText] = useState(() => replyDrafts.read(settleKey) ?? '')
+  const [text, setTyped] = useState(() => replyDrafts.read(settleKey) ?? '')
+  // Why on every change: whichever button is refused, the card comes back with his last words.
+  const setText = (next: string): void => {
+    setTyped(next)
+    if (next) {
+      replyDrafts.keep(settleKey, next)
+    } else {
+      replyDrafts.drop(settleKey)
+    }
+  }
   const resend = card.entry?.source === HQ_PERMISSION_RESEND_SOURCE
   const permission =
     card.type === 'approve' &&
@@ -535,7 +544,7 @@ export function HqPlusCardView({
   // Custom build (hq-plus-instant, owner 13.11: «нажимаешь — и не ждёшь»): an answer that closes the
   // card closes it on the click; the write goes on behind, and a failure brings the card back with it.
   const settle = (action: () => Promise<HqPlusResult>, key: string, done: string): void => {
-    if (busy || isHqCardInFlight(settleKey)) {
+    if (busy || refuseSecondHqAnswer(settleKey)) {
       return
     }
     hidden.current = Boolean(onSettling)
@@ -694,8 +703,6 @@ export function HqPlusCardView({
   const replyRef = card.type === 'reply' ? readHqWaitingReplyRef(card.inbox?.refId ?? null) : null
   const choices = card.report?.options.length ? card.report.options : hqPlusChoices(card.body)
   const sendWords = (write: () => Promise<HqPlusResult>, key: string): void => {
-    // Why the box and not `value`: an option's click leaves what he typed beside it.
-    replyDrafts.keep(settleKey, text)
     settle(
       async () => {
         const sent = await write()
@@ -915,10 +922,9 @@ export function HqPlusCardView({
           main: true,
           disabled: busy,
           onClick: () =>
-            settle(
+            sendWords(
               () => answerHqPlusPermission(card, 'approved', text, hqPath),
-              'permission-approve',
-              'approved'
+              'permission-approve'
             )
         },
         {
@@ -930,10 +936,9 @@ export function HqPlusCardView({
           ),
           disabled: busy,
           onClick: () =>
-            settle(
+            sendWords(
               () => answerHqPlusPermission(card, 'rejected', text, hqPath),
-              'permission-reject',
-              'skipped'
+              'permission-reject'
             )
         }
       ]
@@ -949,7 +954,11 @@ export function HqPlusCardView({
           ),
           main: true,
           disabled: busy || !hqWorktreeId,
-          onClick: () => run(() => sendHqPlusAgentDraft(card, hqWorktreeId))
+          onClick: () => {
+            if (!refuseSecondHqAnswer(settleKey)) {
+              run(() => sendHqPlusAgentDraft(card, hqWorktreeId))
+            }
+          }
         },
         {
           id: 'agent-drop',
@@ -988,7 +997,12 @@ export function HqPlusCardView({
         }
         sendLabel={translate('auto.hqPlus.tellAgent', 'Tell agent')}
         onChange={setText}
-        onSubmit={() => run(() => answerHqPlusPermission(card, 'note', text, hqPath))}
+        onSubmit={() => {
+          // Why: an answer still on its way carries this very note.
+          if (!refuseSecondHqAnswer(settleKey)) {
+            run(() => answerHqPlusPermission(card, 'note', text, hqPath))
+          }
+        }}
       />
     ) : open && card.type === 'approve' && card.inbox ? (
       <HqPlusComposer

@@ -14,12 +14,21 @@ const mocks = vi.hoisted(() => ({
   reply: vi.fn<(card: unknown, text: string) => Promise<unknown>>(),
   send: vi.fn<(...args: unknown[]) => Promise<{ sent: boolean; sessionId: string | null }>>(),
   closeTab: vi.fn(() => true),
+  permission: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
+  action: vi.fn(async () => true),
+  bell: [] as unknown[],
   tabs: {} as Record<string, unknown[]>
 }))
 vi.mock('./hq-plus-actions', async (original) => ({
   ...(await original<object>()),
-  replyOnHqPlusCard: mocks.reply
+  replyOnHqPlusCard: mocks.reply,
+  answerHqPlusPermission: mocks.permission
 }))
+vi.mock('../pulse-bell/pulse-bell-actions', async (original) => ({
+  ...(await original<object>()),
+  runPulseBellAction: mocks.action
+}))
+vi.mock('../pulse-bell/use-pulse-bell-inbox', () => ({ usePulseBellInbox: () => mocks.bell }))
 vi.mock('../pulse-bell/hq-route-send', async (original) => ({
   ...(await original<object>()),
   sendHqRoutePromptTo: mocks.send
@@ -48,6 +57,9 @@ import { syncOutgoingApprovalToasts } from '../outgoing-approval/outgoing-approv
 import { HqPlusCardView } from './HqPlusCard'
 import { HqPlusTakePanel } from './HqPlusTakePanel'
 import { dropDoubleClick, markHqCardSettling, useHqCardSettling } from './hq-card-settling'
+import { TooltipProvider } from '@/components/ui/tooltip'
+import { HQ_PERMISSION_JOURNAL_SOURCE } from '../../../../../shared/pulse-permission'
+import { PulseBellButton } from '../pulse-bell/PulseBellButton'
 import { closeHqPlusChat, useHqPlusOpenChats } from './hq-plus-close-chat'
 
 function inboxItem(id: string, kind: string, refId: string): PulseInboxItem {
@@ -82,7 +94,7 @@ function later<T>(): {
   return { promise, resolve, reject }
 }
 
-const decide = vi.fn<(...args: unknown[]) => Promise<void>>()
+const decide = vi.fn<(...args: unknown[]) => Promise<boolean | undefined>>()
 
 beforeEach(() => {
   vi.stubGlobal('api', {
@@ -94,12 +106,13 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.clearAllMocks()
 })
 
 it('an approved card leaves at once and comes back with the reason when it fails', async () => {
-  const first = later<void>()
+  const first = later<boolean>()
   decide.mockReturnValueOnce(first.promise)
   render(<Toaster />)
   const items = [inboxItem('approve-1', OUTGOING_APPROVAL_BELL_KIND, 'draft-1')]
@@ -126,7 +139,7 @@ it('an approved card leaves at once and comes back with the reason when it fails
   expect((await screen.findAllByText('Slack is down')).length).toBeGreaterThan(0)
 
   // Approved for good: no stale read brings it back.
-  decide.mockResolvedValueOnce(undefined)
+  decide.mockResolvedValueOnce(true)
   const again = (await screen.findAllByRole('button', { name: 'Approve' })).at(-1)
   await act(async () => fireEvent.click(again as HTMLElement))
   await act(async () => syncOutgoingApprovalToasts(items, shown))
@@ -206,7 +219,7 @@ it('a reply leaves the card at once and keeps its text when the chat refuses', a
 })
 
 it('words to the drafting agent take the held card off at once and are kept when it fails', async () => {
-  const told = later<void>()
+  const told = later<boolean>()
   decide.mockReturnValueOnce(told.promise)
   const card = {
     kind: 'card',
@@ -319,4 +332,168 @@ it('the second click of a double click presses nothing on the card that slid int
   expect(send).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button'), { detail: 1 })
   expect(send).toHaveBeenCalledTimes(1)
+})
+
+function chatCard(id: string, over: object = {}): HqPlusCard {
+  return {
+    kind: 'card',
+    id,
+    type: 'move',
+    open: true,
+    at: Date.now(),
+    room: null,
+    project: 'acme',
+    address: 'acme/main',
+    sessionId: 'chat-1',
+    title: 'Which one?',
+    body: 'Which one?',
+    done: null,
+    entry: null,
+    inbox: null,
+    report: null,
+    ...over
+  } as unknown as HqPlusCard
+}
+const NO_ANSWER = 'No confirmation yet — check the chat before sending again.'
+const typed = (): string => (screen.getByRole('textbox') as HTMLTextAreaElement).value
+const click = (name: string): Promise<void> =>
+  act(async () => void fireEvent.click(screen.getAllByRole('button', { name }).at(-1) as Element))
+const pass = (ms: number): Promise<void> => act(async () => void vi.advanceTimersByTime(ms))
+
+it('an answer that never comes brings the card back without a second send', async () => {
+  vi.useFakeTimers()
+  const answer = later<Result>()
+  mocks.reply.mockReturnValueOnce(answer.promise)
+  render(<Feed card={chatCard('journal:late')} />)
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'take the second' } })
+  await click('Send')
+  await pass(59_000)
+  expect(screen.getByText('feed without the card')).toBeTruthy()
+
+  await pass(2_000)
+  expect(screen.getByText(NO_ANSWER)).toBeTruthy()
+  expect(typed()).toBe('take the second')
+  await click('Send')
+  expect(mocks.reply).toHaveBeenCalledTimes(1)
+  expect(screen.getByText(NO_ANSWER)).toBeTruthy()
+
+  await act(async () => answer.resolve({ ok: true }))
+  expect(screen.getByText('feed without the card')).toBeTruthy()
+})
+
+it('a refusal after the wait replaces the reason in the popup that came back', async () => {
+  vi.useFakeTimers()
+  const late = later<boolean>()
+  decide.mockReturnValueOnce(late.promise)
+  render(<Toaster />)
+  const items = [inboxItem('approve-late', OUTGOING_APPROVAL_BELL_KIND, 'draft-late')]
+  const shown = new Set<string>()
+  await act(async () => syncOutgoingApprovalToasts(items, shown))
+  await pass(1_000)
+  await click('Approve')
+  expect(shown.size).toBe(0)
+  await pass(61_000)
+  await pass(1_000)
+  expect(shown.has('approve-late')).toBe(true)
+  const popup = (): string => screen.getAllByRole('alertdialog').at(-1)?.textContent ?? ''
+  expect(popup()).toContain(NO_ANSWER)
+
+  await act(async () => late.reject(new Error('Slack is down')))
+  expect(popup()).toContain('Slack is down')
+  expect(popup()).not.toContain(NO_ANSWER)
+})
+
+it('a go-ahead still unanswered does not send its note a second time', async () => {
+  vi.useFakeTimers()
+  const answer = later<Result>()
+  mocks.permission.mockReturnValueOnce(answer.promise)
+  const card = chatCard('journal:permission-late', {
+    type: 'approve',
+    entry: { source: HQ_PERMISSION_JOURNAL_SOURCE, status: 'open', links: [] }
+  })
+  render(<Feed card={card} />)
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'only on staging' } })
+  await click('Approve')
+  await pass(61_000)
+  expect(typed()).toBe('only on staging')
+  await click('Tell agent')
+  await click('Reject')
+  expect(mocks.permission).toHaveBeenCalledTimes(1)
+  await act(async () => answer.resolve({ ok: true }))
+})
+
+it('an approval main did not confirm is not taken as decided', async () => {
+  decide.mockResolvedValueOnce(undefined)
+  render(<Toaster />)
+  const items = [inboxItem('approve-web', OUTGOING_APPROVAL_BELL_KIND, 'draft-web')]
+  const shown = new Set<string>()
+  await act(async () => syncOutgoingApprovalToasts(items, shown))
+  await screen.findAllByRole('button', { name: 'Approve' })
+  await click('Approve')
+  expect(decide).toHaveBeenCalledTimes(1)
+  expect(shown.has('approve-web')).toBe(true)
+})
+
+it('a refused go-ahead comes back with the note as last typed', async () => {
+  const answer = later<Result>()
+  mocks.permission.mockReturnValueOnce(answer.promise)
+  const card = chatCard('journal:permission', {
+    type: 'approve',
+    entry: { source: HQ_PERMISSION_JOURNAL_SOURCE, status: 'open', links: [] }
+  })
+  const { unmount } = render(<Feed card={card} />)
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'only on staging' } })
+  await click('Approve')
+  expect(screen.getByText('feed without the card')).toBeTruthy()
+  await act(async () => answer.resolve({ ok: false, message: 'Not saved' }))
+  expect(typed()).toBe('only on staging')
+
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'only on Friday' } })
+  unmount()
+  render(<Feed card={card} />)
+  expect(typed()).toBe('only on Friday')
+})
+
+it('a double click in the bell never presses the next row', async () => {
+  vi.stubGlobal('api', { pulseBell: { markRead: vi.fn(async () => undefined) } })
+  mocks.bell = [inboxItem('row-1', 'acme-note', 'r1'), inboxItem('row-2', 'acme-note', 'r2')]
+  render(
+    <TooltipProvider>
+      <PulseBellButton />
+    </TooltipProvider>
+  )
+  await click('Inbox')
+  const next = screen.getAllByRole('button', { name: 'Done' })[1] as HTMLElement
+  await act(async () => void fireEvent.click(next, { detail: 2 }))
+  expect(mocks.action).not.toHaveBeenCalled()
+  await act(async () => void fireEvent.click(next, { detail: 1 }))
+  expect(mocks.action).toHaveBeenCalledTimes(1)
+})
+
+it('a close main never answers brings the chat back; a repeat joins the same close', async () => {
+  vi.useFakeTimers()
+  const tab = {
+    id: 'tab-late',
+    entityId: 'chat-late',
+    contentType: 'agent-session',
+    worktreeId: 'wt',
+    executionHostId: 'local'
+  }
+  const chats = [{ kind: 'chat', worktreeId: 'wt', tab }] as unknown as HqChatItem[]
+  const answer = beginPendingTab('tab-late', 'wt', 'chat-late', { kind: 'close' })
+  useAppStore.setState({
+    unifiedTabsByWorktree: { wt: [tab] },
+    closeUnifiedTab: () => ({ closedTabId: 'tab-late' })
+  } as never)
+  const { result } = renderHook(() => useHqPlusOpenChats(chats))
+  const back = vi.fn()
+  act(() => void closeHqPlusChat(chats[0] as HqChatItem, back))
+  expect(result.current).toEqual([])
+  await pass(61_000)
+  expect(result.current).toEqual(chats)
+  act(() => void closeHqPlusChat(chats[0] as HqChatItem, back))
+  expect(result.current).toEqual(chats)
+  expect(back).not.toHaveBeenCalled()
+  act(() => answer(null))
+  expect(back).toHaveBeenCalledTimes(1)
 })

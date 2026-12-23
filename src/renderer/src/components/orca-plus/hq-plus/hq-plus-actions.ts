@@ -10,6 +10,7 @@ import type { HqReport } from '../../../../../shared/hq-reports'
 import type { ExecutionHostId } from '../../../../../shared/execution-host/execution-host'
 import { translate } from '@/i18n/i18n'
 import { startHqChatWithPrompt, startHqReportDecisions } from '../hq/hq-ask-chat'
+import { answerOutgoingApproval } from '../outgoing-approval/answer-outgoing-approval'
 import { hqPlusCall } from './use-hq-plus-data'
 import {
   HQ_PERMISSION_RESEND_SOURCE,
@@ -230,8 +231,7 @@ export async function tellHqPlusDraftingAgent(
   if (!note || !draftId) {
     return OK
   }
-  await window.api.outgoingApproval.decide(draftId, 'rejected', undefined, { note })
-  return OK
+  return answerOutgoingApproval(draftId, 'rejected', undefined, { note })
 }
 
 /** A wait on the owner closes the same way `orca pulse wait done|drop` does. */
