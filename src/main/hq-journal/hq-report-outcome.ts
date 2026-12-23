@@ -49,6 +49,22 @@ export function createHqReportOutcome(deps: Pick<RelayDeps, 'pulse' | 'now'>) {
 
   const rowOf = (dedupeKey: string) => pulse.list({ dedupeKey, limit: 1 })[0]
 
+  // Why all of them: a plain report can follow the DONE before the next pass looks.
+  const doneSince = (report: HqJournalEntry) =>
+    pulse
+      .list({
+        sessionId: report.sessionId ?? undefined,
+        kind: HQ_JOURNAL_KIND.chatReport,
+        limit: 16
+      })
+      .some(
+        (row) =>
+          row.source !== DELIVERY_CARD_SOURCE &&
+          row.id !== report.id &&
+          row.at >= report.at &&
+          hqReportStatus(row.body) === 'done'
+      )
+
   /** Still to deliver. Only a later DONE or a later question settles a question; a plain report does not. */
   function standing(report: HqJournalEntry): boolean {
     const now = pulse.getEntry(report.id)
@@ -63,7 +79,7 @@ export function createHqReportOutcome(deps: Pick<RelayDeps, 'pulse' | 'now'>) {
     if (!next || next.id === report.id) {
       return !!next
     }
-    if (!asks(report) || hqReportStatus(next.body) === 'done' || next.needs.startsWith('owner:')) {
+    if (!asks(report) || doneSince(report) || next.needs.startsWith('owner:')) {
       return false
     }
     // Why the row check: a summary of the same turn can ask too, yet have no delivery of its own.
