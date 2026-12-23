@@ -83,7 +83,7 @@ export function WorkRow({
       aria-current={actions.picked === item.key ? 'true' : undefined}
       title={
         board
-          ? `${actions.slugOf(item)}${reply ? ` · ${hqPlusFirstLine(reply)?.slice(0, 300) ?? ''}` : ''}`
+          ? actions.slugOf(item)
           : reply
             ? hqPlusFirstLine(reply)?.slice(0, 300)
             : undefined
