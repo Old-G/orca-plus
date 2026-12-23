@@ -253,7 +253,6 @@ function collectOpenChatWorkspaces(
     if (seen.has(tab.worktreeId) || isFloatingWorkspaceId(tab.worktreeId)) {
       continue
     }
-    seen.add(tab.worktreeId)
     const parsed = splitWorktreeIdForFilesystem(tab.worktreeId)
     const folder = state.folderWorkspaces?.find(
       ({ id }) => folderWorkspaceKey(id) === tab.worktreeId
@@ -268,6 +267,7 @@ function collectOpenChatWorkspaces(
     if (!known && openChatFolderIsDeleted(state, tab, repoId)) {
       continue
     }
+    seen.add(tab.worktreeId)
     const repo = state.repos?.find(({ id }) => id === repoId) ?? null
     const worktree = known ?? unlistedWorktree(tab, repoId, parsed?.worktreePath ?? tab.worktreeId)
     const group = state.projectGroups?.find(({ id }) => id === folder?.projectGroupId)
