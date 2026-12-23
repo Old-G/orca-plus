@@ -239,6 +239,7 @@ export async function hqRetryStartFailed(
         ? { prompt: start.prompt }
         : { skip: 'the chat has no first prompt' }
     const release = built.release ?? []
+    base.findings = ids.filter((id) => !release.includes(id))
     if ('skip' in built) {
       // Why: a chat that began meanwhile works from its first task and keeps its findings.
       if (

@@ -139,12 +139,13 @@ async function writersAt(
 
 /** The repo path behind a name the review cut short («Also: jobs.py:12»): one reviewed file, else a neighbour of the finding's. */
 function fullPath(file: string, reviewed: readonly string[], beside: string | undefined): string {
-  if (file.includes('/') && reviewed.includes(file)) {
+  if (reviewed.includes(file)) {
     return file
   }
   const [only, ...more] = new Set(reviewed.filter((path) => `/${path}`.endsWith(`/${file}`)))
-  if (only && more.length === 0) {
-    return only
+  if (only) {
+    // Why: two files share the short name; unresolved, it starts no second fixer.
+    return more.length === 0 ? only : file
   }
   const folder = beside?.includes('/') ? beside.slice(0, beside.lastIndexOf('/') + 1) : ''
   return file.includes('/') ? file : `${folder}${file}`
