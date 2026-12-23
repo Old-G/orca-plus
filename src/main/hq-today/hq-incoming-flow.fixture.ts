@@ -1,3 +1,4 @@
+// @orca-isolated-worker -- Why: a cached copy of this file does not mock again for the next test file.
 import { structuredAgentSessionMessageSendMutation } from '../../shared/agent-session/requests/structured-agent-session-send-mutation'
 import { agentSessionSendBodyFingerprint } from '../../shared/agent-session/requests/structured-agent-session-send-mutation'
 import { vi } from 'vitest'

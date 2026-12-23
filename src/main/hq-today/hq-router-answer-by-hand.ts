@@ -68,8 +68,12 @@ export async function passHqMarkedAnswer(
   replyTs: string,
   markedAfter: number | null
 ): Promise<HqAnswerPass> {
+  // Why a chat is needed: an answer to a question no chat asked has no Pass on its card, so it is routed.
   const byHand = (): boolean =>
-    !!waiting && waiting.replyTs === replyTs && unread(waiting) && hqAnswerByHand(waiting)
+    !!waiting?.agentSessionId &&
+    waiting.replyTs === replyTs &&
+    unread(waiting) &&
+    hqAnswerByHand(waiting)
   if (byHand()) {
     return 'by-hand'
   }
