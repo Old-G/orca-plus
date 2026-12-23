@@ -84,6 +84,7 @@ export function dashboardSnapshotReuseInputs(state: DashboardSnapshotInput): unk
     state.prCache,
     state.workspaceStatuses,
     selectDetectedWorktreesByRepo(state),
+    state.worktreeCatalogAuthorityByRepoHost,
     selectFolderWorkspaces(state),
     state.projectGroups,
     state.sshTargetLabels,
