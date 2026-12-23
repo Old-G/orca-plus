@@ -207,7 +207,8 @@ function unlistedWorktree(tab: Tab, repoId: string, path: string): Worktree {
 
 /**
  * Custom build (hq-open-chat-listed, T30): the workspaces of open chats that `listed` lacks — a checkout
- * hidden as external, an archived one, a folder already deleted. The floating workspace shows its own.
+ * hidden as external, an archived one, one not read yet. A folder Git no longer reports is deleted: its
+ * leftover tab cannot run and stays out (owner 24.12). The floating workspace shows its own.
  */
 function collectOpenChatWorkspaces(
   state: OpenChatWorkspaceState,
@@ -225,12 +226,15 @@ function collectOpenChatWorkspaces(
       ({ id }) => folderWorkspaceKey(id) === tab.worktreeId
     )
     const repoId = parsed?.repoId ?? tab.worktreeId
+    const detected = selectDetectedWorktreesByRepo(state)?.[repoId]
     const known = folder
       ? folderWorkspaceToWorktree(folder)
-      : [
-          ...(selectWorktreesByRepo(state)?.[repoId] ?? []),
-          ...(selectDetectedWorktreesByRepo(state)?.[repoId]?.worktrees ?? [])
-        ].find(({ id }) => id === tab.worktreeId)
+      : [...(selectWorktreesByRepo(state)?.[repoId] ?? []), ...(detected?.worktrees ?? [])].find(
+          ({ id }) => id === tab.worktreeId
+        )
+    if (!known && detected?.authoritative) {
+      continue
+    }
     const repo = state.repos?.find(({ id }) => id === repoId) ?? null
     const worktree = known ?? unlistedWorktree(tab, repoId, parsed?.worktreePath ?? tab.worktreeId)
     const group = state.projectGroups?.find(({ id }) => id === folder?.projectGroupId)
