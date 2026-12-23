@@ -107,14 +107,6 @@ export function registerOutgoingApproval(
     },
     chatName: (id) =>
       runtime.openedAgentSessionRecordStore()?.getRecord(id)?.conversationName ?? null,
-    // Custom build (hq-router crumbs): the footer names the chat's Lead, so an answer finds it later.
-    leadName: (id) => {
-      const lead = pulseDb().router.leadOf(id)
-      return lead && lead !== id
-        ? (runtime.openedAgentSessionRecordStore()?.getRecord(lead)?.conversationName ?? null)
-        : null
-    },
-    taskId: (id) => pulseDb().router.ownerTask(id),
     lastTask: (id) => lastChatTask(pulseDb(), id),
     slackSource: (channel, threadTs) => pulseDb().slackSourceMessage(channel, threadTs),
     clickUpTask: clickUpTaskRef,
@@ -183,9 +175,8 @@ export function registerOutgoingApproval(
               gate.dropStandingRule(draft.id)
             }
             // Custom build (outgoing-venue): the text the owner moved here was approved already.
-            const fulfils = moved.take(draft)
-            if (fulfils) {
-              decide(draft.id, 'approved', undefined, { footer: fulfils.footer })
+            if (moved.take(draft)) {
+              decide(draft.id, 'approved', undefined, {})
             }
           }
           // Why: only a call named just now is known to have no task; one the slow sweep named
@@ -227,8 +218,7 @@ export function registerOutgoingApproval(
     decisions: (limit) => pulseDb().listDecisions({ kind: 'approval', limit }),
     waitings: () => pulseDb().listWaitings(),
     workPlan: works.planOf,
-    workLeadName: works.leadName,
-    // Custom build (slack-owner-post): an approved Slack send goes out as the owner, footer small and grey.
+    // Custom build (slack-owner-post): an approved Slack send goes out as the owner.
     ownerPost: (decided, release) => postApprovedAsOwner(decided, release, { record: recordSent }),
     saveRule: (rule) => pulseDb().outgoingRules.add(rule)
   }
@@ -301,7 +291,7 @@ export function registerOutgoingApproval(
   }, BACKFILL_DELAY_MS)
   backfill.unref?.()
 
-  // Custom build (outgoing-footer, outgoing-venue): what the card offers beside Approve.
+  // Custom build (outgoing-venue): what the card offers beside Approve.
   ipcMain.handle(
     'outgoingApproval:options',
     async (_event, id: unknown): Promise<OutgoingApprovalOptions> => {

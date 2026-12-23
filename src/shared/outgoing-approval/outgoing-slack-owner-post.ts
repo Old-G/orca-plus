@@ -1,7 +1,6 @@
 // Custom build (slack-owner-post, owner 30.11): an approved Slack message Orca+ posts itself with the
-// owner's token — the text as a markdown block and the footer as a context block under it, small and
-// grey — instead of the agent's Slack tool, which adds the footer in italics and Slack's «Sent using
-// @Claude». Only the plain send qualifies; anything else keeps the agent's call.
+// owner's token — the text as a markdown block and nothing else (owner 24.12) — instead of the agent's
+// Slack tool, which adds Slack's «Sent using @Claude». Only the plain send qualifies; anything else keeps the agent's call.
 import type { OutgoingDraftCall } from './outgoing-action'
 import { parseMcpToolName } from './outgoing-mcp-rules'
 import { outgoingWaitingFollowUp } from './outgoing-waiting-prompt'
@@ -13,7 +12,6 @@ export const SLACK_MARKDOWN_BLOCK_MAX = 12_000
 const SEND_INPUT_KEYS = new Set(['channel_id', 'message', 'thread_ts', 'reply_broadcast'])
 const CHANNEL = /^[CDGUW][A-Z0-9]{6,}$/
 const SLACK_TS = /^\d{9,}\.\d+$/
-const MD_LINK = /\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g
 
 export type SlackBlock = Record<string, unknown>
 
@@ -21,7 +19,7 @@ export type SlackOwnerPostPlan = {
   /** A channel id, or a user id for a DM. */
   channel: string
   threadTs: string | null
-  /** The notification and fallback text: the message without the footer. */
+  /** The notification and fallback text: the message itself. */
   text: string
   blocks: SlackBlock[]
   replyBroadcast: boolean
@@ -46,27 +44,10 @@ export function isSlackOwnerPostable(call: OutgoingDraftCall | null | undefined)
   )
 }
 
-function escapeMrkdwn(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-}
-
-/** The footer in Slack's mrkdwn: `[DEV-1](url)` becomes a Slack link, the rest is escaped. */
-export function slackFooterMrkdwn(footer: string): string {
-  let out = ''
-  let last = 0
-  for (const match of footer.matchAll(MD_LINK)) {
-    out += escapeMrkdwn(footer.slice(last, match.index))
-    out += `<${match[2]}|${escapeMrkdwn(match[1]).replace(/\|/g, '/')}>`
-    last = match.index + match[0].length
-  }
-  return out + escapeMrkdwn(footer.slice(last))
-}
-
 /** What Orca+ posts for an approved send; null when the agent's own call should send it. */
 export function slackOwnerPostPlan(
   call: OutgoingDraftCall | null | undefined,
   body: string,
-  footer: string | null,
   threadTs: string | null = null
 ): SlackOwnerPostPlan | null {
   if (!call || !isSlackOwnerPostable(call)) {
@@ -81,19 +62,11 @@ export function slackOwnerPostPlan(
   if (thread !== null && !SLACK_TS.test(thread)) {
     return null
   }
-  // Why: a text that already carries this footer (moved here with it) gets no second one.
-  const ref = footer ? /ref [0-9a-z]{6}\b/.exec(footer)?.[0] : null
-  const withFooter = footer && !(ref && text.includes(ref)) ? footer : null
   return {
     channel: String(call.toolInput.channel_id),
     threadTs: thread,
     text,
-    blocks: [
-      { type: 'markdown', text },
-      ...(withFooter
-        ? [{ type: 'context', elements: [{ type: 'mrkdwn', text: slackFooterMrkdwn(withFooter) }] }]
-        : [])
-    ],
+    blocks: [{ type: 'markdown', text }],
     replyBroadcast: call.toolInput.reply_broadcast === true
   }
 }

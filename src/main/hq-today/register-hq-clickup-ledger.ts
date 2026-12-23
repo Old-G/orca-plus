@@ -6,7 +6,7 @@ import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { clickUpTaskReader } from '../clickup/clickup-tasks'
 import { listHqProjectPages } from '../hq-project-pages/hq-project-pages'
-import { hqOwnClickUpAccounts } from './hq-own-message-deps'
+import { hqOwnClickUpAccounts, hqOwnClickUpCommentOf } from './hq-own-message-deps'
 import { hqClickUpListProjects } from './hq-clickup-list-projects'
 import { hqClickUpWatchedSince, hqClickUpWatchedTasks } from './hq-clickup-mail-watch'
 import { startHqClickUpLedgerReader } from './hq-clickup-ledger-watch'
@@ -47,6 +47,7 @@ export function registerHqClickUpLedger(store: Store, runtime: OrcaRuntimeServic
         watchedTasks: () => hqClickUpWatchedTasks(Date.now()),
         watchedSince: hqClickUpWatchedSince,
         projectForList: (listId) => forList(listId),
+        ours: hqOwnClickUpCommentOf(runtime),
         ownAccounts: () => hqOwnClickUpAccounts(store.getSettings().hqPath),
         projectOfLinks: async (links) => {
           const hq = store.getSettings().hqPath

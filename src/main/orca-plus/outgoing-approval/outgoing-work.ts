@@ -2,8 +2,8 @@
 // Approve card as «Work: X». A work is a task's chain of chats (handoffs, Lead→Lead), named by its first
 // chat. The sender's own work comes first; a one-off chat with no role and no parent has none, so the
 // router suggests one — the work this thread is bound to, else the open chat the text names a task, MR
-// or branch of. The owner's Approve confirms it, a pick on the card rebinds it, and the message's footer
-// carries its id (`w 1a2b3c4d`), so an answer finds the work's chat now, or its Lead once it closed.
+// or branch of. The owner's Approve confirms it, a pick on the card rebinds it, and the message's
+// binding keeps its id, so an answer finds the work's chat now, or its Lead once it closed.
 import { hqRouterRefMatches, type HqRouterChat } from '../../../shared/hq-router'
 import { readInputString } from '../../../shared/outgoing-approval/outgoing-action'
 import type { PulseDraft } from '../../../shared/pulse-types'
@@ -95,7 +95,6 @@ export type OutgoingWorkRouter = {
   }) => { task: string } | null
   ownerTask: (sessionId: string) => string
   liveChat: (work: string) => string
-  leadOf: (sessionId: string) => string | null
 }
 
 /** The card's works, worked out once per held call so Approve binds to what the owner saw. */
@@ -105,7 +104,6 @@ export function createOutgoingWorkPlans(deps: {
   title: (sessionId: string) => string | null
 }): {
   planOf: (draft: PulseDraft) => OutgoingWorkPlan | null
-  leadName: (work: string) => string | null
   /** Forgets the cards no longer held. */
   keep: (live: ReadonlySet<string>) => void
 } {
@@ -131,12 +129,6 @@ export function createOutgoingWorkPlans(deps: {
         plans.set(draft.id, plan)
       }
       return plans.get(draft.id) ?? null
-    },
-    leadName: (work) => {
-      const router = deps.router()
-      const chat = router.liveChat(work)
-      const lead = router.leadOf(chat)
-      return lead && lead !== chat ? deps.title(lead) : null
     },
     keep: (live) => {
       for (const id of plans.keys()) {

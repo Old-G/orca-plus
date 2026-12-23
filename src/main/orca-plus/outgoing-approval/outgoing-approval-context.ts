@@ -18,10 +18,6 @@ export type OutgoingContextSources = {
   slackName: (id: string) => Promise<string | null>
   scout: () => Promise<HqSlackScoutIndex | null>
   chatName: (agentSessionId: string) => string | null
-  /** Custom build (hq-router crumbs): the name of the sending chat's Lead, for the footer. */
-  leadName?: (agentSessionId: string) => string | null
-  /** Custom build (hq-router graph): the task the chat writes for (a one-off chat: its parent's). */
-  taskId?: (agentSessionId: string) => string | null
   /** Custom build (outgoing-footer): the task this chat's last message was about. */
   lastTask: (agentSessionId: string) => OutgoingTaskRef | null
   /** Custom build (hq-approve-source): the ledger's whole line a Slack reply answers; null when it has none. */
@@ -87,9 +83,6 @@ export async function describeOutgoingDraft(
 ): Promise<OutgoingApprovalContext> {
   const call = draft.call
   const chatName = call?.agentSessionId ? sources.chatName(call.agentSessionId) : null
-  const leadName = call?.agentSessionId ? (sources.leadName?.(call.agentSessionId) ?? null) : null
-  const taskId = call?.agentSessionId ? (sources.taskId?.(call.agentSessionId) ?? null) : null
-  const crumb = { ...(leadName ? { leadName } : {}), ...(taskId ? { taskId } : {}) }
   const chat = call && clickUpChatInput(call.service, call.operation, call.toolInput)
   if (chat && draft.target) {
     // Return partial metadata before the gate's 3s timeout. A slow task or directory
@@ -110,7 +103,6 @@ export async function describeOutgoingDraft(
       return {
         chatName,
         task,
-        ...crumb,
         targetName: name ?? (channel ? `channel ${channel}` : null)
       }
     } finally {
@@ -119,7 +111,7 @@ export async function describeOutgoingDraft(
   }
   const task = await outgoingTask(draft, chatName, sources)
   if (!call || !/slack/i.test(call.service) || !draft.target) {
-    return { chatName, task, ...crumb }
+    return { chatName, task }
   }
   const scout = await sources.scout().catch(() => null)
   const threadTs = readInputString(call.toolInput, 'thread_ts')
@@ -138,7 +130,6 @@ export async function describeOutgoingDraft(
   return {
     chatName,
     task,
-    ...crumb,
     targetName,
     replyingTo,
     ...(threadAuthor ? { threadAuthor } : {}),

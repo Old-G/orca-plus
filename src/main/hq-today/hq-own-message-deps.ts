@@ -9,6 +9,7 @@ import {
   parseHqSlackScoutTuning
 } from '../../shared/hq-slack-scout'
 import { getClickUpStatus } from '../clickup/clickup-client'
+import type { ClickUpComment, ClickUpTask } from '../../shared/clickup-types'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { getSlackReaderStatus } from '../slack/slack-reader'
@@ -25,6 +26,23 @@ export async function hqOwnClickUpAccounts(
   hqPath: string | null | undefined
 ): Promise<ReadonlySet<string>> {
   return new Set(parseHqSlackScoutTuning(await configText(hqPath)).clickUpIgnoreAuthors)
+}
+
+/** Whether one of our chats wrote this comment under the owner's name. */
+export type HqOwnClickUpComment = (
+  task: Pick<ClickUpTask, 'id' | 'identifier'>,
+  comment: ClickUpComment
+) => boolean
+
+export function hqOwnClickUpCommentOf(runtime: OrcaRuntimeService): HqOwnClickUpComment {
+  return (task, comment) =>
+    runtime.pulseRouter().ourSend({
+      channel: 'clickup',
+      ts: `comment:${comment.id}`,
+      at: comment.createdAt ?? 0,
+      text: comment.body,
+      targets: [task.id, task.identifier]
+    })
 }
 
 export function hqOwnMessageFor(store: Store, runtime: OrcaRuntimeService): HqOwnMessage {

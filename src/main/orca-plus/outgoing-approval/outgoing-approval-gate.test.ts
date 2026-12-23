@@ -270,18 +270,6 @@ describe('OutgoingApprovalGate', () => {
     })
   })
 
-  it('ends an approved message with its footer, without calling it an edit', async () => {
-    const { gate } = setup()
-    const id = pendingId(gate.submit(slackHook()))
-    gate.decide(id, 'approved', undefined, undefined, { footer: '↳ hub · ref abc123' })
-    const answer = output(await gate.wait(id))
-    expect(answer.updatedInput).toEqual({
-      channel_id: 'D1',
-      message: 'Привет, Анна\n\n_↳ hub · ref abc123_'
-    })
-    expect(answer.permissionDecisionReason).toBe('The user approved this action in the Orca+ bell.')
-  })
-
   it('puts an approved message into the thread the owner picked', async () => {
     const { gate } = setup()
     const id = pendingId(gate.submit(slackHook()))
@@ -405,11 +393,11 @@ describe('router feedback: own calls of Orca+', () => {
     expect(holdOwnCall({ db: () => db }, { ...thanks, toolName: 'Read' })).toBeNull()
   })
 
-  it('hands the footer of the owner’s answer to the main process once', () => {
+  it('hands the thread of the owner’s answer to the main process once', () => {
     const { db, gate } = setup()
     const held = holdOwnCall({ db: () => db }, thanks)!
-    gate.decide(held.id, 'approved', undefined, undefined, { footer: '— via Orca+' })
-    expect(gate.takeOwnRelease(held.id)).toEqual({ footer: '— via Orca+' })
+    gate.decide(held.id, 'approved', undefined, undefined, { threadTs: '1792156555.418929' })
+    expect(gate.takeOwnRelease(held.id)).toEqual({ threadTs: '1792156555.418929' })
     expect(gate.takeOwnRelease(held.id)).toEqual({})
   })
 })
@@ -426,7 +414,7 @@ describe('OutgoingApprovalGate · owner post across a restart', () => {
   function approveWithPost(post: () => Promise<string | null>) {
     const { db, gate } = setup()
     const id = pendingId(gate.submit(slackHook()))
-    gate.decide(id, 'approved', undefined, undefined, { footer: null, post })
+    gate.decide(id, 'approved', undefined, undefined, { post })
     return { db, gate, id }
   }
 
