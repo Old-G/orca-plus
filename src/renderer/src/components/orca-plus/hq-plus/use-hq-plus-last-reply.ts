@@ -2,6 +2,7 @@
 // from the chat's own transcript (what its pane shows), not the journal's summary.
 import { useEffect, useState } from 'react'
 import type { AgentSessionHistoryResult } from '../../../../../shared/agent-session/agent-session-wire'
+import { isRootAgentJournalItem } from '../../../../../shared/agent-session/journal/agent-session-journal-producer'
 import { callStructuredAgentSession } from '@/runtime/native-chat/requests/structured-agent-session-call'
 import { readStructuredAgentSessionItem } from '@/runtime/native-chat/journal/structured-agent-session-journal-reads'
 import {
@@ -12,11 +13,14 @@ import type { LeadSummary } from '../../../../../shared/agent-session/requests/l
 
 const TAIL_ITEMS = 40
 
-/** The text of the newest assistant message among transcript items; null when there is none. */
+/** The text of the chat's own newest message among transcript items, never a subagent's; null when there
+ *  is none. */
 export function hqPlusLastAssistantText(items: readonly unknown[]): string | null {
   for (let index = items.length - 1; index >= 0; index -= 1) {
-    const body: unknown = Reflect.get(Object(items[index]), 'body')
+    const item = Object(items[index])
+    const body: unknown = Reflect.get(item, 'body')
     if (
+      !isRootAgentJournalItem(item) ||
       !body ||
       typeof body !== 'object' ||
       Reflect.get(body, 'kind') !== 'message' ||
