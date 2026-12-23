@@ -150,7 +150,7 @@ export function HeadquartersScreen({
           (card.lead === byKey.tab.entityId || card.members.includes(byKey.tab.entityId))
       )
     : snapshot
-      ? selectedCard(cards, selection, room)
+      ? selectedCard(cards, selection, room, (lead) => !!hqPlusChatOfSession(chats, lead))
       : undefined
   const changedLead = !direct && !!selected && selected.lead !== selection?.lead
   const chat = direct

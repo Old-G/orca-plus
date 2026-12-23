@@ -2,6 +2,7 @@ import { createElement, type ReactNode } from 'react'
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer'
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { HeadquartersCard } from '../../../src/shared/hq-headquarters'
+import type { HqChatWireItem } from '../../../src/shared/hq-chat-wire'
 import type { HqFeedResult } from '../../../src/shared/hq-plus-screen'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
 
@@ -14,7 +15,9 @@ vi.mock('react-native', () => ({
   View: 'View'
 }))
 vi.mock('./hq-overview-phone-theme', () => ({ useOverviewPalette: () => ({}) }))
-vi.mock('./hq-plus-phone-feed', () => ({ hqPlusPhoneChatSession: () => null }))
+vi.mock('./hq-plus-phone-feed', () => ({
+  hqPlusPhoneChatSession: (chat: { key: string }) => chat.key
+}))
 vi.mock('./MobileBoardInbox', () => ({ MobileBoardInbox: () => null, useBoardInbox: () => [] }))
 vi.mock('./MobileBoardReview', () => ({ BoardOutbox: () => null, MobileWorkReview: () => null }))
 vi.mock('./MobileBoard', () => ({ MobileBoard: () => null }))
@@ -68,12 +71,16 @@ const sendRequest = vi.fn(async (_method: string, _params?: unknown) => ({
 }))
 const client = { sendRequest } as unknown as RpcClient
 const onRefresh = vi.fn()
-const screen = (cards: HeadquartersCard[], link: string | null = null) =>
+const screen = (
+  cards: HeadquartersCard[],
+  link: string | null = null,
+  chats: HqChatWireItem[] = []
+) =>
   createElement(MobileHeadquarters, {
     client,
     feed: feed(cards),
     room: null,
-    chats: [],
+    chats,
     search: null,
     now: ended.at,
     initialWorkId: link,
@@ -128,4 +135,16 @@ it('a link to an ended chat clears its line once, when the card is read', async 
   await act(async () => tree.update(screen([{ ...ended }], 'chat:a')))
   expect(sendRequest).toHaveBeenCalledTimes(1)
   expect(words(tree.root)).toContain(ANSWER)
+})
+
+it('the answer of a stopped chat stays while it is read, until the chat works on', async () => {
+  const inTab = (group: string) =>
+    [{ key: 'a', group, title: 'Ticket check', projectName: 'store', sortAt: 1 }] as never[]
+  const stopped = { ...ended, closed: false, stopped: { ...ended.stopped!, closed: false } }
+  const tree = await render([stopped])
+  await tap(tree)
+  await act(async () => tree.update(screen([], null, inTab('done'))))
+  expect(words(tree.root)).toContain(ANSWER)
+  await act(async () => tree.update(screen([], null, inTab('working'))))
+  expect(words(tree.root)).not.toContain('Last line.')
 })
