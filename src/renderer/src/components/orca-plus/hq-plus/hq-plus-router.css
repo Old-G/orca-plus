@@ -59,6 +59,31 @@
   color: var(--hqp-mute);
   font-size: 12px;
 }
+.hqr-mode {
+  display: inline-flex;
+  gap: 2px;
+  margin-left: auto;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--hqp-soft-2);
+}
+.hqr-mode button {
+  padding: 3px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--hqp-mute);
+  font-size: 12px;
+  cursor: pointer;
+}
+.hqr-mode button[aria-pressed='true'] {
+  background: var(--hqp-ice);
+  color: var(--hqp-ice-ink);
+  font-weight: 600;
+}
+.hqr-mode button:disabled {
+  cursor: default;
+}
 .hqr-list {
   display: flex;
   flex: 1;
