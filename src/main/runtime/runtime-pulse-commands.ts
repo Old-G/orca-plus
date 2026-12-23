@@ -586,6 +586,11 @@ export class RuntimePulseCommands {
     return this.db().getJournalEntry(id)
   }
 
+  /** Custom build (codex-fix-skip): see releaseJournalAddress. */
+  pulseReleaseJournalAddress(ids: readonly string[], address: string): number {
+    return this.db().releaseJournalAddress(ids, address)
+  }
+
   pulseNoteSessions(inputs: readonly HqSessionInput[]): number {
     return this.db().noteSessions(inputs)
   }

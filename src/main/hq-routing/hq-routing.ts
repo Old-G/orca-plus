@@ -72,6 +72,8 @@ export type HqRoutingDeps = {
   pulse: Pick<HqJournalPulse, 'list' | 'record' | 'noteSessions'> & {
     /** One journal row by id; the start retry reads its findings this way, not from the latest rows. */
     getEntry?: (id: string) => HqJournalEntry | null
+    /** Custom build (codex-fix-skip, owner 23.12): open findings a never-started chat gives back. */
+    releaseFindings: (ids: readonly string[], address: string) => void
     /** Custom build (hq-chat-roles): a chat that could not be prepared gives its thread back. */
     releaseAddress: (sessionId: string, address: string, at: number) => boolean
   }
@@ -272,32 +274,26 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
           }
           // Why (codex-fix-skip, owner 23.12): an MR opened since the launch is Fixer's; the retry asks again.
           const placed = await split(findings)
-          const why = findings.flatMap((finding) => placed.unclear.get(finding.id) ?? [])[0]
-          // Why (Codex 23.12): all of them stay this chat's, so one sent without another would leave that one with nobody.
-          if (why) {
-            return { skip: `cannot tell if the code is in an open MR: ${why}` }
-          }
           const outside = new Set(placed.outside.keys())
           const own = findings.filter((finding) => !hqLeftToFixer(autonomy, finding, outside))
+          // Why (Codex 23.12): the rest go back to routing — an unsent one left on this chat would look handled for good.
+          const release = findings.filter((row) => !own.includes(row)).map((row) => row.id)
           if (own.length === 0) {
-            return { skip: 'the code is in an open MR now, Fixer has it' }
+            return { skip: 'its findings are in an open MR or cannot be placed', release }
           }
-          const prompt = hqCodexFixPrompt({
-            projectName: workspace.name,
-            project,
-            address: launch.address ?? '',
-            level: hqCodexFixLevelFor(autonomy, project),
-            findings: own,
-            commits: (await commitsFor(hqPath, own, placed)).commits
-          })
-          const inMr = findings.filter((finding) => !own.includes(finding))
           return {
-            prompt:
-              inMr.length === 0
-                ? prompt
-                : `${prompt}\n\nКод этих находок теперь в открытом MR, его чинит Fixer — не правь его. В конце проверь: MR влит, а ошибка осталась — почини и её, исправлена — закрой находку:\n${inMr.map((finding) => `- ${finding.id} · ${finding.title}`).join('\n')}`
+            prompt: hqCodexFixPrompt({
+              projectName: workspace.name,
+              project,
+              address: launch.address ?? '',
+              level: hqCodexFixLevelFor(autonomy, project),
+              findings: own,
+              commits: (await commitsFor(hqPath, own, placed)).commits
+            }),
+            release
           }
         },
+        release: (ids, address) => deps.pulse.releaseFindings(ids, address),
         scope,
         fixerStart,
         redeliver: deps.redeliver ?? deps.deliver,

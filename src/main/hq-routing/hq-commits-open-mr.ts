@@ -13,12 +13,18 @@ import {
 
 const GIT_TIMEOUT_MS = 40_000
 const REMOTE_TRIES = 3
+// Why: only a quick failure is worth another try; the router waits a minute per repo at most.
+const RETRY_WITHIN_MS = 15_000
 const REBASED_SCAN = 2000
 
 /** Why: a dropped connection fails at once and the next try passes; without it a blip leaves findings unplaced. */
 async function retried<T>(read: () => Promise<T | null>): Promise<T | null> {
-  let answer: T | null = null
-  for (let tries = 0; tries < REMOTE_TRIES && answer === null; tries++) {
+  const started = Date.now()
+  let answer = await read()
+  for (let tries = 1; tries < REMOTE_TRIES && answer === null; tries++) {
+    if (Date.now() - started > RETRY_WITHIN_MS) {
+      break
+    }
     answer = await read()
   }
   return answer
@@ -194,13 +200,14 @@ export function createHqRepoCommits(
     const main = await defaultBranch(repoPath)
     return main ? { main, why: null } : { main: '', why: 'origin has no default branch here' }
   })
-  /** In an open MR through a branch holding any of these commits; null when some branch cannot be told. */
-  const inOpenMr = async (shas: readonly string[], main: string): Promise<boolean | null> => {
+  /** In an open MR through a branch holding this commit; null when some branch cannot be told. */
+  const inOpenMr = async (sha: string, main: string): Promise<boolean | null> => {
     const branches = await lines(repoPath, [
       'branch',
       '-r',
       '--format=%(refname:short)',
-      ...shas.flatMap((sha) => ['--contains', sha])
+      '--contains',
+      sha
     ])
     let unknown = branches === null
     for (const branch of branches ?? []) {
@@ -215,29 +222,46 @@ export function createHqRepoCommits(
     }
     return unknown ? null : false
   }
+  /** What a commit changes, without the line numbers and blob names a rebase moves. */
+  const patchOf = async (sha: string): Promise<string | null> => {
+    const args = ['show', '-U0', '--no-color', '--no-ext-diff', '--format=', sha]
+    const patch = await lines(repoPath, args)
+    return patch && patch.filter((line) => !/^(?:index |@@ )/.test(line)).join('\n')
+  }
   // Why: a branch rebased after the review holds the same commit under a new sha; a rebase keeps author, author date and subject.
-  const rebasedCopies = async (sha: string, main: string): Promise<string[] | null> => {
+  const rebasedInMr = async (sha: string, main: string): Promise<boolean | null> => {
     const [own = ''] = (await lines(repoPath, ['log', '-1', '--format=%at %ae %s', sha])) ?? []
-    const [written = '', email = ''] = own.split(' ')
-    if (!written || !email) {
+    const email = own.split(' ')[1]
+    const pushed = email
+      ? await lines(repoPath, [
+          'log',
+          '--remotes=origin',
+          '--not',
+          main,
+          '--fixed-strings',
+          `--author=${email}`,
+          `--max-count=${REBASED_SCAN}`,
+          '--format=%H %at %ae %s'
+        ])
+      : null
+    if (!pushed) {
       return null
     }
-    const pushed = await lines(repoPath, [
-      'log',
-      '--remotes=origin',
-      '--not',
-      main,
-      '--fixed-strings',
-      `--author=${email}`,
-      `--since=${written}`,
-      `--max-count=${REBASED_SCAN}`,
-      '--format=%H %at %ae %s'
-    ])
-    const copies = (pushed ?? [])
+    const alike = pushed
       .filter((line) => line.slice(line.indexOf(' ') + 1) === own)
       .map((line) => line.slice(0, line.indexOf(' ')))
       .filter((copy) => copy !== sha)
-    return pushed && (copies.length > 0 || pushed.length < REBASED_SCAN) ? copies : null
+    let unknown = pushed.length >= REBASED_SCAN
+    const patch = alike.length > 0 ? await patchOf(sha) : null
+    for (const copy of alike) {
+      const open = await inOpenMr(copy, main)
+      if (open === true && patch !== null && patch === (await patchOf(copy))) {
+        return true
+      }
+      // Why: a look-alike with another patch is a rebase with a conflict or another commit; nobody may guess.
+      unknown ||= open !== false
+    }
+    return unknown ? null : false
   }
   const place = once(async (sha): Promise<HqCommitPlace | null> => {
     const { main, why } = await start('')
@@ -251,12 +275,11 @@ export function createHqRepoCommits(
     if (onMain.length > 0) {
       return 'landed'
     }
-    const itself = await inOpenMr([sha], main)
+    const itself = await inOpenMr(sha, main)
     if (itself === true) {
       return 'mr'
     }
-    const copies = await rebasedCopies(sha, main)
-    const copied = copies && copies.length > 0 ? await inOpenMr(copies, main) : copies && false
+    const copied = await rebasedInMr(sha, main)
     return copied === true ? 'mr' : itself === null || copied === null ? null : 'free'
   })
   return {
