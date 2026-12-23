@@ -303,6 +303,7 @@ review_before_build() {
     fi
     step "--review-later: could not check what is open (exit $rc), so the usual review runs"
     rc=0
+    [ "$dry" = 0 ] || return 0
   fi
   step "Codex review of the unreviewed commits (up to 15 minutes)"
   out=$(env $(env | sed -nE 's/^((ORCA|CLAUDE)[A-Z0-9_]*)=.*/-u \1/p') python3 -I "$reviewer" "${args[@]}" 2>&1) || rc=$?
