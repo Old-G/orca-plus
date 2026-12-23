@@ -138,7 +138,6 @@ export function MobileHqPlusScreen() {
     (chat: HqChatWireItem) => {
       const href = hostId ? hqChatSessionHref(hostId, chat) : null
       if (href) {
-        setDrawer(false)
         router.push(href)
       } else {
         setNotice('This chat has no pane on the Mac yet; open it there first.')

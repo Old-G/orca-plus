@@ -11,7 +11,7 @@ import {
 } from '../../../src/shared/hq-chat-wire'
 import { radii, spacing, typography } from '../theme/mobile-theme'
 import { runRpcOperation } from '../transport/rpc/rpc-operation'
-import { hqChatQuery } from '../navigation/host-stack-navigation'
+import { hqChatQuery } from '../navigation/hq-chat-route'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
 import { hqChatListRead } from './hq-messenger-operations'
 import { hqAgo, hqStylesSheet } from './mobile-hq-parts'
