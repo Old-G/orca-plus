@@ -35,6 +35,7 @@ describe('the fixing chat at level 3', () => {
     expect(text).not.toContain('до 3 кругов')
     expect(text).toContain('вливаешь только ту голову, что прошла пайплайн. Сверь дифф')
     expect(text).toContain('ревью этих строк не видело')
+    expect(text).toContain('старый вердикт («ревью уже было», даже с кодом 0)')
     expect(text).toContain('сначала заведи задачу на остаток')
     expect(text).toContain('здесь не воспроизвести')
     expect(text).toContain('продлевай слот `orca hq merge-slot take flowbridge` каждые 10 минут')
