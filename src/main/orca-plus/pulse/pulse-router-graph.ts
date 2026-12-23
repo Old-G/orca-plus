@@ -5,7 +5,7 @@
 // choice on a router card binds the thread; the router reads these bindings first. `router_log` keeps
 // what the router offered and what the owner chose — the week's evidence for sending by itself.
 import type { PulseCore } from './pulse-core'
-import { leadBefore, liveChatOf } from './pulse-router-succession'
+import { isClosed, leadBefore, liveChatOf } from './pulse-router-succession'
 
 export { liveChatOf }
 import { approvalOfCall, type HqAgentSend } from './pulse-sent'
@@ -236,9 +236,22 @@ function toBinding(
   }
 }
 
+/** Our messages in the thread after `after` and up to `at`, newest first. */
+const approvesIn = (core: PulseCore, input: Parameters<typeof routerBindingFor>[1], after = -1) =>
+  core.db
+    .prepare(
+      "SELECT task, source FROM router_bindings WHERE channel = ? AND thread_ts = ? AND source = 'approve' " +
+        'AND at > ? AND at <= ? ORDER BY at DESC'
+    )
+    .all(input.channel, input.threadTs, after, input.at)
+
+const isOpen = (core: PulseCore, id: string): boolean =>
+  !!core.db.prepare('SELECT 1 FROM sessions WHERE session_id = ?').get(id) && !isClosed(core, id)
+
 /**
- * The binding a message falls under: the owner's choice for its thread first, then the message of ours
- * it links, then our latest message in the thread before it (the root counts: its ts is the thread's).
+ * The binding a message falls under: the owner's choice for its thread first (once its chat is closed, a
+ * later message of ours from an open chat), then the message of ours it links,
+ * then our latest message in the thread before it (the root counts: its ts is the thread's).
  */
 export function routerBindingFor(
   core: PulseCore,
@@ -252,12 +265,17 @@ export function routerBindingFor(
   if (input.threadTs) {
     const chosen = core.db
       .prepare(
-        "SELECT chat, source FROM router_bindings WHERE channel = ? AND ts = ? AND source = 'choice'"
+        "SELECT chat, source, at FROM router_bindings WHERE channel = ? AND ts = ? AND source = 'choice'"
       )
       .get(input.channel, `choice:${input.threadTs}`)
     if (chosen) {
       // Why its work is read now (22.12): one stored under a Lead that launched it for other work is not its own.
-      return toBinding(core, { ...chosen, task: taskOfChat(core, String(chosen.chat)) })
+      const choice = toBinding(core, { ...chosen, task: taskOfChat(core, String(chosen.chat)) })
+      const later =
+        choice && isClosed(core, choice.chat) ? approvesIn(core, input, Number(chosen.at)) : []
+      return (
+        later.map((row) => toBinding(core, row)).find((b) => b && isOpen(core, b.chat)) ?? choice
+      )
     }
   }
   if (input.linked) {
@@ -271,15 +289,7 @@ export function routerBindingFor(
   if (!input.threadTs) {
     return null
   }
-  return toBinding(
-    core,
-    core.db
-      .prepare(
-        "SELECT task, source FROM router_bindings WHERE channel = ? AND thread_ts = ? AND source = 'approve' " +
-          'AND at <= ? ORDER BY at DESC LIMIT 1'
-      )
-      .get(input.channel, input.threadTs, input.at)
-  )
+  return toBinding(core, approvesIn(core, input)[0])
 }
 
 export type RouterLogEntry = {

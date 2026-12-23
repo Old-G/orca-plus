@@ -81,6 +81,7 @@ export function hqRouterUncertain(card: HqIntake, gone?: (chat: string) => boole
 
 export function hqTriageRequest(draft: HqIntakeDraft, uncertain = false): boolean {
   if (
+    (draft.noStart && draft.via) ||
     draft.newMark ||
     draft.pasted ||
     draft.aiVia ||
