@@ -174,7 +174,7 @@ it('the phone board finds a folded project by its own name', () => {
   const { facts } = hqPlusBoardSample(NOW)
   const { model, projects, readers } = hqPlusBoardOf({
     ...facts,
-    links: { ...facts.links, projectParts: { lab: 'store' } },
+    links: { links: [], ...facts.links, projectParts: { lab: 'store' } },
     slugOfRepo: new Map([...facts.slugOfRepo, ['lab', 'lab']]),
     repos: facts.repos.map((repo) =>
       repo.id === 'lab' ? { ...repo, displayName: 'Test bench' } : repo
