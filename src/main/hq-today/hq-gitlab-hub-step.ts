@@ -4,10 +4,10 @@ import { isIncomingReview } from '../../shared/hq-incoming-review'
 import { readHqIntake } from '../../shared/hq-slack-intake'
 import type { PulseInboxItem } from '../../shared/pulse-types'
 
-const SIGNATURE = '<sub>Журнал MCP к hub: запись о шаге, не обсуждение.</sub>'
-/** Why the head too: a person's words above a pasted entry end with its signature as well. */
-const HEAD =
-  /^(?:<!-- hub-mcp[^>]*-->\s*)?\*\*(?:Новая версия `|Согласовано и влито\.|Согласовано, вливаю\.|Отозвано: )/u
+/** Why the whole entry: a person can write above, below or inside one; any line that is not the hub's
+ *  own form makes it a person's. */
+const ENTRY =
+  /^(?:<!-- hub-mcp[^>\n]*-->\s*)?\*\*(?:Новая версия `|Согласовано и влито\.|Согласовано, вливаю\.|Отозвано: )[^\n]*\*\* — [^\n]*@[\w.-]+[^\n]*(?:\n\nРешение: [^\n]*(?:\n> [^\n]*)*)?\n\n<sub>Журнал MCP к hub: запись о шаге, не обсуждение\.<\/sub>$/u
 
 export function hqGitLabNames(body: string, username: string): boolean {
   const name = username.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -17,9 +17,7 @@ export function hqGitLabNames(body: string, username: string): boolean {
 /** A journal entry with nothing for the owner; one that names him is his to read. */
 export function isHqGitLabHubStep(body: string, owner: string): boolean {
   const text = body.trim()
-  return (
-    HEAD.test(text) && text.split('\n').at(-1)?.trim() === SIGNATURE && !hqGitLabNames(text, owner)
-  )
+  return ENTRY.test(text) && !hqGitLabNames(text, owner)
 }
 
 /** Open «Where to?» cards raised for journal entries before this rule. */
