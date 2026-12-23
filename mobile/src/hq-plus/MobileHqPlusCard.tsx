@@ -56,7 +56,12 @@ export function MobileHqPlusCard({
   const [expanded, setExpanded] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [text, setText] = useState('')
+  const hold = ctx.settling?.of(card)
+  const [text, setTyped] = useState(hold?.draft.reply ?? '')
+  const setText = (value: string): void => {
+    setTyped(value)
+    hold?.keep({ reply: value })
+  }
   const chat = ctx.chatOf(card.sessionId)
   const report = card.type === 'report' ? hqpReportPath(card) : null
   const source = hqpSourceLink(card)
@@ -64,15 +69,16 @@ export function MobileHqPlusCard({
   const client = ctx.client
 
   const run = (key: string, action: () => Promise<HqPlusPhoneResult>): void => {
-    if (busy) {
+    if (busy || (hold && !hold.begin())) {
       return
     }
     setBusy(key)
     setError(null)
     void action()
       .then((result) => {
+        hold?.end(result.ok ? null : result.message)
         if (result.ok) {
-          setText('')
+          setTyped('')
           setExpanded(false)
           ctx.onChanged()
         } else {
@@ -204,7 +210,9 @@ export function MobileHqPlusCard({
           />
         </View>
       ) : null}
-      {error ? <Text style={hqpStyles.error}>{error}</Text> : null}
+      {(error ?? (card.type === 'approve' ? null : hold?.reason)) ? (
+        <Text style={hqpStyles.error}>{error ?? hold?.reason}</Text>
+      ) : null}
       {sourceLink}
       {expanded ? (
         <Pressable accessibilityRole="button" onPress={() => setExpanded(false)}>

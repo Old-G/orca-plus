@@ -1,5 +1,6 @@
 import type { HqPlusCard } from '../../../src/shared/hq-plus-log'
 import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
+import type { HqpCardHold } from './hqp-card-settling'
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { Text, TextInput, View, StyleSheet } from 'react-native'
 import type { HeadquartersCard } from '../../../src/shared/hq-headquarters'
@@ -30,7 +31,7 @@ const labels: Record<ReviewCommand['action'], string> = {
   revise: 'Request changes'
 }
 
-function useDecision({ client, onChanged }: Props) {
+function useDecision({ client, onChanged }: Props, hold?: HqpCardHold) {
   const active = useRef(false)
   const generation = useRef(0)
   useLayoutEffect(
@@ -52,6 +53,11 @@ function useDecision({ client, onChanged }: Props) {
     if (!client || active.current || saved) {
       return
     }
+    // Why: the held card is gone from the screen by the time the Mac answers.
+    const held = request.kind === 'decide' ? hold : undefined
+    if (held && !held.begin()) {
+      return
+    }
     const ticket = generation.current
     const current = () => generation.current === ticket
     active.current = true
@@ -59,13 +65,19 @@ function useDecision({ client, onChanged }: Props) {
     setMessage('')
     try {
       const result = await runRpcOperation(client, boardReview, request)
+      if (held) {
+        held.end(result.kind === 'saved' ? null : result.kind === 'denied' ? denied : changed)
+        onChanged()
+      }
       if (!current()) {
         return
       }
       if (result.kind === 'saved') {
         setSaved(true)
         setMessage('Decision recorded.')
-        onChanged()
+        if (!held) {
+          onChanged()
+        }
       } else if (
         result.kind === 'preview' &&
         request.kind === 'preview' &&
@@ -76,6 +88,7 @@ function useDecision({ client, onChanged }: Props) {
         setMessage(result.kind === 'denied' ? denied : changed)
       }
     } catch {
+      held?.end(offline)
       if (!current()) {
         return
       }
@@ -91,11 +104,12 @@ function useDecision({ client, onChanged }: Props) {
       }
     }
   }
+  const said = message || (busy ? '' : hold?.reason)
   return {
     run,
     disabled: busy || !client || saved,
     saved,
-    status: message ? <Text style={saved ? hqpStyles.hint : hqpStyles.error}>{message}</Text> : null
+    status: said ? <Text style={saved ? hqpStyles.hint : hqpStyles.error}>{said}</Text> : null
   }
 }
 
@@ -151,13 +165,17 @@ const confirm: Record<Choice, string> = {
   revise: 'Return to agent'
 }
 
-export function MobileOutgoingReview({ draftId, ...props }: Props & { draftId: string }) {
+export function MobileOutgoingReview({
+  draftId,
+  hold,
+  ...props
+}: Props & { draftId: string; hold?: HqpCardHold }) {
   const [preview, setPreview] = useState<BoardPreview | null>(null)
   const [choice, setChoice] = useState<Choice | null>(null)
   const [edit, setEdit] = useState<string | null>(null)
   const [note, setNote] = useState('')
   const text = choice === 'edit' ? (edit ?? preview?.body ?? '') : note
-  const { run, disabled, saved, status } = useDecision(props)
+  const { run, disabled, saved, status } = useDecision(props, hold)
   const close = useCallback(() => {
     setPreview(null)
     setChoice(null)
@@ -165,6 +183,21 @@ export function MobileOutgoingReview({ draftId, ...props }: Props & { draftId: s
     setNote('')
   }, [])
   useLayoutEffect(close, [close, draftId, props.client])
+  function show(next: BoardPreview) {
+    setPreview(next)
+    // Why: an edit of a text the agent has changed since would send the old words.
+    setEdit(hold?.draft.body === next.body ? (hold.draft.edit ?? null) : null)
+    setNote(hold?.draft.note ?? '')
+  }
+  function type(value: string) {
+    if (choice === 'edit') {
+      setEdit(value)
+      hold?.keep({ body: preview?.body, edit: value })
+    } else {
+      setNote(value)
+      hold?.keep({ note: value })
+    }
+  }
   function decide() {
     if (!preview || !choice) {
       return
@@ -186,7 +219,7 @@ export function MobileOutgoingReview({ draftId, ...props }: Props & { draftId: s
           <HqpButton
             disabled={disabled}
             label="Review outgoing action"
-            onPress={() => void run({ kind: 'preview', draftId }, setPreview)}
+            onPress={() => void run({ kind: 'preview', draftId }, show)}
           />
         </HqpButtons>
       ) : null}
@@ -214,7 +247,7 @@ export function MobileOutgoingReview({ draftId, ...props }: Props & { draftId: s
               placeholder="What should the agent change?"
               placeholderTextColor={hqp.faint}
               value={text}
-              onChangeText={choice === 'edit' ? setEdit : setNote}
+              onChangeText={type}
               maxLength={choice === 'edit' ? MAX_OUTGOING_BODY_LENGTH : 1000}
             />
           ) : null}
@@ -250,7 +283,15 @@ export function MobileOutgoingReview({ draftId, ...props }: Props & { draftId: s
             </HqpButtons>
           )}
           <HqpButtons>
-            <HqpButton ghost label="Close review" disabled={disabled} onPress={close} />
+            <HqpButton
+              ghost
+              label="Close review"
+              disabled={disabled}
+              onPress={() => {
+                hold?.forget()
+                close()
+              }}
+            />
           </HqpButtons>
         </View>
       ) : null}
@@ -331,6 +372,7 @@ export function ReviewCard({ card, ctx }: { card: HqPlusCard; ctx: HqpFeedContex
       draftId={card.inbox.refId}
       client={ctx.client}
       onChanged={ctx.onChanged}
+      hold={ctx.settling?.of(card)}
     />
   ) : (
     <Text style={hqpStyles.hint}>Open this draft on the Mac.</Text>
