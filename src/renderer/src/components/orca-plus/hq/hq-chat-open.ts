@@ -48,11 +48,15 @@ export function openHqChat(key: string, { byAsk = false }: { byAsk?: boolean } =
 
 /** With HQ's messenger in front, a chat asked for elsewhere (a toast, a notification, a new session)
  *  opens in HQ instead of pulling the user into its project. */
-export function openChatInShownHq(worktreeId: string, tabId: string | null | undefined): boolean {
+export function openChatInShownHq(
+  worktreeId: string,
+  tabId: string | null | undefined,
+  options?: { byAsk?: boolean }
+): boolean {
   const { activeView, settings } = useAppStore.getState()
   if (activeView !== 'hq' || settings?.hqChatsView === false || !tabId) {
     return false
   }
-  openHqChat(hqChatKey(worktreeId, tabId))
+  openHqChat(hqChatKey(worktreeId, tabId), options)
   return true
 }

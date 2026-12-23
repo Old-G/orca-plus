@@ -20,6 +20,7 @@ import { getHqSessions } from '../hq-sessions/hq-sessions'
 import { createHqLeadReassign, provideHqLeadReassign } from './hq-lead-reassign'
 import { hqRewritePlanLeads } from './hq-lead-plan-line'
 import { closeHqNativeChat } from '../ipc/claude-handoff'
+import { handoffOnScreen } from './hq-handoff-on-screen'
 import { hqChatHold } from '../hq-sessions/hq-chat-queue'
 import { createHqLeadOf, createHqLeadSuccessor, hqReadPlanTexts } from './hq-lead-of'
 import { createHqTaskLock, provideHqTaskLock } from './hq-task-lock'
@@ -225,6 +226,7 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
     createHqThreads({
       ...delivery,
       onReport: parentReports.observe,
+      onHandoff: handoffOnScreen(runtime, (id) => record(id)?.location.workspaceId ?? null),
       enabled,
       openTabs,
       // Custom build (hq-lead-of, A1): the Lead of a chat's plan, as the plan's «Lead chat:» line names it.

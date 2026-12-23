@@ -31,7 +31,9 @@ function currentChatTab(worktreeId: string, sessionId: string) {
 
 /** Brings a closed chat back to the list without selecting it, and waits until its tab is listed;
  *  says why when it cannot. The owner's newer pick must not be overridden, so showing waits. */
-async function bringBack(target: AgentChatFocusTarget): Promise<AgentChatFocusOutcome | null> {
+export async function bringBackAgentChat(
+  target: AgentChatFocusTarget
+): Promise<AgentChatFocusOutcome | null> {
   const { worktreeId, sessionId } = target
   const outcome = await revealStructuredSession({
     worktreeId,
@@ -62,7 +64,7 @@ export async function focusAgentChat(target: AgentChatFocusTarget): Promise<Agen
     }
     // Registered only now: a request that fails early must not cancel the owner's pending HQ open.
     newest = hqNewChatAsk()
-    const failed = await bringBack(target)
+    const failed = await bringBackAgentChat(target)
     if (failed) {
       return failed
     }
