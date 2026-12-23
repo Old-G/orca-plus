@@ -2,13 +2,8 @@ import { useState } from 'react'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useLocalSearchParams } from 'expo-router'
 import { useRouteHandoff } from '../navigation/route-handoff'
-import {
-  HQ_ORIGIN_PARAM,
-  HQ_PANE_PARAM,
-  hqChatPaneOf,
-  ITEM_ONLY_PARAM,
-  STANDALONE_SESSION_PARAM
-} from '../navigation/host-stack-navigation'
+import { ITEM_ONLY_PARAM, STANDALONE_SESSION_PARAM } from '../navigation/host-stack-navigation'
+import { HQ_ORIGIN_PARAM, HQ_PANE_PARAM, hqChatPaneOf } from '../navigation/hq-chat-route'
 import { HOST_DOCK_MIN_WIDTH } from '../storage/preferences'
 import { useForceReconnect } from '../transport/connection/host-client-hooks'
 import { useWorkspaceClient } from '../worktree/execution-hosts/use-workspace-client'

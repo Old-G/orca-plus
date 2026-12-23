@@ -29,6 +29,8 @@ function parseCliArgs(argv) {
     bundleDir: join(projectDir, 'out', 'mobile-web'),
     scenarios: null,
     artifactsDir: process.env.ORCA_MOBILE_WEB_CHECK_ARTIFACTS_DIR ?? null,
+    scheme: process.env.ORCA_MOBILE_WEB_CHECK_SCHEME ?? null,
+    shotsDir: process.env.ORCA_MOBILE_WEB_CHECK_SHOTS_DIR ?? null,
     browser: process.env.ORCA_MOBILE_WEB_CHECK_BROWSER ?? 'webkit',
     executablePath: process.env.ORCA_MOBILE_WEB_CHECK_EXECUTABLE ?? null
   }
@@ -186,7 +188,10 @@ async function runScenario({ scenario, browser, origin, mockHost, artifactsDir }
     pageRoutes: MOBILE_WEB_PAGE_ROUTES.map((route) => route.pathname),
     granted: BRIDGE_NATIVE_GRANTS,
     host: { id: 'mock-host', name: 'Mock Mac', endpoint: 'ws://mock-host', lastConnected: 1 },
-    storage: scenario.initialStorage ?? {},
+    storage: {
+      ...scenario.initialStorage,
+      ...(options.scheme ? { 'orca:appearance': options.scheme } : {})
+    },
     uiLocale: 'en',
     ownsHostArea: true
   })
@@ -294,6 +299,35 @@ async function runScenario({ scenario, browser, origin, mockHost, artifactsDir }
         return
       }
     }
+    const canned = scenario.replies?.(frame)
+    if (canned !== undefined) {
+      const events = frame.type === 'subscribe' ? canned : [canned]
+      for (const result of events) {
+        seq += 1
+        const reply =
+          frame.type === 'subscribe'
+            ? { type: 'event', seq, payload: result }
+            : {
+                type: 'reply',
+                payload: { id: frame.id, ok: true, result, _meta: { runtimeId: 'mock-runtime' } }
+              }
+        post({ id: frame.id, ...reply }).then(
+          () => calls.emit(frame.method),
+          () => undefined
+        )
+      }
+      if (frame.type === 'subscribe') {
+        subscriptions.set(frame.method, {
+          id: frame.id,
+          lastPayload: events.at(-1),
+          nextSeq: () => {
+            seq += 1
+            return seq
+          }
+        })
+      }
+      return
+    }
     handleRequest(
       frame,
       (response) => {
@@ -378,6 +412,12 @@ async function runScenario({ scenario, browser, origin, mockHost, artifactsDir }
           subscriptions,
           connection,
           settle,
+          shot: async (name) => {
+            if (options.shotsDir) {
+              await settle()
+              await page.screenshot({ path: join(options.shotsDir, `${name}.png`) })
+            }
+          },
           nextGeneration: () => {
             generation += 1
             return generation

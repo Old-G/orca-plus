@@ -1,5 +1,6 @@
 import { once } from 'node:events'
 import { MOBILE_WEB_PAGE_ROUTES } from '../../build/mobile-web-app/mobile-web-page-routes.mjs'
+import { HQ_CHAT_OPEN_SCENARIOS } from './hq-chat-open-scenarios.mjs'
 
 const DEFAULT_WORKTREE_ID = 'repo-1::/tmp/orca-mobile-repro/orca/worktrees/manta-1'
 const FORKED_WORKTREE_ID = 'repo-1::/tmp/orca-mobile-repro/orca/worktrees/forks'
@@ -41,6 +42,7 @@ async function cycleReconnect(ctx, waitForAfterReconnect) {
 }
 
 export const MOBILE_WEB_SESSION_SCENARIOS = [
+  ...HQ_CHAT_OPEN_SCENARIOS,
   {
     id: 'home-session-terminal',
     routes: ['/h/[hostId]', '/h/[hostId]/session/[worktreeId]'],
