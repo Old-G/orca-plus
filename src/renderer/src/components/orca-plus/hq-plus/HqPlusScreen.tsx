@@ -50,7 +50,7 @@ import {
   type HqPlusWait
 } from '../../../../../shared/hq-plus-river-graph'
 import type { HqLiveSession } from '../../../../../shared/hq-sessions'
-import type { HqChatItem } from '../hq/hq-chat-list'
+import { hqChatOfKey, type HqChatItem } from '../hq/hq-chat-list'
 import { useNow } from '@/lib/window-activity/use-now'
 import { useAppStore } from '@/store'
 import { useAppStoreFields, useAppStoreKey } from '@/store/use-app-store-keys'
@@ -92,6 +92,7 @@ import { HqPlusActivityLog } from './HqPlusActivityLog'
 import type { HqPlusOtherWait, HqPlusQueueActions } from './HqPlusSideQueues'
 import { HqPlusTicker } from './HqPlusTicker'
 import type { HqPlusChatCloser } from './HqPlusCloseChat'
+import { HqPlusChatStarting } from './HqPlusChatStarting'
 import { HqPlusChatBar, HqPlusChatSession } from './HqPlusChatSession'
 import {
   getHqChatHistory,
@@ -960,6 +961,10 @@ export function HqPlusScreen({
     // Shtab, with the card's words waiting in the input line — «chat closed» is never the end.
     return () => void openHqChatOrLeadLive(chat, draft ?? null)
   }
+  const openAgain = (key: string): (() => void) | null => {
+    const chat = hqChatOfKey(key)
+    return chat && (() => void openExactBoardChat(chat))
+  }
   const pickProject = (project: string, sessionId: string | null): void => {
     const live = liveOf(sessionId)
     const newest = all.findLast((item) => item.project === project && item.address)
@@ -1223,10 +1228,12 @@ export function HqPlusScreen({
       return null
     }
     // Why: a project's workspace — its open chat's, else its main checkout.
-    const fromChat = chatItems.find((item) => item.repoId === repoId)?.worktreeId
     const worktrees = (useAppStore.getState().worktreesByRepo[repoId] ?? []).filter(
       (worktree) => !worktree.isArchived
     )
+    const fromChat = chatItems.find((item) =>
+      worktrees.some((worktree) => worktree.id === item.worktreeId)
+    )?.worktreeId
     return (
       fromChat ??
       (worktrees.find((worktree) => worktree.isMainWorktree) ?? worktrees[0])?.id ??
@@ -1576,9 +1583,7 @@ export function HqPlusScreen({
               closer={closerOf(chatItem)}
             />
           ) : tab === 'session' && chatKey ? (
-            <p className="hqp-empty">
-              {translate('auto.hqPlus.chat.starting', 'The chat is starting…')}
-            </p>
+            <HqPlusChatStarting key={chatKey} onOpenAgain={openAgain(chatKey)} />
           ) : tab === 'graph' ? (
             <HqPlusGraph
               graph={graph}

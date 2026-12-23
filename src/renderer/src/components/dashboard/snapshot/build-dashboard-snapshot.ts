@@ -16,7 +16,7 @@ import {
   type DashboardCardContextState
 } from './dashboard-card-context'
 import {
-  collectActiveDashboardWorkspaces,
+  collectDashboardWorkspaces,
   dashboardCardMapWorkspaceMetadata,
   type ActiveDashboardWorkspace
 } from './dashboard-snapshot-workspaces'
@@ -29,7 +29,7 @@ import type { Translate } from '@/i18n/use-translate'
 import { structuralValuesEqualIgnoringUndefined as equal } from '../../../../../shared/collections/structural-value-equality'
 import {
   dashboardSnapshotReuseInputs,
-  type DashboardSnapshotReuse,
+  type DashboardSnapshotOptions,
   type DashboardWorkspaceBuild
 } from './dashboard-snapshot-reuse'
 
@@ -67,11 +67,7 @@ export type DashboardSnapshotInput = DashboardSnapshotState & { chatNames: Struc
 export function buildDashboardSnapshot(
   state: DashboardSnapshotInput,
   now: number,
-  options: {
-    includeCardDetails?: boolean
-    includeFilterOptions?: boolean
-    reuse?: DashboardSnapshotReuse
-  } = {},
+  options: DashboardSnapshotOptions = {},
   t?: Translate
 ): DashboardSnapshot {
   const reuse = options.reuse
@@ -81,6 +77,7 @@ export function buildDashboardSnapshot(
     ...dashboardSnapshotReuseInputs(state),
     options.includeCardDetails,
     options.includeFilterOptions,
+    options.includeOpenChats,
     t,
     clientHost.platform,
     clientHost.userAgent,
@@ -111,7 +108,7 @@ export function buildDashboardSnapshot(
   const activeWorktrees =
     dirtyWorktrees && reuse
       ? reuse.activeWorktrees
-      : collectActiveDashboardWorkspaces(state, includeCardDetails)
+      : collectDashboardWorkspaces(state, includeCardDetails, options.includeOpenChats)
   const nextWorkspaces = new Map<ActiveDashboardWorkspace, DashboardWorkspaceBuild>()
   const rebuildWorkspaces =
     dirtyWorktrees && reuse

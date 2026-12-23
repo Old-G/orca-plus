@@ -11,6 +11,7 @@ import {
   type DashboardWorkspace
 } from '../../../../../shared/agent-status/presentation/dashboard-snapshot'
 import type { Tab } from '../../../../../shared/workspace-layout/tab-groups/tab-types'
+import { structuredAgentSessionIdOfTab } from '../../../../../shared/agent-session/view/structured-agent-session-tab'
 import { hqChatLeadRoleFromName, type HqChatRole } from '../../../../../shared/hq-chat-role'
 
 export type HqChatGroup = 'needs' | 'working' | 'done' | 'quiet'
@@ -42,6 +43,13 @@ export type HqChatItem =
 
 export function hqChatKey(worktreeId: string, tabId: string): string {
   return `${worktreeId}\u0000${tabId}`
+}
+
+/** The chat a key names; null for a terminal's key. */
+export function hqChatOfKey(key: string): { worktreeId: string; sessionId: string } | null {
+  const [worktreeId, tabId] = key.split('\u0000')
+  const sessionId = tabId ? structuredAgentSessionIdOfTab(tabId) : null
+  return sessionId ? { worktreeId, sessionId } : null
 }
 
 /** Custom build (hq-stable-chat-order): newest place first; what a chat does never moves it (owner 25.11). */
@@ -103,8 +111,8 @@ function base(
   }
 }
 
-/** Builds the list from the live board and the open native-chat tabs; workspaces the board does
- *  not list (removed, archived) drop their chats. */
+/** Builds the list from the live board and the open native-chat tabs. The board must name every open
+ *  chat's workspace (`includeOpenChats`, T30): a chat of one it does not list is dropped. */
 export function buildHqChatList(
   snapshot: Pick<DashboardSnapshot, 'cards' | 'workspaces'>,
   structuredTabs: readonly Tab[],
