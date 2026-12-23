@@ -8,7 +8,6 @@ import { hqPlusFirstLine } from './hq-plus-work-view'
 import { useHqPlusChatChip, type HqPlusChatChip } from './use-hq-plus-chat-chip'
 import { useHqPlusLeadSummary } from './use-hq-plus-last-reply'
 import { hqPlusDraftTitle } from './hq-plus-draft-chip'
-import { useHqPlusLeadText } from './HqPlusLeadText'
 import { HqPlusRowActions } from './HqPlusRowActions'
 import type { HqPlusWorkActions } from './HqPlusWork'
 
@@ -61,7 +60,7 @@ export function WorkRow({
       ? item.tab.entityId
       : null
   const leadSummary = useHqPlusLeadSummary(leadSession)
-  const { draft, urgency, chip, under, ask, last, mr } = hqPlusRowText({
+  const { draft, urgency, chip, under, last, mr } = hqPlusRowText({
     item,
     lead,
     board,
@@ -69,14 +68,6 @@ export function WorkRow({
     state: { chip: real, waitingFor },
     leadSummary,
     actions
-  })
-  const leadText = useHqPlusLeadText({
-    rowKey: item.key,
-    name: board ? hqPlusRowName(item, title, actions) : title,
-    sessionId: board ? leadSession : null,
-    summaryItemId: leadSummary?.itemId ?? null,
-    hasAsk: !!ask,
-    under
   })
   // T5c: the board's row wears the Feed card's look — the same .hqp-tile in the project's colour and the
   // chat's name — so the colour comes from --hqp-room, the one variable the Feed's tile reads.
@@ -129,7 +120,8 @@ export function WorkRow({
       <span>
         <StatusChip chip={chip} draft={draft} />
       </span>
-      <span className="hqw-last">{last}</span>
+      {/* Custom build (board-no-text, owner 23.12): the board names chats; their words are read in the chat. */}
+      <span className="hqw-last">{board ? '' : last}</span>
       <span className="hqw-mr">{mr ?? ''}</span>
       <span className="hqw-age">
         {item.sortAt
@@ -138,16 +130,6 @@ export function WorkRow({
             : formatRelativeTime(item.sortAt, actions.now)
           : ''}
       </span>
-      {under.summary || under.newer || ask ? (
-        <span className="hqw-under">
-          {leadText.lines}
-          {ask ? (
-            <span className="hqw-detail hqw-ask" title={ask}>
-              {translate('auto.hqPlus.board.yourMove', 'Your move')} · {ask}
-            </span>
-          ) : null}
-        </span>
-      ) : null}
     </button>
   )
   if (!board) {
@@ -158,12 +140,9 @@ export function WorkRow({
     <>
       <div
         className="hqw-row"
-        data-summary={under.summary ? 'true' : undefined}
         style={tile?.color ? ({ '--hqp-room': tile.color } as React.CSSProperties) : undefined}
       >
         {button}
-        {leadText.toggle}
-        {leadText.full}
         <HqPlusRowActions
           item={item}
           title={title}
