@@ -13,7 +13,9 @@ import { translate } from '@/i18n/i18n'
 import { openHqRouteChat, sendWithReopen } from './hq-route-send'
 import {
   legacyReplyAvailable,
+  sayHqReplyDelivering,
   sendHqWaitingReplyTo,
+  skipHqWaitingReply,
   withHqWaitingReplyReserved
 } from './hq-waiting-reply-reservation'
 
@@ -174,18 +176,27 @@ export async function runHqWaitingReplyAction(
   } else if (actionId === HQ_WAITING_REPLY_ACTION.open) {
     await openHqWaitingReplyChat(ref)
   } else if (actionId === HQ_WAITING_REPLY_ACTION.skip) {
-    await window.api.pulseBell.skipWaitingReply(ref.waitingId, ref.replyTs)
+    return skipHqWaitingReply(ref)
   } else if (actionId === HQ_WAITING_REPLY_ACTION.close) {
-    // Custom build (hq-plus-cards): the answer is enough — the waiting closes, the chat is not told.
-    const closed = await window.api.runtime.call({
-      method: 'pulse.closeWaiting',
-      params: { id: ref.waitingId, status: 'resolved', resolution: `HQ+: ${ref.author}` }
-    })
-    if (!closed.ok) {
-      toast.error(translate('auto.hqWaitingReply.closeFailed', 'The waiting could not be closed'))
-      return false
+    const closed = await withHqWaitingReplyReserved(ref, null, () => closeReserved(ref))
+    if (closed === null) {
+      sayHqReplyDelivering()
     }
-    await window.api.pulseBell.skipWaitingReply(ref.waitingId, ref.replyTs)
+    return closed === true
   }
+  return true
+}
+
+/** Custom build (hq-plus-cards): the answer is enough — the waiting closes, the chat is not told. */
+async function closeReserved(ref: HqWaitingReplyRef): Promise<boolean> {
+  const closed = await window.api.runtime.call({
+    method: 'pulse.closeWaiting',
+    params: { id: ref.waitingId, status: 'resolved', resolution: `HQ+: ${ref.author}` }
+  })
+  if (!closed.ok) {
+    toast.error(translate('auto.hqWaitingReply.closeFailed', 'The waiting could not be closed'))
+    return false
+  }
+  await window.api.pulseBell.skipWaitingReply(ref.waitingId, ref.replyTs)
   return true
 }

@@ -18,7 +18,7 @@ import { useAppStore } from '@/store'
 import { HqRouteForm } from '../pulse-bell/HqRouteForm'
 import { hqRouteTargetFor } from '../pulse-bell/hq-intake-toasts'
 import { useHqRouteLeads } from '../pulse-bell/use-hq-route-leads'
-import { hqSentNote } from '../pulse-bell/hq-route-delivery'
+import { hqSentNote, NOT_SENT, type Sent } from '../pulse-bell/hq-route-delivery'
 import { sendHqRoutePromptTo, type HqRouteTarget } from '../pulse-bell/hq-route-send'
 import { replyPrompt, sendHqWaitingReplyTo } from '../pulse-bell/hq-waiting-reply-reservation'
 import {
@@ -50,8 +50,9 @@ export function HqPlusTakePanel({
   onCancel
 }: {
   item: PulseInboxItem
-  /** The click: the send is on its way, to this chat when it goes to one that already exists. */
-  onSent: (sessionId: string | null) => void
+  /** The click: the send is on its way, to this chat when it goes to one that already exists. What it
+   *  returns is called with the chat that took the request, once that chat has it. */
+  onSent: (sessionId: string | null) => ((takenBy: string | null) => void) | undefined
   /** The send is over, taken or refused. */
   onChanged: () => void
   onCancel: () => void
@@ -199,23 +200,23 @@ export function HqPlusTakePanel({
       (draft?.title ?? request.title).slice(0, 60),
       leads
     )
-    const noTarget = (say?: (reason: string) => void): false => {
+    const noTarget = (say?: (reason: string) => void): Sent => {
       const reason = translate('auto.hqIntake.noTarget', 'Pick a project and a chat first')
       toast.error(reason)
       say?.(reason)
-      return false
+      return NOT_SENT
     }
-    const deliver = async (to: HqRouteTarget, say: (reason: string) => void): Promise<boolean> => {
+    const deliver = async (to: HqRouteTarget, say: (reason: string) => void): Promise<Sent> => {
       const where = to.kind === 'chat' ? `«${to.chat.title}»` : `a new chat «${to.name}»`
       const reply = request.reply
       if (reply) {
         // Why (Codex 04.12): one reservation with Pass, Reopen and New chat; the waiting stays his.
         const prompt = replyPrompt(reply, text, { projectName, note })
-        if (!(await sendHqWaitingReplyTo(reply, to, prompt, say))) {
-          return false
+        const passed = await sendHqWaitingReplyTo(reply, to, prompt, say)
+        if (passed.sent && !passed.recovered) {
+          toast.success(translate('auto.hqPlus.take.sent', 'Sent to {{where}}', { where }))
         }
-        toast.success(translate('auto.hqPlus.take.sent', 'Sent to {{where}}', { where }))
-        return true
+        return passed
       }
       const intake = draft ? null : readHqIntake(item.refId)
       const prompt = intake
@@ -249,7 +250,7 @@ export function HqPlusTakePanel({
         say
       )
       if (!result.sent) {
-        return false
+        return result
       }
       if (intake) {
         const { closeIntake } = window.api.pulseBell
@@ -260,12 +261,12 @@ export function HqPlusTakePanel({
       if (!result.recovered) {
         toast.success(translate('auto.hqPlus.take.sent', 'Sent to {{where}}', { where }))
       }
-      return true
+      return result
     }
     // Custom build (hq-plus-instant): the panel goes on the click, the send runs behind it; a refusal
     // brings the card back with the reason, and its To work opens on the same words.
     const leave = (
-      work: (say: (reason: string) => void) => Promise<boolean>,
+      work: (say: (reason: string) => void) => Promise<Sent>,
       sessionId: string | null
     ): void => {
       takeDrafts.keep(item.id, { refId: item.refId, repoId, chat, text, note, kind, why })
@@ -273,28 +274,30 @@ export function HqPlusTakePanel({
         'auto.hqPlus.take.notSent',
         'It was not sent — the card is back, and To work keeps your text.'
       )
+      let landed: ReturnType<typeof onSent>
       const write = async (): Promise<HqPlusResult> => {
         try {
-          const sent = await work((said) => {
+          const { sent, sessionId: takenBy } = await work((said) => {
             reason = said
           }).catch((error: unknown) => {
             // Why here too: the panel is closed, so the toast is the only word away from the card.
             reason = String(error)
             toast.error(reason)
-            return false
+            return NOT_SENT
           })
           if (!sent) {
             return { ok: false, message: reason }
           }
           takeDrafts.drop(item.id)
           recordTake()
+          landed?.(takenBy)
           return { ok: true }
         } finally {
           onChanged()
         }
       }
       if (settleHqCard(cardId, write)) {
-        onSent(sessionId)
+        landed = onSent(sessionId)
       }
     }
     // Why: the scout's take path drops the owner's note and a ClickUp task's edited text; with
@@ -305,7 +308,10 @@ export function HqPlusTakePanel({
       leave(async (say) => {
         const slug = await slugOfRepo(sentRepo)
         if (slug) {
-          return doHqSlackRequest({ ...draft, project: slug, description: text })
+          return {
+            sent: await doHqSlackRequest({ ...draft, project: slug, description: text }),
+            sessionId: null
+          }
         }
         if (!target) {
           return noTarget(say)
