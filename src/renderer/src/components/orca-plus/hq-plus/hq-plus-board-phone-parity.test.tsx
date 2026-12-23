@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { HqBoardProject, HqBoardRow } from '../../../../../shared/hq-board-wire'
-import { HqBoardWireSchema } from '../../../../../shared/hq-board-wire'
+import { hqBoardSearch, HqBoardWireSchema } from '../../../../../shared/hq-board-wire'
 import { hqPlusShortAge } from '../../../../../shared/hq-plus-short-age'
 import type { HqChatItem } from '../hq/hq-chat-list'
 
@@ -168,4 +168,39 @@ it('a project with any open chat is never under other projects', () => {
   })
   expect(names(phone.active)).toEqual(['Acme Store', 'Help desk', 'Billing'])
   expect(names(phone.other)).toEqual(['Lab', 'Notes'])
+})
+
+it('the phone board finds a folded project by its own name', () => {
+  const { facts } = hqPlusBoardSample(NOW)
+  const { model, projects, readers } = hqPlusBoardOf({
+    ...facts,
+    links: { ...facts.links, projectParts: { lab: 'store' } },
+    slugOfRepo: new Map([...facts.slugOfRepo, ['lab', 'lab']]),
+    repos: facts.repos.map((repo) =>
+      repo.id === 'lab' ? { ...repo, displayName: 'Test bench' } : repo
+    )
+  })
+  const room = HqBoardWireSchema.parse({
+    computedAt: NOW,
+    rooms: [
+      hqPlusBoardWireRoom({
+        room: 'acme',
+        model,
+        projects,
+        readers,
+        reads: { titleOf: () => '', replyOf: () => null, summaryOf: () => undefined },
+        now: NOW
+      })
+    ]
+  }).rooms[0]
+  const found = (search: string) => hqBoardSearch(room, search).active.map(({ name }) => name)
+  expect(found('test BENCH')).toEqual(['Acme Store'])
+  expect(found('lab')).toEqual(['Acme Store'])
+  expect(found('nowhere')).toEqual([])
+  // An older Mac sends no such names: its board still reads and searches.
+  const old = room.active.map(({ folded: _names, ...project }) => project)
+  const older = HqBoardWireSchema.parse({ computedAt: NOW, rooms: [{ ...room, active: old }] })
+  expect(hqBoardSearch(older.rooms[0], 'acme').active.map(({ name }) => name)).toEqual([
+    'Acme Store'
+  ])
 })

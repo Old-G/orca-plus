@@ -42,6 +42,9 @@ export const HqBoardProjectSchema = z.object({
   key: text(200),
   slug: text(200),
   name: text(200),
+  /** Names and slugs of the part projects shown in this block, for search; absent when there are none, and
+   *  from older Macs. */
+  folded: z.array(text(200)).optional(),
   runs: z.array(HqBoardRunSchema)
 })
 export type HqBoardProject = z.infer<typeof HqBoardProjectSchema>
@@ -75,7 +78,8 @@ export function hqBoardOfRoom(
   return board?.rooms.find((entry) => entry.room === room) ?? null
 }
 
-/** The phone's search, as the Mac's: a project's name or slug, or the name of one of its leads. */
+/** The phone's search, as the Mac's: a project's name or slug, those of the parts
+ *  folded into it, or the name of one of its leads. */
 export function hqBoardSearch(board: HqBoardRoom, search: string): HqBoardRoom {
   const needle = search.trim().toLowerCase()
   if (!needle) {
@@ -85,9 +89,10 @@ export function hqBoardSearch(board: HqBoardRoom, search: string): HqBoardRoom {
   return {
     ...board,
     active: [...board.active, ...board.other].filter(
-      ({ name, slug, runs }) =>
+      ({ name, slug, folded, runs }) =>
         found(name) ||
         found(slug) ||
+        folded?.some(found) ||
         runs.some((run) => found(run.title) || run.rows.some((row) => row.lead && found(row.name)))
     ),
     other: [],
