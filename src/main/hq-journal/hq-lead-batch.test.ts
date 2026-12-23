@@ -71,7 +71,8 @@ function makeBatch(): HqLeadBatch {
   const pulse = {
     getSession: (id: string) => db.getSession(id),
     listSessionsByAddress: (address: string) => db.listSessionsByAddress(address),
-    record: (inputs: Parameters<PulseDb['recordJournal']>[0]) => db.recordJournal(inputs)
+    record: (inputs: Parameters<PulseDb['recordJournal']>[0]) => db.recordJournal(inputs),
+    list: (query: Parameters<PulseDb['listJournal']>[0]) => db.listJournal(query)
   }
   const deps = {
     pulse,
@@ -344,6 +345,45 @@ describe('Lead batch', () => {
     expect(card?.kind).toBe('card')
     await advance(HQ_LEAD_BATCH_WINDOW_MS * 3)
     expect(db.listJournal({ address: lead(), source: 'lead-batch', limit: 5 })).toHaveLength(1)
+  })
+
+  describe('lines about messages no Lead took', () => {
+    const giveUp = (since: number, prompts: string[], address = 'chat/lead-acme') =>
+      hqLeadBatchGiveUp(
+        {
+          pulse: {
+            getSession: () => null,
+            listSessionsByAddress: () => [],
+            record: (inputs) => db.recordJournal(inputs),
+            list: (query) => db.listJournal(query)
+          },
+          now: () => since
+        },
+        { address, sessionId: 'claude_gone', prompts, since, dueAt: since, tries: 3 },
+        prompts.join('\n\n')
+      )
+    const open = (address = 'chat/lead-acme') =>
+      db.listJournal({ source: 'lead-batch', status: 'open', address })
+
+    it('a lead has one open line about held messages', () => {
+      giveUp(1, ['DONE · T1'])
+      giveUp(2, ['DONE · T2', 'DONE · T3'])
+      giveUp(3, ['DONE · T4'])
+      giveUp(4, ['DONE · other'], 'chat/lead-other')
+      expect(open()).toHaveLength(1)
+      expect(open()[0].title).toContain('Check 4 held messages')
+      expect(open()[0].body).toBe('DONE · T1\n\nDONE · T2\n\nDONE · T3\n\nDONE · T4')
+      expect(open('chat/lead-other')).toHaveLength(1)
+      // The same batch again, after a crash before the save, must not close its own line.
+      giveUp(3, ['DONE · T4'])
+      expect(open()[0].body).toContain('DONE · T1')
+    })
+
+    it('leaves a line open when its messages do not fit in the new one', () => {
+      giveUp(1, ['a'.repeat(3_000)])
+      giveUp(2, ['b'.repeat(3_000)])
+      expect(open().map((row) => row.body?.length)).toEqual([3_000, 3_000])
+    })
   })
 
   it('puts the held ones back when an urgent message cannot be delivered', async () => {

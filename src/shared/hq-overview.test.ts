@@ -5,6 +5,7 @@ import {
   overviewAsks,
   overviewCounts,
   overviewInitials,
+  overviewLine,
   overviewProjects,
   overviewStatus
 } from './hq-overview'
@@ -138,4 +139,44 @@ it('a finished report is not a needs-you card on the phone', () => {
     ['old record', 'Reminder', 'reminder'],
     ['changed, chat closed', 'Reminder', 'reminder']
   ])
+})
+
+const plan = {
+  ...base,
+  plan: 'HQ/runs/a.md',
+  lead: 'lead-1',
+  closed: true,
+  next: 'T3 · Write docs'
+}
+
+it('an unfinished plan whose lead chat is closed is not In progress', () => {
+  expect(overviewStatus(plan)).toBe('unled')
+  expect(overviewLine(plan, plan.title)).toBe('T3 · Write docs')
+  const worker = {
+    session: 'worker-1',
+    title: 'W',
+    project: 'store',
+    at: 5,
+    needsOwner: false,
+    group: 'working',
+    lead: false
+  }
+  const card = { ...plan, members: ['worker-1'] }
+  const [open] = withOpenChats({ room: 'studio', cards: [card] }, [worker])
+  expect(overviewStatus(open)).toBe('going')
+  const [led] = withOpenChats({ room: 'studio', cards: [card] }, [
+    { ...worker, session: 'lead-1', lead: true }
+  ])
+  expect(overviewStatus(led)).toBe('going')
+  expect(overviewStatus({ ...plan, state: 'done' })).toBe('quiet')
+  expect(overviewStatus({ ...plan, plan: null })).toBe('going')
+  const stopped = { text: 'Done for now', at: 2, closed: true }
+  expect(overviewStatus({ ...plan, stopped })).toBe('stopped')
+  expect(overviewStatus({ ...plan, decisions: [{ ...ask, live: true }] })).toBe('needs')
+})
+
+it('a closed chat that waits for a person stays Waiting', () => {
+  expect(overviewStatus({ ...plan, questions: [open] })).toBe('waiting')
+  expect(overviewStatus({ ...plan, state: 'waiting' })).toBe('waiting')
+  expect(overviewStatus({ ...base, closed: true, questions: [open] })).toBe('waiting')
 })

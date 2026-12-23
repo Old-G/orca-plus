@@ -144,6 +144,7 @@ export function registerHqRouting(
   const replies = createHqReplyRouting({
     listWaitings: () =>
       runtime.pulseListWaitings({ direction: 'on-them' }).filter((w) => !holdWaiting(w)),
+    everyWaiting: () => runtime.pulseListWaitings({ direction: 'on-them' }),
     changed: emitPulseChanged,
     judge: async (prompt) => {
       const hq = hqPath()
@@ -240,6 +241,9 @@ export function registerHqRouting(
     }
     return { actions, problems: rules.problems }
   }
+  // T18: routing's own pass is off in the mechanical feed, and its lines outlived their questions.
+  const settleReplies = (): unknown =>
+    store.getSettings().hqPlusJournalEnabled !== false && replies.settle()
   let replying: Promise<unknown> | null = null
   const replyPass = (): void => {
     if (replying) {
@@ -291,6 +295,7 @@ export function registerHqRouting(
     void syncDmRules().catch((error: unknown) =>
       console.warn('[hq-routing] DM rules failed:', error)
     )
+    settleReplies()
     if (!claudeBackgroundAllows('HQ routing')) {
       return
     }
@@ -306,6 +311,7 @@ export function registerHqRouting(
     }
     soon = setTimeout(() => {
       soon = null
+      settleReplies()
       if (claudeBackgroundAllows('HQ routing')) {
         replyPass()
       }
