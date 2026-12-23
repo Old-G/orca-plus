@@ -15,6 +15,7 @@ export type HqPlanRow = {
 // Why \p{L}: JS \W without the u flag counts Cyrillic as non-word, so «ждёт: DONE T1» read as done.
 const DONE =
   /^[^\p{L}\p{N}]*(?:(?:DONE|CANCEL(?:L?ED)?|\u0441\u043b\u0438\u0442\u043e|\u0432\u043b\u0438\u0442\u043e?|\u0437\u0430\u043a\u0440\u044b\u0442\u043e?|\u043e\u0442\u043c\u0435\u043d[\u0435\u0451]\u043d\u043e?|\u043e\u0442\u043c\u0435\u043d[\u0435\u0451]\u043d)(?![\p{L}\p{N}])|\u2705)/iu
+const STATUS_HEAD = /status|\u0441\u0442\u0430\u0442\u0443\u0441/i
 const ROW_ID = /^[A-Z][A-Za-z0-9]{0,23}$/
 
 /** A status cell that says the row is finished (DONE, ✅, влит, отменён…). */
@@ -27,6 +28,40 @@ function cells(line: string): string[] {
   return parts.length >= 2 ? parts.slice(1, -1).map((cell) => cell.trim()) : []
 }
 
+/** Custom build (T15 23.12): a row of the plan still waits for work. Why not hqPlanRows: it leaves out ids like
+ *  «1», «retro» or «T1 (AC-1)» and later tables, and a Lead that closes on this must miss none. A table of
+ *  rows with no status column counts as open: nobody can read it as finished. */
+export function hqPlanHasOpenRow(text: string): boolean {
+  const lines = text
+    .split('\n')
+    .map((line) => (line.trimStart().startsWith('|') ? cells(line) : null))
+  let withStatus = false
+  let unread = false
+  for (let i = 0; i < lines.length; i++) {
+    const head = lines[i]
+    if (head?.[0] !== '#') {
+      continue
+    }
+    const status = head.findIndex((cell) => STATUS_HEAD.test(cell))
+    withStatus ||= status !== -1
+    for (i++; i < lines.length; i++) {
+      const row = lines[i]
+      if (!row) {
+        break
+      }
+      if (row.every((cell) => /^[\s:-]*$/.test(cell))) {
+        continue
+      }
+      if (status === -1) {
+        unread = true
+      } else if (!hqPlanRowDone(row[status] ?? '')) {
+        return true
+      }
+    }
+  }
+  return unread && !withStatus
+}
+
 /** The rows of the plan's table — the first table whose header starts with `#` and has a status column. */
 export function hqPlanRows(text: string): HqPlanRow[] {
   const lines = text.split('\n')
@@ -35,9 +70,7 @@ export function hqPlanRows(text: string): HqPlanRow[] {
       continue
     }
     const head = cells(lines[i])
-    const status = head.findIndex((cell) =>
-      /status|\u0441\u0442\u0430\u0442\u0443\u0441/i.test(cell)
-    )
+    const status = head.findIndex((cell) => STATUS_HEAD.test(cell))
     if (head[0] !== '#' || status === -1) {
       continue
     }

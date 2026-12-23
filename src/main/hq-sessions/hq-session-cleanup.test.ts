@@ -1,9 +1,11 @@
+/* eslint-disable max-lines -- Why: custom build (T15): the close rules and their recheck share one sweep harness */
 // Custom build (hq-dispatcher-cleanup A5, hq-cold-handoff L3, 28.11): which chats the sweep closes by
 // itself, and when a message to a quiet, full chat starts a new chat instead.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { HQ_JOURNAL_KIND, type HqJournalInput } from '../../shared/hq-journal'
 import type { HqDispatcherCleanupMode, HqLiveSession } from '../../shared/hq-sessions'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
+import { hqPlanLeadRefsOf, type HqPlanLeadRef } from '../hq-journal/hq-lead-plan-line'
 import { decideHqColdChat } from './hq-cold-chat'
 import { decideHqChatCleanup, hqKeepsOpen, hqSaysCanClose } from './hq-session-cleanup'
 import { createHqSessions, type HqSessionsService } from './hq-sessions'
@@ -99,6 +101,7 @@ describe('decideHqChatCleanup (A5)', () => {
     const sessions = [
       chat('ended', { state: 'closed', lastActivityAt: old }),
       chat('lead', { role: 'lead', lastActivityAt: old }),
+      chat('openlead', { role: 'lead', lastActivityAt: old }),
       chat('owner', { role: null, lastActivityAt: old }),
       chat('row', { lastActivityAt: old }),
       chat('young', { role: null, lastActivityAt: T0 - 24 * HOUR }),
@@ -109,13 +112,17 @@ describe('decideHqChatCleanup (A5)', () => {
       chat('coord', { role: 'lead', lastActivityAt: old }),
       chat('team', { state: 'working', midTurn: true })
     ]
-    const planLeads = [{ file: 'p.md', current: ['acme-api/lead'], was: [], text: '' }]
+    const planLeads = [
+      { file: 'p.md', current: ['acme-api/lead'], was: [], text: '', openRows: false },
+      { file: 'q.md', current: ['acme-api/openlead'], was: [], text: '', openRows: true }
+    ]
     expect(
       new Set(
         ids({
           ...base,
           onRow: new Set(['row']),
           planLeads,
+          reportsHeld: () => false,
           sessions,
           launch: (id) => (id === 'team' ? { by: 'coord', at: T0 - HOUR } : null),
           lastSaid: (id) => ({ text: words[id] ?? 'Готово.', at: old })
@@ -584,6 +591,75 @@ describe('decideHqChatCleanup (A5)', () => {
   })
 })
 
+// T15 23.12: a Lead closes on its own word, by the rules of any chat, once no plan of its own has an open row.
+describe('a Lead closes itself (T15)', () => {
+  const said = 'План закончен.\nЧат можно закрывать'
+  const plan = (status: string, pad = '') =>
+    hqPlanLeadRefsOf(
+      new Map([
+        [
+          'p.md',
+          `Lead chat: \`chat/lead-acme\` (boss)\n${pad}\n| # | Task | Chat | Status |\n|---|---|---|---|\n| T1 | a | x | DONE |\n| T2 (AC-1) | b | y | ${status} |\n`
+        ]
+      ])
+    )
+  const why = (over: Partial<Parameters<typeof decideHqChatCleanup>[0]>, text = said) => {
+    const held: (string | null)[] = []
+    const closes = decideHqChatCleanup({
+      sessions: [chat('boss', { role: 'lead', address: 'chat/lead-acme' })],
+      onRow: new Set(),
+      launch: () => null,
+      hasReport: () => true,
+      lastSaid: () => ({ text, at: T0 - 3 * HOUR }),
+      planLeads: plan('CANCELLED'),
+      reportsHeld: () => false,
+      held: (_id, _label, reason) => held.push(reason),
+      now: T0,
+      ...over
+    })
+    return closes.length > 0 ? closes.map((action) => action.reason).join() : held.join()
+  }
+
+  it('a lead whose plan is finished closes on its own word', () => {
+    expect(why({})).toBe('owner')
+    expect(why({ planLeads: [] })).toBe('owner')
+    expect(why({ launch: () => ({ by: 'claude_old', at: T0 - 5 * HOUR }) })).toBe('owner')
+    // Never on a finished plan, a DONE report or two quiet hours alone.
+    const launched = {
+      launch: () => ({ by: 'claude_old', at: T0 - 5 * HOUR }),
+      reportStatus: () => 'done' as const,
+      doneRow: new Set(['boss'])
+    }
+    expect(why(launched, 'DONE · всё влито.')).not.toBe('done')
+    const noRole = [chat('boss', { role: null, address: 'chat/lead-acme' })]
+    expect(why({ ...launched, sessions: noRole }, 'DONE · всё влито.')).toMatch(/^leadsPlan/)
+    expect(why({}, 'Не закрывай: жду Ann')).toBe('')
+    for (const over of [{ pinned: true }, { onScreen: true }]) {
+      expect(
+        why({ sessions: [chat('boss', { role: 'lead', address: 'chat/lead-acme', ...over })] })
+      ).not.toBe('owner')
+    }
+  })
+
+  it('a lead with an open plan row stays open whatever it says', () => {
+    expect(why({ planLeads: plan('идёт') })).toBe('plan has open rows: p.md')
+    // The rows sit past the part of a long plan its Lead line is read from.
+    expect(why({ planLeads: plan('идёт', 'x'.repeat(9000)) })).toBe('plan has open rows: p.md')
+    expect(why({ planLeads: null })).toBe('')
+    const next = chat('next', { role: 'lead', address: 'chat/lead-acme-2' })
+    const handed = chat('boss', { role: 'lead', address: 'chat/lead-acme', handedOffTo: 'next' })
+    expect(
+      why({ sessions: [handed, next], only: new Set(['boss']), planLeads: plan('идёт') })
+    ).toBe('plan has open rows: p.md')
+  })
+
+  it('a lead with a held batch of reports stays open', () => {
+    expect(why({ reportsHeld: () => true })).toMatch(/^batch: reports/)
+    expect(why({ reportsHeld: () => null })).toMatch(/^batch: .*not read/)
+    expect(why({ reportsHeld: undefined })).toMatch(/^batch: .*not read/)
+  })
+})
+
 describe('decideHqColdChat (L3)', () => {
   const cold = (over: Partial<HqLiveSession> = {}, tokens: number | null = 120_000) =>
     decideHqColdChat({ session: chat('w', over), tokens, from: 'claude_lead', now: T0 }).cold
@@ -619,6 +695,8 @@ describe('the sweep and the send (A5, L3)', () => {
   let service: HqSessionsService
   let launchOf: (sessionId: string) => { by: string; at: number } | null
   let planGate: Promise<void>
+  let plans: HqPlanLeadRef[]
+  let reportsHeld: boolean | null
   let onReply: (() => void) | null
 
   beforeEach(() => {
@@ -635,6 +713,8 @@ describe('the sweep and the send (A5, L3)', () => {
     launchOf = (sessionId) =>
       sessionId === 'mine' ? null : { by: 'claude_lead', at: T0 - 5 * HOUR }
     planGate = Promise.resolve()
+    plans = []
+    reportsHeld = false
     onReply = null
     service = createHqSessions({
       mode: () => 'off',
@@ -671,8 +751,9 @@ describe('the sweep and the send (A5, L3)', () => {
       startHandoff: async () => ({ ok: true }),
       planLeads: async () => {
         await planGate
-        return []
+        return plans
       },
+      reportsHeld: () => reportsHeld,
       launchedBy: () => null,
       reassignLead: async () => ({ ok: true, moved: 0 }),
       closeChat: async (sessionId) => {
@@ -755,6 +836,70 @@ describe('the sweep and the send (A5, L3)', () => {
     lastReplies = null
     await service.sweep({ run: true })
     expect(closed).toEqual(['row'])
+  })
+
+  // T15: everything the decision asked of a Lead is asked again on the fresh state right before the close.
+  it('rechecks a Lead before the close: plan rows, held reports, screen, pin', async () => {
+    const boss = (over: Partial<HqLiveSession> = {}) => [chat('boss', { role: 'lead', ...over })]
+    const open = [{ file: 'p.md', current: ['boss'], was: [], text: '', openRows: true }]
+    const changes: [string, () => void][] = [
+      ['plan has open rows', () => (plans = open)],
+      ['batch: reports', () => (reportsHeld = true)],
+      ['batch: ', () => (reportsHeld = null)],
+      ['inSight', () => (live = boss({ onScreen: true }))],
+      ['pinned', () => (live = boss({ pinned: true }))]
+    ]
+    for (const [why, change] of changes) {
+      live = boss()
+      plans = []
+      reportsHeld = false
+      logged = []
+      reply = { text: 'Готово.\nЧат можно закрывать', at: T0 - 3 * HOUR }
+      let reads = 0
+      launchOf = () => null
+      onReply = () => {
+        reads += 1
+        // The first read of a turn is remembered; each round is a turn of its own.
+        if (reads === 2) {
+          change()
+        }
+      }
+      live = [
+        { ...live[0], lastActivityAt: T0 - 3 * HOUR - changes.findIndex((c) => c[0] === why) }
+      ]
+      await service.sweep({ run: true })
+      expect(reads, why).toBe(2)
+      expect(closed, why).toEqual([])
+      expect(logged.join(), why).toContain(`stays open: ${why}`)
+    }
+    onReply = null
+    plans = []
+    reportsHeld = false
+    live = boss()
+    await service.sweep({ run: true })
+    expect(closed).toEqual(['boss'])
+  })
+
+  // T15: the check before the close refused every Lead by its role, so the 2-day rule never reached one.
+  it('a Lead quiet 2 days closes in the sweep, unless its plan has an open row by then', async () => {
+    const old = T0 - 3 * 24 * HOUR
+    launchOf = () => null
+    live = [chat('boss', { role: 'lead', lastActivityAt: old })]
+    reply = { text: 'Сделано.', at: old }
+    let reads = 0
+    onReply = () => {
+      reads += 1
+      if (reads === 2) {
+        plans = [{ file: 'p.md', current: ['boss'], was: [], text: '', openRows: true }]
+      }
+    }
+    await service.sweep({ run: true })
+    expect(closed).toEqual([])
+    expect(logged.join()).toContain('stays open: plan has open rows')
+    onReply = null
+    plans = [{ file: 'p.md', current: ['boss'], was: [], text: '', openRows: false }]
+    await service.sweep({ run: true })
+    expect(closed).toEqual(['boss'])
   })
 
   it('owner chat closes in the sweep, reading the whole last reply, and logs hq-owner-autoclose (T1)', async () => {

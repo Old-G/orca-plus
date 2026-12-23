@@ -22,6 +22,18 @@ export function hqLeadBatchReceiptId(held: HqLeadHeld): string {
   return `${String(held.since).padStart(13, '0')}-${digest}`
 }
 
+let reportsHeld:
+  | ((session: { sessionId: string; address: string | null }) => boolean | null)
+  | null = null
+
+/** Custom build (T15): reports wait to be handed to this chat; null when that could not be read. */
+export function hqLeadReportsHeld(session: {
+  sessionId: string
+  address: string | null
+}): boolean | null {
+  return reportsHeld?.(session) ?? null
+}
+
 export function registerHqLeadBatch(
   userData: string,
   delivery: BatchDelivery & Pick<HqThreadsDeps, 'pulse'>
@@ -53,7 +65,17 @@ export function registerHqLeadBatch(
     },
     giveUp: (held, prompt) =>
       hqLeadBatchGiveUp({ pulse: threadPulse, now: Date.now }, held, prompt),
-    load: async () => parseHqLeadHeld(await readFile(leadBatchFile, 'utf8').catch(() => '[]')),
+    load: async () => {
+      const text = await readFile(leadBatchFile, 'utf8').catch((error: unknown) => {
+        if ((error as NodeJS.ErrnoException | null)?.code === 'ENOENT') {
+          return '[]'
+        }
+        throw error
+      })
+      // Why: throws on a cut file; parseHqLeadHeld alone would read it as «nothing held».
+      JSON.parse(text)
+      return parseHqLeadHeld(text)
+    },
     // Why: written aside and renamed, so a crash mid-write cannot leave a cut file that reads as none.
     save: async (held) => {
       await writeFile(`${leadBatchFile}.tmp`, JSON.stringify(held))
@@ -67,6 +89,16 @@ export function registerHqLeadBatch(
     },
     log: (message) => console.warn('[hq-lead-batch]', message)
   })
+  reportsHeld = ({ sessionId, address }) =>
+    leadBatch
+      .undelivered()
+      ?.some(
+        (held) =>
+          held.address === address ||
+          held.sessionId === sessionId ||
+          hqLeadBatchSession(threadPulse, held) === sessionId ||
+          delivery.successor?.(held.sessionId) === sessionId
+      ) ?? null
   void leadBatch.start()
   return leadBatch
 }
