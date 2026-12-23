@@ -1,3 +1,4 @@
+import { statfs } from 'node:fs/promises'
 import { appendDictationText } from '../../shared/speech/dictation/dictation-transcript-spacing'
 import type { VoiceSettings } from '../../shared/speech/speech-types'
 import { getCatalogModel, isLocalSpeechModel } from './model-catalog'
@@ -37,6 +38,10 @@ export function createSpeechFileTranscriber(store: SpeechSettingsStore): SpeechF
       await ensureSpeechServiceFactories()
       const models = getSpeechModelManager(store)
       if ((await models.getModelState(FILE_SPEECH_MODEL)).status !== 'ready') {
+        const disk = await statfs(models.getModelsDir())
+        if (disk.bavail * disk.bsize < (manifest.sizeBytes ?? 0) * 2) {
+          throw new Error('speech_model_no_space')
+        }
         await models.downloadModel(FILE_SPEECH_MODEL)
       }
       if ((await models.getModelState(FILE_SPEECH_MODEL)).status !== 'ready') {
