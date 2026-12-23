@@ -2,7 +2,12 @@ import { afterEach, beforeEach, expect, it } from 'vitest'
 import { agentFinishedBellItem } from '../../../shared/pulse-bell'
 import { overviewStatus } from '../../../shared/hq-overview'
 import { withOpenChats } from '../../../shared/hq-headquarters-chats'
-import { OwnerWroteIn, stoppedLines, withStoppedLines } from '../../hq-today/hq-stopped-lines'
+import {
+  LastAnswers,
+  OwnerWroteIn,
+  stoppedLines,
+  withStoppedLines
+} from '../../hq-today/hq-stopped-lines'
 import { PulseCore } from './pulse-core'
 import { addInboxItem, markInboxDone } from './pulse-inbox'
 import { recordJournal } from './pulse-journal'
@@ -255,4 +260,30 @@ it('reads who wrote in a chat once, and again only after a new reply', async () 
   await wrote.read(['other'], 10, 30)
   await wrote.read(['other'], 25, 40)
   expect(asked).toEqual([['mine', 'other'], ['other']])
+})
+
+it('a line carries the whole last answer, read once, and the notice words when the journal has none', async () => {
+  chat('a')
+  chat('b')
+  finish('a', 'Report is')
+  finish('b', 'Notice words')
+  close('a')
+  close('b')
+  const asked: string[][] = []
+  const answers = new LastAnswers(async (ids) => {
+    asked.push([...ids].toSorted())
+    return new Map([['a', 'Report is ready.\n\n**Tickets** match the till.']])
+  })
+  const shown = await stoppedLines(
+    stoppedChats(core, null, now),
+    new OwnerWroteIn(async (ids) => new Set(ids)),
+    () => undefined,
+    now
+  )
+  const texts = async () =>
+    Object.fromEntries((await answers.whole(shown)).map((line) => [line.sessionId, line.text]))
+  const whole = { a: 'Report is ready.\nTickets match the till.', b: 'Notice words' }
+  expect(await texts()).toEqual(whole)
+  expect(await texts()).toEqual(whole)
+  expect(asked).toEqual([['a', 'b']])
 })
