@@ -89,7 +89,7 @@ export async function hqCleanupActions(
   })
 }
 
-/** Closes those of `ids` that say they are finished; returns the ones only something passing keeps open.
+/** Closes those of `ids` that say they are finished or whose work another chat goes on with; returns the ones only something passing keeps open.
  *  `retry`: the journal has synced by itself since the turn ended, so no pass of it is started here. */
 export async function closeFinishedHqChats(
   deps: HqSessionsDeps,
@@ -109,6 +109,9 @@ export async function closeFinishedHqChats(
     if (reply && (hqSaysCanClose(reply.text) || hqReportStatus(reply.text) === 'done')) {
       finished.add(sessionId)
       unreported ||= (journal.lastReport(sessionId)?.at ?? 0) < reply.at
+    } else if (deps.wentOn?.(sessionId)) {
+      // Why (T29): its next chat frees it, whatever its last words are.
+      finished.add(sessionId)
     }
   }
   if (finished.size === 0) {
