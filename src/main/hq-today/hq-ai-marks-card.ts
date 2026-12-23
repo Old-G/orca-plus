@@ -138,14 +138,14 @@ export async function hqAiTakenCard(
 
 export type HqDoneCardDeps = Pick<HqAiCardDeps, 'openCards'> & {
   close: (id: string) => void
-  /** The newest chat that took the message finished it. */
+  /** The newest chat that took the message finished it and its ✅ stands. */
   done: (channel: string, ts: string) => boolean
   /** The owner put his 👾 / 🆕 on it. */
   marked: (channel: string, ts: string) => boolean
 }
 
 /** Router T1b (owner 23.12): the chat finished and its ✅ is on the message — the card still up for it
- *  closes. A card with a message nobody finished, or one another chat has, stays. */
+ *  closes. A card with a message nobody finished, one another chat has, or the owner's own 👾 stays. */
 export function hqCloseFinishedCards(
   deps: HqDoneCardDeps,
   mark: HqSlackMessage & { chat: string; liveChat: string }
@@ -156,11 +156,16 @@ export function hqCloseFinishedCards(
       continue
     }
     const messages = cardMessages(card)
+    // Why: a conversation's card names only its first and last message, not what was said between.
+    if (card.conversationId && card.lastTs && card.lastTs !== card.ts) {
+      continue
+    }
     // Why aiVia: a card the router itself sent settles on its own rules (hqRouterCloseDone).
     const stays = card.sent
       ? !card.aiVia || ![mark.chat, mark.liveChat].includes(card.sent.chat)
-      : !!card.deliveryPending || messages.some((ts) => deps.marked(card.channel, ts))
-    if (!stays && messages.every((ts) => deps.done(card.channel, ts))) {
+      : !!card.deliveryPending
+    const marked = messages.some((ts) => deps.marked(card.channel, ts))
+    if (!stays && !marked && messages.every((ts) => deps.done(card.channel, ts))) {
       deps.close(item.id)
     }
   }
