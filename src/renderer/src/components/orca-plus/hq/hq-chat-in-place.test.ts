@@ -107,7 +107,10 @@ describe('a handoff and the screen', () => {
       ok: false
     })
 
-    pane({ rightSidebarOpen: true, groupsByWorktree: { [WT]: [{ id: 'g1', activeTabId: 'term' }] } })
+    pane({
+      rightSidebarOpen: true,
+      groupsByWorktree: { [WT]: [{ id: 'g1', activeTabId: 'term' }] }
+    })
     setRenderedCodeChatTab(OLD)
     vi.stubGlobal('document', { activeElement: { closest: (css: string) => css === '.xterm' } })
     expect(await showChatInPlaceOf(target, 'old')).toMatchObject({ ok: false })
