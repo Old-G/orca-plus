@@ -1,15 +1,9 @@
-import { hqPlanRowDone } from '../../shared/hq-plan-rows'
-import { parseHqWorkPlan } from '../../shared/hq-work-plan'
+import { HQ_JOURNAL_ALL_ROOMS } from '../../shared/hq-journal'
 import { getRepoMainWorktreeId } from '../../shared/worktree/id'
 import { hqJournalRoom } from '../hq-journal/hq-journal-adapters'
 import { hqPlaceOf } from '../hq-journal/hq-journal-rooms'
 import type { HqJournalService } from '../hq-journal/hq-journal-service'
-import {
-  hqPlanLeadPassedOn,
-  hqPlanLeadRefsOf,
-  hqReadPlanTexts
-} from '../hq-journal/hq-lead-plan-line'
-import { hqDoneRowChatsOf } from '../hq-sessions/hq-done-rows'
+import { hqPlanLeadPassedOn } from '../hq-journal/hq-lead-plan-line'
 import { hqChatSessionOf } from '../hq-sessions/hq-session-live'
 import { initialize, openingKey, pendingOpening } from './hq-project-first-turn'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
@@ -27,11 +21,11 @@ import {
   teamReport,
   withProjectLead
 } from './hq-project-lead'
+import { projectLeadPlans, type LedProject } from './hq-project-lead-plans'
 import { closeUnusedRouterChat } from './hq-router-unused-chat'
 import { routerRepo } from './hq-router-scope'
 import { HqRouterStopError } from './hq-router-start-result'
 
-type Project = { repoId: string; project: string | null; room: string }
 type Chat = Extract<HqBackgroundChatLaunch, { ok: true }>
 
 export function canReceiveProjectIntake(sessionId: string): boolean {
@@ -48,60 +42,19 @@ export function canReceiveProjectIntake(sessionId: string): boolean {
   }
 }
 
-export async function projectChats(runtime: OrcaRuntimeService, store: Store, target: Project) {
+export async function projectChats(runtime: OrcaRuntimeService, store: Store, target: LedProject) {
   const path = store.getSettings().hqPath
   const repo = store.getRepo(target.repoId)
   if (!repo || repo.connectionId || !path) {
     throw new HqRouterStopError('no-workspace', 'This project needs a local workspace and HQ.')
   }
   const worktreeId = getRepoMainWorktreeId(repo)
-  const plans = await hqReadPlanTexts(path)
   const pulse = runtime.pulseChats()
-  const resolved = new Map<string, string>()
-  const resolve = (word: string) => {
-    if (!resolved.has(word)) {
-      const previous = word.includes('/') ? null : runtime.pulseGetSession(word)
-      const current =
-        previous?.workspace === target.room && routerRepo(previous.worktreeId) === target.repoId
-          ? pulse.deliverySession(word)
-          : null
-      resolved.set(word, current ?? word)
-    }
-    return resolved.get(word) ?? word
-  }
-  const refs = hqPlanLeadRefsOf(plans).map((ref) => ({
-    ...ref,
-    current: ref.current.map(resolve),
-    was: ref.was.map(resolve)
-  }))
-  const finished = hqDoneRowChatsOf(pulse.taskLocks(), plans, (id) =>
-    runtime.pulseLiveSessionOf(id)
+  const { refs, finished, leadsProject, leadsFromHq, isGuess } = await projectLeadPlans(
+    runtime,
+    path,
+    target
   )
-  const planStates = new Map<string, 'active' | 'finished' | null>()
-  const leadPlan = (id: string) => {
-    if (!planStates.has(id)) {
-      const address = runtime.pulseGetSession(id)?.address
-      const records = refs.filter((ref) =>
-        ref.current.some((word) => word === id || word === id.slice(0, 8) || word === address)
-      )
-      const active = records.some((ref) => {
-        const plan = parseHqWorkPlan(ref.file, plans.get(ref.file) ?? '')
-        return (
-          plan &&
-          !plan.closed &&
-          !plan.leadPaused &&
-          (!plan.rows.length || plan.rows.some((row) => !hqPlanRowDone(row.status)))
-        )
-      })
-      planStates.set(id, active ? 'active' : records.length ? 'finished' : null)
-    }
-    return planStates.get(id)
-  }
-  const leadsProject = (id: string) => {
-    const role = pulse.roleOf(id)
-    const plan = leadPlan(id)
-    return plan !== 'finished' && (role ? role === 'lead' : plan === 'active')
-  }
   const current = () => {
     const live = store.getRepo(target.repoId)
     if (
@@ -113,7 +66,8 @@ export async function projectChats(runtime: OrcaRuntimeService, store: Store, ta
       throw new HqRouterStopError('changed', 'The project changed.')
     }
   }
-  const find = (parent?: string): Chat | null => {
+  /** Every open chat that could be the pick; `find` settles on one. */
+  const candidates = (parent?: string): Chat[] => {
     current()
     const pending = pendingOpening(openingKey(target.repoId))
     if (pending && (!parent || pending.chat.sessionId === parent)) {
@@ -127,9 +81,12 @@ export async function projectChats(runtime: OrcaRuntimeService, store: Store, ta
       throw new HqRouterStopError('tabs-unavailable', 'Open tabs are unavailable.')
     }
     const leads = new Map<string, Chat>()
+    const partLeads = new Map<string, Chat>()
     const router = runtime.pulseRouter()
     for (const [tree, list] of Object.entries(tabs)) {
-      if (routerRepo(tree) !== target.repoId) {
+      const own = routerRepo(tree) === target.repoId
+      // A named parent is looked for only where the card's own chats open.
+      if (!own && parent) {
         continue
       }
       for (const tab of list) {
@@ -144,6 +101,11 @@ export async function projectChats(runtime: OrcaRuntimeService, store: Store, ta
           continue
         }
         const session = runtime.pulseGetSession(id)
+        const fromHq =
+          !own && session?.workspace === HQ_JOURNAL_ALL_ROOMS ? leadsFromHq(session) : null
+        if (!own && !fromHq) {
+          continue
+        }
         if (!session) {
           throw new HqRouterStopError('lead-opening', 'The project lead is still opening.')
         }
@@ -152,20 +114,26 @@ export async function projectChats(runtime: OrcaRuntimeService, store: Store, ta
         // only when a lead is picked unasked.
         const fits = parent
           ? openInProject(session, target)
-          : eligibleProjectLead(session, target, Date.now()) &&
+          : (fromHq || eligibleProjectLead(session, target, Date.now())) &&
             !finished.has(id) &&
             !hqPlanLeadPassedOn(refs, session) &&
             !router.serviceChat(id) &&
             router.liveChat(id) === id
         if (session.worktreeId === tree && fits) {
-          leads.set(id, { ok: true, sessionId: id, worktreeId: tree, tabId: tab.id })
+          const found = fromHq === 'part' ? partLeads : leads
+          found.set(id, { ok: true, sessionId: id, worktreeId: tree, tabId: tab.id })
         }
       }
     }
-    if (leads.size > 1) {
+    // Why its own first: a part's lead stands in only while nobody leads the whole project.
+    return [...(leads.size ? leads : partLeads).values()]
+  }
+  const find = (parent?: string): Chat | null => {
+    const [chat, ...others] = candidates(parent)
+    if (others.length || (chat && !parent && isGuess(chat.sessionId))) {
       throw new HqRouterStopError('several-leads', 'Choose one of the open project leads.')
     }
-    return leads.values().next().value ?? null
+    return chat ?? null
   }
   const discard = async (chat: { sessionId: string; tabId?: string }) => {
     await closeUnusedRouterChat(runtime, store, worktreeId, chat.sessionId, chat.tabId).catch(
@@ -228,7 +196,7 @@ export async function projectChats(runtime: OrcaRuntimeService, store: Store, ta
       throw error
     }
   }
-  return { find, launch, discard, name: target.project ?? repo.displayName }
+  return { find, candidates, launch, discard, name: target.project ?? repo.displayName }
 }
 
 export async function startProjectLead(

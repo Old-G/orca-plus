@@ -1,3 +1,5 @@
+import { recordedLeadProject } from '../../../../../shared/hq-project-leads'
+import type { HqChatRole } from '../../../../../shared/hq-chat-role'
 import { hqPlusChatIsIdle, hqPlusChatWaitingLabel } from './hq-plus-chats'
 import type { HqChatItem } from '../hq/hq-chat-list'
 import type { HqPlusWorkActions } from './HqPlusWork'
@@ -10,9 +12,11 @@ export type BoardProject = {
   runs: HqPlusWorkRun[]
   /** Names and slugs of the part repos shown in this block, for search. */
   folded?: string[]
+  /** Its lead is open in HQ on an unfinished plan: the router hands work to it, so no second one starts. */
+  ledFromHq?: true
 }
 
-type LeadPlan = { project?: string; label?: string; title: string }
+type LeadPlan = { project?: string; label?: string; title: string; displayOnly?: true }
 
 /** A lead's plan may name a different project from the checkout that hosts its chat. */
 export function hqPlusBoardProjects({
@@ -36,7 +40,10 @@ export function hqPlusBoardProjects({
   slugs: ReadonlyMap<string, string>
   labels?: Record<string, string>
   plans: ReadonlyMap<string, LeadPlan>
-  sessions: ReadonlyMap<string, { project: string | null; name?: string | null }>
+  sessions: ReadonlyMap<
+    string,
+    { project: string | null; name?: string | null; role?: HqChatRole | null }
+  >
   runs: readonly HqPlusWorkRun[]
   room: string | null
   roomOfRepo: ReadonlyMap<string, string>
@@ -84,7 +91,7 @@ export function hqPlusBoardProjects({
     const plan = sessionId ? plans.get(sessionId) : undefined
     const session = sessionId ? sessions.get(sessionId) : undefined
     const named = (slug?: string | null) => (slug ? bySlug.get(slug.toLowerCase()) : undefined)
-    const assigned = named(plan?.project) ?? named(session?.project)
+    const assigned = recordedLeadProject(named, { plan: plan?.project, session: session?.project })
     const inferred =
       run.hub &&
       head.repoId === hqRepoId &&
@@ -107,6 +114,10 @@ export function hqPlusBoardProjects({
     const project = picked && home(picked)
     if (project) {
       project.runs.push(run)
+      const leads = run.hub && plan && !plan.displayOnly && (session?.role ?? 'lead') === 'lead'
+      if (leads && head.repoId === hqRepoId && picked === assigned) {
+        project.ledFromHq = true
+      }
     } else {
       // The dashboard can still hold a tab while the sidebar reloads.
       projects.set(head.repoId, {

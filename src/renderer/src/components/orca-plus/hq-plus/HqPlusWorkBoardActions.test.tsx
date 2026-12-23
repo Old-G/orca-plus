@@ -27,6 +27,7 @@ vi.mock('./HqPlusNewChatMenu', () => ({
 
 import { HqPlusWork, type HqPlusWorkActions } from './HqPlusWork'
 import type { HqPlusWorkModel } from './hq-plus-work-view'
+import { hqPlusBoardProjects } from './hq-plus-board-projects'
 
 const chat = (key: string, repoId = 'r1'): HqChatItem =>
   ({
@@ -110,5 +111,56 @@ describe('board row actions (T5e)', () => {
     const { container } = render(<HqPlusWork model={model} actions={actions()} />)
     expect(container.querySelector('.hqw-acts')).toBeNull()
     expect(container.querySelector('.hqw-run-new')).toBeNull()
+  })
+})
+
+describe('one lead per project', () => {
+  const hqLead = {
+    ...chat('hq-lead', 'hq'),
+    tab: { contentType: 'agent-session', entityId: 'hq-lead', label: 'LEAD · Store' }
+  } as unknown as HqChatItem
+  const run = { ...model.runs[0], lead: hqLead, hub: hqLead, rows: [{ item: hqLead, depth: 0 }] }
+  const buttons = (plan: { title: string; project?: string; displayOnly?: true } | null) => {
+    const projects = hqPlusBoardProjects({
+      hqRepoId: 'hq',
+      repos: [
+        { id: 'hq', displayName: 'HQ' },
+        { id: 'store', displayName: 'Store' }
+      ],
+      slugs: new Map([['store', 'store']]),
+      plans: new Map(plan ? [['hq-lead', plan]] : []),
+      sessions: new Map([['hq-lead', { project: 'HQ' }]]),
+      runs: [run as never],
+      room: null,
+      roomOfRepo: new Map()
+    }).filter(({ runs }) => runs.length > 0)
+    expect(projects.map(({ slug }) => slug)).toEqual(['store'])
+    const launch = (repoId: string, parent?: HqChatItem) => (
+      <button type="button">
+        {parent ? `+ chat under ${parent.key}` : `Start lead ${repoId}`}
+      </button>
+    )
+    render(
+      <HqPlusWork
+        model={model}
+        projects={projects}
+        actions={{ ...actions(), nameOf: () => null, launch }}
+        board
+      />
+    )
+    const found = screen
+      .getAllByRole('button')
+      .map((button) => button.textContent ?? '')
+      .filter((text) => /^(\+ chat|Start lead)/.test(text))
+    cleanup()
+    return found
+  }
+
+  it("Start lead becomes + chat when the project's lead lives in HQ", () => {
+    expect(buttons({ title: 'Refunds', project: 'store' })).toEqual(['+ chat under hq-lead'])
+    // A finished plan, or only a title that sounds like the project, leaves the project without a lead.
+    const without = ['Start lead store', '+ chat under hq-lead']
+    expect(buttons({ title: 'Refunds', project: 'store', displayOnly: true })).toEqual(without)
+    expect(buttons({ title: 'Store refunds' })).toEqual(without)
   })
 })
