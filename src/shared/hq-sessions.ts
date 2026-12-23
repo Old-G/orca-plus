@@ -107,6 +107,25 @@ export type HqLiveSession = {
    * the chain. Orca+ sends it nothing more: messages and work for it go there. Absent when none did.
    */
   handedOffTo?: string
+  /** T21: when the chat was last closed, by any path; absent when no close of the last days is on record.
+   *  `closed_at` in the sessions table is not it: that one is the last activity, to keep a replay from undoing it. */
+  closedAt?: number
+}
+
+/** T21: when a chat last spoke or was closed, whichever is later. */
+export function hqLastTouchedAt(
+  session: Pick<HqLiveSession, 'lastActivityAt' | 'closedAt'>
+): number {
+  return Math.max(session.lastActivityAt, session.closedAt ?? 0)
+}
+
+/** T21 (owner 23.12, «все чаты, которые закрываются … не важно каким образом»): the one rule of «Closed ·
+ *  active today» — its tab is closed, and it spoke or was closed since `since`. */
+export function hqClosedActiveSince(
+  session: Pick<HqLiveSession, 'tabOpen' | 'lastActivityAt' | 'closedAt'>,
+  since: number
+): boolean {
+  return !session.tabOpen && hqLastTouchedAt(session) >= since
 }
 
 export type HqDispatchDecision =

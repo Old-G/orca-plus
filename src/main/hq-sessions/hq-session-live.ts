@@ -157,6 +157,8 @@ export type HqLiveInputs = {
   windowReported?: boolean
   /** Custom build (chat-kept-while-shown): the chats a window shows now, as the windows report them. */
   shownChats?: ReadonlySet<string>
+  /** T21: when each chat was last closed; one closed lately is listed however long ago it last spoke. */
+  closes?: ReadonlyMap<string, number>
   now: number
 }
 
@@ -178,7 +180,7 @@ export function hqLiveSessions(inputs: HqLiveInputs): HqLiveSession[] {
     }
   }
   const known = new Map(inputs.sessions.map((session) => [session.sessionId, session]))
-  const ids = new Set([...known.keys(), ...tabs.keys()])
+  const ids = new Set([...known.keys(), ...tabs.keys(), ...(inputs.closes?.keys() ?? [])])
   const hqPins = new Set([...ids].filter((sessionId) => inputs.pinned?.(sessionId) === true))
   for (const sessionId of hqPins) {
     pinned.add(sessionId)
@@ -188,6 +190,10 @@ export function hqLiveSessions(inputs: HqLiveInputs): HqLiveSession[] {
     // Open tabs can outlive both the journal's time window and its row limit.
     const session = known.get(sessionId) ?? inputs.stored?.(sessionId) ?? null
     const tab = tabs.get(sessionId) ?? null
+    if (!session && !tab) {
+      continue
+    }
+    const closedAt = inputs.closes?.get(sessionId)
     const agent = agents.get(sessionId) ?? null
     const worktreeId = session?.worktreeId ?? tab?.worktreeId ?? null
     const place = session || !worktreeId ? null : inputs.placeOfWorktree(worktreeId)
@@ -238,7 +244,8 @@ export function hqLiveSessions(inputs: HqLiveInputs): HqLiveSession[] {
       ...(pinned.has(sessionId) ? { pinned: true } : {}),
       ...(hqPins.has(sessionId) ? { hqPin: true } : {}),
       role: inputs.role?.(sessionId) ?? null,
-      ...(successor && successor !== sessionId ? { handedOffTo: successor } : {})
+      ...(successor && successor !== sessionId ? { handedOffTo: successor } : {}),
+      ...(closedAt === undefined ? {} : { closedAt })
     })
   }
   return live.sort((a, b) => b.lastActivityAt - a.lastActivityAt)
