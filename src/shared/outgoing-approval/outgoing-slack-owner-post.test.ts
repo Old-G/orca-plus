@@ -71,14 +71,11 @@ describe('slack-owner-post: what Orca+ posts for an approved send', () => {
       isSlackOwnerPostable(call({ channel_id: 'C0ACME0001', message: 'x', draft_id: 'd' }))
     ).toBe(false)
     expect(isSlackOwnerPostable(call({ channel_id: '#general', message: 'x' }))).toBe(false)
-    expect(slackOwnerPostPlan(call({ channel_id: 'C0ACME0001', message: 'x' }), '  ', FOOTER)).toBe(
-      null
-    )
+    expect(slackOwnerPostPlan(call({ channel_id: 'C0ACME0001', message: 'x' }), '  ')).toBe(null)
     expect(
       slackOwnerPostPlan(
         call({ channel_id: 'C0ACME0001', message: 'x' }),
-        'x'.repeat(SLACK_MARKDOWN_BLOCK_MAX + 1),
-        FOOTER
+        'x'.repeat(SLACK_MARKDOWN_BLOCK_MAX + 1)
       )
     ).toBe(null)
   })
