@@ -57,7 +57,7 @@ export function MobileHqPlusCard({
   const [expanded, setExpanded] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const hold = ctx.settling?.of(card)
+  const hold = ctx.settling?.of(card, ctx.client)
   const { text, type, clear } = useHeldReply(hold)
   const chat = ctx.chatOf(card.sessionId)
   const report = card.type === 'report' ? hqpReportPath(card) : null
