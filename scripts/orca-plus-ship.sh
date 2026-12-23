@@ -428,75 +428,7 @@ prune_backups
 step "backup profile → $backup"
 run mkdir -p "$backup"
 [ "$dry" = 0 ] && trap drop_unused_backup EXIT
-# Why: the profile is live — an agent can delete a temp file mid-copy (rsync 24, or 23 when it goes
-# between listing and open); one more pass picks up the rest. state_files are checked below.
-# Claude's per-process session records (sessions/<pid>.json) come and go every second; a backup needs none.
-# Custom build (orca-plus-ship): Chromium's caches and Claude's rotating .claude.json copies churn the same
-# way (31.10: three passes in a row failed on Cache_Data) and are rebuilt by themselves. A file gone between
-# listing and open (23) is as live as one gone mid-copy (24): 02.11, two ships died on Local Storage's leveldb.
-# Why (Codex 03.11, twice): 23 also means a file that could not be read or written. Only the sender
-# losing a source file of the live profile is churn: a line that names the backup, or a receiver step
-# (mkstemp, rename), is a failed copy even when it says «No such file or directory».
-only_vanished_sources() {
-  local line
-  while IFS= read -r line; do
-    case "$line" in
-      '' | *'some files/attrs were not transferred'*) continue ;;
-    esac
-    case "$line" in
-      *"$backup"* | *mkstemp* | *rename* | *receiver* | *generator* | *recv_*) return 1 ;;
-    esac
-    case "$line" in
-      *"$profile/"*'No such file or directory'* | *'vanished'*"$profile/"*) ;;
-      *) return 1 ;;
-    esac
-  done <"$1"
-}
-# Custom build (orca-plus-ship, 03.11): live SQLite files and sockets stay out of rsync. A database written
-# mid-copy fails rsync's check («hash does not match, will redo») and macOS openrsync then dies on the
-# redo («unexpected end of file»): three ships out of four on 03.11. Each database is copied below by
-# SQLite's own backup, a whole snapshot even while it is written; a socket is nothing to restore.
-sqlite_files=(--exclude '*.db' --exclude '*.db-wal' --exclude '*.db-shm' --exclude '*.db-journal'
-  --exclude '*.sqlite' --exclude '*.sqlite-wal' --exclude '*.sqlite-shm' --exclude '*.sqlite-journal')
-copy_profile() {
-  local errors="$backup/rsync-errors.log"
-  rsync -a --exclude '/claude-profiles/*/home/sessions/' --exclude '/claude-profiles/*/home/backups/' \
-    --exclude '/Cache/' --exclude '/Code Cache/' --exclude '/GPUCache/' \
-    --exclude '/DawnGraphiteCache/' --exclude '/DawnWebGPUCache/' --exclude '*.sock' \
-    "${sqlite_files[@]}" "$profile/" "$backup/profile/" 2>"$errors" && return 0
-  local code=$?
-  [ "$code" = 24 ] && return 0
-  if [ "$code" = 23 ] && only_vanished_sources "$errors"; then
-    return 0
-  fi
-  cat "$errors" >&2
-  return "$code"
-}
-# Why: macOS openrsync fails the whole pass on one vanished file, so one retry was not always enough.
-# Why a plain copy when the snapshot fails: a file named .db that is not SQLite, or one locked past the
-# timeout, is still kept; it may be torn, which is what rsync gave before.
-copy_databases() {
-  local src rel dst
-  while IFS= read -r -d '' src; do
-    rel="${src#"$profile/"}"
-    dst="$backup/profile/$rel"
-    mkdir -p "$(dirname "$dst")"
-    # Why BEGIN and a read: without one open snapshot every commit of the running app starts the copy over; the
-    # 6 GB chat database never finished (22.12, stopped after 35 minutes; 1 minute with it).
-    sqlite3 -cmd '.timeout 10000' "$src" 'BEGIN' 'SELECT count(*) FROM sqlite_master' ".backup '$dst'" \
-      >/dev/null 2>&1 && continue
-    step "WARNING: $rel — no SQLite snapshot (locked or not a database), copied as a plain file"
-    # Why the -wal too (Codex 03.11): rsync left it out, and without it the copy lacks what is not
-    # checkpointed yet. The -journal is what undoes a half-written commit in a database without a WAL.
-    cp -p "$src" "$dst" || return 1
-    for side in -wal -shm -journal; do
-      [ ! -f "$src$side" ] || cp -p "$src$side" "$dst$side" || return 1
-    done
-  done < <(find "$profile" \( -path "$profile/Cache" -o -path "$profile/Code Cache" -o -path "$profile/GPUCache" \
-    -o -path "$profile/claude-profiles/*/home/sessions" -o -path "$profile/claude-profiles/*/home/backups" \) -prune \
-    -o -type f \( -name '*.db' -o -name '*.sqlite' \) -print0)
-}
-backup_profile() { { copy_profile || copy_profile || copy_profile; } && copy_databases; }
+backup_profile() { PATH="$build_path" node "$repo/scripts/orca-plus-profile-copy.mjs" "$profile" "$backup/profile"; }
 run backup_profile
 
 # A list that cannot be read or written keeps the one saved earlier in this ship; returns 1 when there is none.

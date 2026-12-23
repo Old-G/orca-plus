@@ -1,3 +1,4 @@
+import { closeSync, openSync, readSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 
 // serve-sim launches these with `simctl spawn`, whose DYLD_ROOT_PATH the hardened runtime drops (#40509).
@@ -6,6 +7,23 @@ const IOS_SIMULATOR_HELPER_PATHS = [
   '/node_modules/serve-sim/dist/simax/serve-sim-ax-settings'
 ]
 const IOS_SIMULATOR_HELPER_ENTITLEMENTS = ['com.apple.security.cs.allow-dyld-environment-variables']
+
+const MACH_O_MAGIC = new Set([0xcffaedfe, 0xcefaedfe, 0xcafebabe])
+
+/** Images, fonts and archives: the bundle's own signature seals them, signing each one only takes time. */
+function isPlainResource(path) {
+  if (!statSync(path).isFile()) {
+    return false
+  }
+  const magic = Buffer.alloc(4)
+  const file = openSync(path, 'r')
+  try {
+    readSync(file, magic, 0, 4, 0)
+  } finally {
+    closeSync(file)
+  }
+  return !MACH_O_MAGIC.has(magic.readUInt32BE(0))
+}
 
 export function signMacApp(options, { sign, retry }) {
   const optionsForFile = (filePath, context) => {
@@ -28,7 +46,11 @@ export default async function sign(options) {
   const require = createRequire(builderRequire.resolve('app-builder-lib'))
   const { retry } = require('builder-util')
   const started = performance.now()
-  await signMacApp(options, { sign: signApplication, retry })
+  // Custom build (orca-plus-ship): stock releases keep signing every file.
+  const ignore = process.env.ORCA_PLUS_PACKAGING
+    ? (path) => options.ignore(path) || isPlainResource(path)
+    : options.ignore
+  await signMacApp({ ...options, ignore }, { sign: signApplication, retry })
   console.log(
     `[mac-sign] batched signing completed in ${Math.round(performance.now() - started)}ms`
   )
