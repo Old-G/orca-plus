@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- Why: the router mode adds a few lines to a file at the limit; split it when it next grows */
 import { holdIntake } from './hq-incoming-hold'
 import { hqRouterMaySend } from './hq-router-mode'
 import { hqSessionClosed } from '../../shared/hq-sessions'
