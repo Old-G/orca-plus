@@ -153,7 +153,7 @@ export class OutgoingApprovalGate {
     return this.replyFor(record)
   }
 
-  /** R5a: what the owner's answer added to an own call (footer, thread), taken once to run it. */
+  /** R5a: what the owner's answer added to an own call (a thread), taken once to run it. */
   takeOwnRelease(id: string): GateRelease {
     const release = this.releases.get(id) ?? {}
     this.releases.delete(id)

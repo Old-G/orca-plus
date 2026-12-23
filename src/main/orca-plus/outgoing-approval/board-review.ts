@@ -139,7 +139,7 @@ export function reviewFromPhone(
       d.id,
       reply.action === 'edit' ? 'edited' : 'approved',
       reply.action === 'edit' ? reply.text : undefined,
-      { footer: false, workId: plan?.current },
+      { workId: plan?.current },
       proof
     )
   }

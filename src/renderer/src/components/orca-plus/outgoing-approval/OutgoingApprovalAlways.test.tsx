@@ -49,7 +49,7 @@ afterEach(() => {
   decide.mockClear()
 })
 
-const base: OutgoingApprovalOptions = { footer: null, move: null, threads: [], source: null }
+const base: OutgoingApprovalOptions = { move: null, threads: [], source: null }
 
 it('offers «Always for this» with the addressee by name and sends it with Approve', () => {
   options = { ...base, always: { targetName: 'DM with Ann' } }
@@ -58,7 +58,6 @@ it('offers «Always for this» with the addressee by name and sends it with Appr
   fireEvent.click(screen.getByLabelText('Always for this (30 days)'))
   fireEvent.click(screen.getByText('Approve'))
   expect(decide).toHaveBeenCalledWith('draft-1', 'approved', undefined, {
-    footer: true,
     always: true
   })
 })
@@ -68,5 +67,5 @@ it('has no «Always» box when main offers none, and Approve sends without it', 
   render(<OutgoingApprovalDecision item={item} />)
   expect(screen.queryByLabelText('Always for this (30 days)')).toBeNull()
   fireEvent.click(screen.getByText('Approve'))
-  expect(decide).toHaveBeenCalledWith('draft-1', 'approved', undefined, { footer: true })
+  expect(decide).toHaveBeenCalledWith('draft-1', 'approved', undefined, {})
 })

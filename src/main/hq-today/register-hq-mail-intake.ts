@@ -34,6 +34,7 @@ import { createHqMrWatch, HQ_MR_WATCH_EVERY_MS } from './hq-mr-watch'
 import { generateHqText } from './hq-task-questions'
 import { listHqProjectPages } from '../hq-project-pages/hq-project-pages'
 import { guessHqLedger, type HqLedgerGuessInput } from './hq-ledger-guess'
+import { hqOwnClickUpCommentOf } from './hq-own-message-deps'
 import { hqLedgerErrorReporter } from './hq-ledger-errors'
 import { HQ_GITLAB_TODO_READER, startHqGitLabTodoReader } from './hq-gitlab-todo-reader'
 import { hqMrChatOfBranch } from './hq-mr-chat'
@@ -331,6 +332,7 @@ export function registerHqMailIntake(store: Store, runtime: OrcaRuntimeService):
       const reader = clickUpTaskReader()
       return collectHqMailIntake(hq, {
         ...reader,
+        ours: hqOwnClickUpCommentOf(runtime),
         listMailIds: listGmailMessageIds,
         getMail: getGmailMail,
         // Custom build (hq-clickup-ledger): a task ClickUp mailed about is read into the ledger too.

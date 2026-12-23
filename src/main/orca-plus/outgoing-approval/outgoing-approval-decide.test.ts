@@ -106,7 +106,7 @@ describe('decideOutgoingCall', () => {
     expect(db.listDecisions()[0]).toMatchObject({ project: null })
   })
 
-  it('offers the footer and the task, and sends the footer with Approve', async () => {
+  it('offers the task, and an approved message goes out as the plain text', async () => {
     const { db, gate, deps, submit } = setup()
     const id = submit(
       'mcp__claude_ai_Slack__slack_send_message',
@@ -115,16 +115,14 @@ describe('decideOutgoingCall', () => {
     )
     const draft = gate.pending()[0]
     const options = outgoingApprovalOptions(draft, deps.context(), deps)
-    expect(options.footer).toBe(
-      `↳ via Claude · [DEV-18114](${task.url}) · acme-agents · «Ядро acme-agents» · ref ${id.replace(/-/g, '').slice(0, 6)}`
-    )
     expect(options.move).toEqual({ to: 'clickup', task })
     decideOutgoingCall(deps, id, 'approved', undefined, {})
-    const sent = hookOutput(await gate.wait(id)).updatedInput
-    expect(sent).toMatchObject({ message: `${text}\n\n_${options.footer}_` })
+    const answer = hookOutput(await gate.wait(id))
+    expect(answer.permissionDecision).toBe('allow')
+    expect(answer.updatedInput).toBeUndefined()
     expect(db.listDecisions()[0]?.sentContext).toMatchObject({
       taskId: 'DEV-18114',
-      footer: options.footer,
+      ref: id.replace(/-/g, '').slice(0, 6),
       movedTo: null
     })
   })
@@ -150,7 +148,7 @@ describe('decideOutgoingCall', () => {
       't2'
     )
     const comment = gate.pending().find((held) => held.id === commentId)
-    expect(comment && deps.moved.take(comment)).toEqual({ footer: true })
+    expect(comment && deps.moved.take(comment)).toBe(true)
   })
 
   it('holds a message back and tells the agent what the owner wants changed', async () => {
@@ -191,11 +189,10 @@ describe('decideOutgoingCall', () => {
         { id: OWN, title: 'W · export', why: 'this chat’s work' },
         { id: OTHER, title: 'LEAD · Refunds', why: 'an open Lead' }
       ]
-    }),
-    workLeadName: (work: string) => (work === OTHER ? 'LEAD · Refunds' : null)
+    })
   })
 
-  it('offers the works with the footer each would carry, and binds the one the owner picked', async () => {
+  it('offers the works, and binds the one the owner picked', async () => {
     const { db, gate, deps, submit } = setup()
     const id = submit(
       'mcp__claude_ai_Slack__slack_send_message',
@@ -205,14 +202,9 @@ describe('decideOutgoingCall', () => {
     const withWork = workDeps(deps)
     const options = outgoingApprovalOptions(gate.pending()[0], deps.context(), withWork)
     expect(options.work?.current).toBe(OWN)
-    expect(options.footer).toMatch(/ · w aaaaaaaa$/)
-    // Why the work's own chat in the chain: the reader sees whose work it is.
-    expect(options.work?.choices[1].footer).toMatch(
-      /› LEAD · Refunds › «LEAD · Refunds» · .* · w bbbbbbbb$/
-    )
+    expect(options.work?.choices.map((choice) => choice.id)).toEqual([OWN, OTHER])
     decideOutgoingCall(withWork, id, 'approved', undefined, { workId: OTHER })
-    const sent = hookOutput(await gate.wait(id)).updatedInput
-    expect(String((sent as { message: string }).message)).toMatch(/ · w bbbbbbbb_$/)
+    expect(hookOutput(await gate.wait(id)).updatedInput).toBeUndefined()
     expect(db.listDecisions()[0]?.sentContext).toMatchObject({ workId: OTHER })
   })
 
@@ -322,7 +314,7 @@ describe('HX T2c: «Always for this» on Approve', () => {
     ])
   })
 
-  it('approves by the rule with the footer and names the rule in the journal', () => {
+  it('approves by the rule and names the rule in the journal', () => {
     const { db, gate, deps, saved, send } = withRules()
     const id = send('a5')
     expect(standingRuleApplies(deps, id)).toBe(true)
@@ -331,7 +323,6 @@ describe('HX T2c: «Always for this» on Approve', () => {
     expect(saved).toEqual([])
     const [decision] = db.listDecisions()
     expect(decision.sentContext).toMatchObject({ standingRuleId: 'rule-1' })
-    expect(decision.sentContext?.footer).toBeTruthy()
   })
 
   it('leaves the card when the chat’s task says the question belongs in ClickUp', () => {

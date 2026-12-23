@@ -5,6 +5,7 @@
 // someone else's (С5). A comment linking a commit, MR or branch of one of his projects names that
 // project (С6). It only proposes: cards and the owner's buttons stay as they are.
 import { clickUpCardAccount } from './hq-router-scope'
+import type { HqOwnClickUpComment } from './hq-own-message-deps'
 import type { ClickUpComment, ClickUpTask, ClickUpTaskSummary } from '../../shared/clickup-types'
 import { clickUpCommentForOwner, clickUpTaggedNames } from '../../shared/hq-reply-addressee'
 import type { HqLedgerResult, HqLedgerSignal } from '../../shared/hq-ledger'
@@ -43,6 +44,8 @@ export type HqClickUpLedgerDeps = {
   ownAccounts: () => Promise<ReadonlySet<string>>
   /** The HQ project a link names (a repo path segment), for commits, MRs and branches. */
   projectOfLinks: (links: readonly string[]) => Promise<string | null>
+  /** Our chats sent this comment of the owner's. */
+  ours?: HqOwnClickUpComment
   ingest: (
     signal: HqLedgerSignal,
     parentText: string | undefined,
@@ -99,7 +102,7 @@ export function hqClickUpCodeLinks(body: string): string[] {
     .filter((link) => CODE_LINK.test(link))
 }
 
-/** The ledger signal of one comment; null for Orca+'s own footer lines (the sent reader has them) and
+/** The ledger signal of one comment; null for what our chats sent (the sent reader has it) and
  *  Slack mirrors. The agents' account writes for the owner, so its comments are his.
  *  `project`: the one its code links name, else its list's. */
 export function hqLedgerSignalOfClickUp(
@@ -107,13 +110,15 @@ export function hqLedgerSignalOfClickUp(
   comment: ClickUpComment,
   owner: { id: string; username: string },
   project: string | null,
-  ownAccounts: ReadonlySet<string> = new Set()
+  ownAccounts: ReadonlySet<string> = new Set(),
+  ours?: HqOwnClickUpComment
 ): HqLedgerSignal | null {
   if (
     !comment.author ||
     !comment.body.trim() ||
     ORCA_FOOTER.test(comment.body) ||
-    SLACK_MIRROR.test(comment.body)
+    SLACK_MIRROR.test(comment.body) ||
+    ours?.(task, comment)
   ) {
     return null
   }
@@ -239,7 +244,7 @@ export async function runHqClickUpLedgerReader(
       const project =
         (links.length > 0 ? await deps.projectOfLinks(links).catch(() => null) : null) ?? forList
       assertCurrent()
-      const signal = hqLedgerSignalOfClickUp(task, comment, owner, project, ownAccounts)
+      const signal = hqLedgerSignalOfClickUp(task, comment, owner, project, ownAccounts, deps.ours)
       if (signal) {
         try {
           if (

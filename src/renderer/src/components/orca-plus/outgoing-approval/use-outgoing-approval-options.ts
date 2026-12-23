@@ -1,4 +1,4 @@
-// Custom build (outgoing-footer): what a held call's card offers beside Approve, asked of main once
+// Custom build (outgoing-venue): what a held call's card offers beside Approve, asked of main once
 // per card.
 import { useEffect, useState } from 'react'
 import {

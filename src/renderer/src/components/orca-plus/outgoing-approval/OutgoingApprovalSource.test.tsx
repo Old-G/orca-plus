@@ -50,7 +50,6 @@ afterEach(() => {
 
 it('shows the whole message the draft answers above the draft: who, where, text, link', () => {
   options = {
-    footer: null,
     move: null,
     threads: [],
     source: {
@@ -73,7 +72,7 @@ it('shows the whole message the draft answers above the draft: who, where, text,
 })
 
 it('shows no block, and no link button, when nothing came in', () => {
-  options = { footer: null, move: null, threads: [], source: null }
+  options = { move: null, threads: [], source: null }
   render(<OutgoingApprovalDecision item={item} />)
   expect(screen.queryByLabelText('What came in')).toBeNull()
 })

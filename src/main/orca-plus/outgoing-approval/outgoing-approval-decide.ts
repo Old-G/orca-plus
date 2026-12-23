@@ -1,5 +1,5 @@
-// Custom build (outgoing-footer, outgoing-venue): the owner's answer to a held call as the card gave
-// it — with or without the footer, into a thread, or moved to the task or to Slack — turned into the
+// Custom build (outgoing-venue): the owner's answer to a held call as the card gave
+// it — as it is, into a thread, or moved to the task or to Slack — turned into the
 // gate's decision and the history's record.
 import type { OutgoingApprovalContext } from '../../../shared/outgoing-approval/outgoing-approval-bell'
 import type {
@@ -9,7 +9,7 @@ import type {
 } from '../../../shared/outgoing-approval/outgoing-approval-options'
 import type { OutgoingWorkPlan } from './outgoing-work'
 import type { PhoneDecision } from '../pulse/pulse-decisions'
-import { outgoingFooterFor } from '../../../shared/outgoing-approval/outgoing-footer'
+import { outgoingToPerson } from '../../../shared/outgoing-approval/outgoing-footer'
 import { parseClickUpTaskReference } from '../../../shared/clickup-task-reference'
 import { outgoingSentContext } from '../../../shared/outgoing-approval/outgoing-sent-context'
 import {
@@ -52,14 +52,9 @@ export type OutgoingDecideDeps = {
   now?: () => number
   /** Custom build (router v2 T1): the works the card offers for a call, the same for one card. */
   workPlan?: (draft: PulseDraft) => OutgoingWorkPlan | null
-  /** The name of a work's Lead, for the footer of a work other than the sender's. */
-  workLeadName?: (work: string) => string | null
-  /** Custom build (slack-owner-post, owner 30.11): posts an approved Slack send as the owner, footer in a
-   *  context block; resolves to what the agent hears instead, or null to let its own call send it. */
-  ownerPost?: (
-    decided: PulseDraft,
-    release: { footer: string | null; threadTs: string | null }
-  ) => Promise<string | null>
+  /** Custom build (slack-owner-post, owner 30.11): posts an approved Slack send as the owner;
+   *  resolves to what the agent hears instead, or null to let its own call send it. */
+  ownerPost?: (decided: PulseDraft, release: { threadTs: string | null }) => Promise<string | null>
   /** Custom build (HX T2c): keeps the owner's «Always for this» rule from an Approve. */
   saveRule?: (rule: { service: string; operation: string; target: string; draftId: string }) => void
 }
@@ -110,44 +105,14 @@ export function offersStandingRule(draft: PulseDraft): boolean {
   )
 }
 
-/** The footer context with a work: its id; for a work not the sender's, that work's chat and Lead,
- *  so the reader sees whose work the message is (router v2 T1). */
-function withWork(
-  draft: PulseDraft,
-  context: OutgoingApprovalContext,
-  work: OutgoingWorkPlan['choices'][number] | null,
-  deps: Pick<OutgoingDecideDeps, 'workLeadName'>
-): OutgoingApprovalContext & { workId?: string | null } {
-  if (!work) {
-    return context
-  }
-  const own = context.taskId ?? draft.call?.agentSessionId ?? null
-  return work.id === own
-    ? { ...context, workId: work.id }
-    : {
-        ...context,
-        workId: work.id,
-        chatName: work.title,
-        leadName: deps.workLeadName?.(work.id) ?? null
-      }
-}
-
-function workOptions(
-  draft: PulseDraft,
-  context: OutgoingApprovalContext,
-  plan: OutgoingWorkPlan | null,
-  deps: Pick<OutgoingDecideDeps, 'workLeadName'>
-): OutgoingWorkOptions | null {
-  if (!plan || !outgoingFooterFor(draft, context)) {
+function workOptions(draft: PulseDraft, plan: OutgoingWorkPlan | null): OutgoingWorkOptions | null {
+  if (!plan || !outgoingToPerson(draft.call)) {
     return null
   }
   return {
     current: plan.current,
     suggested: plan.suggested,
-    choices: plan.choices.map((choice) => ({
-      ...choice,
-      footer: outgoingFooterFor(draft, withWork(draft, context, choice, deps))
-    }))
+    choices: plan.choices
   }
 }
 
@@ -174,10 +139,10 @@ function chosenWork(
 export function outgoingApprovalOptions(
   draft: PulseDraft,
   context: OutgoingApprovalContext,
-  deps: Pick<OutgoingDecideDeps, 'decisions' | 'waitings' | 'now' | 'workPlan' | 'workLeadName'>
+  deps: Pick<OutgoingDecideDeps, 'decisions' | 'waitings' | 'now' | 'workPlan'>
 ): OutgoingApprovalOptions {
   const plan = deps.workPlan?.(draft) ?? null
-  const work = workOptions(draft, context, plan, deps)
+  const work = workOptions(draft, plan)
   // Why a name only: the owner must see whom «Always» covers, and a bare id tells him nothing.
   const name = standingRuleTargetName(draft, context)
   const always = offersStandingRule(draft) && name ? { targetName: name } : null
@@ -185,9 +150,6 @@ export function outgoingApprovalOptions(
     always,
     work,
     source: context.source ?? null,
-    footer:
-      work?.choices.find((choice) => choice.id === work.current)?.footer ??
-      outgoingFooterFor(draft, context),
     move: outgoingMove(draft, context.task ?? null),
     threads: outgoingThreadChoices(
       draft,
@@ -222,11 +184,6 @@ export function decideOutgoingCall(
   const plan = draft && !move && recorded !== 'rejected' ? (deps.workPlan?.(draft) ?? null) : null
   const work = chosenWork(plan, choice, id)
   const workId = work?.id ?? null
-  // Why: the footer goes unless the owner unticked it; a moved message gets it where it lands.
-  const footer =
-    draft && !move && recorded !== 'rejected' && choice.footer !== false
-      ? outgoingFooterFor(draft, withWork(draft, context ?? {}, work, deps))
-      : null
   const threadTs = move || recorded === 'rejected' ? null : (choice.threadTs ?? null)
   const movedText = move && draft ? (editedText?.trim() ? editedText : draft.body) : null
   // Why not Orca+'s own calls: runOwnCall posts those, and no hook waits for them.
@@ -248,7 +205,6 @@ export function decideOutgoingCall(
       const worktreeId = sessionId ? deps.workspaceOf(sessionId) : null
       return outgoingSentContext(held, context, {
         worktreeId,
-        footer,
         threadTs,
         movedTo: move?.to ?? null,
         hqProject: deps.projectOf?.({ worktreeId, sessionId, cwd: held.call?.cwd ?? null }) ?? null,
@@ -257,11 +213,8 @@ export function decideOutgoingCall(
       })
     },
     {
-      footer,
       threadTs,
-      ...(ownerPost
-        ? { post: (decided: PulseDraft) => ownerPost(decided, { footer, threadTs }) }
-        : {}),
+      ...(ownerPost ? { post: (decided: PulseDraft) => ownerPost(decided, { threadTs }) } : {}),
       denyReason:
         move && movedText !== null
           ? outgoingMoveReason(move, movedText)
@@ -294,7 +247,6 @@ export function decideOutgoingCall(
       agentSessionId,
       to: move.to,
       text: movedText,
-      footer: choice.footer !== false,
       taskIds: move.to === 'clickup' ? [move.task.id, ...(linkedId ? [linkedId] : [])] : [],
       allowed:
         move.to === 'clickup'
@@ -326,8 +278,7 @@ function saveStandingRule(deps: OutgoingDecideDeps, draft: PulseDraft): void {
 
 /** Custom build (HX T2c): whether a standing rule may approve this held call without his card. False
  *  when it is no longer held, or the chat's task says the question belongs in ClickUp (team text rule) —
- *  the card offers that move. The Approve itself goes through decideOutgoingCall with `by`, so the
- *  footer is added as on any Approve. */
+ *  the card offers that move. */
 export function standingRuleApplies(
   deps: Pick<OutgoingDecideDeps, 'gate' | 'context'>,
   id: string

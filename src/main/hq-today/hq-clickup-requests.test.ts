@@ -181,6 +181,14 @@ describe('collectHqClickUpRequests', () => {
 })
 
 describe('startHqClickUpRequests', () => {
+  it('a comment our chat sent does not answer the request for the owner', async () => {
+    const asked = comment('c1', PETYA, NOW - 2 * HOUR)
+    const sent = comment('c2', OWNER, NOW - HOUR, 'Looking into it')
+    const read = deps([task('a', NOW - HOUR)], { a: [asked, sent] })
+    await collectHqClickUpRequests(hq, { ...read, ours: (_task, said) => said.id === 'c2' })
+    expect(requests().drafts.map((draft) => draft.id)).toEqual(['clickup:a:c1'])
+  })
+
   it("skips the agents' account, Orca+'s footer and notes that ask nothing", async () => {
     mkdirSync(join(hq, 'slack-scout'), { recursive: true })
     writeFileSync(

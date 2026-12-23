@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { parseHqCrumbs } from '../../../shared/hq-router-crumb'
+import { routeHqIntake } from '../../hq-today/hq-router'
 import { PulseDb } from '../pulse/pulse-db'
 import { OutgoingApprovalGate, type GateReply } from './outgoing-approval-gate'
 import { decideOutgoingCall, type OutgoingDecideDeps } from './outgoing-approval-decide'
@@ -90,7 +90,7 @@ function hookOutput(reply: GateReply) {
 }
 
 describe('Approve posts the agent’s Slack message as the owner', () => {
-  it('posts the text with the footer in a context block, and the agent hears the result instead', async () => {
+  it('an approved message goes out as the plain text, and the agent hears the result instead', async () => {
     const send = vi.fn<Send>(async () => ({ result: 'done', posted: POSTED }))
     const { db, gate, deps, submit, log } = setup(send)
     const id = submit({ channel_id: 'U0ANN00001', message: text })
@@ -98,13 +98,10 @@ describe('Approve posts the agent’s Slack message as the owner', () => {
     const told = hookOutput(await gate.wait(id))
 
     const [plan] = send.mock.calls[0]
-    const footer = db.listDecisions()[0]?.sentContext?.footer
-    expect(footer).toMatch(/^↳ via Claude · app › «W · export» · ref [0-9a-z]{6} · w aaaaaaaa$/)
     expect(plan).toMatchObject({ channel: 'U0ANN00001', threadTs: null, text })
-    expect(plan.blocks).toEqual([
-      { type: 'markdown', text },
-      { type: 'context', elements: [{ type: 'mrkdwn', text: footer }] }
-    ])
+    expect(plan.blocks).toEqual([{ type: 'markdown', text }])
+    // The ref stays in Orca+'s history.
+    expect(db.listDecisions()[0]?.sentContext?.ref).toMatch(/^[0-9a-z]{6}$/)
     // Why deny: the message is out; the agent's own call must not send it a second time.
     expect(told.permissionDecision).toBe('deny')
     expect(told.permissionDecisionReason).toContain('do not send the message again')
@@ -121,7 +118,7 @@ describe('Approve posts the agent’s Slack message as the owner', () => {
       id
     })
 
-    // The ledger and the router know it as the agent's finished send, footer and all.
+    // The ledger and the router know it as the agent's finished send.
     expect(db.listLedgerConversations()).toMatchObject([
       { key: 'slack:D0ANN00002:1792614868.867139', sessionId: 'chat-1', project: 'app' }
     ])
@@ -168,7 +165,7 @@ describe('Approve posts the agent’s Slack message as the owner', () => {
   })
 
   it.each(['no-token', 'missing-scope', 'failed'] as const)(
-    'lets the agent’s own call send it, footer in the text, when Slack answers %s',
+    'lets the agent’s own call send the plain text when Slack answers %s',
     async (result) => {
       const send = vi.fn<Send>(async () => ({ result, posted: null }))
       const { db, gate, deps, submit } = setup(send)
@@ -177,9 +174,7 @@ describe('Approve posts the agent’s Slack message as the owner', () => {
       const told = hookOutput(await gate.wait(id))
       expect(send).toHaveBeenCalledTimes(1)
       expect(told.permissionDecision).toBe('allow')
-      expect(String(Reflect.get(Object(told.updatedInput), 'message'))).toMatch(
-        /\n\n_↳ via Claude · .* · ref [0-9a-z]{6} · w aaaaaaaa_$/
-      )
+      expect(told.updatedInput).toBeUndefined()
       expect(db.listLedgerConversations()).toEqual([])
     }
   )
@@ -215,16 +210,53 @@ describe('Approve posts the agent’s Slack message as the owner', () => {
     expect(send).not.toHaveBeenCalled()
   })
 
-  it('reads the footer of the posted message back as the router’s breadcrumb', async () => {
-    const send = vi.fn<Send>(async () => ({ result: 'done', posted: POSTED }))
-    const { gate, deps, submit } = setup(send)
+  it('an answer finds its chat from the sent record without a footer', async () => {
+    const { db, gate, deps, submit } = setup(async () => ({ result: 'done', posted: POSTED }))
     const id = submit({ channel_id: 'U0ANN00001', message: text })
     decideOutgoingCall(deps, id, 'approved', undefined, {})
     await gate.wait(id)
-    const context = send.mock.calls[0][0].blocks?.[1]
-    const [element] = Array.isArray(context?.elements) ? context.elements : []
-    expect(parseHqCrumbs(String(Reflect.get(Object(element), 'text')))).toMatchObject([
-      { workId: 'aaaaaaaa', chatTitle: 'W · export', project: 'app' }
-    ])
+    const at = 1_792_614_900_000
+    const route = await routeHqIntake(
+      {
+        channel: POSTED.channel,
+        ts: '1792614900.000100',
+        threadTs: POSTED.ts,
+        author: 'Ann',
+        authorSlackId: 'U0ANN00001',
+        venue: 'dm',
+        text: 'The totals match',
+        links: [],
+        files: [],
+        permalink: null,
+        at
+      },
+      {
+        chats: () => [
+          {
+            sessionId: WORK,
+            title: 'W · export',
+            project: 'app',
+            repoId: 'repo',
+            role: 'worker',
+            leadId: null,
+            taskRef: null,
+            lastReport: null,
+            waitsOnAuthor: [],
+            lastActivityAt: at - 1_000
+          }
+        ],
+        thread: async () => [text, 'The totals match'],
+        binding: (input) => db.router.binding(input),
+        workTarget: (work) => db.router.workTarget(work),
+        crumb: () => null,
+        boundChat: () => null,
+        history: () => [],
+        waitsOn: () => new Map(),
+        jev: null,
+        fallback: async () => ({ ok: false, error: 'off' }),
+        now: () => at
+      }
+    )
+    expect(route).toMatchObject({ target: WORK, how: 'crumb' })
   })
 })

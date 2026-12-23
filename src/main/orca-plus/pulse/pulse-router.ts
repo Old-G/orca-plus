@@ -4,6 +4,7 @@
 // owner sent this person's messages before. Read only.
 import { routerChatName, routerClosedCards, routerSlackPlace } from './pulse-router-feed'
 import { readOutgoingSentContext } from '../../../shared/outgoing-approval/outgoing-sent-context'
+import { ourSend, type OwnSendLookup } from './pulse-own-sends'
 import type { HqCrumbFooter, HqRouterCrumb } from '../../../shared/hq-router-crumb'
 import { hqCrumbChatId } from '../../../shared/hq-router-crumb'
 import {
@@ -328,6 +329,7 @@ export function pulseRouter(core: () => PulseCore) {
     autoSettled: (key: string): boolean => routerAutoSettled(core(), key),
     // Router not-mine loop (02.12): the router's own sends and refusals, by message.
     ...routerSendsApi(core),
+    ourSend: (message: OwnSendLookup): boolean => ourSend(core(), message),
     // Fix 05.12: each 👾 on an answer — settled by a pass, or routed (the answer went before it).
     ...routerAnswerMarksApi(core),
     stats: (since: number) => routerStats(core(), since),

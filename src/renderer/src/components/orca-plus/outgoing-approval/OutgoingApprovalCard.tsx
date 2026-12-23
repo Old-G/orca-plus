@@ -21,7 +21,6 @@ import {
 } from '../../../../../shared/outgoing-approval/outgoing-approval-bell'
 import { hqSpaceWrongChannel } from '../../../../../shared/hq-spaces'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
 import { Textarea } from '@/components/ui/textarea'
 import { formatRelativeTime } from '@/components/activity/threads/activity-thread-presentation'
 import { translate } from '@/i18n/i18n'
@@ -40,7 +39,6 @@ import { hqSpaceStripeStyle, useHqSpaces } from '../hq/use-hq-spaces'
  *  so a refused answer comes back as he left it. */
 type ApprovalDraft = {
   editing: string | null
-  withFooter: boolean
   threadTs: string | null
   workId: string | null
   always: boolean
@@ -66,20 +64,16 @@ export function OutgoingApprovalDecision({
   const [kept] = useState(() => approvalDrafts.read(cardId))
   const [editing, setEditing] = useState<string | null>(kept?.editing ?? null)
   const error = useHqCardSettleError([cardId])
-  const [withFooter, setWithFooter] = useState(kept?.withFooter ?? true)
   const [threadTs, setThreadTs] = useState<string | null>(kept?.threadTs ?? null)
   // Custom build (router v2 T1): the work the owner picked on the card; null keeps the card's own.
   const [workId, setWorkId] = useState<string | null>(kept?.workId ?? null)
   // Custom build (HX T2c): «Always for this», kept only with a plain Approve.
   const [always, setAlways] = useState(kept?.always ?? false)
   useEffect(
-    () => approvalDrafts.keep(cardId, { editing, withFooter, threadTs, workId, always }),
-    [cardId, editing, withFooter, threadTs, workId, always]
+    () => approvalDrafts.keep(cardId, { editing, threadTs, workId, always }),
+    [cardId, editing, threadTs, workId, always]
   )
   const options = useOutgoingApprovalOptions(item.refId)
-  const footer =
-    (workId ? options.work?.choices.find((choice) => choice.id === workId)?.footer : null) ??
-    options.footer
   const steady = useSteadyClick()
   const { place: storedPlace, head, text } = splitOutgoingApprovalBody(item.body)
   const place = outgoingPlaceInPickedThread(storedPlace, threadTs !== null)
@@ -111,12 +105,11 @@ export function OutgoingApprovalDecision({
     // Why busy stays on success: the card is decided, wherever it is still drawn.
     setBusy(true)
     // Why again: the same card open elsewhere may have written its own picks since.
-    approvalDrafts.keep(cardId, { editing, withFooter, threadTs, workId, always })
+    approvalDrafts.keep(cardId, { editing, threadTs, workId, always })
     settleHqCard(
       cardId,
       async () => {
         const result = await answerOutgoingApproval(refId, outcome, editedText, {
-          footer: withFooter,
           ...(threadTs ? { threadTs } : {}),
           ...(workId ? { workId } : {}),
           ...extra
@@ -200,7 +193,7 @@ export function OutgoingApprovalDecision({
         />
       )}
       {/* Custom build (hq-approve-steady): the buttons sit right under the text; what loads later
-          (footer, another venue) appears below them, so Approve never moves under the pointer. The
+          (another venue) appears below them, so Approve never moves under the pointer. The
           mark lets HQ+ style this row alone — its rule on any .justify-end also painted «Ask in … instead»
           as Approve, right under it. */}
       {growsUp ? heldNote : null}
@@ -268,19 +261,6 @@ export function OutgoingApprovalDecision({
         )}
       </div>
       {error ? <p className="text-xs text-destructive">{error}</p> : null}
-      {/* Custom build (outgoing-footer): the line Approve adds, which the owner can leave off. */}
-      {footer ? (
-        <label className="flex items-start gap-1.5 text-xs text-muted-foreground">
-          <Checkbox
-            checked={withFooter}
-            disabled={busy}
-            onCheckedChange={(next) => setWithFooter(next === true)}
-            className="mt-px"
-            aria-label={translate('auto.outgoingApproval.footer', 'Add the footer')}
-          />
-          <span className="min-w-0 break-words [overflow-wrap:anywhere]">{footer}</span>
-        </label>
-      ) : null}
       {/* Why off, not hidden, in a picked thread (HX T11): main keeps no rule for it, and a vanished
           row would move Approve under the pointer. */}
       <OutgoingApprovalAlways
