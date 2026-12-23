@@ -1,4 +1,5 @@
 import { isIncomingReview } from '../../../../../shared/hq-incoming-review'
+import { sameHqIntakeContent } from '../../../../../shared/hq-intake-content'
 // Custom build (hq-slack-intake, hq-reply-approve): hands a prompt to the chosen chat — an open chat
 // through its composer (a closed one is brought back first), or a new chat of the chosen project.
 import type { HqIntakeSelection } from '../../../../../shared/hq-slack-intake'
@@ -267,7 +268,7 @@ async function deliver(
           return rows.some(
             (item) =>
               item.id === chosen.id &&
-              item.refId === chosen.refId &&
+              sameHqIntakeContent(item.refId, chosen.refId) &&
               item.doneAt === null &&
               !isIncomingReview(item)
           )

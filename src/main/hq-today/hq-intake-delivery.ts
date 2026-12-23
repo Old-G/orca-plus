@@ -1,4 +1,5 @@
 // Where the owner's own send of an intake card stands, so a repeat never becomes a second copy.
+import { hqIntakeContent } from '../../shared/hq-intake-content'
 import type { HqIntake } from '../../shared/hq-slack-intake'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { canLaunchIntake, intakeTurn, type runIntakeTurn } from './hq-intake-turn'
@@ -6,9 +7,6 @@ import { canLaunchIntake, intakeTurn, type runIntakeTurn } from './hq-intake-tur
 type Taken = { content: string; chat: string; at: number }
 
 const KEPT_MS = 15 * 60_000
-
-// Why: the pending badge comes and goes while the same message waits.
-const contentOf = (card: HqIntake) => JSON.stringify({ ...card, deliveryPending: undefined })
 
 export function ownerDeliveries() {
   // Why: the turn's record goes once a chat takes it, while the card stays open until the window closes it.
@@ -21,11 +19,11 @@ export function ownerDeliveries() {
           taken.delete(other)
         }
       }
-      taken.set(id, { content: contentOf(card), chat, at })
+      taken.set(id, { content: hqIntakeContent(card), chat, at })
     },
     takenBy(id: string, card: HqIntake): string | null {
       const entry = taken.get(id)
-      return entry && entry.content === contentOf(card) && Date.now() - entry.at < KEPT_MS
+      return entry && entry.content === hqIntakeContent(card) && Date.now() - entry.at < KEPT_MS
         ? entry.chat
         : null
     },

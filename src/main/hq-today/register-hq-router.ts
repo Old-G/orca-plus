@@ -344,6 +344,7 @@ export function hqRouterIntakeDeps(
           mark: opts?.mark === true,
           direct: draft.directRequest === true,
           manual: opts?.manual === true,
+          byHand: !hqRouterMaySend(draft),
           settings,
           router,
           key: hqRouterLogKey(draft),

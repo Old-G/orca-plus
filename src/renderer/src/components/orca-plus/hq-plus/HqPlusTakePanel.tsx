@@ -3,6 +3,7 @@
 // request's text to adjust and a note. A new chat for a scout request goes the classic «Do» way
 // (ClickUp task, then Claude in the project); an existing chat gets the request as its next turn.
 import { isIncomingReview } from '../../../../../shared/hq-incoming-review'
+import { sameHqIntakeContent } from '../../../../../shared/hq-intake-content'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import {
@@ -126,7 +127,9 @@ export function HqPlusTakePanel({
       setRepoId(kept ? kept.repoId : repo)
       setChat(kept?.chat ?? chatValue)
       // Why only for the same words: a request that changed since is read anew.
-      setText(kept && kept.refId === item.refId ? kept.text : (loaded?.text ?? ''))
+      setText(
+        kept && sameHqIntakeContent(item.refId, kept.refId) ? kept.text : (loaded?.text ?? '')
+      )
       setNote(kept?.note ?? '')
       if (kept) {
         setKind(kept.kind)

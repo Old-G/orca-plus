@@ -2,6 +2,7 @@
 // it and where, what it is in a line, the suggested project — and the owner sends it to a chat of
 // any project with a note, keeps it in Notes for later, or skips it.
 import { isIncomingReview } from '../../../../../shared/hq-incoming-review'
+import { sameHqIntakeContent } from '../../../../../shared/hq-intake-content'
 import { useEffect, useState } from 'react'
 import { ExternalLink, Inbox } from 'lucide-react'
 import { toast } from 'sonner'
@@ -124,7 +125,7 @@ function HqIntakeCard({
         return
       }
       showHqIntakeCard(updated ?? item)
-      if (updated && updated.refId !== item.refId) {
+      if (updated && !sameHqIntakeContent(updated.refId, item.refId)) {
         toast.error(
           translate(
             'auto.hqIntake.changed',
