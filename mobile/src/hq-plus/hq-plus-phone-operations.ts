@@ -198,3 +198,12 @@ export const boardReview = defineRpcOperation({
   barrier: 'on-settle',
   read: rpcResultVariant('board-review', boardResult)
 })
+
+/** Custom build (hq-stopped-line): the owner opened an ended chat's line; it goes on every screen. */
+export const hqStoppedSeen = defineRpcOperation({
+  name: 'hq-plus.stopped-seen',
+  method: 'hq.stoppedSeen',
+  acceptance: 'require-result-or-throw',
+  barrier: 'on-settle',
+  read: rpcResultVariant('hq-plus-stopped-seen', z.object({ ok: z.literal(true) }))
+})

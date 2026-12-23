@@ -140,6 +140,31 @@ it('a chat closed after more work than its last notice tells still leaves its li
   expect(await lines(['a'])).toEqual([['a', true, 'Report is ready']])
 })
 
+it('a chat closed long after its last answer still leaves one line in HQ', async () => {
+  chat('a')
+  const first = finish('a', 'First answer')
+  now += MIN
+  markInboxDone(core, first, 'gone')
+  finish('a')
+  chat('seen')
+  const seen = finish('seen')
+  chat('back')
+  finish('back')
+  now += 48 * 60 * MIN
+  markInboxDone(core, seen, 'seen')
+  now += MIN
+  expect(await lines(['a', 'seen', 'back'])).toEqual([])
+  close('a')
+  close('seen')
+  close('back')
+  core.db.prepare("UPDATE sessions SET state='done',closed_at=NULL WHERE session_id='back'").run()
+  expect(await lines(['a', 'seen', 'back'])).toEqual([['a', true, 'Report is ready']])
+  now += 23 * 60 * MIN
+  expect(await lines(['a'])).toHaveLength(1)
+  markStoppedLineSeen(core, 'a')
+  expect(await lines(['a'])).toEqual([])
+})
+
 it('opening the line clears it, and closing the chat after that adds no second one', async () => {
   chat('a')
   finish('a')
