@@ -60,7 +60,7 @@ export function reviewExternalSignal(
       return true
     }
     if (gitLab || prior.text !== card.text || prior.author !== card.author) {
-      const update = hqIntakeBellItem(card)
+      const update = hqIntakeBellItem(prior.byHand ? { ...card, byHand: true } : card)
       const change = {
         title: update.title,
         body: update.body ?? null,
