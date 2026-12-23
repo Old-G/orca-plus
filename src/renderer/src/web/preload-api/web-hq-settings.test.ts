@@ -45,7 +45,7 @@ describe('web HQ settings', () => {
 
   it("keeps the web client's own palette over the Mac's", async () => {
     const { api } = webSettings()
-    await loadRuntimeHqSettings()
+    expect(await loadRuntimeHqSettings()).toEqual({ hqPath: '/hq', hqDeferredDismissed: {} })
     expect((await api.settings.set?.({ hqPlusPalette: 'classic' }))?.hqPlusPalette).toBe('classic')
   })
 
