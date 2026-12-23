@@ -8,6 +8,7 @@ import {
   hqFindingLevel,
   hqLeftToFixer
 } from './hq-routing-codex-fix'
+import { hqUnclearMrActions } from './hq-routing-unclear-mr'
 
 /**
  * Custom build (hq-fix-now-p1-only, hq-fix-p2): «Fix now» on a report — every P0–P2 finding no chat took yet
@@ -28,8 +29,11 @@ export function planHqReportFix(input: {
   unstarted?: ReadonlySet<string>
   /** Custom build (codex-fix-skip, owner 20.12): findings of a codex_fix_skip project in no open MR. */
   outsideMr?: ReadonlySet<string>
+  /** Custom build (codex-fix-skip, owner 23.12): findings nobody can place, with why — they keep the report open. */
+  unclearMr?: ReadonlyMap<string, string>
 }): { actions: HqRouteAction[]; handled: HqRouteHandled[]; minorLeft: number } {
   const handled: HqRouteHandled[] = []
+  const leftToFixer: HqJournalEntry[] = []
   let minorLeft = 0
   const byProject = new Map<string, { workspace: string; ids: string[] }>()
   for (const finding of input.findings) {
@@ -40,6 +44,9 @@ export function planHqReportFix(input: {
     // Why (codex-fix-skip): Fixer fixes this open MR; a card or chat from here would be the second fixer.
     // Why taken first (Codex 20.12): a chat already took it outside an MR; Fix now still reports it handled.
     if (!taken && hqLeftToFixer(input.autonomy, finding, input.outsideMr)) {
+      if ((hqFindingLevel(finding) ?? 9) <= HQ_FIX_MAX_LEVEL) {
+        leftToFixer.push(finding)
+      }
       continue
     }
     const level = hqFindingLevel(finding)
@@ -86,5 +93,6 @@ export function planHqReportFix(input: {
           note: null
         }
   })
-  return { actions, handled, minorLeft }
+  const unclear = hqUnclearMrActions(input.autonomy, leftToFixer, input.unclearMr)
+  return { actions: [...actions, ...unclear], handled, minorLeft }
 }

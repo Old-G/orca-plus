@@ -6,7 +6,6 @@ import { join } from 'node:path'
 import {
   HQ_AUTONOMY_FILE,
   hqCodexFixLevelFor,
-  hqCodexFixSkipped,
   parseHqAutonomy,
   type HqAutonomyConfig
 } from '../../shared/hq-autonomy'
@@ -33,6 +32,7 @@ import {
   hqCodexFixPrompt,
   hqFindingLevel,
   hqFixRounds,
+  hqLeftToFixer,
   hqLocalDay,
   hqReviewedCommits,
   hqStartOfDay,
@@ -47,13 +47,20 @@ import {
 } from './hq-routing-start-retry'
 import { parseHqRouting } from './hq-routing-rules'
 import { createLateWork, mapAtMost } from './hq-routing-pool'
+import type { HqFindingOpenMrCheck } from './hq-finding-open-mr'
+import {
+  hqAwaitingChat,
+  hqSettledUnclearMrCards,
+  hqUnclearMrCard,
+  splitHqFindingsByOpenMr,
+  type HqOpenMrSplit
+} from './hq-routing-open-mr'
 
 // Why: a launch that failed is tried again within the evening, not every five minutes.
 const RETRY_AFTER_MS = 60 * 60_000
 // Custom build (hq-fix-now-all): chats started at once by one pass, and how long one may take.
 const CARRY_AT_ONCE = 3
 const CARRY_TIMEOUT_MS = 2 * 60_000
-const OPEN_MR_TIMEOUT_MS = 60_000
 export const HQ_CODEX_FIX_CHAT_NAME = 'Codex: починить'
 
 export type HqRoutingDeps = {
@@ -83,15 +90,8 @@ export type HqRoutingDeps = {
   nameChat: (sessionId: string, name: string) => Promise<void>
   deliver: (sessionId: string, prompt: string) => Promise<boolean>
   freePercent: () => number | null
-  /**
-   * Custom build (codex-fix-skip, owner 20.12): whether reviewed commits sit in an open MR (Fixer's); false when
-   * they are on the default branch or pushed nowhere, null when unreadable — then Fixer keeps them.
-   */
-  commitsOnOpenMr?: (
-    repoPath: string,
-    commits: readonly string[],
-    options: { fetch: boolean }
-  ) => Promise<boolean | null>
+  /** Custom build (codex-fix-skip, owner 23.12): one pass's check whether a finding's code sits in an open MR (Fixer's). */
+  findingOpenMrCheck: (options: { fetch: boolean }) => HqFindingOpenMrCheck
   /** Custom build (hq-fix-start-retry): whether a fixing chat's Claude started; null when unreadable. */
   fixerStart?: (sessionId: string) => Promise<HqFixerStart | null>
   /** Hands a chat that never started its task again; defaults to `deliver`. */
@@ -170,50 +170,49 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
       : []
   }
 
-  /** Custom build (codex-fix-skip, owner 20.12): open findings of codex_fix_skip projects whose commits are in no open MR. */
-  const outsideMr = async (
+  /** Custom build (codex-fix-skip, owner 23.12): one split for the evening pass, «Fix now» and the start retry. */
+  const openMrSplitter = (hqPath: string, autonomy: HqAutonomyConfig, dryRun: boolean) => {
+    const check = deps.findingOpenMrCheck({ fetch: !dryRun })
+    return (findings: readonly HqJournalEntry[]): Promise<HqOpenMrSplit> =>
+      splitHqFindingsByOpenMr(
+        {
+          check,
+          repoPathOf: async (project) => (await deps.workspaceFor(project))?.repoPath ?? null,
+          commitsOf: (finding) => commitsOf(hqPath, [finding])
+        },
+        findings,
+        autonomy
+      )
+  }
+
+  /** The commits a chat is told of, and those its worktree starts from: never another finding's open MR. */
+  const commitsFor = async (
     hqPath: string,
-    findings: readonly HqJournalEntry[],
-    autonomy: HqAutonomyConfig,
-    dryRun: boolean
-  ): Promise<Set<string>> => {
-    const out = new Set<string>()
-    const { commitsOnOpenMr } = deps
-    const asked = new Map<string, Promise<boolean | null>>()
-    for (const finding of findings) {
-      if (
-        !commitsOnOpenMr ||
-        !finding.project ||
-        finding.address !== null ||
-        finding.status !== 'open' ||
-        !hqCodexFixSkipped(autonomy, finding.project)
-      ) {
-        continue
-      }
-      const workspace = await deps.workspaceFor(finding.project)
-      const commits = workspace ? await commitsOf(hqPath, [finding]) : []
-      if (!workspace || commits.length === 0) {
-        continue
-      }
-      const key = `${workspace.repoPath}\n${commits.join(' ')}`
-      // Why: a hung remote must not hold the pass for every project; unknown keeps Fixer's skip.
-      const onMr =
-        asked.get(key) ??
-        Promise.race([
-          commitsOnOpenMr(workspace.repoPath, commits, { fetch: !dryRun }).catch(() => null),
-          new Promise<null>((resolve) => setTimeout(resolve, OPEN_MR_TIMEOUT_MS, null).unref?.())
-        ])
-      asked.set(key, onMr)
-      if ((await onMr) === false) {
-        out.add(finding.id)
-      }
+    findings: HqJournalEntry[],
+    { outside }: HqOpenMrSplit
+  ): Promise<{ commits: string[]; base: string[] }> => {
+    const placed = findings.flatMap((finding) => outside.get(finding.id) ?? [])
+    if (placed.length < findings.length) {
+      const commits = await commitsOf(hqPath, findings)
+      return { commits, base: commits }
     }
-    return out
+    return {
+      commits: [...new Set(placed.flatMap((item) => item.commits))],
+      base: [...new Set(placed.flatMap((item) => item.unlanded))]
+    }
   }
 
   const take = (findings: HqJournalEntry[], address: string): void => {
     deps.pulse.record(findings.map((finding) => journalEntryAsInput(finding, { address })))
   }
+
+  const ownerCards = (): HqJournalEntry[] =>
+    deps.pulse.list({
+      kind: HQ_ROUTING_KIND.action,
+      source: HQ_ROUTING_SOURCE,
+      needs: 'owner:decide',
+      limit: HQ_JOURNAL_MAX_LIMIT
+    })
 
   /** The day's «autonomy 0» and refusal cards of a project, newest first. */
   const autonomyCards = (project: string, now: number) => {
@@ -241,6 +240,7 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
     now: number,
     dryRun: boolean,
     autonomy: HqAutonomyConfig,
+    split: (findings: readonly HqJournalEntry[]) => Promise<HqOpenMrSplit>,
     hqPath: string,
     scope?: ReadonlySet<string>
   ) => {
@@ -262,7 +262,6 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
             .list({ kind: HQ_JOURNAL_KIND.reviewFinding, limit: HQ_JOURNAL_MAX_LIMIT })
             .filter((row) => wanted.has(row.id))
         },
-        // Why (codex-fix-skip, owner 20.12): a skip project gets a launch only for findings outside an open MR.
         allowed: (project) => hqCodexFixLevelFor(autonomy, project) > 0,
         buildPrompt: async (launch, findings) => {
           const project = launch.project ?? ''
@@ -270,14 +269,27 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
           if (!workspace) {
             return { skip: `project ${project} is not open in Orca` }
           }
+          // Why (codex-fix-skip, owner 23.12): an MR opened since the launch is Fixer's; the retry asks again.
+          const placed = await split(findings)
+          const own = findings.filter(
+            (finding) => !hqLeftToFixer(autonomy, finding, new Set(placed.outside.keys()))
+          )
+          if (own.length === 0) {
+            const why = findings.flatMap((finding) => placed.unclear.get(finding.id) ?? [])[0]
+            return {
+              skip: why
+                ? `cannot tell if the code is in an open MR: ${why}`
+                : 'the code is in an open MR now, Fixer has it'
+            }
+          }
           return {
             prompt: hqCodexFixPrompt({
               projectName: workspace.name,
               project,
               address: launch.address ?? '',
               level: hqCodexFixLevelFor(autonomy, project),
-              findings,
-              commits: await commitsOf(hqPath, findings)
+              findings: own,
+              commits: (await commitsFor(hqPath, own, placed)).commits
             })
           }
         },
@@ -307,6 +319,7 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
     hqPath: string,
     action: HqRouteAction,
     findings: HqJournalEntry[],
+    placed: HqOpenMrSplit,
     now: number,
     manual: boolean
   ): Promise<HqRouteAction> => {
@@ -353,6 +366,11 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
       return action
     }
     if (action.kind === 'wait') {
+      const card = action.unclearMr ? hqUnclearMrCard(action, ownerCards(), now) : null
+      if (card) {
+        deps.log(`routing: ${card.title}`)
+        deps.pulse.record([card])
+      }
       return action
     }
     if (action.kind === 'rethink') {
@@ -368,7 +386,7 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
       )
       return action
     }
-    const commits = await commitsOf(hqPath, findings)
+    const { commits, base } = await commitsFor(hqPath, findings, placed)
     if (action.kind === 'continue' && action.sessionId && action.address) {
       if (
         await deps.deliver(
@@ -422,7 +440,7 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
     if (!workspace) {
       return fail(`project ${action.project} is not open in Orca`)
     }
-    const baseBranch = await deps.baseBranch(workspace.repoPath, commits)
+    const baseBranch = await deps.baseBranch(workspace.repoPath, base)
     const stamp = new Date(now)
     const minute = `${String(stamp.getHours()).padStart(2, '0')}${String(stamp.getMinutes()).padStart(2, '0')}`
     const launched = await deps.launch({
@@ -491,6 +509,7 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
     hqPath: string,
     actions: HqRouteAction[],
     rows: readonly HqJournalEntry[],
+    placed: HqOpenMrSplit,
     now: number,
     manual: boolean
   ): Promise<HqRouteAction[]> => {
@@ -503,11 +522,13 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
         return Promise.resolve({ ...action, note: 'still starting from the last pass' })
       }
       const findings = action.findings.flatMap((id) => byId.get(id) ?? [])
-      const work = carryOut(hqPath, action, findings, now, manual).catch((error: unknown) => {
-        const message = error instanceof Error ? error.message : String(error)
-        deps.log(`routing: ${action.project} failed: ${message}`)
-        return { ...action, note: message }
-      })
+      const work = carryOut(hqPath, action, findings, placed, now, manual).catch(
+        (error: unknown) => {
+          const message = error instanceof Error ? error.message : String(error)
+          deps.log(`routing: ${action.project} failed: ${message}`)
+          return { ...action, note: message }
+        }
+      )
       return lateWork.orAfter(action.project, work, CARRY_TIMEOUT_MS, () => ({
         ...action,
         note: 'still starting after 2 min'
@@ -543,7 +564,9 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
         settled.set(row.refId, row.links.find((link) => link.kind === 'commit')?.id ?? null)
       }
     }
-    const unstarted = await startFailed(now, dryRun, autonomy, hqPath, ids)
+    const split = openMrSplitter(hqPath, autonomy, dryRun)
+    const unstarted = await startFailed(now, dryRun, autonomy, split, hqPath, ids)
+    const placed = await split(hqAwaitingChat(rows))
     const { actions, handled, minorLeft } = planHqReportFix({
       now,
       findings: rows,
@@ -551,7 +574,8 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
       today: todaysChats(now),
       settled,
       unstarted: unstarted.ids,
-      outsideMr: await outsideMr(hqPath, rows, autonomy, dryRun)
+      outsideMr: new Set(placed.outside.keys()),
+      unclearMr: placed.unclear
     })
     // Why (Codex 12.12): minor findings never hold a report open, so only a chat holding a P0–P2 is unconfirmed.
     const seriousIds = new Set(
@@ -573,7 +597,7 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
     }
     return {
       dryRun,
-      actions: await carryAll(hqPath, actions, rows, now, true),
+      actions: await carryAll(hqPath, actions, rows, placed, now, true),
       handled,
       minorLeft,
       partial,
@@ -600,7 +624,8 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
     }
     const autonomy = await readAutonomy(join(hqPath, HQ_AUTONOMY_FILE))
     const now = deps.now()
-    const unstarted = await startFailed(now, dryRun, autonomy, hqPath)
+    const split = openMrSplitter(hqPath, autonomy, dryRun)
+    const unstarted = await startFailed(now, dryRun, autonomy, split, hqPath)
     const problems = [...routing.problems, ...unstarted.problems]
     const open = deps.pulse.list({
       kind: HQ_JOURNAL_KIND.reviewFinding,
@@ -609,6 +634,7 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
       limit: HQ_JOURNAL_MAX_LIMIT,
       oldestFirst: true
     })
+    const placed = await split(hqAwaitingChat(open))
     const actions = planHqCodexFix({
       routing,
       now,
@@ -621,12 +647,17 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
       rounds: hqFixRounds(
         deps.pulse.list({ kind: HQ_JOURNAL_KIND.reviewFinding, limit: HQ_JOURNAL_MAX_LIMIT })
       ),
-      outsideMr: await outsideMr(hqPath, open, autonomy, dryRun)
+      outsideMr: new Set(placed.outside.keys()),
+      unclearMr: placed.unclear
     })
     if (dryRun) {
       return { dryRun, actions, startFailed: unstarted.list, problems }
     }
-    const done = await carryAll(hqPath, actions, open, now, options.manual === true)
+    const settled = hqSettledUnclearMrCards(ownerCards(), placed.unclear)
+    if (settled.length > 0) {
+      deps.pulse.record(settled)
+    }
+    const done = await carryAll(hqPath, actions, open, placed, now, options.manual === true)
     return { dryRun, actions: done, startFailed: unstarted.list, problems }
   }
 

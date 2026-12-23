@@ -1,24 +1,30 @@
-// Custom build (codex-fix-skip, owner 20.12): whether reviewed commits sit in an open MR, which Fixer fixes,
-// or already on the default branch (or pushed nowhere), where only an Orca+ fixing chat takes them.
+// Custom build (codex-fix-skip, owner 20.12): whether a commit sits in an open MR, which Fixer fixes,
+// or already on the default branch (or pushed nowhere), where only an Orca+ fixing chat takes it.
 import { gitExecFileAsync } from '../git/command-runner/git-exec-file'
 import { ghExecFileAsync } from '../git/command-runner/hosted-cli/gh-exec-file'
 import { glabExecFileAsync } from '../git/command-runner/hosted-cli/glab-exec-file'
 import { fetchGitHubForkParent } from '../github/client/fetch/repo-slug-upstream'
 import { resolveGitHubApiRepositoryCandidates } from '../github/repositories/github-api-repository'
+import { resolveSshConfigHostname } from '../github/repositories/github-ssh-host-alias-resolution'
+import {
+  isUnresolvedSshHostAlias,
+  normalizeGitLabRemoteHost
+} from '../../shared/git/remotes/git-remote-host-alias'
 
 const GIT_TIMEOUT_MS = 40_000
 
-async function lines(cwd: string, args: string[]): Promise<string[] | null> {
+/** Git's output lines as they are (a blamed line keeps its leading tab); null when the command failed. */
+export async function hqGitLines(cwd: string, args: string[]): Promise<string[] | null> {
   try {
     // Why: a hung remote is killed, not left running past the router's deadline.
     return (await gitExecFileAsync(args, { cwd, timeout: GIT_TIMEOUT_MS })).stdout
-      .split('\n')
-      .map((line) => line.trim())
-      .filter(Boolean)
+      .split(/\r?\n/)
+      .filter((line) => line.trim() !== '')
   } catch {
     return null
   }
 }
+const lines = hqGitLines
 
 async function defaultBranch(repoPath: string): Promise<string | null> {
   const [head] =
@@ -52,6 +58,15 @@ async function jsonList(run: Promise<{ stdout: string }>): Promise<unknown[] | n
   return Array.isArray(parsed) ? parsed : null
 }
 
+/** Why: `git@work-gitlab:…` names an ssh config entry; the provider's CLI needs the real host. */
+async function webHost(repoPath: string, host: string): Promise<string> {
+  const real =
+    host && isUnresolvedSshHostAlias(host)
+      ? (await resolveSshConfigHostname(host, { repoPath })).hostname
+      : null
+  return normalizeGitLabRemoteHost(real ?? host)
+}
+
 /** Whether origin's provider has an open PR/MR from this branch; null for an unknown provider or a failed read. */
 export async function hqOpenReviewOnBranch(
   repoPath: string,
@@ -61,7 +76,7 @@ export async function hqOpenReviewOnBranch(
   const parts = url?.match(
     /^(?:[a-z+]+:\/\/)?(?:[^@/]+@)?([^:/]+)(?::\d+)?[:/](.+?)(?:\.git)?\/?$/i
   )
-  const host = parts?.[1]?.toLowerCase() ?? ''
+  const host = await webHost(repoPath, parts?.[1]?.toLowerCase() ?? '')
   const options = { cwd: repoPath, timeout: GIT_TIMEOUT_MS }
   try {
     if (parts && host.includes('gitlab')) {
@@ -127,67 +142,100 @@ export async function hqOpenReviewOnBranch(
   }
 }
 
-/**
- * True when a commit not on the default branch is on a pushed branch with an open PR/MR at the provider; false
- * when every commit is on the default branch, on no remote branch, or on branches without an open review (pushed
- * before the MR, or the MR closed and the branch left); null when git or the provider cannot be read.
- */
-export async function hqCommitsOnOpenMr(
+/** Where a commit lives: in an open PR/MR, on the default branch, or in neither; null when it cannot be read. */
+export type HqCommitPlace = 'mr' | 'landed' | 'free'
+
+export type HqRepoCommits = {
+  /** Null once the repo can be read; otherwise why not. */
+  unready: () => Promise<string | null>
+  /** The full sha; null for a commit the repo does not have. */
+  sha: (commit: string) => Promise<string | null>
+  place: (sha: string) => Promise<HqCommitPlace | null>
+}
+
+function once<T>(read: (key: string) => Promise<T>): (key: string) => Promise<T> {
+  const asked = new Map<string, Promise<T>>()
+  return (key) => {
+    const answer = asked.get(key) ?? read(key)
+    asked.set(key, answer)
+    return answer
+  }
+}
+
+/** One repo for one routing pass: fetched once, every commit and branch asked about once. */
+export function createHqRepoCommits(
   repoPath: string,
-  commits: readonly string[],
   options: {
     fetch: boolean
     openReview?: (repoPath: string, branch: string) => Promise<boolean | null>
-  } = { fetch: true }
-): Promise<boolean | null> {
-  const openReview = options.openReview ?? hqOpenReviewOnBranch
-  if (commits.length === 0) {
-    return null
   }
-  // Why: stale refs may miss an MR opened elsewhere; unfetched, «outside an MR» is not known (a preview never fetches).
-  const fetched =
-    options.fetch && (await lines(repoPath, ['fetch', '--quiet', '--prune', 'origin']))
-  if (options.fetch && !fetched) {
-    return null
-  }
-  const main = await defaultBranch(repoPath)
-  if (!main) {
-    return null
-  }
-  const asked = new Map<string, Promise<boolean | null>>()
-  let unknown = false
-  for (const commit of commits) {
-    const [sha] =
-      (await lines(repoPath, ['rev-parse', '--verify', '--quiet', `${commit}^{commit}`])) ?? []
-    if (!sha) {
+): HqRepoCommits {
+  const ask = options.openReview ?? hqOpenReviewOnBranch
+  const openReview = once((branch) => ask(repoPath, branch).catch(() => null))
+  const start = once(async () => {
+    // Why: stale refs may miss an MR opened elsewhere; unfetched, «outside an MR» is not known (a preview never fetches).
+    if (options.fetch && !(await lines(repoPath, ['fetch', '--quiet', '--prune', 'origin']))) {
+      return { main: '', why: 'git fetch failed' }
+    }
+    const main = await defaultBranch(repoPath)
+    return main ? { main, why: null } : { main: '', why: 'origin has no default branch here' }
+  })
+  // Why: a branch rebased after the review holds the same commits under new shas; a rebase keeps author and author date.
+  const pushedByAuthor = once(async (main) => {
+    const shas = new Map<string, string[]>()
+    const args = ['log', '--remotes=origin', '--not', main, '--format=%H %at %ae']
+    const pushed = await lines(repoPath, args)
+    for (const line of pushed ?? []) {
+      const [sha = '', ...author] = line.split(' ')
+      const key = author.join(' ')
+      shas.set(key, [...(shas.get(key) ?? []), sha])
+    }
+    return pushed && shas
+  })
+  const place = once(async (sha): Promise<HqCommitPlace | null> => {
+    const { main, why } = await start('')
+    if (why) {
       return null
     }
-    if ((await lines(repoPath, ['merge-base', '--is-ancestor', sha, main])) !== null) {
-      continue
+    const onMain = await lines(repoPath, ['branch', '-r', '--contains', sha, '--list', main])
+    if (onMain === null) {
+      return null
     }
+    if (onMain.length > 0) {
+      return 'landed'
+    }
+    const [author = ''] = (await lines(repoPath, ['log', '-1', '--format=%at %ae', sha])) ?? []
+    const pushed = await pushedByAuthor(main)
     const branches = await lines(repoPath, [
       'branch',
       '-r',
-      '--contains',
-      sha,
-      '--format=%(refname:short)'
+      '--format=%(refname:short)',
+      ...[sha, ...(pushed?.get(author) ?? [])].flatMap((copy) => ['--contains', copy])
     ])
-    if (branches === null) {
+    if (!author || !pushed || !branches) {
       return null
     }
+    let unknown = false
     for (const branch of branches) {
       if (!branch.startsWith('origin/') || branch === main || branch === 'origin/HEAD') {
         continue
       }
-      const name = branch.slice('origin/'.length)
-      const open = asked.get(name) ?? openReview(repoPath, name).catch(() => null)
-      asked.set(name, open)
-      const result = await open
-      if (result === true) {
-        return true
+      const open = await openReview(branch.slice('origin/'.length))
+      if (open === true) {
+        return 'mr'
       }
-      unknown ||= result === null
+      unknown ||= open === null
     }
+    return unknown ? null : 'free'
+  })
+  return {
+    unready: async () => (await start('')).why,
+    sha: once(
+      async (commit) =>
+        (
+          await lines(repoPath, ['rev-parse', '--verify', '--quiet', `${commit}^{commit}`])
+        )?.[0]?.trim() ?? null
+    ),
+    place
   }
-  return unknown ? null : false
 }

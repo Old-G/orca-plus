@@ -64,6 +64,7 @@ let workspaceGone: boolean
 let files: Record<string, string>
 let starts: Record<string, { state: 'started' | 'failed' | 'pending'; prompt: string | null }>
 let onOpenMr: boolean | null
+let inMr: string[]
 
 beforeEach(() => {
   db = new PulseDb(':memory:')
@@ -76,6 +77,7 @@ beforeEach(() => {
   workspaceGone = false
   starts = {}
   onOpenMr = null
+  inMr = []
   const rooms: Record<string, string> = { 'Acme API': 'acme-api', Kite: 'kite' }
   db.recordJournal(
     codexReviewJournal(REPORT_NAME, REPORT, ({ project }) => ({
@@ -125,7 +127,15 @@ beforeEach(() => {
     },
     freePercent: () => free,
     fixerStart: async (sessionId) => starts[sessionId] ?? null,
-    commitsOnOpenMr: async () => onOpenMr,
+    findingOpenMrCheck: () => async (_repo, finding) => {
+      const onMr = inMr.some((title) => finding.body?.includes(title)) ? true : onOpenMr
+      return {
+        onMr,
+        why: onMr === null ? 'git fetch failed' : null,
+        commits: ['1111111aaa'],
+        unlanded: []
+      }
+    },
     now: () => clock,
     log: () => {}
   })
@@ -251,15 +261,24 @@ describe('HQ+ routing: Codex findings to a fixing chat', () => {
       expect.objectContaining({ project: 'kite' })
     ])
     onOpenMr = null
-    expect((await routing.run()).actions.map((action) => action.project)).toEqual(['kite'])
+    const unclear = (await routing.run()).actions.find((action) => action.project === 'acme-api')
+    expect(unclear).toMatchObject({ kind: 'wait', unclearMr: true })
+    const card = () =>
+      db.listJournal({ needs: 'owner:decide' }).filter((row) => row.project === 'acme-api')
+    expect(card()).toHaveLength(1)
+    expect(card()[0]).toMatchObject({ status: 'open', body: findings()[0].id })
+    await routing.run()
+    expect(card()).toHaveLength(1)
     expect(launched).toEqual([])
     onOpenMr = false
     expect((await routing.run()).actions.map((action) => [action.project, action.kind])).toEqual([
       ['acme-api', 'open'],
       ['kite', 'suggest']
     ])
-    expect(launched).toHaveLength(1)
+    expect(launched).toEqual([{ repoId: 'r-api', name: 'codex-fix-2026-10-24-2140' }])
+    expect(delivered[0].prompt).toContain('Проверенные коммиты: 1111111aaa\n')
     expect(findings()[0]).toMatchObject({ address: 'acme-api/codex-fix-2026-10-24' })
+    expect(card()[0]).toMatchObject({ status: 'done' })
   })
 
   it('a failed launch tells the owner once and tries again within the hour', async () => {
