@@ -19,6 +19,7 @@ import { launchHqBackgroundChat, openHqChatWithFullAccess } from '../hq-today/hq
 import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import { getClaudeHandoffLauncher, onClaudeHandoffOffersChanged } from '../ipc/claude-handoff'
+import { hqLeadReportsHeld } from '../hq-journal/register-hq-lead-batch'
 import { readHqLastReply } from './hq-last-reply'
 import { hqLeadHandoverDeps } from './register-hq-lead-handover'
 import { claudeLimitStoppedNow } from '../ipc/claude-limit-guard'
@@ -277,6 +278,7 @@ export function registerHqSessions(
       // Why not its turn or its subagents: they pass, and the sweep reads them itself.
       return hold && hold.waiting !== 0 ? hold.why : null
     },
+    reportsHeld: hqLeadReportsHeld,
     lastReply: readHqLastReply,
     cleanupMode,
     // Custom build (hq-cold-handoff, L3): off unless the owner turns it on.
