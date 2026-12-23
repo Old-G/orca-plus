@@ -83,7 +83,9 @@ it('a voice message without a transcript never becomes a router card', async () 
   for (const [index, file] of unheard.entries()) {
     const { cards, notes } = await poll([said(index, '', [file])])
     expect(cards).toEqual([])
-    expect(notes).toEqual(['no card: a voice message without a transcript'])
+    expect(notes).toHaveLength(2)
+    expect(notes[0]).toMatch(/^voice message: Slack transcription /)
+    expect(notes[1]).toBe('no card: a voice message without a transcript')
   }
   expect((await poll([said(0, '<@UOWNER>', [voice()], 'C1')])).cards).toEqual([])
 })
@@ -121,8 +123,14 @@ it('an open card of an unheard voice message closes; pictures and documents keep
 })
 
 it('a voice message with a transcript is routed by its text', async () => {
-  const { cards } = await poll([said(0, '', [heard('Проверь оплату на сайте')])])
+  const { cards, notes, items } = await poll([said(0, '', [heard('Проверь оплату на сайте')])])
   expect(cards).toHaveLength(1)
+  // The log says what Slack sent, never the words; the card does not keep it.
+  expect(notes[0]).toBe(
+    'voice message: Slack transcription complete (preview status; preview: content has_more)'
+  )
+  expect(notes.join()).not.toContain('оплату')
+  expect(items[0].refId).not.toContain('voiceNote')
   expect(cards[0]).toMatchObject({ text: 'Проверь оплату на сайте\n:voice_message:', files: [] })
 
   const cut = await poll([said(0, '', [heard('Check the payment form', true)])])

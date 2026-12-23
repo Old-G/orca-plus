@@ -10,6 +10,8 @@ export type HqIntakeDraft = Omit<HqIntake, 'repoId' | 'project' | 'summary'> & {
   /** Router DM burst: the owner's own messages seen in this DM; the intake reads them, never keeps them. */
   ownerReplies?: HqDmOwnerReply[]
   talk?: readonly HqDmTalkLine[]
+  /** What Slack sent about a voice message's transcript; logged, never saved. */
+  voiceNote?: string
 }
 export type HqIntakeGuess = Pick<HqIntake, 'repoId' | 'project' | 'summary'>
 
