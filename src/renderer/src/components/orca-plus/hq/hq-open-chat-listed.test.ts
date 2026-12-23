@@ -122,6 +122,21 @@ it('a repo on two hosts hides only a chat whose own host lacks the folder', () =
   expect(listed('local')).not.toContain(DELETED)
 })
 
+it('a deleted folder on one host does not hide the live chat of the other host', () => {
+  const repos = [
+    ...state.repos,
+    { ...state.repos[0], connectionId: 'box', executionHostId: 'ssh:box' as const }
+  ]
+  const both = [
+    { ...chatTab('deleted', DELETED), executionHostId: 'local' as const },
+    { ...chatTab('on-box', DELETED), executionHostId: 'ssh:box' as const }
+  ]
+  const unifiedTabsByWorktree = { ...state.unifiedTabsByWorktree, [DELETED]: both }
+  expect(
+    listOf(true, { repos, unifiedTabsByWorktree }).map((item) => item.worktreeId)
+  ).toContain(DELETED)
+})
+
 it('a chat of a deleted folder leaves once the project is read', () => {
   const reuse = createDashboardSnapshotReuse()
   const listed = (over: Partial<DashboardSnapshotInput>) =>
