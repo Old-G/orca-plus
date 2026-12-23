@@ -1024,7 +1024,8 @@ module.exports = {
     icon: orcaPlusPackaging ? 'resources/orca-plus/icon.icns' : 'resources/build/icon.icns',
     entitlements: 'resources/build/entitlements.mac.plist',
     entitlementsInherit: 'resources/build/entitlements.mac.plist',
-    ...(isMacRelease
+    // Custom build (orca-plus-ship): the default signer runs codesign once per file, 4.5 minutes for this app.
+    ...(isMacRelease || orcaPlusPackaging
       ? { sign: resolve(__dirname, './scripts/desktop-distribution/macos/sign-mac-app.mjs') }
       : {}),
     signIgnore: [
