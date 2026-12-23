@@ -1,4 +1,5 @@
 import { holdIntake } from './hq-incoming-hold'
+import { requireHqRouterMaySend } from './hq-router-mode'
 import type { AgentSessionSendResult } from '../../shared/agent-session/agent-session-wire'
 import {
   HQ_INTAKE_KIND,
@@ -120,6 +121,9 @@ export async function runIntakeTurn(
   const validate = () => {
     if (holdIntake(card)) {
       throw new Error('Review this incoming message on the Board first.')
+    }
+    if (!request.owner) {
+      requireHqRouterMaySend(card)
     }
     request.validate()
   }

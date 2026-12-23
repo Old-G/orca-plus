@@ -131,7 +131,7 @@ describe('hqFixerStartOf', () => {
       {
         list: () => rows,
         record: () => {},
-        findingsById: (ids) => ids.map((id) => entry({ id, status: 'open' })),
+        findingsById: (ids) => ids.map((id) => entry({ id, status: 'open', address: 'p/fix' })),
         fixerStart: async () => ({ state: states.shift() as 'failed' | 'pending', prompt: 'x' }),
         redeliver: async (_sid, prompt) => {
           sent.push(prompt)
@@ -169,7 +169,7 @@ describe('hqFixerStartOf', () => {
         {
           list: () => rows,
           record: () => {},
-          findingsById: (ids) => ids.map((id) => entry({ id, status: 'open' })),
+          findingsById: (ids) => ids.map((id) => entry({ id, status: 'open', address: 'p/fix' })),
           fixerStart: async () => ({
             state: 'started',
             prompt: 'x',
@@ -257,7 +257,7 @@ describe('hqFixerStartOf', () => {
               entry({ dedupeKey: `${HQ_FIX_MORE_KEY}s1:3`, body: 'b', at: 3 })
             ],
             record: () => {},
-            findingsById: (ids) => ids.map((id) => entry({ id, status: 'open' })),
+            findingsById: (ids) => ids.map((id) => entry({ id, status: 'open', address: 'p/fix' })),
             fixerStart: async () => hqFixerStartOf(items),
             redeliver: async () => true,
             log: () => {}
@@ -313,7 +313,7 @@ describe('follow-up confirmation after a stop', () => {
           entry({ dedupeKey: `${HQ_FIX_MORE_KEY}s1:2`, body: 'b', at: 2 })
         ],
         record: () => {},
-        findingsById: (ids) => ids.map((id) => entry({ id, status: 'open' })),
+        findingsById: (ids) => ids.map((id) => entry({ id, status: 'open', address: 'p/fix' })),
         fixerStart: async () => hqFixerStartOf(items),
         redeliver: async () => true,
         log: () => {}

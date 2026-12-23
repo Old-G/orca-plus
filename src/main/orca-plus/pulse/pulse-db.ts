@@ -107,6 +107,7 @@ import {
   countJournalBySource,
   recordJournal
 } from './pulse-journal'
+import { releaseJournalAddress } from './pulse-journal-release'
 import {
   getSession,
   listSessionsByAddress,
@@ -492,6 +493,9 @@ export class PulseDb {
   /** Custom build (hq-plus-journal). */
   recordJournal(inputs: readonly HqJournalInput[]) {
     return recordJournal(this.core, inputs)
+  }
+  releaseJournalAddress(ids: readonly string[], address: string) {
+    return releaseJournalAddress(this.core, ids, address)
   }
   getJournalEntry(id: string) {
     return getJournalEntry(this.core, id)

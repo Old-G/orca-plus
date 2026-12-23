@@ -22,11 +22,19 @@ import {
 import { hqFeedMechanical } from '../../shared/hq-feed-mode'
 import type { PulseWaiting, PulseWaitingReply } from '../../shared/pulse-types'
 import { hqMarkAnswerDelivered } from './hq-ai-marks-deps'
+import {
+  hqAnswerByHand,
+  hqAutoAnswerDelivery,
+  hqKeepsUnreadAnswer
+} from './hq-router-answer-by-hand'
 
 const WAKE_TRIES = 15
 const WAKE_STEP_MS = 1_000
+/** An answer that goes nowhere by itself now; all this file sends is without the owner's press. */
+const held = (waiting: PulseWaiting): boolean => holdWaiting(waiting) || hqAnswerByHand(waiting)
+
 function canRecover(runtime: OrcaRuntimeService, waiting: PulseWaiting, live: string): boolean {
-  if (holdWaiting(waiting)) {
+  if (held(waiting)) {
     return false
   }
   const target = runtime.pulseRouter().answerTarget(waiting.id, waiting.replyTs ?? '')
@@ -53,7 +61,7 @@ async function recoverAnswer(
     const address = target()
     const latest = current()
     return (
-      !holdWaiting(waiting) &&
+      !held(waiting) &&
       address?.sessionId === live &&
       address.room === initial.room &&
       address.assignment === initial.assignment &&
@@ -76,7 +84,7 @@ function hqReopenChat(
   runtime: OrcaRuntimeService
 ): (waiting: PulseWaiting, prompt: string) => Promise<boolean | null> {
   return async (waiting, prompt) => {
-    if (holdWaiting(waiting) || !waiting.agentSessionId) {
+    if (held(waiting) || !waiting.agentSessionId) {
       return false
     }
     const live = waiting.agentSessionId
@@ -109,7 +117,7 @@ function hqReplaceChat(
   runtime: OrcaRuntimeService
 ): (waiting: PulseWaiting, prompt: string) => Promise<string | null> {
   return async (waiting, prompt) => {
-    if (holdWaiting(waiting) || !waiting.agentSessionId) {
+    if (held(waiting) || !waiting.agentSessionId) {
       return null
     }
     const live = waiting.agentSessionId
@@ -191,6 +199,7 @@ export function hqReplyForwardDeps(store: Store, runtime: OrcaRuntimeService): H
   const passDeps = {
     listOpen: () => runtime.pulseListWaitings({ status: 'open' }),
     ...waitingReplyDelivery,
+    deliver: hqAutoAnswerDelivery(waitingReplyDelivery.deliver),
     answerTarget: (id: string, ts: string) => runtime.pulseRouter().answerTarget(id, ts),
     // Router v3 T3: handoffs and Lead handovers (plan, reassign) followed.
     liveChat: (sessionId: string) => runtime.pulseRouter().liveChat(sessionId),
@@ -223,7 +232,13 @@ export function hqForwardingRecordReply(
     (id, reply) =>
       runtime.pulseRecordWaitingReply(
         id,
-        incomingManual() ? { ...reply, keepUnread: true } : reply
+        incomingManual() ||
+          hqKeepsUnreadAnswer(
+            runtime.pulseListWaitings({ status: 'open' }).find((entry) => entry.id === id),
+            reply
+          )
+          ? { ...reply, keepUnread: true }
+          : reply
       ),
     hqReplyForwardDeps(store, runtime)
   )

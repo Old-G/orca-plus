@@ -1,5 +1,6 @@
 // Router v3 T4: the no-chat step wired to Orca+ — a background chat in the project's workspace (HQ's own
 // for the dispatcher), Claude's free limit from the rate-limit reading, sends in router_sends.
+import { hqRouterOff } from '../../shared/hq-router-mode'
 import { heldLeadLine, projectOfCard, type HeldLead } from './hq-project-lead-held'
 import { hqRouterAdmission } from './hq-router-guard'
 import { claudeActiveFreePercent } from '../../shared/claude-limit-guard'
@@ -38,7 +39,7 @@ export function hqRouterNoChatDeps(
   const since = Date.now()
   const triageSince = () => {
     const settings = store.getSettings()
-    return settings.hqRouter !== 'off' &&
+    return !hqRouterOff(settings) &&
       settings.hqRouterNoChatAuto !== false &&
       settings.hqChatsView !== false &&
       hqFeedMechanical(settings) &&
@@ -61,7 +62,7 @@ export function hqRouterNoChatDeps(
     // Why (T11, owner 04.12): the owner opens the new chat himself; only an explicit true starts one.
     autoOn: () => store.getSettings().hqRouterNoChatAuto === true,
     // Why (Codex R1): a DM burst starts a chat by itself — not after the owner turned the router off.
-    routerOn: () => (store.getSettings().hqRouter ?? 'trial') !== 'off',
+    routerOn: () => !hqRouterOff(store.getSettings()),
     hqRepoId: () => {
       const hq = store.getSettings().hqPath
       return store.getRepos().find((repo) => !!hq && repo.path === hq)?.id ?? null
@@ -107,7 +108,7 @@ export function hqRouterNoChatDeps(
         if (settings.hqPath !== path) {
           return 'hq-moved'
         }
-        if (settings.hqRouter === 'off') {
+        if (hqRouterOff(settings)) {
           return 'router-off'
         }
         if (review) {

@@ -4,6 +4,7 @@ import {
   primaryLegacySender,
   startLegacyRoute
 } from './hq-legacy-route'
+import { hqRouterOff } from '../../shared/hq-router-mode'
 import { incomingSlackAccount } from './hq-incoming-source-account'
 import { holdIntake, incomingManual, protectIncoming, legacyPromptHeld } from './hq-incoming-hold'
 // Custom build (hq-slack-intake): the 👾 watch and the «To work» card's buttons, wired to Orca+.
@@ -148,7 +149,7 @@ export function registerHqSlackIntake(
     return (
       hqFeedMechanical(settings) &&
       hqLedgerMode(settings) === 'on' &&
-      settings.hqRouter !== 'off' &&
+      !hqRouterOff(settings) &&
       settings.hqChatsView !== false
     )
   }
