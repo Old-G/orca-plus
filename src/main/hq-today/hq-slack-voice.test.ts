@@ -140,11 +140,14 @@ async function poll(raised = new Map<string, string | null>()): Promise<HqIntake
   return (synced[0] ?? []).map((item) => JSON.parse(item.refId ?? '{}') as HqIntake)
 }
 
+const realTimeout = setTimeout
+
 /** Lets real file reads and the fake clock both move until `done`. */
 async function until(done: () => boolean): Promise<void> {
-  for (let i = 0; i < 500 && !done(); i += 1) {
+  for (let i = 0; i < 4000 && !done(); i += 1) {
     await vi.advanceTimersByTimeAsync(1)
-    await new Promise((resolve) => setImmediate(resolve))
+    // Why a real millisecond: bare turns of the loop can all pass before the disk answers.
+    await new Promise((resolve) => realTimeout(resolve, 1))
   }
   expect(done()).toBe(true)
 }
