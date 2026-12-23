@@ -271,7 +271,15 @@ it('a voice message the Mac could not transcribe gets no router card and is trie
 it('text beside a voice message raises no half card while the words are on their way', async () => {
   const text = { ...said([]), ts: '1792599940.000100', text: 'Look at this', files: undefined }
   matches = [said([audioFile()]), text]
-  expect(await poll()).toMatchObject([{ text: 'Look at this', files: [] }])
+  const alone = { text: 'Look at this', files: [], ownerSpoke: true }
+  mac.free = 0
+  expect(await poll()).toMatchObject([alone])
+  await until(logged('low memory'))
+  const [card] = await poll()
+  expect(card).toMatchObject(alone)
+  expect(card.more).toBeUndefined()
+  mac.free = 8 * 1024 ** 3
+  await vi.advanceTimersByTimeAsync(5 * 60_000)
   await until(logged('Mac transcription ready'))
   expect(await poll()).toMatchObject([
     { text: 'Look at this\nPlease check the payment form\n:voice_message:', files: [] }
