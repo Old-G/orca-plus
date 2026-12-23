@@ -563,6 +563,11 @@ export async function pollHqSlackIntake(
     }
     const kept = cards.get(key) ?? null
     if (kept && !(mark && routesMentionCard(deps, kept, key, handled))) {
+      if (kept.noStart && !draft.noStart && !kept.sent && !kept.taken && !handled.has(key)) {
+        const { noStart: _held, ...free } = kept
+        cards.set(key, free)
+        upgraded.add(key)
+      }
       note(kept.route ? 'card up, routed' : 'card up')
       continue
     }

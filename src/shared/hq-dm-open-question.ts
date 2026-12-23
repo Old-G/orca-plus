@@ -21,6 +21,12 @@ function closesOrReports(text: string): boolean {
 const YES_NO =
   /^(?:да|нет|ага|угу|ок|окей|хорошо|yes|yep|no|ok|okay|sure)(?:[\s,.!]+(?:запускай|выкатывай|делай|давай|go ahead))?[\s.!)…]*$/iu
 
+/** A reply that starts with a yes or a no, after a line of ours that did not just report a thing done. */
+export function hqDmAnswersOpenLine(reply: string, ours: readonly string[]): boolean {
+  const first = /^\p{L}+/u.exec(reply.trim())?.[0] ?? ''
+  return YES_NO.test(first) && ours.some((line) => !closesOrReports(line))
+}
+
 // «Thanks, write if you need anything» answers nothing; «thanks, обращайся» may be a yes.
 // A smile made of brackets says nothing either; «+» and «?» do.
 const courtesy = (text: string): boolean =>
