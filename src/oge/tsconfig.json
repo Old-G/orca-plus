@@ -1,0 +1,5 @@
+{
+  "extends": "@electron-toolkit/tsconfig/tsconfig.json",
+  "include": ["./**/*"],
+  "compilerOptions": { "noEmit": true, "types": ["node"], "lib": ["esnext"], "allowJs": true }
+}

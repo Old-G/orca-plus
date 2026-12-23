@@ -1,0 +1,23 @@
+import type { OgeEvent } from './contract'
+import type { OgeTx } from '../store/oge-tx'
+
+export type OgeMigration = { version: number; sql: string }
+
+export type OgeVerifyContext = {
+  tx: OgeTx
+  pulseDb: string
+  runsDir: string
+  args: readonly string[]
+}
+
+/** One row of the plan. Everything it owns lives in its folder under `src/oge/parts`. */
+export type OgePart = {
+  row: `g${number}`
+  name: string
+  /** Its own tables, named `<name>_…`; versions count from 1 inside the part. */
+  migrations?: readonly OgeMigration[]
+  /** Every event once, in order, from the first one on; the cursor moves in the same transaction. */
+  onEvents?: (events: readonly OgeEvent[], tx: OgeTx) => void
+  /** Lines printed by `oge verify <row>`. */
+  verify?: (context: OgeVerifyContext) => readonly string[] | Promise<readonly string[]>
+}
