@@ -32,14 +32,14 @@ const SHIP_LOCK = join(homedir(), '.orca-plus-ship.lock')
 const APP_ANSWER_MS = 95_000
 const KEPT_BUILDS = 2
 
-// Nothing here reaches the packaged app.
+// Nothing here reaches the packaged app. Skills (.md) and the sweep and rollback scripts do, see electron-builder.config.cjs.
 const NOT_PACKAGED = [
   /^docs\//,
   /^tests\//,
   /^\.github\//,
   /^scripts\/.*\.test\./,
-  /^scripts\/orca-plus-/,
-  /\.md$/,
+  /^scripts\/(build-)?orca-plus-(?!worktree-sweep|rollback-copies)/,
+  /^[^/]+\.md$/,
   /\.test\.[cm]?[jt]sx?$/
 ]
 
@@ -192,6 +192,13 @@ async function ship(installed, base) {
     )
   }
   buildRenderer()
+  // The build read the working tree for a while; an edit meanwhile would go out under this commit's name.
+  if (
+    git('rev-parse', 'HEAD') !== head ||
+    git('status', '--porcelain', '--untracked-files=normal')
+  ) {
+    stop('the checkout changed during the build; nothing changed in Orca+, run it again')
+  }
   const builtIn = Math.round((Date.now() - started) / 1000)
   const since = new Date().toISOString()
   const name = installOverlay({

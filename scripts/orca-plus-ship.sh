@@ -6,7 +6,7 @@
 #   scripts/orca-plus-ship.sh --no-build  ship the existing dist/mac-*/Orca Plus.app
 #   scripts/orca-plus-ship.sh --accept-findings  ship although Codex found P0/P1 (the owner said so)
 #   scripts/orca-plus-ship.sh --review-later     ship first; the evening review reads these commits (owner 23.12).
-#                                                Not for code that sends to people, deletes data or migrates a database
+#                                                Refused with an open P0/P1 or a risky path of REVIEW.md
 #   node scripts/verify-orca-plus-mac.mjs <full commit>  verify dist only, without shipping
 #   scripts/orca-plus-ship.sh --drop-shipped     ship although HEAD lacks commits of the installed build
 #
@@ -284,15 +284,25 @@ drop_unused_backup() { [ -e "$backup/Orca Plus.app.old" ] || rm -rf "${backup:?}
 review_before_build() {
   local out rc=0 args=(ship --repo "$repo")
   [ "$accept_findings" = 1 ] && args+=(--accept-findings)
-  if [ "$review_later" = 1 ]; then
-    review_said="review skipped: --review-later; the evening review takes these commits"
-    step "$review_said"
-    return 0
-  fi
   if [ ! -f "$reviewer" ]; then
     review_said="review skipped: no reviewer at $reviewer"
     step "$review_said"
     return 0
+  fi
+  if [ "$review_later" = 1 ]; then
+    out=$(python3 -I "$repo/scripts/orca-plus-review-later.py" "$reviewer" "$repo" 2>&1) || rc=$?
+    [ -z "$out" ] || printf '%s\n' "$out" | tail -20 | sed 's/^/  /'
+    if [ "$rc" = 0 ]; then
+      review_said="review skipped: --review-later; the evening review takes these commits"
+      step "$review_said"
+      return 0
+    fi
+    if [ "$rc" = 3 ]; then
+      step "STOPPED — --review-later does not cover these commits; nothing changed. Ship without it"
+      return 1
+    fi
+    step "--review-later: could not check what is open (exit $rc), so the usual review runs"
+    rc=0
   fi
   step "Codex review of the unreviewed commits (up to 15 minutes)"
   out=$(env $(env | sed -nE 's/^((ORCA|CLAUDE)[A-Z0-9_]*)=.*/-u \1/p') python3 -I "$reviewer" "${args[@]}" 2>&1) || rc=$?

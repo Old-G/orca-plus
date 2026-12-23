@@ -25,6 +25,11 @@ describe('orca-plus-screen', () => {
         'src/renderer/src/App.tsx',
         'src/main/window/a.test.ts',
         'docs/x.md',
+        'REVIEW.md',
+        'scripts/orca-plus-ship.sh',
+        'resources/hq-skills/a/SKILL.md',
+        'scripts/orca-plus-worktree-sweep.mjs',
+        'scripts/orca-plus-rollback-copies.mjs',
         'src/shared/contract.ts',
         'src/main/index.ts',
         'src/preload/index.ts',
@@ -33,6 +38,9 @@ describe('orca-plus-screen', () => {
         'electron.vite.config.ts'
       ])
     ).toEqual([
+      'resources/hq-skills/a/SKILL.md',
+      'scripts/orca-plus-worktree-sweep.mjs',
+      'scripts/orca-plus-rollback-copies.mjs',
       'src/shared/contract.ts',
       'src/main/index.ts',
       'src/preload/index.ts',
