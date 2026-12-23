@@ -1,7 +1,7 @@
 // Custom build (slack-reply-reader): the few Slack reads the answer watch makes with the owner's
 // token, shaped for it; DM channels and names are cached across passes.
 import { readSlackRequests, type SlackSearchState } from './slack-intake-search'
-import { slackMessageVoice } from './slack-voice-message'
+import { askVoiceWords, slackMessageVoice } from './slack-voice-message'
 import type { SlackReadApi, SlackReadMessage } from '../hq-today/hq-slack-waiting-replies'
 import type { HqIntakeReadApi } from '../hq-today/hq-slack-intake'
 import type { HqIntakeDraft } from '../hq-today/hq-slack-intake-suggest'
@@ -209,6 +209,7 @@ export function createSlackIntakeApi(
       }
       const base = await workspaceUrl(token).catch(() => null)
       const drafts: HqIntakeDraft[] = []
+      let held = false
       for (const entry of entries) {
         const item = asSlackRecord(entry)
         const channel = asString(item.channel)
@@ -225,6 +226,11 @@ export function createSlackIntakeApi(
         const intakeMark = markedWith(HQ_INTAKE_EMOJI)
         const marked = newMark || intakeMark
         if (item.type !== 'message' || !channel || !ts || !marked) {
+          continue
+        }
+        // Why held: his mark sends the message to a chat, and its words are a minute away.
+        if (askVoiceWords(message, channel, { keep: false }) === 'soon') {
+          held = true
           continue
         }
         const raw = asString(message.text) ?? ''
@@ -250,7 +256,7 @@ export function createSlackIntakeApi(
           ...(newMark && intakeMark ? { intakeMark: true } : {})
         })
       }
-      return { drafts, complete: !cursor }
+      return { drafts, complete: !cursor && !held }
     },
     mentioned: (since) => readSlackRequests({ token, owner, name, isBot, since, direct, state })
   }

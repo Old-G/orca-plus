@@ -168,6 +168,12 @@ export function listChatLaunchLinks(core: PulseCore): HqChatLink[] {
   return [...launches, ...inheritedLaunches(core, launches)]
 }
 
+/** Custom build (T29 23.12): who launched each chat first, whatever Lead it was moved to since. */
+export function listRecordedLaunches(core: PulseCore): HqChatLink[] {
+  const launches = storedLinks(core).filter((link) => link.via === 'launch')
+  return [...launches, ...inheritedLaunches(core, launches)]
+}
+
 /** Custom build (hq-chain-parent, C5 30.11): a chat that continues another (a handoff, a context
  *  ceiling) has no launch link of its own — only `sessions.parent_session_id`. T6's chat 2 had none, so
  *  the cleanup took it for a chat the owner opened and left its tab open. It is launched by whoever
@@ -347,6 +353,7 @@ export function pulseChats(core: () => PulseCore) {
         )
         .get(sessionId, sessionId),
     launchLinks: (): HqChatLink[] => listChatLaunchLinks(core()),
+    recordedLaunches: (): HqChatLink[] => listRecordedLaunches(core()),
     setRole: (input: Parameters<typeof setChatRole>[1]): void => setChatRole(core(), input),
     roleOf: (sessionId: string): HqChatRole | null => chatRoleOf(core(), sessionId),
     clearRole: (sessionId: string): void => clearChatRole(core(), sessionId),
