@@ -114,6 +114,8 @@ export type HqSessionsDeps = {
   doneRowNote?: (sessionId: string) => Promise<string | null>
   /** Who launched the chat with `orca agent launch`, and when; null for a chat the owner opened. */
   launchOf?: (sessionId: string) => { by: string; at: number } | null
+  /** The chat its reports go to now: a moved chat's new Lead, a handed-off Lead's successor. */
+  reportLeadOf?: (sessionId: string) => string | null
   /** Custom build (hq-smart-close, Codex 07.12 r2): the chat a session's handoffs led to, itself when none. */
   liveSessionOf?: (sessionId: string) => string
   /** Custom build (T29 23.12): another chat may go on with it. A cheap first look, no proof: whether that chat

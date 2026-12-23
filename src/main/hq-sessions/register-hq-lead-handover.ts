@@ -19,6 +19,7 @@ export function hqLeadHandoverDeps(
   | 'reassignLead'
   | 'closeChat'
   | 'launchOf'
+  | 'reportLeadOf'
   | 'liveSessionOf'
   | 'threadExists'
   | 'planRowChats'
@@ -60,6 +61,7 @@ export function hqLeadHandoverDeps(
     launchedBy: (sessionId) => launchSnapshot().get(sessionId)?.by ?? null,
     // Custom build (hq-dispatcher-cleanup, A5): who launched a chat and when, and which chats hold a plan row.
     launchOf: (sessionId) => launchSnapshot().get(sessionId) ?? null,
+    reportLeadOf: (sessionId) => runtime.pulseChats().reportParent(sessionId)?.sessionId ?? null,
     liveSessionOf: (sessionId) => runtime.pulseLiveSessionOf(sessionId),
     threadExists: (address) => runtime.pulseListSessionsByAddress(address).length > 0,
     planRowChats: () =>
