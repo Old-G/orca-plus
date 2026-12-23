@@ -87,6 +87,7 @@ export function registerHqRouting(
       list: (query) => runtime.pulseListJournal(query),
       getEntry: (id) => runtime.pulseGetJournalEntry(id),
       record: (inputs) => runtime.pulseRecordJournal(inputs),
+      releaseFindings: (ids, address) => runtime.pulseReleaseJournalAddress(ids, address),
       noteSessions: (inputs) => runtime.pulseNoteSessions(inputs),
       releaseAddress: (sessionId, address, at) =>
         runtime.pulseReleaseSessionAddress(sessionId, address, at)

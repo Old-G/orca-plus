@@ -99,6 +99,7 @@ beforeEach(() => {
     pulse: {
       list: (query) => db.listJournal(query),
       record: (inputs) => db.recordJournal(inputs),
+      releaseFindings: (ids, address) => db.releaseJournalAddress(ids, address),
       noteSessions: (inputs) => db.noteSessions(inputs),
       releaseAddress: (sessionId, address, at) => db.releaseSessionAddress(sessionId, address, at)
     },
@@ -284,7 +285,7 @@ describe('HQ+ routing: Codex findings to a fixing chat', () => {
     expect(card()[0]).toMatchObject({ status: 'done' })
   })
 
-  it('a retry waits while a finding cannot be placed, instead of dropping it from the task', async () => {
+  it('a finding a start retry cannot place goes back to routing, not lost on the dead chat', async () => {
     files['/hq/autonomy.yaml'] = `${AUTONOMY}codex_fix_skip:\n  - acme-api\n`
     clock = at(21, 40)
     onOpenMr = false
@@ -294,11 +295,15 @@ describe('HQ+ routing: Codex findings to a fixing chat', () => {
     clock = at(21, 46)
     expect((await routing.run()).startFailed).toMatchObject([{ attempts: 0, state: 'waiting' }])
     expect(delivered).toHaveLength(1)
+    expect(findings()[0]).toMatchObject({ address: null, status: 'open' })
+    expect(db.listJournal({ needs: 'owner:decide' }).map((row) => row.body)).toContain(
+      findings()[0].id
+    )
     onOpenMr = false
     clock = at(21, 52)
     await routing.run()
+    expect(launched).toHaveLength(2)
     expect(delivered.at(-1)?.prompt).toContain(findings()[0].id)
-    expect(delivered).toHaveLength(2)
   })
 
   it('a failed launch tells the owner once and tries again within the hour', async () => {
