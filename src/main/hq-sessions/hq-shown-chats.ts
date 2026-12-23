@@ -12,7 +12,8 @@ export type HqShownChats = {
    *  empty list when none); `expiresAt` for a report that must be repeated to stay. */
   report: (viewer: string, tabIds: unknown, expiresAt?: number) => void
   forget: (viewer: string) => void
-  /** Custom build (T23b): the window gains or loses focus; out of focus it shows its chats to nobody. */
+  /** Custom build (T23b): the window or browser tab gains or loses focus; without it, its chats are
+   *  shown to nobody. A web client says so before each report. */
   focus: (viewer: string, focused: boolean) => void
   /** Every chat any viewer shows now. */
   shown: (now?: number) => Set<string>
@@ -50,6 +51,11 @@ export function createHqShownChats(): HqShownChats {
       seen.set(id, now - READ_AFTER_MS)
     }
   }
+  // Why: past its lease a browser tab may have been gone for any part of the time.
+  const looksOf = (viewer: string, now: number): Looks => {
+    const entry = byViewer.get(viewer)
+    return entry && (entry.expiresAt === null || entry.expiresAt > now) ? entry.ids : new Map()
+  }
   const noting = (change: () => void): void => {
     const before = new Set([...byViewer.values()].flatMap((entry) => [...entry.ids.keys()]))
     change()
@@ -66,6 +72,7 @@ export function createHqShownChats(): HqShownChats {
     for (const [viewer, entry] of byViewer) {
       if (entry.expiresAt !== null && entry.expiresAt <= now) {
         byViewer.delete(viewer)
+        away.delete(viewer)
       } else {
         sets.push(entry.ids)
       }
@@ -75,17 +82,13 @@ export function createHqShownChats(): HqShownChats {
   return {
     report: (viewer, tabIds, expiresAt) => {
       const now = Date.now()
-      const past = byViewer.get(viewer)
-      const before: Looks =
-        past && (past.expiresAt === null || past.expiresAt > now) ? past.ids : new Map()
+      const before = looksOf(viewer, now)
       const ids: Looks = new Map()
       if (Array.isArray(tabIds)) {
         for (const tabId of tabIds.slice(0, MAX_PER_WINDOW)) {
           const sessionId = typeof tabId === 'string' ? hqChatSessionOf(tabId) : null
           if (sessionId) {
-            // Why a web client's look starts anew: its repeat may be a hidden browser tab shown again.
-            const since = expiresAt === undefined ? before.get(sessionId) : undefined
-            ids.set(sessionId, since ?? (away.has(viewer) ? null : now))
+            ids.set(sessionId, before.get(sessionId) ?? (away.has(viewer) ? null : now))
           }
         }
       }
@@ -98,6 +101,9 @@ export function createHqShownChats(): HqShownChats {
         }
       }
       if (ids.size === 0) {
+        if (expiresAt !== undefined) {
+          away.delete(viewer)
+        }
         noting(() => byViewer.delete(viewer))
         return
       }
@@ -119,7 +125,7 @@ export function createHqShownChats(): HqShownChats {
     seenAt: (sessionId) => seen.get(sessionId) ?? 0,
     focus: (viewer, focused) => {
       const now = Date.now()
-      const ids = byViewer.get(viewer)?.ids ?? new Map<string, number | null>()
+      const ids = looksOf(viewer, now)
       if (focused) {
         away.delete(viewer)
       } else {

@@ -83,7 +83,20 @@ export function HqShownChatsReporter({
     }
     // Why: a web client's report expires on the Mac unless repeated; a window's simply stays fresh. A hidden
     // browser tab stops renewing it and renews at once when shown again.
-    return installWindowVisibilityInterval({ run: send, intervalMs: HQ_SHOWN_REPEAT_MS })
+    const stopRepeating = installWindowVisibilityInterval({
+      run: send,
+      intervalMs: HQ_SHOWN_REPEAT_MS
+    })
+    // Why (T23b): a web client's report says whether the page is in focus, so a change of it is told at once.
+    window.addEventListener('focus', send)
+    window.addEventListener('blur', send)
+    document.addEventListener('visibilitychange', send)
+    return () => {
+      stopRepeating()
+      window.removeEventListener('focus', send)
+      window.removeEventListener('blur', send)
+      document.removeEventListener('visibilitychange', send)
+    }
   }, [key])
   // Why: a sign-in gate can replace the shell without a reload; what it showed is no longer in sight.
   useEffect(

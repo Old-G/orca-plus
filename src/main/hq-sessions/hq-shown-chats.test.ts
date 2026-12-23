@@ -90,18 +90,28 @@ describe('chats a window shows (chat-kept-while-shown)', () => {
       expect(chats.seenAt('claude_a')).toBe(0)
     })
 
-    it('a browser tab shown again after it was hidden starts a new look', () => {
+    it('a browser tab is read only while it is in focus, across its repeated reports', () => {
       const chats = createHqShownChats()
-      const web = (tabs: string[]): void => chats.report('web:1', tabs, Date.now() + 180_000)
-      web(A)
+      const web = (tabs: string[], focused: boolean): void => {
+        chats.focus('web:1', focused)
+        chats.report('web:1', tabs, Date.now() + 180_000)
+      }
+      web(A, true)
+      // Hidden after a second; shown again for a moment, long after the reply came.
+      at(101_000)
+      web(A, false)
       at(150_000)
-      web(A)
+      web(A, true)
       at(151_000)
-      web(B)
+      web(B, true)
       expect(chats.seenAt('claude_a')).toBe(0)
-      at(155_000)
-      web([])
-      expect(chats.seenAt('claude_b')).toBe(152_000)
+      // Read across a repeat, then the tab is closed: it says it is hidden and nothing more.
+      at(211_000)
+      web(B, true)
+      at(212_000)
+      web(B, false)
+      expect(chats.seenAt('claude_b')).toBe(209_000)
+      expect(chats.has('claude_b')).toBe(true)
     })
   })
 

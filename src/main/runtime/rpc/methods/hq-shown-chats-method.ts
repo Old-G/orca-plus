@@ -12,11 +12,9 @@ export const HQ_SHOWN_CHATS_METHODS = [
     share: 'not-shared',
     params: HqShownChatsParams,
     handler: async (params, { connectionId, clientId }) => {
-      hqShownChats.report(
-        `web:${connectionId ?? clientId ?? 'unknown'}`,
-        params.tabIds,
-        Date.now() + HQ_WEB_SHOWN_TTL_MS
-      )
+      const viewer = `web:${connectionId ?? clientId ?? 'unknown'}`
+      hqShownChats.focus(viewer, params.focused === true)
+      hqShownChats.report(viewer, params.tabIds, Date.now() + HQ_WEB_SHOWN_TTL_MS)
       return { ok: true as const }
     }
   })
