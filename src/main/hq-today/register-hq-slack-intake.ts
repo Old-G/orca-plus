@@ -127,7 +127,9 @@ export function registerHqSlackIntake(
   let routerOn: ReturnType<typeof hqRouterIntakeDeps> = {}
   const routerDeps = () =>
     routerOn.route ? routerOn : (routerOn = hqRouterIntakeDeps(store, runtime, cache))
-  startHqSlackVoice(store, getAppEnvironment().getPath('userData'), routerDeps().noteMark)
+  startHqSlackVoice(store, getAppEnvironment().getPath('userData'), (key, outcome) =>
+    routerDeps().noteMark?.(key, outcome)
+  )
   const intakeAnswers = () =>
     runtime.pulseListWaitings({ direction: 'on-them' }).flatMap((waiting) => {
       // Why (hq-waiting-reactions): a reaction answer is no one's message; its ts is the owner's question.

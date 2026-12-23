@@ -507,6 +507,10 @@ export async function pollHqSlackIntake(
         cards.set(cardKey, { ...hqDmBurstWithout(card, draft), ...handOf(card) })
         upgraded.add(cardKey)
         splitFrom.set(hqIntakeKey(draft), cardKey)
+        const at = drafts.findIndex((one) => hqIntakeKey(one) === hqIntakeKey(draft))
+        if (at !== -1) {
+          drafts[at] = { ...drafts[at], ...handOf(card, drafts[at]) }
+        }
       }
     }
   }
