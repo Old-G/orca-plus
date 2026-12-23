@@ -36,6 +36,9 @@ import {
   parseHqSlackScoutTuning,
   type HqSlackScoutDraft
 } from '../../shared/hq-slack-scout'
+import { HQ_CLICKUP_REVIEWS_FILE, parseHqClickUpReviews } from '../../shared/hq-clickup-review'
+import { hqKeptClickUpCards, joinHqKeptClickUpCards } from './hq-clickup-kept-cards'
+import { hqRouterMayForward } from './hq-router-mode'
 import { claudeBackgroundAllows } from '../claude-limit-guard/claude-background-gate'
 
 const FIRST_LOOK_MS = 24 * 60 * 60_000
@@ -118,7 +121,7 @@ function cardFor(
     channelName: `ClickUp · ${event.identifier}`,
     author: '',
     permalink: event.url,
-    quote: event.added.slice(0, 4_000),
+    quote: event.added.slice(0, QUOTE_MAX),
     ask: (review ? `Разобрать: ${verdict.summary}` : verdict.summary).slice(0, 500),
     title: event.title.slice(0, 300) || event.identifier,
     // Why: the answer the triage knows is the draft «Just reply» starts from.
@@ -126,9 +129,12 @@ function cardFor(
     project: verdict.project,
     why: verdict.why,
     ...(review ? { needsReview: true } : {}),
+    ...(hqRouterMayForward(event.firstAt) ? {} : { byHand: true }),
     foundAt: new Date(now).toISOString()
   }
 }
+
+const QUOTE_MAX = 4_000
 
 function quietFor(
   event: ClickUpChangeEvent,
@@ -197,13 +203,15 @@ export async function runHqClickUpTriage(
   const dir = join(hqPath, HQ_SLACK_SCOUT_DIR)
   const statePath = join(dir, HQ_CLICKUP_CHANGES_FILE)
   const triagePath = join(dir, HQ_CLICKUP_TRIAGE_FILE)
-  const [stateText, triageText, configText, decisionsText, ownText] = await Promise.all([
-    readOptional(statePath),
-    readOptional(triagePath),
-    readOptional(join(dir, HQ_SLACK_SCOUT_CONFIG_FILE)),
-    readOptional(join(dir, HQ_SLACK_SCOUT_DECISIONS_FILE)),
-    readOptional(join(dir, HQ_CLICKUP_OWN_FILE))
-  ])
+  const [stateText, triageText, configText, decisionsText, ownText, reviewsText] =
+    await Promise.all([
+      readOptional(statePath),
+      readOptional(triagePath),
+      readOptional(join(dir, HQ_SLACK_SCOUT_CONFIG_FILE)),
+      readOptional(join(dir, HQ_SLACK_SCOUT_DECISIONS_FILE)),
+      readOptional(join(dir, HQ_CLICKUP_OWN_FILE)),
+      readOptional(join(dir, HQ_CLICKUP_REVIEWS_FILE))
+    ])
   const now = deps.now()
   const previous = parseClickUpChangesState(stateText)
   const { ownerId, tasks } = await deps.listUpdated(previous.lastCheckAt ?? now - FIRST_LOOK_MS)
@@ -239,6 +247,8 @@ export async function runHqClickUpTriage(
     projects.map((project) => project.slug)
   )
   const decisions = parseHqSlackScoutDecisions(decisionsText ?? '{}')
+  const reviews = parseHqClickUpReviews(reviewsText ?? '{}')
+  const kept = hqKeptClickUpCards(triage.drafts, decisions, reviews, now)
   const cards: HqSlackScoutDraft[] = []
   const quiet: HqSlackQuietItem[] = []
   for (const event of batch) {
@@ -255,14 +265,14 @@ export async function runHqClickUpTriage(
     if (verdict.verdict === 'noise') {
       quiet.push(quietFor(event, verdict, now))
     } else {
-      cards.push(cardFor(event, verdict, now))
+      cards.push(joinHqKeptClickUpCards(kept, cardFor(event, verdict, now), QUOTE_MAX))
     }
   }
   const done = new Set(batch.map((event) => event.taskId))
   await writeJson(triagePath, {
     drafts: [
       ...triage.drafts.filter(
-        (draft) => !decisions[draft.id] && !done.has(draft.clickupTaskId ?? '')
+        (draft) => !decisions[draft.id] && (kept.has(draft) || !done.has(draft.clickupTaskId ?? ''))
       ),
       ...cards
     ],

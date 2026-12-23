@@ -1,7 +1,7 @@
 // Custom build (hq-router mode): a reviewer's comment on the owner's MR goes to the chat of its branch by
 // itself in Auto; else it is a card that suggests that chat and waits for the owner's press.
 import { isHqGitLabHubStep } from './hq-gitlab-hub-step'
-import { hqIntakeBellItem, hqIntakeKey } from '../../shared/hq-slack-intake'
+import { hqIntakeBellItem, hqIntakeKey, readHqIntake } from '../../shared/hq-slack-intake'
 import { holdIntake } from './hq-incoming-hold'
 import {
   hqExternalIntake,
@@ -28,7 +28,13 @@ export async function forwardOrKeepHqMrNote(
   note: HqMrNoteForward,
   source: HqExternalSource
 ): Promise<'sent' | 'card' | 'failed'> {
-  const may = (): boolean => hqRouterMayForward(source.at)
+  const cards = deps.cards()
+  const intake = hqExternalIntake(source)
+  const key = intake && hqIntakeKey(intake)
+  const existing = cards && key ? cards.cards(true).filter((item) => item.dedupeKey === key) : []
+  // Why: held while the mode was unreadable leaves no trace in the mode, and the owner may have sent it.
+  const kept = existing.some((item) => readHqIntake(item.refId)?.byHand)
+  const may = (): boolean => !kept && hqRouterMayForward(source.at)
   if (may()) {
     try {
       if (await forwardHqMrNote(forward, chat, note, may)) {
@@ -52,15 +58,12 @@ export async function forwardOrKeepHqMrNote(
     deps.log('skip: a hub journal step, nothing asked of the owner')
     return 'card'
   }
-  const cards = deps.cards()
-  const intake = hqExternalIntake(source)
   if (!cards || !intake) {
     deps.log('not sent: the router mode holds it and no card could be made')
     return 'failed'
   }
-  const key = hqIntakeKey(intake)
   // Why no «is it work» check: in Auto the chat gets every comment, so the owner sees every one here.
-  if (!cards.cards(true).some((item) => item.dedupeKey === key)) {
+  if (existing.length === 0) {
     const title = cards.chatTitle(chat)
     cards.add(
       hqIntakeBellItem({
