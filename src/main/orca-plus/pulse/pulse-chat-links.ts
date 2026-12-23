@@ -163,14 +163,14 @@ export function listChatTitles(
 /** Custom build (hq-sweep-main-stall, P2 28.11): the launch links of `listChatLinks`, in its order,
  *  without the journal scan behind its `send` links (1.6 s on a cold 480 MB file) — those are never
  *  `launch`, and a Lead move keeps `launch` only from the stored links it replaces. */
-/** Custom build (T29 23.12): who launched each chat first, whatever Lead it was moved to since. */
-export function listRecordedLaunches(core: PulseCore): HqChatLink[] {
-  const launches = storedLinks(core).filter((link) => link.via === 'launch')
+export function listChatLaunchLinks(core: PulseCore): HqChatLink[] {
+  const launches = withLeadMoves(core, storedLinks(core)).filter((link) => link.via === 'launch')
   return [...launches, ...inheritedLaunches(core, launches)]
 }
 
-export function listChatLaunchLinks(core: PulseCore): HqChatLink[] {
-  const launches = withLeadMoves(core, storedLinks(core)).filter((link) => link.via === 'launch')
+/** Custom build (T29 23.12): who launched each chat first, whatever Lead it was moved to since. */
+export function listRecordedLaunches(core: PulseCore): HqChatLink[] {
+  const launches = storedLinks(core).filter((link) => link.via === 'launch')
   return [...launches, ...inheritedLaunches(core, launches)]
 }
 
