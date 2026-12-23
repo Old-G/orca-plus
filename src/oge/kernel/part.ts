@@ -1,5 +1,6 @@
 import type { OgeEvent } from './contract'
 import type { OgeTx } from '../store/oge-tx'
+import type { PulseSource } from '../read-orca/pulse-source'
 
 export type OgeMigration = { version: number; sql: string }
 
@@ -16,6 +17,8 @@ export type OgePart = {
   name: string
   /** Its own tables, named `<name>_…`; versions count from 1 inside the part. */
   migrations?: readonly OgeMigration[]
+  /** Extra reads of the live base. */
+  sources?: readonly PulseSource[]
   /** Every event once, in order, from the first one on; the cursor moves in the same transaction. */
   onEvents?: (events: readonly OgeEvent[], tx: OgeTx) => void
   /** Lines printed by `oge verify <row>`. */

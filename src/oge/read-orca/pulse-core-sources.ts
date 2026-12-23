@@ -1,0 +1,178 @@
+import type { OgeValue } from '../kernel/contract'
+import type { OgeRow } from '../store/oge-tx'
+import type { PulseSource } from './pulse-source'
+
+const value = (row: OgeRow, name: string): OgeValue => {
+  const cell = row[name]
+  return typeof cell === 'string' || typeof cell === 'number' ? cell : null
+}
+const pick = (row: OgeRow, names: readonly string[]): Record<string, OgeValue> =>
+  Object.fromEntries(names.map((name) => [name, value(row, name)]))
+
+const PERSON = ['name', 'slack_user_id', 'clickup_user_id', 'role', 'notes']
+const CHAT = [
+  'address',
+  'agent',
+  'role',
+  'parent_id',
+  'project',
+  'cwd',
+  'state',
+  'opened_at',
+  'last_activity_at',
+  'closed_at'
+]
+const WORK = [
+  'key',
+  'title',
+  'goal',
+  'goal_source',
+  'state',
+  'state_why',
+  'plan_path',
+  'created_at',
+  'updated_at',
+  'closed_at'
+]
+const WAIT = [
+  'direction',
+  'person_id',
+  'chat_id',
+  'title',
+  'detail',
+  'expects',
+  'source_url',
+  'status',
+  'due_at',
+  'next_action',
+  'resolution',
+  'created_at',
+  'resolved_at'
+]
+
+// Why no mail: Orca+ forgets letters after 30 days, and a copy here would outlive that.
+const NOT_MAIL = "NOT LIKE 'gmail%'"
+
+/** People, works, chats, waits, messages and cards. `work_id` is never written here: it belongs to G2. */
+export const CORE_SOURCES: readonly PulseSource[] = [
+  {
+    name: 'people',
+    from: 'people t',
+    columns: `t.id, ${PERSON.map((name) => `t.${name}`).join(', ')}`,
+    apply: (row, tx) => tx.put('person', String(row.id), pick(row, PERSON))
+  },
+  {
+    name: 'works',
+    from: 'works t LEFT JOIN hq_work h ON h.plan_key = t.key',
+    columns: `h.work_id, t.key, t.title, t.goal_text AS goal, t.goal_source, t.state, t.state_why, t.plan_path,
+      t.created_at, t.updated_at, t.gone_at AS closed_at`,
+    apply: (row, tx) => {
+      const known = tx.all('SELECT id FROM work WHERE key = ?', String(row.key))[0]
+      tx.put('work', String(known?.id ?? row.work_id ?? `plan:${row.key}`), pick(row, WORK))
+    }
+  },
+  {
+    name: 'sessions',
+    from: `sessions t LEFT JOIN chat_roles r ON r.session_id = t.session_id
+      LEFT JOIN chat_links l ON l.session_id = t.session_id`,
+    columns: `t.session_id, t.address, t.agent, r.role, t.project, t.worktree_id AS cwd, t.state, t.opened_at,
+      COALESCE(l.parent_session_id, t.parent_session_id) AS parent_id, l.via, l.at AS linked_at,
+      t.last_activity_at, t.closed_at`,
+    changedSince: `t.last_activity_at >= :since OR t.opened_at >= :since OR t.closed_at >= :since
+      OR r.at >= :since OR l.at >= :since`,
+    apply: (row, tx) => {
+      const id = String(row.session_id)
+      tx.put('chat', id, { ...pick(row, CHAT), host: 'orca', host_ref: id })
+      tx.setLinks(
+        `pulse:sessions:${id}`,
+        row.via === 'launch' && typeof row.parent_id === 'string'
+          ? [
+              {
+                from: { type: 'chat', id: row.parent_id },
+                rel: 'launched',
+                to: { type: 'chat', id },
+                at: Number(row.linked_at)
+              }
+            ]
+          : []
+      )
+    }
+  },
+  {
+    name: 'waitings',
+    from: 'waitings t',
+    columns: `t.id, t.direction, t.person_id, t.agent_session_id AS chat_id, t.title, t.detail, t.expects,
+      COALESCE(t.source_ref, t.source) AS source_url, t.status, t.due_at, t.next_action, t.resolution,
+      t.created_at, t.resolved_at`,
+    where: "COALESCE(t.source_ref, '') NOT LIKE '%gmail%'",
+    changedSince: `t.status = 'open' OR t.created_at >= :since OR t.resolved_at >= :since`,
+    apply: (row, tx) => tx.put('wait', String(row.id), pick(row, WAIT))
+  },
+  {
+    name: 'conversation_messages',
+    from: 'conversation_messages t JOIN conversations c ON c.id = t.conversation_id',
+    columns: `c.key, t.ts, t.direction, t.author_id, t.text, t.link, t.at, t.session_id`,
+    where: `c.key ${NOT_MAIL}`,
+    changedSince: 't.at >= :since OR c.last_at >= :since',
+    apply: (row, tx) => {
+      const key = String(row.key)
+      const author = value(row, 'author_id')
+      const person = tx.all(
+        'SELECT id FROM person WHERE slack_user_id = ? OR clickup_user_id = ?',
+        author,
+        author
+      )[0]
+      tx.put('message', `${key}#${row.ts}`, {
+        direction: value(row, 'direction'),
+        channel: key.slice(0, key.indexOf(':')),
+        conversation_key: key,
+        thread_ref: key.split(':').slice(2).join(':') || null,
+        author_ref: author,
+        person_id: person ? String(person.id) : null,
+        chat_id: value(row, 'session_id'),
+        body: value(row, 'text'),
+        url: value(row, 'link'),
+        external_id: value(row, 'ts'),
+        status: row.direction === 'out' ? 'sent' : 'received',
+        at: value(row, 'at')
+      })
+    }
+  },
+  {
+    name: 'drafts',
+    from: 'drafts t',
+    // Why no text for 'other': those cards hold shell commands, which may carry a key.
+    columns: `t.id, t.kind, t.person_id, t.target, t.status, t.created_at,
+      CASE WHEN t.kind = 'other' THEN NULL ELSE t.body END AS body`,
+    where: `COALESCE(t.source_ref, '') ${NOT_MAIL} AND COALESCE(t.target, '') ${NOT_MAIL}`,
+    changedSince: 't.updated_at >= :since',
+    apply: (row, tx) =>
+      tx.put('approval', String(row.id), {
+        kind: 'send',
+        operation: value(row, 'kind'),
+        ...pick(row, ['person_id', 'target', 'status', 'created_at', 'body'])
+      })
+  },
+  {
+    name: 'decisions',
+    from: 'decisions t',
+    columns: `t.id, t.kind, t.draft_id, t.title, t.body, t.outcome, t.person_id, t.source, t.decided_at`,
+    changedSince: 't.decided_at >= :since',
+    apply: (row, tx) => {
+      const decided = { decided_by: value(row, 'source'), decided_at: value(row, 'decided_at') }
+      if (row.kind === 'decision') {
+        const body = [row.title, row.body].filter(Boolean).join('\n')
+        tx.put('approval', String(row.id), {
+          ...decided,
+          kind: 'decision',
+          status: 'approved',
+          body,
+          person_id: value(row, 'person_id'),
+          created_at: value(row, 'decided_at')
+        })
+      } else if (typeof row.draft_id === 'string') {
+        tx.put('approval', row.draft_id, { ...decided, decided_via: value(row, 'outcome') })
+      }
+    }
+  }
+]
