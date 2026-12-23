@@ -132,9 +132,9 @@ it('the phone board shows the same projects, leads and rows as the Mac board', (
 })
 
 it('the phone board row uses the same markup as the Mac', () => {
-  const { facts, replies, summaries } = hqPlusBoardSample(NOW)
+  const { facts, summaries, ...sample } = hqPlusBoardSample(NOW)
   const blocked = { ...facts.items.find(({ key }) => key === 'support-lead')!, group: 'done' }
-  replies.set('support-lead', 'BLOCKED: the staging key is gone')
+  const replies = new Map(sample.replies).set('support-lead', 'BLOCKED: the staging key is gone')
   replies.forEach((reply, id) => reads.replies.set(id, reply))
   summaries.forEach((summary, id) => reads.summaries.set(id, summary))
   const { model, projects, readers } = hqPlusBoardOf({
