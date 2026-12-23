@@ -47,12 +47,22 @@ describe('chats a window shows (chat-kept-while-shown)', () => {
       expect(onLeft).toEqual([5_000])
       // A window out of focus, or one that reloads, shows it to nobody.
       vi.setSystemTime(9_000)
-      chats.report('window:1', tab, undefined, false)
-      chats.report('window:1', [], undefined, false)
-      chats.report('window:1', tab, undefined, false)
+      chats.report('window:1', tab, undefined, null)
+      chats.report('window:1', [], undefined, null)
+      chats.report('window:1', tab, undefined, null)
+      // He comes back to the window and goes straight to another chat: this one is not read.
+      chats.report('window:1', ['structured-agent-session-claude_c'], undefined, 200)
+      expect(chats.seenAt('claude_c')).toBe(9_000)
       chats.forget('window:1')
       expect(chats.seenAt('claude_a')).toBe(5_000)
       expect(chats.seenAt('claude_b')).toBe(0)
+      // Read, then off to another app: seen until he left.
+      chats.report('window:2', tab, undefined, null)
+      vi.setSystemTime(12_000)
+      chats.blurred('window:2', 1_000)
+      expect(chats.seenAt('claude_a')).toBe(5_000)
+      chats.blurred('window:2', 10_000)
+      expect(chats.seenAt('claude_a')).toBe(12_000)
     } finally {
       vi.useRealTimers()
     }
