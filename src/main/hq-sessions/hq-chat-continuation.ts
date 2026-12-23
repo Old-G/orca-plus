@@ -11,6 +11,7 @@ const MAX_HOPS = 32
 export type HqContinuationInput = {
   /** With their recorded roles: a chat that started its successor must not read as that one's coordinator. */
   sessions: readonly HqLiveSession[]
+  /** Who launched it first and when; a later move to another Lead does not count. */
   launch: (sessionId: string) => { by: string; at: number } | null
   threadExists: (address: string) => boolean
   /** The chat runs others beside `except`, by launch or by a Lead's move. */
@@ -25,7 +26,7 @@ function open(session: HqLiveSession): boolean {
 function continuable(session: HqLiveSession): boolean {
   return (
     (session.role === null || session.role === 'worker') &&
-    !/\/(?:sub)?lead-/.test(session.address ?? '')
+    !/\/(?:(?:sub-?)?lead|review)-/.test(session.address ?? '')
   )
 }
 
@@ -84,14 +85,7 @@ export function withHqContinuations(input: HqContinuationInput): HqLiveSession[]
     }
     const at = launch(end.sessionId)?.at ?? 0
     const works = end.midTurn || end.lastActivityAt - at >= STARTED_AFTER_MS
-    const runsOthers =
-      sessions.some(
-        (chat) =>
-          open(chat) &&
-          !chain.has(chat.sessionId) &&
-          launch(chat.sessionId)?.by === session.sessionId
-      ) || input.coordinates(session.sessionId, chain)
-    return works && !runsOthers
+    return works && !input.coordinates(session.sessionId, chain)
       ? { ...session, handedOffTo: end.sessionId, handoffInferred: true as const }
       : session
   })

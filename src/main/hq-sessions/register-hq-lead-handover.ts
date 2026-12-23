@@ -8,7 +8,6 @@ import { getHqLeadReassign } from '../hq-journal/hq-lead-reassign'
 import { hqOnPlanRowNow } from '../hq-journal/hq-lead-reassign-quiet'
 import { hqReadDoneRowChats, hqReadDoneRowNote } from './hq-done-rows'
 import type { HqSessionsDeps } from './hq-session-journal'
-import { hqSameTaskAddress } from '../../shared/hq-chat-chain'
 
 export function hqLeadHandoverDeps(
   runtime: OrcaRuntimeService,
@@ -22,7 +21,6 @@ export function hqLeadHandoverDeps(
   | 'launchOf'
   | 'liveSessionOf'
   | 'threadExists'
-  | 'wentOn'
   | 'planRowChats'
   | 'doneRowChats'
   | 'doneRowNote'
@@ -52,10 +50,6 @@ export function hqLeadHandoverDeps(
     }
     return launches
   }
-  const threadExists = (address: string): boolean =>
-    runtime.pulseListSessionsByAddress(address).length > 0
-  const addressOf = (sessionId: string): string | null =>
-    runtime.pulseGetSession(sessionId)?.address ?? null
   return {
     planLeads: async () => {
       const hq = hqPath()
@@ -67,21 +61,7 @@ export function hqLeadHandoverDeps(
     // Custom build (hq-dispatcher-cleanup, A5): who launched a chat and when, and which chats hold a plan row.
     launchOf: (sessionId) => launchSnapshot().get(sessionId) ?? null,
     liveSessionOf: (sessionId) => runtime.pulseLiveSessionOf(sessionId),
-    threadExists,
-    wentOn: (sessionId) => {
-      if (runtime.pulseLiveSessionOf(sessionId) !== sessionId) {
-        return true
-      }
-      const children = [...launchSnapshot()].filter(([, launch]) => launch.by === sessionId)
-      const own = children.length > 0 ? addressOf(sessionId) : null
-      return (
-        !!own &&
-        children.some(([child]) => {
-          const address = addressOf(child)
-          return !!address && hqSameTaskAddress(address, own, { launchedByIt: true, threadExists })
-        })
-      )
-    },
+    threadExists: (address) => runtime.pulseListSessionsByAddress(address).length > 0,
     planRowChats: () =>
       hqOnPlanRowNow(
         () => runtime.pulseChats().taskLockHolders(),

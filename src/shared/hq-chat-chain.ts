@@ -23,9 +23,18 @@ export function hqSameChainAddress(
   return before?.[1] === next[1] && Number(next[2]) > Number(before[2]) && threadExists(next[1])
 }
 
+/** The threads a chat on `address` can go on with inside one chain: its own, the chat before it, the first. */
+export function hqEarlierAddresses(address: string): string[] {
+  const next = SUFFIXED.exec(address)
+  if (!next) {
+    return [address]
+  }
+  const before = Number(next[2]) - 1
+  return [address, ...(before > 1 ? [`${next[1]}-${before}`] : []), next[1]]
+}
+
 /** The plan row a worker's address names (`w-t3f-…`), or null. */
 const ROW = /\/w-([a-z]{1,4}\d+[a-z0-9]*)(?:-|$)/
-const TICKET = /(?:\/|-)dev-(\d{4,})(?=-|$)/g
 /** A thread named as the next chat of a task: «chat 2», «продолжи…», «continue from …». */
 const NEXT_CHAT = /[/-](?:chat-(?:[2-9]|[1-9]\d)(?:-|$)|prodolzh|continue-from)/
 const SAME_WORDS = 4
@@ -38,8 +47,8 @@ function taskWords(address: string): string[] {
 }
 
 /** True when the later chat `child` goes on with `parent`'s task, by their recorded addresses. Outside one
- *  chain of addresses only for a chat `parent` launched itself: the same plan row or ticket, a thread named
- *  as the next chat, or the same first words. Two different plan rows are two tasks. */
+ *  chain of addresses only for a chat `parent` launched itself: the same plan row, a thread named as the next
+ *  chat, or the same first words. Two different plan rows are two tasks; one ticket alone can be a helper's. */
 export function hqSameTaskAddress(
   child: string,
   parent: string,
@@ -55,8 +64,7 @@ export function hqSameTaskAddress(
   if (rows[0] && rows[1]) {
     return rows[0] === rows[1]
   }
-  const tickets = new Set([...parent.matchAll(TICKET)].map((match) => match[1]))
-  if ([...child.matchAll(TICKET)].some((match) => tickets.has(match[1])) || NEXT_CHAT.test(child)) {
+  if (NEXT_CHAT.test(child)) {
     return true
   }
   const before = taskWords(parent)
