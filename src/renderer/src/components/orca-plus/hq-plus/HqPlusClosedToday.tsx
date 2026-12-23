@@ -14,14 +14,20 @@ const SHOWN_FIRST = 20
 
 export function HqPlusClosedToday({
   sessions,
-  actions
+  actions,
+  hidden
 }: {
   sessions: readonly HqLiveSession[]
   actions: HqPlusWorkActions
-}): React.JSX.Element {
+  /** During a search; mounted still, so the fold is as he left it after. */
+  hidden: boolean
+}): React.JSX.Element | null {
   const [showClosed, setShowClosed] = useState(false)
   const [allClosed, setAllClosed] = useState(false)
   const closedShown = allClosed ? sessions : sessions.slice(0, SHOWN_FIRST)
+  if (hidden || sessions.length === 0) {
+    return null
+  }
   return (
     <Collapsible open={showClosed} onOpenChange={setShowClosed}>
       <button

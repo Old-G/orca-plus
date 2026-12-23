@@ -348,9 +348,11 @@ export function HqPlusWork({
           {showOther ? other.map(card) : null}
         </>
       ) : null}
-      {!needle && model.closedActiveToday.length > 0 ? (
-        <HqPlusClosedToday sessions={model.closedActiveToday} actions={actions} />
-      ) : null}
+      <HqPlusClosedToday
+        sessions={model.closedActiveToday}
+        actions={actions}
+        hidden={needle !== ''}
+      />
     </div>
   )
 }

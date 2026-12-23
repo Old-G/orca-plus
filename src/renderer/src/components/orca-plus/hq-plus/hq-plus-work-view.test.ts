@@ -165,6 +165,17 @@ describe('HQ+ «Work» view', () => {
     ])
   })
 
+  it('leaves out an open chat whose session was read before it opened', () => {
+    const { closedActiveToday } = hqPlusWorkView({
+      tree: [],
+      links: null,
+      sessions: [session('alone', DAY + 5)],
+      since: DAY,
+      open: [chat('alone', 'done', DAY + 5)]
+    })
+    expect(closedActiveToday).toEqual([])
+  })
+
   it('a closed chat is listed once', () => {
     const facts = links([
       ['worker', 'closed-lead'],
