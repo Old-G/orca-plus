@@ -9,6 +9,7 @@
 // file, and undoing it is `DROP TABLE chat_events` (and its step marks, `chat_events_steps`) — no other
 // table changes.
 import type { PulseCore } from './pulse-core'
+import { chatsOpenedBy, firstOfHandoffs } from './pulse-chat-opened'
 import { CHAT_EVENTS_BACKFILL, CHAT_EVENTS_PLAN_HANDOVERS } from './pulse-chat-events-backfill'
 
 export { CHAT_EVENTS_BACKFILL }
@@ -318,21 +319,6 @@ export function pruneChatEvents(core: PulseCore, now: number, days?: number | nu
   return Number(result.changes)
 }
 
-/** Custom build (T23): of `ids`, who a window said started each; a chat no window started with a prompt is absent. */
-export function chatsOpenedBy(core: PulseCore, ids: readonly string[]): Map<string, boolean> {
-  const read = core.db.prepare(
-    "SELECT detail FROM chat_events WHERE session_id = ? AND kind = 'opened'"
-  )
-  const found = new Map<string, boolean>()
-  for (const id of ids) {
-    const row = read.get(id)
-    if (typeof row?.detail === 'string') {
-      found.set(id, JSON.parse(row.detail).byOwner === true)
-    }
-  }
-  return found
-}
-
 export function pulseChatEvents(core: () => PulseCore) {
   return {
     append: (event: ChatEventInput): void => appendChatEvent(core(), event),
@@ -345,6 +331,7 @@ export function pulseChatEvents(core: () => PulseCore) {
         detail: { byOwner },
         dedupe: `opened:${sessionId}`
       }),
+    firstOfHandoffs: (sessionId: string) => firstOfHandoffs(core(), sessionId),
     openedBy: (ids: readonly string[]) => chatsOpenedBy(core(), ids),
     atPlace: (channel: string, threadTs: string, limit?: number) =>
       chatEventsAtPlace(core(), channel, threadTs, limit),
