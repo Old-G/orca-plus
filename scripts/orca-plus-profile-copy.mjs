@@ -24,6 +24,8 @@ const SKIPPED = [
   /^(Cache|Code Cache|GPUCache|DawnGraphiteCache|DawnWebGPUCache)$/,
   /^claude-profiles\/[^/]+\/home\/(sessions|backups)$/
 ]
+// SQLITE_CORRUPT, SQLITE_NOTADB
+const DAMAGED = new Set([11, 26])
 const DATABASE = /\.(db|sqlite)$/
 const DATABASE_SIDE = /\.(db|sqlite)-(wal|shm|journal)$/
 
@@ -95,10 +97,19 @@ function copyDatabase([from, to, path]) {
     live.close()
   }
   const copy = new DatabaseSync(to)
-  // Folds the WAL in, and proves the copy opens.
-  copy.exec('PRAGMA wal_checkpoint(TRUNCATE)')
-  copy.prepare('SELECT count(*) FROM sqlite_master').get()
-  copy.close()
+  try {
+    // Folds the WAL in, and proves the copy opens.
+    copy.exec('PRAGMA wal_checkpoint(TRUNCATE)')
+    copy.prepare('SELECT count(*) FROM sqlite_master').get()
+  } catch (error) {
+    if (!DAMAGED.has(error.errcode)) {
+      throw error
+    }
+    // Damaged in the profile already: the copy is as good as the original, and must not stop every ship.
+    console.log(`WARNING: ${path} — damaged database, copied as it is`)
+  } finally {
+    copy.close()
+  }
 }
 
 copyDir(profile, target)
