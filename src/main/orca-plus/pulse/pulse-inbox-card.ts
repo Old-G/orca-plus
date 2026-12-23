@@ -193,3 +193,32 @@ export function finishDirectSend(core: PulseCore, id: string, admitted: HqIntake
     return true
   })
 }
+
+/** Custom build (hq-router mode): a closed card opens again in its own row, new and unread. */
+export function reopenInboxCard(
+  core: PulseCore,
+  id: string,
+  change: { title: string; body: string | null; refId: string | null }
+): void {
+  core.transaction(() => {
+    const existing = getInboxItem(core, id)
+    if (!existing || existing.doneAt === null) {
+      return
+    }
+    const next = {
+      ...existing,
+      ...change,
+      createdAt: core.clock.now(),
+      readAt: null,
+      doneAt: null,
+      doneAction: null
+    }
+    core.db
+      .prepare(
+        'UPDATE inbox SET title = ?, body = ?, ref_id = ?, created_at = ?, read_at = NULL, ' +
+          'done_at = NULL, done_action = NULL WHERE id = ?'
+      )
+      .run(next.title, next.body, next.refId, next.createdAt, id)
+    core.emit('inbox.updated', 'inbox', id, next)
+  })
+}

@@ -303,7 +303,8 @@ export function pulseRouter(core: () => PulseCore) {
       senderWorkOf(core(), sessionId),
     approvedWork: (call: Parameters<typeof approvedWorkOf>[1]): string | null =>
       approvedWorkOf(core(), call),
-    answerTarget: (id: string, ts: string) => answerTarget(core(), id, ts),
+    answerTarget: (id: string, ts: string, closed?: boolean) =>
+      answerTarget(core(), id, ts, closed),
     liveChat: (work: string): string => liveChatOf(core(), work),
     /** The one chat an 8-character id names; null when it names none or two. */
     chatByShortId: (shortId: string): string | null => {

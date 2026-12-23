@@ -14,7 +14,7 @@ import {
   type HqAiCardDeps
 } from './hq-ai-marks-card'
 import { hqOwnMessageFor } from './hq-own-message-deps'
-import { HQ_INTAKE_SETTLED_ACTION } from './hq-slack-intake'
+import { HQ_INTAKE_SETTLED_ACTION, hqIntakeOwnerHandled } from './hq-slack-intake'
 import { readHqSlackMessageDraft } from './hq-slack-message-draft'
 import { hqAiPickWorth, type HqAiWorthDeps } from './hq-ai-marks-worth'
 import { generateHqText } from './hq-task-questions'
@@ -31,6 +31,7 @@ import { hqExternalAnswerCard, installHqExternalCards } from './hq-external-card
 import { hqRouterTakenMarkName } from './hq-router-taken'
 
 const DONE_CHECK_MS = 60_000
+const DECIDED_SINCE_MS = 8 * 24 * 60 * 60_000
 // Why a day: a chat closed while Orca+ was off still gets its ✅; a ✅ Slack refused for a day is dropped.
 const DONE_SINCE_MS = 24 * 60 * 60_000
 
@@ -52,6 +53,10 @@ export function hqAiCardDeps(
     chatTitle: (chat) => runtime.pulseRouter().chatName(chat),
     readDraft: (message, threadTs) => readHqSlackMessageDraft(cache, { ...message, threadTs }),
     own: hqOwnMessageFor(store, runtime),
+    decided: (key) =>
+      hqIntakeOwnerHandled(
+        runtime.pulseListInbox(true, { kind: HQ_INTAKE_KIND, since: Date.now() - DECIDED_SINCE_MS })
+      ).has(key),
     now: Date.now,
     warn: (message) => console.warn(message)
   }

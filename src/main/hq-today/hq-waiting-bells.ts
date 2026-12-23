@@ -16,6 +16,8 @@ const CHECK_MS = 30 * 60_000
 
 export type HqWaitingBellsDeps = {
   listOpen: () => PulseWaiting[]
+  /** Closed questions whose answer the owner has yet to decide (hq-held-answers). */
+  listHeld?: () => PulseWaiting[]
   personName: (personId: string) => string | null
   sync: (kind: string, items: readonly PulseBellInput[]) => void
   onChanged: (listener: () => void) => void
@@ -30,7 +32,11 @@ export function syncHqWaitingBells(deps: HqWaitingBellsDeps): void {
   deps.sync(HQ_PROMISE_DUE_KIND, hqPromiseDueBellItems(open, deps.personName, now))
   deps.sync(HQ_REMIND_KIND, hqRemindBellItems(open, deps.personName, now))
   // Custom build (hq-reply-approve): answers wait here until the owner passes them on.
-  deps.sync(HQ_WAITING_REPLY_KIND, hqWaitingReplyBellItems(open, deps.personName, deps.replyNote))
+  const answers = [...open, ...(deps.listHeld?.() ?? [])]
+  deps.sync(
+    HQ_WAITING_REPLY_KIND,
+    hqWaitingReplyBellItems(answers, deps.personName, deps.replyNote)
+  )
 }
 
 export function startHqWaitingBells(deps: HqWaitingBellsDeps): void {
