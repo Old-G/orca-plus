@@ -32,6 +32,7 @@ import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { useHeadquartersLink } from './MobileHqPlusLayoutSwitch'
 import { MobileHeadquarters } from './MobileHeadquarters'
 import { MobileHqPlusComposer } from './MobileHqPlusComposer'
+import { MobileHqPlusGround } from './MobileHqPlusGround'
 import { MobileHqPlusDrawer } from './MobileHqPlusDrawer'
 import { MobileHqPlusProjectFeed } from './MobileHqPlusProjectFeed'
 import type { HqpProjectContext } from './MobileHqPlusProjectParts'
@@ -239,6 +240,7 @@ export function MobileHqPlusScreen() {
 
   return (
     <SafeAreaView style={styles.root} edges={['top']} testID="mobile-hq-plus-screen">
+      <MobileHqPlusGround />
       <View style={styles.screen} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
         <MobileHqPlusHeader
           layout={layout}

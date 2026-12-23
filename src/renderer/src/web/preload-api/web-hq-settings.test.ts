@@ -9,8 +9,13 @@ vi.mock('../runtime/client/web-runtime-calls', () => ({
   callRuntimeResult: async (method: string, params?: unknown) => {
     calls.log.push({ method, params })
     return method === 'hqProjects.settings'
-      ? { hqPath: '/hq', hqDeferredDismissed: {}, hqPlusPalette: 'graphite' }
-      : { hqPath: '/hq', hqDeferredDismissed: { pane: 1 }, hqPlusPalette: 'graphite' }
+      ? { hqPath: '/hq', hqDeferredDismissed: {}, hqPlusPalette: 'graphite', hqPlusDecor: 'calm' }
+      : {
+          hqPath: '/hq',
+          hqDeferredDismissed: { pane: 1 },
+          hqPlusPalette: 'graphite',
+          hqPlusDecor: 'calm'
+        }
   }
 }))
 
@@ -49,12 +54,13 @@ describe('web HQ settings', () => {
     expect((await api.settings.set?.({ hqPlusPalette: 'classic' }))?.hqPlusPalette).toBe('classic')
   })
 
-  it('a paired web client keeps its own palette', async () => {
-    const own: Partial<GlobalSettings> = { hqPlusPalette: 'classic' }
+  it('a paired web client keeps its own palette and decoration', async () => {
+    const own: Partial<GlobalSettings> = { hqPlusPalette: 'classic', hqPlusDecor: 'full' }
     expect({ ...own, ...(await loadRuntimeHqSettings()) }).toEqual({
       hqPath: '/hq',
       hqDeferredDismissed: {},
-      hqPlusPalette: 'classic'
+      hqPlusPalette: 'classic',
+      hqPlusDecor: 'full'
     })
   })
 
