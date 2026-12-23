@@ -82,7 +82,11 @@ export function useMobileSessionBulkClose(
         setAnswerBulkClose(() => resolve)
       })
   })
-  const closeWithBulkActions = createCloseWithBulkActions(handleCloseSessionTab, bulkCloseActions)
+  const closeWithBulkActions = createCloseWithBulkActions(
+    handleCloseSessionTab,
+    // A chat opened alone from HQ+ offers no closing of tabs it doesn't show.
+    scope.route.hqChatPane === null ? bulkCloseActions : () => []
+  )
 
   const visibleTabs: MobileSessionTab[] = sessionTabs
   const activeMarkdownTab = activeSessionTab?.type === 'markdown' ? activeSessionTab : null

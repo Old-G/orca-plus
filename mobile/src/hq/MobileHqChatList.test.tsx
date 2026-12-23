@@ -83,7 +83,7 @@ describe('MobileHqChatList', () => {
 
   it('opens a chat by its pane, naming only a runtime host', () => {
     expect(hqChatSessionHref('mac', chat({}))).toBe(
-      '/h/mac/session/repo%3A%3A%2Fw?name=orca-custom&paneKey=tab-1%3Aleaf'
+      '/h/mac/session/repo%3A%3A%2Fw?name=orca-custom&paneKey=tab-1%3Aleaf&from=hq&hqPane=tab-1%3Aleaf'
     )
     expect(hqChatSessionHref('mac', chat({ executionHostId: 'runtime:box' }))).toContain(
       '&executionHost=runtime%3Abox'
