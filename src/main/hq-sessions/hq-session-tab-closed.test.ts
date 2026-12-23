@@ -87,6 +87,27 @@ describe('T21: a tab closed by hand', () => {
     expect(events.closesSince(0).get('old')).toBe(TODAY + HOUR + 120_000)
   })
 
+  it.each([
+    ['before the last read that saw the tab', 5_000, 60_000],
+    ['after it', 60_000, 5_000]
+  ])('keeps the time HQ+ wrote for its own close, written %s', (_when, toRead, toScan) => {
+    const { clock, closes, events } = setup()
+    closes.read([tab('old'), tab('other')])
+    const early = toRead < toScan
+    if (!early) {
+      clock.now += toRead
+    }
+    const at = clock.now
+    events.append({ kind: 'close', at, sessionId: 'old', dedupe: 'close:hq' })
+    if (early) {
+      clock.now += toRead
+      closes.read([tab('old'), tab('other')])
+    }
+    clock.now += toScan
+    closes.read([tab('other')])
+    expect(events.closesSince(0).get('old')).toBe(at)
+  })
+
   it('takes no tabs for a close only when it lasts, at the time it began', () => {
     const { clock, closes, events } = setup()
     closes.read([])

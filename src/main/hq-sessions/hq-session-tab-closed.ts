@@ -38,6 +38,8 @@ export function hqNoteTabClosed(
 
 /** Why: just after start, and for a moment on a reload, the tabs can read as none. */
 const NO_TABS_FOR_MS = 10_000
+/** Why: HQ+ writes its close, then closes the tab; a read in between still sees the tab. */
+const OWN_CLOSE_LEAD_MS = 10_000
 
 export type HqTabCloses = {
   /** Compares the tabs with the last read's and logs each chat whose tab is gone. */
@@ -46,8 +48,8 @@ export type HqTabCloses = {
   note: (closed: readonly Pick<HqSessionInput, 'sessionId' | 'at'>[]) => void
 }
 
-/** T21: a tab closed by hand leaves no other trace of when; the event log keeps it. HQ+'s own close has
- *  its row too: the latest counts, so two rows of one close do no harm. */
+/** T21: a tab closed by hand leaves no other trace of when; the event log keeps it. HQ+'s own close is in
+ *  the log already, at its real time: the latest counts, so that close gets no second row. */
 export function hqTabCloses(
   log: () => {
     append: (event: ChatEventInput) => void
@@ -56,6 +58,7 @@ export function hqTabCloses(
   now: () => number
 ): HqTabCloses {
   let last = new Set<string>()
+  let lastReadAt = 0
   let noTabsSince: number | null = null
   const append = (sessionId: string, at: number): void =>
     log().append({ kind: 'close', at, sessionId, dedupe: `close:tab:${sessionId}:${at}` })
@@ -84,9 +87,16 @@ export function hqTabCloses(
       }
       const open = new Set(tabs.map((tab) => tab.sessionId))
       const gone = [...last].filter((sessionId) => !open.has(sessionId))
+      const recorded =
+        gone.length > 0
+          ? log().closesSince(lastReadAt - OWN_CLOSE_LEAD_MS)
+          : new Map<string, number>()
       last = open
+      lastReadAt = now()
       for (const sessionId of gone) {
-        append(sessionId, at)
+        if (!recorded.has(sessionId)) {
+          append(sessionId, at)
+        }
       }
     }
   }
