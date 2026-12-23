@@ -238,11 +238,11 @@ describe('reports to supervising chats', () => {
     const { db, threads, start, sent, deps, show } = setup()
     await start()
     show(false)
-    const { entry } = await threads.report({ sessionId: 'child' }, { done: 'Ready' })
+    const { entry } = await threads.report({ sessionId: 'child' }, { done: 'BLOCKED · no access' })
     const retry = createHqParentReports({ ...deps, now: () => entry.at + 86_400_000 })
     await retry.flush()
     await retry.flush()
-    expect(retry.pending()).toBe(false)
+    expect(db.listJournal({ kind: 'chat.report-delivery', status: 'open' })).toEqual([])
     expect(sent).toHaveLength(0)
     expect(
       db.listJournal({ source: 'worker-report-recovery', status: 'open' }).map((r) => r.replyTo)
@@ -457,4 +457,196 @@ it('carries lead questions, evidence and the continuation address once without t
   expect(sent[0].prompt).toContain('Verify the package')
   expect(sent[0].prompt).toContain('https://example.test/build/12')
   expect(sent[0].prompt).toContain('Session: child')
+})
+
+describe('delivery cards', () => {
+  const cards = (db: PulseDb) =>
+    db.listJournal({ source: 'worker-report-recovery', status: 'open' }).map((row) => row.replyTo)
+  const jobs = (db: PulseDb) =>
+    db.listJournal({ kind: 'chat.report-delivery', status: 'open' }).map((row) => row.replyTo)
+  type Setup = ReturnType<typeof setup>
+
+  function moveTo({ db }: Setup, toLead: string, at = 20000) {
+    db.chats.moveLead({
+      chat: db.getSession('child')!.address!,
+      sessionId: 'child',
+      fromLead: 'parent',
+      toLead,
+      toSessionId: toLead === 'none' ? '' : toLead,
+      at
+    })
+  }
+  function secondLead({ db, deps }: Setup) {
+    db.noteSessions([
+      { ...db.getSession('parent')!, sessionId: 'lead2', address: 'hq/lead2', at: 10000 }
+    ])
+    return {
+      ...deps,
+      openTabs: () => new Set(['lead2']),
+      scope: async (from: { sessionId?: string | null }) =>
+        from.sessionId === 'lead2'
+          ? { kind: 'overview' as const, sessionId: 'lead2', worktreeId: 'hq' }
+          : deps.scope(from)
+    }
+  }
+  const close = ({ db }: Setup, id: string, at = 20000) =>
+    db.noteSessions([{ ...db.getSession(id)!, state: 'closed', at }])
+
+  it.each(['none', 'lead2'])(
+    'a turn report never becomes a delivery card when its lead changed (%s)',
+    async (lead) => {
+      const t = setup()
+      await t.start()
+      await t.threads.report({ sessionId: 'child' }, { done: 'Checked the logs' })
+      const deps = secondLead(t)
+      moveTo(t, lead)
+      await createHqParentReports(deps).flush()
+      expect(t.sent.map((x) => x.to)).toEqual(lead === 'none' ? [] : ['lead2'])
+      expect(t.db.listJournal({ source: 'worker-report-recovery' })).toEqual([])
+      expect(jobs(t.db)).toEqual([])
+    }
+  )
+
+  it.each(['expired', 'receipt'])('a turn report is dropped without a card: %s', async (why) => {
+    const t = setup()
+    await t.start()
+    t.show(false)
+    const { entry } = await t.threads.report({ sessionId: 'child' }, { done: 'Checked the logs' })
+    await createHqParentReports({
+      ...t.deps,
+      now: () => entry.at + 86_400_000,
+      receipt: async () => {
+        if (why === 'receipt') {
+          throw new Error('unreadable')
+        }
+        return null
+      }
+    }).flush()
+    expect(t.db.listJournal({ source: 'worker-report-recovery' })).toEqual([])
+    expect(jobs(t.db)).toEqual([])
+  })
+
+  it('a blocked report goes to the lead that took over', async () => {
+    const t = setup()
+    await t.start()
+    await t.threads.report({ sessionId: 'child' }, { done: 'BLOCKED · no access' })
+    const deps = secondLead(t)
+    moveTo(t, 'lead2')
+    await createHqParentReports(deps).flush()
+    expect(t.sent.map((x) => x.to)).toEqual(['lead2'])
+    expect(t.sent[0].prompt).toContain('Orca+ · BLOCKED · ')
+    expect(t.db.listJournal({ source: 'worker-report-recovery' })).toEqual([])
+  })
+
+  it('a blocked report of a continued chat goes to the lead of the chat that continues it', async () => {
+    const t = setup()
+    await t.start()
+    await t.threads.report({ sessionId: 'child' }, { done: 'BLOCKED · no access' })
+    t.threads.handoff('child', 'child2')
+    await t.relay.flush()
+    expect(t.sent.map((x) => x.to)).toEqual(['parent'])
+    expect(t.db.listJournal({ source: 'worker-report-recovery' })).toEqual([])
+  })
+
+  it.each([
+    'BLOCKED · no access',
+    'NEEDS DECISION · A or B',
+    'T1 заблокирован: нет доступа',
+    'MR !7 стоит до твоего ответа',
+    'T2 остановлен и ждёт решения лида'
+  ])('a blocked report nobody can take still asks the owner (%s)', async (done) => {
+    const t = setup()
+    await t.start()
+    const { entry } = await t.threads.report({ sessionId: 'child' }, { done })
+    moveTo(t, 'none')
+    close(t, 'child')
+    await t.relay.flush()
+    await t.relay.flush()
+    expect(cards(t.db)).toEqual([entry.id])
+    expect(t.sent).toEqual([])
+  })
+
+  it('a later turn report does not lose a blocked one that nobody took', async () => {
+    const t = setup()
+    await t.start()
+    const { entry } = await t.threads.report({ sessionId: 'child' }, { done: 'BLOCKED · T1' })
+    await t.threads.report({ sessionId: 'child' }, { done: 'Saved the branch' })
+    moveTo(t, 'none')
+    await t.relay.flush()
+    await t.relay.flush()
+    expect(cards(t.db)).toEqual([entry.id])
+  })
+
+  it('the summary of the same turn does not hide a blocked report nobody took', async () => {
+    const t = setup()
+    await t.start()
+    const { entry } = await t.threads.report({ sessionId: 'child' }, { done: 'BLOCKED · T1' })
+    moveTo(t, 'none')
+    const { id: _id, ...row } = entry
+    t.db.recordJournal([
+      { ...row, at: entry.at + 1, source: 'chat-finished', dedupeKey: 'finish:child' }
+    ])
+    t.relay.observe(t.db.listJournal({ source: 'chat-finished' })[0])
+    await t.relay.flush()
+    expect(cards(t.db)).toEqual([entry.id])
+  })
+
+  it('a delivery card closes once another chat continues its chat', async () => {
+    const t = setup()
+    await t.start()
+    const { entry } = await t.threads.report({ sessionId: 'child' }, { done: 'BLOCKED · T1' })
+    moveTo(t, 'none')
+    await t.relay.flush()
+    expect(cards(t.db)).toEqual([entry.id])
+    t.threads.handoff('child', 'child2')
+    expect(t.db.listJournal({ needs: 'owner', status: 'open' })).toEqual([])
+  })
+
+  it('a card whose chat was continued without closing it closes after a restart', async () => {
+    const t = setup()
+    await t.start()
+    await t.threads.report({ sessionId: 'child' }, { done: 'BLOCKED · T1' })
+    moveTo(t, 'none')
+    await t.relay.flush()
+    const child = t.db.getSession('child')!
+    t.db.noteSessions([{ ...child, sessionId: 'child2', parentSessionId: 'child', at: 21000 }])
+    const restarted = createHqParentReports(t.deps)
+    expect(restarted.pending()).toBe(true)
+    await restarted.flush()
+    expect(restarted.pending()).toBe(false)
+  })
+
+  it('a delivery card closes once its lead is open again and has the report, sent once', async () => {
+    const t = setup()
+    await t.start()
+    const { entry } = await t.threads.report({ sessionId: 'child' }, { done: 'BLOCKED · T1' })
+    close(t, 'parent')
+    const later = { ...t.deps, now: () => 20000 + 10 * 60_000 }
+    await createHqParentReports(later).flush()
+    expect(cards(t.db)).toEqual([entry.id])
+    t.db.noteSessions([{ ...t.db.getSession('parent')!, state: 'waiting', at: 700_000 }])
+    await createHqParentReports(later).flush()
+    await createHqParentReports(later).flush()
+    expect(t.sent.map((x) => x.to)).toEqual(['parent'])
+    expect(cards(t.db)).toEqual([])
+  })
+
+  it('a card already open for a turn report closes after a restart', async () => {
+    const t = setup()
+    await t.start()
+    const { entry } = await t.threads.report({ sessionId: 'child' }, { done: 'Checked the logs' })
+    const { id: _id, ...row } = entry
+    t.db.recordJournal([
+      {
+        ...row,
+        needs: 'owner:decide',
+        status: 'open',
+        replyTo: entry.id,
+        source: 'worker-report-recovery',
+        dedupeKey: `worker-report:recovery:${entry.id}`
+      }
+    ])
+    await t.relay.flush()
+    expect(cards(t.db)).toEqual([])
+  })
 })
