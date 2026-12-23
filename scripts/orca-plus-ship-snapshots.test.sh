@@ -56,6 +56,7 @@ verify_copy() { :; }
 drop_unused_backup() { :; }
 write_restart_marker() { :; }
 refuse_dropped_commits() { :; }
+refuse_dropped_screen() { :; }
 wait_runtime_ready() { :; }
 claude_org_matches() { :; }
 prune_backups() { :; }

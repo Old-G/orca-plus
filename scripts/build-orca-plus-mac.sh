@@ -139,25 +139,17 @@ else
   if [ "${ORCA_PLUS_TYPECHECK:-0}" = 1 ]; then
     scripts/typecheck-once.sh
   fi
-  corepack pnpm run build:desktop:assets
+  # build:desktop:assets, with the phone page kept when its sources did not change.
+  for part in build:wsl-guest build:cli build:electron-vite verify:built-skills-cli build:web-from-renderer; do
+    corepack pnpm run "$part"
+  done
+  node scripts/orca-plus-reuse-output.mjs mobile-web
+  node config/scripts/build/mobile-web-app/verify-mobile-web-app-bundle.mjs
 fi
 
-build_native_helper() {
-  if [ "$js_only" = 1 ]; then
-    node "config/scripts/native-build/macos/build-$1-macos.mjs"
-  else
-    corepack pnpm run "build:$1-macos"
-  fi
-}
-build_native_helper computer
-build_native_helper keyboard-layout
-# Why: electron-builder packs these helpers since the 01.12 upstream sync; afterPack stops on a missing
-# menu-bar app. Same list as build-native-for-platform.mjs (notification-status is built below).
-build_native_helper process-footprint
-node config/scripts/native-build/macos/build-menu-bar-macos.mjs --bundle-id com.oldg.orca-plus.menu-bar
-build_native_helper socket-owner
-# Why: the helper answers notification-permission checks for the app's own bundle id.
-node config/scripts/native-build/macos/build-notification-status-macos.mjs --bundle-id com.oldg.orca-plus
+# Why this list: electron-builder packs these helpers since the 01.12 upstream sync; afterPack stops on a
+# missing menu-bar app. Same list as build-native-for-platform.mjs.
+node scripts/orca-plus-reuse-output.mjs mac-helpers
 if [ "$js_only" = 1 ]; then
   node config/scripts/native-build/node-addons/ensure-native-runtime.mjs --runtime=electron
   builder=(node node_modules/electron-builder/cli.js)
