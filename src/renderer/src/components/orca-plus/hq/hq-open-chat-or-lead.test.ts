@@ -31,6 +31,34 @@ describe('to chat revives closed', () => {
   })
 })
 
+describe('to chat follows a handoff', () => {
+  const next: HqChatTarget = { worktreeId: 'wt-5', sessionId: 'next' }
+  const goesOnIn = async (chat: HqChatTarget) =>
+    chat.sessionId === 'closed' || chat.sessionId === 'lead' ? next : null
+
+  it('a handed-off chat opens the chat that goes on with it', async () => {
+    const d = deps({ openable: ['closed', 'next'], goesOnIn })
+    expect(await openHqChatOrLead(closed, 'draft', d)).toEqual({ kind: 'chat' })
+    expect(d.open).toHaveBeenCalledTimes(1)
+    expect(d.open).toHaveBeenCalledWith(next)
+  })
+
+  it('opens the closed chat itself when the next one cannot be shown', async () => {
+    const d = deps({ openable: ['closed'], goesOnIn })
+    expect(await openHqChatOrLead(closed, null, d)).toEqual({ kind: 'chat' })
+    expect(d.open).toHaveBeenLastCalledWith(closed)
+  })
+
+  it('puts the draft in the chat shown instead of a closed lead', async () => {
+    const d = deps({
+      openable: ['lead', 'next'],
+      goesOnIn: async (chat) => (chat.sessionId === 'lead' ? next : null)
+    })
+    expect(await openHqChatOrLead(closed, 'draft', d)).toEqual({ kind: 'lead', chat: next })
+    expect(d.putDraft).toHaveBeenCalledWith(next, 'draft')
+  })
+})
+
 describe('to chat falls back to the lead', () => {
   it('opens the lead and puts the draft in its input when the chat cannot come back', async () => {
     const d = deps({ openable: ['lead'] })

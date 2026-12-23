@@ -51,6 +51,13 @@ export type DashboardSnapshotReuse = {
   snapshot?: DashboardSnapshot
 }
 
+export type DashboardSnapshotOptions = {
+  includeCardDetails?: boolean
+  includeFilterOptions?: boolean
+  includeOpenChats?: boolean
+  reuse?: DashboardSnapshotReuse
+}
+
 export function createDashboardSnapshotReuse(): DashboardSnapshotReuse {
   return {
     inputs: [],

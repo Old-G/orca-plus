@@ -17,7 +17,7 @@ const CHECK_MS = 5 * 60_000
 const SETTLE_MS = 30_000
 
 function Counter({ day, onDone }: { day: string; onDone: () => void }): null {
-  const snapshot = useLiveDashboardSnapshot()
+  const snapshot = useLiveDashboardSnapshot({ includeOpenChats: true })
   const { sessions } = useHqDeferredSessions(snapshot.cards)
   const count = useRef(0)
   count.current = sessions.length

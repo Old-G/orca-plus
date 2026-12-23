@@ -16,6 +16,8 @@ export type HqOpenOutcome =
 export type HqOpenDeps = {
   /** Shows the chat (open already, or brought back from its record); true when it is on screen. */
   open: (chat: HqChatTarget) => Promise<boolean>
+  /** The chat a closed one handed its work to; null for an open chat or one nothing goes on from. */
+  goesOnIn?: (chat: HqChatTarget) => Promise<HqChatTarget | null>
   /** Chats that stand above `sessionId`, nearest first: who started it, then its plan's Lead. */
   leadsOf: (sessionId: string) => Promise<HqChatTarget[]>
   /** The Lead named by the Shtab's plan. */
@@ -58,6 +60,21 @@ export function hqApproveChatDraft(card: {
   return lines.join('\n')
 }
 
+/** Shows `chat`, or the chat its work went on in once it is closed (T30); returns the one shown. */
+export async function openHqChatOrSuccessor(
+  chat: HqChatTarget,
+  deps: Pick<HqOpenDeps, 'open' | 'goesOnIn' | 'current'>
+): Promise<HqChatTarget | null> {
+  const next = (await deps.goesOnIn?.(chat).catch(() => null)) ?? null
+  if (deps.current?.() === false) {
+    return null
+  }
+  if (next && (await deps.open(next).catch(() => false))) {
+    return next
+  }
+  return (await deps.open(chat).catch(() => false)) ? chat : null
+}
+
 /**
  * Opens `chat`; if it cannot come back, the nearest Lead that can, then the Shtab. `draft` goes into the
  * input of the Lead or Shtab only — an alive chat is just opened.
@@ -67,7 +84,7 @@ export async function openHqChatOrLead(
   draft: string | null,
   deps: HqOpenDeps
 ): Promise<HqOpenOutcome> {
-  if (await deps.open(chat).catch(() => false)) {
+  if (await openHqChatOrSuccessor(chat, deps)) {
     return { kind: 'chat' }
   }
   const tried = new Set([chat.sessionId])
@@ -80,29 +97,32 @@ export async function openHqChatOrLead(
       continue
     }
     tried.add(lead.sessionId)
-    if (await deps.open(lead).catch(() => false)) {
+    const shown = await openHqChatOrSuccessor(lead, deps)
+    if (shown) {
       // Why (Codex 02.12): the owner may have picked another chat while this one opened.
       if (deps.current?.() === false) {
         return { kind: 'cancelled' }
       }
       if (draft) {
-        deps.putDraft(lead, draft)
+        deps.putDraft(shown, draft)
       }
-      return { kind: 'lead', chat: lead }
+      return { kind: 'lead', chat: shown }
     }
   }
   const shtab = await deps.shtab().catch(() => null)
   if (deps.current?.() === false) {
     return { kind: 'cancelled' }
   }
-  if (shtab && !tried.has(shtab.sessionId) && (await deps.open(shtab).catch(() => false))) {
+  const shown =
+    shtab && !tried.has(shtab.sessionId) ? await openHqChatOrSuccessor(shtab, deps) : null
+  if (shown) {
     if (deps.current?.() === false) {
       return { kind: 'cancelled' }
     }
     if (draft) {
-      deps.putDraft(shtab, draft)
+      deps.putDraft(shown, draft)
     }
-    return { kind: 'shtab', chat: shtab }
+    return { kind: 'shtab', chat: shown }
   }
   return { kind: 'none' }
 }
