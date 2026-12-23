@@ -43,6 +43,8 @@ export type HqClickUpWaitingDeps = {
   listReplies: (commentId: string) => Promise<ClickUpComment[]>
   /** The owner — the account ClickUp is connected with. */
   viewer: () => Promise<{ id: string; username: string; workspaceId?: string }>
+  /** Router T1b: the agents' own accounts — their comments are the owner's side, no answer. */
+  ownAccounts?: () => Promise<ReadonlySet<string>>
   chat?: typeof getClickUpChat
   recipientName?: (personId: string) => string | null
   checks?: () => ReturnType<typeof clickUpChecks>
@@ -118,6 +120,7 @@ export async function pollHqClickUpWaitingReplies(
     }
     return 0
   }
+  const ownAccounts = await deps.ownAccounts?.()
   const account = JSON.stringify([viewer.workspaceId, viewer.id])
   const allowed = asking.flatMap((item) => {
     const { ref, waiting, raw } = item
@@ -208,7 +211,8 @@ export async function pollHqClickUpWaitingReplies(
           name,
           chat,
           baseline,
-          !!deps.mechanical?.()
+          !!deps.mechanical?.(),
+          ownAccounts
         )
         checked =
           !chat.direct || chat.question?.parentId
@@ -232,7 +236,8 @@ export async function pollHqClickUpWaitingReplies(
           parents,
           ownerCut,
           takenBy,
-          baseline
+          baseline,
+          ownAccounts
         )
         if (read.parentId && ref.commentId && read.parentId !== ref.commentId) {
           questionLink = `https://app.clickup.com/t/${taskId}?comment=${read.parentId}&threadedComment=${ref.commentId}`

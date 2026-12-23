@@ -25,6 +25,7 @@ import {
 } from './hq-external-card'
 import { logHqRouterReader, type HqRouterReaderSource } from './hq-router-reader-log'
 import { HQ_CLICKUP_LEDGER_READER } from './hq-clickup-ledger-reader'
+import { hqOwnMessageFor } from './hq-own-message-deps'
 import { generateHqText } from './hq-task-questions'
 import { hqGmailThreadLink } from './hq-mail-ledger-reader'
 import { hqMailboxGeneration, hqMailCardsUntilDisconnect } from './hq-mail-forget'
@@ -86,6 +87,7 @@ export function hqExternalCardDepsFor(
       )
       return result.ok ? result.text : null
     },
+    own: hqOwnMessageFor(store, runtime),
     now: Date.now,
     warn: (message) => console.warn(message)
   }
@@ -118,6 +120,8 @@ export function hqExternalAnswerCard(waiting: PulseWaiting, chat: string): void 
     {
       link,
       author: waiting.replyAuthor || 'Someone',
+      authorId: waiting.replyAuthorId,
+      linkIsQuestion: !waiting.replyLink,
       text: waiting.reply,
       label: waiting.title || null,
       at: waiting.repliedAt ?? 0
@@ -300,6 +304,7 @@ export async function hqAskCardOfSignal(
     {
       link,
       author: signal.author ?? 'Someone',
+      authorId: signal.authorId,
       text: signal.text,
       label: signal.title,
       parentText,
@@ -328,6 +333,7 @@ export const HQ_ASK_OUTCOME: Record<HqExternalCardOutcome, string> = {
   'not-work': 'skip: the model said not work',
   'check-failed': 'skip: the model check failed (asked again next pass)',
   unverified: 'skip: could not verify the original ClickUp event and account',
+  own: 'skip: our own message',
   'no-ref': 'skip: no source link'
 }
 
