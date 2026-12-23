@@ -1,9 +1,19 @@
+import { createHash } from 'node:crypto'
+
 // Custom build (hq-chat-open): a chat tapped in HQ+ opens alone over HQ+, in the built phone page.
 const WORKTREE_ID = 'repo-1::/tmp/orca-mobile-repro/orca/worktrees/manta-1'
 const LEAF = 'f47ac10b-58cc-4372-a567-0e02b2c3d479'
 const CHAT_PANE = `chat-tab-1:${LEAF}`
 const CHAT_TEXT = 'why is my deploy failing?'
 const NEIGHBOUR = 'neighbour-tab'
+const AGENT_SESSION_ID = 'acme-chat'
+const AGENT_PANE = chatPaneKey(AGENT_SESSION_ID)
+
+// The address chat-pane-address.ts gives a structured chat.
+function chatPaneKey(sessionId) {
+  const hex = createHash('sha256').update(sessionId).digest('hex')
+  return `structured-agent-session-${sessionId}:${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`
+}
 
 const chatItem = (index, fields = {}) => ({
   key: `chat-${index}`,
@@ -52,8 +62,17 @@ const chatTab = () =>
     }
   })
 
+const agentTab = () => ({
+  type: 'agent-session',
+  id: 'slot-1',
+  title: 'Deploy check',
+  sessionId: AGENT_SESSION_ID,
+  agent: 'claude',
+  isActive: false
+})
+
 function tabsResult(tabs) {
-  const ids = tabs.map((tab) => tab.parentTabId)
+  const ids = tabs.map((tab) => tab.parentTabId ?? tab.id)
   return {
     worktree: WORKTREE_ID,
     publicationEpoch: 'hq-chat-open',
@@ -68,9 +87,10 @@ function tabsResult(tabs) {
 
 /** HQ+ and one workspace: the Mac shows the neighbour, the chat is open beside it unless `closed`. */
 const repliesWith =
-  ({ closed = false } = {}) =>
+  ({ closed = false, structured = false } = {}) =>
   (frame) => {
-    const tabs = [terminalTab('neighbour', NEIGHBOUR, true), ...(closed ? [] : [chatTab()])]
+    const chat = structured ? agentTab() : chatTab()
+    const tabs = [terminalTab('neighbour', NEIGHBOUR, true), ...(closed ? [] : [chat])]
     switch (frame.method) {
       case 'mobileWeb.bundle.manifest':
         return {}
@@ -99,7 +119,11 @@ const repliesWith =
           publishedAt: Date.now(),
           items: [
             ...Array.from({ length: 24 }, (_, index) => chatItem(index + 1)),
-            chatItem(30, { key: 'chat', paneKey: CHAT_PANE, title: 'Deploy check' })
+            chatItem(30, {
+              key: 'chat',
+              paneKey: structured ? AGENT_PANE : CHAT_PANE,
+              title: 'Deploy check'
+            })
           ]
         }
       case 'pulse.snapshot':
@@ -214,6 +238,21 @@ export const HQ_CHAT_OPEN_SCENARIOS = [
     replies: repliesWith(),
     async run({ page }) {
       await page.getByText(CHAT_TEXT).waitFor()
+      await header(page).getByRole('button', { name: 'Back to HQ+' }).click()
+      await assertAtHq(page)
+    }
+  },
+  {
+    ...shared,
+    id: 'hq-chat-structured',
+    routes: ['/h/[hostId]/hq', '/h/[hostId]/session/[worktreeId]'],
+    replies: repliesWith({ structured: true }),
+    async run({ page, shot }) {
+      await watchForNeighbour(page)
+      await openFromDrawer(page)
+      await header(page).getByText('Deploy check').waitFor()
+      await shot('structured')
+      await assertNeighbourNeverShown(page)
       await header(page).getByRole('button', { name: 'Back to HQ+' }).click()
       await assertAtHq(page)
     }
