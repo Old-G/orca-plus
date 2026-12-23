@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { PulseCore } from './pulse-core'
-import { appendSendEvent } from './pulse-chat-events'
+import { incomingHash } from '../../hq-today/hq-incoming-hold'
 import { routerThreadState } from './pulse-router-thread-state'
 
 const ROOT = '1000.000100'
@@ -45,26 +45,38 @@ function card(
 const handled = (c: PulseCore): boolean | undefined => routerThreadState(c, lookup)?.handled
 
 describe('router thread state', () => {
-  it('counts a settled card or our answer, and nothing else, as handled', () => {
-    const settled = core()
-    expect(handled(settled)).toBe(false)
-    card(settled, ROOT, { at: 1_500, action: 'skipped' })
-    expect(handled(settled)).toBe(true)
-    card(settled, '1200.000100', null)
-    expect(handled(settled)).toBe(false)
-
-    const gone = core()
-    card(gone, ROOT, { at: 1_500, action: 'gone' })
-    expect(handled(gone)).toBe(false)
-    appendSendEvent(gone, {
-      key: `slack:D1:${ROOT}`,
-      ts: '1700.000100',
-      at: 1_700,
-      sessionId: 'a',
-      decisionId: null
-    })
-    expect(handled(gone)).toBe(true)
+  it.each([
+    ['sent', true],
+    ['skipped', true],
+    ['router-sent', false],
+    ['done', false],
+    ['note-closed', false],
+    ['gone', false]
+  ])('a thread is handled only when the owner closed it himself: %s → %s', (action, expected) => {
+    const c = core()
+    expect(handled(c)).toBe(false)
+    card(c, ROOT, { at: 1_500, action })
+    expect(handled(c)).toBe(expected)
+    card(c, '1200.000100', { at: 1_600, action: 'skipped' })
+    expect(handled(c)).toBe(expected)
+    card(c, '1300.000100', null)
+    expect(handled(c)).toBe(false)
   })
+
+  it.each(['accepted', 'skipped'])(
+    'a card the review chat %s is not closed by the owner',
+    (state) => {
+      const c = core()
+      card(c, ROOT, { at: 1_500, action: state === 'skipped' ? 'skipped' : 'sent' })
+      expect(handled(c)).toBe(true)
+      c.db
+        .prepare(
+          "INSERT INTO hq_incoming_operations (operation, item, snapshot, state, provider, changes) VALUES ('o', ?, 's', ?, 'slack', 0)"
+        )
+        .run(incomingHash(`i-${ROOT}`), state)
+      expect(handled(c)).toBe(false)
+    }
+  )
 
   it('a card settled after the reply, or the reply’s own card, does not handle the thread', () => {
     const c = core()
@@ -86,51 +98,33 @@ describe('router thread state', () => {
     expect(handled(later)).toBe(true)
   })
 
-  it('a request that is gone stays open when another card of its thread is closed later', () => {
+  it('reads our whole last turn, and our own opening message handles nothing', () => {
     const c = core()
-    card(c, ROOT, { at: 1_500, action: 'gone' })
-    card(c, '1200.000100', { at: 1_700, action: 'skipped' })
-    expect(handled(c)).toBe(false)
-  })
-
-  it('a thread opened by our own message is not handled until the person has asked there', () => {
-    const c = core()
+    c.db
+      .prepare(
+        "INSERT INTO conversations (id, key, title, created_at, last_at) VALUES ('c', ?, 't', 1, 1)"
+      )
+      .run(`slack:D1:${ROOT}`)
     const say = (ts: string, at: number, direction: 'in' | 'out', text: string): void => {
-      c.db
-        .prepare(
-          "INSERT OR IGNORE INTO conversations (id, key, title, created_at, last_at) VALUES ('c', ?, 't', 1, 1)"
-        )
-        .run(`slack:D1:${ROOT}`)
       c.db
         .prepare(
           "INSERT INTO conversation_messages (conversation_id, ts, direction, text, reader, at) VALUES ('c', ?, ?, ?, 'r', ?)"
         )
         .run(ts, direction, text, at)
     }
-    const send = (ts: string, at: number): void =>
-      appendSendEvent(c, {
-        key: `slack:D1:${ROOT}`,
-        ts,
-        at,
-        sessionId: 'a',
-        decisionId: null
-      })
     say(ROOT, 1_000, 'out', 'The new form is live')
-    send(ROOT, 1_000)
-    expect(handled(c)).toBe(false)
     say('2000.000100', 2_000, 'in', 'The button is gone')
-    expect(handled(c)).toBe(false)
-
+    expect(routerThreadState(c, lookup)).toMatchObject({
+      handled: false,
+      ours: ['The new form is live']
+    })
     say('1200.000100', 1_200, 'in', 'How do I export?')
-    expect(handled(c)).toBe(false)
     say('1500.000100', 1_500, 'out', 'From the menu')
     say('1600.000100', 1_600, 'out', 'I suggest we add a button')
-    send('1600.000100', 1_600)
-    expect(routerThreadState(c, lookup)).toEqual({
-      handled: true,
-      waiting: false,
-      ours: ['I suggest we add a button', 'From the menu']
-    })
+    expect(routerThreadState(c, lookup)?.ours).toEqual([
+      'I suggest we add a button',
+      'From the menu'
+    ])
   })
 
   it('says nothing when the records cannot be read', () => {

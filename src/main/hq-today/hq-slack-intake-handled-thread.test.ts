@@ -30,7 +30,7 @@ function reply(text: string, ours: string | null = 'Done, the export works again
 }
 
 function read(
-  draft: HqIntakeDraft,
+  draft: HqIntakeDraft | HqIntakeDraft[],
   state: RouterThreadState | null,
   options: { marks?: HqIntakeDraft[] } = {}
 ) {
@@ -40,11 +40,11 @@ function read(
     raised: () => new Map(),
     guess: async () => ({ repoId: null, project: null, summary: '' }),
     sync: () => undefined,
-    now: () => AT + 1_000,
+    now: () => AT + 60_000,
     noteMark: (_key, outcome) => void notes.push(outcome),
     threadState: () => state
   }
-  const { mentioned } = hqReadRequests(deps, [draft], options.marks ?? [])
+  const { mentioned } = hqReadRequests(deps, [draft].flat(), options.marks ?? [])
   return { cards: mentioned.map((one) => hqDirectCard(one)), notes }
 }
 
@@ -93,6 +93,18 @@ describe('a reply in a thread already handled', () => {
     const state = { ...HANDLED, ours: ['Там ещё две правки', 'Предлагаю выкатить завтра'] }
     const [card] = read(reply('Да, выкатывайте', null), state).cards
     expect(startsChat(card)).toBe(true)
+  })
+
+  it('a yes folded behind another message starts its chat', () => {
+    const talk = [
+      { ts: ROOT, at: AT - 600_000, root: null, mine: true, text: 'Предлагаю выкатить завтра' }
+    ]
+    const thanks = { ...reply('Спасибо'), talk }
+    const at = AT + 20_000
+    const yes = { ...reply('Да, выкатывайте'), talk, at, ts: `${at / 1000}.000100` }
+    const cards = read([thanks, yes], HANDLED).cards
+    expect(cards).toMatchObject([{ more: [yes.ts] }])
+    expect(startsChat(cards[0])).toBe(true)
   })
 
   it('a yes sent in two messages still answers our question', () => {
