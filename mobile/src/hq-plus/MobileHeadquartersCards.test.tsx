@@ -6,6 +6,8 @@ import type { HeadquartersCard } from '../../../src/shared/hq-headquarters'
 import type { HqJournalEntry } from '../../../src/shared/hq-journal'
 import type { HqFeedResult } from '../../../src/shared/hq-plus-screen'
 import type { PulseInboxItem } from '../../../src/shared/pulse-types'
+import type { HqPlusCard } from '../../../src/shared/hq-plus-log'
+import type { ConnectionState } from '../transport/connection/connection-state'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
 
 vi.mock('react-native', async () => {
@@ -152,7 +154,9 @@ const preview = (draftId: string) => ({
 type Call = { method: string; params: Record<string, unknown> }
 const calls: Call[] = []
 let answer: (call: Call) => unknown
+let link: ConnectionState = 'connected'
 const client = {
+  getState: () => link,
   sendRequest: async (method: string, params: Record<string, unknown>) => {
     calls.push({ method, params })
     return { id: '1', ok: true, result: await answer({ method, params }) }
@@ -233,6 +237,7 @@ const answerField = () =>
 const REVIEW = 'Review outgoing action'
 
 beforeEach(() => {
+  link = 'connected'
   calls.length = 0
   onRefresh.mockClear()
   settling = new HqpCardSettling()
@@ -374,4 +379,29 @@ it('a card picked in the drawer opens its work, or the overview when no work hol
   await show(open, 'inbox:r0')
   expect(tree.root.findAll((node) => node.props.testID === 'mobile-hq-work')).toHaveLength(0)
   expect(words(overview()).match(/Report \d/g)).toHaveLength(5)
+})
+
+it('a decision pressed without a link sends nothing and keeps the card with the reason', async () => {
+  const loose = approval('d2', 'Post to the store channel')
+  await show(feed({ inbox: [loose.bell] }, []))
+  await press(overview(), REVIEW)
+  await press(overview(), 'Approve')
+  link = 'reconnecting'
+  await press(overview(), 'Confirm approval', 2)
+  expect(decisions()).toHaveLength(0)
+  expect(words(overview())).toContain('Post to the store channel')
+  expect(words(overview())).toContain('Not sent: no connection to your Mac.')
+  link = 'connected'
+  await press(overview(), 'Confirm approval', 2)
+  expect(decisions()).toHaveLength(1)
+})
+
+it('a card opened again after it was done shows at once', () => {
+  const card = (createdAt: number) =>
+    ({ id: 'n1', type: 'fyi', inbox: { id: 'n1', createdAt } }) as unknown as HqPlusCard
+  const hold = settling.of(card(NOW), client)
+  hold.begin()
+  hold.end(null)
+  expect(settling.hidden(card(NOW))).toBe(true)
+  expect(settling.hidden(card(NOW + 1))).toBe(false)
 })
