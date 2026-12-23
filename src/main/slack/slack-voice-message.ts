@@ -24,7 +24,9 @@ function macWords(file: Record<string, unknown>): string | null {
 }
 
 function isCut(file: Record<string, unknown>): boolean {
-  return !macWords(file) && asSlackRecord(asSlackRecord(file.transcription).preview).has_more === true
+  return (
+    !macWords(file) && asSlackRecord(asSlackRecord(file.transcription).preview).has_more === true
+  )
 }
 
 function transcriptOf(file: Record<string, unknown>): string | null {
