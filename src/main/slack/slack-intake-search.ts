@@ -1,6 +1,11 @@
 import { hqIntakeKey, HQ_INTAKE_TEXT_MAX } from '../../shared/hq-slack-intake'
 import type { HqIntakeDraft } from '../hq-today/hq-slack-intake-suggest'
-import type { HqDmOwnerReply, HqDmTalkLine } from '../../shared/hq-dm-burst'
+import {
+  HQ_DM_BURST_GAP_MS,
+  hqDmThreadKey,
+  type HqDmOwnerReply,
+  type HqDmTalkLine
+} from '../../shared/hq-dm-burst'
 import { plainSlackText } from './slack-plain-text'
 import { asSlackRecord, slackRequest } from './slack-request'
 import { slackFooterBlockText } from './slack-footer-block'
@@ -126,6 +131,7 @@ export async function readSlackRequests({
   matches.push(...late.map((entry) => ({ entry, floor: 0, late: true as const })))
   const seen = new Set<string>()
   const drafts: HqIntakeDraft[] = []
+  const unheard: { lane: string; at: number }[] = []
   // Only the intake uses this context to check whether a specific message was answered.
   const ownerReplies = new Map<string, HqDmOwnerReply[]>()
   const talk = state?.talk ?? new Map<string, Map<string, HqDmTalkLine>>()
@@ -197,13 +203,11 @@ export async function readSlackRequests({
     if (direct && !raw.trim() && !Array.isArray(match.files)) {
       continue
     }
-    const words = askVoiceWords(match, channel, { keep: true })
-    // Why not even as a file: a card of the text beside it could be sent on before the words are in it.
-    if (words === 'soon') {
+    // Why not even as a file: a card that took it in could be sent, and its words would come too late.
+    if (askVoiceWords(match, channel, { keep: true }) !== 'done') {
+      unheard.push({ lane: `${hqDmThreadKey(channel, threadTs)}|${user}`, at })
       continue
     }
-    // Why no part of it: a card made from one clip of two would change when the other is heard.
-    const unheard = words === 'waiting'
     const { voiceOnly, spoken, files, note } = slackMessageVoice(match)
     drafts.push({
       channel,
@@ -213,9 +217,7 @@ export async function readSlackRequests({
       author: await name(user),
       authorSlackId: user,
       venue: slackVenue(channel),
-      text: voiceOnly
-        ? (!unheard && spoken) || ''
-        : plainSlackText(raw).slice(0, HQ_INTAKE_TEXT_MAX),
+      text: voiceOnly ? (spoken ?? '') : plainSlackText(raw).slice(0, HQ_INTAKE_TEXT_MAX),
       links: slackTextLinks(raw),
       files,
       ...(note ? { voiceNote: note } : {}),
@@ -238,6 +240,14 @@ export async function readSlackRequests({
     talk.set(channel, new Map(newest.map((line) => [line.ts, line])))
   }
   for (const draft of drafts) {
+    const lane = `${hqDmThreadKey(draft.channel, draft.threadTs)}|${draft.authorSlackId}`
+    // Why his card only: what is still unheard beside it may change what it asks.
+    if (
+      draft.directRequest &&
+      unheard.some((v) => v.lane === lane && Math.abs(v.at - draft.at) <= HQ_DM_BURST_GAP_MS)
+    ) {
+      draft.ownerSpoke = true
+    }
     const lines = draft.directRequest && talk.get(draft.channel)
     if (lines) {
       draft.talk = [...lines.values()]

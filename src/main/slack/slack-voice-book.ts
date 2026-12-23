@@ -224,12 +224,8 @@ export function createSlackVoiceBook(deps: SlackVoiceBookDeps): SlackVoiceBook {
     ask: ({ channel, ts, match }, files) => {
       const now = deps.now()
       const at = Math.round(Number(ts) * 1000)
-      const slackAtIt = files.some(({ id, slackBusy }) => slackBusy && !state.files[id])
-      if (slackAtIt && deps.enabled() && now - at < SLACK_BUSY_MS) {
-        return 'soon'
-      }
       let changed = false
-      for (const { id, slackHeard } of files) {
+      for (const { id, slackHeard, slackBusy } of files) {
         const record = state.files[id]
         if (slackHeard) {
           // Why it stays so: words that change under a card would make it a new request.
@@ -239,7 +235,8 @@ export function createSlackVoiceBook(deps: SlackVoiceBookDeps): SlackVoiceBook {
           }
         } else if (!record && deps.enabled() && now - at < WAIT_MAX_MS) {
           const key = hqIntakeKey({ channel, ts })
-          state.files[id] = { key, at, asked: now, tries: 0, waits: 0, next: 0 }
+          const next = slackBusy ? at + SLACK_BUSY_MS : 0
+          state.files[id] = { key, at, asked: now, tries: 0, waits: 0, next }
           changed = true
         }
       }
