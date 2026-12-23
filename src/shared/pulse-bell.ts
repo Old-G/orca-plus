@@ -133,6 +133,11 @@ export type FinishedAgent = {
 // Why: the journal keeps up to 4 KB of a body; the rest of a long reply stays in the chat.
 export const AGENT_FINISHED_FULL_REPLY_MAX = 4000
 
+/** What the dedupe key of every notice of one native chat starts with. */
+export function agentFinishedChatKey(sessionId: string): string {
+  return `agent-finished:${NATIVE_CHAT_TAB_PREFIX}${sessionId}:`
+}
+
 /** One open item per pane: a newer finish replaces the older one. */
 export function agentFinishedBellItem(agent: FinishedAgent): PulseBellInput {
   const who = [agent.agentLabel, agent.place, agent.sessionTitle].filter(Boolean).join(' · ')

@@ -5,6 +5,11 @@ import { useTranslate } from '@/i18n/use-translate'
 import { useAppStoreFields, useAppStoreKey } from '@/store/use-app-store-keys'
 import { readHeadquarters, type HeadquartersCard } from '../../../../../shared/hq-headquarters'
 import { withOpenChats } from '../../../../../shared/hq-headquarters-chats'
+import {
+  selectCard,
+  selectedCard,
+  type HeadquartersSelection
+} from '../../../../../shared/hq-headquarters-selection'
 import { useHqProjectPages } from '../hq/use-hq-project-pages'
 import { hqSpaceOf } from '../../../../../shared/hq-spaces'
 import type { HqSpacesView } from '../hq/use-hq-spaces'
@@ -13,8 +18,6 @@ import { useHqChatList, useHqProjectColor } from '../hq/use-hq-chat-list'
 import { hqChatLeadRoleByName, type HqChatItem } from '../hq/hq-chat-list'
 import { hqChatPicked } from '../hq/hq-chat-ask'
 import { acknowledgeHqChat, setShownHqChat } from '../hq/hq-chat-actions'
-import { rememberedHqChat } from '../hq/hq-chat-open'
-import { onHqTabRequested, takeRequestedHqTab } from '../hq/hq-view'
 import { onHqReportRequested } from '../hq/hq-report-target'
 import { findHqWorktreeId } from '../hq/hq-today-actions'
 import { OrcaPlusThemeMenu } from '../theme/OrcaPlusThemeMenu'
@@ -42,12 +45,8 @@ import {
   useHeadquartersResize
 } from './HeadquartersFeed'
 import { WorkCheckpoint } from './HeadquartersCheckpoint'
-import {
-  clearEndedLine,
-  selectCard,
-  selectedCard,
-  type HeadquartersSelection
-} from './headquarters-selection'
+import { clearEndedLine } from './headquarters-selection'
+import { useDirectChat } from './use-direct-chat'
 
 import './hq-plus.css'
 import './hq-plus-map.css'
@@ -131,13 +130,18 @@ export function HeadquartersScreen({
     [snapshot, room, chats, sources, spaces.spaces, slugOf]
   )
   const [selection, setSelection] = useState<HeadquartersSelection | null>(null)
-  const [direct, setDirect] = useState(() =>
-    takeRequestedHqTab() === 'chats' ? rememberedHqChat() : null
-  )
   const [focus, setFocus] = useState(false)
   const [menuCollapsed, setMenuCollapsed] = useState<boolean | null>(null)
   const [details, setDetails] = useState(false)
   const [pending, setPending] = useState(false)
+  const [direct, setDirect] = useDirectChat({
+    chats,
+    cards,
+    ready: snapshot?.room === room,
+    reload: data.reload,
+    setDetails,
+    showFeed
+  })
   const byKey = direct ? chats.find((item) => item.key === direct) : null
   const selected = direct
     ? cards.find(
@@ -183,19 +187,6 @@ export function HeadquartersScreen({
     acknowledgeHqChat(item)
   }
   useEffect(() => onHqReportRequested(showFeed), [])
-  useEffect(
-    () =>
-      onHqTabRequested((tab) => {
-        if (tab !== 'chats') {
-          showFeed()
-          return
-        }
-        takeRequestedHqTab()
-        setDirect(rememberedHqChat())
-        setDetails(false)
-      }),
-    []
-  )
   useEffect(() => {
     setShownHqChat(chat ?? null)
     return () => setShownHqChat(null)

@@ -1,12 +1,18 @@
 // Custom build (headquarters)
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Platform, Pressable, ScrollView, Text, View, type ViewStyle } from 'react-native'
 import {
   readHeadquarters,
   questionReading,
   workStatus,
-  sourceLabel
+  sourceLabel,
+  type HeadquartersCard
 } from '../../../src/shared/hq-headquarters'
+import {
+  selectCard,
+  selectedCard,
+  type HeadquartersSelection
+} from '../../../src/shared/hq-headquarters-selection'
 import { withOpenChats } from '../../../src/shared/hq-headquarters-chats'
 import type { HqBoardWire } from '../../../src/shared/hq-board-wire'
 import type { HqChatWireItem } from '../../../src/shared/hq-chat-wire'
@@ -21,7 +27,9 @@ import { BoardChats } from './MobileBoardChats'
 import { headquartersStyles as styles } from './mobile-headquarters-overview-styles'
 import { hqpStyles } from './hq-plus-phone-theme'
 import { MobileHeadquartersNotice } from './MobileHeadquartersNotice'
-import { useMobileTranslation } from '../i18n/use-mobile-translation'
+import { useMobileTranslation, useMobileUiLocale } from '../i18n/use-mobile-translation'
+import { runRpcOperation } from '../transport/rpc/rpc-operation'
+import { hqStoppedSeen } from './hq-plus-phone-operations'
 import { useOverviewPalette } from './hq-overview-phone-theme'
 import { MobileHeadquartersDetail } from './MobileHeadquartersDetail'
 import { MobileHeadquartersOverview } from './MobileHeadquartersOverview'
@@ -83,14 +91,20 @@ export function MobileHeadquarters({
   onSearch: (query: string | null) => void
 }) {
   const t = useMobileTranslation()
+  const locale = useMobileUiLocale()
   const palette = useOverviewPalette()
   const [inbox, setInbox] = useState(false)
   const incoming = useBoardInbox(feed, search)
-  const [workId, setWorkId] = useState(initialWorkId)
+  const [selection, setSelection] = useState<HeadquartersSelection | null>(
+    initialWorkId ? { workId: initialWorkId, lead: null } : null
+  )
+  const workId = selection?.workId ?? null
+  /** The work a link opened, until its card is read. */
+  const linked = useRef(initialWorkId)
   const [recent, setRecent] = useState(initialWorkId ?? initialRecentWorkId ?? null)
   useEffect(() => {
     if (board && focusCard) {
-      setWorkId(null)
+      setSelection(null)
       setInbox(true)
     }
   }, [board, focusCard])
@@ -121,7 +135,27 @@ export function MobileHeadquarters({
         : [],
     [snapshot, chats, room]
   )
-  const selected = cards.find((card) => card.workId === workId)
+  const selected = selectedCard(cards, selection, room)
+  const open = useCallback(
+    (card: HeadquartersCard) => {
+      linked.current = null
+      setSelection(selectCard(card))
+      if (client && card.stopped && card.lead) {
+        runRpcOperation(client, hqStoppedSeen, { sessionId: card.lead })
+          .catch((error: unknown) =>
+            console.warn('[hq-stopped-line] the line was not cleared:', error)
+          )
+          .finally(onRefresh)
+      }
+    },
+    [client, onRefresh]
+  )
+  useEffect(() => {
+    const card = linked.current ? cards.find((item) => item.workId === linked.current) : undefined
+    if (card) {
+      open(card)
+    }
+  }, [cards, open])
   if (board && !workId) {
     return (
       <View style={styles.feed}>
@@ -183,7 +217,8 @@ export function MobileHeadquarters({
     )
   }
   const leave = () => {
-    setWorkId(null)
+    linked.current = null
+    setSelection(null)
     if (initialWorkId) {
       onLeaveLink?.()
     }
@@ -193,6 +228,19 @@ export function MobileHeadquarters({
   const hint = board ? hqpStyles.hint : [hqpStyles.hint, { color: palette.mute }]
   const rest = selected ? (
     <>
+      {selected.stopped ? (
+        <>
+          <Text style={hint}>
+            {selected.stopped.closed
+              ? t('headquarters.chatClosed', 'Chat closed')
+              : t('headquarters.chatStopped', 'Chat stopped')}{' '}
+            · {new Date(selected.stopped.at).toLocaleString(locale)}
+          </Text>
+          <Text selectable style={body}>
+            {selected.stopped.text}
+          </Text>
+        </>
+      ) : null}
       <View
         style={!board && (selected.lead || selected.members.length) ? styles.embedded : undefined}
       >
@@ -294,7 +342,10 @@ export function MobileHeadquarters({
             onSearch={onSearch}
             onOpen={(id) => {
               setRecent(id)
-              setWorkId(id)
+              const card = cards.find((item) => item.workId === id)
+              if (card) {
+                open(card)
+              }
             }}
             onRefresh={onRefresh}
           />

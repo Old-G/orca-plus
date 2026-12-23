@@ -40,6 +40,8 @@ export const PAIRED_DESKTOP_METHODS = [
   'hq.feed',
   'hq.boardReview',
   'hq.screenStats',
+  // Custom build (hq-stopped-line): the owner opened the line of a chat that ended.
+  'hq.stoppedSeen',
   'chat.send',
   'pulse.markInboxDone',
   'hqProjects.askHqOnDesktop',
