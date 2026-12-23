@@ -7,7 +7,7 @@ import type { PulseBellInput } from '../../shared/pulse-bell'
 import type { PulseWaiting } from '../../shared/pulse-types'
 import { createHqReplyRouting } from '../hq-routing/hq-routing-replies'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
-import type { HqExternalCardDeps } from './hq-external-card'
+import { hqExternalIntake, type HqExternalCardDeps } from './hq-external-card'
 import { hqPassMarkedAnswers } from './hq-intake-answers'
 import { forwardOrKeepHqMrNote } from './hq-mr-note-by-hand'
 import { deliverToClosedAsker, forwardHqWaitingReply } from './hq-reply-forward'
@@ -334,6 +334,14 @@ describe('an MR comment in the router modes', () => {
     expect(await go()).toBe('card')
     expect(sent).toEqual([])
     expect(added).toHaveLength(1)
+  })
+
+  it('any external card from Manual stays by hand after the return to Auto', () => {
+    expect(hqExternalIntake(source)?.byHand).toBeUndefined()
+    press('manual', SAID - 1)
+    press('auto', SAID + 1)
+    expect(hqExternalIntake(source)?.byHand).toBe(true)
+    expect(hqExternalIntake({ ...source, at: SAID + 2 })?.byHand).toBeUndefined()
   })
 
   it('goes to the chat in Auto', async () => {
