@@ -17,6 +17,8 @@ export type HqFindingOnMr = {
   commits: string[]
   /** Those of them not on the default branch: the fixing chat starts from their branch. */
   unlanded: string[]
+  /** The default branch the landed ones are on. */
+  main: string | null
 }
 
 export type HqFindingOpenMrCheck = (
@@ -140,7 +142,13 @@ async function decide(
   repo: HqRepoCommits,
   finding: { body: string | null; commits: readonly string[] }
 ): Promise<HqFindingOnMr> {
-  const unclear = (why: string): HqFindingOnMr => ({ onMr: null, why, commits: [], unlanded: [] })
+  const unclear = (why: string): HqFindingOnMr => ({
+    onMr: null,
+    why,
+    commits: [],
+    unlanded: [],
+    main: null
+  })
   const unready = await repo.unready()
   if (unready) {
     return unclear(unready)
@@ -162,13 +170,22 @@ async function decide(
   const judge = async (shas: readonly string[]): Promise<void> => {
     const own = shas.filter((sha) => reviewed.includes(sha))
     own.forEach((sha) => behind.add(sha))
-    const places = await Promise.all(shas.map((sha) => repo.place(sha)))
-    // Why: one line of an open MR among older ones is that MR's change; the older lines are only its surroundings.
-    answers.push(...(places.includes('mr') ? (['mr'] as const) : places))
+    const ownPlaces = await Promise.all(own.map((sha) => repo.place(sha)))
+    // Why: a reviewed line of an open MR among older ones is that MR's change; the older lines are only its surroundings.
+    if (ownPlaces.includes('mr')) {
+      answers.push('mr')
+      return
+    }
+    const around = shas.filter((sha) => !own.includes(sha))
+    answers.push(...ownPlaces, ...(await Promise.all(around.map((sha) => repo.place(sha)))))
   }
+  const untouched: { file: string; start: number; end: number }[] = []
   for (const { file, start, end } of hqFindingPlaces(finding.body)) {
     const touching = reviewed.filter((sha) => files.get(sha)?.has(file))
     if (touching.length === 0) {
+      if (start !== null && end !== null) {
+        untouched.push({ file, start, end })
+      }
       continue
     }
     const known: string[][] = []
@@ -196,6 +213,12 @@ async function decide(
     for (const sha of reviewed) {
       await judge([sha])
     }
+  } else {
+    // Why: a place outside the reviewed changes may still be another open MR's code; the finding is then in both.
+    for (const place of untouched) {
+      const [tip] = await tipsOf(repoPath, reviewed)
+      await judge(tip ? await writersAt(repoPath, tip, [], place) : [])
+    }
   }
   const onMr = together(answers)
   const commits = finding.commits.filter((_, index) => behind.has(reviewed[index] ?? ''))
@@ -212,7 +235,7 @@ async function decide(
       : answers.includes(null)
         ? 'the open MRs could not be read'
         : 'its code is partly in an open MR'
-  return { onMr, why, commits, unlanded }
+  return { onMr, why, commits, unlanded, main: await repo.main() }
 }
 
 /** The check for one routing pass; a repo is fetched once however many findings it has. */

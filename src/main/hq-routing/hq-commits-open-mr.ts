@@ -12,6 +12,17 @@ import {
 } from '../../shared/git/remotes/git-remote-host-alias'
 
 const GIT_TIMEOUT_MS = 40_000
+const REMOTE_TRIES = 3
+const REBASED_SCAN = 2000
+
+/** Why: a dropped connection fails at once and the next try passes; without it a blip leaves findings unplaced. */
+async function retried<T>(read: () => Promise<T | null>): Promise<T | null> {
+  let answer: T | null = null
+  for (let tries = 0; tries < REMOTE_TRIES && answer === null; tries++) {
+    answer = await read()
+  }
+  return answer
+}
 
 /** Git's output lines as they are (a blamed line keeps its leading tab); null when the command failed. */
 export async function hqGitLines(cwd: string, args: string[]): Promise<string[] | null> {
@@ -151,6 +162,8 @@ export type HqRepoCommits = {
   /** The full sha; null for a commit the repo does not have. */
   sha: (commit: string) => Promise<string | null>
   place: (sha: string) => Promise<HqCommitPlace | null>
+  /** The default branch the places are told against; null when the repo cannot be read. */
+  main: () => Promise<string | null>
 }
 
 function once<T>(read: (key: string) => Promise<T>): (key: string) => Promise<T> {
@@ -171,27 +184,61 @@ export function createHqRepoCommits(
   }
 ): HqRepoCommits {
   const ask = options.openReview ?? hqOpenReviewOnBranch
-  const openReview = once((branch) => ask(repoPath, branch).catch(() => null))
+  const openReview = once((branch) => retried(() => ask(repoPath, branch).catch(() => null)))
   const start = once(async () => {
     // Why: stale refs may miss an MR opened elsewhere; unfetched, «outside an MR» is not known (a preview never fetches).
-    if (options.fetch && !(await lines(repoPath, ['fetch', '--quiet', '--prune', 'origin']))) {
+    const fetchOrigin = () => lines(repoPath, ['fetch', '--quiet', '--prune', 'origin'])
+    if (options.fetch && !(await retried(fetchOrigin))) {
       return { main: '', why: 'git fetch failed' }
     }
     const main = await defaultBranch(repoPath)
     return main ? { main, why: null } : { main: '', why: 'origin has no default branch here' }
   })
-  // Why: a branch rebased after the review holds the same commits under new shas; a rebase keeps author and author date.
-  const pushedByAuthor = once(async (main) => {
-    const shas = new Map<string, string[]>()
-    const args = ['log', '--remotes=origin', '--not', main, '--format=%H %at %ae']
-    const pushed = await lines(repoPath, args)
-    for (const line of pushed ?? []) {
-      const [sha = '', ...author] = line.split(' ')
-      const key = author.join(' ')
-      shas.set(key, [...(shas.get(key) ?? []), sha])
+  /** In an open MR through a branch holding any of these commits; null when some branch cannot be told. */
+  const inOpenMr = async (shas: readonly string[], main: string): Promise<boolean | null> => {
+    const branches = await lines(repoPath, [
+      'branch',
+      '-r',
+      '--format=%(refname:short)',
+      ...shas.flatMap((sha) => ['--contains', sha])
+    ])
+    let unknown = branches === null
+    for (const branch of branches ?? []) {
+      if (!branch.startsWith('origin/') || branch === main || branch === 'origin/HEAD') {
+        continue
+      }
+      const open = await openReview(branch.slice('origin/'.length))
+      if (open === true) {
+        return true
+      }
+      unknown ||= open === null
     }
-    return pushed && shas
-  })
+    return unknown ? null : false
+  }
+  // Why: a branch rebased after the review holds the same commit under a new sha; a rebase keeps author, author date and subject.
+  const rebasedCopies = async (sha: string, main: string): Promise<string[] | null> => {
+    const [own = ''] = (await lines(repoPath, ['log', '-1', '--format=%at %ae %s', sha])) ?? []
+    const [written = '', email = ''] = own.split(' ')
+    if (!written || !email) {
+      return null
+    }
+    const pushed = await lines(repoPath, [
+      'log',
+      '--remotes=origin',
+      '--not',
+      main,
+      '--fixed-strings',
+      `--author=${email}`,
+      `--since=${written}`,
+      `--max-count=${REBASED_SCAN}`,
+      '--format=%H %at %ae %s'
+    ])
+    const copies = (pushed ?? [])
+      .filter((line) => line.slice(line.indexOf(' ') + 1) === own)
+      .map((line) => line.slice(0, line.indexOf(' ')))
+      .filter((copy) => copy !== sha)
+    return pushed && (copies.length > 0 || pushed.length < REBASED_SCAN) ? copies : null
+  }
   const place = once(async (sha): Promise<HqCommitPlace | null> => {
     const { main, why } = await start('')
     if (why) {
@@ -204,29 +251,13 @@ export function createHqRepoCommits(
     if (onMain.length > 0) {
       return 'landed'
     }
-    const [author = ''] = (await lines(repoPath, ['log', '-1', '--format=%at %ae', sha])) ?? []
-    const pushed = await pushedByAuthor(main)
-    const branches = await lines(repoPath, [
-      'branch',
-      '-r',
-      '--format=%(refname:short)',
-      ...[sha, ...(pushed?.get(author) ?? [])].flatMap((copy) => ['--contains', copy])
-    ])
-    if (!author || !pushed || !branches) {
-      return null
+    const itself = await inOpenMr([sha], main)
+    if (itself === true) {
+      return 'mr'
     }
-    let unknown = false
-    for (const branch of branches) {
-      if (!branch.startsWith('origin/') || branch === main || branch === 'origin/HEAD') {
-        continue
-      }
-      const open = await openReview(branch.slice('origin/'.length))
-      if (open === true) {
-        return 'mr'
-      }
-      unknown ||= open === null
-    }
-    return unknown ? null : 'free'
+    const copies = await rebasedCopies(sha, main)
+    const copied = copies && copies.length > 0 ? await inOpenMr(copies, main) : copies && false
+    return copied === true ? 'mr' : itself === null || copied === null ? null : 'free'
   })
   return {
     unready: async () => (await start('')).why,
@@ -236,6 +267,7 @@ export function createHqRepoCommits(
           await lines(repoPath, ['rev-parse', '--verify', '--quiet', `${commit}^{commit}`])
         )?.[0]?.trim() ?? null
     ),
-    place
+    place,
+    main: async () => (await start('')).main || null
   }
 }

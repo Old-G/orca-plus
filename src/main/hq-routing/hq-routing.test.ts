@@ -133,7 +133,8 @@ beforeEach(() => {
         onMr,
         why: onMr === null ? 'git fetch failed' : null,
         commits: ['1111111aaa'],
-        unlanded: []
+        unlanded: [],
+        main: 'origin/main'
       }
     },
     now: () => clock,
@@ -275,10 +276,29 @@ describe('HQ+ routing: Codex findings to a fixing chat', () => {
       ['acme-api', 'open'],
       ['kite', 'suggest']
     ])
-    expect(launched).toEqual([{ repoId: 'r-api', name: 'codex-fix-2026-10-24-2140' }])
+    expect(launched).toEqual([
+      { repoId: 'r-api', name: 'codex-fix-2026-10-24-2140', baseBranch: 'origin/main' }
+    ])
     expect(delivered[0].prompt).toContain('Проверенные коммиты: 1111111aaa\n')
     expect(findings()[0]).toMatchObject({ address: 'acme-api/codex-fix-2026-10-24' })
     expect(card()[0]).toMatchObject({ status: 'done' })
+  })
+
+  it('a retry waits while a finding cannot be placed, instead of dropping it from the task', async () => {
+    files['/hq/autonomy.yaml'] = `${AUTONOMY}codex_fix_skip:\n  - acme-api\n`
+    clock = at(21, 40)
+    onOpenMr = false
+    await routing.run()
+    starts.claude_fix1 = { state: 'failed', prompt: 'the original task' }
+    onOpenMr = null
+    clock = at(21, 46)
+    expect((await routing.run()).startFailed).toMatchObject([{ attempts: 0, state: 'waiting' }])
+    expect(delivered).toHaveLength(1)
+    onOpenMr = false
+    clock = at(21, 52)
+    await routing.run()
+    expect(delivered.at(-1)?.prompt).toContain(findings()[0].id)
+    expect(delivered).toHaveLength(2)
   })
 
   it('a failed launch tells the owner once and tries again within the hour', async () => {
