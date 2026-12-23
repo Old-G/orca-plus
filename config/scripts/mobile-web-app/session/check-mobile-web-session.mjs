@@ -188,10 +188,8 @@ async function runScenario({ scenario, browser, origin, mockHost, artifactsDir }
     pageRoutes: MOBILE_WEB_PAGE_ROUTES.map((route) => route.pathname),
     granted: BRIDGE_NATIVE_GRANTS,
     host: { id: 'mock-host', name: 'Mock Mac', endpoint: 'ws://mock-host', lastConnected: 1 },
-    storage: {
-      ...scenario.initialStorage,
-      ...(options.scheme ? { 'orca:appearance': options.scheme } : {})
-    },
+    storage: scenario.initialStorage ?? {},
+    colorScheme: options.scheme ?? undefined,
     uiLocale: 'en',
     ownsHostArea: true
   })

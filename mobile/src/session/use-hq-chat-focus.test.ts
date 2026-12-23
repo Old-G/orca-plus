@@ -100,7 +100,9 @@ it('a chat opened outside HQ+ keeps the workspace tabs', () => {
 
 it('a closed chat tapped in HQ+ says so instead of showing another tab', () => {
   expect(render(tapped, [neighbour], neighbour)).toBe('loading')
-  act(() => vi.advanceTimersByTime(2_000))
+  act(() => {
+    vi.advanceTimersByTime(2_000)
+  })
   expect(focus?.view).toBe('gone')
   // It comes back once the Mac lists the chat after all.
   expect(render(tapped, [neighbour, chat], chat)).toBe('chat')
