@@ -192,6 +192,16 @@ export function hqReadRequests(
     const draft = seen.get(key)
     if (draft && hqDirectVersion(draft) === version) {
       closed.members.add(key)
+    } else if (draft) {
+      seen.set(key, { ...draft, ownerSpoke: true })
+    }
+  }
+  // Why: Slack keeps the first timestamp on an edit, so an older answer of his would close the new words.
+  for (const { card } of talk?.held ?? []) {
+    const key = hqIntakeKey(card)
+    const draft = seen.get(key)
+    if (draft && (card.ownerSpoke || hqDirectVersion(draft) !== hqDirectVersion(card))) {
+      seen.set(key, { ...draft, ownerSpoke: true })
     }
   }
   const resting = (talk?.held ?? []).filter(({ until, card }) => {
