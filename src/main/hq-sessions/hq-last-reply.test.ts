@@ -93,6 +93,23 @@ describe('readHqLastReply (T1)', () => {
     expect((await readHqLastReply('s'))?.at).toBe(90_000)
   })
 
+  it('a reply with a message inside its turn ends with the turn', async () => {
+    const turn = { kind: 'turn', state: 'completed', outcome: 'success', turnId: 't' }
+    page.items = [
+      { sequence: 1, body: { ...turn, completedAt: 90_000 } },
+      say(2, 'assistant', 'Смотрю'),
+      say(3, 'user', 'и ещё вот это'),
+      say(20, 'assistant', 'Чат можно закрывать')
+    ]
+    const reply = { text: 'Чат можно закрывать', at: 90_000 }
+    expect(await readHqLastReply('s')).toEqual(reply)
+    // The turn row lies a page above the message sent into it.
+    page.deep = page.items.slice(0, 2)
+    page.items = page.items.slice(2)
+    page.hasOlder = true
+    expect(await readHqLastReply('s')).toEqual(reply)
+  })
+
   it('joins the parts of one reply, so a keep-open line in an earlier part is seen', async () => {
     page.items = [
       say(1, 'user', 'go'),
