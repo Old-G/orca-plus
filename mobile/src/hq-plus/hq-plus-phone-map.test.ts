@@ -141,9 +141,7 @@ describe('an open lead (hq-lead-always-shown)', () => {
 
 describe('the project screen', () => {
   it('names a chat tab, breaks long names and counts days', () => {
-    expect(hqPlusPhoneChatTabId(chat({ key: 'k', sessionId: 's1' }))).toBe(
-      'structured-agent-session-s1'
-    )
+    expect(hqPlusPhoneChatTabId(chat({ key: 'k', sessionId: 's1' }))).toBe('agent-session:s1')
     expect(hqPlusPhoneChatTabId(chat({ key: 'k', paneKey: 'tab-9:leaf' }))).toBe('tab-9')
     expect(hqPlusPhoneChatTabId(chat({ key: 'k', paneKey: null }))).toBeNull()
     expect(hqPlusPhoneBreakName('lh_support-ai')).toBe('lh_​support-​ai')

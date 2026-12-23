@@ -1,5 +1,10 @@
 import { normalizeMobileSessionTabSelection } from '../layout/mobile-session-tab-selection'
-import { isReopenedChatTabId } from '../../../../shared/agent-session/view/structured-agent-session-host-tab-id'
+import {
+  isReopenedChatTabId,
+  isStructuredAgentSessionHostTabId,
+  structuredAgentSessionHostTabId
+} from '../../../../shared/agent-session/view/structured-agent-session-host-tab-id'
+import { structuredAgentSessionIdOfTab } from '../../../../shared/agent-session/view/structured-agent-session-tab'
 import { randomUUID } from 'node:crypto'
 import { isAgentSessionSurfaceTabId } from '../../../../shared/agent-session/view/agent-session-surface-tab-id'
 import type { RuntimeMobileSessionTabsSnapshot } from '../../../../shared/remote-runtime/session-graph/runtime-session-contracts'
@@ -21,13 +26,22 @@ export function mobileChatTabId(sessionId: string): string {
   return id && isReopenedChatTabId(id) ? id : `agent-session:${sessionId}`
 }
 
+/** The listed tab a client's id names. A chat answers to its session under either derived id, wherever
+ *  it was opened again; any other id, or a chat not in this list, comes back unchanged. */
 export function resolveChatTabActivation(
-  tabs: readonly { id: string; type: string; sessionId?: string }[],
+  tabs: readonly { id: string; type: string; sessionId?: string; parentTabId?: string }[],
   tabId: string
 ): string {
+  const sessionId =
+    structuredAgentSessionIdOfTab(tabId) ??
+    (isStructuredAgentSessionHostTabId(tabId)
+      ? tabId.slice(structuredAgentSessionHostTabId('').length)
+      : null)
+  if (!sessionId || tabs.some((tab) => tab.id === tabId || tab.parentTabId === tabId)) {
+    return tabId
+  }
   return (
-    tabs.find((tab) => tab.type === 'agent-session' && `agent-session:${tab.sessionId}` === tabId)
-      ?.id ?? tabId
+    tabs.find((tab) => tab.type === 'agent-session' && tab.sessionId === sessionId)?.id ?? tabId
   )
 }
 
