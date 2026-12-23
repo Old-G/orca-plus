@@ -99,7 +99,7 @@ import {
   syncInboxKind,
   type ListInboxOptions
 } from './pulse-inbox'
-import { setInboxCard } from './pulse-inbox-card'
+import { reopenInboxCard, setInboxCard } from './pulse-inbox-card'
 import {
   countJournal,
   getJournalEntry,
@@ -446,6 +446,10 @@ export class PulseDb {
   }
   setInboxCard(id: string, change: { title: string; body: string | null; refId: string | null }) {
     setInboxCard(this.core, id, change)
+  }
+
+  reopenInboxCard(id: string, change: Parameters<typeof reopenInboxCard>[2]) {
+    reopenInboxCard(this.core, id, change)
   }
 
   markInboxDone(id: string, action?: string) {

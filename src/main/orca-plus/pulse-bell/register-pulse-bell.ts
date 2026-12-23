@@ -80,6 +80,8 @@ import { isGitRepoKind } from '../../../shared/repository/repo-kind'
 import { gitExecFileAsync } from '../../git/command-runner/git-exec-file'
 import { getHqProjectPagesService } from '../../hq-project-pages/hq-project-pages-service'
 import { startHqWaitingBells } from '../../hq-today/hq-waiting-bells'
+import { hqHeldAnswers } from '../../hq-today/hq-held-answers'
+import { hqAnswerByHand } from '../../hq-today/hq-router-answer-by-hand'
 import { getHqReplyRouting } from '../../hq-routing/hq-routing-replies'
 import { startShipRestartNotice } from '../ship-restart/ship-restart-notice'
 import { registerHqClickUpTriage } from '../../hq-today/register-hq-clickup-triage'
@@ -392,6 +394,7 @@ export function registerPulseBell(
   // Custom build (hq-remind): and people who have not answered for two working days.
   startHqWaitingBells({
     listOpen: () => runtime.pulseListWaitings({ status: 'open' }),
+    listHeld: () => hqHeldAnswers(runtime),
     personName: (id) => runtime.pulseListPeople().find((person) => person.id === id)?.name ?? null,
     sync,
     onChanged: onPulseChanged,
@@ -399,11 +402,13 @@ export function registerPulseBell(
     // Custom build (hq-plus-person-replies): answers the routing rule is judging, or left with a reason.
     // Why (owner 09.11): an answer is held while it is sorted, at most HQ_REPLY_HOLD_MS — a thanks
     // («спасибо, всё супер») popped as «Pass to chat» before the model read it as nobody's work.
-    replyNote: (waiting) =>
-      (!holdWaiting(waiting) ? getHqReplyRouting()?.note(waiting) : null) ?? {
+    replyNote: (waiting) => {
+      const note = (!holdWaiting(waiting) ? getHqReplyRouting()?.note(waiting) : null) ?? {
         hold: false,
         why: null
       }
+      return hqAnswerByHand(waiting) ? { ...note, hold: false, byHand: true } : note
+    }
   })
   // Custom build (hq-clickup-waiting): answers to questions asked in ClickUp comments, the same way.
   const recordClickUpReply = hqForwardingRecordReply(store, runtime)

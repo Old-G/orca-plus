@@ -11,7 +11,7 @@ import { sendHqRoutePromptTo } from '../pulse-bell/hq-route-send'
 
 type Where = { worktreeId: string; name: string }
 
-function projectWhere(repoId: string, name: string): Where | null {
+export function projectWhere(repoId: string, name: string): Where | null {
   const worktrees = (useAppStore.getState().worktreesByRepo[repoId] ?? []).filter(
     (worktree) => !worktree.isArchived
   )

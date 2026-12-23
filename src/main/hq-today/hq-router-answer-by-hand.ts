@@ -4,7 +4,7 @@ import { slackTsAt } from '../../shared/hq-plus-stamp'
 import { isHqReactionReply } from '../../shared/hq-waiting-replies'
 import type { PulseWaiting, PulseWaitingReply } from '../../shared/pulse-types'
 import type { HqAnswerPass } from './hq-intake-answers'
-import { hqRouterMayForward } from './hq-router-mode'
+import { hqRouterByHand, hqRouterMayForward } from './hq-router-mode'
 import {
   hqMarkedAnswerOutcome,
   passHqWaitingReply,
@@ -60,6 +60,19 @@ export function hqKeepsUnreadAnswer(
   )
 }
 
+/** In Manual a 👾 made after the answer left its card — skipped, passed, or its question closed — asks for
+ *  a card again. */
+function asksAgain(waiting: PulseWaiting | null, replyTs: string, markedAfter: number | null) {
+  const left = waiting?.replyDeliveredAt ?? waiting?.resolvedAt ?? null
+  return (
+    hqRouterByHand() &&
+    waiting?.replyTs === replyTs &&
+    markedAfter !== null &&
+    left !== null &&
+    left < markedAfter
+  )
+}
+
 /** A 👾 on an answer passes it like Pass on its card; one the owner passes himself stays there. */
 export async function passHqMarkedAnswer(
   deps: HqWaitingReplyPassDeps,
@@ -68,14 +81,18 @@ export async function passHqMarkedAnswer(
   replyTs: string,
   markedAfter: number | null
 ): Promise<HqAnswerPass> {
-  // Why a chat is needed: an answer to a question no chat asked has no Pass on its card, so it is routed.
+  // Why the list: it also has the answers still on a card whose question was closed.
   const byHand = (): boolean =>
-    !!waiting?.agentSessionId &&
+    !!waiting?.repliedAt &&
     waiting.replyTs === replyTs &&
-    unread(waiting) &&
+    waiting.replyDeliveredAt === null &&
+    deps.listOpen().some((entry) => entry.id === waitingId) &&
     hqAnswerByHand(waiting)
   if (byHand()) {
     return 'by-hand'
+  }
+  if (asksAgain(waiting, replyTs, markedAfter)) {
+    return 'delivered'
   }
   const pass = await passHqWaitingReply(
     { ...deps, deliver: hqAutoAnswerDelivery(deps.deliver) },

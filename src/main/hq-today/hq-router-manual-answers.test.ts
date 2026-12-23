@@ -256,7 +256,7 @@ it('a reaction is as old as when it was seen, not as the question it is on', () 
   expect(hqAnswerByHand(reaction)).toBe(true)
 })
 
-it('a 👾 on an answer to a question no chat asked is still routed', async () => {
+it('a 👾 on an answer to a question no chat asked leaves it on its card too', async () => {
   press('manual', SAID - 1)
   const waiting = db.addWaiting({
     direction: 'on-them',
@@ -265,7 +265,7 @@ it('a 👾 on an answer to a question no chat asked is still routed', async () =
     sourceRef: 'slack:DANN001:1792184199.000100'
   })
   const answer = db.recordWaitingReply(waiting.id, { text: 'Sun–Thu', author: 'Ann', ts: TS })
-  expect(await passHqMarkedAnswer(passDeps(), answer, waiting.id, TS, null)).toBe('no-chat')
+  expect(await passHqMarkedAnswer(passDeps(), answer, waiting.id, TS, null)).toBe('by-hand')
   expect(sent).toEqual([])
 })
 

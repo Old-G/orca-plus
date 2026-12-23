@@ -33,6 +33,7 @@ import { hqForwardingRecordReply } from './register-hq-reply-forward'
 import { hqFeedMechanical } from '../../shared/hq-feed-mode'
 import { hqWaitingAgreeReactions } from '../../shared/hq-waiting-replies'
 import { passHqMarkedAnswer } from './hq-router-answer-by-hand'
+import { hqPassableWaitings } from './hq-held-answers'
 import { hqRouterAnswerFeedback } from './hq-router-feedback'
 import { hqRouterFeedbackDeps, startHqRouterDoneFeedback } from './hq-router-feedback-deps'
 import { hqMarkAnswerDelivered, startHqAiMarks } from './hq-ai-marks-deps'
@@ -139,9 +140,9 @@ export function registerHqWaitingReplies(store: Store, runtime: OrcaRuntimeServi
     now: Date.now
   })
   const passDeps = {
-    listOpen,
+    listOpen: () => hqPassableWaitings(runtime),
     ...waitingReplyDelivery,
-    answerTarget: (id: string, ts: string) => runtime.pulseRouter().answerTarget(id, ts),
+    answerTarget: (id: string, ts: string) => runtime.pulseRouter().answerTarget(id, ts, true),
     // Router v3 T3: handoffs and Lead handovers (plan, reassign) followed.
     liveChat: (sessionId: string) => runtime.pulseRouter().liveChat(sessionId),
     markDelivered: (id: string, replyTs: string | undefined, skipped?: boolean, to?: string) =>

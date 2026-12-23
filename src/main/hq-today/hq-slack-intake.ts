@@ -159,6 +159,9 @@ export type HqSlackIntakeDeps = {
   autoSend?: (intake: HqIntake) => Promise<boolean>
   /** Custom build (hq-router): closes a card that was sent by itself, after it was raised. */
   settle?: (dedupeKey: string, intake: HqIntake) => void
+  /** Manual: the owner's 👾, made after `after`, brings back a card closed before it; `taken`: the chat
+   *  that has the message. */
+  reopen?: (dedupeKey: string, after: number, taken: HqIntakeTaken | null) => void
   /** Custom build (hq-router T1c): one line for each 👾 mark a poll saw and what became of it. */
   noteMark?: (key: string, outcome: string) => void
   /** Custom build (hq-router T7): what the router said about a card before (by the card's key) —
@@ -358,16 +361,15 @@ export async function pollHqSlackIntake(
   const answers = deps.answers?.() ?? []
   const seriesMs = deps.route ? (deps.seriesMs?.() ?? HQ_ROUTER_SERIES_MINUTES * 60_000) : 0
   const cards = new Map<string, HqIntake>()
+  // Why byHand: a card that waits for the owner's press does not leave with its age.
+  const inWindow = (key: string, card: HqIntake): boolean =>
+    (!!card.byHand && !handled.has(key)) || deps.now() - card.at <= HQ_INTAKE_WINDOW_MS
   // Why: a mention has no mark to take away, so its card stays until the owner handles it — unless
   // it turned out to be the answer to a waiting, which has its own card.
   for (const [key, payload] of raised) {
     const intake = readHqIntake(payload)
     // Custom build (hq-router): a pasted link's card has no mark either; it stays like a mention.
-    if (
-      intake?.pasted &&
-      key.startsWith(HQ_ROUTER_KEY_PREFIX) &&
-      deps.now() - intake.at <= HQ_INTAKE_WINDOW_MS
-    ) {
+    if (intake?.pasted && key.startsWith(HQ_ROUTER_KEY_PREFIX) && inWindow(key, intake)) {
       cards.set(key, intake)
       continue
     }
@@ -406,7 +408,7 @@ export async function pollHqSlackIntake(
       !handled.has(key) &&
       intake.via !== 'mention' &&
       !intake.pasted &&
-      deps.now() - intake.at <= HQ_INTAKE_WINDOW_MS
+      inWindow(key, intake)
     ) {
       cards.set(key, intake)
       continue
@@ -415,9 +417,9 @@ export async function pollHqSlackIntake(
       intake?.via === 'mention' &&
       !ledger &&
       !intake.conversationId &&
-      deps.now() - intake.at <= HQ_INTAKE_WINDOW_MS &&
+      inWindow(key, intake) &&
       !(intake.directRequest && (read.absorbed.has(key) || handled.has(key))) &&
-      !answersWaiting(intake, answers, { loose: !intake.directRequest })
+      !answersWaiting(intake, answers, { loose: !intake.directRequest && !intake.byHand })
     ) {
       cards.set(key, intake)
     }
@@ -461,7 +463,7 @@ export async function pollHqSlackIntake(
       (draft) =>
         (!local || draft.directRequest === true) &&
         (!draft.directRequest || !markedKeys.has(hqIntakeKey(draft))) &&
-        !answersWaiting(draft, answers, { loose: !draft.directRequest })
+        !answersWaiting(draft, answers, { loose: !draft.directRequest && !draft.byHand })
     )
   ]
     .filter((draft) => !reviewing.has(hqIntakeKey(draft)))
@@ -529,7 +531,11 @@ export async function pollHqSlackIntake(
         deps.noteMark?.(key, outcome)
       }
     }
+    const waits = readHqIntake(raised.get(key) ?? null)
     if (deps.now() - draft.at > HQ_INTAKE_WINDOW_MS) {
+      if (waits && inWindow(key, waits)) {
+        cards.set(key, waits)
+      }
       note('older than a week')
       continue
     }
@@ -819,12 +825,7 @@ export async function pollHqSlackIntake(
   if (!read.marked.complete) {
     for (const [key, payload] of raised) {
       const intake = readHqIntake(payload)
-      if (
-        intake &&
-        intake.via !== 'mention' &&
-        !cards.has(key) &&
-        deps.now() - intake.at <= HQ_INTAKE_WINDOW_MS
-      ) {
+      if (intake && intake.via !== 'mention' && !cards.has(key) && inWindow(key, intake)) {
         cards.set(key, intake)
       }
     }
@@ -855,6 +856,18 @@ export async function pollHqSlackIntake(
       deps.settle?.(key, card)
     }
   }
+  for (const draft of read.marked.drafts) {
+    const key = hqIntakeKey(draft)
+    const after = draft.byHand ? (deps.sightings?.madeAfter(key) ?? null) : null
+    if (
+      after !== null &&
+      handled.has(key) &&
+      !reviewing.has(key) &&
+      (unpassed.has(draft.ts) || !answersWaiting(draft, answers, { loose: false }))
+    ) {
+      deps.reopen?.(key, after, deps.inWork?.(draft) ?? null)
+    }
+  }
   return guessed
 }
 
@@ -878,7 +891,7 @@ export function hqKeepLiveExternalCards(
       intake &&
       (hqIsExternalChannel(intake.channel) || intake.waitingReview) &&
       !handled.has(key) &&
-      now - (intake.sent?.at ?? intake.at) <= HQ_INTAKE_WINDOW_MS
+      (intake.byHand || now - (intake.sent?.at ?? intake.at) <= HQ_INTAKE_WINDOW_MS)
     ) {
       cards.set(key, intake)
     }
