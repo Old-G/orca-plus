@@ -25,6 +25,8 @@ let delivered: { sessionId: string; prompt: string }[]
 // Custom build (hq-chat-roles): the thread a new chat already holds when its first turn goes in.
 let addressAtDelivery: (string | null)[]
 let handoffs: string[]
+/** What the sweep's own look for handoffs turns up. */
+let foundBySweep: HqHandoffOfferRef[]
 let planLines: { file: string; current: string[]; was: string[]; text?: string }[]
 let launchParents: Record<string, string>
 let reassigns: { from: string; to: string }[]
@@ -116,6 +118,7 @@ beforeEach(() => {
   delivered = []
   addressAtDelivery = []
   handoffs = []
+  foundBySweep = []
   planLines = []
   launchParents = {}
   reassigns = []
@@ -177,6 +180,9 @@ beforeEach(() => {
       return true
     },
     offers: () => offers,
+    findHandoffs: async () => {
+      offers = [...offers, ...foundBySweep]
+    },
     startHandoff: async (offerId) => {
       handoffs.push(offerId)
       if (startThrows) {
@@ -472,6 +478,21 @@ describe('HQ+ session dispatcher', () => {
       offers = [offer({ id: 'h2', limitStopped: true })]
       await service.sweep({ run: true })
       expect(notStarted.at(-1)).toMatchObject({ id: 'h2', why: expect.stringContaining('limit') })
+    })
+
+    it('starts a handoff its own look found, and only a run looks (T19)', async () => {
+      foundBySweep = [offer()]
+      await service.sweep({ run: false })
+      expect(offers).toEqual([])
+      await service.sweep({ run: true })
+      expect(handoffs).toEqual(['h1'])
+    })
+
+    it('shows the owner a terminal chat’s handoff, which nothing starts by itself (T19)', async () => {
+      offers = [offer({ sessionId: null })]
+      await service.sweep({ run: true })
+      expect(handoffs).toEqual([])
+      expect(notStarted).toEqual([{ id: 'h1', why: expect.stringContaining('terminal') }])
     })
 
     it('shows the owner the offer when the start threw', async () => {

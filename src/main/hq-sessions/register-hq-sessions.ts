@@ -45,6 +45,7 @@ import {
 import { createHqFinishedChats, hqTurnOf } from './hq-finished-chats'
 import { hqShownChats } from './hq-shown-chats'
 import { hqSweepHeldLog } from './hq-sweep-held-log'
+import { recheckHqHandoffs } from './hq-session-handoff-recheck'
 import { hqChatHold } from './hq-chat-queue'
 import { hqNoteTabClosed } from './hq-session-tab-closed'
 
@@ -253,7 +254,9 @@ export function registerHqSessions(
           [stop.key, stop.sessionId].filter((id): id is string => Boolean(id))
         )
       )
-      return (getClaudeHandoffLauncher()?.list() ?? []).map((offer) => {
+      // Why not the opened ones (T19): their new chat is there; only the owner starts another.
+      const waiting = (getClaudeHandoffLauncher()?.list() ?? []).filter((offer) => !offer.opened)
+      return waiting.map((offer) => {
         const sessionId = offer.tabId ? hqChatSessionOf(offer.tabId) : null
         return {
           id: offer.id,
@@ -262,6 +265,12 @@ export function registerHqSessions(
           limitStopped: stopped.has(offer.id) || (sessionId !== null && stopped.has(sessionId))
         }
       })
+    },
+    findHandoffs: async (chats) => {
+      const launcher = getClaudeHandoffLauncher()
+      if (launcher) {
+        await recheckHqHandoffs(chats, record, launcher.recheck)
+      }
     },
     startHandoff: async (offerId) => {
       const launcher = getClaudeHandoffLauncher()

@@ -20,6 +20,7 @@ import { carryOutHqDispatch } from './hq-session-act'
 import { hqCleanupActions } from './hq-cleanup-actions'
 import { carryOutHqCleanup } from './hq-session-cleanup-close'
 import { decideHqDispatch, decideHqHandoff } from './hq-session-decide'
+import { hqHandoffRecheckChats } from './hq-session-handoff-recheck'
 import { carryOutHqLeadHandover, findHqLeadHandovers } from './hq-session-lead-handover'
 import {
   describeHqDispatch,
@@ -29,6 +30,8 @@ import {
 
 // Why: work handed to a thread a moment ago may still be on its way to a chat.
 const LOST_AFTER_MS = 15 * 60_000
+const TERMINAL_HANDOFF =
+  'It was written in a terminal chat; Orca+ starts a new chat by itself only after a native chat.'
 
 export async function sweepHqSessions(
   deps: HqSessionsDeps,
@@ -49,6 +52,11 @@ export async function sweepHqSessions(
   const open = journal.unreviewed()
   const auto = deps.autoHandoff()
   const actions: HqSweepAction[] = []
+  if (run) {
+    await deps
+      .findHandoffs?.(hqHandoffRecheckChats(live, now))
+      .catch((error: unknown) => deps.log(`sweep: looking for handoffs failed: ${String(error)}`))
+  }
   for (const offer of deps.offers()) {
     const session = offer.sessionId
       ? (live.find((candidate) => candidate.sessionId === offer.sessionId) ?? null)
@@ -64,6 +72,10 @@ export async function sweepHqSessions(
     // Custom build (hq-handoff-once): with auto-start on, the owner sees the offer only when it waits.
     if (auto && !verdict.start && offer.limitStopped) {
       deps.handoffNotStarted?.(offer.id, verdict.why)
+    }
+    // Custom build (T19): no link tells whether a terminal chat went on by itself, so the owner decides.
+    if (auto && verdict.start && !offer.sessionId) {
+      deps.handoffNotStarted?.(offer.id, TERMINAL_HANDOFF)
     }
     if (verdict.start && offer.sessionId) {
       actions.push({
