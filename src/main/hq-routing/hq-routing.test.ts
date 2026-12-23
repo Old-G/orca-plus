@@ -64,6 +64,7 @@ let workspaceGone: boolean
 let files: Record<string, string>
 let starts: Record<string, { state: 'started' | 'failed' | 'pending'; prompt: string | null }>
 let onOpenMr: boolean | null
+let refused: string[]
 let inMr: string[]
 
 beforeEach(() => {
@@ -77,6 +78,7 @@ beforeEach(() => {
   workspaceGone = false
   starts = {}
   onOpenMr = null
+  refused = []
   inMr = []
   const rooms: Record<string, string> = { 'Acme API': 'acme-api', Kite: 'kite' }
   db.recordJournal(
@@ -123,6 +125,9 @@ beforeEach(() => {
     limit: async () => !limitFails,
     nameChat: async () => {},
     deliver: async (sessionId, prompt) => {
+      if (refused.includes(sessionId)) {
+        return false
+      }
       delivered.push({ sessionId, prompt })
       return true
     },
@@ -300,10 +305,16 @@ describe('HQ+ routing: Codex findings to a fixing chat', () => {
       findings()[0].id
     )
     onOpenMr = false
+    refused = ['claude_fix1']
     clock = at(21, 52)
     await routing.run()
     expect(launched).toHaveLength(2)
-    expect(delivered.at(-1)?.prompt).toContain(findings()[0].id)
+    expect(delivered.at(-1)).toMatchObject({ sessionId: 'claude_fix2' })
+    // The replacement sits on the same address; the dead chat must not take its finding again.
+    refused = []
+    clock = at(21, 58)
+    expect((await routing.run()).startFailed).toEqual([])
+    expect(delivered).toHaveLength(2)
   })
 
   it('a failed launch tells the owner once and tries again within the hour', async () => {

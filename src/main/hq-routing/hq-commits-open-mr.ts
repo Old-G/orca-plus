@@ -12,19 +12,17 @@ import {
 } from '../../shared/git/remotes/git-remote-host-alias'
 
 const GIT_TIMEOUT_MS = 40_000
-const REMOTE_TRIES = 3
-// Why: only a quick failure is worth another try; the router waits a minute per repo at most.
-const RETRY_WITHIN_MS = 15_000
 const REBASED_SCAN = 2000
+const REMOTE_TRIES = 3
+// Why: only a quick failure is worth another try, and none once the router (a minute per repo) stops listening.
+const RETRY_WITHIN_MS = 15_000
+const RETRIES_END_MS = 45_000
 
 /** Why: a dropped connection fails at once and the next try passes; without it a blip leaves findings unplaced. */
-async function retried<T>(read: () => Promise<T | null>): Promise<T | null> {
-  const started = Date.now()
+async function retried<T>(read: () => Promise<T | null>, until: number): Promise<T | null> {
+  const stop = Math.min(until, Date.now() + RETRY_WITHIN_MS)
   let answer = await read()
-  for (let tries = 1; tries < REMOTE_TRIES && answer === null; tries++) {
-    if (Date.now() - started > RETRY_WITHIN_MS) {
-      break
-    }
+  for (let tries = 1; tries < REMOTE_TRIES && answer === null && Date.now() < stop; tries++) {
     answer = await read()
   }
   return answer
@@ -190,11 +188,12 @@ export function createHqRepoCommits(
   }
 ): HqRepoCommits {
   const ask = options.openReview ?? hqOpenReviewOnBranch
-  const openReview = once((branch) => retried(() => ask(repoPath, branch).catch(() => null)))
+  const until = Date.now() + RETRIES_END_MS
+  const openReview = once((branch) => retried(() => ask(repoPath, branch).catch(() => null), until))
   const start = once(async () => {
     // Why: stale refs may miss an MR opened elsewhere; unfetched, «outside an MR» is not known (a preview never fetches).
     const fetchOrigin = () => lines(repoPath, ['fetch', '--quiet', '--prune', 'origin'])
-    if (options.fetch && !(await retried(fetchOrigin))) {
+    if (options.fetch && !(await retried(fetchOrigin, until))) {
       return { main: '', why: 'git fetch failed' }
     }
     const main = await defaultBranch(repoPath)
@@ -224,7 +223,7 @@ export function createHqRepoCommits(
   }
   /** What a commit changes, without the line numbers and blob names a rebase moves. */
   const patchOf = async (sha: string): Promise<string | null> => {
-    const args = ['show', '-U0', '--no-color', '--no-ext-diff', '--format=', sha]
+    const args = ['show', '--no-color', '--no-ext-diff', '--format=', sha]
     const patch = await lines(repoPath, args)
     return patch && patch.filter((line) => !/^(?:index |@@ )/.test(line)).join('\n')
   }
