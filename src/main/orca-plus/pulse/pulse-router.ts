@@ -301,6 +301,11 @@ export function pulseRouter(core: () => PulseCore) {
       approvedWorkOf(core(), call),
     answerTarget: (id: string, ts: string) => answerTarget(core(), id, ts),
     liveChat: (work: string): string => liveChatOf(core(), work),
+    /** The one chat an 8-character id names; null when it names none or two. */
+    chatByShortId: (shortId: string): string | null => {
+      const ids = sessionsByShortId(core(), shortId)
+      return ids.length === 1 ? ids[0] : null
+    },
     guessedLead: (work: string): string | null => guessedLeadOf(core(), work),
     bindChoice: (input: Parameters<typeof bindChosenThread>[1]): void =>
       bindChosenThread(core(), input),

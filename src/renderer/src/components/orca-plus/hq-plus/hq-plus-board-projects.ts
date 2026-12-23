@@ -1,4 +1,5 @@
 import { recordedLeadProject } from '../../../../../shared/hq-project-leads'
+import type { HqChatRole } from '../../../../../shared/hq-chat-role'
 import { hqPlusChatIsIdle, hqPlusChatWaitingLabel } from './hq-plus-chats'
 import type { HqChatItem } from '../hq/hq-chat-list'
 import type { HqPlusWorkActions } from './HqPlusWork'
@@ -39,7 +40,10 @@ export function hqPlusBoardProjects({
   slugs: ReadonlyMap<string, string>
   labels?: Record<string, string>
   plans: ReadonlyMap<string, LeadPlan>
-  sessions: ReadonlyMap<string, { project: string | null; name?: string | null }>
+  sessions: ReadonlyMap<
+    string,
+    { project: string | null; name?: string | null; role?: HqChatRole | null }
+  >
   runs: readonly HqPlusWorkRun[]
   room: string | null
   roomOfRepo: ReadonlyMap<string, string>
@@ -110,7 +114,8 @@ export function hqPlusBoardProjects({
     const project = picked && home(picked)
     if (project) {
       project.runs.push(run)
-      if (run.hub && head.repoId === hqRepoId && plan && !plan.displayOnly && picked === assigned) {
+      const leads = run.hub && plan && !plan.displayOnly && (session?.role ?? 'lead') === 'lead'
+      if (leads && head.repoId === hqRepoId && picked === assigned) {
         project.ledFromHq = true
       }
     } else {
