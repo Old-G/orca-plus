@@ -76,14 +76,34 @@ describe('T21: a tab closed by hand', () => {
     expect(listed([tab('other')])).toEqual(['old'])
   })
 
-  it('reads no tabs, or HQ+’s own close a moment ago, as no new close', () => {
+  it('keeps the time of a second close after a reopen', () => {
     const { clock, closes, events } = setup()
     closes.read([tab('old'), tab('other')])
-    closes.read([])
-    expect(events.closesSince(0).size).toBe(0)
-    events.append({ kind: 'close', at: clock.now, sessionId: 'old', dedupe: 'close:row' })
+    closes.read([tab('other')])
+    clock.now += 60_000
+    closes.read([tab('old'), tab('other')])
     clock.now += 60_000
     closes.read([tab('other')])
+    expect(events.closesSince(0).get('old')).toBe(TODAY + HOUR + 120_000)
+  })
+
+  it('takes no tabs for a close only when it lasts, at the time it began', () => {
+    const { clock, closes, events } = setup()
+    closes.read([])
+    closes.read([tab('old')])
+    closes.read([])
+    expect(events.closesSince(0).size).toBe(0)
+    clock.now += 20_000
+    closes.read([])
+    expect(events.closesSince(0)).toEqual(new Map([['old', TODAY + HOUR]]))
+  })
+
+  it('logs a chat found closed after a restart, once per last activity', () => {
+    const { clock, closes, events } = setup()
+    const found = { sessionId: 'old', at: TODAY - 72 * HOUR + 1 }
+    closes.note([found])
+    clock.now += HOUR
+    closes.note([found])
     expect(events.closesSince(0)).toEqual(new Map([['old', TODAY + HOUR]]))
   })
 })
