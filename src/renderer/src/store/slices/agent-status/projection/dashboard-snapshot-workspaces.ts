@@ -20,7 +20,13 @@ import { folderWorkspaceKey } from '../../../../../../shared/workspace/identity/
 import { getHostDisplayLabelOverrides } from '../../../../../../shared/execution-host/host-setting-overrides'
 import { isFolderRepo } from '../../../../../../shared/repository/repo-kind'
 import { parseAppSshPtyId } from '../../../../../../shared/remote-runtime/ssh/ssh-pty-id'
+import { isFloatingWorkspaceId } from '../../../../../../shared/workspace/identity/floating-workspace-worktree'
+import { splitWorktreeIdForFilesystem } from '../../../../../../shared/worktree/id'
+import type { Tab } from '../../../../../../shared/workspace-layout/tab-groups/tab-types'
+import type { Worktree } from '../../../../../../shared/worktree/types'
+import { getStructuredAgentSessionTabs } from '@/runtime/native-chat/tab-inventory/structured-agent-session-tabs'
 import {
+  selectDetectedWorktreesByRepo,
   selectFolderWorkspaces,
   selectWorktreesByRepo
 } from '@/store/workspaces/catalog/workspace-record-fields'
@@ -44,6 +50,9 @@ export type DashboardWorkspaceState = Pick<AppState, 'repos' | 'worktreesByRepo'
       'folderWorkspaces' | 'projectGroups' | 'runtimeEnvironments' | 'settings' | 'sshTargetLabels'
     >
   >
+
+type OpenChatWorkspaceState = DashboardWorkspaceState &
+  Partial<Pick<AppState, 'detectedWorktreesByRepo' | 'unifiedTabsByWorktree'>>
 
 function buildHostLabelLookup(
   state: DashboardWorkspaceState
@@ -167,6 +176,87 @@ export function collectActiveDashboardWorkspaces(
     })
   }
   return workspaces
+}
+
+function lastPathPart(path: string): string {
+  return path.split(/[\\/]/).findLast(Boolean) ?? path
+}
+
+function unlistedWorktree(tab: Tab, repoId: string, path: string): Worktree {
+  return {
+    id: tab.worktreeId,
+    repoId,
+    ...(tab.executionHostId ? { hostId: tab.executionHostId } : {}),
+    displayName: lastPathPart(path),
+    comment: '',
+    linkedIssue: null,
+    linkedPR: null,
+    linkedLinearIssue: null,
+    isArchived: false,
+    isUnread: false,
+    isPinned: false,
+    sortOrder: 0,
+    lastActivityAt: 0,
+    path,
+    head: '',
+    branch: '',
+    isBare: false,
+    isMainWorktree: false
+  }
+}
+
+/**
+ * Custom build (hq-open-chat-listed, T30): the workspaces of open chats that `listed` lacks — a checkout
+ * hidden as external, an archived one, a folder already deleted. The floating workspace shows its own.
+ */
+function collectOpenChatWorkspaces(
+  state: OpenChatWorkspaceState,
+  listed: readonly ActiveDashboardWorkspace[]
+): ActiveDashboardWorkspace[] {
+  const seen = new Set(listed.map(({ worktree }) => worktree.id))
+  const workspaces: ActiveDashboardWorkspace[] = []
+  for (const tab of getStructuredAgentSessionTabs(state.unifiedTabsByWorktree ?? {})) {
+    if (seen.has(tab.worktreeId) || isFloatingWorkspaceId(tab.worktreeId)) {
+      continue
+    }
+    seen.add(tab.worktreeId)
+    const parsed = splitWorktreeIdForFilesystem(tab.worktreeId)
+    const folder = state.folderWorkspaces?.find(
+      ({ id }) => folderWorkspaceKey(id) === tab.worktreeId
+    )
+    const repoId = parsed?.repoId ?? tab.worktreeId
+    const known = folder
+      ? folderWorkspaceToWorktree(folder)
+      : [
+          ...(selectWorktreesByRepo(state)?.[repoId] ?? []),
+          ...(selectDetectedWorktreesByRepo(state)?.[repoId]?.worktrees ?? [])
+        ].find(({ id }) => id === tab.worktreeId)
+    const repo = state.repos?.find(({ id }) => id === repoId) ?? null
+    const worktree = known ?? unlistedWorktree(tab, repoId, parsed?.worktreePath ?? tab.worktreeId)
+    const group = state.projectGroups?.find(({ id }) => id === folder?.projectGroupId)
+    workspaces.push({
+      projectId: worktree.repoId,
+      projectName: repo?.displayName ?? group?.name ?? worktree.displayName,
+      repo,
+      repoIcon: repo?.repoIcon ?? null,
+      worktree,
+      workspaceKind: folder || (repo && isFolderRepo(repo)) ? 'folder' : 'worktree',
+      remoteHostKind: remoteHostKind(
+        repo?.connectionId ?? folder?.connectionId,
+        worktree.hostId ?? repo?.executionHostId
+      )
+    })
+  }
+  return workspaces
+}
+
+export function collectDashboardWorkspaces(
+  state: OpenChatWorkspaceState,
+  includeMapMetadata: boolean,
+  includeOpenChats = false
+): ActiveDashboardWorkspace[] {
+  const listed = collectActiveDashboardWorkspaces(state, includeMapMetadata)
+  return includeOpenChats ? [...listed, ...collectOpenChatWorkspaces(state, listed)] : listed
 }
 
 export function dashboardCardHostKind(

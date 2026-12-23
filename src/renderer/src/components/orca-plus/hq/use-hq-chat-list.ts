@@ -8,7 +8,7 @@ import { projectMarkColors } from '../../../../../shared/project-accent-color'
 import { buildHqChatList, type HqChatItem } from './hq-chat-list'
 
 export function useHqChatList(): { items: HqChatItem[]; cards: readonly DashboardCard[] } {
-  const snapshot = useLiveDashboardSnapshot()
+  const snapshot = useLiveDashboardSnapshot({ includeOpenChats: true })
   const unifiedTabsByWorktree = useAppStore((state) => state.unifiedTabsByWorktree)
   const items = useMemo(
     () =>

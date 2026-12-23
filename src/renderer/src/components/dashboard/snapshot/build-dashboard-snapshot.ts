@@ -9,7 +9,7 @@ import type { DashboardCardTerminalInputState } from './dashboard-card-terminal-
 import { readDashboardClientHost } from './dashboard-client-host'
 import type { DashboardCardContext, DashboardCardContextState } from './dashboard-card-context'
 import {
-  collectActiveDashboardWorkspaces,
+  collectDashboardWorkspaces,
   dashboardCardMapWorkspaceMetadata,
   type ActiveDashboardWorkspace
 } from '@/store/slices/agent-status/projection/dashboard-snapshot-workspaces'
@@ -23,6 +23,7 @@ import {
   layOutDashboardCards,
   rememberFullDashboardBuild,
   reusableChangedKeys,
+  type DashboardSnapshotOptions,
   type DashboardSnapshotReuse
 } from './dashboard-snapshot-reuse'
 import { buildDashboardWorkspace, type DashboardWorkspaceInputs } from './dashboard-workspace-build'
@@ -86,11 +87,12 @@ type DashboardSnapshotContent = Pick<
 function buildAllWorkspaces(
   inputs: DashboardWorkspaceInputs,
   includeFilterOptions: boolean,
-  reuse: DashboardSnapshotReuse | undefined
+  reuse: DashboardSnapshotReuse | undefined,
+  includeOpenChats: boolean | undefined
 ): DashboardSnapshotContent {
   const { state, includeCardDetails, clientHost } = inputs
   reuse?.shownTabTitles.clear()
-  const activeWorktrees = collectActiveDashboardWorkspaces(state, includeCardDetails)
+  const activeWorktrees = collectDashboardWorkspaces(state, includeCardDetails, includeOpenChats)
   const filterOptions = includeFilterOptions
     ? buildDashboardSnapshotFilterOptions(state, activeWorktrees)
     : undefined
@@ -138,11 +140,7 @@ function rebuildChangedWorkspaces(
 export function buildDashboardSnapshot(
   state: DashboardSnapshotInput,
   now: number,
-  options: {
-    includeCardDetails?: boolean
-    includeFilterOptions?: boolean
-    reuse?: DashboardSnapshotReuse
-  } = {},
+  options: DashboardSnapshotOptions = {},
   t?: Translate
 ): DashboardSnapshot {
   const { reuse } = options
@@ -152,6 +150,7 @@ export function buildDashboardSnapshot(
     ...dashboardSnapshotReuseInputs(state),
     options.includeCardDetails,
     options.includeFilterOptions,
+    options.includeOpenChats,
     t,
     clientHost.platform,
     clientHost.userAgent,
@@ -168,7 +167,12 @@ export function buildDashboardSnapshot(
   const content =
     reuse?.snapshot && changedKeys
       ? rebuildChangedWorkspaces(inputs, changedKeys, reuse, reuse.snapshot)
-      : buildAllWorkspaces(inputs, options.includeFilterOptions !== false, reuse)
+      : buildAllWorkspaces(
+          inputs,
+          options.includeFilterOptions !== false,
+          reuse,
+          options.includeOpenChats
+        )
   const snapshot: DashboardSnapshot = {
     generatedAt: now,
     ...content,

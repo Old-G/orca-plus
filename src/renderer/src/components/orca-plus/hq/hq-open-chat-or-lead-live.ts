@@ -13,6 +13,7 @@ import { hqNewChatAsk } from './hq-chat-ask'
 import {
   hqParentChain,
   openHqChatOrLead,
+  openHqChatOrSuccessor,
   type HqChatTarget,
   type HqOpenDeps,
   type HqOpenOutcome
@@ -52,6 +53,22 @@ async function withWorktree(chat: HqChatTarget): Promise<HqChatTarget> {
   return { ...chat, worktreeId: known?.worktreeId ?? null }
 }
 
+async function goesOnIn(chat: HqChatTarget): Promise<HqChatTarget | null> {
+  const tabs = Object.values(useAppStore.getState().unifiedTabsByWorktree).flat()
+  if (tabs.some((tab) => tab.contentType === 'agent-session' && tab.entityId === chat.sessionId)) {
+    return null
+  }
+  const reply = await call('hq.sessions', {})
+  const sessions = isHqSessionsResult(reply) ? reply.sessions : []
+  const next = sessions.find((session) => session.sessionId === chat.sessionId)?.handedOffTo
+  return next
+    ? {
+        sessionId: next,
+        worktreeId: sessions.find((session) => session.sessionId === next)?.worktreeId ?? null
+      }
+    : null
+}
+
 function leadSessionOf(reply: unknown): string | null {
   const id = hqResultField(reply, 'sessionId')
   return typeof id === 'string' && id ? id : null
@@ -76,7 +93,11 @@ async function openLive(chat: HqChatTarget, current: () => boolean): Promise<boo
 
 export async function openExactBoardChat(chat: HqChatTarget): Promise<HqOpenOutcome> {
   const current = hqNewChatAsk()
-  const opened = await openLive(chat, current).catch(() => false)
+  const opened = await openHqChatOrSuccessor(chat, {
+    open: (target) => openLive(target, current),
+    goesOnIn,
+    current
+  })
   if (!current()) {
     return { kind: 'cancelled' }
   }
@@ -88,6 +109,7 @@ export async function openExactBoardChat(chat: HqChatTarget): Promise<HqOpenOutc
 }
 
 const liveDeps: Omit<HqOpenDeps, 'open'> = {
+  goesOnIn,
   leadsOf: async (sessionId) => {
     const found: HqChatTarget[] = []
     const links = await call('hq.chatLinks', {}).catch(() => null)

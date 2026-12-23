@@ -13,7 +13,7 @@ import { useHqDeferredSessions } from '../hq/use-hq-deferred-sessions'
 import type { HqPlusTile } from './HqPlusSide'
 
 export function useHqPlusDeferred(): ReturnType<typeof useHqDeferredSessions> {
-  return useHqDeferredSessions(useLiveDashboardSnapshot().cards)
+  return useHqDeferredSessions(useLiveDashboardSnapshot({ includeOpenChats: true }).cards)
 }
 
 export function hqPlusDeferredTitle(count: number): string {
