@@ -2,6 +2,7 @@
 // written. One place for the feed, the popups and the To work panel: it outlives whichever was
 // clicked, so a refusal is not lost with a closed panel and a second click finds the first at work.
 import { useSyncExternalStore } from 'react'
+import type React from 'react'
 import type { HqPlusDone } from '../../../../../shared/hq-plus-log'
 import type { HqPlusResult } from './hq-plus-actions'
 
@@ -159,6 +160,15 @@ export function watchHqCards(): () => void {
 
 export function hqCardsWatched(): boolean {
   return screens > 0
+}
+
+/** For `onClickCapture` around buttons that take their own card or row away: the second click of a
+ *  double click lands on what slid into its place, so it presses nothing. */
+export function dropDoubleClick(event: React.MouseEvent): void {
+  if (event.detail > 1 && event.target instanceof Element && event.target.closest('button')) {
+    event.preventDefault()
+    event.stopPropagation()
+  }
 }
 
 /** What the owner typed and picked on a card, kept from the click until the answer is taken. */

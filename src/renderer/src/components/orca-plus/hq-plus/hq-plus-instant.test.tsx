@@ -5,6 +5,7 @@ import { Toaster } from 'sonner'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { OUTGOING_APPROVAL_BELL_KIND } from '../../../../../shared/outgoing-approval/outgoing-approval-bell'
 import type { HqPlusCard } from '../../../../../shared/hq-plus-log'
+import { hqPlusWithSettled } from '../../../../../shared/hq-plus-settled'
 import { hqPlusLook } from '../../../../../shared/hq-plus-kinds'
 import type { PulseInboxItem } from '../../../../../shared/pulse-types'
 
@@ -46,7 +47,7 @@ import type { HqChatItem } from '../hq/hq-chat-list'
 import { syncOutgoingApprovalToasts } from '../outgoing-approval/outgoing-approval-toasts'
 import { HqPlusCardView } from './HqPlusCard'
 import { HqPlusTakePanel } from './HqPlusTakePanel'
-import { markHqCardSettling, useHqCardSettling } from './hq-card-settling'
+import { dropDoubleClick, markHqCardSettling, useHqCardSettling } from './hq-card-settling'
 import { closeHqPlusChat, useHqPlusOpenChats } from './hq-plus-close-chat'
 
 function inboxItem(id: string, kind: string, refId: string): PulseInboxItem {
@@ -112,13 +113,17 @@ it('an approved card leaves at once and comes back with the reason when it fails
   })
   expect(shown.size).toBe(0)
   expect(decide).toHaveBeenCalledTimes(1)
+  // The feed's row of the same card goes by the journal's id.
+  const row = { kind: 'card', id: 'held', open: true, inbox: items[0] } as unknown as HqPlusCard
+  const { result: held } = renderHook(() => useHqCardSettling())
+  expect(hqPlusWithSettled([row], held.current.settling)[0]).toMatchObject({ open: false })
   // Why: a bell read that still has it open must not bring it back while main decides.
   await act(async () => syncOutgoingApprovalToasts(items, shown))
   expect(shown.size).toBe(0)
 
   await act(async () => first.reject(new Error('Slack is down')))
   expect(shown.has('approve-1')).toBe(true)
-  expect(await screen.findByText('Slack is down')).toBeTruthy()
+  expect((await screen.findAllByText('Slack is down')).length).toBeGreaterThan(0)
 
   // Approved for good: no stale read brings it back.
   decide.mockResolvedValueOnce(undefined)
@@ -191,6 +196,13 @@ it('a reply leaves the card at once and keeps its text when the chat refuses', a
   await act(async () => answer.resolve({ ok: false, message: 'The chat did not take it' }))
   expect(screen.getByText('The chat did not take it')).toBeTruthy()
   expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('take the second')
+
+  // Sent again and taken: it stays off until the read, not back as unanswered.
+  mocks.reply.mockResolvedValueOnce({ ok: true })
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+  })
+  expect(screen.getByText('feed without the card')).toBeTruthy()
 })
 
 it('a send to a chat closes the panel at once and a second click sends nothing', async () => {
@@ -259,4 +271,19 @@ it('a closed chat leaves the list at once and is back in its place when main ref
   act(() => answer(null))
   expect(result.current).toEqual(chats)
   expect(refused).toHaveBeenCalledTimes(1)
+})
+
+it('the second click of a double click presses nothing on the card that slid into its place', () => {
+  const send = vi.fn()
+  render(
+    <div onClickCapture={dropDoubleClick}>
+      <button type="button" onClick={send}>
+        Send
+      </button>
+    </div>
+  )
+  fireEvent.click(screen.getByRole('button'), { detail: 2 })
+  expect(send).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button'), { detail: 1 })
+  expect(send).toHaveBeenCalledTimes(1)
 })

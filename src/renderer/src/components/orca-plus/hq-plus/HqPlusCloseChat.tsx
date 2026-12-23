@@ -3,6 +3,7 @@
 import { Pin } from 'lucide-react'
 import { useState } from 'react'
 import { translate } from '@/i18n/i18n'
+import { dropDoubleClick } from './hq-card-settling'
 
 export type HqPlusChatCloser = {
   working: boolean
@@ -38,7 +39,12 @@ export function HqPlusCloseChat({
               ? translate('auto.hqPlus.closeTerminalWorking', 'Agent is working — close terminal?')
               : translate('auto.hqPlus.closeWorking', 'Chat is working — close?')}
         </span>
-        <button type="button" className="hqp-link" onClick={closer.close}>
+        <button
+          type="button"
+          className="hqp-link"
+          onClickCapture={dropDoubleClick}
+          onClick={closer.close}
+        >
           {translate('auto.hqPlus.closeChat.confirm', 'Close')}
         </button>
         <button
@@ -95,6 +101,7 @@ export function HqPlusCloseChat({
               ? translate('auto.hqPlus.closeTerminal.title', 'Close terminal session')
               : translate('auto.hqPlus.closeChat.title', 'Close chat (stays in History)')
         }
+        onClickCapture={dropDoubleClick}
         onClick={() => (closer.working || closer.mates ? setAsking(true) : closer.close())}
       >
         <svg

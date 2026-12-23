@@ -4,6 +4,7 @@
 // Custom build (hq-plus-card-shell): drawn in the cards' one shell.
 import { useState } from 'react'
 import { translate } from '@/i18n/i18n'
+import { hqPlusSettleKey } from '../../../../../shared/hq-plus-settled'
 import type { HqPlusCard } from '../../../../../shared/hq-plus-log'
 import type { HqFeedMessage } from '../../../../../shared/hq-feed-ledger'
 import { hqPlusLook, type HqPlusLook } from '../../../../../shared/hq-plus-kinds'
@@ -299,9 +300,11 @@ export function HqPlusConversationCard({
             // Custom build (hq-plus-instant, Codex 14.11): a part closes on the click as a card does;
             // the screen holds it by its own id, and the conversation folds once none is left.
             onSettling={
-              ctx.onSettling ? (done, failure) => ctx.onSettling?.(part.id, done, failure) : null
+              ctx.onSettling
+                ? (done, failure) => ctx.onSettling?.(hqPlusSettleKey(part), done, failure)
+                : null
             }
-            settleError={ctx.settleErrorOf?.(part.id) ?? null}
+            settleError={ctx.settleErrorOf?.(hqPlusSettleKey(part)) ?? null}
             expanded={false}
             onExpand={() => {}}
             onToWork={(inbox) => {

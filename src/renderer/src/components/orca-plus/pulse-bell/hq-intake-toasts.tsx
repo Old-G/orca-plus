@@ -21,8 +21,11 @@ import { useAppStore } from '@/store'
 import {
   hqCardSettleError,
   hqInboxCardId,
-  isHqCardInFlight,
+  dropDoubleClick,
   heldHqDrafts,
+  isHqCardInFlight,
+  isHqCardSettling,
+  onHqCardSettling,
   settleHqCard
 } from '../hq-plus/hq-card-settling'
 import { HqRouteForm } from './HqRouteForm'
@@ -94,8 +97,9 @@ function HqIntakeCard({
   // Why a state: the card is drawn once when it pops, so its age is read then.
   const [shownAt] = useState(() => Date.now())
   const close = (): void => {
-    popups.dismiss(item.id)
-    memory.shown.delete(item.id)
+    if (memory.shown.delete(item.id)) {
+      popups.dismiss(item.id)
+    }
   }
   // Custom build (hq-plus-instant): the popup goes on the click; a refusal pops it again with the
   // reason and the owner's picks, unless the request was handled meanwhile.
@@ -197,6 +201,7 @@ function HqIntakeCard({
     <div
       ref={setPortal}
       role="alertdialog"
+      onClickCapture={dropDoubleClick}
       aria-label={translate('auto.hqIntake.title', 'To work: {{name}}', { name: intake.author })}
       className="flex w-[var(--width)] max-w-[calc(100vw-32px)] flex-col gap-2 rounded-lg border border-border bg-popover p-3 text-popover-foreground shadow-xs"
     >
@@ -317,8 +322,15 @@ export function showHqIntakeCard(item: PulseInboxItem): boolean {
   return true
 }
 
+let last: readonly PulseInboxItem[] | null = null
+
 /** Pops each new mark once and closes the cards of the ones handled (here, on the phone, or unmarked). */
 export function syncHqIntakeToasts(items: readonly PulseInboxItem[]): void {
+  if (last === null) {
+    // Why not on an empty list: popups off, one he opened himself stays up.
+    onHqCardSettling(() => last?.length && syncHqIntakeToasts(last))
+  }
+  last = items
   const open = new Map(
     items
       // Custom build (hq-router T4): what he pasted into «👾 Router» is already on its screen.
@@ -337,6 +349,15 @@ export function syncHqIntakeToasts(items: readonly PulseInboxItem[]): void {
     }
   }
   for (const item of open.values()) {
+    // Custom build (hq-plus-instant): sent from here, the feed or To work, it leaves on the click;
+    // forgotten as seen, so a refusal pops it again.
+    if (isHqCardSettling(hqInboxCardId(item.id))) {
+      if (memory.shown.delete(item.id)) {
+        popups.dismiss(item.id)
+        memory.seen.delete(item.id)
+      }
+      continue
+    }
     // Why: one put off with Later was read; it waits in Notes and the bell, not on screen.
     if (memory.seen.has(item.id) || item.readAt !== null || memory.shown.size >= MAX_SHOWN) {
       continue
