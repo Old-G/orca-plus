@@ -25,7 +25,7 @@ import {
 } from './hq-router-scope'
 import { readHqRouterScope } from './hq-router-source'
 import { hqProjectLeads, taskProjects } from './hq-router-work'
-import { cardBinding, hqTargetAllowed, hqThreadTargetAllowed } from './hq-router-hq-chat'
+import { bindingAllows, hqTargetAllowed, hqThreadTargetAllowed } from './hq-router-hq-chat'
 
 export { manualRouterPrompt } from './hq-router-manual-prompt'
 export function chatsStillScoped(
@@ -99,11 +99,7 @@ export function routerTargetAllowed(
   if (tasks.length && !hqRouterRefs(session.taskRef ?? '').tasks.includes(tasks[0])) {
     return false
   }
-  const binding = cardBinding(runtime, card)
-  return (
-    !binding ||
-    (binding.chat === target && runtime.pulseGetSession(binding.task)?.workspace === scope.room)
-  )
+  return bindingAllows(runtime, scope, card, target)
 }
 
 /** Router A T7 (owner 21.12): the owner's own pick on a card is any open chat, whatever its room or role. */

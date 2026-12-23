@@ -9,13 +9,14 @@ import {
 import {
   cardBinding,
   guessedHqChat,
+  hqBindingClosed,
   hqChatOfBinding,
+  hqClosedHere,
   hqThreadRoute,
   taskHeldInRoom
 } from './hq-router-hq-chat'
 import { hqPlanLeadPassedOn, hqPlanLeadRefsOf } from '../hq-journal/hq-lead-plan-line'
-import { HQ_JOURNAL_ALL_ROOMS, type HqSession } from '../../shared/hq-journal'
-import { hqSessionClosed } from '../../shared/hq-sessions'
+import type { HqSession } from '../../shared/hq-journal'
 import { readHqRouterDmContext } from './hq-router-dm-context'
 import type { HqIntakeDraft } from './hq-slack-intake-suggest'
 import type { HqRouterChat } from '../../shared/hq-router'
@@ -101,28 +102,22 @@ export function hqRouterContext(
       router.roomMessages(scope, draft.channel, user, draft.at, [...ids])
     )
   }
-  /** A closed chat of this room or of HQ holds no work any more, so it cannot conflict. */
-  const closedHere = (id: string): boolean => {
-    const session = ids.has(id) ? null : runtime.pulseGetSession(id)
-    return (
-      !!session &&
-      hqSessionClosed(session) &&
-      (session.workspace === scope.room || session.workspace === HQ_JOURNAL_ALL_ROOMS)
-    )
-  }
   let context: ReturnType<typeof dm> | undefined
   let conflict = false
   let hqBound: HqSession | null = null
   /** The closed chat the guessed `hqBound` would continue; null when `hqBound` is recorded. */
   let guessedFrom: string | null = null
   let rootChoice = false
+  /** The owner's choice is closed: every trace older than it leads to a chat he replaced. */
+  let choiceClosed = false
   return {
     chats: () => chats,
     work: (bound, thread) => {
-      const refs = [...new Set([...bound, ...(anchor?.ok ? [anchor.target] : [])])].filter(
-        (id) => !closedHere(id)
+      const hint = choiceClosed ? null : anchor
+      const refs = [...new Set([...bound, ...(hint?.ok ? [hint.target] : [])])].filter(
+        (id) => !hqClosedHere(runtime, scope, id)
       )
-      const twoChats = anchor && !anchor.ok && anchor.reason === 'two-chats'
+      const twoChats = hint && !hint.ok && hint.reason === 'two-chats'
       if (
         hqBound &&
         !conflict &&
@@ -177,7 +172,8 @@ export function hqRouterContext(
         hqBound = guessedHqChat(runtime, scope, binding)
         guessedFrom = hqBound ? binding.chat : null
       }
-      if (binding && !hqBound && closedHere(binding.chat)) {
+      if (hqBindingClosed(runtime, scope, binding)) {
+        choiceClosed = binding?.source === 'choice'
         return null
       }
       if (
@@ -190,8 +186,11 @@ export function hqRouterContext(
       }
       return binding
     },
-    boundChat: (key) => router.boundChat(key),
+    boundChat: (key) => (choiceClosed ? null : router.boundChat(key)),
     crumb: (lookup) => {
+      if (choiceClosed) {
+        return null
+      }
       const crumb = router.crumb({
         ...lookup,
         // Why: the owner's choice on this message already outranks the message it links.

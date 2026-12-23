@@ -83,6 +83,49 @@ export function guessedHqChat(
   return guess ? hqChatSession(runtime, guess) : null
 }
 
+/** The binding's chat is closed and nothing continues it. One of this room or of HQ then holds no work, so
+ *  the thread routes on as an unbound one; the check before a send must agree. */
+export function hqBindingClosed(
+  runtime: OrcaRuntimeService,
+  scope: HqRouterScope,
+  binding: RouterBinding | null
+): boolean {
+  return (
+    !!binding &&
+    hqClosedHere(runtime, scope, binding.chat) &&
+    !guessedHqChat(runtime, scope, binding)
+  )
+}
+
+/** Whether a room chat may take the message by what its thread is bound to. */
+export function bindingAllows(
+  runtime: OrcaRuntimeService,
+  scope: HqRouterScope,
+  card: CardPlace,
+  target: string
+): boolean {
+  const binding = cardBinding(runtime, card)
+  return (
+    !binding ||
+    hqBindingClosed(runtime, scope, binding) ||
+    (binding.chat === target && runtime.pulseGetSession(binding.task)?.workspace === scope.room)
+  )
+}
+
+/** A closed chat of this room or of HQ. */
+export function hqClosedHere(
+  runtime: OrcaRuntimeService,
+  scope: HqRouterScope,
+  id: string
+): boolean {
+  const session = runtime.pulseGetSession(id)
+  return (
+    !!session &&
+    hqSessionClosed(session) &&
+    (session.workspace === scope.room || session.workspace === HQ_JOURNAL_ALL_ROOMS)
+  )
+}
+
 /** An open chat of the room holds one of these tasks, so an HQ chat does not take a message naming it. */
 export function taskHeldInRoom(
   runtime: OrcaRuntimeService,

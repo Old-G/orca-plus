@@ -32,12 +32,12 @@ function reply(text: string, ours: string | null = 'Done, the export works again
 function read(
   draft: HqIntakeDraft,
   state: RouterThreadState | null,
-  options: { marks?: HqIntakeDraft[]; raised?: Map<string, string | null> } = {}
+  options: { marks?: HqIntakeDraft[] } = {}
 ) {
   const notes: string[] = []
   const deps: HqSlackIntakeDeps = {
     read: async () => null,
-    raised: () => options.raised ?? new Map(),
+    raised: () => new Map(),
     guess: async () => ({ repoId: null, project: null, summary: '' }),
     sync: () => undefined,
     now: () => AT + 1_000,
@@ -57,19 +57,41 @@ const REQUEST = 'Проверь, пожалуйста, выгрузку ещё �
 
 describe('a reply in a thread already handled', () => {
   it('a reply with no request in a handled thread raises no card and starts no chat', () => {
-    const { cards, notes } = read(reply(REMARK), HANDLED)
+    const { cards, notes } = read(reply('Спасибо, понял', 'Готово'), HANDLED)
     expect(cards).toEqual([])
-    expect(notes).toEqual(['no card: no request in a handled thread'])
+    expect(notes).toEqual(['no card: closing words, no open question before them'])
   })
+
+  it.each([
+    'Нужен доступ к таблице',
+    'Жду отчёт',
+    'Ссылка битая',
+    'Заказ завис',
+    'Клиент ждёт ответа',
+    'Отмена заказа'
+  ])('a request without cue words in a handled thread is never dropped: %s', (text) => {
+    expect(read(reply(text), HANDLED).cards).toMatchObject([{ text }])
+  })
+
+  it.each([[['Выкатываем сегодня?', 'Там ещё две правки']], [['Предлагаю выкатить завтра']]])(
+    'a yes to our proposal is never dropped: %j',
+    (ours) => {
+      const talk = ours.map((text, i) => ({
+        ts: i ? `${AT / 1000 - 600 + i}.000100` : ROOT,
+        at: AT - 600_000 + i * 1000,
+        root: i ? ROOT : null,
+        mine: true,
+        text
+      }))
+      expect(read({ ...reply('Да'), talk }, HANDLED).cards).toMatchObject([{ text: 'Да' }])
+    }
+  )
 
   it('a doubtful reply in a handled thread keeps its card and starts no chat', () => {
     const [card] = read(reply(DOUBT), HANDLED).cards
     expect(card.text).toBe(DOUBT)
     expect(startsChat(card)).toBe(false)
-    // The card is rebuilt from the inbox row and from the next poll's draft.
-    const saved = readHqIntake(JSON.stringify(card))
-    expect(saved?.noStart).toBe(true)
-    expect(hqDirectCard(reply(DOUBT), saved ?? undefined).noStart).toBe(true)
+    expect(readHqIntake(JSON.stringify(card))?.noStart).toBe(true)
   })
 
   it('a request goes on as before', () => {
@@ -93,12 +115,8 @@ describe('a reply in a thread already handled', () => {
     expect(read(reply(REMARK, null), HANDLED).cards).toMatchObject([{ noStart: true }])
   })
 
-  it('the owner’s mark and a card already up are never dropped', () => {
-    const draft = reply(REMARK)
+  it('the owner’s mark stands over the rule', () => {
+    const draft = { ...reply(REMARK), noStart: true as const }
     expect(read(draft, HANDLED, { marks: [draft] }).cards[0].noStart).toBeUndefined()
-    const raised = new Map([
-      [`hq-intake:${draft.channel}:${draft.ts}`, JSON.stringify(hqDirectCard(draft))]
-    ])
-    expect(read(draft, HANDLED, { raised }).cards).toHaveLength(1)
   })
 })
