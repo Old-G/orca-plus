@@ -16,6 +16,15 @@ describe('hqPlusLastAssistantText', () => {
     expect(hqPlusLastAssistantText(items)).toBe(reply)
   })
 
+  it("skips a subagent's newer message", () => {
+    const say = (text: string) => ({
+      body: { kind: 'message', role: 'assistant', blocks: [{ type: 'text', text }] }
+    })
+    expect(hqPlusLastAssistantText([say(reply), { ...say('Task done'), agentId: 'task-1' }])).toBe(
+      reply
+    )
+  })
+
   it('is null without an assistant text', () => {
     expect(hqPlusLastAssistantText([{ body: { kind: 'tool' } }, null])).toBeNull()
   })

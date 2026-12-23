@@ -1,6 +1,7 @@
 // Custom build (hq-plus-ui-v5): a chat card opened in HQ+ shows the agent's whole latest reply, read
 // from the chat's own transcript (what its pane shows), not the journal's summary.
 import { useEffect, useState } from 'react'
+import { isRootAgentJournalItem } from '../../../../../shared/agent-session/journal/agent-session-journal-producer'
 import type { AgentSessionHistoryResult } from '../../../../../shared/agent-session/agent-session-wire'
 import { callStructuredAgentSession } from '@/runtime/native-chat/requests/structured-agent-session-call'
 import { readStructuredAgentSessionItem } from '@/runtime/native-chat/journal/structured-agent-session-journal-reads'
@@ -12,11 +13,13 @@ import type { LeadSummary } from '../../../../../shared/agent-session/requests/l
 
 const TAIL_ITEMS = 40
 
-/** The text of the newest assistant message among transcript items; null when there is none. */
+/** The text of the chat's own newest assistant message among transcript items, never a subagent's. */
 export function hqPlusLastAssistantText(items: readonly unknown[]): string | null {
   for (let index = items.length - 1; index >= 0; index -= 1) {
-    const body: unknown = Reflect.get(Object(items[index]), 'body')
+    const item = Object(items[index])
+    const body: unknown = Reflect.get(item, 'body')
     if (
+      !isRootAgentJournalItem(item) ||
       !body ||
       typeof body !== 'object' ||
       Reflect.get(body, 'kind') !== 'message' ||
