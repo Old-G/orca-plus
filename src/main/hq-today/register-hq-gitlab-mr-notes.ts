@@ -41,6 +41,7 @@ function mrNoteSource(
   return {
     link: `${mr.url}#note_${note.id}`,
     author: signal.author ?? note.authorName ?? note.authorUsername ?? 'Someone',
+    authorId: note.authorUsername,
     text: signal.text,
     label: `!${String(mr.iid)} ${mr.title}`.trim(),
     at: note.createdAt
