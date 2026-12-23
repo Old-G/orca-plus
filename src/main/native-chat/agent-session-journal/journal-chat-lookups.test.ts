@@ -19,11 +19,19 @@ function wrote(
   {
     role = 'user',
     epoch = 'now',
-    hidden = false
-  }: { role?: 'user' | 'assistant'; epoch?: string; hidden?: boolean } = {}
+    hidden = false,
+    text = 'hello',
+    sequence = 1
+  }: {
+    role?: 'user' | 'assistant'
+    epoch?: string
+    hidden?: boolean
+    text?: string
+    sequence?: number
+  } = {}
 ) {
   db.prepare(
-    `INSERT INTO journal_chat_state(session_id,workspace_id,epoch,last_sequence,highest_fence)
+    `INSERT OR IGNORE INTO journal_chat_state(session_id,workspace_id,epoch,last_sequence,highest_fence)
       VALUES(?,'workspace',?,1,1)`
   ).run(sessionId, epoch)
   runJournalTransaction(db, () =>
@@ -32,14 +40,14 @@ function wrote(
       { sessionId, epoch },
       {
         item: {
-          itemId: `${sessionId}-1`,
+          itemId: `${sessionId}-${sequence}`,
           revision: 1,
-          sequence: 1,
+          sequence,
           observedAt: 1,
           body: {
             kind: 'message',
             role,
-            blocks: [{ type: 'text', text: 'hello' }],
+            blocks: [{ type: 'text', text }],
             ...(typedBy ? { typedBy } : {})
           },
           turnScope: { kind: 'thread' }
@@ -66,5 +74,20 @@ it('finds the chats the owner typed in, not a teammate, an agent, a brief or a h
   expect(readJournalSqlDatabase(db, { kind: 'owner-typed-chats', sessionIds: all })).toEqual({
     kind: 'owner-typed-chats',
     sessionIds: ['host', 'phone', 'old-phone']
+  })
+})
+
+it("reads a chat's last answer whole, and none when its last message got no answer", () => {
+  const long = `Ready.\n\n${'All the tickets match the report. '.repeat(100)}`.trim()
+  wrote('ended', { by: 'host' })
+  wrote('ended', undefined, { role: 'assistant', sequence: 2, text: 'Looking' })
+  wrote('ended', undefined, { role: 'assistant', sequence: 3, text: long })
+  wrote('unanswered', undefined, { role: 'assistant', text: long })
+  wrote('unanswered', { by: 'host' }, { sequence: 2 })
+
+  const sessionIds = ['ended', 'unanswered', 'unknown']
+  expect(readJournalSqlDatabase(db, { kind: 'last-answers', sessionIds })).toEqual({
+    kind: 'last-answers',
+    answers: [['ended', long]]
   })
 })

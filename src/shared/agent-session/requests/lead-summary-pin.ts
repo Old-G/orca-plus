@@ -35,6 +35,18 @@ const TITLE_ANYWHERE = new RegExp(TITLE_LINE.source.slice(1), 'gu')
 
 /** The whole summary on one line. The status block's title goes: the goal is the chat's name. */
 export function leadSummaryText(text: string): string {
+  return summaryLines(text).reduce(
+    (all, line) => (all ? `${all}${/[.!?:;,\u2026]$/.test(all) ? ' ' : ' \u00b7 '}${line}` : line),
+    ''
+  )
+}
+
+/** The same words with their own lines, for a panel that has the room. */
+export function leadSummaryBlock(text: string): string {
+  return summaryLines(text).join('\n')
+}
+
+function summaryLines(text: string): string[] {
   return text
     .replace(TITLE_ANYWHERE, '\n')
     .split('\n')
@@ -44,11 +56,6 @@ export function leadSummaryText(text: string): string {
         .trim()
     )
     .filter((line) => /[\p{L}\p{N}]/u.test(line))
-    .reduce(
-      (all, line) =>
-        all ? `${all}${/[.!?:;,\u2026]$/.test(all) ? ' ' : ' \u00b7 '}${line}` : line,
-      ''
-    )
 }
 
 const ORCA_HEAD = /^Orca\+ \u00b7 .*$/gmu

@@ -1,5 +1,6 @@
 // Custom build (headquarters): the paired phone and desktop use the same read-only work projection.
 import { CONNECTOR_SOURCES, CONNECTOR_SOURCE_NAMES } from './connectors/external-conversation-link'
+import { leadSummaryText } from './agent-session/requests/lead-summary-pin'
 import { workSource } from './hq-intake-event'
 import { workReview } from './hq-work-review'
 import * as z from 'zod'
@@ -201,7 +202,7 @@ export function workStatus(card: HeadquartersCard): string {
 export function nextStep(card: HeadquartersCard): string {
   const question = card.questions.find((q) => q.pending)
   if (card.stopped?.text && ownerNeed(card) !== 'now') {
-    return card.stopped.text
+    return leadSummaryText(card.stopped.text)
   }
   if (card.result?.stale) {
     return 'Review changes since the last decision'
