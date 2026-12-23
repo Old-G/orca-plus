@@ -1,5 +1,5 @@
 // Custom build (hq): the settings a paired client reads, with the desktop's defaults filled in.
-import type { GlobalSettings } from '../../shared/types'
+import type { GlobalSettings } from '../../shared/settings/global-settings-types'
 import type { HqClientSettings } from '../../shared/hq-client-settings'
 
 export function hqClientSettingsOf(current: GlobalSettings): HqClientSettings {
