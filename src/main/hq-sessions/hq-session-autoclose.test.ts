@@ -162,6 +162,7 @@ describe('the close follows the turn, not the two-minute sweep (T2)', () => {
       planRowChats: () => new Set(),
       launchOf: () => null,
       liveSessionOf: (sessionId) => sessionId,
+      wentOn: (sessionId) => live.some((s) => s.sessionId === sessionId && !!s.handedOffTo),
       closeChat: async (sessionId) => {
         await closing?.()
         closed.push(sessionId)
@@ -297,6 +298,18 @@ describe('the close follows the turn, not the two-minute sweep (T2)', () => {
     await vi.advanceTimersByTimeAsync(12 * SEC)
     expect(closed).toEqual([])
     expect(why.get('mine')).toMatch(/^unseen: /)
+  })
+
+  it('its own BLOCKED does not hold a chat its live successor goes on with (T29)', async () => {
+    const next = chat('two', { state: 'working', midTurn: true })
+    const blocked = 'T5 BLOCKED: нужен чат 2\nНе закрывай: жду чат 2'
+    live = [next]
+    turnEnds('one', blocked)
+    await vi.advanceTimersByTimeAsync(MIN)
+    expect(closed).toEqual([])
+    turnEnds('one', blocked, { handedOffTo: 'two' })
+    await vi.advanceTimersByTimeAsync(12 * SEC)
+    expect(closed).toEqual(['one'])
   })
 
   it('a chat with anything in its queue stays open', async () => {
