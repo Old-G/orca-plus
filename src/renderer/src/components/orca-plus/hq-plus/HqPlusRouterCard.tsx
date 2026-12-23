@@ -18,7 +18,7 @@ import { useAppStore } from '@/store'
 import { hqSentNote } from '../pulse-bell/hq-route-delivery'
 import { checkHqRouteDelivery } from '../pulse-bell/hq-route-check'
 import { sendHqRoutePromptTo } from '../pulse-bell/hq-route-send'
-import { hqInboxCardId, settleHqCard, useHqCardSettling } from './hq-card-settling'
+import { dropDoubleClick, hqInboxCardId, settleHqCard, useHqCardSettling } from './hq-card-settling'
 import {
   hqPlusRouterOthers,
   hqPlusRouterSendsTo,
@@ -186,7 +186,7 @@ export function HqPlusRouterCardView({
   const sent = intake.sent ?? null
   const taken = intake.taken ?? null // router v3 T2: «Already in work», no Send
   return (
-    <article className="hqr-card" aria-busy={busy}>
+    <article className="hqr-card" aria-busy={busy} onClickCapture={dropDoubleClick}>
       <div className="hqr-from">
         {badges ? <HqPlusBadges badges={badges} /> : null}
         <span>{sourceOf(card)}</span>
