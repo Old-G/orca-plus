@@ -297,6 +297,7 @@ export function registerHqSlackIntake(
           })
         : null,
     localRequests: directEnabled,
+    threadState: (input) => runtime.pulseRouter().threadState(input),
     ownerTalk: hqDmTalkFiles(getAppEnvironment().getPath('userData')),
     slackAccount: () => {
       const metadata = getSlackReaderMetadata()

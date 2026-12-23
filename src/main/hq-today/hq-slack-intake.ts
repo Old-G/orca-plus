@@ -11,7 +11,6 @@ import { hqIsExternalChannel } from '../../shared/hq-intake-external'
 import {
   hqReadRequests,
   hqDirectVersion,
-  type HqDmWaiting,
   hqDirectCard,
   hqDmBurstWithout,
   saveUnmarkedRequests
@@ -48,7 +47,12 @@ import {
   type HqRouterTaken
 } from './hq-router-taken'
 import { hqKeepLiveAiCards } from './hq-ai-marks-card'
+import type { HqDmWaiting } from './hq-dm-waiting'
 import { hqRouterLogKey } from './hq-intake-close-route'
+import type {
+  RouterThreadLookup,
+  RouterThreadState
+} from '../orca-plus/pulse/pulse-router-thread-state'
 import { hqRouterCloseDone, hqRouterDoneSaved, hqRouterTakenCard } from './hq-router-card-state'
 import { hqRouterNoteOnce } from './hq-router-quiet-note'
 
@@ -169,6 +173,8 @@ export type HqSlackIntakeDeps = {
   aiHas?: (draft: HqIntakeDraft) => boolean
   /** Router v4 T2: a 👾 or 🆕 the poll saw, for the chat event log (one per message). */
   markSeen?: (draft: HqIntakeDraft) => void
+  /** Router T1: our records of the thread a reply came to; null when they could not be read. */
+  threadState?: (input: RouterThreadLookup) => RouterThreadState | null
 }
 
 /** Custom build (hq-router T1c, 26.11): keys the owner handled. A card the bell closed by itself

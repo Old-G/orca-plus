@@ -153,6 +153,25 @@ describe('router graph: bindings', () => {
     ).toBe('b')
     expect(routerBindingFor(c, { channel: 'D9', threadTs: null, linked: null, at: 10 })).toBeNull()
   })
+  it('a closed choice yields only to a later message of ours whose chat is open', () => {
+    const c = core()
+    for (const id of ['before', 'z', 'after', 'gone']) {
+      session(c, id, 1)
+    }
+    bindSentMessage(c, { channel: 'C1', ts: '2.0', threadTs: '1.0', sender: 'before', at: 2 })
+    bindChosenThread(c, { channel: 'C1', threadTs: '1.0', chat: 'z', at: 3 })
+    const chat = (at: number) =>
+      routerBindingFor(c, { channel: 'C1', threadTs: '1.0', linked: null, at })?.chat
+    bindSentMessage(c, { channel: 'C1', ts: '5.0', threadTs: '1.0', sender: 'after', at: 5 })
+    bindSentMessage(c, { channel: 'C1', ts: '6.0', threadTs: '1.0', sender: 'gone', at: 6 })
+    close(c, 'gone')
+    expect(chat(9)).toBe('z')
+    close(c, 'z')
+    expect(chat(4)).toBe('z')
+    expect(chat(9)).toBe('after')
+    close(c, 'after')
+    expect(chat(9)).toBe('z')
+  })
   it('after a lead change the task keeps its chat and names the new Lead', () => {
     const c = core()
     session(c, 'w', 1)

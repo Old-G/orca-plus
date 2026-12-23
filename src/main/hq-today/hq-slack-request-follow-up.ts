@@ -11,7 +11,8 @@ import { hqRouterLogKey } from './hq-intake-close-route'
 import { HQ_PREVIOUS_MESSAGE_WHY } from './hq-router-triage'
 import { hqIntakeMessages } from './hq-router-taken'
 import type { HqSlackIntakeDeps } from './hq-slack-intake'
-import { hqDirectCard, hqMayAnswerDm } from './hq-slack-request-cards'
+import { hqMayAnswerDm } from './hq-dm-waiting'
+import { hqDirectCard } from './hq-slack-request-cards'
 
 function previous(card: HqIntake, prior: HqIntake[]): HqIntake | undefined {
   return prior

@@ -44,6 +44,7 @@ import { answerTarget } from './pulse-reply-target'
 import { guessedLeadOf, isClosed, placeOf, roleOf } from './pulse-router-succession'
 import { routerRoomReads } from './pulse-router-room'
 import { routerPersonTopics } from './pulse-router-topics'
+import { routerThreadState } from './pulse-router-thread-state'
 
 export { leadOfChat }
 const HISTORY_MAX = 5
@@ -286,6 +287,8 @@ export function pulseRouter(core: () => PulseCore) {
       routerLiveChatForCard(core(), input),
     authorHistory: (slackUserId: string): string[] => routerAuthorHistory(core(), slackUserId),
     topics: (input: Parameters<typeof routerPersonTopics>[1]) => routerPersonTopics(core(), input),
+    threadState: (input: Parameters<typeof routerThreadState>[1]) =>
+      routerThreadState(core(), input),
     leadOf: (sessionId: string): string | null => leadOfChat(core(), sessionId),
     workTarget: (work: string): HqRouterCrumb => routerWorkTarget(core(), work),
     roleOf: (sessionId: string): string | null => roleOf(core(), sessionId),
