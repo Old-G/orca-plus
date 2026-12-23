@@ -268,7 +268,8 @@ it('a send to a chat closes the panel at once and a second click sends nothing',
       at: Date.now()
     })
   )
-  const onSent = vi.fn()
+  const onDelivered = vi.fn()
+  const onSent = vi.fn(() => onDelivered)
   const panel = (
     <HqPlusTakePanel item={item} onSent={onSent} onChanged={() => {}} onCancel={() => {}} />
   )
@@ -286,8 +287,16 @@ it('a send to a chat closes the panel at once and a second click sends nothing',
 
   unmount()
   await act(async () => taken.resolve({ sent: false, sessionId: null }))
+  expect(onDelivered).not.toHaveBeenCalled()
   render(panel)
   expect(await screen.findByDisplayValue('fix the page')).toBeTruthy()
+
+  // Another chat than the picked one had taken it: that one is opened, once it says so.
+  mocks.send.mockResolvedValueOnce({ sent: true, sessionId: 'chat-0' })
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: /Send to the chat|Start a new chat/ }))
+  })
+  expect(onDelivered.mock.calls).toEqual([['chat-0']])
 })
 
 it('a closed chat leaves the list at once and is back in its place when main refuses', async () => {

@@ -3,7 +3,7 @@
 // address; the parent link and the `session.handoff` row are what park it.
 import { HQ_JOURNAL_KIND, HQ_JOURNAL_MAX_LIMIT } from '../../shared/hq-journal'
 import { journalEntryAsInput } from './hq-journal-adapters'
-import { DELIVERY_CARD_SOURCE } from './hq-current-report'
+import { carriedQuestion, DELIVERY_CARD_SOURCE } from './hq-current-report'
 import { hqCarryChatRole } from './hq-journal-chat-role'
 import type { HqThreadsDeps } from './hq-journal-threads'
 
@@ -67,7 +67,12 @@ export function hqHandOff(
     .filter((entry) => entry.kind === HQ_JOURNAL_KIND.chatReport && entry.dedupeKey)
   deps.pulse.record([
     ...asked.map((entry) => journalEntryAsInput(entry, { status: 'done' })),
-    // A delivery card asks who takes the old chat's report; the new chat is that answer.
+    // A delivery card asks who takes the old chat's report: now the new chat's Lead, not the owner.
+    ...asked.flatMap((entry) =>
+      entry.source === DELIVERY_CARD_SOURCE && entry.replyTo
+        ? [carriedQuestion(entry, entry.replyTo, at)]
+        : []
+    ),
     ...asked
       .filter((entry) => entry.source !== DELIVERY_CARD_SOURCE)
       .map((entry) =>
