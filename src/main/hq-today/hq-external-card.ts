@@ -16,7 +16,7 @@ import { hqExternalRefOfLink, hqClickUpCardIds } from '../../shared/hq-intake-ex
 import { hqUnassigned } from './hq-router-triage'
 import type { HqRouterScope } from './hq-router-scope'
 import { hqNamesNoMessage } from './hq-own-message'
-import { hqRouterByHand } from './hq-router-mode'
+import { hqExternalHandMark } from './hq-external-hand-mark'
 import type {
   HqExternalCardDeps,
   HqExternalCardOutcome,
@@ -53,7 +53,7 @@ export function hqExternalIntake(source: HqExternalSource): HqIntake | null {
     ...(source.sourceAccount ? { sourceAccount: source.sourceAccount } : {}),
     at: source.at,
     ...(source.label ? { source: source.label } : {}),
-    ...(hqRouterByHand(source.at || Date.now()) ? { byHand: true as const } : {}),
+    ...hqExternalHandMark(source),
     repoId: null,
     project: null,
     summary: hqIntakeFallbackSummary(text)
@@ -142,12 +142,13 @@ async function refreshClickUpCard(
   if (open?.id !== prior.id || open.refId !== prior.refId) {
     return 'kept'
   }
+  const marked = { ...intake, ...hqExternalHandMark(intake, open.card) }
   deps.rewrite(
     open.id,
     hqIntakeBellItem(
       room
-        ? { ...intake, sourceScope: room.key }
-        : { ...intake, summary: 'Confirm the source room before choosing a chat.' }
+        ? { ...marked, sourceScope: room.key }
+        : { ...marked, summary: 'Confirm the source room before choosing a chat.' }
     )
   )
   return 'updated'
@@ -251,7 +252,11 @@ export async function hqExternalAskCard(
       return 'kept'
     }
     deps.add(
-      hqIntakeBellItem({ ...intake, summary: 'Confirm the source room before choosing a chat.' })
+      hqIntakeBellItem({
+        ...intake,
+        ...hqExternalHandMark(intake),
+        summary: 'Confirm the source room before choosing a chat.'
+      })
     )
     return 'added'
   }
@@ -268,6 +273,7 @@ export async function hqExternalAskCard(
   if (judged.has(version) || findCard(deps, intake, true)) {
     return 'kept'
   }
+  Object.assign(intake, hqExternalHandMark(intake))
   if (typeof work !== 'boolean') {
     if (work.attempts < MAX_CHECKS) {
       return 'check-failed'
