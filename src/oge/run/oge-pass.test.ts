@@ -63,13 +63,62 @@ test('a change in the live base is one event, and an unchanged pass writes none'
 test('letters and command cards leave no text in OGE', async () => {
   const live = createPulseFixture(pulseDb, 1)
   live.exec(`INSERT INTO conversations VALUES ('mail', 'gmail:1', 'Letter', 1);
-    INSERT INTO conversation_messages VALUES ('mail', '1', 'in', 'U1', 'private letter', NULL, 1, NULL);
-    INSERT INTO drafts VALUES ('d1', 'other', NULL, 'curl -H secret', NULL, NULL, 'sent', 1, 1)`)
+    INSERT INTO conversation_messages VALUES ('mail', '1', 'in', 'U1', 'private letter', NULL, 1, NULL, 'x')`)
+  const wait = live.prepare(
+    "INSERT INTO waitings (id, title, source, source_ref, status, conversation_id) VALUES (?, 'private', ?, ?, 'open', ?)"
+  )
+  wait.run('w1', 'https://mail.google.com/x', null, null)
+  wait.run('w2', 'slack', 'slack:gmail:1', null)
+  wait.run('w3', 'chat', null, 'mail')
+  wait.run('w4', 'chat', null, null)
+  const draft = live.prepare(
+    "INSERT INTO drafts VALUES (?, ?, ?, 'private', NULL, '/w', 'sent', 1, 1, ?)"
+  )
+  draft.run('d1', 'other', null, '{"service":"GitLab"}')
+  draft.run('d2', 'message', 'ann@example.com', '{"service":"Gmail"}')
+  draft.run('d3', 'message', 'C1', '{"service":"Slack"}')
   live.close()
   const store = new OgeStore(':memory:')
   await runPass({ store, pulseDb, runsDir, parts: [] })
+  const tx = store.as('test')
   expect(count(store.db, 'SELECT COUNT(*) AS n FROM message')).toBe(1)
-  expect(store.as('test').get('approval', 'd1')).toMatchObject({ status: 'sent', body: null })
+  expect(tx.all('SELECT id FROM wait')).toEqual([{ id: 'w4' }])
+  expect(tx.all('SELECT id, target, body FROM approval ORDER BY id')).toEqual([
+    { id: 'd1', target: null, body: null },
+    { id: 'd2', target: null, body: null },
+    { id: 'd3', target: 'C1', body: 'private' }
+  ])
+  store.close()
+})
+
+test('a line written at the yes is not a sent message, its receipt is', async () => {
+  const live = createPulseFixture(pulseDb, 0)
+  const add = live.prepare(
+    "INSERT INTO conversation_messages VALUES ('c1', ?, 'out', NULL, 'done', NULL, 1, NULL, ?)"
+  )
+  add.run('sent:x', 'approve')
+  add.run('1.5', 'sent')
+  live.close()
+  const store = new OgeStore(':memory:')
+  await runPass({ store, pulseDb, runsDir, parts: [] })
+  expect(store.as('test').all('SELECT external_id, status FROM message')).toEqual([
+    { external_id: '1.5', status: 'sent' }
+  ])
+  store.close()
+})
+
+test('a look that could not read the live base is not a complete one', async () => {
+  const store = new OgeStore(':memory:')
+  const pass = () => runPass({ store, pulseDb, runsDir, parts: [] })
+  expect((await pass()).complete).toBe(false)
+  const live = createPulseFixture(pulseDb, 1)
+  expect((await pass()).complete).toBe(true)
+  live.exec('ALTER TABLE people RENAME TO persons')
+  live.close()
+  expect(await pass()).toMatchObject({
+    complete: false,
+    errors: { 'read:people': expect.any(String) }
+  })
   store.close()
 })
 

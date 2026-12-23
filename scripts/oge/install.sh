@@ -56,11 +56,11 @@ start() {
   launchctl bootstrap "$domain" "$plist"
 }
 
-# The running process itself says which version it is, after at least one finished look.
+# The running process itself says which version it is, after a look that read everything.
 healthy() {
   for _ in $(seq 90); do
     if "$node" "$home/current/oge.mjs" health 2>/dev/null |
-      "$node" -e 'const h = JSON.parse(require("fs").readFileSync(0, "utf8")); process.exit(h.ok && h.passes > 0 && h.version === process.argv[1] ? 0 : 1)' "$1" 2>/dev/null; then
+      "$node" -e 'const h = JSON.parse(require("fs").readFileSync(0, "utf8")); process.exit(h.ok && h.version === process.argv[1] ? 0 : 1)' "$1" 2>/dev/null; then
       return 0
     fi
     sleep 1

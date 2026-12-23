@@ -12,7 +12,8 @@ export type OgeHealth = {
   version: string
   pid: number
   startedAt: number
-  passAt: number
+  /** The last look that read everything; null until there is one. */
+  goodAt: number | null
   passMs: number
   passes: number
   cpuPct: number
@@ -42,8 +43,9 @@ export async function runLoop(
   }
   process.once('SIGTERM', onSignal)
   process.once('SIGINT', onSignal)
-  let last: OgePassResult = { rows: 0, plans: 0, events: 0, errors: {} }
+  let last: OgePassResult = { rows: 0, plans: 0, events: 0, errors: {}, complete: false }
   let passMs = 0
+  let goodAt: number | null = null
   try {
     for (;;) {
       const usage = await (options.usage ?? readUsage)()
@@ -54,7 +56,7 @@ export async function runLoop(
         version,
         pid: process.pid,
         startedAt,
-        passAt: Date.now(),
+        goodAt,
         passMs,
         passes,
         cpuPct:
@@ -74,6 +76,7 @@ export async function runLoop(
       last = await runPass({ ...config, store, parts, pageRows: options.pageRows })
       passMs = Math.round(performance.now() - from)
       passes++
+      goodAt = last.complete ? Date.now() : goodAt
       if (!signal) {
         await new Promise<void>((resolve) => {
           const timer = setTimeout(resolve, options.everyMs ?? PASS_EVERY_MS)

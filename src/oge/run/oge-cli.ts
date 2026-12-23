@@ -22,10 +22,16 @@ function health(config: OgeConfig): number {
   const store = openStore(config)
   try {
     const state = store.as('cli').state<OgeHealth>('health')
-    const ageMs = state ? Date.now() - state.passAt : Infinity
-    // Why ten looks: the first pass over the whole base takes longer than one interval.
+    const ageMs = state?.goodAt ? Date.now() - state.goodAt : Infinity
+    // Why ten: a busy base or a loaded Mac may spoil a few looks in a row.
     const ok = state !== null && !state.stopped && ageMs < PASS_EVERY_MS * 10
-    console.log(JSON.stringify({ ok, ageSec: Math.round(ageMs / 1000), ...state }, null, 2))
+    console.log(
+      JSON.stringify(
+        { ok, goodSecAgo: Number.isFinite(ageMs) ? Math.round(ageMs / 1000) : null, ...state },
+        null,
+        2
+      )
+    )
     return ok ? 0 : 1
   } finally {
     store.close()
