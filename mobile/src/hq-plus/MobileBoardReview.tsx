@@ -374,7 +374,7 @@ export function ReviewCard({ card, ctx }: { card: HqPlusCard; ctx: HqpFeedContex
       draftId={card.inbox.refId}
       client={ctx.client}
       onChanged={ctx.onChanged}
-      hold={ctx.settling?.of(card)}
+      hold={ctx.settling?.of(card, ctx.client)}
     />
   ) : (
     <Text style={hqpStyles.hint}>Open this draft on the Mac.</Text>

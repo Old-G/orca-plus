@@ -2,14 +2,16 @@
 // refusal brings it back with the reason. Kept above the cards, as a card moves between the overview
 // and a work's page, and what was typed must outlive that.
 import { useState, useSyncExternalStore } from 'react'
+import type { RpcClient } from '../transport/rpc/rpc-client-contract'
 import { hqPlusNotNowKey, type HqPlusCard } from '../../../src/shared/hq-plus-log'
 
 /** After a success the card may show again only if the Mac still lists it this much later. */
 const DONE_HOLD_MS = 60_000
+const OFFLINE = 'Not sent: no connection to your Mac. Try again once it is back.'
 
 type State =
   | { kind: 'sending' }
-  | { kind: 'done'; until: number }
+  | { kind: 'done'; until: number; createdAt?: number }
   | { kind: 'refused'; reason: string }
 
 export type HqpDraft = { body?: string; edit?: string; note?: string; reply?: string }
@@ -42,11 +44,17 @@ export class HqpCardSettling {
   hidden(card: HqPlusCard, now = Date.now()): boolean {
     // Why card.id: between two reads the journal row may stand alone, its bell item already done.
     const state = this.states.get(hqPlusNotNowKey(card)) ?? this.states.get(card.id)
-    return state?.kind === 'sending' || (state?.kind === 'done' && now < state.until)
+    if (state?.kind === 'done') {
+      // Why: a card opened again keeps its id and gets a new time.
+      const reopened =
+        card.type !== 'approve' && (card.inbox?.createdAt ?? 0) > (state.createdAt ?? Infinity)
+      return now < state.until && !reopened
+    }
+    return state?.kind === 'sending'
   }
 
   /** One card's own handle; every press of any of its buttons goes through `begin`. */
-  of(card: HqPlusCard): HqpCardHold {
+  of(card: HqPlusCard, client: RpcClient | null): HqpCardHold {
     const key = hqPlusNotNowKey(card)
     const state = this.states.get(key)
     return {
@@ -54,6 +62,11 @@ export class HqpCardSettling {
       draft: () => this.drafts.get(key) ?? {},
       begin: () => {
         if (this.hidden(card)) {
+          return false
+        }
+        // Why: a request made without a link waits for one unseen, its card already gone.
+        if (client && client.getState() !== 'connected') {
+          this.set(card, { kind: 'refused', reason: OFFLINE })
           return false
         }
         this.set(card, { kind: 'sending' })
@@ -70,7 +83,7 @@ export class HqpCardSettling {
         this.drafts.delete(key)
         // Why: an approval is decided once; no later read can make it open again.
         const until = card.type === 'approve' ? Infinity : Date.now() + DONE_HOLD_MS
-        this.set(card, { kind: 'done', until })
+        this.set(card, { kind: 'done', until, createdAt: card.inbox?.createdAt })
       },
       keep: (draft) => {
         this.drafts.set(key, { ...this.drafts.get(key), ...draft })

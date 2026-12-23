@@ -148,6 +148,8 @@ export function LooseCards({
   }, [focused])
   const approvals = rows.filter((row) => row.type === 'approve')
   const rest = rows.filter((row) => row.type !== 'approve')
+  // Why: a newer request must not fold away the card being answered.
+  const typed = (row: HqPlusCard) => !!ctx.settling?.of(row, ctx.client).draft().reply
   if (!rows.length) {
     return null
   }
@@ -166,7 +168,7 @@ export function LooseCards({
         ) : null}
       </View>
       <HeadquartersCards
-        rows={[...approvals, ...(all ? rest : rest.slice(0, FIRST))]}
+        rows={[...approvals, ...(all ? rest : rest.filter((row, n) => n < FIRST || typed(row)))]}
         focus={focus}
         ctx={ctx}
       />
