@@ -403,6 +403,25 @@ it('a refusal after the wait replaces the reason in the popup that came back', a
   expect(popup()).not.toContain(NO_ANSWER)
 })
 
+it('a go-ahead still unanswered does not send its note a second time', async () => {
+  vi.useFakeTimers()
+  const answer = later<Result>()
+  mocks.permission.mockReturnValueOnce(answer.promise)
+  const card = chatCard('journal:permission-late', {
+    type: 'approve',
+    entry: { source: HQ_PERMISSION_JOURNAL_SOURCE, status: 'open', links: [] }
+  })
+  render(<Feed card={card} />)
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'only on staging' } })
+  await click('Approve')
+  await pass(61_000)
+  expect(typed()).toBe('only on staging')
+  await click('Tell agent')
+  await click('Reject')
+  expect(mocks.permission).toHaveBeenCalledTimes(1)
+  await act(async () => answer.resolve({ ok: true }))
+})
+
 it('an approval main did not confirm is not taken as decided', async () => {
   decide.mockResolvedValueOnce(undefined)
   render(<Toaster />)
@@ -472,10 +491,9 @@ it('a close main never answers brings the chat back; a repeat joins the same clo
   expect(result.current).toEqual([])
   await pass(61_000)
   expect(result.current).toEqual(chats)
-  expect(back).toHaveBeenCalledTimes(1)
-  await act(async () => void closeHqPlusChat(chats[0] as HqChatItem, back))
+  act(() => void closeHqPlusChat(chats[0] as HqChatItem, back))
   expect(result.current).toEqual(chats)
-  expect(back).toHaveBeenCalledTimes(2)
+  expect(back).not.toHaveBeenCalled()
   act(() => answer(null))
-  expect(back).toHaveBeenCalledTimes(3)
+  expect(back).toHaveBeenCalledTimes(1)
 })

@@ -954,7 +954,11 @@ export function HqPlusCardView({
           ),
           main: true,
           disabled: busy || !hqWorktreeId,
-          onClick: () => run(() => sendHqPlusAgentDraft(card, hqWorktreeId))
+          onClick: () => {
+            if (!refuseSecondHqAnswer(settleKey)) {
+              run(() => sendHqPlusAgentDraft(card, hqWorktreeId))
+            }
+          }
         },
         {
           id: 'agent-drop',
@@ -993,7 +997,12 @@ export function HqPlusCardView({
         }
         sendLabel={translate('auto.hqPlus.tellAgent', 'Tell agent')}
         onChange={setText}
-        onSubmit={() => run(() => answerHqPlusPermission(card, 'note', text, hqPath))}
+        onSubmit={() => {
+          // Why: an answer still on its way carries this very note.
+          if (!refuseSecondHqAnswer(settleKey)) {
+            run(() => answerHqPlusPermission(card, 'note', text, hqPath))
+          }
+        }}
       />
     ) : open && card.type === 'approve' && card.inbox ? (
       <HqPlusComposer
