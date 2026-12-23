@@ -47,13 +47,14 @@ function launched(sessionId: string, address: string, by: string, at: number): v
 }
 
 it('looks at the earlier chat of the chain, whoever launched the next one', () => {
+  launched('lead', 'acme/lead-app', 'none', 5)
   launched('one', 'acme/w-export', 'lead', 10)
   next.started('two')
   // The link lands after the first status event.
   launched('two', 'acme/w-export-2', 'lead', 20)
   expect(next.wentOn('one')).toBe(false)
   vi.advanceTimersByTime(HQ_NEXT_CHAT_LOOK_MS)
-  expect(looked.toSorted()).toEqual(['lead', 'one'])
+  expect(looked).toEqual(['one'])
   expect(next.wentOn('one')).toBe(true)
   expect(next.wentOn('two')).toBe(false)
 })

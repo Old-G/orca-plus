@@ -1,6 +1,6 @@
 // Custom build (hq-close-after-successor, T29 23.12): when a launched chat starts, the chats it may go on with
 // are looked at again — their own last turn ended before it, and the two-minute sweep would leave them open.
-import { hqEarlierAddresses } from '../../shared/hq-chat-chain'
+import { hqEarlierAddresses, hqSameTaskAddress } from '../../shared/hq-chat-chain'
 
 /** Why: the launch link and the thread are written just after the launch, and a chat that has worked this
  *  long counts as working whether or not its first turn is over. */
@@ -33,8 +33,15 @@ export function createHqNextChats(deps: HqNextChatsDeps): HqNextChats {
       return
     }
     const address = deps.addressOf(sessionId)
-    const earlier = address ? hqEarlierAddresses(address).flatMap(deps.onThread) : []
-    for (const id of new Set([by, ...earlier])) {
+    if (!address) {
+      return
+    }
+    const from = deps.addressOf(by)
+    const threadExists = (thread: string): boolean => deps.onThread(thread).length > 0
+    // Why not every launcher: a Lead's each turn end would then read all the chats.
+    const own = from && hqSameTaskAddress(address, from, { launchedByIt: true, threadExists })
+    const earlier = hqEarlierAddresses(address).flatMap(deps.onThread)
+    for (const id of new Set([...(own ? [by] : []), ...earlier])) {
       if (id !== sessionId) {
         continued.add(id)
         deps.look(id)
