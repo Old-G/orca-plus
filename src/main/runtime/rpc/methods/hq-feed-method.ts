@@ -3,7 +3,7 @@
 import { basename } from 'node:path'
 import { readBoardLabels } from '../../../hq-today/hq-board-labels'
 import { resolveProjectIdentity } from '../../../../shared/hq-project-key'
-import { readPulseBellSessionId } from '../../../../shared/pulse-bell'
+import { PULSE_BELL_KIND, readPulseBellSessionId } from '../../../../shared/pulse-bell'
 import { defineMethod } from '../core'
 import {
   HqChatOpenedParams,
@@ -13,7 +13,11 @@ import {
 import { hqPlusFeedInbox, hqPlusFeedKeep } from '../../../../shared/hq-plus-feed-inbox'
 import { HQ_JOURNAL_MAX_LIMIT } from '../../../../shared/hq-journal'
 import { HQ_FEED_DEFAULT_LIMIT, HQ_PLUS_FEED_WINDOW_MS } from '../../../../shared/hq-plus-screen'
-import { HQ_PLUS_CARD_KINDS, isHqPlusOwnerMessage } from '../../../../shared/hq-plus-log'
+import {
+  HQ_PLUS_CARD_KINDS,
+  hqPlusAsksOwner,
+  isHqPlusOwnerMessage
+} from '../../../../shared/hq-plus-log'
 import {
   LastAnswers,
   OwnerWroteIn,
@@ -155,6 +159,14 @@ export const HQ_FEED_METHOD = defineMethod({
       const inbox = board
         ? (await runtime.pulseReadInbox(false)).filter((item) => {
             if (!HQ_PLUS_CARD_KINDS.has(item.kind) || (mechanical && hqFeedModelCard(item))) {
+              return false
+            }
+            // Why: a finished turn that asks nothing is no card there, yet was 95% of these rows' weight.
+            if (
+              item.kind === PULSE_BELL_KIND.agentFinished &&
+              !hqPlusAsksOwner(item.body) &&
+              !links.has(JSON.stringify(['inbox', item.id]))
+            ) {
               return false
             }
             if (room === null) {
