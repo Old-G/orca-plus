@@ -86,9 +86,10 @@ function sameBurst(card: HqIntake, draft: HqIntakeDraft): boolean {
   )
 }
 
-function folded(card: HqIntake, draft: HqIntakeDraft): HqIntake {
+function folded({ noStart, ...card }: HqIntake, draft: HqIntakeDraft): HqIntake {
   return {
     ...card,
+    ...(noStart && draft.noStart ? { noStart } : {}),
     text: `${card.text}\n${draft.text}`.slice(0, HQ_INTAKE_TEXT_MAX),
     links: [...new Set([...card.links, ...draft.links])],
     files: [...new Set([...card.files, ...draft.files])],
@@ -532,7 +533,9 @@ export async function pollHqSlackIntake(
       ) {
         if (
           prev &&
-          (prev.dmSeenAt !== draft.dmSeenAt || hqDirectVersion(prev) !== hqDirectVersion(draft))
+          (prev.dmSeenAt !== draft.dmSeenAt ||
+            prev.noStart !== draft.noStart ||
+            hqDirectVersion(prev) !== hqDirectVersion(draft))
         ) {
           upgraded.add(key)
         }

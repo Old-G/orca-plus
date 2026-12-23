@@ -29,7 +29,9 @@ const SETTLED: ReadonlySet<string> = new Set([
   'note-closed'
 ])
 
-function inThread(refId: unknown, threadTs: string): boolean {
+/** The card's message is an earlier one of this thread. Why its own time, not the row's: a request said
+ *  before the reply may come up only after it. */
+function earlierInThread(refId: unknown, { threadTs, at }: RouterThreadLookup): boolean {
   if (typeof refId !== 'string') {
     return false
   }
@@ -37,15 +39,17 @@ function inThread(refId: unknown, threadTs: string): boolean {
   return (
     typeof card === 'object' &&
     card !== null &&
-    (Reflect.get(card, 'threadTs') === threadTs || Reflect.get(card, 'ts') === threadTs)
+    (Reflect.get(card, 'threadTs') === threadTs || Reflect.get(card, 'ts') === threadTs) &&
+    !(Number(Reflect.get(card, 'at')) > at)
   )
 }
 
 /** Null when the records could not be read: the message then goes on as if there were no rule. */
 export function routerThreadState(
   core: PulseCore,
-  { channel, threadTs, ts, at }: RouterThreadLookup
+  lookup: RouterThreadLookup
 ): RouterThreadState | null {
+  const { channel, threadTs, ts, at } = lookup
   try {
     let settledAt = 0
     let goneAt = 0
@@ -55,11 +59,11 @@ export function routerThreadState(
       const rows = core.db
         .prepare(
           'SELECT dedupe_key, ref_id, done_at, done_action FROM inbox ' +
-            'WHERE dedupe_key >= ? AND dedupe_key < ? AND created_at <= ?'
+            'WHERE dedupe_key >= ? AND dedupe_key < ?'
         )
-        .all(prefix, `${prefix.slice(0, -1)};`, at)
+        .all(prefix, `${prefix.slice(0, -1)};`)
       for (const row of rows) {
-        if (own.has(String(row.dedupe_key)) || !inThread(row.ref_id, threadTs)) {
+        if (own.has(String(row.dedupe_key)) || !earlierInThread(row.ref_id, lookup)) {
           continue
         }
         const doneAt = Number(row.done_at ?? 0)
@@ -74,11 +78,13 @@ export function routerThreadState(
     }
     const sent = core.db
       .prepare(
-        "SELECT MAX(at) AS at FROM chat_events WHERE kind = 'send' AND channel = ? AND at <= ? " +
-          'AND (thread_ts = ? OR ts = ?)'
+        // Why two reads and «+kind»: else SQLite walks every send by its kind index.
+        "SELECT MAX(at) AS at FROM (SELECT at FROM chat_events WHERE +kind = 'send' AND channel = ?1 " +
+          "AND thread_ts = ?2 AND at <= ?3 UNION ALL SELECT at FROM chat_events WHERE +kind = 'send' " +
+          'AND channel = ?1 AND ts = ?2 AND at <= ?3)'
       )
-      .get(channel, at, threadTs, threadTs)
-    settledAt = Math.max(settledAt, Number(sent?.at ?? 0))
+      .get(channel, threadTs, at)
+    const sentAt = Number(sent?.at ?? 0)
     const ours = core.db
       .prepare(
         'SELECT m.text FROM conversation_messages m JOIN conversations c ON c.id = m.conversation_id ' +
@@ -96,7 +102,8 @@ export function routerThreadState(
         return ref?.channel === channel && ref.threadTs === threadTs
       })
     return {
-      handled: !open && settledAt > goneAt,
+      // Only our own answer settles a request that is gone; closing another card says nothing of it.
+      handled: !open && (goneAt ? sentAt > goneAt : Math.max(settledAt, sentAt) > 0),
       waiting,
       ours: typeof ours?.text === 'string' ? ours.text : null
     }
