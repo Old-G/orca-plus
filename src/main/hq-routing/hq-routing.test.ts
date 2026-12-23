@@ -64,6 +64,8 @@ let workspaceGone: boolean
 let files: Record<string, string>
 let starts: Record<string, { state: 'started' | 'failed' | 'pending'; prompt: string | null }>
 let onOpenMr: boolean | null
+let refused: string[]
+let inMr: string[]
 
 beforeEach(() => {
   db = new PulseDb(':memory:')
@@ -76,6 +78,8 @@ beforeEach(() => {
   workspaceGone = false
   starts = {}
   onOpenMr = null
+  refused = []
+  inMr = []
   const rooms: Record<string, string> = { 'Acme API': 'acme-api', Kite: 'kite' }
   db.recordJournal(
     codexReviewJournal(REPORT_NAME, REPORT, ({ project }) => ({
@@ -97,6 +101,7 @@ beforeEach(() => {
     pulse: {
       list: (query) => db.listJournal(query),
       record: (inputs) => db.recordJournal(inputs),
+      releaseFindings: (ids, address) => db.releaseJournalAddress(ids, address),
       noteSessions: (inputs) => db.noteSessions(inputs),
       releaseAddress: (sessionId, address, at) => db.releaseSessionAddress(sessionId, address, at)
     },
@@ -120,12 +125,24 @@ beforeEach(() => {
     limit: async () => !limitFails,
     nameChat: async () => {},
     deliver: async (sessionId, prompt) => {
+      if (refused.includes(sessionId)) {
+        return false
+      }
       delivered.push({ sessionId, prompt })
       return true
     },
     freePercent: () => free,
     fixerStart: async (sessionId) => starts[sessionId] ?? null,
-    commitsOnOpenMr: async () => onOpenMr,
+    findingOpenMrCheck: () => async (_repo, finding) => {
+      const onMr = inMr.some((title) => finding.body?.includes(title)) ? true : onOpenMr
+      return {
+        onMr,
+        why: onMr === null ? 'git fetch failed' : null,
+        commits: ['1111111aaa'],
+        unlanded: [],
+        main: 'origin/main'
+      }
+    },
     now: () => clock,
     log: () => {}
   })
@@ -251,15 +268,68 @@ describe('HQ+ routing: Codex findings to a fixing chat', () => {
       expect.objectContaining({ project: 'kite' })
     ])
     onOpenMr = null
-    expect((await routing.run()).actions.map((action) => action.project)).toEqual(['kite'])
+    const unclear = (await routing.run()).actions.find((action) => action.project === 'acme-api')
+    expect(unclear).toMatchObject({ kind: 'wait', unclearMr: true })
+    const card = () =>
+      db.listJournal({ needs: 'owner:decide' }).filter((row) => row.project === 'acme-api')
+    expect(card()).toHaveLength(1)
+    expect(card()[0]).toMatchObject({ status: 'open', body: findings()[0].id })
+    await routing.run()
+    expect(card()).toHaveLength(1)
     expect(launched).toEqual([])
     onOpenMr = false
     expect((await routing.run()).actions.map((action) => [action.project, action.kind])).toEqual([
       ['acme-api', 'open'],
       ['kite', 'suggest']
     ])
-    expect(launched).toHaveLength(1)
+    expect(launched).toEqual([
+      { repoId: 'r-api', name: 'codex-fix-2026-10-24-2140', baseBranch: 'origin/main' }
+    ])
+    expect(delivered[0].prompt).toContain('Проверенные коммиты: 1111111aaa\n')
     expect(findings()[0]).toMatchObject({ address: 'acme-api/codex-fix-2026-10-24' })
+    expect(card()[0]).toMatchObject({ status: 'done' })
+  })
+
+  it('a finding a start retry cannot place goes back to routing, not lost on the dead chat', async () => {
+    files['/hq/autonomy.yaml'] = `${AUTONOMY}codex_fix_skip:\n  - acme-api\n`
+    clock = at(21, 40)
+    onOpenMr = false
+    await routing.run()
+    starts.claude_fix1 = { state: 'failed', prompt: 'the original task' }
+    onOpenMr = null
+    clock = at(21, 46)
+    expect((await routing.run()).startFailed).toMatchObject([{ attempts: 0, state: 'waiting' }])
+    expect(delivered).toHaveLength(1)
+    expect(findings()[0]).toMatchObject({ address: null, status: 'open' })
+    expect(db.listJournal({ needs: 'owner:decide' }).map((row) => row.body)).toContain(
+      findings()[0].id
+    )
+    onOpenMr = false
+    refused = ['claude_fix1']
+    clock = at(21, 52)
+    await routing.run()
+    expect(launched).toHaveLength(2)
+    expect(delivered.at(-1)).toMatchObject({ sessionId: 'claude_fix2' })
+    // The replacement sits on the same address; the dead chat must not take its finding again.
+    refused = []
+    clock = at(21, 58)
+    expect((await routing.run()).startFailed).toEqual([])
+    expect(delivered).toHaveLength(2)
+  })
+
+  it('«Fix now» keeps a report open when the retry gives its finding back', async () => {
+    files['/hq/autonomy.yaml'] = `${AUTONOMY}codex_fix_skip:\n  - acme-api\n`
+    clock = at(21, 40)
+    onOpenMr = false
+    await routing.run()
+    starts.claude_fix1 = { state: 'failed', prompt: 'the original task' }
+    onOpenMr = null
+    clock = at(21, 46)
+    const result = await routing.run({ manual: true, report: `updates/${REPORT_NAME}` })
+    expect(result.handled).toEqual([])
+    expect(result.actions).toContainEqual(
+      expect.objectContaining({ kind: 'wait', unclearMr: true, findings: [findings()[0].id] })
+    )
   })
 
   it('a failed launch tells the owner once and tries again within the hour', async () => {

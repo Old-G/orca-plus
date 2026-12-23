@@ -1,8 +1,9 @@
 // Custom build (owner 10.12, «чтобы в роутере создавалась карточка, где видно, в какой чат отправлено»): a
-// Slack message a chat took by itself — a person's answer passed to the chat that waits, or the chat's own
-// reply in the message's thread — gets the 🤖 and, now, a Router card: «✓ went to <chat>», Open chat,
+// Slack message a chat took by itself — a person's answer passed to the chat that waits, or one an agent
+// passed on with --source — gets a Router card: «✓ went to <chat>», Open chat,
 // Close, «Not right?», like a card the router sent by itself. A card already up for the message (the
-// owner's 👾, a series) learns the chat instead of a second card. Nothing is sent to people or chats.
+// owner's 👾, a series) learns the chat instead of a second card. Nothing is sent to people or chats. Router T1b (owner 23.12): the chat's own reply in a
+// thread raises no card, it only closes the one already up; nor does a message we wrote ourselves.
 import type { PulseBellInput } from '../../shared/pulse-bell'
 import type { PulseWaiting } from '../../shared/pulse-types'
 import {
@@ -12,6 +13,7 @@ import {
   type HqIntake
 } from '../../shared/hq-slack-intake'
 import type { HqAiMarkVia, HqSlackMessage } from './hq-ai-marks'
+import type { HqOwnMessage } from './hq-own-message'
 import { hqAnswerThreadOf } from './hq-intake-answers'
 import { hqIntakeFallbackSummary, type HqIntakeDraft } from './hq-slack-intake-suggest'
 
@@ -27,6 +29,8 @@ export type HqAiCardDeps = {
   chatTitle: (chat: string) => string | null
   /** The Slack message itself (text, author, link) when the caller has no words for it; null unread. */
   readDraft: (message: HqSlackMessage, threadTs: string | null) => Promise<HqIntakeDraft | null>
+  /** Router T1b: the owner, our agents or our accounts wrote it — no card. */
+  own?: HqOwnMessage
   now: () => number
   warn?: (message: string) => void
 }
@@ -44,7 +48,7 @@ export type HqAiCardInput = {
   from?: string | null
 }
 
-export type HqAiCardOutcome = 'added' | 'updated' | 'kept' | 'unread'
+export type HqAiCardOutcome = 'added' | 'updated' | 'kept' | 'unread' | 'own'
 
 function covers(card: HqIntake, message: HqSlackMessage): boolean {
   return (
@@ -104,11 +108,18 @@ export async function hqAiTakenCard(
     deps.rewrite(item.id, hqIntakeBellItem({ ...card, sent, aiVia: input.via, ...fromOf(input) }))
     return 'updated'
   }
+  if (input.via === 'reply') {
+    return 'kept'
+  }
   const draft =
     input.draft ?? (await deps.readDraft(first, input.threadTs ?? null).catch(() => null))
   if (!draft) {
     deps.warn?.(`[hq-ai-marks] card not raised: ${first.channel}:${first.ts} could not be read`)
     return 'unread'
+  }
+  const ts = input.messages.map((message) => message.ts)
+  if (await deps.own?.({ channel: first.channel, ts, authorId: draft.authorSlackId })) {
+    return 'own'
   }
   const more = rest.map((message) => message.ts).filter((ts) => ts !== draft.ts)
   const card: HqIntake = {
@@ -123,6 +134,41 @@ export async function hqAiTakenCard(
   }
   deps.add(hqIntakeBellItem(card))
   return 'added'
+}
+
+export type HqDoneCardDeps = Pick<HqAiCardDeps, 'openCards'> & {
+  close: (id: string) => void
+  /** The newest chat that took the message finished it and its ✅ stands. */
+  done: (channel: string, ts: string) => boolean
+  /** The owner put his 👾 / 🆕 on it. */
+  marked: (channel: string, ts: string) => boolean
+}
+
+/** Router T1b (owner 23.12): the chat finished and its ✅ is on the message — the card still up for it
+ *  closes. A card with a message nobody finished, one another chat has, or the owner's own 👾 stays. */
+export function hqCloseFinishedCards(
+  deps: HqDoneCardDeps,
+  mark: HqSlackMessage & { chat: string; liveChat: string }
+): void {
+  for (const item of deps.openCards()) {
+    const card = readHqIntake(item.refId)
+    if (!card || !covers(card, mark) || card.taken || card.pasted || card.waitingReview) {
+      continue
+    }
+    const messages = cardMessages(card)
+    // Why: a conversation's card names only its first and last message, not what was said between.
+    if (card.conversationId && card.lastTs && card.lastTs !== card.ts) {
+      continue
+    }
+    // Why aiVia: a card the router itself sent settles on its own rules (hqRouterCloseDone).
+    const stays = card.sent
+      ? !card.aiVia || ![mark.chat, mark.liveChat].includes(card.sent.chat)
+      : !!card.deliveryPending
+    const marked = messages.some((ts) => deps.marked(card.channel, ts))
+    if (!stays && !marked && messages.every((ts) => deps.done(card.channel, ts))) {
+      deps.close(item.id)
+    }
+  }
 }
 
 function fromOf(input: HqAiCardInput): Pick<HqIntake, 'forwardedBy'> {

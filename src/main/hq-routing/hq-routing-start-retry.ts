@@ -20,7 +20,11 @@ const RETRY_KEY = 'routing:codex-fix-retry:'
 export const HQ_FIX_MORE_KEY = 'routing:codex-fix-more:'
 const MORE_KEY = HQ_FIX_MORE_KEY
 const SKIP_KEY = 'routing:codex-fix-retry-skipped:'
+const RELEASED_KEY = 'routing:codex-fix-released:'
 const GAVE_UP_KEY = 'routing:codex-fix-start-failed:'
+
+/** `release`: findings this chat must not take any more (in an open MR, or not known). */
+export type HqFixRetryTask = ({ prompt: string } | { skip: string }) & { release?: string[] }
 
 export type HqFixStartRetryDeps = {
   list: (query: { kind: string; source: string; since: number; limit: number }) => HqJournalEntry[]
@@ -29,10 +33,9 @@ export type HqFixStartRetryDeps = {
   fixerStart: (sessionId: string) => Promise<HqFixerStart | null>
   redeliver: (sessionId: string, prompt: string) => Promise<boolean>
   /** The task for the chat now: today's level, the open findings. Null (with why) when it cannot be built. */
-  buildPrompt?: (
-    launch: HqJournalEntry,
-    findings: HqJournalEntry[]
-  ) => Promise<{ prompt: string } | { skip: string }>
+  buildPrompt?: (launch: HqJournalEntry, findings: HqJournalEntry[]) => Promise<HqFixRetryTask>
+  /** Takes findings back from a chat that never started: routing decides about them again. */
+  release?: (findingIds: readonly string[], address: string) => void
   log: (message: string) => void
   /** Project autonomy now: a project whose fixing level fell to 0 is not handed the task again. */
   allowed?: (project: string) => boolean
@@ -45,7 +48,8 @@ function row(
   title: string,
   needs: string,
   dedupeKey: string,
-  at: number
+  at: number,
+  body = launch.body
 ): HqJournalInput {
   return {
     at,
@@ -56,7 +60,7 @@ function row(
     sessionId: launch.sessionId,
     personId: null,
     title,
-    body: launch.body,
+    body,
     needs,
     status: needs === 'nobody' ? 'done' : 'open',
     replyTo: null,
@@ -86,6 +90,8 @@ export async function hqRetryStartFailed(
   const gaveUp = new Set<string>()
   // Why (Codex 12.12): findings handed to a chat later ride on it too — its start decides theirs.
   const more = new Map<string, { ids: string[]; at: number }[]>()
+  // Why by session (Codex 23.12): a replacement chat may sit on the same address; what this one gave back is not its again.
+  const released = new Map<string, number>()
   for (const entry of rows) {
     const key = entry.dedupeKey ?? ''
     if (entry.sessionId && key.startsWith(MORE_KEY)) {
@@ -93,6 +99,12 @@ export async function hqRetryStartFailed(
         ...(more.get(entry.sessionId) ?? []),
         { ids: (entry.body ?? '').split('\n').filter(Boolean), at: entry.at }
       ])
+    }
+    if (entry.sessionId && key.startsWith(RELEASED_KEY)) {
+      for (const id of (entry.body ?? '').split('\n').filter(Boolean)) {
+        const item = `${entry.sessionId} ${id}`
+        released.set(item, Math.max(entry.at, released.get(item) ?? 0))
+      }
     }
     if (entry.sessionId && key.startsWith(RETRY_KEY)) {
       retries.set(entry.sessionId, [...(retries.get(entry.sessionId) ?? []), entry.at])
@@ -107,16 +119,23 @@ export async function hqRetryStartFailed(
   for (const launch of launches) {
     const sessionId = launch.sessionId ?? ''
     const ids = [
-      ...new Set([
-        ...(launch.body ?? '').split('\n').filter(Boolean),
-        ...(more.get(sessionId) ?? []).flatMap((group) => group.ids)
-      ])
+      ...new Set(
+        [
+          { ids: (launch.body ?? '').split('\n').filter(Boolean), at: launch.at },
+          ...(more.get(sessionId) ?? [])
+        ].flatMap((group) =>
+          group.ids.filter((id) => group.at >= (released.get(`${sessionId} ${id}`) ?? 0))
+        )
+      )
     ]
     if (deps.scope && !ids.some((id) => deps.scope?.has(id))) {
       continue
     }
     // Why: findings the chat (or the owner) already closed need no second start.
-    const openFindings = deps.findingsById(ids).filter((finding) => finding.status === 'open')
+    const openFindings = deps
+      .findingsById(ids)
+      // Why (codex-fix-skip): a finding taken back from this chat is not its to retry.
+      .filter((finding) => finding.status === 'open' && finding.address === launch.address)
     if (openFindings.length === 0) {
       continue
     }
@@ -173,6 +192,20 @@ export async function hqRetryStartFailed(
       findings: ids,
       attempts: tried.length
     }
+    const giveBack = (findingIds: readonly string[]): void => {
+      base.findings = ids.filter((id) => !findingIds.includes(id))
+      deps.release?.(findingIds, launch.address ?? '')
+      deps.record([
+        row(
+          launch,
+          `Codex: ${findingIds.length} ${findingIds.length === 1 ? 'finding' : 'findings'} of ${launch.address} back to routing — the chat never started`,
+          'nobody',
+          `${RELEASED_KEY}${sessionId}:${now}`,
+          now,
+          findingIds.join('\n')
+        )
+      ])
+    }
     if (tried.length >= HQ_FIX_START_RETRIES) {
       if (!dryRun && !gaveUp.has(sessionId)) {
         deps.record([
@@ -200,13 +233,21 @@ export async function hqRetryStartFailed(
     }
     // Why (Codex 12.12): the old prompt carries the old level; the task is built again for today's one.
     const built = deps.buildPrompt
-      ? await deps.buildPrompt(launch, openFindings).catch((): { skip: string } => ({
+      ? await deps.buildPrompt(launch, openFindings).catch((): HqFixRetryTask => ({
           skip: 'the prompt could not be built'
         }))
       : start.prompt
         ? { prompt: start.prompt }
         : { skip: 'the chat has no first prompt' }
+    const release = built.release ?? []
     if ('skip' in built) {
+      // Why: a chat that began meanwhile works from its first task and keeps its findings.
+      if (
+        release.length > 0 &&
+        (await deps.fixerStart(sessionId).catch(() => null))?.state === 'failed'
+      ) {
+        giveBack(release)
+      }
       if (!dryRun) {
         deps.record([
           row(
@@ -241,6 +282,10 @@ export async function hqRetryStartFailed(
         now
       )
     ])
+    // Why: before the send — a finding left out of the task and still on the chat would look taken for good.
+    if (release.length > 0) {
+      giveBack(release)
+    }
     const sent = await deps.redeliver(sessionId, built.prompt).catch(() => false)
     deps.log(
       `routing: ${launch.address} did not start; retry ${attempt} ${sent ? 'sent' : 'refused'}`

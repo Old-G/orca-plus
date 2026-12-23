@@ -13,7 +13,8 @@ export function chatAnswers(
   name: string | null,
   { direct, question, messages }: ClickUpChatRead,
   baseline: number,
-  mechanical: boolean
+  mechanical: boolean,
+  ownAccounts?: ReadonlySet<string>
 ): AnswerRead {
   if (question?.author?.id !== viewer.id && ref.messageId) {
     throw new Error('Unverified ClickUp Chat question')
@@ -51,6 +52,7 @@ export function chatAnswers(
         (item.author.id !== recipient && (!mechanical || !item.parentId)) ||
         !clickUpCommentForOwner(item.body, viewer.username) ||
         item.author.id === viewer.id ||
+        ownAccounts?.has(item.author.id) ||
         !item.body.trim() ||
         (previous &&
           'messageId' in previous &&
