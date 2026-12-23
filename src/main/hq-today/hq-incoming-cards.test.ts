@@ -83,6 +83,7 @@ it('a card held while the mode was unreadable stays by hand when its text is edi
         link: 'https://app.clickup.com/t/task?comment=42',
         at: now,
         author: 'Peer',
+        authorId: '42',
         text,
         fromOwner: false,
         forOwner: true,
