@@ -12,7 +12,7 @@ import {
   hqCoordinators,
   hqHandedToLive,
   hqLastWordsHold,
-  hqLeadsAPlan,
+  hqLeadHoldWhy,
   hqSaidItCanClose,
   hqSaysCanClose,
   notClosableWhy,
@@ -45,7 +45,7 @@ function inUseWhy(
   if (now.worktreeId !== action.worktreeId) {
     return 'it moved to another worktree'
   }
-  if (action.reason === 'owner' && !action.reported && now.role !== null) {
+  if (action.reason === 'owner' && !action.reported && now.role !== null && now.role !== 'lead') {
     return `role ${now.role} with no plan row or launch`
   }
   return notClosableWhy(now, at, saidSo)
@@ -114,14 +114,17 @@ export async function carryOutHqCleanup(
   // Why: the sweep's snapshot may be minutes old by now; a chat the owner opened or that started a turn stays.
   const fresh = await deps.live()
   const now = fresh.find((chat) => chat.sessionId === action.sessionId)
-  if (now && !hqHandedToLive(now, fresh)) {
-    // Why (owner 19.12): a finished plan keeps its Lead line for good; a stale Lead closes, --revive returns it.
+  if (now && (now.role === 'lead' || !hqHandedToLive(now, fresh))) {
     if (!plans) {
       stay('the plans could not be read')
       return
     }
-    if (!stale && hqLeadsAPlan(plans, now, deps.liveSessionOf)) {
-      stay('leadsPlan: a plan names it as its Lead')
+    const lead = hqLeadHoldWhy(now, stale || hqSaidItCanClose(now, words), {
+      ...deps,
+      planLeads: plans
+    })
+    if (lead) {
+      stay(lead)
       return
     }
     // Why (Codex 07.12, r2): a chat it launched may have opened since the sweep's snapshot.

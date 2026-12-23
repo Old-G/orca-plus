@@ -5,6 +5,7 @@
 import { readdirSync, statSync } from 'node:fs'
 import { readdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { hqPlanHasOpenRow } from '../../shared/hq-plan-rows'
 
 const LEAD_LINE = /^([\s*_>#-]*(?:sub-?lead|lead) chat:\s*)(.*)$/i
 // Why: «(was: <old lead>)» (or its Russian word) names a Lead the plan had before; the hook skips it too.
@@ -39,6 +40,8 @@ export type HqPlanLeadRef = {
   was: readonly string[]
   /** The plan's first lines: a launched successor's plan tells who the old Lead was. */
   text: string
+  /** Custom build (T15): the whole plan has a row not DONE / CANCELLED; undefined: not looked at. */
+  openRows?: boolean
 }
 
 function wordsOf(text: string): string[] {
@@ -136,7 +139,11 @@ export function hqPlanHeadLeadRefs(name: string, text: string): HqPlanLeadRef[] 
 
 /** The Lead lines of plan texts read by hqReadPlanTexts. */
 export function hqPlanLeadRefsOf(texts: ReadonlyMap<string, string>): HqPlanLeadRef[] {
-  return [...texts].flatMap(([name, text]) => hqPlanHeadLeadRefs(name, text))
+  return [...texts].flatMap(([name, text]) => {
+    const refs = hqPlanHeadLeadRefs(name, text)
+    const openRows = refs.length > 0 && hqPlanHasOpenRow(text)
+    return refs.map((ref) => ({ ...ref, openRows }))
+  })
 }
 
 /** The Lead lines of every plan in `<hq>/runs`. */

@@ -64,13 +64,44 @@ function currentLeadWords(ref: HqPlanLeadRef, liveOf: HqLiveSessionOf | undefine
 
 /** Custom build (hq-smart-close, 07.12): the plan's `Lead chat:` line names the chat as its Lead now.
  *  Why `liveOf` (Codex 07.12, r2): a line that names only the Lead's earlier session names its successor too. */
-export function hqLeadsAPlan(
+function plansLedBy(
   refs: readonly HqPlanLeadRef[],
   session: HqLiveSession,
   liveOf?: HqLiveSessionOf
-): boolean {
+): HqPlanLeadRef[] {
   const tokens = tokensOf(session)
-  return refs.some((ref) => currentLeadWords(ref, liveOf).some((word) => tokens.has(word)))
+  return refs.filter((ref) => currentLeadWords(ref, liveOf).some((word) => tokens.has(word)))
+}
+
+/** Custom build (T15 23.12): what keeps a Lead — by role or by a plan's `Lead chat:` line — open; null: nothing,
+ *  or it is no Lead. It closes once none of its plans has an open row and no report waits for it.
+ *  `mayClose`: it said it can close, or (owner 19.12) it has been quiet two days; nothing else closes a Lead.
+ *  The decision and the check right before the close both ask it. */
+export function hqLeadHoldWhy(
+  session: HqLiveSession,
+  mayClose: boolean,
+  known: {
+    planLeads: readonly HqPlanLeadRef[]
+    liveSessionOf?: HqLiveSessionOf
+    reportsHeld?: (session: HqLiveSession) => boolean | null
+  }
+): string | null {
+  const plans = plansLedBy(known.planLeads, session, known.liveSessionOf)
+  if (session.role !== 'lead' && plans.length === 0) {
+    return null
+  }
+  const open = plans.find((plan) => plan.openRows !== false)
+  if (open) {
+    return `plan has open rows: ${open.file}`
+  }
+  if (!mayClose) {
+    return 'leadsPlan: a Lead closes only on its own «Чат можно закрывать»'
+  }
+  const held = known.reportsHeld?.(session) ?? null
+  if (held === null) {
+    return 'batch: the reports held for it were not read'
+  }
+  return held ? 'batch: reports are held for it' : null
 }
 
 /** One plan's Lead line names `lead` now and `from` as «(was: …)»: `from` handed that plan to `lead`. */
@@ -167,6 +198,8 @@ export type HqCleanupInput = {
   lastSaid?: (sessionId: string) => { text: string; at: number } | null | undefined
   /** Custom build (hq-smart-close, 07.12): the plans' `Lead chat:` lines; a chat named there is no one's to close. */
   planLeads?: readonly HqPlanLeadRef[] | null
+  /** Custom build (T15): reports held for this Lead; null, or absent, when not read. */
+  reportsHeld?: (session: HqLiveSession) => boolean | null
   /** The chat a session's handoffs led to; a Lead line naming an earlier session names it. */
   liveSessionOf?: HqLiveSessionOf
   /** A chat was ever on this thread; without it only the threads of `sessions` count. */
@@ -197,7 +230,7 @@ export function hqSaidItCanClose(
   )
 }
 
-/** Finished, closable at all: open, its turn over, not the owner's to read now, no Lead. */
+/** Finished, closable at all: open, its turn over, not the owner's to read now. */
 function closable(session: HqLiveSession, now: number, saidSo: boolean): boolean {
   return (
     session.tabOpen &&
@@ -206,7 +239,6 @@ function closable(session: HqLiveSession, now: number, saidSo: boolean): boolean
     !session.pinned &&
     !hqChatInSight(session) &&
     (saidSo || !hqOwnerIn(session, now)) &&
-    session.role !== 'lead' &&
     session.worktreeId !== null
   )
 }
@@ -226,9 +258,6 @@ export function notClosableWhy(
   if (!saidSo && hqOwnerIn(session, now)) {
     return 'ownerIn: the owner was in it within 30 min'
   }
-  if (session.role === 'lead') {
-    return 'lead'
-  }
   return session.worktreeId === null ? 'no worktree' : null
 }
 
@@ -243,7 +272,7 @@ export function hqHoldPasses(why: string): boolean {
 /** Custom build (T17a): why a chat whose last turn says it can close got no owner close. */
 function ownerCloseHeldWhy(session: HqLiveSession, input: HqCleanupInput): string {
   const assigned = input.onRow?.has(session.sessionId) || !!input.launch(session.sessionId)
-  if (!assigned && session.role !== null) {
+  if (!assigned && session.role !== null && session.role !== 'lead') {
     return `role ${session.role} with no plan row or launch`
   }
   if (input.now - session.lastActivityAt < HQ_OWNER_CLOSE_AFTER_MS) {
@@ -263,6 +292,10 @@ function reasonOf(
   input: HqCleanupInput,
   handedRowTo: ReadonlyMap<string, string>
 ): { reason: HqCleanupReason; why: string; noReport?: true; reported?: true } | null {
+  // Custom build (T15): neither a handoff, a DONE row nor quiet closes a Lead, only its own word.
+  if (session.role === 'lead') {
+    return explicitClose(session, input)
+  }
   if (session.handedOffTo) {
     return { reason: 'parked', why: `handed off to ${session.handedOffTo}` }
   }
@@ -335,8 +368,7 @@ function explicitClose(
 ): { reason: 'owner'; why: string; noReport?: true; reported?: true } | null {
   const assigned = input.onRow?.has(session.sessionId) || !!input.launch(session.sessionId)
   if (
-    (!assigned && session.role !== null) ||
-    session.role === 'lead' ||
+    (!assigned && session.role !== null && session.role !== 'lead') ||
     session.lastActivityAt <= 0 ||
     input.now - session.lastActivityAt < HQ_OWNER_CLOSE_AFTER_MS
   ) {
@@ -367,15 +399,17 @@ function heldBackWhy(
   input: HqCleanupInput,
   coordinators: ReadonlyMap<string, string>
 ): string | null {
-  if (hqHandedToLive(session, input.sessions)) {
+  if (session.role !== 'lead' && hqHandedToLive(session, input.sessions)) {
     return null
   }
   const runs = coordinators.get(session.sessionId)
   if (runs) {
     return `coordinates: it launched ${runs}, still open`
   }
-  if (input.planLeads && hqLeadsAPlan(input.planLeads, session, input.liveSessionOf)) {
-    return 'leadsPlan: a plan names it as its Lead'
+  const saidSo = hqSaidItCanClose(session, input.lastSaid?.(session.sessionId))
+  const lead = hqLeadHoldWhy(session, saidSo, { ...input, planLeads: input.planLeads ?? [] })
+  if (lead) {
+    return lead
   }
   if (!input.lastSaid) {
     return null
@@ -424,7 +458,11 @@ function staleOf(
     return null
   }
   const said = input.lastSaid(session.sessionId)
-  if (said === undefined || hqLastWordsHold(said?.text)) {
+  if (
+    said === undefined ||
+    hqLastWordsHold(said?.text) ||
+    hqLeadHoldWhy(session, true, { ...input, planLeads: input.planLeads ?? [] })
+  ) {
     return null
   }
   return { reason: 'stale', why: `finished, quiet ${minutes(quiet)}, nothing waits on it` }

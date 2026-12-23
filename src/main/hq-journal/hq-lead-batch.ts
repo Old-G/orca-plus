@@ -95,6 +95,8 @@ export type HqLeadBatch = {
   take: (address: string) => HqLeadHeld | null
   /** The taken messages reached the Lead: they leave the saved file. */
   delivered: (held: HqLeadHeld) => void
+  /** Custom build (T15): every batch not delivered yet; null when the saved ones were not read. */
+  undelivered: () => HqLeadHeld[] | null
   /** Puts taken messages back in front of newer ones when their delivery failed. */
   restore: (held: HqLeadHeld) => void
   /** Picks up the batches saved before a restart; call once, right after creating — `ready` waits for it. */
@@ -136,6 +138,7 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
   // Restored batches whose receipt could not be read yet: kept apart and on disk, never merged.
   let unverified: HqLeadHeld[] = []
   let checks = 0
+  let read = false
   const timers = new Map<string, () => void>()
   let started: (() => void) | null = null
   const ready = new Promise<void>((resolve) => {
@@ -318,14 +321,16 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
         save()
       }
     },
+    undelivered: () => (read ? [...held.values(), ...inFlight, ...unverified] : null),
     restore,
     async start() {
       try {
         const saved = await deps.load().catch((error: unknown) => {
           deps.log(`could not read held messages: ${String(error)}`)
-          return []
+          return null
         })
-        unverified = saved
+        unverified = saved ?? []
+        read = saved !== null
         await recover()
       } finally {
         started?.()
