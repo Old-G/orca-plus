@@ -23,6 +23,6 @@ jobs:
       - name: Types
         run: node_modules/.bin/tsc -p src/oge/tsconfig.json
       - name: Lint
-        run: node_modules/.bin/oxlint src/oge && node_modules/.bin/oxfmt --check src/oge
+        run: node_modules/.bin/oxlint src/oge scripts/oge && node_modules/.bin/oxfmt --check src/oge scripts/oge
       - name: Tests
         run: node node_modules/vitest/vitest.mjs run --config config/vitest.config.ts src/oge
