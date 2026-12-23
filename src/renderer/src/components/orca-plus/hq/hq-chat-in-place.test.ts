@@ -54,7 +54,6 @@ function pane(overrides: Record<string, unknown> = {}): void {
     groupsByWorktree: { [WT]: [{ id: 'g1', activeTabId: OLD }] },
     activeGroupIdByWorktree: { [WT]: 'g1' },
     activateTab: note('activate'),
-    moveUnifiedTabToGroup: note('move'),
     focusGroup: note('group'),
     setActiveTabType: note('type'),
     ...overrides
@@ -62,6 +61,7 @@ function pane(overrides: Record<string, unknown> = {}): void {
 }
 
 beforeEach(() => {
+  vi.stubGlobal('document', { activeElement: null })
   calls.length = 0
   mocks.focus.mockClear()
   mocks.bringBack.mockReset().mockResolvedValue(null)
@@ -74,7 +74,7 @@ describe('a handoff and the screen', () => {
   it('a handoff of the chat on screen shows its successor in its place', async () => {
     pane()
     expect(await showChatInPlaceOf(target, 'old')).toMatchObject({ ok: true, tabId: NEW })
-    expect(calls).toEqual([`activate ${NEW}`, `type agent-session ${WT}`])
+    expect(calls).toEqual([`group ${WT} g1`, `activate ${NEW}`, `type agent-session ${WT}`])
 
     pane({ activeView: 'hq' })
     const release = markHqChatInView(OLD)
@@ -91,19 +91,28 @@ describe('a handoff and the screen', () => {
     expect(chosenCodeChat(WT)).toBe(hqChatKey(WT, NEW))
   })
 
-  it('keeps the keyboard in the pane the owner works in when the old chat is beside it', async () => {
-    pane({
+  it('leaves the keyboard where the owner works beside the old chat', async () => {
+    const split = {
       groupsByWorktree: {
         [WT]: [
           { id: 'g1', activeTabId: OLD },
           { id: 'g2', activeTabId: 'terminal' }
         ]
       },
-      unifiedTabsByWorktree: { [WT]: [chatTab('old'), chatTab('new', 'g2')] },
       activeGroupIdByWorktree: { [WT]: 'g2' }
+    }
+    pane(split)
+    expect(await showChatInPlaceOf(target, 'old')).toMatchObject({ ok: false })
+    expect(await showChatInPlaceOf({ ...target, worktreeId: 'wt-other' }, 'old')).toMatchObject({
+      ok: false
     })
-    await showChatInPlaceOf(target, 'old')
-    expect(calls).toEqual([`move ${NEW} g1`, `activate ${NEW}`, `group ${WT} g2`])
+
+    pane({ rightSidebarOpen: true, groupsByWorktree: { [WT]: [{ id: 'g1', activeTabId: 'term' }] } })
+    setRenderedCodeChatTab(OLD)
+    vi.stubGlobal('document', { activeElement: { closest: (css: string) => css === '.xterm' } })
+    expect(await showChatInPlaceOf(target, 'old')).toMatchObject({ ok: false })
+    expect(calls).toEqual([])
+    expect(mocks.focus).not.toHaveBeenCalled()
   })
 
   it('a handoff of a chat nobody looks at starts behind', async () => {
