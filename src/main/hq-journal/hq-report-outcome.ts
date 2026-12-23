@@ -49,34 +49,28 @@ export function createHqReportOutcome(deps: Pick<RelayDeps, 'pulse' | 'now'>) {
 
   const rowOf = (dedupeKey: string) => pulse.list({ dedupeKey, limit: 1 })[0]
 
-  /** `open`: still to deliver. A later report settles an earlier question only once it reached someone
-   *  or asks by itself; until that is known the question waits. */
-  function standing(report: HqJournalEntry): 'open' | 'waiting' | 'settled' {
+  /** Still to deliver. Only a later DONE or a later question settles a question; a plain report does not. */
+  function standing(report: HqJournalEntry): boolean {
     const now = pulse.getEntry(report.id)
     if (
       !now ||
       now.status === 'dropped' ||
       (report.needs.startsWith('owner:') && now.status !== 'open')
     ) {
-      return 'settled'
+      return false
     }
     const next = report.sessionId && currentReport(pulse, report.sessionId).latest
     if (!next || next.id === report.id) {
-      return next ? 'open' : 'settled'
+      return !!next
     }
-    if (!asks(report)) {
-      return 'settled'
+    if (!asks(report) || hqReportStatus(next.body) === 'done' || next.needs.startsWith('owner:')) {
+      return false
     }
+    // Why the row check: a summary of the same turn can ask too, yet have no delivery of its own.
     const delivery = rowOf(`${SOURCE}:${next.id}`)?.status
-    if (delivery === 'open') {
-      return asks(next) ? 'settled' : 'waiting'
-    }
-    return delivery === 'done' ||
-      next.needs.startsWith('owner:') ||
-      hqReportStatus(next.body) === 'done' ||
-      rowOf(`${SOURCE}:recovery:${next.id}`)
-      ? 'settled'
-      : 'open'
+    const carried =
+      delivery === 'open' || delivery === 'done' || !!rowOf(`${SOURCE}:recovery:${next.id}`)
+    return !asks(next) || !carried
   }
 
   function accepted(

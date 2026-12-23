@@ -8,7 +8,7 @@ import { hqSessionClosed } from '../../shared/hq-sessions'
 import { journalEntryAsInput } from './hq-journal-adapters'
 import type { HqThreadsDeps } from './hq-journal-threads'
 import { hqReportStatus } from '../hq-sessions/hq-report-status'
-import { DELIVERY_CARD_SOURCE, currentReport } from './hq-current-report'
+import { DELIVERY_CARD_SOURCE, previousReportAt } from './hq-current-report'
 import { coversReport, notification } from './hq-report-notice'
 import { PENDING, SOURCE, createHqReportOutcome, operationIdOf } from './hq-report-outcome'
 import { SUCCESSOR_GRACE, closedSince, reportRoute, sameHostPath } from './hq-report-route'
@@ -107,16 +107,12 @@ export function createHqParentReports(deps: RelayDeps) {
       accepted(job, report, prior, card)
       return
     }
-    const stands = standing(report)
-    if (stands !== 'open') {
-      if (stands === 'settled') {
-        const status = card ? 'done' : 'dropped'
-        pulse.record([journalEntryAsInput(card ?? job, { status })])
-      }
+    if (!standing(report)) {
+      const status = card ? 'done' : 'dropped'
+      pulse.record([journalEntryAsInput(card ?? job, { status })])
       return
     }
-    const { recent } = currentReport(pulse, child)
-    const since = recent[0]?.id === report.id ? (recent[1]?.at ?? 0) + 1 : report.at
+    const since = previousReportAt(pulse, report) + 1
     // A continued chat has no Lead of its own; its work's Lead is that of the chat that continues it.
     const author = continuationOf(child) ?? child
     if (author !== child && !asks(report) && hqReportStatus(report.body) !== 'done') {
@@ -214,7 +210,7 @@ export function createHqParentReports(deps: RelayDeps) {
         receiver.worktreeId === to.worktreeId &&
         worker.worktreeId === from.worktreeId &&
         (card ? pulse.getEntry(card.id)?.status === 'open' : deps.now() - job.at < DAY) &&
-        standing(report) === 'open' &&
+        standing(report) &&
         confirmed() &&
         !forwarded(parent) &&
         (original === parent || !forwarded(original)) &&
