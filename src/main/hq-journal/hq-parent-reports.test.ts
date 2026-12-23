@@ -689,7 +689,59 @@ describe('delivery cards', () => {
     expect(t.db.listJournal({ needs: 'owner', status: 'open' })).toEqual([])
   })
 
-  it('a card whose chat was continued without closing it closes after a restart', async () => {
+  it.each([
+    ['its card was open', true],
+    ['it had no card yet', false]
+  ])(
+    'a question nobody took reaches the lead its next chat gets, once: %s',
+    async (_when, card) => {
+      const t = setup()
+      await t.start()
+      await t.threads.report({ sessionId: 'child' }, { done: 'BLOCKED · T1' })
+      moveTo(t, 'none')
+      if (card) {
+        await t.relay.flush()
+      }
+      t.threads.handoff('child', 'child2')
+      await t.relay.flush()
+      expect(t.sent).toEqual([])
+      expect(t.db.listJournal({ needs: 'owner', status: 'open' })).toEqual([])
+      t.db.chats.moveLead({
+        chat: t.db.getSession('child2')!.address!,
+        sessionId: 'child2',
+        fromLead: 'none',
+        toLead: 'parent',
+        toSessionId: 'parent',
+        at: 30000
+      })
+      await createHqParentReports(t.deps).flush()
+      await createHqParentReports(t.deps).flush()
+      expect(t.sent.map((x) => x.to)).toEqual(['parent'])
+      expect(t.sent[0].prompt).toContain('BLOCKED · T1')
+      expect(createHqParentReports(t.deps).pending()).toBe(false)
+    }
+  )
+
+  it.each(['DONE · T1 merged', 'BLOCKED · T1, still no access', null])(
+    'a question carried past a handoff ends with the next chat (%s)',
+    async (done) => {
+      const t = setup()
+      await t.start()
+      await t.threads.report({ sessionId: 'child' }, { done: 'BLOCKED · T1' })
+      moveTo(t, 'none')
+      await t.relay.flush()
+      t.threads.handoff('child', 'child2')
+      if (done) {
+        await t.threads.report({ sessionId: 'child2' }, { done })
+      } else {
+        close(t, 'child2', 40000)
+      }
+      await t.relay.flush()
+      expect(t.relay.pending()).toBe(false)
+    }
+  )
+
+  it('a card whose chat was continued without closing it leaves the owner after a restart', async () => {
     const t = setup()
     await t.start()
     await t.threads.report({ sessionId: 'child' }, { done: 'BLOCKED · T1' })
@@ -700,7 +752,7 @@ describe('delivery cards', () => {
     const restarted = createHqParentReports(t.deps)
     expect(restarted.pending()).toBe(true)
     await restarted.flush()
-    expect(restarted.pending()).toBe(false)
+    expect(t.db.listJournal({ needs: 'owner', status: 'open' })).toEqual([])
   })
 
   it.each([0, 3])(
