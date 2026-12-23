@@ -107,6 +107,8 @@ export type HqLiveSession = {
    * the chain. Orca+ sends it nothing more: messages and work for it go there. Absent when none did.
    */
   handedOffTo?: string
+  /** T29: no handoff is on record; launches and addresses show that chat goes on with this one's task. */
+  handoffInferred?: true
   /** T21: when the chat was last closed, by any path; absent when no close of the last days is on record.
    *  `closed_at` in the sessions table is not it: that one is the last activity, to keep a replay from undoing it. */
   closedAt?: number

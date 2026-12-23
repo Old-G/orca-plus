@@ -22,6 +22,7 @@ import { getClaudeHandoffLauncher, onClaudeHandoffOffersChanged } from '../ipc/c
 import { hqLeadReportsHeld } from '../hq-journal/register-hq-lead-batch'
 import { readOwnerOpened } from '../hq-today/hq-stopped-lines'
 import { readHqLastReply } from './hq-last-reply'
+import { withHqContinuations } from './hq-chat-continuation'
 import { hqLeadHandoverDeps } from './register-hq-lead-handover'
 import { claudeLimitStoppedNow } from '../ipc/claude-limit-guard'
 import { agentHookServer } from '../agent-hooks/server/agent-hook-server'
@@ -130,6 +131,7 @@ export function registerHqSessions(
     startProjectLead(runtime, store, journal, ref)
   )
   const tabCloses = hqTabCloses(() => runtime.pulseChatEvents(), Date.now)
+  const handover = hqLeadHandoverDeps(runtime, hqPath)
   const service = createHqSessions({
     mode: () => store.getSettings().hqSessionDispatcher ?? HQ_SESSION_DISPATCH_DEFAULT_MODE,
     enabled: () => store.getSettings().hqPlusJournalEnabled !== false,
@@ -222,10 +224,25 @@ export function registerHqSessions(
         shown: hqShownChats.shown(),
         closes: tabCloses
       })
-      const coordinators = runtime
-        .pulseChats()
-        .coordinators(live.filter((s) => s.tabOpen).map((s) => s.sessionId))
-      return withCoordinators(live, coordinators)
+      const openIds = live.filter((s) => s.tabOpen).map((s) => s.sessionId)
+      const chats = runtime.pulseChats()
+      // Why before the coordinators' roles: a chat's own successor would make it a Lead.
+      const continued = withHqContinuations({
+        sessions: live,
+        launch: (sessionId) => handover.launchOf?.(sessionId) ?? null,
+        threadExists: (address) => runtime.pulseListSessionsByAddress(address).length > 0,
+        coordinates: (sessionId, except) =>
+          chats
+            .coordinators(openIds.filter((id) => id === sessionId || !except.has(id)))
+            .has(sessionId)
+      })
+      const coordinators = chats.coordinators(openIds)
+      for (const chat of continued) {
+        if (chat.handoffInferred) {
+          coordinators.delete(chat.sessionId)
+        }
+      }
+      return withCoordinators(continued, coordinators)
     },
     pinChat: (sessionId, pinned) =>
       pinned
@@ -293,7 +310,7 @@ export function registerHqSessions(
       return launched.ok ? { ok: true } : launched
     },
     handoffNotStarted: (offerId, why) => getClaudeHandoffLauncher()?.notStarted(offerId, why),
-    ...hqLeadHandoverDeps(runtime, hqPath),
+    ...handover,
     queueHold: async (sessionId) => {
       const hold = await hqChatHold(sessionId)
       // Why not its turn or its subagents: they pass, and the sweep reads them itself.

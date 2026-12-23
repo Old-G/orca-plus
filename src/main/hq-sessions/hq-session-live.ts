@@ -215,8 +215,8 @@ export function hqLiveSessions(inputs: HqLiveInputs): HqLiveSession[] {
       !inputs.shownChats?.has(sessionId) &&
       session?.closedAt != null &&
       session.worktreeId === tab.worktreeId &&
-      tab.createdAt !== undefined &&
-      Math.max(tab.createdAt, tab.lastFocusedAt ?? 0) < session.closedAt &&
+      // Why not the tab's createdAt (T29): a restart makes every tab anew; a reopen is in the chat's record.
+      (tab.lastFocusedAt ?? 0) < session.closedAt &&
       inputs.retired?.(sessionId, tab.worktreeId, session.closedAt)
     const successor = inputs.successor?.(sessionId) ?? null
     live.push({
