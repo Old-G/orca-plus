@@ -111,7 +111,7 @@ export function hqReadRequests(
     requests.map(({ voiceNote: _note, ...draft }) => [hqIntakeKey(draft), draft])
   )
   for (const draft of requests.filter(({ voiceNote }) => voiceNote)) {
-    say(draft, `voice message: Slack transcription ${draft.voiceNote}`)
+    say(draft, `Slack transcription ${draft.voiceNote}`)
   }
   const handled = deps.handled?.() ?? new Set()
   const answers = deps.answers?.() ?? []
