@@ -345,12 +345,21 @@ export function registerHqSessions(
   const finished = createHqFinishedChats((ids, retry) => service.closeFinished(ids, retry))
   // Why (owner 22.12): a chat that said it can close goes once he leaves its tab, not half an hour later.
   hqShownChats.onLeft((sessionId) => finished.ended(sessionId))
+  const startedOnce = new Set<string>()
   agentHookServer.subscribeEnrichedStatus((event) => {
     const turn = hqTurnOf(event)
     if (turn?.ended) {
       finished.ended(turn.sessionId, turn.at)
     } else if (turn) {
       finished.started(turn.sessionId)
+      // Why (T29): the chat that launched it may have ended its last turn already, waiting for just this.
+      if (!startedOnce.has(turn.sessionId)) {
+        startedOnce.add(turn.sessionId)
+        const by = handover.launchOf?.(turn.sessionId)?.by
+        if (by && handover.wentOn?.(by)) {
+          finished.ended(by)
+        }
+      }
     }
   })
   ipcMain.handle(
