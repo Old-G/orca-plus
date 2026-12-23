@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # The profile copy must finish while the app keeps writing to its database (22.12: it started over forever).
-# Runs the real copy_databases, cut out of orca-plus-ship.sh or the script given as $1.
+# Runs the real orca-plus-profile-copy.mjs, or the script given as $1.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-source_script="${1:-$here/orca-plus-ship.sh}"
+source_script="${1:-$here/orca-plus-profile-copy.mjs}"
 root=$(mktemp -d)
 writer=""
 copier=""
@@ -18,11 +18,11 @@ trap cleanup EXIT
 
 profile="$root/profile"
 backup="$root/backup"
-mkdir -p "$profile/nested dir" "$backup/profile"
-sed -n '/^copy_databases() {$/,/^}$/p' "$source_script" | sed 's/timeout 10000/timeout 1000/' >"$root/copy.sh"
-grep -q '^copy_databases() {$' "$root/copy.sh"
-step() { echo "$*" >>"$root/log"; }
-touch "$root/log"
+mkdir -p "$profile/nested dir" "$profile/Cache" "$backup"
+echo cached >"$profile/Cache/data"
+echo '{}' >"$profile/settings.json"
+chmod 600 "$profile/settings.json"
+ln -s settings.json "$profile/link"
 
 db="$profile/agent-session-domain.db"
 sqlite3 "$db" "PRAGMA journal_mode=WAL; CREATE TABLE big(x BLOB); CREATE TABLE a(n INTEGER); CREATE TABLE b(n INTEGER);
@@ -58,11 +58,7 @@ for _ in {1..100}; do
   sleep 0.05
 done
 
-(
-  # shellcheck source=/dev/null
-  . "$root/copy.sh"
-  copy_databases
-) &
+node "$source_script" "$profile" "$backup/profile" >"$root/log" &
 copier=$!
 for _ in {1..300}; do
   kill -0 "$copier" 2>/dev/null || break
@@ -84,6 +80,9 @@ test "$(sqlite3 "$copy" 'SELECT count(*) FROM a')" = "$(sqlite3 "$copy" 'SELECT 
 test ! -e "$copy-wal" || test ! -s "$copy-wal"
 test "$(sqlite3 "$backup/profile/nested dir/plain.sqlite" 'SELECT n FROM t')" = 7
 test "$(cat "$backup/profile/fake.db")" = "not a database"
+test "$(stat -f %Lp "$backup/profile/settings.json")" = 600
+test "$(readlink "$backup/profile/link")" = settings.json
+test ! -e "$backup/profile/Cache"
 # Locked past the timeout in the middle of a write: the plain copy needs the -journal to undo the half-written half.
 test "$(sqlite3 "$backup/profile/locked.db" 'PRAGMA integrity_check; SELECT min(n), max(n), count(*) FROM t')" = $'ok\n1|1|2000'
 # The log names the files that got only a plain copy, and no others.
