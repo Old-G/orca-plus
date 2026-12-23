@@ -71,7 +71,11 @@ import {
   hqIntakeRouterClosed,
   type HqSlackIntakeDeps
 } from './hq-slack-intake'
-import { hqIntakeOwnerPushes, startHqSlackIntake } from './hq-slack-intake-watch'
+import {
+  hqIntakeOwnerPushes,
+  startHqSlackIntake,
+  type HqSlackIntakeRouter
+} from './hq-slack-intake-watch'
 import { generateHqText } from './hq-task-questions'
 import { hqIntakeOfConversation, hqLedgerCardReady } from './hq-ledger-cards'
 import { hqIntakeThreadOf } from './hq-intake-thread'
@@ -117,7 +121,10 @@ export function registerHqSlackIntake(
   passAnswer?: HqSlackIntakeDeps['passAnswer']
 ): void {
   const people = () => runtime.pulseListPeople()
-  const routerDeps = hqRouterIntakeDeps(store, runtime, cache)
+  // Why not once: with the old switch off there is no router, and Auto or Manual must turn it on at once.
+  let routerOn: ReturnType<typeof hqRouterIntakeDeps> = {}
+  const routerDeps = () =>
+    routerOn.route ? routerOn : (routerOn = hqRouterIntakeDeps(store, runtime, cache))
   const intakeAnswers = () =>
     runtime.pulseListWaitings({ direction: 'on-them' }).flatMap((waiting) => {
       // Why (hq-waiting-reactions): a reaction answer is no one's message; its ts is the owner's question.
@@ -171,6 +178,98 @@ export function registerHqSlackIntake(
   }
   let account: string | null = null
   const sightings = hqMarkSightings()
+  let cardsStarted = false
+  const startRouterCards = (): void => {
+    if (cardsStarted) {
+      return
+    }
+    cardsStarted = true
+    // Custom build (hq-router T7): the scout's Slack and ClickUp requests get the router's «→ chat» too.
+    const router = routerDeps()
+    if (router.route && router.cardRoute && router.saveCardRoute) {
+      startHqRouterSweep({
+        // Custom build (hq-feed-mechanical): no model routes the request cards; they are hidden there too.
+        cards: () =>
+          hqFeedMechanical(store.getSettings())
+            ? []
+            : runtime.pulseListInbox(false, { kind: HQ_SLACK_REQUEST_BELL_KIND }),
+        draftOf: hqSweepDraftOf,
+        route: router.route,
+        cardRoute: router.cardRoute,
+        saveCardRoute: router.saveCardRoute,
+        setBody: (id, body) => runtime.pulseSetInboxBody(id, body),
+        now: Date.now,
+        noteCard: router.noteMark
+      })
+    }
+
+    // Custom build (hq-router T7b): a Notes line that asks for work becomes one «To work» card with a route.
+    if (router.route && router.cardRoute && router.saveCardRoute) {
+      startHqNoteCards({
+        notes: () => runtime.pulseListWaitings({ status: 'open', direction: 'on-me' }),
+        carried: () =>
+          hqNotesInConversations(runtime.pulseListLedgerFeed(Date.now() - RAISED_LOOKBACK_MS)),
+        personName: (personId) => people().find((person) => person.id === personId)?.name ?? null,
+        raised: () =>
+          hqNoteRaisedKeys(
+            runtime.pulseListInbox(true, {
+              kind: HQ_INTAKE_KIND,
+              since: Date.now() - RAISED_LOOKBACK_MS
+            })
+          ),
+        openCards: () =>
+          runtime
+            .pulseListInbox(false, { kind: HQ_INTAKE_KIND })
+            .flatMap((item) =>
+              item.dedupeKey?.startsWith(HQ_NOTE_CARD_KEY_PREFIX)
+                ? [{ id: item.id, dedupeKey: item.dedupeKey }]
+                : []
+            ),
+        addCard: (intake) =>
+          void runtime.pulseAddInboxItem({ ...hqIntakeBellItem(intake), kind: HQ_INTAKE_KIND }),
+        closeCard: (id, action) => void runtime.pulseMarkInboxDone(id, action),
+        route: router.route,
+        cardRoute: router.cardRoute,
+        saveCardRoute: router.saveCardRoute,
+        now: Date.now,
+        noteMark: router.noteMark
+      })
+    }
+  }
+  let part: HqSlackIntakeRouter | null = null
+  const routerPart = (): HqSlackIntakeRouter => {
+    const deps = routerDeps()
+    if (part && deps.route) {
+      return part
+    }
+    const next = {
+      ...deps,
+      // Router v3 T2: a 👾 on a message a chat already has raises «Already in work».
+      inWork: hqRouterTakenOf(
+        runtime,
+        deps.sendFirst,
+        intakeAnswers,
+        () => hqRouterSeriesMs(store.getSettings()),
+        // Owner 09.12: not sent again — the bell names the chat that has it and whether it finished.
+        (draft, taken, done) =>
+          void runtime.pulseRecordJournal([
+            hqAiAlreadyLine(draft, { chat: taken.chat, title: taken.title, done })
+          ])
+      ),
+      // Why (Codex r2): only with the «Already in work» check on (the router on) — off, answers pass as before.
+      ...(deps.sendFirst
+        ? {
+            aiHas: (draft: HqIntakeDraft) =>
+              !!runtime.pulseRouter().aiMarkOf(draft.channel, draft.ts)
+          }
+        : {})
+    }
+    if (deps.route) {
+      part = next
+      startRouterCards()
+    }
+    return next
+  }
   startHqSlackIntake({
     read: (run) =>
       withSlackReader((token, owner) => {
@@ -335,9 +434,13 @@ export function registerHqSlackIntake(
     },
     now: Date.now,
     // Custom build (hq-router): where each new mark goes and why; the trial sends only a bound thread.
-    ...routerDeps,
+    router: routerPart,
     // Router v2 T7: the owner's 👾 / 🆕 pushed over Socket Mode starts a quick pass at once.
-    pushes: hqIntakeOwnerPushes(store, routerDeps.noteMark, sightings),
+    pushes: hqIntakeOwnerPushes(
+      store,
+      (key, outcome) => routerDeps().noteMark?.(key, outcome),
+      sightings
+    ),
     passAnswer,
     markSeen: (draft) =>
       runtime
@@ -363,24 +466,6 @@ export function registerHqSlackIntake(
       start: () => runtime.pulseRouter().startAnswerMarks(Date.now())
     },
     sightings,
-    // Router v3 T2: a 👾 on a message a chat already has raises «Already in work».
-    inWork: hqRouterTakenOf(
-      runtime,
-      routerDeps.sendFirst,
-      intakeAnswers,
-      () => hqRouterSeriesMs(store.getSettings()),
-      // Owner 09.12: not sent again — the bell names the chat that has it and whether it finished.
-      (draft, taken, done) =>
-        void runtime.pulseRecordJournal([
-          hqAiAlreadyLine(draft, { chat: taken.chat, title: taken.title, done })
-        ])
-    ),
-    // Why (Codex r2): only with the «Already in work» check on (the router on) — off, answers pass as before.
-    ...(routerDeps.sendFirst
-      ? {
-          aiHas: (draft: HqIntakeDraft) => !!runtime.pulseRouter().aiMarkOf(draft.channel, draft.ts)
-        }
-      : {}),
     // Why: a failing poll used to leave cards stale with no word anywhere the owner looks (26.10).
     onError: reportError,
     searchFailed: () =>
@@ -388,58 +473,6 @@ export function registerHqSlackIntake(
         'Could not read Slack mentions. Check the reader connection and search:read permission.'
       )
   })
-
-  // Custom build (hq-router T7): the scout's Slack and ClickUp requests get the router's «→ chat» too.
-  const router = routerDeps
-  if (router.route && router.cardRoute && router.saveCardRoute) {
-    startHqRouterSweep({
-      // Custom build (hq-feed-mechanical): no model routes the request cards; they are hidden there too.
-      cards: () =>
-        hqFeedMechanical(store.getSettings())
-          ? []
-          : runtime.pulseListInbox(false, { kind: HQ_SLACK_REQUEST_BELL_KIND }),
-      draftOf: hqSweepDraftOf,
-      route: router.route,
-      cardRoute: router.cardRoute,
-      saveCardRoute: router.saveCardRoute,
-      setBody: (id, body) => runtime.pulseSetInboxBody(id, body),
-      now: Date.now,
-      noteCard: router.noteMark
-    })
-  }
-
-  // Custom build (hq-router T7b): a Notes line that asks for work becomes one «To work» card with a route.
-  if (router.route && router.cardRoute && router.saveCardRoute) {
-    startHqNoteCards({
-      notes: () => runtime.pulseListWaitings({ status: 'open', direction: 'on-me' }),
-      carried: () =>
-        hqNotesInConversations(runtime.pulseListLedgerFeed(Date.now() - RAISED_LOOKBACK_MS)),
-      personName: (personId) => people().find((person) => person.id === personId)?.name ?? null,
-      raised: () =>
-        hqNoteRaisedKeys(
-          runtime.pulseListInbox(true, {
-            kind: HQ_INTAKE_KIND,
-            since: Date.now() - RAISED_LOOKBACK_MS
-          })
-        ),
-      openCards: () =>
-        runtime
-          .pulseListInbox(false, { kind: HQ_INTAKE_KIND })
-          .flatMap((item) =>
-            item.dedupeKey?.startsWith(HQ_NOTE_CARD_KEY_PREFIX)
-              ? [{ id: item.id, dedupeKey: item.dedupeKey }]
-              : []
-          ),
-      addCard: (intake) =>
-        void runtime.pulseAddInboxItem({ ...hqIntakeBellItem(intake), kind: HQ_INTAKE_KIND }),
-      closeCard: (id, action) => void runtime.pulseMarkInboxDone(id, action),
-      route: router.route,
-      cardRoute: router.cardRoute,
-      saveCardRoute: router.saveCardRoute,
-      now: Date.now,
-      noteMark: router.noteMark
-    })
-  }
 
   const deps: HqIntakeActionDeps = {
     openItems: () => runtime.pulseListInbox(false, { kind: HQ_INTAKE_KIND }),
@@ -505,13 +538,13 @@ export function registerHqSlackIntake(
   const deliveries = ownerDeliveries()
   const settleRouter = projectReceiptPass(runtime, () => store.getSettings().hqPath, {
     // Why only on: `unmarkReturned` below takes the 🤖 off, whoever settled it.
-    taken: (card, on) => on && routerDeps.taken?.(card, on),
+    taken: (card, on) => on && routerDeps().taken?.(card, on),
     note: hqRouterNote
   })
   /** The router marks a message its chat only queued; a chat that gives it back loses the 🤖. */
   const unmarkReturned = (card: HqIntake, state: string | undefined) => {
     if (state === 'rejected' && card.deliveryPending && !card.sent && !card.taken) {
-      routerDeps.taken?.(card, false)
+      routerDeps().taken?.(card, false)
     }
   }
   /** What the card's earlier send came to; undefined when this call is free to send. */
@@ -860,7 +893,7 @@ export function registerHqSlackIntake(
         }
         // Router v3 T1: no chat has it now — the 🤖 comes off.
         if (intake) {
-          routerDeps.taken?.(intake, false)
+          routerDeps().taken?.(intake, false)
           hqIntakeFollowUpsLeft(intake, 'cancelled', (logKey, had, why) =>
             runtime.pulseRouter().recordRefusal(logKey, had, Date.now(), why)
           )

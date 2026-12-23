@@ -55,7 +55,7 @@ export function gateAndLogRoute(
     /** Router v4 T6h: the tail of a question — a mark with its hint and a row that replaces the open one,
      *  but never auto or send-first; the owner picks the chat. */
     manual?: boolean
-    /** The owner's press only (Manual, or out of a pause): nothing goes by itself, so none is logged. */
+    /** The owner's press only (Manual): nothing goes by itself, so none is logged. */
     byHand?: boolean
   },
   now: number = Date.now()

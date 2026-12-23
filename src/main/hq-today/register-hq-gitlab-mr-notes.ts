@@ -1,3 +1,4 @@
+import { hqRouterMayForward } from './hq-router-mode'
 import { holdIntake, intakeKeys } from './hq-incoming-hold'
 import { isIncomingReview } from '../../shared/hq-incoming-review'
 import { HQ_INTAKE_KIND, readHqIntake } from '../../shared/hq-slack-intake'
@@ -23,7 +24,12 @@ import {
 } from './hq-gitlab-mr-notes'
 import { logHqRouterReader, withHqRouterReaderError } from './hq-router-reader-log'
 import { hqExternalAskCard, hqExternalSentCard, type HqExternalSource } from './hq-external-card'
-import { HQ_ASK_OUTCOME, hqExternalCards, hqTaskChatRoute } from './hq-external-card-deps'
+import {
+  HQ_ASK_OUTCOME,
+  hqExternalCards,
+  hqMechanicalRoute,
+  hqTaskChatRoute
+} from './hq-external-card-deps'
 import { forwardHqMrNote, hqMrNoteDedupeKey } from './hq-reply-forward'
 import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { hqFeedMechanical } from '../../shared/hq-feed-mode'
@@ -131,6 +137,28 @@ export function registerHqGitLabMrNotes(
         )
       },
       forward: async (chat, mr, note, signal) => {
+        const byHand = async () => {
+          const cards = hqExternalCards()
+          if (!cards) {
+            return false
+          }
+          const session = runtime.pulseGetSession(chat)
+          const source = { ...mrNoteSource(mr, note, signal), certain: true }
+          const route = hqMechanicalRoute(
+            {
+              chat,
+              title: runtime.pulseRouter().chatName(chat),
+              project: session?.project ?? signal.project ?? null
+            },
+            'this chat works on the branch of the merge request'
+          )
+          const outcome = await hqExternalAskCard(cards, source, route, judged)
+          logHqRouterReader('gitlab', source.link, HQ_ASK_OUTCOME[outcome])
+          return true
+        }
+        if (!hqRouterMayForward(note.createdAt)) {
+          return byHand()
+        }
         const passed = await forwardHqMrNote(
           {
             forwarded: (dedupeKey) => runtime.pulseListJournal({ dedupeKey, limit: 1 }).length > 0,
@@ -149,9 +177,18 @@ export function registerHqGitLabMrNotes(
             link: signal.link ?? mr.url,
             author: signal.author ?? null,
             text: signal.text,
+            at: note.createdAt,
             project: signal.project ?? null
           }
-        )
+        ).catch((error: unknown) => {
+          if (hqRouterMayForward(note.createdAt)) {
+            throw error
+          }
+          return false
+        })
+        if (!passed && !hqRouterMayForward(note.createdAt)) {
+          return byHand()
+        }
         const cards = hqExternalCards()
         // Owner 10.12: «✓ went to <chat>» for the comment Orca+ passed.
         if (passed && cards) {

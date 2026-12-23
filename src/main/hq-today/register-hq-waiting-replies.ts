@@ -30,7 +30,7 @@ import {
 import { routerScopeReader } from './hq-router-source'
 import { hqWaitingReviews } from './hq-waiting-review'
 import { registerHqSlackIntake } from './register-hq-slack-intake'
-import { hqForwardingRecordReply } from './register-hq-reply-forward'
+import { hqAutomaticReplyDelivery, hqForwardingRecordReply } from './register-hq-reply-forward'
 import { hqFeedMechanical } from '../../shared/hq-feed-mode'
 import { hqWaitingAgreeReactions } from '../../shared/hq-waiting-replies'
 import { hqRouterAnswerFeedback } from './hq-router-feedback'
@@ -164,7 +164,11 @@ export function registerHqWaitingReplies(store: Store, runtime: OrcaRuntimeServi
     if (holdAnswer(waitingId, replyTs)) {
       return 'failed'
     }
-    const pass = await passHqWaitingReply(passDeps, waitingId, replyTs)
+    const pass = await passHqWaitingReply(
+      { ...passDeps, ...hqAutomaticReplyDelivery },
+      waitingId,
+      replyTs
+    )
     const outcome = hqMarkedAnswerOutcome(pass, waiting, replyTs, place?.markedAfter ?? null)
     if (place && !holdAnswer(waitingId, replyTs)) {
       await hqRouterAnswerFeedback(feedback, outcome, { waiting, place }).catch((error: unknown) =>

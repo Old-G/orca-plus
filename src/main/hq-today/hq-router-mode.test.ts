@@ -4,7 +4,8 @@ import {
   bindHqRouterMode,
   hqRouterByHand,
   hqRouterMaySend,
-  hqRouterModeNow
+  hqAnswerMayForward,
+  hqRouterMayForward
 } from './hq-router-mode'
 
 afterEach(() => bindHqRouterMode(null))
@@ -39,11 +40,24 @@ describe('the router mode', () => {
     expect([hqRouterByHand(150), hqRouterByHand(250)]).toEqual([true, false])
   })
 
-  it('a second pause keeps the start of the one not read yet', () => {
-    let saved = hqRouterModeUpdate({}, 'pause', 100)
-    saved = hqRouterModeUpdate(saved, 'auto', 200)
-    saved = hqRouterModeUpdate(saved, 'pause', 300)
-    bindHqRouterMode(() => saved)
-    expect(hqRouterModeNow()).toEqual({ mode: 'pause', at: 300, unreadSince: 100 })
+  it('a pause written by hand sends nothing and its cards wait as in Manual', () => {
+    bindHqRouterMode(() => ({ hqRouterMode: 'pause' }))
+    expect([hqRouterMaySend(), hqRouterMayForward(), hqRouterByHand()]).toEqual([
+      false,
+      false,
+      true
+    ])
+  })
+
+  it('the old off switch keeps answers going and routes nothing', () => {
+    bindHqRouterMode(() => ({ hqRouter: 'off' }))
+    expect([hqRouterMaySend(), hqRouterMayForward()]).toEqual([false, true])
+  })
+
+  it('an answer said in Manual but read in Auto stays with the owner', () => {
+    bindHqRouterMode(() => ({ hqRouterMode: 'auto', hqRouterModeAt: 1_800_000_100_000 }))
+    const read = 1_800_000_200_000
+    expect(hqAnswerMayForward({ replyTs: '1800000050.000100', repliedAt: read })).toBe(false)
+    expect(hqAnswerMayForward({ replyTs: '1800000150.000100', repliedAt: read })).toBe(true)
   })
 })

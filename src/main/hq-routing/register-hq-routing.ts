@@ -1,3 +1,5 @@
+/* eslint-disable max-lines -- Why: the router mode adds a few lines to a file at the limit; split it when it next grows */
+import { hqAnswerMayForward, hqRouterMayForward } from '../hq-today/hq-router-mode'
 import { incomingManual, holdWaiting, holdAnswer } from '../hq-today/hq-incoming-hold'
 // Custom build (hq-plus-routing): starts HQ+'s routing — HQ/routing.yaml read and carried out every
 // five minutes, and `orca hq route` for a look or a run by hand.
@@ -19,14 +21,16 @@ import { join } from 'node:path'
 import { HQ_ROUTING_FILE } from '../../shared/hq-routing'
 import { HQ_JOURNAL_UNASSIGNED } from '../../shared/hq-journal'
 import { onPulseChanged, emitPulseChanged } from '../orca-plus/pulse/pulse-change-events'
-import { waitingReplyDelivery } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { hqWaitingRouterSent, passHqWaitingReply } from '../hq-today/hq-waiting-reply-pass'
 import { generateHqText } from '../hq-today/hq-task-questions'
 import { getHqJournalService } from '../hq-journal/hq-journal-service'
 import { hqPlaceOf } from '../hq-journal/hq-journal-rooms'
 import { hqLadderReport, provideHqLadderReport } from './hq-ladder-report'
 import { claudeBackgroundAllows } from '../claude-limit-guard/claude-background-gate'
-import { hqDeliverToClosedAsker } from '../hq-today/register-hq-reply-forward'
+import {
+  hqAutomaticReplyDelivery,
+  hqDeliverToClosedAsker
+} from '../hq-today/register-hq-reply-forward'
 import { readHqAutonomyConfig } from './hq-autonomy-file'
 import { hqFeedMechanical } from '../../shared/hq-feed-mode'
 import { hqMarkAnswerDelivered } from '../hq-today/hq-ai-marks-deps'
@@ -143,7 +147,9 @@ export function registerHqRouting(
   // Custom build (hq-plus-person-replies): `person.reply` — answers to the chat that asked, or a card.
   const replies = createHqReplyRouting({
     listWaitings: () =>
-      runtime.pulseListWaitings({ direction: 'on-them' }).filter((w) => !holdWaiting(w)),
+      runtime
+        .pulseListWaitings({ direction: 'on-them' })
+        .filter((w) => !holdWaiting(w) && (!w.replyTs || hqAnswerMayForward(w))),
     everyWaiting: () => runtime.pulseListWaitings({ direction: 'on-them' }),
     changed: emitPulseChanged,
     judge: async (prompt) => {
@@ -166,7 +172,7 @@ export function registerHqRouting(
       passHqWaitingReply(
         {
           listOpen: () => runtime.pulseListWaitings({ status: 'open' }),
-          ...waitingReplyDelivery,
+          ...hqAutomaticReplyDelivery,
           answerTarget: (id: string, ts: string) => runtime.pulseRouter().answerTarget(id, ts),
           // Router v3 T3: handoffs and Lead handovers (plan, reassign) followed.
           liveChat: (sessionId: string) => runtime.pulseRouter().liveChat(sessionId),
@@ -229,6 +235,7 @@ export function registerHqRouting(
       !hq ||
       store.getSettings().hqPlusJournalEnabled === false ||
       incomingManual() ||
+      !hqRouterMayForward() ||
       hqFeedMechanical(store.getSettings())
     ) {
       return { actions: [], problems: [] as string[] }

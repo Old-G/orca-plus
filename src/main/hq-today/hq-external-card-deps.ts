@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- Why: the router mode adds a few lines to a file at the limit; split it when it next grows */
 // Custom build (owner 10.12): the ClickUp / mail / GitLab Router cards (hq-external-card) wired to Orca+ —
 // pulse's inbox, the router's chat names, the small model — installed once while the app runs, only while
 // the router is on.
@@ -129,7 +130,7 @@ export function hqExternalAnswerCard(waiting: PulseWaiting, chat: string): void 
 }
 
 /** A chat suggestion the code can tell without a model: the router's route shape, asked first. */
-function hqMechanicalRoute(
+export function hqMechanicalRoute(
   target: { chat: string; title: string | null; project: string | null },
   why: string
 ): HqRoute {

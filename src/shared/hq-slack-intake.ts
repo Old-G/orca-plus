@@ -90,10 +90,8 @@ export type HqIntake = {
   /** The original provider account, including the workspace, even when no room was resolved. */
   sourceAccount?: string
   deliveryPending?: true
-  /** Came while the router was in Manual or Pause: only the owner's press sends it, also back in Auto. */
+  /** Came while the router was in Manual: only the owner's press sends it, also back in Auto. */
   byHand?: true
-  /** When the card of a message from a pause was raised, ms: its week on the Board starts here. */
-  releasedAt?: number
   /** Custom build (hq-intake-one-card): later messages of the same burst folded into this card. */
   more?: string[]
   /** The original lines of a DM, for edits and partial search windows. */
@@ -393,9 +391,6 @@ export function readHqIntake(refId: string | null): HqIntake | null {
     ...(text(raw, 'sourceScope') ? { sourceScope: text(raw, 'sourceScope') ?? '' } : {}),
     ...readDmSeenAt(raw),
     ...(Reflect.get(raw, 'byHand') === true ? { byHand: true as const } : {}),
-    ...(Number.isFinite(Reflect.get(raw, 'releasedAt'))
-      ? { releasedAt: Number(Reflect.get(raw, 'releasedAt')) }
-      : {}),
     ...(Reflect.get(raw, 'ownerSpoke') === true ? { ownerSpoke: true as const } : {}),
     ...(text(raw, 'sourceAccount') ? { sourceAccount: text(raw, 'sourceAccount') ?? '' } : {}),
     ...(Reflect.get(raw, 'deliveryPending') === true ? { deliveryPending: true as const } : {}),

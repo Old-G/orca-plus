@@ -4,6 +4,7 @@
 // took by itself (hq-ai-marks-card). Nobody has it → «Where to?» with a chat picker and, when the code can
 // tell, a chat suggestion. Only work gets a card: «спасибо», «ок», «привет» get none (the small model
 // decides; repeated failures go to the owner). Nothing is sent to people.
+import { hqRouterByHand } from './hq-router-mode'
 import type { PulseBellInput } from '../../shared/pulse-bell'
 import type { PulseInboxItem } from '../../shared/pulse-types'
 import {
@@ -34,6 +35,8 @@ export type HqExternalSource = {
   sourceAccount?: string
   /** Live for the originating read only. Never serialized on the card. */
   current?: () => boolean
+  /** Its chat is known, so no model is asked whether it is work. */
+  certain?: boolean
   /** When it was written, ms; 0 unknown. */
   at: number
 }
@@ -84,6 +87,7 @@ export function hqExternalIntake(source: HqExternalSource): HqIntake | null {
     permalink: source.link,
     ...(source.sourceAccount ? { sourceAccount: source.sourceAccount } : {}),
     at: source.at,
+    ...(hqRouterByHand(source.at || Date.now()) ? { byHand: true as const } : {}),
     ...(source.label ? { source: source.label } : {}),
     repoId: null,
     project: null,
@@ -271,7 +275,8 @@ export async function hqExternalAskCard(
   if (room) {
     intake.sourceScope = room.key
   }
-  const work = await isWork(deps, intake, null, source.parentText, source.current)
+  const work =
+    source.certain || (await isWork(deps, intake, null, source.parentText, source.current))
   if (room && (await readScope())?.key !== room.key) {
     return 'check-failed'
   }
