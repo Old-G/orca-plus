@@ -20,6 +20,7 @@ const RETRY_KEY = 'routing:codex-fix-retry:'
 export const HQ_FIX_MORE_KEY = 'routing:codex-fix-more:'
 const MORE_KEY = HQ_FIX_MORE_KEY
 const SKIP_KEY = 'routing:codex-fix-retry-skipped:'
+const RELEASED_KEY = 'routing:codex-fix-released:'
 const GAVE_UP_KEY = 'routing:codex-fix-start-failed:'
 
 /** `release`: findings this chat must not take any more (in an open MR, or not known). */
@@ -47,7 +48,8 @@ function row(
   title: string,
   needs: string,
   dedupeKey: string,
-  at: number
+  at: number,
+  body = launch.body
 ): HqJournalInput {
   return {
     at,
@@ -58,7 +60,7 @@ function row(
     sessionId: launch.sessionId,
     personId: null,
     title,
-    body: launch.body,
+    body,
     needs,
     status: needs === 'nobody' ? 'done' : 'open',
     replyTo: null,
@@ -88,6 +90,8 @@ export async function hqRetryStartFailed(
   const gaveUp = new Set<string>()
   // Why (Codex 12.12): findings handed to a chat later ride on it too — its start decides theirs.
   const more = new Map<string, { ids: string[]; at: number }[]>()
+  // Why by session (Codex 23.12): a replacement chat may sit on the same address; what this one gave back is not its again.
+  const released = new Map<string, number>()
   for (const entry of rows) {
     const key = entry.dedupeKey ?? ''
     if (entry.sessionId && key.startsWith(MORE_KEY)) {
@@ -95,6 +99,12 @@ export async function hqRetryStartFailed(
         ...(more.get(entry.sessionId) ?? []),
         { ids: (entry.body ?? '').split('\n').filter(Boolean), at: entry.at }
       ])
+    }
+    if (entry.sessionId && key.startsWith(RELEASED_KEY)) {
+      for (const id of (entry.body ?? '').split('\n').filter(Boolean)) {
+        const item = `${entry.sessionId} ${id}`
+        released.set(item, Math.max(entry.at, released.get(item) ?? 0))
+      }
     }
     if (entry.sessionId && key.startsWith(RETRY_KEY)) {
       retries.set(entry.sessionId, [...(retries.get(entry.sessionId) ?? []), entry.at])
@@ -109,11 +119,28 @@ export async function hqRetryStartFailed(
   for (const launch of launches) {
     const sessionId = launch.sessionId ?? ''
     const ids = [
-      ...new Set([
-        ...(launch.body ?? '').split('\n').filter(Boolean),
-        ...(more.get(sessionId) ?? []).flatMap((group) => group.ids)
-      ])
+      ...new Set(
+        [
+          { ids: (launch.body ?? '').split('\n').filter(Boolean), at: launch.at },
+          ...(more.get(sessionId) ?? [])
+        ].flatMap((group) =>
+          group.ids.filter((id) => group.at >= (released.get(`${sessionId} ${id}`) ?? 0))
+        )
+      )
     ]
+    const giveBack = (findingIds: readonly string[]): void => {
+      deps.release?.(findingIds, launch.address ?? '')
+      deps.record([
+        row(
+          launch,
+          `Codex: ${findingIds.length} ${findingIds.length === 1 ? 'finding' : 'findings'} of ${launch.address} back to routing — the chat never started`,
+          'nobody',
+          `${RELEASED_KEY}${sessionId}:${now}`,
+          now,
+          findingIds.join('\n')
+        )
+      ])
+    }
     if (deps.scope && !ids.some((id) => deps.scope?.has(id))) {
       continue
     }
@@ -218,7 +245,7 @@ export async function hqRetryStartFailed(
         release.length > 0 &&
         (await deps.fixerStart(sessionId).catch(() => null))?.state === 'failed'
       ) {
-        deps.release?.(release, launch.address ?? '')
+        giveBack(release)
       }
       if (!dryRun) {
         deps.record([
@@ -256,7 +283,7 @@ export async function hqRetryStartFailed(
     ])
     // Why: before the send — a finding left out of the task and still on the chat would look taken for good.
     if (release.length > 0) {
-      deps.release?.(release, launch.address ?? '')
+      giveBack(release)
     }
     const sent = await deps.redeliver(sessionId, built.prompt).catch(() => false)
     deps.log(

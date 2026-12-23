@@ -238,8 +238,8 @@ async function decide(
     }
   } else {
     // Why: a place outside the reviewed changes may still be another open MR's code; the finding is then in both.
-    // Why the spaces: «Also: the same in the exporter» is prose, not a file.
-    for (const place of untouched.filter(({ file }) => !/\s/.test(file))) {
+    // Why: «Also: the same in the exporter» is prose, not a file; a real path with spaces ends in an extension.
+    for (const place of untouched.filter(({ file }) => !/\s/.test(file) || /\.\w+$/.test(file))) {
       let writers: string[] = []
       for (const tip of await tipsOf(repoPath, reviewed)) {
         writers = writers.length > 0 ? writers : await writersOf(repoPath, tip, place)
