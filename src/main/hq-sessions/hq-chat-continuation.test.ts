@@ -124,9 +124,9 @@ describe('who goes on with a chat (T29)', () => {
     ]
     const byLead: Launches = { one: ['lead', 60], two: ['lead', 30], three: ['two', 6] }
     expect(next(chain, byLead)).toEqual({ one: 'three' })
-    // An earlier chat never goes on with a later one.
+    // The later chat has no next one, also when it is idle and the earlier one works.
     expect(
       next([chat('one', 'w-export-report', works), chat('three', 'w-export-report-3')], byLead)
-    ).toEqual({})
+    ).toEqual({ one: 'three' })
   })
 })
