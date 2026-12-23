@@ -160,8 +160,7 @@ it('what the voice message does not say in full never hides it', async () => {
   expect(stub.notes).toEqual(['Slack transcription absent, file_access check_file_info'])
 
   const beside = await poll([said(300, 'Привет'), said(320, '', [voice()])])
-  expect(beside.cards).toEqual([])
-  expect(beside.notes).toContain('no card: a voice message without a transcript')
+  expect(beside.cards).toHaveLength(1)
 })
 
 it('a voice message sent with text is routed by the text', async () => {

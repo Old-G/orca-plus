@@ -221,9 +221,7 @@ export function hqFoldDmBursts<T extends HqDmBurstDraft>(
     }
     for (const burst of bursts) {
       const talk = talks.get(channel)
-      // Why: nobody can read an unheard voice message, so the words beside it decide alone.
-      const read = burst.filter((draft) => !hqUnheardVoice(draft))
-      const onlyNoise = read.every(
+      const onlyNoise = burst.every(
         (draft) =>
           !draft.files.length &&
           !draft.links.length &&
@@ -235,12 +233,13 @@ export function hqFoldDmBursts<T extends HqDmBurstDraft>(
         dropped.push({ burst, reason: 'owner_after' })
         continue
       }
-      if (!read.length) {
+      // Why all of it: closing words beside an unheard voice message may hide a request, so they keep it.
+      if (burst.every(hqUnheardVoice)) {
         dropped.push({ burst, reason: 'voice' })
         continue
       }
-      if (onlyNoise && !shown && !hqDmStillOpen(read, talk, asked)) {
-        dropped.push({ burst, reason: read.length < burst.length ? 'voice' : 'noise' })
+      if (onlyNoise && !shown && !hqDmStillOpen(burst, talk, asked)) {
+        dropped.push({ burst, reason: 'noise' })
         continue
       }
       const owned = shown ? null : hqDmOwnerTalk(burst, talk, now)
