@@ -10,7 +10,8 @@ import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import type { Store } from '../persistence/loading-store/store'
 import * as registry from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import * as native from '../orca-plus/waiting-replies/deliver-waiting-reply'
-import { canReceiveProjectIntake, projectChats } from './hq-project-launch'
+import type { HqJournalService } from '../hq-journal/hq-journal-service'
+import { canReceiveProjectIntake, projectChats, startProjectLead } from './hq-project-launch'
 import { initialize } from './hq-project-first-turn'
 
 const id = 'abcdef12-1111-2222-3333-444444444444'
@@ -154,4 +155,102 @@ it('withholds a pending role until the original submission settles and rolls bac
   expect(sends).toEqual([id])
   await expect(start('worker')).rejects.toThrow('rejected')
   expect(chats.roleOf(id)).toBeNull()
+})
+
+const hqTree = 'hq::/hq'
+
+/** The project's own folder is empty; the given leads are open in HQ, each named by its own plan. */
+function hqLeads(leads: { id: string; plan: string; status?: string; role?: 'lead' | 'worker' }[]) {
+  const { runtime, chats } = fixture()
+  const tabs: Record<string, unknown[]> = { [worktreeId]: [], [hqTree]: [] }
+  const store = {
+    getRepo: (repoId: string) => ({ id: repoId, path: `/${repoId}`, displayName: repoId }),
+    getSettings: () => ({ hqPath }),
+    getWorkspaceSession: () => ({ unifiedTabs: tabs })
+  } as unknown as Store
+  mkdirSync(join(hqPath, 'runs'))
+  writeFileSync(
+    join(hqPath, 'board-projects.json'),
+    JSON.stringify({
+      room: {
+        export: { label: 'Export', plans: { export: 'Export' }, parts: ['export-api'] },
+        'export-api': { label: 'Export API', plans: { api: 'Export API' } }
+      },
+      private: { diary: { label: 'Diary', plans: { diary: 'Diary' } } }
+    })
+  )
+  const open = (lead: (typeof leads)[number], from?: string) => {
+    pulse.db
+      .prepare(
+        `INSERT INTO sessions(session_id,worktree_id,address,workspace,project,state,opened_at,last_activity_at,parent_session_id)
+         VALUES (?,?,?,'_all','HQ','waiting',1,1,?)`
+      )
+      .run(lead.id, hqTree, `chat/${lead.id}`, from ?? null)
+    chats.setRole({ sessionId: lead.id, role: lead.role ?? 'lead', at: 1 })
+    tabs[hqTree].push({ id: `tab-${lead.id}`, contentType: 'agent-session', entityId: lead.id })
+  }
+  for (const lead of leads) {
+    open(lead)
+    writeFileSync(
+      join(hqPath, 'runs', `2026-12-01-${lead.plan}.md`),
+      `Lead chat: chat/${lead.id} (${lead.id})\n| # | Task | Status |\n| --- | --- | --- |\n| T1 | Work | ${lead.status ?? 'going'} |\n`
+    )
+  }
+  const pick = async (project = 'export', room = 'room') =>
+    (await projectChats(runtime, store, { repoId: 'r1', project, room })).find()?.sessionId ?? null
+  return { runtime, store, chats, open, pick, tabs }
+}
+
+it("a lead open in HQ is the project's lead and no second one starts", async () => {
+  const { pick, open, tabs, runtime, store } = hqLeads([
+    { id: 'export-lead', plan: 'export-refunds' },
+    { id: 'export-old', plan: 'export-done', status: 'DONE' },
+    { id: 'export-worker', plan: 'export-side', role: 'worker' },
+    { id: 'LEAD · Export', plan: 'nobody-knows' }
+  ])
+  expect(await pick()).toBe('export-lead')
+  // «Start lead» gives back the open one; a launch would throw here, the runtime has none.
+  const journal = {
+    sources: async () => ({
+      repos: [{ id: 'r1', path: '/r1', displayName: 'r1' }],
+      hqPath,
+      projectOfRepo: new Map([['r1', 'export']]),
+      spaces: [{ slug: 'room', repoIds: ['r1'], projects: ['export'] }]
+    })
+  } as unknown as HqJournalService
+  expect(await startProjectLead(runtime, store, journal, { repoId: 'r1' })).toEqual({
+    ok: true,
+    sessionId: 'export-lead',
+    worktreeId: hqTree,
+    tabId: 'tab-export-lead'
+  })
+  // The plan still names the chat before the handoff: its recorded successor leads.
+  open({ id: 'export-next', plan: '' }, 'export-lead')
+  expect(await pick()).toBe('export-next')
+  tabs[hqTree] = []
+  expect(await pick()).toBeNull()
+})
+
+it('a lead of another room is never picked for this room', async () => {
+  const { pick } = hqLeads([{ id: 'diary-lead', plan: 'diary-notes' }])
+  expect(await pick()).toBeNull()
+  expect(await pick('diary', 'room')).toBeNull()
+  expect(await pick('diary', 'private')).toBe('diary-lead')
+})
+
+it('two leads of one project ask for a choice, and a part lead stands in only for a missing one', async () => {
+  const part = { id: 'api-lead', plan: 'api-keys' }
+  const own = { id: 'export-lead', plan: 'export-refunds' }
+  const alone = hqLeads([part])
+  expect(await alone.pick()).toBe('api-lead')
+  expect(await alone.pick('export-api')).toBe('api-lead')
+  pulse.close()
+  rmSync(hqPath, { recursive: true, force: true })
+  const both = hqLeads([part, own])
+  expect(await both.pick()).toBe('export-lead')
+  expect(await both.pick('export-api')).toBe('api-lead')
+  pulse.close()
+  rmSync(hqPath, { recursive: true, force: true })
+  const two = hqLeads([own, { id: 'export-two', plan: 'export-invoices' }])
+  await expect(two.pick()).rejects.toThrow('Choose one of the open project leads')
 })

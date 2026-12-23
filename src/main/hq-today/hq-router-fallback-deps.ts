@@ -32,7 +32,14 @@ import { projectLeadStop } from './hq-project-lead-stop'
 import { hqRouterUntouched } from './hq-router-untouched'
 import { hqRouterInDelivery } from './hq-router-in-delivery'
 import { hqRouterHqAppend } from './hq-router-hq-append'
-import { HqRouterStopError, hqRouterRefusal, hqRouterUnsettled } from './hq-router-start-result'
+import {
+  HqRouterStopError,
+  hqRouterRefusal,
+  hqRouterUnsettled,
+  type HqRouterPending,
+  type HqRouterRefused,
+  type HqRouterStarted
+} from './hq-router-start-result'
 import type { HqRouterStop } from '../../shared/hq-router-stop'
 
 export function hqRouterNoChatDeps(
@@ -183,7 +190,9 @@ export function hqRouterNoChatDeps(
         if (store.getRepo(project.repoId)?.path === path) {
           return { refused: 'hq-repo' }
         }
-        const placed = await withProjectLead(project.repoId, async () => {
+        const place = async (
+          heir?: string
+        ): Promise<HqRouterStarted | HqRouterPending | HqRouterRefused | { held: HeldLead }> => {
           const leads = await projectChats(runtime, store, {
             repoId: project.repoId,
             project: project.name,
@@ -198,6 +207,9 @@ export function hqRouterNoChatDeps(
             return { refused: 'secret' as const }
           }
           let lead = leads.find()
+          if (heir && lead?.sessionId !== heir) {
+            return { refused: 'changed' as const }
+          }
           if (lead && !canReceiveProjectIntake(lead.sessionId)) {
             const stop = projectLeadStop(lead.sessionId)
             if (review && stop === 'lead-permission') {
@@ -206,6 +218,7 @@ export function hqRouterNoChatDeps(
             return { refused: stop }
           }
           const launched = !lead
+          const chosen = lead?.sessionId
           const validate = () =>
             requireCurrent(
               () =>
@@ -214,26 +227,47 @@ export function hqRouterNoChatDeps(
                 (!lead || canReceiveProjectIntake(lead.sessionId)) &&
                 leads.find()?.sessionId === lead?.sessionId
             )
-          const result = await intakeTurn(runtime, {
-            card,
-            scope: admission.scope,
-            prompt: instruction,
-            settleReceipt: true,
-            validate,
-            discardUnused: leads.discard,
-            target:
-              lead?.sessionId ??
-              (async () => {
-                lead = await leads.launch()
-                return lead
-              })
-          })
+          // Why (22.12): the lead changed before anything was sent, so its recorded successor takes it, once.
+          const successor = (stop: unknown) => {
+            const next = !heir && chosen ? runtime.pulseRouter().liveChat(chosen) : chosen
+            return stop instanceof HqRouterStopError && stop.stop === 'changed' && next !== chosen
+              ? next
+              : undefined
+          }
+          let result: Awaited<ReturnType<typeof intakeTurn>>
+          try {
+            result = await intakeTurn(runtime, {
+              card,
+              scope: admission.scope,
+              prompt: instruction,
+              settleReceipt: true,
+              validate,
+              discardUnused: leads.discard,
+              target:
+                lead?.sessionId ??
+                (async () => {
+                  lead = await leads.launch()
+                  return lead
+                })
+            })
+          } catch (error) {
+            const next = successor(error)
+            if (next) {
+              return place(next)
+            }
+            throw error
+          }
           if (result.state !== 'accepted') {
+            const next = result.state === 'refused' ? successor(result.stopped) : undefined
+            if (next) {
+              return place(next)
+            }
             return hqRouterUnsettled(result, launched, project)
           }
           bind(result.sessionId)
           return { sessionId: result.sessionId, title: `Lead · ${project.name}`, project }
-        }).catch(hqRouterRefusal)
+        }
+        const placed = await withProjectLead(project.repoId, () => place()).catch(hqRouterRefusal)
         if (!('held' in placed)) {
           return placed
         }

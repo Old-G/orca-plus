@@ -245,7 +245,7 @@ export function HqPlusWork({
           ) : (
             <div className="hqw-identity">{heading}</div>
           )}
-          {!leads.some((lead) => lead.repoId === project.repoId)
+          {!project.ledFromHq && !leads.some((lead) => lead.repoId === project.repoId)
             ? actions.launch?.(project.repoId)
             : null}
         </header>
