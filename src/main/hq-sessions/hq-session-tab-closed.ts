@@ -32,20 +32,22 @@ export function hqNoteTabClosed(
   if (closed.length > 0) {
     note(closed)
     // Why: a tab that went between the last read and a quit is in no earlier read of this run.
-    input.closes?.note(closed.map((chat) => chat.sessionId))
+    input.closes?.note(closed)
   }
 }
 
-/** Why: HQ+'s own close writes its row beside the tab's; one close is one event. */
-const SAME_CLOSE_MS = 5 * 60_000
+/** Why: just after start, and for a moment on a reload, the tabs can read as none. */
+const NO_TABS_FOR_MS = 10_000
 
 export type HqTabCloses = {
   /** Compares the tabs with the last read's and logs each chat whose tab is gone. */
   read: (tabs: readonly HqChatTab[]) => void
-  note: (sessionIds: readonly string[]) => void
+  /** Chats found closed; logged now unless a close since their last activity is on record. */
+  note: (closed: readonly Pick<HqSessionInput, 'sessionId' | 'at'>[]) => void
 }
 
-/** T21: a tab closed by hand leaves no other trace of when; the event log keeps it. */
+/** T21: a tab closed by hand leaves no other trace of when; the event log keeps it. HQ+'s own close has
+ *  its row too: the latest counts, so two rows of one close do no harm. */
 export function hqTabCloses(
   log: () => {
     append: (event: ChatEventInput) => void
@@ -54,29 +56,38 @@ export function hqTabCloses(
   now: () => number
 ): HqTabCloses {
   let last = new Set<string>()
-  const note = (sessionIds: readonly string[]): void => {
-    if (sessionIds.length === 0) {
-      return
-    }
-    const at = now()
-    const known = log().closesSince(at - SAME_CLOSE_MS)
-    for (const sessionId of sessionIds) {
-      if (!known.has(sessionId)) {
-        log().append({ kind: 'close', at, sessionId, dedupe: `close:tab:${sessionId}:${at}` })
-      }
-    }
-  }
+  let noTabsSince: number | null = null
+  const append = (sessionId: string, at: number): void =>
+    log().append({ kind: 'close', at, sessionId, dedupe: `close:tab:${sessionId}:${at}` })
   return {
-    note,
-    read(tabs) {
-      // Why: just after start the tabs can read as none; that closes nothing.
-      if (tabs.length === 0) {
+    note(closed) {
+      if (closed.length === 0) {
         return
+      }
+      const known = log().closesSince(Math.min(...closed.map((chat) => chat.at)) - 1)
+      for (const { sessionId, at } of closed) {
+        if ((known.get(sessionId) ?? 0) < at - 1) {
+          append(sessionId, now())
+        }
+      }
+    },
+    read(tabs) {
+      let at = now()
+      if (tabs.length === 0) {
+        noTabsSince ??= at
+        if (at - noTabsSince < NO_TABS_FOR_MS) {
+          return
+        }
+        at = noTabsSince
+      } else {
+        noTabsSince = null
       }
       const open = new Set(tabs.map((tab) => tab.sessionId))
       const gone = [...last].filter((sessionId) => !open.has(sessionId))
       last = open
-      note(gone)
+      for (const sessionId of gone) {
+        append(sessionId, at)
+      }
     }
   }
 }

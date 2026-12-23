@@ -84,6 +84,7 @@ export function hqPlusWorkView({
   sessions,
   since,
   chats,
+  open = chats,
   order
 }: {
   /** `hqPlusChatTree` of the chats on view. */
@@ -94,6 +95,8 @@ export function hqPlusWorkView({
   since: number
   /** T5: the chats on view; one that started others keeps its LEAD card after its workers close. */
   chats?: readonly HqChatItem[]
+  /** T21: every open chat, whatever its room; the sessions are read apart and may lag behind the tabs. */
+  open?: readonly HqChatItem[]
   /** T5: the cards' keys as last shown; the cards keep that order. */
   order?: readonly string[]
 }): HqPlusWorkModel {
@@ -213,9 +216,9 @@ export function hqPlusWorkView({
       run.hub = best?.item ?? null
     }
   }
-  const onView = new Set(
-    runs.flatMap((run) =>
-      run.rows.flatMap((row) => (row.item.kind === 'chat' ? [row.item.tab.entityId] : []))
+  const openIds = new Set(
+    [...runs.flatMap((run) => run.rows.map((row) => row.item)), ...(open ?? [])].flatMap((item) =>
+      item.kind === 'chat' ? [item.tab.entityId] : []
     )
   )
   const ordered = order ? hqPlusStableRunOrder(runs, order) : runs
@@ -228,7 +231,7 @@ export function hqPlusWorkView({
       ...new Map(
         sessions
           .filter(
-            (session) => hqClosedActiveSince(session, since) && !onView.has(session.sessionId)
+            (session) => hqClosedActiveSince(session, since) && !openIds.has(session.sessionId)
           )
           .map((session) => [session.sessionId, session])
       ).values()

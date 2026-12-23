@@ -145,6 +145,7 @@ export function hqPlusWorkModelOf({
     }),
     since: dayStart,
     chats,
+    open: items,
     order: runOrders.get(orderKey) ?? []
   })
   runOrders.set(
