@@ -268,6 +268,38 @@ it('a voice message the Mac could not transcribe gets no router card and is trie
   expect(log.join()).not.toContain('payment')
 })
 
+it('text beside a voice message raises no half card while the words are on their way', async () => {
+  const text = { ...said([]), ts: '1792599940.000100', text: 'Look at this', files: undefined }
+  matches = [said([audioFile()]), text]
+  expect(await poll()).toMatchObject([{ text: 'Look at this', files: [] }])
+  await until(logged('Mac transcription ready'))
+  expect(await poll()).toMatchObject([
+    { text: 'Look at this\nPlease check the payment form\n:voice_message:', files: [] }
+  ])
+  // Out of the search by now: joined to an open card, the late words still leave it to the owner.
+  matches = [text]
+  expect(await poll()).toMatchObject([{ more: [TS], ownerSpoke: true }])
+})
+
+it('Slack gets a few minutes to finish its own transcript', async () => {
+  const busy = { ...audioFile(), transcription: { status: 'processing' } }
+  const ts = `${NOW / 1000 - 30}.000100`
+  matches = [said([busy], ts)]
+  expect(await poll()).toEqual([])
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(mac.request.mock.calls.some(([, method]) => method === 'files.info')).toBe(false)
+  matches = [
+    said([{ ...busy, transcription: { status: 'complete', preview: { content: 'By Slack' } } }], ts)
+  ]
+  expect(await poll()).toMatchObject([{ text: 'By Slack\n:voice_message:' }])
+
+  matches = [said([{ ...busy, id: 'F2' }], `${NOW / 1000}.000200`)]
+  await poll()
+  await vi.advanceTimersByTimeAsync(3 * 60_000)
+  await poll()
+  await until(logged('Mac transcription ready'))
+})
+
 it('a voice message is never transcribed by a cloud service', async () => {
   settings = {
     getSettings: () => ({

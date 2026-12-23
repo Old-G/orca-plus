@@ -197,8 +197,13 @@ export async function readSlackRequests({
     if (direct && !raw.trim() && !Array.isArray(match.files)) {
       continue
     }
+    const words = askVoiceWords(match, channel, { keep: true })
+    // Why not even as a file: a card of the text beside it could be sent on before the words are in it.
+    if (words === 'soon') {
+      continue
+    }
     // Why no part of it: a card made from one clip of two would change when the other is heard.
-    const unheard = askVoiceWords(match, channel, { keep: true }) !== 'done'
+    const unheard = words === 'waiting'
     const { voiceOnly, spoken, files, note } = slackMessageVoice(match)
     drafts.push({
       channel,

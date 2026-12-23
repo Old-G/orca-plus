@@ -92,7 +92,11 @@ export async function downloadSlackVoice(token: string, url: string, path: strin
   if (!response.ok || !response.body || type.startsWith('text/html')) {
     await response.body?.cancel().catch(() => undefined)
     // Why: Slack answers a token without the right with a redirect to its sign-in page, or the page itself.
-    throw new VoiceProblem('retry', `Slack did not give the audio (http ${response.status})`)
+    const busy = response.status === 429 || response.status >= 500
+    throw new VoiceProblem(
+      busy ? 'later' : 'retry',
+      `Slack did not give the audio (http ${response.status})`
+    )
   }
   const file = await open(path, 'wx', 0o600)
   const reader = response.body.getReader()
