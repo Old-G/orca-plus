@@ -121,6 +121,12 @@ describe('router v3 T8/T9: a card the router sent by itself', () => {
     expect(hqPlusRouterToLine(done, null)).toBe('Delivered to «Ann retro» · 09:24 · done')
   })
 
+  it('a chat that answered in the thread itself was delivered nothing', () => {
+    const at = new Date(2026, 11, 4, 9, 24).getTime()
+    const answered = { ...card.intake, aiVia: 'reply', sent: { ...sent, at } } as HqIntake
+    expect(hqPlusRouterToLine(answered, null)).toBe('Answered by «Ann retro» · 09:24 · working')
+  })
+
   it('explains a limit refusal on the card', () => {
     const noChat = { pick: 'hq', project: null, why: 'x' } as const
     const refused = {
