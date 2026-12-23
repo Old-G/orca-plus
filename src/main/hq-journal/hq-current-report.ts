@@ -1,16 +1,22 @@
-import { HQ_JOURNAL_KIND, HQ_JOURNAL_REPORT_SOURCE } from '../../shared/hq-journal'
+import {
+  HQ_JOURNAL_KIND,
+  HQ_JOURNAL_REPORT_SOURCE,
+  type HqJournalEntry,
+  type HqJournalQuery
+} from '../../shared/hq-journal'
 import type { HqThreadsDeps } from './hq-journal-threads'
 import { statusOf } from './hq-report-notice'
 
+export const DELIVERY_CARD_SOURCE = 'worker-report-recovery'
+
 export function currentReport(pulse: Pick<HqThreadsDeps['pulse'], 'list'>, child: string) {
-  const recent = pulse.list({ sessionId: child, kind: HQ_JOURNAL_KIND.chatReport, limit: 2 })
-  const question = pulse.list({
-    sessionId: child,
-    kind: HQ_JOURNAL_KIND.chatReport,
-    needs: 'owner',
-    status: 'open',
-    limit: 1
-  })[0]
+  // A delivery card is a row of the same chat and kind, but never the chat's own words.
+  const own = (query: Partial<HqJournalQuery>) =>
+    pulse
+      .list({ sessionId: child, kind: HQ_JOURNAL_KIND.chatReport, limit: 16, ...query })
+      .filter((row) => row.source !== DELIVERY_CARD_SOURCE)
+  const recent = own({}).slice(0, 2)
+  const question = own({ needs: 'owner', status: 'open' })[0]
   // A stop summary must not replace the question its worker just sent.
   const explicit =
     recent[0]?.source === 'chat-finished'
@@ -29,6 +35,21 @@ export function currentReport(pulse: Pick<HqThreadsDeps['pulse'], 'list'>, child
       pulse.list({ dedupeKey: `worker-report:${explicit.id}`, limit: 1 })[0]?.status === 'open')
       ? explicit
       : recent[0]
-  const latest = question?.source === 'worker-report-recovery' ? recent[0] : (question ?? last)
-  return { recent, latest }
+  return { recent, latest: question ?? last }
+}
+
+/** The chat's own report before this one: what it sent to a Lead since then belongs to this report. */
+export function previousReportAt(
+  pulse: Pick<HqThreadsDeps['pulse'], 'list'>,
+  report: HqJournalEntry
+): number {
+  const rows = pulse
+    .list({
+      sessionId: report.sessionId ?? undefined,
+      kind: HQ_JOURNAL_KIND.chatReport,
+      limit: 200
+    })
+    .filter((row) => row.source !== DELIVERY_CARD_SOURCE)
+  const index = rows.findIndex((row) => row.id === report.id)
+  return index === -1 ? report.at - 1 : (rows[index + 1]?.at ?? 0)
 }
