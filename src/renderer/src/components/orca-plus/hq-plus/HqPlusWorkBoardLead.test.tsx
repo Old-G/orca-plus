@@ -88,9 +88,6 @@ const STATUS = [
   '**Going**',
   '- `S5` the load test'
 ].join('\n')
-const STATUS_ROW =
-  'Refunds are live, please try one. Checked. The staging run is green. Going · S5 the load test'
-
 afterEach(() => {
   cleanup()
   chats.reply = {}
@@ -98,41 +95,24 @@ afterEach(() => {
   chats.summary = {}
 })
 
-it('a lead row on the board shows its summary and the newest answer under it', () => {
+it('a board row shows no chat text and no Show all', () => {
   chats.reply = { lead: STATUS, worker: 'Pushed the fix.' }
-  const alone = board()
-  expect(alone.querySelector('.hqw-summary')?.textContent).toBe(STATUS_ROW)
-  expect(alone.querySelector('.hqw-newer')).toBeNull()
-  expect(alone.querySelectorAll('.hqw-summary')).toHaveLength(1)
-  const [leadLast, workerLast] = [...alone.querySelectorAll('button .hqw-last')]
-  expect(leadLast.textContent).toBe('')
-  expect(workerLast.textContent).toBe('Pushed the fix.')
-  cleanup()
-
-  const at = new Date().setHours(18, 50, 0, 0)
-  chats.reply.lead = 'That is the same **load test**.'
   chats.summary.lead = {
     itemId: 'summary',
     text: STATUS,
-    newer: { at, text: 'That is the same **load test**.' }
+    newer: { at: 0, text: 'That is the same **load test**.' }
   }
-  const both = board()
-  expect(both.querySelector('.hqw-summary')?.textContent).toBe(STATUS_ROW)
-  expect(both.querySelector('.hqw-newer')?.textContent).toBe('That is the same load test.')
-})
-
-it('a lead at work shows what it just said, not the whole answer read before it', () => {
-  chats.reply = { lead: 'That is the same load test.' }
-  lead.card = { lastAgentMessage: 'Looking at **the refund** now.' } as HqChatItem['card']
-  expect(board().querySelector('.hqw-summary')?.textContent).toBe('Looking at the refund now.')
-  cleanup()
-
-  chats.reply.lead = STATUS
-  lead.card = {
-    lastAgentMessage: STATUS.replace(/\s+/g, ' ').slice(0, 90)
-  } as HqChatItem['card']
-  expect(board().querySelector('.hqw-summary')?.textContent).toBe(STATUS_ROW)
+  lead.group = 'needs'
+  lead.card = { askSummary: 'Which rate goes first?' } as HqChatItem['card']
+  const root = board()
+  lead.group = 'quiet'
   lead.card = null
+  const rows = [...root.querySelectorAll('.hqw-row')]
+  expect(rows.map((row) => row.querySelector('.hqw-tt')?.textContent)).toEqual(['lead', 'worker'])
+  expect(rows.map((row) => row.querySelector('.hqw-last')?.textContent)).toEqual(['', ''])
+  for (const words of ['Refunds are live', 'load test', 'Pushed the fix', 'Which rate', 'Show all']) {
+    expect(root.textContent).not.toContain(words)
+  }
 })
 
 it('a chat waiting without a person is not waiting for a reply', () => {
