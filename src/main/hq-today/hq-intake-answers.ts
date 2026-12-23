@@ -2,6 +2,7 @@
 // answer's own card (REPLY) stands for them, so they raise no second «To work».
 import { hqReplySpeech } from '../../shared/hq-waiting-intent'
 import { hqIntakeKey } from '../../shared/hq-slack-intake'
+import { hqRouterByHand } from './hq-router-mode'
 import type { HqIntakeDraft } from './hq-slack-intake-suggest'
 
 const ANSWER_SPAN_MS = 15 * 60_000
@@ -236,6 +237,10 @@ export function hqMarkSightings(): HqMarkSightings {
     },
     pushed: (key, at) => {
       if (at !== null) {
+        // Why: in Manual a 👾 put again on a settled answer asks for its card back.
+        if (at > (exact.get(key) ?? at) && hqRouterByHand()) {
+          doubted.add(key)
+        }
         exact.set(key, at)
       }
     },

@@ -3,28 +3,31 @@
 // router would send it, why, and how sure. «Send» hands it to that chat; another chat is one click (its
 // two runner-ups) or the full picker. One model call per message in main, nothing remembered between
 // them. Since T5 (owner 28.11) a 👾 goes to its pick at once and its card offers «Wrong chat».
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { hqRouterPasteParts } from '../../../../../shared/hq-router-paste'
 import type { PulseInboxItem } from '../../../../../shared/pulse-types'
+import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 import { translate } from '@/i18n/i18n'
 import { hqInboxCardId, useHqCardSettling } from './hq-card-settling'
-import { hqPlusRouterCards, type HqPlusRouterCard } from './hq-plus-router'
+import { hqPlusRouterCards, type HqPlusRouterEntry } from './hq-plus-router'
 import './hq-plus-router.css'
 import { HqPlusRouterCardView } from './HqPlusRouterCard'
+import { HqPlusRouterAnswerView } from './HqPlusRouterAnswer'
 import { HqPlusRouterMode, useHqRouterSide } from './HqPlusRouterMode'
 
 /** The router's open cards, kept fresh with the bell. */
-export function useHqPlusRouterCards(): HqPlusRouterCard[] {
-  const [cards, setCards] = useState<HqPlusRouterCard[]>([])
+export function useHqPlusRouterCards(): HqPlusRouterEntry[] {
+  const manual = useHqRouterSide() === 'manual'
+  const [items, setItems] = useState<PulseInboxItem[]>([])
   useEffect(() => {
     let live = true
     const load = (): void => {
       void window.api.pulseBell
         .list()
-        .then((items) => {
+        .then((next) => {
           if (live) {
-            setCards(hqPlusRouterCards(items))
+            setItems(next)
           }
         })
         .catch(() => undefined)
@@ -38,6 +41,7 @@ export function useHqPlusRouterCards(): HqPlusRouterCard[] {
   }, [])
   // Custom build (hq-plus-instant): a card sent on the click is off the list and its count.
   const { settling } = useHqCardSettling()
+  const cards = useMemo(() => hqPlusRouterCards(items, manual), [items, manual])
   return cards.filter((card) => !settling.has(hqInboxCardId(card.item.id)))
 }
 
@@ -107,6 +111,13 @@ export function HqPlusRouter({
 }): React.JSX.Element {
   const cards = useHqPlusRouterCards()
   const byHand = useHqRouterSide() === 'manual'
+  // Why here too: these cards are not in the feed, which is what marks its own as seen.
+  const unread = cards.flatMap(({ item }) => (item.readAt === null ? [item.id] : [])).join('\n')
+  useEffect(() => {
+    if (unread && !isWebClientLocation()) {
+      void window.api.pulseBell.markRead(unread.split('\n'))
+    }
+  }, [unread])
   const [text, setText] = useState('')
   const [pending, setPending] = useState(0)
   const submit = (): void => {
@@ -156,9 +167,13 @@ export function HqPlusRouter({
             )}
           </p>
         ) : null}
-        {cards.map((card) => (
-          <HqPlusRouterCardView key={card.item.id} card={card} now={now} onTake={onTake} />
-        ))}
+        {cards.map((card) =>
+          'reply' in card ? (
+            <HqPlusRouterAnswerView key={card.item.id} card={card} now={now} onTake={onTake} />
+          ) : (
+            <HqPlusRouterCardView key={card.item.id} card={card} now={now} onTake={onTake} />
+          )
+        )}
       </div>
       <form
         className="hqr-compose"

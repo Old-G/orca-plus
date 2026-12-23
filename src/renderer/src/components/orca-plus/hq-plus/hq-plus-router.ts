@@ -8,8 +8,18 @@ import {
   type HqIntake
 } from '../../../../../shared/hq-slack-intake'
 import type { PulseInboxItem } from '../../../../../shared/pulse-types'
+import { parseSlackMessageRef } from '../../../../../shared/hq-waiting-replies'
+import {
+  HQ_WAITING_REPLY_KIND,
+  readHqWaitingReplyRef,
+  type HqWaitingReplyRef
+} from '../../../../../shared/hq-waiting-reply-bell'
+import type { HqPlusLogItem } from '../../../../../shared/hq-plus-log'
 
 export type HqPlusRouterCard = { item: PulseInboxItem; intake: HqIntake }
+/** A person's answer to a chat's question that the owner passes himself. */
+export type HqPlusRouterAnswer = { item: PulseInboxItem; reply: HqWaitingReplyRef }
+export type HqPlusRouterEntry = HqPlusRouterCard | HqPlusRouterAnswer
 
 /** An open Router card, or null. Why (T7 routes every To work card): only the router's own kind. */
 export function hqPlusRouterCardOf(
@@ -22,10 +32,57 @@ export function hqPlusRouterCardOf(
   return intake && hqIntakeIsRouterCard(intake) ? { item, intake } : null
 }
 
-export function hqPlusRouterCards(items: readonly PulseInboxItem[]): HqPlusRouterCard[] {
-  return items
-    .flatMap((item) => hqPlusRouterCardOf(item) ?? [])
+/** What the Router page shows of a bell item. `manual`: the router is in Manual, so everything a person
+ *  wrote is here; in Auto also what came in Manual (`byHand`) and still waits for the owner. */
+function routerEntryOf(item: PulseInboxItem, manual: boolean): HqPlusRouterEntry | null {
+  if (item.doneAt !== null || isIncomingReview(item)) {
+    return null
+  }
+  if (item.kind === HQ_WAITING_REPLY_KIND) {
+    const reply = readHqWaitingReplyRef(item.refId)
+    return reply && (manual || reply.byHand) ? { item, reply } : null
+  }
+  const intake = item.kind === HQ_INTAKE_KIND ? readHqIntake(item.refId) : null
+  return intake && (manual || intake.byHand || hqIntakeIsRouterCard(intake))
+    ? { item, intake }
+    : null
+}
+
+export function hqPlusRouterCards(
+  items: readonly PulseInboxItem[],
+  manual = false
+): HqPlusRouterEntry[] {
+  const entries = items.flatMap((item) => routerEntryOf(item, manual) ?? [])
+  // Why: until the next poll an answer's message still has its own card; the answer's one stands for it.
+  const answered = new Set(
+    entries.flatMap((entry) => {
+      const place = 'reply' in entry ? parseSlackMessageRef(entry.reply.replyLink) : null
+      return place && 'reply' in entry
+        ? [entry.reply.replyTs, ...(entry.reply.replyParts ?? [])].map(
+            (ts) => `${place.channel}|${ts}`
+          )
+        : []
+    })
+  )
+  return entries
+    .filter(
+      (entry) =>
+        'reply' in entry ||
+        ![entry.intake.ts, ...(entry.intake.more ?? [])].every((ts) =>
+          answered.has(`${entry.intake.channel}|${ts}`)
+        )
+    )
     .sort((a, b) => b.item.createdAt - a.item.createdAt)
+}
+
+/** The feed beside the chats, without the cards that wait on the Router page. Why its rows and not the
+ *  bell items: without its item an answer comes back as a line of the journal. */
+export function hqPlusSideRows<T extends HqPlusLogItem>(rows: readonly T[], manual: boolean): T[] {
+  return rows.filter((row) => {
+    const entry =
+      row.kind === 'card' && row.open && row.inbox ? routerEntryOf(row.inbox, manual) : null
+    return !entry || !(manual || ('reply' in entry ? entry.reply : entry.intake).byHand)
+  })
 }
 
 /** «Send» goes straight to the router's pick; a new chat, no pick, or a pick that answered «не моё»

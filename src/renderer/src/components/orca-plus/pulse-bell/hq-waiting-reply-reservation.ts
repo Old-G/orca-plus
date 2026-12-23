@@ -5,6 +5,7 @@ import { isIncomingReview } from '../../../../../shared/hq-incoming-review'
 import {
   HQ_WAITING_REPLY_KIND,
   readHqWaitingReplyRef,
+  sameHqWaitingReply,
   type HqWaitingReplyRef
 } from '../../../../../shared/hq-waiting-reply-bell'
 import { toast } from 'sonner'
@@ -79,7 +80,7 @@ async function legacySelection(
     matches.length === 1 &&
     current &&
     !isIncomingReview(current) &&
-    JSON.stringify(readHqWaitingReplyRef(current.refId)) === JSON.stringify(ref)
+    sameHqWaitingReply(readHqWaitingReplyRef(current.refId), ref)
   ) {
     return { id: current.id, refId: current.refId }
   }
