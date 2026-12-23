@@ -84,7 +84,7 @@ it('a voice message without a transcript never becomes a router card', async () 
     const { cards, notes } = await poll([said(index, '', [file])])
     expect(cards).toEqual([])
     expect(notes).toHaveLength(2)
-    expect(notes[0]).toMatch(/^voice message: Slack transcription /)
+    expect(notes[0]).toMatch(/^Slack transcription /)
     expect(notes[1]).toBe('no card: a voice message without a transcript')
   }
   expect((await poll([said(0, '<@UOWNER>', [voice()], 'C1')])).cards).toEqual([])
@@ -126,9 +126,7 @@ it('a voice message with a transcript is routed by its text', async () => {
   const { cards, notes, items } = await poll([said(0, '', [heard('Проверь оплату на сайте')])])
   expect(cards).toHaveLength(1)
   // The log says what Slack sent, never the words; the card does not keep it.
-  expect(notes[0]).toBe(
-    'voice message: Slack transcription complete (preview status; preview: content has_more)'
-  )
+  expect(notes[0]).toBe('Slack transcription complete, file_access absent')
   expect(notes.join()).not.toContain('оплату')
   expect(items[0].refId).not.toContain('voiceNote')
   expect(cards[0]).toMatchObject({ text: 'Проверь оплату на сайте\n:voice_message:', files: [] })
@@ -147,11 +145,19 @@ it('what the voice message does not say in full never hides it', async () => {
   const cut = await poll([said(0, '', [heard('Привет', true)])])
   expect(cut.cards.map(({ text }) => text)).toEqual(['Привет…\n:voice_message:'])
 
+  const clips = await poll([said(0, '', [heard('Привет', true), heard('Спасибо')])])
+  expect(clips.cards).toHaveLength(1)
+
   const nameless = await poll([said(0, '', [voice(), { id: 'F1', mode: 'hidden_by_limit' }])])
   expect(nameless.cards[0].files).toEqual(['audio_message.m4a', 'file'])
 
   const shared = { ...said(0, '', [voice()]), attachments: [{ text: 'Please pay the invoice' }] }
   expect((await poll([shared])).cards[0].files).toEqual(['audio_message.m4a', 'attachment'])
+
+  // Held back by Slack without a kind: it may be a picture.
+  const stub = await poll([said(0, '', [{ id: 'F1', file_access: 'check_file_info' }])])
+  expect(stub.cards).toHaveLength(1)
+  expect(stub.notes).toEqual(['Slack transcription absent, file_access check_file_info'])
 
   const beside = await poll([said(300, 'Привет'), said(320, '', [voice()])])
   expect(beside.cards).toEqual([])

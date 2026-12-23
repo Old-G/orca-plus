@@ -144,9 +144,9 @@ export async function readSlackRequests({
     // Why below the floor too, and his agents' posts: the question may be older than the poll's window.
     if (direct && channel && ts && user && Number.isFinite(at) && slackVenue(channel) === 'dm') {
       const lines = talk.get(channel) ?? new Map<string, HqDmTalkLine>()
-      const { spoken, files } = slackMessageVoice(match)
+      const { words, files } = slackMessageVoice(match)
       const text =
-        (spoken ?? plainSlackText(asString(match.text) ?? '')).slice(-TALK_TEXT_MAX) +
+        (words ?? plainSlackText(asString(match.text) ?? '')).slice(-TALK_TEXT_MAX) +
         (files.length ? '\n[file]' : '')
       const mine = user === owner
       const hand = mine && typedByHand(match)
