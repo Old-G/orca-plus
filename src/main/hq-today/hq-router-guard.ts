@@ -1,4 +1,5 @@
 import { holdIntake } from './hq-incoming-hold'
+import { hqRouterMaySend } from './hq-router-mode'
 import { hqSessionClosed } from '../../shared/hq-sessions'
 import {
   hqIntakeHasNoSlackMessage,
@@ -196,7 +197,21 @@ export function requireCurrentRoute(admission: RouterAdmission, current?: () => 
   }
 }
 
+/** A check that is the router's own step also asks the router mode, now and at every later look. */
 export async function hqRouterAdmission(
+  ...args: Parameters<typeof admit>
+): Promise<RouterAdmission | null> {
+  const [, , card, check] = args
+  if (check !== 'send' && check !== 'start' && check !== 'triage') {
+    return admit(...args)
+  }
+  const admission = hqRouterMaySend(card) ? await admit(...args) : null
+  return admission && hqRouterMaySend(card)
+    ? { ...admission, current: () => hqRouterMaySend(card) && admission.current() }
+    : null
+}
+
+async function admit(
   runtime: OrcaRuntimeService,
   path: () => string | null | undefined,
   card: HqIntake,

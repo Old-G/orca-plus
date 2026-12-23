@@ -1,6 +1,7 @@
 // Custom build (hq-slack-intake): a Slack message the owner marked with 👾 to take into work. It
 // pops as «To work» with a suggested project; the owner sends it to a chat of that project (or a new
 // one) with a note, or keeps it in Notes for later — with everything needed to know where it came from.
+import { hqRouterOff, type HqRouterModeSettings } from './hq-router-mode'
 import { hqRouterDmContextForwardLines } from './hq-router-dm-context'
 import { hqRouterTrailLines, readHqRouterNoChat, type HqRouterNoChat } from './hq-router-fallback'
 /* eslint-disable max-lines -- Why: router v3 T2 and T4 each add a card field to a file at the limit; split the reader out when it next grows */
@@ -26,11 +27,10 @@ export const HQ_INTAKE_NEW_EMOJI = 'new'
 export const HQ_INTAKE_TEXT_MAX = 4_000
 
 /** The second mark's emoji name from the settings: unset = `new`, empty or router off = no second mark. */
-export function hqRouterNewMarkName(settings: {
-  hqRouter?: 'off' | 'trial'
-  hqRouterNewMark?: string
-}): string | null {
-  if (settings.hqRouter === 'off') {
+export function hqRouterNewMarkName(
+  settings: HqRouterModeSettings & { hqRouterNewMark?: string }
+): string | null {
+  if (hqRouterOff(settings)) {
     return null
   }
   const name = (settings.hqRouterNewMark ?? HQ_INTAKE_NEW_EMOJI).trim().replace(/^:|:$/g, '')
@@ -90,6 +90,10 @@ export type HqIntake = {
   /** The original provider account, including the workspace, even when no room was resolved. */
   sourceAccount?: string
   deliveryPending?: true
+  /** Came while the router was in Manual or Pause: only the owner's press sends it, also back in Auto. */
+  byHand?: true
+  /** When the card of a message from a pause was raised, ms: its week on the Board starts here. */
+  releasedAt?: number
   /** Custom build (hq-intake-one-card): later messages of the same burst folded into this card. */
   more?: string[]
   /** The original lines of a DM, for edits and partial search windows. */
@@ -388,6 +392,10 @@ export function readHqIntake(refId: string | null): HqIntake | null {
       : {}),
     ...(text(raw, 'sourceScope') ? { sourceScope: text(raw, 'sourceScope') ?? '' } : {}),
     ...readDmSeenAt(raw),
+    ...(Reflect.get(raw, 'byHand') === true ? { byHand: true as const } : {}),
+    ...(Number.isFinite(Reflect.get(raw, 'releasedAt'))
+      ? { releasedAt: Number(Reflect.get(raw, 'releasedAt')) }
+      : {}),
     ...(Reflect.get(raw, 'ownerSpoke') === true ? { ownerSpoke: true as const } : {}),
     ...(text(raw, 'sourceAccount') ? { sourceAccount: text(raw, 'sourceAccount') ?? '' } : {}),
     ...(Reflect.get(raw, 'deliveryPending') === true ? { deliveryPending: true as const } : {}),

@@ -19,6 +19,11 @@ export type HqRouterModeState = {
   unreadSince: number | null
 }
 
+/** The old switch, read only here: nothing is routed. A picked mode outranks it. */
+export function hqRouterOff(settings: HqRouterModeSettings): boolean {
+  return hqRouterModeOf(settings).mode === 'off'
+}
+
 export function hqRouterModeOf(settings: HqRouterModeSettings): HqRouterModeState {
   const { hqRouterMode: picked, hqRouterModeAt: at, hqRouterUnreadSince: unread } = settings
   const known = HQ_ROUTER_MODES.find((mode) => mode === picked)

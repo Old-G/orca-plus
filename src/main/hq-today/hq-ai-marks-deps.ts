@@ -1,5 +1,6 @@
 // Custom build (owner 09.12): the 🤖 / ✅ record wired to Orca+ — pulse's slack_ai_marks, the owner's own
 // Slack token (a bot is not in his DMs), the emoji name and the switch from the router's settings.
+import { hqRouterOff } from '../../shared/hq-router-mode'
 import type { PulseWaiting } from '../../shared/pulse-types'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
@@ -92,7 +93,7 @@ export function hqAiMarksFor(
     now: Date.now,
     worth: (input) => hqAiPickWorth(worthDeps, input),
     card: (input) => {
-      if (store.getSettings().hqRouter === 'off') {
+      if (hqRouterOff(store.getSettings())) {
         return
       }
       void hqAiTakenCard(cardDeps, input).catch((error: unknown) =>
@@ -107,7 +108,7 @@ let slackCards: { store: Store; deps: HqAiCardDeps } | null = null
 /** Owner 10.12: the Slack «✓ went to» card's deps for `orca chat send --source`; null while the router is
  *  off or before startup. */
 export function hqAiSlackCards(): HqAiCardDeps | null {
-  return slackCards && slackCards.store.getSettings().hqRouter !== 'off' ? slackCards.deps : null
+  return slackCards && !hqRouterOff(slackCards.store.getSettings()) ? slackCards.deps : null
 }
 
 /** Installs the app's record and, once a minute, puts the ✅ on what the chats finished. */
