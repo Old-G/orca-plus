@@ -1,4 +1,5 @@
 import type { WebContents } from 'electron'
+import { isRendererSwapNavigation } from '../desktop-bundle-paths'
 
 /** Preload privilege boundary: exact file host/path (query/hash may vary), or same HTTP(S) origin. Broadening this grants foreign pages the Orca bridge. */
 export function isRendererDocumentNavigation(currentUrl: string, nextUrl: string): boolean {
@@ -45,7 +46,13 @@ export function registerRendererDocumentNavigation(
   }
   // Blocked external links also emit did-start-loading while the privileged document survives.
   webContents.on('did-start-navigation', (_event, url, isSameDocument, isMainFrame) => {
-    if (isMainFrame && !isSameDocument && isRendererDocumentNavigation(webContents.getURL(), url)) {
+    const current = webContents.getURL()
+    // A swapped renderer is the same document reloaded; only main can start that navigation.
+    if (
+      isMainFrame &&
+      !isSameDocument &&
+      (isRendererDocumentNavigation(current, url) || isRendererSwapNavigation(current, url))
+    ) {
       if (!fenceActive) {
         fenceActive = true
         fenceGeneration = documentGeneration

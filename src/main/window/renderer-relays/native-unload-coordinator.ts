@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { ipcMain, type BrowserWindow, type WebContents } from 'electron'
+import { swappedRendererHtmlPath } from '../desktop-bundle-paths'
 import {
   QUIT_RENDERER_ACK_TIMEOUT_MS,
   WILL_QUIT_TEARDOWN_DEADLINE_MS
@@ -226,7 +227,11 @@ export async function reloadWithRendererCheckpoint(
       webContentsId: contents.id,
       ignoreCache: options.ignoreCache
     })
-    if (options.ignoreCache) {
+    const swapped = swappedRendererHtmlPath(contents.getURL())
+    if (swapped) {
+      // A failed load is the overlay guard's to handle (did-fail-load).
+      void contents.loadFile(swapped).catch(() => {})
+    } else if (options.ignoreCache) {
       contents.reloadIgnoringCache()
     } else {
       contents.reload()
