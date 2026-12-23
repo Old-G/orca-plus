@@ -303,20 +303,20 @@ export async function runHqGitLabMrNotes(
     if (!fresh && known && now - known.at < CHAT_KEEP_MS) {
       return known.chat
     }
-    let failed = false
     const found = await branchChats(project, branch).catch(() => {
-      failed = true
+      lookupFailed = true
       return []
     })
     // Why only one (Codex 02.12): two chats in one worktree — the newest need not be the one that made the
     // MR; a comment sent there would tell the wrong chat it may edit the MR.
     const chat = found.length === 1 ? found[0] : null
     // Why: a lookup that failed is asked again next pass, not taken as «no chat» for half an hour.
-    if (!failed) {
+    if (!lookupFailed) {
       chats.set(cacheKey, { chat, at: now })
     }
     return chat
   }
+  let lookupFailed = false
   const failed: string[] = []
   const retry = new Map<string, number>()
   const pages = new Map<string, number>()
@@ -451,6 +451,7 @@ export async function runHqGitLabMrNotes(
         deps.ingest(signal)
       }
     }
+    lookupFailed = false
     const chat =
       project && mr.sourceBranch
         ? await chatOf(project, mr.sourceBranch, toForward.length > 0)
@@ -470,7 +471,12 @@ export async function runHqGitLabMrNotes(
           retry.set(mrKey, from)
         }
       } else if (isHqGitLabHubStep(note.body, owner)) {
-        deps.skipStep?.(mr, note)
+        // Why: a lookup that failed is not «no chat»; the entry may still have one to go to.
+        if (lookupFailed && mrKey && now - note.createdAt <= ASK_FRESH_MS) {
+          retry.set(mrKey, from)
+        } else {
+          deps.skipStep?.(mr, note)
+        }
       } else if (now - note.createdAt <= ASK_FRESH_MS) {
         // Owner 10.12: no chat has the branch — the owner picks one; only fresh comments, so a first
         // look back does not raise a pile of old ones.

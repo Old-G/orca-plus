@@ -6,7 +6,6 @@ import { hqReaderInterval } from './hq-reader-interval'
 import { hqMrChatFor, type HqMrChatDeps } from './hq-mr-chat'
 import { TODO_TITLE } from './hq-gitlab-todo-titles'
 import { hqGitLabBotText } from './hq-gitlab-bot-text'
-import { isHqGitLabHubStep } from './hq-gitlab-hub-step'
 import { hqPlaceKey, type HqLedgerResult, type HqLedgerSignal } from '../../shared/hq-ledger'
 import { hqMrProjectOfRepo } from '../../shared/hq-mr-watch'
 import type { HqLedgerGuess } from '../orca-plus/pulse/pulse-ledger'
@@ -153,15 +152,15 @@ export function hqGitLabTodoAsks(
   todo: HqGitLabTodo,
   ctx: Pick<HqGitLabTodoContext, 'owner' | 'bots'>
 ): boolean {
-  if (ownWords(todo, ctx.owner) || isHqGitLabHubStep(todo.body, ctx.owner)) {
+  if (ownWords(todo, ctx.owner)) {
     return false
   }
-  const open = todo.targetState === null || todo.targetState === 'opened'
   // Custom build (hq-ledger-own-mrs, plan 20.5): on his own MR only a person turning to him while it is
   // open is his move — a reviewer's «fix this here» (С7). Merged, closed or approved, and GitLab's own
   // notices (cannot merge, failed pipeline), are not (С8).
   if (todo.mrAuthor?.toLowerCase() === ctx.owner.toLowerCase()) {
     const person = !hqGitLabIsBot(todo.authorUsername, ctx.bots, todo.body)
+    const open = todo.targetState === null || todo.targetState === 'opened'
     const turns =
       todo.action === 'mentioned' ||
       todo.action === 'directly_addressed' ||
@@ -171,6 +170,7 @@ export function hqGitLabTodoAsks(
   if (todo.action === 'mentioned') {
     return !hqGitLabIsBot(todo.authorUsername, ctx.bots, todo.body)
   }
+  const open = todo.targetState === null || todo.targetState === 'opened'
   return (
     todo.action === 'directly_addressed' ||
     todo.action === 'marked' ||
