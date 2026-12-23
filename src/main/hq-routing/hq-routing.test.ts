@@ -317,6 +317,21 @@ describe('HQ+ routing: Codex findings to a fixing chat', () => {
     expect(delivered).toHaveLength(2)
   })
 
+  it('«Fix now» keeps a report open when the retry gives its finding back', async () => {
+    files['/hq/autonomy.yaml'] = `${AUTONOMY}codex_fix_skip:\n  - acme-api\n`
+    clock = at(21, 40)
+    onOpenMr = false
+    await routing.run()
+    starts.claude_fix1 = { state: 'failed', prompt: 'the original task' }
+    onOpenMr = null
+    clock = at(21, 46)
+    const result = await routing.run({ manual: true, report: `updates/${REPORT_NAME}` })
+    expect(result.handled).toEqual([])
+    expect(result.actions).toContainEqual(
+      expect.objectContaining({ kind: 'wait', unclearMr: true, findings: [findings()[0].id] })
+    )
+  })
+
   it('a failed launch tells the owner once and tries again within the hour', async () => {
     clock = at(19, 0)
     launchError = 'no repo'

@@ -138,14 +138,18 @@ async function writersAt(
 }
 
 /** The repo path behind a name the review cut short («Also: jobs.py:12»): one reviewed file, else a neighbour of the finding's. */
-function fullPath(file: string, reviewed: readonly string[], beside: string | undefined): string {
+function fullPath(
+  file: string,
+  reviewed: readonly string[],
+  beside: string | undefined
+): string | null {
   if (reviewed.includes(file)) {
     return file
   }
   const [only, ...more] = new Set(reviewed.filter((path) => `/${path}`.endsWith(`/${file}`)))
   if (only) {
     // Why: two files share the short name; unresolved, it starts no second fixer.
-    return more.length === 0 ? only : file
+    return more.length === 0 ? only : null
   }
   const folder = beside?.includes('/') ? beside.slice(0, beside.lastIndexOf('/') + 1) : ''
   return file.includes('/') ? file : `${folder}${file}`
@@ -207,6 +211,11 @@ async function decide(
   const reviewedFiles = [...files.values()].flatMap((paths) => [...paths])
   for (const { file: named, start, end } of places) {
     const file = fullPath(named, reviewedFiles, places[0]?.file)
+    if (file === null) {
+      lost = named
+      answers.push(null)
+      continue
+    }
     const touching = reviewed.filter((sha) => files.get(sha)?.has(file))
     if (touching.length === 0) {
       untouched.push({ file, start, end })
@@ -266,7 +275,7 @@ async function decide(
       ? null
       : answers.includes(null)
         ? lost
-          ? `${lost} is not in the reviewed commits`
+          ? `${lost} cannot be found in the reviewed commits`
           : 'the open MRs could not be read'
         : 'its code is partly in an open MR'
   return { onMr, why, commits, unlanded, main: await repo.main() }

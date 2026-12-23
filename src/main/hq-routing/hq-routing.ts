@@ -550,14 +550,16 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
     const autonomy = await readAutonomy(join(hqPath, HQ_AUTONOMY_FILE))
     // Why (Codex 09.12): the report's own rows, so newer reports never push its P1 rows past the limit;
     // a read still cut at the limit keeps the report open.
-    const listed = deps.pulse.list({
-      kind: HQ_JOURNAL_KIND.reviewFinding,
-      refId: report,
-      limit: HQ_JOURNAL_MAX_LIMIT
-    })
+    const readRows = (): HqJournalEntry[] =>
+      deps.pulse.list({
+        kind: HQ_JOURNAL_KIND.reviewFinding,
+        refId: report,
+        limit: HQ_JOURNAL_MAX_LIMIT
+      })
+    const listed = readRows()
     const partial = listed.length >= HQ_JOURNAL_MAX_LIMIT
-    const rows = listed.filter((row) => row.refId === report).toReversed()
-    const ids = new Set(rows.map((row) => row.id))
+    const ofReport = (row: HqJournalEntry): boolean => row.refId === report
+    const ids = new Set(listed.filter(ofReport).map((row) => row.id))
     const settled = new Map<string, string | null>()
     for (const row of deps.pulse.list({
       kind: HQ_ROUTING_KIND.settled,
@@ -569,6 +571,8 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
     }
     const split = openMrSplitter(hqPath, autonomy, dryRun)
     const unstarted = await startFailed(now, dryRun, autonomy, split, hqPath, ids)
+    // Why (Codex 23.12): read after the retry — a finding it gave back is no chat's any more.
+    const rows = readRows().filter(ofReport).toReversed()
     const placed = await split(hqAwaitingChat(rows))
     const { actions, handled, minorLeft } = planHqReportFix({
       now,
