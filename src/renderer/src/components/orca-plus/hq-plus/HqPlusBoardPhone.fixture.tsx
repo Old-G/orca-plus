@@ -92,17 +92,3 @@ export const mac = defineFixture({
     </div>
   )
 })
-
-/** Its first lead opened in place. */
-export const macLeadOpen = defineFixture({
-  ...mac,
-  setup: () => {
-    stubFeed()
-    stubChats()
-  },
-  interact: async (frame) => {
-    await new Promise((done) => setTimeout(done, 300))
-    frame.querySelector<HTMLElement>('.hqw-whole')?.click()
-    await new Promise((done) => setTimeout(done, 300))
-  }
-})
