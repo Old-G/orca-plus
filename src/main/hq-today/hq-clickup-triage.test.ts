@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ClickUpWatchedTask } from '../../shared/hq-clickup-changes'
+import type { HqSlackScoutDraft } from '../../shared/hq-slack-scout'
+import { joinHqKeptClickUpCards } from './hq-clickup-kept-cards'
 import { bindHqRouterMode } from './hq-router-mode'
 import { readHqSlackScout } from './hq-slack-scout'
 import {
@@ -217,6 +219,19 @@ describe('a card the router mode held', () => {
       }
     ])
 
+  const draft = (id: string): HqSlackScoutDraft => ({
+    id,
+    clickupTaskId: 't1',
+    channelName: '',
+    author: '',
+    permalink: '',
+    quote: 'Step 2',
+    title: 'Task',
+    description: '',
+    foundAt: '',
+    needsReview: true
+  })
+
   /** Two settled changes of one task; the second gets `verdict`. */
   async function twoChanges(verdict: 'review' | 'noise' | 'info', between: () => void) {
     let now = T0
@@ -258,6 +273,31 @@ describe('a card the router mode held', () => {
     manual()
     const { first, shown } = await twoChanges(verdict, manual)
     expect(shown).toContainEqual(expect.objectContaining({ id: first?.id, quote: 'Step 2' }))
+  })
+
+  it('counts an edit made in Manual that the first look after the return to Auto finds', async () => {
+    let now = T0
+    let text = 'Step 1'
+    const d = deps(
+      () => [lucyTask(text, [])],
+      () => now,
+      answer('review')
+    )
+    await runHqClickUpTriage(hq, d)
+    text += '\nStep 2'
+    now += 15 * 60_000
+    const picked = now - 60_000
+    bindHqRouterMode(() => ({ hqRouterMode: 'auto', hqRouterModeAt: picked }))
+    await runHqClickUpTriage(hq, d)
+    now += HALF_HOUR
+    expect(await runHqClickUpTriage(hq, d)).toEqual([expect.objectContaining({ byHand: true })])
+  })
+
+  it('stays beside the next card when only its own line tells the change', () => {
+    const held = { ...draft('c1'), quote: '', ask: 'Look: a new screenshot' }
+    const kept = new Set([held])
+    expect(joinHqKeptClickUpCards(kept, draft('c2'), 100).quote).toBe('Step 2')
+    expect([...kept]).toEqual([held])
   })
 
   it('is replaced as before with no mode picked', async () => {
