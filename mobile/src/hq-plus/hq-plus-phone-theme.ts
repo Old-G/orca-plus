@@ -4,7 +4,11 @@
 // react-native-web passes it through.
 import { useLayoutEffect } from 'react'
 import { StyleSheet } from 'react-native'
-import { useHqpMacPalette } from './hq-plus-mac-palette-choice'
+import {
+  applyHqPlusDecor,
+  applyHqPlusPalette
+} from '../../../src/shared/hq-plus-views/hq-plus-look'
+import { useHqpMacDecor, useHqpMacPalette } from './hq-plus-mac-palette-choice'
 import { useMobileColorScheme } from '../theme/use-mobile-color-scheme'
 import { hqpPalette, type HqpPalette } from './hq-plus-phone-palette'
 
@@ -14,15 +18,38 @@ const variables = Object.fromEntries(
 
 export const hqp = { ...variables, mono: 'ui-monospace, "SF Mono", Menlo, monospace' } as const
 
+let openScreens = 0
+
 // Why the root element: sheets portal out of the HQ+ screen and still need the colours.
 export function useHqpThemeVariables(): void {
   const scheme = useMobileColorScheme()
   const palette = useHqpMacPalette()
+  const decor = useHqpMacDecor()
   useLayoutEffect(() => {
     for (const [name, value] of Object.entries(hqpPalette(palette, scheme))) {
       document.documentElement.style.setProperty(`--hqp-${name}`, value)
     }
   }, [palette, scheme])
+  // The Mac's stylesheet reads the look from <html>; the phone's other screens must not wear it.
+  useLayoutEffect(() => {
+    const root = document.documentElement
+    root.classList.toggle('light', scheme === 'light')
+    applyHqPlusPalette(root, palette)
+    applyHqPlusDecor(root, decor)
+  }, [decor, palette, scheme])
+  // Why a count: the host stack keeps a covered HQ+ mounted, and it must not lose the look to the one above.
+  useLayoutEffect(() => {
+    openScreens += 1
+    return () => {
+      openScreens -= 1
+      if (openScreens === 0) {
+        const root = document.documentElement
+        root.classList.remove('light')
+        applyHqPlusPalette(root, 'classic')
+        applyHqPlusDecor(root, 'full')
+      }
+    }
+  }, [])
 }
 
 /** The smallest a finger hits reliably (Apple HIG). */

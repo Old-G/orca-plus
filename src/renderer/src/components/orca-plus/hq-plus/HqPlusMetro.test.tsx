@@ -188,7 +188,11 @@ describe('Metro map (C3b, as the v3 mock-up)', () => {
     expect(html).toContain('stroke-dasharray="2 2"')
     const out = process.env.METRO_SNAPSHOT
     if (out) {
-      const css = ['hq-plus.css', 'hq-plus-work.css', 'hq-plus-metro.css']
+      const css = [
+        '../../../../../shared/hq-plus-views/hq-plus.css',
+        '../../../../../shared/hq-plus-views/hq-plus-work.css',
+        'hq-plus-metro.css'
+      ]
         .map((file) => readFileSync(join(__dirname, file), 'utf8'))
         .join('\n')
       mkdirSync(dirname(out), { recursive: true })

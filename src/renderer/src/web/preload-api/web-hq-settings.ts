@@ -11,8 +11,12 @@ import { callRuntimeResult } from '../runtime/client/web-runtime-calls'
 
 let lastHqSettings: Partial<GlobalSettings> = {}
 
-// Why without the palette: the web client keeps its own choice, which the Mac's would overwrite.
-function shared({ hqPlusPalette: _own, ...settings }: HqClientSettings): HqClientSettings {
+// Why without the look: the web client keeps its own palette and decoration, which the Mac's would overwrite.
+function shared({
+  hqPlusPalette: _palette,
+  hqPlusDecor: _decor,
+  ...settings
+}: HqClientSettings): HqClientSettings {
   return settings
 }
 

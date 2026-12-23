@@ -9,7 +9,7 @@ import {
 import { defineFixture } from '../../../component-fixtures/component-fixture'
 import type { HqPlusRouterCard } from './hq-plus-router'
 import { HqPlusRouterCardView } from './HqPlusRouterCard'
-import './hq-plus.css'
+import '../../../../../shared/hq-plus-views/hq-plus.css'
 
 const AT = 1800000000000
 const base: HqIntake = {

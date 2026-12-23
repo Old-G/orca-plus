@@ -16,6 +16,8 @@
     "../src/shared/**/*.test.tsx",
     "../src/shared/**/*.spec.ts",
     "../src/shared/**/*.spec.tsx",
+    // Its JSX is checked by the web project.
+    "../src/shared/hq-plus-views/**/*.tsx",
     // tsconfig.tc.bot-evals.json checks them.
     "../src/cli/bot-automation-eval/**",
     "../src/cli/bot-orchestration-eval/**"

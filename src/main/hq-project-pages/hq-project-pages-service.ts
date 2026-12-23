@@ -29,6 +29,7 @@ import { getGlabKnownHosts } from '../gitlab/projects/gitlab-known-host-probe'
 import { listHqReviews } from '../hq-today/hq-reviews'
 import { createHqWorktreeGitStateReader } from '../hq-today/hq-worktree-git-state'
 import { ensureHqProjectMap } from '../hq-project-map/hq-project-map'
+import { hqClientSettingsOf } from './hq-client-settings-read'
 import { readHqProjectDiagram } from './hq-project-diagram'
 import { listHqProjectPages } from './hq-project-pages'
 import { listHqWikiEntries, readHqWikiPage } from './hq-wiki-files'
@@ -133,22 +134,7 @@ export function createHqProjectPagesService(
     getAgentEnvResolvers
   })
 
-  const settings = (): HqClientSettings => {
-    const current = store.getSettings()
-    return {
-      hqPath: current.hqPath ?? null,
-      hqProjectClickUpLists: current.hqProjectClickUpLists ?? {},
-      hqDeferredAfterMinutes: current.hqDeferredAfterMinutes,
-      hqDeferredDismissed: current.hqDeferredDismissed ?? {},
-      hqTriageDecisions: current.hqTriageDecisions ?? {},
-      hqChatsView: current.hqChatsView,
-      hqKeptProjectIds: current.hqKeptProjectIds ?? [],
-      hqMarkedChatKeys: current.hqMarkedChatKeys ?? [],
-      hqVoicePromptsEnabled: current.hqVoicePromptsEnabled === true,
-      hqPinnedSeenAt: current.hqPinnedSeenAt ?? {},
-      hqPlusPalette: current.hqPlusPalette
-    }
-  }
+  const settings = (): HqClientSettings => hqClientSettingsOf(store.getSettings())
 
   return {
     settings,
