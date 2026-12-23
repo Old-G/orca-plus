@@ -158,7 +158,6 @@ export function MobileHqPlusScreen() {
     chats: roomChats,
     push: (href) => router.push(href),
     onNotice: setNotice,
-    onChanged: data.reload,
     closing: data.closing
   })
   const toFeed = (next: HqPlusProjectFilter): void => {
