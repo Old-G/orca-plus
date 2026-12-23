@@ -577,6 +577,25 @@ describe('delivery cards', () => {
     expect(cards(t.db)).toEqual([entry.id])
   })
 
+  it.each([
+    ['DONE · T1', 'Saved the branch'],
+    ['**DONE · T1 merged**', null]
+  ])('a DONE settles a blocked report whatever follows it (%s)', async (done, after) => {
+    const t = setup()
+    await t.start()
+    await t.threads.report({ sessionId: 'child' }, { done: 'BLOCKED · T1' })
+    moveTo(t, 'none')
+    await t.relay.flush()
+    await t.threads.report({ sessionId: 'child' }, { done })
+    if (after) {
+      await t.threads.report({ sessionId: 'child' }, { done: after })
+    }
+    await t.relay.flush()
+    await t.relay.flush()
+    expect(cards(t.db)).toEqual([])
+    expect(t.sent).toEqual([])
+  })
+
   it('the summary of the same turn does not hide a blocked report nobody took', async () => {
     const t = setup()
     await t.start()
