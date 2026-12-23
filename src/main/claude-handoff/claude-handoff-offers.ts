@@ -12,6 +12,15 @@ import { parsePaneKey } from '../../shared/workspace-layout/stable-pane-id'
 export type ClaudeHandoffOfferDeps = {
   /** Null when the file is absent or the execution host cannot be read; never guessed. */
   readWorktreeFile: (worktreeId: string, relativePath: string) => Promise<string | null>
+  /**
+   * Custom build (T19): the session's handoffs in its chat's own Claude folder, each with the workspace
+   * it names. Only files of this chat's repo; none for a terminal chat or another host.
+   */
+  readProfileHandoffs?: (
+    worktreeId: string,
+    sessionId: string,
+    tabId: string | undefined
+  ) => Promise<readonly { content: string; worktreeId: string }[]>
   describeWorktree: (worktreeId: string) => string
   onOffersChanged: (offers: ClaudeHandoffOffer[]) => void
   now?: () => number
@@ -52,6 +61,10 @@ export type ClaudeHandoffOffers = {
   dismiss: (id: string) => void
   /** Custom build (hq-handoff-once): the auto-start did not start it; the offer now shows, with why. */
   markNotStarted: (id: string, why: string) => void
+  /** Custom build (T19): its chat opened without a confirmed prompt; the card says so, no start repeats. */
+  markOpened: (offer: ClaudeHandoffOffer, why: string) => void
+  /** Custom build (T19): the sweep's look at a chat whose turn is over, should its `done` have been missed. */
+  recheck: (worktreeId: string, sessionId: string, tabId: string) => Promise<void>
   /**
    * Whether the session wrote its handoff in the turn that stopped at `stoppedAt` — a turn cut off
    * by a usage limit ends without the `done` this module otherwise listens for. Raises the offer
@@ -80,9 +93,7 @@ function writesHandoff(
   if (!toolName || !HANDOFF_WRITE_TOOLS.has(toolName) || !toolInput) {
     return false
   }
-  return (
-    toolInput.endsWith(`handoff-${sessionId}.md`) || /\.claude[\\/]handoff[\\/]/.test(toolInput)
-  )
+  return toolInput.endsWith(`handoff-${sessionId}.md`) || /[\\/]handoff[\\/]/.test(toolInput)
 }
 
 export function createClaudeHandoffOffers(deps: ClaudeHandoffOfferDeps): ClaudeHandoffOffers {
@@ -110,12 +121,39 @@ export function createClaudeHandoffOffers(deps: ClaudeHandoffOfferDeps): ClaudeH
     const content = await deps.readWorktreeFile(worktreeId, relativePath).catch(() => null)
     return content === null ? null : parseClaudeHandoffFile(content, sessionId)
   }
-  /** The session's handoff and the workspace it sits in: its own first, then the project's others. */
+  type Found = { file: ClaudeHandoffFile; worktreeId: string }
+  const readInProfile = async (
+    worktreeId: string,
+    sessionId: string,
+    tabId: string | undefined
+  ): Promise<Found[]> => {
+    const read =
+      (await deps.readProfileHandoffs?.(worktreeId, sessionId, tabId).catch(() => [])) ?? []
+    return read.flatMap((entry) => {
+      const file = parseClaudeHandoffFile(entry.content, sessionId)
+      return file ? [{ file, worktreeId: entry.worktreeId }] : []
+    })
+  }
+  /**
+   * The session's handoff and the workspace it is for: the newer of its own workspace's and its Claude
+   * folder's (a chat may have left an older one in the other place), then the project's other workspaces.
+   */
   const find = async (
     worktreeId: string,
-    sessionId: string
-  ): Promise<{ file: ClaudeHandoffFile; worktreeId: string } | null> => {
-    for (const candidate of [worktreeId, ...(deps.siblingWorktrees?.(worktreeId) ?? [])]) {
+    sessionId: string,
+    tabId: string | undefined
+  ): Promise<Found | null> => {
+    const own = await readIn(worktreeId, sessionId)
+    const near = [
+      ...(own ? [{ file: own, worktreeId }] : []),
+      ...(await readInProfile(worktreeId, sessionId, tabId))
+    ]
+    if (near.length > 0) {
+      return near.reduce((best, next) =>
+        Date.parse(next.file.created) > Date.parse(best.file.created) ? next : best
+      )
+    }
+    for (const candidate of deps.siblingWorktrees?.(worktreeId) ?? []) {
       const file = await readIn(candidate, sessionId)
       if (file) {
         return { file, worktreeId: candidate }
@@ -123,9 +161,6 @@ export function createClaudeHandoffOffers(deps: ClaudeHandoffOfferDeps): ClaudeH
     }
     return null
   }
-  const read = async (worktreeId: string, sessionId: string): Promise<ClaudeHandoffFile | null> =>
-    (await find(worktreeId, sessionId))?.file ?? null
-
   const offerKey = (sessionId: string, created: string): string => `${sessionId}\n${created}`
   // Why: a handoff written for another reason (e.g. before a restart) must not offer a new session.
   const contextFilled = async (worktreeId: string, sessionId: string): Promise<boolean> =>
@@ -184,7 +219,7 @@ export function createClaudeHandoffOffers(deps: ClaudeHandoffOfferDeps): ClaudeH
     }
     reading.add(sessionId)
     try {
-      const found = await find(worktreeIdOfEvent, sessionId)
+      const found = await find(worktreeIdOfEvent, sessionId, tabId)
       if (!found) {
         return
       }
@@ -255,8 +290,8 @@ export function createClaudeHandoffOffers(deps: ClaudeHandoffOfferDeps): ClaudeH
       if (!offer) {
         return null
       }
-      const file = await read(offer.worktreeId, offer.sessionId)
-      return file ? { offer, file } : null
+      const found = await find(offer.worktreeId, offer.sessionId, offer.tabId)
+      return found ? { offer, file: found.file } : null
     },
     dismiss: (id) => {
       const offer = offers.get(id)
@@ -274,8 +309,13 @@ export function createClaudeHandoffOffers(deps: ClaudeHandoffOfferDeps): ClaudeH
         publish()
       }
     },
+    markOpened: (offer, why) => {
+      offers.set(offer.id, { ...offer, autoStartError: why, opened: true })
+      publish()
+    },
+    recheck: check,
     checkStoppedSession: async (stoppedIn, sessionId, stoppedAt, tabId) => {
-      const found = await find(stoppedIn, sessionId)
+      const found = await find(stoppedIn, sessionId, tabId)
       if (!found) {
         return false
       }
