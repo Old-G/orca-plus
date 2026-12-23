@@ -73,3 +73,23 @@ export function showMeasuredCustomToast(
   }
   show()
 }
+
+/** Ids of popups that can come back after they left: sonner takes a dismissed id's popup down 200 ms
+ *  later, the returned one with it, so each comeback gets a new id. */
+export function comebackToastIds(prefix: string): {
+  id: (key: string) => string
+  dismiss: (key: string) => void
+} {
+  const comebacks = new Map<string, number>()
+  const id = (key: string): string => {
+    const back = comebacks.get(key)
+    return `${prefix}-${key}${back ? `-${back}` : ''}`
+  }
+  return {
+    id,
+    dismiss: (key) => {
+      toast.dismiss(id(key))
+      comebacks.set(key, (comebacks.get(key) ?? 0) + 1)
+    }
+  }
+}

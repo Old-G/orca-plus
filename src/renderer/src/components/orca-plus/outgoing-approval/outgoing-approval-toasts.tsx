@@ -1,19 +1,12 @@
 // Custom build (approval-toast): every held outgoing call pops bottom-right with its decision and
 // stays until it is decided — here, in the bell, or anywhere else — because its agent waits on it.
-import { toast } from 'sonner'
 import { OUTGOING_APPROVAL_BELL_KIND } from '../../../../../shared/outgoing-approval/outgoing-approval-bell'
 import type { PulseInboxItem } from '../../../../../shared/pulse-types'
 import { OutgoingApprovalToast } from './OutgoingApprovalCard'
 import { hqInboxCardId, isHqCardSettling, onHqCardSettling } from '../hq-plus/hq-card-settling'
-import { showMeasuredCustomToast } from '../measured-custom-toast'
+import { comebackToastIds, showMeasuredCustomToast } from '../measured-custom-toast'
 
-// Why a new id for a card that comes back: sonner takes a dismissed id's popup down 200 ms later,
-// the returned one with it.
-const comebacks = new Map<string, number>()
-const toastId = (itemId: string): string => {
-  const back = comebacks.get(itemId)
-  return `outgoing-approval-toast-${itemId}${back ? `-${back}` : ''}`
-}
+const popups = comebackToastIds('outgoing-approval-toast')
 
 let last: { items: readonly PulseInboxItem[]; shown: Set<string> } | null = null
 let watching = false
@@ -36,8 +29,7 @@ export function syncOutgoingApprovalToasts(
   const open = new Set(held.map((item) => item.id))
   for (const id of shown) {
     if (!open.has(id)) {
-      toast.dismiss(toastId(id))
-      comebacks.set(id, (comebacks.get(id) ?? 0) + 1)
+      popups.dismiss(id)
       shown.delete(id)
     }
   }
@@ -47,7 +39,7 @@ export function syncOutgoingApprovalToasts(
     }
     shown.add(item.id)
     showMeasuredCustomToast(() => <OutgoingApprovalToast item={item} />, {
-      id: toastId(item.id),
+      id: popups.id(item.id),
       duration: Number.POSITIVE_INFINITY,
       unstyled: true,
       // Why: sonner measures a toast while it sits scaled down in the stack and pins that height

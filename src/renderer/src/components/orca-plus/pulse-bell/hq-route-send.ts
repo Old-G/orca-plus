@@ -11,7 +11,15 @@ import { hqChatKey } from '../hq/hq-chat-list'
 import { revealBoardApproval } from '../hq-plus/hq-plus-layout'
 import { openHqScreen } from '../hq/hq-view'
 import { openHqChat } from '../hq/hq-chat-open'
-import { hqChatTitle, intakeFailure, NOT_SENT, untilTaken, type Sent } from './hq-route-delivery'
+import {
+  hqChatTitle,
+  alreadySending,
+  changedWhileDelivering,
+  intakeFailure,
+  NOT_SENT,
+  untilTaken,
+  type Sent
+} from './hq-route-delivery'
 
 // Why: a reopened chat takes a moment to attach its session before it can take a turn.
 const REOPEN_TRIES = 15
@@ -109,7 +117,7 @@ export async function sendHqRoutePromptTo(
   }
   // Why: the card is open in more than one place; the send already under way closes it.
   if (delivering.has(chosen.id)) {
-    return NOT_SENT
+    return alreadySending(say)
   }
   delivering.add(chosen.id)
   try {
@@ -133,13 +141,7 @@ async function deliver(
   }
   const refused = () => {
     if (waited) {
-      const reason = translate(
-        'auto.hqRoute.changedWhileDelivering',
-        'The card changed while the message was being delivered. Check it in Board.'
-      )
-      toast.info(reason)
-      say?.(reason)
-      return NOT_SENT
+      return changedWhileDelivering(say)
     }
     if (available) {
       suggestBoardReview()

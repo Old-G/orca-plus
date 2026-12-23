@@ -8,7 +8,7 @@ import {
 } from '../../../../../shared/hq-slack-intake'
 import { defineFixture } from '../../../component-fixtures/component-fixture'
 import type { HqPlusRouterCard } from './hq-plus-router'
-import { HqPlusRouterCardView } from './HqPlusRouter'
+import { HqPlusRouterCardView } from './HqPlusRouterCard'
 import './hq-plus.css'
 
 const AT = 1800000000000

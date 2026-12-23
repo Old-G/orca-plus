@@ -27,7 +27,7 @@ import { hqPlusDaysAgo, hqPlusSameDay } from '../../../../../shared/hq-plus-feed
 import type { HqPlusLinkClick } from './hq-plus-link-open'
 import type { HqPlusChatRef } from './HqPlusChatName'
 import { noteHqPlusTakeHint } from './hq-plus-take-hint'
-import { HqPlusRouterCardView } from './HqPlusRouter'
+import { HqPlusRouterCardView } from './HqPlusRouterCard'
 import { hqPlusRouterCardOf, hqPlusRouterSendsTo } from './hq-plus-router'
 import { hqPlusTileOf } from '../../../../../shared/hq-plus-tile'
 import { hqPlusPointerOver } from './hq-plus-pointer-hold'
