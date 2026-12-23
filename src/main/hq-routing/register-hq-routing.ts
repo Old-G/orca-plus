@@ -5,9 +5,11 @@ import { readFile } from 'node:fs/promises'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import type { RateLimitService } from '../rate-limits/service/rate-limit-service'
-import { gitExecFileAsync } from '../git/command-runner/git-exec-file'
 import { listHqProjectPages } from '../hq-project-pages/hq-project-pages'
-import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
+import {
+  deliverToNativeChat,
+  waitingReplyDelivery
+} from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { launchHqBackgroundChat, openHqChatWithFullAccess } from '../hq-today/hq-background-chat'
 import { claudeActiveFreePercent } from '../../shared/claude-limit-guard'
 import { createHqRouting, provideHqRouting } from './hq-routing'
@@ -19,8 +21,8 @@ import { join } from 'node:path'
 import { HQ_ROUTING_FILE } from '../../shared/hq-routing'
 import { HQ_JOURNAL_UNASSIGNED } from '../../shared/hq-journal'
 import { onPulseChanged, emitPulseChanged } from '../orca-plus/pulse/pulse-change-events'
-import { waitingReplyDelivery } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { hqWaitingRouterSent, passHqWaitingReply } from '../hq-today/hq-waiting-reply-pass'
+import { hqAnswerByHand, hqAutoAnswerDelivery } from '../hq-today/hq-router-answer-by-hand'
 import { generateHqText } from '../hq-today/hq-task-questions'
 import { getHqJournalService } from '../hq-journal/hq-journal-service'
 import { hqPlaceOf } from '../hq-journal/hq-journal-rooms'
@@ -32,6 +34,7 @@ import { hqFeedMechanical } from '../../shared/hq-feed-mode'
 import { hqMarkAnswerDelivered } from '../hq-today/hq-ai-marks-deps'
 import { runHqReopenChatOnDesktop } from '../hq-today/hq-request-on-desktop'
 import { readHqFixerStart } from './hq-fixer-start-read'
+import { baseBranch } from './hq-routing-base-branch'
 import { createHqFindingOpenMrCheck } from './hq-finding-open-mr'
 
 const EVERY_MS = 5 * 60_000
@@ -48,28 +51,6 @@ async function readText(path: string): Promise<string | null> {
   } catch {
     return null
   }
-}
-
-async function git(cwd: string, args: string[]): Promise<string[]> {
-  try {
-    return (await gitExecFileAsync(args, { cwd })).stdout
-      .split('\n')
-      .map((line) => line.trim())
-      .filter(Boolean)
-  } catch {
-    return []
-  }
-}
-
-/** The branch holding the newest reviewed commit — the checked-out one when it is among them. */
-async function baseBranch(repoPath: string, commits: readonly string[]): Promise<string | null> {
-  const newest = commits.at(-1)
-  if (!newest) {
-    return null
-  }
-  const holding = await git(repoPath, ['branch', '--contains', newest, '--format=%(refname:short)'])
-  const [current] = await git(repoPath, ['branch', '--show-current'])
-  return current && holding.includes(current) ? current : (holding[0] ?? null)
 }
 
 export function registerHqRouting(
@@ -147,6 +128,7 @@ export function registerHqRouting(
       runtime.pulseListWaitings({ direction: 'on-them' }).filter((w) => !holdWaiting(w)),
     everyWaiting: () => runtime.pulseListWaitings({ direction: 'on-them' }),
     changed: emitPulseChanged,
+    byHand: hqAnswerByHand,
     judge: async (prompt) => {
       const hq = hqPath()
       if (!hq) {
@@ -168,6 +150,7 @@ export function registerHqRouting(
         {
           listOpen: () => runtime.pulseListWaitings({ status: 'open' }),
           ...waitingReplyDelivery,
+          deliver: hqAutoAnswerDelivery(waitingReplyDelivery.deliver),
           answerTarget: (id: string, ts: string) => runtime.pulseRouter().answerTarget(id, ts),
           // Router v3 T3: handoffs and Lead handovers (plan, reassign) followed.
           liveChat: (sessionId: string) => runtime.pulseRouter().liveChat(sessionId),

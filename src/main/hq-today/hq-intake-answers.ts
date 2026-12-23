@@ -150,6 +150,10 @@ export async function hqPassMarkedAnswers(
         markedAfter: deps.sightings?.madeAfter(key) ?? null
       })
       .catch(() => 'failed' as const)
+    // Why no record of the 👾: the answer's own card has it, and the owner passes it from there.
+    if (pass === 'by-hand') {
+      continue
+    }
     if (pass === 'chat-closed' || pass === 'no-chat') {
       toRoute.add(draft.ts)
     }
@@ -258,8 +262,16 @@ export type HqAnswerMarks = {
 }
 
 /** `gone`: not passable now (a pass of it is running, or a newer answer took its place); `delivered`
- *  (fix 05.12): the answer already reached its chat before this call. */
-export type HqAnswerPass = 'passed' | 'delivered' | 'gone' | 'chat-closed' | 'no-chat' | 'failed'
+ *  (fix 05.12): the answer already reached its chat before this call. `by-hand`: the router mode leaves it
+ *  on its card. */
+export type HqAnswerPass =
+  | 'passed'
+  | 'delivered'
+  | 'gone'
+  | 'chat-closed'
+  | 'no-chat'
+  | 'failed'
+  | 'by-hand'
 
 /** Passes a marked answer to its waiting's chat; `place` is the marked message (R5a: its ✅ and thanks). */
 export type HqPassAnswer = (
@@ -280,5 +292,6 @@ const HQ_ANSWER_PASS_NOTE: Record<HqAnswerPass, string> = {
   delivered: 'answer passed before the 👾, routed as a 👾',
   'chat-closed': 'answer: the waiting chat is closed, routed instead',
   'no-chat': 'answer: the waiting has no chat, routed instead',
-  failed: 'answer not passed (error)'
+  failed: 'answer not passed (error)',
+  'by-hand': 'answer left on its card by the router mode'
 }

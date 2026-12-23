@@ -1,8 +1,10 @@
 import { it, expect } from 'vitest'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import { isIncomingReview } from '../../shared/hq-incoming-review'
+import { readHqIntake } from '../../shared/hq-slack-intake'
 import { bindIncomingHold, incomingKeys } from './hq-incoming-hold'
 import { reviewExternalSignal } from './hq-incoming-cards'
+import { bindHqRouterMode } from './hq-router-mode'
 
 it.each([
   ['clickup', 'comment:42', 'https://app.clickup.com/t/task?comment=42'],
@@ -62,3 +64,49 @@ it.each([
     }
   }
 )
+
+it('a card held while the mode was unreadable stays by hand when its text is edited', () => {
+  const db = new PulseDb(':memory:')
+  const now = 1800000000000
+  const receive = (text: string) =>
+    reviewExternalSignal(
+      {
+        pulseIntake: () => db.intake,
+        pulseListWaitingReplyClaims: () => [],
+        pulseListInbox: (includeDone, filter) => db.listInbox({ ...filter, includeDone }),
+        pulseAddInboxItem: (input) => db.addInboxItem(input),
+        pulseSetInboxCard: (id, patch) => db.setInboxCard(id, patch)
+      },
+      {
+        key: 'clickup',
+        ts: 'comment:42',
+        link: 'https://app.clickup.com/t/task?comment=42',
+        at: now,
+        author: 'Peer',
+        authorId: '42',
+        text,
+        fromOwner: false,
+        forOwner: true,
+        project: 'sample',
+        title: 'Example',
+        reader: 'fixture'
+      },
+      { sourceAccount: 'one' },
+      now
+    )
+  try {
+    bindIncomingHold({ active: () => true, held: db.intake.reviews.held })
+    bindHqRouterMode(() => {
+      throw new Error('settings are gone')
+    })
+    receive('Ready')
+    bindHqRouterMode(() => ({ hqRouterMode: 'auto', hqRouterModeAt: 1 }))
+    receive('Ready, and one more')
+    const card = readHqIntake(db.listInbox()[0]?.refId ?? null)
+    expect(card).toMatchObject({ text: 'Ready, and one more', byHand: true })
+  } finally {
+    bindHqRouterMode(null)
+    bindIncomingHold(undefined)
+    db.close()
+  }
+})
