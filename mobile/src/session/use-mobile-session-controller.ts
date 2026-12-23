@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react'
 import { hostReadClient } from '../query/host-read-client'
 import { readHostSettingsReply } from '../query/host-settings-query'
 import { terminalHostSettingsRead } from '../terminal/preferences/terminal-host-settings'
@@ -41,6 +41,7 @@ import { useMobileSessionBulkClose } from './tabs/use-mobile-session-bulk-close'
 import { useMobileSessionPresentation } from './use-mobile-session-presentation'
 import { useMobileSessionStoredChatTab } from './use-mobile-session-stored-chat-tab'
 import { useMobileSessionPanelRouteActions } from './use-mobile-session-panel-route-actions'
+import { hqChatOpensBySession, useHqChatFocus } from './use-hq-chat-focus'
 import { useMobileSessionBot } from './use-mobile-session-bot'
 
 export function useMobileSessionController() {
@@ -114,13 +115,19 @@ export function useMobileSessionController() {
   const preferences = useMobileSessionPreferenceFocus(keyboardState)
   const tabSwitching = Object.assign(keyboardState, useMobileSessionTabSwitching(keyboardState))
   const openNativeSession = useMobileStructuredSessionOpening(tabSwitching)
+  const { hqChatPane } = tabSwitching
+  const [hqOpening, setHqOpening] = useState(() => hqChatOpensBySession(hqChatPane))
+  const openRequestedSession = useCallback<typeof openNativeSession>(
+    (source) => openNativeSession(source).finally(() => setHqOpening(false)),
+    [openNativeSession]
+  )
   useNotificationPaneNavigation({
     sessionTabs: tabSwitching.sessionTabs,
     terminalsLoaded: tabSwitching.terminalsLoaded,
     connState: tabSwitching.connState,
     switchSessionTab: tabSwitching.switchSessionTab,
     worktreeId: tabSwitching.worktreeId,
-    openNativeSession,
+    openNativeSession: openRequestedSession,
     awaitingInitialRouteOpenRef: tabSwitching.awaitingInitialRouteOpenRef
   })
   useMarkViewedAgentRead(tabSwitching.client, tabSwitching.connState, tabSwitching.activeSessionTab)
@@ -189,6 +196,21 @@ export function useMobileSessionController() {
     contentCreateActions,
     useMobileSessionCloseActions(contentCreateActions)
   )
+  const hqChat = useHqChatFocus({
+    paneKey: hqChatPane,
+    sessionTabs: closeActions.sessionTabs,
+    activeSessionTabId: closeActions.activeSessionTabId,
+    tabsLoaded: closeActions.terminalsLoaded,
+    connected: closeActions.connState === 'connected',
+    worktreeMissing: closeActions.worktreeMissing,
+    opening: hqOpening,
+    leave: closeActions.requestLeaveSession
+  })
+  if (hqChat) {
+    const { handleCloseSessionTab } = closeActions
+    closeActions.handleCloseSessionTab = (tab, ...rest) =>
+      hqChat.closeTab(tab, () => handleCloseSessionTab(tab, ...rest))
+  }
   const bulkClose = Object.assign(closeActions, useMobileSessionBulkClose(closeActions))
   const presentation = Object.assign(bulkClose, useMobileSessionPresentation(bulkClose))
   const panelRouteActions = Object.assign(
@@ -200,7 +222,11 @@ export function useMobileSessionController() {
     useMobileSessionBot(panelRouteActions, itemLink.access)
   )
   // The one owner of opening an existing chat, so a fork's source link follows its selection rules.
-  return Object.assign(bot, preferences, { openNativeSession, terminalHostSettings })
+  return Object.assign(bot, preferences, {
+    openNativeSession,
+    terminalHostSettings,
+    hqChat
+  })
 }
 
 export type MobileSessionController = ReturnType<typeof useMobileSessionController>

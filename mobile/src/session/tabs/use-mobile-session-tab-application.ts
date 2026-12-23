@@ -102,7 +102,8 @@ export function useMobileSessionTabApplication(scope: MobileSessionTerminalListM
         sessionTabsRef.current
       )
       const currentSessionTabs = sessionTabsRef.current
-      const followsHost = result.navigationIntent === 'follow'
+      // A chat opened alone from HQ+ stays put when the desktop navigates.
+      const followsHost = result.navigationIntent === 'follow' && s.hqChatPane === null
       const orphanedDraftTabs = mergeOrphanedMarkdownTabs(nextTabs, currentSessionTabs)
       if (orphanedDraftTabs.length > 0) {
         nextTabs = [
@@ -218,7 +219,7 @@ export function useMobileSessionTabApplication(scope: MobileSessionTerminalListM
       const resolved = resolveActiveSessionTab(nextTabs, {
         pendingActiveSessionTabId,
         selectedSessionTabId: selectedSessionTabIdRef.current,
-        navigationIntent: result.navigationIntent
+        navigationIntent: followsHost ? 'follow' : undefined
       })
       let active = resolved.activeTab
       let selectionSource: string = resolved.selectionSource

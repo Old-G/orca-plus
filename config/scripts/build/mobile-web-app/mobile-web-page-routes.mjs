@@ -6,6 +6,46 @@ const DEVICE_STORE_GRANT = 'native.store.rows'
 // Every route lists relayed servers; with this a page hides those the phone pairs with directly.
 const DIRECT_PAIRINGS_GRANT = 'native.pairings.installations'
 
+const SESSION_GRANTS = [
+  'navigate',
+  'storage',
+  'externalLink',
+  'haptics',
+  'screencastBinary',
+  'native.clipboard.write',
+  'native.clipboard.read',
+  'native.media.pick',
+  'native.media.read',
+  'native.media.release',
+  'native.audio.start',
+  'native.audio.read',
+  'native.audio.stop'
+]
+const SESSION_OPTIONAL_GRANTS = [
+  'externalNavigation',
+  'native.media.name',
+  'native.media.skipped',
+  'native.pdf.view',
+  'native.document.view',
+  'native.file.share',
+  'native.image.act',
+  'native.speech.act',
+  'native.a11y.announce',
+  'native.link.open',
+  'terminalKeyRail',
+  DEVICE_STORE_GRANT
+]
+const HQ_GRANTS = [
+  'navigate',
+  'storage',
+  'externalLink',
+  'haptics',
+  'native.clipboard.write',
+  'native.audio.start',
+  'native.audio.read',
+  'native.audio.stop'
+]
+
 const DECLARED_PAGE_ROUTES = [
   // Home needs navigate/storage for session hops and app pins; shared protocol-wall Update action needs externalLink. Wide ownsHostArea permits sidebar.
   // New bot's import copies the message for the old bot; Shared links' Copy link writes and From a link's Paste reads.
@@ -31,16 +71,11 @@ const DECLARED_PAGE_ROUTES = [
   // audio verbs for the composer's mic, which is the session screen's dictation (all three or none).
   {
     pathname: '/h/[hostId]/hq',
-    grants: [
-      'navigate',
-      'storage',
-      'externalLink',
-      'haptics',
-      'native.clipboard.write',
-      'native.audio.start',
-      'native.audio.read',
-      'native.audio.stop'
-    ]
+    grants: HQ_GRANTS,
+    // A chat tapped in HQ+ opens inside this document, so Back is HQ+ itself: that takes every grant of the session's.
+    optionalGrants: [...SESSION_GRANTS, ...SESSION_OPTIONAL_GRANTS].filter(
+      (grant) => !HQ_GRANTS.includes(grant)
+    )
   },
   // Tasks needs navigate/storage plus provider externalLink and comment-review clipboard writes; grants persist from opening route.
   {
@@ -188,36 +223,9 @@ const DECLARED_PAGE_ROUTES = [
   // Keep externalNavigation optional: older shells still render complete artifact with links inert, rather than sending entire session native. Grant/closure censuses pin callers.
   {
     pathname: '/h/[hostId]/session/[worktreeId]',
-    grants: [
-      'navigate',
-      'storage',
-      'externalLink',
-      'haptics',
-      'screencastBinary',
-      'native.clipboard.write',
-      'native.clipboard.read',
-      'native.media.pick',
-      'native.media.read',
-      'native.media.release',
-      'native.audio.start',
-      'native.audio.read',
-      'native.audio.stop'
-    ],
+    grants: SESSION_GRANTS,
     // Optional media.name falls back to the file type; terminalKeyRail falls back to the page's row; the image viewer drops its actions without native.image.act; the docked Files has no Share without native.file.share; dictation uses the computer without native.speech.act; without native.a11y.announce only the page's live region speaks; without native.link.open a link counts as opened once the shell takes it.
-    optionalGrants: [
-      'externalNavigation',
-      'native.media.name',
-      'native.media.skipped',
-      'native.pdf.view',
-      'native.document.view',
-      'native.file.share',
-      'native.image.act',
-      'native.speech.act',
-      'native.a11y.announce',
-      'native.link.open',
-      'terminalKeyRail',
-      DEVICE_STORE_GRANT
-    ]
+    optionalGrants: SESSION_OPTIONAL_GRANTS
   }
 ]
 

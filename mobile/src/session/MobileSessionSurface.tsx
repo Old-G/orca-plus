@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useMemo } from 'react'
+import { useCallback, useEffect, useMemo, type ReactNode } from 'react'
 import { View } from 'react-native'
 import { stylesSheet } from './mobile-session-styles'
 import { useThemedStyles } from '../theme/themed-styles'
 import type { MobileSessionController } from './use-mobile-session-controller'
 import { MobileSessionContentRow } from './MobileSessionContentRow'
 import { MobileSessionHeader } from './MobileSessionHeader'
+import { MobileSessionHqHeader } from './MobileSessionHqHeader'
+import { MobileSessionHqWaiting } from './MobileSessionHqWaiting'
 import { MobileSessionSheets } from './MobileSessionSheets'
 import { MobileWorkerAutoCloseStrip } from './tabs/MobileWorkerAutoCloseStrip'
 import {
@@ -83,49 +85,72 @@ export function MobileSessionSurface({ controller }: { controller: MobileSession
       ),
     [homeChatId, sessionTabs, activeSessionTabId, switchSessionTab, openNativeSession, worktreeId]
   )
+  const { hqChat } = controller
+  // An HQ+ tap shows its one chat: nothing of the workspace's other tabs draws while that chat isn't ready.
+  const waiting = hqChat && hqChat.view !== 'chat' ? hqChat.view : null
+  const content: ReactNode = (
+    <View style={styles.kavInner}>
+      {hqChat ? (
+        <MobileSessionHqHeader
+          controller={controller}
+          summaries={summaries}
+          connectionIssue={connectionIssue}
+          view={hqChat.view}
+        />
+      ) : (
+        <MobileSessionHeader
+          controller={controller}
+          summaries={summaries}
+          sidebar={sidebar}
+          connectionIssue={connectionIssue}
+        />
+      )}
+      {waiting ? null : <MobileWorkerAutoCloseStrip controller={controller} />}
+      {/* A chat's item chips and `item:<n>` links open the item's page in the bot panel. */}
+      <BotItemOpenContext.Provider value={openItem}>
+        <BotItemNumberOpenContext.Provider value={openItemNumber}>
+          <BotChatOpenContext.Provider value={openChat}>
+            <BotPanelOpenContext.Provider value={panelOpener}>
+              <SidebarPageDragContext.Provider value={hqChat ? null : sidebar.pageDrag}>
+                {/* Split pane headings read their agent marks from the bar's summaries. */}
+                <MobileSessionTabSummariesContext.Provider value={summaries}>
+                  {waiting ? (
+                    <MobileSessionHqWaiting controller={controller} view={waiting} />
+                  ) : (
+                    <MobileSessionContentRow
+                      controller={controller}
+                      connectionIssue={connectionIssue}
+                    />
+                  )}
+                </MobileSessionTabSummariesContext.Provider>
+              </SidebarPageDragContext.Provider>
+            </BotPanelOpenContext.Provider>
+          </BotChatOpenContext.Provider>
+        </BotItemNumberOpenContext.Provider>
+      </BotItemOpenContext.Provider>
+    </View>
+  )
   return (
     <View ref={setMobileSessionRootRef} style={styles.container}>
-      <MobileSessionSidebarStage
-        sidebar={sidebar}
-        cardLabel={controller.activeSessionTab?.title || controller.worktreeName}
-        panel={
-          <MobileSessionSidebar
-            controller={controller}
-            sidebar={sidebar}
-            summaries={summaries}
-            place={controller.terminalSummary}
-            connectionIssue={connectionIssue}
-          />
-        }
-      >
-        <View style={styles.kavInner}>
-          <MobileSessionHeader
-            controller={controller}
-            summaries={summaries}
-            sidebar={sidebar}
-            connectionIssue={connectionIssue}
-          />
-          <MobileWorkerAutoCloseStrip controller={controller} />
-          {/* A chat's item chips and `item:<n>` links open the item's page in the bot panel. */}
-          <BotItemOpenContext.Provider value={openItem}>
-            <BotItemNumberOpenContext.Provider value={openItemNumber}>
-              <BotChatOpenContext.Provider value={openChat}>
-                <BotPanelOpenContext.Provider value={panelOpener}>
-                  <SidebarPageDragContext.Provider value={sidebar.pageDrag}>
-                    {/* Split pane headings read their agent marks from the bar's summaries. */}
-                    <MobileSessionTabSummariesContext.Provider value={summaries}>
-                      <MobileSessionContentRow
-                        controller={controller}
-                        connectionIssue={connectionIssue}
-                      />
-                    </MobileSessionTabSummariesContext.Provider>
-                  </SidebarPageDragContext.Provider>
-                </BotPanelOpenContext.Provider>
-              </BotChatOpenContext.Provider>
-            </BotItemNumberOpenContext.Provider>
-          </BotItemOpenContext.Provider>
-        </View>
-      </MobileSessionSidebarStage>
+      {hqChat ? (
+        content
+      ) : (
+        <MobileSessionSidebarStage
+          sidebar={sidebar}
+          cardLabel={controller.activeSessionTab?.title || controller.worktreeName}
+          panel={
+            <MobileSessionSidebar
+              controller={controller}
+              sidebar={sidebar}
+              summaries={summaries}
+              place={controller.terminalSummary}
+              connectionIssue={connectionIssue}
+            />
+          }
+        >
+          {content}
+        </MobileSessionSidebarStage>
+      )}
       <MobileSessionSheets controller={controller} />
     </View>
   )

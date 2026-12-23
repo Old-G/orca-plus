@@ -19,6 +19,7 @@ export function useMobileStructuredSessionOpening(
   scope: Pick<
     MobileSessionKeyboardStateModel & ReturnType<typeof useMobileSessionTabSwitching>,
     | 'hostId'
+    | 'hqChatPane'
     | 'worktreeId'
     | 'client'
     | 'connState'
@@ -98,6 +99,10 @@ export function useMobileStructuredSessionOpening(
           switchSessionTab(tab, { activate: false })
         }
       } else if (result.kind === 'failed' && result.failure.reason === 'workspace-missing') {
+        // The HQ+ chat screen says the chat is closed itself.
+        if (scope.hqChatPane !== null) {
+          return
+        }
         router.replace(hostRouteWithNotice(hostId, 'worktree-missing'))
       } else if (result.kind === 'failed') {
         showToast(
