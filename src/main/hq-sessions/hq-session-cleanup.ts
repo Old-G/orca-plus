@@ -46,6 +46,22 @@ export function hqHandedToLive(
   )
 }
 
+/** Its live successor frees it from everything but a turn, a queue and the owner in it. A Lead goes by its
+ *  plan, and so does a chat a plan names as its Lead when no handoff is on record (T29). */
+export function hqFreedByHandoff(
+  session: HqLiveSession,
+  sessions: readonly HqLiveSession[],
+  planLeads: readonly HqPlanLeadRef[] | null,
+  liveOf?: HqLiveSessionOf
+): boolean {
+  return (
+    session.role !== 'lead' &&
+    hqHandedToLive(session, sessions) &&
+    (!session.handoffInferred ||
+      (planLeads !== null && plansLedBy(planLeads, session, liveOf).length === 0))
+  )
+}
+
 function tokensOf(session: HqLiveSession): Set<string> {
   return new Set(
     [session.sessionId, session.sessionId.slice(0, 8), session.address].filter(
@@ -409,7 +425,7 @@ function heldBackWhy(
   input: HqCleanupInput,
   coordinators: ReadonlyMap<string, string>
 ): string | null {
-  if (session.role !== 'lead' && hqHandedToLive(session, input.sessions)) {
+  if (hqFreedByHandoff(session, input.sessions, input.planLeads ?? [], input.liveSessionOf)) {
     return null
   }
   const runs = coordinators.get(session.sessionId)
@@ -516,8 +532,14 @@ export function decideHqChatCleanup(input: HqCleanupInput): HqCleanupAction[] {
       continue
     }
     const saidSo = hqSaidItCanClose(session, input.lastSaid?.(session.sessionId))
+    const freedByNext = hqFreedByHandoff(
+      session,
+      input.sessions,
+      input.planLeads ?? [],
+      input.liveSessionOf
+    )
     const usual = closable(session, input.now, saidSo)
-      ? onRow.has(session.sessionId)
+      ? onRow.has(session.sessionId) && !freedByNext
         ? explicitClose(session, input)
         : reasonOf(session, input, handedRowTo)
       : null
