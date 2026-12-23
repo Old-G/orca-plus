@@ -137,6 +137,19 @@ async function writersAt(
   return [...writers]
 }
 
+/** The repo path behind a name the review cut short («Also: jobs.py:12»): one reviewed file, else a neighbour of the finding's. */
+function fullPath(file: string, reviewed: readonly string[], beside: string | undefined): string {
+  if (file.includes('/') && reviewed.includes(file)) {
+    return file
+  }
+  const [only, ...more] = new Set(reviewed.filter((path) => `/${path}`.endsWith(`/${file}`)))
+  if (only && more.length === 0) {
+    return only
+  }
+  const folder = beside?.includes('/') ? beside.slice(0, beside.lastIndexOf('/') + 1) : ''
+  return file.includes('/') ? file : `${folder}${file}`
+}
+
 /** Who wrote a place no reviewed commit touched: its lines' authors, or the file's last commit. */
 async function writersOf(repoPath: string, tip: string, place: HqFindingPlace): Promise<string[]> {
   const { file, start, end } = place
@@ -189,7 +202,10 @@ async function decide(
     answers.push(...ownPlaces, ...(await Promise.all(around.map((sha) => repo.place(sha)))))
   }
   const untouched: HqFindingPlace[] = []
-  for (const { file, start, end } of hqFindingPlaces(finding.body)) {
+  const places = hqFindingPlaces(finding.body)
+  const reviewedFiles = [...files.values()].flatMap((paths) => [...paths])
+  for (const { file: named, start, end } of places) {
+    const file = fullPath(named, reviewedFiles, places[0]?.file)
     const touching = reviewed.filter((sha) => files.get(sha)?.has(file))
     if (touching.length === 0) {
       untouched.push({ file, start, end })

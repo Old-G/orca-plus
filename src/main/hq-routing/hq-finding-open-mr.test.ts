@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -152,6 +152,19 @@ describe('createHqFindingOpenMrCheck', () => {
     expect(await check(repo, { body: '`a:2`\n\nAlso: src/none.ts. x', commits })).toMatchObject({
       onMr: null
     })
+  })
+
+  it('a file the review names without its folder is found', async () => {
+    git(repo, 'checkout', '-q', 'main')
+    mkdirSync(join(repo, 'src'))
+    commit('src/z.ts')
+    const own = [commit('src/x.ts'), commit('src/y.ts')]
+    git(repo, 'push', '-q', 'origin', 'main')
+    const check = checkWith(['feature'])
+    for (const also of ['y.ts:1', 'z.ts:1', 'z.ts']) {
+      const body = `\`src/x.ts:1\`\n\nAlso: ${also}. x`
+      expect(await check(repo, { body, commits: own })).toMatchObject({ onMr: false })
+    }
   })
 
   it('one dropped answer from the provider is asked again', async () => {
