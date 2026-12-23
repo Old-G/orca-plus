@@ -16,7 +16,6 @@ import {
   alreadySending,
   changedWhileDelivering,
   intakeFailure,
-  NOT_SENT,
   untilTaken,
   type Sent
 } from './hq-route-delivery'
