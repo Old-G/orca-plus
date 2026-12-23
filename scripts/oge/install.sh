@@ -30,6 +30,20 @@ stop() {
   return 1
 }
 
+# The kernel holds the promise, not the code: OGE writes only its own folder and has no network.
+# The -shm file of the live base is how SQLite registers a reader; without it a WAL base cannot be read.
+write_sandbox() {
+  local pulse
+  pulse=$("$node" -p 'require("fs").realpathSync(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).pulseDb)' "$home/config.json")
+  cat > "$home/oge.sb" <<SB
+(version 1)
+(allow default)
+(deny network*)
+(deny file-write*)
+(allow file-write* (subpath "$home") (literal "/dev/null") (literal "$pulse-shm"))
+SB
+}
+
 write_plist() {
   cat > "$plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -37,6 +51,7 @@ write_plist() {
 <plist version="1.0"><dict>
 <key>Label</key><string>$label</string>
 <key>ProgramArguments</key><array>
+<string>/usr/bin/sandbox-exec</string><string>-f</string><string>$home/oge.sb</string>
 <string>$node</string><string>--max-old-space-size=128</string>
 <string>$home/current/oge.mjs</string><string>run</string>
 </array>
@@ -52,6 +67,7 @@ PLIST
 }
 
 start() {
+  write_sandbox
   write_plist
   launchctl bootstrap "$domain" "$plist"
 }
