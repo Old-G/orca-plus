@@ -43,6 +43,14 @@ import {
   tellHqPlusDraftingAgent,
   type HqPlusResult
 } from './hq-plus-actions'
+import {
+  HQ_CARD_SENDING,
+  heldHqDrafts,
+  hqCardsWatched,
+  isHqCardInFlight,
+  trackHqCard
+} from './hq-card-settling'
+import { toast } from 'sonner'
 import { HqPlusReportCard } from './HqPlusReportBody'
 import type { HqPlusLook } from '../../../../../shared/hq-plus-kinds'
 import { readHqSlackRequestRef } from '../../../../../shared/hq-slack-request-bell'
@@ -69,6 +77,9 @@ import {
   readHqWaitingReplyRef
 } from '../../../../../shared/hq-waiting-reply-bell'
 
+/** Custom build (hq-plus-instant): the words of an answer on its way, for a card that comes back. */
+const replyDrafts = heldHqDrafts<string>()
+
 const DONE_ACTION: Record<string, [string, string]> = {
   open: ['auto.hqPlus.done.open', 'opened'],
   dismiss: ['auto.hqPlus.done.dismiss', 'not now'],
@@ -92,7 +103,8 @@ const DONE_ACTION: Record<string, [string, string]> = {
   done: ['auto.hqPlus.done.done', 'done'],
   sent: ['auto.hqPlus.done.sent', 'sent to the chat'],
   'router-sent': ['auto.hqPlus.done.routerSent', 'the chat took it'],
-  skipped: ['auto.hqPlus.done.skipped', 'skipped']
+  skipped: ['auto.hqPlus.done.skipped', 'skipped'],
+  [HQ_CARD_SENDING]: ['auto.hqPlus.done.sending', '… sending']
 }
 
 const BELL_LABEL: Record<string, string> = {
@@ -482,7 +494,7 @@ export function HqPlusCardView({
   settleError?: string | null
 }): React.JSX.Element {
   const setExpanded = onExpand
-  const [text, setText] = useState('')
+  const [text, setText] = useState(() => replyDrafts.read(card.id) ?? '')
   const resend = card.entry?.source === HQ_PERMISSION_RESEND_SOURCE
   const permission =
     card.type === 'approve' &&
@@ -510,18 +522,22 @@ export function HqPlusCardView({
       if (hidden.current) {
         hidden.current = false
         onSettling?.(null, message)
+        // Why: with HQ+ closed meanwhile, nobody sees the card come back.
+        if (!hqCardsWatched()) {
+          toast.error(message)
+        }
       }
     }
   )
   // Custom build (hq-plus-instant, owner 13.11: «нажимаешь — и не ждёшь»): an answer that closes the
   // card closes it on the click; the write goes on behind, and a failure brings the card back with it.
   const settle = (action: () => Promise<HqPlusResult>, key: string, done: string): void => {
-    if (busy) {
+    if (busy || isHqCardInFlight(card.id)) {
       return
     }
     hidden.current = Boolean(onSettling)
     onSettling?.({ by: 'action', action: done, at: Date.now() })
-    run(action, key)
+    run(() => trackHqCard(card.id, action), key)
   }
   // Custom build (hq-plus-clickup-reply): Reply on a ClickUp comment opens its reply box here.
   const clickUpReply = useHqPlusClickUpReply(() => run(async () => ({ ok: true })))
@@ -674,8 +690,27 @@ export function HqPlusCardView({
 
   const replyRef = card.type === 'reply' ? readHqWaitingReplyRef(card.inbox?.refId ?? null) : null
   const choices = card.report?.options.length ? card.report.options : hqPlusChoices(card.body)
-  const reply = (value: string): void =>
-    run(() => (card.job ? replyOnHqPlusJob(card, value) : replyOnHqPlusCard(card, value, hqPath)))
+  const reply = (value: string): void => {
+    const write = (): Promise<HqPlusResult> =>
+      card.job ? replyOnHqPlusJob(card, value) : replyOnHqPlusCard(card, value, hqPath)
+    if (!open || !value.trim()) {
+      run(write)
+      return
+    }
+    // Why the box and not `value`: an option's click leaves what he typed beside it.
+    replyDrafts.keep(card.id, text)
+    settle(
+      async () => {
+        const sent = await write()
+        if (sent.ok) {
+          replyDrafts.drop(card.id)
+        }
+        return sent
+      },
+      'reply',
+      HQ_CARD_SENDING
+    )
+  }
   const canReply =
     card.type === 'move' &&
     Boolean(
@@ -807,7 +842,7 @@ export function HqPlusCardView({
                         )
                       },
                 action.id,
-                action.id
+                action.id === HQ_WAITING_REPLY_ACTION.deliver ? HQ_CARD_SENDING : action.id
               )
             } else {
               run(async () => {
@@ -856,7 +891,7 @@ export function HqPlusCardView({
             settle(
               () => answerHqPlusPermission(card, 'again', '', hqPath),
               'permission-again',
-              'sent'
+              HQ_CARD_SENDING
             )
         }
       ]

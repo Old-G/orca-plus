@@ -26,7 +26,7 @@ import { openHqRouteChat } from '../pulse-bell/hq-route-send'
 import { HqPlusHqChatButton } from './HqPlusHqChatButton'
 import { useHqPlusData } from './use-hq-plus-data'
 import { useHqPlusSessionDrafts } from './use-hq-plus-drafts'
-import { closeHqPlusChat } from './hq-plus-close-chat'
+import { closeHqPlusChat, useHqPlusOpenChats } from './hq-plus-close-chat'
 import { hqPlusChatOfSession } from './hq-plus-chats'
 import { useHqPlusRootClass } from './hq-plus-theme'
 import { HqPlusLayoutSwitch } from './HqPlusLayoutSwitch'
@@ -74,7 +74,7 @@ export function HeadquartersScreen({
     () => (data.error != null ? null : readHeadquarters(data.feed?.headquarters)),
     [data.feed, data.error]
   )
-  const { items } = useHqChatList()
+  const items = useHqPlusOpenChats(useHqChatList().items)
   const drafts = useHqPlusSessionDrafts()
   const colorOf = useHqProjectColor()
   const hqPath = useAppStoreKey('settings', (settings) => settings?.hqPath ?? null)

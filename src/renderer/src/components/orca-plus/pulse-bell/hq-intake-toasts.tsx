@@ -18,6 +18,13 @@ import { Button } from '@/components/ui/button'
 import { translate } from '@/i18n/i18n'
 import { formatShortTimeAgo } from '../../../../../shared/time-format/short-time-ago'
 import { useAppStore } from '@/store'
+import {
+  hqCardSettleError,
+  hqInboxCardId,
+  isHqCardInFlight,
+  heldHqDrafts,
+  settleHqCard
+} from '../hq-plus/hq-card-settling'
 import { HqRouteForm } from './HqRouteForm'
 import { hqSentNote } from './hq-route-delivery'
 import { sendHqRoutePromptTo, type HqRouteTarget } from './hq-route-send'
@@ -33,7 +40,17 @@ import { showMeasuredCustomToast } from '../measured-custom-toast'
 // Why: a burst (marks made on the phone while the Mac slept) must not wall the screen.
 const MAX_SHOWN = 3
 
-const toastId = (itemId: string): string => `intake-toast-${itemId}`
+// Why a new id for a card that comes back: sonner takes a dismissed id's popup down 200 ms later,
+// the returned one with it.
+const comebacks = new Map<string, number>()
+const toastId = (itemId: string): string => {
+  const back = comebacks.get(itemId)
+  return `intake-toast-${itemId}${back ? `-${back}` : ''}`
+}
+
+/** Custom build (hq-plus-instant): the owner's picks, kept until the send is taken. */
+type IntakeDraft = { repoId: string | null; chat: string; note: string }
+const intakeDrafts = heldHqDrafts<IntakeDraft>()
 
 type Memory = { seen: Set<string>; shown: Set<string> }
 const memory: Memory = { seen: new Set(), shown: new Set() }
@@ -72,59 +89,84 @@ function HqIntakeCard({
   // Custom build (hq-router): the router's pick is the card's default; «Send» is the owner's yes.
   const route = intake.route ?? null
   const routed = route && route.target !== HQ_ROUTE_NEW_CHAT ? route : null
-  const [repoId, setRepoId] = useState(routed?.repoId ?? intake.repoId)
+  const cardId = hqInboxCardId(item.id)
+  const [kept] = useState(() => intakeDrafts.read(item.id))
+  const [failure] = useState(() => hqCardSettleError(cardId))
+  const [repoId, setRepoId] = useState(kept ? kept.repoId : (routed?.repoId ?? intake.repoId))
   const [chat, setChat] = useState<string>(
-    routed ? hqRouteChatValue(routed.target) : HQ_ROUTE_NEW_CHAT
+    kept?.chat ?? (routed ? hqRouteChatValue(routed.target) : HQ_ROUTE_NEW_CHAT)
   )
-  const [note, setNote] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState(kept?.note ?? '')
   // Why a state: the card is drawn once when it pops, so its age is read then.
   const [shownAt] = useState(() => Date.now())
   const close = (): void => {
     toast.dismiss(toastId(item.id))
+    comebacks.set(item.id, (comebacks.get(item.id) ?? 0) + 1)
     memory.shown.delete(item.id)
   }
-  const run = (work: () => Promise<boolean>): void => {
-    setBusy(true)
-    void work()
-      .then((done) => {
+  // Custom build (hq-plus-instant): the popup goes on the click; a refusal pops it again with the
+  // reason and the owner's picks, unless the request was handled meanwhile.
+  const run = (work: (say: (reason: string) => void) => Promise<boolean>): void => {
+    if (isHqCardInFlight(cardId)) {
+      return
+    }
+    intakeDrafts.keep(item.id, { repoId, chat, note })
+    let reason = translate(
+      'auto.hqIntake.retry',
+      'Could not finish this action. Check the request and retry.'
+    )
+    const comeBack = async (): Promise<void> => {
+      const items = await window.api.pulseBell.list().catch(() => null)
+      const updated = items?.find((row) => row.id === item.id && row.doneAt === null)
+      if (items && !updated) {
+        return
+      }
+      showHqIntakeCard(updated ?? item)
+      if (updated && updated.refId !== item.refId) {
+        toast.error(
+          translate(
+            'auto.hqIntake.changed',
+            'The request changed. Review the new message before continuing.'
+          )
+        )
+      }
+    }
+    const started = settleHqCard(
+      cardId,
+      async () => {
+        const done = await work((said) => {
+          reason = said
+        }).catch((error: unknown) => {
+          console.warn('[intake] action failed:', error)
+          toast.error(reason)
+          return false
+        })
         if (done) {
-          close()
+          intakeDrafts.drop(item.id)
         }
-      })
-      .catch(async (error: unknown) => {
-        console.warn('[intake] action failed:', error)
-        const items = await window.api.pulseBell.list().catch(() => null)
-        const updated = items?.find((row) => row.id === item.id && row.doneAt === null)
-        if (updated && updated.refId !== item.refId) {
-          showHqIntakeCard(updated)
-          toast.error(
-            translate(
-              'auto.hqIntake.changed',
-              'The request changed. Review the new message before continuing.'
-            )
-          )
-        } else {
-          toast.error(
-            translate(
-              'auto.hqIntake.retry',
-              'Could not finish this action. Check the request and retry.'
-            )
-          )
-        }
-      })
-      .finally(() => setBusy(false))
+        return done ? { ok: true } : { ok: false, message: reason }
+      },
+      { onFailed: () => void comeBack() }
+    )
+    if (started) {
+      close()
+    }
   }
-  const send = async (): Promise<boolean> => {
+  const send = (): void => {
     const target = hqRouteTargetFor(repoId, chat, intake.summary.slice(0, 60) || intake.author)
     if (!target) {
       toast.error(translate('auto.hqIntake.noTarget', 'Pick a project and a chat first'))
-      return false
+      return
     }
+    run((say) => sendTo(target, say))
+  }
+  const sendTo = async (target: HqRouteTarget, say: (reason: string) => void): Promise<boolean> => {
     const result = await sendHqRoutePromptTo(
       target,
       hqIntakePrompt(intake, { projectName: repoName(repoId), note }),
-      { id: item.id, refId: item.refId, note }
+      { id: item.id, refId: item.refId, note },
+      undefined,
+      say
     )
     if (result.sent) {
       await window.api.pulseBell.closeIntake(
@@ -140,14 +182,15 @@ function HqIntakeCard({
     }
     return result.sent
   }
-  const later = async (): Promise<boolean> => {
-    const kept = await window.api.pulseBell.keepIntakeInNotes(
+  const later = async (say: (reason: string) => void): Promise<boolean> => {
+    const noted = await window.api.pulseBell.keepIntakeInNotes(
       item.id,
       repoId === intake.repoId ? intake.project : repoName(repoId),
       note
     )
-    if (!kept.ok) {
-      toast.error(kept.error)
+    if (!noted.ok) {
+      toast.error(noted.error)
+      say(noted.error)
       return false
     }
     toast.success(translate('auto.hqIntake.kept', 'Kept in Notes — take it into work from there'))
@@ -218,7 +261,6 @@ function HqIntakeCard({
                   type="button"
                   size="xs"
                   variant="outline"
-                  disabled={busy}
                   title={translate('auto.hqRouter.other', 'Pick this chat instead')}
                   onClick={() => {
                     setRepoId(other.repoId)
@@ -242,17 +284,18 @@ function HqIntakeCard({
         onChatChange={setChat}
         note={note}
         onNoteChange={setNote}
-        disabled={busy}
+        disabled={false}
         portal={portal}
       />
+      {failure ? <p className="text-xs text-destructive">{failure}</p> : null}
       <div className="flex flex-wrap justify-end gap-1">
-        <Button type="button" size="xs" variant="ghost" disabled={busy} onClick={() => run(skip)}>
+        <Button type="button" size="xs" variant="ghost" onClick={() => run(skip)}>
           {translate('auto.hqIntake.skip', 'Skip')}
         </Button>
-        <Button type="button" size="xs" variant="ghost" disabled={busy} onClick={() => run(later)}>
+        <Button type="button" size="xs" variant="ghost" onClick={() => run(later)}>
           {translate('auto.hqIntake.later', 'Later → Notes')}
         </Button>
-        <Button type="button" size="xs" disabled={busy || !repoId} onClick={() => run(send)}>
+        <Button type="button" size="xs" disabled={!repoId} onClick={send}>
           {translate('auto.hqIntake.send', 'Send to chat')}
         </Button>
       </div>

@@ -16,7 +16,6 @@ import {
   hqPlusDayStart,
   hqPlusNotNowKey,
   type HqPlusCard,
-  type HqPlusDone,
   type HqPlusLogItem
 } from '../../../../../shared/hq-plus-log'
 import { hqPlusFeedRows, hqPlusFoldFeed } from '../../../../../shared/hq-plus-conversations'
@@ -138,6 +137,7 @@ import { hqPlusCall, type HqPlusData } from './use-hq-plus-data'
 import { putOffHqPlusCard, readHqPlusNotNow } from './hq-plus-not-now'
 import {
   dismissHqPlusChatCard,
+  undismissHqPlusChatCard,
   hqPlusChatCardShown,
   readHqPlusDismissed
 } from './hq-plus-dismissed'
@@ -146,7 +146,13 @@ import { HqPlusFeedSearch } from './HqPlusFeedSearch'
 import { useHqPlusNewMarks } from './use-hq-plus-new-marks'
 import { useHqPlusFeedKeys } from './use-hq-plus-feed-keys'
 import { readHqPlusProjectFilter, saveHqPlusProjectFilter } from './HqPlusFeedBar'
-import { closeHqPlusChat } from './hq-plus-close-chat'
+import { closeHqPlusChat, useHqPlusOpenChats } from './hq-plus-close-chat'
+import {
+  markHqCardSettling,
+  pruneHqCardSettling,
+  useHqCardSettling,
+  watchHqCards
+} from './hq-card-settling'
 import {
   hqPlusChatIsIdle,
   hqPlusChatOfSession,
@@ -189,8 +195,6 @@ import { HqBackgroundPauseBadge } from '../hq/HqBackgroundPauseBadge'
 type HqPlusPanelCard = { label: string; active: boolean; body: React.ReactNode; onPick: () => void }
 
 const TICK_MS = 30_000
-/** Custom build (hq-plus-instant): how long a card shown settled waits for a read that confirms it. */
-const SETTLING_HOLD_MS = 60_000
 /** Custom build (hq-project-cards): the chat list's groups as a project card's chat states. */
 const CHAT_STATE: Record<string, HqPlusMapChatState> = {
   needs: 'asks',
@@ -287,11 +291,6 @@ export function HqPlusScreen({
   // Custom build (hq-plus-ui-v3): the open chat folded to a bar under Graph / River, until «Expand».
   const [chatFolded, setChatFolded] = useState(view.chatFolded)
   const [take, setTake] = useState<PulseInboxItem | null>(null)
-  // Why a ref (Codex 03.12): a Take send finishing late checks the panel open now, not at its start.
-  const takeNow = useRef(take)
-  useEffect(() => {
-    takeNow.current = take
-  }, [take])
   // Custom build (hq-router T4): «👾 Router» open on the right, from its pinned row in the tree.
   const [routerOpen, setRouterOpen] = useState(false)
   // Custom build (hq-plus-map): the Map layout's panel shows the picked card rather than a tab.
@@ -365,7 +364,7 @@ export function HqPlusScreen({
   }
   // Custom build (hq-plus-ui): the chat open on the right — picked on the left, «Open» in the log, or a
   // chat started from HQ (the sidebar's new chat asks HQ to show it, as the classic HQ does).
-  const { items: chatItems } = useHqChatList()
+  const chatItems = useHqPlusOpenChats(useHqChatList().items)
   const [chatKey, setChatKey] = useState<string | null>(() => {
     if (requestedChat || !spaces.active || !view.chatKey) {
       return requestedChat ?? view.chatKey
@@ -433,67 +432,23 @@ export function HqPlusScreen({
   // Custom build (hq-plus-instant, owner 13.11): cards the owner just settled, shown settled at once;
   // a read that has them closed (or gone), a failure or a minute takes each off. Codex 14.11: held by
   // the row's own id, a card folded into a conversation as well as one on its own.
-  const [settling, setSettling] = useState<ReadonlyMap<string, { done: HqPlusDone; at: number }>>(
-    () => new Map()
-  )
-  // Why (Codex 15.11): a card taken off on the click is mounted anew when its write fails, so the
-  // failure lives here, beside the settling it undid; a new click or a success on the card clears it.
-  const [settleErrors, setSettleErrors] = useState<ReadonlyMap<string, string>>(() => new Map())
+  const { settling, errors: settleErrors } = useHqCardSettling()
+  useEffect(() => watchHqCards(), [])
+  const feedRead = data.feed !== null && data.feed !== undefined
   useEffect(() => {
-    // Why: a card closed elsewhere since its failure needs no explanation any more.
-    setSettleErrors((prev) => {
-      if (prev.size === 0) {
-        return prev
-      }
-      const open = new Set(
-        feedRows.flatMap((item) => (item.kind === 'card' && item.open ? [item.id] : []))
+    // Why only after a read: an empty screen on its way up closes nothing.
+    if (feedRead) {
+      pruneHqCardSettling(
+        new Set(feedRows.flatMap((item) => (item.kind === 'card' && item.open ? [item.id] : [])))
       )
-      const next = new Map([...prev].filter(([id]) => open.has(id)))
-      return next.size === prev.size ? prev : next
-    })
-    setSettling((prev) => {
-      if (prev.size === 0) {
-        return prev
-      }
-      const open = new Set(
-        feedRows.flatMap((item) => (item.kind === 'card' && item.open ? [item.id] : []))
-      )
-      const at = Date.now()
-      const next = new Map(
-        [...prev].filter(([id, held]) => open.has(id) && at - held.at < SETTLING_HOLD_MS)
-      )
-      return next.size === prev.size ? prev : next
-    })
-  }, [feedRows])
+    }
+  }, [feedRead, feedRows])
   // Why: settled before the fold, so a conversation drops the part and closes with its last one.
   const feedLog = useMemo(
     () =>
       data.feed ? hqPlusFoldFeed(data.feed, hqPlusWithSettled(feedRows, settling), dayStart) : [],
     [data.feed, feedRows, settling, dayStart]
   )
-  const markSettling = (id: string, done: HqPlusDone | null, failure?: string): void => {
-    setSettling((prev) => {
-      const next = new Map(prev)
-      if (done) {
-        next.set(id, { done, at: Date.now() })
-      } else {
-        next.delete(id)
-      }
-      return next
-    })
-    setSettleErrors((prev) => {
-      if (failure === undefined && !prev.has(id)) {
-        return prev
-      }
-      const next = new Map(prev)
-      if (failure === undefined) {
-        next.delete(id)
-      } else {
-        next.set(id, failure)
-      }
-      return next
-    })
-  }
   const all = useMemo(
     () =>
       feedLog.map((item): HqPlusLogItem => {
@@ -1135,7 +1090,11 @@ export function HqPlusScreen({
           },
           close: () => {
             hqChatPicked()
-            if (!closeHqPlusChat(item)) {
+            const refused = (): void => {
+              undismissHqPlusChatCard(item.tab.entityId)
+              setDismissVersion((version) => version + 1)
+            }
+            if (!closeHqPlusChat(item, refused)) {
               return
             }
             if (chatKey === item.key) {
@@ -1199,7 +1158,7 @@ export function HqPlusScreen({
     onOpenReport: openReport,
     onNotNow: putOff,
     onChanged: data.reload,
-    onSettling: markSettling,
+    onSettling: markHqCardSettling,
     settleErrorOf: (id) => settleErrors.get(id) ?? null,
     chatStatus,
     chatWaitsOn,
@@ -1586,15 +1545,12 @@ export function HqPlusScreen({
                 data.feed?.inbox?.find((row) => row.id === take.id && isIncomingReview(row)) ?? take
               }
               onCancel={() => setTake(null)}
-              onDone={(sessionId) => {
-                data.reload()
-                // Why (Codex 03.12): a send that ends after the owner left this panel leaves him there.
-                if (takeNow.current?.id !== take.id) {
-                  return
-                }
+              onChanged={data.reload}
+              onSent={(sessionId) => {
                 setTake(null)
-                // Why: from the router the owner goes on to its next card, not into the chat.
-                if (!routerOpen) {
+                // Why: from the router the owner goes on to its next card, not into the chat. Only a
+                // chat on the list: a closed one is being brought back by the send itself.
+                if (!routerOpen && hqPlusChatOfSession(chatItems, sessionId)) {
                   openChat(sessionId, null, { afterTake: true })?.()
                 }
               }}
