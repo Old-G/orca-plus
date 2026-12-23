@@ -105,7 +105,14 @@ export function hqReadRequests(
 ) {
   const observedAt = deps.now()
   const marked = new Set(marks.map((draft) => hqIntakeKey(draft)))
-  const seen = new Map(requests.map((draft) => [hqIntakeKey(draft), draft]))
+  const say = (draft: HqIntakeDraft, outcome: string): void =>
+    hqRouterNoteOnce(hqReadRequests, hqIntakeKey(draft), outcome, deps.noteMark)
+  const seen = new Map(
+    requests.map(({ voiceNote: _note, ...draft }) => [hqIntakeKey(draft), draft])
+  )
+  for (const draft of requests.filter(({ voiceNote }) => voiceNote)) {
+    say(draft, `Slack transcription ${draft.voiceNote}`)
+  }
   const handled = deps.handled?.() ?? new Set()
   const answers = deps.answers?.() ?? []
   const prior: HqIntake[] = []
@@ -224,10 +231,10 @@ export function hqReadRequests(
     return new Set(questions)
   }
   const folded = hqFoldDmBursts([...seen.values()], marked, closed, askedWith, shown, observedAt)
-  const say = (draft: HqIntakeDraft, outcome: string): void =>
-    hqRouterNoteOnce(hqReadRequests, hqIntakeKey(draft), outcome, deps.noteMark)
   for (const { burst, reason } of folded.dropped) {
-    if (reason === 'noise') {
+    if (reason === 'voice') {
+      say(burst[0], 'no card: a voice message without a transcript')
+    } else if (reason === 'noise') {
       say(burst[0], 'no card: closing words, no open question before them')
     } else if (reason === 'owner_talk') {
       say(burst[0], 'no card: the owner answered it himself')

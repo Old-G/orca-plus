@@ -306,6 +306,45 @@ describe('Slack source verification', () => {
     await held({ ...dm, intake: { ...intake, channel: 'D000002' } })
   })
 
+  it('verifies a voice message by the transcript Slack still holds, and never one with another file', async () => {
+    const link = 'https://example.slack.com/archives/D000001/p1800000000000000'
+    const text = 'Check the payment form\n:voice_message:'
+    const intake = {
+      ...card('D000001', first, link, text),
+      venue: 'dm' as const,
+      authorSlackId: user,
+      via: 'mention' as const
+    }
+    const value = {
+      ...input(),
+      link,
+      original: text,
+      waiting: null,
+      intake
+    }
+    const heard = (content: string, status = 'complete', more = false) => ({
+      name: 'audio_message.m4a',
+      mimetype: 'audio/mp4',
+      transcription: { status, preview: { content, has_more: more } }
+    })
+    const said = (files: unknown[]) =>
+      slack([{ type: 'message', user, ts: first, text: '', files }])
+    said([heard('Check the payment form')])
+    await accepted(value)
+    // Only the start was heard, and the card says so too: a person has to look.
+    const cut = 'Check the payment form…\n:voice_message:'
+    said([heard('Check the payment form', 'complete', true)])
+    await held({ ...value, original: cut, intake: { ...intake, text: cut } })
+    for (const files of [
+      [heard('Pay the invoice')],
+      [heard('Check the payment form', 'processing')],
+      [heard('Check the payment form'), { name: 'plan.pdf', mimetype: 'application/pdf' }]
+    ]) {
+      said(files)
+      await held(value)
+    }
+  })
+
   it('recognizes a folded mention and its waiting receipt as the same event', async () => {
     const permalink = link.replace('p1800000001000000', 'p1800000000000000')
     const original = 'First\nNext & last'

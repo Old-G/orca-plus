@@ -16,6 +16,7 @@ import {
   hqDmUncertain
 } from './hq-dm-burst-topic'
 import { HQ_INTAKE_TEXT_MAX, hqIntakeKey } from './hq-slack-intake'
+import { hqCutVoice, hqUnheardVoice } from './hq-voice-message'
 import {
   hqDmParts,
   hqDmThreadKey,
@@ -126,7 +127,7 @@ function sameThought(
   )
 }
 
-export type HqDmDropped = 'noise' | 'owner_after' | 'owner_talk'
+export type HqDmDropped = 'voice' | 'noise' | 'owner_after' | 'owner_talk'
 
 /** A mark stands alone. Sent members never reappear as independent requests. */
 export function hqFoldDmBursts<T extends HqDmBurstDraft>(
@@ -166,6 +167,10 @@ export function hqFoldDmBursts<T extends HqDmBurstDraft>(
       replies.set(draft.channel, seen)
     }
     if (closed.members.has(key) && !keep.has(key)) {
+      continue
+    }
+    if (!hqIsDirectDm(draft) && !keep.has(key) && hqUnheardVoice(draft)) {
+      dropped.push({ burst: [draft], reason: 'voice' })
       continue
     }
     if (!hqIsDirectDm(draft) || keep.has(key) || closed.heads.has(key)) {
@@ -220,11 +225,17 @@ export function hqFoldDmBursts<T extends HqDmBurstDraft>(
         (draft) =>
           !draft.files.length &&
           !draft.links.length &&
+          !hqCutVoice(draft.text) &&
           (hqDmCloses(draft.text) || (!!talk && hqDmMayClose(draft.text)))
       )
       const shown = burst.some((draft) => raised.has(hqIntakeKey(draft)))
       if (answered.has(burst)) {
         dropped.push({ burst, reason: 'owner_after' })
+        continue
+      }
+      // Why all of it: closing words beside an unheard voice message may hide a request, so they keep it.
+      if (burst.every(hqUnheardVoice)) {
+        dropped.push({ burst, reason: 'voice' })
         continue
       }
       if (onlyNoise && !shown && !hqDmStillOpen(burst, talk, asked)) {

@@ -6,6 +6,7 @@ import { asSlackRecord, slackRequest } from './slack-request'
 import { slackFooterBlockText } from './slack-footer-block'
 import { HQ_CRUMB_MARK } from '../../shared/hq-router-crumb'
 import { slackTextLinks, slackVenue } from './slack-intake-links'
+import { slackMessageVoice } from './slack-voice-message'
 
 function asString(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value : null
@@ -143,8 +144,10 @@ export async function readSlackRequests({
     // Why below the floor too, and his agents' posts: the question may be older than the poll's window.
     if (direct && channel && ts && user && Number.isFinite(at) && slackVenue(channel) === 'dm') {
       const lines = talk.get(channel) ?? new Map<string, HqDmTalkLine>()
-      const files = Array.isArray(match.files) && match.files.length ? '\n[file]' : ''
-      const text = plainSlackText(asString(match.text) ?? '').slice(-TALK_TEXT_MAX) + files
+      const { words, files } = slackMessageVoice(match)
+      const text =
+        (words ?? plainSlackText(asString(match.text) ?? '')).slice(-TALK_TEXT_MAX) +
+        (files.length ? '\n[file]' : '')
       const mine = user === owner
       const hand = mine && typedByHand(match)
       lines.set(ts, { ts, at, root: threadTs, mine, ...(hand ? { hand } : {}), text })
@@ -190,6 +193,7 @@ export async function readSlackRequests({
     if (direct && !raw.trim() && !Array.isArray(match.files)) {
       continue
     }
+    const { voiceOnly, spoken, files, note } = slackMessageVoice(match)
     drafts.push({
       channel,
       ts,
@@ -198,11 +202,10 @@ export async function readSlackRequests({
       author: await name(user),
       authorSlackId: user,
       venue: slackVenue(channel),
-      text: plainSlackText(raw).slice(0, HQ_INTAKE_TEXT_MAX),
+      text: voiceOnly ? (spoken ?? '') : plainSlackText(raw).slice(0, HQ_INTAKE_TEXT_MAX),
       links: slackTextLinks(raw),
-      files: (Array.isArray(match.files) ? match.files : [])
-        .map((file) => asString(asSlackRecord(file).name))
-        .filter((fileName): fileName is string => fileName !== null),
+      files,
+      ...(note ? { voiceNote: note } : {}),
       permalink,
       at,
       via: 'mention'

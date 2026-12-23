@@ -1,6 +1,7 @@
 // Custom build (slack-reply-reader): the few Slack reads the answer watch makes with the owner's
 // token, shaped for it; DM channels and names are cached across passes.
 import { readSlackRequests, type SlackSearchState } from './slack-intake-search'
+import { slackMessageVoice } from './slack-voice-message'
 import type { SlackReadApi, SlackReadMessage } from '../hq-today/hq-slack-waiting-replies'
 import type { HqIntakeReadApi } from '../hq-today/hq-slack-intake'
 import type { HqIntakeDraft } from '../hq-today/hq-slack-intake-suggest'
@@ -228,9 +229,8 @@ export function createSlackIntakeApi(
         }
         const raw = asString(message.text) ?? ''
         const user = asString(message.user)
-        const files = (Array.isArray(message.files) ? message.files : [])
-          .map((file) => asString(asSlackRecord(file).name))
-          .filter((fileName): fileName is string => fileName !== null)
+        const { files, spoken } = slackMessageVoice(message)
+        const said = spoken ?? plainSlackText(raw).slice(0, HQ_INTAKE_TEXT_MAX)
         drafts.push({
           channel,
           ts,
@@ -239,7 +239,7 @@ export function createSlackIntakeApi(
           authorSlackId: user,
           venue: slackVenue(channel),
           // Custom build (slack-owner-post): our footer rides in a context block under the text.
-          text: withSlackFooterBlock(plainSlackText(raw).slice(0, HQ_INTAKE_TEXT_MAX), message),
+          text: withSlackFooterBlock(said, message),
           links: slackTextLinks(raw),
           files,
           permalink:
