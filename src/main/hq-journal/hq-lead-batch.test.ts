@@ -24,6 +24,7 @@ let delivered: { sessionId: string; prompt: string }[]
 let busy: Set<string>
 let closed: Set<string>
 let saved: HqLeadHeld[]
+let tabs: Set<string> | null
 let timers: { at: number; run: () => void; cancelled: boolean }[]
 
 const ROOM = (sessionId: string): HqCallerScope => ({
@@ -106,6 +107,7 @@ beforeEach(async () => {
   busy = new Set()
   closed = new Set()
   saved = []
+  tabs = null
   timers = []
   batch = makeBatch()
   await batch.start()
@@ -140,6 +142,7 @@ beforeEach(async () => {
     deliver,
     reopen: () => false,
     wait: async () => {},
+    openTabs: () => tabs,
     now: () => clock,
     leadBatch: batch
   })
@@ -401,6 +404,14 @@ describe('Lead batch', () => {
     release()
     await Promise.all([starting, urgent])
     expect(taken?.prompts[0]).toContain('DONE · T1')
+  })
+
+  // T15: a held batch needs an open tab, so a report to a Lead that closed itself goes at once and reopens it.
+  it('does not hold a report for a closed Lead', async () => {
+    tabs = new Set()
+    await threads.send({ sessionId: 'claude_w1' }, { address: lead(), text: 'DONE · C5' })
+    expect(delivered.map((item) => item.sessionId)).toEqual(['claude_lead'])
+    expect(saved).toEqual([])
   })
 })
 

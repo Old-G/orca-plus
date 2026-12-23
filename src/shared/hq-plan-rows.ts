@@ -28,35 +28,35 @@ function cells(line: string): string[] {
   return parts.length >= 2 ? parts.slice(1, -1).map((cell) => cell.trim()) : []
 }
 
+const SEPARATOR = /^[\s:-]*$/
+const HASH_HEAD = /^\W*(?:#|id|\u2116)\W*$/i
+
 /** Custom build (T15 23.12): a row of the plan still waits for work. Why not hqPlanRows: it leaves out ids like
- *  «1», «retro» or «T1 (AC-1)» and later tables, and a Lead that closes on this must miss none. A table of
- *  rows with no status column counts as open: nobody can read it as finished. */
+ *  «1», «retro» or «T1 (AC-1)», later tables and rows after a blank line, and a Lead that closes on this must
+ *  miss none. Rows with no status column anywhere count as open: nobody can read them as finished. */
 export function hqPlanHasOpenRow(text: string): boolean {
   const lines = text
     .split('\n')
     .map((line) => (line.trimStart().startsWith('|') ? cells(line) : null))
+  const isSeparator = (row: string[] | null | undefined): boolean =>
+    !!row && row.length > 0 && row.every((cell) => SEPARATOR.test(cell))
+  // The table the rows belong to: its status column, -1 without one, null for a table that is not the plan's.
+  let status: number | null = -1
   let withStatus = false
   let unread = false
-  for (let i = 0; i < lines.length; i++) {
-    const head = lines[i]
-    if (head?.[0] !== '#') {
+  for (const [i, row] of lines.entries()) {
+    if (!row || row.length === 0 || isSeparator(row)) {
       continue
     }
-    const status = head.findIndex((cell) => STATUS_HEAD.test(cell))
-    withStatus ||= status !== -1
-    for (i++; i < lines.length; i++) {
-      const row = lines[i]
-      if (!row) {
-        break
-      }
-      if (row.every((cell) => /^[\s:-]*$/.test(cell))) {
-        continue
-      }
-      if (status === -1) {
-        unread = true
-      } else if (!hqPlanRowDone(row[status] ?? '')) {
-        return true
-      }
+    if (HASH_HEAD.test(row[0])) {
+      status = row.findIndex((cell) => STATUS_HEAD.test(cell))
+      withStatus ||= status !== -1
+    } else if (isSeparator(lines[i + 1])) {
+      status = null
+    } else if (status === -1) {
+      unread = true
+    } else if (status !== null && !hqPlanRowDone(row[status] ?? '')) {
+      return true
     }
   }
   return unread && !withStatus
