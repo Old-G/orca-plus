@@ -3,6 +3,7 @@
 import type { HqLiveSession } from '../../shared/hq-sessions'
 import type { AgentSessionRecord } from '../../shared/agent-session/lifecycle/agent-session-record'
 import { CLAUDE_HANDOFF_SUCCESSOR_WINDOW_MS } from '../claude-handoff/claude-handoff-claims'
+import { claudeSessionIdOf } from '../claude-handoff/claude-handoff-profile-files'
 import { NATIVE_CHAT_TAB } from '../claude-handoff/claude-handoff-close-chat'
 
 /** Chats whose turn is over and that no chat continues, quiet no longer than a handoff counts as fresh. */
@@ -27,9 +28,9 @@ export async function recheckHqHandoffs(
   recheck: (worktreeId: string, claudeSessionId: string, tabId: string) => Promise<void>
 ): Promise<void> {
   for (const chat of chats) {
-    const head = record(chat.sessionId)?.providerHandleChain.at(-1)?.handle
-    if (head?.agent === 'claude' && chat.worktreeId) {
-      await recheck(chat.worktreeId, head.nativeId, `${NATIVE_CHAT_TAB}${chat.sessionId}`)
+    const claudeSessionId = claudeSessionIdOf(record(chat.sessionId))
+    if (claudeSessionId && chat.worktreeId) {
+      await recheck(chat.worktreeId, claudeSessionId, `${NATIVE_CHAT_TAB}${chat.sessionId}`)
     }
   }
 }

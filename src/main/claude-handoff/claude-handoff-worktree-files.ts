@@ -43,6 +43,12 @@ export async function readClaudeHandoffWorktreeFile(
 
 const NATIVE_CHAT_TAB = 'structured-agent-session-'
 
+const exists = (path: string): Promise<boolean> =>
+  stat(path).then(
+    () => true,
+    () => false
+  )
+
 /** When the workspace's file was written; null when it is absent or another handoff of the session. */
 async function handoffModifiedAt(
   path: string,
@@ -90,7 +96,8 @@ export async function claudeHandoffSuccessorStarted(
     if (inWorktree !== null) {
       writtenAt.push(inWorktree)
     }
-    if (writtenAt.length === 0) {
+    // Why a file with another `created` still counts: the chat edited it since; the offer's own bounds it.
+    if (writtenAt.length === 0 && inProfile.length === 0 && !(path && (await exists(path)))) {
       return false
     }
     const created = Date.parse(handoff.created)

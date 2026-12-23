@@ -40,6 +40,21 @@ export function claudeProfileHomesOf(
   return [...new Set(homes)]
 }
 
+/** Claude's own session id of the chat, which names its handoff; null for another agent's chat. */
+export function claudeSessionIdOf(
+  record: Pick<AgentSessionRecord, 'providerHandleChain'> | null | undefined
+): string | null {
+  const head = record?.providerHandleChain.at(-1)?.handle
+  return head?.agent === 'claude' ? head.nativeId : null
+}
+
+/** The Claude folder a transcript lies in: `<home>/projects/<folder>/<session>.jsonl`. */
+export function claudeHomeOfTranscript(transcriptPath: string | undefined): string | null {
+  return (
+    /^(.+)[\\/]projects[\\/][^\\/]+[\\/][^\\/]+\.jsonl$/.exec(transcriptPath ?? '')?.[1] ?? null
+  )
+}
+
 async function comparablePath(path: string): Promise<string> {
   return normalizeRuntimePathForComparison(await realpath(path).catch(() => path))
 }
