@@ -9,6 +9,7 @@ import {
 import type { RepoIcon } from '../../../../../shared/repository/appearance/repo-icon'
 import { sliceAtCodeUnitLimit } from '../../../../../shared/text/surrogate-safe-text-slice'
 import {
+  getRepoExecutionHostId,
   getWorktreeExecutionHostId,
   parseExecutionHostId,
   toRuntimeExecutionHostId,
@@ -30,6 +31,7 @@ import {
   selectFolderWorkspaces,
   selectWorktreesByRepo
 } from '@/store/workspaces/catalog/workspace-record-fields'
+import { worktreeCatalogConfirmsAbsence } from '@/store/slices/worktrees/listing/worktree-catalog-absence'
 
 export type ActiveDashboardWorkspace = {
   projectId: string
@@ -52,7 +54,15 @@ export type DashboardWorkspaceState = Pick<AppState, 'repos' | 'worktreesByRepo'
   >
 
 type OpenChatWorkspaceState = DashboardWorkspaceState &
-  Partial<Pick<AppState, 'detectedWorktreesByRepo' | 'unifiedTabsByWorktree'>>
+  Partial<
+    Pick<
+      AppState,
+      | 'detectedWorktreesByRepo'
+      | 'sshConnectionStates'
+      | 'unifiedTabsByWorktree'
+      | 'worktreeCatalogAuthorityByRepoHost'
+    >
+  >
 
 function buildHostLabelLookup(
   state: DashboardWorkspaceState
@@ -205,9 +215,33 @@ function unlistedWorktree(tab: Tab, repoId: string, path: string): Worktree {
   }
 }
 
+/** Only a catalog read on the tab's own host proves deletion; a repo on two hosts with no host on the tab proves nothing. */
+function openChatFolderIsDeleted(state: OpenChatWorkspaceState, tab: Tab, repoId: string): boolean {
+  const owners = state.repos?.filter(({ id }) => id === repoId) ?? []
+  const hostId =
+    tab.executionHostId ?? (owners.length === 1 ? getRepoExecutionHostId(owners[0]) : null)
+  const { worktreeCatalogAuthorityByRepoHost, detectedWorktreesByRepo, sshConnectionStates } = state
+  if (!hostId || !worktreeCatalogAuthorityByRepoHost || !detectedWorktreesByRepo) {
+    return false
+  }
+  return worktreeCatalogConfirmsAbsence(
+    {
+      repos: state.repos,
+      worktreesByRepo: state.worktreesByRepo,
+      detectedWorktreesByRepo,
+      worktreeCatalogAuthorityByRepoHost,
+      sshConnectionStates: sshConnectionStates ?? new Map(),
+      runtimeEnvironments: state.runtimeEnvironments ?? []
+    },
+    tab.worktreeId,
+    hostId
+  )
+}
+
 /**
  * Custom build (hq-open-chat-listed, T30): the workspaces of open chats that `listed` lacks — a checkout
- * hidden as external, an archived one, a folder already deleted. The floating workspace shows its own.
+ * hidden as external, an archived one, one not read yet. A folder Git no longer reports is deleted: its
+ * leftover tab cannot run and stays out (owner 24.12). The floating workspace shows its own.
  */
 function collectOpenChatWorkspaces(
   state: OpenChatWorkspaceState,
@@ -219,18 +253,21 @@ function collectOpenChatWorkspaces(
     if (seen.has(tab.worktreeId) || isFloatingWorkspaceId(tab.worktreeId)) {
       continue
     }
-    seen.add(tab.worktreeId)
     const parsed = splitWorktreeIdForFilesystem(tab.worktreeId)
     const folder = state.folderWorkspaces?.find(
       ({ id }) => folderWorkspaceKey(id) === tab.worktreeId
     )
     const repoId = parsed?.repoId ?? tab.worktreeId
+    const detected = selectDetectedWorktreesByRepo(state)?.[repoId]
     const known = folder
       ? folderWorkspaceToWorktree(folder)
-      : [
-          ...(selectWorktreesByRepo(state)?.[repoId] ?? []),
-          ...(selectDetectedWorktreesByRepo(state)?.[repoId]?.worktrees ?? [])
-        ].find(({ id }) => id === tab.worktreeId)
+      : [...(selectWorktreesByRepo(state)?.[repoId] ?? []), ...(detected?.worktrees ?? [])].find(
+          ({ id }) => id === tab.worktreeId
+        )
+    if (!known && openChatFolderIsDeleted(state, tab, repoId)) {
+      continue
+    }
+    seen.add(tab.worktreeId)
     const repo = state.repos?.find(({ id }) => id === repoId) ?? null
     const worktree = known ?? unlistedWorktree(tab, repoId, parsed?.worktreePath ?? tab.worktreeId)
     const group = state.projectGroups?.find(({ id }) => id === folder?.projectGroupId)

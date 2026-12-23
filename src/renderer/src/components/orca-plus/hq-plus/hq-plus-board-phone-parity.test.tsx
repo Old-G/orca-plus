@@ -30,18 +30,15 @@ const NOW = new Date(2026, 11, 22, 18, 50).getTime()
 const text = (root: Element, selector: string): string =>
   root.querySelector(selector)?.textContent ?? ''
 
+// The Mac's row shows no chat text (owner 23.12); the phone still does, so its text is not compared.
 const macRow = (row: Element) => ({
   name: text(row, '.hqw-tt'),
   project: text(row, '.hqw-proj'),
   letters: text(row, '.hqw-tile'),
   status: text(row, '.hqp-badge') || 'Idle',
   tone: row.querySelector('.hqp-badge')?.getAttribute('data-tone') ?? null,
-  last: text(row, '.hqw-last'),
   mr: text(row, '.hqw-mr'),
   age: text(row, '.hqw-tr > .hqw-age'),
-  summary: text(row, '.hqw-summary'),
-  newer: text(row, '.hqw-newer'),
-  ask: text(row, '.hqw-ask').replace(/^Your move · /, ''),
   wait: row.nextElementSibling?.classList.contains('hqw-wait')
     ? (row.nextElementSibling.textContent ?? '')
     : ''
@@ -53,12 +50,8 @@ const phoneRow = (row: HqBoardRow) => ({
   letters: row.letters,
   status: row.status?.label ?? 'Idle',
   tone: row.status?.tone ?? null,
-  last: row.last,
   mr: row.mr ?? '',
   age: hqPlusShortAge(row.at, NOW),
-  summary: row.summary ?? '',
-  newer: row.newer?.text ?? '',
-  ask: row.ask ?? '',
   wait: row.wait ? `Waiting for ${row.wait.who}${row.wait.text}` : ''
 })
 
