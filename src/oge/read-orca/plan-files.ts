@@ -8,6 +8,7 @@ const CURSOR = 'plans'
 /** Lead plans (`<runs>/<key>.md`) that changed since the last look; returns how many were read. */
 export async function readPlans(store: OgeStore, runsDir: string): Promise<number> {
   const seen = store.as('reader').state<Record<string, number>>(CURSOR) ?? {}
+  const unread: string[] = []
   let read = 0
   for (const name of (await readdir(runsDir)).filter((file) => file.endsWith('.md')).sort()) {
     const path = join(runsDir, name)
@@ -20,8 +21,12 @@ export async function readPlans(store: OgeStore, runsDir: string): Promise<numbe
         continue
       }
       text = await readFile(path, 'utf8')
-    } catch {
-      continue // removed or renamed mid-scan; the next pass sees what is there
+    } catch (error) {
+      // Why: a plan removed mid-scan is simply gone; any other failure means plans are missing here.
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        unread.push(name)
+      }
+      continue
     }
     const plan = parseHqWorkPlan(key, text)
     seen[key] = mtime
@@ -52,6 +57,9 @@ export async function readPlans(store: OgeStore, runsDir: string): Promise<numbe
       )
     })
     read++
+  }
+  if (unread.length > 0) {
+    throw new Error(`cannot read ${unread.length} plans, first ${unread[0]}`)
   }
   return read
 }

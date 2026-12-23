@@ -9,6 +9,9 @@ import { OgeStore } from '../store/oge-store'
 import { feedPart, runPass } from './oge-pass'
 import { createPulseFixture } from './pulse-fixture'
 
+const PLAN =
+  '# Demo work\n\nLead chat: chat/lead-demo (11111111)\n\n| # | Task | Status |\n|---|---|---|\n| A1 | First | done |\n'
+
 let dir: string
 let pulseDb: string
 let runsDir: string
@@ -158,10 +161,7 @@ test('a part that fails keeps its place and does not stop the others', async () 
 
 test('a plan file becomes a work, once per edit', async () => {
   createPulseFixture(pulseDb, 0).close()
-  writeFileSync(
-    join(runsDir, '2026-01-01-demo.md'),
-    '# Demo work\n\nLead chat: chat/lead-demo (11111111)\n\n| # | Task | Status |\n|---|---|---|\n| A1 | First | done |\n'
-  )
+  writeFileSync(join(runsDir, '2026-01-01-demo.md'), PLAN)
   const store = new OgeStore(':memory:')
   await runPass({ store, pulseDb, runsDir, parts: [] })
   await runPass({ store, pulseDb, runsDir, parts: [] })
@@ -169,5 +169,17 @@ test('a plan file becomes a work, once per edit', async () => {
     { key: '2026-01-01-demo', state: 'going' }
   ])
   expect(count(store.db, "SELECT COUNT(*) AS n FROM event WHERE kind = 'plan.changed'")).toBe(1)
+  store.close()
+})
+
+test('a plan that cannot be read spoils the look, the other plans still come in', async () => {
+  createPulseFixture(pulseDb, 0).close()
+  mkdirSync(join(runsDir, '2026-01-01-broken.md'))
+  writeFileSync(join(runsDir, '2026-01-02-demo.md'), PLAN)
+  const store = new OgeStore(':memory:')
+  const result = await runPass({ store, pulseDb, runsDir, parts: [] })
+  expect(result.complete).toBe(false)
+  expect(result.errors.plans).toContain('2026-01-01-broken.md')
+  expect(store.as('test').all('SELECT key FROM work')).toEqual([{ key: '2026-01-02-demo' }])
   store.close()
 })
