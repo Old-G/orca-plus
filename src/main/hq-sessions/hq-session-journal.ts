@@ -70,6 +70,8 @@ export type HqSessionsDeps = {
   nameChat: (sessionId: string, name: string) => Promise<void>
   deliver: (sessionId: string, prompt: string) => Promise<boolean>
   offers: () => readonly HqHandoffOfferRef[]
+  /** Custom build (T19): looks for a fresh handoff in these chats, whose turn is over; it joins `offers`. */
+  findHandoffs?: (chats: readonly HqLiveSession[]) => Promise<void>
   /** `skipped`: another start of the same handoff is under way or done — no failure. */
   startHandoff: (
     offerId: string
