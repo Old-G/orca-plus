@@ -1,20 +1,10 @@
-import { HQ_JOURNAL_ALL_ROOMS, type HqSession } from '../../shared/hq-journal'
-import { hqPlanRowDone } from '../../shared/hq-plan-rows'
-import { leadsProjectAs, planLeadProject, recordedLeadProject } from '../../shared/hq-project-leads'
-import { hqSessionClosed } from '../../shared/hq-sessions'
-import { parseHqWorkPlan } from '../../shared/hq-work-plan'
+import { HQ_JOURNAL_ALL_ROOMS } from '../../shared/hq-journal'
 import { getRepoMainWorktreeId } from '../../shared/worktree/id'
 import { hqJournalRoom } from '../hq-journal/hq-journal-adapters'
 import { hqPlaceOf } from '../hq-journal/hq-journal-rooms'
 import type { HqJournalService } from '../hq-journal/hq-journal-service'
-import {
-  hqPlanLeadPassedOn,
-  hqPlanLeadRefsOf,
-  hqReadPlanTexts
-} from '../hq-journal/hq-lead-plan-line'
-import { hqDoneRowChatsOf } from '../hq-sessions/hq-done-rows'
+import { hqPlanLeadPassedOn } from '../hq-journal/hq-lead-plan-line'
 import { hqChatSessionOf } from '../hq-sessions/hq-session-live'
-import { readBoardLabels } from './hq-board-labels'
 import { initialize, openingKey, pendingOpening } from './hq-project-first-turn'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import type { Store } from '../persistence/loading-store/store'
@@ -31,11 +21,11 @@ import {
   teamReport,
   withProjectLead
 } from './hq-project-lead'
+import { projectLeadPlans, type LedProject } from './hq-project-lead-plans'
 import { closeUnusedRouterChat } from './hq-router-unused-chat'
 import { routerRepo } from './hq-router-scope'
 import { HqRouterStopError } from './hq-router-start-result'
 
-type Project = { repoId: string; project: string | null; room: string }
 type Chat = Extract<HqBackgroundChatLaunch, { ok: true }>
 
 export function canReceiveProjectIntake(sessionId: string): boolean {
@@ -52,87 +42,19 @@ export function canReceiveProjectIntake(sessionId: string): boolean {
   }
 }
 
-export async function projectChats(runtime: OrcaRuntimeService, store: Store, target: Project) {
+export async function projectChats(runtime: OrcaRuntimeService, store: Store, target: LedProject) {
   const path = store.getSettings().hqPath
   const repo = store.getRepo(target.repoId)
   if (!repo || repo.connectionId || !path) {
     throw new HqRouterStopError('no-workspace', 'This project needs a local workspace and HQ.')
   }
   const worktreeId = getRepoMainWorktreeId(repo)
-  const plans = await hqReadPlanTexts(path)
-  const board = await readBoardLabels(path, null)
   const pulse = runtime.pulseChats()
-  const resolved = new Map<string, string>()
-  const resolve = (word: string) => {
-    if (!resolved.has(word)) {
-      const previous = word.includes('/') ? null : runtime.pulseGetSession(word)
-      const current =
-        previous?.workspace === target.room && routerRepo(previous.worktreeId) === target.repoId
-          ? pulse.deliverySession(word)
-          : null
-      resolved.set(word, current ?? word)
-    }
-    return resolved.get(word) ?? word
-  }
-  // Why open plans only: a finished plan's lead takes nothing, and each look-up walks the chat's journal.
-  const resolveCurrent = (word: string) => {
-    const known = word.includes('/') ? null : runtime.pulseGetSession(word)
-    return known?.workspace === HQ_JOURNAL_ALL_ROOMS
-      ? runtime.pulseRouter().liveChat(word)
-      : resolve(word)
-  }
-  const refs = hqPlanLeadRefsOf(plans).map((ref) => ({
-    ...ref,
-    current: ref.current.map(ref.openRows ? resolveCurrent : resolve),
-    was: ref.was.map(resolve)
-  }))
-  const finished = hqDoneRowChatsOf(pulse.taskLocks(), plans, (id) =>
-    runtime.pulseLiveSessionOf(id)
+  const { refs, finished, leadsProject, leadsFromHq } = await projectLeadPlans(
+    runtime,
+    path,
+    target
   )
-  type LeadPlans = { state: 'active' | 'finished' | null; open: string[] }
-  const planStates = new Map<string, LeadPlans>()
-  const leadPlans = (id: string): LeadPlans => {
-    let known = planStates.get(id)
-    if (!known) {
-      const address = runtime.pulseGetSession(id)?.address
-      const records = refs.filter((ref) =>
-        ref.current.some((word) => word === id || word === id.slice(0, 8) || word === address)
-      )
-      const open = records.filter((ref) => {
-        const plan = parseHqWorkPlan(ref.file, plans.get(ref.file) ?? '')
-        return (
-          plan &&
-          !plan.closed &&
-          !plan.leadPaused &&
-          (!plan.rows.length || plan.rows.some((row) => !hqPlanRowDone(row.status)))
-        )
-      })
-      known = {
-        state: open.length ? 'active' : records.length ? 'finished' : null,
-        open: open.map((ref) => ref.file)
-      }
-      planStates.set(id, known)
-    }
-    return known
-  }
-  const leadsProject = (id: string) => {
-    const role = pulse.roleOf(id)
-    const plan = leadPlans(id).state
-    return plan !== 'finished' && (role ? role === 'lead' : plan === 'active')
-  }
-  // Why any age (22.12): a lead whose plan has open rows leads the project however long it waits on people.
-  const leadsFromHq = (session: HqSession) => {
-    const { state, open } = leadPlans(session.sessionId)
-    if (state !== 'active' || hqSessionClosed(session) || !target.project) {
-      return null
-    }
-    const plan = planLeadProject(board, open, target.room)
-    if (plan === null) {
-      return null
-    }
-    const project = recordedLeadProject((slug) => slug, { plan, session: session.project })
-    return leadsProjectAs(project, target.project, board?.parents)
-  }
   const current = () => {
     const live = store.getRepo(target.repoId)
     if (
