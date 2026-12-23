@@ -59,6 +59,8 @@ export type HqAiMarksDeps = {
     draft?: HqIntakeDraft
     threadTs?: string | null
   }) => void
+  /** Router T1b: the chat finished and the ✅ stands — the card still up for the message closes. */
+  closeCards?: (mark: HqAiMarkRow) => void
   /** Owner 10.12: of the messages a chat took by itself (answer, reply), the one that gives it work —
    *  only that one gets the 🤖, the record and the card; null — none does, or the check failed. */
   worth?: (input: {
@@ -226,6 +228,13 @@ export function createHqAiMarks(deps: HqAiMarksDeps): HqAiMarks {
         if (FINAL.has(result)) {
           deps.store().aiFinished({ ...mark, at: deps.now() })
           thanked += result === 'done' ? 1 : 0
+          if (result === 'done' || result === 'already') {
+            try {
+              deps.closeCards?.(mark)
+            } catch (error) {
+              warn(`[hq-ai-marks] card not closed: ${errorText(error)}`)
+            }
+          }
         }
       }
       return thanked

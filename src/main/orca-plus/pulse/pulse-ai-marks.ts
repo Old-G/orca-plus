@@ -4,6 +4,7 @@
 // goes on when a row is written, the ✅ when its chat closed done, and a 👾 on a message a chat already has
 // is not sent again. Why a side table (no version bump, as router_sends): undoing it is a DROP TABLE.
 import { HQ_JOURNAL_KIND } from '../../../shared/hq-journal'
+import { hqIsExternalChannel } from '../../../shared/hq-intake-external'
 import type { PulseCore } from './pulse-core'
 import { routerReportUnfinished } from './pulse-router-feed'
 import { liveChatOf } from './pulse-router-succession'
@@ -158,12 +159,33 @@ export function finishAiMark(
     .run(input.at, input.channel, input.ts, input.chat)
 }
 
-/** A message one of our chats sent itself (the chat event log's `send`) — a thread it started is not a
- *  message it took. */
+/** A message one of our chats sent itself (the chat event log's `send`) — not a message it took. A ClickUp
+ *  or GitLab one is named by its card's `comment:<id>` / `note:<id>`, which ends the send's key. */
 export function aiIsOwnSend(core: PulseCore, channel: string, ts: string): boolean {
   try {
+    const row = hqIsExternalChannel(channel)
+      ? core.db
+          .prepare(
+            "SELECT 1 FROM chat_events WHERE kind = 'send' AND channel IS NULL " +
+              'AND substr(dedupe, 1, length(?)) = ? AND substr(dedupe, -length(?)) = ? LIMIT 1'
+          )
+          .get(`send:${channel}:`, `send:${channel}:`, `:${ts}`, `:${ts}`)
+      : core.db
+          .prepare(
+            "SELECT 1 FROM chat_events WHERE kind = 'send' AND channel = ? AND ts = ? LIMIT 1"
+          )
+          .get(channel, ts)
+    return !!row
+  } catch {
+    return false
+  }
+}
+
+/** The owner put his 👾 / 🆕 on the Slack message (the chat event log's `mark`). */
+export function aiOwnerMarked(core: PulseCore, channel: string, ts: string): boolean {
+  try {
     return !!core.db
-      .prepare("SELECT 1 FROM chat_events WHERE kind = 'send' AND channel = ? AND ts = ? LIMIT 1")
+      .prepare("SELECT 1 FROM chat_events WHERE kind = 'mark' AND channel = ? AND ts = ? LIMIT 1")
       .get(channel, ts)
   } catch {
     return false
@@ -179,6 +201,7 @@ export function aiMarksApi(core: () => PulseCore) {
     aiMarkOf: (channel: string, ts: string): AiMark | null => aiMarkOf(core(), channel, ts),
     aiMarksToFinish: (since: number): AiMark[] => aiMarksToFinish(core(), since),
     aiFinished: (input: Parameters<typeof finishAiMark>[1]): void => finishAiMark(core(), input),
-    aiIsOwnSend: (channel: string, ts: string): boolean => aiIsOwnSend(core(), channel, ts)
+    aiIsOwnSend: (channel: string, ts: string): boolean => aiIsOwnSend(core(), channel, ts),
+    aiOwnerMarked: (channel: string, ts: string): boolean => aiOwnerMarked(core(), channel, ts)
   }
 }

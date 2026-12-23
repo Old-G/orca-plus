@@ -6,6 +6,8 @@ import { parseClickUpWaitingRef } from '../../shared/hq-clickup-waiting-source'
 import { clickUpCommentForOwner } from '../../shared/hq-reply-addressee'
 import { clickUpTaskReader } from '../clickup/clickup-tasks'
 import { listWaitingTaskComments } from '../clickup/clickup-waiting'
+import { outgoingApprovalHqPath } from '../orca-plus/outgoing-approval/outgoing-approval-hq-config'
+import { hqOwnClickUpAccounts } from './hq-own-message-deps'
 import { clickUpCardAccount } from './hq-router-scope'
 import { hqExternalIntake } from './hq-external-card'
 import { clickUpScoutComment } from './hq-incoming-hold'
@@ -52,6 +54,7 @@ export async function refreshClickUpScout(input: IncomingInput): Promise<Incomin
       found.length !== 1 ||
       !message?.author ||
       message.author.id === viewer.id ||
+      (await hqOwnClickUpAccounts(outgoingApprovalHqPath())).has(message.author.id) ||
       !message.body.trim() ||
       !message.createdAt ||
       !clickUpCommentForOwner(message.body, viewer.username)
