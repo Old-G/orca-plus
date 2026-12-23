@@ -77,13 +77,16 @@ export function getSpeechModelManager(store: SpeechSettingsStore): ModelManager 
 }
 
 export function getSpeechSttService(store: SpeechSettingsStore): SttService {
-  if (!sttService) {
-    sttService = requireFactories().createSttService(
-      getSpeechModelManager(store),
-      () => store.getSettings().voice?.speechGpu !== 'off'
-    )
-  }
+  sttService ??= createSeparateSttService(store)
   return sttService
+}
+
+/** Its own process and model, so work in the background never takes the engine from a dictation. */
+export function createSeparateSttService(store: SpeechSettingsStore): SttService {
+  return requireFactories().createSttService(
+    getSpeechModelManager(store),
+    () => store.getSettings().voice?.speechGpu !== 'off'
+  )
 }
 
 /** The service only if something already created it, so a host with voice off never builds one. */
