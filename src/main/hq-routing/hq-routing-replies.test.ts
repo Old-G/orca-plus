@@ -636,3 +636,60 @@ describe('with the rule off', () => {
     expect(delivered).toEqual([])
   })
 })
+
+describe("the owner's line about an answer", () => {
+  const card: HqReplyRule = { do: 'card', since: null }
+  const status = () => decisions().map((row) => row.status)
+
+  it("an answer's line closes with its question", async () => {
+    const service = routing()
+    const first = answered('Postgres, the replica is read-only')
+    const second = answered('Take the replica')
+    await service.route(card, { dryRun: false })
+    expect(status()).toEqual(['open', 'open'])
+    // Why: a line older than routing's 14-day look back stayed open for good.
+    clock += 20 * 24 * 60 * 60_000
+    db.closeWaiting(first.id, 'resolved', 'settled in a call')
+    service.settle()
+    const rows = db.listJournal({ kind: HQ_ROUTING_KIND.action, source: HQ_ROUTING_SOURCE })
+    expect(rows.find((row) => row.refId === first.id)?.status).toBe('done')
+    expect(rows.find((row) => row.refId === second.id)?.status).toBe('open')
+    db.closeWaiting(second.id, 'cancelled')
+    service.settle()
+    expect(status()).toEqual(['done', 'done'])
+  })
+
+  it('keeps the line when a newer answer came and has no line yet', async () => {
+    const waiting = answered('Postgres, the replica is read-only')
+    const service = routing()
+    await service.route(card, { dryRun: false })
+    db.recordWaitingReply(waiting.id, {
+      text: 'Or the primary?',
+      author: 'Ann',
+      ts: '1792184399.000100',
+      link: LINK,
+      authorId: 'U0ANN'
+    })
+    expect(db.getWaiting(waiting.id)?.replyTs).toBe('1792184399.000100')
+    service.settle()
+    expect(status()).toEqual(['open'])
+    await service.route(card, { dryRun: false })
+    service.settle()
+    expect(status().toSorted()).toEqual(['done', 'open'])
+  })
+
+  it('keeps the line of an answer held for review', async () => {
+    const waiting = answered('Postgres, the replica is read-only')
+    await routing().route(card, { dryRun: false })
+    const held = createHqReplyRouting({
+      ...routingDeps(),
+      listWaitings: () => [],
+      everyWaiting: () => db.listWaitings({ direction: 'on-them' })
+    })
+    held.settle()
+    expect(status()).toEqual(['open'])
+    db.markWaitingReplyDelivered(waiting.id, waiting.replyTs ?? '')
+    held.settle()
+    expect(status()).toEqual(['done'])
+  })
+})

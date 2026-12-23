@@ -44,7 +44,11 @@ export function overviewStatus(card: HeadquartersCard): OverviewStatus {
   if (card.review) {
     return 'unled'
   }
-  return card.state === 'going' && card.result?.phase !== 'reported' ? 'going' : 'quiet'
+  if (card.state !== 'going' || card.result?.phase === 'reported') {
+    return 'quiet'
+  }
+  // Why not «Chat ended»: that one goes out once looked at, this lasts until the plan gets a lead.
+  return card.plan && card.closed && !card.chatOpen ? 'unled' : 'going'
 }
 
 export type OverviewCounts = Record<OverviewFilter, number>
