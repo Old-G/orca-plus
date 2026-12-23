@@ -361,8 +361,29 @@ refuse_dropped_commits() {
     --found "ship stopped ($(git -C "$repo" rev-parse --short "$ship_head")): the installed build ${since:0:11} has $n commits this HEAD lacks — merge its branch in, or --drop-shipped on the owner's word" >/dev/null || true
   return 1
 }
+# Custom build (orca-plus-screen): a screen change shipped without a restart lives in the profile and is
+# ignored by a new main, so a HEAD without its commit would quietly take it off the owner's screen.
+refuse_dropped_screen() {
+  local screen
+  screen=$(python3 -c 'import json, re, sys
+try:
+    pointer = json.load(open(sys.argv[1]))
+    commit = pointer["rendererCommit"] if pointer["mainCommit"] == sys.argv[2] else ""
+except FileNotFoundError:
+    commit = ""
+print(commit if re.fullmatch(r"([0-9a-f]{40})?", commit) else "unreadable")' \
+    "$profile/renderer-overlay/current.json" "$(installed_bundle_commit)" 2>/dev/null) || screen=unreadable
+  [ -n "$screen" ] || return 0
+  git -C "$repo" merge-base --is-ancestor "$screen" "$ship_head" 2>/dev/null && return 0
+  if [ "$drop_shipped" = 1 ]; then
+    step "WARNING — this build drops the screen change $screen; --drop-shipped given"
+    return 0
+  fi
+  step "STOPPED — Orca+ shows the screen change $screen, which this HEAD lacks. Merge it first, or --drop-shipped on the owner's word"
+  [ "$dry" = 1 ]
+}
 # Why: detached, the caller already passed this check; exit 4 = stopped for dropped commits.
-if [ "$detached" = 0 ] && ! refuse_dropped_commits; then
+if [ "$detached" = 0 ] && ! { refuse_dropped_commits && refuse_dropped_screen; }; then
   exit 4
 fi
 
@@ -594,7 +615,7 @@ on_error() {
 trap 'on_error "$LINENO" "$BASH_COMMAND"' ERR
 
 # Why: another ship may have installed a build while this one built or waited; check again before the swap.
-if ! refuse_dropped_commits; then
+if ! { refuse_dropped_commits && refuse_dropped_screen; }; then
   rm -f "$restart_marker"
   drop_unused_backup
   exit 4

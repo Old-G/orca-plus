@@ -1,6 +1,10 @@
 import { app, type BrowserWindow } from 'electron'
 import { createMainWindow, loadMainWindow } from '../../window/createMainWindow'
 import {
+  guardRendererOverlay,
+  startRendererOverlay
+} from '../../window/renderer-overlay/renderer-overlay-host'
+import {
   recordCrashBreadcrumb,
   recordCoalescedCrashBreadcrumb
 } from '../../crash-reporting/breadcrumbs/crash-breadcrumb-store'
@@ -116,6 +120,7 @@ export async function openMainWindow(options: MainWindowOpenOptions = {}): Promi
   if (state.isServeMode) {
     applyServeDesktopWindowActivationPolicy({ warn: console.warn, background: revealInBackground })
   }
+  startRendererOverlay()
   const window = createMainWindow(state.nativeSettings, {
     getIsQuitting: () => state.isQuitting,
     onQuitAborted: abortMainProcessQuit,
@@ -306,6 +311,7 @@ export async function openMainWindow(options: MainWindowOpenOptions = {}): Promi
       })
   })
   logStartupMilestone('load-start')
+  guardRendererOverlay(window.webContents)
   loadMainWindow(window, options.loadObserver)
   hostInitialization.resolve()
   return window
