@@ -58,6 +58,7 @@ export function launchPreparedDirectWorkItemInWindow(args: {
   readonly isEnvironmentTarget: boolean
   readonly onFailureNotified?: () => void
   readonly reportFailure?: (message: string) => false
+  readonly byOwner?: false
 }): DirectWorkItemWindowLaunchOutcome {
   const startupOpts = args.structuredLaunch
     ? undefined
@@ -111,6 +112,7 @@ export function launchPreparedDirectWorkItemInWindow(args: {
   }
   const structuredResult = routing.beginDirectWorkItemStructuredLaunch({
     plan: args.plan,
+    ...(args.byOwner === false ? { byOwner: false as const } : {}),
     primaryTabId: null,
     beforeOpen: prepareWorkspaceSurface,
     declinedTerminal: {

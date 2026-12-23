@@ -13,7 +13,8 @@ import {
   clickUpUpdateTaskStatus
 } from '@/runtime/clickup/runtime-clickup-client'
 import { useAppStore } from '@/store'
-import { agentPaneKeys, findHqWorktreeId, launchHqCommand } from './hq-today-actions'
+import { launchHqCommand } from './hq-ask-chat'
+import { agentPaneKeys, findHqWorktreeId } from './hq-today-actions'
 import { patchHqTriageDecision, rememberHqTake, type HqTakenSession } from './hq-triage-decisions'
 import {
   buildHqCoordinatorWorkItem,
@@ -116,7 +117,8 @@ export async function runHqTake(
             item,
             repoId: main.id,
             sessionOptions,
-            openModalFallback: () => ctx.openComposer?.(task, main.id)
+            openModalFallback: () => ctx.openComposer?.(task, main.id),
+            night: ctx.night
           })
           session = launched.session
           return launched.launched
@@ -129,7 +131,7 @@ export async function runHqTake(
         )
         const before = hqWorktreeId ? agentPaneKeys(hqWorktreeId) : new Set<string>()
         const launched = hqWorktreeId
-          ? launchHqCommand(hqWorktreeId, item.pasteContent ?? '')
+          ? launchHqCommand(hqWorktreeId, item.pasteContent ?? '', { show: !ctx.night })
           : {
               ok: false as const,
               message: translate(

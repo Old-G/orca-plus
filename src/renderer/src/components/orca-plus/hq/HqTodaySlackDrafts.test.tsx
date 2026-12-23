@@ -24,7 +24,8 @@ vi.mock('@/store', () => ({
   useAppStore: { getState: () => ({ repos: [], worktreesByRepo: {}, settings: {} }) }
 }))
 vi.mock('@/runtime/clickup/runtime-clickup-client', () => ({}))
-vi.mock('./hq-today-actions', () => ({ findHqWorktreeId: () => null, launchHqCommand: vi.fn() }))
+vi.mock('./hq-ask-chat', () => ({ launchHqCommand: vi.fn() }))
+vi.mock('./hq-today-actions', () => ({ findHqWorktreeId: () => null }))
 vi.mock('./hq-take-launch', () => ({ launchHqTakeInRepo: vi.fn() }))
 vi.mock('./hq-triage-decisions', () => ({ rememberHqTake: vi.fn() }))
 vi.mock('./use-hq-project-clickup', () => ({ readHqClickUpSourceContext: () => null }))

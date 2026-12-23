@@ -8,7 +8,8 @@ import { formatShortTimeAgo } from '../../../../../shared/time-format/short-time
 import { revealDashboardAgent } from '../../dashboard/navigation/reveal-dashboard-agent'
 import type { HqPerson, HqWaiting } from '../../../../../shared/hq-pulse-snapshot'
 import { buildHqTodayAgents, hqReminderPrompt, sortHqTodayWaitings } from './hq-today'
-import { launchHqCommand, sendHqAgentMessage, type HqActionResult } from './hq-today-actions'
+import { launchHqCommand } from './hq-ask-chat'
+import { sendHqAgentMessage, type HqActionResult } from './hq-today-actions'
 import { ColumnHeader, WaitingCard } from './hq-waiting-parts'
 
 function reveal(card: DashboardCard): void {

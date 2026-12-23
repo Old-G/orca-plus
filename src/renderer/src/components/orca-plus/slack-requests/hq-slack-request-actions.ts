@@ -25,7 +25,8 @@ import {
   clickUpUpdateTaskStatus
 } from '@/runtime/clickup/runtime-clickup-client'
 import { useAppStore } from '@/store'
-import { findHqWorktreeId, launchHqCommand } from '../hq/hq-today-actions'
+import { launchHqCommand } from '../hq/hq-ask-chat'
+import { findHqWorktreeId } from '../hq/hq-today-actions'
 import { launchHqTakeInRepo } from '../hq/hq-take-launch'
 import { rememberHqTake } from '../hq/hq-triage-decisions'
 import { openHqScreen } from '../hq/hq-view'

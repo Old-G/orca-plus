@@ -121,6 +121,10 @@ export type HqSessionsDeps = {
   /** Custom build (hq-owner-autoclose, T1): the chat's whole last reply from its own journal and when it
    *  ended; null when unreadable or when a newer prompt follows it. The report row keeps only a short cut. */
   lastReply?: (sessionId: string) => Promise<{ text: string; at: number } | null>
+  /** Custom build (T23 23.12): of these chats, those the owner opened himself. */
+  ownerOpened?: (sessionIds: readonly string[]) => Promise<ReadonlySet<string>>
+  /** When the owner last had the chat in front of him. */
+  seenAt?: (sessionId: string) => number
   /** Custom build (hq-cold-handoff, L3): a message to a quiet, full chat starts a new chat instead. */
   coldChatHandoff?: () => boolean
   /** The chat's context tokens in use; null when unknown or slow. */
