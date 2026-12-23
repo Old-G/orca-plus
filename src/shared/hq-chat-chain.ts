@@ -40,10 +40,14 @@ const NEXT_CHAT = /[/-](?:chat-(?:[2-9]|[1-9]\d)(?:-|$)|prodolzh|continue-from)/
 const SAME_WORDS = 4
 
 function taskWords(address: string): string[] {
-  return address
-    .slice(address.indexOf('/') + 1)
-    .replace(/^w-/, '')
-    .split('-')
+  return (
+    address
+      .slice(address.indexOf('/') + 1)
+      .replace(/^w-/, '')
+      // Why: a helper shares the ticket too; the words after it tell the task.
+      .replace(/^dev-\d{4,}-/, '')
+      .split('-')
+  )
 }
 
 /** True when the later chat `child` goes on with `parent`'s task, by their recorded addresses. Outside one
