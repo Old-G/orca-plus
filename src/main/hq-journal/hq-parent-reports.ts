@@ -72,7 +72,7 @@ export function createHqParentReports(deps: RelayDeps) {
     )
   }
 
-  const { asks, continuationOf, continued, recover, superseded, accepted } =
+  const { asks, continuationOf, continued, recover, standing, accepted } =
     createHqReportOutcome(deps)
 
   /** With `card`, one more try for a report the owner was already asked about: a failed one leaves the card. */
@@ -86,15 +86,15 @@ export function createHqParentReports(deps: RelayDeps) {
       }
       return
     }
-    // The host refuses a new operation older than a day, so a card's try is dated by the card.
-    const attempt = card ?? job
-    const operationId = operationIdOf(attempt)
+    // The host refuses a new operation older than a day, so a card's tries are dated by the card's day.
+    const day = card ? card.at + Math.floor((deps.now() - card.at) / DAY) * DAY : job.at
+    const operationId = operationIdOf(card ?? job, day)
+    const earlier = card ? [operationIdOf(job), operationIdOf(card, day - DAY)] : []
     // A host can commit before Pulse records the acceptance, including across a Lead change.
     let prior: NativeReceipt | null | undefined
     try {
-      prior = await deps.receipt?.(operationIdOf(job))
-      if (!prior && card) {
-        prior = await deps.receipt?.(operationId)
+      for (const id of [...earlier, operationId]) {
+        prior ??= await deps.receipt?.(id)
       }
     } catch (error) {
       if (card || deps.now() - job.at < DAY) {
@@ -107,24 +107,16 @@ export function createHqParentReports(deps: RelayDeps) {
       accepted(job, report, prior, card)
       return
     }
-    const current = () => {
-      const { recent, latest } = currentReport(pulse, child)
-      if (
-        latest?.id !== report.id ||
-        latest.status === 'dropped' ||
-        (report.needs.startsWith('owner:') && latest.status !== 'open')
-      ) {
-        return null
-      }
-      return { since: latest.id === recent[0]?.id ? (recent[1]?.at ?? 0) + 1 : report.at }
-    }
-    const turn = current()
-    if (!turn) {
-      if (!card) {
-        superseded(job, report, currentReport(pulse, child).latest)
+    const stands = standing(report)
+    if (stands !== 'open') {
+      if (stands === 'settled') {
+        const status = card ? 'done' : 'dropped'
+        pulse.record([journalEntryAsInput(card ?? job, { status })])
       }
       return
     }
+    const { recent } = currentReport(pulse, child)
+    const since = recent[0]?.id === report.id ? (recent[1]?.at ?? 0) + 1 : report.at
     // A continued chat has no Lead of its own; its work's Lead is that of the chat that continues it.
     const author = continuationOf(child) ?? child
     if (author !== child && !asks(report) && hqReportStatus(report.body) !== 'done') {
@@ -141,7 +133,7 @@ export function createHqParentReports(deps: RelayDeps) {
           sessionId: id,
           kind: HQ_JOURNAL_KIND.chatMessage,
           source: 'chat-send',
-          since: Math.max(turn.since, assignment && assignment.at <= report.at ? assignment.at : 0),
+          since: Math.max(since, assignment && assignment.at <= report.at ? assignment.at : 0),
           limit: 500
         })
         .some((row) => coversReport(row, report))
@@ -160,7 +152,7 @@ export function createHqParentReports(deps: RelayDeps) {
         recover(job, report, reason)
       }
     }
-    if (deps.now() - attempt.at >= DAY) {
+    if (!card && deps.now() - job.at >= DAY) {
       giveUp('delivery expired')
       return
     }
@@ -221,9 +213,8 @@ export function createHqParentReports(deps: RelayDeps) {
         (room(to) === room(from) || to.kind === 'overview') &&
         receiver.worktreeId === to.worktreeId &&
         worker.worktreeId === from.worktreeId &&
-        deps.now() - attempt.at < DAY &&
-        (!card || pulse.getEntry(card.id)?.status === 'open') &&
-        current() &&
+        (card ? pulse.getEntry(card.id)?.status === 'open' : deps.now() - job.at < DAY) &&
+        standing(report) === 'open' &&
         confirmed() &&
         !forwarded(parent) &&
         (original === parent || !forwarded(original)) &&
