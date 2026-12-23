@@ -9,16 +9,17 @@ import { hqChatSessionOf } from './hq-session-live'
 
 export type HqShownChats = {
   /** A window's (`window:<id>`) or web client's (`web:<connection>`) report: the chat tabs it shows (an
-   *  empty list when none); `expiresAt` for a report that must be repeated to stay; `focusedMs`: how
-   *  long the window has been in focus; null: it is not, so the owner may be away from it. */
-  report: (viewer: string, tabIds: unknown, expiresAt?: number, focusedMs?: number | null) => void
+   *  empty list when none); `expiresAt` for a report that must be repeated to stay. */
+  report: (viewer: string, tabIds: unknown, expiresAt?: number) => void
   forget: (viewer: string) => void
-  /** Custom build (T23): the window loses focus after `focusedMs`; what it shows was read until now. */
-  blurred: (viewer: string, focusedMs: number) => void
+  /** Custom build (T23b): the window or browser tab gains or loses focus; without it, its chats are
+   *  shown to nobody. A web client says so before each report. */
+  focus: (viewer: string, focused: boolean) => void
   /** Every chat any viewer shows now. */
   shown: (now?: number) => Set<string>
   has: (sessionId: string, now?: number) => boolean
-  /** Custom build (T23 23.12): when the owner last had the chat in front of him; 0: not since the app started. */
+  /** Custom build (T23b 23.12): a reply that ended by this time has stood in front of the owner, without a
+   *  break, for READ_AFTER_MS after its end; 0: none since the app started. */
   seenAt: (sessionId: string) => number
   /** Custom build (T2 22.12): a desktop window has said what it shows, an empty list included — its word beats
    *  the saved tabs, which keep an active chat even while HQ covers the panes. */
@@ -29,7 +30,7 @@ export type HqShownChats = {
 
 /** A web client repeats its report every minute; three missed minutes and it no longer holds a chat. */
 export const HQ_WEB_SHOWN_TTL_MS = 3 * 60_000
-/** Why: a click back into the window that goes straight to another chat has read nothing of the one shown. */
+/** Why: a chat that only flashed on the way to another one was not read. */
 const READ_AFTER_MS = 3_000
 /** Web leases past this many are ignored; a few phones and browsers is the real use. */
 const MAX_VIEWERS = 32
@@ -38,17 +39,25 @@ const MAX_VIEWERS = 32
 const MAX_PER_WINDOW = 32
 
 export function createHqShownChats(): HqShownChats {
-  const byViewer = new Map<string, { ids: Set<string>; expiresAt: number | null }>()
+  /** Each chat with when its unbroken look began; null: its window is out of focus. */
+  type Looks = Map<string, number | null>
+  const byViewer = new Map<string, { ids: Looks; expiresAt: number | null }>()
+  const away = new Set<string>()
   const windows = new Set<string>()
   const listeners: ((sessionId: string) => void)[] = []
   const seen = new Map<string, number>()
-  const look = (ids: Iterable<string>, now: number): void => {
-    for (const id of ids) {
-      seen.set(id, now)
+  const lookEnds = (id: string, since: number | null, now: number): void => {
+    if (since !== null && now - since >= READ_AFTER_MS) {
+      seen.set(id, now - READ_AFTER_MS)
     }
   }
+  // Why: past its lease a browser tab may have been gone for any part of the time.
+  const looksOf = (viewer: string, now: number): Looks => {
+    const entry = byViewer.get(viewer)
+    return entry && (entry.expiresAt === null || entry.expiresAt > now) ? entry.ids : new Map()
+  }
   const noting = (change: () => void): void => {
-    const before = new Set([...byViewer.values()].flatMap((entry) => [...entry.ids]))
+    const before = new Set([...byViewer.values()].flatMap((entry) => [...entry.ids.keys()]))
     change()
     for (const id of before) {
       if (![...byViewer.values()].some((entry) => entry.ids.has(id))) {
@@ -58,11 +67,12 @@ export function createHqShownChats(): HqShownChats {
       }
     }
   }
-  const live = (now: number): Set<string>[] => {
-    const sets: Set<string>[] = []
+  const live = (now: number): Looks[] => {
+    const sets: Looks[] = []
     for (const [viewer, entry] of byViewer) {
       if (entry.expiresAt !== null && entry.expiresAt <= now) {
         byViewer.delete(viewer)
+        away.delete(viewer)
       } else {
         sets.push(entry.ids)
       }
@@ -70,39 +80,36 @@ export function createHqShownChats(): HqShownChats {
     return sets
   }
   return {
-    report: (viewer, tabIds, expiresAt, focusedMs = Infinity) => {
-      const ids = new Set<string>()
+    report: (viewer, tabIds, expiresAt) => {
+      const now = Date.now()
+      const before = looksOf(viewer, now)
+      const ids: Looks = new Map()
       if (Array.isArray(tabIds)) {
         for (const tabId of tabIds.slice(0, MAX_PER_WINDOW)) {
           const sessionId = typeof tabId === 'string' ? hqChatSessionOf(tabId) : null
           if (sessionId) {
-            ids.add(sessionId)
+            ids.set(sessionId, before.get(sessionId) ?? (away.has(viewer) ? null : now))
           }
         }
       }
       if (viewer.startsWith('window:')) {
         windows.add(viewer)
       }
-      if (focusedMs !== null) {
-        const now = Date.now()
-        const past = byViewer.get(viewer)
-        const until = past && (past.expiresAt === null || past.expiresAt > now) ? past.ids : null
-        // Why the past ones too: what this report takes off the screen was read until now.
-        if (until && focusedMs >= READ_AFTER_MS) {
-          look(until, now)
+      for (const [id, since] of before) {
+        if (!ids.has(id)) {
+          lookEnds(id, since, now)
         }
-        look(
-          [...ids].filter((id) => !until?.has(id)),
-          now
-        )
       }
       if (ids.size === 0) {
+        if (expiresAt !== undefined) {
+          away.delete(viewer)
+        }
         noting(() => byViewer.delete(viewer))
         return
       }
       // Why (Codex 05.12): only web leases count toward the cap, after the expired ones are gone, so a
       // desktop window's report is never refused.
-      live(Date.now())
+      live(now)
       const leases = [...byViewer.values()].filter((entry) => entry.expiresAt !== null).length
       if (expiresAt === undefined || byViewer.has(viewer) || leases < MAX_VIEWERS) {
         noting(() => byViewer.set(viewer, { ids, expiresAt: expiresAt ?? null }))
@@ -110,19 +117,32 @@ export function createHqShownChats(): HqShownChats {
     },
     forget: (viewer) => {
       windows.delete(viewer)
+      for (const [id, since] of byViewer.get(viewer)?.ids ?? []) {
+        lookEnds(id, since, Date.now())
+      }
       noting(() => byViewer.delete(viewer))
     },
     seenAt: (sessionId) => seen.get(sessionId) ?? 0,
-    blurred: (viewer, focusedMs) => {
-      if (focusedMs >= READ_AFTER_MS) {
-        look(byViewer.get(viewer)?.ids ?? [], Date.now())
+    focus: (viewer, focused) => {
+      const now = Date.now()
+      const ids = looksOf(viewer, now)
+      if (focused) {
+        away.delete(viewer)
+      } else {
+        away.add(viewer)
+      }
+      for (const [id, since] of ids) {
+        if (!focused) {
+          lookEnds(id, since, now)
+        }
+        ids.set(id, focused ? (since ?? now) : null)
       }
     },
     reported: () => windows.size > 0,
     onLeft: (listener) => {
       listeners.push(listener)
     },
-    shown: (now = Date.now()) => new Set(live(now).flatMap((ids) => [...ids])),
+    shown: (now = Date.now()) => new Set(live(now).flatMap((ids) => [...ids.keys()])),
     has: (sessionId, now = Date.now()) => live(now).some((ids) => ids.has(sessionId))
   }
 }

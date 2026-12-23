@@ -103,7 +103,6 @@ export function registerHqSessions(
   const cleanupMode = () =>
     store.getSettings().hqDispatcherCleanup ?? HQ_DISPATCHER_CLEANUP_DEFAULT_MODE
   const shownReporters = new Set<number>()
-  const focusedSince = new Map<number, number>()
   // Custom build (chat-kept-while-shown): each window says which chats it shows now.
   ipcMain.handle('hqProjects:shownChats', (event, tabIds: unknown): void => {
     const sender = event.sender
@@ -115,26 +114,16 @@ export function registerHqSessions(
       sender.on('did-navigate', forget)
       sender.on('render-process-gone', forget)
       const window = BrowserWindow.fromWebContents(sender)
-      if (window?.isFocused()) {
-        focusedSince.set(windowId, Date.now())
-      }
-      window?.on('focus', () => focusedSince.set(windowId, Date.now()))
-      window?.on('blur', () => {
-        const since = focusedSince.get(windowId)
-        focusedSince.delete(windowId)
-        if (since !== undefined) {
-          hqShownChats.blurred(`window:${windowId}`, Date.now() - since)
-        }
-      })
+      const viewer = `window:${windowId}`
+      hqShownChats.focus(viewer, window?.isFocused() === true)
+      window?.on('focus', () => hqShownChats.focus(viewer, true))
+      window?.on('blur', () => hqShownChats.focus(viewer, false))
       sender.once('destroyed', () => {
         shownReporters.delete(windowId)
-        focusedSince.delete(windowId)
         forget()
       })
     }
-    const since = focusedSince.get(windowId)
-    const focusedMs = since === undefined ? null : Date.now() - since
-    hqShownChats.report(`window:${windowId}`, tabIds, undefined, focusedMs)
+    hqShownChats.report(`window:${windowId}`, tabIds)
   })
   registerHqChatRolesIpc(() => runtime.pulseChats())
   ipcMain.handle('hqProjects:startProjectLead', (_event, ref: unknown) =>
