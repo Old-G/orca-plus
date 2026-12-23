@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createHqShownChats } from './hq-shown-chats'
 
 describe('chats a window shows (chat-kept-while-shown)', () => {
@@ -33,39 +33,76 @@ describe('chats a window shows (chat-kept-while-shown)', () => {
     expect(chats.reported()).toBe(false)
   })
 
-  it('knows when the owner last had a chat in front of him (T23)', () => {
-    vi.useFakeTimers({ now: 1_000 })
-    try {
+  describe('what the owner has read (T23b)', () => {
+    const A = ['structured-agent-session-claude_a']
+    const B = ['structured-agent-session-claude_b']
+    beforeEach(() => void vi.useFakeTimers({ now: 100_000 }))
+    afterEach(() => void vi.useRealTimers())
+    const at = (ms: number): void => void vi.setSystemTime(ms)
+
+    it('a chat that only flashed on screen is not seen', () => {
       const chats = createHqShownChats()
-      const tab = ['structured-agent-session-claude_a']
+      chats.focus('window:1', true)
+      chats.report('window:1', A)
+      at(100_150)
+      chats.report('window:1', B)
+      expect(chats.seenAt('claude_a')).toBe(0)
+      // Back in the window after a while, he goes straight to another chat.
+      chats.focus('window:1', false)
+      at(200_000)
+      chats.focus('window:1', true)
+      at(200_200)
+      chats.report('window:1', A)
+      expect(chats.seenAt('claude_b')).toBe(0)
+      // Two short looks do not add up to a long one, whether he left the chat or the window reloaded.
+      at(202_000)
+      chats.forget('window:1')
+      chats.report('window:1', A)
+      at(204_000)
+      chats.report('window:1', [])
+      expect(chats.seenAt('claude_a')).toBe(0)
+    })
+
+    it('a chat shown for three seconds after its reply ended is seen', () => {
+      const chats = createHqShownChats()
       const onLeft: number[] = []
       chats.onLeft((sessionId) => onLeft.push(chats.seenAt(sessionId)))
-      chats.report('window:1', tab)
-      vi.setSystemTime(5_000)
-      // He leaves the chat: seen until now, and the listener that closes it already knows.
-      chats.report('window:1', [])
-      expect(onLeft).toEqual([5_000])
-      // A window out of focus, or one that reloads, shows it to nobody.
-      vi.setSystemTime(9_000)
-      chats.report('window:1', tab, undefined, null)
-      chats.report('window:1', [], undefined, null)
-      chats.report('window:1', tab, undefined, null)
-      // He comes back to the window and goes straight to another chat: this one is not read.
-      chats.report('window:1', ['structured-agent-session-claude_c'], undefined, 200)
-      expect(chats.seenAt('claude_c')).toBe(9_000)
-      chats.forget('window:1')
-      expect(chats.seenAt('claude_a')).toBe(5_000)
-      expect(chats.seenAt('claude_b')).toBe(0)
-      // Read, then off to another app: seen until he left.
-      chats.report('window:2', tab, undefined, null)
-      vi.setSystemTime(12_000)
-      chats.blurred('window:2', 1_000)
-      expect(chats.seenAt('claude_a')).toBe(5_000)
-      chats.blurred('window:2', 10_000)
-      expect(chats.seenAt('claude_a')).toBe(12_000)
-    } finally {
-      vi.useRealTimers()
-    }
+      chats.focus('window:1', true)
+      chats.report('window:1', A)
+      at(150_000)
+      chats.report('window:1', A)
+      at(160_000)
+      // The listener that closes the chat already knows: replies ended by 157 s are read, later ones not.
+      chats.report('window:1', B)
+      expect(onLeft).toEqual([157_000])
+      at(163_000)
+      chats.focus('window:1', false)
+      expect(chats.seenAt('claude_b')).toBe(160_000)
+    })
+
+    it('a window out of focus shows its chats to nobody', () => {
+      const chats = createHqShownChats()
+      chats.focus('window:1', false)
+      chats.report('window:1', A)
+      at(200_000)
+      chats.report('window:1', B)
+      expect(chats.has('claude_b')).toBe(true)
+      expect(chats.seenAt('claude_a')).toBe(0)
+    })
+
+    it('a browser tab shown again after it was hidden starts a new look', () => {
+      const chats = createHqShownChats()
+      const web = (tabs: string[]): void => chats.report('web:1', tabs, Date.now() + 180_000)
+      web(A)
+      at(150_000)
+      web(A)
+      at(151_000)
+      web(B)
+      expect(chats.seenAt('claude_a')).toBe(0)
+      at(155_000)
+      web([])
+      expect(chats.seenAt('claude_b')).toBe(152_000)
+    })
   })
 
   it('ignores a report that is not a list', () => {
