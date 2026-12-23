@@ -14,7 +14,7 @@ const UNCLEAR_KEY = 'routing:codex-unclear-mr:'
 
 export type HqOpenMrSplit = {
   /** Outside every open MR: a fixing chat's, with the commits behind each. */
-  outside: Map<string, Pick<HqFindingOnMr, 'commits' | 'unlanded'>>
+  outside: Map<string, Pick<HqFindingOnMr, 'commits' | 'unlanded' | 'main'>>
   /** Not known, with why: no chat (two would fix one MR), but the owner sees it. */
   unclear: Map<string, string>
 }
@@ -47,11 +47,13 @@ export async function splitHqFindingsByOpenMr(
     // Why: a hung remote must not hold the pass for every project; the deadline is the repo's, not each finding's.
     const deadline = Date.now() + OPEN_MR_TIMEOUT_MS
     for (const row of rows) {
-      const work = deps
-        .commitsOf(row)
-        .then((commits) => check(repoPath, { body: row.body, commits }))
-        .catch(() => null)
-      const answer = await orAfter(work, Math.max(0, deadline - Date.now()), () => null)
+      const left = deadline - Date.now()
+      const work = () =>
+        deps
+          .commitsOf(row)
+          .then((commits) => check(repoPath, { body: row.body, commits }))
+          .catch(() => null)
+      const answer = left > 0 ? await orAfter(work(), left, () => null) : null
       if (answer?.onMr === false) {
         outside.set(row.id, answer)
       } else if (answer?.onMr !== true) {
@@ -105,14 +107,14 @@ export function hqUnclearMrCard(
 /** Cards whose findings all got placed or settled since: they close by themselves. */
 export function hqSettledUnclearMrCards(
   rows: readonly HqJournalEntry[],
-  unclear: ReadonlyMap<string, string>
+  isSettled: (findingId: string) => boolean
 ): HqJournalInput[] {
   return rows
     .filter(
       (row) =>
         row.status === 'open' &&
         row.dedupeKey?.startsWith(UNCLEAR_KEY) &&
-        !(row.body ?? '').split('\n').some((id) => unclear.has(id))
+        (row.body ?? '').split('\n').every(isSettled)
     )
     .map((row) => journalEntryAsInput(row, { status: 'done' }))
 }

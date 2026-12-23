@@ -190,15 +190,16 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
     hqPath: string,
     findings: HqJournalEntry[],
     { outside }: HqOpenMrSplit
-  ): Promise<{ commits: string[]; base: string[] }> => {
+  ): Promise<{ commits: string[]; base: string[]; main: string | null }> => {
     const placed = findings.flatMap((finding) => outside.get(finding.id) ?? [])
     if (placed.length < findings.length) {
       const commits = await commitsOf(hqPath, findings)
-      return { commits, base: commits }
+      return { commits, base: commits, main: null }
     }
     return {
       commits: [...new Set(placed.flatMap((item) => item.commits))],
-      base: [...new Set(placed.flatMap((item) => item.unlanded))]
+      base: [...new Set(placed.flatMap((item) => item.unlanded))],
+      main: placed[0]?.main ?? null
     }
   }
 
@@ -271,26 +272,30 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
           }
           // Why (codex-fix-skip, owner 23.12): an MR opened since the launch is Fixer's; the retry asks again.
           const placed = await split(findings)
-          const own = findings.filter(
-            (finding) => !hqLeftToFixer(autonomy, finding, new Set(placed.outside.keys()))
-          )
-          if (own.length === 0) {
-            const why = findings.flatMap((finding) => placed.unclear.get(finding.id) ?? [])[0]
-            return {
-              skip: why
-                ? `cannot tell if the code is in an open MR: ${why}`
-                : 'the code is in an open MR now, Fixer has it'
-            }
+          const why = findings.flatMap((finding) => placed.unclear.get(finding.id) ?? [])[0]
+          // Why (Codex 23.12): all of them stay this chat's, so one sent without another would leave that one with nobody.
+          if (why) {
+            return { skip: `cannot tell if the code is in an open MR: ${why}` }
           }
+          const outside = new Set(placed.outside.keys())
+          const own = findings.filter((finding) => !hqLeftToFixer(autonomy, finding, outside))
+          if (own.length === 0) {
+            return { skip: 'the code is in an open MR now, Fixer has it' }
+          }
+          const prompt = hqCodexFixPrompt({
+            projectName: workspace.name,
+            project,
+            address: launch.address ?? '',
+            level: hqCodexFixLevelFor(autonomy, project),
+            findings: own,
+            commits: (await commitsFor(hqPath, own, placed)).commits
+          })
+          const inMr = findings.filter((finding) => !own.includes(finding))
           return {
-            prompt: hqCodexFixPrompt({
-              projectName: workspace.name,
-              project,
-              address: launch.address ?? '',
-              level: hqCodexFixLevelFor(autonomy, project),
-              findings: own,
-              commits: (await commitsFor(hqPath, own, placed)).commits
-            })
+            prompt:
+              inMr.length === 0
+                ? prompt
+                : `${prompt}\n\nКод этих находок теперь в открытом MR, его чинит Fixer — не правь его. В конце проверь: MR влит, а ошибка осталась — почини и её, исправлена — закрой находку:\n${inMr.map((finding) => `- ${finding.id} · ${finding.title}`).join('\n')}`
           }
         },
         scope,
@@ -386,7 +391,7 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
       )
       return action
     }
-    const { commits, base } = await commitsFor(hqPath, findings, placed)
+    const { commits, base, main } = await commitsFor(hqPath, findings, placed)
     if (action.kind === 'continue' && action.sessionId && action.address) {
       if (
         await deps.deliver(
@@ -440,7 +445,9 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
     if (!workspace) {
       return fail(`project ${action.project} is not open in Orca`)
     }
-    const baseBranch = await deps.baseBranch(workspace.repoPath, base)
+    // Why: landed code is on the default branch; the workspace's own default may be a release branch without it.
+    const baseBranch =
+      base.length === 0 && main ? main : await deps.baseBranch(workspace.repoPath, base)
     const stamp = new Date(now)
     const minute = `${String(stamp.getHours()).padStart(2, '0')}${String(stamp.getMinutes()).padStart(2, '0')}`
     const launched = await deps.launch({
@@ -653,7 +660,14 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
     if (dryRun) {
       return { dryRun, actions, startFailed: unstarted.list, problems }
     }
-    const settled = hqSettledUnclearMrCards(ownerCards(), placed.unclear)
+    const asked = new Set(hqAwaitingChat(open).map((row) => row.id))
+    const settled = hqSettledUnclearMrCards(ownerCards(), (id) => {
+      if (asked.has(id)) {
+        return !placed.unclear.has(id)
+      }
+      const row = deps.pulse.getEntry?.(id)
+      return row ? hqAwaitingChat([row]).length === 0 : false
+    })
     if (settled.length > 0) {
       deps.pulse.record(settled)
     }
