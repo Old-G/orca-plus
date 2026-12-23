@@ -103,6 +103,8 @@
     "../src/wsl-guest/**/*",
     "../src/types/**/*"
   ],
+  // Its JSX is checked by the web project.
+  "exclude": ["../src/shared/hq-plus-views/**/*.tsx"],
   "compilerOptions": {
     "noImplicitAny": true,
     // Build scripts are .mjs; infer their types instead of hand-writing declarations.

@@ -48,11 +48,11 @@ import { WorkCheckpoint } from './HeadquartersCheckpoint'
 import { clearEndedLine } from './headquarters-selection'
 import { useDirectChat } from './use-direct-chat'
 
-import './hq-plus.css'
+import '../../../../../shared/hq-plus-views/hq-plus.css'
 import './hq-plus-map.css'
-import './hq-plus-paper.css'
-import './hq-plus-palette.css'
-import './hq-plus-calm.css'
+import '../../../../../shared/hq-plus-views/hq-plus-paper.css'
+import '../../../../../shared/hq-plus-views/hq-plus-palette.css'
+import '../../../../../shared/hq-plus-views/hq-plus-calm.css'
 import './hq-plus-graphite-light.css'
 
 function showFeed() {

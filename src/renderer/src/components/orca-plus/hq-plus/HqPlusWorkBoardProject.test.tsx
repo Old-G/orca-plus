@@ -76,7 +76,10 @@ describe('board rows name their project (T5g)', () => {
   })
 
   it('the label stays inside the name cell: the board grid gets no project column', () => {
-    const css = readFileSync(join(__dirname, 'hq-plus-board.css'), 'utf8')
+    const css = readFileSync(
+      join(__dirname, '../../../../../shared/hq-plus-views/hq-plus-board.css'),
+      'utf8'
+    )
     expect(css).toContain(
       'grid-template-columns: minmax(0, 2fr) minmax(0, 72px) 0 minmax(0, 46px) 34px;'
     )

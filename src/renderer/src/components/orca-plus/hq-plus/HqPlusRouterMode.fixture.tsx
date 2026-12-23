@@ -9,7 +9,7 @@ import type { PulseInboxItem } from '../../../../../shared/pulse-types'
 import { useAppStore } from '@/store'
 import { defineFixture } from '../../../component-fixtures/component-fixture'
 import { HqPlusRouter } from './HqPlusRouter'
-import './hq-plus.css'
+import '../../../../../shared/hq-plus-views/hq-plus.css'
 
 const AT = 1800000000000
 const intake: HqIntake = {

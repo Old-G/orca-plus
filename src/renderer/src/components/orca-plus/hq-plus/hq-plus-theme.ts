@@ -4,45 +4,15 @@
 import { useLayoutEffect } from 'react'
 import { useDocumentDarkTheme } from '@/hooks/theme/use-document-dark-theme'
 import { useAppStore } from '@/store'
+import { hqPlusPalette } from '../../../../../shared/hq-plus-palette'
+import { hqPlusDecor } from '../../../../../shared/hq-plus-decor'
 import {
-  HQ_PLUS_PALETTE_ATTRIBUTE,
-  hqPlusPalette,
-  type HqPlusPalette
-} from '../../../../../shared/hq-plus-palette'
-import {
-  HQ_PLUS_DECOR_ATTRIBUTE,
-  hqPlusDecor,
-  type HqPlusDecor
-} from '../../../../../shared/hq-plus-decor'
+  applyHqPlusDecor,
+  applyHqPlusPalette,
+  hqPlusRootClass
+} from '../../../../../shared/hq-plus-views/hq-plus-look'
 
-export function hqPlusRootClass(dark: boolean, extra?: string): string {
-  return ['hq-plus', dark ? 'dark' : null, extra ?? null].filter(Boolean).join(' ')
-}
-
-/** Custom build (hq-palette): the palette goes on <html>, not on the root, because menus portal out of the
- *  HQ+ root. Classic leaves no attribute at all, so nothing in hq-plus-palette.css matches. */
-export function applyHqPlusPalette(
-  root: Pick<Element, 'setAttribute' | 'removeAttribute'>,
-  palette: HqPlusPalette
-): void {
-  if (palette === 'graphite') {
-    root.setAttribute(HQ_PLUS_PALETTE_ATTRIBUTE, palette)
-  } else {
-    root.removeAttribute(HQ_PLUS_PALETTE_ATTRIBUTE)
-  }
-}
-
-/** Custom build (hq-decor): same as the palette — on <html>, `full` leaves no attribute. */
-export function applyHqPlusDecor(
-  root: Pick<Element, 'setAttribute' | 'removeAttribute'>,
-  decor: HqPlusDecor
-): void {
-  if (decor === 'calm') {
-    root.setAttribute(HQ_PLUS_DECOR_ATTRIBUTE, decor)
-  } else {
-    root.removeAttribute(HQ_PLUS_DECOR_ATTRIBUTE)
-  }
-}
+export { applyHqPlusDecor, applyHqPlusPalette, hqPlusRootClass }
 
 export function useHqPlusRootClass(extra?: string): string {
   const palette = useAppStore((s) => hqPlusPalette(s.settings))

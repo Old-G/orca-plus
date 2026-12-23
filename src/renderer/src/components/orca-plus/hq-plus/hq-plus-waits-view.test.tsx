@@ -11,10 +11,7 @@ vi.mock('./HqPlusWeWaitCard', () => ({
 }))
 vi.mock('./HqPlusLog', () => ({ HqPlusLog: () => <div /> }))
 
-const css = readFileSync(
-  resolve('src/renderer/src/components/orca-plus/hq-plus/hq-plus.css'),
-  'utf8'
-)
+const css = readFileSync(resolve('src/shared/hq-plus-views/hq-plus.css'), 'utf8')
 
 function rule(selector: string): string {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
