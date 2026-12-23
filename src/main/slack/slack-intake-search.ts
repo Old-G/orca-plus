@@ -1,12 +1,18 @@
 import { hqIntakeKey, HQ_INTAKE_TEXT_MAX } from '../../shared/hq-slack-intake'
 import type { HqIntakeDraft } from '../hq-today/hq-slack-intake-suggest'
-import type { HqDmOwnerReply, HqDmTalkLine } from '../../shared/hq-dm-burst'
+import {
+  HQ_DM_BURST_GAP_MS,
+  hqDmThreadKey,
+  type HqDmOwnerReply,
+  type HqDmTalkLine
+} from '../../shared/hq-dm-burst'
 import { plainSlackText } from './slack-plain-text'
 import { asSlackRecord, slackRequest } from './slack-request'
 import { slackFooterBlockText } from './slack-footer-block'
 import { HQ_CRUMB_MARK } from '../../shared/hq-router-crumb'
 import { slackTextLinks, slackVenue } from './slack-intake-links'
-import { slackMessageVoice } from './slack-voice-message'
+import { slackVoiceBook } from './slack-voice-book'
+import { askVoiceWords, slackMessageVoice } from './slack-voice-message'
 
 function asString(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value : null
@@ -107,7 +113,7 @@ export async function readSlackRequests({
   const pages = await Promise.allSettled(
     queries.map((query) => searchPages(token, query, since, state))
   )
-  const matches: { entry: unknown; floor: number }[] = []
+  const matches: { entry: unknown; floor: number; late?: true }[] = []
   for (const page of pages) {
     if (page.status === 'fulfilled') {
       const { rows, floor } = page.value
@@ -120,15 +126,19 @@ export async function readSlackRequests({
       console.warn('[hq-slack-intake] one Slack search failed, keeping the other results')
     }
   }
+  // Why without a floor: the words of a voice message can come after the search has moved on.
+  const late = slackVoiceBook()?.late() ?? []
+  matches.push(...late.map((entry) => ({ entry, floor: 0, late: true as const })))
   const seen = new Set<string>()
   const drafts: HqIntakeDraft[] = []
+  const unheard: { lane: string; at: number }[] = []
   // Only the intake uses this context to check whether a specific message was answered.
   const ownerReplies = new Map<string, HqDmOwnerReply[]>()
   const talk = state?.talk ?? new Map<string, Map<string, HqDmTalkLine>>()
   if (state) {
     state.talk = talk
   }
-  for (const { entry, floor } of matches) {
+  for (const { entry, floor, late: old } of matches) {
     const match = asSlackRecord(entry)
     const channel = asString(asSlackRecord(match.channel).id)
     const ts = asString(match.ts)
@@ -193,6 +203,11 @@ export async function readSlackRequests({
     if (direct && !raw.trim() && !Array.isArray(match.files)) {
       continue
     }
+    // Why not even as a file: a card that took it in could be sent, and its words would come too late.
+    if (askVoiceWords(match, channel, { keep: true }) !== 'done') {
+      unheard.push({ lane: `${hqDmThreadKey(channel, threadTs)}|${user}`, at })
+      continue
+    }
     const { voiceOnly, spoken, files, note } = slackMessageVoice(match)
     drafts.push({
       channel,
@@ -206,6 +221,8 @@ export async function readSlackRequests({
       links: slackTextLinks(raw),
       files,
       ...(note ? { voiceNote: note } : {}),
+      // Why his card only: his answer to it may be older than this search reads.
+      ...(old && direct ? { ownerSpoke: true as const } : {}),
       permalink,
       at,
       via: 'mention'
@@ -217,11 +234,20 @@ export async function readSlackRequests({
       state?.windows.set(queries[i], page.value.next)
     }
   })
+  slackVoiceBook()?.lateRead(late)
   for (const [channel, lines] of talk) {
     const newest = [...lines.values()].toSorted((a, b) => a.at - b.at).slice(-TALK_LINES)
     talk.set(channel, new Map(newest.map((line) => [line.ts, line])))
   }
   for (const draft of drafts) {
+    const lane = `${hqDmThreadKey(draft.channel, draft.threadTs)}|${draft.authorSlackId}`
+    // Why his card only: what is still unheard beside it may change what it asks.
+    if (
+      draft.directRequest &&
+      unheard.some((v) => v.lane === lane && Math.abs(v.at - draft.at) <= HQ_DM_BURST_GAP_MS)
+    ) {
+      draft.ownerSpoke = true
+    }
     const lines = draft.directRequest && talk.get(draft.channel)
     if (lines) {
       draft.talk = [...lines.values()]
