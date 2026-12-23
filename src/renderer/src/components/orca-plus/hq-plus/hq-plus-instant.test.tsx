@@ -47,7 +47,7 @@ vi.mock('../hq/use-hq-spaces', () => ({
   hqSpaceStripeStyle: () => undefined
 }))
 vi.mock('../outgoing-approval/use-outgoing-approval-options', () => ({
-  useOutgoingApprovalOptions: () => ({ footer: null, move: null, threads: [] })
+  useOutgoingApprovalOptions: () => ({ move: null, threads: [] })
 }))
 
 import { useAppStore } from '@/store'

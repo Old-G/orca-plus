@@ -3,7 +3,6 @@ import type { OutgoingDraftCall } from './outgoing-action'
 import {
   SLACK_MARKDOWN_BLOCK_MAX,
   isSlackOwnerPostable,
-  slackFooterMrkdwn,
   slackOwnerPostPlan
 } from './outgoing-slack-owner-post'
 
@@ -26,54 +25,28 @@ function call(
   }
 }
 
-const FOOTER =
-  '↳ via Claude · app › Lead › «W · export» · [DEV-1234](https://app.clickup.com/t/9/DEV-1234) · ref abc123 · w 1a2b3c4d'
-
 describe('slack-owner-post: what Orca+ posts for an approved send', () => {
-  it('puts the text in a markdown block and the footer, as Slack mrkdwn, in a context block', () => {
+  it('puts the text alone in a markdown block', () => {
     const plan = slackOwnerPostPlan(
       call({ channel_id: 'C0ACME0001', thread_ts: '1792591322.829169', message: 'Ann, **ready**' }),
-      'Ann, **ready**\n',
-      FOOTER
+      'Ann, **ready**\n'
     )
     expect(plan).toEqual({
       channel: 'C0ACME0001',
       threadTs: '1792591322.829169',
       text: 'Ann, **ready**',
       replyBroadcast: false,
-      blocks: [
-        { type: 'markdown', text: 'Ann, **ready**' },
-        {
-          type: 'context',
-          elements: [
-            {
-              type: 'mrkdwn',
-              text: '↳ via Claude · app › Lead › «W · export» · <https://app.clickup.com/t/9/DEV-1234|DEV-1234> · ref abc123 · w 1a2b3c4d'
-            }
-          ]
-        }
-      ]
+      blocks: [{ type: 'markdown', text: 'Ann, **ready**' }]
     })
   })
 
-  it('escapes Slack’s markup characters in the footer', () => {
-    expect(slackFooterMrkdwn('↳ via Claude · «a <b> & c» · ref abc123')).toBe(
-      '↳ via Claude · «a &lt;b&gt; &amp; c» · ref abc123'
-    )
-  })
-
-  it('takes the thread the owner picked, and adds no footer the text already carries', () => {
+  it('takes the thread the owner picked', () => {
     const plan = slackOwnerPostPlan(
       call({ channel_id: 'U0ANN00001', message: 'x' }),
-      `Ann, see\n\n_${FOOTER}_`,
-      FOOTER,
+      'x',
       '1792591322.829169'
     )
     expect(plan?.threadTs).toBe('1792591322.829169')
-    expect(plan?.blocks).toHaveLength(1)
-    expect(
-      slackOwnerPostPlan(call({ channel_id: 'C0ACME0001', message: 'x' }), 'x', null)?.blocks
-    ).toEqual([{ type: 'markdown', text: 'x' }])
   })
 
   it('leaves to the agent’s own call anything but a plain send it can carry', () => {

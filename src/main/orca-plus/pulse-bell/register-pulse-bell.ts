@@ -1,3 +1,4 @@
+import { hqOwnClickUpCommentOf } from '../../hq-today/hq-own-message-deps'
 import { registerHqRouterMode } from '../../hq-today/register-hq-router-mode'
 import { bindScoutReader } from '../../hq-today/hq-incoming-slack-refresh'
 import { registerIncomingReview } from '../../hq-today/hq-incoming-service'
@@ -240,6 +241,7 @@ export function registerPulseBell(
     collect: async (hq) =>
       collectHqClickUpRequests(hq, {
         ...clickUpTaskReader(),
+        ours: hqOwnClickUpCommentOf(runtime),
         projectForList: await hqClickUpListProjects(
           hq,
           store.getSettings().hqProjectClickUpLists ?? {}

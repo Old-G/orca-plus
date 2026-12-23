@@ -31,9 +31,9 @@ export type OutgoingSentContext = {
   taskId: string | null
   taskUrl: string | null
   taskName: string | null
-  /** The short code its footer carries; the history finds the message by it. */
+  /** The short code the history finds the message by. */
   ref: string | null
-  /** The footer line it was sent with; null when sent without one. */
+  /** The footer line it was sent with, before 24.12; nothing is added to a message now. */
   footer: string | null
   /** Custom build (outgoing-venue): the owner sent it to the task or to Slack instead. */
   movedTo: 'clickup' | 'slack' | null
@@ -60,7 +60,6 @@ export type OutgoingSentContext = {
 export type OutgoingSentExtras = {
   worktreeId?: string | null
   head?: string | null
-  footer?: string | null
   movedTo?: 'clickup' | 'slack' | null
   /** The thread the owner put it in, over the one the call named. */
   threadTs?: string | null
@@ -91,7 +90,7 @@ export function outgoingSentContext(
     taskUrl: named.task?.url ?? null,
     taskName: named.task?.name ?? null,
     ref: outgoingRef(draft.id),
-    footer: extras.footer ?? null,
+    footer: null,
     movedTo: extras.movedTo ?? null,
     hqProject: extras.hqProject ?? null,
     ...(extras.workId ? { workId: extras.workId } : {}),

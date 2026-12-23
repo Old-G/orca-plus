@@ -6,6 +6,7 @@
 import { hqReaderInterval } from './hq-reader-interval'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import type { HqOwnClickUpComment } from './hq-own-message-deps'
 import type { ClickUpComment, ClickUpTask } from '../../shared/clickup-types'
 import {
   HQ_MAIL_SENDERS,
@@ -61,6 +62,8 @@ export type HqMailIntakeDeps = {
   projectForList: (listId: string | null) => string | null
   /** Custom build (hq-mr-watch): a merge email only makes the MR watch look at GitLab now. */
   mrMerged: (event: Extract<HqMailEvent, { kind: 'mr-merged' }>) => void
+  /** Our chats sent this comment of the owner's. */
+  ours?: HqOwnClickUpComment
   now: () => number
 }
 
@@ -281,6 +284,7 @@ export async function collectHqMailIntake(hqPath: string, deps: HqMailIntakeDeps
       comment.author.id === me.id ||
       ignored.has(comment.author.id) ||
       ORCA_FOOTER.test(comment.body) ||
+      deps.ours?.(task, comment) ||
       !asksTheOwner(comment, me.username) ||
       answeredAfter(ordered, comment.id, me.id) ||
       decisions[cardId] ||
