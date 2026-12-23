@@ -7,7 +7,7 @@ import type { AgentJournalRenderItem } from '../../shared/agent-session/journal/
 import { readStructuredLineageJournalPage } from '../runtime/orchestration/workers/archives/structured-worker-journal-page'
 
 /** Custom build (hq-smart-close, Codex 07.12): a long worker turn's tool rows fill one page before its prompt,
- *  so the journal is paged back until a prompt or a /clear is in, at most this many rows. */
+ *  so the journal is paged back until its turn row or a /clear is in, at most this many rows. */
 const MAX_ITEMS = 2000
 
 function reachesTurnStart(items: readonly AgentJournalRenderItem[]): boolean {
@@ -15,9 +15,8 @@ function reachesTurnStart(items: readonly AgentJournalRenderItem[]): boolean {
   return (
     items.length >= MAX_ITEMS ||
     current.sequence > 0 ||
-    current.items.some(
-      ({ body }) => body.kind === 'turn' || (body.kind === 'message' && body.role === 'user')
-    )
+    // Why not a prompt (T23b): a message sent into the turn comes after the turn row that says when it ended.
+    current.items.some(({ body }) => body.kind === 'turn')
   )
 }
 
@@ -40,8 +39,8 @@ export async function readHqLastReply(
   const ordered = current.toSorted(
     (a, b) => a.sequence - b.sequence || (a.sequenceIndex ?? 0) - (b.sequenceIndex ?? 0)
   )
+  const turn = ordered.findLast((item) => item.body.kind === 'turn')
   if (requireCompletedTurn) {
-    const turn = ordered.findLast((item) => item.body.kind === 'turn')
     if (
       !turn ||
       turn.body.kind !== 'turn' ||
@@ -56,7 +55,9 @@ export async function readHqLastReply(
     }
   }
   const parts: string[] = []
-  let at = 0
+  // Why (T23): a text row keeps the time its first words came; the reply ends with its turn, even when a
+  // message inside that turn stands between them.
+  let at = turn?.body.kind === 'turn' ? (turn.body.completedAt ?? 0) : 0
   let reachedStart = false
   for (const item of ordered.toReversed()) {
     const body = item.body
@@ -65,8 +66,6 @@ export async function readHqLastReply(
       if (body.state !== 'completed' || body.outcome !== 'success' || parts.length === 0) {
         throw new Error('the latest turn has no confirmed reply')
       }
-      // Why (T23): a text row keeps the time its first words came; the reply ends with its turn.
-      at = Math.max(at, body.completedAt ?? 0)
       reachedStart = true
       break
     }
