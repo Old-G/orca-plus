@@ -19,6 +19,7 @@ import { getSlackReaderMetadata, loadSlackReaderToken } from '../slack/slack-rea
 import { createSpeechFileTranscriber } from '../speech/speech-file-transcriber'
 import { supportsLocalSpeechRecognition } from '../speech/speech-platform-support'
 import type { CustomBuildSettings } from '../../shared/custom-build-settings'
+import { hqRouterOff, type HqRouterModeSettings } from '../../shared/hq-router-mode'
 import type { VoiceSettings } from '../../shared/speech/speech-types'
 import { hqRouterNoteOnce } from './hq-router-quiet-note'
 
@@ -27,7 +28,8 @@ const MODEL_PAUSE_FIRST_MS = 30 * 60_000
 const MODEL_PAUSE_MAX_MS = 12 * 60 * 60_000
 
 type VoiceStore = {
-  getSettings(): Pick<CustomBuildSettings, 'hqRouter' | 'hqRouterVoice'> & { voice?: VoiceSettings }
+  getSettings(): HqRouterModeSettings &
+    Pick<CustomBuildSettings, 'hqRouterVoice'> & { voice?: VoiceSettings }
 }
 
 function accountNow(): string | null {
@@ -63,7 +65,7 @@ export function startHqSlackVoice(
       process.platform === 'darwin' &&
       supportsLocalSpeechRecognition() &&
       settings.hqRouterVoice !== false &&
-      settings.hqRouter !== 'off'
+      !hqRouterOff(settings)
     )
   }
 
