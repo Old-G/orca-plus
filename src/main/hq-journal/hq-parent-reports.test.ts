@@ -741,6 +741,25 @@ describe('delivery cards', () => {
     }
   )
 
+  it.each([
+    ['DONE · T1 merged', null],
+    ['DONE · T1 merged', 'DONE · T2 merged'],
+    ['DONE · T1 merged. Выкатка только после твоего «да».', null]
+  ])('a DONE reaches the Lead though the next chat ended first (%s, %s)', async (done, next) => {
+    const t = setup()
+    await t.start()
+    await t.threads.report({ sessionId: 'child' }, { done })
+    t.threads.handoff('child', 'child2')
+    if (next) {
+      await t.threads.report({ sessionId: 'child2' }, { done: next })
+    }
+    close(t, 'child2', 40000)
+    await t.relay.flush()
+    expect(t.sent.filter((x) => x.prompt.includes('T1 merged')).map((x) => x.to)).toEqual([
+      'parent'
+    ])
+  })
+
   it('a card whose chat was continued without closing it leaves the owner after a restart', async () => {
     const t = setup()
     await t.start()

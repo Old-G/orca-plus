@@ -79,7 +79,11 @@ export function createHqReportOutcome(deps: Pick<RelayDeps, 'pulse' | 'now'>) {
   /** The chat that continues the author finished, asked for itself or closed: the question ends with it. */
   function endedByHeir(report: HqJournalEntry): boolean {
     const heir = report.sessionId && continuationOf(report.sessionId)
-    if (!heir || heir === report.sessionId) {
+    if (!heir || heir === report.sessionId || !asks(report)) {
+      return false
+    }
+    // A DONE that also asks is still the Lead's news; it ends here only once nobody could take it.
+    if (hqReportStatus(report.body) === 'done' && !rowOf(carriedQuestionKey(report.id))) {
       return false
     }
     const session = pulse.getSession(heir)
