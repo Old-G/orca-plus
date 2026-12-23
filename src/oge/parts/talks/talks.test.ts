@@ -117,3 +117,31 @@ test('only courtesy is noise; a yes is shown unless our last line closed the tal
   ours(19000, 'Shall I merge it?')
   expect(card(say(19010, 'yes')).shown).toBe(true)
 })
+
+test('a voice line heard later speaks up, and an older card never overrules a newer one', () => {
+  const tx = store.as('test')
+  const line = {
+    channel: DM,
+    ts: `${T0}.000100`,
+    root: null,
+    at: T0 * 1000,
+    text: '',
+    attached: 1,
+    author: 'UANN',
+    authorName: 'Ann',
+    url: null,
+    cardAt: 10,
+    doneAt: null
+  }
+  const id = addLine(tx, line)
+  expect(card(id)).toMatchObject({ shown: true, unread: true })
+  addLine(tx, { ...line, text: 'can you send the guide', cardAt: 20, doneAt: 30 })
+  expect(card(id).items).toMatchObject([
+    { text: 'can you send the guide', kind: 'ask', doneAt: 30 }
+  ])
+  expect(tx.get('message', card(id).items[0]!.messageId)?.body).toBe('can you send the guide')
+  const events = tx.eventsAfter(0, 100).length
+  addLine(tx, line)
+  expect(card(id).unread).toBe(false)
+  expect(tx.eventsAfter(0, 100)).toHaveLength(events)
+})
