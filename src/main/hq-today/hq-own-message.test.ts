@@ -27,7 +27,7 @@ const noCall = { call: { sessionId: null, toolUseId: null } }
 function world() {
   const db = new PulseDb(':memory:')
   const at = Date.now()
-  db.recordAgentSend({ ...nowhere, ...noCall, key: 'slack:C1', ts: '111.1', at })
+  db.recordAgentSend({ ...nowhere, ...noCall, key: 'slack:C1:111.1', ts: '111.1', at })
   db.recordAgentSend({ ...nowhere, ...noCall, key: 'clickup:DEV-1', ts: 'comment:900', at })
   db.recordAgentSend({ ...nowhere, ...noCall, key: 'gitlab:acme/app!12', ts: 'note:77', at })
   const own: HqOwnMessage = hqOwnMessage({
