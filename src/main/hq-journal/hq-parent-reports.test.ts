@@ -617,6 +617,36 @@ describe('delivery cards', () => {
     expect(cards(t.db)).toHaveLength(left)
   })
 
+  it('a plain report the lead got does not close the card of a question it did not get', async () => {
+    const t = setup()
+    await t.start()
+    await t.threads.report({ sessionId: 'child' }, { done: 'BLOCKED · T1' })
+    close(t, 'parent')
+    const later = createHqParentReports({ ...t.deps, now: () => 20000 + 10 * 60_000 })
+    await later.flush()
+    await t.threads.report({ sessionId: 'child' }, { done: 'Saved the branch' })
+    t.db.noteSessions([{ ...t.db.getSession('parent')!, state: 'waiting', at: 700_000 }])
+    await later.flush()
+    await later.flush()
+    expect(t.sent.filter((x) => x.prompt.includes('BLOCKED · T1'))).toHaveLength(1)
+    expect(t.sent).toHaveLength(2)
+    expect(cards(t.db)).toEqual([])
+  })
+
+  it('a question the chat sent its lead itself is not sent again after a later report', async () => {
+    const t = setup()
+    await t.start()
+    const child = { sessionId: 'child' }
+    await t.threads.send(child, { address: 'parent', text: 'BLOCKED · T1' })
+    await t.threads.report(child, { done: 'BLOCKED · T1' })
+    await t.threads.report(child, { done: 'Handoff saved' })
+    t.threads.handoff('child', 'child2')
+    await t.relay.flush()
+    await t.relay.flush()
+    expect(t.sent).toEqual([])
+    expect(cards(t.db)).toEqual([])
+  })
+
   it('a chat two others continue keeps its question', async () => {
     const t = setup()
     await t.start()
