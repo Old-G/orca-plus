@@ -3,6 +3,7 @@
 import { hqRouterRefs } from '../../shared/hq-router-refs'
 import { ACTION_CUE } from '../../shared/hq-dm-noise'
 import { hqDmNegativeStatus, hqDmQuestion, hqDmRequest } from '../../shared/hq-dm-burst-topic'
+import { hqDmAnswersOpenLine } from '../../shared/hq-dm-open-question'
 import { hqLoopAsk } from '../../shared/hq-open-loop-text'
 import type { HqDmTalkLine } from '../../shared/hq-dm-burst-parts'
 import { hqIntakeKey } from '../../shared/hq-slack-intake'
@@ -41,7 +42,19 @@ export function hqAsksForWork({
   )
 }
 
-/** A reply with no clear request, in a thread our records show as settled and with no question of ours. */
+/** Our last turn in the thread before the reply, whatever the person wrote after it: «да», then «выкатывайте». */
+function lastTurn(talk: readonly HqDmTalkLine[], threadTs: string, at: number): string[] {
+  const lines = talk
+    .filter((line) => line.at < at && (line.root === threadTs || line.ts === threadTs))
+    .toSorted((a, b) => b.at - a.at)
+  const turn = lines.slice(lines.findIndex((line) => line.mine))
+  const theirs = turn.findIndex((line) => !line.mine)
+  return (theirs === -1 ? turn : turn.slice(0, theirs))
+    .filter((line) => line.mine)
+    .map((line) => line.text)
+}
+
+/** A reply with no clear request, in a thread our records show as settled and with nothing of ours to answer. */
 function startsNoChat(
   draft: HqIntakeDraft,
   read: (input: RouterThreadLookup) => RouterThreadState | null,
@@ -56,11 +69,8 @@ function startsNoChat(
     return false
   }
   // Why the DM lines too: a question the owner typed himself is not in our records.
-  const ours = talk
-    .filter((line) => line.mine && line.at < at && (line.root === threadTs || line.ts === threadTs))
-    .toSorted((a, b) => a.at - b.at)
-    .at(-1)
-  return ![state.ours, ours?.text].some((text) => !!text && asks(text))
+  const ours = [...state.ours, ...lastTurn(talk, threadTs, at)]
+  return !ours.some(asks) && !hqDmAnswersOpenLine(draft.text, ours)
 }
 
 /** Every reply of a poll, with `noStart` decided anew: a saved card's part may carry an older answer. */
