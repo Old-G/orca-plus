@@ -16,7 +16,8 @@ afterEach(cleanup)
 
 describe("one rule for a card's text (U4)", () => {
   it('has no own pixel or em limit left on the nine text parts', () => {
-    const all = css('hq-plus.css') + css('hq-plus-project-cards.css')
+    const all =
+      css('../../../../../shared/hq-plus-views/hq-plus.css') + css('hq-plus-project-cards.css')
     const own = [
       '.hqp-text',
       '.hqp-chatc-full',
@@ -38,7 +39,7 @@ describe("one rule for a card's text (U4)", () => {
   })
 
   it('defines the fold, open limit and body font once', () => {
-    const base = css('hq-plus.css')
+    const base = css('../../../../../shared/hq-plus-views/hq-plus.css')
     expect(base).toMatch(/--hqp-fold-lines:\s*3;/)
     expect(base).toMatch(/--hqp-open-max:\s*70vh;/)
     expect(base).toMatch(/--hqp-body-fs:\s*13\.5px;/)

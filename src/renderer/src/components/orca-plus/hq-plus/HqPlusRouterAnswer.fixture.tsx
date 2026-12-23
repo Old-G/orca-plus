@@ -4,7 +4,7 @@ import {
 } from '../../../../../shared/hq-waiting-reply-bell'
 import { defineFixture } from '../../../component-fixtures/component-fixture'
 import { HqPlusRouterAnswerView } from './HqPlusRouterAnswer'
-import './hq-plus.css'
+import '../../../../../shared/hq-plus-views/hq-plus.css'
 
 const AT = 1800000000000
 

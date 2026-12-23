@@ -10,6 +10,24 @@ import { useHqPlusLeadSummary } from './use-hq-plus-last-reply'
 import { hqPlusDraftTitle } from './hq-plus-draft-chip'
 import { HqPlusRowActions } from './HqPlusRowActions'
 import type { HqPlusWorkActions } from './HqPlusWork'
+import {
+  HqPlusBoardRow,
+  HqPlusProjectChip,
+  HqPlusRow,
+  HqPlusStatusChip,
+  type HqPlusRowChip
+} from '../../../../../shared/hq-plus-views/HqPlusBoardRow'
+
+export { HqPlusProjectChip as ProjectChip }
+
+const idle = (): string => translate('auto.hqPlus.side.nothing', 'Idle')
+
+function chipOf(
+  chip: HqPlusChatChip | null,
+  draft: string | null | undefined
+): HqPlusRowChip | null {
+  return chip && { label: chip.label, tone: chip.tone, title: hqPlusDraftTitle(chip, draft) }
+}
 
 export function StatusChip({
   chip,
@@ -18,27 +36,7 @@ export function StatusChip({
   chip: HqPlusChatChip | null
   draft?: string | null
 }): React.JSX.Element {
-  return chip ? (
-    <span className="hqp-badge" data-tone={chip.tone} title={hqPlusDraftTitle(chip, draft)}>
-      {chip.label}
-    </span>
-  ) : (
-    <span className="hqw-faint">{translate('auto.hqPlus.side.nothing', 'Idle')}</span>
-  )
-}
-
-export function ProjectChip({
-  name,
-  color
-}: {
-  name: string
-  color: string | null
-}): React.JSX.Element {
-  return (
-    <span className="hqw-chip" style={color ? { color } : undefined} title={name}>
-      {name}
-    </span>
-  )
+  return <HqPlusStatusChip chip={chipOf(chip, draft)} idle={idle()} />
 }
 
 export function WorkRow({
@@ -69,104 +67,62 @@ export function WorkRow({
     leadSummary,
     actions
   })
-  // T5c: the board's row wears the Feed card's look — the same .hqp-tile in the project's colour and the
-  // chat's name — so the colour comes from --hqp-room, the one variable the Feed's tile reads.
-  const tile = board ? actions.tileOf(item) : null
-  const button = (
-    <button
-      type="button"
-      className="hqw-tr"
-      data-lead={lead || undefined}
-      data-urgent={urgency || undefined}
-      data-you={item.group === 'needs' ? 'true' : undefined}
-      data-live={live ? 'true' : undefined}
-      aria-current={actions.picked === item.key ? 'true' : undefined}
-      title={
-        board
-          ? actions.slugOf(item)
-          : reply
-            ? hqPlusFirstLine(reply)?.slice(0, 300)
-            : undefined
-      }
-      style={tile?.color ? ({ '--hqp-room': tile.color } as React.CSSProperties) : undefined}
-      data-tinted={tile?.color ? 'true' : undefined}
-      onClick={() => actions.onOpen(item)}
-    >
-      <span className="hqw-nm" style={{ '--hqw-depth': row.depth } as React.CSSProperties}>
-        {row.depth > 0 ? (
-          <span className="hqw-hook" aria-hidden="true">
-            ↳
-          </span>
-        ) : null}
-        {tile ? (
-          <span className="hqp-tile hqw-tile" aria-hidden="true">
-            {tile.letters}
-          </span>
-        ) : null}
-        {board ? (
-          // T5g (owner 26.11): the tile's two letters do not say which project — its name sits under the chat's.
-          <span className="hqw-nt">
-            <span className="hqw-tt">{hqPlusRowName(item, title, actions)}</span>
-            <span className="hqw-proj">{actions.slugOf(item)}</span>
-          </span>
-        ) : (
-          <span className="hqw-tt">{title}</span>
-        )}
-        {row.children > 0 ? <span className="hqp-pc-kids">{row.children}</span> : null}
-      </span>
-      <span>
-        <ProjectChip name={actions.slugOf(item)} color={actions.colorOf(item)} />
-      </span>
-      <span>
-        <StatusChip chip={chip} draft={draft} />
-      </span>
-      {/* Custom build (board-no-text, owner 23.12): the board names chats; their words are read in the chat. */}
-      <span className="hqw-last">{board ? '' : last}</span>
-      <span className="hqw-mr">{mr ?? ''}</span>
-      <span className="hqw-age">
-        {item.sortAt
-          ? board
-            ? hqPlusShortAge(item.sortAt, actions.now)
-            : formatRelativeTime(item.sortAt, actions.now)
-          : ''}
-      </span>
-    </button>
-  )
-  if (!board) {
-    return button
+  const shown = {
+    project: actions.slugOf(item),
+    projectColor: actions.colorOf(item),
+    depth: row.depth,
+    childCount: row.children,
+    chip: chipOf(chip, draft),
+    idle: idle(),
+    mr,
+    lead,
+    urgent: urgency,
+    you: item.group === 'needs',
+    live,
+    picked: actions.picked === item.key,
+    onOpen: () => actions.onOpen(item)
   }
-  // Why a wrapper: the row is a button, and a button cannot hold the + and × buttons.
+  if (!board) {
+    return (
+      <HqPlusRow
+        {...shown}
+        name={title}
+        tile={null}
+        title={reply ? hqPlusFirstLine(reply)?.slice(0, 300) : undefined}
+        last={last}
+        age={item.sortAt ? formatRelativeTime(item.sortAt, actions.now) : ''}
+      />
+    )
+  }
   return (
-    <>
-      <div
-        className="hqw-row"
-        style={tile?.color ? ({ '--hqp-room': tile.color } as React.CSSProperties) : undefined}
-      >
-        {button}
+    <HqPlusBoardRow
+      row={{
+        ...shown,
+        name: hqPlusRowName(item, title, actions),
+        tile: actions.tileOf(item),
+        title: shown.project,
+        // Custom build (board-no-text, owner 23.12): the board names chats; their words are read in the chat.
+        last: '',
+        age: item.sortAt ? hqPlusShortAge(item.sortAt, actions.now) : ''
+      }}
+      actions={
         <HqPlusRowActions
           item={item}
           title={title}
           actions={lead && actions.launch ? { ...actions, newChatWorktreeOf: undefined } : actions}
         />
-      </div>
-      {under.wait ? (
-        under.wait.who ? (
-          <details className="hqw-wait">
-            <summary>
-              {translate('auto.hqPlus.board.awaiting', 'Waiting for {{who}}', {
+      }
+      wait={
+        under.wait && {
+          label: under.wait.who
+            ? translate('auto.hqPlus.board.awaiting', 'Waiting for {{who}}', {
                 who: under.wait.who
-              })}
-            </summary>
-            <div>{under.wait.text}</div>
-          </details>
-        ) : (
-          <div className="hqw-wait hqw-wait-line" title={under.wait.text}>
-            {[translate('auto.hqPlus.board.waits', 'Waiting'), under.wait.text]
-              .filter(Boolean)
-              .join(' · ')}
-          </div>
-        )
-      ) : null}
-    </>
+              })
+            : translate('auto.hqPlus.board.waits', 'Waiting'),
+          text: under.wait.text,
+          folds: !!under.wait.who
+        }
+      }
+    />
   )
 }

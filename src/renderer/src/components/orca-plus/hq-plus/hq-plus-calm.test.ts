@@ -23,7 +23,10 @@ describe('applyHqPlusDecor', () => {
 })
 
 describe('hq-plus-calm.css', () => {
-  const css = readFileSync(join(__dirname, 'hq-plus-calm.css'), 'utf8')
+  const css = readFileSync(
+    join(__dirname, '../../../../../shared/hq-plus-views/hq-plus-calm.css'),
+    'utf8'
+  )
   const rules = css.replace(/\/\*[\s\S]*?\*\//g, '')
 
   it('matches nothing unless calm is on <html> (full = the old look)', () => {
@@ -42,7 +45,7 @@ describe('hq-plus-calm.css', () => {
 
   it('is imported by the HQ+ screen', () => {
     const screen = readFileSync(join(__dirname, 'HqPlusScreen.tsx'), 'utf8')
-    expect(screen).toContain("import './hq-plus-calm.css'")
+    expect(screen).toContain("import '../../../../../shared/hq-plus-views/hq-plus-calm.css'")
   })
 
   it('takes off the decoration it names: spots, glows, capitals, the Approve bar', () => {

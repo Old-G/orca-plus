@@ -14,7 +14,7 @@ import {
   hqpPalette
 } from './hq-plus-phone-palette'
 
-const MAC_DIR = join(__dirname, '../../../src/renderer/src/components/orca-plus/hq-plus')
+const MAC_DIR = join(__dirname, '../../../src/shared/hq-plus-views')
 const css = ['hq-plus.css', 'hq-plus-paper.css', 'hq-plus-palette.css']
   .map((file) => readFileSync(join(MAC_DIR, file), 'utf8'))
   .join('\n')
