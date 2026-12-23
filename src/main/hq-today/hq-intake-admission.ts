@@ -1,13 +1,16 @@
-// The one place that decides whether a message from Slack, ClickUp, GitLab or mail is work for a chat.
+// The one place that decides whether a reply in a thread we already handled is work for a chat.
 // Words only lower a message in a thread our own records show as handled; anything unknown goes on as before.
+import { hqIntakeKey } from '../../shared/hq-slack-intake'
 import { hqRouterRefs } from '../../shared/hq-router-refs'
 import { ACTION_CUE, hqDmCloses, hqDmCue } from '../../shared/hq-dm-noise'
 import { hqDmNegativeStatus, hqDmQuestion, hqDmRequest } from '../../shared/hq-dm-burst-topic'
 import { hqLoopAsk } from '../../shared/hq-open-loop-text'
+import type { HqDmTalkLine } from '../../shared/hq-dm-burst-parts'
+import type {
+  RouterThreadLookup,
+  RouterThreadState
+} from '../orca-plus/pulse/pulse-router-thread-state'
 import type { HqIntakeDraft } from './hq-slack-intake-suggest'
-
-/** `unknown`: the service did not say who wrote it. Never taken for our own. */
-export type HqMessageAuthor = 'own' | 'person' | 'unknown'
 
 /** What our records say of the thread a reply came to; null when they could not be read. */
 export type HqThreadState = {
@@ -72,24 +75,25 @@ export function hqAsksForWork({ text, links, files }: Said): 'yes' | 'no' | 'unc
     : 'no'
 }
 
+/** Our words that leave the person something to answer. */
+function awaitsAnswer(text: string): boolean {
+  return (
+    hqDmQuestion(text) ||
+    hqDmRequest(text) ||
+    hqLoopAsk(text) === 'own' ||
+    ACTION_CUE.test(text.toLowerCase())
+  )
+}
+
 /** Where a message goes: on as before, to a card that starts no chat, or nowhere but the router's log. */
 export function hqIntakeAdmission(
   said: Said,
   facts: {
-    author: HqMessageAuthor
-    /** The owner marked it or pasted its link: his word stands over every rule here. */
-    ownerPut?: boolean
     thread: HqThreadState | null
-    /** The owner's own lines in the thread were read, so a question he typed himself would be seen. */
+    /** Our last line in the thread was read in Slack, so a question the owner typed himself was too. */
     talkSeen: boolean
   }
 ): HqAdmission {
-  if (facts.ownerPut) {
-    return { step: 'route' }
-  }
-  if (facts.author === 'own') {
-    return { step: 'drop', why: 'written by the owner, our agents or our bots' }
-  }
   if (!facts.thread?.handled || facts.thread.asked) {
     return { step: 'route' }
   }
@@ -100,4 +104,63 @@ export function hqIntakeAdmission(
   return asks === 'no' && facts.talkSeen
     ? { step: 'drop', why: 'no request in a handled thread' }
     : { step: 'card', why: 'unclear reply in a handled thread, starts no chat' }
+}
+
+/** The rule for one Slack reply: the thread's records, and the lines of the DM the poll read. */
+function replyAdmission(
+  draft: HqIntakeDraft,
+  read: (input: RouterThreadLookup) => RouterThreadState | null,
+  talk: readonly HqDmTalkLine[] = []
+): HqAdmission {
+  const { channel, ts, threadTs, at } = draft
+  if (!threadTs || threadTs === ts) {
+    return { step: 'route' }
+  }
+  const state = read({ channel, threadTs, ts: [ts, ...(draft.more ?? [])], at })
+  const ours = talk
+    .filter((line) => line.mine && line.at < at && (line.root === threadTs || line.ts === threadTs))
+    .toSorted((a, b) => a.at - b.at)
+    .at(-1)
+  const asked =
+    !!state &&
+    (state.waiting || [state.ours, ours?.text].some((text) => !!text && awaitsAnswer(text)))
+  return hqIntakeAdmission(draft, {
+    thread: state && { handled: state.handled, asked },
+    talkSeen: !!ours
+  })
+}
+
+/** The replies of a poll that go on: the ones with nothing to do are left out, unclear ones start no chat. */
+export function hqAdmitReplies(
+  drafts: readonly HqIntakeDraft[],
+  facts: {
+    /** The messages as read: folding takes the DM lines off them. */
+    seen: readonly HqIntakeDraft[]
+    /** The owner's mark stands over the rule. */
+    marked: ReadonlySet<string>
+    up: ReadonlySet<string>
+    say: (draft: HqIntakeDraft, outcome: string) => void
+    threadState?: (input: RouterThreadLookup) => RouterThreadState | null
+  }
+): HqIntakeDraft[] {
+  const { threadState } = facts
+  if (!threadState) {
+    return [...drafts]
+  }
+  const talks = new Map(facts.seen.map(({ channel, talk }) => [talk ? channel : '', talk]))
+  return drafts.flatMap((draft) => {
+    const key = hqIntakeKey(draft)
+    if (facts.marked.has(key)) {
+      return [draft]
+    }
+    const admission = replyAdmission(draft, threadState, talks.get(draft.channel))
+    if (admission.step === 'route') {
+      return [draft]
+    }
+    if (admission.step === 'drop' && !facts.up.has(key)) {
+      facts.say(draft, `no card: ${admission.why}`)
+      return []
+    }
+    return [{ ...draft, noStart: true as const }]
+  })
 }

@@ -98,6 +98,8 @@ export type HqIntake = {
   dmSeenAt?: number
   /** The owner already wrote back under this DM himself: only he sends it anywhere. */
   ownerSpoke?: true
+  /** Unclear words in a thread already handled: the card asks, and no chat is started for it. */
+  noStart?: true
   /** When the last of them was said, ms. */
   lastAt?: number
   /** Custom build (hq-request-ledger): the ledger's conversation this card stands for — one card per
@@ -389,6 +391,7 @@ export function readHqIntake(refId: string | null): HqIntake | null {
     ...(text(raw, 'sourceScope') ? { sourceScope: text(raw, 'sourceScope') ?? '' } : {}),
     ...readDmSeenAt(raw),
     ...(Reflect.get(raw, 'ownerSpoke') === true ? { ownerSpoke: true as const } : {}),
+    ...(Reflect.get(raw, 'noStart') === true ? { noStart: true as const } : {}),
     ...(text(raw, 'sourceAccount') ? { sourceAccount: text(raw, 'sourceAccount') ?? '' } : {}),
     ...(Reflect.get(raw, 'deliveryPending') === true ? { deliveryPending: true as const } : {}),
     ...readDmParts(raw, ts),

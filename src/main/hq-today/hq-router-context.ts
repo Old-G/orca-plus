@@ -14,7 +14,8 @@ import {
   taskHeldInRoom
 } from './hq-router-hq-chat'
 import { hqPlanLeadPassedOn, hqPlanLeadRefsOf } from '../hq-journal/hq-lead-plan-line'
-import type { HqSession } from '../../shared/hq-journal'
+import { HQ_JOURNAL_ALL_ROOMS, type HqSession } from '../../shared/hq-journal'
+import { hqSessionClosed } from '../../shared/hq-sessions'
 import { readHqRouterDmContext } from './hq-router-dm-context'
 import type { HqIntakeDraft } from './hq-slack-intake-suggest'
 import type { HqRouterChat } from '../../shared/hq-router'
@@ -100,6 +101,15 @@ export function hqRouterContext(
       router.roomMessages(scope, draft.channel, user, draft.at, [...ids])
     )
   }
+  /** A closed chat of this room or of HQ holds no work any more, so it cannot conflict. */
+  const closedHere = (id: string): boolean => {
+    const session = ids.has(id) ? null : runtime.pulseGetSession(id)
+    return (
+      !!session &&
+      hqSessionClosed(session) &&
+      (session.workspace === scope.room || session.workspace === HQ_JOURNAL_ALL_ROOMS)
+    )
+  }
   let context: ReturnType<typeof dm> | undefined
   let conflict = false
   let hqBound: HqSession | null = null
@@ -109,7 +119,9 @@ export function hqRouterContext(
   return {
     chats: () => chats,
     work: (bound, thread) => {
-      const refs = [...new Set([...bound, ...(anchor?.ok ? [anchor.target] : [])])]
+      const refs = [...new Set([...bound, ...(anchor?.ok ? [anchor.target] : [])])].filter(
+        (id) => !closedHere(id)
+      )
       const twoChats = anchor && !anchor.ok && anchor.reason === 'two-chats'
       if (
         hqBound &&
@@ -164,6 +176,9 @@ export function hqRouterContext(
       if (binding && !hqBound) {
         hqBound = guessedHqChat(runtime, scope, binding)
         guessedFrom = hqBound ? binding.chat : null
+      }
+      if (binding && !hqBound && closedHere(binding.chat)) {
+        return null
       }
       if (
         binding &&
