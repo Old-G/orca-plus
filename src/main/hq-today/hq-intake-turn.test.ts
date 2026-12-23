@@ -1,4 +1,5 @@
 import { afterEach, expect, it } from 'vitest'
+import { bindHqRouterMode } from './hq-router-mode'
 import type { AgentSessionSendResult } from '../../shared/agent-session/agent-session-wire'
 import type { AgentJournalDispatchState } from '../../shared/agent-session/journal/agent-session-journal-types'
 import type { HqIntake } from '../../shared/hq-slack-intake'
@@ -337,4 +338,64 @@ it('never retries or confirms a ledger turn whose saved key predates versioning'
   store.skipLegacy(ledger)
   expect(store.lookup(ledger)?.legacy).toBe(false)
   expect(store.lookup({ ...ledger, text: 'Earlier context\nReady' })).toBeNull()
+})
+
+it('manual mode sends nothing and starts no chat without a press', async () => {
+  fixture()
+  bindHqRouterMode(() => ({ hqRouterMode: 'manual', hqRouterModeAt: 1 }))
+  try {
+    const steps: string[] = []
+    const run = (owner: boolean) =>
+      runIntakeTurn(
+        intakeTurns(() => c),
+        {
+          ...request,
+          owner,
+          target: async () => {
+            steps.push('chat')
+            return { sessionId: 'chat' }
+          }
+        },
+        {
+          recover: async () => undefined,
+          submit: async (_chat, _prompt, _operation, validate) => {
+            validate()
+            steps.push('sent')
+            return response('accepted')
+          }
+        }
+      )
+    await expect(run(false)).rejects.toThrow('manual')
+    expect(steps).toEqual([])
+    expect((await run(true)).state).toBe('accepted')
+    expect(steps).toEqual(['chat', 'sent'])
+  } finally {
+    bindHqRouterMode(null)
+  }
+})
+
+it('a send waiting on a timer rechecks the router mode', async () => {
+  fixture()
+  let mode: 'auto' | 'manual' = 'auto'
+  bindHqRouterMode(() => ({ hqRouterMode: mode }))
+  try {
+    const sent: string[] = []
+    const result = await runIntakeTurn(
+      intakeTurns(() => c),
+      { ...request, owner: false, target: 'chat' },
+      {
+        recover: async () => undefined,
+        submit: async (chat, _prompt, _operation, validate) => {
+          mode = 'manual'
+          validate()
+          sent.push(chat)
+          return response('accepted')
+        }
+      }
+    )
+    expect(result.state).toBe('refused')
+    expect(sent).toEqual([])
+  } finally {
+    bindHqRouterMode(null)
+  }
 })

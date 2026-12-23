@@ -3,6 +3,8 @@ import { holdIntake } from './hq-incoming-hold'
 // the journal, crumbs and bound threads from Orca+'s records, Jev with the key from Orca+'s environment
 // (or the env file the settings name), the small Claude model as the fallback.
 /* eslint-disable max-lines -- Why: router v3 T1 adds the 🤖 and the series to a file at the limit; T2–T4 edit it in parallel, so it splits after they land */
+import { hqRouterMaySend } from './hq-router-mode'
+import { hqRouterOff } from '../../shared/hq-router-mode'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ipcMain } from 'electron'
@@ -295,7 +297,7 @@ export function hqRouterIntakeDeps(
   | 'taken'
   | 'seriesMs'
 > {
-  const on = (): boolean => (store.getSettings().hqRouter ?? 'trial') !== 'off'
+  const on = (): boolean => !hqRouterOff(store.getSettings())
   if (!on()) {
     return {}
   }
@@ -476,6 +478,7 @@ export function hqRouterIntakeDeps(
         mark: opts?.mark === true,
         direct: draft.directRequest === true,
         manual: opts?.manual === true,
+        byHand: !hqRouterMaySend(draft),
         settings,
         router,
         key: hqRouterLogKey(draft),
@@ -510,7 +513,7 @@ export function hqRouterIntakeDeps(
     noteMark: (key, outcome) => hqRouterMarkLine(key, outcome, writeHqRouterLog, Date.now()),
     routerPreTrial: (current) => {
       const settings = store.getSettings()
-      if ((settings.hqRouter ?? 'trial') === 'off') {
+      if (hqRouterOff(settings)) {
         return null
       }
       if (Array.isArray(settings.hqRouterPreTrial)) {
