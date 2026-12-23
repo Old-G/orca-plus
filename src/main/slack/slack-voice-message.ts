@@ -14,25 +14,31 @@ function isAudio(file: Record<string, unknown>): boolean {
   )
 }
 
+const WORDS_MAX = HQ_INTAKE_TEXT_MAX - 20
+
+function isCut(file: Record<string, unknown>): boolean {
+  return asSlackRecord(asSlackRecord(file.transcription).preview).has_more === true
+}
+
 function transcriptOf(file: Record<string, unknown>): string | null {
   const transcription = asSlackRecord(file.transcription)
   const preview = asSlackRecord(transcription.preview)
   const text = transcription.status === 'complete' ? asString(preview.content) : null
-  return text && preview.has_more === true ? `${text}…` : text
+  return text && isCut(file) ? `${text}…` : text
 }
 
-/** What Slack sent about the transcript, for the log: its status and field names, never the words. */
+/** Slack held the file back and says nothing of its kind: it may be a picture as well as a voice. */
+function isStub(file: Record<string, unknown>): boolean {
+  return !!asString(file.file_access) && !asString(file.mimetype) && !asString(file.name)
+}
+
+/** For the log: is there a transcript, its status, and whether Slack held the file back. Never words
+ *  or names. */
 function transcriptionNote(file: Record<string, unknown>): string {
-  if (!file.transcription) {
-    return 'absent'
-  }
-  const transcription = asSlackRecord(file.transcription)
-  const keys = (value: unknown): string => Object.keys(asSlackRecord(value)).sort().join(' ')
-  const status = asString(transcription.status) ?? 'without a status'
-  return `${status} (${keys(transcription)}; preview: ${keys(transcription.preview) || 'none'})`.slice(
-    0,
-    200
-  )
+  const status = file.transcription
+    ? (asString(asSlackRecord(file.transcription).status) ?? 'without a status')
+    : 'absent'
+  return `${status}, file_access ${asString(file.file_access) ?? 'absent'}`
 }
 
 /** File names of a message and, when all it holds is voice, what Slack heard in it as the message's
@@ -40,7 +46,9 @@ function transcriptionNote(file: Record<string, unknown>): string {
 export function slackMessageVoice(message: Record<string, unknown>): {
   files: string[]
   voiceOnly: boolean
+  words: string | null
   spoken: string | null
+  whole: boolean
   note: string | null
 } {
   const files = (Array.isArray(message.files) ? message.files : []).map(asSlackRecord)
@@ -60,18 +68,20 @@ export function slackMessageVoice(message: Record<string, unknown>): {
       // Why a stand-in: beside a voice message, what we cannot name must still keep the card up.
       return name ?? (withVoice ? 'file' : [])
     })
+  const words = heard.length ? heard.join('\n') : null
   return {
     files: withVoice && attached ? [...names, 'attachment'] : names,
     voiceOnly,
-    note: voiceOnly ? files.map(transcriptionNote).join(', ') : null,
-    spoken: heard.length
-      ? `${heard.join('\n').slice(0, HQ_INTAKE_TEXT_MAX - 20)}\n${HQ_VOICE_MARK}`
-      : null
+    note: voiceOnly || files.some(isStub) ? files.map(transcriptionNote).join('; ') : null,
+    words,
+    spoken: words && `${words.slice(0, WORDS_MAX)}\n${HQ_VOICE_MARK}`,
+    whole: !!words && !names.length && words.length <= WORDS_MAX && !files.some(isCut)
   }
 }
 
-/** A voice message Slack heard in full reads as a typed one; any other message is returned as it is. */
+/** A voice message Slack heard in full reads as a typed one; any other message is returned as it is.
+ *  Why in full: this is the check before a message goes out by itself, and the rest may say «don't». */
 export function slackMessageAsHeard(message: Record<string, unknown>): Record<string, unknown> {
-  const { spoken, files } = slackMessageVoice(message)
-  return spoken && !files.length ? { ...message, text: spoken, files: [] } : message
+  const { spoken, whole } = slackMessageVoice(message)
+  return whole ? { ...message, text: spoken, files: [] } : message
 }

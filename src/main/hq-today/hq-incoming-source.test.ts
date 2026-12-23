@@ -322,15 +322,19 @@ describe('Slack source verification', () => {
       waiting: null,
       intake
     }
-    const heard = (content: string, status = 'complete') => ({
+    const heard = (content: string, status = 'complete', more = false) => ({
       name: 'audio_message.m4a',
       mimetype: 'audio/mp4',
-      transcription: { status, preview: { content, has_more: false } }
+      transcription: { status, preview: { content, has_more: more } }
     })
     const said = (files: unknown[]) =>
       slack([{ type: 'message', user, ts: first, text: '', files }])
     said([heard('Check the payment form')])
     await accepted(value)
+    // Only the start was heard, and the card says so too: a person has to look.
+    const cut = 'Check the payment form…\n:voice_message:'
+    said([heard('Check the payment form', 'complete', true)])
+    await held({ ...value, original: cut, intake: { ...intake, text: cut } })
     for (const files of [
       [heard('Pay the invoice')],
       [heard('Check the payment form', 'processing')],
