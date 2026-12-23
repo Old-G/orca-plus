@@ -964,6 +964,8 @@
     "board": "Board",
     "changed": "Changed since your decision",
     "chat": "Chat waiting for your reply",
+    "chatClosed": "Chat closed",
+    "chatStopped": "Chat stopped",
     "checkResult": "Check the reported evidence",
     "clear": "Clear search",
     "closed": "Closed",
