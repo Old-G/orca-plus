@@ -6,6 +6,7 @@ import { claudeChatLaunchHome } from '../claude-limit-guard/claude-chat-launch-h
 import { getRepoMainWorktreeId, splitWorktreeId } from '../../shared/worktree/id'
 import { nativeChatSessionId } from './claude-handoff-close-chat'
 import {
+  claudeHomeOfTranscript,
   claudeProfileHomesOf,
   readClaudeProfileHandoffs,
   type ClaudeProfileHandoff
@@ -19,7 +20,8 @@ export type ClaudeHandoffSources = {
   readProfileHandoffs: (
     worktreeId: string,
     sessionId: string,
-    tabId: string | undefined
+    tabId: string | undefined,
+    transcriptPath?: string
   ) => Promise<ClaudeProfileHandoff[]>
   successorStarted: (handoff: {
     worktreeId: string
@@ -56,15 +58,24 @@ export function createClaudeHandoffSources(
   const readProfileHandoffs: ClaudeHandoffSources['readProfileHandoffs'] = async (
     worktreeId,
     sessionId,
-    tabId
+    tabId,
+    transcriptPath
   ) => {
     const chatId = nativeChatSessionId(tabId)
-    if (!chatId || !isLocalWorktree(worktreeId)) {
+    if (!isLocalWorktree(worktreeId)) {
       return []
     }
-    const record = runtime.openedAgentSessionRecordStore()?.getRecord(chatId)
+    const terminalHome = chatId ? null : claudeHomeOfTranscript(transcriptPath)
+    const homes = chatId
+      ? claudeProfileHomesOf(
+          runtime.openedAgentSessionRecordStore()?.getRecord(chatId),
+          launchHome(chatId)
+        )
+      : terminalHome
+        ? [terminalHome]
+        : []
     return readClaudeProfileHandoffs({
-      homes: claudeProfileHomesOf(record, launchHome(chatId)),
+      homes,
       sessionId,
       worktreeIds: [worktreeId, ...siblingWorktrees(worktreeId)]
     })

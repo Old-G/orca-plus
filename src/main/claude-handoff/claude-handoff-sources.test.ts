@@ -214,4 +214,29 @@ describe('a handoff in the Claude folder of its chat', () => {
     await offers.recheck(worktreeId, SESSION, TAB)
     expect(offers.list()).toMatchObject([{ opened: true, autoStartError: 'not confirmed' }])
   })
+
+  it('opens no second chat when the file is rewritten after an unconfirmed start', async () => {
+    const { main, inProfile, offers, done, worktreeId } = setup()
+    put(inProfile, main, minutesAgo(2))
+    await done()
+    const offer = offers.list()[0]!
+    offers.dismiss(SESSION)
+    offers.markOpened(offer, 'not confirmed')
+    put(inProfile, main, minutesAgo(1))
+    await done()
+    await offers.recheck(worktreeId, SESSION, TAB)
+    expect(offers.list()).toMatchObject([{ opened: true, created: offer.created }])
+  })
+
+  it('finds a terminal chat’s handoff by the folder of its transcript', async () => {
+    const { main, inProfile, offers, done } = setup()
+    put(inProfile, main, minutesAgo(1))
+    const transcriptPath = join(root, 'home-a', 'projects', 'acme', `${SESSION}.jsonl`)
+    await done({
+      paneKey: 'tab-1:leaf-1',
+      tabId: 'tab-1',
+      providerSession: { key: 'session_id', id: SESSION, transcriptPath }
+    })
+    expect(offers.list()).toHaveLength(1)
+  })
 })
