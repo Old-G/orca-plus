@@ -3,13 +3,9 @@
 // Lighter than the desktop's reads: the feed from the start of the day (what the log shows; open
 // decisions come however old). Custom build (hq-project-cards): the waits are read with the feed, as
 // its project cards say whom we wait for.
-import { useCallback } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { HqBoardWire } from '../../../src/shared/hq-board-wire'
-import {
-  readHqChatWireList,
-  type HqChatWireItem,
-  type HqChatWireList
-} from '../../../src/shared/hq-chat-wire'
+import { readHqChatWireList, type HqChatWireItem } from '../../../src/shared/hq-chat-wire'
 import { hqPlusDayStart } from '../../../src/shared/hq-plus-log'
 import type { HqFeedResult } from '../../../src/shared/hq-plus-screen'
 import type { HqPulse } from '../../../src/shared/hq-pulse-snapshot'
@@ -19,6 +15,15 @@ import { hqChatListRead, hqSpacesRead } from '../hq/hq-messenger-operations'
 import { errorText, useMobileHqPoll } from '../hq/use-mobile-hq-poll'
 import { runRpcOperation } from '../transport/rpc/rpc-operation'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
+import {
+  HQP_CLOSE_SETTLE_MS,
+  hqpBoardWithout,
+  hqpChatsOfTab,
+  settleHqpClosedChats,
+  type HqpChatListRead,
+  type HqpClosedChat,
+  type HqpClosedChats
+} from './hq-plus-closed-chats'
 import { hqPlusFeedRead, isHqPlusMacTooOld } from './hq-plus-phone-operations'
 
 /** Shown instead of an error when the Mac predates HQ+ on the phone. */
@@ -43,10 +48,18 @@ const readSpaces = reader<HqSpace[]>(
   async (client) => (await runRpcOperation(client, hqSpacesRead)).spaces
 )
 const NO_CHATS: HqChatWireItem[] = []
-const readChats = reader<HqChatWireList | null>(async (client) =>
-  readHqChatWireList(await runRpcOperation(client, hqChatListRead))
-)
+const NONE_CLOSED: HqpClosedChats = new Map()
+const readChats = reader<HqpChatListRead>(async (client) => {
+  const startedAt = Date.now()
+  return { list: readHqChatWireList(await runRpcOperation(client, hqChatListRead)), startedAt }
+})
 const readPulse = reader<HqPulse>((client) => runRpcOperation(client, hqPulseRead))
+
+/** × on a chat, step by step: hidden from the press, back unless the Mac proves it closed. */
+export type HqpChatClosing = {
+  /** Hides the chat; the returned call tells how the close ended. */
+  begin: (chat: HqChatWireItem) => (closed: boolean) => void
+}
 
 export type HqPlusPhoneData = {
   feed: HqFeedResult | null
@@ -60,6 +73,7 @@ export type HqPlusPhoneData = {
   error: string | null
   loading: boolean
   reload: () => void
+  closing: HqpChatClosing
 }
 
 export function useHqPlusPhoneData(
@@ -89,15 +103,65 @@ export function useHqPlusPhoneData(
     refreshChats()
     refreshPulse()
   }, [refreshFeed, refreshChats, refreshPulse])
+  const lastRead = chats.state.status === 'ready' ? chats.state.value : null
+  const listed = lastRead?.list?.items ?? NO_CHATS
+  const [closed, setClosed] = useState(NONE_CLOSED)
+  const [closes, setCloses] = useState(0)
+  useEffect(() => {
+    if (lastRead) {
+      setClosed((previous) => settleHqpClosedChats(previous, lastRead))
+    }
+  }, [lastRead])
+  useEffect(() => {
+    if (closes === 0) {
+      return
+    }
+    const timer = setTimeout(reload, HQP_CLOSE_SETTLE_MS)
+    return () => clearTimeout(timer)
+  }, [closes, reload])
+  const begin = useCallback(
+    (chat: HqChatWireItem) => {
+      const keys = hqpChatsOfTab(listed, chat)
+      const mark = (entry: HqpClosedChat | null): void =>
+        setClosed((previous) => {
+          const next = new Map(previous)
+          for (const key of keys) {
+            if (entry) {
+              next.set(key, entry)
+            } else {
+              next.delete(key)
+            }
+          }
+          return next
+        })
+      mark({ state: 'closing' })
+      return (done: boolean) => {
+        mark(done ? { state: 'closed', at: Date.now(), after: null, gone: false } : null)
+        setCloses((count) => count + 1)
+      }
+    },
+    [listed]
+  )
+  const closing = useMemo(() => ({ begin }), [begin])
+  const open = useMemo(
+    () => (closed.size === 0 ? listed : listed.filter((chat) => !closed.has(chat.key))),
+    [listed, closed]
+  )
+  const wire = lastRead?.list?.board ?? null
+  const openBoard = useMemo(
+    () => (wire && closed.size > 0 ? hqpBoardWithout(wire, closed) : wire),
+    [wire, closed]
+  )
   return {
     feed: feed.state.status === 'ready' ? feed.state.value : null,
     spaces: spaces.state.status === 'ready' ? spaces.state.value : [],
-    chats: (chats.state.status === 'ready' ? chats.state.value?.items : null) ?? NO_CHATS,
-    board: (chats.state.status === 'ready' ? chats.state.value?.board : null) ?? null,
+    chats: open,
+    board: openBoard,
     chatsLoading: chats.state.status === 'loading',
     pulse: pulse.state.status === 'ready' ? pulse.state.value : null,
     error: feed.state.status === 'error' ? feed.state.message : null,
     loading: feed.state.status === 'loading',
-    reload
+    reload,
+    closing
   }
 }

@@ -1,6 +1,7 @@
 // Custom build (hq-plus-phone-map): the desktop Map's model fed from what the phone already reads —
 // the day's log, the waits on people, the open chats — one model per room (All lists every room), so
 // the phone's tiles and project screen count by the desktop's own rules.
+import { structuredAgentSessionHostTabId } from '../../../src/shared/agent-session/view/structured-agent-session-host-tab-id'
 import type { HqChatWireGroup, HqChatWireItem } from '../../../src/shared/hq-chat-wire'
 import type { HqPlusLogItem } from '../../../src/shared/hq-plus-log'
 import {
@@ -12,8 +13,6 @@ import type { HqWaiting } from '../../../src/shared/hq-pulse-snapshot'
 import type { HqSpace } from '../../../src/shared/hq-spaces'
 import { readHqWaitingReplyRef } from '../../../src/shared/hq-waiting-reply-bell'
 import { hqPlusPhoneChatSession, hqPlusPhoneRoomOf } from './hq-plus-phone-feed'
-
-const NATIVE_CHAT_TAB = 'structured-agent-session-'
 
 /** The desktop's chat groups as the map's states; «active» repeats other rows and stays off. */
 const CHAT_STATE: Partial<Record<HqChatWireGroup, HqPlusMapChatState>> = {
@@ -42,7 +41,7 @@ export function hqPlusPhoneChatState(item: HqChatWireItem): HqPlusMapChatState |
 export function hqPlusPhoneChatTabId(item: HqChatWireItem): string | null {
   const sessionId = hqPlusPhoneChatSession(item)
   if (sessionId) {
-    return `${NATIVE_CHAT_TAB}${sessionId}`
+    return structuredAgentSessionHostTabId(sessionId)
   }
   // Why: a terminal chat's pane key is its tab id with the pane's leaf after a colon.
   const tab = item.paneKey?.split(':')[0]
