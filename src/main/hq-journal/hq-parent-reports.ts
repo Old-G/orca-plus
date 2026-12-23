@@ -8,7 +8,7 @@ import { hqSessionClosed } from '../../shared/hq-sessions'
 import { journalEntryAsInput } from './hq-journal-adapters'
 import type { HqThreadsDeps } from './hq-journal-threads'
 import { hqReportStatus } from '../hq-sessions/hq-report-status'
-import { DELIVERY_CARD_SOURCE, previousReportAt } from './hq-current-report'
+import { carriedQuestion, DELIVERY_CARD_SOURCE, previousReportAt } from './hq-current-report'
 import { coversReport, notification } from './hq-report-notice'
 import { PENDING, SOURCE, createHqReportOutcome, operationIdOf } from './hq-report-outcome'
 import { SUCCESSOR_GRACE, closedSince, reportRoute, sameHostPath } from './hq-report-route'
@@ -87,9 +87,19 @@ export function createHqParentReports(deps: RelayDeps) {
       return
     }
     // The host refuses a new operation older than a day, so a card's tries are dated by the card's day.
-    const day = card ? card.at + Math.floor((deps.now() - card.at) / DAY) * DAY : job.at
-    const operationId = operationIdOf(card ?? job, day)
-    const earlier = card ? [operationIdOf(job), operationIdOf(card, day - DAY)] : []
+    const dayOf = (row: HqJournalEntry) => row.at + Math.floor((deps.now() - row.at) / DAY) * DAY
+    const operationId = operationIdOf(card ?? job, card ? dayOf(card) : job.at)
+    // A carried question may follow a card that was offered under its own ids.
+    const first = card && pulse.list({ dedupeKey: `${SOURCE}:recovery:${report.id}`, limit: 1 })[0]
+    const earlier = card
+      ? [
+          operationIdOf(job),
+          operationIdOf(card, dayOf(card) - DAY),
+          ...(first && first.id !== card.id
+            ? [operationIdOf(first, dayOf(first)), operationIdOf(first, dayOf(first) - DAY)]
+            : [])
+        ]
+      : []
     // A host can commit before Pulse records the acceptance, including across a Lead change.
     let prior: NativeReceipt | null | undefined
     try {
@@ -241,8 +251,12 @@ export function createHqParentReports(deps: RelayDeps) {
     if (!report || !card.sessionId) {
       return
     }
-    if (!asks(report) || continued(card.sessionId)) {
-      pulse.record([journalEntryAsInput(card, { status: 'done' })])
+    const leaves = card.kind === HQ_JOURNAL_KIND.chatReport && continued(card.sessionId)
+    if (!asks(report) || leaves) {
+      pulse.record([
+        journalEntryAsInput(card, { status: 'done' }),
+        ...(asks(report) ? [carriedQuestion(card, report.id, deps.now())] : [])
+      ])
       return
     }
     const job = pulse.list({ dedupeKey: `${SOURCE}:${report.id}`, limit: 1 })[0]
@@ -257,11 +271,10 @@ export function createHqParentReports(deps: RelayDeps) {
     source: DELIVERY_CARD_SOURCE,
     status: 'open'
   } as const
+  const carried = { ...pending, source: DELIVERY_CARD_SOURCE } as const
+  const queries = [cards, carried, pending]
   let running: Promise<void> | null = null
-  function pages(
-    query: typeof pending | typeof cards,
-    run: (row: HqJournalEntry) => Promise<void>
-  ) {
+  function pages(query: (typeof queries)[number], run: (row: HqJournalEntry) => Promise<void>) {
     let afterEntry: string | undefined
     return async () => {
       const rows = pulse.list({ ...query, oldestFirst: true, afterEntry, limit: BATCH })
@@ -276,7 +289,7 @@ export function createHqParentReports(deps: RelayDeps) {
     }
   }
   // Cards first: one made in this pass gets its next try in the next one.
-  const passes = [pages(cards, review), pages(pending, (job) => offer(job))]
+  const passes = [pages(cards, review), pages(carried, review), pages(pending, (job) => offer(job))]
   async function drain() {
     for (const pass of passes) {
       if (deps.enabled()) {
@@ -287,8 +300,7 @@ export function createHqParentReports(deps: RelayDeps) {
   return {
     observe,
     pending: () =>
-      deps.enabled() &&
-      [pending, cards].some((query) => pulse.list({ ...query, limit: 1 }).length > 0),
+      deps.enabled() && queries.some((query) => pulse.list({ ...query, limit: 1 }).length > 0),
     flush: () =>
       (running ??= drain().finally(() => {
         running = null

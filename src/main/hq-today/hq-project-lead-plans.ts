@@ -1,6 +1,6 @@
 // Whose lead a chat is, by the plans in HQ: which open plans name it, and which project they lead.
 import { HQ_JOURNAL_ALL_ROOMS, type HqSession } from '../../shared/hq-journal'
-import { hqPlanRowDone } from '../../shared/hq-plan-rows'
+import { hqPlanHasOpenRow } from '../../shared/hq-plan-rows'
 import { leadsProjectAs, planLeadProject, recordedLeadProject } from '../../shared/hq-project-leads'
 import { hqSessionClosed } from '../../shared/hq-sessions'
 import { parseHqWorkPlan } from '../../shared/hq-work-plan'
@@ -59,12 +59,10 @@ export async function projectLeadPlans(
   const isOpen = (file: string) => {
     let open = openPlans.get(file)
     if (open === undefined) {
-      const plan = parseHqWorkPlan(file, plans.get(file) ?? '')
+      const text = plans.get(file) ?? ''
+      const plan = parseHqWorkPlan(file, text)
       open =
-        !!plan &&
-        !plan.closed &&
-        !plan.leadPaused &&
-        (!plan.rows.length || plan.rows.some((row) => !hqPlanRowDone(row.status)))
+        !!plan && !plan.closed && !plan.leadPaused && (!plan.rows.length || hqPlanHasOpenRow(text))
       openPlans.set(file, open)
     }
     return open
