@@ -20,14 +20,14 @@ import { openChatInShownHq } from './hq-chat-open'
 
 const STAYS: AgentChatFocusOutcome = { ok: false, failure: 'superseded' }
 
-type Place = { kind: 'hq' } | { kind: 'sidebar' } | { kind: 'pane'; groupId: string }
+type Place = 'hq' | 'sidebar' | 'pane'
 
 /** Where this window shows the chat now; the same three places HqShownChatsReporter reports. */
 function placeOnScreen(sessionId: string): Place | null {
   const state = useAppStore.getState()
   const tabId = `structured-agent-session-${sessionId}`
   if (state.activeView === 'hq') {
-    return hqChatsInView().split('\n').includes(tabId) ? { kind: 'hq' } : null
+    return hqChatsInView().split('\n').includes(tabId) ? 'hq' : null
   }
   const worktreeId = state.activeWorktreeId
   if (worktreeId && state.activeView === 'terminal' && !selectWorktreeCreationSurfaceShown(state)) {
@@ -35,13 +35,14 @@ function placeOnScreen(sessionId: string): Place | null {
       (entry) => entry.activeTabId === tabId
     )
     if (group) {
-      return { kind: 'pane', groupId: group.id }
+      // Beside the pane he works in, a switch would move his keyboard or cover that pane.
+      return state.activeGroupIdByWorktree[worktreeId] === group.id ? 'pane' : null
     }
   }
   return state.rightSidebarOpen &&
     canShowRightSidebarForView(state.activeView) &&
     renderedCodeChatTab() === tabId
-    ? { kind: 'sidebar' }
+    ? 'sidebar'
     : null
 }
 
@@ -55,8 +56,14 @@ function ownerIsTyping(sessionId: string): boolean {
   )
 }
 
+/** A chat composer that opens takes the keyboard from a terminal, though not from a text field. */
+function terminalHasKeyboard(): boolean {
+  return Boolean(document.activeElement?.closest('.xterm'))
+}
+
 function placeToTake(sessionId: string): Place | null {
-  return ownerIsTyping(sessionId) ? null : placeOnScreen(sessionId)
+  const place = ownerIsTyping(sessionId) ? null : placeOnScreen(sessionId)
+  return place && place !== 'hq' && terminalHasKeyboard() ? null : place
 }
 
 export async function showChatInPlaceOf(
@@ -81,7 +88,7 @@ export async function showChatInPlaceOf(
   if (!tab || !place) {
     return STAYS
   }
-  if (place.kind === 'hq') {
+  if (place === 'hq') {
     // `byAsk`: not the owner's pick, so a chat he has just asked for still opens.
     return openChatInShownHq(worktreeId, tab.id, { byAsk: true })
       ? { ok: true, where: 'hq', tabId: tab.id, reopened: false }
@@ -89,7 +96,7 @@ export async function showChatInPlaceOf(
   }
   const store = useAppStore.getState()
   const sameWorkspace = store.activeWorktreeId === worktreeId
-  if (place.kind === 'sidebar') {
+  if (place === 'sidebar') {
     // The panel lists its own workspace's chats only; switching the workspace would take the editor away.
     if (!sameWorkspace) {
       return STAYS
@@ -100,16 +107,8 @@ export async function showChatInPlaceOf(
   if (!sameWorkspace) {
     return focusAgentChat(target)
   }
-  const activeGroup = store.activeGroupIdByWorktree[worktreeId]
-  if (tab.groupId !== place.groupId) {
-    store.moveUnifiedTabToGroup(tab.id, place.groupId, { recordInteraction: false })
-  }
+  store.focusGroup(worktreeId, tab.groupId)
   store.activateTab(tab.id, { worktreeId })
-  if (activeGroup && activeGroup !== place.groupId) {
-    // He works in another pane of the split; the keyboard stays there.
-    store.focusGroup(worktreeId, activeGroup)
-  } else {
-    store.setActiveTabType('agent-session', worktreeId)
-  }
+  store.setActiveTabType('agent-session', worktreeId)
   return { ok: true, where: 'workspace', tabId: tab.id, reopened: false }
 }
