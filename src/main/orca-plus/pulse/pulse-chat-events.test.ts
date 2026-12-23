@@ -9,6 +9,7 @@ import {
   pruneChatEvents,
   resetChatEventsPruneClock
 } from './pulse-chat-events'
+import { firstOfHandoffs } from './pulse-chat-opened'
 import { linkChat } from './pulse-chat-links'
 import { moveChatLead } from './pulse-chat-lead-moves'
 import { noteSessions, releaseSessionAddress } from './pulse-sessions'
@@ -180,6 +181,30 @@ describe('chat events: live writers', () => {
       ['handoff', 21],
       ['close', 35]
     ])
+  })
+
+  it('a chat goes back through its handoffs to the one that started the work; a launch is not one (T23)', () => {
+    const c = core()
+    const handoff = (sessionId: string, otherSessionId: string, at: number) =>
+      appendChatEvent(c, {
+        kind: 'handoff',
+        at,
+        sessionId,
+        otherSessionId,
+        dedupe: `h:${sessionId}`
+      })
+    handoff('two', 'one', 1)
+    handoff('three', 'two', 2)
+    handoff('one', 'three', 3)
+    appendChatEvent(c, {
+      kind: 'launch',
+      at: 4,
+      sessionId: 'worker',
+      otherSessionId: 'one',
+      dedupe: 'l'
+    })
+    expect(firstOfHandoffs(c, 'worker')).toBe('worker')
+    expect(firstOfHandoffs(c, 'three')).toBe('one')
   })
 
   it('a plan-only Lead handover (same thread) leaves one lead_handover, live and from the backfill (Codex 08.12)', () => {

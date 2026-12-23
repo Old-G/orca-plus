@@ -83,6 +83,16 @@ describe('readHqLastReply (T1)', () => {
     await expect(readHqLastReply('s')).rejects.toThrow(/no confirmed reply/)
   })
 
+  it('a reply ends with its turn, not with its first words (T23)', async () => {
+    const turn = { kind: 'turn', state: 'completed', outcome: 'success', turnId: 't' }
+    page.items = [
+      say(1, 'user', 'go'),
+      { sequence: 2, body: { ...turn, completedAt: 90_000 } },
+      say(3, 'assistant', 'Чат можно закрывать')
+    ]
+    expect((await readHqLastReply('s'))?.at).toBe(90_000)
+  })
+
   it('joins the parts of one reply, so a keep-open line in an earlier part is seen', async () => {
     page.items = [
       say(1, 'user', 'go'),
