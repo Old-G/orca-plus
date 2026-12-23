@@ -1228,10 +1228,12 @@ export function HqPlusScreen({
       return null
     }
     // Why: a project's workspace — its open chat's, else its main checkout.
-    const fromChat = chatItems.find((item) => item.repoId === repoId)?.worktreeId
     const worktrees = (useAppStore.getState().worktreesByRepo[repoId] ?? []).filter(
       (worktree) => !worktree.isArchived
     )
+    const fromChat = chatItems.find((item) =>
+      worktrees.some((worktree) => worktree.id === item.worktreeId)
+    )?.worktreeId
     return (
       fromChat ??
       (worktrees.find((worktree) => worktree.isMainWorktree) ?? worktrees[0])?.id ??

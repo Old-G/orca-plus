@@ -92,6 +92,15 @@ describe('who goes on with a chat (T29)', () => {
     expect(closes([one, two], launches, { planLeads })).toEqual([])
   })
 
+  it('a closed chat names the open one its work went on in, apart from handedOffTo', () => {
+    const one = chat('one', 'w-t5-export', { state: 'closed', tabOpen: false })
+    const [row] = continued([one, chat('two', 'w-t5-chat-2-iz-3', works)], launches)
+    expect(row.wentOnIn).toBe('two')
+    expect(row.handedOffTo).toBeUndefined()
+    const page = continued([one, chat('two', 'w-t6-page', works)], launches)
+    expect(page[0].wentOnIn).toBeUndefined()
+  })
+
   it('a chat that started a real worker stays open', () => {
     const one = chat('one', 'w-t5-export')
     for (const worker of [

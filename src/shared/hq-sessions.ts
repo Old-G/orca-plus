@@ -109,6 +109,8 @@ export type HqLiveSession = {
   handedOffTo?: string
   /** T29: no handoff is on record; launches and addresses show that chat goes on with this one's task. */
   handoffInferred?: true
+  /** T30: the same, for a chat already closed: only opening it reads this, never cleanup or dispatch. */
+  wentOnIn?: string
   /** T21: when the chat was last closed, by any path; absent when no close of the last days is on record.
    *  `closed_at` in the sessions table is not it: that one is the last activity, to keep a replay from undoing it. */
   closedAt?: number
