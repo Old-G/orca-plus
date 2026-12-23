@@ -33,9 +33,9 @@ function hideUntilClosed(tabId: string, onRefused?: () => void): void {
   if (!isTabClosePending(tabId)) {
     return
   }
+  // Why not `onRefused`: main may still close it, and then nothing would dismiss its feed card again.
   const bringBack = (): void => {
     setClosing(tabId, false)
-    onRefused?.()
     toast(
       translate(
         'auto.hqPlus.closeChat.noAnswerYet',
@@ -47,8 +47,7 @@ function hideUntilClosed(tabId: string, onRefused?: () => void): void {
   if (unanswered.has(tabId)) {
     // Why: a repeat close joins the pending one, so there is nothing new to wait for.
     if (!closing.has(tabId)) {
-      // Why after the click: the screen dismisses the chat's card once this returns.
-      queueMicrotask(bringBack)
+      bringBack()
     }
     return
   }

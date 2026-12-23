@@ -3,7 +3,7 @@
 // skips it, or leaves it in the bell for later. One card per answer: a DM message can answer several
 // chats waiting on her, and each stays on the card until it is sent or skipped.
 import { isIncomingReview } from '../../../../../shared/hq-incoming-review'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ExternalLink, MessageSquareReply } from 'lucide-react'
 import { toast } from 'sonner'
 import {
@@ -135,6 +135,10 @@ function HqWaitingReplyToast({
   )
   const [note, setNote] = useState(kept?.note ?? '')
   const [busy, setBusy] = useState(false)
+  useEffect(
+    () => targets.forEach(({ itemId }) => answerDrafts.follow(itemId, { repoId, chat, note })),
+    [targets, repoId, chat, note]
+  )
   if (!first) {
     return null
   }
@@ -320,8 +324,12 @@ export function syncHqWaitingReplyToasts(
   const groups = groupHqWaitingReplies(
     items.filter((item) => !isHqCardSettling(hqInboxCardId(item.id)))
   )
-  for (const answer of memory.shown.keys()) {
+  for (const [answer, drawn] of memory.shown) {
     if (!groups.has(answer)) {
+      // Why: regrouped, not handled — its open question is due again once the group is back.
+      if (items.some((item) => drawn.split(',').some((part) => part.startsWith(`${item.id}@`)))) {
+        memory.seen.delete(answer)
+      }
       popups.dismiss(answer)
       memory.shown.delete(answer)
     }

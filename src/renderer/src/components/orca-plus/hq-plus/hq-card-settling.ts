@@ -244,12 +244,15 @@ export function dropDoubleClick(event: React.MouseEvent): void {
 export function heldHqDrafts<T>(): {
   read: (id: string) => T | null
   keep: (id: string, draft: T) => void
+  /** Rewrites a draft already held, so a refused text never returns over a later edit. */
+  follow: (id: string, draft: T) => void
   drop: (id: string) => void
 } {
   const drafts = new Map<string, T>()
   return {
     read: (id) => drafts.get(id) ?? null,
     keep: (id, draft) => void drafts.set(id, draft),
+    follow: (id, draft) => void (drafts.has(id) && drafts.set(id, draft)),
     drop: (id) => void drafts.delete(id)
   }
 }

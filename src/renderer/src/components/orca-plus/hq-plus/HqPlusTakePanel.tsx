@@ -71,6 +71,13 @@ export function HqPlusTakePanel({
   const [kind, setKind] = useState('do')
   const [why, setWhy] = useState('')
   const guess = hqPlusTakeHint(item.id)?.guess ?? null
+  const loadedItem = useRef<PulseInboxItem | null>(null)
+  useEffect(() => {
+    // Why: until this item's request is read, the fields still hold the previous one's.
+    if (loadedItem.current === item) {
+      takeDrafts.follow(item.id, { refId: item.refId, repoId, chat, text, note, kind, why })
+    }
+  }, [item, repoId, chat, text, note, kind, why])
   useEffect(() => {
     let live = true
     setRequest('loading')
@@ -113,6 +120,7 @@ export function HqPlusTakePanel({
       proposed.current = { repoId: repo, chat: chatValue, kind: proposedKind }
       setKind(proposedKind ?? (loaded?.reply ? 'reply' : 'do'))
       setRequest(loaded)
+      loadedItem.current = item
       const kept = takeDrafts.read(item.id)
       setWhy(kept?.why ?? '')
       setRepoId(kept ? kept.repoId : repo)

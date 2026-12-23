@@ -2,7 +2,7 @@
 // it and where, what it is in a line, the suggested project — and the owner sends it to a chat of
 // any project with a note, keeps it in Notes for later, or skips it.
 import { isIncomingReview } from '../../../../../shared/hq-incoming-review'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ExternalLink, Inbox } from 'lucide-react'
 import { toast } from 'sonner'
 import {
@@ -94,6 +94,10 @@ function HqIntakeCard({
     kept?.chat ?? (routed ? hqRouteChatValue(routed.target) : HQ_ROUTE_NEW_CHAT)
   )
   const [note, setNote] = useState(kept?.note ?? '')
+  useEffect(
+    () => intakeDrafts.follow(item.id, { repoId, chat, note }),
+    [item.id, repoId, chat, note]
+  )
   // Why a state: the card is drawn once when it pops, so its age is read then.
   const [shownAt] = useState(() => Date.now())
   const close = (): void => {
