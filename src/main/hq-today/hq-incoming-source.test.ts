@@ -4,6 +4,7 @@ import type { PulseWaiting } from '../../shared/pulse-types'
 import { verifyIncomingSource, type IncomingSourceInput } from './hq-incoming-source'
 import { incomingGitLabAccount, incomingSlackAccount } from './hq-incoming-source-account'
 import { clickUpCardAccount } from './hq-router-scope'
+import { setSlackVoiceBook } from '../slack/slack-voice-book'
 import { fitBodies } from '../../shared/hq-waiting-replies'
 
 const source = vi.hoisted(() => ({
@@ -342,6 +343,43 @@ describe('Slack source verification', () => {
     ]) {
       said(files)
       await held(value)
+    }
+  })
+
+  it('verifies a voice message this Mac transcribed by its file, and no other recording', async () => {
+    const link = 'https://example.slack.com/archives/D000001/p1800000000000000'
+    const text = 'Check the payment form\n:voice_message:'
+    const intake = {
+      ...card('D000001', first, link, text),
+      venue: 'dm' as const,
+      authorSlackId: user,
+      via: 'mention' as const
+    }
+    const value = { ...input(), link, original: text, waiting: null, intake }
+    const said = (id: string) =>
+      slack([
+        {
+          type: 'message',
+          user,
+          ts: first,
+          text: '',
+          files: [{ id, name: 'audio_message.m4a', mimetype: 'audio/mp4' }]
+        }
+      ])
+    setSlackVoiceBook(() => ({
+      textOf: (id) => (id === 'F1' ? 'Check the payment form' : undefined),
+      ask: () => 'done',
+      late: () => [],
+      lateRead: () => undefined,
+      run: async () => undefined
+    }))
+    try {
+      said('F1')
+      await accepted(value)
+      said('F2')
+      await held(value)
+    } finally {
+      setSlackVoiceBook(null)
     }
   })
 

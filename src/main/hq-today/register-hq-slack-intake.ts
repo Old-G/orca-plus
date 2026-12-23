@@ -43,6 +43,7 @@ import { intakeTurn, showTurnBadges } from './hq-intake-turn'
 import { checkOwnerDelivery, ownerDeliveries } from './hq-intake-delivery'
 import { projectReceiptPass } from './hq-project-receipts'
 import { hqRouterNote } from './hq-router-note'
+import { startHqSlackVoice } from './hq-slack-voice'
 import { routerRepo } from './hq-router-scope'
 import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { getSlackReaderMetadata } from '../slack/slack-reader-token-store'
@@ -118,6 +119,7 @@ export function registerHqSlackIntake(
 ): void {
   const people = () => runtime.pulseListPeople()
   const routerDeps = hqRouterIntakeDeps(store, runtime, cache)
+  startHqSlackVoice(store, getAppEnvironment().getPath('userData'), routerDeps.noteMark)
   const intakeAnswers = () =>
     runtime.pulseListWaitings({ direction: 'on-them' }).flatMap((waiting) => {
       // Why (hq-waiting-reactions): a reaction answer is no one's message; its ts is the owner's question.
