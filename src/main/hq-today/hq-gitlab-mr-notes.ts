@@ -15,6 +15,7 @@ import { hqGitLabIsBot } from './hq-gitlab-todo-reader'
 import { createDebouncedSingleFlight } from '../orca-plus/debounced-single-flight'
 import { claudeBackgroundAllows } from '../claude-limit-guard/claude-background-gate'
 import { hqGlabMissCounter } from './hq-glab-transient'
+import { hqGitLabNames, isHqGitLabHubStep } from './hq-gitlab-hub-step'
 
 /** The `reader` of the ledger messages this reader writes. */
 export const HQ_GITLAB_MR_NOTES_READER = 'gitlab-mr-notes'
@@ -165,8 +166,7 @@ export function hqLedgerSignalOfMrNote(
     !body ||
     username === ctx.owner.toLowerCase() ||
     hqGitLabIsBot(note.authorUsername, ctx.bots, body) ||
-    (!ctx.keepMentions &&
-      new RegExp(`(^|[^\\w.-])@${escapeRegExp(ctx.owner)}(?![\\w-]|\\.\\w)`, 'i').test(body))
+    (!ctx.keepMentions && hqGitLabNames(body, ctx.owner))
   ) {
     return null
   }
@@ -191,10 +191,6 @@ export function hqLedgerSignalOfMrNote(
     project: ctx.project,
     title: title.length > TITLE_MAX ? `${title.slice(0, TITLE_MAX - 1)}…` : title
   }
-}
-
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
 export type HqGitLabMrNotesDeps = {
@@ -230,6 +226,10 @@ export type HqGitLabMrNotesDeps = {
   ) => Promise<unknown>
   /** Owner 10.12: a comment for the owner whose MR has no chat — a «Where to?» card. */
   askNoChat?: (mr: HqGitLabOpenMr, note: HqGitLabMrNote, signal: HqLedgerSignal) => Promise<unknown>
+  /** Owner 23.12: a hub journal step no chat has — no card, only the router log's line. */
+  skipStep?: (mr: HqGitLabOpenMr, note: HqGitLabMrNote) => void
+  /** Closes the cards journal steps got before that rule. */
+  closeStepCards?: (owner: string) => void
   /** Codex 02.12: a comment already went to a chat — skipped before the fresh chat lookup. */
   wasForwarded?: (noteId: HqGitLabMrNote['id']) => boolean
   /** One MR's comments could not be read; the others went on. */
@@ -268,6 +268,21 @@ export async function runHqGitLabMrNotes(
     deps.projects().catch(() => [])
   ])
   const botSet = new Set(bots.map((name) => name.toLowerCase()))
+  try {
+    deps.closeStepCards?.(owner)
+  } catch (error) {
+    deps.warn?.('Hub journal cards not closed', String(error))
+  }
+  const review = (mr: HqGitLabOpenMr, note: HqGitLabMrNote, signal: HqLedgerSignal): void => {
+    if (deps.wasForwarded?.(note.id)) {
+      return
+    }
+    if (isHqGitLabHubStep(note.body, owner)) {
+      deps.skipStep?.(mr, note)
+    } else {
+      deps.review?.(mr, note, signal)
+    }
+  }
   const mechanical = deps.mechanical?.() === true
   const chats = state.chats ?? new Map<string, { chat: string | null; at: number }>()
   const branchChats = async (project: string, branch: string): Promise<string[]> => {
@@ -288,20 +303,20 @@ export async function runHqGitLabMrNotes(
     if (!fresh && known && now - known.at < CHAT_KEEP_MS) {
       return known.chat
     }
-    let failed = false
     const found = await branchChats(project, branch).catch(() => {
-      failed = true
+      lookupFailed = true
       return []
     })
     // Why only one (Codex 02.12): two chats in one worktree — the newest need not be the one that made the
     // MR; a comment sent there would tell the wrong chat it may edit the MR.
     const chat = found.length === 1 ? found[0] : null
     // Why: a lookup that failed is asked again next pass, not taken as «no chat» for half an hour.
-    if (!failed) {
+    if (!lookupFailed) {
       chats.set(cacheKey, { chat, at: now })
     }
     return chat
   }
+  let lookupFailed = false
   const failed: string[] = []
   const retry = new Map<string, number>()
   const pages = new Map<string, number>()
@@ -421,8 +436,8 @@ export async function runHqGitLabMrNotes(
       })
       const held = holdIntake({ channel: 'gitlab', ts: `note:${note.id}` })
       if (signal && (pending.has(note.id) || held)) {
-        if (held && !deps.wasForwarded?.(note.id)) {
-          deps.review?.(mr, note, signal)
+        if (held) {
+          review(mr, note, signal)
         }
       } else if (signal && mechanical) {
         // Why here (Codex 02.12): the polling overlap brings back comments already sent; each would
@@ -430,10 +445,13 @@ export async function runHqGitLabMrNotes(
         if (!deps.wasForwarded?.(note.id)) {
           toForward.push({ note, signal })
         }
+      } else if (signal && isHqGitLabHubStep(note.body, owner)) {
+        deps.skipStep?.(mr, note)
       } else if (signal) {
         deps.ingest(signal)
       }
     }
+    lookupFailed = false
     const chat =
       project && mr.sourceBranch
         ? await chatOf(project, mr.sourceBranch, toForward.length > 0)
@@ -441,20 +459,23 @@ export async function runHqGitLabMrNotes(
     for (const { note, signal } of toForward) {
       // Why caught: one comment a chat could not take must not stop the MRs after it.
       if (holdIntake({ channel: 'gitlab', ts: `note:${note.id}` })) {
-        if (!deps.wasForwarded?.(note.id)) {
-          deps.review?.(mr, note, signal)
-        }
+        review(mr, note, signal)
       } else if (chat) {
         const passed = await deps.forward?.(chat, mr, note, signal).catch((error: unknown) => {
           deps.warn?.('MR comment not forwarded', String(error))
           return false
         })
         if (passed === false && holdIntake({ channel: 'gitlab', ts: `note:${note.id}` })) {
-          if (!deps.wasForwarded?.(note.id)) {
-            deps.review?.(mr, note, signal)
-          }
+          review(mr, note, signal)
         } else if (passed === false && mrKey && now - note.createdAt <= ASK_FRESH_MS) {
           retry.set(mrKey, from)
+        }
+      } else if (isHqGitLabHubStep(note.body, owner)) {
+        // Why: a lookup that failed is not «no chat»; the entry may still have one to go to.
+        if (lookupFailed && mrKey && now - note.createdAt <= ASK_FRESH_MS) {
+          retry.set(mrKey, from)
+        } else {
+          deps.skipStep?.(mr, note)
         }
       } else if (now - note.createdAt <= ASK_FRESH_MS) {
         // Owner 10.12: no chat has the branch — the owner picks one; only fresh comments, so a first

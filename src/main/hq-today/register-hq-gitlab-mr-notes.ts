@@ -28,6 +28,10 @@ import { forwardHqMrNote, hqMrNoteDedupeKey } from './hq-reply-forward'
 import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { hqFeedMechanical } from '../../shared/hq-feed-mode'
 import { hqGlabRetry } from './hq-glab-transient'
+import { INBOX_GONE_ACTION } from '../orca-plus/pulse/pulse-inbox'
+import { hqGitLabStepCards } from './hq-gitlab-hub-step'
+
+const STEP_SKIPPED = 'skip: a hub journal step, nothing asked of the owner'
 
 function mrNoteSource(
   mr: HqGitLabOpenMr,
@@ -170,6 +174,15 @@ export function registerHqGitLabMrNotes(
         )
         logHqRouterReader('gitlab', source.link, HQ_ASK_OUTCOME[outcome])
         return outcome !== 'check-failed'
+      },
+      skipStep: (mr, note) =>
+        logHqRouterReader('gitlab', `${mr.url}#note_${note.id}`, STEP_SKIPPED),
+      closeStepCards: (username) => {
+        const cards = runtime.pulseListInbox(false, { kind: HQ_INTAKE_KIND })
+        for (const card of hqGitLabStepCards(cards, username)) {
+          runtime.pulseMarkInboxDone(card.id, INBOX_GONE_ACTION)
+          logHqRouterReader('gitlab', card.link, 'card closed: a hub journal step')
+        }
       },
       listOpenMrs: async (username) => {
         const groups = await configList('gitlab_groups')
