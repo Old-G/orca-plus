@@ -14,6 +14,7 @@ export type HqClientSettings = Pick<
   | 'hqVoicePromptsEnabled'
   | 'hqPinnedSeenAt'
   | 'hqPlusPalette'
+  | 'hqPlusDecor'
 >
 
 /** The HQ settings a paired client may change. */

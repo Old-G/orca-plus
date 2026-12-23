@@ -81,7 +81,7 @@ describe('board rows name their project (T5g)', () => {
       'utf8'
     )
     expect(css).toContain(
-      'grid-template-columns: minmax(0, 2fr) minmax(0, 72px) 0 minmax(0, 46px) 34px;'
+      'grid-template-columns: minmax(0, 2fr) minmax(0, 72px) minmax(0, 1.6fr) minmax(0, 46px) 34px;'
     )
     expect(css).toMatch(/\.hqw-board \.hqw-proj\s*\{[^}]*text-overflow: ellipsis/)
   })
