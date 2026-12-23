@@ -146,7 +146,8 @@ export function createHqProjectPagesService(
       hqMarkedChatKeys: current.hqMarkedChatKeys ?? [],
       hqVoicePromptsEnabled: current.hqVoicePromptsEnabled === true,
       hqPinnedSeenAt: current.hqPinnedSeenAt ?? {},
-      hqPlusPalette: current.hqPlusPalette
+      hqPlusPalette: current.hqPlusPalette,
+      hqPlusDecor: current.hqPlusDecor
     }
   }
 

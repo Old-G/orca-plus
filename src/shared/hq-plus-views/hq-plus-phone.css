@@ -1,0 +1,59 @@
+/* Custom build (hq-plus-views): what the phone page needs around the Mac's HQ+ markup. Only the phone loads
+   this file. Colours, fonts and the row itself come from the Mac's files, never from here. */
+
+/* The Mac's reset (Tailwind preflight), which the page does not have, at no weight of its own. */
+:where(.hqp-phone-rows),
+:where(.hqp-phone-rows) :where(*, ::before, ::after) {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: 0 solid;
+}
+:where(.hqp-phone-rows) :where(button) {
+  border-radius: 0;
+  background: transparent;
+  letter-spacing: inherit;
+}
+.hqp-phone-rows {
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* The ground: a layer under the whole screen. */
+html .hq-plus.hqp-phone-ground {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  pointer-events: none;
+}
+
+/* The rows: HQ+'s colours and text without a second ground. */
+html .hq-plus.hqp-phone-rows {
+  display: block;
+  height: auto;
+  overflow: visible;
+  background: none;
+}
+html .hq-plus.hqp-phone-rows::before {
+  content: none;
+}
+
+/* A finger, not a pointer: 44px to hit, and nothing that only a hover shows. */
+.hqp-phone-rows .hqw-board .hqw-tr {
+  min-height: 44px;
+}
+.hqp-phone-rows .hqw-board .hqw-wait summary {
+  min-height: 44px;
+  line-height: 44px;
+}
+.hqp-phone-rows .hqw-board .hqw-wait-line {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.hqp-phone-rows .hqw-board .hqw-row > .hqw-acts {
+  display: inline-flex;
+}
+/* The run's own head draws the line above the rows. */
+.hqp-phone-rows .hqw-team {
+  border-top: 0;
+}

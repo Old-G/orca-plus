@@ -46,15 +46,16 @@ export function hqPlusBoardWireRoom({
     onOpenClosed: () => undefined,
     colorOfProject: () => null
   }
-  const rowOf = ({ item, depth }: HqPlusTreeRow, lead: boolean): HqBoardRow => {
+  const rowOf = ({ item, depth, children }: HqPlusTreeRow, lead: boolean): HqBoardRow => {
     const reply = reads.replyOf(item)
     const leadSummary = lead ? reads.summaryOf(item) : undefined
-    const { chip, under, ask, last, mr } = hqPlusRowText({
+    const state = hqPlusChatState(item, now, reply)
+    const { chip, under, ask, last, mr, urgency } = hqPlusRowText({
       item,
       lead,
       board: true,
       reply,
-      state: hqPlusChatState(item, now, reply),
+      state,
       leadSummary,
       actions
     })
@@ -80,6 +81,10 @@ export function hqPlusBoardWireRoom({
         : null,
       ask: cutOrNull(ask, 400),
       mr: cutOrNull(mr, 60),
+      children,
+      you: item.group === 'needs',
+      live: state.live,
+      ...(urgency ? { urgent: urgency } : {}),
       at: item.sortAt || 0
     }
   }

@@ -27,6 +27,7 @@ import { MOBILE_WEB_APP_PAGE_ROUTES, MOBILE_WEB_PAGE_ROUTES } from './mobile-web
 import { readMobileIosMinimum } from './mobile-web-ios-minimum.mjs'
 import { reactNativeSvgWebPlugin } from './react-native-svg-web-plugin.mjs'
 import { packageBuildPlugin } from './one-package-build-plugin.mjs'
+import { hqPlusStylesPlugin, hqPlusStylesShim } from './hq-plus-styles-plugin.mjs'
 import {
   catalogKeyFilter,
   localeCatalogScopePlugin,
@@ -128,6 +129,7 @@ export const MOBILE_WEB_APP_SHIMS = [
     appliesTo: (options) => options.plugins?.includes(packageBuildPlugin) === true
   },
   reactCompilerShim,
+  hqPlusStylesShim,
   {
     // Neither bundler has require.context, so the route tree is generated and injected.
     name: 'route-manifest',
@@ -276,6 +278,8 @@ export function mobileWebAppBuildOptions(routes, catalogKeep = null) {
       'react-native': 'react-native-web',
       '@react-native-async-storage/async-storage': PAGE_ASYNC_STORAGE_MODULE,
       zod: MOBILE_ZOD_PACKAGE,
+      // Shared views (src/shared/hq-plus-views) would find the root's react; one copy, or hooks break.
+      react: join(mobileDir, 'node_modules', 'react'),
       // Shared composer helpers import the editor too; one copy, or its schema and selections disagree.
       '@tiptap/core': join(mobileDir, 'node_modules', '@tiptap', 'core'),
       '@tiptap/pm': join(mobileDir, 'node_modules', '@tiptap', 'pm')
@@ -288,6 +292,8 @@ export function mobileWebAppBuildOptions(routes, catalogKeep = null) {
       reactNativeSvgWebPlugin,
       hairlineDevicePixelPlugin,
       packageBuildPlugin,
+      // Before the compiler's plugin, which would load the placeholder.
+      hqPlusStylesPlugin,
       mobileReactCompilerPlugin
     ],
     resolveExtensions: [

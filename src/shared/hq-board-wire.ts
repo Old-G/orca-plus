@@ -25,6 +25,12 @@ export const HqBoardRowSchema = z.object({
   /** What the chat asks of the owner. */
   ask: text(400).nullable(),
   mr: text(60).nullable(),
+  /** Custom build (hq-plus-views): what the Mac's row also draws; absent from older Macs. How many chats it
+   *  started, whether it needs the owner or is at work, and the report's own word (BLOCKED, …). */
+  children: z.number().int().min(0).optional(),
+  you: z.boolean().optional(),
+  live: z.boolean().optional(),
+  urgent: text(60).optional(),
   /** When the chat last spoke; 0 when unknown. */
   at: z.number()
 })

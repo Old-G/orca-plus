@@ -25,12 +25,12 @@ import { hqPlusBoardOf, type HqPlusBoardReaders } from './hq-plus-board-model'
 import { boardSections } from './hq-plus-board-projects'
 import { hqPlusBoardSample } from './hq-plus-board-sample'
 import { hqPlusBoardWireRoom } from './hq-plus-board-wire-build'
+import { MobileBoardRows } from '../../../../../../mobile/src/hq-plus/MobileBoardRows'
 
 const NOW = new Date(2026, 11, 22, 18, 50).getTime()
 const text = (root: Element, selector: string): string =>
   root.querySelector(selector)?.textContent ?? ''
 
-// The Mac's row shows no chat text (owner 23.12); the phone still does, so its text is not compared.
 const macRow = (row: Element) => ({
   name: text(row, '.hqw-tt'),
   project: text(row, '.hqw-proj'),
@@ -129,6 +129,87 @@ it('the phone board shows the same projects, leads and rows as the Mac board', (
   expect(room.active[1].runs[0].rows[0].ask).toBe(
     'Which rate goes on the invoice: the order day or the payment day?'
   )
+})
+
+it('the phone board row uses the same markup as the Mac', () => {
+  const { facts, replies, summaries } = hqPlusBoardSample(NOW)
+  const blocked = { ...facts.items.find(({ key }) => key === 'support-lead')!, group: 'done' }
+  replies.set('support-lead', 'BLOCKED: the staging key is gone')
+  replies.forEach((reply, id) => reads.replies.set(id, reply))
+  summaries.forEach((summary, id) => reads.summaries.set(id, summary))
+  const { model, projects, readers } = hqPlusBoardOf({
+    ...facts,
+    items: facts.items.map((item) => (item.key === blocked.key ? (blocked as HqChatItem) : item))
+  })
+  const markup = (block: Element | null) => {
+    const copy = block!.cloneNode(true) as Element
+    // The Mac's + and × buttons; the phone's are still to come.
+    copy.querySelectorAll('.hqw-acts').forEach((buttons) => buttons.remove())
+    // A draft's tooltip quotes the draft: it stays on the Mac.
+    copy.querySelectorAll('.hqp-badge').forEach((badge) => badge.removeAttribute('title'))
+    return copy.innerHTML
+  }
+  const blocksOf = (root: Element) =>
+    [...root.querySelectorAll('.hqw-team .hqw-table, .hqw-loose .hqw-table')].map(markup)
+
+  const mac = render(
+    <HqPlusWork board model={model} projects={projects} actions={actionsOf(readers)} />
+  ).container
+  fireEvent.click(mac.querySelector('.hqw-closed-h')!)
+
+  const wire = HqBoardWireSchema.parse({
+    computedAt: NOW,
+    rooms: [
+      hqPlusBoardWireRoom({
+        room: 'acme',
+        model,
+        projects,
+        readers,
+        reads: {
+          titleOf: (item) => (item.kind === 'chat' ? item.tab.label : ''),
+          replyOf: (item) => replies.get(item.key) ?? null,
+          summaryOf: (item) => summaries.get(item.key)
+        },
+        now: NOW
+      })
+    ]
+  })
+  const [room] = wire.rooms
+  const translate = (_key: string, text: string, values?: Record<string, unknown>): string =>
+    text.replace(/\{\{(\w+)\}\}/g, (_all, name: string) => String(values?.[name]))
+  const rowsOf = (rows: HqBoardRow[], block: 'hqw-team' | 'hqw-loose', key: string) => (
+    <MobileBoardRows
+      key={key}
+      rows={rows}
+      block={block}
+      dark
+      now={NOW}
+      t={translate}
+      onOpen={vi.fn()}
+    />
+  )
+  const phone = render(
+    <>
+      {[...room.active, ...room.other].flatMap(({ runs }) =>
+        runs.map((run) => rowsOf(run.rows, 'hqw-team', run.key))
+      )}
+      {rowsOf(room.loose, 'hqw-loose', 'loose')}
+    </>
+  ).container
+
+  expect(blocksOf(phone).toSorted()).toEqual(blocksOf(mac).toSorted())
+  // The states a row can wear are all in what was compared.
+  for (const mark of ['data-lead', 'data-you', 'data-live', 'data-urgent', 'hqp-pc-kids']) {
+    expect(phone.innerHTML).toContain(mark)
+  }
+  expect(phone.querySelector('details.hqw-wait')).not.toBeNull()
+
+  // A Mac from before sends none of the new fields: its rows are still drawn.
+  const older = room.active[0].runs[0].rows.map(
+    ({ children: _children, you: _you, live: _live, urgent: _urgent, ...row }) => row
+  )
+  const old = render(rowsOf(older, 'hqw-team', 'old')).container
+  expect(old.querySelectorAll('.hqw-row')).toHaveLength(4)
 })
 
 it('a project with any open chat is never under other projects', () => {

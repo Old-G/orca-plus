@@ -11,121 +11,11 @@ import {
   type HqBoardWire
 } from '../../../src/shared/hq-board-wire'
 import type { HqChatWireItem } from '../../../src/shared/hq-chat-wire'
-import { HqBoardOpenRows } from '../../../src/shared/hq-board-full-text'
-import { parseExecutionHostId } from '../../../src/shared/execution-host/execution-host'
-import { hqPlusShortAge } from '../../../src/shared/hq-plus-short-age'
 import { hqPlusStamp } from '../../../src/shared/hq-plus-stamp'
-import { useOptionalHostProtocolGates } from '../components/host-connection/host-protocol-gates-context'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
-import type { RpcClient } from '../transport/rpc/rpc-client-contract'
-import { rpcClientForExecutionHost } from '../worktree/execution-hosts/execution-host-scoped-rpc-client'
-import { hqPlusPhoneChatSession } from './hq-plus-phone-feed'
+import { useMobileColorScheme } from '../theme/use-mobile-color-scheme'
+import { MobileBoardRows } from './MobileBoardRows'
 import { hqp, HQP_TOUCH, hqpStyles } from './hq-plus-phone-theme'
-import { useMobileBoardLeadText } from './MobileBoardLeadText'
-import { HqpBadge, HqpTile } from './mobile-hq-plus-parts'
-
-type Translate = ReturnType<typeof useMobileTranslation>
-
-function BoardRow({
-  row,
-  now,
-  t,
-  showProject,
-  rows,
-  client,
-  sessionId,
-  onPress
-}: {
-  row: HqBoardRow
-  now: number
-  t: Translate
-  showProject: boolean
-  rows: HqBoardOpenRows
-  client: RpcClient | null
-  sessionId: string | null
-  onPress: () => void
-}) {
-  const project = showProject ? row.project : null
-  const [tail, setTail] = useState(0)
-  const lead = useMobileBoardLeadText({
-    row,
-    project,
-    rows,
-    below: tail + ROW_PADDING,
-    client,
-    sessionId,
-    now,
-    t
-  })
-  const indent = row.depth > 0 && { paddingLeft: 12 + Math.min(row.depth, 3) * 14 }
-  // Why a wrapper: the row is a button, and «Show all» must not open the chat.
-  return (
-    <View style={[styles.rowFrame, row.lead && styles.lead]}>
-      <Pressable
-        accessibilityRole="button"
-        onPress={onPress}
-        style={({ pressed }) => [
-          styles.row,
-          row.summary && styles.leadRow,
-          indent,
-          pressed && hqpStyles.pressed
-        ]}
-      >
-        <View style={styles.line}>
-          <HqpTile name={row.project} letters={row.letters} color={row.color} small />
-          <Text style={[styles.name, row.lead && styles.leadName]} numberOfLines={1}>
-            {row.name}
-          </Text>
-          {row.status ? (
-            <HqpBadge badge={row.status} />
-          ) : (
-            <Text style={styles.meta}>{t('board.idle', 'Idle')}</Text>
-          )}
-          {row.summary && row.mr ? <Text style={styles.meta}>{row.mr}</Text> : null}
-          <Text style={[styles.meta, styles.age]}>{row.at ? hqPlusShortAge(row.at, now) : ''}</Text>
-        </View>
-        {!row.summary && (row.last || row.mr || project) ? (
-          <View style={styles.line}>
-            <Text style={styles.says} numberOfLines={1}>
-              {[project, row.last].filter(Boolean).join(' · ')}
-            </Text>
-            {row.mr ? <Text style={styles.meta}>{row.mr}</Text> : null}
-          </View>
-        ) : null}
-        {row.summary || lead.lines || row.ask || row.wait ? (
-          <View>
-            {lead.lines}
-            {/* What stands under the lines does not move with them; the button's place counts from it. */}
-            <View onLayout={({ nativeEvent }) => setTail(nativeEvent.layout.height)}>
-              {row.ask ? (
-                <Text style={[styles.ask, row.summary && styles.askUnder]} numberOfLines={2}>
-                  {t('board.yourMove', 'Your move')} · {row.ask}
-                </Text>
-              ) : null}
-              {row.wait ? (
-                <Text
-                  style={[styles.wait, (row.summary || row.ask) && styles.waitUnder]}
-                  numberOfLines={1}
-                >
-                  {[
-                    row.wait.who
-                      ? t('board.waitingFor', 'Waiting for {{who}}', { who: row.wait.who })
-                      : t('board.waiting', 'Waiting'),
-                    row.wait.text
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </Text>
-              ) : null}
-            </View>
-          </View>
-        ) : null}
-      </Pressable>
-      {lead.toggle}
-      {lead.full}
-    </View>
-  )
-}
 
 export function MobileBoard({
   wire,
@@ -134,7 +24,6 @@ export function MobileBoard({
   chats,
   now,
   loading,
-  client = null,
   header,
   onOpen,
   onNotice,
@@ -147,17 +36,13 @@ export function MobileBoard({
   chats: readonly HqChatWireItem[]
   now: number
   loading: boolean
-  /** Reads a lead's whole text once its row is opened. */
-  client?: RpcClient | null
   header?: ReactElement
   onOpen: (chat: HqChatWireItem) => void
   onNotice?: (text: string) => void
   onRefresh: () => void
 }) {
   const t = useMobileTranslation()
-  const gates = useOptionalHostProtocolGates()
-  // Kept here: the list unmounts a row scrolled away.
-  const [rows] = useState(() => new HqBoardOpenRows())
+  const dark = useMobileColorScheme() === 'dark'
   const [showOther, setShowOther] = useState(false)
   const board = useMemo(() => {
     const found = hqBoardOfRoom(wire, room)
@@ -171,30 +56,8 @@ export function MobileBoard({
       onNotice?.(t('board.gone', '«{{name}}» opens only on the Mac.', { name: row.name }))
     }
   }
-  /** A lead's chat and the way to the host it runs on. */
-  const chatOf = (row: HqBoardRow): { sessionId: string | null; client: RpcClient | null } => {
-    const chat = row.lead ? chats.find((entry) => entry.key === row.key) : undefined
-    if (!chat || !client) {
-      return { sessionId: null, client: null }
-    }
-    const host = parseExecutionHostId(chat.executionHostId)
-    const server = host?.kind === 'runtime' ? host.id : undefined
-    return {
-      sessionId: hqPlusPhoneChatSession(chat),
-      client: rpcClientForExecutionHost(client, gates?.hostCapabilities ?? [], server)
-    }
-  }
-  const rowOf = (row: HqBoardRow, project: string | null) => (
-    <BoardRow
-      key={row.key}
-      row={row}
-      now={now}
-      t={t}
-      showProject={row.project !== project}
-      rows={rows}
-      {...chatOf(row)}
-      onPress={() => open(row)}
-    />
+  const rowsOf = (rows: readonly HqBoardRow[], block: 'hqw-team' | 'hqw-loose') => (
+    <MobileBoardRows rows={rows} block={block} dark={dark} now={now} t={t} onOpen={open} />
   )
   const card = (project: HqBoardProject) => (
     <View key={project.key} style={styles.project}>
@@ -221,7 +84,7 @@ export function MobileBoard({
             </Text>
             <Text style={styles.meta}>{run.count}</Text>
           </View>
-          {run.rows.map((row) => rowOf(row, project.slug))}
+          {rowsOf(run.rows, 'hqw-team')}
         </View>
       ))}
     </View>
@@ -275,7 +138,7 @@ export function MobileBoard({
                     {t('board.noLead', 'No lead')} · {board.loose.length}
                   </Text>
                 </View>
-                {board.loose.map((row) => rowOf(row, null))}
+                {rowsOf(board.loose, 'hqw-loose')}
               </View>
             ) : null}
             {other.length > 0 ? (
@@ -298,7 +161,6 @@ export function MobileBoard({
   )
 }
 
-const ROW_PADDING = 8
 const styles = StyleSheet.create({
   list: { padding: 12, gap: 12, paddingBottom: 40 },
   top: { gap: 12 },
@@ -329,27 +191,7 @@ const styles = StyleSheet.create({
     backgroundColor: hqp.soft
   },
   runTitle: { flex: 1, minWidth: 0, color: hqp.mute, fontSize: 12.5, fontWeight: '600' },
-  rowFrame: { borderTopWidth: 1, borderTopColor: hqp.line },
-  row: {
-    minHeight: Math.max(HQP_TOUCH, 52),
-    justifyContent: 'center',
-    gap: 4,
-    paddingHorizontal: 12,
-    paddingVertical: ROW_PADDING
-  },
-  // It opens and closes: a floor above its own height would hold the motion.
-  leadRow: { minHeight: HQP_TOUCH, justifyContent: 'flex-start' },
-  lead: { backgroundColor: hqp.soft },
-  line: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  name: { flex: 1, minWidth: 0, color: hqp.fg, fontSize: 14.5, fontWeight: '500' },
-  leadName: { fontWeight: '700' },
   meta: { color: hqp.faint, fontSize: 12, fontVariant: ['tabular-nums'] },
-  age: { minWidth: 26, textAlign: 'right' },
-  says: { flex: 1, minWidth: 0, color: hqp.mute, fontSize: 13, lineHeight: 18 },
-  ask: { color: hqp.amber, fontSize: 12, lineHeight: 16, fontWeight: '600' },
-  askUnder: { paddingTop: 2 },
-  wait: { color: hqp.faint, fontSize: 12.5, lineHeight: 17 },
-  waitUnder: { paddingTop: 4 },
   notice: {
     color: hqp.mute,
     fontSize: 13,

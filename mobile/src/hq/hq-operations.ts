@@ -140,7 +140,8 @@ export const hqSettingsRead = defineRpcOperation({
     z
       .object({
         hqVoicePromptsEnabled: z.boolean().optional(),
-        hqPlusPalette: z.unknown().optional()
+        hqPlusPalette: z.unknown().optional(),
+        hqPlusDecor: z.unknown().optional()
       })
       .passthrough()
   )

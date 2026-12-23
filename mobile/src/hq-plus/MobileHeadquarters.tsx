@@ -206,7 +206,6 @@ export function MobileHeadquarters({
             chats={allChats}
             now={now}
             loading={wireLoading}
-            client={client}
             header={<BoardOutbox room={room} client={client} onChanged={onRefresh} />}
             onOpen={onOpen}
             onNotice={onNotice}
