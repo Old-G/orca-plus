@@ -28,6 +28,7 @@ import { MOBILE_WEB_PAGE_ROUTES } from './mobile-web-page-routes.mjs'
 import { readMobileIosMinimum } from './mobile-web-ios-minimum.mjs'
 import { reactNativeSvgWebPlugin } from './react-native-svg-web-plugin.mjs'
 import { packageBuildPlugin } from './one-package-build-plugin.mjs'
+import { HAIRLINE_PLUGIN_NAME, hairlineDevicePixelPlugin } from './hairline-device-pixel-plugin.mjs'
 import { hqPlusStylesPlugin, hqPlusStylesShim } from './hq-plus-styles-plugin.mjs'
 import {
   catalogKeyFilter,
@@ -147,7 +148,6 @@ const MOBILE_ZOD_PACKAGE = join(mobileDir, 'node_modules', 'zod')
 
 const ROUTE_MANIFEST_PLUGIN_NAME = 'orca-route-manifest'
 const LUCIDE_PLUGIN_NAME = 'orca-lucide-barrel-provider'
-const HAIRLINE_PLUGIN_NAME = 'orca-hairline-device-pixel'
 
 const ENTRY_CHUNK_NAME = 'entry'
 
@@ -212,34 +212,6 @@ const expoTypeGlobalsPlugin = {
 
 // Render checks bundle components on their own; share the page's module shims so they resolve alike.
 export const mobileWebRenderCheckPlugins = [lucideBarrelPlugin, reactNativeSvgWebPlugin]
-
-// react-native-web's own assignment, matched whole so an upgrade that moves it fails the build.
-const RNW_HAIRLINE_ASSIGNMENT = 'StyleSheet.hairlineWidth = 1;'
-// Round native hairline upward to 1/64 CSS px: WebKit floors exact 1/3 to 21/64 and paints nothing at 3×; 22/64 minimizes spill across rows.
-const DEVICE_PIXEL_HAIRLINE_ASSIGNMENT =
-  'StyleSheet.hairlineWidth = (function (ratio) {' +
-  ' return Math.ceil((64 * (Math.round(0.4 * ratio) || 1)) / ratio) / 64; })' +
-  "(typeof window !== 'undefined' && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1);"
-
-const hairlineDevicePixelPlugin = {
-  name: HAIRLINE_PLUGIN_NAME,
-  setup(build) {
-    build.onLoad(
-      // Both builds: once a dependency requires it, esbuild resolves every importer to cjs.
-      { filter: /react-native-web[\\/]dist[\\/](cjs[\\/])?exports[\\/]StyleSheet[\\/]index\.js$/ },
-      async (args) => {
-        const source = await readFile(args.path, 'utf8')
-        if (!source.includes(RNW_HAIRLINE_ASSIGNMENT)) {
-          throw new Error(`${HAIRLINE_PLUGIN_NAME}: ${args.path} no longer assigns hairlineWidth`)
-        }
-        return {
-          contents: source.replace(RNW_HAIRLINE_ASSIGNMENT, DEVICE_PIXEL_HAIRLINE_ASSIGNMENT),
-          loader: 'js'
-        }
-      }
-    )
-  }
-}
 
 /** Split out so a test can read the options MOBILE_WEB_APP_SHIMS claims, without a build. */
 export function mobileWebAppBuildOptions(routes, catalogKeep = null) {

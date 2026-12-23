@@ -43,7 +43,12 @@ export function hqPlusAppText(mainCss) {
       (name) => taken(mainCss, new RegExp(`\\n  ${name}:[^;]+;`), name)[0]
     ),
     ...['letter-spacing', '-webkit-font-smoothing'].map(
-      (name) => taken(body, new RegExp(`\\s${name}:[^;]+;`), `the body's ${name}`)[0]
+      // Why rem: the body's em is of its own 16px, not of .hq-plus's smaller text.
+      (name) =>
+        taken(body, new RegExp(`\\s${name}:[^;]+;`), `the body's ${name}`)[0].replace(
+          /(\d)em;/,
+          '$1rem;'
+        )
     )
   ]
   return {
