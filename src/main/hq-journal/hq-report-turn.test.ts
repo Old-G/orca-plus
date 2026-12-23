@@ -20,6 +20,8 @@ async function setup() {
   let at = 10_000
   let turns: HqChatTurns | null = { active: 'turn-1', latest: 'turn-1' }
   let onScope = () => {}
+  let whole: (() => string | null) | undefined
+  let said = ''
   const sent: { to: string; prompt: string }[] = []
   const leads = ['boss', 'boss2']
   const pulse: HqThreadsDeps['pulse'] = {
@@ -55,6 +57,7 @@ async function setup() {
     ...common,
     parent: db.chats.reportParent,
     busy: () => false,
+    answer: async () => (whole ? whole() : said),
     deliver: async (to: string, prompt: string) => {
       sent.push({ to, prompt })
       return true
@@ -93,6 +96,10 @@ async function setup() {
     turn: (next: HqChatTurns | null) => {
       turns = next
     },
+    /** The turn's whole answer, when it is more than the report's row keeps. */
+    answer: (read: () => string | null) => {
+      whole = read
+    },
     onScope: (run: () => void) => {
       onScope = run
     },
@@ -100,12 +107,14 @@ async function setup() {
       threads.send(child, { address, text, ...(replyTo ? { replyTo } : {}) }),
     /** The Stop hook's report, naming the turn it read from the transcript. */
     hook: async (done: string, turn?: string, ask?: string) => {
+      said = done
       const { entry } = await threads.report(child, { done, ask, turn })
       await relay.flush()
       return entry
     },
     /** The finish the desktop notification brings, through the bell into the journal. */
     finish: async (text: string, requestId: string) => {
+      said = text
       const agent = finishedAgentFromNotification({
         source: 'agent-task-complete',
         agentState: 'done',
@@ -210,12 +219,52 @@ describe('a turn whose outcome the chat sent its Lead itself', () => {
       undefined,
       'DONE · T5: the access came, merged'
     ],
-    ['a note without a status', 'Started on T5, tests first', undefined, CLOSING]
+    ['a note without a status', 'Started on T5, tests first', undefined, CLOSING],
+    ['a second question', 'NEEDS DECISION · T5: ship?', undefined, 'NEEDS DECISION · T6: ship?'],
+    ['a DONE of another task', DONE, undefined, 'DONE · T6: merged too'],
+    ['a plain summary after only a block', 'BLOCKED · T5: no access', undefined, 'T5 is merged now']
   ])('%s still reaches the Lead', async (_name, own, ask, done) => {
     const t = await setup()
     await t.tell(own)
     await t.hook(done, 'turn-1', ask)
     expect(t.sent.map((x) => x.to)).toEqual(['boss'])
+  })
+
+  it.each([
+    'Finished the merge, all checks are green. Should I also deploy it?',
+    'Finished the merge, all checks are green.\n\nBLOCKED · T6: no access to host-a',
+    'Finished the merge, all checks are green.\n\nWAITING FOR LEAD · T6: ship now or later',
+    'Finished the merge, all checks are green.\n\nThe deploy is blocked by host-a.',
+    'Finished the merge, all checks are green.\n\nПеред выкаткой нужно «да» владельца.',
+    'Finished the merge, all checks are green.\n\nНе закрывай: жду ответа Ann.',
+    'Finished the merge, all checks are green.\n\nВыкатить: сейчас / потом, а / б',
+    'Finished the merge, all checks are green.\n\nT6 is merged too.',
+    'Finished the merge, all checks are green.\n\nВыкатка только после твоего решения.'
+  ])('what the answer says below the line its row keeps reaches the Lead: %s', async (answer) => {
+    const t = await setup()
+    await t.tell(DONE)
+    t.answer(() => answer)
+    await t.hook('Finished the merge, all checks are green.', 'turn-1')
+    expect(t.sent).toHaveLength(1)
+    await t.finish('Finished the merge, all checks are green.', 'turn-1')
+    expect(t.sent).toHaveLength(2)
+  })
+
+  it.each([
+    ['not read', () => null],
+    ['of another turn', () => 'Read the task, starting with the tests'],
+    [
+      'unreadable',
+      () => {
+        throw new Error('the journal is closed')
+      }
+    ]
+  ])('a report whose whole answer is %s is forwarded', async (_name, read) => {
+    const t = await setup()
+    await t.tell(DONE)
+    t.answer(read)
+    await t.hook(CLOSING, 'turn-1')
+    expect(t.sent).toHaveLength(1)
   })
 
   it('an owner question already sent as NEEDS DECISION still reaches the Lead', async () => {

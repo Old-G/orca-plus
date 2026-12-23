@@ -102,6 +102,7 @@ export async function tellLeadNoReport(
     const lead = leadId ? deps.pulse.getSession(leadId) : null
     // A housekeeping notice must not bring a retired Lead back from History.
     if (!lead?.address || hqSessionClosed(lead)) {
+      deps.log(`sweep: ${label} closed without a report, no open Lead to tell`)
       return
     }
     const note = (await deps.doneRowNote?.(sessionId).catch(() => null)) ?? label

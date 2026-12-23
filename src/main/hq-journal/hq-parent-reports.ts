@@ -10,7 +10,7 @@ import type { HqThreadsDeps } from './hq-journal-threads'
 import { hqReportStatus } from '../hq-sessions/hq-report-status'
 import { carriedQuestion, DELIVERY_CARD_SOURCE, previousReportAt } from './hq-current-report'
 import { coversReport, notification } from './hq-report-notice'
-import { toldInTurn } from './hq-report-turn'
+import { reportTurn, toldInTurn } from './hq-report-turn'
 import { PENDING, SOURCE, createHqReportOutcome, operationIdOf } from './hq-report-outcome'
 import { SUCCESSOR_GRACE, closedSince, reportRoute, sameHostPath } from './hq-report-route'
 
@@ -23,6 +23,8 @@ export type RelayDeps = Pick<HqThreadsDeps, 'pulse' | 'scope' | 'enabled' | 'now
   successor?: (parent: string) => string | null
   sameHost?: (a: string, b: string) => boolean
   busy: (child: string) => boolean
+  /** The whole last answer of `turnId`, the chat's latest and finished turn; null for any other. */
+  answer?: (child: string, turnId: string) => Promise<string | null>
   receipt?: (operationId: string) => Promise<NativeReceipt | null>
   deliver: (
     to: string,
@@ -143,12 +145,14 @@ export function createHqParentReports(deps: RelayDeps) {
         since: Math.max(from, assignedAt),
         limit: 500
       })
+    const turn = reportTurn(report)
+    const answer = turn ? ((await deps.answer?.(child, turn).catch(() => null)) ?? null) : null
     const told = () =>
       [...new Set([original, parent, direct])].some(
         (id) => id && sentTo(id, since).some((row) => coversReport(row, report))
       ) ||
       // Only who gets the report now: an outcome sent to a former Lead is news to this one.
-      (!!parent && toldInTurn(sentTo(parent, 0), report))
+      (!!parent && toldInTurn(sentTo(parent, 0), report, answer))
     if (told()) {
       pulse.record(
         [job, ...(card ? [card] : [])].map((x) => journalEntryAsInput(x, { status: 'done' }))

@@ -5,15 +5,19 @@ import {
 } from '../../shared/hq-journal'
 import { createHqParentReports, type RelayDeps } from './hq-parent-reports'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
+import { hqTurnAnswer } from './hq-thread-pulse'
 import { guardedNativeDelivery } from './hq-guarded-native-delivery'
 
 const SETTLE_MS = 4_000
 const RETRY_MS = 30_000
 
-export function registerHqParentReports(deps: Omit<RelayDeps, 'deliver' | 'busy' | 'now'>) {
+export function registerHqParentReports(
+  deps: Omit<RelayDeps, 'deliver' | 'busy' | 'now' | 'answer'>
+) {
   const relay = createHqParentReports({
     ...deps,
     now: Date.now,
+    answer: hqTurnAnswer,
     busy: (child) => {
       const status = getStructuredAgentSessionHost()?.readStatusSummary(child)?.status
       return status === 'working'

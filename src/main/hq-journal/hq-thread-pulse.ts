@@ -1,5 +1,6 @@
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
+import { readLastAnswers } from '../hq-today/hq-stopped-lines'
 import type { HqThreadsDeps } from './hq-journal-threads'
 import type { HqChatTurns } from './hq-report-turn'
 
@@ -8,6 +9,16 @@ export function hqChatTurns(sessionId: string): HqChatTurns | null {
   return work
     ? { active: work.activeTurn?.turnId ?? null, latest: work.latestTurn?.turn.turnId ?? null }
     : null
+}
+
+export async function hqTurnAnswer(sessionId: string, turnId: string): Promise<string | null> {
+  const last = () => {
+    const turns = hqChatTurns(sessionId)
+    return turns?.active === null && turns.latest === turnId
+  }
+  const answer = last() ? (await readLastAnswers([sessionId])).get(sessionId) : null
+  // Why again: a turn begun during the read may own what was read.
+  return answer && last() ? answer : null
 }
 
 export function hqThreadPulse(runtime: OrcaRuntimeService) {
