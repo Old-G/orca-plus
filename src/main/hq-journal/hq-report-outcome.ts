@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { HQ_JOURNAL_KIND, type HqJournalEntry } from '../../shared/hq-journal'
 import { hqReportStatus } from '../hq-sessions/hq-report-status'
-import { DELIVERY_CARD_SOURCE } from './hq-current-report'
+import { DELIVERY_CARD_SOURCE, currentReport } from './hq-current-report'
 import { journalEntryAsInput } from './hq-journal-adapters'
 import type { NativeReceipt, RelayDeps } from './hq-parent-reports'
 import { statusOf } from './hq-report-notice'
@@ -9,9 +9,9 @@ import { statusOf } from './hq-report-notice'
 export const PENDING = 'chat.report-delivery'
 export const SOURCE = 'worker-report'
 
-export function operationIdOf(row: HqJournalEntry): string {
+export function operationIdOf(row: HqJournalEntry, at = row.at): string {
   const digest = createHash('sha256').update(row.id).digest('hex').slice(0, 32)
-  return `${String(row.at).padStart(13, '0')}-${digest}`
+  return `${String(at).padStart(13, '0')}-${digest}`
 }
 
 /** How a worker's report ends: taken by a Lead, dropped quietly, or the owner's card. */
@@ -19,7 +19,8 @@ export function createHqReportOutcome(deps: Pick<RelayDeps, 'pulse' | 'now'>) {
   const { pulse } = deps
   const asks = (report: HqJournalEntry) => statusOf(report) !== 'TURN REPORT'
   const continuationOf = (id: string) => (pulse.deliverySession ? pulse.deliverySession(id) : id)
-  const continued = (id: string) => continuationOf(id) !== id
+  // A fork has no confirmed heir, so its question still needs someone.
+  const continued = (id: string) => ![id, null].includes(continuationOf(id))
 
   /** The one place a card is made: only for an ask, and only while no other chat carries it on. */
   function recover(job: HqJournalEntry, report: HqJournalEntry, reason: string) {
@@ -37,7 +38,9 @@ export function createHqReportOutcome(deps: Pick<RelayDeps, 'pulse' | 'now'>) {
         body: report.body ?? report.title,
         status: asking ? 'done' : 'open',
         needs: asking ? 'nobody' : 'owner:decide',
-        refId: job.sessionId,
+        // Not the session: the chat's next report would settle the card along with its own old rows.
+        refKind: 'journal',
+        refId: report.id,
         source: DELIVERY_CARD_SOURCE,
         dedupeKey: `${SOURCE}:recovery:${report.id}`
       })
@@ -46,33 +49,34 @@ export function createHqReportOutcome(deps: Pick<RelayDeps, 'pulse' | 'now'>) {
 
   const rowOf = (dedupeKey: string) => pulse.list({ dedupeKey, limit: 1 })[0]
 
-  /** Whether the chat's next report settles an unsent question: it reached someone, or asks by itself. */
-  function carriedBy(next: HqJournalEntry): boolean | 'pending' {
+  /** `open`: still to deliver. A later report settles an earlier question only once it reached someone
+   *  or asks by itself; until that is known the question waits. */
+  function standing(report: HqJournalEntry): 'open' | 'waiting' | 'settled' {
+    const now = pulse.getEntry(report.id)
+    if (
+      !now ||
+      now.status === 'dropped' ||
+      (report.needs.startsWith('owner:') && now.status !== 'open')
+    ) {
+      return 'settled'
+    }
+    const next = report.sessionId && currentReport(pulse, report.sessionId).latest
+    if (!next || next.id === report.id) {
+      return next ? 'open' : 'settled'
+    }
+    if (!asks(report)) {
+      return 'settled'
+    }
     const delivery = rowOf(`${SOURCE}:${next.id}`)?.status
     if (delivery === 'open') {
-      return asks(next) || 'pending'
+      return asks(next) ? 'settled' : 'waiting'
     }
-    return (
-      delivery === 'done' ||
+    return delivery === 'done' ||
       next.needs.startsWith('owner:') ||
       hqReportStatus(next.body) === 'done' ||
-      !!rowOf(`${SOURCE}:recovery:${next.id}`)
-    )
-  }
-
-  /** A question no Lead got outlives a later report that no Lead got either. */
-  function superseded(job: HqJournalEntry, report: HqJournalEntry, next?: HqJournalEntry) {
-    if (next && next.id !== report.id && asks(report)) {
-      const carried = carriedBy(next)
-      if (carried === 'pending') {
-        return
-      }
-      if (!carried) {
-        recover(job, report, 'no open supervising chat')
-        return
-      }
-    }
-    pulse.record([journalEntryAsInput(job, { status: 'dropped' })])
+      rowOf(`${SOURCE}:recovery:${next.id}`)
+      ? 'settled'
+      : 'open'
   }
 
   function accepted(
@@ -103,5 +107,5 @@ export function createHqReportOutcome(deps: Pick<RelayDeps, 'pulse' | 'now'>) {
     ])
   }
 
-  return { asks, continuationOf, continued, recover, superseded, accepted }
+  return { asks, continuationOf, continued, recover, standing, accepted }
 }
