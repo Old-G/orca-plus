@@ -1,0 +1,322 @@
+// @vitest-environment happy-dom
+
+import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
+import { Toaster } from 'sonner'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { OUTGOING_APPROVAL_BELL_KIND } from '../../../../../shared/outgoing-approval/outgoing-approval-bell'
+import type { HqPlusCard } from '../../../../../shared/hq-plus-log'
+import { hqPlusSettleKey, hqPlusWithSettled } from '../../../../../shared/hq-plus-settled'
+import { hqPlusLook } from '../../../../../shared/hq-plus-kinds'
+import type { PulseInboxItem } from '../../../../../shared/pulse-types'
+
+type Result = { ok: true } | { ok: false; message: string }
+const mocks = vi.hoisted(() => ({
+  reply: vi.fn<(card: unknown, text: string) => Promise<unknown>>(),
+  send: vi.fn<(...args: unknown[]) => Promise<{ sent: boolean; sessionId: string | null }>>(),
+  closeTab: vi.fn(() => true),
+  tabs: {} as Record<string, unknown[]>
+}))
+vi.mock('./hq-plus-actions', async (original) => ({
+  ...(await original<object>()),
+  replyOnHqPlusCard: mocks.reply
+}))
+vi.mock('../pulse-bell/hq-route-send', async (original) => ({
+  ...(await original<object>()),
+  sendHqRoutePromptTo: mocks.send
+}))
+vi.mock('../pulse-bell/HqRouteForm', () => ({ HqRouteForm: () => null }))
+vi.mock('../pulse-bell/use-hq-route-leads', () => ({ useHqRouteLeads: () => [] }))
+vi.mock('../pulse-bell/hq-intake-toasts', () => ({
+  hqRouteTargetFor: () => ({
+    kind: 'chat',
+    chat: { sessionId: 'chat-1', worktreeId: 'wt', title: 'Acme' }
+  })
+}))
+vi.mock('./hq-plus-take-record', () => ({ hqPlusTakeKey: () => 'k', recordHqPlusTake: vi.fn() }))
+vi.mock('../hq/use-hq-spaces', () => ({
+  useHqSpaces: () => ({ spaces: [], stripeOf: () => null }),
+  hqSpaceStripeStyle: () => undefined
+}))
+vi.mock('../outgoing-approval/use-outgoing-approval-options', () => ({
+  useOutgoingApprovalOptions: () => ({ footer: null, move: null, threads: [] })
+}))
+
+import { useAppStore } from '@/store'
+import { beginPendingTab } from '@/runtime/workspace-layout/intents/layout-owner-pending-tabs'
+import type { HqChatItem } from '../hq/hq-chat-list'
+import { syncOutgoingApprovalToasts } from '../outgoing-approval/outgoing-approval-toasts'
+import { HqPlusCardView } from './HqPlusCard'
+import { HqPlusTakePanel } from './HqPlusTakePanel'
+import { dropDoubleClick, markHqCardSettling, useHqCardSettling } from './hq-card-settling'
+import { closeHqPlusChat, useHqPlusOpenChats } from './hq-plus-close-chat'
+
+function inboxItem(id: string, kind: string, refId: string): PulseInboxItem {
+  return {
+    id,
+    kind,
+    title: 'Approve an outgoing action',
+    body: 'Slack · DM · acme\nHello Ann',
+    urgency: 'urgent',
+    refKind: kind,
+    refId,
+    actions: [],
+    dedupeKey: null,
+    createdAt: Date.now(),
+    readAt: null,
+    doneAt: null,
+    doneAction: null
+  }
+}
+
+function later<T>(): {
+  promise: Promise<T>
+  resolve: (value: T) => void
+  reject: (e: Error) => void
+} {
+  let resolve: (value: T) => void = () => {}
+  let reject: (e: Error) => void = () => {}
+  const promise = new Promise<T>((yes, no) => {
+    resolve = yes
+    reject = no
+  })
+  return { promise, resolve, reject }
+}
+
+const decide = vi.fn<(...args: unknown[]) => Promise<void>>()
+
+beforeEach(() => {
+  vi.stubGlobal('api', {
+    outgoingApproval: { decide },
+    pulseBell: { closeIntake: vi.fn(async () => undefined) },
+    hqProjects: { list: vi.fn(async () => ({ ok: true, pages: [] })) }
+  })
+})
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+  vi.clearAllMocks()
+})
+
+it('an approved card leaves at once and comes back with the reason when it fails', async () => {
+  const first = later<void>()
+  decide.mockReturnValueOnce(first.promise)
+  render(<Toaster />)
+  const items = [inboxItem('approve-1', OUTGOING_APPROVAL_BELL_KIND, 'draft-1')]
+  const shown = new Set<string>()
+  await act(async () => syncOutgoingApprovalToasts(items, shown))
+  const approve = await screen.findByRole('button', { name: 'Approve' })
+
+  await act(async () => {
+    fireEvent.click(approve)
+    fireEvent.click(approve)
+  })
+  expect(shown.size).toBe(0)
+  expect(decide).toHaveBeenCalledTimes(1)
+  // The feed's row of the same card goes by the journal's id.
+  const row = { kind: 'card', id: 'held', open: true, inbox: items[0] } as unknown as HqPlusCard
+  const { result: held } = renderHook(() => useHqCardSettling())
+  expect(hqPlusWithSettled([row], held.current.settling)[0]).toMatchObject({ open: false })
+  // Why: a bell read that still has it open must not bring it back while main decides.
+  await act(async () => syncOutgoingApprovalToasts(items, shown))
+  expect(shown.size).toBe(0)
+
+  await act(async () => first.reject(new Error('Slack is down')))
+  expect(shown.has('approve-1')).toBe(true)
+  expect((await screen.findAllByText('Slack is down')).length).toBeGreaterThan(0)
+
+  // Approved for good: no stale read brings it back.
+  decide.mockResolvedValueOnce(undefined)
+  const again = (await screen.findAllByRole('button', { name: 'Approve' })).at(-1)
+  await act(async () => fireEvent.click(again as HTMLElement))
+  await act(async () => syncOutgoingApprovalToasts(items, shown))
+  expect(decide).toHaveBeenCalledTimes(2)
+  expect(shown.size).toBe(0)
+})
+
+function Feed({ card }: { card: HqPlusCard }): React.JSX.Element {
+  const { settling, errors } = useHqCardSettling()
+  return settling.has(hqPlusSettleKey(card)) ? (
+    <p>feed without the card</p>
+  ) : (
+    <HqPlusCardView
+      card={card}
+      look={hqPlusLook(card)}
+      flash={false}
+      hqPath={null}
+      hqWorktreeId={null}
+      when="12:00"
+      threadLabel={null}
+      onThread={null}
+      chat={null}
+      onOpenChat={null}
+      onOpenLink={() => {}}
+      onOpenReport={() => {}}
+      onNotNow={null}
+      onChanged={() => {}}
+      expanded
+      onExpand={() => {}}
+      onToWork={null}
+      onSettling={(done, failure) => markHqCardSettling(hqPlusSettleKey(card), done, failure)}
+      settleError={errors.get(hqPlusSettleKey(card)) ?? null}
+    />
+  )
+}
+
+it('a reply leaves the card at once and keeps its text when the chat refuses', async () => {
+  const answer = later<Result>()
+  mocks.reply.mockReturnValueOnce(answer.promise)
+  const card = {
+    kind: 'card',
+    id: 'journal:1',
+    type: 'move',
+    open: true,
+    at: Date.now(),
+    room: null,
+    project: 'acme',
+    address: 'acme/main',
+    sessionId: 'chat-1',
+    title: 'Which one?',
+    body: 'Which one?',
+    done: null,
+    entry: null,
+    inbox: null,
+    report: null
+  } as unknown as HqPlusCard
+  render(<Feed card={card} />)
+  const box = screen.getByRole('textbox')
+  fireEvent.change(box, { target: { value: 'take the second' } })
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+  })
+  expect(screen.getByText('feed without the card')).toBeTruthy()
+  expect(mocks.reply).toHaveBeenCalledTimes(1)
+  expect(mocks.reply.mock.calls[0]?.[1]).toBe('take the second')
+
+  await act(async () => answer.resolve({ ok: false, message: 'The chat did not take it' }))
+  expect(screen.getByText('The chat did not take it')).toBeTruthy()
+  expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('take the second')
+
+  // Sent again and taken: it stays off until the read, not back as unanswered.
+  mocks.reply.mockResolvedValueOnce({ ok: true })
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+  })
+  expect(screen.getByText('feed without the card')).toBeTruthy()
+})
+
+it('words to the drafting agent take the held card off at once and are kept when it fails', async () => {
+  const told = later<void>()
+  decide.mockReturnValueOnce(told.promise)
+  const card = {
+    kind: 'card',
+    id: 'held-2',
+    type: 'approve',
+    open: true,
+    at: Date.now(),
+    room: null,
+    project: 'acme',
+    address: null,
+    sessionId: null,
+    title: 'Hello Ann',
+    body: 'Hello Ann',
+    done: null,
+    entry: null,
+    inbox: inboxItem('approve-2', OUTGOING_APPROVAL_BELL_KIND, 'draft-2'),
+    report: null
+  } as unknown as HqPlusCard
+  render(<Feed card={card} />)
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'make it shorter' } })
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Tell agent' }))
+  })
+  expect(screen.getByText('feed without the card')).toBeTruthy()
+  expect(decide).toHaveBeenCalledWith('draft-2', 'rejected', undefined, { note: 'make it shorter' })
+
+  await act(async () => told.reject(new Error('Already decided')))
+  expect(screen.getAllByText('Already decided')).toHaveLength(1)
+  expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('make it shorter')
+})
+
+it('a send to a chat closes the panel at once and a second click sends nothing', async () => {
+  const taken = later<{ sent: boolean; sessionId: string | null }>()
+  mocks.send.mockReturnValue(taken.promise)
+  const item = inboxItem(
+    'intake-1',
+    'hq-intake',
+    JSON.stringify({
+      channel: 'C0ACME',
+      ts: '1793000000.000100',
+      threadTs: null,
+      author: 'Ann',
+      venue: 'channel',
+      text: 'the page is broken',
+      repoId: 'repo-1',
+      at: Date.now()
+    })
+  )
+  const onSent = vi.fn()
+  const panel = (
+    <HqPlusTakePanel item={item} onSent={onSent} onChanged={() => {}} onCancel={() => {}} />
+  )
+  const { unmount } = render(panel)
+  const words = (await screen.findByDisplayValue('the page is broken')) as HTMLTextAreaElement
+  fireEvent.change(words, { target: { value: 'fix the page' } })
+  const send = screen.getByRole('button', { name: /Send to the chat|Start a new chat/ })
+  fireEvent.click(send)
+  expect(onSent).toHaveBeenCalledTimes(1)
+  expect(onSent).toHaveBeenCalledWith('chat-1')
+  fireEvent.click(send)
+  await act(async () => {})
+  expect(onSent).toHaveBeenCalledTimes(1)
+  expect(mocks.send).toHaveBeenCalledTimes(1)
+
+  unmount()
+  await act(async () => taken.resolve({ sent: false, sessionId: null }))
+  render(panel)
+  expect(await screen.findByDisplayValue('fix the page')).toBeTruthy()
+})
+
+it('a closed chat leaves the list at once and is back in its place when main refuses', async () => {
+  const tab = {
+    id: 'tab-1',
+    entityId: 'chat-1',
+    contentType: 'agent-session',
+    worktreeId: 'wt',
+    executionHostId: 'local'
+  }
+  const chats = [
+    { kind: 'chat', worktreeId: 'wt', tab: { ...tab, id: 'tab-0', entityId: 'chat-0' } },
+    { kind: 'chat', worktreeId: 'wt', tab }
+  ] as unknown as HqChatItem[]
+  let answer: (outcome: string | null) => void = () => {}
+  useAppStore.setState({
+    unifiedTabsByWorktree: { wt: [tab] },
+    closeUnifiedTab: () => {
+      answer = beginPendingTab('tab-1', 'wt', 'chat-1', { kind: 'close' })
+      return { closedTabId: 'tab-1' }
+    }
+  } as never)
+  const { result } = renderHook(() => useHqPlusOpenChats(chats))
+  const refused = vi.fn()
+  act(() => void closeHqPlusChat(chats[1] as HqChatItem, refused))
+  expect(result.current).toEqual([chats[0]])
+  act(() => answer(null))
+  expect(result.current).toEqual(chats)
+  expect(refused).toHaveBeenCalledTimes(1)
+})
+
+it('the second click of a double click presses nothing on the card that slid into its place', () => {
+  const send = vi.fn()
+  render(
+    <div onClickCapture={dropDoubleClick}>
+      <button type="button" onClick={send}>
+        Send
+      </button>
+    </div>
+  )
+  fireEvent.click(screen.getByRole('button'), { detail: 2 })
+  expect(send).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button'), { detail: 1 })
+  expect(send).toHaveBeenCalledTimes(1)
+})

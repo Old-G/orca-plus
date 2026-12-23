@@ -18,7 +18,16 @@ import { translate } from '@/i18n/i18n'
 import { useAppStore } from '@/store'
 import { resolveAgentSessionTabTitle } from '../../tab-bar/model/tab-bar-item-model'
 import { hqWaitingReplyPrompt } from '../../../../../shared/hq-waiting-replies'
-import { showMeasuredCustomToast } from '../measured-custom-toast'
+import { comebackToastIds, showMeasuredCustomToast } from '../measured-custom-toast'
+import {
+  dropDoubleClick,
+  heldHqDrafts,
+  hqCardSettleError,
+  hqInboxCardId,
+  isHqCardSettling,
+  onHqCardSettling,
+  settleHqCard
+} from '../hq-plus/hq-card-settling'
 import { HqRouteForm } from './HqRouteForm'
 import { hqRouteTargetFor } from './hq-intake-toasts'
 import type { HqRouteTarget } from './hq-route-send'
@@ -49,7 +58,10 @@ export function createHqWaitingReplyToastMemory(): HqWaitingReplyToastMemory {
   return { shown: new Map(), seen: new Set(), later: new Set(), items: [] }
 }
 
-const toastId = (answer: string): string => `waiting-reply-toast-${answer}`
+const popups = comebackToastIds('waiting-reply-toast')
+
+/** Custom build (hq-plus-instant): the owner's picks, by item, kept until the send is taken. */
+const answerDrafts = heldHqDrafts<{ repoId: string | null; chat: string; note: string }>()
 
 function chatTitle(ref: HqWaitingReplyRef): string {
   const state = useAppStore.getState()
@@ -99,24 +111,32 @@ function OpenSourceButton({ link }: { link: string }): React.JSX.Element {
 }
 
 function HqWaitingReplyToast({
-  answer,
   targets,
-  onLater
+  onLater,
+  onRefused
 }: {
-  answer: string
   targets: Target[]
   onLater: () => void
+  /** The chat did not take the answer: the popup is due again. */
+  onRefused: () => void
 }): React.JSX.Element | null {
   const first = targets[0]?.ref
   const asking = askingChats(targets)
   const [portal, setPortal] = useState<HTMLDivElement | null>(null)
+  const [kept] = useState(
+    () => targets.map((target) => answerDrafts.read(target.itemId)).find(Boolean) ?? null
+  )
+  const [failure] = useState(
+    () =>
+      targets.map((target) => hqCardSettleError(hqInboxCardId(target.itemId))).find(Boolean) ?? null
+  )
   const [repoId, setRepoId] = useState<string | null>(() =>
-    first ? hqRepoOfWorktree(useAppStore.getState(), first.worktreeId) : null
+    kept ? kept.repoId : first ? hqRepoOfWorktree(useAppStore.getState(), first.worktreeId) : null
   )
-  const [chat, setChat] = useState<string>(() =>
-    asking[0] ? hqRouteChatValue(asking[0].sessionId) : HQ_ROUTE_NEW_CHAT
+  const [chat, setChat] = useState<string>(
+    () => kept?.chat ?? (asking[0] ? hqRouteChatValue(asking[0].sessionId) : HQ_ROUTE_NEW_CHAT)
   )
-  const [note, setNote] = useState('')
+  const [note, setNote] = useState(kept?.note ?? '')
   const [busy, setBusy] = useState(false)
   if (!first) {
     return null
@@ -127,7 +147,7 @@ function HqWaitingReplyToast({
       .catch((error: unknown) => console.warn('[waiting-reply] toast action failed:', error))
       .finally(() => setBusy(false))
   }
-  const send = async (): Promise<void> => {
+  const send = (): void => {
     const sessionId = chat.replace(/^chat:/, '')
     const asked = targets.find((target) => target.ref.sessionId === sessionId)
     const pinned = asking.find((entry) => entry.sessionId === sessionId)
@@ -138,29 +158,46 @@ function HqWaitingReplyToast({
       toast.error(translate('auto.hqIntake.noTarget', 'Pick a project and a chat first'))
       return
     }
-    const ref = (asked ?? targets[0]).ref
-    // Why (Codex 04.12): Pass, Reopen or New chat may be delivering this answer; one chat takes it.
-    const sent = await sendHqWaitingReplyTo(
-      ref,
-      target,
-      hqWaitingReplyPrompt(
-        {
-          id: ref.waitingId,
-          title: ref.question,
-          questionLink: ref.questionLink,
-          replyLink: ref.replyLink,
-          reply: ref.reply,
-          replyAuthor: ref.author,
-          project: ref.project,
-          nextAction: ref.nextAction
-        },
-        { note, askedElsewhere: !asked }
-      )
+    const { itemId, ref } = asked ?? targets[0]
+    const prompt = hqWaitingReplyPrompt(
+      {
+        id: ref.waitingId,
+        title: ref.question,
+        questionLink: ref.questionLink,
+        replyLink: ref.replyLink,
+        reply: ref.reply,
+        replyAuthor: ref.author,
+        project: ref.project,
+        nextAction: ref.nextAction
+      },
+      { note, askedElsewhere: !asked }
     )
-    if (sent) {
-      // Why: the card keeps the other questions the answer may also answer.
-      setNote('')
-    }
+    answerDrafts.keep(itemId, { repoId, chat, note })
+    // Custom build (hq-plus-instant): this question leaves on the click; the others the answer may
+    // also answer pop as their own card.
+    settleHqCard(
+      hqInboxCardId(itemId),
+      async () => {
+        let reason = translate(
+          'auto.hqWaitingReply.notSent',
+          'The answer was not sent to the chat.'
+        )
+        // Why (Codex 04.12): Pass, Reopen or New chat may be delivering this answer; one chat takes it.
+        const sent = await sendHqWaitingReplyTo(ref, target, prompt, (said) => {
+          reason = said
+        }).catch((error: unknown) => {
+          reason = String(error)
+          toast.error(reason)
+          return false
+        })
+        if (!sent) {
+          return { ok: false, message: reason }
+        }
+        answerDrafts.drop(itemId)
+        return { ok: true }
+      },
+      { onFailed: onRefused }
+    )
   }
   const skipAll = (): Promise<unknown> =>
     Promise.all(
@@ -172,6 +209,7 @@ function HqWaitingReplyToast({
     <div
       ref={setPortal}
       role="alertdialog"
+      onClickCapture={dropDoubleClick}
       aria-label={translate('auto.hqWaitingReply.title', '{{name}} replied', {
         name: first.author
       })}
@@ -212,6 +250,7 @@ function HqWaitingReplyToast({
         disabled={busy}
         portal={portal}
       />
+      {failure ? <p className="text-xs text-destructive">{failure}</p> : null}
       <div className="flex flex-wrap justify-end gap-1">
         <Button
           type="button"
@@ -231,12 +270,11 @@ function HqWaitingReplyToast({
           disabled={busy}
           onClick={() => {
             onLater()
-            toast.dismiss(toastId(answer))
           }}
         >
           {translate('auto.hqWaitingReply.later', 'Later')}
         </Button>
-        <Button type="button" size="xs" disabled={busy} onClick={() => run(send)}>
+        <Button type="button" size="xs" disabled={busy} onClick={send}>
           {translate('auto.hqWaitingReply.send', 'Send to chat')}
         </Button>
       </div>
@@ -270,16 +308,24 @@ export function groupHqWaitingReplies(items: readonly PulseInboxItem[]): Map<str
   return byQuestions
 }
 
+let watched: HqWaitingReplyToastMemory | null = null
+
 /** Pops each new answer, redraws a card whose chats changed, and closes the ones handled. */
 export function syncHqWaitingReplyToasts(
   items: readonly PulseInboxItem[],
   memory: HqWaitingReplyToastMemory
 ): void {
   memory.items = items
-  const groups = groupHqWaitingReplies(items)
+  if (!watched) {
+    onHqCardSettling(() => watched && syncHqWaitingReplyToasts(watched.items, watched))
+  }
+  watched = memory
+  const groups = groupHqWaitingReplies(
+    items.filter((item) => !isHqCardSettling(hqInboxCardId(item.id)))
+  )
   for (const answer of memory.shown.keys()) {
     if (!groups.has(answer)) {
-      toast.dismiss(toastId(answer))
+      popups.dismiss(answer)
       memory.shown.delete(answer)
     }
   }
@@ -301,18 +347,27 @@ export function syncHqWaitingReplyToasts(
     const onLater = (): void => {
       memory.later.add(answer)
       memory.shown.delete(answer)
+      popups.dismiss(answer)
       syncHqWaitingReplyToasts(memory.items, memory)
     }
+    const onRefused = (): void => {
+      memory.seen.delete(answer)
+      syncHqWaitingReplyToasts(memory.items, memory)
+    }
+    const id = popups.id(answer)
     showMeasuredCustomToast(
-      () => <HqWaitingReplyToast answer={answer} targets={targets} onLater={onLater} />,
+      () => <HqWaitingReplyToast targets={targets} onLater={onLater} onRefused={onRefused} />,
       {
-        id: toastId(answer),
+        id,
         duration: Number.POSITIVE_INFINITY,
         unstyled: true,
         dismissible: false,
         closeButton: false,
         onDismiss: () => {
-          memory.shown.delete(answer)
+          // Why: an old popup's farewell must not forget the one that came back.
+          if (popups.id(answer) === id) {
+            memory.shown.delete(answer)
+          }
         }
       }
     )

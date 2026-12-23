@@ -3,6 +3,7 @@
 import { hqApproveCardDraft } from '../hq/hq-open-chat-or-lead'
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { readHqPlusViewState, saveHqPlusViewState } from './hq-plus-view-state'
+import { hqPlusSettleKey } from '../../../../../shared/hq-plus-settled'
 import {
   hqPlusNotNowKey,
   type HqPlusDone,
@@ -27,7 +28,7 @@ import { hqPlusDaysAgo, hqPlusSameDay } from '../../../../../shared/hq-plus-feed
 import type { HqPlusLinkClick } from './hq-plus-link-open'
 import type { HqPlusChatRef } from './HqPlusChatName'
 import { noteHqPlusTakeHint } from './hq-plus-take-hint'
-import { HqPlusRouterCardView } from './HqPlusRouter'
+import { HqPlusRouterCardView } from './HqPlusRouterCard'
 import { hqPlusRouterCardOf, hqPlusRouterSendsTo } from './hq-plus-router'
 import { hqPlusTileOf } from '../../../../../shared/hq-plus-tile'
 import { hqPlusPointerOver } from './hq-plus-pointer-hold'
@@ -267,6 +268,7 @@ function LogItem({
       </div>
     )
   }
+  const settleKey = hqPlusSettleKey(item)
   return row(
     <div className="b">
       <NewMark item={item} ctx={ctx} pinned />
@@ -287,9 +289,9 @@ function LogItem({
           onNotNow={item.open ? () => ctx.onNotNow(hqPlusNotNowKey(item)) : null}
           onChanged={ctx.onChanged}
           onSettling={
-            ctx.onSettling ? (done, failure) => ctx.onSettling?.(item.id, done, failure) : null
+            ctx.onSettling ? (done, failure) => ctx.onSettling?.(settleKey, done, failure) : null
           }
-          settleError={ctx.settleErrorOf?.(item.id) ?? null}
+          settleError={ctx.settleErrorOf?.(settleKey) ?? null}
           expanded={ctx.isExpanded(item.id)}
           onExpand={(next) => ctx.setExpanded(item.id, next)}
           onToWork={(inbox) => {

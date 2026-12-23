@@ -20,6 +20,7 @@ import { OutgoingApprovalCard } from '../outgoing-approval/OutgoingApprovalCard'
 import { HQ_PAGE_BELL_KINDS } from '../../../../../shared/hq-pinned-counts'
 import { HQ_REMIND_ACTION } from '../../../../../shared/hq-remind'
 import { runPulseBellAction } from './pulse-bell-actions'
+import { hqInboxCardId, useHqCardSettling } from '../hq-plus/hq-card-settling'
 import { usePulseBellInbox } from './use-pulse-bell-inbox'
 
 function itemTitle(item: PulseInboxItem): string {
@@ -103,7 +104,12 @@ function PulseBellRow({
 }
 
 export function PulseBellButton(): React.JSX.Element | null {
-  const items = usePulseBellInbox()
+  const inbox = usePulseBellInbox()
+  const { settling } = useHqCardSettling()
+  // Custom build (hq-plus-instant): an approval answered on the click leaves this list too.
+  const items = inbox.filter(
+    (item) => item.kind !== OUTGOING_APPROVAL_BELL_KIND || !settling.has(hqInboxCardId(item.id))
+  )
   const [open, setOpen] = useState(false)
   // Custom build (hq-pinned-counts): what HQ counts beside its pinned items is not counted twice here.
   const unread = items.filter(

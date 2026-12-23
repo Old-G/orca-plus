@@ -35,27 +35,53 @@ export function hqSentNote(result: Sent, picked: string): string {
   return title ? `Sent to «${title}»` : 'Delivery confirmed'
 }
 
+/** The same card sent twice at once: the first send goes on, the second says so. */
+export function alreadySending(say?: (reason: string) => void): Sent {
+  say?.(
+    translate(
+      'auto.hqRoute.alreadySending',
+      'This card is already on its way to a chat — no second copy is sent.'
+    )
+  )
+  return NOT_SENT
+}
+
+export function changedWhileDelivering(say?: (reason: string) => void): Sent {
+  const reason = translate(
+    'auto.hqRoute.changedWhileDelivering',
+    'The card changed while the message was being delivered. Check it in Board.'
+  )
+  toast.info(reason)
+  say?.(reason)
+  return NOT_SENT
+}
+
 export function intakeFailure(
   status: 'pending' | 'rejected' | 'remote' | 'routed',
-  waitingFor?: string
+  waitingFor?: string,
+  /** Hears the reason too: the card that comes back carries it after the toast is gone. */
+  say?: (reason: string) => void
 ): Sent {
   if (status === 'pending') {
-    toast.info(
-      translate(
-        'auto.hqRoute.stillDelivering',
-        '«{{name}}» has not taken the message yet. The card stays open; no second copy is sent.',
-        { name: hqChatTitle(waitingFor) ?? translate('auto.hqRoute.theChat', 'The chat') }
-      )
+    const reason = translate(
+      'auto.hqRoute.stillDelivering',
+      '«{{name}}» has not taken the message yet. The card stays open; no second copy is sent.',
+      { name: hqChatTitle(waitingFor) ?? translate('auto.hqRoute.theChat', 'The chat') }
     )
+    toast.info(reason)
+    say?.(reason)
     return NOT_SENT
   }
   if (status === 'routed') {
-    toast.success(
-      translate('auto.hqRoute.deliveryConfirmed', 'The original chat confirmed delivery.')
+    const reason = translate(
+      'auto.hqRoute.deliveryConfirmed',
+      'The original chat confirmed delivery.'
     )
+    toast.success(reason)
+    say?.(reason)
     return NOT_SENT
   }
-  toast.error(
+  const reason =
     status === 'remote'
       ? translate(
           'auto.hqRoute.remoteUnavailable',
@@ -65,7 +91,8 @@ export function intakeFailure(
           'auto.hqRoute.firstTurnRejected',
           'The chat did not accept the message. The card is still open.'
         )
-  )
+  toast.error(reason)
+  say?.(reason)
   return NOT_SENT
 }
 

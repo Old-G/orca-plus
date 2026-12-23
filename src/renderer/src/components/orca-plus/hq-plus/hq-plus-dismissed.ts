@@ -33,6 +33,16 @@ export function dismissHqPlusChatCard(key: string, at: number, now: number): voi
   }
 }
 
+/** Takes back a dismissal: the chat it hid did not close. */
+export function undismissHqPlusChatCard(key: string): void {
+  const { [key]: _until, ...rest } = read()
+  try {
+    localStorage.setItem(KEY, JSON.stringify(rest))
+  } catch {
+    // Why: storage can be blocked; nothing was dismissed then either.
+  }
+}
+
 /** Shown unless the owner dismissed this very turn or a later one. */
 export function hqPlusChatCardShown(
   dismissed: ReadonlyMap<string, number>,

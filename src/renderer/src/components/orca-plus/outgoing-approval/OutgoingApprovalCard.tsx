@@ -1,6 +1,15 @@
 // Custom build (outgoing-approval): a held outgoing call in the bell — read the whole text, then approve,
 // edit or reject. The agent waits on this answer.
 import React, { useState } from 'react'
+import {
+  hqCardSettleError,
+  hqCardsWatched,
+  hqInboxCardId,
+  isHqCardInFlight,
+  heldHqDrafts,
+  settleHqCard
+} from '../hq-plus/hq-card-settling'
+import { toast } from 'sonner'
 import { TriangleAlert } from 'lucide-react'
 import type { PulseApprovalOutcome, PulseInboxItem } from '../../../../../shared/pulse-types'
 import {
@@ -26,6 +35,17 @@ import { useSteadyClick } from './use-steady-click'
 import type { OutgoingApprovalChoice } from '../../../../../shared/outgoing-approval/outgoing-approval-options'
 import { hqSpaceStripeStyle, useHqSpaces } from '../hq/use-hq-spaces'
 
+/** Custom build (hq-plus-instant): the card leaves on the click; what he typed and picked waits here,
+ *  so a refused answer comes back as he left it. */
+type ApprovalDraft = {
+  editing: string | null
+  withFooter: boolean
+  threadTs: string | null
+  workId: string | null
+  always: boolean
+}
+const approvalDrafts = heldHqDrafts<ApprovalDraft>()
+
 /** The decision itself — what is held, its whole text, and Approve / Edit / Reject — shared by the
  *  bell's card and the toast that pops for it. */
 export function OutgoingApprovalDecision({
@@ -41,14 +61,16 @@ export function OutgoingApprovalDecision({
   growsUp?: boolean
 }): React.JSX.Element {
   const [busy, setBusy] = useState(false)
-  const [editing, setEditing] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [withFooter, setWithFooter] = useState(true)
-  const [threadTs, setThreadTs] = useState<string | null>(null)
+  const cardId = hqInboxCardId(item.id)
+  const [kept] = useState(() => approvalDrafts.read(cardId))
+  const [editing, setEditing] = useState<string | null>(kept?.editing ?? null)
+  const [error, setError] = useState<string | null>(() => hqCardSettleError(cardId))
+  const [withFooter, setWithFooter] = useState(kept?.withFooter ?? true)
+  const [threadTs, setThreadTs] = useState<string | null>(kept?.threadTs ?? null)
   // Custom build (router v2 T1): the work the owner picked on the card; null keeps the card's own.
-  const [workId, setWorkId] = useState<string | null>(null)
+  const [workId, setWorkId] = useState<string | null>(kept?.workId ?? null)
   // Custom build (HX T2c): «Always for this», kept only with a plain Approve.
-  const [always, setAlways] = useState(false)
+  const [always, setAlways] = useState(kept?.always ?? false)
   const options = useOutgoingApprovalOptions(item.refId)
   const footer =
     (workId ? options.work?.choices.find((choice) => choice.id === workId)?.footer : null) ??
@@ -76,23 +98,39 @@ export function OutgoingApprovalDecision({
     editedText?: string,
     extra: OutgoingApprovalChoice = {}
   ): void => {
-    if (!item.refId) {
+    const { refId } = item
+    // Why also in flight: the same card may be answered in the feed, the popup and the bell.
+    if (!refId || busy || isHqCardInFlight(cardId)) {
       return
     }
+    // Why busy stays on success: the card is decided, wherever it is still drawn.
     setBusy(true)
     setError(null)
-    window.api.outgoingApproval
-      .decide(item.refId, outcome, editedText, {
-        footer: withFooter,
-        ...(threadTs ? { threadTs } : {}),
-        ...(workId ? { workId } : {}),
-        ...extra
-      })
-      // Why busy stays on success: the card is decided, and it leaves only with the next bell refresh.
-      .catch((cause: unknown) => {
-        setError(cause instanceof Error ? cause.message : String(cause))
-        setBusy(false)
-      })
+    approvalDrafts.keep(cardId, { editing, withFooter, threadTs, workId, always })
+    settleHqCard(
+      cardId,
+      async () => {
+        await window.api.outgoingApproval.decide(refId, outcome, editedText, {
+          footer: withFooter,
+          ...(threadTs ? { threadTs } : {}),
+          ...(workId ? { workId } : {}),
+          ...extra
+        })
+        approvalDrafts.drop(cardId)
+        return { ok: true }
+      },
+      {
+        decides: true,
+        onFailed: (message) => {
+          setError(message)
+          setBusy(false)
+          // Why: with HQ+ closed meanwhile, nobody sees the card come back.
+          if (!hqCardsWatched()) {
+            toast.error(message)
+          }
+        }
+      }
+    )
   }
 
   return (
