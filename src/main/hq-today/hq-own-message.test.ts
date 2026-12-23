@@ -6,6 +6,7 @@ import { hqIntakeBellItem, readHqIntake, type HqIntake } from '../../shared/hq-s
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import { raiseHqAgentSourceCard } from './hq-agent-source-card'
 import { hqAiTakenCard, hqCloseFinishedCards, type HqAiCardDeps } from './hq-ai-marks-card'
+import { createHqAiMarks, type HqAiMarkRow, type HqAiMarksStore } from './hq-ai-marks'
 import { hqExternalAskCard, hqExternalSentCard } from './hq-external-card'
 import type { HqExternalCardDeps, HqExternalSource } from './hq-external-card-types'
 import { hqOwnMessage, type HqOwnMessage } from './hq-own-message'
@@ -17,7 +18,7 @@ const ACCOUNTS: Record<string, string[]> = {
   gitlab: ['acme-bot'],
   gmail: []
 }
-const DEV = 'https://app.clickup.com/t/31632516/DEV-1'
+const DEV = 'https://app.clickup.com/t/90000001/DEV-1'
 const MR = 'https://gitlab.com/acme/app/-/merge_requests/12'
 
 const nowhere = { link: null, title: 'x', project: null, sessionId: 's1', text: 'Which version?' }
@@ -222,5 +223,39 @@ describe('the card of a finished message', () => {
     expect(closed({ sent: { ...sent, chat: 's2' }, aiVia: 'reply' })).toEqual([])
     expect(closed({ sent })).toEqual([])
     expect(closed({}, { marked: true })).toEqual([])
+    expect(closed({ sent, aiVia: 'reply' }, { marked: true })).toEqual([])
+    const thread = { conversationId: 'c1', lastTs: '113.1' }
+    expect(closed(thread, { done: ['111.1', '113.1'] })).toEqual([])
+  })
+
+  it('only a ✅ on the message counts as finished, not a refused or missing one', async () => {
+    const row = (ts: string): HqAiMarkRow => ({
+      ...{ channel: 'C1', ts, chat: 's1', liveChat: 's1' },
+      ...{ via: 'reply', at: 1, doneAt: null }
+    })
+    const store: HqAiMarksStore = {
+      aiTaken: () => true,
+      aiReleased: () => {},
+      aiMarkOf: () => null,
+      aiMarksToFinish: () => [row('1.1'), row('2.2'), row('3.3')],
+      aiFinished: () => {},
+      sentMessage: () => null,
+      liveChat: (id) => id
+    }
+    const seen: [string, boolean, boolean][] = []
+    const service = createHqAiMarks({
+      store: () => store,
+      takenName: () => null,
+      react: async () => 'done',
+      ack: async (_channel, ts) => (ts === '1.1' ? 'gone' : ts === '2.2' ? 'done' : 'already'),
+      now: () => 1,
+      closeCards: (mark, thanked) =>
+        seen.push([mark.ts, thanked('C1', '1.1'), thanked('C1', '2.2')])
+    })
+    await service.finish(0)
+    expect(seen).toEqual([
+      ['2.2', false, true],
+      ['3.3', false, true]
+    ])
   })
 })

@@ -108,12 +108,13 @@ export function hqAiMarksFor(
     },
     now: Date.now,
     worth: (input) => hqAiPickWorth(worthDeps, input),
-    closeCards: (mark) =>
+    closeCards: (mark, thanked) =>
       hqCloseFinishedCards(
         {
           openCards: cardDeps.openCards,
           close: (id) => void runtime.pulseMarkInboxDone(id, HQ_INTAKE_SETTLED_ACTION),
-          done: (channel, ts) => !!runtime.pulseRouter().aiMarkOf(channel, ts)?.doneAt,
+          done: (channel, ts) =>
+            thanked(channel, ts) && !!runtime.pulseRouter().aiMarkOf(channel, ts)?.doneAt,
           marked: (channel, ts) => runtime.pulseRouter().aiOwnerMarked(channel, ts)
         },
         mark
