@@ -11,6 +11,7 @@ import type { PulseWaiting } from '../../shared/pulse-types'
 import { hqSameExternalMessage } from '../../shared/hq-intake-external'
 import { hqSourceService } from '../../shared/hq-source-link'
 import { hqRouterNote } from './hq-router-note'
+import { hqMechanicalRoute } from './hq-mechanical-route'
 import { applyNoChat, hqRouterNoChatNow } from './hq-router-fallback'
 import { HQ_INTAKE_KIND, hqIntakeKey } from '../../shared/hq-slack-intake'
 import type { Store } from '../persistence/loading-store/store'
@@ -126,27 +127,6 @@ export function hqExternalAnswerCard(waiting: PulseWaiting, chat: string): void 
     chat,
     { via: 'forward', question: waiting.title }
   ).catch((error: unknown) => console.warn('[hq-external-card] answer card not raised:', error))
-}
-
-/** A chat suggestion the code can tell without a model: the router's route shape, asked first. */
-function hqMechanicalRoute(
-  target: { chat: string; title: string | null; project: string | null },
-  why: string
-): HqRoute {
-  return {
-    target: target.chat,
-    targetTitle: target.title,
-    repoId: null,
-    project: target.project,
-    level: 'worker',
-    how: 'ref',
-    why,
-    auto: false,
-    askFirst: true,
-    alternatives: [],
-    confidence: null,
-    model: null
-  }
 }
 
 const RECENT_CHATS_MS = 14 * 24 * 60 * 60_000

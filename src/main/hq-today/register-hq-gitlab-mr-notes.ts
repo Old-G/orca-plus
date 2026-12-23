@@ -24,7 +24,8 @@ import {
 import { logHqRouterReader, withHqRouterReaderError } from './hq-router-reader-log'
 import { hqExternalAskCard, hqExternalSentCard, type HqExternalSource } from './hq-external-card'
 import { HQ_ASK_OUTCOME, hqExternalCards, hqTaskChatRoute } from './hq-external-card-deps'
-import { forwardHqMrNote, hqMrNoteDedupeKey } from './hq-reply-forward'
+import { hqMrNoteDedupeKey } from './hq-reply-forward'
+import { forwardOrKeepHqMrNote } from './hq-mr-note-by-hand'
 import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { hqFeedMechanical } from '../../shared/hq-feed-mode'
 import { hqGlabRetry } from './hq-glab-transient'
@@ -131,7 +132,8 @@ export function registerHqGitLabMrNotes(
         )
       },
       forward: async (chat, mr, note, signal) => {
-        const passed = await forwardHqMrNote(
+        const source = mrNoteSource(mr, note, signal)
+        const outcome = await forwardOrKeepHqMrNote(
           {
             forwarded: (dedupeKey) => runtime.pulseListJournal({ dedupeKey, limit: 1 }).length > 0,
             deliver: (sessionId, prompt, validate) =>
@@ -140,6 +142,11 @@ export function registerHqGitLabMrNotes(
               runtime.pulseGetSession(sessionId)?.address ?? sessionId.slice(0, 8),
             journal: (rows) => void runtime.pulseRecordJournal(rows),
             now: Date.now
+          },
+          {
+            cards: hqExternalCards,
+            owner: () => owner,
+            log: (line) => logHqRouterReader('gitlab', source.link, line)
           },
           chat,
           {
@@ -150,14 +157,15 @@ export function registerHqGitLabMrNotes(
             author: signal.author ?? null,
             text: signal.text,
             project: signal.project ?? null
-          }
+          },
+          source
         )
         const cards = hqExternalCards()
         // Owner 10.12: «✓ went to <chat>» for the comment Orca+ passed.
-        if (passed && cards) {
-          await hqExternalSentCard(cards, mrNoteSource(mr, note, signal), chat, { via: 'forward' })
+        if (outcome === 'sent' && cards) {
+          await hqExternalSentCard(cards, source, chat, { via: 'forward' })
         }
-        return passed
+        return outcome !== 'failed'
       },
       askNoChat: async (mr, note, signal) => {
         const source = mrNoteSource(mr, note, signal)
