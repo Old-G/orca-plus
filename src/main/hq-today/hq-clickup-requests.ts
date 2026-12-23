@@ -185,7 +185,7 @@ export function asksTheOwner(comment: ClickUpComment, username: string): boolean
 }
 
 /** Adds a request per task whose newest comment since the owner last wrote there asks him something;
- *  the owner's own comment answers what was asked before it. The agents' account and comments with
+ *  the owner's own comment answers what was asked before it. The agents' account and comments
  *  our chats sent are not people. Returns how many were added. */
 export async function collectHqClickUpRequests(
   hqPath: string,
