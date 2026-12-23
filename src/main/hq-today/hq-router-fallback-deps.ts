@@ -1,8 +1,7 @@
 // Router v3 T4: the no-chat step wired to Orca+ — a background chat in the project's workspace (HQ's own
 // for the dispatcher), Claude's free limit from the rate-limit reading, sends in router_sends.
-import { projectLeadPrompt, withProjectLead } from './hq-project-lead'
+import { hqRouterOff } from '../../shared/hq-router-mode'
 import { heldLeadLine, projectOfCard, type HeldLead } from './hq-project-lead-held'
-import { canReceiveProjectIntake, projectChats } from './hq-project-launch'
 import { hqRouterAdmission } from './hq-router-guard'
 import { claudeActiveFreePercent } from '../../shared/claude-limit-guard'
 import { HQ_ROUTER_NO_CHAT_MIN_FREE } from '../../shared/hq-router-fallback'
@@ -14,11 +13,7 @@ import { intakeTurn } from './hq-intake-turn'
 import { launchHqBackgroundChat, limitHqChatToAuto } from './hq-background-chat'
 import { HQ_INTAKE_WINDOW_MS } from './hq-slack-intake'
 import { redactSecretLike } from '../../shared/crash-reporting/crash-report-redaction'
-import {
-  hqIntakePrompt,
-  hqIntakeHasNoSlackMessage,
-  type HqIntake
-} from '../../shared/hq-slack-intake'
+import { hqIntakeHasNoSlackMessage, type HqIntake } from '../../shared/hq-slack-intake'
 import type { Store } from '../persistence/loading-store/store'
 import type { RateLimitService } from '../rate-limits/service/rate-limit-service'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
@@ -28,10 +23,10 @@ import {
 } from '../claude-limit-guard/claude-background-gate'
 import { newMarkChatDeps } from './hq-new-mark-chat-deps'
 import type { HqRouterNoChatDeps } from './hq-router-fallback'
-import { projectLeadStop } from './hq-project-lead-stop'
+import { placeWithProjectLead } from './hq-router-project-lead'
 import { hqRouterUntouched } from './hq-router-untouched'
+import { hqRouterInDelivery } from './hq-router-in-delivery'
 import { hqRouterHqAppend } from './hq-router-hq-append'
-import { hqRouterDelivering } from './hq-router-delivering'
 import { HqRouterStopError, hqRouterRefusal, hqRouterUnsettled } from './hq-router-start-result'
 import type { HqRouterStop } from '../../shared/hq-router-stop'
 
@@ -44,7 +39,7 @@ export function hqRouterNoChatDeps(
   const since = Date.now()
   const triageSince = () => {
     const settings = store.getSettings()
-    return settings.hqRouter !== 'off' &&
+    return !hqRouterOff(settings) &&
       settings.hqRouterNoChatAuto !== false &&
       settings.hqChatsView !== false &&
       hqFeedMechanical(settings) &&
@@ -67,7 +62,7 @@ export function hqRouterNoChatDeps(
     // Why (T11, owner 04.12): the owner opens the new chat himself; only an explicit true starts one.
     autoOn: () => store.getSettings().hqRouterNoChatAuto === true,
     // Why (Codex R1): a DM burst starts a chat by itself — not after the owner turned the router off.
-    routerOn: () => (store.getSettings().hqRouter ?? 'trial') !== 'off',
+    routerOn: () => !hqRouterOff(store.getSettings()),
     hqRepoId: () => {
       const hq = store.getSettings().hqPath
       return store.getRepos().find((repo) => !!hq && repo.path === hq)?.id ?? null
@@ -113,7 +108,7 @@ export function hqRouterNoChatDeps(
         if (settings.hqPath !== path) {
           return 'hq-moved'
         }
-        if (settings.hqRouter === 'off') {
+        if (hqRouterOff(settings)) {
           return 'router-off'
         }
         if (review) {
@@ -183,57 +178,21 @@ export function hqRouterNoChatDeps(
         if (store.getRepo(project.repoId)?.path === path) {
           return { refused: 'hq-repo' }
         }
-        const placed = await withProjectLead(project.repoId, async () => {
-          const leads = await projectChats(runtime, store, {
-            repoId: project.repoId,
-            project: project.name,
-            room: admission.room
-          })
-          const forward = hqIntakePrompt(
-            { ...card, route: undefined },
-            { projectName: project.name, note: '', triage: true }
-          )
-          const instruction = projectLeadPrompt(project.name, admission.room, forward)
-          if (redactSecretLike(instruction) !== instruction) {
-            return { refused: 'secret' as const }
-          }
-          let lead = leads.find()
-          if (lead && !canReceiveProjectIntake(lead.sessionId)) {
-            const stop = projectLeadStop(lead.sessionId)
-            if (review && stop === 'lead-permission') {
-              return { held: { project: project.name, chat: lead.sessionId } }
-            }
-            return { refused: stop }
-          }
-          const launched = !lead
-          const validate = () =>
+        const placed = await placeWithProjectLead({
+          runtime,
+          store,
+          card,
+          admission,
+          project,
+          review,
+          bind,
+          requireCurrent: () =>
             requireCurrent(
               () =>
                 resolve()?.repoId === project.repoId &&
-                chats.workspaceFor(project.repoId)?.worktreeId === worktreeId &&
-                (!lead || canReceiveProjectIntake(lead.sessionId)) &&
-                leads.find()?.sessionId === lead?.sessionId
+                chats.workspaceFor(project.repoId)?.worktreeId === worktreeId
             )
-          const result = await intakeTurn(runtime, {
-            card,
-            scope: admission.scope,
-            prompt: instruction,
-            settleReceipt: true,
-            validate,
-            discardUnused: leads.discard,
-            target:
-              lead?.sessionId ??
-              (async () => {
-                lead = await leads.launch()
-                return lead
-              })
-          })
-          if (result.state !== 'accepted') {
-            return hqRouterUnsettled(result, launched, project)
-          }
-          bind(result.sessionId)
-          return { sessionId: result.sessionId, title: `Lead · ${project.name}`, project }
-        }).catch(hqRouterRefusal)
+        })
         if (!('held' in placed)) {
           return placed
         }
@@ -289,13 +248,8 @@ export function hqRouterNoChatDeps(
         ...(held ? { insteadOf: 'lead-permission' as const } : {})
       }
     },
-    waitingIn: (card) => {
-      const { turns } = runtime.pulseIntake()
-      const turn = turns.lookup(card)
-      return turn && turns.hasProject(turn.operation) ? turn.chat : null
-    },
+    ...hqRouterInDelivery(runtime),
     append: hqRouterHqAppend(store, runtime, unavailable),
-    ...hqRouterDelivering(store, runtime),
     sends: (key) => runtime.pulseRouter().sends(key),
     recordSend: (key, chat, at) => runtime.pulseRouter().recordSend(key, chat, at),
     markAuto: (key) => runtime.pulseRouter().unmarkAutoRoute(key, true),

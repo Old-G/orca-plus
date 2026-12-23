@@ -168,6 +168,21 @@ it('serializes two real intake reservations through one first launch and refuses
       parentSessionId: 'next'
     })
     expect(chats.reportParent('worker-5')?.sessionId).toBe('next')
+    // The lead hands off between the pick and the send: its recorded successor takes the message, once.
+    chats.setRole({ sessionId: 'next', role: 'lead', at: Date.now() })
+    chats.clearRole('lead-1')
+    writeFileSync(join(hqPath, 'runs', 'plan.md'), 'Lead chat: project/lead (next)\n')
+    const before = deliveries.length
+    permission.mockImplementationOnce(() => {
+      tabs.push({ id: 'heir', entityId: 'heir', contentType: 'agent-session' })
+      const heir = { sessionId: 'heir', address: null, parentSessionId: 'next', at: Date.now() }
+      noteSessions(c, [{ ...getSession(c, 'next')!, ...heir }])
+      chats.setRole({ sessionId: 'heir', role: 'lead', at: Date.now() })
+      c.db.exec("UPDATE sessions SET state='closed' WHERE session_id='next'")
+      return true
+    })
+    await send('1.007')
+    expect(deliveries.slice(before)).toEqual(['heir'])
   } finally {
     vi.restoreAllMocks()
     c.close()
