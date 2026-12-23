@@ -49,6 +49,15 @@ describe('web HQ settings', () => {
     expect((await api.settings.set?.({ hqPlusPalette: 'classic' }))?.hqPlusPalette).toBe('classic')
   })
 
+  it('a paired web client keeps its own palette', async () => {
+    const own: Partial<GlobalSettings> = { hqPlusPalette: 'classic' }
+    expect({ ...own, ...(await loadRuntimeHqSettings()) }).toEqual({
+      hqPath: '/hq',
+      hqDeferredDismissed: {},
+      hqPlusPalette: 'classic'
+    })
+  })
+
   it('writes only HQ edits back to the Mac', async () => {
     const { api, set } = webSettings()
     const result = await api.settings.set?.({ hqDeferredDismissed: { pane: 1 }, hqPath: '/x' })
