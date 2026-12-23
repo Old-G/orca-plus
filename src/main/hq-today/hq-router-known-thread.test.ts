@@ -9,6 +9,9 @@ import {
 } from '../../shared/hq-slack-intake'
 import type { PulseWaiting } from '../../shared/pulse-types'
 import { listInbox, syncInboxKind } from '../orca-plus/pulse/pulse-inbox'
+import { routeHqIntake } from './hq-router'
+import { hqRouterChats } from './hq-router-chats'
+import { hqRouterContext } from './hq-router-context'
 import { hqRouterLogKey } from './hq-intake-close-route'
 import { provideHqRouterNoChat } from './hq-router-fallback'
 import { hqRouterSendFirstDeps } from './hq-router-send-first-deps'
@@ -80,6 +83,7 @@ const asked = (threadTs = '1766399000.000100') => ({
 function desk() {
   const w = world()
   w.openLead('lead')
+  Object.assign(w.runtime, { openedAgentSessionRecordStore: () => null })
   provideHqRouterNoChat(w.deps())
   onTestFinished(() => provideHqRouterNoChat(undefined))
   const router = w.runtime.pulseRouter()
@@ -111,7 +115,15 @@ function desk() {
     vi.setSystemTime(Date.now() + PAUSE)
     await poll(message, extra)
   }
-  return { w, router, poll, arrive, cards: () => rows().map((row) => readHqIntake(row.refId)!) }
+  const openChats = () => hqRouterChats(w.runtime, Date.now(), null, null, null, scope)
+  return {
+    w,
+    router,
+    poll,
+    arrive,
+    openChats,
+    cards: () => rows().map((row) => readHqIntake(row.refId)!)
+  }
 }
 
 it('a held reply stays on its card with the chat of its thread, poll after poll', async () => {
@@ -244,4 +256,50 @@ it('an answer to the question of a chat reaches that chat once, and its card clo
   })
   expect(d.cards()).toEqual([])
   expect([d.w.launched, d.w.submitted]).toEqual([[], []])
+})
+
+/** The real route over the real store; no model picks a chat. */
+const routed = (d: ReturnType<typeof desk>, message: HqIntake) =>
+  routeHqIntake(message, {
+    ...hqRouterContext(d.w.runtime, scope, message, d.openChats(), [], [], new Map(), null),
+    jev: null,
+    fallback: async () => ({ ok: false, error: 'no model' }),
+    now: Date.now
+  })
+
+const closeChat = (id: string) =>
+  c.db.prepare("UPDATE sessions SET state = 'closed', closed_at = 5 WHERE session_id = ?").run(id)
+
+it('a request in a handled thread goes to the live successor, not a new HQ chat', async () => {
+  const d = desk()
+  d.router.bindSent({ channel: DM, ts: ROOT, threadTs: null, sender: 'lead', at: 1 })
+  syncInboxKind(c, HQ_INTAKE_KIND, [hqIntakeBellItem(said({ ts: '1766400200.000100' }))])
+  c.db.exec("UPDATE inbox SET done_at = 1, done_action = 'sent'")
+  closeChat('lead')
+  d.w.openLead('next')
+  c.db
+    .exec(`INSERT INTO journal (id, at, workspace, kind, session_id, title, needs, ref_kind, ref_id, source)
+    VALUES ('h', 5, 'work', 'session.handoff', 'next', 'Handoff', 'nobody', 'session', 'lead', 'test')`)
+  await d.arrive(said(), { route: async () => routed(d, said()) })
+  expect(d.cards().find((one) => one.ts === TS)?.route).toMatchObject({
+    target: 'next',
+    how: 'crumb'
+  })
+  expect(d.w.launched).toEqual([])
+})
+
+it.each<[string, string, 'closed' | 'working', string]>([
+  ['closed here routes on as an unbound thread', 'work', 'closed', 'worker'],
+  ['closed in HQ routes on as an unbound thread', '_all', 'closed', 'worker'],
+  ['open in another room is a conflict', 'personal', 'working', 'new'],
+  ['closed in another room is a conflict', 'personal', 'closed', 'new']
+])('a bound chat %s', async (_name, room, state, target) => {
+  const d = desk()
+  d.w.openLead('worker')
+  c.db.exec("UPDATE sessions SET task_ref = 'DEV-321' WHERE session_id = 'worker'")
+  c.db
+    .prepare("UPDATE sessions SET workspace = ?, state = ? WHERE session_id = 'lead'")
+    .run(room, state)
+  d.router.bindSent({ channel: DM, ts: ROOT, threadTs: null, sender: 'lead', at: 1 })
+  expect((await routed(d, said({ text: 'Please finish DEV-321' }))).target).toBe(target)
 })

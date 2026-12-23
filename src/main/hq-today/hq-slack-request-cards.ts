@@ -6,9 +6,7 @@ import {
   hqIsDirectDm,
   hqJoinDm
 } from '../../shared/hq-dm-burst'
-import { hqDmRefConflict } from '../../shared/hq-dm-burst-topic'
-import { parseSlackMessageRef, parseSlackThreadRef } from '../../shared/hq-waiting-replies'
-import type { PulseWaiting } from '../../shared/pulse-types'
+import { parseSlackMessageRef } from '../../shared/hq-waiting-replies'
 import { hqRouterNoteOnce } from './hq-router-quiet-note'
 import { hqRouterLogKey } from './hq-intake-close-route'
 import { hqIntakeKey, readHqIntake, type HqIntake } from '../../shared/hq-slack-intake'
@@ -16,6 +14,7 @@ import { answersWaiting } from './hq-intake-answers'
 import type { HqDmTalkState, HqDmTalkStore } from './hq-dm-owner-talk-store'
 import type { HqSlackIntakeDeps } from './hq-slack-intake'
 import type { HqIntakeDraft } from './hq-slack-intake-suggest'
+import { hqAdmitReplies } from './hq-intake-admission'
 
 export function hqDirectVersion(draft: HqIntakeDraft): string {
   return createHash('sha256')
@@ -46,6 +45,7 @@ export function hqDirectCard(draft: HqIntakeDraft, prev?: HqIntake): HqIntake {
     ...(same && prev.sourceScope ? { sourceScope: prev.sourceScope } : {}),
     ...(same && prev.route ? { route: prev.route } : {}),
     ...(same && prev.noChat ? { noChat: prev.noChat } : {}),
+    ...(same && prev.noStart ? { noStart: true as const } : {}),
     ...(prev?.notMine ? { notMine: prev.notMine } : {}),
     ...(prev?.ownerSpoke ? { ownerSpoke: true as const } : {})
   }
@@ -65,32 +65,6 @@ export function hqDmBurstWithout(card: HqIntake, message: { ts: string; text: st
     at > 0 ? [...lines.slice(0, at), ...lines.slice(at + own.length)].join('\n') : card.text
 
   return hqDirectCard({ ...rest, text, ...(more.length ? { more, lastAt: card.lastAt } : {}) })
-}
-
-export type HqDmWaiting = Pick<PulseWaiting, 'sourceRef' | 'createdAt' | 'title' | 'detail'> & {
-  author: string | null
-  sentMessageId?: string | null
-}
-
-export function hqMayAnswerDm(card: HqIntakeDraft, waiting: HqDmWaiting): boolean {
-  if (waiting.author && waiting.author !== card.authorSlackId) {
-    return false
-  }
-  const thread = parseSlackThreadRef(waiting.sourceRef)
-  if (thread ? thread.channel !== card.channel : !!waiting.sourceRef || !waiting.author) {
-    return false
-  }
-  const after = Math.min(waiting.createdAt, thread ? Number(thread.threadTs) * 1000 : Infinity)
-  if ((card.lastAt ?? card.at) < after) {
-    return false
-  }
-  if (thread && thread.threadTs === card.threadTs) {
-    return true
-  }
-  return !hqDmRefConflict(
-    [waiting.title, waiting.detail].join('\n'),
-    [card.text, ...card.links].join('\n')
-  )
 }
 
 const TALK_KEPT_MS = 7 * 86400000
@@ -244,9 +218,17 @@ export function hqReadRequests(
     say(burst[0], 'waits: the owner is talking there himself')
     deps.wakeDmAt?.(until)
   }
+  const drafts = hqAdmitReplies(folded.drafts, {
+    seen: [...seen.values()],
+    marked,
+    // Why: a card the owner already sees is his to close.
+    up: carded,
+    say,
+    threadState: deps.threadState
+  })
   if (talk) {
     const out = new Set(
-      folded.drafts.flatMap((draft) =>
+      drafts.flatMap((draft) =>
         [draft.ts, ...(draft.more ?? [])].map((ts) => keyOf(draft.channel, ts))
       )
     )
@@ -279,10 +261,10 @@ export function hqReadRequests(
       talkStore?.write(next)
     }
   }
-  for (const draft of folded.drafts) {
+  for (const draft of drafts) {
     absorbed.delete(hqIntakeKey(draft))
   }
-  return { mentioned: folded.drafts, absorbed, prior }
+  return { mentioned: drafts, absorbed, prior }
 }
 
 // Only insert new cards. A partial snapshot cannot safely replace the rest of the inbox.
