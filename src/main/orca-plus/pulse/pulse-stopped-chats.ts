@@ -3,7 +3,7 @@
 import type { HqSession } from '../../../shared/hq-journal'
 import { readHqFinishedChat, type HqFinishedChat } from '../../../shared/hq-chat-history'
 import { hqSessionClosed } from '../../../shared/hq-sessions'
-import { leadSummaryText } from '../../../shared/agent-session/requests/lead-summary-pin'
+import { leadSummaryBlock } from '../../../shared/agent-session/requests/lead-summary-pin'
 import { agentFinishedChatKey, PULSE_BELL_KIND } from '../../../shared/pulse-bell'
 import type { SqliteRow } from '../../sqlite/sqlite-statement'
 import { reportParentOf } from './pulse-chat-supervision'
@@ -24,11 +24,11 @@ const CLOSE_READS_OFF_MS = 4_000
 const CLOSE_BEFORE_NOTICE_MS = 5_000
 const REREAD_MS = 10_000
 const MAX_CHATS = 64
-const TEXT_MAX = 600
 
 export type StoppedChat = {
   session: HqSession
   title: string
+  /** What the notice kept of the last answer: 200 characters. hq-stopped-lines.ts reads the rest. */
   text: string
   /** When the line was due. */
   at: number
@@ -77,7 +77,7 @@ export function stoppedChats(core: PulseCore, room: string | null, now: number):
     stopped.push({
       session,
       title: chat?.title ?? session.address ?? sessionId,
-      text: leadSummaryText(chat?.fullMessage ?? chat?.lastMessage ?? '').slice(0, TEXT_MAX),
+      text: leadSummaryBlock(chat?.fullMessage ?? chat?.lastMessage ?? ''),
       ...line,
       chain: workBefore(core, sessionId)
     })
