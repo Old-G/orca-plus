@@ -37,7 +37,9 @@ function continued(sessions: HqLiveSession[], launches: Launches, coordinates = 
     sessions,
     launch: launchOf(launches),
     threadExists: () => false,
-    coordinates: () => coordinates
+    coordinates: (id, except) =>
+      coordinates ||
+      sessions.some((s) => !except.has(s.sessionId) && launches[s.sessionId]?.[0] === id)
   })
 }
 
@@ -95,6 +97,7 @@ describe('who goes on with a chat (T29)', () => {
     for (const worker of [
       chat('two', 'w-t6-page', works),
       chat('two', 'w-send-one-message', works),
+      chat('two', 'review-t5-export-chat-2', { ...works, role: null }),
       chat('two', 'w-t5-export-2', { ...works, role: 'review' }),
       chat('two', 'w-t5-export-2', { ...works, worktreeId: 'r-api::/w/other' })
     ]) {

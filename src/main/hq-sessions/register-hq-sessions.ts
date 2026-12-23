@@ -23,6 +23,7 @@ import { hqLeadReportsHeld } from '../hq-journal/register-hq-lead-batch'
 import { readOwnerOpened } from '../hq-today/hq-stopped-lines'
 import { readHqLastReply } from './hq-last-reply'
 import { withHqContinuations } from './hq-chat-continuation'
+import { createHqNextChats } from './hq-next-chats'
 import { hqLeadHandoverDeps } from './register-hq-lead-handover'
 import { claudeLimitStoppedNow } from '../ipc/claude-limit-guard'
 import { agentHookServer } from '../agent-hooks/server/agent-hook-server'
@@ -224,14 +225,20 @@ export function registerHqSessions(
         shown: hqShownChats.shown(),
         closes: tabCloses
       })
-      const openIds = live.filter((s) => s.tabOpen).map((s) => s.sessionId)
+      // Why not closed ones (T29): a closed chat's tab can stay for a while; it runs nobody and is nobody's worker.
+      const openIds = live.filter((s) => s.tabOpen && s.state !== 'closed').map((s) => s.sessionId)
       const chats = runtime.pulseChats()
       // Why before the coordinators' roles: a chat's own successor would make it a Lead.
+      const launches = new Map(chats.recordedLaunches().map((link) => [link.sessionId, link]))
       const continued = withHqContinuations({
         sessions: live,
-        launch: (sessionId) => handover.launchOf?.(sessionId) ?? null,
+        launch: (sessionId) => {
+          const link = launches.get(sessionId)
+          return link ? { by: link.parentSessionId, at: link.at } : null
+        },
         threadExists: (address) => runtime.pulseListSessionsByAddress(address).length > 0,
         coordinates: (sessionId, except) =>
+          openIds.some((id) => !except.has(id) && handover.launchOf?.(id)?.by === sessionId) ||
           chats
             .coordinators(openIds.filter((id) => id === sessionId || !except.has(id)))
             .has(sessionId)
@@ -311,6 +318,7 @@ export function registerHqSessions(
     },
     handoffNotStarted: (offerId, why) => getClaudeHandoffLauncher()?.notStarted(offerId, why),
     ...handover,
+    wentOn: (sessionId) => nextChats.wentOn(sessionId),
     queueHold: async (sessionId) => {
       const hold = await hqChatHold(sessionId)
       // Why not its turn or its subagents: they pass, and the sweep reads them itself.
@@ -343,23 +351,26 @@ export function registerHqSessions(
   provideHqSessions(service)
   // Custom build (hq-autoclose-seconds, T2 22.12): a finished chat closes seconds after its turn.
   const finished = createHqFinishedChats((ids, retry) => service.closeFinished(ids, retry))
+  const nextChats = createHqNextChats({
+    launchedBy: (sessionId) =>
+      runtime
+        .pulseChats()
+        .recordedLaunches()
+        .find((link) => link.sessionId === sessionId)?.parentSessionId ?? null,
+    addressOf: (sessionId) => runtime.pulseGetSession(sessionId)?.address ?? null,
+    onThread: (address) => runtime.pulseListSessionsByAddress(address).map((s) => s.sessionId),
+    liveSessionOf: (sessionId) => runtime.pulseLiveSessionOf(sessionId),
+    look: (sessionId) => finished.ended(sessionId)
+  })
   // Why (owner 22.12): a chat that said it can close goes once he leaves its tab, not half an hour later.
   hqShownChats.onLeft((sessionId) => finished.ended(sessionId))
-  const startedOnce = new Set<string>()
   agentHookServer.subscribeEnrichedStatus((event) => {
     const turn = hqTurnOf(event)
     if (turn?.ended) {
       finished.ended(turn.sessionId, turn.at)
     } else if (turn) {
       finished.started(turn.sessionId)
-      // Why (T29): the chat that launched it may have ended its last turn already, waiting for just this.
-      if (!startedOnce.has(turn.sessionId)) {
-        startedOnce.add(turn.sessionId)
-        const by = handover.launchOf?.(turn.sessionId)?.by
-        if (by && handover.wentOn?.(by)) {
-          finished.ended(by)
-        }
-      }
+      nextChats.started(turn.sessionId)
     }
   })
   ipcMain.handle(
