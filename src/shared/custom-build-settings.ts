@@ -96,6 +96,12 @@ export type CustomBuildSettings = ClaudeSubscriptionSettings &
     /** Custom build (hq-router, owner 26.11): the 👾 router — off, or the trial: every card waits on
      *  «Send» but a thread already sent to a chat. Default trial. */
     hqRouter?: 'off' | 'trial'
+    /** Custom build (hq-router mode): Auto, Manual or Pause; unset = the old switches decide. */
+    hqRouterMode?: 'auto' | 'manual' | 'pause'
+    /** When that mode was picked, ms. */
+    hqRouterModeAt?: number
+    /** Start of a pause whose messages are not on cards yet, ms. */
+    hqRouterUnreadSince?: number | null
     /** Custom build (hq-router): the 👾 marks already there when the trial first ran; never routed.
      *  Why keys, not a time: Slack gives no time for a reaction, only the message's. */
     hqRouterPreTrial?: string[]
