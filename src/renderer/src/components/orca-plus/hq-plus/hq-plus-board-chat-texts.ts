@@ -63,7 +63,11 @@ export class ChatTexts {
             'agentSession.history',
             { sessionId, direction: 'tail', limit: TAIL_ITEMS }
           ).then(
-            (result) => hqPlusLastAssistantText(result.page.items),
+            // Why the held one: busy subagents can fill the whole tail.
+            (result) =>
+              hqPlusLastAssistantText(result.page.items) ??
+              this.replies.get(sessionId)?.text ??
+              null,
             () => null
           )
           this.replies.set(sessionId, { at: item.sortAt, readAt: now, text })
