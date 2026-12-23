@@ -88,8 +88,9 @@ describe('ClickUp waiting replies', () => {
 
   it('a comment of our own service account answers nothing', async () => {
     const { deps: d, recorded } = deps(
-      [waiting('clickup:DEV-18114')],
-      [comment('901', ASKED_AT + 60_000, 'acme-agent')]
+      [waiting('clickup:DEV-18114:900')],
+      [comment('900', ASKED_AT, 'me', 'вопрос')],
+      { '900': [comment('r1', ASKED_AT + 60_000, 'acme-agent')] }
     )
     const ownAccounts = async (): Promise<ReadonlySet<string>> => new Set(['acme-agent'])
     expect(await pollHqClickUpWaitingReplies({ ...d, ownAccounts })).toBe(0)
