@@ -32,16 +32,46 @@ export async function projectLeadPlans(
     }
     return resolved.get(word) ?? word
   }
+  // The successors that only recent activity tells apart: two chats continue one lead.
+  const guessed = new Set<string>()
+  const heirs = new Map<string, string>()
+  const heirOf = (id: string) => {
+    const known = heirs.get(id)
+    if (known) {
+      return known
+    }
+    const live = runtime.pulseRouter().liveChat(id)
+    const from = live === id ? null : runtime.pulseGetSession(live)?.parentSessionId
+    if (live !== id && [id, from].some((chat) => chat && pulse.deliverySession(chat) === null)) {
+      guessed.add(live)
+    }
+    heirs.set(id, live)
+    return live
+  }
   // Why open plans only: a finished plan's lead takes nothing, and each look-up walks the chat's journal.
   const resolveCurrent = (word: string) => {
-    const known = word.includes('/') ? null : runtime.pulseGetSession(word)
-    return known?.workspace === HQ_JOURNAL_ALL_ROOMS
-      ? runtime.pulseRouter().liveChat(word)
+    const id = word.includes('/') ? null : (runtime.pulseRouter().chatByShortId(word) ?? word)
+    return id && runtime.pulseGetSession(id)?.workspace === HQ_JOURNAL_ALL_ROOMS
+      ? heirOf(id)
       : resolve(word)
+  }
+  const openPlans = new Map<string, boolean>()
+  const isOpen = (file: string) => {
+    let open = openPlans.get(file)
+    if (open === undefined) {
+      const plan = parseHqWorkPlan(file, plans.get(file) ?? '')
+      open =
+        !!plan &&
+        !plan.closed &&
+        !plan.leadPaused &&
+        (!plan.rows.length || plan.rows.some((row) => !hqPlanRowDone(row.status)))
+      openPlans.set(file, open)
+    }
+    return open
   }
   const refs = hqPlanLeadRefsOf(plans).map((ref) => ({
     ...ref,
-    current: ref.current.map(ref.openRows ? resolveCurrent : resolve),
+    current: ref.current.map(ref.openRows || isOpen(ref.file) ? resolveCurrent : resolve),
     was: ref.was.map(resolve)
   }))
   const finished = hqDoneRowChatsOf(pulse.taskLocks(), plans, (id) =>
@@ -56,15 +86,7 @@ export async function projectLeadPlans(
       const records = refs.filter((ref) =>
         ref.current.some((word) => word === id || word === id.slice(0, 8) || word === address)
       )
-      const open = records.filter((ref) => {
-        const plan = parseHqWorkPlan(ref.file, plans.get(ref.file) ?? '')
-        return (
-          plan &&
-          !plan.closed &&
-          !plan.leadPaused &&
-          (!plan.rows.length || plan.rows.some((row) => !hqPlanRowDone(row.status)))
-        )
-      })
+      const open = records.filter((ref) => isOpen(ref.file))
       known = {
         state: open.length ? 'active' : records.length ? 'finished' : null,
         open: open.map((ref) => ref.file)
@@ -91,5 +113,5 @@ export async function projectLeadPlans(
     const project = recordedLeadProject((slug) => slug, { plan, session: session.project })
     return leadsProjectAs(project, target.project, board?.parents)
   }
-  return { refs, finished, leadsProject, leadsFromHq }
+  return { refs, finished, leadsProject, leadsFromHq, isGuess: (id: string) => guessed.has(id) }
 }

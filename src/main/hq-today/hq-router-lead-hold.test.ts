@@ -39,6 +39,23 @@ it('a lead outside Auto mode gets nothing: one HQ chat sorts its messages and is
   expect(w.prompts[1]).toContain('"lead"')
 })
 
+it('the ban names every held lead when a second one opens beside the first', async () => {
+  const w = heldLead()
+  const first = card(project())
+  const deps = w.deps()
+  const cards = new Map([[hqIntakeKey(first), first]])
+  await poll(deps, cards)
+  w.openHq('chat-0')
+  w.openLead('lead-2')
+  const second = card({ ...project(), ts: '1.002' })
+  cards.set(hqIntakeKey(second), second)
+  await poll(deps, cards, [hqIntakeKey(first)])
+  await poll(deps, cards, [...cards.keys()])
+  expect(w.submitted).toEqual(['chat-0', 'chat-0'])
+  expect(w.prompts[1]).toContain('is chat "lead". It is not in Auto mode')
+  expect(w.prompts[1]).toContain('is chat "lead-2". It is not in Auto mode')
+})
+
 it('a lead in Auto mode still gets the message itself, with no ban in any prompt', async () => {
   const w = world()
   w.openLead('lead')
