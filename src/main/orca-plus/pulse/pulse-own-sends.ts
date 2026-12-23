@@ -47,11 +47,24 @@ function reaches(target: string, message: OwnSendLookup): boolean {
   return target === message.channel || (/^[UW]/.test(target) && message.channel.startsWith('D'))
 }
 
+/** Why approved ones only: a comment that needed no Approve never carried the footer, and it still
+ *  answers for the owner what was asked on the task. */
+function approvedComment(core: PulseCore, ts: string): boolean {
+  return !!core.db
+    .prepare(
+      'SELECT 1 FROM conversation_messages WHERE decision_id IS NOT NULL AND ts = ? LIMIT 1'
+    )
+    .get(ts)
+}
+
 export function ourSend(core: PulseCore, message: OwnSendLookup): boolean {
-  if (aiIsOwnSend(core, message.channel, message.ts)) {
-    return true
-  }
   try {
+    const known = message.targets
+      ? approvedComment(core, message.ts)
+      : aiIsOwnSend(core, message.channel, message.ts)
+    if (known) {
+      return true
+    }
     return core.db
       .prepare(
         'SELECT d.id, r.target, COALESCE(d.body, r.body) AS body FROM decisions d ' +
