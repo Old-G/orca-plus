@@ -12,6 +12,7 @@ import { listInbox, syncInboxKind } from '../orca-plus/pulse/pulse-inbox'
 import { routeHqIntake } from './hq-router'
 import { hqRouterChats } from './hq-router-chats'
 import { hqRouterContext } from './hq-router-context'
+import { routerTargetAllowed } from './hq-router-guard'
 import { hqRouterLogKey } from './hq-intake-close-route'
 import { provideHqRouterNoChat } from './hq-router-fallback'
 import { hqRouterSendFirstDeps } from './hq-router-send-first-deps'
@@ -88,12 +89,12 @@ function desk() {
   onTestFinished(() => provideHqRouterNoChat(undefined))
   const router = w.runtime.pulseRouter()
   const rows = (includeDone = false) => listInbox(c, { kind: HQ_INTAKE_KIND, includeDone })
-  const poll = (message: HqIntake, extra: Partial<HqSlackIntakeDeps> = {}) =>
+  const poll = (message: HqIntake | HqIntake[], extra: Partial<HqSlackIntakeDeps> = {}) =>
     pollHqSlackIntake({
       read: async (run) =>
         run({
           marked: async () => ({ drafts: [], complete: true }),
-          mentioned: async () => [message]
+          mentioned: async () => [message].flat()
         }),
       raised: () => new Map(rows(true).map((row) => [row.dedupeKey!, row.refId])),
       handled: () =>
@@ -270,22 +271,93 @@ const routed = (d: ReturnType<typeof desk>, message: HqIntake) =>
 const closeChat = (id: string) =>
   c.db.prepare("UPDATE sessions SET state = 'closed', closed_at = 5 WHERE session_id = ?").run(id)
 
+/** Our message from `chat` in the thread, as the store records one the owner approved. */
+function ourMessage(d: ReturnType<typeof desk>, chat: string, ts: string, at: number) {
+  d.router.bindSent({ channel: DM, ts, threadTs: ts === ROOT ? null : ROOT, sender: chat, at })
+  c.db
+    .prepare(
+      "INSERT INTO decisions (id, kind, title, context, outcome, source, decided_at) VALUES (?, 'approval', 't', ?, 'approved', 'test', ?)"
+    )
+    .run(`d-${ts}`, JSON.stringify({ targetId: DM, threadTs: ROOT, agentSessionId: chat }), at)
+}
+
 it('a request in a handled thread goes to the live successor, not a new HQ chat', async () => {
   const d = desk()
-  d.router.bindSent({ channel: DM, ts: ROOT, threadTs: null, sender: 'lead', at: 1 })
-  syncInboxKind(c, HQ_INTAKE_KIND, [hqIntakeBellItem(said({ ts: '1766400200.000100' }))])
-  c.db.exec("UPDATE inbox SET done_at = 1, done_action = 'sent'")
-  closeChat('lead')
   d.w.openLead('next')
-  c.db
-    .exec(`INSERT INTO journal (id, at, workspace, kind, session_id, title, needs, ref_kind, ref_id, source)
-    VALUES ('h', 5, 'work', 'session.handoff', 'next', 'Handoff', 'nobody', 'session', 'lead', 'test')`)
-  await d.arrive(said(), { route: async () => routed(d, said()) })
-  expect(d.cards().find((one) => one.ts === TS)?.route).toMatchObject({
-    target: 'next',
-    how: 'crumb'
+  d.router.bindChoice({ channel: DM, threadTs: ROOT, chat: 'lead', at: 1 })
+  d.router.bindSent({ channel: DM, ts: '1766400100.000100', threadTs: ROOT, sender: 'next', at: 2 })
+  closeChat('lead')
+  await d.arrive(said(), {
+    route: async () => routed(d, said()),
+    threadState: () => ({ handled: true, waiting: false, ours: null })
   })
+  const card = d.cards().find((one) => one.ts === TS)
+  expect(card?.route).toMatchObject({ target: 'next', how: 'crumb' })
   expect(d.w.launched).toEqual([])
+})
+
+it('a later request on the same card starts its chat again', async () => {
+  const d = desk()
+  syncInboxKind(c, HQ_INTAKE_KIND, [
+    hqIntakeBellItem(said({ ts: '1766400200.000100', at: Date.now() - PAUSE }))
+  ])
+  c.db.exec(`UPDATE inbox SET done_at = ${Date.now() - 60_000}, done_action = 'sent'`)
+  const remark = said({ text: 'Отчёт лежит у бухгалтерии' })
+  const request = said({
+    ts: '1766400360.000200',
+    text: 'Проверь, пожалуйста, этот отчёт',
+    at: remark.at + 60_000
+  })
+  const real: Partial<HqSlackIntakeDeps> = {
+    threadState: (input) => d.router.threadState(input),
+    route: async (draft) => ({
+      ...(await routed(d, { ...remark, ...draft })),
+      scope: scope.key
+    }),
+    dmWaitings: () => []
+  }
+  await d.arrive(remark, real)
+  expect(d.cards()).toMatchObject([{ ts: TS, noStart: true }])
+  expect(d.w.launched).toEqual([])
+
+  // The search no longer returns the first message: its part comes from the saved card.
+  await d.poll(request, real)
+  vi.setSystemTime(Date.now() + PAUSE)
+  await d.poll(request, real)
+  expect(d.cards()).toMatchObject([{ ts: TS, more: [request.ts] }])
+  expect(d.cards()[0].noStart).toBeUndefined()
+  expect(d.w.launched).toHaveLength(1)
+})
+
+it('a mention folded into a card with no request brings its own request', async () => {
+  const d = desk()
+  const first = said({
+    venue: 'channel',
+    channel: 'C0001',
+    directRequest: undefined,
+    text: 'Отчёт лежит у бухгалтерии'
+  })
+  const text = 'Проверь, пожалуйста, этот отчёт'
+  const second = { ...first, ts: '1766400360.000200', at: first.at + 1_000, text }
+  await d.poll([first, second], {
+    localRequests: () => false,
+    threadState: () => ({ handled: true, waiting: false, ours: null })
+  })
+  expect(d.cards()).toMatchObject([{ ts: TS, more: [second.ts] }])
+  expect(d.cards()[0].noStart).toBeUndefined()
+})
+
+it('the chat a closed choice replaced does not take the thread back', async () => {
+  const d = desk()
+  d.w.openLead('chosen')
+  d.w.openLead('other')
+  ourMessage(d, 'lead', ROOT, 1)
+  expect((await routed(d, said())).target).toBe('lead')
+  d.router.bindChoice({ channel: DM, threadTs: ROOT, chat: 'chosen', at: 2 })
+  closeChat('chosen')
+  expect((await routed(d, said())).target).toBe('new')
+  // What the router may pick now, the check before the send lets through.
+  expect(routerTargetAllowed(d.w.runtime, scope, said(), 'other', new Map())).toBe(true)
 })
 
 it.each<[string, string, 'closed' | 'working', string]>([
