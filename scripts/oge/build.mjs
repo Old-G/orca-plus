@@ -19,7 +19,7 @@ export function buildOge(outfile, version = 'dev') {
   })
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
+if (import.meta.main) {
   const [outfile, version] = process.argv.slice(2)
   if (!outfile) {
     throw new Error('usage: build.mjs <outfile> [version]')
