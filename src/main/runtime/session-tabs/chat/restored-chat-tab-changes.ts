@@ -179,7 +179,9 @@ export abstract class OrcaRuntimeWithStructuredSessionTabProjection extends Orca
    *  `renderer_unavailable` when no window is open, or when none shows this workspace. */
   focusAgentChatInHostWindow(
     worktreeId: string,
-    sessionId: string
+    sessionId: string,
+    /** Custom build (handoff-on-screen): show it only in this chat's place. */
+    inPlaceOf?: string
   ): Promise<AgentChatFocusOutcome> {
     // A record can spell the path differently from the key the window lists its tabs under.
     const windowKey = resolveLocalStructuredSessionSnapshotKey(
@@ -191,7 +193,11 @@ export abstract class OrcaRuntimeWithStructuredSessionTabProjection extends Orca
     if (!notifier?.focusAgentChat) {
       return Promise.reject(new Error('renderer_unavailable'))
     }
-    return notifier.focusAgentChat({ worktreeId: windowKey, sessionId })
+    return notifier.focusAgentChat({
+      worktreeId: windowKey,
+      sessionId,
+      ...(inPlaceOf ? { inPlaceOf } : {})
+    })
   }
 
   currentLocalStructuredSessionPresentation(

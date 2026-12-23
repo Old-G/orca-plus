@@ -11,7 +11,10 @@ import {
   getRuntimeTrackedWindowSet,
   type RuntimeTrackedWindowSet
 } from '../runtime-tracked-windows'
-import { focusAgentChatInWindow } from '../renderer-relays/agent-chat-focus-relay'
+import {
+  focusAgentChatInWindow,
+  showAgentChatInPlace
+} from '../renderer-relays/agent-chat-focus-relay'
 import { agentLaunchWindowNotices } from '../renderer-relays/agent-launch-tab-publish-relay'
 import { requestAgentPaneActivityFromRenderer } from '../renderer-relays/agent-pane-activity-relay'
 import { requestSessionTabCloseFromRenderer } from '../renderer-relays/session-tab-close-request-relay'
@@ -157,6 +160,9 @@ export function ensureProcessRuntimeNotifier(
     },
     // Custom build (agent-focus): the window that holds the worktree shows the chat.
     focusAgentChat: (target) => {
+      if (target.inPlaceOf) {
+        return showAgentChatInPlace(target)
+      }
       const ownerWindow = targets.resolveWindowForWorktree(target.worktreeId)
       return ownerWindow
         ? focusAgentChatInWindow(ownerWindow, target)
