@@ -50,7 +50,7 @@ export function HqPlusRouterNoTarget({
   const place = beside && route?.repoId ? route : card.intake
   const noChat =
     (beside ? null : card.intake.noChat) ??
-    (beside || (route?.target === 'new' && route.how !== 'new-mark')
+    (beside || (route?.target === 'new' && (route.how !== 'new-mark' || card.intake.byHand))
       ? hqRouterNoChatChoice(
           [{ repoId: place.repoId, project: place.project }],
           repos.find((repo) => !!hqPath && repo.path === hqPath)?.id ?? null
