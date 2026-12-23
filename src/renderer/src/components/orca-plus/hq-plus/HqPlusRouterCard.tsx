@@ -256,6 +256,16 @@ export function HqPlusRouterCardView({
             </button>
           ))}
           {target && !pending ? (
+            <HqPlusRouterNoTarget
+              card={card}
+              busy={busy}
+              run={run}
+              onPick={pick}
+              prompt={promptFor}
+              beside
+            />
+          ) : null}
+          {target && !pending ? (
             <button type="button" className="hqp-opt" disabled={busy} onClick={pick}>
               {translate('auto.hqPlus.router.other', 'Other chat…')}
             </button>

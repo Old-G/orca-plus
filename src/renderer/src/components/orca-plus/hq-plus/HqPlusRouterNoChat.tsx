@@ -25,13 +25,14 @@ function hqWhere(): Where | null {
   return worktreeId ? { worktreeId, name: 'HQ dispatcher' } : null
 }
 
-/** The card's actions with no chat to send to: the no-chat pick (when the router made one), then the picker. */
+/** The new-chat actions: with no chat to send to, the no-chat pick and the picker; beside one, its project's. */
 export function HqPlusRouterNoTarget({
   card,
   busy,
   run,
   onPick,
-  prompt
+  prompt,
+  beside = false
 }: {
   card: HqPlusRouterCard
   busy: boolean
@@ -39,16 +40,19 @@ export function HqPlusRouterNoTarget({
   onPick: () => void
   /** The forward for a chat of this project (null = HQ). */
   prompt: (intake: HqIntake, projectName: string | null) => Promise<string>
+  /** The card already offers a chat; a new one in its project is the second choice. */
+  beside?: boolean
 }): React.JSX.Element {
   const repos = useAppStore((state) => state.repos)
   const hqPath = useAppStore((state) => state.settings?.hqPath)
   const route = card.intake.route
   // Why: a pasted card never passes the poll's no-chat step; its «new» route gets the same pick here (manual only).
+  const place = beside && route?.repoId ? route : card.intake
   const noChat =
-    card.intake.noChat ??
-    (route?.target === 'new' && route.how !== 'new-mark'
+    (beside ? null : card.intake.noChat) ??
+    (beside || (route?.target === 'new' && route.how !== 'new-mark')
       ? hqRouterNoChatChoice(
-          [{ repoId: card.intake.repoId, project: card.intake.project }],
+          [{ repoId: place.repoId, project: place.project }],
           repos.find((repo) => !!hqPath && repo.path === hqPath)?.id ?? null
         )
       : null)
@@ -83,7 +87,7 @@ export function HqPlusRouterNoTarget({
   const options = noChat
     ? [
         ...(noChat.project ? [{ pick: 'project' as const, label: noChat.project.name }] : []),
-        { pick: 'hq' as const, label: null }
+        ...(beside ? [] : [{ pick: 'hq' as const, label: null }])
       ].sort((a, b) => Number(b.pick === noChat.pick) - Number(a.pick === noChat.pick))
     : []
   return (
@@ -93,9 +97,9 @@ export function HqPlusRouterNoTarget({
           key={option.pick}
           type="button"
           className="hqp-opt"
-          data-main={option.pick === noChat?.pick && !noChat.wait ? 'true' : undefined}
+          data-main={!beside && option.pick === noChat?.pick && !noChat.wait ? 'true' : undefined}
           disabled={busy}
-          title={noChat?.why}
+          title={beside ? undefined : noChat?.why}
           onClick={() => run(() => start(option.pick))}
         >
           {option.label
@@ -105,15 +109,17 @@ export function HqPlusRouterNoTarget({
             : translate('auto.hqPlus.router.dispatcher', 'HQ dispatcher')}
         </button>
       ))}
-      <button
-        type="button"
-        className="hqp-opt"
-        data-main={noChat ? undefined : 'true'}
-        disabled={busy}
-        onClick={onPick}
-      >
-        {translate('auto.hqPlus.router.pick', 'Pick a chat')}
-      </button>
+      {beside ? null : (
+        <button
+          type="button"
+          className="hqp-opt"
+          data-main={noChat ? undefined : 'true'}
+          disabled={busy}
+          onClick={onPick}
+        >
+          {translate('auto.hqPlus.router.pick', 'Pick a chat')}
+        </button>
+      )}
     </>
   )
 }

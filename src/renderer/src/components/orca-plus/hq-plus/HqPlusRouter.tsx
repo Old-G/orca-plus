@@ -12,6 +12,7 @@ import { hqInboxCardId, useHqCardSettling } from './hq-card-settling'
 import { hqPlusRouterCards, type HqPlusRouterCard } from './hq-plus-router'
 import './hq-plus-router.css'
 import { HqPlusRouterCardView } from './HqPlusRouterCard'
+import { HqPlusRouterMode, useHqRouterSide } from './HqPlusRouterMode'
 
 /** The router's open cards, kept fresh with the bell. */
 export function useHqPlusRouterCards(): HqPlusRouterCard[] {
@@ -105,6 +106,7 @@ export function HqPlusRouter({
   onTake: (item: PulseInboxItem) => void
 }): React.JSX.Element {
   const cards = useHqPlusRouterCards()
+  const byHand = useHqRouterSide() === 'manual'
   const [text, setText] = useState('')
   const [pending, setPending] = useState(0)
   const submit = (): void => {
@@ -126,14 +128,19 @@ export function HqPlusRouter({
       <header className="hqr-h">
         <strong>👾 {translate('auto.hqPlus.router.title', 'Router')}</strong>
         <span className="hqr-h-s">
-          {translate(
-            'auto.hqPlus.router.summary',
-            '{{count}} to check · a 👾 goes to its chat at once; «Not right?» shows other chats',
-            {
-              count: cards.length
-            }
-          )}
+          {byHand
+            ? translate(
+                'auto.hqPlus.router.summaryManual',
+                '{{count}} to check · nothing goes to a chat until you press',
+                { count: cards.length }
+              )
+            : translate(
+                'auto.hqPlus.router.summary',
+                '{{count}} to check · a 👾 goes to its chat at once; «Not right?» shows other chats',
+                { count: cards.length }
+              )}
         </span>
+        <HqPlusRouterMode />
       </header>
       <div className="hqr-list">
         {pending > 0 ? (
