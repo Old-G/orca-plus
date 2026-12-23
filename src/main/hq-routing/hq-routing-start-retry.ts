@@ -128,19 +128,6 @@ export async function hqRetryStartFailed(
         )
       )
     ]
-    const giveBack = (findingIds: readonly string[]): void => {
-      deps.release?.(findingIds, launch.address ?? '')
-      deps.record([
-        row(
-          launch,
-          `Codex: ${findingIds.length} ${findingIds.length === 1 ? 'finding' : 'findings'} of ${launch.address} back to routing — the chat never started`,
-          'nobody',
-          `${RELEASED_KEY}${sessionId}:${now}`,
-          now,
-          findingIds.join('\n')
-        )
-      ])
-    }
     if (deps.scope && !ids.some((id) => deps.scope?.has(id))) {
       continue
     }
@@ -205,6 +192,20 @@ export async function hqRetryStartFailed(
       findings: ids,
       attempts: tried.length
     }
+    const giveBack = (findingIds: readonly string[]): void => {
+      base.findings = ids.filter((id) => !findingIds.includes(id))
+      deps.release?.(findingIds, launch.address ?? '')
+      deps.record([
+        row(
+          launch,
+          `Codex: ${findingIds.length} ${findingIds.length === 1 ? 'finding' : 'findings'} of ${launch.address} back to routing — the chat never started`,
+          'nobody',
+          `${RELEASED_KEY}${sessionId}:${now}`,
+          now,
+          findingIds.join('\n')
+        )
+      ])
+    }
     if (tried.length >= HQ_FIX_START_RETRIES) {
       if (!dryRun && !gaveUp.has(sessionId)) {
         deps.record([
@@ -239,7 +240,6 @@ export async function hqRetryStartFailed(
         ? { prompt: start.prompt }
         : { skip: 'the chat has no first prompt' }
     const release = built.release ?? []
-    base.findings = ids.filter((id) => !release.includes(id))
     if ('skip' in built) {
       // Why: a chat that began meanwhile works from its first task and keeps its findings.
       if (
