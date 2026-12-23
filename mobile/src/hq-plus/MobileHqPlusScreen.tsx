@@ -25,6 +25,7 @@ import { hqPlusPhoneChatOf, hqPlusPhoneRoomOf, strictRoomChats } from './hq-plus
 import { useHqpMacPaletteRead } from './hq-plus-mac-palette-choice'
 import { hqPlusSettingsRead } from './hq-plus-phone-operations'
 import { hqpScreenStyles as styles, useHqpThemeVariables } from './hq-plus-phone-theme'
+import { HqpCardSettling, useHqpCardSettling } from './hqp-card-settling'
 import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
 import type { HqpView } from './mobile-hq-plus-views-model'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
@@ -80,7 +81,7 @@ export function MobileHqPlusScreen() {
   // Why: the project cards show whom we wait for, so the waits on people are read with the feed.
   const workView = layout === 'headquarters' || layout === 'board'
   const scope = linkWork && workView ? null : room
-  const data = useHqPlusPhoneData(client, workView ? scope : undefined, layout === 'board')
+  const data = useHqPlusPhoneData(client, workView ? scope : undefined, workView)
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), TICK_MS)
@@ -180,6 +181,9 @@ export function MobileHqPlusScreen() {
     }),
     [client, hqPath, data.chats, data.reload, colorByProject, openChat]
   )
+  const [settling] = useState(() => new HqpCardSettling())
+  useHqpCardSettling(settling)
+  const headquartersCtx = useMemo(() => ({ ...ctx, settling }), [ctx, settling])
   const projectCtx: HqpProjectContext = {
     feed: ctx,
     now,
@@ -194,7 +198,6 @@ export function MobileHqPlusScreen() {
   }
   const pickCard = (id: string): void => {
     if (workView) {
-      setLayout('board')
       clearLink()
     }
     setDrawer(false)
@@ -273,7 +276,7 @@ export function MobileHqPlusScreen() {
             key={JSON.stringify([hostId, scope, linkWork, layout])}
             board={layout === 'board'}
             failed={layout === 'headquarters' && !!data.error && !data.feed}
-            inboxContext={layout === 'board' ? ctx : undefined}
+            inboxContext={layout === 'board' ? ctx : headquartersCtx}
             focusCard={flash?.id}
             client={client}
             hostId={hostId}
@@ -329,7 +332,11 @@ export function MobileHqPlusScreen() {
         <MobileHqPlusDrawer
           open={drawer}
           roomName={roomName}
-          waiting={feed.waiting}
+          waiting={
+            layout === 'headquarters'
+              ? feed.waiting.filter((card) => !settling.hidden(card))
+              : feed.waiting
+          }
           weWait={weWait}
           chats={roomChats}
           now={now}

@@ -1,6 +1,6 @@
 // Custom build (headquarters): the phone overview — search, status filters with counts, up to three
 // asks, then projects that unfold into their real works. One vertical list, no forced width.
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Search, X } from 'lucide-react-native'
@@ -10,6 +10,9 @@ import {
   type HeadquartersSection
 } from '../../../src/shared/hq-headquarters'
 import type { OverviewFilter } from '../../../src/shared/hq-overview'
+import type { HqPlusCard } from '../../../src/shared/hq-plus-log'
+import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
+import { LooseCards } from './MobileHeadquartersCards'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { statusName, sectionName } from './mobile-headquarters-copy'
 import { HQP_TOUCH } from './hq-plus-phone-theme'
@@ -27,8 +30,14 @@ import {
   OverviewWorkRow
 } from './MobileHeadquartersOverviewParts'
 
+const NO_CARDS: HqPlusCard[] = []
+
 export function MobileHeadquartersOverview({
   cards,
+  loose = NO_CARDS,
+  focus,
+  focused = 0,
+  inboxContext,
   search,
   now,
   recentWorkId,
@@ -37,6 +46,12 @@ export function MobileHeadquartersOverview({
   onRefresh
 }: {
   cards: HeadquartersCard[]
+  /** Open cards that belong to no work. */
+  loose?: HqPlusCard[]
+  focus?: string
+  /** Grows when a loose card is picked elsewhere: the list goes to its top. */
+  focused?: number
+  inboxContext?: HqpFeedContext
   search: string | null
   now: number
   /** The work whose details were open last: marked so the owner finds the place again. */
@@ -63,7 +78,23 @@ export function MobileHeadquartersOverview({
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() =>
     initialOverviewProjects(cards, recentWorkId)
   )
+  useEffect(() => {
+    if (focused) {
+      list.current?.scrollToOffset({ offset: 0, animated: false })
+      setSection('Feed')
+      setFilter('all')
+    }
+  }, [focused])
   const query = search ?? ''
+  const wanted = query.trim().toLowerCase()
+  const asked =
+    (section === 'Feed' || section === 'Decisions') && (filter === 'all' || filter === 'needs')
+      ? loose.filter(
+          (row) =>
+            !wanted ||
+            [row.title, row.body, row.project].some((text) => text?.toLowerCase().includes(wanted))
+        )
+      : NO_CARDS
   const view = useMemo(
     () => overviewPhoneView(cards, section, query, filter, expanded),
     [cards, section, query, filter, expanded]
@@ -221,6 +252,15 @@ export function MobileHeadquartersOverview({
                   setExpanded((current) => new Set([...current, ...needed]))
                   pickFilter('needs')
                 }}
+              />
+            ) : null}
+            {inboxContext ? (
+              <LooseCards
+                rows={asked}
+                focus={focus}
+                focused={focused}
+                ctx={inboxContext}
+                palette={palette}
               />
             ) : null}
           </>
