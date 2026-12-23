@@ -12,6 +12,8 @@ export type OgePassResult = {
   events: number
   /** What failed, by source or part; the rest of the pass went on without it. */
   errors: Record<string, string>
+  /** The live base and the plans were read to the end; a part's own failure does not change it. */
+  complete: boolean
 }
 
 const reason = (error: unknown): string => (error instanceof Error ? error.message : String(error))
@@ -25,7 +27,7 @@ export async function runPass(options: {
   pageRows?: number
 }): Promise<OgePassResult> {
   const { store, parts } = options
-  const result: OgePassResult = { rows: 0, plans: 0, events: 0, errors: {} }
+  const result: OgePassResult = { rows: 0, plans: 0, events: 0, errors: {}, complete: false }
   try {
     const pulse = openPulse(options.pulseDb)
     try {
@@ -47,6 +49,8 @@ export async function runPass(options: {
   } catch (error) {
     result.errors.plans = reason(error)
   }
+  const required = ['pulse', 'plans', ...CORE_SOURCES.map((source) => `read:${source.name}`)]
+  result.complete = required.every((name) => !(name in result.errors))
   for (const part of parts) {
     try {
       result.events += await feedPart(store, part)

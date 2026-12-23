@@ -50,7 +50,10 @@ const WAIT = [
   'resolved_at'
 ]
 
-// Why no mail: Orca+ forgets letters after 30 days, and a copy here would outlive that.
+// Why no mail: Orca+ forgets letters after 30 days, and a copy here would outlive that. So a card's text
+// and target are taken only from the services named here.
+const COPIED_SERVICES = "'slack', 'clickup', 'gitlab', 'github', 'github/gitlab'"
+const COPIED = `lower(json_extract(t.payload, '$.service')) IN (${COPIED_SERVICES})`
 const NOT_MAIL = "NOT LIKE 'gmail%'"
 
 /** People, works, chats, waits, messages and cards. `work_id` is never written here: it belongs to G2. */
@@ -104,7 +107,9 @@ export const CORE_SOURCES: readonly PulseSource[] = [
     columns: `t.id, t.direction, t.person_id, t.agent_session_id AS chat_id, t.title, t.detail, t.expects,
       COALESCE(t.source_ref, t.source) AS source_url, t.status, t.due_at, t.next_action, t.resolution,
       t.created_at, t.resolved_at`,
-    where: "COALESCE(t.source_ref, '') NOT LIKE '%gmail%'",
+    where: `COALESCE(t.source_ref, '') || ' ' || t.source NOT LIKE '%gmail%'
+      AND COALESCE(t.source_ref, '') || ' ' || t.source NOT LIKE '%mail.google%'
+      AND NOT EXISTS (SELECT 1 FROM conversations c WHERE c.id = t.conversation_id AND c.key LIKE 'gmail%')`,
     changedSince: `t.status = 'open' OR t.created_at >= :since OR t.resolved_at >= :since`,
     apply: (row, tx) => tx.put('wait', String(row.id), pick(row, WAIT))
   },
@@ -112,7 +117,8 @@ export const CORE_SOURCES: readonly PulseSource[] = [
     name: 'conversation_messages',
     from: 'conversation_messages t JOIN conversations c ON c.id = t.conversation_id',
     columns: `c.key, t.ts, t.direction, t.author_id, t.text, t.link, t.at, t.session_id`,
-    where: `c.key ${NOT_MAIL}`,
+    // Why not 'approve': that line is written at the yes, before the send; the receipt replaces it.
+    where: `c.key ${NOT_MAIL} AND t.reader <> 'approve'`,
     changedSince: 't.at >= :since OR c.last_at >= :since',
     apply: (row, tx) => {
       const key = String(row.key)
@@ -142,15 +148,26 @@ export const CORE_SOURCES: readonly PulseSource[] = [
     name: 'drafts',
     from: 'drafts t',
     // Why no text for 'other': those cards hold shell commands, which may carry a key.
-    columns: `t.id, t.kind, t.person_id, t.target, t.status, t.created_at,
-      CASE WHEN t.kind = 'other' THEN NULL ELSE t.body END AS body`,
-    where: `COALESCE(t.source_ref, '') ${NOT_MAIL} AND COALESCE(t.target, '') ${NOT_MAIL}`,
+    columns: `t.id, t.kind, t.person_id, t.status, t.created_at,
+      json_extract(t.payload, '$.service') AS service, json_extract(t.payload, '$.toolName') AS tool_name,
+      json_extract(t.payload, '$.agentSessionId') AS chat_id,
+      CASE WHEN ${COPIED} THEN t.target END AS target,
+      CASE WHEN ${COPIED} AND t.kind <> 'other' THEN t.body END AS body`,
     changedSince: 't.updated_at >= :since',
     apply: (row, tx) =>
       tx.put('approval', String(row.id), {
         kind: 'send',
+        channel: value(row, 'service'),
         operation: value(row, 'kind'),
-        ...pick(row, ['person_id', 'target', 'status', 'created_at', 'body'])
+        ...pick(row, [
+          'chat_id',
+          'person_id',
+          'target',
+          'tool_name',
+          'status',
+          'created_at',
+          'body'
+        ])
       })
   },
   {
