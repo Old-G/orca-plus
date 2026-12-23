@@ -18,6 +18,8 @@ const variables = Object.fromEntries(
 
 export const hqp = { ...variables, mono: 'ui-monospace, "SF Mono", Menlo, monospace' } as const
 
+let openScreens = 0
+
 // Why the root element: sheets portal out of the HQ+ screen and still need the colours.
 export function useHqpThemeVariables(): void {
   const scheme = useMobileColorScheme()
@@ -34,12 +36,20 @@ export function useHqpThemeVariables(): void {
     root.classList.toggle('light', scheme === 'light')
     applyHqPlusPalette(root, palette)
     applyHqPlusDecor(root, decor)
-    return () => {
-      root.classList.remove('light')
-      applyHqPlusPalette(root, 'classic')
-      applyHqPlusDecor(root, 'full')
-    }
   }, [decor, palette, scheme])
+  // Why a count: the host stack keeps a covered HQ+ mounted, and it must not lose the look to the one above.
+  useLayoutEffect(() => {
+    openScreens += 1
+    return () => {
+      openScreens -= 1
+      if (openScreens === 0) {
+        const root = document.documentElement
+        root.classList.remove('light')
+        applyHqPlusPalette(root, 'classic')
+        applyHqPlusDecor(root, 'full')
+      }
+    }
+  }, [])
 }
 
 /** The smallest a finger hits reliably (Apple HIG). */
