@@ -4,12 +4,12 @@ import { parseSlackThreadRef } from '../../../shared/hq-waiting-replies'
 import type { PulseCore } from './pulse-core'
 
 export type RouterThreadState = {
-  /** Every earlier card there was settled, or we answered, before this reply. */
+  /** The person had asked something there, and it was all settled or answered before this reply. */
   handled: boolean
   /** A question of ours on this thread is still on the waiting list. */
   waiting: boolean
-  /** Our last words there before the reply; null when the records have none. */
-  ours: string | null
+  /** Our last turn there before the reply: every line since the person's own, newest first. */
+  ours: string[]
 }
 
 export type RouterThreadLookup = {
@@ -85,15 +85,24 @@ export function routerThreadState(
       )
       .get(channel, threadTs, at)
     const sentAt = Number(sent?.at ?? 0)
-    const ours = core.db
+    const lines = core.db
       .prepare(
-        'SELECT m.text FROM conversation_messages m JOIN conversations c ON c.id = m.conversation_id ' +
-          "WHERE c.key = ? AND m.direction = 'out' AND m.at <= ? ORDER BY m.at DESC LIMIT 1"
+        'SELECT m.ts, m.direction, m.text, m.at FROM conversation_messages m ' +
+          'JOIN conversations c ON c.id = m.conversation_id ' +
+          'WHERE c.key = ? AND m.at <= ? ORDER BY m.at DESC'
       )
-      .get(`slack:${channel}:${threadTs}`, at)
+      .all(`slack:${channel}:${threadTs}`, at)
+      .filter((line) => !ts.includes(String(line.ts)))
+    const last = lines.findIndex((line) => line.direction === 'out')
+    const turn = last === -1 ? [] : lines.slice(last)
+    const theirs = turn.findIndex((line) => line.direction === 'in')
+    // Why: a thread that opens with our own message has no request of theirs for a send to answer.
+    const answered = lines.some((line) => line.direction === 'in' && Number(line.at) < sentAt)
     const waiting = core.db
       .prepare(
-        "SELECT source_ref FROM waitings WHERE direction = 'on-them' AND created_at <= ? " +
+        // Why every status by name: the index starts with it.
+        "SELECT source_ref FROM waitings WHERE status IN ('open', 'resolved', 'cancelled') " +
+          "AND direction = 'on-them' AND created_at <= ? " +
           'AND (resolved_at IS NULL OR resolved_at > ?) AND source_ref IS NOT NULL'
       )
       .all(at, at)
@@ -103,9 +112,9 @@ export function routerThreadState(
       })
     return {
       // Only our own answer settles a request that is gone; closing another card says nothing of it.
-      handled: !open && (goneAt ? sentAt > goneAt : Math.max(settledAt, sentAt) > 0),
+      handled: !open && (goneAt ? sentAt > goneAt : settledAt > 0 || answered),
       waiting,
-      ours: typeof ours?.text === 'string' ? ours.text : null
+      ours: (theirs === -1 ? turn : turn.slice(0, theirs)).map((line) => String(line.text))
     }
   } catch (error) {
     console.warn('[pulse-router] thread state not read:', error)

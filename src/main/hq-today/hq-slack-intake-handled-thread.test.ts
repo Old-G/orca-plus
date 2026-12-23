@@ -8,7 +8,7 @@ import type { RouterThreadState } from '../orca-plus/pulse/pulse-router-thread-s
 
 const AT = 1_792_600_100_000
 const ROOT = `${AT / 1000 - 600}.000100`
-const HANDLED: RouterThreadState = { handled: true, waiting: false, ours: null }
+const HANDLED: RouterThreadState = { handled: true, waiting: false, ours: [] }
 
 function reply(text: string, ours: string | null = 'Done, the export works again'): HqIntakeDraft {
   return {
@@ -84,8 +84,26 @@ describe('a reply in a thread already handled', () => {
         text
       }))
       expect(read({ ...reply('Да'), talk }, HANDLED).cards).toMatchObject([{ text: 'Да' }])
+      const [card] = read({ ...reply('Да, выкатывайте'), talk }, HANDLED).cards
+      expect(startsChat(card)).toBe(true)
     }
   )
+
+  it('a yes starts its chat when only our records hold the proposal', () => {
+    const state = { ...HANDLED, ours: ['Там ещё две правки', 'Предлагаю выкатить завтра'] }
+    const [card] = read(reply('Да, выкатывайте', null), state).cards
+    expect(startsChat(card)).toBe(true)
+  })
+
+  it('a yes sent in two messages still answers our question', () => {
+    const talk = [
+      { ts: ROOT, at: AT - 600_000, root: null, mine: true, text: 'Выкатываем сегодня?' },
+      { ts: '1.1', at: AT - 500_000, root: ROOT, mine: true, text: 'Там ещё две правки' },
+      { ts: '1.2', at: AT - 400_000, root: ROOT, mine: false, text: 'Да' }
+    ]
+    const [card] = read({ ...reply('Выкатывайте'), talk }, HANDLED).cards
+    expect(startsChat(card)).toBe(true)
+  })
 
   it('a doubtful reply in a handled thread keeps its card and starts no chat', () => {
     const [card] = read(reply(DOUBT), HANDLED).cards

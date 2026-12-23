@@ -289,7 +289,7 @@ it('a request in a handled thread goes to the live successor, not a new HQ chat'
   closeChat('lead')
   await d.arrive(said(), {
     route: async () => routed(d, said()),
-    threadState: () => ({ handled: true, waiting: false, ours: null })
+    threadState: () => ({ handled: true, waiting: false, ours: [] })
   })
   const card = d.cards().find((one) => one.ts === TS)
   expect(card?.route).toMatchObject({ target: 'next', how: 'crumb' })
@@ -341,9 +341,28 @@ it('a mention folded into a card with no request brings its own request', async 
   const second = { ...first, ts: '1766400360.000200', at: first.at + 1_000, text }
   await d.poll([first, second], {
     localRequests: () => false,
-    threadState: () => ({ handled: true, waiting: false, ours: null })
+    threadState: () => ({ handled: true, waiting: false, ours: [] })
   })
   expect(d.cards()).toMatchObject([{ ts: TS, more: [second.ts] }])
+  expect(d.cards()[0].noStart).toBeUndefined()
+})
+
+it('a mention card already up starts its chat again once its thread turns out open', async () => {
+  const d = desk()
+  const mention = said({
+    venue: 'channel',
+    channel: 'C0001',
+    directRequest: undefined,
+    text: 'Отчёт лежит у бухгалтерии'
+  })
+  const at = (handled: boolean): Partial<HqSlackIntakeDeps> => ({
+    localRequests: () => false,
+    threadState: () => ({ handled, waiting: false, ours: [] })
+  })
+  await d.poll(mention, at(true))
+  expect(d.cards()).toMatchObject([{ ts: TS, noStart: true }])
+  await d.poll(mention, at(false))
+  expect(d.cards()).toHaveLength(1)
   expect(d.cards()[0].noStart).toBeUndefined()
 })
 

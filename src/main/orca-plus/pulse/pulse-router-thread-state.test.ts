@@ -93,6 +93,46 @@ describe('router thread state', () => {
     expect(handled(c)).toBe(false)
   })
 
+  it('a thread opened by our own message is not handled until the person has asked there', () => {
+    const c = core()
+    const say = (ts: string, at: number, direction: 'in' | 'out', text: string): void => {
+      c.db
+        .prepare(
+          "INSERT OR IGNORE INTO conversations (id, key, title, created_at, last_at) VALUES ('c', ?, 't', 1, 1)"
+        )
+        .run(`slack:D1:${ROOT}`)
+      c.db
+        .prepare(
+          "INSERT INTO conversation_messages (conversation_id, ts, direction, text, reader, at) VALUES ('c', ?, ?, ?, 'r', ?)"
+        )
+        .run(ts, direction, text, at)
+    }
+    const send = (ts: string, at: number): void =>
+      appendSendEvent(c, {
+        key: `slack:D1:${ROOT}`,
+        ts,
+        at,
+        sessionId: 'a',
+        decisionId: null
+      })
+    say(ROOT, 1_000, 'out', 'The new form is live')
+    send(ROOT, 1_000)
+    expect(handled(c)).toBe(false)
+    say('2000.000100', 2_000, 'in', 'The button is gone')
+    expect(handled(c)).toBe(false)
+
+    say('1200.000100', 1_200, 'in', 'How do I export?')
+    expect(handled(c)).toBe(false)
+    say('1500.000100', 1_500, 'out', 'From the menu')
+    say('1600.000100', 1_600, 'out', 'I suggest we add a button')
+    send('1600.000100', 1_600)
+    expect(routerThreadState(c, lookup)).toEqual({
+      handled: true,
+      waiting: false,
+      ours: ['I suggest we add a button', 'From the menu']
+    })
+  })
+
   it('says nothing when the records cannot be read', () => {
     const c = core()
     card(c, ROOT, { at: 1_500, action: 'sent' })
