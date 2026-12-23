@@ -124,6 +124,7 @@ export async function resolveDirectWorkItemAgent(args: {
 
 export function beginDirectWorkItemStructuredLaunch(args: {
   plan: AgentSessionLaunchPlan | null
+  byOwner?: false
   primaryTabId: string | null
   beforeOpen: (sessionId?: string) => boolean | void
   /** The terminal launch the host's "no" falls back to, carrying the caller's own CLI args. */
@@ -145,6 +146,7 @@ export function beginDirectWorkItemStructuredLaunch(args: {
   const launch = beginStructuredAgentSessionProvisionalLaunch({
     plan,
     hooks: {},
+    ...(args.byOwner === false ? { byOwner: false as const } : {}),
     beforeOpen: args.beforeOpen,
     ...(args.declinedTerminal ? { declinedTerminal: args.declinedTerminal } : {})
   })

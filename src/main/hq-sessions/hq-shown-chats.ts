@@ -9,12 +9,15 @@ import { hqChatSessionOf } from './hq-session-live'
 
 export type HqShownChats = {
   /** A window's (`window:<id>`) or web client's (`web:<connection>`) report: the chat tabs it shows (an
-   *  empty list when none); `expiresAt` for a report that must be repeated to stay. */
-  report: (viewer: string, tabIds: unknown, expiresAt?: number) => void
+   *  empty list when none); `expiresAt` for a report that must be repeated to stay; `looking` false: the
+   *  window is not in focus, so the owner may be away from it. */
+  report: (viewer: string, tabIds: unknown, expiresAt?: number, looking?: boolean) => void
   forget: (viewer: string) => void
   /** Every chat any viewer shows now. */
   shown: (now?: number) => Set<string>
   has: (sessionId: string, now?: number) => boolean
+  /** Custom build (T23 23.12): when the owner last had the chat in front of him; 0: not since the app started. */
+  seenAt: (sessionId: string) => number
   /** Custom build (T2 22.12): a desktop window has said what it shows, an empty list included — its word beats
    *  the saved tabs, which keep an active chat even while HQ covers the panes. */
   reported: () => boolean
@@ -34,6 +37,7 @@ export function createHqShownChats(): HqShownChats {
   const byViewer = new Map<string, { ids: Set<string>; expiresAt: number | null }>()
   const windows = new Set<string>()
   const listeners: ((sessionId: string) => void)[] = []
+  const seen = new Map<string, number>()
   const noting = (change: () => void): void => {
     const before = new Set([...byViewer.values()].flatMap((entry) => [...entry.ids]))
     change()
@@ -57,7 +61,7 @@ export function createHqShownChats(): HqShownChats {
     return sets
   }
   return {
-    report: (viewer, tabIds, expiresAt) => {
+    report: (viewer, tabIds, expiresAt, looking = true) => {
       const ids = new Set<string>()
       if (Array.isArray(tabIds)) {
         for (const tabId of tabIds.slice(0, MAX_PER_WINDOW)) {
@@ -69,6 +73,15 @@ export function createHqShownChats(): HqShownChats {
       }
       if (viewer.startsWith('window:')) {
         windows.add(viewer)
+      }
+      if (looking) {
+        // Why the past ones too: what this report takes off the screen was read until now.
+        const now = Date.now()
+        const past = byViewer.get(viewer)
+        const until = past && (past.expiresAt === null || past.expiresAt > now) ? past.ids : []
+        for (const id of [...until, ...ids]) {
+          seen.set(id, now)
+        }
       }
       if (ids.size === 0) {
         noting(() => byViewer.delete(viewer))
@@ -86,6 +99,7 @@ export function createHqShownChats(): HqShownChats {
       windows.delete(viewer)
       noting(() => byViewer.delete(viewer))
     },
+    seenAt: (sessionId) => seen.get(sessionId) ?? 0,
     reported: () => windows.size > 0,
     onLeft: (listener) => {
       listeners.push(listener)

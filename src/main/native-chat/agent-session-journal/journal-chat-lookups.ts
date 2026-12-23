@@ -21,6 +21,24 @@ export function readOwnerTypedChats(
   return sessionIds.filter((id) => typed.get(id) !== undefined)
 }
 
+/** Custom build (T23 23.12): the chats whose first message the owner typed, so he opened them himself. A brief,
+ *  an automation's or a router's first message is unsigned; he may still write in such a chat later. */
+export function readOwnerOpenedChats(
+  db: Database.Database,
+  sessionIds: readonly string[]
+): string[] {
+  const first = db.prepare(`SELECT json_extract(i.payload_json,'$.body.typedBy.by') AS by_whom,
+      json_extract(i.payload_json,'$.body.typedBy.own') AS own FROM journal_chat_state c
+    JOIN journal_items i INDEXED BY journal_items_user_message
+      ON i.session_id=c.session_id AND i.epoch=c.epoch
+    WHERE c.session_id=? AND i.hidden=0 AND i.kind='message' AND i.message_role='user'
+    ORDER BY i.sequence,i.sequence_index,i.ordinal LIMIT 1`)
+  return sessionIds.filter((id) => {
+    const row = first.get(id)
+    return row?.by_whom === 'host' || (row?.by_whom === 'device' && row.own !== 0)
+  })
+}
+
 /** Custom build (hq-stopped-line): each chat's last answer, whole: its status keeps 200 characters of it.
  *  As there, a chat whose last message got no answer has none. */
 export function readLastAnswers(

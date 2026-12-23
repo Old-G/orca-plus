@@ -28,7 +28,7 @@ import {
 } from '../../../../shared/rpc-contract/hq-journal-params'
 import { HqBoardReviewParams } from '../../../../shared/rpc-contract/hq-board-params'
 import { reviewFromPhone } from '../../../orca-plus/outgoing-approval/board-review'
-import { HQ_FEED_METHOD, HQ_STOPPED_SEEN_METHOD } from './hq-feed-method'
+import { HQ_CHAT_OPENED_METHOD, HQ_FEED_METHOD, HQ_STOPPED_SEEN_METHOD } from './hq-feed-method'
 import { HQ_SECRET_PUT_METHOD } from './hq-secret-put-method'
 import { HQ_PLUS_FEED_WINDOW_MS, type HqPlusScreenStats } from '../../../../shared/hq-plus-screen'
 import { HQ_PLUS_WORK_KINDS, hqPlusLaneSlotMs } from '../../../../shared/hq-plus-river-graph'
@@ -375,6 +375,7 @@ export const HQ_JOURNAL_METHODS = [
   // not an agent's read, so nothing is journaled for it.
   HQ_FEED_METHOD,
   HQ_STOPPED_SEEN_METHOD,
+  HQ_CHAT_OPENED_METHOD,
   defineMethod({
     name: 'hq.boardReview',
     permission: 'workspace',

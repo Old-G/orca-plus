@@ -92,6 +92,14 @@ export async function readOwnerTyped(sessionIds: readonly string[]): Promise<Rea
   return new Set(read.sessionIds)
 }
 
+export async function readOwnerOpened(sessionIds: readonly string[]): Promise<ReadonlySet<string>> {
+  const read = await journalReaders().database({ kind: 'owner-opened-chats', sessionIds })
+  if (read.kind !== 'owner-opened-chats') {
+    throw new Error(`journal reader answered ${read.kind} for owner-opened-chats`)
+  }
+  return new Set(read.sessionIds)
+}
+
 export async function stoppedLines(
   chats: readonly StoppedChat[],
   owner: OwnerWroteIn,

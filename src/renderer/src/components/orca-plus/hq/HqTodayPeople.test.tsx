@@ -16,10 +16,12 @@ vi.mock('@/i18n/i18n', () => ({
       .replace('{{value0}}', options?.value0 ?? '')
       .replace('{{value1}}', options?.value1 ?? '')
 }))
-vi.mock('../../dashboard/navigation/reveal-dashboard-agent', () => ({ revealDashboardAgent: mocks.reveal }))
+vi.mock('../../dashboard/navigation/reveal-dashboard-agent', () => ({
+  revealDashboardAgent: mocks.reveal
+}))
+vi.mock('./hq-ask-chat', () => ({ launchHqCommand: mocks.launch }))
 vi.mock('./hq-today-actions', () => ({
-  sendHqAgentMessage: mocks.send,
-  launchHqCommand: mocks.launch
+  sendHqAgentMessage: mocks.send
 }))
 
 import { HqTodayAgents, HqTodayWaitings } from './HqTodayPeople'
