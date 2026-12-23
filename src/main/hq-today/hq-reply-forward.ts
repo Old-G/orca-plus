@@ -11,6 +11,7 @@ import {
 } from '../../shared/hq-journal'
 import { holdIntake } from './hq-incoming-hold'
 import { holdAnswerRecovery } from './hq-waiting-reply-pass'
+import { hqAnswerByHand } from './hq-router-answer-by-hand'
 import { hqWaitingReplyPrompt, quotable } from '../../shared/hq-waiting-replies'
 import type { HqWaitingReplyPassResult } from '../../shared/hq-waiting-reply-bell'
 import type { PulseWaiting, PulseWaitingReply } from '../../shared/pulse-types'
@@ -146,6 +147,9 @@ export async function forwardHqWaitingReply(
   if (!waiting.agentSessionId) {
     return 'no-chat'
   }
+  if (hqAnswerByHand(waiting)) {
+    return 'kept'
+  }
   const replyTs = waiting.replyTs ?? undefined
   const went = (sessionId: string): void =>
     deps.journal([hqReplyForwardRow(waiting, sessionId, deps.chatName(sessionId), deps.now())])
@@ -188,7 +192,8 @@ export async function deliverToClosedAsker(
   prompt: string
 ): Promise<HqClosedAskerDelivery | null> {
   return holdAnswerRecovery<HqClosedAskerDelivery | null>(waiting.id, async () => {
-    const valid = () => !deps.canRecover || deps.canRecover(waiting, live)
+    const valid = () =>
+      !hqAnswerByHand(waiting) && (!deps.canRecover || deps.canRecover(waiting, live))
     if (!valid()) {
       return null
     }
@@ -304,7 +309,8 @@ export function hqMrNoteDedupeKey(noteId: string): string {
 export async function forwardHqMrNote(
   deps: HqMrNoteForwardDeps,
   chat: string,
-  note: HqMrNoteForward
+  note: HqMrNoteForward,
+  may: () => boolean = () => true
 ): Promise<boolean> {
   const ref = `gitlab:${note.noteId}`
   if (deps.forwarded(hqMrNoteDedupeKey(note.noteId))) {
@@ -314,6 +320,9 @@ export async function forwardHqMrNote(
   const validate = () => {
     if (held()) {
       throw new Error('GitLab comment now requires owner review.')
+    }
+    if (!may()) {
+      throw new Error('The router mode holds this GitLab comment for the owner.')
     }
   }
   if (held() || !(await deps.deliver(chat, hqMrNotePrompt(note), validate))) {

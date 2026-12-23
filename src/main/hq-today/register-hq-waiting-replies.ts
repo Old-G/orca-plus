@@ -22,7 +22,6 @@ import {
 import { generateHqText } from './hq-task-questions'
 import { startHqWaitingReplyRelay } from './hq-waiting-reply-relay'
 import {
-  hqMarkedAnswerOutcome,
   hqWaitingRouterSent,
   passHqWaitingReply,
   skipHqWaitingReply
@@ -33,6 +32,7 @@ import { registerHqSlackIntake } from './register-hq-slack-intake'
 import { hqForwardingRecordReply } from './register-hq-reply-forward'
 import { hqFeedMechanical } from '../../shared/hq-feed-mode'
 import { hqWaitingAgreeReactions } from '../../shared/hq-waiting-replies'
+import { passHqMarkedAnswer } from './hq-router-answer-by-hand'
 import { hqRouterAnswerFeedback } from './hq-router-feedback'
 import { hqRouterFeedbackDeps, startHqRouterDoneFeedback } from './hq-router-feedback-deps'
 import { hqMarkAnswerDelivered, startHqAiMarks } from './hq-ai-marks-deps'
@@ -164,9 +164,14 @@ export function registerHqWaitingReplies(store: Store, runtime: OrcaRuntimeServi
     if (holdAnswer(waitingId, replyTs)) {
       return 'failed'
     }
-    const pass = await passHqWaitingReply(passDeps, waitingId, replyTs)
-    const outcome = hqMarkedAnswerOutcome(pass, waiting, replyTs, place?.markedAfter ?? null)
-    if (place && !holdAnswer(waitingId, replyTs)) {
+    const outcome = await passHqMarkedAnswer(
+      passDeps,
+      waiting,
+      waitingId,
+      replyTs,
+      place?.markedAfter ?? null
+    )
+    if (place && outcome !== 'by-hand' && !holdAnswer(waitingId, replyTs)) {
       await hqRouterAnswerFeedback(feedback, outcome, { waiting, place }).catch((error: unknown) =>
         console.warn('[hq-router] answer feedback failed:', error)
       )
