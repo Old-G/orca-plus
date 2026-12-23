@@ -135,7 +135,9 @@ export function MobileHeadquarters({
         : [],
     [snapshot, chats, room]
   )
-  const selected = selectedCard(cards, selection, room)
+  const selected = selectedCard(cards, selection, room, (lead) =>
+    chats.some((chat) => chat.group === 'working' && hqPlusPhoneChatSession(chat) === lead)
+  )
   const open = useCallback(
     (card: HeadquartersCard) => {
       linked.current = null
