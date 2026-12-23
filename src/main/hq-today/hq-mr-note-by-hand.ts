@@ -10,7 +10,7 @@ import {
 } from './hq-external-card'
 import { hqMechanicalRoute } from './hq-mechanical-route'
 import { forwardHqMrNote, type HqMrNoteForward, type HqMrNoteForwardDeps } from './hq-reply-forward'
-import { hqRouterHandFields, hqRouterMayForward } from './hq-router-mode'
+import { hqRouterByHand, hqRouterMayForward } from './hq-router-mode'
 
 export type HqMrNoteByHandDeps = {
   cards: () => HqExternalCardDeps | null
@@ -72,7 +72,7 @@ export async function forwardOrKeepHqMrNote(
           { chat, title, project: note.project },
           'it works on this merge request’s branch'
         ),
-        ...hqRouterHandFields(source.at, cards.now())
+        ...(hqRouterByHand(source.at) ? { byHand: true as const } : {})
       })
     )
     deps.log('card: the router mode holds it for the owner')

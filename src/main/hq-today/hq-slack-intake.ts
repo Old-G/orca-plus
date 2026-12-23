@@ -1,3 +1,4 @@
+import { hqRouterByHand, hqRouterMaySend } from './hq-router-mode'
 import { holdIntake } from './hq-incoming-hold'
 // Custom build (hq-slack-intake): Slack messages the owner marked with 👾, read with his own token every
 // half minute and raised as «To work» in the bell. Removing the reaction closes one still open; one he
@@ -94,8 +95,14 @@ function folded({ noStart, ...card }: HqIntake, draft: HqIntakeDraft): HqIntake 
     links: [...new Set([...card.links, ...draft.links])],
     files: [...new Set([...card.files, ...draft.files])],
     more: [...(card.more ?? []), draft.ts],
-    lastAt: Math.max(card.lastAt ?? card.at, draft.at)
+    lastAt: Math.max(card.lastAt ?? card.at, draft.at),
+    ...handOf(card, draft)
   }
+}
+
+/** A card that holds anything from Manual stays the owner's to send. */
+function handOf(...from: readonly ({ byHand?: true } | null | undefined)[]): { byHand?: true } {
+  return from.some((one) => one?.byHand) ? { byHand: true } : {}
 }
 
 export type HqSlackIntakeDeps = {
@@ -264,7 +271,7 @@ async function followSeries(
   head: HqIntake,
   draft: HqIntakeDraft
 ): Promise<boolean> {
-  if (holdIntake(draft) || deps.aiHas?.(draft)) {
+  if (holdIntake(draft) || deps.aiHas?.(draft) || !hqRouterMaySend(draft)) {
     return false
   }
   if (head.sent && deps.sendFirst) {
@@ -332,7 +339,14 @@ export async function pollHqSlackIntake(
       // A failed reaction read cannot retire existing cards or initialize the trial.
       throw marks.reason
     }
-    return { marked: marks.value, ...folded }
+    // Why the message's own time only for a mention: a 👾 on an old message is the owner's word of now.
+    const stamp = (draft: HqIntakeDraft, at?: number): HqIntakeDraft =>
+      hqRouterByHand(at) ? { ...draft, byHand: true } : draft
+    return {
+      marked: { ...marks.value, drafts: marks.value.drafts.map((draft) => stamp(draft)) },
+      ...folded,
+      mentioned: mentioned.map((draft) => stamp(draft, draft.at))
+    }
   })
   // Why: no token or a failed read says nothing about which marks are gone.
   if (read === null) {
@@ -497,9 +511,13 @@ export async function pollHqSlackIntake(
         card.channel === draft.channel &&
         card.more?.includes(draft.ts)
       ) {
-        cards.set(cardKey, hqDmBurstWithout(card, draft))
+        cards.set(cardKey, { ...hqDmBurstWithout(card, draft), ...handOf(card) })
         upgraded.add(cardKey)
         splitFrom.set(hqIntakeKey(draft), cardKey)
+        const at = drafts.findIndex((one) => hqIntakeKey(one) === hqIntakeKey(draft))
+        if (at !== -1) {
+          drafts[at] = { ...drafts[at], ...handOf(card, drafts[at]) }
+        }
       }
     }
   }
@@ -539,7 +557,7 @@ export async function pollHqSlackIntake(
         ) {
           upgraded.add(key)
         }
-        cards.set(key, hqDirectCard(draft, prev))
+        cards.set(key, { ...hqDirectCard(draft, prev), ...handOf(prev, draft) })
       }
       continue
     }
@@ -658,10 +676,12 @@ export async function pollHqSlackIntake(
     const routed =
       series ??
       (deps.route && mark
-        ? await deps.route(draft, { mark: true, manual }).catch((error: unknown) => {
-            note(`route failed: ${error instanceof Error ? error.message : String(error)}`)
-            return null
-          })
+        ? await deps
+            .route({ ...draft, ...handOf(known, draft) }, { mark: true, manual })
+            .catch((error: unknown) => {
+              note(`route failed: ${error instanceof Error ? error.message : String(error)}`)
+              return null
+            })
         : null)
     // Router v4 T6h: the tail's card keeps the router's pick as a suggestion; it goes nowhere by itself
     // (routed `manual`, so the log row is no auto send either, and the no-chat fallback starts no chat for it).
@@ -679,7 +699,7 @@ export async function pollHqSlackIntake(
         directRequest: _direct,
         ...base
       } = promoted ?? known ?? { ...draft, ...guess }
-      card = { ...base, newMark: true, route: placed }
+      card = { ...base, newMark: true, route: placed, ...handOf(known, draft) }
       if (!known) {
         guessed += 1
       } else if (upgrade) {
@@ -712,6 +732,7 @@ export async function pollHqSlackIntake(
       card = { ...draft, ...guess, ...(route ? { route } : {}) }
       guessed += 1
     }
+    card = { ...card, ...handOf(known, draft) }
     cards.set(key, card)
     if (route) {
       note(`routed ${route.how} → ${route.target}${upgrade ? ' (was a mention card)' : ''}`)
@@ -802,6 +823,15 @@ export async function pollHqSlackIntake(
         deps.now() - intake.at <= HQ_INTAKE_WINDOW_MS
       ) {
         cards.set(key, intake)
+      }
+    }
+  }
+  // Why the end too: Manual pressed during this poll or before it holds every card not sent yet.
+  if (hqRouterByHand()) {
+    for (const [key, card] of cards) {
+      if (!card.byHand && !card.sent && !card.taken && !handled.has(key)) {
+        cards.set(key, { ...card, byHand: true })
+        upgraded.add(key)
       }
     }
   }

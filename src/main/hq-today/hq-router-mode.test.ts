@@ -4,7 +4,7 @@ import {
   bindHqRouterMode,
   hqRouterByHand,
   hqRouterMaySend,
-  hqRouterModeNow
+  hqRouterMayForward
 } from './hq-router-mode'
 
 afterEach(() => bindHqRouterMode(null))
@@ -39,11 +39,17 @@ describe('the router mode', () => {
     expect([hqRouterByHand(150), hqRouterByHand(250)]).toEqual([true, false])
   })
 
-  it('a second pause keeps the start of the one not read yet', () => {
-    let saved = hqRouterModeUpdate({}, 'pause', 100)
-    saved = hqRouterModeUpdate(saved, 'auto', 200)
-    saved = hqRouterModeUpdate(saved, 'pause', 300)
-    bindHqRouterMode(() => saved)
-    expect(hqRouterModeNow()).toEqual({ mode: 'pause', at: 300, unreadSince: 100 })
+  it('a pause written by hand sends nothing and its cards wait as in Manual', () => {
+    bindHqRouterMode(() => ({ hqRouterMode: 'pause' }))
+    expect([hqRouterMaySend(), hqRouterMayForward(), hqRouterByHand()]).toEqual([
+      false,
+      false,
+      true
+    ])
+  })
+
+  it('the old off switch keeps answers going and routes nothing', () => {
+    bindHqRouterMode(() => ({ hqRouter: 'off' }))
+    expect([hqRouterMaySend(), hqRouterMayForward()]).toEqual([false, true])
   })
 })

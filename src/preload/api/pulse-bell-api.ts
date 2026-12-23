@@ -94,6 +94,8 @@ export type PulseBellApi = {
   /** Custom build (hq-router): a pasted Slack link becomes one routed «To work» card. */
   /** `existing`: the link is a message already marked with 👾 — its card is the one. */
   routeLink: (url: string) => Promise<{ ok: true; existing?: true } | { ok: false; error: string }>
+  /** Whether the router sends by itself; rejects when it could not be saved. */
+  setRouterMode: (mode: 'auto' | 'manual') => Promise<void>
   /** Custom build (hq-router T4): text pasted into «👾 Router» becomes one routed card. */
   routeText: (text: string) => Promise<{ ok: true } | { ok: false; error: string }>
 }

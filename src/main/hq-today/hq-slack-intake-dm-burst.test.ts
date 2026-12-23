@@ -163,6 +163,7 @@ describe('pollHqSlackIntake — DM bursts (router DM burst)', () => {
       repoId: null,
       project: null,
       summary: '',
+      byHand: true,
       more: [`${T0 + 30}.000100`],
       lastAt: (T0 + 30) * 1000
     }
@@ -190,7 +191,9 @@ describe('pollHqSlackIntake — DM bursts (router DM burst)', () => {
     const card = cards.find((entry) => entry.ts === head.ts)
     expect(card?.more).toBeUndefined()
     expect(card?.text).toBe('первый вопрос')
-    expect(cards.some((entry) => entry.ts === marked.ts)).toBe(true)
+    // The burst came in Manual: neither half may leave by itself after the return to Auto.
+    expect(card?.byHand).toBe(true)
+    expect(cards.find((entry) => entry.ts === marked.ts)?.byHand).toBe(true)
   })
 
   function polls() {
