@@ -5,7 +5,7 @@ import { Toaster } from 'sonner'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { OUTGOING_APPROVAL_BELL_KIND } from '../../../../../shared/outgoing-approval/outgoing-approval-bell'
 import type { HqPlusCard } from '../../../../../shared/hq-plus-log'
-import { hqPlusWithSettled } from '../../../../../shared/hq-plus-settled'
+import { hqPlusSettleKey, hqPlusWithSettled } from '../../../../../shared/hq-plus-settled'
 import { hqPlusLook } from '../../../../../shared/hq-plus-kinds'
 import type { PulseInboxItem } from '../../../../../shared/pulse-types'
 
@@ -136,7 +136,7 @@ it('an approved card leaves at once and comes back with the reason when it fails
 
 function Feed({ card }: { card: HqPlusCard }): React.JSX.Element {
   const { settling, errors } = useHqCardSettling()
-  return settling.has(card.id) ? (
+  return settling.has(hqPlusSettleKey(card)) ? (
     <p>feed without the card</p>
   ) : (
     <HqPlusCardView
@@ -157,8 +157,8 @@ function Feed({ card }: { card: HqPlusCard }): React.JSX.Element {
       expanded
       onExpand={() => {}}
       onToWork={null}
-      onSettling={(done, failure) => markHqCardSettling(card.id, done, failure)}
-      settleError={errors.get(card.id) ?? null}
+      onSettling={(done, failure) => markHqCardSettling(hqPlusSettleKey(card), done, failure)}
+      settleError={errors.get(hqPlusSettleKey(card)) ?? null}
     />
   )
 }
@@ -203,6 +203,39 @@ it('a reply leaves the card at once and keeps its text when the chat refuses', a
     fireEvent.click(screen.getByRole('button', { name: 'Send' }))
   })
   expect(screen.getByText('feed without the card')).toBeTruthy()
+})
+
+it('words to the drafting agent take the held card off at once and are kept when it fails', async () => {
+  const told = later<void>()
+  decide.mockReturnValueOnce(told.promise)
+  const card = {
+    kind: 'card',
+    id: 'held-2',
+    type: 'approve',
+    open: true,
+    at: Date.now(),
+    room: null,
+    project: 'acme',
+    address: null,
+    sessionId: null,
+    title: 'Hello Ann',
+    body: 'Hello Ann',
+    done: null,
+    entry: null,
+    inbox: inboxItem('approve-2', OUTGOING_APPROVAL_BELL_KIND, 'draft-2'),
+    report: null
+  } as unknown as HqPlusCard
+  render(<Feed card={card} />)
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'make it shorter' } })
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Tell agent' }))
+  })
+  expect(screen.getByText('feed without the card')).toBeTruthy()
+  expect(decide).toHaveBeenCalledWith('draft-2', 'rejected', undefined, { note: 'make it shorter' })
+
+  await act(async () => told.reject(new Error('Already decided')))
+  expect(screen.getAllByText('Already decided')).toHaveLength(1)
+  expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('make it shorter')
 })
 
 it('a send to a chat closes the panel at once and a second click sends nothing', async () => {
