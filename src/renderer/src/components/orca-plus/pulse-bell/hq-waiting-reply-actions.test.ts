@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   success: vi.fn(),
   error: vi.fn(),
   offer: vi.fn(),
+  call: vi.fn(async () => ({ ok: true })),
   start: vi.fn()
 }))
 
@@ -41,7 +42,10 @@ const ref: HqWaitingReplyRef = {
 beforeEach(() => {
   vi.useFakeTimers()
   vi.stubGlobal('window', {
-    api: { pulseBell: { passWaitingReply: mocks.pass, skipWaitingReply: mocks.skip } }
+    api: {
+      pulseBell: { passWaitingReply: mocks.pass, skipWaitingReply: mocks.skip },
+      runtime: { call: mocks.call }
+    }
   })
 })
 
@@ -175,6 +179,23 @@ describe('runHqWaitingReplyAction', () => {
     expect(mocks.skip).toHaveBeenCalledWith('w1', '1.1')
     expect(mocks.pass).not.toHaveBeenCalled()
   })
+
+  it.each(['reply-skip', 'reply-close'])(
+    'refuses %s while the answer is on its way to a chat',
+    async (action) => {
+      let taken: (result: { ok: boolean }) => void = () => {}
+      mocks.pass.mockReturnValueOnce(new Promise((resolve) => (taken = resolve)))
+      const passing = passHqWaitingReply(ref)
+      await expect(runHqWaitingReplyAction(ref, action)).resolves.toBe(false)
+      expect(mocks.skip).not.toHaveBeenCalled()
+      expect(mocks.call).not.toHaveBeenCalled()
+      expect(mocks.error).toHaveBeenCalledTimes(1)
+      taken({ ok: true })
+      await passing
+      await expect(runHqWaitingReplyAction(ref, action)).resolves.toBe(true)
+      expect(mocks.skip).toHaveBeenCalledTimes(1)
+    }
+  )
 
   // 14.11: HQ+ closes the card on the click and brings it back when the answer did not go through.
   it('says false when Pass could not deliver', async () => {

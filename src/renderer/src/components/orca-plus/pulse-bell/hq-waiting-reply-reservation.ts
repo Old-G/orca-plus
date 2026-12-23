@@ -9,6 +9,7 @@ import {
 } from '../../../../../shared/hq-waiting-reply-bell'
 import { toast } from 'sonner'
 import { translate } from '@/i18n/i18n'
+import { NOT_SENT, type Sent } from './hq-route-delivery'
 import { sendHqRoutePromptTo, suggestBoardReview, type HqRouteTarget } from './hq-route-send'
 
 type ReplyKeyRef = Pick<HqWaitingReplyRef, 'waitingId' | 'replyTs'>
@@ -35,6 +36,27 @@ export async function withHqWaitingReplyReserved<T>(
   } finally {
     delivering.delete(key)
   }
+}
+
+export function sayHqReplyDelivering(say?: (reason: string) => void): void {
+  const reason = translate(
+    'auto.hqWaitingReply.delivering',
+    'This answer is on its way to a chat — wait for it before sending it again'
+  )
+  toast.error(reason)
+  say?.(reason)
+}
+
+/** The owner's Skip; false while the answer is on its way to a chat, which may still take it. */
+export async function skipHqWaitingReply(ref: ReplyKeyRef): Promise<boolean> {
+  const skipped = await withHqWaitingReplyReserved(ref, false, async () => {
+    await window.api.pulseBell.skipWaitingReply(ref.waitingId, ref.replyTs)
+    return true
+  })
+  if (!skipped) {
+    sayHqReplyDelivering()
+  }
+  return skipped
 }
 
 // A picker or a closed-chat offer can outlive the bell item that opened it.
@@ -69,17 +91,17 @@ export async function legacyReplyAvailable(ref: HqWaitingReplyRef): Promise<bool
   return (await legacySelection(ref)) !== false
 }
 
-/** The owner's Send of an answer to a chat he picked; true once that chat took it. */
+/** The owner's Send of an answer to a chat he picked; `sent` once a chat took it, with that chat. */
 export async function sendHqWaitingReplyTo(
   ref: HqWaitingReplyRef,
   target: HqRouteTarget,
   prompt: string,
   say?: (reason: string) => void
-): Promise<boolean> {
+): Promise<Sent> {
   const sent = await withHqWaitingReplyReserved(ref, null, async () => {
     const chosen = await legacySelection(ref)
     if (chosen === false) {
-      return false
+      return NOT_SENT
     }
     const result = await sendHqRoutePromptTo(
       target,
@@ -97,17 +119,12 @@ export async function sendHqWaitingReplyTo(
         result.sessionId
       )
     }
-    return result.sent
+    return result
   })
   if (sent === null) {
-    const reason = translate(
-      'auto.hqWaitingReply.delivering',
-      'This answer is on its way to a chat — wait for it before sending it again'
-    )
-    toast.error(reason)
-    say?.(reason)
+    sayHqReplyDelivering(say)
   }
-  return sent === true
+  return sent ?? NOT_SENT
 }
 
 /** A person's answer handed to the chat the owner picked — the asking one or any other. */
