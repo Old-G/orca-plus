@@ -33,6 +33,7 @@ import {
 import { prepareClaudeSubscriptionHome } from '../claude-subscriptions/claude-subscription-home'
 import { resolveSessionFilePath } from '../native-chat/session-file-resolver'
 import { moveClaudeChatToRoutedAccount } from '../claude-limit-guard/claude-chat-account-follow'
+import { claudeSessionIdOf } from '../claude-handoff/claude-handoff-profile-files'
 import { claudeChatLaunchHome } from '../claude-limit-guard/claude-chat-launch-homes'
 import { claudeAccountIdOfHome } from '../claude-limit-guard/claude-chat-home-account'
 import { checkConnectorGapAfterSwitch } from '../claude-accounts/claude-connector-gap'
@@ -210,10 +211,13 @@ export function registerClaudeLimitGuardHandlers(
       const sessionId = stop.kind === 'native-chat' ? stop.key : stop.sessionId
       // Why: a native chat's tab may have been unknown at the stop and restored since.
       const worktreeId = stop.worktreeId ?? (sessionId ? nativeChatWorktreeId(sessionId) : null)
-      return sessionId && worktreeId
+      // Why: a native stop carries Orca's chat id; the handoff is named by Claude's.
+      const claudeSessionId =
+        stop.kind === 'native-chat' ? claudeSessionIdOf(chats.getRecord(stop.key)) : sessionId
+      return claudeSessionId && worktreeId
         ? handoffs.checkStoppedSession(
             worktreeId,
-            sessionId,
+            claudeSessionId,
             stop.stoppedAt,
             claudeLimitStopTabId(stop)
           )

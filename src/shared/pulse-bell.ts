@@ -50,9 +50,11 @@ export function handoffBellItem(offer: ClaudeHandoffOffer): PulseBellInput {
   return {
     kind: PULSE_BELL_KIND.handoff,
     // Custom build (hq-handoff-once): shown with auto-start on only when it did not start, and why.
-    title: offer.autoStartError
-      ? 'Handoff saved, the new chat did not start by itself'
-      : 'Handoff saved, new session ready',
+    title: offer.opened
+      ? 'Handoff saved, check the new chat'
+      : offer.autoStartError
+        ? 'Handoff saved, the new chat did not start by itself'
+        : 'Handoff saved, new session ready',
     body: offer.autoStartError
       ? [place, offer.autoStartError].filter(Boolean).join('\n')
       : place || null,

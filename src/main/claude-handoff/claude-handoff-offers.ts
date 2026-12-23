@@ -14,12 +14,14 @@ export type ClaudeHandoffOfferDeps = {
   readWorktreeFile: (worktreeId: string, relativePath: string) => Promise<string | null>
   /**
    * Custom build (T19): the session's handoffs in its chat's own Claude folder, each with the workspace
-   * it names. Only files of this chat's repo; none for a terminal chat or another host.
+   * it names. Only files of this chat's repo; none on another host. `transcriptPath` tells a terminal
+   * chat's folder, which no session record names.
    */
   readProfileHandoffs?: (
     worktreeId: string,
     sessionId: string,
-    tabId: string | undefined
+    tabId: string | undefined,
+    transcriptPath: string | undefined
   ) => Promise<readonly { content: string; worktreeId: string }[]>
   describeWorktree: (worktreeId: string) => string
   onOffersChanged: (offers: ClaudeHandoffOffer[]) => void
@@ -102,6 +104,9 @@ export function createClaudeHandoffOffers(deps: ClaudeHandoffOfferDeps): ClaudeH
   // Why: one handoff must be offered once, even though every later Stop of that session sees it.
   const seen = new Set<string>()
   const reading = new Set<string>()
+  const transcripts = new Map<string, string>()
+  // Why: an opened, unconfirmed chat leaves no journal link, so a rewritten file would start a second one.
+  const openedAt = new Map<string, number>()
 
   const publish = (): void => deps.onOffersChanged([...offers.values()])
   const remember = (key: string): void => {
@@ -128,7 +133,9 @@ export function createClaudeHandoffOffers(deps: ClaudeHandoffOfferDeps): ClaudeH
     tabId: string | undefined
   ): Promise<Found[]> => {
     const read =
-      (await deps.readProfileHandoffs?.(worktreeId, sessionId, tabId).catch(() => [])) ?? []
+      (await deps
+        .readProfileHandoffs?.(worktreeId, sessionId, tabId, transcripts.get(sessionId))
+        .catch(() => [])) ?? []
     return read.flatMap((entry) => {
       const file = parseClaudeHandoffFile(entry.content, sessionId)
       return file ? [{ file, worktreeId: entry.worktreeId }] : []
@@ -184,6 +191,9 @@ export function createClaudeHandoffOffers(deps: ClaudeHandoffOfferDeps): ClaudeH
     tabWorktreeId?: string
   ): Promise<void> => {
     const key = offerKey(sessionId, file.created)
+    if (now() - (openedAt.get(sessionId) ?? -Infinity) < FRESH_FOR_MS) {
+      return
+    }
     if (
       seen.has(key) ||
       deps.handled?.has(key) ||
@@ -274,6 +284,9 @@ export function createClaudeHandoffOffers(deps: ClaudeHandoffOfferDeps): ClaudeH
       ) {
         return
       }
+      if (event.providerSession?.transcriptPath) {
+        transcripts.set(sessionId, event.providerSession.transcriptPath)
+      }
       const tabId = event.tabId ?? parsePaneKey(event.paneKey)?.tabId
       if (writesHandoff(event.payload.toolName, event.payload.toolInput, sessionId)) {
         watchWrite(event.worktreeId, sessionId, tabId)
@@ -310,6 +323,7 @@ export function createClaudeHandoffOffers(deps: ClaudeHandoffOfferDeps): ClaudeH
       }
     },
     markOpened: (offer, why) => {
+      openedAt.set(offer.sessionId, now())
       offers.set(offer.id, { ...offer, autoStartError: why, opened: true })
       publish()
     },
