@@ -9,7 +9,9 @@ import {
 import {
   cardBinding,
   guessedHqChat,
+  hqBindingClosed,
   hqChatOfBinding,
+  hqClosedHere,
   hqThreadRoute,
   taskHeldInRoom
 } from './hq-router-hq-chat'
@@ -106,11 +108,16 @@ export function hqRouterContext(
   /** The closed chat the guessed `hqBound` would continue; null when `hqBound` is recorded. */
   let guessedFrom: string | null = null
   let rootChoice = false
+  /** The owner's choice is closed: every trace older than it leads to a chat he replaced. */
+  let choiceClosed = false
   return {
     chats: () => chats,
     work: (bound, thread) => {
-      const refs = [...new Set([...bound, ...(anchor?.ok ? [anchor.target] : [])])]
-      const twoChats = anchor && !anchor.ok && anchor.reason === 'two-chats'
+      const hint = choiceClosed ? null : anchor
+      const refs = [...new Set([...bound, ...(hint?.ok ? [hint.target] : [])])].filter(
+        (id) => !hqClosedHere(runtime, scope, id)
+      )
+      const twoChats = hint && !hint.ok && hint.reason === 'two-chats'
       if (
         hqBound &&
         !conflict &&
@@ -165,6 +172,10 @@ export function hqRouterContext(
         hqBound = guessedHqChat(runtime, scope, binding)
         guessedFrom = hqBound ? binding.chat : null
       }
+      if (hqBindingClosed(runtime, scope, binding)) {
+        choiceClosed = binding?.source === 'choice'
+        return null
+      }
       if (
         binding &&
         !hqBound &&
@@ -175,8 +186,11 @@ export function hqRouterContext(
       }
       return binding
     },
-    boundChat: (key) => router.boundChat(key),
+    boundChat: (key) => (choiceClosed ? null : router.boundChat(key)),
     crumb: (lookup) => {
+      if (choiceClosed) {
+        return null
+      }
       const crumb = router.crumb({
         ...lookup,
         // Why: the owner's choice on this message already outranks the message it links.

@@ -210,9 +210,11 @@ it('routes a reply in a thread an HQ Lead wrote in to the chat leading that work
     anchor = null
     bind(root, 'lead-1')
 
-    // No open successor, or a chat of another room: the owner is asked.
+    // No open successor: routed like an unbound thread. A chat of another room: the owner is asked.
     c.db.exec("UPDATE sessions SET state = 'closed' WHERE session_id = 'lead-2'")
-    expect(await route()).toMatchObject({ target: 'new', askFirst: true })
+    const closed = await route()
+    expect(closed).toMatchObject({ target: 'new' })
+    expect(closed.askFirst).toBeUndefined()
     expect(await admit('lead-2')).toBeNull()
     bind(root, 'outside')
     expect(await route()).toMatchObject({ target: 'new', askFirst: true })

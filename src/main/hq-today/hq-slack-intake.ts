@@ -12,7 +12,6 @@ import { hqIsExternalChannel } from '../../shared/hq-intake-external'
 import {
   hqReadRequests,
   hqDirectVersion,
-  type HqDmWaiting,
   hqDirectCard,
   hqDmBurstWithout,
   saveUnmarkedRequests
@@ -49,7 +48,12 @@ import {
   type HqRouterTaken
 } from './hq-router-taken'
 import { hqKeepLiveAiCards } from './hq-ai-marks-card'
+import type { HqDmWaiting } from './hq-dm-waiting'
 import { hqRouterLogKey } from './hq-intake-close-route'
+import type {
+  RouterThreadLookup,
+  RouterThreadState
+} from '../orca-plus/pulse/pulse-router-thread-state'
 import { hqRouterCloseDone, hqRouterDoneSaved, hqRouterTakenCard } from './hq-router-card-state'
 import { hqRouterNoteOnce } from './hq-router-quiet-note'
 
@@ -83,9 +87,10 @@ function sameBurst(card: HqIntake, draft: HqIntakeDraft): boolean {
   )
 }
 
-function folded(card: HqIntake, draft: HqIntakeDraft): HqIntake {
+function folded({ noStart, ...card }: HqIntake, draft: HqIntakeDraft): HqIntake {
   return {
     ...card,
+    ...(noStart && draft.noStart ? { noStart } : {}),
     text: `${card.text}\n${draft.text}`.slice(0, HQ_INTAKE_TEXT_MAX),
     links: [...new Set([...card.links, ...draft.links])],
     files: [...new Set([...card.files, ...draft.files])],
@@ -176,6 +181,8 @@ export type HqSlackIntakeDeps = {
   aiHas?: (draft: HqIntakeDraft) => boolean
   /** Router v4 T2: a 👾 or 🆕 the poll saw, for the chat event log (one per message). */
   markSeen?: (draft: HqIntakeDraft) => void
+  /** Router T1: our records of the thread a reply came to; null when they could not be read. */
+  threadState?: (input: RouterThreadLookup) => RouterThreadState | null
 }
 
 /** Custom build (hq-router T1c, 26.11): keys the owner handled. A card the bell closed by itself
@@ -544,7 +551,9 @@ export async function pollHqSlackIntake(
       ) {
         if (
           prev &&
-          (prev.dmSeenAt !== draft.dmSeenAt || hqDirectVersion(prev) !== hqDirectVersion(draft))
+          (prev.dmSeenAt !== draft.dmSeenAt ||
+            prev.noStart !== draft.noStart ||
+            hqDirectVersion(prev) !== hqDirectVersion(draft))
         ) {
           upgraded.add(key)
         }
@@ -554,6 +563,11 @@ export async function pollHqSlackIntake(
     }
     const kept = cards.get(key) ?? null
     if (kept && !(mark && routesMentionCard(deps, kept, key, handled))) {
+      if (kept.noStart && !draft.noStart && !kept.sent && !kept.taken && !handled.has(key)) {
+        const { noStart: _held, ...free } = kept
+        cards.set(key, free)
+        upgraded.add(key)
+      }
       note(kept.route ? 'card up, routed' : 'card up')
       continue
     }
