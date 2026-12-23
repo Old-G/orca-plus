@@ -221,6 +221,13 @@ export function hqIntakeRouteLine(route: HqRoute, sent?: HqIntakeSent): string {
   return `→ ${route.targetTitle ? `«${route.targetTitle}»` : 'a new chat'} — ${route.why}`
 }
 
+/** Router T1b: a chat that answered in the thread itself was sent nothing. */
+function intakeRouteBody(route: HqRoute, { sent, aiVia }: HqIntake): string {
+  return sent && aiVia === 'reply'
+    ? `Answered by «${sent.title ?? sent.chat}»`
+    : hqIntakeRouteLine(route, sent)
+}
+
 /** Router not-mine loop (owner 02.12): a send-first card back with the owner — every chat it went to
  *  said «не моё», or none was left to try. Null while a chat has it or none refused it. */
 export function hqIntakeNobodyTookLine(intake: HqIntake): string | null {
@@ -272,7 +279,7 @@ export function hqIntakeBellItem(intake: HqIntake): PulseBellInput {
       ...(intake.waitingReview?.filter((link) => link.startsWith('https://')) ?? []),
       ...(nobody ? [nobody] : []),
       // Custom build (hq-router): where the router would send it and why.
-      ...(intake.route ? [hqIntakeRouteLine(intake.route, intake.sent)] : []),
+      ...(intake.route ? [intakeRouteBody(intake.route, intake)] : []),
       intake.text.replace(/\s+/g, ' ').slice(0, 300)
     ].join('\n'),
     urgency: 'urgent',
