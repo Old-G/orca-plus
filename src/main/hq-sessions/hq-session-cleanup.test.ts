@@ -645,6 +645,18 @@ describe('a Lead closes itself (T15)', () => {
     expect(why({ planLeads: plan('идёт') })).toBe('plan has open rows: p.md')
     // The rows sit past the part of a long plan its Lead line is read from.
     expect(why({ planLeads: plan('идёт', 'x'.repeat(9000)) })).toBe('plan has open rows: p.md')
+    // A blank line inside the table, and another table after it, do not hide the open row.
+    const split = (tail: string) =>
+      hqPlanLeadRefsOf(
+        new Map([
+          [
+            'p.md',
+            `Lead chat: \`chat/lead-acme\` (boss)\n\n| # | Status |\n|---|---|\n| T1 | DONE |\n\n${tail}`
+          ]
+        ])
+      )
+    expect(why({ planLeads: split('| T2 | идёт |') })).toBe('plan has open rows: p.md')
+    expect(why({ planLeads: split('| Chat | Room |\n|---|---|\n| a | b |') })).toBe('owner')
     expect(why({ planLeads: null })).toBe('')
     const next = chat('next', { role: 'lead', address: 'chat/lead-acme-2' })
     const handed = chat('boss', { role: 'lead', address: 'chat/lead-acme', handedOffTo: 'next' })

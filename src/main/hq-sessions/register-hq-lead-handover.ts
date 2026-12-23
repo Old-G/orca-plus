@@ -1,6 +1,7 @@
 // Custom build (hq-lead-handover, T2): what the sweep's Lead handover reads and does in the running app —
 // the plans' Lead lines, who launched a chat, `orca hq reassign`, and closing a chat's tab.
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
+import { hqLeadReportsHeld } from '../hq-journal/register-hq-lead-batch'
 import { closeHqNativeChat } from '../ipc/claude-handoff'
 import { hqReadPlanLeadRefs } from '../hq-journal/hq-lead-plan-line'
 import { getHqLeadReassign } from '../hq-journal/hq-lead-reassign'
@@ -122,7 +123,13 @@ export function hqLeadHandoverDeps(
       // Custom build (chat-kept-while-shown): the sweep's closes leave a chat in sight open.
       return closeHqNativeChat(runtime, sessionId, worktreeId, {
         unlessShown: true,
-        ...(options?.recorded ? { unrecorded: true } : {})
+        // Why (T15): a report held for a Lead while the sweep closes it would find no open tab.
+        ...(options?.recorded
+          ? {
+              unrecorded: true,
+              keepIf: () => hqLeadReportsHeld({ sessionId, address: null }) === true
+            }
+          : {})
       })
     }
   }

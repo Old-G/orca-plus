@@ -83,14 +83,15 @@ export async function closeHqNativeChat(
   runtime: OrcaRuntimeService,
   sessionId: string,
   worktreeId: string,
-  options: { unlessShown?: boolean; unrecorded?: boolean } = {}
+  options: { unlessShown?: boolean; unrecorded?: boolean; keepIf?: () => boolean } = {}
 ): Promise<boolean> {
   const tabId = `${NATIVE_CHAT_TAB}${sessionId}`
   return closeHandedOffChat(
     runtime,
     { worktreeId, tabId, tabWorktreeId: worktreeId },
     undefined,
-    options.unlessShown ? () => hqShownChats.has(sessionId) : undefined,
+    () =>
+      (options.unlessShown === true && hqShownChats.has(sessionId)) || options.keepIf?.() === true,
     options.unrecorded
   )
 }
