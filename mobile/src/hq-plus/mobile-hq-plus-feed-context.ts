@@ -2,6 +2,7 @@
 // behind a row, a project's colour, and the screen's sheets a button opens.
 import type { HqChatWireItem } from '../../../src/shared/hq-chat-wire'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
+import type { HqpCardSettling } from './hqp-card-settling'
 
 export type HqpFeedContext = {
   client: RpcClient | null
@@ -14,4 +15,6 @@ export type HqpFeedContext = {
   openLink: (url: string) => void
   openReport: (path: string) => void
   onChanged: () => void
+  /** Set on the HQ view, where a decided card leaves before the Mac answers. */
+  settling?: HqpCardSettling
 }
