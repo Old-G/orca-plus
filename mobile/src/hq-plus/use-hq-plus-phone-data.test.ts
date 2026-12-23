@@ -211,6 +211,18 @@ it('a chat reopened before any read missed it shows once the Mac publishes again
   expect(p.views()).toEqual(everywhere('a'))
 })
 
+it('a chat reopened before any read missed it shows within two minutes on an idle Mac', async () => {
+  const a = chat('a')
+  const p = await phone([a])
+  await p.press(a)
+  await p.reply(CLOSED)
+  p.publish([a])
+  await p.pass(3_000)
+  expect(p.views()).toEqual(everywhere())
+  await p.pass(90_000)
+  expect(p.views()).toEqual(everywhere('a'))
+})
+
 it('× on a terminal hides the split panes that close with it, and no other tab', async () => {
   const pane = (tab: string, leaf: string) =>
     chat(`${tab}-${leaf}`, { sessionId: null, paneKey: `${tab}:${leaf}` })

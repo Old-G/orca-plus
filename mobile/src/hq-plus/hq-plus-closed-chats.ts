@@ -6,6 +6,8 @@ import { hqPlusPhoneChatTabId } from './hq-plus-phone-map'
 
 /** How long after a close the Mac's list may still be the one from before it. */
 export const HQP_CLOSE_SETTLE_MS = 3_000
+/** A Mac still listing the chat this long after its close reopened it: an idle one publishes no more. */
+const HQP_CLOSE_TRUST_MS = 60_000
 
 export type HqpClosedChat =
   | { state: 'closing' }
@@ -54,7 +56,11 @@ export function settleHqpClosedChats(
       } else if (!entry.gone) {
         next.set(key, { ...entry, gone: true })
       }
-    } else if (entry.gone || (entry.after !== null && list.publishedAt > entry.after)) {
+    } else if (
+      entry.gone ||
+      (entry.after !== null && list.publishedAt > entry.after) ||
+      startedAt >= entry.at + HQP_CLOSE_TRUST_MS
+    ) {
       next.delete(key)
     } else if (entry.after === null && startedAt >= entry.at + HQP_CLOSE_SETTLE_MS) {
       next.set(key, { ...entry, after: list.publishedAt })
