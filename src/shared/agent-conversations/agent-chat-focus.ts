@@ -5,6 +5,9 @@
 export type AgentChatFocusTarget = {
   worktreeId: string
   sessionId: string
+  /** Custom build (handoff-on-screen, T24): only where this chat is on screen now, and in its place; the
+   *  window itself is not raised. */
+  inPlaceOf?: string
 }
 
 export type AgentChatFocusRequest = AgentChatFocusTarget & { requestId: string }
