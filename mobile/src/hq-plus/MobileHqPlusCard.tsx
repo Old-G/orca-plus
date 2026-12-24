@@ -57,7 +57,8 @@ export function MobileHqPlusCard({
   const [expanded, setExpanded] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const hold = ctx.settling?.of(card, ctx.client)
+  // Why open: a closed card leaves nothing behind, and its Undo must work at once.
+  const hold = card.open ? ctx.settling?.of(card, ctx.client) : undefined
   const { text, type, clear } = useHeldReply(hold)
   const chat = ctx.chatOf(card.sessionId)
   const report = card.type === 'report' ? hqpReportPath(card) : null
@@ -66,7 +67,11 @@ export function MobileHqPlusCard({
   const client = ctx.client
 
   const run = (key: string, action: () => Promise<HqPlusPhoneResult>): void => {
-    if (busy || (hold && !hold.begin())) {
+    if (busy) {
+      return
+    }
+    if (hold && !hold.begin()) {
+      setError(null)
       return
     }
     setBusy(key)

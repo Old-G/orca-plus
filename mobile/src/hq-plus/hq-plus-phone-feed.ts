@@ -81,6 +81,8 @@ export type HqPlusPhoneFeed = {
   waiting: HqPlusCard[]
   /** Open decisions per room slug. */
   openByRoom: Map<string, number>
+  /** Open cards left out of all of it: their answer is on its way or just taken. */
+  leaving: HqPlusCard[]
 }
 
 export function hqPlusPhoneFeed(input: {
@@ -89,6 +91,7 @@ export function hqPlusPhoneFeed(input: {
   chats: readonly HqChatWireItem[]
   room: string | null
   now: number
+  hidden?: (card: HqPlusCard) => boolean
 }): HqPlusPhoneFeed {
   const dayStart = hqPlusDayStart(input.now)
   const projectRoom = new Map<string, string>()
@@ -97,8 +100,16 @@ export function hqPlusPhoneFeed(input: {
       projectRoom.set(project, space.slug)
     }
   }
+  const leaving: HqPlusCard[] = []
+  const log = (input.feed ? hqPlusFeedLog(input.feed, dayStart) : []).filter((item) => {
+    const gone = item.kind === 'card' && item.open && !!input.hidden?.(item)
+    if (gone) {
+      leaving.push(item)
+    }
+    return !gone
+  })
   // Why: a bell item knows its project, not its room; HQ's rooms place it, as on the desktop.
-  const all = (input.feed ? hqPlusFeedLog(input.feed, dayStart) : []).map((item) =>
+  const all = log.map((item) =>
     item.room === HQ_PLUS_ANY_ROOM && item.project && projectRoom.has(item.project)
       ? { ...item, room: projectRoom.get(item.project) ?? item.room }
       : item
@@ -117,7 +128,8 @@ export function hqPlusPhoneFeed(input: {
     all,
     shown,
     waiting: roomItems.filter((item): item is HqPlusCard => hqPlusNeedsOwner(item)),
-    openByRoom
+    openByRoom,
+    leaving
   }
 }
 
