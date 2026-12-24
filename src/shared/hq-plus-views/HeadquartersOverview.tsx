@@ -63,7 +63,7 @@ function WorkRow({
 }: Shown & {
   card: HeadquartersCard
   open: boolean
-}) {
+}): JSX.Element {
   const selected = current === card.workId
   const status = overviewStatus(card)
   const Icon = status === 'quiet' && card.state === 'done' ? icons.done : icons[status]
@@ -162,7 +162,7 @@ function Project({
   project: OverviewProject
   open: boolean
   onToggle: () => void
-}) {
+}): JSX.Element {
   const { words, icons } = props
   const { rows, counts } = project
   const picked = rows.find((card) => card.workId === props.current)
@@ -256,7 +256,7 @@ export function HeadquartersProjects({
   onAllAsks: () => void
   /** After the asks: the phone's own cards. */
   between?: ReactNode
-}) {
+}): JSX.Element {
   const projects = useMemo(
     () => overviewProjects(cards, props.section === 'Projects'),
     [cards, props.section]
