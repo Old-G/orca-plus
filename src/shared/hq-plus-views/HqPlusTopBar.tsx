@@ -43,15 +43,12 @@ export function hqPlusRoomStyle(
 
 export function HqPlusRoomTab({
   name,
-  label,
   count,
   active,
   onPick,
   onEdit
 }: {
   name: string
-  /** Said instead of the text, without the count. */
-  label?: string
   count: number
   active: boolean
   onPick: () => void
@@ -62,7 +59,6 @@ export function HqPlusRoomTab({
     <button
       type="button"
       className="hqp-room"
-      aria-label={label}
       aria-pressed={active}
       onClick={onPick}
       onContextMenu={
