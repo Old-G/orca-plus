@@ -38,7 +38,10 @@ vi.mock('../transport/connection/host-client-hooks', () => ({
 // Why: chat lines pull in the whole markdown viewer, which wants a real React Native.
 vi.mock('./MobileHqPlusLine', () => ({ MobileHqPlusChatLine: () => null }))
 vi.mock('../theme/use-mobile-color-scheme', () => ({ useMobileColorScheme: () => 'dark' }))
-vi.mock('../hq/MobileHqChatList', () => ({ hqChatSessionHref: () => null, hqChatInitials: () => 'A' }))
+vi.mock('../hq/MobileHqChatList', () => ({
+  hqChatSessionHref: () => null,
+  hqChatInitials: () => 'A'
+}))
 vi.mock('../hq/MobileVoicePromptSheet', () => ({ MobileVoicePromptSheet: () => null }))
 vi.mock('./use-hq-plus-phone-data', () => ({ useHqPlusPhoneData: () => stub.data }))
 vi.mock('./use-hq-plus-phone-links', () => ({ useHqPlusPhoneLinks: () => () => {} }))
@@ -64,6 +67,10 @@ vi.mock('./MobileBoard', () => ({ MobileBoard: ({ header }: { header: ReactNode 
 vi.mock('./MobileBoardChats', () => ({ BoardChats: () => null }))
 vi.mock('./MobileHeadquartersOverview', () => ({ MobileHeadquartersOverview: () => null }))
 
+import { HQ_JOB_UNDO } from '../../../src/shared/hq-journal'
+import type { HqPlusCard } from '../../../src/shared/hq-plus-log'
+import { HqpCardSettling } from './hqp-card-settling'
+import { MobileHqPlusCard } from './MobileHqPlusCard'
 import { MobileHqPlusScreen } from './MobileHqPlusScreen'
 
 const OFFLINE = 'Not sent: no connection to your Mac.'
@@ -192,9 +199,7 @@ const show = (feed: HqFeedResult) =>
 const words = (node: ReactTestInstance | string = tree.root): string =>
   typeof node === 'string' ? node : node.children.map(words).join(' ')
 const found = (type: string, label: string) =>
-  tree.root.findAll(
-    (node) => String(node.type) === type && node.props.accessibilityLabel === label
-  )
+  tree.root.findAll((node) => String(node.type) === type && node.props.accessibilityLabel === label)
 /** The first copy: the Board may show one card in its column and in its project. */
 const press = (label: string, times = 1) =>
   act(async () => {
@@ -416,9 +421,7 @@ it('a decided card leaves the Board at once and comes back only when refused', a
   const replies: ((value: unknown) => void)[] = []
   const before = answer
   answer = (call) =>
-    call.params?.kind === 'decide'
-      ? new Promise((resolve) => replies.push(resolve))
-      : before(call)
+    call.params?.kind === 'decide' ? new Promise((resolve) => replies.push(resolve)) : before(call)
   await review('Approve')
   await press('Confirm approval', 2)
   // Neither as its card nor as a held message the Mac still lists.
@@ -432,4 +435,130 @@ it('a decided card leaves the Board at once and comes back only when refused', a
   await show(open())
   expect(words()).not.toContain('Reply to Ann')
   expect(decisions()).toHaveLength(2)
+})
+
+it('an answered talk leaves with all its parts and returns when it asks something new', async () => {
+  const thread = 'slack:C0STORE:1793000000.000100'
+  const ask = (id: string, ts: string, text: string, at: number) =>
+    bell({
+      id,
+      kind: 'hq-intake',
+      title: `Ann: ${text}`,
+      createdAt: at,
+      refId: JSON.stringify({
+        channel: 'C0STORE',
+        ts,
+        threadTs: '1793000000.000100',
+        author: 'Ann',
+        venue: 'channel',
+        text: `Ann: ${text}`,
+        conversationId: 'c-1',
+        at,
+        summary: text
+      }),
+      actions: [{ id: 'intake-open', label: 'To work' }]
+    })
+  const first = ask('i-1', '1793000000.000100', 'the till is stuck', NOW - 3000)
+  const second = ask('i-2', '1793000002.000100', 'the printer too', NOW - 2000)
+  const talk = (asks: PulseInboxItem[]) =>
+    read({
+      inbox: asks,
+      ledger: {
+        waitingPlaces: {},
+        conversations: [
+          {
+            id: 'c-1',
+            key: thread,
+            project: 'store',
+            projectHow: 'model',
+            title: 'Ann and the till',
+            state: 'you',
+            lastAt: asks.at(-1)!.createdAt,
+            sessionId: null,
+            messages: asks.map((item) => ({
+              direction: 'in' as const,
+              author: 'Ann',
+              text: item.title,
+              link: null,
+              at: item.createdAt
+            }))
+          }
+        ]
+      }
+    })
+  held = []
+  await show(talk([first, second]))
+  const rows = () =>
+    tree.root.findAll(
+      (n) => String(n.type) === 'Pressable' && /Ann/.test(String(n.props.accessibilityLabel))
+    )
+  await act(async () => rows()[0].props.onPress())
+  await press('Done')
+  expect(sent.flatMap((call) => call.params?.id ?? [])).toEqual(['i-2'])
+  expect(words()).not.toContain('Ann')
+  await show(talk([first, second]))
+  expect(words()).not.toContain('Ann')
+  // Its other part, older than the answered one, is an ask of its own.
+  const settled = { ...second, doneAt: NOW, doneAction: 'done' }
+  await show(talk([first, settled]))
+  expect(words()).toContain('Ann')
+  await press('Done')
+  await show(talk([first, settled]))
+  expect(words()).not.toContain('Ann')
+  const third = ask('i-3', '1793000004.000100', 'and the door', NOW + 1000)
+  await show(talk([first, settled, third]))
+  expect(words()).toContain('Ann')
+})
+
+it('Undo on a job card works at once after its answer, and is refused without a link', async () => {
+  const job = {
+    kind: 'card',
+    id: 'e-job',
+    at: NOW,
+    room: 'acme',
+    project: 'store',
+    address: 'jobs/till',
+    sessionId: null,
+    type: 'move',
+    title: 'Till rule',
+    body: null,
+    report: { done: 'Counted', found: null, next: null, ask: null, learned: 'Left till first' },
+    open: true,
+    done: null,
+    job: 'till-check',
+    entry: entry({ id: 'e-job', kind: 'job.report', refKind: 'job', refId: 'till-check' }),
+    inbox: null
+  } as unknown as HqPlusCard
+  const settling = new HqpCardSettling()
+  const answered = settling.of(job, client)
+  answered.begin()
+  answered.end(null)
+  const ctx = {
+    client,
+    hqPath: null,
+    colorOf: () => '#888888',
+    chatOf: () => null,
+    openChat: () => {},
+    openLink: () => {},
+    openReport: () => {},
+    onChanged: () => {},
+    settling
+  }
+  await act(async () => {
+    tree = create(
+      createElement(MobileHqPlusCard, { card: { ...job, open: false }, flash: false, ctx })
+    )
+  })
+  await act(async () => tree.root.find((n) => String(n.type) === 'Pressable').props.onPress())
+  const undone = () =>
+    sent.filter((call) => call.method === 'hq.jobReply').map((call) => call.params.text)
+  drop()
+  await press('Undo')
+  await back()
+  expect(undone()).toEqual([])
+  expect(words()).toContain(OFFLINE)
+  await press('Undo')
+  expect(undone()).toEqual([HQ_JOB_UNDO])
+  tree.unmount()
+  tree = undefined as unknown as ReactTestRenderer
 })
