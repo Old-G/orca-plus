@@ -83,9 +83,11 @@ export function installOverlay({ root, target, built, commit, mainCommit, stamp 
   return dir
 }
 
+export const readPrevious = (root, target) => readIfThere(join(root, TARGETS[target].previous))
+
 /** What a revert goes back to: the build shown before this one, not merely the next one on disk. */
-export function rememberPrevious(root, target, pointer) {
-  replaceFile(join(root, TARGETS[target].previous), pointer && `${JSON.stringify(pointer)}\n`)
+export function writePrevious(root, target, text) {
+  replaceFile(join(root, TARGETS[target].previous), text)
 }
 
 export function previousPointer(root, target, installed) {
