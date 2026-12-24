@@ -154,7 +154,9 @@ async function pointBack({ root, installed, waitMs }, target, text) {
   )
 }
 
-/** Moves `target` to a new build and waits for the app's word. `putBack` undoes it; true once the app shows it. */
+const NAMES = { screen: 'screen', phone: 'phone page' }
+
+/** Moves `target` to a new build and waits for the app's word. `putBack` undoes it and says how that went. */
 async function moveTo(place, target, commit, built, accept) {
   const { root, installed, waitMs } = place
   const before = readPointer(root, target)
@@ -162,14 +164,20 @@ async function moveTo(place, target, commit, built, accept) {
   const shown = shownPointer(root, target, installed)
   const since = new Date().toISOString()
   writePrevious(root, target, shown && `${JSON.stringify(shown)}\n`)
-  const dir = installOverlay({
-    root,
-    target,
-    built,
-    commit,
-    mainCommit: installed,
-    stamp: Date.now()
-  })
+  let dir
+  try {
+    dir = installOverlay({
+      root,
+      target,
+      built,
+      commit,
+      mainCommit: installed,
+      stamp: Date.now()
+    })
+  } catch (error) {
+    writePrevious(root, target, previousBefore)
+    throw error
+  }
   const answer = await appAnswer(root, target, since, (status) => accept(status, dir), waitMs)
   return {
     answer,
@@ -178,16 +186,16 @@ async function moveTo(place, target, commit, built, accept) {
       writePrevious(root, target, previousBefore)
       // The app takes a refused renderer's pointer away itself and has nothing more to say.
       if (before === null && readPointer(root, target) === null) {
-        return true
+        return `the ${NAMES[target]} before is back`
       }
       const back = await pointBack(place, target, before)
-      return back !== null && back.state !== 'rejected'
+      if (back?.state === 'rejected') {
+        return `the ${NAMES[target]} before was refused too (${back.reason}), the packaged one is in use`
+      }
+      return `the ${NAMES[target]} before is back${back ? '' : ' in the profile, Orca+ has not confirmed it'}`
     }
   }
 }
-
-const backAgain = (what, confirmed) =>
-  `the ${what} before is back${confirmed ? '' : ' in the profile, Orca+ has not confirmed it'}`
 
 async function shipPhonePage(place, commit, built) {
   const move = await moveTo(
@@ -198,7 +206,7 @@ async function shipPhonePage(place, commit, built) {
     (status, dir) => status.dir === dir || status.reason === 'other-main'
   )
   if (move.answer?.state !== 'active') {
-    const back = backAgain('phone page', await move.putBack())
+    const back = await move.putBack()
     stop(
       `${move.answer ? `Orca+ refused this phone page: ${move.answer.reason}` : 'Orca+ did not answer about this phone page'}; ${back}`
     )
@@ -220,9 +228,9 @@ async function shipScreen(place, commit, built, newPage) {
     )
   }
   if (move.answer.state !== 'active') {
-    const back = [backAgain('screen', await move.putBack())]
+    const back = [await move.putBack()]
     if (newPage) {
-      back.push(backAgain('phone page', await newPage.putBack()))
+      back.push(await newPage.putBack())
     }
     stop(`Orca+ dropped this renderer: ${move.answer.reason}; ${back.join('; ')}`)
   }
