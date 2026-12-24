@@ -1,29 +1,25 @@
 import { translate } from '@/i18n/i18n'
-import { formatRelativeTime } from '@/components/activity/threads/activity-thread-presentation'
 import { hqPlusShortAge } from '../../../../../shared/hq-plus-short-age'
 import { useHqChatTitle } from '../hq/HqChatAvatar'
 import type { HqPlusTreeRow } from './hq-plus-chat-tree'
 import { hqPlusRowName, hqPlusRowText } from './hq-plus-row-text'
-import { hqPlusFirstLine } from '../../../../../shared/hq-work-topic'
 import { useHqPlusChatChip } from './use-hq-plus-chat-chip'
 import { useHqPlusLeadSummary } from './use-hq-plus-last-reply'
 import { hqPlusRowChip } from './hq-plus-draft-chip'
 import { HqPlusRowActions } from './HqPlusRowActions'
 import type { HqPlusWorkActions } from './HqPlusWork'
-import { HqPlusBoardRow, HqPlusRow } from '../../../../../shared/hq-plus-views/HqPlusBoardRow'
+import { HqPlusBoardRow } from '../../../../../shared/hq-plus-views/HqPlusBoardRow'
 
 const idle = (): string => translate('auto.hqPlus.side.nothing', 'Idle')
 
 export function WorkRow({
   row,
   actions,
-  board,
   lead = false
 }: {
   lead?: boolean
   row: HqPlusTreeRow
   actions: HqPlusWorkActions
-  board: boolean
 }): React.JSX.Element {
   const { item } = row
   const title = useHqChatTitle(item)
@@ -33,16 +29,17 @@ export function WorkRow({
       ? item.tab.entityId
       : null
   const leadSummary = useHqPlusLeadSummary(leadSession)
-  const { draft, urgency, chip, under, last, mr } = hqPlusRowText({
+  const { draft, urgency, chip, under, mr } = hqPlusRowText({
     item,
     lead,
-    board,
     reply,
     state: { chip: real, waitingFor },
     leadSummary,
     actions
   })
-  const shown = {
+  return (
+    <HqPlusBoardRow
+      row={{
     project: actions.slugOf(item),
     projectColor: actions.colorOf(item),
     depth: row.depth,
@@ -56,26 +53,10 @@ export function WorkRow({
     live,
     picked: actions.picked === item.key,
     onOpen: () => actions.onOpen(item)
-  }
-  if (!board) {
-    return (
-      <HqPlusRow
-        {...shown}
-        name={title}
-        tile={null}
-        title={reply ? hqPlusFirstLine(reply)?.slice(0, 300) : undefined}
-        last={last}
-        age={item.sortAt ? formatRelativeTime(item.sortAt, actions.now) : ''}
-      />
-    )
-  }
-  return (
-    <HqPlusBoardRow
-      row={{
-        ...shown,
+
         name: hqPlusRowName(item, title, actions),
         tile: actions.tileOf(item),
-        title: shown.project,
+        title: actions.slugOf(item),
         // Custom build (board-no-text, owner 23.12): the board names chats; their words are read in the chat.
         last: '',
         age: item.sortAt ? hqPlusShortAge(item.sortAt, actions.now) : ''

@@ -38,13 +38,11 @@ function RunTitle({
 export function HqPlusRunHeader({
   run,
   actions,
-  board,
   summary,
   fold
 }: {
   run: HqPlusWorkRun
   actions: HqPlusWorkActions
-  board: boolean
   summary: string
   fold: HqPlusRunFold | null
 }): React.JSX.Element {
@@ -59,7 +57,7 @@ export function HqPlusRunHeader({
           run.hub ? (
             actions.launch(run.hub.repoId, run.hub)
           ) : null
-        ) : board && newChatAnchor && actions.newChatWorktreeOf?.(newChatAnchor) ? (
+        ) : newChatAnchor && actions.newChatWorktreeOf?.(newChatAnchor) ? (
           <HqPlusNewChatMenu
             key={actions.newChatWorktreeOf(newChatAnchor) ?? ''}
             worktreeId={actions.newChatWorktreeOf(newChatAnchor) ?? ''}

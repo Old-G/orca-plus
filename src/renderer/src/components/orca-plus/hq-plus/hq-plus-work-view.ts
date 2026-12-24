@@ -1,7 +1,6 @@
-// Custom build (hq-plus-work-view, owner 06.11): HQ+'s «Work» view — the «By work» tree on the whole
-// screen. On top, the tree's chats that wait on the owner; below, one block per lead (a chat that
+// Custom build (hq-plus-work-view, owner 06.11): the Board's chat tree — one block per lead (a chat that
 // started others) with its chats in tree order; at the bottom, every chat closed or active today that is now closed.
-// Built from the same tree as «By work», so its links are the recorded facts, never names.
+// Its links are the recorded facts, never names.
 import type { HqChatLinksResult } from '../../../../../shared/hq-chat-links'
 import {
   hqClosedActiveSince,
@@ -28,8 +27,6 @@ export type HqPlusWorkRun = {
 }
 
 export type HqPlusWorkModel = {
-  /** The tree's chats that wait on the owner, in the blocks' order. */
-  needsYou: HqChatItem[]
   runs: HqPlusWorkRun[]
   /**
    * T21 (owner 23.12): every closed chat that spoke or was closed since `since`, linked or not, once,
@@ -222,9 +219,6 @@ export function hqPlusWorkView({
   )
   const ordered = order ? hqPlusStableRunOrder(runs, order) : runs
   return {
-    needsYou: ordered.flatMap((run) =>
-      run.rows.filter((row) => row.item.group === 'needs').map((row) => row.item)
-    ),
     runs: ordered,
     closedActiveToday: [
       ...new Map(
