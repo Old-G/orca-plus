@@ -233,6 +233,97 @@ test('a DM is explained by one chat and by what it sent before the message', asy
   expect(asked('D1:9.9')).toMatchObject({ trust: 'hint', chat: 'b', work: 'W1' })
 })
 
+test('a fresh question of a chat closed since is answered to that chat, and only as a hint', async () => {
+  const fresh = Date.now() - 5 * MINUTE
+  live.chat('asker', { at: fresh - MINUTE, closed: true })
+  live.sent('1.1', '1.2', 'asker', fresh)
+  live.sent('2.1', '2.2', 'asker', fresh)
+  live.sent('3.1', '3.2', 'asker', live.start)
+  moveThread('1.1', 'D1')
+  moveThread('2.1', 'D2')
+  moveThread('3.1', 'D3')
+  live.wait('w1', 'asker', fresh)
+  live.wait('w3', 'asker', live.start)
+  await look()
+  tx.db.exec(`INSERT OR REPLACE INTO works_trace (record, via, thread, chat, at) VALUES
+    ('w1', 'wait', 'slack:D1:1.1', 'asker', ${fresh}), ('w3', 'wait', 'slack:D3:3.1', 'asker', ${live.start})`)
+  expect(asked('D1:1.1')).toMatchObject({ trust: 'hint', chat: 'asker', record: 'w1' })
+  expect(asked('D2:2.1')).toMatchObject(NOBODY) // it asked nothing
+  expect(asked('D3:3.1')).toMatchObject(NOBODY) // an hour ago
+  tx.put('wait', 'w1', { resolved_at: Date.now() })
+  expect(asked('D1:1.1')).toMatchObject(NOBODY)
+})
+
+test('a channel of one work is answered by its lead, one of two works by nobody', async () => {
+  live.plan('W1', 'one', 'lead1')
+  live.chat('lead1', { role: 'lead' })
+  live.chat('worker', { launchedBy: 'lead1' })
+  live.sent('1.1', '1.2', 'worker', live.start)
+  await look()
+  expect(asked('C1:9.9')).toMatchObject({ trust: 'hint', chat: 'lead1', trace: 'channel' })
+  expect(asked('C2:9.9')).toMatchObject(NOBODY)
+
+  live.chat('other')
+  live.sent('2.1', '2.2', 'other', Date.now() - MINUTE)
+  await look()
+  expect(asked('C1:9.9')).toMatchObject(NOBODY)
+})
+
+test('an MR nobody wrote to people about is of the chat that reported it first, by repository', async () => {
+  const mr = (repo: string): string => `https://gitlab.acme.dev/${repo}/-/merge_requests/77`
+  live.chat('maker')
+  live.chat('reviewer')
+  live.chat('stranger')
+  live.sent('1.1', '1.2', 'maker', live.start)
+  live.report('reviewer', `reviewed ${mr('x/one')}`, live.start + 2 * MINUTE)
+  live.report('maker', `opened ${mr('x/one')}`, live.start + MINUTE)
+  live.report('stranger', 'see !78 and !77', live.start)
+  await look()
+  expect(asked('C1:9.9', mr('x/one'))).toMatchObject({ trust: 'hint', chat: 'maker' })
+  inRoom('maker', '_all')
+  live.db.exec(`UPDATE sessions SET last_activity_at = ${Date.now()}`)
+  await look()
+  expect(asked('C1:9.9', mr('x/one'))).toMatchObject({ trust: 'hint', chat: 'maker' })
+  inRoom('maker', 'beta')
+  live.db.exec(`UPDATE sessions SET last_activity_at = ${Date.now() + 1}`)
+  await look()
+  expect(asked('C2:9.9', mr('x/one'))).toMatchObject(NOBODY)
+  expect(asked('C1:9.9', mr('x/two'))).not.toMatchObject({ trace: 'mr' })
+  expect(asked('C1:9.9', 'and !78?')).not.toMatchObject({ trace: 'mr' })
+})
+
+test('a dead thread is answered by a send made in the DM after it, not before it', async () => {
+  live.chat('gone', { closed: true })
+  live.chat('writer')
+  live.sent('1.1', '1.2', 'gone', live.start + MINUTE)
+  live.sent('2.1', '2.2', 'writer', live.start + 2 * MINUTE)
+  live.sent('3.1', '3.2', 'gone', live.start + MINUTE)
+  live.sent('4.1', '4.2', 'writer', live.start)
+  moveThread('1.1', 'D1')
+  moveThread('2.1', 'D1')
+  moveThread('3.1', 'D3')
+  moveThread('4.1', 'D3')
+  await look()
+  expect(asked('D1:1.1')).toMatchObject({ trust: 'hint', chat: 'writer', trace: 'sent' })
+  expect(asked('D3:3.1')).toMatchObject(NOBODY)
+})
+
+test("the owner's choice in a thread stands over a later send of a stranger, not of its own worker", async () => {
+  live.chat('chosen-chat', { role: 'lead' })
+  live.chat('worker', { launchedBy: 'chosen-chat' })
+  live.chat('stranger')
+  for (const [thread, writer] of [
+    ['1.1', 'stranger'],
+    ['2.1', 'worker']
+  ] as const) {
+    live.choice(thread, 'chosen-chat', live.start)
+    live.sent(thread, `${thread}2`, writer, live.start + MINUTE)
+  }
+  await look()
+  expect(asked('C1:1.1')).toMatchObject({ trust: 'hint', chat: 'chosen-chat' })
+  expect(asked('C1:2.1')).toMatchObject({ chat: 'worker' })
+})
+
 test('an answer names the trace it was found by', async () => {
   live.chat('a')
   live.sent('1.1', '1.2', 'a', live.start)
@@ -245,7 +336,7 @@ test('an answer names the trace it was found by', async () => {
   expect(asked('C1:8.8', 'what about DEV-10001')).toMatchObject({ ...byRecord, trace: 'task' })
   expect(asked('C1:8.8', 'please look at !77')).toMatchObject({ ...byRecord, trace: 'mr' })
   expect(asked('D5:8.8', 'thanks, and next?')).toMatchObject({ ...byRecord, trace: 'sent' })
-  expect(asked('C1:8.8', 'DEV-1000 and !7')).toMatchObject(NOBODY)
+  expect(asked('C9:8.8', 'DEV-1000 and !7')).toMatchObject(NOBODY)
 })
 
 test('a new message is answered once, an old one never', async () => {

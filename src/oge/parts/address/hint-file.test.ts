@@ -107,6 +107,8 @@ test('the file holds the first answers of open cards, whatever happens to the ch
 test('nobody known is an answer too, and the earliest answer speaks for a card', async () => {
   live.chat('a')
   live.sent('1.1', '1.2', 'a', live.start)
+  live.chat('b')
+  live.sent('2.1', '2.2', 'b', live.start) // a channel of two works is of neither
   await look()
   comes('7.7', null, 'card-1')
   comes('1.3', '1.1', 'card-1', 'and this')

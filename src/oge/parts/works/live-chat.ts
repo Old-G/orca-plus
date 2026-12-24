@@ -97,11 +97,13 @@ export function liveSuccessorOf(tx: OgeTx, start: string): string | null {
   return current.length === 1 ? String(current[0]!.id) : null
 }
 
-/** Who leads this chat: the lead it was moved to, else the chat that launched it; `none` = moved to nobody. */
-export function leadOfChat(tx: OgeTx, chat: string): string | null {
+/** Who leads this chat, now or at the moment `at`: the lead it was moved to, else the chat that launched it. */
+export function leadOfChat(tx: OgeTx, chat: string, at: number | null = null): string | null {
   const move = tx.all(
-    'SELECT lead FROM works_move WHERE chat IN (SELECT value FROM json_each(?)) ORDER BY at DESC LIMIT 1',
-    JSON.stringify(chainOf(tx, chat))
+    `SELECT lead FROM works_move WHERE chat IN (SELECT value FROM json_each(?)) AND at <= ?
+     ORDER BY at DESC LIMIT 1`,
+    JSON.stringify(chainOf(tx, chat)),
+    at ?? Number.MAX_SAFE_INTEGER
   )[0]
   return move
     ? move.lead === null

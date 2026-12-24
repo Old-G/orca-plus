@@ -42,5 +42,12 @@ CREATE INDEX works_approval_by_chat ON approval(chat_id);`
     version: 2,
     // Why apart from the chat's row: Orca+ rewrites that one, and may show a finished chat as open.
     sql: 'CREATE TABLE works_over (chat TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID;'
+  },
+  {
+    version: 3,
+    // Whoever linked to it first in a report made it. No text of the report.
+    sql: `CREATE TABLE works_mr (
+      repo TEXT, mr TEXT, chat TEXT NOT NULL, record TEXT NOT NULL, at INTEGER NOT NULL,
+      PRIMARY KEY (mr, repo)) WITHOUT ROWID;`
   }
 ]
