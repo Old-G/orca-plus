@@ -15,6 +15,7 @@ import {
   slackMessageUrl,
   slackTextLinks
 } from './slack-reader-api'
+import { setSlackVoiceBook } from './slack-voice-book'
 
 it('keeps file names separate from the original words without changing the answer read', async () => {
   requestMock.mockResolvedValueOnce({
@@ -164,6 +165,37 @@ describe('createSlackIntakeApi', () => {
     })
     const api = createSlackIntakeApi('xoxp-1', 'UOWNER', async (id) => id)
     expect((await api.marked()).complete).toBe(false)
+    requestMock.mockReset()
+  })
+
+  it('a marked voice message still waiting for its words makes the read partial', async () => {
+    setSlackVoiceBook(() => ({
+      textOf: () => null,
+      ask: () => 'soon',
+      late: () => [],
+      lateRead: () => undefined,
+      run: async () => undefined
+    }))
+    requestMock.mockReset()
+    requestMock.mockResolvedValue({
+      ok: true,
+      items: [
+        {
+          type: 'message',
+          channel: 'D0AAAAAAAAA',
+          message: {
+            ts: '1792600000.000100',
+            user: 'U1',
+            text: '',
+            files: [{ id: 'F1', subtype: 'slack_audio' }],
+            reactions: [{ name: 'space_invader', users: ['UOWNER'] }]
+          }
+        }
+      ]
+    })
+    const api = createSlackIntakeApi('xoxp-1', 'UOWNER', async (id) => id)
+    expect(await api.marked()).toEqual({ drafts: [], complete: false })
+    setSlackVoiceBook(null)
     requestMock.mockReset()
   })
 
