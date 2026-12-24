@@ -440,6 +440,7 @@ export const HQ_JOURNAL_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: HqSessionsParams,
-    handler: async (params) => sessions().sweep({ run: params.run === true })
+    handler: async (params) =>
+      sessions().sweep({ run: params.run === true, plan: params.plan === true })
   })
 ]
