@@ -1,3 +1,5 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 describe('hq-plus layout', () => {
@@ -16,30 +18,42 @@ describe('hq-plus layout', () => {
     vi.unstubAllGlobals()
   })
 
-  it('starts on the current layout', async () => {
-    const { hqPlusLayout } = await import('./hq-plus-layout')
-    expect(hqPlusLayout()).toBe('current')
+  it('HQ+ offers only Headquarters, Board and Map, and an old choice opens Board', async () => {
+    const { HqPlusLayoutSwitch } = await import('./HqPlusLayoutSwitch')
+    for (const saved of [null, 'current', 'work', 'metro', 'grid', 'board']) {
+      vi.resetModules()
+      if (saved) {
+        window.localStorage.setItem('orca-plus.hq-plus-layout', saved)
+      }
+      const { hqPlusLayout } = await import('./hq-plus-layout')
+      expect([saved, hqPlusLayout()]).toEqual([saved, 'board'])
+    }
+    const html = renderToStaticMarkup(
+      createElement(HqPlusLayoutSwitch, { layout: 'board', onLayout: () => {} })
+    )
+    const names = [...html.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map(([, inside]) =>
+      inside.replace(/<[^>]*>/g, '')
+    )
+    expect(names).toEqual(['Headquarters', 'Board', 'Map'])
   })
 
-  it('keeps Board across a restart', async () => {
-    const first = await import('./hq-plus-layout')
-    first.setHqPlusLayout('board')
-    vi.resetModules()
-    const second = await import('./hq-plus-layout')
-    expect(second.hqPlusLayout()).toBe('board')
+  it('keeps Headquarters and Map across a restart', async () => {
+    for (const kept of ['headquarters', 'map'] as const) {
+      const first = await import('./hq-plus-layout')
+      first.setHqPlusLayout(kept)
+      vi.resetModules()
+      const second = await import('./hq-plus-layout')
+      expect(second.hqPlusLayout()).toBe(kept)
+    }
   })
 
-  it('keeps Metro across a restart (B5)', async () => {
-    const first = await import('./hq-plus-layout')
-    first.setHqPlusLayout('metro')
-    vi.resetModules()
-    const second = await import('./hq-plus-layout')
-    expect(second.hqPlusLayout()).toBe('metro')
-  })
-
-  it('falls back to current for an unknown saved value', async () => {
-    window.localStorage.setItem('orca-plus.hq-plus-layout', 'grid')
-    const { hqPlusLayout } = await import('./hq-plus-layout')
-    expect(hqPlusLayout()).toBe('current')
+  it('a saved Graph or River leaves neither a tab nor a way back to it', async () => {
+    const { parseHqPlusViewState } = await import('./hq-plus-view-state')
+    for (const old of ['graph', 'river']) {
+      expect(parseHqPlusViewState({ tab: old, pickedFrom: old })).toMatchObject({
+        tab: 'session',
+        pickedFrom: null
+      })
+    }
   })
 })

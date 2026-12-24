@@ -1408,9 +1408,10 @@ export function HqPlusScreen({
   useEffect(
     () =>
       onHqTabRequested((requested) => {
+        // Why always: a request left here would send a later Headquarters back to the Board.
+        takeRequestedHqTab()
         const key = requested === 'chats' ? rememberedHqChat() : null
         if (key) {
-          takeRequestedHqTab()
           // Why: a chat started from the HQ button must not stay hidden behind an open Router or Take panel.
           hqPlusPickChat(
             { setRouterOpen, setPanelCard, setTake, setChatKey, setChatFolded, setTab },
@@ -1706,8 +1707,9 @@ export function HqPlusScreen({
       }}
     />
   )
-  // Custom build (hq-plus-map): Feed is the current layout, Map the new one — one switch (owner, 31.10).
-  const layoutSwitch = <HqPlusLayoutSwitch layout={layout} onLayout={setHqPlusLayout} />
+  const layoutSwitch = (
+    <HqPlusLayoutSwitch layout={layout === 'map' ? 'map' : 'board'} onLayout={setHqPlusLayout} />
+  )
   const topTail = (
     <div className="hqp-meter">
       {/* Custom build (hq-plus-brain): Brain — everything about a task, an MR, a person or a project. */}
@@ -1928,7 +1930,7 @@ export function HqPlusScreen({
             ? (brainStack.at(-2) ?? '') || translate('auto.hqPlus.brain', 'Brain')
             : layout === 'map'
               ? 'Map'
-              : translate('auto.hqPlus.centerFile.back', 'Feed')
+              : translate('auto.hqPlus.centerFile.back', 'Board')
         }
         onQuery={openBrain}
         onBack={backFromBrain}
@@ -2005,8 +2007,7 @@ export function HqPlusScreen({
             closeBrowser()
           }}
           onYourMove={() => {
-            changeFeedFilter('move')
-            setHqPlusLayout('current')
+            setHqPlusLayout('board')
           }}
           projectCard={(slug) => hqPlusProjectCardOf(projectInput, slug)}
           projectCtx={projectCtx}
@@ -2253,7 +2254,7 @@ export function HqPlusScreen({
         <aside
           className="hqp-ctx"
           ref={right.containerRef}
-          aria-label={translate('auto.hqPlus.panel', 'Graph, River, Session, Agents')}
+          aria-label={translate('auto.hqPlus.panel', 'Session, Reports, Agents')}
         >
           {renderPanel(null)}
         </aside>

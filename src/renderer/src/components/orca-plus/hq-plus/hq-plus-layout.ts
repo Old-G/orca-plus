@@ -1,38 +1,33 @@
-// Custom build (hq-plus-map): which layout HQ+ shows — the current one (feed in the middle, tabs on the
-// right), Map (the room's map or the feed by tabs, the chat docked on the right) or Work (the chat tree on
-// the whole screen, hq-plus-work-view) or Board (T5: the feed on the left, the chat tree with columns in the
-// middle, the open chat on the right). A per-device choice,
-// remembered in this browser profile; the current layout is the default. Switching needs no restart.
+// Custom build (hq-plus-two-screens, owner 24.12): HQ+ has Headquarters, Board and Map. A per-device
+// choice, remembered in this browser profile; a choice of a removed screen (current, work, metro) and no
+// choice open Board. Switching needs no restart.
 import { useSyncExternalStore } from 'react'
 
-export type HqPlusLayout = 'headquarters' | 'current' | 'board' | 'map' | 'work' | 'metro'
+/** The screens HQ+ offers. */
+export type HqPlusMode = 'headquarters' | 'board' | 'map'
+/** Also names the screens nothing opens any more, while their code is still here (T51b removes it). */
+export type HqPlusLayout = HqPlusMode | 'current' | 'work' | 'metro'
 
 const KEY = 'orca-plus.hq-plus-layout'
 const listeners = new Set<() => void>()
 
-function read(): HqPlusLayout {
+function read(): HqPlusMode {
   try {
     const saved = window.localStorage.getItem(KEY)
-    return saved === 'headquarters' ||
-      saved === 'board' ||
-      saved === 'map' ||
-      saved === 'work' ||
-      saved === 'metro'
-      ? saved
-      : 'current'
+    return saved === 'headquarters' || saved === 'map' ? saved : 'board'
   } catch {
-    return 'current'
+    return 'board'
   }
 }
 
-let current: HqPlusLayout | null = null
+let current: HqPlusMode | null = null
 
-export function hqPlusLayout(): HqPlusLayout {
+export function hqPlusLayout(): HqPlusMode {
   current ??= read()
   return current
 }
 
-export function setHqPlusLayout(next: HqPlusLayout): void {
+export function setHqPlusLayout(next: HqPlusMode): void {
   current = next
   try {
     window.localStorage.setItem(KEY, next)
@@ -49,7 +44,7 @@ function subscribe(listener: () => void): () => void {
   }
 }
 
-export function useHqPlusLayout(): HqPlusLayout {
+export function useHqPlusLayout(): HqPlusMode {
   return useSyncExternalStore(subscribe, hqPlusLayout, hqPlusLayout)
 }
 
