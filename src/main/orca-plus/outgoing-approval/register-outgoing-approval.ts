@@ -124,7 +124,9 @@ export function registerOutgoingApproval(
     if (kept) {
       return kept
     }
-    const named = await withTimeout(describeOutgoingDraft(draft, sources), {})
+    const described = await withTimeout(describeOutgoingDraft(draft, sources), {})
+    // Why again: the slow sweep may have named it meanwhile, and it tries each card only once.
+    const named = contexts.get(draft.id) ?? described
     contexts.set(draft.id, named)
     return named
   }
@@ -249,6 +251,7 @@ export function registerOutgoingApproval(
       }
     })
   }
+  const restored = new Set<string>()
   bindBoardHost({
     db: pulseDb,
     pending: () => gate.pendingCards(),
@@ -257,12 +260,9 @@ export function registerOutgoingApproval(
     options: (draft) =>
       outgoingApprovalOptions(draft, decideDeps.context(draft.id) ?? {}, decideDeps),
     name: async (id) => {
-      const draft = gate.pendingCards().find((held) => held.id === id)
-      // Why a raised card only: naming a newer call here would skip its moved-text and rule checks.
-      const raised = runtime
-        .pulseListInbox(false, { kind: OUTGOING_APPROVAL_BELL_KIND })
-        .some((card) => card.refId === id)
-      if (draft && raised) {
+      // Why the last run's cards only: naming a new call here would skip its moved-text and rule checks.
+      const draft = restored.has(id) && gate.pendingCards().find((held) => held.id === id)
+      if (draft) {
         await contextOf(draft)
       }
     },
@@ -284,6 +284,11 @@ export function registerOutgoingApproval(
   sweep.unref?.()
   // Why: cards from the last run come back for calls whose hooks reconnect; the sweep drops the rest.
   syncBell()
+  try {
+    gate.pending().forEach((draft) => restored.add(draft.id))
+  } catch (error) {
+    console.warn('[outgoing-approval] restored cards not read:', error)
+  }
   // Custom build (hq-sent-history): approvals whose card showed a bare id get named once.
   const backfill = setTimeout(() => {
     // Custom build (approve-slack-names): a card restored unnamed gets its slow try once chats are up.
