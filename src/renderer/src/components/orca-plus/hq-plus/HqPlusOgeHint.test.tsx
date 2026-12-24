@@ -73,7 +73,10 @@ const call = vi.fn<(request: { method: string }) => Promise<unknown>>()
 const gives = (hints: Record<string, OgeHint>): void => {
   call.mockResolvedValue({ ok: true, result: { hints } })
 }
-const nextRead = (): Promise<void> => act(() => vi.advanceTimersByTimeAsync(15_000))
+const nextRead = (): Promise<void> =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(15_000)
+  })
 
 beforeEach(() => {
   vi.useFakeTimers()
