@@ -34,6 +34,10 @@ const object = (value: unknown): Json => {
   return typeof parsed === 'object' && parsed !== null ? (parsed as Json) : {}
 }
 
+/** A Slack address is the time it was said; any other says nothing about time. */
+export const saidAt = (ts: string): number =>
+  /^\d+\.\d+$/.test(ts) ? Math.floor(Number(ts) * 1000) : 0
+
 /** One press leaves its records within moments of each other. */
 export const SAME_PRESS_MS = 60 * 1000
 
@@ -86,6 +90,23 @@ const BY_ACTION: Record<string, ChoiceAct> = {
   'router-sent': 'router',
   'joined-answer': 'left',
   'note-closed': 'left'
+}
+
+/** A chat had it without a press on the card: `sent` is written only once a chat took the message. */
+function delivered(kind: string, card: Json, messages: MessageKey[], madeAt: number): SeenOnCard[] {
+  const sent = card.sent as Json | null | undefined
+  const chat = text(sent?.chat)
+  const at = Number(sent?.at)
+  if (chat === null || !Number.isFinite(at)) {
+    return []
+  }
+  // A later message joins a sent card only after it followed the first into the same chat.
+  return messages.map((message) => ({
+    messages: [message],
+    words: wordsOn(kind, card),
+    madeAt,
+    acts: [{ at: Math.max(at, saidAt(message.ts)), act: 'router', chat, raw: 'card-sent' }]
+  }))
 }
 
 /** What Orca+ keeps about one card, as it was at each closing: a card raised again is the same row. */
@@ -148,24 +169,26 @@ export function readCard(row: OgeRow): SeenOnCard[] {
   const moved = marks.filter(
     ({ at }) => !closings.some((one) => Math.abs(Number(one.at) - Number(at)) < SAME_PRESS_MS)
   )
+  const messages = messagesOn(kind, card, partsOf(card))
   return [
     {
-      messages: messagesOn(kind, card, partsOf(card)),
+      messages,
       words: wordsOn(kind, card),
       madeAt: Number(row.created_at),
       acts: [...picks, ...moved.map((one) => pick(one, 'mark')), passed(card)].filter(
         (one) => one !== null
       )
     },
-    ...closings.map((one) => {
+    ...delivered(kind, card, messages, Number(row.created_at)),
+    ...closings.flatMap((one) => {
       const ref = one.ref as Json
       const act = passed(ref) ?? closed(String(one.raw), Number(one.at), ref)
-      return {
-        messages: messagesOn(kind, ref, partsOf(ref)),
-        words: wordsOn(kind, ref),
-        madeAt: Number(one.made),
-        acts: [act]
-      }
+      const on = messagesOn(kind, ref, partsOf(ref))
+      const madeAt = Number(one.made)
+      return [
+        { messages: on, words: wordsOn(kind, ref), madeAt, acts: [act] },
+        ...delivered(kind, ref, on, madeAt)
+      ]
     })
   ]
 }
