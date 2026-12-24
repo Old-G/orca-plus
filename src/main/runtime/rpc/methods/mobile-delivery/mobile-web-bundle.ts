@@ -31,6 +31,7 @@ import {
 } from '../../../../../shared/mobile-web-bundle/locale-catalog-contract'
 import {
   loadBundledMobileWebBundle,
+  reportMobileWebBundleReadFailure,
   type BundledMobileWebBundle
 } from './bundled-mobile-web-bundle'
 import { isClientDisconnectedError } from '../../../client/runtime-client-disconnect'
@@ -94,15 +95,20 @@ async function readLocaleCatalog(
     }
     return { locale: entry.locale, sha256: entry.sha256, catalog: { ...catalog } }
   } catch (error) {
-    throw asContractError(error, entry.path)
+    throw asContractError(error, bundle, entry.path)
   } finally {
     release()
   }
 }
 
 /** Map unreadable, missing or truncated assets to asset-changed; host paths stay private. */
-function asContractError(error: unknown, path: string): unknown {
-  if (error instanceof InvalidArgumentError || isClientDisconnectedError(error)) {
+function asContractError(error: unknown, bundle: BundledMobileWebBundle, path: string): unknown {
+  if (isClientDisconnectedError(error)) {
+    return error
+  }
+  // Past the read slot every error left means the files, not the request.
+  reportMobileWebBundleReadFailure(bundle.root)
+  if (error instanceof InvalidArgumentError) {
     return error
   }
   console.warn(`[mobile-web-bundle] read failed for ${path}:`, error)
@@ -172,7 +178,8 @@ async function readVerifiedWindow<T>(
   }
   try {
     abortIfDisconnected(ctx)
-    if (!(await verifyMobileWebBundleAsset(bundle.root, bundle.manifest.buildId, asset))) {
+    const { root, manifest } = bundle
+    if (!(await verifyMobileWebBundleAsset(root, manifest.buildId, asset, source.path))) {
       throw bundleError('mobile_web_bundle_asset_changed')
     }
     abortIfDisconnected(ctx)
@@ -195,7 +202,7 @@ async function readVerifiedWindow<T>(
       data
     })
   } catch (error) {
-    throw asContractError(error, asset.path)
+    throw asContractError(error, bundle, asset.path)
   } finally {
     release()
   }
@@ -248,7 +255,7 @@ export const MOBILE_WEB_BUNDLE_METHODS = [
     share: 'not-shared',
     params: MobileWebBundleRangeParamsSchema,
     handler: (params, ctx): Promise<MobileWebBundleBrotliRangeResult> =>
-      // The raw asset's hash still gates every window of its copy.
+      // Every window is gated by the copy unpacking to the raw asset's hash.
       readVerifiedWindow(ctx, params, MOBILE_WEB_BUNDLE_CHUNK_BYTES, rawWindowReply, brotliCopyOf)
   }),
   defineMethod({
