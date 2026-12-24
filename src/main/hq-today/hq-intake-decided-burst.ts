@@ -36,8 +36,7 @@ export function hqBurstDecisions(rows: readonly DecidedRow[]): Map<string, numbe
 }
 
 /** Whether a mark is known to be from before `decidedAt`. Unknown is false: a lost ask is worse than an
- *  extra card. `sightings`: absent for a 🆕, whose time they do not hold. `firstSeen`: when a pass first
- *  recorded this kind of mark, for one whose Slack push never came. */
+ *  extra card. `firstSeen`: when a pass first recorded this 👾, for one whose Slack push never came. */
 export function hqMarkBefore(
   key: string,
   decidedAt: number,
