@@ -310,3 +310,7 @@ html .hq-plus.hqp-phone-rows.hqp-phone-hq {
   width: 44px;
   height: 44px;
 }
+/* The phone's own cards bring their text whole; HQ+'s spacing is not theirs. */
+.hqp-phone-own {
+  letter-spacing: normal;
+}
