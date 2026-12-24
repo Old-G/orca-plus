@@ -6,7 +6,6 @@ import { useState } from 'react'
 import { translate } from '@/i18n/i18n'
 import { Input } from '@/components/ui/input'
 import { boardSections, type BoardProject } from './hq-plus-board-projects'
-import { hqPlusDraftCount, hqPlusLooseCount, hqPlusRunCount, plural } from './hq-plus-board-model'
 import type { HqLiveSession } from '../../../../../shared/hq-sessions'
 import type { HqChatItem } from '../hq/hq-chat-list'
 import { useHqChatTitle } from '../hq/HqChatAvatar'
@@ -24,6 +23,17 @@ import {
   HqPlusProjectCard
 } from '../../../../../shared/hq-plus-views/HqPlusBoardCards'
 import { useHqPlusRunFold } from '../../../../../shared/hq-plus-views/hq-plus-run-fold'
+import {
+  HqPlusNeedCard,
+  HqPlusNeeds,
+  HqPlusWorkHeads
+} from '../../../../../shared/hq-plus-views/HqPlusWorkParts'
+import {
+  hqPlusLooseCount,
+  hqPlusNeedText,
+  hqPlusRunCount,
+  hqPlusRunSummary
+} from './hq-plus-work-text'
 import { HqPlusClosedToday } from './HqPlusClosedToday'
 import { WorkRow } from './HqPlusWorkRow'
 import { boardUrgency, hqPlusRowFolds, lastReportOf } from './hq-plus-row-text'
@@ -62,8 +72,6 @@ export type HqPlusWorkActions = {
   draftOfSession?: (sessionId: string) => string | null
 }
 
-const TASK = /\b[A-Z][A-Z0-9]+-\d+\b/
-
 export function NeedCard({
   item,
   actions
@@ -73,20 +81,15 @@ export function NeedCard({
 }): React.JSX.Element {
   const title = useHqChatTitle(item)
   const { reply } = useHqPlusChatChip(item, actions.now, true)
-  const text = lastReportOf(item, reply)
-  const task = TASK.exec(title)?.[0] ?? TASK.exec(text ?? '')?.[0] ?? title
   return (
-    <div className="hqw-need" aria-current={actions.picked === item.key ? 'true' : undefined}>
-      <span className="hqw-need-m">
-        <span style={{ color: actions.colorOf(item) ?? undefined }}>{actions.slugOf(item)}</span>
-        {' · '}
-        {task}
-      </span>
-      <span className="hqw-need-t">{text ?? title}</span>
-      <button type="button" className="hqw-open" onClick={() => actions.onOpen(item)}>
-        {translate('auto.hqPlus.work.open', 'Open')}
-      </button>
-    </div>
+    <HqPlusNeedCard
+      project={actions.slugOf(item)}
+      color={actions.colorOf(item)}
+      {...hqPlusNeedText(item, title, reply)}
+      openWord={translate('auto.hqPlus.work.open', 'Open')}
+      picked={actions.picked === item.key}
+      onOpen={() => actions.onOpen(item)}
+    />
   )
 }
 
@@ -99,7 +102,6 @@ function Run({
   actions: HqPlusWorkActions
   board: boolean
 }): React.JSX.Element {
-  const { counts } = run
   const { hidden, fold } = useHqPlusRunFold({
     run: run.key,
     rows: run.rows.map((row) => ({
@@ -110,17 +112,7 @@ function Run({
     clock: Date.now,
     store: hqPlusBoardFoldStore
   })
-  const summary = actions.launch
-    ? hqPlusRunCount(run)
-    : [
-        plural(counts.chats, 'chat', 'chats'),
-        plural(counts.projects, 'project', 'projects'),
-        counts.working > 0 ? `${counts.working} working` : null,
-        counts.needsYou > 0 ? `${counts.needsYou} needs you` : null,
-        hqPlusDraftCount(run.rows, actions)
-      ]
-        .filter(Boolean)
-        .join(' · ')
+  const summary = actions.launch ? hqPlusRunCount(run) : hqPlusRunSummary(run, actions)
   return (
     <section className={board && actions.launch ? 'hqw-team' : 'hqw-run'}>
       <HqPlusRunHeader
@@ -143,14 +135,16 @@ function Run({
       />
       <div className="hqw-table">
         {!board || !actions.launch ? (
-          <div className="hqw-tr hqw-hd" aria-hidden="true">
-            <span>{translate('auto.hqPlus.work.col.chat', 'Chat')}</span>
-            <span>{translate('auto.hqPlus.work.col.project', 'Project')}</span>
-            <span>{translate('auto.hqPlus.work.col.status', 'Status')}</span>
-            <span>{translate('auto.hqPlus.work.col.last', 'Last report')}</span>
-            <span>{translate('auto.hqPlus.work.col.mr', 'MR')}</span>
-            <span className="hqw-age">{translate('auto.hqPlus.work.col.age', 'Age')}</span>
-          </div>
+          <HqPlusWorkHeads
+            words={{
+              chat: translate('auto.hqPlus.work.col.chat', 'Chat'),
+              project: translate('auto.hqPlus.work.col.project', 'Project'),
+              status: translate('auto.hqPlus.work.col.status', 'Status'),
+              last: translate('auto.hqPlus.work.col.last', 'Last report'),
+              mr: translate('auto.hqPlus.work.col.mr', 'MR'),
+              age: translate('auto.hqPlus.work.col.age', 'Age')
+            }}
+          />
         ) : null}
         {run.rows
           .filter((row) => !hidden.has(row.item.key))
@@ -255,18 +249,15 @@ export function HqPlusWork({
         </HqPlusBoardPin>
       ) : null}
       {!board && model.needsYou.length > 0 ? (
-        <section className="hqw-needs">
-          <div className="hqw-needs-h">
-            {translate('auto.hqPlus.work.needsYou', 'NEEDS YOU · {{count}}', {
-              count: model.needsYou.length
-            })}
-          </div>
-          <div className="hqw-needs-list">
-            {model.needsYou.map((item) => (
-              <NeedCard key={item.key} item={item} actions={actions} />
-            ))}
-          </div>
-        </section>
+        <HqPlusNeeds
+          label={translate('auto.hqPlus.work.needsYou', 'NEEDS YOU · {{count}}', {
+            count: model.needsYou.length
+          })}
+        >
+          {model.needsYou.map((item) => (
+            <NeedCard key={item.key} item={item} actions={actions} />
+          ))}
+        </HqPlusNeeds>
       ) : null}
       {!board && model.runs.length === 0 ? (
         <p className="hqp-empty hqp-quiet">

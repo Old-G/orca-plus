@@ -19,11 +19,11 @@ import { useHqProjectPages } from '../hq/use-hq-project-pages'
 import { useHqSpaces } from '../hq/use-hq-spaces'
 import { ChatTexts, chatSession } from './hq-plus-board-chat-texts'
 import { BoardHostReads } from './hq-plus-board-host-reads'
-import { hqPlusBoardOf } from './hq-plus-board-model'
+import { hqPlusBoardOf, hqPlusWorkOf } from './hq-plus-board-model'
 import { hqPlusRoomOfProject, hqPlusRoomOfRepo } from './hq-plus-board-rooms'
-import { hqPlusBoardWireRoom } from './hq-plus-board-wire-build'
+import { hqPlusBoardWireRoom, hqPlusWorkWireRoom } from './hq-plus-board-wire-build'
 import { hqPlusReadsFor } from './hq-plus-data-reads'
-import { useHqPlusDraftChats } from './use-hq-plus-drafts'
+import { hqPlusSessionDrafts, useHqPlusDraftChats } from './use-hq-plus-drafts'
 
 const PUBLISH_GAP_MS = 5_000
 const HOST_GAP_MS = 60_000
@@ -94,18 +94,29 @@ function Publisher(): null {
       replyOf: (item: HqChatItem) => chats.reply(chatSession(item)),
       summaryOf: (item: HqChatItem) => chats.summary(chatSession(item))
     }
+    const repoOfSlug = new Map(list.map((page) => [page.slug, page.repoId]))
+    const sessionDrafts = hqPlusSessionDrafts()
+    const work = {
+      reads,
+      now,
+      colorOfProject: (slug: string | null) => {
+        const repoId = slug ? repoOfSlug.get(slug) : undefined
+        return repoId ? colorFor(repoId) : null
+      },
+      draftOfSession: (sessionId: string) => sessionDrafts.get(sessionId) ?? null
+    }
     return [null, ...spaces.map((space) => space.slug)].flatMap((room) => {
       const links = read.links.get(room)
-      return links
-        ? [
-            hqPlusBoardWireRoom({
-              room,
-              ...hqPlusBoardOf({ ...shared, room, links }),
-              reads,
-              now
-            })
-          ]
-        : []
+      if (!links) {
+        return []
+      }
+      const facts = { ...shared, room, links }
+      return [
+        {
+          ...hqPlusBoardWireRoom({ room, ...hqPlusBoardOf(facts), reads, now }),
+          work: hqPlusWorkWireRoom({ ...work, ...hqPlusWorkOf(facts) })
+        }
+      ]
     })
   }, [items, spaces, pages, drafts, colorFor, repos, generatedTitles, hqWorktreeId])
 

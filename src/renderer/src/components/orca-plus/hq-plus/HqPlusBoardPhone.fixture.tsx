@@ -2,8 +2,8 @@ import { defineFixture } from '../../../component-fixtures/component-fixture'
 import { getStructuredAgentSessionStatusFeed } from '@/runtime/native-chat/status/structured-agent-session-status-feed'
 import type { AgentSessionStatusSummary } from '../../../../../shared/agent-session/agent-session-wire'
 import { HqPlusWork } from './HqPlusWork'
-import { hqPlusBoardOf } from './hq-plus-board-model'
-import { hqPlusBoardSample } from './hq-plus-board-sample'
+import { hqPlusBoardOf, hqPlusWorkOf } from './hq-plus-board-model'
+import { hqPlusBoardSample, hqPlusClosedSample } from './hq-plus-board-sample'
 import { applyHqPlusDecor, applyHqPlusPalette } from './hq-plus-theme'
 import type { HqPlusPalette } from '../../../../../shared/hq-plus-palette'
 import type { HqPlusDecor } from '../../../../../shared/hq-plus-decor'
@@ -18,6 +18,7 @@ import './hq-plus-graphite-light.css'
 const NOW = Date.now()
 const { facts, summaries } = hqPlusBoardSample(NOW)
 const { model, projects, readers } = hqPlusBoardOf(facts)
+const work = hqPlusWorkOf({ ...facts, sessions: [...facts.sessions, ...hqPlusClosedSample(NOW)] })
 
 function stubFeed(): void {
   const snapshot = new Map(
@@ -68,6 +69,41 @@ const board = (palette: HqPlusPalette, decor: HqPlusDecor, width = 980) =>
       </div>
     )
   })
+
+/** The Mac's Work on the same chats and a day of closed ones. */
+const workView = (width: number) =>
+  defineFixture({
+    width,
+    setup: () => {
+      stubFeed()
+      applyHqPlusPalette(document.documentElement, 'classic')
+      applyHqPlusDecor(document.documentElement, 'full')
+    },
+    render: () => (
+      <div
+        className="hq-plus"
+        style={{ position: 'static', height: 'auto', maxHeight: 'none', overflow: 'visible' }}
+      >
+        <div style={{ padding: 8 }}>
+          <HqPlusWork
+            model={work.model}
+            actions={{
+              ...work.readers,
+              now: NOW,
+              picked: null,
+              onOpen: () => {},
+              onOpenClosed: () => {},
+              colorOfProject: facts.colorFor,
+              draftOfSession: (id) => (id === 'closed-1' ? 'Please add' : null)
+            }}
+          />
+        </div>
+      </div>
+    )
+  })
+
+export const macWork = workView(1180)
+export const macWorkNarrow = workView(390)
 
 export const mac = board('classic', 'full')
 export const macClassicCalm = board('classic', 'calm')

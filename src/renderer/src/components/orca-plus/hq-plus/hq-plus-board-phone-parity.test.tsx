@@ -21,10 +21,15 @@ vi.mock('./use-hq-plus-last-reply', () => ({
 }))
 
 import { HqPlusWork, type HqPlusWorkActions } from './HqPlusWork'
-import { hqPlusBoardOf, type HqPlusBoardReaders } from './hq-plus-board-model'
+import {
+  hqPlusBoardOf,
+  hqPlusWorkModelOf,
+  hqPlusWorkOf,
+  type HqPlusBoardReaders
+} from './hq-plus-board-model'
 import { boardSections } from './hq-plus-board-projects'
-import { hqPlusBoardSample } from './hq-plus-board-sample'
-import { hqPlusBoardWireRoom } from './hq-plus-board-wire-build'
+import { hqPlusBoardSample, hqPlusClosedSample } from './hq-plus-board-sample'
+import { hqPlusBoardWireRoom, hqPlusWorkWireRoom } from './hq-plus-board-wire-build'
 import { MobileBoardRows } from '../../../../../../mobile/src/hq-plus/MobileBoardRows'
 
 const NOW = new Date(2026, 11, 22, 18, 50).getTime()
@@ -436,4 +441,122 @@ it('the phone board finds a folded project by its own name', () => {
   expect(hqBoardSearch(older.rooms[0], 'acme').active.map(({ name }) => name)).toEqual([
     'Acme Store'
   ])
+})
+
+/** Work on the sample and a day of closed chats, on the Mac and as the phone gets it. */
+function bothWorks(room = 'acme') {
+  const { room: board } = bothBoards()
+  const { facts } = hqPlusBoardSample(NOW)
+  const { model, readers } = hqPlusWorkOf({
+    ...facts,
+    room,
+    sessions: [...facts.sessions, ...hqPlusClosedSample(NOW)]
+  })
+  const draftOfSession = (id: string) => (id === 'closed-1' ? 'Please add' : null)
+  const work = hqPlusWorkWireRoom({
+    model,
+    readers,
+    reads: {
+      titleOf: (item) => (item.kind === 'chat' ? item.tab.label : ''),
+      replyOf: (item) => reads.replies.get(item.key) ?? null,
+      summaryOf: () => undefined
+    },
+    colorOfProject: facts.colorFor,
+    draftOfSession,
+    now: NOW
+  })
+  const actions: HqPlusWorkActions = {
+    ...actionsOf(readers),
+    launch: undefined,
+    colorOfProject: facts.colorFor,
+    draftOfSession
+  }
+  return {
+    model,
+    raw: { ...board, work },
+    room: HqBoardWireSchema.parse({ computedAt: NOW, rooms: [{ ...board, work }] }).rooms[0],
+    actions,
+    mac: <HqPlusWork model={model} actions={actions} />
+  }
+}
+
+it('the phone gets the rows, blocks and closed chats of the Mac Work', () => {
+  const { room, mac } = bothWorks()
+  const work = room.work!
+  const desk = render(mac).container
+  fireEvent.click(desk.querySelector('.hqw-closed-h')!)
+  fireEvent.click(desk.querySelector('.hqw-closed-all')!)
+  const macRows = (root: Element) =>
+    [...root.querySelectorAll('button.hqw-tr')].map((row) => ({
+      name: text(row, '.hqw-tt'),
+      project: text(row, '.hqw-chip'),
+      status: text(row, '.hqp-badge') || 'Idle',
+      last: text(row, '.hqw-last'),
+      mr: text(row, '.hqw-mr')
+    }))
+  expect(
+    work.runs.map(({ title, projects, count, rows }) => ({
+      title,
+      projects,
+      count,
+      rows: rows.map(({ name, project, status, last, mr }) => ({
+        name,
+        project,
+        status: status?.label ?? 'Idle',
+        last,
+        mr: mr ?? ''
+      }))
+    }))
+  ).toEqual(
+    [...desk.querySelectorAll('.hqw-run')].map((run) => ({
+      title: text(run, '.hqw-rt'),
+      projects: text(run, '.hqw-projects'),
+      count: text(run, '.hqw-rs'),
+      rows: macRows(run)
+    }))
+  )
+  expect(work.needsYou.map(({ text: said }) => said)).toEqual(names(desk, '.hqw-need-t'))
+  expect(work.closed).toHaveLength(23)
+  expect(work.closed.map(({ name, draft }) => `${name ?? 'chat'}${draft ? ' draft' : ''}`)).toEqual(
+    names(desk, '.hqw-closed-row .hqw-tt')
+  )
+})
+
+it('a Work the phone cannot read does not cost it the Board', () => {
+  const { raw, room } = bothWorks()
+  const broken = { ...raw, work: { ...raw.work, runs: [{ key: 'x'.repeat(500) }] } }
+  const { work, ...board } = HqBoardWireSchema.parse({ computedAt: NOW, rooms: [broken] }).rooms[0]
+  const { work: _read, ...whole } = room
+  expect(work).toBeUndefined()
+  expect(board).toEqual(whole)
+})
+
+it('the Work sent to the phone follows the order of the Mac and never sets it', () => {
+  const { facts } = hqPlusBoardSample(NOW)
+  const room = 'order'
+  const at = (items: HqChatItem[]) => ({
+    ...facts,
+    room,
+    items,
+    roomOfRepo: new Map([...facts.roomOfRepo].map(([slug]) => [slug, room])),
+    sessions: facts.sessions.map((session) => ({ ...session, workspace: room }))
+  })
+  const mac = (items: HqChatItem[]) =>
+    hqPlusWorkModelOf({
+      ...at(items),
+      layout: 'work',
+      roleOf: (item) => (item.key.endsWith('-lead') ? 'lead' : null),
+      activePlans: new Set()
+    }).runs.map(({ key }) => key)
+  const phone = (items: HqChatItem[]) => hqPlusWorkOf(at(items)).model.runs.map(({ key }) => key)
+  // The first lead opened long ago, then just now: the Mac's own order must be the second one.
+  const items = [...facts.items]
+  const moved = items.map((item) =>
+    item.key === 'store-lead' ? { ...item, placedAt: 1, sortAt: 1 } : item
+  )
+  const before = phone(items)
+  const first = mac(moved)
+  expect(first).not.toEqual(before)
+  expect(phone(items)).toEqual(first)
+  expect(mac(items)).toEqual(first)
 })

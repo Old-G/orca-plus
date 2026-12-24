@@ -5,39 +5,14 @@ import { useHqChatTitle } from '../hq/HqChatAvatar'
 import type { HqPlusTreeRow } from './hq-plus-chat-tree'
 import { hqPlusRowName, hqPlusRowText } from './hq-plus-row-text'
 import { hqPlusFirstLine } from './hq-plus-work-view'
-import { useHqPlusChatChip, type HqPlusChatChip } from './use-hq-plus-chat-chip'
+import { useHqPlusChatChip } from './use-hq-plus-chat-chip'
 import { useHqPlusLeadSummary } from './use-hq-plus-last-reply'
-import { hqPlusDraftTitle } from './hq-plus-draft-chip'
+import { hqPlusRowChip } from './hq-plus-draft-chip'
 import { HqPlusRowActions } from './HqPlusRowActions'
 import type { HqPlusWorkActions } from './HqPlusWork'
-import {
-  HqPlusBoardRow,
-  HqPlusProjectChip,
-  HqPlusRow,
-  HqPlusStatusChip,
-  type HqPlusRowChip
-} from '../../../../../shared/hq-plus-views/HqPlusBoardRow'
-
-export { HqPlusProjectChip as ProjectChip }
+import { HqPlusBoardRow, HqPlusRow } from '../../../../../shared/hq-plus-views/HqPlusBoardRow'
 
 const idle = (): string => translate('auto.hqPlus.side.nothing', 'Idle')
-
-function chipOf(
-  chip: HqPlusChatChip | null,
-  draft: string | null | undefined
-): HqPlusRowChip | null {
-  return chip && { label: chip.label, tone: chip.tone, title: hqPlusDraftTitle(chip, draft) }
-}
-
-export function StatusChip({
-  chip,
-  draft
-}: {
-  chip: HqPlusChatChip | null
-  draft?: string | null
-}): React.JSX.Element {
-  return <HqPlusStatusChip chip={chipOf(chip, draft)} idle={idle()} />
-}
 
 export function WorkRow({
   row,
@@ -72,7 +47,7 @@ export function WorkRow({
     projectColor: actions.colorOf(item),
     depth: row.depth,
     childCount: row.children,
-    chip: chipOf(chip, draft),
+    chip: hqPlusRowChip(chip, draft),
     idle: idle(),
     mr,
     lead,
