@@ -42,6 +42,8 @@ export type BatchDelivery = HqDeliverDeps & { pulse: HqLeadPulse } & Pick<
   Pick<RelayDeps, 'sameHost' | 'successor'> & {
     enabled?: () => boolean
     sendHeld?: RelayDeps['deliver']
+    /** Custom build (T38): the chat's folder was removed from Orca, so it can never start again. */
+    folderGone?: (sessionId: string) => boolean
   }
 
 /** Custom build (hq-lead-batch): a held batch goes to the chat on the Lead's thread now.
@@ -51,7 +53,7 @@ export async function hqDeliverLeadBatch(
   held: HqLeadHeld,
   prompt: string,
   operationId?: string
-): Promise<boolean> {
+): Promise<boolean | 'folder-gone'> {
   const onThread = deps.pulse.deliverySession
     ? deps.pulse.deliverySession(held.sessionId)
     : hqLeadBatchSession(deps.pulse, held)
@@ -61,6 +63,14 @@ export async function hqDeliverLeadBatch(
   const next = await hqLeadSuccessorOf(deps, { sessionId: onThread }, null)
   const confirmed = deps.successor?.(held.sessionId)
   const sessionId = next?.sessionId ?? confirmed ?? onThread
+  // Only for the one certain recipient: a doubtful one is tried again and then goes to the owner.
+  if (
+    deps.folderGone?.(sessionId) &&
+    deps.enabled?.() !== false &&
+    (!deps.successor || confirmed === sessionId)
+  ) {
+    return 'folder-gone'
+  }
   const valid = () => {
     if (deps.enabled && !deps.enabled()) {
       return false

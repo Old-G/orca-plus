@@ -7,7 +7,13 @@ import type { LeadSummary } from '../../../../../shared/agent-session/requests/l
 import type { HqChatItem } from '../hq/hq-chat-list'
 import type { HqPlusChatChip, HqPlusChatState } from './hq-plus-chat-state'
 import { hqPlusDraftChip } from './hq-plus-draft-chip'
-import { hqPlusFirstLine, hqPlusMrOf, hqPlusWorkTopic } from './hq-plus-work-view'
+import type { HqPlusTreeRow } from './hq-plus-chat-tree'
+import {
+  hqPlusFirstLine,
+  hqPlusMrOf,
+  hqPlusWorkTopic,
+  type HqPlusWorkRun
+} from './hq-plus-work-view'
 import type { HqPlusWorkActions } from './HqPlusWork'
 
 export function lastReportOf(item: HqChatItem, reply: string | null): string | null {
@@ -34,6 +40,25 @@ export function hqPlusRowName(
   actions: Pick<HqPlusWorkActions, 'planTitleOf'>
 ): string {
   return actions.planTitleOf?.(item) || hqPlusWorkTopic(title)
+}
+
+/** Whether a lead's fold may hide this row: never the lead, nor a chat that needs or waits for someone. */
+export function hqPlusRowFolds(
+  { hub }: Pick<HqPlusWorkRun, 'hub'>,
+  { item, depth, earlier }: HqPlusTreeRow,
+  actions: Pick<HqPlusWorkActions, 'picked' | 'isWaiting' | 'waitOf' | 'ownerWaitOf' | 'draftOf'>
+): boolean {
+  return (
+    !!hub &&
+    (depth > 0 || earlier) &&
+    item.group !== 'needs' &&
+    item.key !== actions.picked &&
+    !boardUrgency(item) &&
+    !actions.isWaiting?.(item) &&
+    !actions.waitOf(item) &&
+    !actions.ownerWaitOf?.(item) &&
+    !actions.draftOf?.(item)?.trim()
+  )
 }
 
 export type HqPlusRowText = {
