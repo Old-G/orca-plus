@@ -46,7 +46,7 @@ test('cards of the live base come apart into messages, once, and a closed card o
   insert.run('a', 'hq-intake', intake(['Hi', 'two\nlines', 'send it']), 'k', at, at + 5000)
   insert.run('b', 'hq-intake', '{broken', 'broken', at, null)
   insert.run('c', 'hq-intake', intake(['x'], { channel: 'gitlab' }), 'gitlab', at, null)
-  expect(await talks(at + 10_000)).toHaveLength(1)
+  expect(await talks(at + 10_000)).toHaveLength(2)
   const id = `talk:${DM}:${ts(0)}`
   expect(card(id).items.map((item) => item.text)).toEqual(['Hi', 'two\nlines', 'send it'])
   expect(card(id).unread).toBe(false)
@@ -63,7 +63,7 @@ test('cards of the live base come apart into messages, once, and a closed card o
     replyLink: link
   }
   insert.run('e', 'hq-waiting-reply', JSON.stringify(reply), 'w', at + 60_000, null)
-  expect(await talks(at + 70_000)).toHaveLength(1)
+  expect(await talks(at + 70_000)).toHaveLength(2)
   expect(card(id).unread).toBe(true)
   expect(card(id).items.at(-1)?.text).toBe('option 2\nnot 3')
   expect(talkOfMessage(store.as('test'), `slack:${DM}#wait:e`)?.id).toBe(id)
@@ -227,5 +227,88 @@ test('an answer keeps its words by the question link or a Slack author, and name
   })
   expect(talkOfMessage(tx, `slack:${DM}#wait:a`)?.items.at(-1)?.url).toBe(next)
   pulse.close()
+  store.close()
+})
+
+const REPO = 'https://gitlab.com/acme/shop/-/merge_requests'
+/** A comment on an MR as Orca+ cards it. */
+const comment = (note: number, mr: number, text: string, extra: object = {}): string =>
+  JSON.stringify({
+    channel: 'gitlab',
+    ts: `note:${note}`,
+    threadTs: null,
+    author: 'Ann',
+    authorSlackId: null,
+    at: at + note * 1000,
+    text,
+    permalink: `${REPO}/${mr}#note_${note}`,
+    ...extra
+  })
+/** Every row of the inbox read in this order, and the talk each comment is on. */
+function talksOf(rows: [id: string, ref: string, from: number, until: number | null][]) {
+  const { store, pulse } = openBases()
+  pulse.close()
+  const tx = store.as('test')
+  for (const [id, ref_id, created_at, done_at] of rows) {
+    INBOX_CARDS.apply({ id, kind: 'hq-intake', ref_id, created_at, done_at }, tx)
+  }
+  const talk = (note: number) =>
+    readTalk(
+      tx,
+      String(tx.all('SELECT talk_id FROM talks_line WHERE ts = ?', `note:${note}`)[0]?.talk_id)
+    )!
+  return { store, tx, talk }
+}
+
+test('a gitlab comment joins the open card of its merge request', () => {
+  const rows: Parameters<typeof talksOf>[0] = [
+    ['a', comment(1, 7, 'please fix the title'), at, null],
+    // Hours later, by another author, naming another MR: the card is still open.
+    ['b', comment(2, 7, 'same as in !9, see DEV-1', { author: 'Bob' }), at + 36_000_000, null],
+    // A page a chat passed on has no time of writing.
+    ['c', comment(3, 7, 'merge it', { at: 0, permalink: `${REPO}/7` }), at + 36_001_000, null]
+  ]
+  for (const order of [rows, rows.toReversed()]) {
+    const { store, tx, talk } = talksOf(order)
+    expect(talk(1).items.map(({ text }) => text)).toEqual([
+      'please fix the title',
+      'same as in !9, see DEV-1',
+      'merge it'
+    ])
+    expect(tx.get('message', 'gitlab:acme/shop!7#note:3')).toMatchObject({
+      channel: 'gitlab',
+      conversation_key: 'gitlab:acme/shop!7',
+      external_id: 'note:3',
+      at: at + 36_001_000
+    })
+    store.close()
+  }
+})
+
+test('two merge requests of one repository stay two talks', () => {
+  const { store, talk } = talksOf([
+    ['a', comment(1, 7, 'please fix the title'), at, null],
+    ['b', comment(2, 8, 'please fix the title'), at + 1000, null],
+    ['c', comment(3, 7, 'x', { permalink: `${REPO.replace('shop', 'site')}/7` }), at + 2000, null],
+    ['d', comment(4, 7, 'x', { permalink: null }), at + 3000, null]
+  ])
+  expect(new Set([1, 2, 3, 4].map((note) => talk(note).id)).size).toBe(4)
+  store.close()
+})
+
+test('a request on a merge request is never hidden', () => {
+  const { store, talk } = talksOf([
+    ['a', comment(1, 7, 'please fix the title'), at, at + 60_000],
+    // He was done with the first one a second before.
+    ['b', comment(2, 7, 'ok'), at + 61_000, null],
+    ['c', comment(3, 7, 'thanks'), at + 62_000, null]
+  ])
+  expect(talk(1).unread).toBe(false)
+  expect(talk(2)).toMatchObject({ shown: true, unread: true })
+  expect(talk(2).id).not.toBe(talk(1).id)
+  expect(talk(3).items.map(({ kind, doneAt }) => [kind, doneAt])).toEqual([
+    ['said', null],
+    ['said', null]
+  ])
   store.close()
 })

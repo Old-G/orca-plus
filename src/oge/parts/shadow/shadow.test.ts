@@ -116,6 +116,16 @@ test('a label says what was needed, and a repeat finds its series', () => {
   expect(rows[0]).toMatchObject({ channel: DM, ts: ts(0), seen: false, right: 'aaaaaaaa' })
 })
 
+test('the key of a comment gives its service and its own id', () => {
+  const keys = ['hq-intake:gitlab:note:5', 'gitlab:acme/shop!7#note:5', 'clickup:DEV-7:comment:5']
+  const rows = parseLabelled('unseen', ['key', ...keys].join('\n'))
+  expect(rows.map(({ channel, ts: id }) => `${channel} ${id}`)).toEqual([
+    'gitlab note:5',
+    'gitlab note:5',
+    'clickup comment:5'
+  ])
+})
+
 test('a card that grew is seen message by message', () => {
   card('a', [
     [0, 'Hi'],

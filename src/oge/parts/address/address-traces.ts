@@ -26,6 +26,8 @@ export type Question = {
   /** Its own words, and those of the other lines on the same card: «Hi» and the ask are often two. */
   text: string
   around: string
+  /** The link to the MR it was written on, for a comment there. */
+  ownMr: string | null
 }
 
 /** How far back a send of ours still explains a new line in a DM. */
@@ -45,7 +47,8 @@ export function questionOf(tx: OgeTx, messageId: string): Question | null {
     around: items
       .filter((item) => item.messageId !== messageId)
       .map((item) => item.text)
-      .join('\n')
+      .join('\n'),
+    ownMr: row.channel === 'gitlab' && row.url !== null ? String(row.url) : null
   }
 }
 
@@ -71,8 +74,26 @@ const toTrace = (row: OgeRow, kind: TraceKind): Trace => ({
 export const channelOf = (key: string): string | null =>
   /^slack:([A-Z0-9]+):/.exec(key)?.[1] ?? null
 
+/** The keys of one place: Orca+ files a ClickUp task under two ids, tied by the card that named both. */
+const keysOf = (tx: OgeTx, key: string): string[] =>
+  key.startsWith('clickup:')
+    ? [
+        key,
+        ...tx
+          .all(
+            `SELECT CASE from_id WHEN ?1 THEN to_id ELSE from_id END AS id FROM link
+             WHERE from_type = 'thread' AND to_type = 'thread' AND rel = 'belongs_to' AND ?1 IN (from_id, to_id)`,
+            key
+          )
+          .map(({ id }) => String(id))
+      ]
+    : [key]
+
 /** The chats that wrote, asked or were chosen in this very thread. */
-export const inThread = (tx: OgeTx, { key }: Question): Trace[] => threadTraces(tx, key, 'thread')
+export const inThread = (tx: OgeTx, { key }: Question): Trace[] =>
+  keysOf(tx, key)
+    .flatMap((one) => threadTraces(tx, one, 'thread'))
+    .sort((a, b) => b.at - a.at)
 
 /** The same for the threads the message links to, each on its own. */
 export function inLinked(tx: OgeTx, { key, text, around }: Question): Trace[][] {

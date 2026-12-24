@@ -3,7 +3,7 @@ import { openFrozen } from '../../read-orca/frozen-copy'
 import { ledSince } from '../address/pulse-moment'
 import { notCome, replayFlow } from '../shadow/orca-flow'
 import { dayLine, dayRows, measureDay, type Measured } from './day-measure'
-import { copyOf, DAY_SETS, isSlack, missingFile, readDaySet } from './day-sets'
+import { copyOf, DAY_SETS, isRead, missingFile, readDaySet } from './day-sets'
 
 async function replayDay(
   context: OgeVerifyContext,
@@ -14,12 +14,12 @@ async function replayDay(
     const labelled = readDaySet(set, context.runsDir)
     const { replayed, store } = await replayFlow(
       frozen.pulseDb,
-      labelled.filter(isSlack),
+      labelled.filter(isRead),
       ledSince(frozen.tx)
     )
     // Why counted all the same: nobody is told about them, so a request among them is lost.
     const outside = labelled
-      .filter((row) => !isSlack(row))
+      .filter((row) => !isRead(row))
       .map((row) => notCome(row, { at: null, said: null, owner: null }))
     try {
       return measureDay(store.as('measure'), frozen.tx, [...replayed, ...outside])
@@ -44,12 +44,14 @@ export async function verifyDays(context: OgeVerifyContext): Promise<string[]> {
     }
     const rows = await replayDay(context, set)
     lines.push(dayLine(set.name, rows))
-    const outside = rows.filter(({ row }) => !isSlack(row))
+    const outside = rows.filter(({ row }) => !isRead(row))
     if (outside.length > 0) {
       const lost = outside.filter((one) => one.lost !== null).length
-      lines.push(`OUTSIDE set=${set.name} rows=${outside.length} lost=${lost}: not from Slack`)
+      lines.push(
+        `OUTSIDE set=${set.name} rows=${outside.length} lost=${lost}: OGE does not read there`
+      )
     }
-    const unread = rows.filter(({ row, card, address }) => isSlack(row) && !(card && address))
+    const unread = rows.filter(({ row, card, address }) => isRead(row) && !(card && address))
     if (unread.length > 0) {
       lines.push(`UNREAD set=${set.name} rows=${unread.length}: no card in the copy, or no answer`)
     }

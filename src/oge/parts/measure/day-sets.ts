@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { OgeVerifyContext } from '../../kernel/part'
+import { isService } from '../talks/service-card'
 import { parseLabelled, type Labelled, type LabelledSet } from '../shadow/labelled'
 
 const ROUTER = '2026-12-23-router-pereborka'
@@ -32,8 +33,11 @@ export const missingFile = (set: DaySet, runsDir: string): string | null =>
 export const readDaySet = (set: DaySet, runsDir: string): Labelled[] =>
   set.files.flatMap((file) => parseLabelled(set.labels, readFileSync(join(runsDir, file), 'utf8')))
 
-/** OGE takes cards of Slack alone; a comment in GitLab or ClickUp is a request it never sees. */
-export const isSlack = ({ channel }: Labelled): boolean => /^[CDG][A-Z0-9]+$/.test(channel)
+/** Mail is not copied; a request in it is one OGE never sees. */
+export const isRead = ({ channel }: Labelled): boolean =>
+  /^[CDG][A-Z0-9]+$/.test(channel) || isService(channel)
 
-export const copyOf = (set: DaySet, { frozenDir }: OgeVerifyContext): string | undefined =>
-  frozenDir && set.copy ? join(dirname(frozenDir), set.copy) : frozenDir
+export const copyOf = (
+  set: Pick<DaySet, 'copy'>,
+  { frozenDir }: OgeVerifyContext
+): string | undefined => (frozenDir && set.copy ? join(dirname(frozenDir), set.copy) : frozenDir)

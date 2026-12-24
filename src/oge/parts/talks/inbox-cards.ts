@@ -1,6 +1,7 @@
 import { parseSlackMessageRef, parseSlackThreadRef } from '../../../shared/hq-waiting-replies'
 import type { PulseSource } from '../../read-orca/pulse-source'
 import type { OgeRow, OgeTx } from '../../store/oge-tx'
+import { isService, serviceRoot, taskNamed } from './service-card'
 import { addLine, closeCard, type IncomingLine } from './talk-store'
 
 type Json = Record<string, unknown>
@@ -13,13 +14,37 @@ const SLACK_USER = /^[UW][A-Z0-9]{6,}$/
 
 type Line = Omit<IncomingLine, 'card' | 'cardAt' | 'doneAt'>
 
+/** A comment in GitLab or ClickUp, or a page a chat passed on: always one line. */
+function serviceLine(card: Json, channel: string, ts: string, madeAt: number): Line {
+  const url = text(card.permalink)
+  return {
+    channel,
+    ts,
+    root: serviceRoot(channel, url),
+    sameTask: channel === 'clickup' ? taskNamed(text(card.source)) : null,
+    // Why not always its own: a page passed on has no time of writing, and its card says 0.
+    at: Math.round(Number(card.at) || madeAt),
+    text: String(card.text),
+    attached: size(card.files) + size(card.links),
+    summary: null,
+    answer: false,
+    author: text(card.author) ?? '',
+    authorId: null,
+    authorName: text(card.author),
+    url
+  }
+}
+
 /** A request card; the lines Orca+ already joined come apart again, one per message. */
-function intakeLines(card: Json): Line[] | null {
+function intakeLines(card: Json, madeAt: number): Line[] | null {
   const channel = text(card.channel)
   const ts = text(card.ts)
   const said = typeof card.text === 'string' ? card.text : null
   if (!channel || !ts || said === null || typeof card.at !== 'number') {
     return null
+  }
+  if (isService(channel)) {
+    return [serviceLine(card, channel, ts, madeAt)]
   }
   if (!SLACK_CHANNEL.test(channel)) {
     return []
@@ -133,13 +158,16 @@ export function cardLines(row: OgeRow, tx: OgeTx): IncomingLine[] | null {
   if (!isObject(card)) {
     return null
   }
-  const lines = row.kind === 'hq-waiting-reply' ? replyLines(card, row, tx) : intakeLines(card)
+  const lines =
+    row.kind === 'hq-waiting-reply'
+      ? replyLines(card, row, tx)
+      : intakeLines(card, Number(row.created_at))
   const doneAt = row.done_at === null ? null : Number(row.done_at)
   const from = { card: String(row.id), cardAt: Number(row.created_at), doneAt }
   return lines?.map((line) => ({ ...line, ...from })) ?? null
 }
 
-/** Slack messages of people as Orca+ carded them: since 02.12 its ledger holds only our own lines. */
+/** Messages of people as Orca+ carded them: since 02.12 its ledger holds only our own lines. */
 export const INBOX_CARDS: PulseSource = {
   name: 'inbox_cards',
   // Why CASE: in a plain AND one broken row may be parsed first, and that stops the whole read.

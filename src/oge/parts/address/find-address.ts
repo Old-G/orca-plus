@@ -239,10 +239,12 @@ function leadOfChannel(tx: OgeTx, question: Question): Hint | null {
   return live && { trace: traces[0]!, live }
 }
 
-/** The one chat behind every MR the message names, by who linked to each first in a report. */
+/** The one chat behind the MR it was written on, else behind every MR it names, by who linked to each first in
+ *  a report. No room is asked about its own MR: that record is of this very place. */
 function makerOfMr(tx: OgeTx, question: Question): Hint | null {
-  const may = ofThisRoom(tx, question, true)
-  for (const text of [question.text, question.around]) {
+  const named = ofThisRoom(tx, question, true)
+  for (const text of [question.ownMr ?? '', question.text, question.around]) {
+    const may = text === question.ownMr ? () => true : named
     const found = makersOfMrs(tx, text, question.at)
       .flatMap((trace) => foundBy(tx, trace) ?? [])
       .filter(({ trace, live }) => may(trace, live))
@@ -296,7 +298,10 @@ function findFor(tx: OgeTx, question: Question): Answer {
   if (certain) {
     return answer('exact', first)
   }
-  const dead = steps.find((step) => step.dead)?.dead ?? null
+  const dead =
+    steps.find((step) => step.dead)?.dead ??
+    makersOfMrs(tx, question.ownMr ?? '', question.at)[0] ??
+    null
   const hint =
     askedBySleeper(tx, thread.length > 0 ? thread : sent, question.at) ??
     first ??

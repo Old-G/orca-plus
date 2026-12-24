@@ -19,7 +19,7 @@ export function measureDay(talks: OgeTx, known: OgeTx, replayed: readonly Replay
   const first = new Map<string, Replayed>()
   const byTime = replayed
     .filter(({ spoke }) => spoke !== null)
-    .sort((a, b) => Number(a.spoke!.ts) - Number(b.spoke!.ts))
+    .sort((a, b) => a.spoke!.at - b.spoke!.at)
   for (const one of byTime) {
     if (!first.has(one.spoke!.talk)) {
       first.set(one.spoke!.talk, one)

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test } from 'vitest'
 import { runPass } from '../../run/oge-pass'
 import { OgeStore } from '../../store/oge-store'
 import type { OgeTx } from '../../store/oge-tx'
+import { INBOX_CARDS } from '../talks/inbox-cards'
 import { talksPart } from '../talks/part'
 import { worksPart } from '../works/part'
 import { MINUTE, WorksFixture } from '../works/works-fixture'
@@ -290,6 +291,46 @@ test('an MR nobody wrote to people about is of the chat that reported it first, 
   expect(asked('C2:9.9', mr('x/one'))).toMatchObject(NOBODY)
   expect(asked('C1:9.9', mr('x/two'))).not.toMatchObject({ trace: 'mr' })
   expect(asked('C1:9.9', 'and !78?')).not.toMatchObject({ trace: 'mr' })
+})
+
+/** A comment of a service comes in on a card of its own. */
+function comes(channel: string, ts: string, permalink: string, source: string | null): string {
+  const card = { channel, ts, author: 'Ann', at: Date.now(), text: 'any news?', permalink, source }
+  const row = { id: ts, kind: 'hq-intake', created_at: Date.now(), done_at: null }
+  INBOX_CARDS.apply({ ...row, ref_id: JSON.stringify(card) }, tx)
+  return String(tx.all('SELECT message_id FROM talks_line WHERE ts = ?', ts)[0]!.message_id)
+}
+
+test('a clickup comment is addressed by the chat that wrote in its task', async () => {
+  live.chat('inner')
+  live.chat('named')
+  live.sent('1.1', '1.2', 'inner', live.start)
+  live.sent('2.1', '2.2', 'named', live.start + MINUTE)
+  // Orca+ files one task under either of its ids.
+  live.db.exec(`UPDATE conversations SET key = 'clickup:86abc1' WHERE id = '1.1'`)
+  live.db.exec(`UPDATE conversations SET key = 'clickup:DEV-7' WHERE id = '2.1'`)
+  await look()
+  const task = (id: string) => `https://app.clickup.com/t/${id}?comment=5`
+  const at = (ts: string, id: string, source: string | null) =>
+    findAddress(tx, comes('clickup', ts, task(id), source))
+  expect(at('comment:1', '86abc1', null)).toMatchObject({ chat: 'inner', trace: 'thread' })
+  expect(at('comment:2', '86abc1', 'DEV-7: Export')).toMatchObject({ chat: 'named' })
+  expect(at('comment:3', '86abc2', 'DEV-8: Prices')).toMatchObject(NOBODY)
+})
+
+test('a comment on an MR is of the chat that reported the MR, and of its work when that is closed', async () => {
+  const mr = (iid: number): string => `https://gitlab.com/acme/shop/-/merge_requests/${iid}`
+  live.chat('maker')
+  live.chat('gone', { closed: true })
+  inRoom('maker', 'beta')
+  live.report('maker', `opened ${mr(7)}`, live.start)
+  live.report('gone', `opened ${mr(8)}`, live.start + 1)
+  await look()
+  const at = (note: number, iid: number) =>
+    findAddress(tx, comes('gitlab', `note:${note}`, `${mr(iid)}#note_${note}`, null))
+  expect(at(1, 7)).toMatchObject({ trust: 'hint', chat: 'maker', trace: 'mr' })
+  expect(at(2, 8)).toMatchObject({ ...NOBODY, work: 'chat:gone', trace: 'mr' })
+  expect(at(3, 9)).toMatchObject({ ...NOBODY, work: null })
 })
 
 test('a dead thread is answered by a send made in the DM after it, not before it', async () => {
