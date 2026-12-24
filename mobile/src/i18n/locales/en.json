@@ -986,6 +986,7 @@
     "layout": "Layout",
     "loadFailure": "Couldn’t load work for this room.",
     "loading": "Loading work…",
+    "map": "Map",
     "menu": "Menu: waiting on you, chats, views",
     "minutes": "{{value}}m",
     "missingLead": "No confirmed lead for this work.",
