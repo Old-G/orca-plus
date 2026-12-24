@@ -9,6 +9,21 @@ import type { OutgoingApprovalContext } from '../../../shared/outgoing-approval/
 import { MAX_OUTGOING_BODY_LENGTH } from '../../../shared/outgoing-approval/outgoing-action'
 import { boardResult, HqBoardReviewParams } from '../../../shared/rpc-contract/hq-board-params'
 
+function heldRequest(raw: unknown): Parameters<typeof reviewFromPhone>[1] {
+  const request = HqBoardReviewParams.parse(raw)
+  if (request.kind === 'ask' || request.kind === 'answer') {
+    throw new Error('not about a held message')
+  }
+  return request
+}
+
+const NO_ASKS = {
+  answer: () => {
+    throw new Error('a held message is not a request')
+  },
+  words: async () => undefined
+}
+
 it('an approved phone can release only the exact preview once, across revocation and a desktop race', async () => {
   const db = new PulseDb(':memory:')
   try {
@@ -20,6 +35,7 @@ it('an approved phone can release only the exact preview once, across revocation
       work: () => null,
       options: () => NO_OUTGOING_APPROVAL_OPTIONS,
       name: async () => {},
+      ...NO_ASKS,
       review: () => false,
       decide: (id, outcome, body, _choice, proof) => {
         gate.decide(id, outcome, body, undefined, undefined, proof)
@@ -59,7 +75,7 @@ it('an approved phone can release only the exact preview once, across revocation
         throw new Error('no preview')
       }
       const { token, expires } = res.preview
-      return HqBoardReviewParams.parse({
+      return heldRequest({
         kind: 'decide',
         draftId: id,
         token,
@@ -99,9 +115,9 @@ it('an approved phone can release only the exact preview once, across revocation
     expect(reviewFromPhone(ctx, old, service).kind).toBe('changed')
     const latest = command(draftId)
     const other = issue('two')
-    expect(
-      reviewFromPhone(ctx, HqBoardReviewParams.parse({ ...latest, draftId: other }), service).kind
-    ).toBe('changed')
+    expect(reviewFromPhone(ctx, heldRequest({ ...latest, draftId: other }), service).kind).toBe(
+      'changed'
+    )
     const stale = command(other)
     gate.decide(other, 'rejected')
     expect(reviewFromPhone(ctx, stale, service).kind).toBe('changed')
@@ -178,6 +194,7 @@ function desk(
     work: deps.workPlan,
     options: (draft) => outgoingApprovalOptions(draft, contexts.get(draft.id) ?? {}, deps),
     name: async () => {},
+    ...NO_ASKS,
     review: () => false,
     decide: (id, outcome, body, choice, proof) => {
       decideOutgoingCall(deps, id, outcome, body, choice, null, proof)
@@ -221,14 +238,10 @@ function desk(
   }
   const press = (shown: ReturnType<typeof preview>, reply: unknown) => {
     const { draftId, token, expires } = shown
-    const request = HqBoardReviewParams.safeParse({
-      kind: 'decide',
-      draftId,
-      token,
-      expires,
-      reply
-    })
-    return request.success ? reviewFromPhone(ctx, request.data, service).kind : 'refused'
+    const request = { kind: 'decide', draftId, token, expires, reply }
+    return HqBoardReviewParams.safeParse(request).success
+      ? reviewFromPhone(ctx, heldRequest(request), service).kind
+      : 'refused'
   }
   /** An earlier message of this chat in a thread of the channel: what makes the thread an offer. */
   const wroteInThread = () => {

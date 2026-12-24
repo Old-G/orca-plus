@@ -155,7 +155,7 @@ function BoardAccess({ device }: { device: PairedMobileDevice }) {
       <p className="text-muted-foreground">
         {failed
           ? 'Access unavailable. Reopen settings to check.'
-          : 'Includes sending and editing outgoing actions from this phone.'}
+          : 'This phone can then send and edit outgoing messages, and answer what chats ask to do: a change on a server, a deletion, a deploy.'}
       </p>
     </div>
   )

@@ -30,6 +30,16 @@ export function pulsePermissionAuthor(draft: DraftShape): string | null {
     : null
 }
 
+/** What the draft is, in a line: the card's title on the Mac and the phone. */
+export function pulseDraftTitle(draft: DraftShape & Pick<PulseDraft, 'title' | 'body'>): string {
+  if (draft.title !== null) {
+    return draft.title
+  }
+  return isPulsePermissionDraft(draft)
+    ? (draft.body.split('\n')[0]?.slice(0, 80) ?? 'request')
+    : `${draft.kind} → ${draft.target ?? 'no target'}`
+}
+
 /** What the asking chat reads when the owner answers on the card. */
 export function pulsePermissionAnswer(
   outcome: 'approved' | 'rejected' | 'note',

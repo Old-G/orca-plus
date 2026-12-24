@@ -29,6 +29,8 @@ let mac: PermissionCourier
 let service: Service
 let sends: string[]
 let refused: boolean
+/** Holds a send open until it settles. */
+let busy: Promise<void> | null
 let words: ReturnType<typeof vi.fn>
 
 beforeEach(() => {
@@ -36,11 +38,13 @@ beforeEach(() => {
   gate = new OutgoingApprovalGate({ db: () => db, holdMs: 10 })
   sends = []
   refused = false
+  busy = null
   words = vi.fn(async () => undefined)
   mac = createPermissionCourier({
     pulse: () => db,
     send: async (_session, text) => {
       sends.push(text)
+      await busy
       if (refused) {
         throw new NativeTurnRejectedError('rejected')
       }
@@ -134,8 +138,13 @@ describe("a chat's go-ahead request answered from the phone", () => {
   it('Send again repeats the saved answer once per refusal', async () => {
     const id = add()
     refused = true
+    let free = (): void => undefined
+    busy = new Promise((resolve) => {
+      free = resolve
+    })
     expect(await press(await look(id), { action: 'reject', note: 'at night' })).toBe('saved')
     expect(await call({ kind: 'ask', draftId: id })).toEqual({ kind: 'changed' })
+    free()
     await vi.waitFor(() => expect(delivery(id)).toBe('failed'))
 
     const again = await look(id)
