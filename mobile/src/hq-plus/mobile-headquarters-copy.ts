@@ -1,6 +1,8 @@
 // Custom build (phone-hq): the phone's words for the shared Headquarters views, the same as the Mac's.
 import type { HeadquartersWords } from '../../../src/shared/hq-plus-views/headquarters-copy'
-import type { Translate } from '../i18n/mobile-i18n'
+
+// Its own type: the desktop's parity test reads this file without the phone's catalogs.
+type Translate = (key: string, fallback: string, values?: Record<string, unknown>) => string
 
 export function headquartersWords(t: Translate, locale: string): HeadquartersWords {
   return {
