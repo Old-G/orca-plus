@@ -68,6 +68,9 @@ export async function runReportDecisions(path: string, text: string): Promise<st
   if (!result.ok) {
     return result.message
   }
+  if ((await result.delivered) !== true) {
+    return 'The new chat has not confirmed it got your decisions. Check it on the Mac before you send them again.'
+  }
   // Why caught: the chat has the words; a failed mark told as a failure would have them sent twice.
   await closeReportCard(path).catch(warn)
   return null

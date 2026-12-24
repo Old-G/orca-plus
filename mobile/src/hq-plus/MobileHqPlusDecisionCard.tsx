@@ -45,7 +45,7 @@ export function MobileHqPlusDecisionCard({
   const t = useMobileTranslation()
   const { text, type, clear } = useHeldReply(hold)
   // Why the part's: «To chat» opens the chat of what is answered here, as the Mac's does.
-  const chat = ctx.chatOf(acting.sessionId)
+  const chat = ctx.chatOf(acting.sessionId ?? card.sessionId)
   const { client } = ctx
   const { busy, error, run } = useHqpCardPress(hold, () => {
     clear()

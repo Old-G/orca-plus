@@ -24,7 +24,8 @@ export function runHqRequestOnDesktop(id: string, action: HqRequestDesktopAction
   return sender?.('hqProjects:runRequest', { id, action }) ? { ok: true } : NO_WINDOW
 }
 
-const REPORT_ANSWER_WAIT_MS = 60_000
+// Why: longer than the window waits for a new chat's pane (120 s), so its own reason comes first.
+const REPORT_ANSWER_WAIT_MS = 150_000
 const reportRuns = new Map<string, (run: Run) => void>()
 
 /** The window says whether a report's decisions reached a chat; `error` null when they did. */
