@@ -3,7 +3,8 @@
 import type { HqChatItem } from '../hq/hq-chat-list'
 import type { HqPlusTreeRow } from './hq-plus-chat-tree'
 import { lastReportOf } from './hq-plus-row-text'
-import { hqPlusWorkTopic, type HqPlusWorkRun } from './hq-plus-work-view'
+import { hqPlusWorkTopic } from '../../../../../shared/hq-work-topic'
+import type { HqPlusWorkRun } from './hq-plus-work-view'
 import type { HqPlusWorkActions } from './HqPlusWork'
 
 const TASK = /\b[A-Z][A-Z0-9]+-\d+\b/

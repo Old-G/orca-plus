@@ -17,7 +17,7 @@ it('the shared HQ+ views import no store, preload or RPC', () => {
     expect(
       from.filter(
         (path) =>
-          !/^(react|\.\/[\w-]+|\.\.\/hq-(plus-palette|plus-decor|overview|headquarters))$/.test(
+          !/^(react|\.\/[\w-]+|\.\.\/hq-(plus-palette|plus-decor|overview|headquarters|work-topic)|\.\.\/agent-session\/requests\/lead-summary-pin)$/.test(
             path
           )
       ),
