@@ -19,7 +19,7 @@ export function projectWhere(repoId: string, name: string): Where | null {
   return worktree ? { worktreeId: worktree.id, name } : null
 }
 
-function hqWhere(): Where | null {
+export function hqWhere(): Where | null {
   const state = useAppStore.getState()
   const worktreeId = findHqWorktreeId(state.settings?.hqPath, state.repos, state.worktreesByRepo)
   return worktreeId ? { worktreeId, name: 'HQ dispatcher' } : null
