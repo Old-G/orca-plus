@@ -30,6 +30,11 @@ export function useStillTap(): SteadyClick {
     return button && ref.current?.contains(button) ? button : null
   }
 
+  /** A finger on a checkbox's words presses the checkbox. */
+  const aimedAt = (target: EventTarget | null): HTMLButtonElement | null =>
+    buttonAt(target) ??
+    buttonAt((target instanceof Element ? target.closest('label')?.control : null) ?? null)
+
   const look = (): void => {
     const card = ref.current
     if (!card) {
@@ -66,7 +71,7 @@ export function useStillTap(): SteadyClick {
     look()
     const onDown = (event: PointerEvent): void => {
       look()
-      down.current = { button: buttonAt(event.target), at: performance.now() }
+      down.current = { button: aimedAt(event.target), at: performance.now() }
     }
     const onFinger = (): void => {
       ownScrollAt.current = performance.now()
