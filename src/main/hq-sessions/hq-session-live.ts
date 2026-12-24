@@ -147,8 +147,8 @@ export type HqLiveInputs = {
   role?: (sessionId: string) => HqChatRole | null
   /** Custom build (hq-chat-pin, owner 19.12): the owner pinned the chat; same effect as a pinned tab. */
   pinned?: (sessionId: string) => boolean
-  /** Custom build (owner-asks): the chats with an answer to his message he has not read. */
-  unreadAnswers?: ReadonlySet<string>
+  /** Custom build (owner-asks): the chats with an answer to his message he has not read; null while unknown. */
+  unreadAnswers?: ReadonlySet<string> | null
   /** Custom build (hq-handoff-parked, T7): the chat that continues it after a handoff; null for none. */
   successor?: (sessionId: string) => string | null
   /** For a chat the journal has not seen yet: its project and room, by workspace. */
@@ -245,7 +245,10 @@ export function hqLiveSessions(inputs: HqLiveInputs): HqLiveSession[] {
       tabOpen: tab !== null && !retired,
       ...(pinned.has(sessionId) ? { pinned: true } : {}),
       ...(hqPins.has(sessionId) ? { hqPin: true } : {}),
-      ...(inputs.unreadAnswers?.has(sessionId) ? { answerUnread: true } : {}),
+      // Why null counts: right after a restart nobody knows yet, and a closed chat is the costlier guess.
+      ...(inputs.unreadAnswers === null || inputs.unreadAnswers?.has(sessionId)
+        ? { answerUnread: true }
+        : {}),
       role: inputs.role?.(sessionId) ?? null,
       ...(successor && successor !== sessionId ? { handedOffTo: successor } : {}),
       ...(closedAt === undefined ? {} : { closedAt })
