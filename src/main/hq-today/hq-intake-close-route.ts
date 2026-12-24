@@ -6,9 +6,6 @@ import { hqIntakeHasNoSlackMessage, type HqIntake } from '../../shared/hq-slack-
 import { hqRouterCancelPrompt, hqRouterIgnorePrompt } from '../../shared/hq-router-send-first'
 import type { HqRouterSend } from './hq-router-send-first'
 
-/** How long a refusal may be news to the owner: the card he looks at still names the chat that refused. */
-const JUST_REFUSED_MS = 2 * 60_000
-
 export type HqIntakeCloseRouteDeps = {
   setConversationChat: (key: string, chat: string) => void
   bindChoice: (input: { channel: string; threadTs: string; chat: string; at: number }) => void
@@ -46,8 +43,9 @@ export function hqIntakeCloseRoute(
  * Router v3 T9: what «hqIntake:close» does with the owner's action. `ok` («Close» on a card the router sent
  * by itself) becomes `sent` to the chat that has it now, with a resolution naming that chat — read in main,
  * so a card the router moved after the renderer drew it never reroutes or tells anyone to ignore it. A card
- * no chat has any more closes as `skipped` (T8, 24.12: every card can be closed), unless a chat gave it back
- * just now: the owner has not seen that yet, so it throws once and the redrawn card offers Skip.
+ * that never went anywhere closes as `skipped` (T8, 24.12: every card can be closed). One its chats gave back
+ * throws: the owner pressed Close on «Delivered», so he is told first, and his next Close is a Skip.
+ * `withdrawing`: a Withdraw waits for its chat — the thread must not be bound to that chat, so it is a Skip.
  * `sends` (Codex 04.12): the router's record (router_sends) decides who has it — a refusal recorded while
  * the runner-up is looked for must not fall back to the card's stale `sent`; an empty record (a card from
  * before router_sends) keeps the card's own.
@@ -57,15 +55,20 @@ export function hqIntakeCloseAction(
   sessionId: string,
   intake: HqIntake | null,
   sends: readonly HqRouterSend[] = [],
-  now = Date.now()
+  withdrawing = false
 ): { action: unknown; chat: string; resolution: string | null; sent?: HqIntake['sent'] } {
   if (action !== 'ok') {
     return { action, chat: sessionId, resolution: null }
   }
+  if (withdrawing) {
+    return { action: 'skipped', chat: '', resolution: 'Closed while it was being withdrawn' }
+  }
   const sent = sends.length > 0 ? liveSend(intake, sends) : intake?.sent
   if (!sent) {
-    if (sends.some((send) => send.refusedAt !== null && now - send.refusedAt < JUST_REFUSED_MS)) {
-      throw new Error('The chat has just given this message back. Pick another chat, or Skip it.')
+    if (sends.length > 0) {
+      throw new Error(
+        'The chat gave this message back. Pick another chat, or press Close again to skip it.'
+      )
     }
     return { action: 'skipped', chat: '', resolution: 'Closed · no chat has it' }
   }

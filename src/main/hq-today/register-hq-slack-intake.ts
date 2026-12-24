@@ -824,6 +824,8 @@ export function registerHqSlackIntake(
       return null
     })
   })
+  /** Cards whose chat is being told to drop them: each wait ends when that chat takes the turn. */
+  const withdrawing = new Set<string>()
   ipcMain.handle(
     'hqIntake:close',
     async (
@@ -858,7 +860,8 @@ export function registerHqSlackIntake(
         asked,
         text(sessionId),
         readIntake,
-        readIntake && asked === 'ok' ? runtime.pulseRouter().sends(hqRouterLogKey(readIntake)) : []
+        readIntake && asked === 'ok' ? runtime.pulseRouter().sends(hqRouterLogKey(readIntake)) : [],
+        withdrawing.has(text(itemId))
       )
       // Owner 10.12: a ClickUp / mail / GitLab card — no Slack message, no router log, no 🤖 to move.
       if (readIntake && hqIsExternalChannel(readIntake.channel)) {
@@ -881,12 +884,13 @@ export function registerHqSlackIntake(
       // could not take the turn leaves the card open and the error reaches the owner.
       if (action === 'cancelled') {
         const router = runtime.pulseRouter()
+        withdrawing.add(text(itemId))
         const result = intake
           ? await hqIntakeSentCancel(intake, {
               deliver: (chatId, prompt) => deliverToNativeChat(chatId, prompt, 'hq-router'),
               cancelOutcome: (logKey, at) => router.cancelAutoOutcome(logKey, at),
               now: Date.now()
-            })
+            }).finally(() => withdrawing.delete(text(itemId)))
           : null
         if (result !== 'cancelled') {
           throw new Error(
