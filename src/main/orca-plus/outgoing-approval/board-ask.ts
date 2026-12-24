@@ -49,7 +49,9 @@ function askOf(draft: PulseDraft, last: PulseDecision | null): BoardAsk | null {
   if (draft.status === 'pending') {
     return { kind: isPulsePermissionDraft(draft) ? 'request' : 'draft', chat }
   }
-  return last?.sentContext?.permissionDelivery === 'failed' ? { kind: 'again', chat } : null
+  return last?.sentContext?.permissionDelivery === 'failed'
+    ? { kind: 'again', chat, given: last.outcome === 'rejected' ? 'rejected' : 'approved' }
+    : null
 }
 
 export async function answerBoardAsk(

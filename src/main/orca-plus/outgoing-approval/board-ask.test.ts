@@ -32,6 +32,8 @@ let refused: boolean
 /** Holds a send open until it settles. */
 let busy: Promise<void> | null
 let words: ReturnType<typeof vi.fn>
+/** The request whose decision is on its way with a note. */
+let deciding: string | null
 
 beforeEach(() => {
   db = new PulseDb(':memory:')
@@ -39,6 +41,7 @@ beforeEach(() => {
   sends = []
   refused = false
   busy = null
+  deciding = null
   words = vi.fn(async () => undefined)
   mac = createPermissionCourier({
     pulse: () => db,
@@ -51,6 +54,7 @@ beforeEach(() => {
     },
     state: async () => 'rejected',
     withdraw: async () => true,
+    deciding: (id) => id === deciding,
     wait: async () => undefined
   })
   service = {
@@ -148,7 +152,7 @@ describe("a chat's go-ahead request answered from the phone", () => {
     await vi.waitFor(() => expect(delivery(id)).toBe('failed'))
 
     const again = await look(id)
-    expect(again.ask).toEqual({ kind: 'again', chat: true })
+    expect(again.ask).toEqual({ kind: 'again', chat: true, given: 'rejected' })
     expect(await press(again, { action: 'approve' })).toBe('changed')
     expect(await press(again, { action: 'again' })).toBe('saved')
     expect(await press(again, { action: 'again' })).toBe('changed')
@@ -250,6 +254,15 @@ describe("a chat's go-ahead request answered from the phone", () => {
     expect(words).toHaveBeenCalledTimes(1)
     expect(db.getDraft(id)?.status).toBe('rejected')
     expect(sends).toEqual([])
+  })
+
+  it('while a decision travels with its note, neither the phone nor the Mac takes another', async () => {
+    const id = add({ target: null })
+    const shown = await look(id)
+    deciding = id
+    await expect(press(shown, { action: 'reject' })).rejects.toThrow('still on its way')
+    expect(() => mac.answer(id, 'rejected', '')).toThrow('still on its way')
+    expect(db.getDraft(id)?.status).toBe('pending')
   })
 
   it('a note with no card to carry it is refused, not lost', async () => {

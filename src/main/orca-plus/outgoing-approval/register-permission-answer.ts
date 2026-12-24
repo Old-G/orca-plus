@@ -2,17 +2,19 @@ import { ipcMain } from 'electron'
 import { getHqThreads } from '../../hq-journal/hq-journal-threads'
 import { getStructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import type { PulseDb } from '../pulse/pulse-db'
-import { provideHqOwnerWordsDecide } from '../../hq-journal/hq-owner-words-registry'
+import type { BoardAskHost } from './board-ask'
 import {
-  createPermissionCourier,
-  settleAgentDraft,
-  type PermissionCourier
-} from './outgoing-permission-delivery'
+  getHqOwnerWords,
+  provideHqOwnerWordsDecide
+} from '../../hq-journal/hq-owner-words-registry'
+import { createPermissionCourier, settleAgentDraft } from './outgoing-permission-delivery'
 import { permissionTurnState, withdrawPermissionTurn } from './permission-turn-state'
 
 const RETRY_MS = 20_000
 
-export function registerPermissionAnswer(pulseDb: () => PulseDb): PermissionCourier {
+export function registerPermissionAnswer(
+  pulseDb: () => PulseDb
+): Pick<BoardAskHost, 'answer' | 'words'> {
   const courier = createPermissionCourier({
     pulse: pulseDb,
     send: async (sessionId, text, operationId) => {
@@ -28,6 +30,7 @@ export function registerPermissionAnswer(pulseDb: () => PulseDb): PermissionCour
     },
     state: permissionTurnState,
     withdraw: withdrawPermissionTurn,
+    deciding: (draftId) => getHqOwnerWords()?.deciding(draftId) ?? false,
     wait: () => new Promise((resolve) => setTimeout(resolve, RETRY_MS))
   })
 
@@ -64,5 +67,14 @@ export function registerPermissionAnswer(pulseDb: () => PulseDb): PermissionCour
       return true
     }
   )
-  return courier
+  return {
+    answer: courier.answer,
+    words: async (input) => {
+      const words = getHqOwnerWords()
+      if (!words) {
+        throw new Error('HQ+ is still starting; nothing was sent. Try again in a moment.')
+      }
+      return words.answer(input)
+    }
+  }
 }
