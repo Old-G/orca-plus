@@ -13,17 +13,29 @@ import {
 import { HqPlusTextLines } from '../../../src/shared/hq-plus-views/HqPlusTextLines'
 import { hqPlusRootClass } from '../../../src/shared/hq-plus-views/hq-plus-look'
 import { clock } from './hqp-clock'
+import type { HqPlusOffered } from '../../../src/shared/hq-plus-card-offer'
 import {
+  hqPlusAnswerOf,
+  hqPlusCardWords,
+  hqPlusNoteOf,
+  hqPlusQuestionOf,
+  hqPlusReplyBox,
+  hqPlusSourceUrl,
+  type HqPlusTranslate
+} from '../../../src/shared/hq-plus-card-words'
+import { HqPlusCardBody } from '../../../src/shared/hq-plus-views/HqPlusCardBody'
+import {
+  hqpActingCard,
+  hqpCanReply,
   hqpCardButtons,
   hqpDoneLabel,
-  hqpNoteOf,
-  hqpQuestionOf,
-  hqpReportPath,
-  type HqpOffered
+  hqpReportPath
 } from './mobile-hq-plus-card-model'
 
 export function MobileHqPlusCardView({
   card,
+  t,
+  underLine = false,
   dark,
   flash,
   chat,
@@ -39,13 +51,16 @@ export function MobileHqPlusCardView({
   onExpand
 }: {
   card: HqPlusCard
+  t: HqPlusTranslate
+  /** Under its own line, which already folds it. */
+  underLine?: boolean
   dark: boolean
   flash: boolean
   /** The chat's name, when the phone's list has it. */
   chat: string | null
   onOpenChat: () => void
   onOpenLink: (url: string) => void
-  onPress: (button: HqpOffered) => void
+  onPress: (button: HqPlusOffered) => void
   onReply: (text: string) => void
   text: string
   onText: (text: string) => void
@@ -56,8 +71,10 @@ export function MobileHqPlusCardView({
   onExpand: (open: boolean) => void
 }) {
   const look = hqPlusLook(card)
-  const note = hqpNoteOf(card, hqpReportPath(card)?.folder ?? null)
-  const question = hqpQuestionOf(card)
+  const acting = hqpActingCard(card)
+  const actingLook = acting === card ? look : hqPlusLook(acting)
+  const answer = hqPlusAnswerOf(card)
+  const note = hqPlusNoteOf(card, hqpReportPath(card)?.folder ?? null, t)
   const line = (said: string, max?: number) => (
     <HqPlusTextLines
       text={said}
@@ -88,10 +105,19 @@ export function MobileHqPlusCardView({
       <HqPlusCardHead
         badges={look.badges}
         lead={
-          <>
-            {note ? <span className="hqp-note">{note}</span> : null}
-            <strong>{card.job ?? card.project ?? 'HQ'}</strong>
-          </>
+          answer ? (
+            <>
+              <strong>{answer.author}</strong>
+              <span className="hqp-note">
+                {t('auto.hqPlus.answered', 'answered')} · {card.project ?? 'HQ'}
+              </span>
+            </>
+          ) : (
+            <>
+              {note ? <span className="hqp-note">{note}</span> : null}
+              <strong>{card.job ?? card.project ?? 'HQ'}</strong>
+            </>
+          )
         }
         chat={
           chat ? (
@@ -113,13 +139,19 @@ export function MobileHqPlusCardView({
   const root = (children: ReactNode) => (
     <div className={hqPlusRootClass(dark, 'hqp-phone-rows hqp-phone-card')}>{children}</div>
   )
-  if (!card.open && !expanded) {
+  const request = card.open && card.type !== 'conversation' && look.kind === 'inbox'
+  if (!expanded && (request || !card.open)) {
     return root(
       <HqPlusCardShell
         {...shell}
         folded={
           <HqPlusCardFold
-            line={line(card.type === 'move' ? question : card.title, 1)}
+            line={line(
+              request || card.type === 'move' || card.type === 'reply'
+                ? hqPlusQuestionOf(card)
+                : card.title,
+              1
+            )}
             done={card.done ? hqpDoneLabel(card.done) : null}
             onOpen={() => onExpand(true)}
           />
@@ -127,17 +159,14 @@ export function MobileHqPlusCardView({
       />
     )
   }
-  const buttons = hqpCardButtons(card, look, chat !== null)
-  const hint = buttons.find((button) => button.hint)?.hint
-  const { report } = card
-  const said: [string, string | null | undefined][] = report
-    ? [
-        ['found', report.found],
-        [card.job ? 'did' : 'done', report.done],
-        ['next', report.next],
-        ['learned', report.ask ? report.learned : null]
-      ]
-    : []
+  const buttons = hqpCardButtons(acting, actingLook, chat !== null, t)
+  // Why: a phone has no tooltip, so what the first answer does stands under the row.
+  const hint = buttons.find((button) => button.main && button.act === 'bell')?.hint
+  const box =
+    hqpCanReply(acting) || (card.open && card.type === 'report' && hqpReportPath(card))
+      ? hqPlusReplyBox(acting, t)
+      : null
+  const source = hqPlusSourceUrl(card)
   return root(
     <HqPlusCardShell
       {...shell}
@@ -154,45 +183,49 @@ export function MobileHqPlusCardView({
         onClick: () => onPress(button)
       }))}
       composer={
-        card.open && card.type === 'move' && card.address ? (
-          <HqPlusApprovePhoneTell
-            value={text}
-            label={card.job ? 'Answer this job' : 'Answer this chat'}
-            sendLabel="Send"
-            placeholder={card.job ? 'Tell a chat what to do…' : 'Answer this chat…'}
-            to={card.job ? null : card.address}
-            disabled={busy !== null}
-            onChange={onText}
-            onSend={() => onReply(text)}
-          />
-        ) : hint ? (
-          <p className="hqp-note">{hint}</p>
-        ) : null
+        <>
+          {hint ? <p className="hqp-note">{hint}</p> : null}
+          {box ? (
+            <HqPlusApprovePhoneTell
+              value={text}
+              label={box.label}
+              sendLabel={box.send}
+              placeholder={box.placeholder}
+              to={box.to}
+              disabled={busy !== null}
+              onChange={onText}
+              onSend={() => onReply(text)}
+            />
+          ) : null}
+        </>
       }
       error={error}
-      footer={{ onCollapse: expanded ? () => onExpand(false) : null }}
+      footer={{
+        onCollapse:
+          expanded && (!card.open || (request && !underLine)) ? () => onExpand(false) : null
+      }}
     >
-      <p className="hqp-q">
-        {line(card.type === 'report' ? (card.body ?? card.title) : question, 8)}
-      </p>
-      {said.some(([, words]) => words) ? (
-        <dl className="hqp-rep">
-          {said.map(([name, words]) =>
-            words ? (
-              <div key={name} style={{ display: 'contents' }}>
-                <dt>{name}</dt>
-                <dd>{words}</dd>
-              </div>
-            ) : null
-          )}
-        </dl>
-      ) : null}
-      {!report && card.type !== 'report' && card.body && card.body !== question ? (
-        <div className={card.type === 'reply' ? 'hqp-said' : 'hqp-text'}>{line(card.body, 8)}</div>
-      ) : null}
+      {card.type === 'conversation' ? (
+        <>
+          <p className="hqp-q">{line(card.title)}</p>
+          {card.body ? <div className="hqp-text">{line(card.body, 8)}</div> : null}
+        </>
+      ) : (
+        <HqPlusCardBody
+          words={hqPlusCardWords(card, t)}
+          line={line}
+          onFiles={source ? () => onOpenLink(source) : null}
+          more={t('auto.hqPlus.said.all', 'Show all')}
+          less={t('auto.hqPlus.said.less', 'Show less')}
+        />
+      )}
     </HqPlusCardShell>
   )
 }
 
 /** These decide nothing, so an answer on its way does not hold them. */
-const SHOWS_ONLY: ReadonlySet<HqpOffered['act']> = new Set(['to-chat', 'open-link', 'open-report'])
+const SHOWS_ONLY: ReadonlySet<HqPlusOffered['act']> = new Set([
+  'to-chat',
+  'open-link',
+  'open-report'
+])
