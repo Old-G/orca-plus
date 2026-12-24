@@ -260,6 +260,13 @@ it('Send again with a note still typed sends neither, and says where the note go
   expect(words()).toContain('Send again does not carry the note.')
   expect(note().props.value).toBe('only the web one')
   await press('Tell agent')
+  await type('and the cache')
+  await press('Send again')
+  await type('')
+  link = 'reconnecting'
+  await press('Send again')
+  expect(words()).toContain('Not sent: no connection to your Mac.')
+  link = 'connected'
   await press('Send again')
   expect(answers()).toEqual([{ action: 'again' }])
 })

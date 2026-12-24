@@ -111,10 +111,13 @@ export function MobileGoAheadReview({
       setTold({ busy: false, error: words.goAhead.againNote })
       return
     }
-    if (!client || !preview || telling.current || !hold.begin()) {
+    if (!client || !preview || telling.current) {
       return
     }
     setTold({ busy: false, error: null })
+    if (!hold.begin()) {
+      return
+    }
     // Why: the card is gone from the screen by the time the Mac answers.
     void answerGoAhead(client, preview, replyOf(ask, pressed, note), words).then((reason) => {
       hold.end(reason)
