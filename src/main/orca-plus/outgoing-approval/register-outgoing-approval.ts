@@ -2,7 +2,7 @@
 // The gate opens its own connection to orca-plus-pulse.db so approving a draft never joins the runtime
 // surface that RPC and the CLI reach.
 import type { PhoneDecision } from '../pulse/pulse-decisions'
-import { bindBoardHost, boardGrant } from './board-review'
+import { bindBoardHost, boardGrant, heldIds } from './board-review'
 import { ipcMain } from 'electron'
 import { getAppEnvironment } from '../../../shared/app-lifecycle/app-environment'
 import {
@@ -251,7 +251,7 @@ export function registerOutgoingApproval(
       }
     })
   }
-  const restored = new Set<string>()
+  const restored = heldIds(() => gate.pending())
   bindBoardHost({
     db: pulseDb,
     pending: () => gate.pendingCards(),
@@ -284,11 +284,6 @@ export function registerOutgoingApproval(
   sweep.unref?.()
   // Why: cards from the last run come back for calls whose hooks reconnect; the sweep drops the rest.
   syncBell()
-  try {
-    gate.pending().forEach((draft) => restored.add(draft.id))
-  } catch (error) {
-    console.warn('[outgoing-approval] restored cards not read:', error)
-  }
   // Custom build (hq-sent-history): approvals whose card showed a bare id get named once.
   const backfill = setTimeout(() => {
     // Custom build (approve-slack-names): a card restored unnamed gets its slow try once chats are up.

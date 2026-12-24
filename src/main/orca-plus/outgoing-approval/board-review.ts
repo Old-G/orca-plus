@@ -48,6 +48,16 @@ export function bindBoardHost(value: BoardHost) {
   host = value
 }
 
+/** The cards held now; none when they cannot be read, so the app still starts. */
+export function heldIds(pending: () => PulseDraft[]): ReadonlySet<string> {
+  try {
+    return new Set(pending().map((draft) => draft.id))
+  } catch (error) {
+    console.warn('[outgoing-approval] restored cards not read:', error)
+    return new Set()
+  }
+}
+
 const key = randomBytes(32)
 const ttl = 3 * 60_000
 
