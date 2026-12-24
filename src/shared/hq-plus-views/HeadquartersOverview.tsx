@@ -263,6 +263,12 @@ export function HeadquartersProjects({
   )
   // Open projects are kept by key, so a filter, a search or fresh data never folds them.
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
+  const [section, setSection] = useState(props.section)
+  if (section !== props.section) {
+    // Why not a key: `between` holds a review being read, which another section must not fold.
+    setSection(props.section)
+    setOpen(new Set())
+  }
   const decisions = useMemo(() => overviewAsks(asks ?? []), [asks])
   const half = Math.ceil(projects.length / 2)
   const column = (items: OverviewProject[]) => (

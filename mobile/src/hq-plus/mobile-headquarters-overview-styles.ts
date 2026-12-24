@@ -3,15 +3,6 @@ import { StyleSheet } from 'react-native'
 import { hqp, HQP_TOUCH } from './hq-plus-phone-theme'
 
 export const overviewStyles = StyleSheet.create({
-  statusChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    height: 26,
-    paddingHorizontal: 9,
-    borderRadius: 999
-  },
-  statusChipLabel: { fontSize: 12.5, fontWeight: '600' },
   asks: { paddingBottom: 12, gap: 7 },
   asksHead: {
     flexDirection: 'row',
@@ -32,7 +23,6 @@ export const overviewStyles = StyleSheet.create({
 })
 
 export const headquartersStyles = StyleSheet.create({
-  embedded: { backgroundColor: hqp.card, borderRadius: 12, padding: 12 },
   feed: { flex: 1 },
   detail: { padding: 14, gap: 12 },
   message: { padding: 16, color: hqp.mute },
