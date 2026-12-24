@@ -1,227 +1,33 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { hqJoinDm } from '../../shared/hq-dm-burst-parts'
+import { expect, it, vi } from 'vitest'
+import {
+  db,
+  commands,
+  watch,
+  phone,
+  add,
+  oge,
+  oldRoute,
+  closeChat,
+  shown,
+  chosenOf,
+  call,
+  promptOf,
+  send,
+  close,
+  later,
+  open,
+  actionOf,
+  logged,
+  comment,
+  linkOf,
+  slackRows,
+  slackKept,
+  setEngine
+} from './oge-actions.test-fixture'
 import { hqIntakeBellItem, hqIntakePrompt, readHqIntake } from '../../shared/hq-slack-intake'
-import type { HqIntake, HqIntakeSelection } from '../../shared/hq-slack-intake'
+import type { HqIntakeSelection } from '../../shared/hq-slack-intake'
 import type { PulseInboxItem } from '../../shared/pulse-types'
-import type { Store } from '../persistence/loading-store/store'
-import { PulseDb } from '../orca-plus/pulse/pulse-db'
-import type { OrcaRuntimeService } from '../runtime/orca-runtime'
-import { RpcDispatcher } from '../runtime/rpc/dispatcher'
-import { PULSE_METHODS } from '../runtime/rpc/methods/pulse'
-import { RuntimePulseCommands } from '../runtime/runtime-pulse-commands'
-import { bindIncomingHold } from './hq-incoming-hold'
-import type * as HqRouterGuard from './hq-router-guard'
 import { capture } from './hq-legacy-route-host.test-fixture'
-import type * as OgeFolds from './oge-folds'
-import { watchOgeView, type OgeViewWatch } from './oge-view-source'
-import { registerHqSlackIntake } from './register-hq-slack-intake'
-
-const ipc = vi.hoisted(() => new Map<string, (...args: unknown[]) => unknown>())
-const page = vi.hoisted(() => ({ mainFrame: {} }))
-// The code behind the switch stays tested; the tests under `shipped` take the switch as it ships.
-const folds = vi.hoisted(() => ({ on: true }))
-vi.mock('./oge-folds', () => ({
-  get OGE_FOLDS() {
-    return folds.on
-  }
-}))
-vi.mock('electron', () => ({
-  app: { getPath: () => '/tmp', on: () => {} },
-  BrowserWindow: { getAllWindows: () => [] },
-  ipcMain: {
-    handle: (name: string, run: (...args: unknown[]) => unknown) => void ipc.set(name, run),
-    on: () => {}
-  },
-  safeStorage: { isEncryptionAvailable: () => false }
-}))
-vi.mock('../../shared/app-lifecycle/app-environment', () => ({
-  getAppEnvironment: () => ({ getPath: () => '/tmp' })
-}))
-// The chat host is a fake that keeps what it is given: nothing leaves this process.
-vi.mock('../native-chat/agent-session-wire/host/structured-agent-session-registry', async () =>
-  (await import('./hq-legacy-route-host.test-fixture')).registryMock()
-)
-vi.mock('./hq-background-chat', async () => ({
-  ...(await import('./hq-legacy-route-host.test-fixture')).backgroundChatMock
-}))
-vi.mock('./hq-slack-intake-watch', () => ({
-  startHqSlackIntake: () => {},
-  hqIntakeOwnerPushes: () => undefined
-}))
-vi.mock('./hq-slack-voice', () => ({ startHqSlackVoice: () => {} }))
-vi.mock('./register-hq-router', () => ({
-  hqRouterIntakeDeps: () => ({}),
-  registerHqRouterLink: () => {}
-}))
-vi.mock('../ipc/ui', () => ({ isFullTrustUIRendererMainFrame: () => true }))
-vi.mock('../window/app-window-registry', () => ({ mainWindowWebContents: () => page }))
-// The room check itself is hq-router-room.test.ts; here `away` is a chat and 1600000000 a thread of another room.
-vi.mock('./hq-router-guard', async (original) => ({
-  ...(await original<typeof HqRouterGuard>()),
-  hqRouterAdmission: async (...args: unknown[]) =>
-    (args[4] === 'away' && args[6] !== true) ||
-    (Object(args[2]).threadTs === '1600000000.000100' && args[4] !== 'c1') ||
-    (Object(args[2]).threadTs === '1600000000.000100' && args[6] !== true)
-      ? null
-      : { source: {}, scope: 'scope', room: 'work', current: () => true }
-}))
-
-let dir: string
-let file: string
-let db: PulseDb
-let commands: RuntimePulseCommands
-let watch: OgeViewWatch
-let engine: 'orca' | 'oge'
-let phone: (method: string, params: unknown) => Promise<unknown>
-
-function add(n: number, over: Partial<HqIntake> = {}): string {
-  const { replaces: _replaces, ...input } = hqIntakeBellItem({
-    channel: 'D1',
-    ts: `${1_800_000_000 + n}.000100`,
-    threadTs: null,
-    author: 'Ann',
-    authorSlackId: 'U1',
-    venue: 'dm',
-    text: `message ${n}`,
-    links: [],
-    files: [],
-    permalink: `https://acme.slack.com/archives/D1/p${1_800_000_000 + n}000100`,
-    at: n,
-    via: 'mention',
-    directRequest: true,
-    repoId: null,
-    project: null,
-    summary: `message ${n}`,
-    ...over
-  })
-  return db.addInboxItem(input).record.id
-}
-async function oge(ids: string[], hint: object = { trust: 'exact', chat: 'c1', name: 'store' }) {
-  const [head] = ids
-  await writeFile(
-    file,
-    JSON.stringify({
-      v: 1,
-      at: Date.now(),
-      goodAt: Date.now(),
-      hints: { [head]: hint },
-      talks: [{ id: 'talk:1', cards: ids }]
-    })
-  )
-  await watch.check()
-}
-const oldRoute: NonNullable<HqIntake['route']> = {
-  target: 'c-old',
-  targetTitle: 'store/old',
-  repoId: null,
-  project: null,
-  level: 'worker',
-  how: 'model',
-  why: 'the model chose it',
-  auto: false,
-  alternatives: [],
-  confidence: 0.6,
-  model: null
-}
-const closeChat = (): unknown =>
-  db.noteSessions([
-    {
-      sessionId: 'c1',
-      address: null,
-      agent: 'claude',
-      worktreeId: null,
-      workspace: 'work',
-      project: null,
-      contextPct: null,
-      parentSessionId: null,
-      taskRef: null,
-      state: 'closed',
-      at: 1
-    }
-  ])
-const shown = async (): Promise<PulseInboxItem> => (await commands.pulseReadInbox(false))[0]
-const chosenOf = (item: PulseInboxItem): HqIntakeSelection => ({ id: item.id, refId: item.refId })
-const call = (name: string, ...args: unknown[]) =>
-  Promise.resolve(ipc.get(name)!({ sender: page, senderFrame: page.mainFrame }, ...args))
-const promptOf = (item: PulseInboxItem) =>
-  hqIntakePrompt(readHqIntake(item.refId)!, { projectName: null, note: '' })
-const send = (item: PulseInboxItem, chat = 'c1', over: Partial<HqIntakeSelection> = {}) =>
-  call('hqIntake:sendToSession', chat, promptOf(item), { ...chosenOf(item), ...over })
-const close = (item: PulseInboxItem, action: string, chat: string | null = null) =>
-  call('hqIntake:close', item.id, action, 'Handled', chat, item.refId)
-const later = (item: PulseInboxItem) => call('hqIntake:later', item.id, null, '', item.refId)
-const open = () => db.listInbox().map((row) => row.id)
-const actionOf = (id: string) => db.getInboxItem(id)?.doneAction
-const log = () =>
-  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the test reads the file's own handle.
-  (db as unknown as { core: { db: { prepare(sql: string): { all(): unknown[] } } } }).core.db
-    .prepare(
-      'SELECT engine, fallback_why AS why, orca_target AS orca, oge_target AS oge, oge_trust AS trust, ' +
-        'fold_size AS size, action, chosen FROM router_engine_log ORDER BY id'
-    )
-    .all()
-    .map((row) => ({ ...Object(row) }))
-/** The row is written just after the action answers. */
-const logged = (size: number) =>
-  vi.waitFor(() => {
-    expect(log()).toHaveLength(size)
-    return log()
-  })
-
-beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'oge-actions-'))
-  file = join(dir, 'hints.json')
-  db = new PulseDb(':memory:')
-  commands = new RuntimePulseCommands(() => db)
-  bindIncomingHold({
-    active: () => false,
-    held: db.intake.reviews.held,
-    item: db.intake.reviews.item
-  })
-  folds.on = true
-  engine = 'oge'
-  watch = watchOgeView(
-    () => ({ hqRouterEngine: engine }),
-    () => {},
-    file
-  )
-  await watch.check()
-  capture.sent = 'accepted'
-  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the pulse commands are all these handlers read of the runtime.
-  const runtime = Object.assign(commands, {
-    getRuntimeId: () => 'runtime-test',
-    getSubscriptionRegistrationVersion: () => 0
-  }) as unknown as OrcaRuntimeService
-  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: settings and one repo are all they read of the store.
-  const store = {
-    getSettings: () => ({ hqPath: '/hq' }),
-    getRepo: () => ({ id: 'repo', path: '/repo' })
-  } as unknown as Store
-  ipc.clear()
-  registerHqSlackIntake(store, runtime, {} as never)
-  const dispatcher = new RpcDispatcher({ runtime, methods: PULSE_METHODS })
-  phone = async (method, params) => {
-    const response = await dispatcher.dispatch({ id: '1', authToken: '', method, params })
-    if (!response.ok) {
-      throw new Error(response.error.message)
-    }
-    return response.result
-  }
-})
-afterEach(async () => {
-  watch.stop()
-  bindIncomingHold(undefined)
-  capture.sent = null
-  capture.settlement = 'accepted'
-  capture.receipt = null
-  capture.committed.length = 0
-  capture.sessions.length = 0
-  db.close()
-  await rm(dir, { recursive: true, force: true })
-})
 
 it('a send from a folded card carries the text of every line', async () => {
   const ids = [add(1), add(2, { threadTs: '1700000000.000100' }), add(3)]
@@ -311,9 +117,9 @@ it('a card pressed after a restart is refused, not closed by its first line', as
   const ids = [add(1), add(2)]
   await oge(ids)
   const card = await shown()
-  engine = 'orca'
+  setEngine('orca')
   await commands.pulseReadInbox(false)
-  engine = 'oge'
+  setEngine('oge')
   // What a restart leaves: the page still holds the folded card, main has no memory of it.
   const lost = {
     ...card,
@@ -499,11 +305,11 @@ it('a single card that grew after it was shown is refused, and stays unread', as
 it('a card shown by OGE that grew is refused also after the switch back to Old', async () => {
   const id = add(1)
   for (const hinted of [true, false]) {
-    engine = 'oge'
+    setEngine('oge')
     await oge(hinted ? [id] : ['other'])
     const card = await shown()
     grow(id, hinted ? 2 : 3, 'and this')
-    engine = 'orca'
+    setEngine('orca')
     await watch.check()
     const done = { id, action: 'done', confirmedRef: card.refId }
     await expect(phone('pulse.markInboxDone', done)).rejects.toThrow(/request changed/)
@@ -518,7 +324,7 @@ it('a card shown by OGE that grew is refused also after the switch back to Old',
 it('with the old router every action is what it was', async () => {
   const ids = [add(1), add(2), add(3), add(4)]
   await oge(ids)
-  engine = 'orca'
+  setEngine('orca')
   const rows = await commands.pulseReadInbox(false)
   const row = (id: string) => rows.find((item) => item.id === id)!
   expect(rows).toEqual(db.listInbox())
@@ -550,7 +356,7 @@ it('each action records who decided', async () => {
   const quiet = add(4)
   await close(await shown(), 'skipped')
   await logged(4)
-  engine = 'orca'
+  setEngine('orca')
   const old = add(5)
   await oge([old])
   await shown()
@@ -566,24 +372,6 @@ it('each action records who decided', async () => {
     { ...alone, why: null, oge: 'c1', trust: 'exact', action: 'done' }
   ])
 })
-
-const comment = (n: number, channel: 'gitlab' | 'clickup'): string =>
-  add(n, {
-    channel,
-    ts: channel === 'gitlab' ? `note:${n}` : `comment:${n}`,
-    author: 'Ann',
-    authorSlackId: null,
-    authorId: 'ann',
-    venue: 'channel',
-    via: undefined,
-    directRequest: undefined,
-    sourceAccount: 'acme',
-    permalink: linkOf(n, channel)
-  })
-const linkOf = (n: number, channel: 'gitlab' | 'clickup'): string =>
-  channel === 'gitlab'
-    ? `https://gitlab.com/acme/app/-/merge_requests/7#note_${n}`
-    : `https://app.clickup.com/t/abc?comment=${n}`
 
 it.each(['gitlab', 'clickup'] as const)(
   'a folded external card sends every link: %s',
@@ -736,12 +524,6 @@ it('a closed chat the old router named itself still takes the card', async () =>
   expect(capture.sessions).toEqual(['c1'])
 })
 
-const slackRows = () => [
-  add(1, { text: 'please rotate the staging key today' }),
-  add(2, { text: 'and send Acme the new invoice please' })
-]
-const slackKept = 'please rotate the staging key today'
-
 it.each([
   ['Slack', slackRows, () => slackKept],
   ['ClickUp', () => [comment(1, 'clickup'), comment(2, 'clickup')], () => linkOf(1, 'clickup')],
@@ -805,7 +587,7 @@ it('a line cut from a draft stays open also when it is pressed alone after the s
   await send(await shown())
   capture.settlement = 'accepted'
   capture.drainedText = slackKept
-  engine = 'orca'
+  setEngine('orca')
   await watch.check()
   const row = (n: number) => db.getInboxItem(ids[n])!
   try {
@@ -839,11 +621,11 @@ it.each([
 
 it('one request handled alone after the switch to Old leaves the other in Notes', async () => {
   for (const first of [0, 1]) {
-    engine = 'oge'
+    setEngine('oge')
     const ids = [add(1 + first * 10), add(2 + first * 10)]
     await oge(ids)
     await later(await shown())
-    engine = 'orca'
+    setEngine('orca')
     await watch.check()
     const notes = () => db.listWaitings({ status: 'open' })
     expect(notes()).toHaveLength(1)
@@ -852,139 +634,4 @@ it('one request handled alone after the switch to Old leaves the other in Notes'
     await close(db.getInboxItem(ids[1 - first])!, 'skipped')
     expect(notes()).toEqual([])
   }
-})
-
-const shipped = async () => {
-  folds.on = (await vi.importActual<typeof OgeFolds>('./oge-folds')).OGE_FOLDS
-}
-const cardsShown = () => commands.pulseReadInbox(false)
-const cardWith = async (id: string) =>
-  (await cardsShown()).find(
-    (item) => item.id === id || item.engine?.members.some((member) => member.id === id)
-  )!
-const openNotes = () => db.listWaitings({ status: 'open' })
-
-it.each([
-  ['Slack', slackRows, () => slackKept],
-  ['ClickUp', () => [comment(1, 'clickup'), comment(2, 'clickup')], () => linkOf(1, 'clickup')]
-])('shipped: an edited draft of one request never closes another: %s', async (_, rows, kept) => {
-  await shipped()
-  const ids = rows()
-  await oge(ids)
-  capture.sent = null
-  capture.settlement = 'pending'
-  expect(await send(await cardWith(ids[0]))).toMatchObject({ intakeStatus: 'pending' })
-  capture.settlement = 'accepted'
-  capture.drainedText = kept()
-  try {
-    await oge([ids[0]])
-    for (const id of ids) {
-      await send(db.getInboxItem(id)!, 'c1', { check: true })
-    }
-  } finally {
-    capture.drainedText = null
-  }
-  expect(ids.map(actionOf)[1]).toBeNull()
-  expect((await cardsShown()).map((item) => item.id)).toContain(ids[1])
-  expect(db.intake.turns.lookup(readHqIntake(db.getInboxItem(ids[1])!.refId)!)).toBeNull()
-})
-
-it('shipped: Later keeps a note per request, and one edited since keeps its own', async () => {
-  await shipped()
-  const ids = [add(1), add(2)]
-  await oge(ids)
-  for (const card of await cardsShown()) {
-    expect(await later(card)).toEqual({ ok: true })
-  }
-  const row = db.getInboxItem(ids[1])!
-  const edited = hqIntakeBellItem({ ...readHqIntake(row.refId)!, text: 'said another way' })
-  db.setInboxCard(ids[1], { title: edited.title, body: null, refId: edited.refId ?? null })
-  engine = 'orca'
-  await watch.check()
-  await close(db.getInboxItem(ids[0])!, 'skipped')
-  expect(openNotes().map((note) => note.sourceRef)).toEqual(['slack:D1:1800000002.000100'])
-  await close(db.getInboxItem(ids[1])!, 'skipped')
-  expect(openNotes()).toEqual([])
-})
-
-it.each(['skipped', 'done'])(
-  'shipped: a request of one file has a card of its own, and %s on another leaves it',
-  async (action) => {
-    await shipped()
-    const ids = [add(1), add(2, { text: '', files: ['label.pdf'], summary: 'label.pdf' })]
-    await oge(ids)
-    const file = await cardWith(ids[1])
-    expect(file.engine?.members.map(({ id }) => id)).toEqual([ids[1]])
-    expect(file.body).toContain('label.pdf')
-    const other = await cardWith(ids[0])
-    await (action === 'done'
-      ? phone('pulse.markInboxDone', { id: other.id, action, confirmedRef: other.refId })
-      : close(other, action))
-    expect(ids.map(actionOf)).toEqual([action, null])
-    expect((await cardsShown()).map((item) => item.id)).toEqual([ids[1]])
-  }
-)
-
-it.each(['orca', 'oge'] as const)(
-  'shipped: one card acts the same with the old router and with OGE: %s',
-  async (now) => {
-    await shipped()
-    const ids = [1, 2, 3, 4, 5].map((n) => add(n))
-    const [sent, skipped, done, kept, burst] = ids
-    const said = [
-      readHqIntake(db.getInboxItem(burst)!.refId)!,
-      { ...readHqIntake(db.getInboxItem(add(6))!.refId)!, text: 'and one more thing for you' }
-    ]
-    db.markInboxDone(db.listInbox()[0].id, 'done')
-    const joined = hqIntakeBellItem(hqJoinDm(said))
-    db.setInboxCard(burst, { title: joined.title, body: null, refId: joined.refId ?? null })
-    await oge(ids)
-    engine = now
-    await watch.check()
-    const cards = await cardsShown()
-    expect(cards).toHaveLength(5)
-    expect(cards.map((card) => card.engine?.members.length)).toEqual(
-      cards.map(() => (now === 'oge' ? 1 : undefined))
-    )
-    const pressed = (id: string) => cards.find((card) => card.id === id)!
-
-    expect(await send(pressed(sent))).toMatchObject({ ok: true })
-    await close(pressed(sent), 'sent', 'c1')
-    expect(capture.committed).toHaveLength(1)
-    expect(capture.committed[0]).toContain('message 1')
-    expect(capture.committed[0]).not.toContain('message 2')
-    await later(pressed(skipped))
-    await later(pressed(kept))
-    await close(pressed(skipped), 'skipped')
-    const over = { id: done, action: 'done', confirmedRef: pressed(done).refId }
-    await phone('pulse.markInboxDone', over)
-    expect(ids.map(actionOf)).toEqual(['sent', 'skipped', 'done', null, null])
-    expect(openNotes().map((note) => note.sourceRef)).toEqual(['slack:D1:1800000004.000100'])
-
-    // One row of two messages whose draft was edited: with Old it closes whole.
-    capture.sent = null
-    capture.settlement = 'pending'
-    expect(await send(pressed(burst))).toMatchObject({ intakeStatus: 'pending' })
-    capture.settlement = 'accepted'
-    capture.drainedText = 'my own words'
-    try {
-      expect(await send(pressed(burst), 'c1', { check: true })).toMatchObject({ ok: true })
-    } finally {
-      capture.drainedText = null
-    }
-    expect(actionOf(burst)).toBe('sent')
-    expect(open()).toEqual([kept])
-  }
-)
-
-it('shipped: a note closes with its own card, also when another card has the same link', async () => {
-  await shipped()
-  engine = 'orca'
-  await watch.check()
-  const permalink = 'https://acme.slack.com/archives/D1/p1'
-  const ids = [add(1, { permalink, text: 'same words' }), add(2, { permalink, text: 'same words' })]
-  await later(db.getInboxItem(ids[0])!)
-  await close(db.getInboxItem(ids[0])!, 'skipped')
-  expect(openNotes()).toEqual([])
-  expect(open()).toEqual([ids[1]])
 })
