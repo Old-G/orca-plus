@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 
-/** What the owner did with the card. `orca`: Orca+ sent it by itself, so he chose nothing. `sent`: he sent
- *  it, and the record does not say where. `gone`: it left by itself. */
+/** What the owner did with the card. `orca`: Orca+ sent it by itself, so he chose nothing. `sent`: it
+ *  was sent, and the record does not say by whom. `gone`: it left by itself. */
 export type OwnerChoice = {
   did: 'chat' | 'sent' | 'closed' | 'gone' | 'open' | 'orca'
   chat: string | null
@@ -24,11 +24,22 @@ const ACTIONS: Record<string, OwnerChoice['did']> = {
   gone: 'gone'
 }
 
+/** Orca+ writes `owner_choice` only for a chat he picked himself, also after its own send was refused. */
+const PICKED = `EXISTS (SELECT 1 FROM chat_events e WHERE e.kind = 'owner_choice' AND e.ref = r.key
+  AND e.session_id = r.chosen)`
+
+/** Where a card without a decision went: the binding is written in the same moment the card is closed. */
+const SENT_TO = `SELECT e.session_id AS chat, json_extract(i.ref_id, '$.directRequest') AS direct
+  FROM inbox i JOIN chat_events e ON e.kind = 'bind_choice' AND e.channel = json_extract(i.ref_id, '$.channel')
+    AND e.thread_ts = COALESCE(json_extract(i.ref_id, '$.threadTs'), json_extract(i.ref_id, '$.ts'))
+    AND e.at BETWEEN i.done_at - 250 AND i.done_at + 250
+  WHERE i.dedupe_key = ? AND i.done_action = 'sent' ORDER BY ABS(e.at - i.done_at) LIMIT 1`
+
 function ownerOf(row: Record<string, unknown>): OwnerChoice {
   const chat = row.chosen === null ? null : String(row.chosen)
   const reason = String(row.reason ?? '')
   // Why these two: Orca+ sent the card itself, then he pressed OK or «Wrong chat» on it.
-  const pressed = reason === 'ok' || reason === 'wrong-chat'
+  const pressed = reason === 'ok' || reason === 'wrong-chat' || Number(row.picked) === 1
   const alone = row.outcome === 'auto' || row.outcome === 'sent-first' || Number(row.auto) === 1
   if (alone && !pressed) {
     return { did: 'orca', chat: null }
@@ -45,7 +56,10 @@ function ownerOf(row: Record<string, unknown>): OwnerChoice {
 /** Orca+'s own records about one Slack message. */
 export function orcaRecord(pulse: DatabaseSync, channel: string, ts: string): OrcaRecord {
   const decided = pulse
-    .prepare('SELECT at, target, chosen, auto, outcome, reason FROM router_log WHERE key IN (?, ?)')
+    .prepare(
+      `SELECT r.at, r.target, r.chosen, r.auto, r.outcome, r.reason, ${PICKED} AS picked
+       FROM router_log r WHERE r.key IN (?, ?)`
+    )
     .get(`slack:${channel}:${ts}`, `hq-intake:${channel}:${ts}`)
   if (decided) {
     return {
@@ -62,10 +76,13 @@ export function orcaRecord(pulse: DatabaseSync, channel: string, ts: string): Or
     )
     .get(`hq-intake:${channel}:${ts}`)
   const did = ACTIONS[String(card?.action)] ?? 'open'
+  const sent = pulse.prepare(SENT_TO).get(`hq-intake:${channel}:${ts}`)
+  const went = sent ? String(sent.chat) : null
   return {
     at: card?.at == null ? null : Number(card.at),
     said: null,
-    went: null,
-    owner: { did, chat: null }
+    went,
+    // Why only a direct request: an answer to a waiting may reach its chat without him.
+    owner: went && Number(sent?.direct) === 1 ? { did: 'chat', chat: went } : { did, chat: null }
   }
 }

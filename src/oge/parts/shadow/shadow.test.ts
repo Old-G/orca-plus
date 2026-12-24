@@ -12,6 +12,7 @@ import { compareAll, countsOf } from './compare'
 import { parseLabelled } from './labelled'
 import { liveFlow } from './live-flow'
 import { cardStates, replayFlow } from './orca-flow'
+import { orcaRecord } from './orca-record'
 
 const DM = 'D0ACME0001'
 const HEAD =
@@ -28,7 +29,7 @@ beforeEach(() => {
 CREATE TABLE IF NOT EXISTS inbox (id TEXT PRIMARY KEY, kind TEXT, ref_id TEXT, dedupe_key TEXT, created_at INTEGER,
   done_at INTEGER);
 ALTER TABLE inbox ADD COLUMN done_action TEXT;
-ALTER TABLE chat_events ADD COLUMN detail TEXT;
+ALTER TABLE chat_events ADD COLUMN detail TEXT; ALTER TABLE chat_events ADD COLUMN ref TEXT;
 ALTER TABLE waitings ADD COLUMN sent_ts TEXT; ALTER TABLE waitings ADD COLUMN reply_ts TEXT;
 ALTER TABLE waitings ADD COLUMN reply_author_id TEXT; ALTER TABLE waitings ADD COLUMN replied_at INTEGER;
 CREATE TABLE router_log (key TEXT PRIMARY KEY, at INTEGER, target TEXT, auto INTEGER, chosen TEXT, outcome TEXT,
@@ -187,4 +188,32 @@ test('a live message keeps the answer it got when it came', async () => {
     }
   ])
   store.close()
+})
+
+test('a chat the owner picked himself is his choice in every record of it', () => {
+  const choice = live.db.prepare(
+    'INSERT INTO chat_events (at, kind, session_id, channel, thread_ts, ref) VALUES (?, ?, ?, ?, ?, ?)'
+  )
+  const sent = (id: string, minute: number, direct: boolean): void => {
+    card(id, [[minute, 'please look']])
+    live.db
+      .prepare(
+        "UPDATE inbox SET done_action = 'sent', done_at = ?, ref_id = json_set(ref_id, '$.directRequest', json(?)) WHERE id = ?"
+      )
+      .run(at(minute + 1), String(direct), id)
+    choice.run(at(minute + 1) - 10, 'bind_choice', LIVE_CHAT, DM, ts(minute), null)
+  }
+  // Orca+ gave up on its own send, then he picked the chat.
+  decided(0, 'new', { auto: 1, chosen: LIVE_CHAT, outcome: 'other', reason: 'not-mine-twice' })
+  const key = `hq-intake:${DM}:${ts(0)}`
+  expect(orcaRecord(live.db, DM, ts(0)).owner.did).toBe('orca')
+  choice.run(at(1), 'owner_choice', LIVE_CHAT, null, null, key)
+  expect(orcaRecord(live.db, DM, ts(0)).owner).toEqual({ did: 'chat', chat: LIVE_CHAT })
+  sent('a', 10, true)
+  sent('b', 20, false)
+  expect(orcaRecord(live.db, DM, ts(10)).owner).toEqual({ did: 'chat', chat: LIVE_CHAT })
+  expect(orcaRecord(live.db, DM, ts(20))).toMatchObject({
+    went: LIVE_CHAT,
+    owner: { did: 'sent', chat: null }
+  })
 })
