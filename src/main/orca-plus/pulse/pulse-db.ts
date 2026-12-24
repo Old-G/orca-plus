@@ -33,6 +33,7 @@ import { intake } from './pulse-intake'
 import { pulseWorks } from './pulse-works'
 import { clickUpChecks } from './pulse-clickup-checks'
 import { pulseChatEvents } from './pulse-chat-events'
+import { pulseOwnerAsksSeen } from './pulse-owner-asks-seen'
 import { linkWaitingAnswer } from './pulse-ledger-answer'
 import { pulseLedgerShadow } from './pulse-ledger-answer-shadow'
 import {
@@ -167,6 +168,8 @@ export class PulseDb {
   readonly outgoingRules = pulseOutgoingRules(() => this.core)
   /** Router v4 T2: the append-only log of what happened to each chat. */
   readonly chatEvents = pulseChatEvents(() => this.core)
+  /** Custom build (owner-asks): the answers the owner has read. */
+  readonly ownerAsksSeen = pulseOwnerAsksSeen(() => this.core)
   /** Custom build (T10 pulse-retention): 30 days kept; the first prune backs up, then VACUUM. */
   readonly retention = pulseRetention(() => this.core)
   // Custom build (pulse-read-cache): main polls inbox/journal every minute; reread only after a write.

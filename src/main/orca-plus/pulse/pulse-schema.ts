@@ -3,6 +3,7 @@
 import type Database from '../../sqlite/sync-database'
 import { CHAT_LEAD_MOVES_TABLE } from './pulse-chat-lead-moves'
 import { ROUTER_TABLES, ensureRouterLogColumns } from './pulse-router-graph'
+import { OWNER_ASKS_SEEN_TABLE } from './pulse-owner-asks-seen'
 import { PULSE_HOT_INDEXES } from './pulse-hot-indexes'
 import { TASK_LOCKS_TABLE } from './pulse-task-locks'
 import { ensureWaitingNextColumn } from './pulse-waiting-columns'
@@ -306,7 +307,7 @@ CREATE INDEX IF NOT EXISTS events_by_entity ON events(kind, entity_id, seq);
 // --role`). Its own table: the role is written before the chat is first seen, when its room is unknown.
 // Why outside STEPS: an added table needs no version bump, so the build before this one still opens
 // the file (a newer user_version is refused) and a rollback keeps HQ+ working.
-const SIDE_TABLES = `
+const SIDE_TABLES = `${OWNER_ASKS_SEEN_TABLE}
 CREATE TABLE IF NOT EXISTS chat_roles (
   session_id TEXT PRIMARY KEY,
   role TEXT NOT NULL CHECK (role IN ('lead', 'sublead', 'worker', 'review')),

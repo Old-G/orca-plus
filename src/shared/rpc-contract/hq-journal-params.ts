@@ -196,6 +196,12 @@ export const HqStoppedSeenParams = z.object({
   sessionId: requiredString('A chat is required')
 })
 
+// Custom build (owner-asks, F1): the answers to these messages of his stood in front of the owner.
+export const HqAskSeenParams = z.object({
+  sessionId: requiredString('A chat is required'),
+  askIds: z.array(z.string().min(1).max(200)).min(1).max(100)
+})
+
 // Custom build (T23): who started a chat created with its prompt — the owner, or the router / a night run.
 export const HqChatOpenedParams = z.object({
   sessionId: requiredString('A chat is required'),
