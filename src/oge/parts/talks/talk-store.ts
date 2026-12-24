@@ -1,6 +1,13 @@
 import type { OgeMigration } from '../../kernel/part'
 import type { OgeRow, OgeTx } from '../../store/oge-tx'
-import { lineKind, pickTalk, TALK_GAP_MS, type TalkLine, type TalkLineKind } from './talk-rule'
+import {
+  lineKind,
+  ofOnePlace,
+  pickTalk,
+  TALK_GAP_MS,
+  type TalkLine,
+  type TalkLineKind
+} from './talk-rule'
 
 export const TALK_MIGRATIONS: readonly OgeMigration[] = [
   {
@@ -266,8 +273,22 @@ export function readTalk(tx: OgeTx, id: string): TalkCard | null {
   }
 }
 
-/** The card a message is on; null when it came from somewhere talks are not folded. */
+/** The card a message is on, with the items of its own place: a link or a task named in another thread of the
+ *  card says nothing about it. Null when it came from somewhere talks are not folded. */
 export function talkOfMessage(tx: OgeTx, messageId: string): TalkCard | null {
   const row = tx.all('SELECT talk_id FROM talks_line WHERE message_id = ?', messageId)[0]
-  return row ? readTalk(tx, String(row.talk_id)) : null
+  const card = row ? readTalk(tx, String(row.talk_id)) : null
+  if (!card) {
+    return null
+  }
+  const lines = tx
+    .all('SELECT * FROM talks_line WHERE talk_id = ? ORDER BY at, ts', card.id)
+    .map((one) => ({ ...toLine(one), id: String(one.message_id) }))
+  const near = new Set(
+    ofOnePlace(
+      lines,
+      lines.find((one) => one.id === messageId)!
+    ).map((one) => one.id)
+  )
+  return { ...card, items: card.items.filter((item) => near.has(item.messageId)) }
 }

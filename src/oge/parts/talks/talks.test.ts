@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { OgeStore } from '../../store/oge-store'
 import { talksPart } from './part'
-import { addLine, readTalk, type TalkCard } from './talk-store'
+import { addLine, readTalk, talkOfMessage, type TalkCard } from './talk-store'
 
 const T0 = 1_800_000_000
 const DM = 'D0ACME'
@@ -128,6 +128,19 @@ test('a request under another heading is never hidden', () => {
   // «Hi» has no subject: the ask after it is the same card.
   const hi = say(40_000, 'привет')
   expect(say(40_120, 'check the warehouse report please')).toBe(hi)
+})
+
+test('a link in one thread of a card says nothing about a request in another', () => {
+  const id = say(0, 'here it is https://acme.example/work', { root: -5000 })
+  expect(say(20, 'and what about lunch?', { root: -9000 })).toBe(id)
+  expect(say(30, 'or tea', { root: -9000 })).toBe(id)
+  const near = (second: number, root: number) =>
+    talkOfMessage(
+      store.as('test'),
+      `slack:${DM}:${T0 + root}.000100#${T0 + second}.000100`
+    )?.items.map((item) => item.text)
+  expect(near(20, -9000)).toEqual(['and what about lunch?', 'or tea'])
+  expect(near(0, -5000)).toEqual(['here it is https://acme.example/work'])
 })
 
 test('a request inside a talk is taken for one in the words people use', () => {
