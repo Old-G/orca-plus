@@ -3,6 +3,8 @@ import type { OgeEvent } from '../../kernel/contract'
 import type { OgeTx } from '../../store/oge-tx'
 import type { Address } from '../address/find-address'
 import { firstAddress } from '../address/address-store'
+import { firstChoice, type Choice } from '../choices/ledger'
+import { LIVE_SINCE, liveSince } from './live-since'
 import { orcaRecord, type OrcaRecord } from './orca-record'
 import { agreesWithOwner, openedNew, type Agrees } from './verdict'
 
@@ -17,6 +19,8 @@ export type LiveOne = {
   quiet: boolean
   address: Address
   orca: OrcaRecord
+  /** What the owner did with it first, from the ledger; null while nothing happened to it. */
+  choice: Choice | null
   ownerNew: boolean
   orcaAgrees: Agrees
   ogeAgrees: Agrees
@@ -29,19 +33,18 @@ const ASKER = `SELECT t.chat FROM works_trace t JOIN wait w ON w.id = t.record J
   WHERE t.via = 'wait' AND t.thread = ? AND w.created_at <= ? AND (w.status = 'open' OR w.resolved_at >= ?)
     AND MIN(COALESCE(c.closed_at, o.at), COALESCE(o.at, c.closed_at)) < ? ORDER BY t.at DESC LIMIT 1`
 
-const SINCE = 'shadow:since'
 /** Without these an answer is given blind: no cards, no trace of who launched whom. */
 const NEEDED = ['pulse:inbox_cards', 'pulse:works_origin']
 
 /** Notes once when everything the address stands on has been read to the end; earlier answers do not count. */
 export function noteReady(_events: readonly OgeEvent[], tx: OgeTx): void {
   const read = (name: string): boolean => (tx.state<{ since: number }>(name)?.since ?? 0) > 0
-  if (tx.state(SINCE) === null && NEEDED.every(read)) {
-    tx.setState(SINCE, tx.now())
+  if (liveSince(tx) === null && NEEDED.every(read)) {
+    tx.setState(LIVE_SINCE, tx.now())
   }
 }
 
-export const liveSince = (tx: OgeTx): number | null => tx.state<number>(SINCE)
+export { liveSince }
 
 export function liveFlow(tx: OgeTx, pulse: DatabaseSync): LiveOne[] {
   const rows = tx.all(
@@ -55,7 +58,10 @@ export function liveFlow(tx: OgeTx, pulse: DatabaseSync): LiveOne[] {
   return rows.map((row) => {
     const at = Number(row.at)
     const address = firstAddress(tx, String(row.id))!
-    const orca = orcaRecord(pulse, String(row.channel), String(row.ts))
+    const key = { channel: String(row.channel), ts: String(row.ts) }
+    const choice = firstChoice(tx, key)
+    const owner = choice?.act === 'chat' ? choice.chat : null
+    const orca = { ...orcaRecord(pulse, key.channel, key.ts), owner }
     const asker = tx.all(ASKER, String(row.conversation_key), at, at, at)[0]?.chat
     return {
       id: String(row.id),
@@ -66,6 +72,7 @@ export function liveFlow(tx: OgeTx, pulse: DatabaseSync): LiveOne[] {
       quiet: row.kind === 'quiet',
       address,
       orca,
+      choice,
       ownerNew: openedNew(tx, orca),
       orcaAgrees:
         orca.said === null
@@ -86,6 +93,7 @@ export function reportLive(rows: readonly LiveOne[]): string[] {
   const agreed = (list: readonly LiveOne[], side: 'orcaAgrees' | 'ogeAgrees'): string =>
     `same=${list.filter((one) => one[side] === 'same').length} team=${list.filter((one) => one[side] === 'team').length}`
   const chosen = rows.filter(({ orca }) => orca.owner !== null)
+  const skipped = rows.filter(({ choice }) => choice?.act === 'skipped')
   const decided = (list: readonly LiveOne[]): number =>
     list.filter(({ orca }) => orca.said !== null).length
   const opened = chosen.filter(({ ownerNew }) => ownerNew)
@@ -95,7 +103,8 @@ export function reportLive(rows: readonly LiveOne[]): string[] {
     `  Orca+ decided=${count(({ orca }) => orca.said !== null)} new=${count(({ orca }) => orca.said === 'new')}`,
     `  owner picked a chat, of ${picked.length}: ORCA ${agreed(picked, 'orcaAgrees')} of ${decided(picked)} | OGE ${agreed(picked, 'ogeAgrees')}`,
     `  owner opened a new one, of ${opened.length}: ORCA ${agreed(opened, 'orcaAgrees')} of ${decided(opened)} | OGE ${agreed(opened, 'ogeAgrees')}`,
-    `  no record of the owner's choice: ${rows.length - chosen.length} of ${rows.length}, counted for nobody`,
+    `  owner skipped it, of ${skipped.length}: ORCA named a chat ${skipped.filter(({ orca }) => orca.said !== null && orca.said !== 'new').length} | OGE named a chat ${skipped.filter(({ address }) => address.chat !== null).length} quiet ${skipped.filter(({ quiet }) => quiet).length}`,
+    `  no record of the owner's choice: ${rows.length - chosen.length - skipped.length} of ${rows.length}, counted for nobody`,
     `  the chat that asked is closed and its question open: ${count(({ asker }) => asker !== null)}`
   ]
 }

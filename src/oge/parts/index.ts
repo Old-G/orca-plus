@@ -1,6 +1,7 @@
 // Every row already has its line here: fill the part's own folder, this file needs no edit.
 import type { OgePart } from '../kernel/part'
 import { addressPart } from './address/part'
+import { choicesPart } from './choices/part'
 import { dispatchPart } from './dispatch/part'
 import { proofPart } from './proof/part'
 import { sendingPart } from './sending/part'
@@ -17,5 +18,7 @@ export const OGE_PARTS: readonly OgePart[] = [
   dispatchPart,
   proofPart,
   servePart,
-  shadowPart
+  shadowPart,
+  // After works, talks and address: it copies what they answered.
+  choicesPart
 ]
