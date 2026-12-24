@@ -44,7 +44,8 @@ const done: NotificationDispatchRequest = {
   source: 'agent-task-complete',
   worktreeId: 'wt-1',
   agentState: 'done',
-  isActiveWorktree: true
+  isActiveWorktree: true,
+  agentLastAssistantMessage: 'The build is ready. Should I ship it?'
 }
 
 describe('Slack delivery gating', () => {
@@ -64,6 +65,12 @@ describe('Slack delivery gating', () => {
       await service.dispatch(request)
       expect(slack).toHaveBeenCalledWith(request)
     }
+  })
+
+  it('keeps a turn that needs nothing from the owner out of Slack', async () => {
+    const { service, slack } = makeService({ focused: false, away: true })
+    await service.dispatch({ ...done, agentLastAssistantMessage: 'The build is ready.' })
+    expect(slack).not.toHaveBeenCalled()
   })
 
   it('ignores the desktop toggles, bells and test notifications', async () => {
