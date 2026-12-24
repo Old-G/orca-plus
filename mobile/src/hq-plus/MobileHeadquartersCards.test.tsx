@@ -213,15 +213,21 @@ const overview = () => at('mobile-hq-overview')
 const page = () => at('mobile-hq-work')
 const pressables = (where: ReactTestInstance, match: (props: Record<string, unknown>) => boolean) =>
   where.findAll((node) => String(node.type) === 'Pressable' && match(node.props))
-const buttons = (where: ReactTestInstance, label: string) =>
-  pressables(where, (props) => props.accessibilityLabel === label)
+const buttons = (where: ReactTestInstance, label: string) => [
+  ...pressables(where, (props) => props.accessibilityLabel === label),
+  ...where.findAll(
+    (node) => node.type === 'button' && (node.props['aria-label'] ?? words(node).trim()) === label
+  )
+]
 /** Every press lands before the screen is drawn again, as two quick taps do. */
 const press = (where: ReactTestInstance, label: string, times = 1) =>
   act(async () => {
     const found = buttons(where, label)
     expect(found, label).toHaveLength(1)
     for (let n = 0; n < times; n++) {
-      found[0].props.onPress()
+      const { disabled, onPress, onClick } = found[0].props
+      expect(disabled, label).not.toBe(true)
+      ;(onPress ?? onClick)()
     }
   })
 const openAsk = () =>
@@ -235,7 +241,6 @@ const answerField = () =>
     (node) =>
       String(node.type) === 'TextInput' && node.props.accessibilityLabel === 'Answer this chat'
   )
-const REVIEW = 'Review outgoing action'
 
 beforeEach(() => {
   link = 'connected'
@@ -256,10 +261,10 @@ it('the HQ view shows an approval and decides it without leaving the view', asyn
   const open = () => feed({ entries: [held.entry], inbox: [held.bell, loose.bell] }, own)
   await show(open())
   // The approval of a work waits on its page; the one no work holds is in the overview.
-  expect(buttons(overview(), REVIEW)).toHaveLength(1)
+  expect(buttons(overview(), 'Approve')).toHaveLength(1)
   expect(words(overview())).toContain('Post to the store channel')
   await openAsk()
-  expect(buttons(page(), REVIEW)).toHaveLength(1)
+  expect(buttons(page(), 'Approve')).toHaveLength(1)
   expect(words(page())).toContain('Reply to Ann')
   expect(words(page())).not.toContain('Post to the store channel')
 
@@ -268,11 +273,7 @@ it('the HQ view shows an approval and decides it without leaving the view', asyn
     params.kind === 'preview'
       ? preview(String(params.draftId))
       : new Promise((resolve) => replies.push(resolve))
-  const approve = async () => {
-    await press(page(), REVIEW)
-    await press(page(), 'Approve')
-    await press(page(), 'Confirm approval', 2)
-  }
+  const approve = () => press(page(), 'Approve', 2)
   await approve()
   expect(decisions()).toEqual([
     {
@@ -287,19 +288,24 @@ it('the HQ view shows an approval and decides it without leaving the view', asyn
   expect(words(page())).not.toContain('Reply to Ann')
   expect(words(overview())).not.toContain('Reply to Ann')
 
+  // The pass wore out: the same card is sent once more under a new one, and no third time.
   await act(async () => replies[0]({ kind: 'changed' }))
-  expect(words(page())).toContain('This review expired or changed.')
-  expect(buttons(page(), REVIEW)).toHaveLength(1)
+  expect(decisions()).toHaveLength(2)
+  expect(words(page())).not.toContain('Reply to Ann')
+  await act(async () => replies[1]({ kind: 'changed' }))
+  expect(decisions()).toHaveLength(2)
+  expect(words(page())).toContain('The card changed.')
+  expect(buttons(page(), 'Approve')).toHaveLength(1)
 
   await approve()
-  expect(decisions()).toHaveLength(2)
-  await act(async () => replies[1]({ kind: 'saved' }))
+  expect(decisions()).toHaveLength(3)
+  await act(async () => replies[2]({ kind: 'saved' }))
   expect(onRefresh).toHaveBeenCalled()
   // A read that started before the decision still lists it.
   await show(open())
-  expect(buttons(page(), REVIEW)).toHaveLength(0)
+  expect(buttons(page(), 'Approve')).toHaveLength(0)
   expect(words(page())).not.toContain('Reply to Ann')
-  expect(buttons(overview(), REVIEW)).toHaveLength(1)
+  expect(buttons(overview(), 'Approve')).toHaveLength(1)
 })
 
 it('an answer typed on the HQ view goes to the asking chat', async () => {
@@ -336,10 +342,17 @@ it('an answer typed on the HQ view goes to the asking chat', async () => {
 
 it('a phone without the grant sees why it cannot approve on the HQ view', async () => {
   answer = () => ({ kind: 'denied' })
-  await show(feed({ inbox: [approval('d1', 'Reply to Ann').bell] }))
-  await press(overview(), REVIEW)
-  expect(words(overview())).toContain('allow Board approvals for this phone')
-  expect(buttons(overview(), REVIEW)).toHaveLength(1)
+  await show(
+    feed({
+      inbox: [approval('d1', 'Reply to Ann').bell, approval('d2', 'Post to the store channel').bell]
+    })
+  )
+  // Once over the list, not on each card.
+  expect(words(overview()).match(/allow Board approvals for this phone/g)).toHaveLength(1)
+  expect(buttons(overview(), 'Approve').map((button) => button.props.disabled)).toEqual([
+    true,
+    true
+  ])
 })
 
 it('a decision with no work of its own takes its page along; a stale read does not', async () => {
@@ -354,9 +367,7 @@ it('a decision with no work of its own takes its page along; a stale read does n
   ]
   await show(feed({ entries: [held.entry], inbox: [held.bell] }, own))
   await openAsk()
-  await press(page(), REVIEW)
   await press(page(), 'Approve')
-  await press(page(), 'Confirm approval')
   await show(null)
   await show(feed({ entries: [held.entry], inbox: [held.bell] }, own))
   expect(words(page())).toContain('Till check')
@@ -375,7 +386,7 @@ it('a card picked in the drawer opens its work, or the overview when no work hol
   const open = feed({ entries: [held.entry], inbox: [held.bell, ...loose] }, own)
   await show(null, 'e-d1')
   await show(open)
-  expect(buttons(page(), REVIEW)).toHaveLength(1)
+  expect(buttons(page(), 'Approve')).toHaveLength(1)
   expect(words(overview()).match(/Report \d/g)).toHaveLength(3)
   await show(open, 'inbox:r0')
   expect(tree.root.findAll((node) => node.props.testID === 'mobile-hq-work')).toHaveLength(0)
@@ -401,14 +412,13 @@ const picked = (name: string) =>
 it('a request no work holds is in Overview and Decisions, and a review being read stays open', async () => {
   const loose = approval('d2', 'Post to the store channel')
   await show(feed({ inbox: [loose.bell] }, [work({ review: true, lead: null })]))
-  await press(overview(), REVIEW)
-  await press(overview(), 'Approve')
+  await press(overview(), 'Edit')
   for (const section of ['Overview', 'Decisions', 'Overview']) {
     await pick(section)
     for (const filter of ['All', 'Needs you', 'All']) {
       await pick(filter)
       expect(words(overview()), `${section}, ${filter}`).toContain('Post to the store channel')
-      expect(buttons(overview(), 'Confirm approval'), `${section}, ${filter}`).toHaveLength(1)
+      expect(buttons(overview(), 'Send edited'), `${section}, ${filter}`).toHaveLength(1)
     }
   }
   expect(decisions()).toHaveLength(0)
@@ -451,15 +461,13 @@ it('a decision is said once: by its card, or by a line when no card is open for 
 it('a decision pressed without a link sends nothing and keeps the card with the reason', async () => {
   const loose = approval('d2', 'Post to the store channel')
   await show(feed({ inbox: [loose.bell] }, []))
-  await press(overview(), REVIEW)
-  await press(overview(), 'Approve')
   link = 'reconnecting'
-  await press(overview(), 'Confirm approval', 2)
+  await press(overview(), 'Approve', 2)
   expect(decisions()).toHaveLength(0)
   expect(words(overview())).toContain('Post to the store channel')
   expect(words(overview())).toContain('Not sent: no connection to your Mac.')
   link = 'connected'
-  await press(overview(), 'Confirm approval', 2)
+  await press(overview(), 'Approve', 2)
   expect(decisions()).toHaveLength(1)
 })
 

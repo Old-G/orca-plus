@@ -16,7 +16,7 @@ import {
 /**
  * Custom build (hq-mobile): HQ's page route in a real browser. Custom build (hq-plus-phone): the route
  * is HQ+ now — it opens on the Board; the feed painted from the Mac's replies by the desktop's rules, the drawer, the link
- * sheet, and the verbs each button sends; an approval shows its text and offers no way to send it.
+ * sheet, and the verbs each button sends; an approval cannot be decided before the Mac shows its text.
  * Custom build (hq-plus-phone-map): Feed | Map — the room's tiles, a project's screen with its cards,
  * and × on a working chat that asks first.
  * `ORCA_MOBILE_WEB_RENDER_SHOT` saves a screenshot of each state for a visual check.
@@ -111,7 +111,7 @@ const REPLIES = {
         id: 'i-approve',
         kind: 'outgoing-approval',
         title: 'Approve an outgoing action',
-        body: 'Slack · send message',
+        body: 'Slack · send message → #general\nAnn, the billing page ships today.',
         urgency: 'high',
         refKind: 'draft',
         refId: 'd1',
@@ -255,7 +255,7 @@ const block = (page, id) => page.locator(`[data-fold="${id}"]`)
 /** HQ+ on its Board, with one of Your move's lines unfolded. */
 async function openBoard(line = null) {
   const opened = await openHq()
-  await waitForText(opened.page, 'review outgoing action')
+  await waitForText(opened.page, '→ agent, not sent')
   if (line) {
     await block(opened.page, 'asks').getByRole('button', { name: line }).click()
   }
@@ -312,13 +312,13 @@ describeRender('HQ+ on the phone in a real browser', () => {
     const { page, errors } = await openHq(HOST_ROUTE, SHELL_HOST.name.toLowerCase())
     await page.getByRole('button', { name: 'HQ+' }).click()
     await waitForText(page, BOARD_READY)
-    await waitForText(page, 'review outgoing action')
+    await waitForText(page, '→ agent, not sent')
     expect(await page.evaluate(() => location.pathname)).toBe(HQ_ROUTE)
     expect(errors).toEqual([])
     await page.close()
   }, 60_000)
 
-  it('paints the Board by the desktop rules, with the approval read only', async () => {
+  it('paints the Board by the desktop rules, with nothing to approve before the Mac shows it', async () => {
     const { page, errors } = await openBoard(QUESTION)
     const feed = block(page, 'asks')
     await feed.getByRole('button', { name: '(a) Monthly' }).waitFor()
@@ -336,8 +336,9 @@ describeRender('HQ+ on the phone in a real browser', () => {
     }
     // The drawer's line about the draft only leads to its card.
     expect(await feed.getByRole('button', { name: /^Approve/ }).count()).toBe(0)
-    expect(await page.getByRole('button', { name: 'Approve', exact: true }).count()).toBe(0)
-    expect(await page.getByRole('button', { name: 'Reject' }).count()).toBe(0)
+    for (const name of ['Approve', 'Reject']) {
+      expect(await page.getByRole('button', { name, exact: true }).isDisabled()).toBe(true)
+    }
     await shot(page, '')
     expect(errors).toEqual([])
     await page.close()
@@ -411,8 +412,7 @@ describeRender('HQ+ on the phone in a real browser', () => {
       }
     })
     const block = (id) => page.locator(`[data-fold="${id}"]`)
-    const review = block('approve').getByRole('button', { name: 'Review outgoing action' })
-    expect(await review.count()).toBe(2)
+    expect(await block('approve').locator('[data-approval-decide]').count()).toBe(2)
     expect(await block('approve').locator('.hqb-fold-h').innerText()).toMatch(/2$/)
     const head = block('asks').locator('.hqb-fold-h')
     await head.click()
@@ -455,16 +455,12 @@ describeRender('HQ+ on the phone in a real browser', () => {
       }
     })
     const block = page.locator('[data-fold="approve"]')
-    const write = async () => {
-      await block.getByRole('button', { name: 'Review outgoing action' }).click()
-      await block.getByRole('button', { name: 'Request changes' }).click()
-      return block.getByPlaceholder('What should the agent change?')
-    }
-    await (await write()).fill('Say Monday')
+    const note = block.getByRole('textbox', { name: 'Tell agent' })
+    await note.fill('Say Monday')
     await page.getByRole('button', { name: 'Search the feed' }).click()
     await page.getByRole('textbox', { name: 'Search the feed' }).fill('no such card')
     await waitForText(page, 'held d1')
-    expect(await (await write()).inputValue()).toBe('Say Monday')
+    expect(await note.inputValue()).toBe('Say Monday')
     expect(errors).toEqual([])
     await page.close()
   }, 60_000)
@@ -506,7 +502,7 @@ describeRender('HQ+ on the phone in a real browser', () => {
     await pickMode(page, 'Headquarters')
     expect(await pressed()).toEqual(['true', 'false', 'false'])
     await pickMode(page, 'Board')
-    await waitForText(page, 'review outgoing action')
+    await waitForText(page, '→ agent, not sent')
     await page.getByRole('button', { name: 'Agents and views' }).click()
     await page.waitForTimeout(400)
     const names = await page.getByRole('tab').allInnerTexts()
@@ -576,7 +572,7 @@ describeRender('HQ+ on the phone in a real browser', () => {
     ])
     await project.getByRole('button', { name: 'Back to the Map' }).click()
     await page.getByRole('button', { name: 'Your move on the Board' }).click()
-    await waitForText(page, 'review outgoing action')
+    await waitForText(page, '→ agent, not sent')
     expect(errors).toEqual([])
     await page.close()
   }, 90_000)

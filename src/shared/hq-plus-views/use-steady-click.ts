@@ -61,13 +61,15 @@ function moved(before: Spot | null, now: Spot | null): boolean {
   return Math.abs(before.top - now.top) >= 1 || Math.abs(before.left - now.left) >= 1
 }
 
-export function useSteadyClick(): {
+export type SteadyClick = {
   /** The box holding the decision's buttons; `display: contents`, so the layout stays as it was. */
   ref: React.RefObject<HTMLDivElement | null>
   onClickCapture: (event: React.MouseEvent<HTMLElement>) => void
   /** A click was just held back; the card says so near its buttons. */
   held: boolean
-} {
+}
+
+export function useSteadyClick(): SteadyClick {
   const ref = useRef<HTMLDivElement>(null)
   const seen = useRef<Seen | null>(null)
   const shiftAt = useRef(Number.NEGATIVE_INFINITY)
