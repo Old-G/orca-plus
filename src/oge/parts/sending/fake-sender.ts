@@ -20,6 +20,8 @@ type FakeMood = 'works' | 'refuses' | 'breaks before' | 'breaks after' | 'hangs'
 export class FakeSender {
   readonly #letters: SendLetter[] = []
   mood: FakeMood = 'works'
+  /** What the service answers; null = an id of its own and no link. */
+  receipt: SendReceipt | null = null
 
   get letters(): readonly SendLetter[] {
     return this.#letters
@@ -49,6 +51,6 @@ export class FakeSender {
     if (this.mood === 'hangs') {
       return new Promise(() => {})
     }
-    return { externalId: `fake-${this.#letters.length}`, url: null }
+    return this.receipt ?? { externalId: `fake-${this.#letters.length}`, url: null }
   }
 }

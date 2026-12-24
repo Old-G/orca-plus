@@ -71,7 +71,7 @@ function ourLines(tx: OgeTx, channel: string, before: number) {
   return tx
     .all(
       `SELECT external_id, thread_ref, body, at FROM message WHERE conversation_key >= ? AND conversation_key < ?
-       AND direction = 'out' AND at < ? ORDER BY at DESC LIMIT 50`,
+       AND direction = 'out' AND external_id IS NOT NULL AND at < ? ORDER BY at DESC LIMIT 50`,
       `slack:${channel}:`,
       `slack:${channel};`,
       before

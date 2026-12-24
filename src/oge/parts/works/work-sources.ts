@@ -6,7 +6,13 @@ const text = (value: unknown): string | null =>
   typeof value === 'string' && value !== '' ? value : null
 
 /** Tells the part to look again; a fact already known says nothing. */
-function fact(tx: OgeTx, kind: string, id: string, query: string, ...values: OgeValue[]): void {
+export function fact(
+  tx: OgeTx,
+  kind: string,
+  id: string,
+  query: string,
+  ...values: OgeValue[]
+): void {
   if (tx.all(`${query} RETURNING 1 AS changed`, ...values).length > 0) {
     tx.event(`works.${kind}`, 'chat', id, {})
   }

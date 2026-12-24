@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { OgeMigration } from '../../kernel/part'
 import type { OgeTx } from '../../store/oge-tx'
 import type { SendReceipt } from './fake-sender'
+import { conversationOf } from './send-conversation'
 import type { SendCall, SendVerdict } from './send-request'
 
 export type SendState =
@@ -246,6 +247,8 @@ export class SendBook {
   ): boolean {
     const now = this.tx.now()
     const over = !['card', 'approved', 'sending', 'unknown'].includes(to)
+    // Why read first: the request drops its call once it is over.
+    const call = to === 'sent' ? this.get(id)?.call : null
     const moved = this.tx.db
       .prepare(
         `UPDATE sending_request SET state = ?, reason = ?, call = CASE WHEN ? THEN NULL ELSE call END,
@@ -279,7 +282,9 @@ export class SendBook {
         status: stopped ? 'failed' : to === 'approved' ? 'queued' : to,
         ...(detail.receipt
           ? { external_id: detail.receipt.externalId, url: detail.receipt.url }
-          : {})
+          : {}),
+        // Why only now: a letter that never left is no trace of the chat in that place.
+        ...(call ? conversationOf(call, detail.receipt ?? null) : {})
       })
     }
     this.tx.event(`send.${to}`, 'approval', id, detail.reason ? { reason: detail.reason } : {})

@@ -1,10 +1,13 @@
 import type { OgeValue } from '../../kernel/contract'
 import type { OgeRow, OgeTx } from '../../store/oge-tx'
+import { placeStartedChat } from '../works/started-chat'
 
 export type DispatchTask = {
   id: string
   /** The lead's task; null = this chat leads. */
   parent: string | null
+  /** Null for a worker: its lead's work. */
+  work_id: string | null
   cwd: string
   brief: string
   plan_path: string | null
@@ -125,7 +128,25 @@ export class DispatchBook {
   }
 
   setAttempt(id: string, fields: Partial<DispatchAttempt> & { report_text?: string }): void {
+    const before = this.attempt(id)!
     this.set('dispatch_attempt', id, fields)
+    if (fields.session_id && fields.session_id !== before.session_id) {
+      this.placeChat(before.task, fields.session_id)
+    }
+  }
+
+  /** Why in the same write: the door, the card and the work context must not meet a chat of ours as a stranger. */
+  private placeChat(id: string, chat: string): void {
+    const task = this.task(id)!
+    const lead = task.parent === null ? undefined : this.task(task.parent)
+    placeStartedChat(this.tx, {
+      chat,
+      task: id,
+      role: task.parent === null ? 'lead' : 'worker',
+      work: task.work_id ?? lead?.work_id ?? null,
+      launchedBy: (lead && this.latest(lead.id)?.session_id) ?? null,
+      cwd: task.cwd
+    })
   }
 
   /** The process is gone. With a conversation to go back to the chat sleeps, without one it is over. */
