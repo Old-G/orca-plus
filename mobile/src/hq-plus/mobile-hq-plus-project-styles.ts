@@ -82,32 +82,6 @@ export const hqpProjectStyles = StyleSheet.create({
     color: hqp.red
   },
   apWrap: { paddingHorizontal: 10, paddingBottom: 8 },
-  apBar: {
-    position: 'absolute',
-    left: 10,
-    right: 10,
-    bottom: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingVertical: 8,
-    paddingLeft: 12,
-    paddingRight: 8,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: hqp.redLine,
-    backgroundColor: hqp.card
-  },
-  apBarLabel: { color: hqp.red, fontFamily: hqp.mono, fontSize: 11, letterSpacing: 1.2 },
-  apBarText: { flex: 1, color: hqp.fg, fontSize: 13 },
-  apBarBtn: {
-    height: 32,
-    paddingHorizontal: 12,
-    borderRadius: 9,
-    backgroundColor: hqp.red,
-    justifyContent: 'center'
-  },
-  apBarBtnText: { color: hqp.redInk, fontSize: 13, fontWeight: '600' },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, padding: 12, paddingBottom: 8 },
   action: {
     minHeight: 36,

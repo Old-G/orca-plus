@@ -61,58 +61,6 @@ export const HqBoardProjectSchema = z.object({
 })
 export type HqBoardProject = z.infer<typeof HqBoardProjectSchema>
 
-/** Custom build (work-on-phone): one room's Work, the Mac's own words; a chat's name here is the whole one. */
-export const HqWorkRoomSchema = z.object({
-  needsYou: z.array(
-    z.object({
-      key: text(400),
-      project: text(200),
-      color: text(40).nullable(),
-      task: text(300),
-      text: text(400)
-    })
-  ),
-  runs: z.array(
-    z.object({
-      key: text(400),
-      lead: z.boolean(),
-      /** The key of the chat its heading opens. */
-      head: text(400),
-      title: text(300),
-      projects: text(420),
-      hint: text(600),
-      count: text(120),
-      rows: z.array(
-        HqBoardRowSchema.pick({
-          key: true,
-          depth: true,
-          name: true,
-          project: true,
-          color: true,
-          status: true,
-          last: true,
-          mr: true,
-          at: true
-        }).extend({ children: z.number().int().min(0), you: z.boolean(), live: z.boolean() })
-      )
-    })
-  ),
-  /** The day's closed chats, the last touched first. */
-  closed: z.array(
-    z.object({
-      sessionId: text(400),
-      worktreeId: text(1000).nullable(),
-      name: text(300).nullable(),
-      project: text(200).nullable(),
-      color: text(40).nullable(),
-      draft: z.object({ label: text(60), tone: text(20) }).nullable(),
-      at: z.number()
-    })
-  )
-})
-export type HqWorkRoom = z.infer<typeof HqWorkRoomSchema>
-export type HqWorkClosedChat = HqWorkRoom['closed'][number]
-
 export const HqBoardRoomSchema = z.object({
   /** Null: all rooms. */
   room: text(200).nullable(),
@@ -120,9 +68,7 @@ export const HqBoardRoomSchema = z.object({
   other: z.array(HqBoardProjectSchema),
   loose: z.array(HqBoardRowSchema),
   /** What the chats without a lead add up to; absent from older Macs. */
-  looseCount: text(60).optional(),
-  /** Absent from older Macs; one that does not parse must not cost the phone its Board. */
-  work: HqWorkRoomSchema.optional().catch(undefined)
+  looseCount: text(60).optional()
 })
 export type HqBoardRoom = z.infer<typeof HqBoardRoomSchema>
 
@@ -144,15 +90,6 @@ export function hqBoardOfRoom(
   room: string | null
 ): HqBoardRoom | null {
   return board?.rooms.find((entry) => entry.room === room) ?? null
-}
-
-/** Whole blocks, as the Board keeps whole projects; the closed chats leave during a search, as on the Mac. */
-function searchWork(work: HqWorkRoom, found: (value: string) => boolean): HqWorkRoom {
-  const runs = work.runs.filter(
-    ({ hint, rows }) => found(hint) || rows.some(({ name }) => found(name))
-  )
-  const kept = new Set(runs.flatMap(({ rows }) => rows.map(({ key }) => key)))
-  return { needsYou: work.needsYou.filter(({ key }) => kept.has(key)), runs, closed: [] }
 }
 
 /** The phone's search, as the Mac's: a project's name or slug, those of the parts
@@ -178,7 +115,6 @@ export function hqBoardSearch(board: HqBoardRoom, search: string): HqBoardRoom {
         )
     ),
     other: [],
-    loose: board.loose.filter((row) => found(row.name) || found(row.project)),
-    ...(board.work ? { work: searchWork(board.work, found) } : {})
+    loose: board.loose.filter((row) => found(row.name) || found(row.project))
   }
 }

@@ -1,10 +1,10 @@
 // Custom build (hq-plus-phone): the Mac calls behind HQ+ on the phone — the same reads the desktop's
-// HQ+ makes (its feed, the week's work), a reply into a thread, a card marked done, a question for the
+// HQ+ makes, a reply into a thread, a card marked done, a question for the
 // Ask HQ chat and a page opened in the Orca browser. Board checks the paired device on every decision.
 import * as z from 'zod'
 import { boardResult } from '../../../src/shared/rpc-contract/hq-board-params'
-import type { HqFeedResult, HqPlusScreenStats } from '../../../src/shared/hq-plus-screen'
-import { isHqFeed, isHqScreenStats } from '../../../src/shared/hq-plus-rpc-readers'
+import type { HqFeedResult } from '../../../src/shared/hq-plus-screen'
+import { isHqFeed } from '../../../src/shared/hq-plus-rpc-readers'
 import { HqWriteReplySchema } from '../../../src/shared/hq-requests-reply'
 import { HqPeopleRowSchema, HqPersonCardSchema } from '../../../src/shared/hq-people'
 import { defineRpcOperation } from '../transport/rpc/rpc-operation'
@@ -27,14 +27,6 @@ export const hqPlusFeedRead = defineRpcOperation({
   acceptance: 'require-result-or-throw',
   barrier: 'on-settle',
   read: guarded<'hq-plus-feed', HqFeedResult>('hq-plus-feed', isHqFeed)
-})
-
-export const hqPlusStatsRead = defineRpcOperation({
-  name: 'hq-plus.screen-stats',
-  method: 'hq.screenStats',
-  acceptance: 'require-result-or-throw',
-  barrier: 'on-settle',
-  read: guarded<'hq-plus-stats', HqPlusScreenStats>('hq-plus-stats', isHqScreenStats)
 })
 
 /** The owner's words into a thread, as the desktop's card and composer send them. */
@@ -147,7 +139,7 @@ export function isHqPlusMacTooOld(error: unknown): boolean {
   )
 }
 
-/** HQ's project pages, for the Graph's relations between projects. */
+/** HQ's project pages, for the list a conversation is put in a project from. */
 export const hqPlusPagesRead = defineRpcOperation({
   name: 'hq-plus.pages',
   method: 'hqProjects.list',
@@ -158,7 +150,7 @@ export const hqPlusPagesRead = defineRpcOperation({
     z.union([
       z.object({
         ok: z.literal(true),
-        pages: z.array(z.object({ slug: z.string(), relations: z.array(z.string()) }).passthrough())
+        pages: z.array(z.object({ slug: z.string() }).passthrough())
       }),
       z.object({ ok: z.literal(false), error: z.string() })
     ])

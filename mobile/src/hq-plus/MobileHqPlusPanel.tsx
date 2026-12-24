@@ -1,58 +1,22 @@
 // Custom build (hq-plus-phone): the panel that slides in from the right over the feed, with the
 // desktop's views as tabs. Chats open in the phone's own session screen instead, as the old HQ did.
-import { useCallback, useMemo } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import type { HqChatWireItem } from '../../../src/shared/hq-chat-wire'
 import type { HqPlusCard } from '../../../src/shared/hq-plus-log'
-import {
-  hqPlusGraph,
-  hqPlusGraphMembers,
-  hqPlusLanes,
-  type HqPlusWait
-} from '../../../src/shared/hq-plus-river-graph'
 import type { HqPeopleRow } from '../../../src/shared/hq-people'
-import type { HqPlusScreenStats } from '../../../src/shared/hq-plus-screen'
-import type { HqWaiting } from '../../../src/shared/hq-pulse-snapshot'
 import { MobileHqReportsPage } from '../hq/MobileHqReportsPage'
 import type { MobileHqSpaceFilter } from '../hq/mobile-hq-spaces'
 import { useMobileHqPoll } from '../hq/use-mobile-hq-poll'
 import { runRpcOperation } from '../transport/rpc/rpc-operation'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
-import { hqPlusPagesRead, hqPlusPeopleRead, hqPlusStatsRead } from './hq-plus-phone-operations'
+import { hqPlusPeopleRead } from './hq-plus-phone-operations'
 import { MobileHqPlusPeople } from './MobileHqPlusPeople'
 import { HQP_TOUCH, hqp, hqpStyles, hqpWeb } from './hq-plus-phone-theme'
 import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
 import { HQP_VIEWS, type HqpView } from './mobile-hq-plus-views-model'
-import {
-  HqpAgentsView,
-  HqpBrowserView,
-  HqpDeferredView,
-  HqpGraphView,
-  HqpRiverView
-} from './MobileHqPlusViewBodies'
-
-type Pages = { slug: string; relations: string[] }[]
+import { HqpAgentsView, HqpBrowserView, HqpDeferredView } from './MobileHqPlusViewBodies'
 
 const EMPTY_PEOPLE: HqPeopleRow[] = []
-
-async function readStats(
-  client: RpcClient
-): Promise<{ value: HqPlusScreenStats } | { error: string }> {
-  try {
-    return { value: await runRpcOperation(client, hqPlusStatsRead, {}) }
-  } catch (error) {
-    return { error: error instanceof Error ? error.message : String(error) }
-  }
-}
-
-async function readPages(client: RpcClient): Promise<{ value: Pages } | { error: string }> {
-  try {
-    const reply = await runRpcOperation(client, hqPlusPagesRead)
-    return reply.ok ? { value: reply.pages } : { error: reply.error }
-  } catch (error) {
-    return { error: error instanceof Error ? error.message : String(error) }
-  }
-}
 
 async function readPeople(
   client: RpcClient
@@ -68,13 +32,9 @@ async function readPeople(
 export function MobileHqPlusPanel({
   view,
   client,
-  room,
   roomName,
   spaces,
-  roomOfProject,
   chats,
-  waits,
-  names,
   deferred,
   browserUrl,
   report,
@@ -88,13 +48,9 @@ export function MobileHqPlusPanel({
   /** The tab shown; null keeps the panel off screen. */
   view: HqpView | null
   client: RpcClient | null
-  room: string | null
   roomName: string
   spaces: MobileHqSpaceFilter
-  roomOfProject: (project: string | null) => string | null
   chats: readonly HqChatWireItem[]
-  waits: readonly HqWaiting[]
-  names: ReadonlyMap<string, string>
   deferred: readonly HqPlusCard[]
   browserUrl: string | null
   /** The report read in full in Reports; null for the list. */
@@ -106,54 +62,9 @@ export function MobileHqPlusPanel({
   onClose: () => void
   onBrowser: (how: 'orca' | 'safari' | 'copy') => void
 }) {
-  const needsStats = view === 'river' || view === 'graph'
-  const statsClient = needsStats ? client : null
-  const stats = useMobileHqPoll(statsClient, readStats)
-  const pages = useMobileHqPoll(view === 'graph' ? client : null, readPages)
-  // Custom build (hq-closed-loop): People, and the graph's people-in-projects from their dossiers.
-  const people = useMobileHqPoll(view === 'people' || view === 'graph' ? client : null, readPeople)
+  // Custom build (hq-closed-loop): People, from their dossiers.
+  const people = useMobileHqPoll(view === 'people' ? client : null, readPeople)
   const peopleRows = people.state.status === 'ready' ? people.state.value : EMPTY_PEOPLE
-  const inRoom = useCallback(
-    (project: string | null) => !room || roomOfProject(project) === room,
-    [room, roomOfProject]
-  )
-  const shaped = useMemo<HqPlusWait[]>(
-    () =>
-      waits
-        .filter((wait) => inRoom(wait.project))
-        .map((wait) => ({
-          personId: wait.personId,
-          personName: wait.personId ? (names.get(wait.personId) ?? null) : null,
-          project: wait.project,
-          title: wait.title,
-          createdAt: wait.createdAt,
-          direction: wait.direction
-        })),
-    [waits, inRoom, names]
-  )
-  const activity = useMemo(
-    () =>
-      stats.state.status === 'ready'
-        ? stats.state.value.activity.filter((row) => !room || row.workspace === room)
-        : [],
-    [stats.state, room]
-  )
-  const lanes = useMemo(() => hqPlusLanes(activity, shaped, now), [activity, shaped, now])
-  const graph = useMemo(
-    () =>
-      hqPlusGraph({
-        waits: shaped,
-        pages: (pages.state.status === 'ready' ? pages.state.value : [])
-          .filter((page) => inRoom(page.slug))
-          .map((page) => ({ ...page, room: roomOfProject(page.slug) ?? '' })),
-        active: new Set(
-          lanes.filter((lane) => lane.lastAt >= now - 24 * 60 * 60_000).map((lane) => lane.project)
-        ),
-        now,
-        members: hqPlusGraphMembers(peopleRows)
-      }),
-    [shaped, pages.state, inRoom, roomOfProject, lanes, now, peopleRows]
-  )
   const label = HQP_VIEWS.find((entry) => entry.id === view)?.label ?? 'HQ+'
   return (
     <View
@@ -205,14 +116,6 @@ export function MobileHqPlusPanel({
             people={peopleRows}
             error={people.state.status === 'error' ? people.state.message : null}
           />
-        ) : view === 'river' ? (
-          stats.state.status === 'error' ? (
-            <Text style={hqpStyles.error}>{stats.state.message}</Text>
-          ) : (
-            <HqpRiverView lanes={lanes} />
-          )
-        ) : view === 'graph' ? (
-          <HqpGraphView graph={graph} />
         ) : view === 'reports' && client ? (
           <MobileHqReportsPage client={client} path={report} onOpen={onReport} spaces={spaces} />
         ) : view === 'browser' ? (
