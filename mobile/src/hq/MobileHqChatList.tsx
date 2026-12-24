@@ -11,6 +11,7 @@ import {
 } from '../../../src/shared/hq-chat-wire'
 import { radii, spacing, typography } from '../theme/mobile-theme'
 import { runRpcOperation } from '../transport/rpc/rpc-operation'
+import { hqChatQuery } from '../navigation/hq-chat-route'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
 import { hqChatListRead } from './hq-messenger-operations'
 import { hqAgo, hqStylesSheet } from './mobile-hq-parts'
@@ -48,7 +49,7 @@ export function hqChatSessionHref(hostId: string, item: HqChatWireItem): string 
   const host = item.executionHostId?.startsWith('runtime:')
     ? `&executionHost=${encodeURIComponent(item.executionHostId)}`
     : ''
-  return `/h/${encodeURIComponent(hostId)}/session/${encodeURIComponent(item.worktreeId)}?name=${encodeURIComponent(item.projectName)}${host}&paneKey=${encodeURIComponent(item.paneKey)}`
+  return `/h/${encodeURIComponent(hostId)}/session/${encodeURIComponent(item.worktreeId)}?name=${encodeURIComponent(item.projectName)}${host}&paneKey=${encodeURIComponent(item.paneKey)}&${hqChatQuery(item.paneKey)}`
 }
 
 function ChatRow({

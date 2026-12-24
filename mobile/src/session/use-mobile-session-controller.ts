@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react'
 import { hostReadClient } from '../query/host-read-client'
 import { readHostSettingsReply } from '../query/host-settings-query'
 import { terminalHostSettingsRead } from '../terminal/preferences/terminal-host-settings'
@@ -41,6 +41,15 @@ import { useMobileSessionBulkClose } from './tabs/use-mobile-session-bulk-close'
 import { useMobileSessionPresentation } from './use-mobile-session-presentation'
 import { useMobileSessionStoredChatTab } from './use-mobile-session-stored-chat-tab'
 import { useMobileSessionPanelRouteActions } from './use-mobile-session-panel-route-actions'
+import {
+  hqChatSessionId,
+  useHqChatFocus,
+  type HqChatAsk,
+  type HqChatFocus
+} from './use-hq-chat-focus'
+import { HQ_PANE_PARAM } from '../navigation/hq-chat-route'
+import { chatPaneKey } from '../../../src/shared/agent-session/view/structured-agent-session-projection'
+import type { StructuredSessionOpenSource } from '../../../src/shared/agent-session/view/open-structured-agent-session'
 import { useMobileSessionBot } from './use-mobile-session-bot'
 
 export function useMobileSessionController() {
@@ -114,13 +123,29 @@ export function useMobileSessionController() {
   const preferences = useMobileSessionPreferenceFocus(keyboardState)
   const tabSwitching = Object.assign(keyboardState, useMobileSessionTabSwitching(keyboardState))
   const openNativeSession = useMobileStructuredSessionOpening(tabSwitching)
+  const { hqChatPane, fetchSessionTabs } = tabSwitching
+  const [hqAsk, setHqAsk] = useState<HqChatAsk>(() =>
+    hqChatSessionId(hqChatPane) === null ? 'answered' : 'asking'
+  )
+  const openRequestedSession = useCallback(
+    async (source: StructuredSessionOpenSource) => {
+      setHqAsk('asking')
+      const answered = await openNativeSession(source).catch(() => false)
+      if (answered && hqChatPane !== null) {
+        // The opened chat may not be in the tab list yet, and only a listed chat counts as open.
+        await fetchSessionTabs().catch(() => {})
+      }
+      setHqAsk(answered ? 'answered' : 'dropped')
+    },
+    [openNativeSession, hqChatPane, fetchSessionTabs]
+  )
   useNotificationPaneNavigation({
     sessionTabs: tabSwitching.sessionTabs,
     terminalsLoaded: tabSwitching.terminalsLoaded,
     connState: tabSwitching.connState,
     switchSessionTab: tabSwitching.switchSessionTab,
     worktreeId: tabSwitching.worktreeId,
-    openNativeSession,
+    openNativeSession: openRequestedSession,
     awaitingInitialRouteOpenRef: tabSwitching.awaitingInitialRouteOpenRef
   })
   useMarkViewedAgentRead(tabSwitching.client, tabSwitching.connState, tabSwitching.activeSessionTab)
@@ -189,7 +214,49 @@ export function useMobileSessionController() {
     contentCreateActions,
     useMobileSessionCloseActions(contentCreateActions)
   )
-  const bulkClose = Object.assign(closeActions, useMobileSessionBulkClose(closeActions))
+  const hqChat = useHqChatFocus({
+    paneKey: hqChatPane,
+    sessionTabs: closeActions.sessionTabs,
+    activeSessionTabId: closeActions.activeSessionTabId,
+    tabsLoaded: closeActions.terminalsLoaded,
+    connected: closeActions.connState === 'connected',
+    worktreeMissing: closeActions.worktreeMissing,
+    ask: closeActions.creating ? 'asking' : hqAsk,
+    reopen: (tab) => {
+      const sessionId = hqChatSessionId(hqChatPane)
+      if (tab) {
+        closeActions.switchSessionTab(tab)
+      } else if (sessionId !== null) {
+        const { worktreeId } = closeActions
+        void openRequestedSession({ kind: 'notification', sessionId, worktreeId })
+      }
+    },
+    leave: closeActions.requestLeaveSession
+  })
+  const hqChatShown = hqChat?.view === 'chat'
+  useEffect(() => {
+    // A chat that was shown and then leaves the list was closed; asking again would reopen it on the Mac.
+    if (hqChatShown && hqAsk === 'dropped') {
+      setHqAsk('answered')
+    }
+  }, [hqChatShown, hqAsk])
+  const { handleCloseSessionTab } = closeActions
+  const closingHqChat =
+    (chat: HqChatFocus, leaves: boolean): typeof handleCloseSessionTab =>
+    (tab, ...rest) =>
+      chat.closeTab(tab, () => handleCloseSessionTab(tab, ...rest), leaves)
+  if (hqChat) {
+    // "Continue in chat" closes the terminal through this one and stays for the chat that replaces it.
+    closeActions.handleCloseSessionTab = closingHqChat(hqChat, false)
+  }
+  const bulkClose = Object.assign(
+    closeActions,
+    useMobileSessionBulkClose(
+      hqChat
+        ? { ...closeActions, handleCloseSessionTab: closingHqChat(hqChat, true) }
+        : closeActions
+    )
+  )
   const presentation = Object.assign(bulkClose, useMobileSessionPresentation(bulkClose))
   const panelRouteActions = Object.assign(
     presentation,
@@ -200,7 +267,18 @@ export function useMobileSessionController() {
     useMobileSessionBot(panelRouteActions, itemLink.access)
   )
   // The one owner of opening an existing chat, so a fork's source link follows its selection rules.
-  return Object.assign(bot, preferences, { openNativeSession, terminalHostSettings })
+  return Object.assign(bot, preferences, {
+    openNativeSession,
+    terminalHostSettings,
+    hqChat,
+    /** Makes a chat started from this screen the one it shows. */
+    showInHqChat: hqChat
+      ? (sessionId: string) => {
+          bot.router.setParams({ [HQ_PANE_PARAM]: chatPaneKey(sessionId) })
+          setHqAsk('dropped')
+        }
+      : null
+  })
 }
 
 export type MobileSessionController = ReturnType<typeof useMobileSessionController>

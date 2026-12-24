@@ -59,7 +59,7 @@ export function useMobileSessionPresentation(scope: MobileSessionBulkCloseModel)
     terminalsLoaded,
     visibleTabCount: visibleTabs.length,
     activeHandle,
-    createInFlight: creating || creatingBrowser || creatingMarkdown,
+    createInFlight: creating || creatingBrowser || creatingMarkdown || scope.hqChatPane !== null,
     stateRef: initialSessionAutoCreateRef,
     worktreeId,
     consumeCreationRoute: () => router.setParams({ created: undefined }),
