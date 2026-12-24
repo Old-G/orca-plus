@@ -5,6 +5,7 @@ import { Pressable, Text, View } from 'react-native'
 import type { HeadquartersCard } from '../../../src/shared/hq-headquarters'
 import type { HqPlusCard } from '../../../src/shared/hq-plus-log'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
+import { ApproveDeniedOnce } from './approve-denied-once'
 import { headquartersWorkOf } from './headquarters-card-work'
 import { useHqpCardSettling } from './hqp-card-settling'
 import type { OverviewPalette } from './hq-overview-phone-theme'
@@ -116,11 +117,11 @@ export function HeadquartersCards({
   ctx: HqpFeedContext
 }) {
   return (
-    <>
+    <ApproveDeniedOnce>
       {rows.map((card) => (
         <MobileHqPlusCard key={card.id} card={card} flash={focus === card.id} ctx={ctx} />
       ))}
-    </>
+    </ApproveDeniedOnce>
   )
 }
 

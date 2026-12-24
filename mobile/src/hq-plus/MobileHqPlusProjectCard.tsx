@@ -10,6 +10,7 @@ import {
 } from '../../../src/shared/hq-plus-project-cards'
 import type { HqPlusProjectLine } from '../../../src/shared/hq-plus-project-lines'
 import { HQ_PLUS_PROJECT_TODAY_LABEL } from '../../../src/shared/hq-plus-project-today'
+import { ApproveDeniedOnce } from './approve-denied-once'
 import { hqp } from './hq-plus-phone-theme'
 import { hqPlusPhoneBreakName } from './hq-plus-phone-map'
 import { clock } from './mobile-hq-plus-parts'
@@ -135,11 +136,13 @@ export function MobileHqPlusProjectCard({
       {shown.approve && card.approve.length > 0 ? (
         <>
           <Section label={`Approve · ${card.approve.length}`} open={null} red />
-          {card.approve.map((line) => (
-            <View key={line.id} style={styles.apWrap}>
-              <MobileHqPlusCard card={line.card} flash={false} ctx={ctx.feed} />
-            </View>
-          ))}
+          <ApproveDeniedOnce>
+            {card.approve.map((line) => (
+              <View key={line.id} style={styles.apWrap}>
+                <MobileHqPlusCard card={line.card} flash={false} ctx={ctx.feed} />
+              </View>
+            ))}
+          </ApproveDeniedOnce>
         </>
       ) : null}
       {shown.chats && card.chats.length > 0 ? (
