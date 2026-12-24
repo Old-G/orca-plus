@@ -45,10 +45,10 @@ The installed process runs in a macOS sandbox (`oge.sb`): no network, no writes 
 ## Address (g4): which chat a message is for
 
 - **Ask:** `findAddress(tx, messageId)` (`parts/address/find-address.ts`), always as of now. It never sends.
-- **Order:** this thread → a thread the message links to → the task or MR it names → our send in this DM within
-  72 h. Each trace goes to its work's live chat (`liveChatOfWork`). A name like that of a closed chat is a guess.
-- **`trust`:** `exact` = a record names it; `hint` = a guess, or two records that disagree: show it, never act
-  on it; `sort` = nobody known, `chat` is null, a person sorts it out. `askFirst` is always true.
+- **Order:** this thread → a thread the message links to → the task or MR it names → our send in this DM in the
+  72 h before the message. Each trace goes to its work's live chat (`liveChatOfWork`). A name like that of a closed chat is a guess.
+- **`trust`:** `exact` = a record names it; `hint` = a guess, records that disagree (two links, two tasks, two chats
+  in one DM), or a send made for another work: show it, never act on it; `sort` = nobody known, `chat` is null, a person sorts it out. `askFirst` is always true.
 - **Why this one:** `trace` (`thread | link | task | mr | sent | name`), `record` (the row that says so) and
   `via` (from that row's chat to the live one). With `sort` they name the trace that led to nobody.
 - **As first answered:** `firstAddress(tx, messageId)`; the event is `address.found`. Messages from before the
