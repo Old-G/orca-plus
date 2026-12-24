@@ -10,6 +10,8 @@ export type OgeVerifyContext = {
   runsDir: string
   args: readonly string[]
   home?: string
+  /** Folder of the frozen copy (`pulse.db`, `oge.db`); replays read it through `openFrozen`. */
+  frozenDir?: string
 }
 
 export type OgeHostContext = { home: string; port?: number }

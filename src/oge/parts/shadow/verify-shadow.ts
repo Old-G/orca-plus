@@ -1,20 +1,11 @@
 import type { OgeVerifyContext } from '../../kernel/part'
+import { openFrozen } from '../../read-orca/frozen-copy'
 import { openPulse } from '../../read-orca/pulse-source'
-import type { OgeTx } from '../../store/oge-tx'
-import type { LedSince } from '../address/pulse-moment'
-import { compareAll, reportSet } from './compare'
-import { readLabelledSets } from './labelled'
+import { ledSince } from '../address/pulse-moment'
+import { compareAll, reportSet, type Compared } from './compare'
+import { readLabelledSets, type Labelled } from './labelled'
 import { liveFlow, liveSince, reportLive, type LiveOne } from './live-flow'
 import { replayFlow } from './orca-flow'
-
-/** When each chat began to lead each work, by the dated records of the running OGE. */
-const ledSince = (tx: OgeTx): LedSince[] =>
-  tx
-    .all(
-      `SELECT l.work_id, l.chat, MAX(COALESCE(l.since, 0), COALESCE(c.opened_at, 0)) AS since
-       FROM works_lead l JOIN chat c ON c.id = l.chat`
-    )
-    .map((row) => ({ work: String(row.work_id), chat: String(row.chat), since: Number(row.since) }))
 
 function readLive({ tx, pulseDb }: OgeVerifyContext): LiveOne[] {
   const pulse = openPulse(pulseDb)
@@ -25,12 +16,25 @@ function readLive({ tx, pulseDb }: OgeVerifyContext): LiveOne[] {
   }
 }
 
+/** The labelled days stand still, so both the replay and its yardstick are the frozen copy. */
+async function comparePast(
+  context: OgeVerifyContext,
+  labelled: readonly Labelled[]
+): Promise<Compared[]> {
+  const frozen = openFrozen(context)
+  try {
+    const { replayed, store } = await replayFlow(frozen.pulseDb, labelled, ledSince(frozen.tx))
+    store.close()
+    return compareAll(frozen.tx, replayed)
+  } finally {
+    frozen.close()
+  }
+}
+
 /** `json` prints the rows themselves: real words of real people, only for the owner's own page. */
 export async function verifyShadow(context: OgeVerifyContext): Promise<string[]> {
-  const { tx, pulseDb, runsDir, args } = context
-  const { replayed, store } = await replayFlow(pulseDb, readLabelledSets(runsDir), ledSince(tx))
-  store.close()
-  const rows = compareAll(tx, replayed)
+  const { tx, runsDir, args } = context
+  const rows = await comparePast(context, readLabelledSets(runsDir))
   const live = readLive(context)
   const since = liveSince(tx)
   if (args[0] === 'json') {
