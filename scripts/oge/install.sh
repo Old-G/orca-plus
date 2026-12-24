@@ -31,6 +31,17 @@ stop() {
   return 1
 }
 
+# scripts/oge/oge.sb, and a port only if the owner wrote one into config.json: then that one listens on this Mac.
+write_sandbox() {
+  local port
+  port=$("$node" -p 'const p = Number(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).port); Number.isInteger(p) && p > 0 && p < 65536 ? p : ""' "$home/config.json")
+  cp "$here/oge.sb" "$home/oge.sb"
+  [ -z "$port" ] || cat >> "$home/oge.sb" <<SB
+(allow network-bind (local ip "localhost:$port"))
+(allow network-inbound (local ip "localhost:$port"))
+SB
+}
+
 write_plist() {
   local pulse
   pulse=$("$node" -p 'require("fs").realpathSync(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).pulseDb)' "$home/config.json")
@@ -60,7 +71,7 @@ PLIST
 start() {
   mkdir -p "$home/tmp"
   chmod 700 "$home/tmp"
-  cp "$here/oge.sb" "$home/oge.sb"
+  write_sandbox
   write_plist
   launchctl bootstrap "$domain" "$plist"
 }

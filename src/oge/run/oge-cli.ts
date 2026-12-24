@@ -1,5 +1,6 @@
 import { existsSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import type { OgePart } from '../kernel/part'
 import { OGE_PARTS } from '../parts'
 import { OgeStore } from '../store/oge-store'
 import { dropForeignEnv, readOgeConfig, type OgeConfig } from './oge-config'
@@ -8,7 +9,10 @@ import { verifyCore } from './verify-core'
 
 declare const __OGE_VERSION__: string
 
-const USAGE = 'oge run | health | verify <row> | stop'
+const COMMANDS = Object.assign({}, ...OGE_PARTS.map((part) => part.commands ?? {})) as NonNullable<
+  OgePart['commands']
+>
+const USAGE = `oge ${['run', 'health', 'verify <row>', 'stop', ...Object.keys(COMMANDS)].join(' | ')}`
 
 function openStore(config: OgeConfig): OgeStore {
   const path = join(config.home, 'oge.db')
@@ -66,6 +70,9 @@ async function main([command, ...args]: readonly string[]): Promise<number> {
       console.log('STOP written; OGE leaves before its next look')
       return 0
     default:
+      if (command && Object.hasOwn(COMMANDS, command)) {
+        return COMMANDS[command]!(config, args)
+      }
       console.error(USAGE)
       return 2
   }

@@ -15,6 +15,8 @@ A separate program next to Orca+: every 12 s it reads the live base and the plan
 5. Own tables: `migrations`, named `<name>_…`, versions from 1. Write them through `tx.db`.
 6. Need another Orca+ table? Add a `PulseSource` to `sources`; copy the shape from `read-orca/pulse-core-sources.ts`.
 7. `verify(context)` returns the lines of `oge verify g<N>`; replays may open `context.pulseDb` with `openPulse`.
+   `commands` adds `oge <name> …`. `start(context)` runs something beside the looks and says its `problem()`: a
+   service that fails is named in `down` of `oge health` and stops nobody else.
 8. `work.id` is always Orca+'s `hq_work.work_id`: it survives a rename of the plan, `work.key` does not.
    A plan Orca+ has not taken in yet is no work here. `work_id` is empty until g2 fills it: the reader never writes it. `message.author_ref` is the raw author id.
    Letters are not copied at all, and command cards (`operation = 'other'`) have no text.
@@ -23,9 +25,10 @@ Run by hand: `node scripts/oge/build.mjs /tmp/oge.mjs`, then `node /tmp/oge.mjs 
 with `OGE_HOME`, `OGE_PULSE_DB`, `OGE_RUNS_DIR` set. Tests: `src/oge/**/*.test.ts`.
 
 Install or update on the Mac: `scripts/oge/install.sh` (always from `origin/oge`), back: `install.sh rollback`.
-The installed process runs in a macOS sandbox (`scripts/oge/oge.sb`): no network, no writes outside its folder;
-SQLite's temp files go to its `tmp/`. `oge health`: `ok` is false and `broken` names a source or part that failed
-five looks in a row; `reading` says the live base still comes in, and only that decides an install.
+The installed process runs in a macOS sandbox (`scripts/oge/oge.sb`): nothing goes out, no port listens unless
+`config.json` has one (g8), no writes outside its folder; SQLite's temp files go to its `tmp/`.
+`oge health`: `ok` is false and `broken` names a source or part that failed five looks in a row; `reading` says
+the live base still comes in, and only that decides an install.
 
 ## Works (g2): whose work is it, and who carries it on now
 
@@ -92,3 +95,27 @@ five looks in a row; `reading` says the live base still comes in, and only that 
   is a question. A lead is never replaced. A worker starts no chats.
 - **Silence** is checked three times and then asked about; only the window's word `exited` lets another chat start.
 - **On the live base** `oge verify g6` prints `WOULD …`: it reads and does nothing.
+
+## A work in one answer (g8)
+
+- **Ask:** `oge work [<plan | work id | chat>] --chat <id of the asking chat>`; without a name it is that chat's own
+  work; `--note` gives the note for a new chat (under 2000 tokens). In code: `workContext(tx, ref, room)` (`parts/serve/work-context.ts`).
+- **In it:** goal, step (rows of the plan file as it is now), who waits, last decisions, `proof`, lead, links; `more`
+  counts what is not shown.
+- **`proof`:** `checked` and `failed` are `evidence` rows, `said` is a report. While a work has no evidence at all,
+  the plan's own DONE rows stand under `said`: a word in a plan is never a check.
+- **Room:** the one Orca+ has on record for the asking chat; nobody can name a room, and a chat without one is refused.
+  `_all` sees everything. Another room sees a work only if its plan or one of its chats is there. When chats of
+  a third room carry it too (`mixed`), the plan's decisions, other rows and other chats' waits are counted as `hidden`.
+  A row belongs to the chat that holds it now; for ~20 s after an edit of such a plan its rows are `hidden` too.
+  "Not yours" and "no such work" are one answer.
+- **MCP is off.** Only a line `"port": <n>` in `config.json` and a new install open `http://127.0.0.1:<n>/mcp`; without it
+  nothing listens, the sandbox forbids it, and `off` in `oge health` says so. A taken port is named in `down`. Tools
+  `work_get` and `work_note` give the same text as the command.
+- **Its key** is `oge key --chat <id>`, sent as `Authorization: Bearer <key>`: it names the chat, and the room comes from
+  the base at each call. It guards against mistakes and web pages (an `Origin` or a foreign `Host` gets 403), not
+  against a program of the same user, who can read the files anyway.
+- **Do not connect chats to the port.** A client cannot tell who answers there: if OGE is down and another program took
+  the port, that program gets the key. Chats are to get MCP over stdio, with no port and no key.
+- **`oge verify g8`** asks the command and MCP, on a listener of its own, about every work for a chat of every
+  room: `SAME n/n`.

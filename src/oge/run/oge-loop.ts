@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { OgePart } from '../kernel/part'
+import type { OgePart, OgeService } from '../kernel/part'
 import { OgeStore } from '../store/oge-store'
 import type { OgeConfig } from './oge-config'
 import { readUsage, stopReason, type OgeUsage } from './oge-limits'
@@ -23,6 +23,10 @@ export type OgeHealth = {
   last: OgePassResult
   /** How many looks in a row each source or part has failed. */
   failing: Record<string, number>
+  /** Services that do not work now, by part, and why. The looks go on without them, so `ok` stays. */
+  down: Record<string, string>
+  /** Services that are switched off, by part; no error. */
+  off: Record<string, string>
   stopped: string | null
 }
 
@@ -43,6 +47,42 @@ export function judgeHealth(state: OgeHealth | null, now: number) {
     broken,
     goodSecAgo: Number.isFinite(ageMs) ? Math.round(ageMs / 1000) : null
   }
+}
+
+const reason = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+
+function startServices(
+  config: OgeConfig,
+  parts: readonly OgePart[]
+): { services: Map<string, OgeService>; off: Record<string, string> } {
+  const off: Record<string, string> = {}
+  const services = new Map<string, OgeService>()
+  for (const part of parts) {
+    try {
+      const service = part.start?.(config)
+      if (service && 'off' in service) {
+        off[part.name] = service.off
+      } else if (service) {
+        services.set(part.name, service)
+      }
+    } catch (error) {
+      const why = reason(error)
+      console.error(`oge ${part.name}: ${why}`)
+      services.set(part.name, { stop: () => {}, problem: () => why })
+    }
+  }
+  return { services, off }
+}
+
+function problemsOf(services: ReadonlyMap<string, OgeService>): Record<string, string> {
+  const down: Record<string, string> = {}
+  for (const [name, service] of services) {
+    const why = service.problem()
+    if (why !== null) {
+      down[name] = why
+    }
+  }
+  return down
 }
 
 /** Looks every 12 s until something says stop; returns why it stopped. */
@@ -68,6 +108,7 @@ export async function runLoop(
   let passMs = 0
   let goodAt: number | null = null
   let failing: Record<string, number> = {}
+  const { services, off } = startServices(config, parts)
   try {
     for (;;) {
       const usage = await (options.usage ?? readUsage)()
@@ -87,6 +128,8 @@ export async function runLoop(
         usage,
         last,
         failing,
+        down: problemsOf(services),
+        off,
         stopped
       }
       store.transaction('oge', (tx) => tx.setState('health', health))
@@ -113,6 +156,13 @@ export async function runLoop(
       }
     }
   } finally {
+    for (const [name, service] of services) {
+      try {
+        service.stop()
+      } catch (error) {
+        console.error(`oge ${name}: ${reason(error)}`)
+      }
+    }
     process.off('SIGTERM', onSignal)
     process.off('SIGINT', onSignal)
     store.close()
