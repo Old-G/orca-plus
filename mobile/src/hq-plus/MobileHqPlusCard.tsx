@@ -139,6 +139,11 @@ export function MobileHqPlusCard({
       client ? replyOnHqPlusPhoneCard(client, card, value, ctx.hqPath) : Promise.resolve(NO_MAC)
     )
 
+  const shownError =
+    error ??
+    (card.type === 'approve' ? null : hold?.reason) ??
+    (card.undelivered ? `Not delivered: ${card.undelivered}` : null)
+
   return frame(
     <>
       {head}
@@ -193,9 +198,9 @@ export function MobileHqPlusCard({
             value={text}
             onChangeText={type}
             editable={busy === null}
-            placeholder="Answer this chat…"
+            placeholder={card.job ? 'Tell a chat what to do…' : 'Answer this chat…'}
             placeholderTextColor={hqp.faint}
-            accessibilityLabel="Answer this chat"
+            accessibilityLabel={card.job ? 'Answer this job' : 'Answer this chat'}
             multiline
             style={styles.replyInput}
           />
@@ -207,9 +212,7 @@ export function MobileHqPlusCard({
           />
         </View>
       ) : null}
-      {(error ?? (card.type === 'approve' ? null : hold?.reason)) ? (
-        <Text style={hqpStyles.error}>{error ?? hold?.reason}</Text>
-      ) : null}
+      {shownError ? <Text style={hqpStyles.error}>{shownError}</Text> : null}
       {sourceLink}
       {expanded ? (
         <Pressable accessibilityRole="button" onPress={() => setExpanded(false)}>

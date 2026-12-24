@@ -1,0 +1,112 @@
+// Custom build (hq-owner-words, T44): what carrying the owner's words to a chat needs from Orca+.
+import type { Store } from '../persistence/loading-store/store'
+import type { OrcaRuntimeService } from '../runtime/orca-runtime'
+import { getRepoMainWorktreeId } from '../../shared/worktree/id'
+import { listHqProjectPages } from '../hq-project-pages/hq-project-pages'
+import { hqChatTabIds } from '../hq-sessions/hq-session-live'
+import { launchHqBackgroundChat, openHqChatWithFullAccess } from '../hq-today/hq-background-chat'
+import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
+import {
+  permissionTurnState,
+  withdrawPermissionTurn
+} from '../orca-plus/outgoing-approval/permission-turn-state'
+import { chatFolderGone } from '../orca-plus/waiting-replies/chat-folder-gone'
+import { submitNativeTurn } from '../orca-plus/waiting-replies/deliver-waiting-reply'
+import { mintAgentSessionOperationId } from '../runtime/orchestration/mailbox/structured-pointer/structured-pointer-operation-id'
+import { createHqOwnerWords } from './hq-owner-words'
+import { refusalProof } from './hq-owner-words-attempt'
+import { decideHqOwnerWordsDraft, provideHqOwnerWords } from './hq-owner-words-registry'
+import type { hqThreadPulse } from './hq-thread-pulse'
+
+// Why this sender: permission-turn-state withdraws only what `hq-chat-send` sent.
+const SENDER = 'hq-chat-send'
+const RETRY_MS = 10_000
+const READY_MS = 2_000
+
+export function registerHqOwnerWords(
+  store: Store,
+  runtime: OrcaRuntimeService,
+  pulse: ReturnType<typeof hqThreadPulse>
+): void {
+  /** The project's main workspace on this Mac, else HQ's. */
+  const workspaceFor = async (project: string | null): Promise<string> => {
+    const hqPath = store.getSettings().hqPath ?? null
+    // Why a failed read throws: an unread project list is not «no project».
+    const page =
+      project && hqPath
+        ? (await listHqProjectPages(hqPath)).find((entry) => entry.slug === project)
+        : undefined
+    const repos = store.getRepos()
+    const own = project
+      ? repos.find((repo) => (page ? repo.id === page.repoId : repo.displayName === project))
+      : undefined
+    const repo =
+      own && !own.connectionId ? own : repos.find((entry) => !!hqPath && entry.path === hqPath)
+    if (!repo || repo.connectionId) {
+      throw new Error('No workspace to open a chat in: add the HQ folder to Orca as a project.')
+    }
+    return getRepoMainWorktreeId(repo)
+  }
+  const records = () => runtime.openedAgentSessionRecordStore()
+
+  const words = createHqOwnerWords({
+    pulse,
+    successor: pulse.deliverySession,
+    openTabs: () => hqChatTabIds(store),
+    canStart: (sessionId) => {
+      const host = getStructuredAgentSessionHost()
+      return !host || !chatFolderGone(host, sessionId)
+    },
+    open: async (project) => {
+      const worktreeId = await workspaceFor(project)
+      const launched = await launchHqBackgroundChat(runtime, { kind: 'existing', worktreeId })
+      if (!launched.ok) {
+        throw new Error(`A new chat could not be started: ${launched.error}`)
+      }
+      return launched.sessionId
+    },
+    prepare: async (sessionId, name) => {
+      // Why: the name is written last, so a named chat is set up; its permission may be the owner's now.
+      if (records()?.getRecord(sessionId)?.conversationName?.trim()) {
+        return
+      }
+      await openHqChatWithFullAccess(sessionId, SENDER, { runtime, store })
+      await records()
+        ?.compareAndSetConversationName(sessionId, name, null)
+        .catch(() => null)
+    },
+    deliver: async (sessionId, prompt, operationId) => {
+      const host = getStructuredAgentSessionHost()
+      if (!host?.deps.store.getRecord(sessionId)?.lease.runtimeFence) {
+        return 'unavailable'
+      }
+      const outcome = await submitNativeTurn(sessionId, prompt, SENDER, operationId)
+      if (!outcome) {
+        return 'unavailable'
+      }
+      if (outcome.kind !== 'refused') {
+        return 'taken'
+      }
+      return refusalProof(async () => host.sendAnswer(sessionId, operationId))
+    },
+    state: permissionTurnState,
+    withdraw: withdrawPermissionTurn,
+    decide: decideHqOwnerWordsDraft,
+    name: (sessionId) => records()?.getRecord(sessionId)?.conversationName?.trim() || null,
+    newOperationId: () => mintAgentSessionOperationId(Date.now()),
+    now: Date.now,
+    wait: () =>
+      new Promise((resolve) => {
+        setTimeout(resolve, RETRY_MS).unref?.()
+      })
+  })
+  provideHqOwnerWords(words)
+
+  const ready = setInterval(() => {
+    if (getStructuredAgentSessionHost()) {
+      clearInterval(ready)
+      words.resume()
+    }
+  }, READY_MS)
+  ready.unref?.()
+}

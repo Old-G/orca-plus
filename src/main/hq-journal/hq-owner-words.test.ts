@@ -1,0 +1,302 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { HQ_OWNER_WORDS_SOURCE, type HqJournalEntry } from '../../shared/hq-journal'
+import { hqPlusLog, type HqPlusCard } from '../../shared/hq-plus-log'
+import type { PermissionTurnState } from '../orca-plus/outgoing-approval/outgoing-permission-delivery'
+import { PulseDb } from '../orca-plus/pulse/pulse-db'
+import { hqJobRow } from './hq-journal-jobs'
+import { createHqOwnerWords } from './hq-owner-words'
+import { refusalProof } from './hq-owner-words-attempt'
+import type { HqOwnerWordsDeps } from './hq-owner-words-types'
+
+// Custom build (hq-owner-words, T44): his answers to a job's card were written down and nobody read them.
+
+const PLACE = { room: 'acme', project: null, firm: true }
+let dir: string
+let db: PulseDb
+let clock: number
+let ids: number
+let opened: string[]
+let tabs: Set<string>
+let sent: { chat: string; prompt: string; id: string }[]
+let state: (chat: string, id: string) => PermissionTurnState
+let decided: string[]
+
+const openDb = (): PulseDb => new PulseDb(join(dir, 'pulse.db'))
+
+function service(change: Partial<HqOwnerWordsDeps> = {}) {
+  return createHqOwnerWords({
+    pulse: {
+      getEntry: (id) => db.getJournalEntry(id),
+      list: (query) => db.listJournal(query),
+      record: (inputs) => db.recordJournal(inputs)
+    },
+    successor: (id) => id,
+    openTabs: () => tabs,
+    canStart: () => true,
+    open: async () => {
+      const chat = `chat-${opened.length + 1}`
+      opened.push(chat)
+      tabs.add(chat)
+      return chat
+    },
+    prepare: async () => {},
+    deliver: async (chat, prompt, id) => {
+      // As the host does: a known id replays, it never sends twice.
+      if (!sent.some((turn) => turn.id === id)) {
+        sent.push({ chat, prompt, id })
+      }
+      return 'taken'
+    },
+    state: async (chat, id) => state(chat, id),
+    withdraw: async () => true,
+    decide: (draft, outcome) => {
+      decided.push(`${draft}:${outcome}`)
+      return outcome === 'rejected' ? 'dropped' : 'done'
+    },
+    name: (chat) => chat,
+    newOperationId: () => `op-${(ids += 1)}`,
+    now: () => (clock += 1),
+    wait: async () => {},
+    ...change
+  })
+}
+
+function ask(question = 'Look into it?', options?: string[]): HqJournalEntry {
+  const row = hqJobRow(
+    { job: 'nightly', found: 'Two runs failed', ask: question, options },
+    PLACE,
+    (clock += 1)
+  )
+  db.recordJournal([row])
+  const [entry] = db.listJournal({ dedupeKey: row.dedupeKey ?? '' })
+  if (!entry) {
+    throw new Error('no card')
+  }
+  return entry
+}
+
+function askPermission(): HqJournalEntry {
+  db.recordJournal([
+    {
+      ...ask(),
+      at: (clock += 1),
+      kind: 'approve.request',
+      address: null,
+      title: 'Permission: rotate the key',
+      body: 'Rotate it?',
+      needs: 'owner:approve',
+      refKind: 'draft',
+      refId: 'draft-1',
+      source: 'agent-permission',
+      dedupeKey: 'approve.request:draft-1'
+    }
+  ])
+  const [request] = db.listJournal({ dedupeKey: 'approve.request:draft-1' })
+  if (!request) {
+    throw new Error('no request')
+  }
+  return request
+}
+
+const cardOf = (id: string): HqPlusCard | undefined =>
+  hqPlusLog(db.listJournal({ limit: 200 }), [], 0).find(
+    (item): item is HqPlusCard => item.kind === 'card' && item.id === id
+  )
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'hq-owner-words-'))
+  db = openDb()
+  clock = Date.now()
+  ids = 0
+  opened = []
+  tabs = new Set(['other'])
+  sent = []
+  state = () => 'accepted'
+  decided = []
+})
+
+afterEach(() => {
+  db.close()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+it("the owner's words on a job card reach one chat", async () => {
+  const card = ask()
+  const words = service()
+  const press = { entryId: card.id, text: 'Find out why and write a report' }
+  const [mac, phone] = await Promise.all([words.answer(press), words.answer(press)])
+  expect(mac.chat).toEqual({ sessionId: 'chat-1', name: 'chat-1', started: true })
+  expect(phone.chat).toEqual(mac.chat)
+  await words.answer(press)
+  expect(opened).toEqual(['chat-1'])
+  expect(sent).toHaveLength(1)
+  expect(sent[0]?.prompt).toContain('"""\nFind out why and write a report\n"""')
+  expect(sent[0]?.prompt).toContain('> Found: Two runs failed')
+  expect(cardOf(card.id)).toMatchObject({ open: false, sessionId: 'chat-1' })
+
+  // The job's next card goes to the same chat; once its tab is closed, to a new one.
+  await words.answer({ entryId: ask().id, text: 'Same again' })
+  expect(sent.map((turn) => turn.chat)).toEqual(['chat-1', 'chat-1'])
+  tabs.delete('chat-1')
+  await words.answer({ entryId: ask().id, text: 'And again' })
+  expect(sent.at(-1)?.chat).toBe('chat-2')
+
+  // A chat «To chat» opened about the card takes the words before any other.
+  tabs.add('about-card')
+  await words.answer({ entryId: ask().id, text: 'Go on', chat: 'about-card' })
+  expect(sent.at(-1)?.chat).toBe('about-card')
+})
+
+it("a job card's own button settles it and opens no chat", async () => {
+  const card = ask('Keep it?', ['Seen', 'keep'])
+  expect((await service().answer({ entryId: card.id, text: 'keep' })).chat).toBeUndefined()
+  expect(opened).toEqual([])
+  expect(sent).toEqual([])
+  expect(cardOf(card.id)?.open).toBe(false)
+})
+
+it.each(['before the chat opened', 'after the chat got them'])(
+  'words a restart interrupted %s go out once',
+  async (when) => {
+    const card = ask()
+    const never = new Promise<never>(() => {})
+    const interrupted = service(
+      when === 'before the chat opened' ? { open: () => never } : { state: () => never }
+    )
+    void interrupted.answer({ entryId: card.id, text: 'Fix it' })
+    await vi.waitFor(() =>
+      expect(db.listJournal({ source: HQ_OWNER_WORDS_SOURCE, status: 'open' })).toHaveLength(1)
+    )
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    db.close()
+    db = openDb()
+    const restarted = service()
+    restarted.resume()
+    await restarted.answer({ entryId: card.id, text: 'Fix it' })
+    service().resume()
+    expect(opened).toEqual(['chat-1'])
+    expect(sent).toHaveLength(1)
+    expect(cardOf(card.id)?.open).toBe(false)
+    expect(db.listJournal({ source: HQ_OWNER_WORDS_SOURCE, status: 'open' })).toEqual([])
+  }
+)
+
+it('a job card stays open when its words reached nobody', async () => {
+  const card = ask()
+  const press = { entryId: card.id, text: 'Fix it' }
+  const noChat = service({
+    open: async () => {
+      throw new Error('no workspace')
+    }
+  })
+  await expect(noChat.answer(press)).rejects.toThrow('no workspace')
+  expect(cardOf(card.id)).toMatchObject({ open: true, undelivered: 'no workspace' })
+
+  // The chat opened but refused: the next press goes to that chat, not to a second one.
+  state = () => 'rejected'
+  await expect(service().answer(press)).rejects.toThrow('refused')
+  expect(cardOf(card.id)?.open).toBe(true)
+  // Unconfirmed words may be there already, so they go again only under the same id.
+  state = () => 'unknown'
+  await expect(service().answer(press)).rejects.toThrow('did not confirm')
+  const unconfirmed = sent.at(-1)?.id
+  const count = sent.length
+  state = (_chat, id) => (id === unconfirmed ? 'accepted' : 'unknown')
+  await service().answer(press)
+  expect(opened).toEqual(['chat-1'])
+  expect(sent).toHaveLength(count)
+  expect(cardOf(card.id)?.open).toBe(false)
+  expect(cardOf(card.id)?.undelivered).toBeUndefined()
+})
+
+it('a request no chat made is decided only once a chat has the note', async () => {
+  const request = askPermission()
+  const press = { entryId: request.id, text: 'After six', outcome: 'approved' as const }
+  state = () => 'rejected'
+  await expect(service().answer(press)).rejects.toThrow('refused')
+  expect(decided).toEqual([])
+  state = () => 'accepted'
+  await service().answer(press)
+  expect(decided).toEqual(['draft-1:approved'])
+  expect(opened).toEqual(['chat-1'])
+  // Pressed again before the draft's own sync: it is closed already, and nothing goes out twice.
+  const count = sent.length
+  await service().answer(press)
+  await expect(service().answer({ ...press, outcome: 'rejected' })).rejects.toThrow(
+    'already answered'
+  )
+  expect(sent).toHaveLength(count)
+})
+
+it('a chat that took a note is not waited for as a new one when Approve follows', async () => {
+  const request = askPermission()
+  await service().answer({ entryId: request.id, text: 'Look first' })
+  state = () => 'waiting'
+  await service().answer({ entryId: request.id, text: 'After six', outcome: 'approved' })
+  expect(decided).toEqual(['draft-1:approved'])
+  expect(sent.map((turn) => turn.chat)).toEqual(['chat-1', 'chat-1'])
+})
+
+it.each([
+  ['may have them already', 'unsure', 1],
+  ['is proven not to have them', 'refused', 2]
+] as const)(
+  'after a restart words go under a new id only if the chat %s',
+  async (_, first, ids) => {
+    const card = ask()
+    void service({ state: () => new Promise<never>(() => {}) }).answer({
+      entryId: card.id,
+      text: 'Fix it'
+    })
+    await vi.waitFor(() => expect(sent).toHaveLength(1))
+    db.close()
+    db = openDb()
+    const tried = sent.map((turn) => turn.id)
+    state = () => (tried.length > 2 ? 'accepted' : 'unknown')
+    const restarted = service({
+      deliver: async (_chat, _prompt, id) => (tried.push(id) > 2 ? 'taken' : first)
+    })
+    await restarted.answer({ entryId: card.id, text: 'Fix it' })
+    expect(tried).toHaveLength(3)
+    expect(new Set(tried).size).toBe(ids)
+    expect(opened).toEqual(['chat-1'])
+    expect(cardOf(card.id)?.open).toBe(false)
+  }
+)
+
+it('a chat whose setup a quit interrupted is used, not replaced', async () => {
+  const card = ask()
+  const prepare = vi.fn(() => new Promise<never>(() => {}))
+  void service({ prepare }).answer({ entryId: card.id, text: 'Fix it' })
+  await vi.waitFor(() => expect(prepare).toHaveBeenCalled())
+  db.close()
+  db = openDb()
+  await service().answer({ entryId: card.id, text: 'Fix it' })
+  expect(opened).toEqual(['chat-1'])
+  expect(sent).toHaveLength(1)
+})
+
+it('a request decided elsewhere meanwhile closes as it was decided, and he is told', async () => {
+  const request = askPermission()
+  await expect(
+    service({ decide: () => 'dropped' }).answer({
+      entryId: request.id,
+      text: 'After six',
+      outcome: 'approved'
+    })
+  ).rejects.toThrow('already rejected')
+  expect(db.getJournalEntry(request.id)?.status).toBe('dropped')
+  expect(cardOf(request.id)?.undelivered).toBeUndefined()
+})
+
+it("only the host's journal proves that a refused id brought nothing", async () => {
+  const proof = (kind: string) => refusalProof(async () => ({ kind }))
+  expect(await proof('absent')).toBe('refused')
+  expect(await proof('refused')).toBe('refused')
+  expect(await proof('unknown')).toBe('unsure')
+  expect(await proof('accepted')).toBe('unsure')
+  expect(await refusalProof(() => Promise.reject(new Error('unreadable')))).toBe('unsure')
+})
