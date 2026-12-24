@@ -2,7 +2,7 @@ import type { PulseSource } from '../../read-orca/pulse-source'
 import type { OgeRow } from '../../store/oge-tx'
 import { liveSince } from '../shadow/live-since'
 import { inLedger, keepAct, keepDecision, keepMessage, keepWords } from './ledger'
-import { orcaDecision, readCard, type MessageKey } from './read-card'
+import { orcaDecision, readCard, saidAt, type MessageKey } from './read-card'
 
 const field = (name: string): string =>
   `CASE WHEN json_valid(t.ref_id) THEN json_extract(t.ref_id, '$.${name}') END`
@@ -10,12 +10,11 @@ const rows = (fields: string, from: string): string =>
   `(SELECT json_group_array(json_object(${fields})) FROM ${from})`
 /** The ledger's first day, 24.12.2026: a card dealt with before it holds nothing for the ledger. */
 const FIRST_DAY = Date.UTC(2026, 11, 24)
-const sentAt = (ts: string): number => (/^\d+\.\d+$/.test(ts) ? Number(ts) * 1000 : 0)
 
 /** The messages of a card that came in since `since`; one put on a card later is incoming too. */
 export function incomingOn(row: OgeRow, since: number): MessageKey[] {
   return readCard(row).flatMap(({ messages, madeAt }) =>
-    messages.filter(({ ts }) => madeAt >= since || sentAt(ts) >= since)
+    messages.filter(({ ts }) => madeAt >= since || saidAt(ts) >= since)
   )
 }
 
@@ -88,7 +87,7 @@ export const CHOICE_ROUTES: PulseSource = {
     const [, channel, ts] = String(row.key).split(':')
     const message = { channel: channel!, ts: ts! }
     const since = liveSince(tx)
-    if (since === null || (sentAt(message.ts) < since && !inLedger(tx, message))) {
+    if (since === null || (saidAt(message.ts) < since && !inLedger(tx, message))) {
       return
     }
     keepMessage(tx, message, 'no-card', null)
@@ -119,7 +118,7 @@ export const CHOICE_MARKS: PulseSource = {
   apply: (row, tx) => {
     const message = { channel: String(row.channel), ts: String(row.ts) }
     const since = liveSince(tx)
-    if (since === null || sentAt(message.ts) < since || inLedger(tx, message)) {
+    if (since === null || saidAt(message.ts) < since || inLedger(tx, message)) {
       return
     }
     keepMessage(tx, message, 'no-card', null)

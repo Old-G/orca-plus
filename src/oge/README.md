@@ -213,5 +213,7 @@ chat woken just before the copy, with no report yet, still counts as closed. Tak
   messages). It is for counting only: not a text for a model, and it goes nowhere.
 - `firstChoice(tx, { channel, ts })` (`ledger.ts`): the owner's first act (`chat`, `skipped`, `answered`), else `router`, `left`
   or `unknown`. `unknown` is a card that went away and nobody wrote why. `opened`: the chat began after the message was decided on.
+- `raw = 'card-sent'`: the card names the chat that got the message without his press (forwarded, passed on by an agent,
+  answered in the thread). It counts as `router`, also when the card is still open or was closed as `gone`.
 - `verify l1` counts `messages` anew from the live base, so `kept` below it is a loss; `fresh` came after the last look.
 - A message in ClickUp or GitLab has no OGE answer; which chat he sent a ClickUp card to is not on Orca+'s record.

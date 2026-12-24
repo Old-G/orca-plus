@@ -394,3 +394,37 @@ test('skipping a second card of a message and sending the first is the choice of
   expect(choice(1)).toMatchObject({ act: 'chat', chat: CHAT })
   expect(choice(2)).toMatchObject({ act: 'skipped' })
 })
+
+test('a message Orca+ put into a chat by itself is known to have reached it, whatever became of the card', async () => {
+  const sent = (minute: number, chat = CHAT) => ({ chat, title: 'Pump', at: at(minute) })
+  const outside = { channel: 'gitlab', ts: 'note:7', dmParts: undefined, aiVia: 'forward' }
+  card('open', [1], { ...outside, sent: sent(2) })
+  card('gone', [3], { sent: sent(4), aiVia: 'reply' })
+  close('gone', 'gone', 5)
+  card('skipped', [6], { sent: sent(7), aiVia: 'agent' })
+  close('skipped', 'skipped', 8)
+  card('series', [10, 14], { sent: sent(11) }) // the second message followed the first into its chat
+  card('waits', [15])
+  // Raised again without the chat: only the closing still names it.
+  card('again', [20], { sent: sent(21, OTHER) })
+  close('again', 'gone', 22)
+  pulse.db.exec(
+    `UPDATE inbox SET ref_id = json_remove(ref_id, '$.sent'), done_at = NULL, done_action = NULL WHERE id = 'again'`
+  )
+  await look()
+  expect(firstChoice(tx, { channel: 'gitlab', ts: 'note:7' })).toMatchObject({
+    act: 'router',
+    chat: CHAT,
+    at: at(2)
+  })
+  expect(choice(3)).toMatchObject({ act: 'router', chat: CHAT, at: at(4) })
+  expect(choice(6)).toMatchObject({ act: 'skipped' })
+  expect(tx.all('SELECT act, chat FROM choices_act WHERE ts = ? ORDER BY at', ts(6))).toEqual([
+    { act: 'router', chat: CHAT },
+    { act: 'skipped', chat: null }
+  ])
+  expect(choice(10)).toMatchObject({ act: 'router', chat: CHAT, at: at(11) })
+  expect(choice(14)).toMatchObject({ act: 'router', chat: CHAT, at: at(14) })
+  expect(choice(15)).toBeNull()
+  expect(choice(20)).toMatchObject({ act: 'router', chat: OTHER, at: at(21) })
+})
