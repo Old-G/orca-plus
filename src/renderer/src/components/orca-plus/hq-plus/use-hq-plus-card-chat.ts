@@ -4,7 +4,11 @@ import { useState } from 'react'
 import type { HqPlusChatCard } from './hq-plus-card-chat'
 
 /** Apart from the card's own run: a start neither locks its decisions nor clears the typed note. */
-export function useHqPlusCardChat(card: () => HqPlusChatCard): {
+export function useHqPlusCardChat(
+  card: () => HqPlusChatCard,
+  /** Told even when the button is gone by then: the bell closes on the press. */
+  onError?: (message: string) => void
+): {
   pending: boolean
   error: string | null
   open: () => void
@@ -15,12 +19,20 @@ export function useHqPlusCardChat(card: () => HqPlusChatCard): {
     if (pending) {
       return
     }
+    const fail = (message: string): void => {
+      setError(message)
+      onError?.(message)
+    }
     setPending(true)
     setError(null)
     void import('./hq-plus-card-chat')
       .then(({ openHqPlusCardChat }) => openHqPlusCardChat(card()))
-      .then((result) => setError(result.ok ? null : result.message))
-      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)))
+      .then((result) => {
+        if (!result.ok) {
+          fail(result.message)
+        }
+      })
+      .catch((cause: unknown) => fail(cause instanceof Error ? cause.message : String(cause)))
       .finally(() => setPending(false))
   }
   return { pending, error, open }

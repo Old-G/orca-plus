@@ -17,15 +17,25 @@ type Started = {
 }
 const mocks = vi.hoisted(() => ({
   start: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
-  open: vi.fn<(chat: unknown) => Promise<{ kind: string }>>()
+  open: vi.fn<(chat: unknown, how?: unknown) => Promise<{ kind: string }>>(),
+  reveal: vi.fn<(target: unknown) => Promise<unknown>>(),
+  toastError: vi.fn()
 }))
 vi.mock('../hq/hq-ask-chat', async (original) => ({
   ...(await original<object>()),
   startHqChatWithPrompt: mocks.start
 }))
+vi.mock('@/lib/agent-session/open/structured-session-restore', async (original) => ({
+  ...(await original<object>()),
+  revealStructuredSession: mocks.reveal
+}))
+vi.mock('sonner', () => ({
+  toast: Object.assign(vi.fn(), { error: mocks.toastError, success: vi.fn() })
+}))
 vi.mock('../hq/hq-open-chat-or-lead-live', () => ({ openExactBoardChat: mocks.open }))
 
 import { useAppStore } from '@/store'
+import { HqCardToChatButton } from './HqCardToChatButton'
 import { HqPlusCardView } from './HqPlusCard'
 import { HqPlusLedgerOnlyButtons } from './HqPlusLedgerOnlyButtons'
 import { HqPlusRouterCardView } from './HqPlusRouterCard'
@@ -99,7 +109,8 @@ const nothingDecided = (): void => {
 
 beforeEach(() => {
   localStorage.clear()
-  mocks.open.mockResolvedValue({ kind: 'chat' })
+  mocks.open.mockReset().mockResolvedValue({ kind: 'chat' })
+  mocks.reveal.mockReset().mockResolvedValue({ kind: 'unreachable' })
   call.mockResolvedValue({ ok: true, result: { entries: [], sessions: [], inbox: [], now: 1 } })
   vi.stubGlobal('api', {
     runtime: { call },
@@ -197,7 +208,10 @@ it('a permission card with no chat starts one in its project and stays open', as
   render(view(card, null))
   await act(async () => void fireEvent.click(button('To chat')))
   await vi.waitFor(() =>
-    expect(mocks.open).toHaveBeenCalledWith({ worktreeId: 'wt-acme', sessionId: 'chat-new' })
+    expect(mocks.open).toHaveBeenCalledWith(
+      { worktreeId: 'wt-acme', sessionId: 'chat-new' },
+      { quiet: true }
+    )
   )
   expect(mocks.start).toHaveBeenCalledTimes(1)
 })
@@ -442,19 +456,74 @@ it('a held call in a popup opens the chat that asked; a failed lookup starts not
   }
   await press()
   await vi.waitFor(() =>
-    expect(mocks.open).toHaveBeenCalledWith({ worktreeId: null, sessionId: 'chat-asker' })
+    expect(mocks.open).toHaveBeenCalledWith(
+      { worktreeId: null, sessionId: 'chat-asker' },
+      { quiet: true }
+    )
   )
   expect(mocks.start).not.toHaveBeenCalled()
   nothingDecided()
 })
 
-it('a known chat that will not open is tried twice before a new one starts', async () => {
+it('a known chat is replaced by a new one only when its host says it is gone', async () => {
   startsChat('chat-new')
   mocks.open.mockResolvedValue({ kind: 'none' })
-  render(view(cardOf({ type: 'wait', sessionId: 'chat-gone' }), null))
-  await press()
-  await screen.findByText(/could not be reopened/)
+  mocks.reveal.mockResolvedValue({ kind: 'unreachable' })
+  render(view(cardOf({ type: 'wait', sessionId: 'chat-old' }), null))
+  for (let presses = 1; presses <= 3; presses++) {
+    await press()
+    await screen.findByText(/could not be reopened/)
+    expect(mocks.reveal).toHaveBeenCalledTimes(presses)
+  }
   expect(mocks.start).not.toHaveBeenCalled()
+  mocks.reveal.mockResolvedValue('gone')
   await press()
   await vi.waitFor(() => expect(mocks.start).toHaveBeenCalledTimes(1))
+})
+
+it('a chat older than the chat list opens in the workspace its own record names', async () => {
+  mocks.open.mockImplementation(async (chat) => ({
+    kind: Reflect.get(chat as object, 'worktreeId') === 'wt-old' ? 'chat' : 'none'
+  }))
+  mocks.reveal.mockResolvedValue({ sessionId: 'chat-old', worktreeId: 'wt-old', agent: 'claude' })
+  render(view(cardOf({ type: 'wait', sessionId: 'chat-old' }), null))
+  await press()
+  await vi.waitFor(() => expect(mocks.open).toHaveBeenCalledTimes(2))
+  expect(mocks.start).not.toHaveBeenCalled()
+  expect(screen.queryByText(/could not be reopened/)).toBeNull()
+})
+
+it('a bell card of a native chat opens it by id; a terminal of no known workspace starts nothing', async () => {
+  const waiting = (ref: object): PulseInboxItem =>
+    inboxItem({ kind: 'agent-waiting', refKind: 'pane', refId: JSON.stringify(ref) })
+  const tabId = 'structured-agent-session-chat-7'
+  const { rerender } = render(
+    <HqCardToChatButton item={waiting({ paneKey: `${tabId}:x`, tabId, worktreeId: 'wt-acme' })} />
+  )
+  await press()
+  await vi.waitFor(() =>
+    expect(mocks.open.mock.calls[0]?.[0]).toEqual({ worktreeId: 'wt-acme', sessionId: 'chat-7' })
+  )
+  await vi.waitFor(() => expect(button('To chat').disabled).toBe(false))
+  rerender(<HqCardToChatButton item={waiting({ paneKey: 'tab-1:x', tabId: 'tab-1' })} />)
+  await press()
+  await vi.waitFor(() =>
+    expect(mocks.toastError).toHaveBeenCalledWith(expect.stringMatching(/which workspace/))
+  )
+  expect(mocks.start).not.toHaveBeenCalled()
+})
+
+it('an error reaches the owner after the bell closed on the press', async () => {
+  mocks.start.mockResolvedValue({ ok: false, message: 'No Claude' })
+  const bell = render(<HqCardToChatButton item={inboxItem({})} onPress={() => bell.unmount()} />)
+  await press()
+  await vi.waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith('No Claude'))
+})
+
+it('an unread project list starts no chat in HQ instead', async () => {
+  vi.mocked(window.api.hqProjects.list).mockResolvedValue({ ok: false, error: 'busy' })
+  render(view(job, null))
+  await press()
+  await screen.findByText(/project of this card could not be looked up/)
+  expect(mocks.start).not.toHaveBeenCalled()
 })
