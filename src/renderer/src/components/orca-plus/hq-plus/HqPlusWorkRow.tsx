@@ -40,20 +40,19 @@ export function WorkRow({
   return (
     <HqPlusBoardRow
       row={{
-    project: actions.slugOf(item),
-    projectColor: actions.colorOf(item),
-    depth: row.depth,
-    childCount: row.children,
-    chip: hqPlusRowChip(chip, draft),
-    idle: idle(),
-    mr,
-    lead,
-    urgent: urgency,
-    you: item.group === 'needs',
-    live,
-    picked: actions.picked === item.key,
-    onOpen: () => actions.onOpen(item)
-
+        project: actions.slugOf(item),
+        projectColor: actions.colorOf(item),
+        depth: row.depth,
+        childCount: row.children,
+        chip: hqPlusRowChip(chip, draft),
+        idle: idle(),
+        mr,
+        lead,
+        urgent: urgency,
+        you: item.group === 'needs',
+        live,
+        picked: actions.picked === item.key,
+        onOpen: () => actions.onOpen(item),
         name: hqPlusRowName(item, title, actions),
         tile: actions.tileOf(item),
         title: actions.slugOf(item),

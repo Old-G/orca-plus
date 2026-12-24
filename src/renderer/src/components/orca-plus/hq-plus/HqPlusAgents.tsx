@@ -7,7 +7,7 @@ import { formatRelativeTime } from '@/components/activity/threads/activity-threa
 import type { HqChatItem } from '../hq/hq-chat-list'
 import { useHqChatTitle } from '../hq/HqChatAvatar'
 import { layoutHqPlusAgents, type HqPlusAgentNode } from './hq-plus-agents-layout'
-import type { HqPlusTile } from './HqPlusSide'
+import type { HqPlusTile } from './HqPlusChatRow'
 import { HqPlusDeferredList, useHqPlusDeferred } from './HqPlusDeferred'
 
 function tileStyle(
