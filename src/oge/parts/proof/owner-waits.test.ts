@@ -83,15 +83,15 @@ test('one list of what waits for the owner', async () => {
       'drafts/card1',
       'drafts/card2',
       'journal/q1',
+      'journal/q2',
       'journal/q3',
       'waitings/w1',
       'waitings/w2',
       'waitings/w5',
       'waitings/w6'
     ])
-    const [first, , held, rollback] = ownerWaits(store.as('test'))
+    const [first, , , , rollback] = ownerWaits(store.as('test'))
     expect(first).toMatchObject({ kind: 'card', work: 'W1', also: [] })
-    expect(held).toMatchObject({ also: ['journal/q2'] })
     expect(rollback).toMatchObject({ also: ['waitings/w7'] })
 
     // An answer takes the question off at the next pass, though its time stays old.

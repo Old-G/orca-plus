@@ -42,13 +42,7 @@ export const QUESTION_SOURCE: PulseSource = {
   }
 }
 
-/** Why only this number: Orca+ asks it anew as the count grows; any other number may name another thing. */
-const wordsOf = (title: string): string =>
-  title
-    .toLowerCase()
-    .replace(/\b\d+ held messages\b/, 'held messages')
-    .replace(/\s+/g, ' ')
-    .trim()
+const wordsOf = (title: string): string => title.toLowerCase().replace(/\s+/g, ' ').trim()
 
 /** The same chat asks in the same words. Alike is not enough: a repeat costs a glance, a hidden ask is lost.
  *  Two cards are two yeses even then. */
