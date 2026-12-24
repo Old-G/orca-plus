@@ -160,7 +160,31 @@ test('every incoming message is kept with both decisions', async () => {
   expect(tx.all('SELECT orca_target, oge_kind FROM choices_message WHERE ts = ?', ts(1))).toEqual([
     { orca_target: OTHER, oge_kind: 'ask' }
   ])
-  expect(report()).toContain('LEDGER messages=5 kept=5 closed=0 known=0 fresh=0')
+  expect(report()).toContain('LEDGER messages=5 kept=5 closed=0 known=0 chat=0 ')
+})
+
+test('the words of a message stay after Orca+ pruned its card, and are not kept twice', async () => {
+  card('a', [1], { text: 'any news?' })
+  ogeAnswered(1, CHAT)
+  const id = `slack:${DM}:${ts(1)}#${ts(1)}`
+  tx.put('message', id, { direction: 'in', external_id: ts(1), body: 'any news?', at: at(1) })
+  card('c', [4], {
+    channel: 'clickup',
+    ts: 'comment:7',
+    dmParts: undefined,
+    text: 'please check it'
+  })
+  await look()
+  pulse.db.exec(`UPDATE inbox SET ref_id = json_set(ref_id, '$.text', 'edited') WHERE id = 'c'`)
+  await look()
+  pulse.db.exec('DELETE FROM inbox; DELETE FROM events')
+  await look()
+  expect(tx.all('SELECT card, words FROM choices_message ORDER BY card')).toEqual([
+    { card: 'a', words: null },
+    { card: 'c', words: 'please check it' }
+  ])
+  expect(tx.get('message', id)).toMatchObject({ body: 'any news?' })
+  expect(report()).toContain('words: in message 1, here 1, nowhere 0')
 })
 
 test('a skipped card is a choice of the owner', async () => {
@@ -249,7 +273,9 @@ test('what the router did by itself is not the choice of the owner, and gone is 
   await look()
   expect(choice(1)).toMatchObject({ act: 'router', chat: CHAT })
   expect(choice(3)).toMatchObject({ act: 'unknown' })
-  expect(report()).toContain('closed=2 known=1')
+  expect(report()).toContain(
+    'closed=2 known=1 chat=0 new=0 skipped=0 answered=0 router=1 left=0 unknown=1 '
+  )
 })
 
 test('an answer to a question says who passed it on, or that it was skipped', async () => {

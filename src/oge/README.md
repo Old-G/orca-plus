@@ -192,8 +192,9 @@ chat woken just before the copy, with no report yet, still counts as closed. Tak
 
 - `choices_message`: one row per message since `shadow:since`: the card, Orca+'s first decision (`orca_*`) and OGE's answer
   as it was given when the message came (`oge_*`). `choices_act`: everything that happened to it, one row each, never rewritten.
-- Nothing is deleted when Orca+ prunes its own base, and no words of anyone are stored: addresses, decisions, times.
-  It is for counting only: not a text for a model, and it goes nowhere.
+- Nothing is deleted when Orca+ prunes its own base. The words of a message stay in `message`, which nobody deletes from;
+  `choices_message.words` holds them only when it has no record of its own there (ClickUp, GitLab, an answer of several
+  messages). It is for counting only: not a text for a model, and it goes nowhere.
 - `firstChoice(tx, { channel, ts })` (`ledger.ts`): the owner's first act (`chat`, `skipped`, `answered`), else `router`, `left`
   or `unknown`. `unknown` is a card that went away and nobody wrote why. `opened`: the chat began after the message was decided on.
 - `verify l1` counts `messages` anew from the live base, so `kept` below it is a loss; `fresh` came after the last look.

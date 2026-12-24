@@ -10,7 +10,12 @@ export type MessageKey = { channel: string; ts: string }
 /** `raw` is Orca+'s own word for it. */
 export type CardAct = { at: number; act: ChoiceAct; chat: string | null; raw: string }
 export type OrcaDecision = { at: number; target: string; how: string }
-export type SeenOnCard = { messages: MessageKey[]; madeAt: number; acts: CardAct[] }
+export type SeenOnCard = {
+  messages: MessageKey[]
+  words: string | null
+  madeAt: number
+  acts: CardAct[]
+}
 
 type Json = Record<string, unknown>
 const text = (value: unknown): string | null => (typeof value === 'string' && value ? value : null)
@@ -45,6 +50,17 @@ function messagesOn(kind: string, card: Json, replyParts: unknown): MessageKey[]
   const more = Array.isArray(card.more) ? card.more.map(text) : []
   const parts = list(card.dmParts).map((part) => text(part.ts))
   return keys(text(card.channel), [text(card.ts), ...more, ...parts])
+}
+
+/** What the card says; a burst is one text, and each of its messages gets the whole of it. */
+function wordsOn(kind: string, card: Json): string | null {
+  if (kind !== 'hq-waiting-reply') {
+    return text(card.text)
+  }
+  // Why: an answer without a link may be a letter, and letters are not copied (see `talks`).
+  return (text(card.replyLink) ?? text(card.link) ?? text(card.questionLink))
+    ? text(card.reply)
+    : null
 }
 
 const keys = (channel: string | null, all: (string | null)[]): MessageKey[] =>
@@ -112,6 +128,7 @@ export function readCard(row: OgeRow): SeenOnCard[] {
   return [
     {
       messages: messagesOn(kind, card, answered),
+      words: wordsOn(kind, card),
       madeAt: Number(row.created_at),
       acts: [...picks, ...moved.map((one) => pick(one, 'mark')), passed(card)].filter(
         (one) => one !== null
@@ -120,7 +137,12 @@ export function readCard(row: OgeRow): SeenOnCard[] {
     ...closings.map((one) => {
       const ref = one.ref as Json
       const act = passed(ref) ?? closed(String(one.raw), Number(one.at), ref)
-      return { messages: messagesOn(kind, ref, null), madeAt: Number(one.made), acts: [act] }
+      return {
+        messages: messagesOn(kind, ref, null),
+        words: wordsOn(kind, ref),
+        madeAt: Number(one.made),
+        acts: [act]
+      }
     })
   ]
 }

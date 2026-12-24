@@ -3,13 +3,14 @@ import type { OgeTx } from '../../store/oge-tx'
 import type { CardAct, ChoiceAct, MessageKey, OrcaDecision } from './read-card'
 import { OWNER_ACTS } from './read-card'
 
-/** No words of anyone here, only addresses, decisions and times; nothing is ever deleted. */
+/** Nothing is ever deleted. `words` only where our `message` has none of its own; for counting, never for a model. */
 export const CHOICES_MIGRATIONS: readonly OgeMigration[] = [
   {
     version: 1,
     sql: `
 CREATE TABLE choices_message (
   channel TEXT NOT NULL, ts TEXT NOT NULL, kind TEXT NOT NULL, card TEXT, card_at INTEGER, seen_at INTEGER NOT NULL,
+  words TEXT,
   orca_at INTEGER, orca_target TEXT, orca_how TEXT,
   oge_at INTEGER, oge_trust TEXT, oge_chat TEXT, oge_work TEXT, oge_trace TEXT, oge_record TEXT, oge_via TEXT,
   oge_talk TEXT, oge_kind TEXT, PRIMARY KEY (channel, ts)) WITHOUT ROWID;
@@ -19,6 +20,10 @@ CREATE TABLE choices_act (
   PRIMARY KEY (channel, ts, at, raw)) WITHOUT ROWID;`
   }
 ]
+
+/** Of a row of `choices_message`. */
+export const HAS_OWN_RECORD = `EXISTS (SELECT 1 FROM talks_line l JOIN message m ON m.id = l.message_id
+  WHERE l.channel = choices_message.channel AND l.ts = choices_message.ts AND m.external_id = l.ts AND m.body <> '')`
 
 export const inLedger = (tx: OgeTx, { channel, ts }: MessageKey): boolean =>
   tx.all('SELECT 1 FROM choices_message WHERE channel = ? AND ts = ?', channel, ts).length > 0
@@ -40,6 +45,17 @@ export function keepMessage(
     card?.id ?? null,
     card?.at ?? null,
     tx.now()
+  )
+}
+
+/** The first words stay. Not copied when `message` holds them under this very address: that row is never
+ *  deleted. A record of several messages (no `external_id`) is rewritten by the next answer, so it does not count. */
+export function keepWords(tx: OgeTx, { channel, ts }: MessageKey, words: string | null): void {
+  tx.all(
+    `UPDATE choices_message SET words = ? WHERE channel = ? AND ts = ? AND words IS NULL AND NOT ${HAS_OWN_RECORD}`,
+    words,
+    channel,
+    ts
   )
 }
 

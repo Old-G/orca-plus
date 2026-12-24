@@ -1,7 +1,7 @@
 import type { PulseSource } from '../../read-orca/pulse-source'
 import type { OgeRow } from '../../store/oge-tx'
 import { liveSince } from '../shadow/live-since'
-import { inLedger, keepAct, keepDecision, keepMessage } from './ledger'
+import { inLedger, keepAct, keepDecision, keepMessage, keepWords } from './ledger'
 import { orcaDecision, readCard, type MessageKey } from './read-card'
 
 const field = (name: string): string =>
@@ -67,8 +67,9 @@ export const CHOICE_CARDS: PulseSource = {
     for (const message of said ? seen[0]!.messages : []) {
       keepDecision(tx, message, said!)
     }
-    for (const { messages, acts } of seen) {
+    for (const { messages, words, acts } of seen) {
       for (const message of messages.filter((one) => inLedger(tx, one))) {
+        keepWords(tx, message, words)
         // What was done in an earlier round says nothing about this one.
         acts.filter(({ at }) => at >= since).forEach((act) => keepAct(tx, message, act))
       }

@@ -2,7 +2,7 @@ import type { OgeVerifyContext } from '../../kernel/part'
 import { openPulse } from '../../read-orca/pulse-source'
 import { liveSince } from '../shadow/live-since'
 import { CHOICE_CARDS, incomingOn } from './choice-sources'
-import { firstChoice, type Choice } from './ledger'
+import { firstChoice, HAS_OWN_RECORD, type Choice } from './ledger'
 
 /** `messages` is counted anew from the live base, so a message the ledger missed is seen. */
 export function verifyChoices({ tx, pulseDb }: OgeVerifyContext): string[] {
@@ -11,7 +11,7 @@ export function verifyChoices({ tx, pulseDb }: OgeVerifyContext): string[] {
   if (since === null) {
     return ['LEDGER messages=0 kept=0 closed=0 known=0 since=-']
   }
-  const kept = tx.all('SELECT * FROM choices_message')
+  const kept = tx.all(`SELECT *, ${HAS_OWN_RECORD} AS own FROM choices_message`)
   const name = (channel: unknown, ts: unknown): string => `${String(channel)}:${String(ts)}`
   const ledger = new Set(kept.map((row) => name(row.channel, row.ts)))
   const all = new Set(ledger)
@@ -43,9 +43,17 @@ export function verifyChoices({ tx, pulseDb }: OgeVerifyContext): string[] {
     closed.filter(({ choice }) => test(choice)).length
   const unknown = closed.filter(({ choice }) => choice.act === 'unknown')
   const having = (column: string): number => kept.filter((row) => row[column] !== null).length
+  const own = kept.filter((row) => row.own === 1).length
+  const kinds = [
+    `chat=${count(({ act, opened }) => act === 'chat' && !opened)}`,
+    `new=${count(({ act, opened }) => act === 'chat' && opened)}`,
+    ...(['skipped', 'answered', 'router', 'left', 'unknown'] as const).map(
+      (kind) => `${kind}=${count(({ act }) => act === kind)}`
+    )
+  ].join(' ')
   return [
-    `LEDGER messages=${all.size} kept=${kept.length} closed=${closed.length} known=${closed.length - unknown.length} fresh=${fresh} since=${new Date(since).toISOString()}`,
-    `  chat=${count(({ act, opened }) => act === 'chat' && !opened)} new=${count(({ act, opened }) => act === 'chat' && opened)} skipped=${count(({ act }) => act === 'skipped')} answered=${count(({ act }) => act === 'answered')} router=${count(({ act }) => act === 'router')} left=${count(({ act }) => act === 'left')} | which chat is not on record: ${count(({ act, chat }) => act === 'chat' && chat === null)}`,
+    `LEDGER messages=${all.size} kept=${kept.length} closed=${closed.length} known=${closed.length - unknown.length} ${kinds} fresh=${fresh} since=${new Date(since).toISOString()}`,
+    `  which chat is not on record: ${count(({ act, chat }) => act === 'chat' && chat === null)}; words: in message ${own}, here ${having('words')}, nowhere ${kept.filter(({ own: has, words }) => !has && words === null).length}`,
     `  decided: Orca+ ${having('orca_at')}, OGE ${having('oge_at')} of ${kept.length}; without a card ${kept.length - having('card')}`,
     `  UNKNOWN ${unknown.map(({ key }) => name(key.channel, key.ts)).join(' ') || '-'}`
   ]
