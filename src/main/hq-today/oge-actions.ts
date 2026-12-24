@@ -82,19 +82,22 @@ export function rowMovedOn(item: PulseInboxItem | null, refId: string | null | u
 export const messageRef = (part: Pick<HqIntake, 'permalink' | 'channel' | 'ts'>): string =>
   part.permalink ?? `slack:${part.channel}:${part.ts}`
 
-/** The page may put the head's thread in place of the card's words; every other row is then named whole. */
+/** The page may put the head's thread, cut to its last lines, in place of the card's words: then every row
+ *  is named whole. */
 export function withEveryLine(prompt: string, card: HqIntake, rows: readonly ShownRow[]): string {
-  const [head, ...others] = rows
+  if (rows.length < 2) {
+    return prompt
+  }
   const whole = prompt.includes(quotable(card.text))
-  // Why not looked up by its words in the thread: an equal answer in another thread is another message.
-  const missing = others.filter(({ intake }) => !whole || intake.threadTs !== head.intake.threadTs)
+  // Why not looked up by its words in the thread: an equal answer there may be another message.
+  const missing = rows.filter(({ intake }) => !whole || intake.threadTs !== rows[0].intake.threadTs)
   if (missing.length === 0) {
     return prompt
   }
   const lines = prompt.split('\n')
   const added = quotable(
     [
-      'The other messages of this request:',
+      'The messages of this request, whole:',
       ...missing
         .flatMap(({ intake }) => hqDmParts(intake))
         .flatMap((part) => [`${part.author}: ${part.text}`, `(${messageRef(part)})`])

@@ -84,7 +84,14 @@ export function keepHqIntakeInNotes(
   return { ok: true }
 }
 
-/** Later on a card OGE folded: one line with every row's words; a row that came after it, a line of its own. */
+/** Every message of a row by its link or id: a reply can join a row under the same link. */
+const refsOf = (intake: HqIntake): string[] =>
+  hqDmParts(intake).flatMap((part) => [
+    messageRef(part),
+    ...(part.more ?? []).map((ts) => messageRef({ channel: part.channel, ts, permalink: null }))
+  ])
+
+/** Later on a card OGE folded: one line with every row's words; what came after it, a line of its own. */
 export function keepFoldedInNotes(
   deps: HqIntakeActionDeps,
   card: { refId: string | null; members: { id: string; refId: string | null }[] },
@@ -96,29 +103,31 @@ export function keepFoldedInNotes(
     return { ok: false, error: 'The request changed. Check the updated card before acting.' }
   }
   const [head] = rows
-  const kept = savedNote(deps, head.intake)
   const none = !rows.some(({ intake }) => savedNote(deps, intake))
-  const saved = new Set(kept?.detail?.split('\n'))
-  const refsOf = (intake: HqIntake) => hqDmParts(intake).map(messageRef)
-  const others = rows.slice(1).flatMap(({ intake }) => refsOf(intake))
+  const lines = deps
+    .openWaitings()
+    .flatMap(({ source, detail }) => (source === HQ_INTAKE_NOTE_SOURCE ? [`${detail}\n`] : []))
+  // Both the refs and the words: the line may be older than the row, and equal words may be another message.
+  const covered = (intake: HqIntake): boolean =>
+    lines.some(
+      (line) =>
+        line.includes(`\n${intake.text}\n`) && refsOf(intake).every((ref) => line.includes(ref))
+    )
   const open = deps.openItems()
   const seen = open.map((item) => (item.id === head.id ? { ...item, refId: card.refId } : item))
-  for (const row of rows) {
-    // Why the refs: the line of the whole card is saved under its first message only; equal words in
-    // another thread are another message.
-    const inHead = none
-      ? row !== head
-      : row !== head && refsOf(row.intake).every((ref) => saved.has(ref))
-    if (inHead) {
-      deps.markRead(row.id)
-      continue
-    }
+  for (const row of none ? [head] : rows.filter(({ intake }) => !covered(intake))) {
+    const refs = (none ? rows : [row]).flatMap(({ intake }) => refsOf(intake))
     const result = keepHqIntakeInNotes(
       {
         ...deps,
         openItems: () => (none ? seen : open),
-        addWaiting: (line) =>
-          deps.addWaiting(none ? { ...line, detail: [line.detail, ...others].join('\n') } : line)
+        // Why none: a line this row already has is older than its words.
+        openWaitings: () => [],
+        addWaiting: (line) => {
+          const detail = line.detail ?? ''
+          const more = refs.filter((ref) => !detail.includes(ref))
+          return deps.addWaiting({ ...line, detail: [detail, ...more].join('\n') })
+        }
       },
       row.id,
       choice
@@ -126,6 +135,9 @@ export function keepFoldedInNotes(
     if (!result.ok) {
       return result
     }
+  }
+  for (const row of rows) {
+    deps.markRead(row.id)
   }
   return { ok: true }
 }
@@ -146,8 +158,8 @@ export function closeHqIntake(
     }
     return
   }
-  const note = intake ? savedNote(deps, intake) : null
-  if (note) {
+  // Why a loop (oge-actions): a row of a folded card that grew after Later has a line for each time.
+  for (let note = intake && savedNote(deps, intake); note; note = savedNote(deps, intake!)) {
     deps.closeWaiting(note.id, outcome.resolution)
   }
   deps.markDone(itemId, outcome.action)
