@@ -52,8 +52,9 @@ export function MobileOutgoingReview({
 
   const over = stop === 'mac-only' ? words.macOnly : stop === 'gone' ? words.gone : null
   const deniedHere = stop === 'denied' && !told ? words.denied : null
-  // Why: a refusal for want of the permission is what the list already says.
-  const refused = stop === 'denied' && hold.reason === words.denied ? null : hold.reason
+  // Why: without the permission the list already says so; a look that came through means it is given.
+  const answered = stop === 'denied' || preview !== null
+  const refused = answered && hold.reason === words.denied ? null : hold.reason
   return (
     <MobileApproveDecision
       preview={preview}

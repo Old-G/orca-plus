@@ -165,14 +165,18 @@ const button = (label: string) =>
   tree.root.find(
     (item) => item.type === 'button' && (item.props['aria-label'] ?? words(item).trim()) === label
   )
-const press = (label: string, times = 1) =>
-  act(async () => {
+const press = async (label: string, times = 1) => {
+  if (label.startsWith('Confirm: ')) {
+    await later(500)
+  }
+  await act(async () => {
     const { disabled, onClick } = button(label).props
     expect(disabled, label).not.toBe(true)
     for (let n = 0; n < times; n++) {
       onClick()
     }
   })
+}
 const fields = (label: string) =>
   tree.root.findAll((item) => item.type === 'textarea' && item.props['aria-label'] === label)
 const type = (label: string, value: string) =>
@@ -272,8 +276,6 @@ it('only what the Mac offered goes with an approval', async () => {
   }
   settling.now.of({ ...card }, client).keep({ always: true, threadTs: 'gone', workId: 'gone' })
   await draw()
-  await press('Approve')
-  await press('Back')
   await press('Orders')
   await press('Till')
   await press('Approve')
@@ -286,6 +288,51 @@ it('only what the Mac offered goes with an approval', async () => {
     { action: 'approve', choice: picked },
     { action: 'approve', choice: { ...picked, moveTo: 'clickup' } }
   ])
+})
+
+it('an answer whose thread is no longer offered does not go to the whole channel at once', async () => {
+  const [ts, said] = ['1700000009.000100', 'Orders']
+  preview = { ...shown, threads: [{ ts, at: NOW, said }] }
+  await draw()
+  await press(said)
+  preview = { ...shown, threads: [] }
+  await later(150_000)
+  expect(words()).toContain('The card changed.')
+  await press('Approve')
+  expect(buttons()).not.toContain(CONFIRM)
+  expect(words()).not.toContain('The card changed.')
+  await press('Approve')
+  await press(CONFIRM)
+  expect(replies()).toEqual([{ action: 'approve' }])
+})
+
+it('a double tap does not confirm: the confirmation takes no press as it comes up', async () => {
+  await draw()
+  await press('Approve')
+  await act(async () => button(CONFIRM).props.onClick())
+  expect(replies()).toEqual([])
+  await press(CONFIRM)
+  expect(replies()).toEqual([{ action: 'approve' }])
+})
+
+it('an emptied text goes nowhere, to the task either', async () => {
+  preview = { ...shown, move: { to: 'clickup', task: { id: 'ACME-1', url: null, name: 'Access' } } }
+  await draw()
+  await press('Edit')
+  await type('Text to send', ' ')
+  await press('Ask in ACME-1 instead')
+  expect(buttons().join()).not.toContain('Confirm')
+  expect(replies()).toEqual([])
+})
+
+it('a refusal for want of the permission is not said once the Mac shows the message', async () => {
+  await draw()
+  decided(() => ({ kind: 'denied' }))
+  await press('Approve')
+  await press(CONFIRM)
+  await draw()
+  expect(button('Approve').props.disabled).toBe(false)
+  expect(words()).not.toContain('allow Board approvals')
 })
 
 it('a confirmation is dropped when the message under it becomes another', async () => {
@@ -439,4 +486,20 @@ it('a part decided on its own card leaves the rest of its talk in sight', () => 
   lock.of(single, client).begin()
   expect(lock.hidden(talk(2))).toBe(false)
   expect(lock.hidden(talk(1))).toBe(true)
+})
+
+it('a newer message in an answered talk is shown at once', () => {
+  const lock = settling.now
+  const talk = {
+    ...card,
+    type: 'conversation',
+    id: 'c-1',
+    inbox: { id: 'i-2', kind: 'hq-intake', createdAt: NOW },
+    conversation: { parts: [{}] }
+  } as unknown as HqPlusCard
+  const hold = lock.of(talk, client)
+  hold.begin()
+  hold.end(null)
+  expect(lock.hidden(talk)).toBe(true)
+  expect(lock.hidden({ ...talk, at: talk.at + 1 })).toBe(false)
 })
