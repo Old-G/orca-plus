@@ -37,13 +37,16 @@ export type HqOwnerWordsDeps = {
   /** Whether the chat's folder is still there to start it in. */
   canStart: (sessionId: string) => boolean
   /** Opens an empty chat in the project's workspace, HQ's when it has none; throws with the reason. */
-  open: (project: string | null, name: string) => Promise<string>
-  /** `refused`: this id was not admitted; `unavailable`: the chat host cannot be asked now. */
+  open: (project: string | null) => Promise<string>
+  /** Names a chat `open` made and sets its permission; safe to repeat. */
+  prepare: (sessionId: string, name: string) => Promise<void>
+  /** `refused`: proven that this id brought the chat nothing; `unsure`: refused, but it may have;
+   *  `unavailable`: the chat host cannot be asked now. */
   deliver: (
     sessionId: string,
     prompt: string,
     operationId: string
-  ) => Promise<'taken' | 'refused' | 'unavailable'>
+  ) => Promise<'taken' | 'refused' | 'unsure' | 'unavailable'>
   state: (sessionId: string, operationId: string, budgetMs: number) => Promise<PermissionTurnState>
   withdraw: (sessionId: string, operationId: string) => Promise<boolean>
   /** Decides the request's draft if it still waits. */

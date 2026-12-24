@@ -41,6 +41,7 @@ function service(change: Partial<HqOwnerWordsDeps> = {}) {
       tabs.add(chat)
       return chat
     },
+    prepare: async () => {},
     deliver: async (chat, prompt, id) => {
       // As the host does: a known id replays, it never sends twice.
       if (!sent.some((turn) => turn.id === id)) {
@@ -71,6 +72,29 @@ function ask(question = 'Look into it?', options?: string[]): HqJournalEntry {
     throw new Error('no card')
   }
   return entry
+}
+
+function askPermission(): HqJournalEntry {
+  db.recordJournal([
+    {
+      ...ask(),
+      at: (clock += 1),
+      kind: 'approve.request',
+      address: null,
+      title: 'Permission: rotate the key',
+      body: 'Rotate it?',
+      needs: 'owner:approve',
+      refKind: 'draft',
+      refId: 'draft-1',
+      source: 'agent-permission',
+      dedupeKey: 'approve.request:draft-1'
+    }
+  ])
+  const [request] = db.listJournal({ dedupeKey: 'approve.request:draft-1' })
+  if (!request) {
+    throw new Error('no request')
+  }
+  return request
 }
 
 const cardOf = (id: string): HqPlusCard | undefined =>
@@ -185,23 +209,8 @@ it('a job card stays open when its words reached nobody', async () => {
 })
 
 it('a request no chat made is decided only once a chat has the note', async () => {
-  db.recordJournal([
-    {
-      ...ask(),
-      at: (clock += 1),
-      kind: 'approve.request',
-      address: null,
-      title: 'Permission: rotate the key',
-      body: 'Rotate it?',
-      needs: 'owner:approve',
-      refKind: 'draft',
-      refId: 'draft-1',
-      source: 'agent-permission',
-      dedupeKey: 'approve.request:draft-1'
-    }
-  ])
-  const [request] = db.listJournal({ dedupeKey: 'approve.request:draft-1' })
-  const press = { entryId: request?.id ?? '', text: 'After six', outcome: 'approved' as const }
+  const request = askPermission()
+  const press = { entryId: request.id, text: 'After six', outcome: 'approved' as const }
   state = () => 'rejected'
   await expect(service().answer(press)).rejects.toThrow('refused')
   expect(decided).toEqual([])
@@ -209,4 +218,67 @@ it('a request no chat made is decided only once a chat has the note', async () =
   await service().answer(press)
   expect(decided).toEqual(['draft-1:approved'])
   expect(opened).toEqual(['chat-1'])
+  // Pressed again before the draft's own sync: it is closed already, and nothing goes out twice.
+  const count = sent.length
+  await service().answer(press)
+  await expect(service().answer({ ...press, outcome: 'rejected', text: 'No' })).rejects.toThrow(
+    'already answered'
+  )
+  expect(sent).toHaveLength(count)
+})
+
+it('a chat that took a note is not waited for as a new one when Approve follows', async () => {
+  const request = askPermission()
+  await service().answer({ entryId: request.id, text: 'Look first' })
+  state = () => 'waiting'
+  await service().answer({ entryId: request.id, text: 'After six', outcome: 'approved' })
+  expect(decided).toEqual(['draft-1:approved'])
+  expect(sent.map((turn) => turn.chat)).toEqual(['chat-1', 'chat-1'])
+})
+
+it.each([
+  ['may have them already', 'unsure', 1],
+  ['is proven not to have them', 'refused', 2]
+] as const)(
+  'after a restart words go under a new id only if the chat %s',
+  async (_, first, ids) => {
+    const card = ask()
+    void service({ state: () => new Promise<never>(() => {}) }).answer({
+      entryId: card.id,
+      text: 'Fix it'
+    })
+    await vi.waitFor(() => expect(sent).toHaveLength(1))
+    db.close()
+    db = openDb()
+    const used = new Set(sent.map((turn) => turn.id))
+    let refused = false
+    state = () => (refused ? 'accepted' : 'unknown')
+    const restarted = service({
+      deliver: async (_chat, _prompt, id) => {
+        used.add(id)
+        if (!refused) {
+          // The journal reads again only by the next try.
+          queueMicrotask(() => (refused = true))
+          return first
+        }
+        return 'taken'
+      }
+    })
+    await restarted.answer({ entryId: card.id, text: 'Fix it' })
+    expect(used.size).toBe(ids)
+    expect(opened).toEqual(['chat-1'])
+    expect(cardOf(card.id)?.open).toBe(false)
+  }
+)
+
+it('a chat whose setup a quit interrupted is used, not replaced', async () => {
+  const card = ask()
+  const prepare = vi.fn(() => new Promise<never>(() => {}))
+  void service({ prepare }).answer({ entryId: card.id, text: 'Fix it' })
+  await vi.waitFor(() => expect(prepare).toHaveBeenCalled())
+  db.close()
+  db = openDb()
+  await service().answer({ entryId: card.id, text: 'Fix it' })
+  expect(opened).toEqual(['chat-1'])
+  expect(sent).toHaveLength(1)
 })

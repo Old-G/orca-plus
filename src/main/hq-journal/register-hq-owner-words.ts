@@ -11,7 +11,7 @@ import {
   withdrawPermissionTurn
 } from '../orca-plus/outgoing-approval/permission-turn-state'
 import { chatFolderGone } from '../orca-plus/waiting-replies/chat-folder-gone'
-import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
+import { submitNativeTurn } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { mintAgentSessionOperationId } from '../runtime/orchestration/mailbox/structured-pointer/structured-pointer-operation-id'
 import { createHqOwnerWords } from './hq-owner-words'
 import { decideHqOwnerWordsDraft, provideHqOwnerWords } from './hq-owner-words-registry'
@@ -56,26 +56,35 @@ export function registerHqOwnerWords(
       const host = getStructuredAgentSessionHost()
       return !host || !chatFolderGone(host, sessionId)
     },
-    open: async (project, name) => {
+    open: async (project) => {
       const worktreeId = await workspaceFor(project)
       const launched = await launchHqBackgroundChat(runtime, { kind: 'existing', worktreeId })
       if (!launched.ok) {
         throw new Error(`A new chat could not be started: ${launched.error}`)
       }
-      await openHqChatWithFullAccess(launched.sessionId, SENDER, { runtime, store })
-      await records()
-        ?.compareAndSetConversationName(launched.sessionId, name, null)
-        .catch(() => null)
       return launched.sessionId
+    },
+    prepare: async (sessionId, name) => {
+      await openHqChatWithFullAccess(sessionId, SENDER, { runtime, store })
+      await records()
+        ?.compareAndSetConversationName(sessionId, name, null)
+        .catch(() => null)
     },
     deliver: async (sessionId, prompt, operationId) => {
       const host = getStructuredAgentSessionHost()
       if (!host?.deps.store.getRecord(sessionId)?.lease.runtimeFence) {
         return 'unavailable'
       }
-      return (await deliverToNativeChat(sessionId, prompt, SENDER, operationId))
-        ? 'taken'
-        : 'refused'
+      const outcome = await submitNativeTurn(sessionId, prompt, SENDER, operationId)
+      if (!outcome) {
+        return 'unavailable'
+      }
+      if (outcome.kind !== 'refused') {
+        return 'taken'
+      }
+      // Why not the refusal's code: the host also refuses an id it took once when the journal will not open.
+      const answer = await host.sendAnswer(sessionId, operationId).catch(() => null)
+      return answer?.kind === 'absent' || answer?.kind === 'refused' ? 'refused' : 'unsure'
     },
     state: permissionTurnState,
     withdraw: withdrawPermissionTurn,
