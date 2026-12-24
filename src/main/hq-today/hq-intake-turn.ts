@@ -18,6 +18,7 @@ import {
   type intakeTurns
 } from '../orca-plus/pulse/pulse-intake-turns'
 
+type TakenOf = (parts: HqIntake[]) => HqIntake[]
 type TurnStore = ReturnType<typeof intakeTurns>
 type Destination = { sessionId: string; tabId?: string }
 type Outcome =
@@ -36,6 +37,8 @@ type Request = {
   owner?: boolean
   /** Every send of the router's own sets it: its receipt settles it, never as the owner's choice. */
   settleReceipt?: boolean
+  /** What a recovered turn of several messages really carried; null: it cannot be read now. */
+  carried?: (prior: IntakeTurn) => Promise<TakenOf | null>
   discardUnused?: (destination: Destination) => Promise<void>
 }
 
@@ -162,9 +165,20 @@ export async function runIntakeTurn(
       ) {
         return { state: 'pending', sessionId: prior.chat }
       }
-      const admitted = hqJoinDm(parts)
-      store.acknowledge(prior.operation, admitted)
-      return { state, sessionId: prior.chat, admitted, recovered: true }
+      const carried =
+        request.carried && store.size(prior.operation) > 1
+          ? await request.carried(prior).catch(() => null)
+          : undefined
+      if (carried === null) {
+        return { state: 'pending', sessionId: prior.chat }
+      }
+      const took = carried ? carried(parts) : parts
+      store.acknowledge(prior.operation, hqJoinDm(parts))
+      // Why: the owner cut these messages out of the draft while it waited; they are his to send again.
+      if (!took.length) {
+        return { state: 'rejected', sessionId: prior.chat }
+      }
+      return { state, sessionId: prior.chat, admitted: hqJoinDm(took), recovered: true }
     }
     validate()
     const where = typeof target === 'string' ? { sessionId: target } : await target()
@@ -222,7 +236,7 @@ export async function runIntakeTurn(
 
 export async function intakeTurn(runtime: OrcaRuntimeService, request: Request) {
   const result = await runIntakeTurn(runtime.pulseIntake().turns, request)
-  if (result.state === 'pending' || result.state === 'rejected') {
+  if (result.state === 'pending' || result.state === 'rejected' || request.carried) {
     showTurnBadges(runtime, request.card)
   }
   return result

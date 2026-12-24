@@ -97,6 +97,9 @@ export function intakeTurns(core: () => PulseCore) {
         )
       }
     },
+    /** How many messages the turn was sent with, whichever card asks about it. */
+    size: (operation: string) =>
+      core().db.prepare('SELECT 1 FROM hq_intake_turns WHERE operation=?').all(operation).length,
     hasProject(operation?: string) {
       return operation
         ? !!core().db.prepare('SELECT 1 FROM hq_project_turns WHERE operation=?').get(operation)

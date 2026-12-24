@@ -9,6 +9,10 @@ import {
   startLegacyRoute,
   type LegacyCheck
 } from './hq-legacy-route'
+import type { LegacyRows } from './hq-legacy-turn'
+import { takenBy } from './hq-taken-words'
+import { ogeViewWasOn } from './oge-view-source'
+import type { IntakeTurn } from '../orca-plus/pulse/pulse-intake-turns'
 import { hqRouterOff } from '../../shared/hq-router-mode'
 import { sameHqIntakeContent } from '../../shared/hq-intake-content'
 import { incomingSlackAccount } from './hq-incoming-source-account'
@@ -592,6 +596,11 @@ export function registerHqSlackIntake(
     taken: (card, on) => on && routerDeps().taken?.(card, on),
     note: hqRouterNote
   })
+  /** Only once OGE's view was on: a turn of several cards exists since then, and Old reads nothing new. */
+  const carried = () =>
+    ogeViewWasOn()
+      ? ({ chat, operation, message }: IntakeTurn) => takenBy(chat, operation, message)
+      : undefined
   /** Cards whose send is logged; the window's own close of the same card follows it. */
   const sentLogged = new Set<string>()
   const logAction = (
@@ -619,14 +628,17 @@ export function registerHqSlackIntake(
   ) => {
     const { admitted, sessionId: chat } = taken
     const shown = shownCard(chosen.id, chosen.refId)
-    deliveries.note(chosen.id, card, chat)
+    const got = new Set(messageIds(admitted))
+    // Why: a repeat must not answer «taken» for a line the chat never got.
+    if (!shown || shown.members.length < 2 || messageIds(card).every((ts) => got.has(ts))) {
+      deliveries.note(chosen.id, card, chat)
+    }
     sentLogged.add(chosen.id)
     logAction(readItem(chosen.id), shown, action, chat)
     if (!shown) {
       finishDirect(chosen.id, admitted, chat, admission)
       return
     }
-    const got = new Set(messageIds(admitted))
     for (const { id, refId } of shown.members) {
       const intake = readHqIntake(refId)
       const parts = intake
@@ -663,7 +675,7 @@ export function registerHqSlackIntake(
     if (!chosen.check) {
       return undefined
     }
-    const result = await checkOwnerDelivery(runtime, card, undefined, settleRouter)
+    const result = await checkOwnerDelivery(runtime, card, undefined, settleRouter, carried())
     unmarkReturned(card, result?.state)
     if (result?.state === 'accepted') {
       await finishSend(action, chosen, card, result, { scope: result.scope })
@@ -680,9 +692,22 @@ export function registerHqSlackIntake(
   /** A folded GitLab card: it has no room or receipt of its own, so it goes the way a single one does. */
   const foldedLegacy = (chosen: HqIntakeSelection, starting = false) =>
     legacyFold(runtime, chosen, shownCard(chosen.id, chosen.refId)?.members ?? [], starting)
-  const legacyTaken = (action: 'send' | 'start', chosen: HqIntakeSelection, sessionId: string) => {
+  const legacyTaken = (
+    action: 'send' | 'start',
+    chosen: HqIntakeSelection,
+    sessionId: string,
+    rows: LegacyRows
+  ) => {
     const card = readHqIntake(chosen.refId)
-    return card && finishSend(action, chosen, card, { admitted: card, sessionId }, { scope: '' })
+    const parts = rows.flatMap(({ refId }) => {
+      const intake = readHqIntake(refId)
+      return intake ? hqDmParts(intake) : []
+    })
+    return (
+      card &&
+      parts.length > 0 &&
+      finishSend(action, chosen, card, { admitted: hqJoinDm(parts), sessionId }, { scope: '' })
+    )
   }
   /** A GitLab line still waiting in a chat under an earlier fold: it settles there before this card goes. */
   const sharedTurn = async (check: LegacyCheck) => {
@@ -769,7 +794,7 @@ export function registerHqSlackIntake(
           }
           const started = await startLegacyRoute(runtime, store, worktreeId, whole, trusted)
           if (started && 'sessionId' in started && started.sessionId) {
-            await legacyTaken('start', chosen, started.sessionId)
+            await legacyTaken('start', chosen, started.sessionId, fold.took?.rows ?? [])
           }
           return { result: started }
         })
@@ -819,6 +844,7 @@ export function registerHqSlackIntake(
         card,
         scope: admission.scope,
         owner: true,
+        carried: carried(),
         prompt: everyLine(
           hq ? manualHqPrompt(card, chosen) : manualRouterPrompt(prompt, card),
           chosen,
@@ -897,7 +923,7 @@ export function registerHqSlackIntake(
           const sent = await deliverLegacyRoute(sessionId, whole, trusted)
           if (sent.ok) {
             const to = 'deliveredTo' in sent ? sent.deliveredTo : undefined
-            await legacyTaken('send', chosen, to ?? sessionId)
+            await legacyTaken('send', chosen, to ?? sessionId, fold.took?.rows ?? [])
           }
           return sent
         })
@@ -1017,6 +1043,7 @@ export function registerHqSlackIntake(
         card: source,
         scope: accepted.scope,
         owner: true,
+        carried: carried(),
         target: sessionId,
         prompt: forward,
         validate

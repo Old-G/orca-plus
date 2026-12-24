@@ -13,6 +13,7 @@ export const capture = {
     | 'rejected'
     | 'exception',
   drainedText: null as null | string,
+  unreadable: false,
   receipt: null as null | {
     fingerprint: string
     sessionId: string
@@ -125,6 +126,9 @@ export function registryMock() {
             }
             const id = request.operation.clientMessageId
             if (request.operation.kind === 'submission-body') {
+              if (capture.unreadable) {
+                throw new Error('the journal cannot be read')
+              }
               const text = capture.drainedText ?? capture.committed.at(-1)
               const body = { kind: 'message', role: 'user', blocks: [{ type: 'text', text }] }
               return { kind: 'submission-body', body: id === `${draft}:sent` ? body : null }

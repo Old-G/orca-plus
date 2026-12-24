@@ -284,3 +284,13 @@ it('the old router’s own closed chat stays its address', () => {
   const [row] = ogeView([own], says([], { i1: hint }), undefined, () => false).rows
   expect(row.refId).toBe(own.refId)
 })
+
+it('a folded card shows every request whole where a press closes them all', () => {
+  const long = `first ${'x'.repeat(400)}`
+  const rows = inbox(card(1, { text: long }), card(2, { text: 'the second request' }))
+  const [folded] = ogeView(rows, says([talk('a', 'i1', 'i2')])).rows
+  expect(folded.body).toContain(`${long}\nthe second request`)
+  expect(ogeView(rows, says([talk('a', 'i1')])).rows.find((row) => row.id === 'i1')?.body).toBe(
+    rows.find((row) => row.id === 'i1')!.body
+  )
+})
