@@ -100,7 +100,7 @@ it('every open card of the old phone Inbox stands in one block, once', () => {
     },
     open: ['part', 'approve-1', 'late-approve', 'late-note', 'news', 'late-ask'].map((id) =>
       cardOf(id, {
-        type: id.endsWith('approve') ? 'approve' : id === 'late-note' ? 'wait' : 'request'
+        type: id.endsWith('approve') ? 'approve' : id === 'late-note' ? 'wait' : 'reply'
       })
     ),
     fyi: new Set(['news'])
