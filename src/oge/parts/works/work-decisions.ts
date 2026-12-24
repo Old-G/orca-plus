@@ -15,6 +15,7 @@ const SAYS_REPLACES =
 const TASK = /\b[A-Z]{2,}-\d+\b/g
 // Why half: below it two decisions of one task about different things begin to match.
 const SAME_SUBJECT = 0.5
+const MIN_SHARED_WORDS = 2
 
 /** Word beginnings, so that an inflected word is still the same one. */
 const words = (text: string): Set<string> =>
@@ -44,7 +45,7 @@ export function replacesDecision(newer: DecisionNote, older: DecisionNote): bool
   const subject = words(older.title)
   const said = words(text)
   const shared = [...subject].filter((word) => said.has(word)).length
-  return subject.size > 0 && shared / subject.size >= SAME_SUBJECT
+  return shared >= MIN_SHARED_WORDS && shared / subject.size >= SAME_SUBJECT
 }
 
 const replaces = (newer: string, older: string, at: number): OgeLink => ({
