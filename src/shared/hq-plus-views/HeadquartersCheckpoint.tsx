@@ -48,6 +48,9 @@ export function HeadquartersWorkBar({
   )
 }
 
+// Its own text node: the Mac's letters keep their places to the pixel.
+const DOT = '· '
+
 export function HeadquartersCheckpoint({
   card,
   words,
@@ -123,7 +126,8 @@ export function HeadquartersCheckpoint({
       )}
       {card.address && (
         <p>
-          {card.plan ? words.leadChat : words.linkedChat} · {card.address}
+          {card.plan ? words.leadChat : words.linkedChat} {DOT}
+          {card.address}
         </p>
       )}
       {card.review && <p>{words.noLead}</p>}
@@ -145,7 +149,7 @@ export function HeadquartersCheckpoint({
             ) : (
               ''
             )}{' '}
-            · {q.pending ? words.reasons.answer : q.open ? words.awaiting : words.closed}
+            {DOT.trim()} {q.pending ? words.reasons.answer : q.open ? words.awaiting : words.closed}
           </p>
           {q.reading && (
             <p className="text-xs text-muted-foreground">
@@ -167,7 +171,8 @@ export function HeadquartersCheckpoint({
           {q.answers.map((answer) => (
             <blockquote key={answer.id} className="border-l-2 pl-3">
               <div className="text-xs text-muted-foreground">
-                {answer.correction ? words.correction : words.answer} · {updateTime(answer.at)}
+                {answer.correction ? words.correction : words.answer} {DOT}
+                {updateTime(answer.at)}
               </div>
               {answer.text}
             </blockquote>
