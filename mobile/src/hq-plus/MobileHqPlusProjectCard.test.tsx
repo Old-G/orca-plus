@@ -6,12 +6,10 @@ import type { HqJournalEntry } from '../../../src/shared/hq-journal'
 import type { HqPlusCard, HqPlusLogItem } from '../../../src/shared/hq-plus-log'
 import {
   hqPlusProjectCardOf,
-  hqPlusProjectFeed,
   type HqPlusProjectInput
 } from '../../../src/shared/hq-plus-project-cards'
 import { MobileHqPlusProjectCard } from './MobileHqPlusProjectCard'
 import type { HqpProjectContext } from './MobileHqPlusProjectParts'
-import { MobileHqPlusProjectFeed } from './MobileHqPlusProjectFeed'
 
 vi.mock('react-native', () => ({
   Pressable: 'Pressable',
@@ -240,55 +238,5 @@ describe('MobileHqPlusProjectCard', () => {
     })
     expect(texts(renderer!.root)).toContain('Asks you · 1')
     expect(texts(renderer!.root)).toContain('Working · 1')
-  })
-})
-
-describe('MobileHqPlusProjectFeed', () => {
-  let renderer: ReactTestRenderer | null = null
-  afterEach(() => {
-    act(() => renderer?.unmount())
-    renderer = null
-  })
-
-  it('puts the newest project last, folds a wait-only project to one line, and opens FYI from its row', () => {
-    const feed = hqPlusProjectFeed({
-      ...input,
-      items: [
-        ...input.items,
-        {
-          ...thread('f1', 'acme-docs', NOW - HOUR),
-          conversation: {
-            ...thread('f1', 'acme-docs', NOW - HOUR).conversation!,
-            ledgerState: 'fyi'
-          }
-        }
-      ],
-      filter: 'all'
-    })
-    const onFilter = vi.fn()
-    act(() => {
-      renderer = create(
-        createElement(MobileHqPlusProjectFeed, {
-          feed,
-          filter: 'all',
-          ctx: context(),
-          flash: null,
-          empty: 'Nothing here yet today.',
-          onFilter
-        })
-      )
-    })
-    const root = renderer!.root
-    const cards = root.findAll(
-      (node) =>
-        typeof node.props.testID === 'string' && node.props.testID.startsWith('hq-plus-project-')
-    )
-    expect([...new Set(cards.map((node) => node.props.testID))]).toEqual([
-      'hq-plus-project-acme-web',
-      'hq-plus-project-acme-api'
-    ])
-    expect(texts(root)).toContain('Ann 1 — oldest 1 d')
-    press(root, 'Show FYI')
-    expect(onFilter).toHaveBeenCalledWith('fyi')
   })
 })

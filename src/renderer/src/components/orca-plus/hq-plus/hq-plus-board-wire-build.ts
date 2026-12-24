@@ -1,13 +1,7 @@
 // Custom build (board-on-phone, owner 22.12): one room's Board as plain data for the phone — the Mac's own
 // sections, run counts and row text, cut to what the wire holds.
 import type { LeadSummary } from '../../../../../shared/agent-session/requests/lead-summary-pin'
-import type {
-  HqBoardProject,
-  HqBoardRoom,
-  HqBoardRow,
-  HqWorkRoom
-} from '../../../../../shared/hq-board-wire'
-import { hqLastTouchedAt } from '../../../../../shared/hq-sessions'
+import type { HqBoardProject, HqBoardRoom, HqBoardRow } from '../../../../../shared/hq-board-wire'
 import type { HqChatItem } from '../hq/hq-chat-list'
 import type { HqPlusWorkActions } from './HqPlusWork'
 import type { HqPlusBoardReaders } from './hq-plus-board-model'
@@ -15,16 +9,8 @@ import { boardSections, hqPlusRunNames, type BoardProject } from './hq-plus-boar
 import { hqPlusChatState } from './hq-plus-chat-state'
 import type { HqPlusTreeRow } from './hq-plus-chat-tree'
 import { boardUrgency, hqPlusRowFolds, hqPlusRowName, hqPlusRowText } from './hq-plus-row-text'
-import { hqPlusClosedDraftChip } from './hq-plus-draft-chip'
 import type { HqPlusWorkModel } from './hq-plus-work-view'
-import {
-  hqPlusLooseCount,
-  hqPlusNeedText,
-  hqPlusRunCount,
-  hqPlusRunHead,
-  hqPlusRunHeading,
-  hqPlusRunSummary
-} from './hq-plus-work-text'
+import { hqPlusLooseCount, hqPlusRunCount } from './hq-plus-work-text'
 
 const cut = (text: string, max: number): string =>
   text.length > max ? `${text.slice(0, max - 1)}…` : text
@@ -141,87 +127,3 @@ export function hqPlusBoardWireRoom({
 
 const statusOf = (chip: { label: string; tone: string } | null): HqBoardRow['status'] =>
   chip && { label: cut(chip.label, 60), tone: chip.tone }
-
-/** Work of the same room: the Mac's blocks, rows and closed chats, in its words. */
-export function hqPlusWorkWireRoom({
-  model,
-  readers,
-  reads,
-  colorOfProject,
-  draftOfSession,
-  now
-}: {
-  model: HqPlusWorkModel
-  readers: HqPlusBoardReaders
-  reads: HqPlusBoardChatReads
-  colorOfProject: (project: string | null) => string | null
-  draftOfSession: (sessionId: string) => string | null
-  now: number
-}): HqWorkRoom {
-  return {
-    needsYou: model.needsYou.map((item) => {
-      const { task, text } = hqPlusNeedText(item, reads.titleOf(item), reads.replyOf(item))
-      return {
-        key: item.key,
-        project: cut(readers.slugOf(item), 200),
-        color: readers.colorOf(item),
-        task: cut(task, 300),
-        text: cut(text, 400)
-      }
-    }),
-    runs: model.runs.flatMap((run) => {
-      const head = hqPlusRunHead(run)
-      if (!head) {
-        return []
-      }
-      const heading = hqPlusRunHeading(run, head, reads.titleOf(head), readers)
-      return [
-        {
-          key: run.key,
-          lead: !!run.hub,
-          head: head.key,
-          title: cut(heading.title, 300),
-          projects: cut(heading.projects, 420),
-          hint: cut(heading.hint, 600),
-          count: hqPlusRunSummary(run, readers),
-          rows: run.rows.map(({ item, depth, children }) => {
-            const reply = reads.replyOf(item)
-            const state = hqPlusChatState(item, now, reply)
-            const { chip, last, mr } = hqPlusRowText({
-              item,
-              lead: false,
-              board: false,
-              reply,
-              state,
-              leadSummary: undefined,
-              actions: readers
-            })
-            return {
-              key: item.key,
-              depth,
-              children,
-              name: cut(reads.titleOf(item), 300),
-              project: cut(readers.slugOf(item), 200),
-              color: readers.colorOf(item),
-              status: statusOf(chip),
-              last: cut(last, 400),
-              mr: cutOrNull(mr, 60),
-              you: item.group === 'needs',
-              live: state.live,
-              at: item.sortAt || 0
-            }
-          })
-        }
-      ]
-    }),
-    closed: model.closedActiveToday.map((session) => ({
-      sessionId: session.sessionId,
-      worktreeId: session.worktreeId ?? null,
-      name: cutOrNull(session.name, 300),
-      project: cutOrNull(session.project, 200),
-      color: colorOfProject(session.project),
-      draft: statusOf(hqPlusClosedDraftChip(draftOfSession(session.sessionId))),
-      at: hqLastTouchedAt(session)
-    }))
-  }
-}
