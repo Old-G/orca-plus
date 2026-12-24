@@ -1,6 +1,8 @@
 // Custom build (phone-hq-cards): a card's own handle; types only, so the desktop's parity test can read them.
 /** What was typed and picked on a card; `body` is the text it was typed for. */
 export type HqpDraft = {
+  /** The message as the owner last saw it here, so a card drawn anew still tells what changed. */
+  seen?: string
   body?: string
   edit?: string | null
   note?: string
