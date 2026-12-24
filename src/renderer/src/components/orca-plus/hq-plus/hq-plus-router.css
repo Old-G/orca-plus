@@ -71,7 +71,7 @@
   border-radius: 999px;
   background: var(--hqp-soft-2);
 }
-.hqr-why {
+.hqr-engine-why {
   flex-basis: 100%;
   margin: 0;
   color: var(--hqp-mute);
@@ -141,6 +141,10 @@
   white-space: pre-line;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 4;
+}
+/* Several requests in one card: a cut would hide a whole one. */
+.hqr-q[data-pile] {
+  display: block;
 }
 .hqr-to {
   display: flex;
