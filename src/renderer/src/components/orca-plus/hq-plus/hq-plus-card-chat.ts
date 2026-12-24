@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import type { PulseBellPaneRef } from '../../../../../shared/pulse-bell'
 import { translate } from '@/i18n/i18n'
 import { revealStructuredSession } from '@/lib/agent-session/open/structured-session-restore'
+import { getKnownExecutionHostIdForWorktree } from '@/lib/workspace/ownership/worktree-runtime-owner'
 import { useAppStore } from '@/store'
 import { hqAskChatName, startHqChatWithPrompt } from '../hq/hq-ask-chat'
 import { openExactBoardChat } from '../hq/hq-open-chat-or-lead-live'
@@ -103,7 +104,16 @@ async function whereOf(card: HqPlusChatCard): Promise<{ worktreeId: string; name
   return (repoId ? projectWhere(repoId, card.project) : null) ?? hqWhere()
 }
 
-/** Null: its host says there is no such chat, so one may be started. Any other failure starts nothing. */
+/** An unknown workspace is asked about on this Mac, which cannot answer for a paired server's chat. */
+function rightHostAsked(worktreeId: string | null): boolean {
+  const state = useAppStore.getState()
+  return (
+    state.runtimeEnvironments.length === 0 ||
+    (worktreeId !== null && getKnownExecutionHostIdForWorktree(state, worktreeId) !== null)
+  )
+}
+
+/** Null: its host says there is no such chat, or its workspace is deleted, so one may be started. Any other failure starts nothing. */
 async function openSession(chat: {
   worktreeId: string | null
   sessionId: string
@@ -119,7 +129,10 @@ async function openSession(chat: {
     ...(chat.worktreeId ? {} : { target: { kind: 'local' as const } }),
     activate: false
   })
-  if (found === 'gone') {
+  if (found === 'gone' && rightHostAsked(chat.worktreeId)) {
+    return null
+  }
+  if (typeof found === 'object' && 'reason' in found && found.reason === 'workspace-missing') {
     return null
   }
   if (typeof found === 'object' && 'worktreeId' in found) {
@@ -154,13 +167,24 @@ async function openKnown(card: HqPlusChatCard): Promise<HqPlusResult | null> {
   }
   const own = await card.chat()
   if (own && 'pane' in own) {
-    return openPane(own.pane)
+    const { worktreeId } = own.pane
+    const opened = openPane(own.pane)
+    // Why: a closed terminal cannot come back; this Mac's own tab list is proof that it closed.
+    if (
+      !opened &&
+      worktreeId &&
+      getKnownExecutionHostIdForWorktree(useAppStore.getState(), worktreeId) === 'local' &&
+      useAppStore.getState().tabsByWorktree[worktreeId]
+    ) {
+      return null
+    }
+    return opened
       ? { ok: true }
       : {
           ok: false,
           message: translate(
             'auto.hqPlus.cardChat.terminalClosed',
-            'The terminal this card came from is not open any more.'
+            'The terminal this card came from could not be opened — try again.'
           )
         }
   }

@@ -292,7 +292,7 @@ export function HqPlusConversationCard({
             threadLabel={null}
             onThread={null}
             chat={ctx.chatOf(part.sessionId)}
-            onOpenChat={ctx.openChat(part.sessionId)}
+            onOpenChat={ctx.openChat(part.sessionId, null, { toChat: part.open })}
             onOpenLink={ctx.openLink}
             onOpenReport={ctx.onOpenReport}
             onNotNow={() => ctx.onNotNow(card.id)}
