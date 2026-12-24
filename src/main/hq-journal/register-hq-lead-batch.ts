@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto'
+import { chatFolderGone } from '../orca-plus/waiting-replies/chat-folder-gone'
 import { guardedNativeDelivery } from './hq-guarded-native-delivery'
+import { hqGiveBackLeadBatch } from './hq-lead-give-back'
 import {
   hqDeliverLeadBatch,
   hqLeadBatchGiveUp,
@@ -40,6 +42,10 @@ export function registerHqLeadBatch(
 ): HqLeadBatch {
   const threadPulse = delivery.pulse
   const native = guardedNativeDelivery('hq-chat-send')
+  const folderGone = (sessionId: string): boolean => {
+    const host = getStructuredAgentSessionHost()
+    return !!host && chatFolderGone(host, sessionId)
+  }
   // Custom build (hq-lead-batch): a Lead's messages from other chats wait here for one turn.
   const leadBatchFile = join(userData, HQ_LEAD_BATCH_FILE)
   const leadBatch = createHqLeadBatch({
@@ -54,8 +60,15 @@ export function registerHqLeadBatch(
       if (await native.receipt(id)) {
         return true
       }
-      return hqDeliverLeadBatch({ ...delivery, sendHeld: native.deliver }, held, prompt, id)
+      return hqDeliverLeadBatch(
+        { ...delivery, sendHeld: native.deliver, folderGone },
+        held,
+        prompt,
+        id
+      )
     },
+    giveBack: (held) => hqGiveBackLeadBatch({ ...native, pulse: threadPulse, now: Date.now }, held),
+    folderGone,
     // null until the chat host is up: without it the receipt store cannot be read.
     admitted: async (held) => {
       if (!getStructuredAgentSessionHost()) {

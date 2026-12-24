@@ -228,7 +228,8 @@ export function createHqSend(
       deps.openTabs?.()?.has(target.sessionId) !== false &&
       !ownerTyping &&
       scope.sessionId !== target.sessionId &&
-      !hqLeadUrgent(message.text)
+      // Why folderGone (T38): sent now, it is refused and its sender knows at once.
+      !(hqLeadUrgent(message.text) || batch.folderGone(target.sessionId))
     let reopened = false
     let held: { dueAt: number } | undefined
     let worktreeId = target.worktreeId ?? deps.sessionWorkspace(target.sessionId)
@@ -240,7 +241,7 @@ export function createHqSend(
         : await hqColdChat(deps, target.sessionId, prompt, scope.sessionId)
     const deliveredTo = cold ?? target.sessionId
     if (batch && hold) {
-      held = batch.hold(address, target.sessionId, prompt)
+      held = batch.hold(address, target.sessionId, prompt, scope.sessionId)
     } else if (!cold) {
       const prior = batch?.take(address) ?? null
       const outgoing = prior ? hqLeadBatchPrompt([...prior.prompts, prompt], prior.since) : prompt
