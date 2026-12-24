@@ -125,7 +125,7 @@ it("every class of the shared approve card is in the phone's stylesheet", async 
   const known = knownIn(`${css}\n${scrollbars}`)
   const words = new Set(sources.flatMap((source) => [...classWords(source, known)]))
   // One from each part, so a part that is moved or renamed is not skipped in silence.
-  for (const word of ['max-h-[40vh]', 'mt-px', 'opacity-70', 'max-w-48']) {
+  for (const word of ['max-h-[40vh]', 'mt-px', 'opacity-70', 'max-w-48', 'max-h-[70vh]']) {
     expect(words).toContain(word)
   }
   expect([...words].filter((word) => !known(word))).toEqual([])
