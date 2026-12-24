@@ -25,8 +25,9 @@ export type LiveOne = {
 }
 
 const ASKER = `SELECT t.chat FROM works_trace t JOIN wait w ON w.id = t.record JOIN chat c ON c.id = t.chat
+  LEFT JOIN works_over o ON o.chat = c.id
   WHERE t.via = 'wait' AND t.thread = ? AND w.created_at <= ? AND (w.status = 'open' OR w.resolved_at >= ?)
-    AND c.closed_at < ? ORDER BY t.at DESC LIMIT 1`
+    AND MIN(COALESCE(c.closed_at, o.at), COALESCE(o.at, c.closed_at)) < ? ORDER BY t.at DESC LIMIT 1`
 
 const SINCE = 'shadow:since'
 /** Without these an answer is given blind: no cards, no trace of who launched whom. */

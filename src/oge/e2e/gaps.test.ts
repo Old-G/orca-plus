@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { SendReceipt } from '../parts/sending/fake-sender'
 import { findAddress } from '../parts/address/find-address'
+import { wouldDo } from '../parts/dispatch/would-do'
 import { workContext } from '../parts/serve/work-context'
+import { findWork } from '../parts/serve/work-room'
 import { FakeWorld } from './fake-world'
 import { Journey, TASK } from './journey'
 
@@ -99,57 +101,114 @@ test('a chat Orca+ listed first keeps what Orca+ knows and gets its work', async
   ).toEqual([{ role: 'review', address: 'other/late', work_id: 'W1', room: 'other' }])
 })
 
-test('an answer goes to the chat whose letter left last, not to the one that asked last', async () => {
+test.each([
+  ['later', 1000],
+  ['in the same millisecond', 0],
+  ['after the clock went back a little', -300]
+])(
+  'an answer goes to the chat whose letter left last, not to the one that asked last: %s',
+  async (_name, between) => {
+    const journey = new Journey(world)
+    await journey.workStarts()
+    world.dispatcher.add({ id: 'helper', parent: TASK, cwd: '/work/acme', brief: 'Help' })
+    await world.dispatcher.tick()
+    await world.dispatcher.tick()
+    const helper = sessionOf('helper')
+    const ask = journey.ask()
+    const toolInput = { ...ask.toolInput, thread_ts: '5.5' }
+    await world.door.ask({ ...ask, toolInput })
+    vi.setSystemTime(Date.now() + 1000)
+    await world.door.ask({
+      ...ask,
+      asker: helper,
+      toolInput: { ...toolInput, text: 'From the helper' }
+    })
+    const start = Date.now() + 1000
+    for (const [i, asker] of [helper, journey.session].entries()) {
+      vi.setSystemTime(start + i * between)
+      const card = world.door.cards().find((one) => one.asker === asker)!
+      await world.door.decide(card.id, { outcome: 'approved', by: 'owner', shown: card.hash })
+    }
+    await world.look()
+    // Why the times too: equal ones would leave the answer to the random ids.
+    const [first, last] = [helper, journey.session].map((chat) =>
+      Number(
+        world.rows(
+          "SELECT at FROM works_trace WHERE thread = 'slack:C1:5.5' AND chat = ?",
+          chat
+        )[0]!.at
+      )
+    )
+    expect(last).toBeGreaterThan(first!)
+    vi.setSystemTime(Date.now() + 1000)
+    expect(findAddress(world.tx, await annAnswers('5.5')).chat).toBe(journey.session)
+  }
+)
+
+test.each([
+  ['cancelled', 'unknown to Orca+'],
+  ['reported', 'unknown to Orca+'],
+  ['cancelled', 'open in Orca+ before that'],
+  ['reported', 'open in Orca+ before that'],
+  ['cancelled', 'open in Orca+ after that'],
+  ['reported', 'open in Orca+ after that']
+] as const)('an answer to a worker that is %s and %s goes to its lead', async (how, listed) => {
+  const journey = new Journey(world)
+  await journey.workStarts()
+  world.dispatcher.add({ id: 'helper', parent: TASK, cwd: '/work/acme', brief: 'Help' })
+  await world.dispatcher.tick()
+  await world.dispatcher.tick()
+  const ask = journey.ask()
+  const toolInput = { ...ask.toolInput, thread_ts: '5.5' }
+  const helper = sessionOf('helper')
+  await world.door.ask({ ...ask, asker: helper, toolInput })
+  await journey.ownerSaysYes()
+  const orcaLists = async (when: typeof listed): Promise<void> => {
+    if (listed === when) {
+      world.orca.chat(helper, { launchedBy: journey.session, at: Date.now() })
+      await world.look()
+    }
+  }
+  await orcaLists('open in Orca+ before that')
+  if (how === 'cancelled') {
+    world.dispatcher.cancel('helper')
+  } else {
+    world.dispatcher.report({ task: 'helper', attempt: 1 }, 'done', 'ok')
+  }
+  await world.dispatcher.tick()
+  await world.look()
+  await orcaLists('open in Orca+ after that')
+  if (listed !== 'unknown to Orca+') {
+    // What Orca+ says of the chat stays as Orca+ said it.
+    expect(world.tx.get('chat', helper)).toMatchObject({ state: 'idle', closed_at: null })
+  }
+  expect(findAddress(world.tx, await annAnswers('5.5'))).toMatchObject({
+    chat: journey.session,
+    via: 'lead'
+  })
+})
+
+test('a finished chat Orca+ still shows working is open for nobody', async () => {
   const journey = new Journey(world)
   await journey.workStarts()
   world.dispatcher.add({ id: 'helper', parent: TASK, cwd: '/work/acme', brief: 'Help' })
   await world.dispatcher.tick()
   await world.dispatcher.tick()
   const helper = sessionOf('helper')
-  const ask = journey.ask()
-  const toolInput = { ...ask.toolInput, thread_ts: '5.5' }
-  await world.door.ask({ ...ask, toolInput })
-  vi.setSystemTime(Date.now() + 1000)
-  await world.door.ask({
-    ...ask,
-    asker: helper,
-    toolInput: { ...toolInput, text: 'From the helper' }
-  })
-  for (const asker of [helper, journey.session]) {
-    vi.setSystemTime(Date.now() + 1000)
-    const card = world.door.cards().find((one) => one.asker === asker)!
-    await world.door.decide(card.id, { outcome: 'approved', by: 'owner', shown: card.hash })
-  }
+  world.orca.chat('twin', { address: 'acme/twin', at: Date.now() - 1000 })
+  world.orca.chat(helper, { address: 'acme/twin', at: Date.now() })
+  world.orca.db.exec("UPDATE sessions SET state = 'working' WHERE address = 'acme/twin'")
   await world.look()
-  vi.setSystemTime(Date.now() + 1000)
-  expect(findAddress(world.tx, await annAnswers('5.5')).chat).toBe(journey.session)
+  const seen = () => ({
+    open: wouldDo(world.tx).working.some(({ id }) => id === helper),
+    work: findWork(world.tx, 'acme/twin', 'acme')?.work
+  })
+  expect(seen()).toEqual({ open: true, work: 'W1' })
+  world.dispatcher.cancel('helper')
+  expect(seen()).toEqual({ open: false, work: 'chat:twin' })
+  await world.readAllAgain()
+  expect(seen()).toEqual({ open: false, work: 'chat:twin' })
 })
-
-test.each(['cancelled', 'reported'] as const)(
-  'an answer to a worker that is %s goes to its lead',
-  async (how) => {
-    const journey = new Journey(world)
-    await journey.workStarts()
-    world.dispatcher.add({ id: 'helper', parent: TASK, cwd: '/work/acme', brief: 'Help' })
-    await world.dispatcher.tick()
-    await world.dispatcher.tick()
-    const ask = journey.ask()
-    const toolInput = { ...ask.toolInput, thread_ts: '5.5' }
-    await world.door.ask({ ...ask, asker: sessionOf('helper'), toolInput })
-    await journey.ownerSaysYes()
-    if (how === 'cancelled') {
-      world.dispatcher.cancel('helper')
-    } else {
-      world.dispatcher.report({ task: 'helper', attempt: 1 }, 'done', 'ok')
-    }
-    await world.dispatcher.tick()
-    await world.look()
-    expect(findAddress(world.tx, await annAnswers('5.5'))).toMatchObject({
-      chat: journey.session,
-      via: 'lead'
-    })
-  }
-)
 
 test('a chat OGE started is of its work before Orca+ knows it', async () => {
   world.writePlan('in work')

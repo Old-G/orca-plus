@@ -11,8 +11,12 @@ const MAX_HOPS = 32
 export type LiveVia = 'same' | 'successor' | 'lead' | 'work-lead'
 export type LiveChat = { chat: string; via: LiveVia }
 
-export const isOpenChat = (row: OgeRow | undefined): boolean =>
-  !!row && row.closed_at === null && row.state !== 'closed'
+/** The one rule for «open»: neither closed in Orca+ nor finished with by OGE. Takes a whole row of `chat`. */
+export const isOpenChat = (tx: OgeTx, row: OgeRow | undefined): boolean =>
+  !!row &&
+  row.closed_at === null &&
+  row.state !== 'closed' &&
+  tx.all('SELECT 1 FROM works_over WHERE chat = ?', String(row.id)).length === 0
 
 /** The next lead a lead launched for the very same task. */
 function launchedSuccessor(tx: OgeTx, row: OgeRow): string | null {
@@ -78,14 +82,16 @@ export function liveSuccessorOf(tx: OgeTx, start: string): string | null {
     }
     queue = following
   }
-  const open = [...ends].filter((chat) => isOpenChat(tx.get('chat', chat)))
+  const open = [...ends].filter((chat) => isOpenChat(tx, tx.get('chat', chat)))
   if (open.length > 0) {
     return open.length === 1 ? open[0]! : null
   }
   // The conversation goes on in another chat under the very same address; two of them say nothing.
   const address = tx.get('chat', start)?.address
   const same = address
-    ? tx.all('SELECT * FROM chat WHERE address = ?', String(address)).filter(isOpenChat)
+    ? tx
+        .all('SELECT * FROM chat WHERE address = ?', String(address))
+        .filter((row) => isOpenChat(tx, row))
     : []
   const current = same.filter((row) => continuedBy(tx, String(row.id)).length === 0)
   return current.length === 1 ? String(current[0]!.id) : null
@@ -143,7 +149,8 @@ export function guessLeadByName(tx: OgeTx, address: string): string | null {
   const alike = tx
     .all("SELECT * FROM chat WHERE address LIKE '%lead-%' AND closed_at IS NULL")
     .filter(
-      (row) => isOpenChat(row) && row.address && hqLikelySameLeadWork(address, String(row.address))
+      (row) =>
+        isOpenChat(tx, row) && row.address && hqLikelySameLeadWork(address, String(row.address))
     )
   const live = new Set(alike.map((row) => liveSuccessorOf(tx, String(row.id))))
   live.delete(null)

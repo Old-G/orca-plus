@@ -63,7 +63,7 @@ function ofOneLine(tx: OgeTx, { chat, writtenFor }: Trace): boolean {
 function foundBy(tx: OgeTx, trace: Trace): Found | null {
   const [meant, own] = worksOf(tx, trace)
   const oneWork = meant === own || (!trace.writtenFor && isOwnWork(meant!))
-  if (isOpenChat(tx.get('chat', trace.chat))) {
+  if (isOpenChat(tx, tx.get('chat', trace.chat))) {
     return {
       trace,
       live: { chat: trace.chat, via: 'same' },

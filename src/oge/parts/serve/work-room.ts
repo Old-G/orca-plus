@@ -1,4 +1,5 @@
 import type { OgeTx } from '../../store/oge-tx'
+import { isOpenChat } from '../works/live-chat'
 import { isOwnWork } from '../works/work-of-chat'
 
 /** The room above all others: it sees every work, and leads of any room's work sit in it. */
@@ -61,12 +62,13 @@ export function findWork(tx: OgeTx, ref: string, room: string): WorkView | null 
     return holdsAnything(tx, ref) ? viewWork(tx, ref, room) : null
   }
   // Why only this room's chats: two rooms may hold a chat of one address.
-  const chat = tx
+  const chats = tx
     .all(
-      `SELECT c.id, w.work_id FROM chat c JOIN works_chat w ON w.chat = c.id WHERE c.id = ?1 OR c.address = ?1
-       ORDER BY c.closed_at IS NULL DESC, c.opened_at DESC, c.id`,
+      `SELECT c.id, c.state, c.closed_at, w.work_id FROM chat c JOIN works_chat w ON w.chat = c.id
+       WHERE c.id = ?1 OR c.address = ?1 ORDER BY c.opened_at DESC, c.id`,
       ref
     )
-    .find((row) => room === EVERY_ROOM || roomOfChat(tx, String(row.id)) === room)
+    .filter((row) => room === EVERY_ROOM || roomOfChat(tx, String(row.id)) === room)
+  const chat = chats.find((row) => isOpenChat(tx, row)) ?? chats[0]
   return chat ? viewWork(tx, String(chat.work_id), room) : null
 }

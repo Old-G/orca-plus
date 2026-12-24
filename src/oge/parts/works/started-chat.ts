@@ -13,8 +13,9 @@ export type StartedChat = {
   cwd: string
 }
 
-/** Nobody reads letters to this chat any more. Once Orca+ lists a chat, only Orca+ says whether it is open. */
+/** Nobody reads letters to this chat any more, whatever Orca+ shows. A row Orca+ filled in stays as it is. */
 export function closeStartedChat(tx: OgeTx, chat: string): void {
+  tx.all('INSERT INTO works_over VALUES (?, ?) ON CONFLICT DO NOTHING', chat, tx.now())
   const row = tx.get('chat', chat)
   if (row && row.host !== 'orca' && row.closed_at === null) {
     tx.put('chat', chat, { state: 'closed', closed_at: tx.now() })

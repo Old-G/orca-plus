@@ -238,6 +238,18 @@ export class SendBook {
     this.tx.put('approval', id, { decided_by: by, decided_at: this.tx.now() })
   }
 
+  /** Each letter leaves later than the one before it: an answer goes to whoever wrote there last.
+   *  Why only a second ahead: a clock once set far wrong must not drag every later letter with it. */
+  private leavesAt(): number {
+    const now = this.tx.now()
+    const last = this.tx.all(
+      'SELECT MAX(started_at) AS at FROM sending_request WHERE started_at BETWEEN ? AND ?',
+      now,
+      now + 1000
+    )[0]?.at
+    return last == null ? now : Number(last) + 1
+  }
+
   /** Moves the request only from one of the named states. False → someone else was first. */
   move(
     id: string,
@@ -245,7 +257,7 @@ export class SendBook {
     to: SendState,
     detail: { reason?: string; receipt?: SendReceipt } = {}
   ): boolean {
-    const now = this.tx.now()
+    const now = to === 'sending' ? this.leavesAt() : this.tx.now()
     const over = !['card', 'approved', 'sending', 'unknown'].includes(to)
     // Why read first: the request drops its call once it is over.
     const call = to === 'sent' ? this.get(id)?.call : null

@@ -1,5 +1,6 @@
 import type { OgeVerifyContext } from '../../kernel/part'
 import type { OgeTx } from '../../store/oge-tx'
+import { isOpenChat } from '../works/live-chat'
 import { MAX_WORKING, SILENT_AFTER_MS, SLEEP_AFTER_MS } from './dispatch-limits'
 
 const DAY_MS = 24 * 60 * 60_000
@@ -27,9 +28,10 @@ export function wouldDo(tx: OgeTx): WouldDo {
   const now = tx.now()
   const open = tx
     .all(
-      `SELECT id, address, state, last_activity_at AS at, opened_at FROM chat
-       WHERE closed_at IS NULL AND state <> 'closed' ORDER BY opened_at, id`
+      `SELECT id, address, state, closed_at, last_activity_at AS at, opened_at FROM chat
+       WHERE closed_at IS NULL ORDER BY opened_at, id`
     )
+    .filter((row) => isOpenChat(tx, row))
     .map((row) => row as unknown as LiveChat)
   const isQuiet = (chat: LiveChat, forMs: number): boolean => now - chat.at >= forMs
   const working = open.filter((chat) => chat.state === 'working')

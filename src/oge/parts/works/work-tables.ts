@@ -37,5 +37,10 @@ CREATE TABLE works_decision (id TEXT PRIMARY KEY, project TEXT, title TEXT, body
 CREATE INDEX works_message_by_chat ON message(chat_id);
 CREATE INDEX works_wait_by_chat ON wait(chat_id);
 CREATE INDEX works_approval_by_chat ON approval(chat_id);`
+  },
+  {
+    version: 2,
+    // Why apart from the chat's row: Orca+ rewrites that one, and may show a finished chat as open.
+    sql: 'CREATE TABLE works_over (chat TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID;'
   }
 ]
