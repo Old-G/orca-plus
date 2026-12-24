@@ -21,7 +21,7 @@ export type OgeService = { stop: () => void; problem: () => string | null }
 
 /** One row of the plan. Everything it owns lives in its folder under `src/oge/parts`. */
 export type OgePart = {
-  row: `g${number}`
+  row: `${'g' | 'l'}${number}`
   name: string
   /** Its own tables, named `<name>_…`; versions count from 1 inside the part. */
   migrations?: readonly OgeMigration[]

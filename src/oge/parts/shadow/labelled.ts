@@ -7,11 +7,13 @@ const FILES = [
   { set: 'unseen', path: ['2026-12-24-og-backend', 'unseen.tsv'] }
 ] as const
 
+export type LabelledSet = 'base' | 'unseen' | 'fresh' | 'live'
+
 /** What the message called for, by the label a person can check: not by who got it right. */
 export type Need = 'repeat' | 'live-chat' | 'new-chat' | 'noise' | 'unclear'
 
 export type Labelled = {
-  set: 'base' | 'unseen'
+  set: LabelledSet
   /** False only for the rows no earlier replay of the router had. The days of `base` set the thresholds. */
   seen: boolean
   name: string
@@ -23,6 +25,10 @@ export type Labelled = {
   need: Need
   request: boolean
   topic: string
+  /** What the talk was about, where the judge wrote it down; else the topic of the row it repeats. */
+  theme: string
+  /** The label says that no chat existed for it; an unknown one is not that. */
+  noChat: boolean
   /** The first characters of the id of the chat it belonged to; empty when there was none or nobody knows. */
   right: string
   /** The row that starts its series; itself when it is no repeat. */
@@ -64,6 +70,8 @@ export function parseLabelled(set: Labelled['set'], text: string): Labelled[] {
       need: needOf(cell('label'), cell('right_chat'), cell('work')),
       request: cell('work') === 'yes',
       topic: cell('topic'),
+      theme: cell('theme'),
+      noChat: cell('right_chat').startsWith('none'),
       right: /^[0-9a-f]{8}[0-9a-f-]*/.exec(cell('right_chat'))?.[0] ?? ''
     } as Labelled
     row.head = row
@@ -83,6 +91,9 @@ export function parseLabelled(set: Labelled['set'], text: string): Labelled[] {
       .sort((a, b) => Number(b.ts) - Number(a.ts))
     const same = before.find((one) => one.topic === row.topic)
     row.head = rows[repeats - 1]?.row ?? same ?? before[0] ?? row
+  }
+  for (const { row } of rows) {
+    row.theme ||= row.head.topic
   }
   return rows.map(({ row }) => row)
 }

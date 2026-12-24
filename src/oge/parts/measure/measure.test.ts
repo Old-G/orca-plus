@@ -1,0 +1,155 @@
+import {
+  appendFileSync,
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, expect, test } from 'vitest'
+import type { OgeVerifyContext } from '../../kernel/part'
+import { OgeStore } from '../../store/oge-store'
+import { talksPart } from '../talks/part'
+import { worksPart } from '../works/part'
+import { MINUTE, WorksFixture } from '../works/works-fixture'
+import { verifyDays } from './verify-days'
+
+const DM = 'D0ACME0001'
+const HEAD = 'key\ttime\twork\ttopic\tright_chat\tlabel\trepeat_of\ttheme'
+const RUNS = '2026-12-24-og-backend'
+
+let dir: string
+let day: WorksFixture
+let store: OgeStore
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'oge-measure-'))
+  day = new WorksFixture(join(dir, 'day.db'))
+  day.db
+    .exec(`CREATE TABLE IF NOT EXISTS inbox (id TEXT PRIMARY KEY, kind TEXT, ref_id TEXT, dedupe_key TEXT,
+  created_at INTEGER, done_at INTEGER);
+ALTER TABLE inbox ADD COLUMN done_action TEXT;
+ALTER TABLE chat_events ADD COLUMN detail TEXT; ALTER TABLE chat_events ADD COLUMN ref TEXT;
+ALTER TABLE waitings ADD COLUMN sent_ts TEXT; ALTER TABLE waitings ADD COLUMN reply_ts TEXT;
+ALTER TABLE waitings ADD COLUMN reply_author_id TEXT; ALTER TABLE waitings ADD COLUMN replied_at INTEGER;
+CREATE TABLE slack_ai_marks (channel TEXT, ts TEXT, chat TEXT, via TEXT, at INTEGER, off_at INTEGER, done_at INTEGER);
+CREATE TABLE router_log (key TEXT PRIMARY KEY, at INTEGER, target TEXT, auto INTEGER, chosen TEXT, outcome TEXT,
+  reason TEXT);`)
+  store = new OgeStore(join(dir, 'oge.db'), [worksPart, talksPart])
+  mkdirSync(join(dir, RUNS))
+  for (const name of ['2026-12-24', '2026-12-24-day']) {
+    mkdirSync(join(dir, name))
+  }
+})
+afterEach(() => {
+  store.close()
+  day.db.close()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+const ts = (minute: number): string => `${Math.floor(day.start / 1000) + minute * 60}.000100`
+
+function card(minute: number, text: string, more: object = {}): void {
+  const at = day.start + minute * MINUTE
+  const body = { channel: DM, ts: ts(minute), threadTs: null, author: 'Ann', authorSlackId: 'UANN' }
+  day.db
+    .prepare('INSERT INTO inbox (id, kind, ref_id, dedupe_key, created_at) VALUES (?, ?, ?, ?, ?)')
+    .run(`c${minute}`, 'hq-intake', JSON.stringify({ ...body, at, text, ...more }), ts(minute), at)
+}
+
+const freeze = (name: string): void => {
+  for (const db of [day.db, store.db]) {
+    db.exec('PRAGMA journal_mode = DELETE')
+  }
+  copyFileSync(join(dir, 'day.db'), join(dir, name, 'pulse.db'))
+  copyFileSync(join(dir, 'oge.db'), join(dir, name, 'oge.db'))
+}
+
+type Label = [minute: number, work: string, label: string, repeats: string, theme: string]
+
+function label(rows: readonly Label[]): void {
+  const lines = rows.map(([minute, work, name, repeats, theme]) =>
+    [`hq-intake:${DM}:${ts(minute)}`, '2026-12-24', work, 'x', 'none', name, repeats, theme].join(
+      '\t'
+    )
+  )
+  writeFileSync(join(dir, RUNS, 'live-2412.tsv'), [HEAD, ...lines].join('\n'))
+}
+
+const measure = (...args: string[]): Promise<string[]> => {
+  const context: OgeVerifyContext = {
+    tx: store.as('test'),
+    pulseDb: join(dir, 'live.db'),
+    runsDir: dir,
+    args,
+    frozenDir: join(dir, '2026-12-24')
+  }
+  return verifyDays(context)
+}
+
+test('a request under another heading counts as lost', async () => {
+  card(0, 'please send the export for Acme')
+  card(1, 'the file is in the folder')
+  card(2, 'can you check the invoice?')
+  card(3, 'it is the one from May')
+  card(4, 'the shelf in the hall')
+  freeze('2026-12-24-day')
+  label([
+    [0, 'yes', 'REQUEST', '-', 'export'],
+    [1, 'no', 'BURST_DUP', '1', 'export'],
+    [2, 'yes', 'REQUEST', '-', 'invoice'],
+    [3, 'no', 'BURST_DUP', '3', 'invoice'],
+    [4, 'yes', 'REQUEST', '-', 'export']
+  ])
+  const [line, rows] = await measure('live', 'json')
+  // #3 lies under the export, #5 is of its theme but was not taken for a request; #4 is only misplaced.
+  expect(line).toBe('DAY set=live rows=5 lost=2 mixed=1 folded=1/2 quiet=0/0 found=0/0 false=0')
+  expect(JSON.parse(rows!)).toEqual({
+    set: 'live',
+    lost: [
+      { n: '2026-12-24#3', key: `${DM}:${ts(2)}`, why: 'heading' },
+      { n: '2026-12-24#5', key: `${DM}:${ts(4)}`, why: 'unmarked' }
+    ],
+    mixed: [{ n: '2026-12-24#4', key: `${DM}:${ts(3)}` }],
+    false: [],
+    unread: []
+  })
+})
+
+test('a label speaks for the unlabelled rest of its card, and GitLab is counted', async () => {
+  const parts = [
+    { ts: ts(0), at: day.start, length: 2 },
+    { ts: ts(1), at: day.start + MINUTE, length: 30 }
+  ]
+  card(0, 'Hi\ncan you check the May invoice?', { dmParts: parts })
+  freeze('2026-12-24-day')
+  label([[0, 'yes', 'REQUEST', '-', 'invoice']])
+  appendFileSync(
+    join(dir, RUNS, 'live-2412.tsv'),
+    '\nhq-intake:gitlab:note:4500000001\t2026-12-24\tyes\tx\tnone\tREQUEST\t-\treview'
+  )
+  expect(await measure('live')).toEqual([
+    'DAY set=live rows=2 lost=1 mixed=0 folded=0/0 quiet=0/0 found=0/0 false=0',
+    'OUTSIDE set=live rows=1 lost=1: not from Slack'
+  ])
+})
+
+test('a labelled live day reads its own frozen copy', async () => {
+  freeze('2026-12-24')
+  card(0, 'please send the export for Acme')
+  freeze('2026-12-24-day')
+  label([[0, 'yes', 'REQUEST', '-', 'export']])
+  expect(await measure('live')).toEqual([
+    'DAY set=live rows=1 lost=0 mixed=0 folded=0/0 quiet=0/0 found=0/0 false=0'
+  ])
+  rmSync(join(dir, '2026-12-24-day'), { recursive: true })
+  await expect(measure('live')).rejects.toThrow('no frozen copy')
+})
+
+test('a day nobody has labelled yet is named and not counted', async () => {
+  expect(await measure('fresh')).toEqual([
+    `DAY set=fresh not labelled yet: no ${join(RUNS, 'fresh-1617.tsv')}`
+  ])
+})

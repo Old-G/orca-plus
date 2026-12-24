@@ -145,6 +145,20 @@ chat woken just before the copy, with no report yet, still counts as closed. Tak
   record: such messages are printed as a number of their own and count neither for nor against anyone.
 - **`oge verify g9 json`** prints the rows with real words and names: for the owner's page, never for this repository.
 
+## The measure (l0): four labelled days, one line each
+
+- **Run:** `oge verify l0`, or one set alone (`oge verify l0 live`); `json` adds number and key of every row behind
+  `lost`, `mixed` and `false`, never its text. The replay is g9's; each row is judged when it came.
+- **Sets:** `base` = 21–23.12, `seen` = the file of 18–19.12, `fresh` = 16–17.12 (the exam: nobody fits a rule on it), `live` =
+  24.12, read from its own copy `2026-12-24-day` next to `frozenDir`. A file that is not there yet is named, not counted.
+- **`lost`** = a request (`work=yes`) that raised no card when it came, or lies in a talk whose first labelled row is of
+  another theme, or is labelled REQUEST, does not open its talk and was not taken for an `ask`. **`mixed`** = the other
+  rows under another theme. **`false`** = OGE named a chat where the label says `none` or another one; `unknown` is neither.
+- **Theme:** the column `theme`; without it (`base`, `seen`) the `topic` of the row that starts the series, so there it is
+  weaker: `base` has no REQUEST label and no `repeat_of` either.
+- **A label speaks for the rest of its card** that has no label: «Hi» and the ask after it are one row.
+- **`OUTSIDE`** = rows from GitLab or ClickUp. OGE takes no such card, so a request among them is counted as lost.
+
 ## A work in one answer (g8)
 
 - **Ask:** `oge work [<plan | work id | chat>] --chat <id of the asking chat>`; without a name it is that chat's own
