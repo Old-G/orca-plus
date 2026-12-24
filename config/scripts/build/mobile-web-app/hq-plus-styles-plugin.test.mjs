@@ -45,7 +45,8 @@ function classWords(source, known) {
   const add = (node, always) => {
     if (ts.isTemplateExpression(node)) {
       const pieces = [node.head, ...node.templateSpans.map((span) => span.literal)]
-      if (always || ofClass(pieces.flatMap((piece) => split(piece.text)))) {
+      const cut = pieces.some(({ text }) => /\w-$|^-\w/.test(text))
+      if (always || cut || ofClass(pieces.flatMap((piece) => split(piece.text)))) {
         throw new Error(`a class is written in pieces: ${node.getText()}`)
       }
     }
@@ -87,6 +88,7 @@ it("every class of the shared Headquarters views is in the phone's stylesheet", 
   }
   expect(() => classWords('<i className={`gap-${n}`} />', known)).toThrow('in pieces')
   expect(() => classWords('const tone = `rounded-full bg-${hue}-800`', known)).toThrow('in pieces')
+  expect(() => classWords('const tone = `bg-${hue}-800`', known)).toThrow('in pieces')
   const words = new Set(sources.flatMap((source) => [...classWords(source, known)]))
   for (const word of ['rounded-full', 'gap-1.5', 'dark:text-amber-300', 'focus-visible:ring-2']) {
     expect(words).toContain(word)
