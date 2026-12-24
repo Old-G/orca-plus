@@ -1,5 +1,5 @@
 // Custom build (hq-plus-views): the Mac's Approve card on the phone — the shared view with the phone's controls,
-// a second press for what leaves the Mac, and «Tell agent».
+// what one press may send, and «Tell agent».
 // Nothing of React Native here, so the desktop's tests can hold it against the Mac's card.
 import { useState, type Ref } from 'react'
 import { hqSpaceWrongChannel, type HqSpace } from '../../../src/shared/hq-spaces'
@@ -14,6 +14,7 @@ import {
   HqPlusApprovePhoneTell,
   hqPlusApprovePhoneControls
 } from '../../../src/shared/hq-plus-views/HqPlusApprovePhone'
+import { useStillTap } from '../../../src/shared/hq-plus-views/use-still-tap'
 import { MAX_OUTGOING_BODY_LENGTH } from '../../../src/shared/outgoing-approval/outgoing-action'
 import {
   outgoingApprovalHeadChannel,
@@ -26,12 +27,9 @@ import {
   type OutgoingApprovalOptions
 } from '../../../src/shared/outgoing-approval/outgoing-approval-options'
 import type { BoardPreview, BoardRequest } from '../../../src/shared/rpc-contract/hq-board-params'
+import { HQP_APPROVE_PRESS, type HqpApprovePress } from './hqp-approve-press'
 import type { HqpCardHold, HqpDraft } from './hqp-card-hold'
 import type { MobileApproveWords } from './mobile-approve-copy'
-
-/** 'one': a press sends at once, as on the Mac; 'confirm': what leaves the Mac asks a second press. */
-export type HqpApprovePress = 'one' | 'confirm'
-export const HQP_APPROVE_PRESS: HqpApprovePress = 'confirm'
 
 const NOTE_MAX = 1000
 /** The confirmation may come up under the finger: the second tap of a double tap is not an answer. */
@@ -135,9 +133,10 @@ export function MobileApproveDecision({
 }) {
   const [draft, setDraft] = useState<HqpDraft>(hold.draft)
   const [ask, setAsk] = useState<
-    (Press & { key: string; sent: string; label: string; at: number }) | null
+    (Press & { shown: string; sent: string; label: string; at: number }) | null
   >(null)
   const [seen, setSeen] = useState<string | null>(null)
+  const aim = useStillTap()
 
   const place = preview?.place === undefined ? held.place : preview.place
   const head = preview?.title ?? held.head
@@ -152,31 +151,43 @@ export function MobileApproveDecision({
       }
     : NO_OUTGOING_APPROVAL_OPTIONS
   const picked = pickedOf(draft, preview, text)
+  const channel = outgoingApprovalHeadChannel(head)
+  const wrongSpace = hqSpaceWrongChannel(spaces, outgoingApprovalHeadProject(head), channel)
   // Another message in the same place is another card: a press aimed at the old one is not taken.
   const key = JSON.stringify([!!preview, place, head, text, options.source?.text ?? null])
+  // All that is shown and offered; the pass wears out by itself.
+  const shown = JSON.stringify({
+    ...preview,
+    token: null,
+    expires: null,
+    warned: wrongSpace?.name ?? null
+  })
   if (preview && seen === null) {
-    setSeen(key)
+    setSeen(shown)
   }
   const asking =
-    ask && preview && ask.key === key && JSON.stringify(sentOf(ask, picked, preview)) === ask.sent
+    ask &&
+    preview &&
+    ask.shown === shown &&
+    JSON.stringify(sentOf(ask, picked, preview)) === ask.sent
       ? ask
       : null
   // Without its thread the message would go to the whole channel: the owner has to see that first.
   const pickGone =
     !!preview && ((!!draft.threadTs && !picked.threadTs) || (!!draft.workId && !picked.workId))
-  const changed = pickGone || (seen !== null && seen !== key) || (ask !== null && !asking)
+  const unseen = pickGone || (seen !== null && seen !== shown)
+  const changed = unseen || (ask !== null && !asking)
 
   const touch = (): void => {
     setAsk(null)
-    setSeen(preview ? key : null)
+    setSeen(preview ? shown : null)
   }
   const keep = (next: HqpDraft): void => {
-    touch()
+    // Why not `touch`: typing on is not a look at what changed around the field.
+    setAsk(null)
     setDraft((now) => ({ ...now, ...next }))
     hold.keep(next)
   }
-  const channel = outgoingApprovalHeadChannel(head)
-  const wrongSpace = hqSpaceWrongChannel(spaces, outgoingApprovalHeadProject(head), channel)
   const labelOf = ({ edited, extra }: Press): string => {
     if (extra.moveTo && options.move) {
       return options.move.to === 'clickup'
@@ -236,8 +247,9 @@ export function MobileApproveDecision({
         options={options}
         picked={picked}
         busy={off || !!asking}
-        error={error ?? (changed ? words.changed : hint)}
+        error={unseen ? words.changed : (error ?? (changed ? words.changed : hint))}
         growsUp={false}
+        aim={aim}
         words={words.card}
         {...hqPlusApprovePhoneControls}
         toChat={
@@ -287,8 +299,10 @@ export function MobileApproveDecision({
             onSend({ action: 'reject' })
             return
           }
-          if (pickGone) {
+          // The first press after a change only says it was seen; the confirmation shows it by itself.
+          if (pickGone || (press === 'one' && unseen)) {
             keep({ threadTs: picked.threadTs, workId: picked.workId })
+            touch()
             return
           }
           const pressed: Press = { edited: outcome === 'edited' ? edited : undefined, extra }
@@ -300,7 +314,7 @@ export function MobileApproveDecision({
           touch()
           setAsk({
             ...pressed,
-            key,
+            shown,
             sent: JSON.stringify(reply),
             label: labelOf(pressed),
             at: Date.now()

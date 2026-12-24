@@ -34,7 +34,7 @@ export function mobileApproveWords(t: Translate, locale: string): MobileApproveW
       editLabel: t('approveCard.editLabel', 'Text to send'),
       movedUnderPointer: t(
         'approveCard.movedUnderPointer',
-        'The card moved under the pointer — nothing was sent. Point at the button you want and click again.'
+        'The card moved under your finger — nothing was sent. Look at the button and press again.'
       ),
       wrongChannel: (names) =>
         t(

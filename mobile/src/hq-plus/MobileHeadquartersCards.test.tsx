@@ -241,7 +241,6 @@ const answerField = () =>
     (node) =>
       String(node.type) === 'TextInput' && node.props.accessibilityLabel === 'Answer this chat'
   )
-const SENDS = 'Confirm: Approve'
 
 beforeEach(() => {
   link = 'connected'
@@ -274,10 +273,7 @@ it('the HQ view shows an approval and decides it without leaving the view', asyn
     params.kind === 'preview'
       ? preview(String(params.draftId))
       : new Promise((resolve) => replies.push(resolve))
-  const approve = async () => {
-    await press(page(), 'Approve')
-    await press(page(), SENDS, 2)
-  }
+  const approve = () => press(page(), 'Approve', 2)
   await approve()
   expect(decisions()).toEqual([
     {
@@ -372,7 +368,6 @@ it('a decision with no work of its own takes its page along; a stale read does n
   await show(feed({ entries: [held.entry], inbox: [held.bell] }, own))
   await openAsk()
   await press(page(), 'Approve')
-  await press(page(), SENDS)
   await show(null)
   await show(feed({ entries: [held.entry], inbox: [held.bell] }, own))
   expect(words(page())).toContain('Till check')
@@ -417,13 +412,13 @@ const picked = (name: string) =>
 it('a request no work holds is in Overview and Decisions, and a review being read stays open', async () => {
   const loose = approval('d2', 'Post to the store channel')
   await show(feed({ inbox: [loose.bell] }, [work({ review: true, lead: null })]))
-  await press(overview(), 'Approve')
+  await press(overview(), 'Edit')
   for (const section of ['Overview', 'Decisions', 'Overview']) {
     await pick(section)
     for (const filter of ['All', 'Needs you', 'All']) {
       await pick(filter)
       expect(words(overview()), `${section}, ${filter}`).toContain('Post to the store channel')
-      expect(buttons(overview(), SENDS), `${section}, ${filter}`).toHaveLength(1)
+      expect(buttons(overview(), 'Send edited'), `${section}, ${filter}`).toHaveLength(1)
     }
   }
   expect(decisions()).toHaveLength(0)
@@ -466,15 +461,13 @@ it('a decision is said once: by its card, or by a line when no card is open for 
 it('a decision pressed without a link sends nothing and keeps the card with the reason', async () => {
   const loose = approval('d2', 'Post to the store channel')
   await show(feed({ inbox: [loose.bell] }, []))
-  await press(overview(), 'Approve')
   link = 'reconnecting'
-  await press(overview(), SENDS, 2)
+  await press(overview(), 'Approve', 2)
   expect(decisions()).toHaveLength(0)
   expect(words(overview())).toContain('Post to the store channel')
   expect(words(overview())).toContain('Not sent: no connection to your Mac.')
   link = 'connected'
-  await press(overview(), 'Approve')
-  await press(overview(), SENDS, 2)
+  await press(overview(), 'Approve', 2)
   expect(decisions()).toHaveLength(1)
 })
 
