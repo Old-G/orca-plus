@@ -30,7 +30,7 @@ function mount(): {
   sendToChat: ReturnType<typeof vi.fn>
   onOther: ReturnType<typeof vi.fn>
 } {
-  const closeIntake = vi.fn(async () => undefined)
+  const closeIntake = vi.fn(async (..._args: unknown[]) => undefined)
   const sendToChat = vi.fn(async () => true)
   const onOther = vi.fn(async () => undefined)
   ;(window as unknown as { api: unknown }).api = {
