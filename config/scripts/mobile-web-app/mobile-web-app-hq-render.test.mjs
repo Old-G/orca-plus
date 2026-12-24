@@ -245,10 +245,14 @@ const waitForText = (page, text) =>
     polling: 250
   })
 
+/** The Board has blocks named as the modes are. */
+const pickMode = (page, name) =>
+  page.getByRole('group', { name: 'Layout' }).getByRole('button', { name, exact: true }).click()
+
 /** HQ+ opens on the Board; the feed is one tap away. */
 async function openFeed(line = null) {
   const opened = await openHq()
-  await opened.page.getByRole('button', { name: 'Feed', exact: true }).click()
+  await pickMode(opened.page, 'Feed')
   await waitForText(opened.page, 'review outgoing action')
   if (line) {
     // A project card's lines are folded until tapped.
@@ -307,7 +311,7 @@ describeRender('HQ+ on the phone in a real browser', () => {
     const { page, errors } = await openHq(HOST_ROUTE, SHELL_HOST.name.toLowerCase())
     await page.getByRole('button', { name: 'HQ+' }).click()
     await waitForText(page, BOARD_READY)
-    await page.getByRole('button', { name: 'Feed', exact: true }).click()
+    await pickMode(page, 'Feed')
     await waitForText(page, 'review outgoing action')
     expect(await page.evaluate(() => location.pathname)).toBe(HQ_ROUTE)
     expect(errors).toEqual([])
@@ -426,7 +430,7 @@ describeRender('HQ+ on the phone in a real browser', () => {
 
   it('shows the Map: room → tiles → project → its card, × on a working chat asks', async () => {
     const { page, errors } = await openFeed()
-    await page.getByRole('button', { name: 'Map', exact: true }).click()
+    await pickMode(page, 'Map')
     await page.getByRole('button', { name: 'Acme', exact: true }).click()
     await page.waitForFunction(() => /acme · from outside/i.test(document.body.innerText))
     const map = page.getByTestId('hq-plus-map')

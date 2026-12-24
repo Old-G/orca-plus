@@ -5,7 +5,7 @@ import type { HqPlusCard, HqPlusLogItem } from '../../../src/shared/hq-plus-log'
 import type { HqPlusProjectFeed } from '../../../src/shared/hq-plus-project-cards'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { useMobileColorScheme } from '../theme/use-mobile-color-scheme'
-import { hqpColumnCard, hqpPhoneColumn } from './hq-plus-phone-column'
+import { hqpColumnHeld, hqpPhoneColumn } from './hq-plus-phone-column'
 import { MobileBoardColumn } from './MobileBoardColumn'
 import { BoardOutboxItem, useBoardOutbox } from './MobileBoardReview'
 import { MobileHqPlusCard } from './MobileHqPlusCard'
@@ -41,8 +41,7 @@ export function MobileBoardBlocks({
   // Why: a message decided on its card must leave the held list too, or it comes back as a second card.
   const ctx: HqpProjectContext = { ...screen, feed: { ...screen.feed, onChanged: changed } }
   const column = useMemo(() => hqpPhoneColumn({ dock, open, fyi }), [dock, open, fyi])
-  const drafts = new Set(column.approve.map((row) => hqpColumnCard(row)?.inbox?.refId))
-  const held = items.filter((item) => !drafts.has(item.draftId))
+  const held = hqpColumnHeld(column, items)
   const lines = hqPlusActivityRows(activity).map((row) => {
     const chat = chatOf(row.sessionId)
     return {
