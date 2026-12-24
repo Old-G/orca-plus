@@ -3,7 +3,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { hqIntakeBellItem, readHqIntake } from '../../shared/hq-slack-intake'
+import { hqWaitingReplyBellItems } from '../../shared/hq-waiting-reply-bell'
 import type { PulseInboxItem } from '../../shared/pulse-types'
+import { passHqWaitingReply } from '../hq-today/hq-waiting-reply-pass'
 import { ogeAnswerNow, watchOgeView, type OgeViewWatch } from '../hq-today/oge-view-source'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import type { OrcaRuntimeService } from './orca-runtime'
@@ -182,3 +184,67 @@ it('a closed chat with no known work is not the address', async () => {
   chat('working', 3)
   expect(await target()).toBe('c1')
 })
+
+it.each(['orca', 'oge'] as const)(
+  'Pass to chat on an answer goes once to the chat that asked, with %s',
+  async (now) => {
+    db.noteSessions(
+      ['asker', 'c1'].map((sessionId) => ({
+        sessionId,
+        address: null,
+        agent: 'claude',
+        worktreeId: null,
+        workspace: 'work',
+        project: null,
+        contextPct: null,
+        parentSessionId: null,
+        taskRef: null,
+        state: 'working' as const,
+        at: 1
+      }))
+    )
+    const { id } = db.addWaiting({
+      direction: 'on-them',
+      title: 'Which hours?',
+      source: 'agent',
+      agentSessionId: 'asker'
+    })
+    db.recordWaitingReply(id, { ts: '4.1', text: 'Sun to Thu', author: 'Ann' })
+    const open = () => db.listWaitings({ status: 'open' })
+    const [{ replaces: _replaces, ...bell }] = hqWaitingReplyBellItems(open(), () => null)
+    const card = db.addInboxItem(bell).record
+    // OGE names another chat for the answer and puts it in one talk with the requests.
+    await answer({
+      hints: { [card.id]: { trust: 'exact', chat: 'c1', name: 'store/labels' } },
+      talks: [{ id: 'talk:1', cards: [...ids, card.id] }]
+    })
+    engine = now
+    await watch.check()
+
+    const shown = await commands.pulseReadInbox(false)
+    expect(shown).toHaveLength(now === 'oge' ? 2 : 3)
+    expect(shown.find((row) => row.id === card.id)).toEqual(card)
+
+    const sent: [string | null, string][] = []
+    const pass = () =>
+      passHqWaitingReply(
+        {
+          listOpen: open,
+          answerTarget: (question, ts) => db.router.answerTarget(question, ts, true),
+          deliver: async (waiting, prompt) => {
+            sent.push([waiting.agentSessionId, prompt])
+            return true
+          },
+          markDelivered: (question, ts) => void db.markWaitingReplyDelivered(question, ts)
+        },
+        id,
+        '4.1'
+      )
+    expect(await pass()).toEqual({ ok: true, deliveredTo: 'asker' })
+    expect(await pass()).toEqual({ ok: false, reason: 'gone' })
+    expect(sent).toEqual([['asker', expect.stringContaining('Sun to Thu')]])
+    expect(
+      (await commands.pulseReadInbox(false)).flatMap((row) => row.engine?.members ?? [])
+    ).toHaveLength(now === 'oge' ? 2 : 0)
+  }
+)
