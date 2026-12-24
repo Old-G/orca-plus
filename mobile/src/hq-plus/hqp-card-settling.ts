@@ -4,6 +4,7 @@
 import { useState, useSyncExternalStore } from 'react'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
 import { hqPlusNotNowKey, type HqPlusCard } from '../../../src/shared/hq-plus-log'
+import type { HqpCardHold, HqpDraft } from './hqp-card-hold'
 
 /** After a success the card may show again only if the Mac still lists it this much later. */
 const DONE_HOLD_MS = 60_000
@@ -13,17 +14,6 @@ type State =
   | { kind: 'sending' }
   | { kind: 'done'; until: number; createdAt?: number; talk?: string }
   | { kind: 'refused'; reason: string }
-
-/** What was typed and picked on a card; `body` is the text it was typed for. */
-export type HqpDraft = {
-  body?: string
-  edit?: string | null
-  note?: string
-  reply?: string
-  threadTs?: string | null
-  workId?: string | null
-  always?: boolean
-}
 
 /** What a folded conversation asks now: another part or a newer message is another ask. */
 function talkOf(card: HqPlusCard): string | undefined {
@@ -168,17 +158,6 @@ export class HqpCardSettling {
       }
     }
   }
-}
-
-export type HqpCardHold = {
-  /** Why the last press did not go through. */
-  reason: string | null
-  draft: () => HqpDraft
-  /** False when this card is already on its way: the press sends nothing. */
-  begin: () => boolean
-  /** Null when it went through. */
-  end: (reason: string | null) => void
-  keep: (draft: HqpDraft) => void
 }
 
 const never = (): (() => void) => () => {}
