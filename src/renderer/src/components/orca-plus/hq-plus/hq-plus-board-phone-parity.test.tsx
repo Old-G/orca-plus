@@ -31,6 +31,7 @@ import { boardSections } from './hq-plus-board-projects'
 import { hqPlusBoardSample, hqPlusClosedSample } from './hq-plus-board-sample'
 import { hqPlusBoardWireRoom, hqPlusWorkWireRoom } from './hq-plus-board-wire-build'
 import { MobileBoardRows } from '../../../../../../mobile/src/hq-plus/MobileBoardRows'
+import { MobileWorkRows } from '../../../../../../mobile/src/hq-plus/MobileWorkRows'
 
 const NOW = new Date(2026, 11, 22, 18, 50).getTime()
 const text = (root: Element, selector: string): string =>
@@ -461,14 +462,14 @@ function bothWorks(room = 'acme') {
       replyOf: (item) => reads.replies.get(item.key) ?? null,
       summaryOf: () => undefined
     },
-    colorOfProject: facts.colorFor,
+    colorOfProject: (project) => project && facts.colorFor(project),
     draftOfSession,
     now: NOW
   })
   const actions: HqPlusWorkActions = {
     ...actionsOf(readers),
     launch: undefined,
-    colorOfProject: facts.colorFor,
+    colorOfProject: (project) => project && facts.colorFor(project),
     draftOfSession
   }
   return {
@@ -533,7 +534,7 @@ it('a Work the phone cannot read does not cost it the Board', () => {
 
 it('the Work sent to the phone follows the order of the Mac and never sets it', () => {
   const { facts } = hqPlusBoardSample(NOW)
-  const room = 'order'
+  let room = 'order'
   const at = (items: HqChatItem[]) => ({
     ...facts,
     room,
@@ -559,4 +560,66 @@ it('the Work sent to the phone follows the order of the Mac and never sets it', 
   expect(first).not.toEqual(before)
   expect(phone(items)).toEqual(first)
   expect(mac(items)).toEqual(first)
+  // A lead the Mac's Work has not listed yet keeps its place on the phone when others move.
+  room = 'late'
+  const listed = mac(items.filter((item) => !item.key.startsWith('store')))
+  const shown = phone(items)
+  expect(shown.filter((key) => listed.includes(key))).toEqual(listed)
+  expect(shown).toHaveLength(listed.length + 1)
+  expect(phone(moved)).toEqual(shown)
+})
+
+it('the phone Work screen shows the same rows as the Mac', () => {
+  const { room, mac, actions } = bothWorks()
+  const onOpen = vi.fn()
+  const onOpenClosed = vi.fn()
+  const phone = render(
+    <MobileWorkRows
+      work={room.work!}
+      dark
+      searched={false}
+      now={NOW}
+      locale="en"
+      t={translate}
+      onOpen={onOpen}
+      onOpenClosed={onOpenClosed}
+    />
+  ).container
+  const desk = render(mac).container
+  const blocks = (root: Element) => ({
+    needs: markup(root.querySelector('.hqw-needs')),
+    runs: [...root.querySelectorAll('.hqw-run')].map(markup),
+    closed: [...root.querySelectorAll('.hqw-closed-h, .hqw-closed')].map(markup)
+  })
+  expect(blocks(phone)).toEqual(blocks(desk))
+  for (const root of [phone, desk]) {
+    fireEvent.click(root.querySelector('.hqw-closed-h')!)
+  }
+  // The first twenty, then the whole day.
+  expect(blocks(phone)).toEqual(blocks(desk))
+  expect(phone.querySelectorAll('.hqw-closed-row')).toHaveLength(20)
+  for (const root of [phone, desk]) {
+    fireEvent.click(root.querySelector('.hqw-closed-all')!)
+  }
+  expect(blocks(phone)).toEqual(blocks(desk))
+  expect(phone.querySelectorAll('.hqw-closed-row')).toHaveLength(23)
+  expect(names(phone, '.hqw-rt')).toEqual([
+    'Checkout without extra steps',
+    'Invoices in two currencies',
+    'Faster first answer'
+  ])
+  expect(phone.querySelectorAll('button.hqw-tr')).toHaveLength(7)
+
+  // Every press opens the chat it opens on the Mac.
+  for (const root of [phone, desk]) {
+    root
+      .querySelectorAll('.hqw-open, .hqw-run-open, button.hqw-tr, .hqw-closed-row')
+      .forEach((button) => fireEvent.click(button))
+  }
+  const keys = (open: unknown) => vi.mocked(open as typeof onOpen).mock.calls.map(([c]) => c.key)
+  expect(keys(onOpen)).toEqual(keys(actions.onOpen))
+  expect(onOpen).toHaveBeenCalledTimes(11)
+  const closed = (open: unknown) =>
+    vi.mocked(open as typeof onOpen).mock.calls.map(([c]) => c.sessionId)
+  expect(closed(onOpenClosed)).toEqual(closed(actions.onOpenClosed))
 })

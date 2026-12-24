@@ -7,7 +7,7 @@
 // Custom build (hq-project-cards): the feed is one card per project, the desktop's own cards.
 import { useLocalSearchParams } from 'expo-router'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Text, View, type GestureResponderEvent } from 'react-native'
+import { Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { HqChatWireItem } from '../../../src/shared/hq-chat-wire'
 import {
@@ -41,14 +41,14 @@ import { MobileHqPlusLinkSheet } from './MobileHqPlusLinkSheet'
 import { MobileHqPlusMap } from './MobileHqPlusMap'
 import { MobileHqPlusMapLayers } from './MobileHqPlusMapLayers'
 import { MobileHqPlusPanel } from './MobileHqPlusPanel'
+import { MobileWork } from './MobileWork'
+import { useHqpSwipe } from './use-hqp-swipe'
 import { useMobileProjectFeed } from './use-mobile-project-feed'
 import { useHqPlusPhoneData } from './use-hq-plus-phone-data'
 import { useHqPlusPhoneLinks } from './use-hq-plus-phone-links'
 import { useHqPlusPhoneMap } from './use-hq-plus-phone-map'
 
 const TICK_MS = 30_000
-const EDGE = 24
-const SWIPE = 60
 
 // Why: the room and chip picked stay while the app runs, as the old HQ kept its workspace.
 type ViewState = { room: string | null; filter: HqPlusProjectFilter; layout: HqpLayout }
@@ -77,7 +77,6 @@ export function MobileHqPlusScreen() {
   const [flash, setFlash] = useState<{ id: string; n: number } | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [hqPath, setHqPath] = useState<string | null>(null)
-  const touch = useRef<{ x: number; y: number } | null>(null)
   // Why: the project cards show whom we wait for, so the waits on people are read with the feed.
   const onBoard = layout === 'board'
   const workView = layout === 'headquarters' || onBoard
@@ -115,7 +114,8 @@ export function MobileHqPlusScreen() {
   // Why: a room the Mac removed falls back to All instead of an empty feed.
   const activeRoom = workView
     ? scope
-    : room && spaces.some((space) => space.slug === room)
+    : room &&
+        (spaces.some((space) => space.slug === room) || (layout === 'work' && spaces.length === 0))
       ? room
       : null
   const roomName =
@@ -133,8 +133,10 @@ export function MobileHqPlusScreen() {
     deferred,
     colorByProject
   } = useMobileProjectFeed(data, activeRoom, filter, search, now)
+  const reopening = useRef<string | null>(null)
   const openChat = useCallback(
     (chat: HqChatWireItem) => {
+      reopening.current = null
       const href = hostId ? hqChatSessionHref(hostId, chat) : null
       if (href) {
         router.push(href)
@@ -198,6 +200,8 @@ export function MobileHqPlusScreen() {
     if (workView) {
       clearLink()
     }
+    // Work draws no cards; the Board shows the picked one.
+    setLayout((at) => (at === 'work' ? 'board' : at))
     setDrawer(false)
     setFilter('all')
     setSearch(null)
@@ -210,34 +214,16 @@ export function MobileHqPlusScreen() {
       router.replace(hostStackHostRoute(hostId))
     }
   }
-  const onTouchStart = (event: GestureResponderEvent): void => {
-    const { pageX, pageY } = event.nativeEvent
-    touch.current = { x: pageX, y: pageY }
-  }
-  const onTouchEnd = (event: GestureResponderEvent): void => {
-    const start = touch.current
-    touch.current = null
-    if (!start) {
-      return
-    }
-    const dx = event.nativeEvent.pageX - start.x
-    if (Math.abs(event.nativeEvent.pageY - start.y) > SWIPE) {
-      return
-    }
-    if (view && start.x < EDGE * 2 && dx > SWIPE + 20) {
-      setView(null)
-    } else if (map.project && start.x < EDGE * 2 && dx > SWIPE + 20) {
-      map.setProject(null)
-    } else if (!view && !map.project && !drawer && start.x < EDGE && dx > SWIPE) {
-      setDrawer(true)
-    } else if (drawer && dx < -SWIPE) {
-      setDrawer(false)
-    }
-  }
+  const swipe = useHqpSwipe({
+    layer: !!view || !!map.project,
+    onBack: () => (view ? setView(null) : map.setProject(null)),
+    drawer,
+    onDrawer: setDrawer
+  })
 
   return (
     <MobileHqPlusGround testID="mobile-hq-plus-screen">
-      <View style={styles.screen} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+      <View style={styles.screen} {...swipe}>
         <MobileHqPlusHeader
           layout={layout}
           mapChats={map.chats.length}
@@ -296,6 +282,22 @@ export function MobileHqPlusScreen() {
             onOpen={openChat}
             onRefresh={data.reload}
             onFeed={() => toFeed(filter)}
+          />
+        ) : layout === 'work' ? (
+          <MobileWork
+            client={client}
+            hostId={hostId}
+            reopening={reopening}
+            wire={data.board}
+            room={activeRoom}
+            search={search}
+            chats={data.chats}
+            now={now}
+            loading={data.chatsLoading}
+            onOpen={openChat}
+            onNavigate={(href) => router.push(href)}
+            onNotice={setNotice}
+            onRefresh={data.reload}
           />
         ) : layout === 'map' ? (
           <MobileHqPlusMap

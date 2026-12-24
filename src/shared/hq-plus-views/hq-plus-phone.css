@@ -90,6 +90,77 @@ html .hq-plus.hqp-phone-rows::before {
   border-color: var(--hqp-ice);
 }
 
+/* Work: the Mac's six columns as three lines — the chat and its status, the whole report, the project with the
+   request and the age — as a finger has no hover to read a cut line by. */
+.hqp-phone-rows .hqw:not(.hqw-board) .hqw-hd {
+  display: none;
+}
+.hqp-phone-rows .hqw:not(.hqw-board) .hqw-run-h {
+  row-gap: 0;
+  padding-block: 0 10px;
+}
+.hqp-phone-rows .hqw:not(.hqw-board) .hqw-tr {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 4px 10px;
+  min-width: 0;
+  min-height: 44px;
+}
+.hqp-phone-rows .hqw:not(.hqw-board) .hqw-tr > :nth-child(1) {
+  grid-area: 1 / 1 / auto / 2;
+}
+.hqp-phone-rows .hqw:not(.hqw-board) .hqw-tr > :nth-child(3) {
+  grid-area: 1 / 2 / auto / 4;
+  justify-self: end;
+}
+.hqp-phone-rows .hqw:not(.hqw-board) .hqw-last {
+  grid-area: 2 / 1 / auto / 4;
+}
+.hqp-phone-rows .hqw:not(.hqw-board) :is(.hqw-last, .hqw-tt, .hqw-rt) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.hqp-phone-rows .hqw:not(.hqw-board) .hqw-run-open {
+  padding-block: 8px 6px;
+}
+.hqp-phone-rows .hqw:not(.hqw-board) .hqw-rt {
+  flex: 1 1 0;
+}
+.hqp-phone-rows .hqw:not(.hqw-board) .hqw-projects {
+  flex: none;
+  max-width: 40%;
+  white-space: normal;
+  text-align: right;
+}
+.hqp-phone-rows .hqw:not(.hqw-board) .hqw-last:empty {
+  display: none;
+}
+.hqp-phone-rows .hqw:not(.hqw-board) .hqw-tr > :nth-child(2) {
+  grid-area: 3 / 1 / auto / 2;
+  min-width: 0;
+}
+.hqp-phone-rows .hqw:not(.hqw-board) .hqw-tr > .hqw-mr {
+  grid-area: 3 / 2 / auto / 3;
+}
+.hqp-phone-rows .hqw:not(.hqw-board) .hqw-tr > .hqw-age {
+  grid-area: 3 / 3 / auto / 4;
+}
+.hqp-phone-rows .hqw:not(.hqw-board) .hqw-nm {
+  padding-left: min(calc(var(--hqw-depth, 0) * 8px), 16px);
+}
+.hqp-phone-rows .hqw-closed-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 10px;
+  min-height: 44px;
+}
+.hqp-phone-rows .hqw-closed-row > .hqw-tt {
+  grid-column: 1 / -1;
+}
+.hqp-phone-rows .hqw:not(.hqw-board) :is(.hqw-run-open, .hqw-open, .hqw-closed-h, .hqw-closed-all) {
+  min-width: 44px;
+  min-height: 44px;
+  align-items: center;
+}
+
 /* The Board's column: the page scrolls it, so the blocks where the owner decides keep no height of their own;
    Activity and Feed scroll inside, as on the Mac's narrow window. */
 .hqp-phone-rows .hqb-fold[data-fold] > .hqb-fold-b,

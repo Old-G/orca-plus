@@ -42,7 +42,8 @@ export function settleHqpClosedChats(
       ...[...room.active, ...room.other].flatMap((project) =>
         project.runs.flatMap((run) => run.rows.map((row) => row.key))
       ),
-      ...room.loose.map((row) => row.key)
+      ...room.loose.map((row) => row.key),
+      ...(room.work?.runs ?? []).flatMap((run) => run.rows.map((row) => row.key))
     ])
   )
   const next = new Map(closed)
@@ -75,12 +76,16 @@ export function settleHqpClosedChats(
 export function hqpBoardWithout(board: HqBoardWire, closed: HqpClosedChats): HqBoardWire {
   const open = <T extends { key: string }>(rows: T[]): T[] =>
     rows.filter((row) => !closed.has(row.key))
+  const openRuns = <T extends { key: string }, R extends { rows: T[] }>(
+    runs: (R & { rows: T[] })[]
+  ): R[] =>
+    runs.flatMap((run) => {
+      const rows = open(run.rows)
+      return rows.length > 0 || run.rows.length === 0 ? [{ ...run, rows }] : []
+    })
   const projects = (list: HqBoardProject[]): HqBoardProject[] =>
     list.flatMap((project) => {
-      const runs = project.runs.flatMap((run) => {
-        const rows = open(run.rows)
-        return rows.length > 0 || run.rows.length === 0 ? [{ ...run, rows }] : []
-      })
+      const runs = openRuns(project.runs)
       return runs.length > 0 || project.runs.length === 0 ? [{ ...project, runs }] : []
     })
   return {
@@ -89,7 +94,16 @@ export function hqpBoardWithout(board: HqBoardWire, closed: HqpClosedChats): HqB
       ...room,
       active: projects(room.active),
       other: projects(room.other),
-      loose: open(room.loose)
+      loose: open(room.loose),
+      ...(room.work
+        ? {
+            work: {
+              ...room.work,
+              needsYou: open(room.work.needsYou),
+              runs: openRuns(room.work.runs)
+            }
+          }
+        : {})
     }))
   }
 }
