@@ -34,7 +34,9 @@ export async function verifyShadow(context: OgeVerifyContext): Promise<string[]>
   const live = readLive(context)
   const since = liveSince(tx)
   if (args[0] === 'json') {
-    return [JSON.stringify({ rows, live, since })]
+    // Why: a row that starts its series is its own head, and JSON cannot hold that.
+    const flat = rows.map((one) => ({ ...one, row: { ...one.row, head: one.row.head.name } }))
+    return [JSON.stringify({ rows: flat, live, since })]
   }
   const base = rows.filter(({ row }) => row.set === 'base')
   const unseen = rows.filter(({ row }) => row.set === 'unseen')

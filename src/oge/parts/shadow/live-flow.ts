@@ -40,7 +40,7 @@ export function liveFlow(tx: OgeTx, pulse: DatabaseSync): LiveOne[] {
     const at = Number(row.at)
     const address = firstAddress(tx, String(row.id))!
     const orca = orcaRecord(pulse, String(row.channel), String(row.ts))
-    const asker = tx.all(ASKER, row.conversation_key, at, at, at)[0]?.chat
+    const asker = tx.all(ASKER, String(row.conversation_key), at, at, at)[0]?.chat
     return {
       id: String(row.id),
       at,
