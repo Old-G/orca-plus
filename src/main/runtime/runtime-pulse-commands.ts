@@ -159,7 +159,7 @@ export class RuntimePulseCommands {
       return rows
     }
     const open = narrowed ? this.db().listInbox({ kind: HQ_INTAKE_KIND }) : rows
-    return ogeView(rows, answer, open).rows
+    return ogeView(rows, answer, open, (chat) => this.pulseChats().isOpen(chat)).rows
   }
 
   /** listDrafts off main; same rows as `pulseListDrafts`. */

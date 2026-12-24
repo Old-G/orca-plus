@@ -261,7 +261,9 @@ export function registerPulseBell(
   // Custom build (oge-view): OGE's answer changes the cards without a write to the inbox.
   const ogeWatch = watchOgeView(
     () => store.getSettings(),
-    () => broadcastChanged({ entities: ['inbox'] })
+    () => broadcastChanged({ entities: ['inbox'] }),
+    undefined,
+    (chat) => runtime.pulseChats().isOpen(chat)
   )
   registerHqRouterEngine(store, ogeWatch)
   // Custom build (hq-mail-intake): GitLab and ClickUp emails join the requests and close waitings.

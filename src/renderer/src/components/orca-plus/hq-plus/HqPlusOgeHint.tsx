@@ -31,6 +31,14 @@ export function HqPlusOgeHint({
   const t = useTranslate()
   const chatOf = useContext(HqPlusOgeChats)
   const hint = answerOf(item, useOgeHint(ogeHintKey(item)))
+  const { work, closed } = item?.engine ?? {}
+  if (work) {
+    return (
+      <p className="hqp-oge" dir="auto">
+        {t('auto.hqIncoming.ogeClosedWork', 'Work «{{work}}», its chat is closed', { work })}
+      </p>
+    )
+  }
   if (!hint) {
     // Why `engine`: only a card OGE has in its list may wait for its answer.
     return item?.engine ? (
@@ -56,9 +64,13 @@ export function HqPlusOgeHint({
   }
   return (
     <p className="hqp-oge" dir="auto">
-      {hint.trust === 'exact'
-        ? t('auto.hqIncoming.ogeExact', 'OGE would suggest: {{chat}}', { chat })
-        : t('auto.hqIncoming.ogeGuess', 'OGE would suggest: {{chat}}, a guess', { chat })}
+      {closed
+        ? t('auto.hqIncoming.ogeClosedChat', 'OGE names {{chat}}, but that chat is closed', {
+            chat
+          })
+        : hint.trust === 'exact'
+          ? t('auto.hqIncoming.ogeExact', 'OGE would suggest: {{chat}}', { chat })
+          : t('auto.hqIncoming.ogeGuess', 'OGE would suggest: {{chat}}, a guess', { chat })}
     </p>
   )
 }

@@ -3871,6 +3871,8 @@
       "ogeUnknown": "OGE does not know, the choice is yours",
       "ogeNoAnswer": "OGE has not answered yet",
       "ogeOldAddress": "OGE does not know, the address is the old router’s",
+      "ogeClosedWork": "Work «{{work}}», its chat is closed",
+      "ogeClosedChat": "OGE names {{chat}}, but that chat is closed",
       "engine": "Whose cards to show",
       "engineOld": "Old",
       "engineOldTip": "The cards as the old router groups and addresses them",
