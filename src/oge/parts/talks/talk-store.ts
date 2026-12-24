@@ -40,8 +40,6 @@ export type IncomingLine = TalkLine & {
   authorId: string | null
   authorName: string | null
   url: string | null
-  /** The other id Orca+ files the same ClickUp task under. */
-  sameTask?: string | null
   /** The inbox row it came on. */
   card: string
   /** When Orca+ made the card it came on, and when the owner was done with that card. */
@@ -156,25 +154,9 @@ function personOf(tx: OgeTx, slackId: string | null): string | null {
   return person ? String(person.id) : null
 }
 
-/** Orca+ keeps the letters of one task under two keys; the link lets a reader see both. */
-function linkTask(tx: OgeTx, { channel, root, sameTask, cardAt }: IncomingLine): void {
-  if (root && sameTask && sameTask !== root) {
-    const [from, to] = [`${channel}:${root}`, `${channel}:${sameTask}`]
-    tx.setLinks(`talks:same:${from}`, [
-      {
-        from: { type: 'thread', id: from },
-        rel: 'belongs_to',
-        to: { type: 'thread', id: to },
-        at: cardAt
-      }
-    ])
-  }
-}
-
 /** Puts one incoming line on its card. The same line again changes only what is new about it. */
 export function addLine(tx: OgeTx, line: IncomingLine): string {
   const messageId = lineMessageId(line)
-  linkTask(tx, line)
   const known = tx.all('SELECT * FROM talks_line WHERE message_id = ?', messageId)[0]
   if (known) {
     updateLine(tx, known, line)

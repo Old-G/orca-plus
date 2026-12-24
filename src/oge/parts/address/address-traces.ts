@@ -74,20 +74,21 @@ const toTrace = (row: OgeRow, kind: TraceKind): Trace => ({
 export const channelOf = (key: string): string | null =>
   /^slack:([A-Z0-9]+):/.exec(key)?.[1] ?? null
 
-/** The keys of one place: Orca+ files a ClickUp task under two ids, tied by the card that named both. */
-const keysOf = (tx: OgeTx, key: string): string[] =>
-  key.startsWith('clickup:')
-    ? [
-        key,
-        ...tx
-          .all(
-            `SELECT CASE from_id WHEN ?1 THEN to_id ELSE from_id END AS id FROM link
-             WHERE from_type = 'thread' AND to_type = 'thread' AND rel = 'belongs_to' AND ?1 IN (from_id, to_id)`,
-            key
-          )
-          .map(({ id }) => String(id))
-      ]
-    : [key]
+/** The other ids of a ClickUp task, by the approvals that held both. */
+const sameTask = (tx: OgeTx, key: string): string[] =>
+  tx
+    .all(
+      `SELECT CASE from_id WHEN ?1 THEN to_id ELSE from_id END AS id FROM link
+       WHERE from_type = 'thread' AND to_type = 'thread' AND rel = 'belongs_to' AND ?1 IN (from_id, to_id)`,
+      key
+    )
+    .map(({ id }) => String(id))
+
+/** The keys of one place. Two workspaces may both have a `DEV-N`: an id of more than one task names none. */
+function keysOf(tx: OgeTx, key: string): string[] {
+  const others = key.startsWith('clickup:') ? sameTask(tx, key) : []
+  return others.length === 1 && sameTask(tx, others[0]!).length === 1 ? [key, ...others] : [key]
+}
 
 /** The chats that wrote, asked or were chosen in this very thread. */
 export const inThread = (tx: OgeTx, { key }: Question): Trace[] =>

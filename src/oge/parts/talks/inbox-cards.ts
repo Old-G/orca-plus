@@ -1,7 +1,7 @@
 import { parseSlackMessageRef, parseSlackThreadRef } from '../../../shared/hq-waiting-replies'
 import type { PulseSource } from '../../read-orca/pulse-source'
 import type { OgeRow, OgeTx } from '../../store/oge-tx'
-import { isService, serviceRoot, taskNamed } from './service-card'
+import { isService, serviceRoot } from './service-card'
 import { addLine, closeCard, type IncomingLine } from './talk-store'
 
 type Json = Record<string, unknown>
@@ -21,7 +21,6 @@ function serviceLine(card: Json, channel: string, ts: string, madeAt: number): L
     channel,
     ts,
     root: serviceRoot(channel, url),
-    sameTask: channel === 'clickup' ? taskNamed(text(card.source)) : null,
     // Why not always its own: a page passed on has no time of writing, and its card says 0.
     at: Math.round(Number(card.at) || madeAt),
     text: String(card.text),

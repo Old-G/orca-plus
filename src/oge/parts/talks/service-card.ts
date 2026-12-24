@@ -20,7 +20,3 @@ export function serviceRoot(channel: string, url: string | null): string | null 
   const ref = parseClickUpWaitingRef(url)
   return ref && 'taskRef' in ref ? ref.taskRef : null
 }
-
-/** Orca+ files one task under its inner id or under `DEV-N`; the signature of the card names the second. */
-export const taskNamed = (source: string | null): string | null =>
-  /^[A-Z]+-\d+(?=:|$)/.exec(source ?? '')?.[0] ?? null

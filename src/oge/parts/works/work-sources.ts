@@ -1,6 +1,7 @@
 import type { OgeValue } from '../../kernel/contract'
 import type { PulseSource } from '../../read-orca/pulse-source'
 import type { OgeRow, OgeTx } from '../../store/oge-tx'
+import { TASK_IDS } from './task-ids'
 
 const text = (value: unknown): string | null =>
   typeof value === 'string' && value !== '' ? value : null
@@ -254,6 +255,7 @@ export const WORK_SOURCES: readonly PulseSource[] = [
     changedSince: 't.created_at >= :since OR t.sent_at >= :since',
     apply: (row, tx) => writtenFor(tx, 'wait', String(row.id), text(row.task))
   },
+  TASK_IDS,
   {
     name: 'works_mr',
     from: 'journal t',

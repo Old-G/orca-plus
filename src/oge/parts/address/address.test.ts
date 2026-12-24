@@ -294,7 +294,7 @@ test('an MR nobody wrote to people about is of the chat that reported it first, 
 })
 
 /** A comment of a service comes in on a card of its own. */
-function comes(channel: string, ts: string, permalink: string, source: string | null): string {
+function comes(channel: string, ts: string, permalink: string, source = 'Prices'): string {
   const card = { channel, ts, author: 'Ann', at: Date.now(), text: 'any news?', permalink, source }
   const row = { id: ts, kind: 'hq-intake', created_at: Date.now(), done_at: null }
   INBOX_CARDS.apply({ ...row, ref_id: JSON.stringify(card) }, tx)
@@ -309,13 +309,21 @@ test('a clickup comment is addressed by the chat that wrote in its task', async 
   // Orca+ files one task under either of its ids.
   live.db.exec(`UPDATE conversations SET key = 'clickup:86abc1' WHERE id = '1.1'`)
   live.db.exec(`UPDATE conversations SET key = 'clickup:DEV-7' WHERE id = '2.1'`)
+  live.chat('mixed')
+  live.sent('3.1', '3.2', 'mixed', live.start + MINUTE)
+  live.db.exec(`UPDATE conversations SET key = 'clickup:DEV-9' WHERE id = '3.1'`)
+  const task = (id: string) => `https://app.clickup.com/t/${id}`
+  live.approvedInTask('DEV-7', task('86abc1'), live.start)
+  live.approvedInTask('DEV-9', task('86abc3'), live.start)
+  live.approvedInTask('DEV-9', task('86abc4'), live.start)
   await look()
-  const task = (id: string) => `https://app.clickup.com/t/${id}?comment=5`
-  const at = (ts: string, id: string, source: string | null) =>
-    findAddress(tx, comes('clickup', ts, task(id), source))
-  expect(at('comment:1', '86abc1', null)).toMatchObject({ chat: 'inner', trace: 'thread' })
-  expect(at('comment:2', '86abc1', 'DEV-7: Export')).toMatchObject({ chat: 'named' })
-  expect(at('comment:3', '86abc2', 'DEV-8: Prices')).toMatchObject(NOBODY)
+  const at = (ts: string, id: string, source?: string) =>
+    findAddress(tx, comes('clickup', ts, `${task(id)}?comment=5`, source))
+  expect(at('comment:1', '86abc1')).toMatchObject({ chat: 'named', trace: 'thread' })
+  expect(at('comment:2', 'DEV-7')).toMatchObject({ chat: 'named', trace: 'thread' })
+  // A title may begin with the id of another task, and one short id may be of two tasks.
+  expect(at('comment:3', '86abc2', 'DEV-7: Follow-up')).toMatchObject(NOBODY)
+  expect(at('comment:4', '86abc3')).toMatchObject(NOBODY)
 })
 
 test('a comment on an MR is of the chat that reported the MR, and of its work when that is closed', async () => {
@@ -327,7 +335,7 @@ test('a comment on an MR is of the chat that reported the MR, and of its work wh
   live.report('gone', `opened ${mr(8)}`, live.start + 1)
   await look()
   const at = (note: number, iid: number) =>
-    findAddress(tx, comes('gitlab', `note:${note}`, `${mr(iid)}#note_${note}`, null))
+    findAddress(tx, comes('gitlab', `note:${note}`, `${mr(iid)}#note_${note}`))
   expect(at(1, 7)).toMatchObject({ trust: 'hint', chat: 'maker', trace: 'mr' })
   expect(at(2, 8)).toMatchObject({ ...NOBODY, work: 'chat:gone', trace: 'mr' })
   expect(at(3, 9)).toMatchObject({ ...NOBODY, work: null })
