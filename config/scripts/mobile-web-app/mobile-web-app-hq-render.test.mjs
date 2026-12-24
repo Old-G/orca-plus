@@ -400,6 +400,35 @@ describeRender('HQ+ on the phone in a real browser', () => {
     await page.close()
   }, 60_000)
 
+  it('opens a picked card in its folded Board block, each held message once', async () => {
+    const { page, errors } = await openHq(HQ_ROUTE, 'the invoice for ann', {
+      ...REPLIES,
+      'hq.boardReview': {
+        kind: 'list',
+        items: [
+          { draftId: 'd1', room: null, title: 'Slack · #general' },
+          { draftId: 'd2', room: null, title: 'The invoice for Ann' }
+        ]
+      }
+    })
+    const block = (id) => page.locator(`[data-fold="${id}"]`)
+    const review = block('approve').getByRole('button', { name: 'Review outgoing action' })
+    expect(await review.count()).toBe(2)
+    expect(await block('approve').locator('.hqb-fold-h').innerText()).toMatch(/2$/)
+    const head = block('asks').locator('.hqb-fold-h')
+    await head.click()
+    const option = block('asks').getByRole('button', { name: '(a) Monthly' })
+    expect(await option.isVisible()).toBe(false)
+    await page.getByRole('button', { name: 'Menu: waiting on you, chats, views' }).click()
+    await page.getByRole('button', { name: 'Which plan goes first?' }).click()
+    await option.waitFor()
+    expect(await head.getAttribute('aria-expanded')).toBe('true')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+    await shot(page, '-board')
+    expect(errors).toEqual([])
+    await page.close()
+  }, 60_000)
+
   it('asks where a link opens: Orca browser, Safari or copied', async () => {
     const { page } = await openFeed(ANSWER)
     await page.getByRole('link', { name: 'Slack ↗' }).click()

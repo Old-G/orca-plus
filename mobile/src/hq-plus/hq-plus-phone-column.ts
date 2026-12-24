@@ -80,7 +80,13 @@ export function hqpColumnHeld<Item extends { draftId: string }>(
   column: HqpPhoneColumn,
   items: readonly Item[]
 ): Item[] {
-  const drafts = new Set(column.approve.map((row) => hqpColumnCard(row)?.inbox?.refId))
+  const drafts = new Set(
+    column.approve.flatMap((row) => {
+      const bell = hqpColumnCard(row)?.inbox
+      // Why the kind: only such a card carries the review's buttons.
+      return bell?.kind === 'outgoing-approval' ? [bell.refId] : []
+    })
+  )
   return items.filter((item) => !drafts.has(item.draftId))
 }
 
