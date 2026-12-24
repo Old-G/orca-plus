@@ -42,7 +42,7 @@ import { routerSendsApi } from './pulse-router-sends'
 import { routerAnswerMarksApi } from './pulse-router-answer-marks'
 import { routerEngineLogApi } from './pulse-router-engine-log'
 import { leadOfChat } from './pulse-chat-supervision'
-import { answerTarget } from './pulse-reply-target'
+import { answerEdited, answerTarget } from './pulse-reply-target'
 import {
   chatsToOpen,
   guessedLeadOf,
@@ -313,6 +313,7 @@ export function pulseRouter(core: () => PulseCore) {
       approvedWorkOf(core(), call),
     answerTarget: (id: string, ts: string, closed?: boolean) =>
       answerTarget(core(), id, ts, closed),
+    answerEdited: (id: string, ts: string): boolean => answerEdited(core(), id, ts),
     liveChat: (work: string): string => liveChatOf(core(), work),
     /** The one chat an 8-character id names; null when it names none or two. */
     chatByShortId: (shortId: string): string | null => {

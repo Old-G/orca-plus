@@ -2,12 +2,12 @@ import type { ReviewCommand } from '../../../shared/hq-work-review'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { PulseCore } from './pulse-core'
 import { parseBoardLabels } from '../../hq-today/hq-board-labels'
 import { listChatLinks } from './pulse-chat-links'
 import { syncWorks } from './pulse-works'
-import { answerTarget } from './pulse-reply-target'
+import { answerEdited, answerTarget } from './pulse-reply-target'
 import { addInboxItem, markInboxDone } from './pulse-inbox'
 import { recordJournal } from './pulse-journal'
 import {
@@ -558,6 +558,29 @@ it('an answer reaches the chat that asked even when its room was not known at th
     )
     expect(result).toEqual({ ok: true, deliveredTo: 'asker' })
     expect(sent).toEqual(['asker'])
+  } finally {
+    core.close()
+  }
+})
+
+it('an answer edited after it was recorded is not offered to another chat', async () => {
+  const core = new PulseCore(':memory:')
+  try {
+    const id = answeredQuestion(core, '_all', '_all')
+    core.db.prepare("UPDATE hq_answers SET digest='newer' WHERE question=?").run(id)
+    const deliver = vi.fn(async () => true as const)
+    const result = await passHqWaitingReply(
+      {
+        listOpen: () => listWaitings(core, { status: 'open' }),
+        answerTarget: (question, ts) => answerTarget(core, question, ts, true),
+        answerEdited: (question, ts) => answerEdited(core, question, ts),
+        deliver,
+        markDelivered: () => {}
+      },
+      id
+    )
+    expect(result).toEqual({ ok: false, reason: 'gone' })
+    expect(deliver).not.toHaveBeenCalled()
   } finally {
     core.close()
   }
