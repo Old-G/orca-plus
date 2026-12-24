@@ -431,6 +431,7 @@ it('a decision is said once: by its card, or by a line when no card is open for 
   const held = approval('d1', 'Reply to Ann')
   const own = [
     work({
+      goal: 'Ship on Friday',
       decisions: [
         { id: 'e-d1', title: 'Reply to Ann', source: 'approve', live: true },
         { id: 'plan-1', title: 'Keep the date?', source: 'Plan' }
@@ -441,6 +442,8 @@ it('a decision is said once: by its card, or by a line when no card is open for 
   await openAsk()
   expect(words(page()).match(/Reply to Ann/g)).toHaveLength(1)
   expect(words(page()).match(/Keep the date\?/g)).toHaveLength(1)
+  // Only the Mac's checkpoint says whose goal it is, so the page is drawn from it.
+  expect(words(page())).toMatch(/Goal\s+·\s+Plan\s+Ship on Friday/)
   await show(feed({}, own))
   expect(words(page()).match(/Reply to Ann/g)).toHaveLength(1)
 })
