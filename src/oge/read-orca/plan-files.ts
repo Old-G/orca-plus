@@ -29,32 +29,23 @@ export async function readPlans(store: OgeStore, runsDir: string): Promise<numbe
       continue
     }
     const plan = parseHqWorkPlan(key, text)
+    const work = plan && store.as('reader').all('SELECT id FROM work WHERE key = ?', key)[0]?.id
+    if (plan && !work) {
+      // Why not seen yet: Orca+ gives the work its id; the plan is told once the works source brings it.
+      continue
+    }
     seen[key] = mtime
     store.transaction('reader', (tx) => {
       tx.setState(CURSOR, seen)
-      if (!plan) {
-        return
+      if (plan) {
+        tx.event(
+          'plan.changed',
+          'work',
+          String(work),
+          { path, rows: plan.rows.length },
+          `plan:${key}:${mtime}`
+        )
       }
-      let work = tx.all('SELECT id FROM work WHERE key = ?', key)[0]?.id
-      if (!work) {
-        work = `plan:${key}`
-        tx.put('work', work, {
-          key,
-          title: plan.title,
-          goal: plan.goQuote ?? plan.title,
-          goal_source: 'lead',
-          state: plan.closed ? 'done' : 'going',
-          plan_path: path,
-          created_at: Math.round(mtime)
-        })
-      }
-      tx.event(
-        'plan.changed',
-        'work',
-        String(work),
-        { path, rows: plan.rows.length },
-        `plan:${key}:${mtime}`
-      )
     })
     read++
   }
