@@ -186,10 +186,7 @@ export function useMobileStructuredSessionOpening(
           3_000
         )
       }
-      return (
-        result.kind !== 'superseded' &&
-        (result.kind !== 'failed' || result.failure.reason !== 'unreachable')
-      )
+      return result.kind !== 'failed' || result.failure.reason !== 'unreachable'
     },
     [
       owner,
