@@ -35,27 +35,29 @@ export type Address = {
   askFirst: true
 }
 
-type Found = { trace: Trace; live: LiveChat }
+type Found = { trace: Trace; live: LiveChat; sure: boolean }
 type Followed = { found: Found | null; dead: Trace | null }
 
 const workOf = (trace: Trace): string => trace.work ?? `chat:${trace.chat}`
 
-/** Who wrote here goes first; the chat it wrote for is next, by what that one handed on. */
-function liveOf(tx: OgeTx, trace: Trace): LiveChat | null {
-  if (isOpenChat(tx.get('chat', trace.chat))) {
-    return { chat: trace.chat, via: 'same' }
-  }
-  const meant = trace.writtenFor
-    ? liveChatOfWork(tx, workOf(trace), { chat: trace.writtenFor })
-    : null
-  return meant ?? liveChatOfWork(tx, workOf(trace), { chat: trace.chat })
-}
-
-/** The works a trace may speak for: a chat's own one and the one it wrote this for. */
+/** The works a trace may speak for: the one it was written for and the own one of the chat that wrote it. */
 const worksOf = (tx: OgeTx, trace: Trace): string[] => [
   workOf(trace),
   String(tx.all('SELECT work_id FROM works_chat WHERE chat = ?', trace.chat)[0]?.work_id ?? '')
 ]
+
+/** Who wrote here goes first; the chat it wrote for is next, by what that one handed on. */
+function foundBy(tx: OgeTx, trace: Trace): Found | null {
+  if (isOpenChat(tx.get('chat', trace.chat))) {
+    return { trace, live: { chat: trace.chat, via: 'same' }, sure: true }
+  }
+  // Why unsure: the record names two works, and the chat that wrote it is gone.
+  const sure = new Set(worksOf(tx, trace)).size === 1
+  const live =
+    (trace.writtenFor && liveChatOfWork(tx, workOf(trace), { chat: trace.writtenFor })) ||
+    liveChatOfWork(tx, workOf(trace), { chat: trace.chat })
+  return live && { trace, live, sure: sure || !trace.writtenFor }
+}
 
 /** The newest trace whose work still has a live chat. */
 function follow(
@@ -69,9 +71,9 @@ function follow(
     if (dead && !worksOf(tx, trace).some((work) => worksOf(tx, dead!).includes(work))) {
       break
     }
-    const live = liveOf(tx, trace)
-    if (live && may(trace, live)) {
-      return { found: { trace, live }, dead }
+    const found = foundBy(tx, trace)
+    if (found && may(trace, found.live)) {
+      return { found, dead }
     }
     dead ??= trace
     if (trace.choice) {
@@ -93,7 +95,7 @@ function ofThisRoom(tx: OgeTx, question: Question): (trace: Trace, live: LiveCha
   }
 }
 
-const answer = (trust: AddressTrust, { trace, live }: Found): Address => ({
+const answer = (trust: AddressTrust, { trace, live }: Pick<Found, 'trace' | 'live'>): Address => ({
   trust,
   chat: live.chat,
   work: workOf(trace),
@@ -113,11 +115,16 @@ const toSort = (dead: Trace | null): Address => ({
   askFirst: true
 })
 
+/** A name made of a robot's opening words or of a link: it says nothing about the subject. */
+const NO_SUBJECT =
+  /(?:^|\/)(?:(?:sub-?)?lead-)?(?:(?:orca-)?the-user-sent-you-|continue-from-|https?-|codex-fix-\d)/
+
 /** A lead whose name is like that of the chat or the lead the record ends at. */
 function guess(tx: OgeTx, dead: Trace): Address | null {
   for (const chat of [dead.writtenFor, dead.chat, leadOfChat(tx, dead.chat)]) {
     const address = chat && tx.get('chat', chat)?.address
-    const alike = address ? guessLeadByName(tx, String(address)) : null
+    const alike =
+      address && !NO_SUBJECT.test(String(address)) ? guessLeadByName(tx, String(address)) : null
     if (alike) {
       return answer('hint', {
         trace: { ...dead, kind: 'name' },
@@ -149,6 +156,7 @@ export function findAddress(tx: OgeTx, messageId: string): Address {
   if (first) {
     const works = new Set(sent.map(workOf))
     const certain =
+      first.sure &&
       (first.trace.kind !== 'sent' || works.size === 1) &&
       // Two records that lead to two chats: neither is certain.
       exact.every(({ trace, live }) => trace.kind === 'sent' || live.chat === first.live.chat)
