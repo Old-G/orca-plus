@@ -25,6 +25,8 @@ export function HqPlusReportCard({
   hqPath,
   hqWorktreeId,
   onOpenReport,
+  toChat,
+  toChatError,
   onCollapse,
   onDone
 }: {
@@ -37,6 +39,8 @@ export function HqPlusReportCard({
   hqPath: string | null
   hqWorktreeId: string | null
   onOpenReport: (path: string) => void
+  toChat: HqPlusCardButton | null
+  toChatError: string | null
   onCollapse: (() => void) | null
   onDone: () => void
 }): React.JSX.Element {
@@ -121,7 +125,7 @@ export function HqPlusReportCard({
       {...attributes}
       head={head}
       done={done}
-      buttons={[...decide, ...openReport]}
+      buttons={[...decide, ...openReport, ...(toChat ? [toChat] : [])]}
       composer={
         open && report ? (
           <HqPlusComposer
@@ -141,7 +145,7 @@ export function HqPlusReportCard({
           />
         ) : null
       }
-      error={error}
+      error={error ?? toChatError}
       footer={{ onCollapse }}
     >
       <p className="hqp-q">

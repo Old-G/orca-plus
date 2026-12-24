@@ -7,8 +7,7 @@ import {
   readContinueOnSubscriptionAction,
   readHandoffBellOfferId,
   readPulseBellPaneRef,
-  readPulseBellSessionId,
-  type PulseBellPaneRef
+  readPulseBellSessionId
 } from '../../../../../shared/pulse-bell'
 import {
   HQ_BRIEFING_KIND,
@@ -22,15 +21,9 @@ import {
   HQ_SLACK_REQUEST_BELL_KIND,
   readHqSlackRequestRef
 } from '../../../../../shared/hq-slack-request-bell'
-import { parsePaneKey } from '../../../../../shared/workspace-layout/stable-pane-id'
 import { launchClaudeHandoffOffer } from '@/app-shell/use-claude-handoff-offers'
 import { switchClaudeAccountTo } from '@/app-shell/use-claude-limit-guard'
-import { activateTabAndFocusPane } from '@/lib/workspace/tabs/activate-tab-and-focus-pane'
-import { activateStructuredAgentSessionTab } from '@/lib/agent-session/structured-agent-session-tab-activation'
-import { activateAndRevealWorkspace } from '@/lib/workspace/activation/worktree-activation'
 import { translate } from '@/i18n/i18n'
-import { useAppStore } from '@/store'
-import { openChatInShownHq } from '../hq/hq-chat-open'
 import { revealBoardApproval } from '../hq-plus/hq-plus-layout'
 import { openHqScreen } from '../hq/hq-view'
 import { requestHqReport } from '../hq/hq-report-target'
@@ -50,40 +43,9 @@ import {
 import { openHqWaitingReplyChat, runHqWaitingReplyAction } from './hq-waiting-reply-actions'
 import { HQ_INTAKE_KIND } from '../../../../../shared/hq-slack-intake'
 import { showHqIntakeCard } from './hq-intake-toasts'
+import { openPane, paneRefTabId } from './pulse-bell-pane'
 
-function paneRefTabId(ref: PulseBellPaneRef): string | undefined {
-  return ref.tabId ?? parsePaneKey(ref.paneKey)?.tabId
-}
-
-/** Custom build (hq-closed-loop): also HQ+'s «Open» on a terminal agent's run. */
-export function openPane(ref: PulseBellPaneRef): void {
-  if (!ref.worktreeId) {
-    return
-  }
-  const tabId = paneRefTabId(ref)
-  if (openChatInShownHq(ref.worktreeId, tabId)) {
-    return
-  }
-  if (activateAndRevealWorkspace(ref.worktreeId, { revealInSidebar: false }) === false) {
-    return
-  }
-  if (
-    ref.tabId &&
-    activateStructuredAgentSessionTab({ worktreeId: ref.worktreeId, tabId: ref.tabId })
-  ) {
-    return
-  }
-  const state = useAppStore.getState()
-  if (!tabId || !(state.tabsByWorktree[ref.worktreeId] ?? []).some((tab) => tab.id === tabId)) {
-    return
-  }
-  state.setActiveTabType('terminal', ref.worktreeId)
-  const parsed = parsePaneKey(ref.paneKey)
-  activateTabAndFocusPane(tabId, parsed?.tabId === tabId ? parsed.leafId : null, {
-    flashFocusedPane: true,
-    scrollToBottomIfOutputSinceLastView: true
-  })
-}
+export { openPane }
 
 /** Custom build (hq-reports): HQ's Reports page on this report. */
 function openHqReport(path: string): void {
