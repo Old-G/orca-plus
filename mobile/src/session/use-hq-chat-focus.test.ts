@@ -171,3 +171,10 @@ it('continuing a terminal in chat stays on the screen and shows the new chat', a
   const next = terminal('next')
   expect(render(`next:${LEAF}`, [neighbour, next], next)).toBe('chat')
 })
+
+it('a chat that left the list and came back never shows the tab active meanwhile', () => {
+  expect(render(tapped, [neighbour, chat], chat)).toBe('chat')
+  expect(render(tapped, [neighbour], neighbour)).toBe('loading')
+  expect(render(tapped, [neighbour, chat], neighbour)).toBe('loading')
+  expect(render(tapped, [neighbour, chat], chat)).toBe('chat')
+})
