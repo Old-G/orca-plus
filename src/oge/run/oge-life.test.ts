@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -164,4 +164,21 @@ test('each new fall within the hour waits twice as long, and a new version does 
     return 'STOP file'
   }, 'new')
   expect(started).toBe(true)
+})
+
+test('a full disk does not make it repeat itself, a broken life.json does not keep it down', async () => {
+  writeFileSync(join(home, 'life.json'), '{"running": tr')
+  // Nothing can be written to the file from here on.
+  mkdirSync(join(home, 'life.json.tmp'))
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  let runs = 0
+  const running = start(async (onLook) =>
+    ++runs > 3 ? real(onLook) : 'memory 201 MB is over 200 MB'
+  )
+  await until(() => said.length === 2)
+  await pause()
+  stopByHand()
+  expect(await running).toBe(0)
+  expect(runs).toBe(4)
+  expect(said).toEqual(['OGE stopped', 'OGE is back'])
 })
