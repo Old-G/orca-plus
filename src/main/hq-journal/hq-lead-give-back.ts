@@ -4,6 +4,7 @@
 import { createHash } from 'node:crypto'
 import {
   HQ_JOURNAL_ALL_ROOMS,
+  HQ_JOURNAL_BODY_MAX,
   HQ_JOURNAL_KIND,
   hqJournalTitle,
   type HqJournalInput
@@ -16,6 +17,8 @@ const SOURCE = 'lead-give-back'
 
 type GiveBackDeps = Required<Pick<RelayDeps, 'receipt' | 'deliver'>> & {
   pulse: Pick<HqThreadsDeps['pulse'], 'getSession' | 'record' | 'deliverySession'>
+  /** The chat is open and its folder exists: a refusal is only for now. */
+  canTake: (sessionId: string) => boolean
   now: () => number
 }
 
@@ -30,7 +33,17 @@ function noticeText(address: string, prompts: string[]): string {
   ].join('\n\n')
 }
 
-/** The sender's chat now, when it took its messages back; null when it cannot be told. */
+/** A row holds a limited body; a longer message takes several, so its end is not lost. */
+function partsOf(prompt: string): { body: string; key: unknown[] }[] {
+  const parts: { body: string; key: unknown[] }[] = []
+  for (let at = 0; at < prompt.length; at += HQ_JOURNAL_BODY_MAX) {
+    parts.push({ body: prompt.slice(at, at + HQ_JOURNAL_BODY_MAX), key: [prompt, at] })
+  }
+  return parts
+}
+
+/** The sender's chat now, when it took its messages back; null when it is closed or gone. Throws when
+ *  an open one only refused for now. */
 async function returnToSender(
   deps: GiveBackDeps,
   held: HqLeadHeld,
@@ -54,15 +67,26 @@ async function returnToSender(
         throw new Error('The sender was handed off meanwhile.')
       }
     })
-    return taken ? target : null
+    if (taken) {
+      return target
+    }
   } catch (error) {
     // A send may fail after the chat took it; only the receipt tells.
     console.warn('[hq-lead-batch] could not hand messages back:', error)
-    return (await deps.receipt(id))?.sessionId ?? null
+    const admitted = await deps.receipt(id)
+    if (admitted) {
+      return admitted.sessionId
+    }
   }
+  const now = current()
+  if (now && deps.canTake(now)) {
+    throw new Error(`The sender ${now} is open but did not take its messages back yet.`)
+  }
+  return null
 }
 
-/** Throws when a receipt or the journal fails: the batch then stays held, so nothing is lost. */
+/** Throws when a sender must be tried again, or a receipt or the journal fails: the batch then stays
+ *  held, and a sender already told is not told twice. */
 export async function hqGiveBackLeadBatch(deps: GiveBackDeps, held: HqLeadHeld): Promise<void> {
   const bySender = new Map<string | null, string[]>()
   held.prompts.forEach((prompt, index) => {
@@ -70,13 +94,20 @@ export async function hqGiveBackLeadBatch(deps: GiveBackDeps, held: HqLeadHeld):
     bySender.set(sender, [...(bySender.get(sender) ?? []), prompt])
   })
   const lead = deps.pulse.getSession(held.sessionId)
+  const failures: unknown[] = []
   for (const [sender, prompts] of bySender) {
-    const told = sender ? await returnToSender(deps, held, sender, prompts) : null
+    let told: string | null = null
+    try {
+      told = sender ? await returnToSender(deps, held, sender, prompts) : null
+    } catch (error) {
+      failures.push(error)
+      continue
+    }
     const outcome = told
       ? `returned to ${deps.pulse.getSession(told)?.address ?? told}`
       : 'its sender could not be told'
     deps.pulse.record(
-      prompts.map((prompt): HqJournalInput => ({
+      prompts.flatMap(partsOf).map((part): HqJournalInput => ({
         workspace: lead?.workspace ?? HQ_JOURNAL_ALL_ROOMS,
         kind: HQ_JOURNAL_KIND.chatMessage,
         at: deps.now(),
@@ -87,15 +118,18 @@ export async function hqGiveBackLeadBatch(deps: GiveBackDeps, held: HqLeadHeld):
         title: hqJournalTitle(
           `Not delivered to ${held.address}: its folder no longer exists; ${outcome}`
         ),
-        body: prompt,
+        body: part.body,
         needs: 'nobody',
         status: 'dropped',
         replyTo: null,
         refKind: 'session',
         refId: held.sessionId,
         source: SOURCE,
-        dedupeKey: `${SOURCE}:${held.sessionId}:${held.since}:${digestOf([held.address, sender, prompt])}`
+        dedupeKey: `${SOURCE}:${held.sessionId}:${held.since}:${digestOf([held.address, sender, ...part.key])}`
       }))
     )
+  }
+  if (failures.length > 0) {
+    throw failures[0]
   }
 }

@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -31,6 +31,10 @@ let tabs: Set<string>
 let sent: Sent[]
 let receipts: Map<string, Receipt>
 let failWrites: boolean
+/** Chats that refuse a turn for a passing reason. */
+let refusing: Set<string>
+/** Whether a session's folder can be read on disk now. */
+let unplugged: Set<string>
 
 const workspaceOf = (sessionId: string) => `r-acme::/w/${sessionId}`
 
@@ -145,6 +149,9 @@ beforeEach(async () => {
   sent = []
   receipts = new Map()
   failWrites = false
+  refusing = new Set()
+  unplugged = new Set()
+  await mkdir(join(dir, 'w'))
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: serves every host read the queue makes.
   setStructuredAgentSessionHost({
     deps: {
@@ -170,6 +177,10 @@ beforeEach(async () => {
             : { verdict: 'absent' }
         }
       },
+      resolveWorkspacePath: async (workspaceId: string) =>
+        [...unplugged].some((id) => workspaceOf(id) === workspaceId)
+          ? join(dir, 'unplugged')
+          : join(dir, 'w'),
       isWorkspaceGone: (workspaceId: string) =>
         [...gone].some((sessionId) => workspaceOf(sessionId) === workspaceId)
     },
@@ -188,6 +199,9 @@ beforeEach(async () => {
       message.beforeRun?.()
       message.admitting?.()
       const { sessionId, clientOperationId } = message.envelope
+      if (refusing.has(sessionId)) {
+        return { ok: false, refusal: { code: 'agent_session_busy' } }
+      }
       if (!receipts.has(clientOperationId)) {
         receipts.set(clientOperationId, { sessionId, callerKey: caller.callerKey })
         sent.push({ sessionId, text: message.body.blocks[0].text })
@@ -277,15 +291,47 @@ it('a message whose sender is closed, gone too or unknown stays in the journal a
 
 it('a folder that is only out of reach keeps the message in the queue', async () => {
   await report('w1', 'DONE · one')
-  // The drive is unplugged: Orca still lists the worktree, the chat only cannot take a turn.
-  tabs.delete(LEAD)
+  await expectOnDisk(1)
+  // The drive is unplugged: Orca still lists the worktree, and the chat's tab is open.
+  unplugged.add(LEAD)
   await advance(HQ_LEAD_BATCH_WINDOW_MS)
   expect(sent).toEqual([])
   await expectOnDisk(1)
-  tabs.add(LEAD)
+  unplugged.clear()
   await advance(HQ_LEAD_BATCH_WINDOW_MS)
   expect(textsTo(LEAD)).toHaveLength(1)
   expect(textsTo('w1')).toEqual([])
+  expect(notDelivered()).toEqual([])
+})
+
+it('a sender that cannot take a turn just now gets its message back later, the others at once', async () => {
+  await report('w1', 'DONE · one')
+  await report('w2', 'DONE · two')
+  gone.add(LEAD)
+  refusing.add('w1')
+  await advance(10_000)
+  expect(textsTo('w2')).toHaveLength(1)
+  await expectOnDisk(2)
+  refusing.clear()
+  await advance(HQ_LEAD_BATCH_WINDOW_MS)
+  expect(textsTo('w1')).toHaveLength(1)
+  expect(textsTo('w2')).toHaveLength(1)
+  expect(notDelivered().map((row) => row.title)).toEqual([
+    expect.stringContaining('returned to acme-api/'),
+    expect.stringContaining('returned to acme-api/')
+  ])
+  await expectOnDisk(0)
+})
+
+it('the journal keeps the whole text of a long message nobody could be given back', async () => {
+  const text = `DONE · start ${'x'.repeat(6_000)} the end`
+  await report('w1', text)
+  gone.add(LEAD)
+  tabs.delete('w1')
+  await advance(10_000)
+  const bodies = notDelivered().map((row) => row.body ?? '')
+  expect(bodies.some((body) => body.includes('DONE · start'))).toBe(true)
+  expect(bodies.some((body) => body.includes('the end'))).toBe(true)
 })
 
 it('a chat that continues the gone one takes its queue; nothing goes back', async () => {
