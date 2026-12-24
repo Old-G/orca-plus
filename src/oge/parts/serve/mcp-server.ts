@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { OgeHostContext, OgeService } from '../../kernel/part'
-import { chatOfKey, serveSecret } from './chat-key'
+import { chatOfKey, serverProof, serveSecret } from './chat-key'
 import { replyTo } from './mcp-messages'
 import { answerWork, openToRead } from './work-answer'
 
@@ -59,6 +59,10 @@ async function handle(
   const key = /^Bearer (\S+)$/.exec(request.headers.authorization ?? '')?.[1]
   const chat = key ? chatOfKey(serveSecret(home), key) : null
   if (!chat) {
+    const nonce = request.headers['x-oge-nonce']
+    if (typeof nonce === 'string') {
+      response.setHeader('x-oge-proof', serverProof(serveSecret(home), nonce))
+    }
     return end(401)
   }
   const body = await readBody(request)

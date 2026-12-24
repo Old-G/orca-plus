@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { hqPlanRowDone, type HqPlanRow } from '../../../shared/hq-plan-rows'
 import { parseHqWorkPlan } from '../../../shared/hq-work-plan'
 
@@ -10,6 +10,7 @@ export type WorkPlan = {
   done: HqPlanRow[]
   /** The newest first; lines without a date come last. */
   decisions: PlanDecision[]
+  changedAt: number
 }
 
 // Goal: … / Цель: …
@@ -45,14 +46,18 @@ export function readWorkPlan(path: string | null, key: string | null): WorkPlan 
     return null
   }
   let text: string
+  let changedAt: number
   try {
     text = readFileSync(path, 'utf8')
+    // Why after: an edit in between makes the plan look newer, never older.
+    changedAt = statSync(path).mtimeMs
   } catch {
     return null
   }
   const plan = parseHqWorkPlan(key, text)
   return (
     plan && {
+      changedAt,
       goal: GOAL.exec(text)?.[1]?.trim() ?? null,
       open: plan.rows.filter((row) => !hqPlanRowDone(row.status)),
       done: plan.rows.filter((row) => hqPlanRowDone(row.status)),

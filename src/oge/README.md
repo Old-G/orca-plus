@@ -105,7 +105,7 @@ writes outside its folder.
 - **Room:** the one Orca+ has on record for the asking chat; nobody can name a room, and a chat without one is refused.
   `_all` sees everything. Another room sees a work only if its plan or one of its chats is there. When chats of
   a third room carry it too (`mixed`), the plan's decisions, other rows and other chats' waits are counted as `hidden`.
-  A row belongs to the chat that holds it now.
+  A row belongs to the chat that holds it now; for ~20 s after an edit of such a plan its rows are `hidden` too.
   "Not yours" and "no such work" are one answer.
 - **MCP:** `http://127.0.0.1:<port>/mcp`, tools `work_get` and `work_note`, the same text as the command. The port is in
   `config.json`; none there → nothing listens; a taken port is named in `down` of `oge health`. A client's key is

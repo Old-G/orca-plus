@@ -34,3 +34,7 @@ export function chatOfKey(secret: string, key: string): string | null {
   const [given, right] = [Buffer.from(key), Buffer.from(chatKey(secret, chat))]
   return chat !== '' && given.length === right.length && timingSafeEqual(given, right) ? chat : null
 }
+
+/** Shows a caller that this server holds the secret, before the caller gives it a key. */
+export const serverProof = (secret: string, nonce: string): string =>
+  createHmac('sha256', secret).update(`server\n${nonce}`).digest('base64url')

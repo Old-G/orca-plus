@@ -1,8 +1,8 @@
+import { randomBytes } from 'node:crypto'
 import { request } from 'node:http'
 import type { OgeVerifyContext } from '../../kernel/part'
-import { PASS_EVERY_MS, type OgeHealth } from '../../run/oge-loop'
 import type { OgeTx } from '../../store/oge-tx'
-import { chatKey, serveSecret } from './chat-key'
+import { chatKey, serverProof, serveSecret } from './chat-key'
 import { answerWork, openToRead, type AnswerForm } from './work-answer'
 import { planWorks } from './work-context'
 import { MAX_NOTE_TOKENS, tokensAtMost } from './work-note'
@@ -10,7 +10,7 @@ import { EVERY_ROOM, viewWork } from './work-room'
 
 const TOOL: Record<AnswerForm, string> = { context: 'work_get', note: 'work_note' }
 
-type Reply = { status: number; body: string }
+type Reply = { status: number; body: string; proof: unknown }
 
 function post(port: number, headers: Record<string, string>, body: unknown): Promise<Reply> {
   return new Promise((resolve, reject) => {
@@ -29,6 +29,7 @@ function post(port: number, headers: Record<string, string>, body: unknown): Pro
         response.on('end', () =>
           resolve({
             status: response.statusCode ?? 0,
+            proof: response.headers['x-oge-proof'],
             body: Buffer.concat(chunks).toString('utf8')
           })
         )
@@ -61,15 +62,13 @@ export async function verifyServe({ tx, home, port }: OgeVerifyContext): Promise
   if (!home || !port) {
     throw new Error('oge: no port in config.json, MCP is off')
   }
-  // Why before any key leaves: with OGE down or its port taken, somebody else would be reading it.
-  const health = tx.state<OgeHealth>('health')
-  const why = health?.stopped ?? health?.down?.serve
-  if (why || Date.now() - (health?.goodAt ?? 0) > PASS_EVERY_MS * 10) {
-    throw new Error(
-      `oge: the running OGE does not answer on ${port}: ${why ?? 'it is not running'}`
-    )
-  }
   const secret = serveSecret(home)
+  const nonce = randomBytes(16).toString('hex')
+  const ping = { jsonrpc: '2.0', id: 1, method: 'ping' }
+  // Why before any key leaves: with OGE down another program may be listening here.
+  if ((await post(port, { 'x-oge-nonce': nonce }, ping)).proof !== serverProof(secret, nonce)) {
+    throw new Error(`oge: it is not OGE that answers on ${port}`)
+  }
   const askers = askersOf(tx)
   if (askers.length === 0) {
     throw new Error('oge: no chat has a room on record, nobody to ask for')
@@ -122,7 +121,7 @@ export async function verifyServe({ tx, home, port }: OgeVerifyContext): Promise
   }
   const auth = { authorization: `Bearer ${chatKey(secret, askers[0]!.chat)}` }
   const status = async (headers: Record<string, string>): Promise<number> =>
-    (await post(port, headers, { jsonrpc: '2.0', id: 1, method: 'ping' })).status
+    (await post(port, headers, ping)).status
   const mixed = (room: string): number =>
     works.filter((work) => viewWork(tx, work, room)?.mixed).length
   return [

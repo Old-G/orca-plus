@@ -1,5 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { request, type Server } from 'node:http'
+import { mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { createServer, request, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -83,6 +83,12 @@ async function workIn(rooms: readonly string[]): Promise<void> {
     parts: [worksPart]
   })
   expect(result.errors).toEqual({})
+  looked(Date.now() + 1000)
+}
+
+/** Says that the live base was read to the end at `goodAt`. */
+function looked(goodAt: number, errors: Record<string, string> = {}): void {
+  store.transaction('test', (tx) => tx.setState('health', { goodAt, passMs: 1, last: { errors } }))
 }
 
 /** `W1` and the rest as the chat `chat` may see them. */
@@ -164,17 +170,35 @@ test('a row given to another room leaves the room that had it', async () => {
   expect(ask('W1', 'in-other')!.step!.open.map((row) => row.id)).toEqual(['A2', 'B1'])
 })
 
-test('verify gives no key away while OGE is not the one on the port', async () => {
+test('a plan edited after the last look shows no rows to a room that shares it', async () => {
+  await workIn(['acme', 'other'])
+  const path = join(dir, 'runs', '2026-12-22-demo.md')
+  writeFileSync(path, PLAN.replace('Second', 'Moved to the other room'))
+  const later = new Date(Date.now() + 5000)
+  utimesSync(path, later, later)
+  expect(ask('W1', 'in-acme')!.step!.open).toEqual([])
+  expect(ask('W1', 'lead1')!.step!.open).toHaveLength(2)
+  looked(later.getTime() + 1000)
+  expect(ask('W1', 'in-acme')!.step!.open.map((row) => row.id)).toEqual(['A2'])
+  looked(later.getTime() + 1000, { 'read:works_lock': 'busy' })
+  expect(ask('W1', 'in-acme')!.step!.open).toEqual([])
+})
+
+test('verify gives no key to a stranger on the port', async () => {
   await workIn(['acme'])
-  const context = { pulseDb: '', runsDir: '', args: [], home: dir, port: 1 }
-  const verify = (health: unknown) => {
-    store.transaction('test', (tx) => tx.setState('health', health))
-    return verifyServe({ ...context, tx: store.as('test') })
-  }
-  const well = { goodAt: Date.now(), stopped: null, down: {} }
-  await expect(verify({ ...well, down: { serve: 'EADDRINUSE' } })).rejects.toThrow('EADDRINUSE')
-  await expect(verify({ ...well, stopped: 'STOP file' })).rejects.toThrow('STOP file')
-  await expect(verify({ ...well, goodAt: 1 })).rejects.toThrow('it is not running')
+  const got: unknown[] = []
+  const stranger = createServer((request, response) => {
+    got.push(request.headers.authorization)
+    response.writeHead(401, { 'x-oge-proof': 'x' }).end()
+  })
+  await new Promise<void>((resolve) => stranger.listen(0, '127.0.0.1', () => resolve()))
+  const { port } = stranger.address() as AddressInfo
+  const verify = (at: number) =>
+    verifyServe({ pulseDb: '', runsDir: '', args: [], home: dir, port: at, tx: store.as('test') })
+  await expect(verify(port)).rejects.toThrow('it is not OGE')
+  expect(got).toEqual([undefined])
+  await new Promise((resolve) => stranger.close(resolve))
+  await withServer(async (own) => expect((await verify(own))[0]).toBe('SAME 1/1'))
 })
 
 test('the room is the one on record for the asking chat', async () => {
