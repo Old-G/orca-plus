@@ -215,12 +215,14 @@ const press = (label: string, times = 1) =>
       throw new Error(`no button: ${label}`)
     }
     for (let n = 0; n < times; n++) {
-      ;(button.props.onPress ?? button.props.onClick)()
+      ;(button.props.onPress ?? button.props.onClick)({ detail: 1 })
     }
   })
+const fields = (label: string) =>
+  tree.root.findAll((node) => node.type === 'textarea' && node.props['aria-label'] === label)
 /** Unfolds the question's row unless its card is drawn already. */
 const field = async (label = 'Answer this chat') => {
-  if (!found('TextInput', label).length) {
+  if (!fields(label).length) {
     await act(async () => {
       const [row] = tree.root.findAll(
         (node) =>
@@ -230,11 +232,11 @@ const field = async (label = 'Answer this chat') => {
       row.props.onPress()
     })
   }
-  return found('TextInput', label)[0]
+  return fields(label)[0]
 }
 const type = async (text: string, label?: string) => {
   const input = await field(label)
-  await act(async () => input.props.onChangeText(text))
+  await act(async () => input.props.onChange({ target: { value: text } }))
 }
 const layout = (next: string) =>
   act(async () => tree.root.find((n) => String(n.type) === 'Header').props.onLayout(next))
@@ -593,7 +595,7 @@ it('Undo on a job card works at once after its answer, and is refused without a 
       createElement(MobileHqPlusCard, { card: { ...job, open: false }, flash: false, ctx })
     )
   })
-  await act(async () => tree.root.find((n) => String(n.type) === 'Pressable').props.onPress())
+  await act(async () => tree.root.find((n) => n.type === 'button').props.onClick())
   const undone = () =>
     sent.filter((call) => call.method === 'hq.jobReply').map((call) => call.params.text)
   drop()
