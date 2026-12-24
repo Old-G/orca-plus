@@ -30,7 +30,11 @@ function card(): HqPlusCard {
   } as unknown as HqPlusCard
 }
 
-const ctx = { onChanged: vi.fn(), toWork: () => {} } as unknown as HqPlusLogContext
+const ctx = {
+  onChanged: vi.fn(),
+  toWork: () => {},
+  openChat: () => null
+} as unknown as HqPlusLogContext
 
 afterEach(() => {
   cleanup()

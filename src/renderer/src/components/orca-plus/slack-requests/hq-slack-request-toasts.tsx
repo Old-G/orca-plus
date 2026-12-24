@@ -12,6 +12,7 @@ import type { PulseInboxItem } from '../../../../../shared/pulse-types'
 import { Button } from '@/components/ui/button'
 import { translate } from '@/i18n/i18n'
 import { runPulseBellAction } from '../pulse-bell/pulse-bell-actions'
+import { HqCardToChatButton } from '../hq-plus/HqCardToChatButton'
 import { dropDoubleClick } from '../hq-plus/hq-card-settling'
 import { showMeasuredCustomToast } from '../measured-custom-toast'
 
@@ -65,6 +66,7 @@ function HqSlackRequestToast({ item }: { item: PulseInboxItem }): React.JSX.Elem
             {translate(`auto.pulseBell.action.${action.id}`, action.label)}
           </Button>
         ))}
+        <HqCardToChatButton item={item} />
         <Button
           type="button"
           size="xs"

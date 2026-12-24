@@ -44,11 +44,21 @@ function permissionCard(source: string, sessionId: string | null): HqPlusCard {
   }
 }
 
-const shot = (source: string, sessionId: string | null) =>
+function jobCard(): HqPlusCard {
+  return {
+    ...permissionCard('job', null),
+    id: 'job-card',
+    type: 'move',
+    job: 'fail-digest',
+    title: 'fail-digest: two runs failed',
+    body: 'Two nightly runs failed.\nLook into them today?'
+  }
+}
+
+const shot = (source: string, sessionId: string | null, card = permissionCard(source, sessionId)) =>
   defineFixture({
     width: 360,
     render: () => {
-      const card = permissionCard(source, sessionId)
       return (
         <div className="hq-plus hqp-root bg-background p-3 text-foreground">
           <HqPlusCardView
@@ -78,3 +88,4 @@ const shot = (source: string, sessionId: string | null) =>
 export const asked = shot(HQ_PERMISSION_JOURNAL_SOURCE, 'chat-1')
 export const resend = shot(HQ_PERMISSION_RESEND_SOURCE, 'chat-1')
 export const noChat = shot(HQ_PERMISSION_JOURNAL_SOURCE, null)
+export const job = shot('job', null, jobCard())

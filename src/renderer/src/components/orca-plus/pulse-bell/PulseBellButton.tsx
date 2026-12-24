@@ -13,7 +13,9 @@ import { formatRelativeTime } from '@/components/activity/threads/activity-threa
 import { translate } from '@/i18n/i18n'
 import { cn } from '@/lib/class-names'
 import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
-import { PULSE_BELL_ACTION } from '../../../../../shared/pulse-bell'
+import { HQ_WAITING_REPLY_ACTION } from '../../../../../shared/hq-waiting-reply-bell'
+import { HqCardToChatButton } from '../hq-plus/HqCardToChatButton'
+import { PULSE_BELL_ACTION, PULSE_BELL_KIND } from '../../../../../shared/pulse-bell'
 import { HQ_SLACK_REQUEST_ACTION } from '../../../../../shared/hq-slack-request-bell'
 import { OUTGOING_APPROVAL_BELL_KIND } from '../../../../../shared/outgoing-approval/outgoing-approval-bell'
 import { OutgoingApprovalCard } from '../outgoing-approval/OutgoingApprovalCard'
@@ -67,6 +69,13 @@ function PulseBellRow({
     : item.actions.length > 0
       ? item.actions
       : [{ id: 'done', label: translate('auto.pulseBell.action.done', 'Done') }]
+  // Why: «Open» on a finished chat also closes its notice, so it stays; elsewhere «To chat» is that button.
+  const finished = item.kind === PULSE_BELL_KIND.agentFinished
+  const shown = actions.filter(
+    (action) =>
+      action.id !== HQ_WAITING_REPLY_ACTION.open &&
+      !(item.kind === PULSE_BELL_KIND.agentWaiting && action.id === PULSE_BELL_ACTION.open)
+  )
   return (
     <li className="flex flex-col gap-1.5 rounded-md px-2 py-2 hover:bg-accent">
       <div className="flex items-start gap-2">
@@ -85,8 +94,8 @@ function PulseBellRow({
           {formatRelativeTime(item.createdAt)}
         </span>
       </div>
-      <div className="flex justify-end gap-1">
-        {actions.map((action, index) => (
+      <div className="flex flex-wrap justify-end gap-1">
+        {shown.map((action, index) => (
           <Button
             key={action.id}
             type="button"
@@ -98,6 +107,7 @@ function PulseBellRow({
             {actionLabel(action.id, action.label)}
           </Button>
         ))}
+        {finished ? null : <HqCardToChatButton item={item} onPress={onNavigate} />}
       </div>
     </li>
   )
@@ -168,7 +178,7 @@ export function PulseBellButton(): React.JSX.Element | null {
             >
               {items.map((item) =>
                 item.kind === OUTGOING_APPROVAL_BELL_KIND ? (
-                  <OutgoingApprovalCard key={item.id} item={item} />
+                  <OutgoingApprovalCard key={item.id} item={item} onLeave={() => setOpen(false)} />
                 ) : (
                   <PulseBellRow key={item.id} item={item} onNavigate={() => setOpen(false)} />
                 )
