@@ -589,3 +589,52 @@ it.each(['gitlab', 'clickup'] as const)(
     expect(ids.map(actionOf)).toEqual(['skipped', 'skipped'])
   }
 )
+
+it.each(['gitlab', 'clickup'] as const)(
+  'words the owner had before him still go with every link: %s',
+  async (channel) => {
+    const ids = [comment(12, channel), comment(1, channel)]
+    await oge(ids)
+    capture.worktree = 'repo::/repo'
+    const card = await shown()
+    const own = promptOf(card)
+      .replaceAll(linkOf(12, channel), '')
+      .replaceAll(linkOf(1, channel), '')
+    await call('hqIntake:sendToSession', 'c1', own, { ...chosenOf(card), text: 'my words' })
+    const said = capture.committed[0].split(/[\s()]+/)
+    expect(said).toContain(linkOf(12, channel))
+    expect(said).toContain(linkOf(1, channel))
+    expect(ids.map(actionOf)).toEqual(['sent', 'sent'])
+  }
+)
+
+it.each([
+  ['a folded card that grew', [1, 2], [1, 2, 3], [3]],
+  ['a single card that was folded', [1], [1, 2], [2]],
+  ['a fold that fell apart', [1, 2], [1], []]
+])('a GitLab line waiting in one chat never goes to a second: %s', async (_, first, then, left) => {
+  const ids = [comment(1, 'gitlab'), comment(2, 'gitlab'), comment(3, 'gitlab')]
+  const some = (which: number[]) => which.map((n) => ids[n - 1])
+  const cardOne = async () =>
+    (await commands.pulseReadInbox(false)).find((item) => item.id === ids[0])!
+  capture.worktree = 'repo::/repo'
+  capture.sent = null
+  capture.settlement = 'pending'
+  await oge(some(first))
+  expect(await send(await cardOne())).toMatchObject({ intakeStatus: 'pending', waitingFor: 'c1' })
+  await oge(some(then))
+  const later = await cardOne()
+  expect(await send(later, 'c2')).toMatchObject({ intakeStatus: 'pending', waitingFor: 'c1' })
+  expect(
+    await call('hqIntake:prepareStart', 'repo::/repo', promptOf(later), chosenOf(later))
+  ).toEqual({ status: 'pending', waitingFor: 'c1' })
+  expect(new Set(capture.sessions)).toEqual(new Set(['c1']))
+  expect(new Set(capture.operations.slice(-3)).size).toBe(1)
+
+  // Taken there: only what that chat was given closes, and the rest may go on its own.
+  capture.settlement = 'accepted'
+  expect(await send(later, 'c2')).toEqual({ ok: false, reason: 'gone' })
+  expect(new Set(capture.sessions)).toEqual(new Set(['c1']))
+  expect(some(first).map(actionOf)).toEqual(first.map(() => 'sent'))
+  expect(some(left).map(actionOf)).toEqual(left.map(() => null))
+})

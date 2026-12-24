@@ -19,10 +19,15 @@ import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import type { Store } from '../persistence/loading-store/store'
 import { waitingReplyDelivery } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { legacyChatOpen, pendingLegacyStart } from './hq-legacy-turn'
-import { deliverLegacyRoute, settleEarlierTurn, type LegacyCheck } from './hq-legacy-send'
+import {
+  deliverLegacyRoute,
+  settleEarlierTurn,
+  settleSharedTurns,
+  type LegacyCheck
+} from './hq-legacy-send'
 import { holdRequest, holdWaiting, protectIncoming, legacyGeneration } from './hq-incoming-hold'
 
-export { deliverLegacyRoute }
+export { deliverLegacyRoute, settleSharedTurns, type LegacyCheck }
 import { incomingSnapshot } from '../orca-plus/pulse/pulse-incoming-reviews'
 import { launchHqBackgroundChat, limitHqChatToAuto } from './hq-background-chat'
 import { closeUnusedRouterChat } from './hq-router-unused-chat'
@@ -117,6 +122,7 @@ export function legacyChoice(
   }
   return Object.assign(available, {
     key: `${chosen.id}\0${chosen.refId}`,
+    ...(intake?.channel === 'gitlab' ? { rows: [{ id: chosen.id, refId: chosen.refId }] } : {}),
     ...(!request && pinned ? { waiting: pinned } : {}),
     ...(request && chosen.scoutTake === true ? { scoutTake: true } : {})
   })
@@ -134,7 +140,8 @@ export function legacyFold(
   }
   const checks = members.map(({ id, refId }) => legacyChoice(runtime, { id, refId }, starting))
   return Object.assign(() => checks.every((check) => check?.() === true), {
-    key: `${chosen.id}\0${chosen.refId}`
+    key: `${chosen.id}\0${chosen.refId}`,
+    rows: members
   })
 }
 
