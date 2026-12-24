@@ -18,7 +18,11 @@ ALTER TABLE hq_work ADD COLUMN room TEXT;
 ALTER TABLE sessions ADD COLUMN workspace TEXT;
 ALTER TABLE decisions ADD COLUMN project TEXT;
 ALTER TABLE decisions ADD COLUMN context TEXT;
-CREATE TABLE chat_events (id INTEGER PRIMARY KEY, at INTEGER, kind TEXT, session_id TEXT, channel TEXT, thread_ts TEXT);
+ALTER TABLE conversation_messages ADD COLUMN decision_id TEXT;
+ALTER TABLE waitings ADD COLUMN decision_id TEXT;
+ALTER TABLE waitings ADD COLUMN sent_at INTEGER;
+CREATE TABLE chat_events (id INTEGER PRIMARY KEY, at INTEGER, kind TEXT, session_id TEXT, other_session_id TEXT,
+  channel TEXT, thread_ts TEXT);
 CREATE TABLE hq_work_roles (work_id TEXT PRIMARY KEY, room TEXT, original TEXT, lead TEXT);
 CREATE TABLE task_locks (plan TEXT, row TEXT, session_id TEXT, at INTEGER, PRIMARY KEY (plan, row));
 CREATE TABLE lead_handovers (from_lead TEXT PRIMARY KEY, to_lead TEXT, to_session_id TEXT, at INTEGER);
@@ -96,7 +100,7 @@ CREATE TABLE router_bindings (channel TEXT, ts TEXT, thread_ts TEXT, task TEXT, 
   }
 
   /** One of our messages in the Slack thread `C1:<thread>`. */
-  sent(thread: string, ts: string, chat: string | null, at: number): void {
+  sent(thread: string, ts: string, chat: string | null, at: number, decision?: string): void {
     this.insert('conversations', { id: thread, key: `slack:C1:${thread}`, title: 'x', last_at: at })
     this.insert('conversation_messages', {
       conversation_id: thread,
@@ -105,32 +109,46 @@ CREATE TABLE router_bindings (channel TEXT, ts TEXT, thread_ts TEXT, task TEXT, 
       text: 'done',
       at,
       session_id: chat,
+      decision_id: decision ?? null,
       reader: 'sent'
     })
   }
 
-  wait(id: string, chat: string, at = this.start): void {
+  wait(id: string, chat: string, at = this.start, decision?: string): void {
     this.insert('waitings', {
       id,
       agent_session_id: chat,
       title: id,
       source: 'chat',
       status: 'open',
-      created_at: at
+      created_at: at,
+      decision_id: decision ?? null
     })
   }
 
-  choice(thread: string, chat: string, at: number): void {
-    this.insert('chat_events', {
-      kind: 'bind_choice',
-      session_id: chat,
+  /** The event is kept for 60 days; the binding, one per thread, for good. */
+  choice(thread: string, chat: string, at: number, kept: 'both' | 'binding' = 'both'): void {
+    this.insert('router_bindings', {
       channel: 'C1',
+      ts: `choice:${thread}`,
       thread_ts: thread,
+      task: chat,
+      chat,
+      source: 'choice',
       at
     })
+    if (kept === 'both') {
+      this.insert('chat_events', {
+        kind: 'bind_choice',
+        session_id: chat,
+        channel: 'C1',
+        thread_ts: thread,
+        at
+      })
+    }
   }
 
-  /** The owner approved a send of `chat` and chose the work of `task` for it. */
+  /** The owner approved a send of `chat` and chose the work of `task`; Orca+ filed it under `thread`. */
   approved(id: string, thread: string, ts: string, chat: string, task: string, at: number): void {
     this.insert('drafts', {
       id,
@@ -142,32 +160,26 @@ CREATE TABLE router_bindings (channel TEXT, ts TEXT, thread_ts TEXT, task TEXT, 
     })
     this.insert('decisions', {
       id: `yes-${id}`,
-      kind: 'approve',
+      kind: 'approval',
       draft_id: id,
       decided_at: at,
       context: JSON.stringify({ workId: task })
     })
-    this.sent(thread, ts, chat, at)
-    this.insert('router_bindings', {
-      channel: 'C1',
-      ts,
-      thread_ts: thread,
-      task,
-      chat,
-      source: 'approve',
-      at
-    })
+    this.sent(thread, ts, chat, at, `yes-${id}`)
   }
 
-  move(chat: string, lead: string, at: number): void {
+  /** As in Orca+: every move is an event, the table holds the last one. */
+  move(chat: string, lead: string | null, at: number): void {
+    this.db.prepare('DELETE FROM chat_lead_moves WHERE chat = ?').run(chat)
     this.insert('chat_lead_moves', {
       chat,
-      from_lead: String(at),
-      to_lead: lead,
+      from_lead: 'before',
+      to_lead: lead ?? 'none',
       session_id: chat,
-      to_session_id: lead,
+      to_session_id: lead ?? '',
       at
     })
+    this.insert('chat_events', { kind: 'lead_move', session_id: chat, other_session_id: lead, at })
   }
 
   decision(id: string, title: string, at: number, project = 'acme'): void {

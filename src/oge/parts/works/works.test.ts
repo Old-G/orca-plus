@@ -193,7 +193,9 @@ test('the work the owner chose for a send outranks the work of the chat that sen
   live.chat('lead-one-id', { role: 'lead' })
   live.chat('lead-two-id', { role: 'lead' })
   live.approved('d1', '1.1', '1.2', 'lead-one-id', 'lead-two-id', live.start + MINUTE)
+  live.wait('w1', 'lead-one-id', live.start + MINUTE, 'yes-d1')
   await look()
+  expect(workOf('wait', 'w1')).toBe('W2')
   expect(workOf('message', 'slack:C1:1.1#1.2')).toBe('W2')
   expect(tx.get('approval', 'd1')?.work_id).toBe('W2')
   expect(workOfThread(tx, 'slack:C1:1.1')).toBe('W2')
@@ -203,15 +205,47 @@ test('the work the owner chose for a send outranks the work of the chat that sen
 test('a chat given to another lead works for that lead from then on', async () => {
   live.plan('W1', 'one', 'lead1', ['worker'])
   live.plan('W2', 'two', 'lead2')
+  live.plan('W3', 'three', 'lead3')
   live.chat('lead1', { role: 'lead' })
   live.chat('lead2', { role: 'lead' })
+  live.chat('lead3', { role: 'lead' })
   live.chat('worker', { launchedBy: 'lead1' })
   live.move('worker', 'lead2', live.start + 10 * MINUTE)
-  live.wait('w1', 'worker', live.start + MINUTE)
-  live.wait('w2', 'worker', live.start + 11 * MINUTE)
+  live.move('worker', 'lead3', live.start + 20 * MINUTE)
+  live.move('worker', null, live.start + 30 * MINUTE)
+  for (const n of [1, 11, 21, 31]) {
+    live.wait(`w${n}`, 'worker', live.start + n * MINUTE)
+  }
   await look()
-  expect([workOf('chat', 'worker'), viaOf('worker')]).toEqual(['W2', 'moved'])
-  expect([workOf('wait', 'w1'), workOf('wait', 'w2')]).toEqual(['W1', 'W2'])
+  expect([1, 11, 21, 31].map((n) => workOf('wait', `w${n}`))).toEqual([
+    'W1',
+    'W2',
+    'W3',
+    'chat:worker'
+  ])
+  expect(workOf('chat', 'worker')).toBe('chat:worker')
+})
+
+test('a chat taken off a plan keeps there what it did for it', async () => {
+  live.plan('W1', 'one', 'lead1')
+  live.plan('W2', 'two', null, ['helper'])
+  live.chat('lead1', { role: 'lead' })
+  live.chat('helper', { launchedBy: 'lead1' })
+  live.wait('w1', 'helper')
+  await look()
+  expect(workOf('wait', 'w1')).toBe('W2')
+  live.plan('W2', 'two', null)
+  live.wait('w2', 'helper', Date.now())
+  await look()
+  expect(workOf('chat', 'helper')).toBe('W1')
+  expect([workOf('wait', 'w1'), workOf('wait', 'w2')]).toEqual(['W2', 'W1'])
+})
+
+test('a choice outlives its event', async () => {
+  live.chat('chat-one-id')
+  live.choice('1.1', 'chat-one-id', live.start, 'binding')
+  await look()
+  expect(workOfThread(tx, 'slack:C1:1.1')).toBe('chat:chat-one-id')
 })
 
 test('the stored link of a thread follows its newest trace', async () => {

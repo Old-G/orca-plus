@@ -26,9 +26,10 @@ CREATE TABLE works_move (chat TEXT, at INTEGER, lead TEXT, PRIMARY KEY (chat, at
 CREATE INDEX works_move_lead ON works_move(lead);
 CREATE TABLE works_trace (
   record TEXT, via TEXT, thread TEXT NOT NULL, chat TEXT NOT NULL, at INTEGER NOT NULL, work_id TEXT,
-  PRIMARY KEY (record, via)) WITHOUT ROWID;
+  found_by TEXT, PRIMARY KEY (record, via)) WITHOUT ROWID;
 CREATE INDEX works_trace_by_thread ON works_trace(thread, at);
 CREATE INDEX works_trace_by_chat ON works_trace(chat);
+CREATE TABLE works_placed (record TEXT PRIMARY KEY, found_by TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE works_for (record TEXT PRIMARY KEY, chat TEXT NOT NULL) WITHOUT ROWID;
 CREATE INDEX works_for_by_chat ON works_for(chat);
 CREATE TABLE works_chat (chat TEXT PRIMARY KEY, work_id TEXT NOT NULL, via TEXT NOT NULL) WITHOUT ROWID;

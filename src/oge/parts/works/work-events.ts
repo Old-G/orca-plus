@@ -3,7 +3,7 @@ import type { OgeRow, OgeTx } from '../../store/oge-tx'
 import { linkChoices, linkDecisions } from './work-decisions'
 import { chainOf, originOf } from './work-chain'
 import { rebuildLeads } from './work-leads'
-import { isOwnWork, resolveWork } from './work-of-chat'
+import { isOwnWork, isWeaker, resolveWork, type FoundWork, type WorkVia } from './work-of-chat'
 import { addTrace, threadKeyOf, workOfThread } from './work-threads'
 
 const RECORDS = ['message', 'wait', 'approval'] as const
@@ -60,42 +60,50 @@ function worksLedBy(tx: OgeTx, chat: string): string[] {
 }
 
 /** The work of a record at its own moment: a chat's later work is not what it wrote this for. */
-function workOfRecord(tx: OgeTx, chat: string, at: number, known: string | null): string {
-  const { work } = resolveWork(tx, chat, at)
+function workOfRecord(tx: OgeTx, row: OgeRow): FoundWork | null {
+  const now = resolveWork(tx, String(row.chat), Number(row.at))
+  const same = now.work === row.work_id && now.via === row.found_by
   // Why: Orca+ drops a chat from a plan's card, and what it did there stays done there.
-  return isOwnWork(work) && known && !isOwnWork(known) ? known : work
+  return same || (row.found_by && isWeaker(now.via, String(row.found_by) as WorkVia)) ? null : now
 }
 
 /** Everything `chat` wrote and everything written for its work. */
 function placeRecords(tx: OgeTx, chat: string): void {
-  const known = (row: OgeRow) => (row.work_id === null ? null : String(row.work_id))
   for (const table of RECORDS) {
     const at = table === 'message' ? 'r.at' : 'r.created_at'
     const rows = tx.all(
-      `SELECT r.id, r.work_id, ${at} AS at, COALESCE(f.chat, r.chat_id) AS chat
-       FROM ${table} r LEFT JOIN works_for f ON f.record = r.id
+      `SELECT r.id, r.work_id, p.found_by, ${at} AS at, COALESCE(f.chat, r.chat_id) AS chat
+       FROM ${table} r LEFT JOIN works_for f ON f.record = r.id LEFT JOIN works_placed p ON p.record = r.id
        WHERE r.chat_id = ?1 OR r.id IN (SELECT record FROM works_for WHERE chat = ?1)`,
       chat
     )
     for (const row of rows) {
-      tx.put(table, String(row.id), {
-        work_id: workOfRecord(tx, String(row.chat), Number(row.at), known(row))
-      })
+      const found = workOfRecord(tx, row)
+      if (found) {
+        tx.put(table, String(row.id), { work_id: found.work })
+        tx.all(
+          `INSERT INTO works_placed VALUES (?, ?)
+           ON CONFLICT DO UPDATE SET found_by = excluded.found_by`,
+          String(row.id),
+          found.via
+        )
+      }
     }
   }
   const traces = tx.all(
-    `SELECT t.record, t.via, t.thread, t.at, t.work_id, COALESCE(f.chat, t.chat) AS chat
+    `SELECT t.record, t.via, t.thread, t.at, t.work_id, t.found_by, COALESCE(f.chat, t.chat) AS chat
      FROM works_trace t LEFT JOIN works_for f ON f.record = t.record
      WHERE t.chat = ?1 OR t.record IN (SELECT record FROM works_for WHERE chat = ?1)`,
     chat
   )
   const threads = new Set<string>()
   for (const row of traces) {
-    const work = workOfRecord(tx, String(row.chat), Number(row.at), known(row))
-    if (work !== row.work_id) {
+    const found = workOfRecord(tx, row)
+    if (found) {
       tx.all(
-        'UPDATE works_trace SET work_id = ? WHERE record = ? AND via = ?',
-        work,
+        'UPDATE works_trace SET work_id = ?, found_by = ? WHERE record = ? AND via = ?',
+        found.work,
+        found.via,
         String(row.record),
         String(row.via)
       )
@@ -165,9 +173,6 @@ function placeChat(tx: OgeTx, chat: string): void {
 
 /** A record no chat stands behind goes with its thread, else it is its own work. */
 function placeAlone(tx: OgeTx, table: OgeEntity, row: OgeRow, thread: string | null): void {
-  if (tx.all('SELECT 1 FROM works_for WHERE record = ?', String(row.id)).length > 0) {
-    return // placed with the chat it was written for
-  }
   const at = Number(row.at ?? row.created_at)
   tx.put(table, String(row.id), {
     work_id: thread ? workOfThread(tx, thread, at) : `${table}:${row.id}`
@@ -205,6 +210,9 @@ export function placeWorks(events: readonly OgeEvent[], tx: OgeTx): void {
       chats!.add(id)
     } else if (event.kind === 'works.for') {
       const row = tx.all('SELECT chat FROM works_for WHERE record = ?', id)[0]
+      // Why: what was found before was the work of the chat that wrote it, not the chosen one.
+      tx.all('DELETE FROM works_placed WHERE record = ?', id)
+      tx.all('UPDATE works_trace SET found_by = NULL WHERE record = ?', id)
       chats!.add(String(row!.chat))
     } else if (event.kind.startsWith('works.')) {
       facts!.add(id)
@@ -220,8 +228,13 @@ export function placeWorks(events: readonly OgeEvent[], tx: OgeTx): void {
         threads!.add(String(row.target))
       }
       const trace = traceOf(row, table)
-      if (row.chat_id === null) {
+      const chosen = tx.all('SELECT chat FROM works_for WHERE record = ?', id)[0]
+      if (chosen) {
+        chats!.add(String(chosen.chat))
+      } else if (row.chat_id === null) {
         alone.push({ table, row, thread: trace?.thread ?? null })
+      }
+      if (row.chat_id === null) {
         continue
       }
       const chat = String(row.chat_id)
