@@ -99,10 +99,12 @@ it('the phone and the Mac read the same view', async () => {
   await watch.check()
 
   const mac = await commands.pulseReadInbox(false)
-  expect(mac.map((row) => row.engine?.members.length)).toEqual([2])
+  expect(mac.map((row) => row.engine?.members.length)).toEqual([1, 1])
   expect(await call('pulse.listInbox', {})).toEqual(mac)
   expect(await call('pulse.listInbox', { includeDone: true })).toEqual(mac)
-  expect(await call('pulse.listInbox', { id: ids[1] })).toEqual(mac)
+  expect(await call('pulse.listInbox', { id: ids[1] })).toEqual(
+    mac.filter((row) => row.id === ids[1])
+  )
   expect(((await call('pulse.snapshot')) as { inbox: PulseInboxItem[] }).inbox).toEqual(mac)
   expect(commands.pulseListSeenInbox()).toEqual(mac)
 
@@ -168,7 +170,9 @@ it('a closed chat with no known work is not the address', async () => {
       }
     ])
   const target = async (): Promise<string | undefined> =>
-    readHqIntake((await commands.pulseReadInbox(false))[0].refId)?.route?.target
+    readHqIntake(
+      (await commands.pulseReadInbox(false)).find((row) => row.id === ids[0])!.refId
+    )?.route?.target
   chat('working', 1)
   await answer()
   await watch.check()
@@ -222,7 +226,7 @@ it.each(['orca', 'oge'] as const)(
     await watch.check()
 
     const shown = await commands.pulseReadInbox(false)
-    expect(shown).toHaveLength(now === 'oge' ? 2 : 3)
+    expect(shown).toHaveLength(3)
     expect(shown.find((row) => row.id === card.id)).toEqual(card)
 
     const sent: [string | null, string][] = []

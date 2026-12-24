@@ -22,6 +22,7 @@ import {
   type OgeWhy
 } from '../../shared/oge-answer'
 import type { PulseInboxItem } from '../../shared/pulse-types'
+import { OGE_FOLDS } from './oge-folds'
 
 type Card = { item: PulseInboxItem; intake: HqIntake }
 
@@ -63,7 +64,7 @@ function foldKey({ item, intake }: Card, talk: OgeTalk | null | undefined): stri
   // Never the name: two people can share one, and an unread author is «Someone».
   const author = intake.authorSlackId ?? intake.authorId
   // Why notMine: who refused one message has not refused the others.
-  return talk && author && !intake.notMine
+  return OGE_FOLDS && talk && author && !intake.notMine
     ? JSON.stringify([
         talk.id,
         intake.channel,

@@ -11,6 +11,7 @@ import {
 } from './hq-legacy-route'
 import type { LegacyRows } from './hq-legacy-turn'
 import { takenBy } from './hq-taken-words'
+import { OGE_FOLDS } from './oge-folds'
 import { ogeViewWasOn } from './oge-view-source'
 import type { IntakeTurn } from '../orca-plus/pulse/pulse-intake-turns'
 import { hqRouterOff } from '../../shared/hq-router-mode'
@@ -596,9 +597,9 @@ export function registerHqSlackIntake(
     taken: (card, on) => on && routerDeps().taken?.(card, on),
     note: hqRouterNote
   })
-  /** Only once OGE's view was on: a turn of several cards exists since then, and Old reads nothing new. */
+  /** Only for a turn of several cards; one card's turn settles as with Old. */
   const carried = () =>
-    ogeViewWasOn()
+    OGE_FOLDS && ogeViewWasOn()
       ? ({ chat, operation, message }: IntakeTurn) => takenBy(chat, operation, message)
       : undefined
   /** Cards whose send is logged; the window's own close of the same card follows it. */

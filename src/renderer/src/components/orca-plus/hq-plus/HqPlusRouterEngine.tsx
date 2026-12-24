@@ -41,7 +41,7 @@ export function HqPlusRouterEngine(): React.JSX.Element {
     {
       side: 'oge' as const,
       label: t('auto.hqIncoming.engineOge', 'OGE'),
-      tip: t('auto.hqIncoming.engineOgeTip', 'The cards as OGE groups and addresses them')
+      tip: t('auto.hqIncoming.engineOgeTip', 'The cards with the chat OGE names')
     }
   ]
   return (
