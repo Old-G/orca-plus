@@ -104,7 +104,7 @@ export function HqPlusSession({
   if (!pick) {
     return (
       <p className="hqp-empty hqp-quiet">
-        {translate('auto.hqPlus.session.pick', 'Pick a chat on the left, or a lane in the River.')}
+        {translate('auto.hqPlus.session.pick', 'Pick a chat in the chat tree.')}
       </p>
     )
   }

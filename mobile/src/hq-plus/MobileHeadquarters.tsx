@@ -65,7 +65,7 @@ export function MobileHeadquarters({
   onLeaveLink,
   onOpen,
   onRefresh,
-  onFeed,
+  onBoard,
   onSearch
 }: {
   board?: boolean
@@ -92,7 +92,7 @@ export function MobileHeadquarters({
   onLeaveLink?: () => void
   onOpen: (item: HqChatWireItem) => void
   onRefresh: () => void
-  onFeed: () => void
+  onBoard: () => void
   onSearch: (query: string | null) => void
 }) {
   const t = useMobileTranslation()
@@ -201,7 +201,7 @@ export function MobileHeadquarters({
   if (!board && (failed || !feed || !snapshot || snapshot.room !== room || wireLoading)) {
     // Why wireLoading: with no chats read yet, every open question would show as a Reminder.
     const mode = failed ? 'error' : feed && !snapshot ? 'unsupported' : 'loading'
-    return <MobileHeadquartersNotice mode={mode} onPress={failed ? onRefresh : onFeed} />
+    return <MobileHeadquartersNotice mode={mode} onPress={failed ? onRefresh : onBoard} />
   }
   if (!feed || (snapshot && snapshot.room !== room)) {
     return <Text style={styles.message}>Loading work…</Text>
@@ -210,10 +210,10 @@ export function MobileHeadquarters({
     return (
       <View style={styles.detail}>
         <Text style={styles.body}>
-          Update the Mac for Headquarters. You can still use the original Feed.
+          Update the Mac for Headquarters. You can still use the Board.
         </Text>
-        <Pressable accessibilityRole="button" style={styles.action} onPress={onFeed}>
-          <Text style={hqpStyles.link}>Open Feed</Text>
+        <Pressable accessibilityRole="button" style={styles.action} onPress={onBoard}>
+          <Text style={hqpStyles.link}>Open Board</Text>
         </Pressable>
       </View>
     )
