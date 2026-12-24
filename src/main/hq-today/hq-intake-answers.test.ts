@@ -77,7 +77,7 @@ function run(pass: HqAnswerPass, marks: HqAnswerMarks, full = true) {
         [answerDraft],
         answers,
         WEEK,
-        { full, at: NOW }
+        { full, toEnd: full, at: NOW }
       )
   }
 }
@@ -138,7 +138,7 @@ describe('hqPassMarkedAnswers: a 👾 on an answer already passed (fix 05.12)', 
       [fresh],
       [{ ...answers[0], ts: fresh.ts }],
       WEEK,
-      { full: true, at: NOW }
+      { full: true, toEnd: true, at: NOW }
     )
     expect([...routed]).toEqual([fresh.ts])
   })
@@ -156,7 +156,7 @@ describe('hqPassMarkedAnswers: a 👾 on an answer already passed (fix 05.12)', 
 })
 
 describe('hqMarkSightings (Codex P1: when a 👾 was made)', () => {
-  it('a mark the previous full read lacked was made after it began; the first read knows none', () => {
+  it('a mark the last complete read lacked was made after it began; the first read knows none', () => {
     const sightings = hqMarkSightings()
     sightings.observe(['a'], 100, true)
     expect(sightings.madeAfter('a')).toBeNull()
@@ -172,13 +172,22 @@ describe('hqMarkSightings (Codex P1: when a 👾 was made)', () => {
     sightings.observe(['a'], 100, true)
     sightings.observe([], 150, false)
     sightings.observe(['a', 'b'], 200, true)
-    // Why: the quick read at 150 lacked `b`, but it reads one page — the bound stays the full read's.
+    // Why: the quick read at 150 lacked `b`, but it reads one page — the bound stays the complete read's.
     expect(sightings.madeAfter('b')).toBe(100)
     sightings.pushed('c', 170)
     sightings.observe(['a', 'b', 'c'], 300, true)
     expect(sightings.madeAfter('c')).toBe(170)
     sightings.pushed('d', null)
     expect(sightings.madeAfter('d')).toBeNull()
+  })
+
+  it('a mark the pass left out of its drafts was still seen by the read', async () => {
+    const sightings = hqMarkSightings()
+    const deps = { now: () => NOW, sightings }
+    const read = { full: true, toEnd: true, at: NOW - 30_000, marked: [answerDraft] }
+    await hqPassMarkedAnswers(deps, [], answers, WEEK, read)
+    await hqPassMarkedAnswers(deps, [answerDraft], answers, WEEK, { ...read, at: NOW })
+    expect(sightings.madeAfter(KEY)).toBeNull()
   })
 
   it('a doubted 👾 is rechecked once, only after its exact time comes', () => {
@@ -197,8 +206,16 @@ describe('hqMarkSightings (Codex P1: when a 👾 was made)', () => {
     const sightings = hqMarkSightings()
     const passAnswer = vi.fn(async (): Promise<HqAnswerPass> => 'gone')
     const deps = { passAnswer, now: () => NOW, sightings }
-    await hqPassMarkedAnswers(deps, [], answers, WEEK, { full: true, at: NOW - 30_000 })
-    await hqPassMarkedAnswers(deps, [answerDraft], answers, WEEK, { full: true, at: NOW })
+    await hqPassMarkedAnswers(deps, [], answers, WEEK, {
+      full: true,
+      toEnd: true,
+      at: NOW - 30_000
+    })
+    await hqPassMarkedAnswers(deps, [answerDraft], answers, WEEK, {
+      full: true,
+      toEnd: true,
+      at: NOW
+    })
     expect(passAnswer).toHaveBeenCalledWith(
       answers[0].waitingId,
       TS,
@@ -236,7 +253,7 @@ describe("hqPassMarkedAnswers: Slack's push lands after the read (Codex P1 05.12
       sightings
     }
     const poll = (drafts: HqIntakeDraft[], at: number, full: boolean) =>
-      hqPassMarkedAnswers(deps, drafts, answers, WEEK, { full, at })
+      hqPassMarkedAnswers(deps, drafts, answers, WEEK, { full, toEnd: full, at })
     return { sightings, marks, notes, passAnswer, poll }
   }
 
@@ -316,9 +333,13 @@ describe('hqPassMarkedAnswers: 👾 and 🆕 kept apart (Codex P2 05.12)', () =>
       ],
       answers,
       WEEK,
-      { full: true, at: NOW - 60_000 }
+      { full: true, toEnd: true, at: NOW - 60_000 }
     )
-    await hqPassMarkedAnswers(deps, [answerDraft, hidden], answers, WEEK, { full: true, at: NOW })
+    await hqPassMarkedAnswers(deps, [answerDraft, hidden], answers, WEEK, {
+      full: true,
+      toEnd: true,
+      at: NOW
+    })
     // The 👾 came after the 🆕-only read: its bound is that read. The 👾 under the 🆕 was there all along.
     expect(sightings.madeAfter(KEY)).toBe(NOW - 60_000)
     expect(sightings.madeAfter(hqIntakeKey(hidden))).toBeNull()
@@ -335,7 +356,7 @@ describe('hqPassMarkedAnswers: a live 👾 during the record start (Codex P2 05.
       [answerDraft],
       answers,
       WEEK,
-      { full: true, at: NOW }
+      { full: true, toEnd: true, at: NOW }
     )
     expect([...routed]).toEqual([TS])
     expect(marks.rows.get(KEY)).toBe('routed')
@@ -381,7 +402,7 @@ describe('hqPassMarkedAnswers: a message a chat already has (owner 09.12)', () =
       [answerDraft],
       answers,
       WEEK,
-      { full: true, at: NOW }
+      { full: true, toEnd: true, at: NOW }
     )
     expect(passAnswer).not.toHaveBeenCalled()
     expect([...toRoute]).toEqual([TS])

@@ -64,8 +64,14 @@ export const HQ_MENTION_FRESH_MS = 2 * 60 * 60_000
 
 export type HqIntakeReadApi = {
   /** The owner's 👾-marked messages, newest first; `complete` is false when older reactions went unread.
-   *  `quick` (router v2 T7): only his newest reactions, for a mark Slack just pushed. */
-  marked: (opts?: { quick?: boolean }) => Promise<{ drafts: HqIntakeDraft[]; complete: boolean }>
+   *  `quick` (router v2 T7): only his newest reactions, for a mark Slack just pushed. `held`: keys of 👾 left
+   *  out of `drafts` until their voice has words (`complete` is false then); `toEnd`: every reaction was read. */
+  marked: (opts?: { quick?: boolean }) => Promise<{
+    drafts: HqIntakeDraft[]
+    complete: boolean
+    held?: readonly string[]
+    toEnd?: boolean
+  }>
   /** Messages since `since` (ms) that @mention the owner, newest first. */
   mentioned: (since: number) => Promise<HqIntakeDraft[]>
 }
@@ -451,7 +457,13 @@ export async function pollHqSlackIntake(
     ),
     answers,
     HQ_INTAKE_WINDOW_MS,
-    { full: !opts.quick, at: readAt }
+    {
+      full: !opts.quick,
+      toEnd: !opts.quick && (read.marked.toEnd ?? read.marked.complete),
+      at: readAt,
+      marked: read.marked.drafts,
+      held: read.marked.held
+    }
   )
   // Why (T7, owner 26.11): one message is one card — REPLY first, then a 👾 route, then a mention.
   const markedKeys = new Set(read.marked.drafts.map((draft) => hqIntakeKey(draft)))
@@ -860,13 +872,21 @@ export async function pollHqSlackIntake(
   }
   for (const draft of read.marked.drafts) {
     const key = hqIntakeKey(draft)
-    const after = draft.byHand ? (deps.sightings?.madeAfter(key) ?? null) : null
     if (
-      after !== null &&
-      handled.has(key) &&
-      !reviewing.has(key) &&
-      (unpassed.has(draft.ts) || !answersWaiting(draft, answers, { loose: false }))
+      !deps.sightings ||
+      !draft.byHand ||
+      !handled.has(key) ||
+      reviewing.has(key) ||
+      (!unpassed.has(draft.ts) && answersWaiting(draft, answers, { loose: false }))
     ) {
+      continue
+    }
+    const after = deps.sightings.madeAfter(key)
+    if (after === null) {
+      // Why: a 👾 put again while Slack's push was down ends here too; the log is its only trace.
+      const why = 'decided card stays closed: no push told when the 👾 was put'
+      hqRouterNoteOnce(deps.sightings, key, why, deps.noteMark)
+    } else {
       deps.reopen?.(key, after, deps.inWork?.(draft) ?? null)
     }
   }

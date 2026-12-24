@@ -5,7 +5,7 @@ import { askVoiceWords, slackMessageVoice } from './slack-voice-message'
 import type { SlackReadApi, SlackReadMessage } from '../hq-today/hq-slack-waiting-replies'
 import type { HqIntakeReadApi } from '../hq-today/hq-slack-intake'
 import type { HqIntakeDraft } from '../hq-today/hq-slack-intake-suggest'
-import { HQ_INTAKE_EMOJI, HQ_INTAKE_TEXT_MAX } from '../../shared/hq-slack-intake'
+import { HQ_INTAKE_EMOJI, HQ_INTAKE_TEXT_MAX, hqIntakeKey } from '../../shared/hq-slack-intake'
 import { plainSlackText } from './slack-plain-text'
 import { withSlackFooterBlock } from './slack-footer-block'
 import { readSlackReactions } from './slack-reactions-get'
@@ -209,7 +209,8 @@ export function createSlackIntakeApi(
       }
       const base = await workspaceUrl(token).catch(() => null)
       const drafts: HqIntakeDraft[] = []
-      let held = false
+      let waiting = false
+      const held: string[] = []
       for (const entry of entries) {
         const item = asSlackRecord(entry)
         const channel = asString(item.channel)
@@ -230,7 +231,10 @@ export function createSlackIntakeApi(
         }
         // Why held: his mark sends the message to a chat, and its words are a minute away.
         if (askVoiceWords(message, channel, { keep: false }) === 'soon') {
-          held = true
+          if (intakeMark) {
+            held.push(hqIntakeKey({ channel, ts }))
+          }
+          waiting = true
           continue
         }
         const raw = asString(message.text) ?? ''
@@ -256,7 +260,7 @@ export function createSlackIntakeApi(
           ...(newMark && intakeMark ? { intakeMark: true } : {})
         })
       }
-      return { drafts, complete: !cursor && !held }
+      return { drafts, complete: !cursor && !waiting, held, toEnd: !cursor }
     },
     mentioned: (since) => readSlackRequests({ token, owner, name, isBot, since, direct, state })
   }
