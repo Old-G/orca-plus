@@ -4,6 +4,7 @@
 import { toast } from 'sonner'
 import type { PulseBellPaneRef } from '../../../../../shared/pulse-bell'
 import { translate } from '@/i18n/i18n'
+import { revealStructuredSession } from '@/lib/agent-session/open/structured-session-restore'
 import { useAppStore } from '@/store'
 import { hqAskChatName, startHqChatWithPrompt } from '../hq/hq-ask-chat'
 import { openExactBoardChat } from '../hq/hq-open-chat-or-lead-live'
@@ -26,7 +27,7 @@ export type HqPlusChatCard = {
 
 // Why the old name: it holds the chats already started for permission cards.
 const KEY = 'orca-plus.hq-plus-permission-chats'
-const KEEP = 50
+const KEEP = 500
 // Why: a launch waits this long for its chat; past that, one with no chat to show may be tried again.
 const STARTING_MS = 2 * 60_000
 
@@ -90,31 +91,48 @@ async function whereOf(card: HqPlusChatCard): Promise<{ worktreeId: string; name
   const repoId =
     (pages.ok ? pages.pages.find((page) => page.slug === card.project)?.repoId : undefined) ??
     useAppStore.getState().repos.find((repo) => repo.displayName === card.project)?.id
+  // Why: an unread project list is not «no project»; HQ would get another project's card.
+  if (!repoId && !pages.ok) {
+    throw new Error(
+      translate(
+        'auto.hqPlus.cardChat.projectUnread',
+        'The project of this card could not be looked up — try again.'
+      )
+    )
+  }
   return (repoId ? projectWhere(repoId, card.project) : null) ?? hqWhere()
 }
 
-const reopenFailed = new Set<string>()
-
-/** Null: it failed twice, so a chat may be started. */
-async function openSession(
-  key: string,
-  chat: { worktreeId: string | null; sessionId: string }
-): Promise<HqPlusResult | null> {
-  const opened = await openExactBoardChat(chat)
+/** Null: its host says there is no such chat, so one may be started. Any other failure starts nothing. */
+async function openSession(chat: {
+  worktreeId: string | null
+  sessionId: string
+}): Promise<HqPlusResult | null> {
+  const opened = await openExactBoardChat(chat, { quiet: true })
   if (opened.kind !== 'none') {
-    reopenFailed.delete(key)
     return { ok: true }
   }
-  // Why twice: a host away for a moment fails the same way as a deleted chat.
-  if (reopenFailed.delete(key)) {
+  // Why: the chat list goes back a week; an older chat's own record still names its workspace.
+  const found = await revealStructuredSession({
+    sessionId: chat.sessionId,
+    worktreeId: chat.worktreeId ?? '',
+    ...(chat.worktreeId ? {} : { target: { kind: 'local' as const } }),
+    activate: false
+  })
+  if (found === 'gone') {
     return null
   }
-  reopenFailed.add(key)
+  if (typeof found === 'object' && 'worktreeId' in found) {
+    const { worktreeId, sessionId } = found
+    if ((await openExactBoardChat({ worktreeId, sessionId }, { quiet: true })).kind !== 'none') {
+      return { ok: true }
+    }
+  }
   return {
     ok: false,
     message: translate(
       'auto.hqPlus.permission.chatNotReopened',
-      'This card’s chat could not be reopened. Press To chat once more to try again, or start a new one if it is gone.'
+      'This card’s chat could not be reopened now. It still exists or its host did not answer, so no new chat was started — try again.'
     )
   }
 }
@@ -123,7 +141,7 @@ async function openSession(
 async function openKnown(card: HqPlusChatCard): Promise<HqPlusResult | null> {
   const known = readStarted().find((row) => row.cardId === card.key)
   if (known?.sessionId) {
-    return openSession(card.key, { worktreeId: known.worktreeId, sessionId: known.sessionId })
+    return openSession({ worktreeId: known.worktreeId, sessionId: known.sessionId })
   }
   if (known && Date.now() - known.at < STARTING_MS) {
     return {
@@ -136,10 +154,17 @@ async function openKnown(card: HqPlusChatCard): Promise<HqPlusResult | null> {
   }
   const own = await card.chat()
   if (own && 'pane' in own) {
-    openPane(own.pane)
-    return { ok: true }
+    return openPane(own.pane)
+      ? { ok: true }
+      : {
+          ok: false,
+          message: translate(
+            'auto.hqPlus.cardChat.terminalClosed',
+            'The terminal this card came from is not open any more.'
+          )
+        }
   }
-  return own ? openSession(card.key, own) : null
+  return own ? openSession(own) : null
 }
 
 async function openOrStart(card: HqPlusChatCard): Promise<HqPlusResult> {
