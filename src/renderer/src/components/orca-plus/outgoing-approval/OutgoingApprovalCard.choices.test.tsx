@@ -13,7 +13,7 @@ vi.mock('../hq/use-hq-spaces', () => ({
   hqSpaceStripeStyle: () => undefined
 }))
 const options: OutgoingApprovalOptions = {
-  move: { to: 'clickup', task: { id: 'TASK-1', name: 'A task' } },
+  move: { to: 'clickup', task: { id: 'TASK-1', name: 'A task', url: 'https://acme.example/t1' } },
   threads: [{ ts: '1700000000.000100', said: 'Which days?', at: 0 }],
   work: {
     current: 'work-one',
