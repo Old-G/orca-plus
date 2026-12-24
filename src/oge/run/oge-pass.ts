@@ -54,6 +54,9 @@ export async function runPass(options: {
   for (const part of parts) {
     try {
       result.events += await feedPart(store, part)
+      if (part.onPass) {
+        store.transaction(part.name, part.onPass)
+      }
     } catch (error) {
       result.errors[`part:${part.name}`] = reason(error)
     }

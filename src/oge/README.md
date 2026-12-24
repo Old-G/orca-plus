@@ -9,6 +9,7 @@ A separate program next to Orca+: every 12 s it reads the live base and the plan
    g9 shadow). Fill `part.ts` there; `parts/index.ts` already imports it, so nobody edits a shared file.
 2. `onEvents(events, tx)`: every event once, in order, from the very first. Your writes and your cursor land
    in one transaction; throw → all of it rolls back and comes again. It must be synchronous.
+   `onPass(tx)`: once in every pass after the events, also when there are none; the same rules.
 3. An event says what changed (`chat.added`, `message.added`, `plan.changed`…); read the row with `tx.get`.
 4. Write contract rows only with `tx.put`, `tx.setLinks(source, links)` and `tx.event`. The relations are a
    closed list in `kernel/contract.ts`. `setLinks` replaces everything that `source` said before.
@@ -146,7 +147,7 @@ the live base still comes in, and only that decides an install.
 - **When the task file and the plan disagree,** the result first seen later wins; at the first look that is the time of
   the file. A PASS keeps its first time however its line is edited.
 - **Whose words:** `chat_id` of a report is the chat that holds the row now; empty while the plan is newer than what
-  is known of the holders. Files are looked at once a minute, events or not, but not while the live base cannot be read.
+  is known of the holders. Files are looked at once a minute, also while the live base cannot be read.
 - **What waits for the owner:** `ownerWaits(tx)` (`owner-waits.ts`): cards, then questions, then waits; `source` is the
   record in Orca+, `also` the other records of the same ask. Two cards are never folded: they are two yeses.
 - **A review:** `new ReviewBook(store)` (`review-book.ts`): `open` → `task` → `closeList` → `fixed` → `task` → `recheck`.

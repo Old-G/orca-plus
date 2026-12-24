@@ -96,6 +96,21 @@ test('checked is kept apart from reported', async () => {
   expect(workProof(tx, 'W1').rows[0]).toMatchObject({ reported: null, check: { passed: false } })
 })
 
+test('a new failure in a task file counts while the live base cannot be read', async () => {
+  save('one/A1.md', 'PASS A1')
+  save('one.md', plan('| A1 | First | DONE | 5 | x |'))
+  await look()
+  await look()
+  expect(workProof(tx, 'W1').state).toBe('checked')
+  save('one/A1.md', 'PASS A1\nRED A1')
+  store.db.exec("DELETE FROM oge_state WHERE name = 'proof:looked'")
+  const absent = join(dir, 'absent.db')
+  const result = await runPass({ store, pulseDb: absent, runsDir: join(dir, 'runs'), parts })
+  expect(result.errors).toHaveProperty('pulse')
+  expect(result.events).toBe(0)
+  expect(workProof(tx, 'W1').state).toBe('reported')
+})
+
 test('of a plan and a task file that disagree the later one is believed', async () => {
   const passed = (): boolean => workProof(tx, 'W1').rows[0]!.check!.passed
   save('one/A1.md', 'RED A1')

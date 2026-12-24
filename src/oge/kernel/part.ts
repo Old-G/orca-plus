@@ -27,6 +27,8 @@ export type OgePart = {
   sources?: readonly PulseSource[]
   /** Every event once, in order, from the first one on; the cursor moves in the same transaction. */
   onEvents?: (events: readonly OgeEvent[], tx: OgeTx) => void
+  /** Once in every pass, after the events and also without any: for what changes with no event. */
+  onPass?: (tx: OgeTx) => void
   /** `oge <name> …` for chats and the owner; returns the exit code. It opens the base itself, to read. */
   commands?: Record<string, (context: OgeHostContext, args: readonly string[]) => number>
   /** Lives beside the looks in the running process; its failure stops nothing else. `off`: why nothing runs. */

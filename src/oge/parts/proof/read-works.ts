@@ -1,7 +1,6 @@
 import { readFileSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import type { OgeEvent } from '../../kernel/contract'
-import type { PulseSource } from '../../read-orca/pulse-source'
 import type { OgeTx } from '../../store/oge-tx'
 import { checkResult, type CheckResult } from './check-result'
 import { readLessons } from './lessons'
@@ -19,21 +18,6 @@ const mark = (path: string): number => statSync(path, { throwIfNoEntry: false })
 /** Null = the file is not there. A file that is there but cannot be read is an error, not a missing one. */
 const read = (path: string): string | null =>
   statSync(path, { throwIfNoEntry: false }) ? readFileSync(path, 'utf8') : null
-
-const isDue = (tx: OgeTx): boolean => tx.now() - (tx.state<number>(LOOKED) ?? 0) >= LOOK_EVERY_MS
-
-/** Wakes the part once a minute: a task file changes with no event, and without events a part is not called. */
-export const LOOK_SOURCE: PulseSource = {
-  name: 'proof_look',
-  from: 'works t',
-  columns: '1 AS one',
-  where: 't.rowid = (SELECT MAX(rowid) FROM works)',
-  apply: (_row, tx) => {
-    if (isDue(tx)) {
-      tx.event('proof.look', 'proof', 'files', {})
-    }
-  }
-}
 
 type Seen = Record<string, { said: string; at: number }>
 
@@ -91,24 +75,30 @@ function readWork(
   return ids
 }
 
-/** Plans and task files as they are now. Only reads them: a Check is somebody else's command. */
-export function readWorks(events: readonly OgeEvent[], tx: OgeTx): void {
-  let isNew = false
+/** Where each plan is; a plan that changed is looked at in the same pass. */
+export function notePlans(events: readonly OgeEvent[], tx: OgeTx): void {
   for (const event of events) {
     if (event.kind === 'plan.changed' && typeof event.payload.path === 'string') {
-      isNew = true
       tx.db
         .prepare(
           `INSERT INTO proof_plan (work_id, path) VALUES (?, ?)
            ON CONFLICT (work_id) DO UPDATE SET path = excluded.path`
         )
         .run(event.entityId, event.payload.path)
+      tx.setState(LOOKED, 0)
     }
   }
-  nameHolders(tx, mark)
-  if (!isNew && !isDue(tx)) {
-    return
+}
+
+/** Plans and task files as they are now. Only reads them: a Check is somebody else's command. */
+export function lookAtWorks(tx: OgeTx): void {
+  if (tx.now() - (tx.state<number>(LOOKED) ?? 0) >= LOOK_EVERY_MS) {
+    readWorks(tx)
   }
+  nameHolders(tx, mark)
+}
+
+function readWorks(tx: OgeTx): void {
   const unread: string[] = []
   for (const plan of tx.all('SELECT * FROM proof_plan')) {
     const [work, path] = [String(plan.work_id), String(plan.path)]
