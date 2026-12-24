@@ -62,6 +62,9 @@ export function useHqChatFocus(args: {
     if (pin?.tabId !== tabId || pin.shown !== nextShown) {
       setPinned({ paneKey, tabId, shown: nextShown })
     }
+  } else if (pin?.shown) {
+    // Listed again later, it must be shown anew before the screen follows the active tab.
+    setPinned({ ...pin, shown: false })
   }
 
   const settled =
@@ -94,7 +97,7 @@ export function useHqChatFocus(args: {
     }
   }, [shown, args.connected])
   useEffect(() => {
-    if (!stranded || retried.current) {
+    if (!stranded || (tabId === null && retried.current)) {
       return
     }
     const timer = setTimeout(() => {
@@ -102,7 +105,7 @@ export function useHqChatFocus(args: {
       latest.current.retry()
     }, HQ_CHAT_GONE_AFTER_MS)
     return () => clearTimeout(timer)
-  }, [stranded])
+  }, [stranded, tabId])
   if (paneKey === null) {
     return null
   }
