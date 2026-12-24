@@ -231,7 +231,7 @@ it.each(['capped', 'complete'] as const)(
     marked = []
     await poll('capped')
     marked = [FRESH, ...OLD]
-    OLD.forEach(decidedCard)
+    OLD.forEach((ts) => decidedCard(ts))
     for (const read of ['short', 'short', 'short', full, full] as const) {
       await poll(read)
       expect(openKeys()).toEqual([keyOf(FRESH)])
@@ -258,7 +258,7 @@ it.each(['auto', 'manual'] as const)(
 )
 
 it('a restart with a short first read reopens no decided card', async () => {
-  OLD.slice(0, 2).forEach(decidedCard)
+  OLD.slice(0, 2).forEach((ts) => decidedCard(ts))
   await deliveredAnswer(OLD[2])
   await poll('complete')
   sightings = hqMarkSightings()
@@ -306,7 +306,7 @@ it('a voice message waiting for its words neither hides a live mark nor becomes 
 it('a router pass with many decided cards does not hold the main process', async () => {
   const many = Array.from({ length: 60 }, (_, i) => `${1792180000 + i}.000000`)
   marked = [FRESH, ...many]
-  many.forEach(decidedCard)
+  many.forEach((ts) => decidedCard(ts))
   // Slack's push told when each 👾 was put, all before their cards were closed.
   many.forEach((ts) => sightings.pushed(keyOf(ts), now - 1))
   const reads = vi.spyOn(runtime, 'pulseListInbox')
