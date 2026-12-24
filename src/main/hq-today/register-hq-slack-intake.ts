@@ -186,7 +186,7 @@ export function registerHqSlackIntake(
     ours: (message) => runtime.pulseRouter().ourSend(message)
   }
   let account: string | null = null
-  const sightings = hqMarkSightings()
+  const sightings = hqMarkSightings((key, at) => runtime.pulseRouter().recordMarkTakenOff(key, at))
   let cardsStarted = false
   const startRouterCards = (): void => {
     if (cardsStarted) {
@@ -492,10 +492,7 @@ export function registerHqSlackIntake(
         ...runtime.pulseListInbox(false, { kind: HQ_INTAKE_KIND })
       ]),
     aiDoneAt: (draft) => runtime.pulseRouter().aiDoneAt(draft.channel, draft.ts),
-    markFirstSeen: (draft) =>
-      runtime
-        .pulseRouter()
-        .markFirstSeen(draft.channel, draft.ts, draft.newMark ? 'new' : 'intake'),
+    markFirstSeen: (draft) => runtime.pulseRouter().markFirstSeen(hqIntakeKey(draft)),
     // Why: a failing poll used to leave cards stale with no word anywhere the owner looks (26.10).
     onError: reportError,
     searchFailed: () =>

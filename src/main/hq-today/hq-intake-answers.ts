@@ -229,7 +229,8 @@ export type HqMarkSightings = {
   recheck: (key: string) => boolean
 }
 
-export function hqMarkSightings(): HqMarkSightings {
+/** `takenOff`: a read to the end begun at `at` no longer has this 👾 (kept past a restart). */
+export function hqMarkSightings(takenOff?: (key: string, at: number) => void): HqMarkSightings {
   let previous: { at: number; keys: Set<string> } | null = null
   const after = new Map<string, number | null>()
   const exact = new Map<string, number>()
@@ -249,6 +250,7 @@ export function hqMarkSightings(): HqMarkSightings {
         // push newer than the read is that new one already.
         for (const key of after.keys()) {
           if (!previous.keys.has(key)) {
+            takenOff?.(key, at)
             after.delete(key)
           }
         }
