@@ -12,11 +12,21 @@ let viewBeforeHq: TopLevelView | null = null
 let requestedTab: string | null = null
 const tabListeners = new Set<(tab: string) => void>()
 
+/** What a request shows in the Board's own blocks; «approve» is a held message or a decision. */
+const BOARD_REQUEST: Partial<Record<string, Parameters<typeof revealBoard>[0]>> = {
+  today: ['approve', 'asks', 'feed'],
+  approve: ['approve']
+}
+
+export function isHqBoardRequest(tab: string | null): boolean {
+  return tab !== null && BOARD_REQUEST[tab] !== undefined
+}
+
 /** Opens HQ; with `tab`, on that tab — the open screen switches, a new one starts there. */
 export function openHqScreen(tab?: string): void {
-  if (tab === 'today') {
-    // Why: what waits today has blocks of its own only on the Board.
-    revealBoard(['approve', 'asks', 'feed'])
+  const blocks = BOARD_REQUEST[tab ?? '']
+  if (blocks) {
+    revealBoard(blocks)
   } else if (tab && tab !== 'chats' && hqPlusLayout() === 'headquarters') {
     // Why here: Headquarters has a place for chats only, and may not be mounted to say so.
     setHqPlusLayout('board')
