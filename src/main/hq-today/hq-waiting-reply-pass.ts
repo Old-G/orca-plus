@@ -144,9 +144,10 @@ export async function passHqWaitingReply(
     // answer goes to the chat that continues it (handoffs and Lead handovers, router v3 T3).
     const exact = deps.answerTarget?.(waiting.id, waiting.replyTs ?? '')
     if (deps.answerTarget && !exact) {
-      // Why not `noTarget`: another chat would get the words the person has changed since.
+      // Why not `noTarget`: another chat would get the words the person has changed since. Not `gone`
+      // either: a 👾 reads that as already delivered.
       return deps.answerEdited?.(waiting.id, waiting.replyTs ?? '')
-        ? { ok: false, reason: 'gone' }
+        ? { ok: false, reason: 'no-chat', edited: true }
         : { ok: false, reason: 'no-chat', noTarget: true }
     }
     const live = exact?.sessionId ?? deps.liveChat?.(asker) ?? asker
