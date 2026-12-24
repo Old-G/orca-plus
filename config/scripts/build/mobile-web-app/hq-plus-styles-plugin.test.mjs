@@ -40,13 +40,19 @@ it('the phone HQ+ background comes from the Mac stylesheet', async () => {
 /** Every word of a class in one source: what className is given, and strings with a class of their own. */
 function classWords(source, known) {
   const words = new Set()
+  const split = (text) => text.split(/\s+/).filter(Boolean)
+  const ofClass = (parts) => parts.some((part) => part.includes('-') && known(part))
   const add = (node, always) => {
     if (ts.isTemplateExpression(node)) {
-      throw new Error(`a class is written in pieces: ${node.getText()}`)
+      const pieces = [node.head, ...node.templateSpans.map((span) => span.literal)]
+      const cut = pieces.some(({ text }) => /\w-$|^-\w/.test(text))
+      if (always || cut || ofClass(pieces.flatMap((piece) => split(piece.text)))) {
+        throw new Error(`a class is written in pieces: ${node.getText()}`)
+      }
     }
     if (ts.isStringLiteralLike(node)) {
-      const parts = node.text.split(/\s+/).filter(Boolean)
-      if (always || parts.some((part) => part.includes('-') && known(part))) {
+      const parts = split(node.text)
+      if (always || ofClass(parts)) {
         parts.forEach((part) => words.add(part))
       }
     }
@@ -80,6 +86,9 @@ it("every class of the shared Headquarters views is in the phone's stylesheet", 
     }
     return false
   }
+  expect(() => classWords('<i className={`gap-${n}`} />', known)).toThrow('in pieces')
+  expect(() => classWords('const tone = `rounded-full bg-${hue}-800`', known)).toThrow('in pieces')
+  expect(() => classWords('const tone = `bg-${hue}-800`', known)).toThrow('in pieces')
   const words = new Set(sources.flatMap((source) => [...classWords(source, known)]))
   for (const word of ['rounded-full', 'gap-1.5', 'dark:text-amber-300', 'focus-visible:ring-2']) {
     expect(words).toContain(word)

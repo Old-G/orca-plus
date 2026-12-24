@@ -2,15 +2,23 @@
 // markup in Tailwind classes. The Mac and the phone page draw this same file; the phone's build makes the
 // CSS from the words written here (hq-plus-styles-plugin.mjs), so a class is always written whole.
 import type { ComponentType, JSX } from 'react'
+import type { HeadquartersSection } from '../hq-headquarters'
 import {
   OVERVIEW_FILTERS,
   type OverviewCounts,
   type OverviewFilter,
   type OverviewStatus
 } from '../hq-overview'
+import type { HeadquartersWords } from './headquarters-copy'
 import { hqPlusClasses } from './hq-plus-look'
 
 export type HeadquartersIcon = ComponentType<{ className?: string; 'aria-hidden'?: 'true' }>
+
+/** Every sign the overview draws; each side brings its own icon set. */
+export type HeadquartersIcons = Record<
+  OverviewStatus | HeadquartersSection | 'done' | 'overview' | 'opened' | 'folded',
+  HeadquartersIcon
+>
 
 export const headquartersTones: Record<OverviewStatus, string> = {
   needs: 'text-amber-800 dark:text-amber-300',
@@ -28,16 +36,14 @@ const ALWAYS: readonly OverviewFilter[] = ['all', 'needs', 'waiting', 'going']
 
 /** Filter chips: every status keeps its sign, words and number; colour only adds to them. */
 export function HeadquartersFilters({
-  label,
-  labelOf,
+  words,
   icons,
   counts,
   value,
   onChange
 }: {
-  label: string
-  labelOf: (filter: OverviewFilter) => string
-  icons: Record<OverviewStatus, HeadquartersIcon>
+  words: HeadquartersWords
+  icons: HeadquartersIcons
   counts: OverviewCounts
   value: OverviewFilter
   onChange: (filter: OverviewFilter) => void
@@ -45,7 +51,7 @@ export function HeadquartersFilters({
   return (
     <div
       role="group"
-      aria-label={label}
+      aria-label={words.filters}
       className="scrollbar-sleek flex gap-1.5 overflow-x-auto px-4 pb-3"
     >
       {OVERVIEW_FILTERS.filter((id) => ALWAYS.includes(id) || counts[id] > 0 || id === value).map(
@@ -74,7 +80,7 @@ export function HeadquartersFilters({
                     className={hqPlusClasses('size-4', !active && headquartersTones[id])}
                   />
                 )}
-                {labelOf(id)}
+                {words.statuses[id]}
                 <span className={hqPlusClasses('tabular-nums', !active && 'text-muted-foreground')}>
                   {counts[id]}
                 </span>
