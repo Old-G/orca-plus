@@ -32,6 +32,8 @@ export function registerPermissionAnswer(pulseDb: () => PulseDb): void {
     if (pulseDb().getDraft(draftId)?.status === 'pending') {
       settleAgentDraft(pulseDb(), draftId, outcome)
     }
+    // Why read back: it may have been decided elsewhere while the note was on its way.
+    return pulseDb().getDraft(draftId)?.status === 'rejected' ? 'dropped' : 'done'
   })
 
   const ready = setInterval(() => {

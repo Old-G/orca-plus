@@ -103,10 +103,6 @@ export function hqOwnerAnswerRow(
   }
 }
 
-export function hqOwnerAnswerWords(answer: HqJournalEntry): string {
-  return (answer.body ?? '').replace(/^> .*\n\n/, '').trim()
-}
-
 /** The owner's answer to a job's card: a message in the job's thread, and the question settled. A button's
  *  answer waits there for the job's next run (`orca hq thread job/<name>`); his words went to a chat. */
 export function hqJobReplyRows(

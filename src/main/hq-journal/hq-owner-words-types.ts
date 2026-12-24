@@ -49,8 +49,8 @@ export type HqOwnerWordsDeps = {
   ) => Promise<'taken' | 'refused' | 'unsure' | 'unavailable'>
   state: (sessionId: string, operationId: string, budgetMs: number) => Promise<PermissionTurnState>
   withdraw: (sessionId: string, operationId: string) => Promise<boolean>
-  /** Decides the request's draft if it still waits. */
-  decide: (draftId: string, outcome: HqOwnerDecision) => void
+  /** Decides the request's draft if it still waits; how it stands then: `dropped` is rejected. */
+  decide: (draftId: string, outcome: HqOwnerDecision) => 'done' | 'dropped'
   name: (sessionId: string) => string | null
   newOperationId: () => string
   now: () => number

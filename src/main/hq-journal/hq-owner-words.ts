@@ -25,12 +25,7 @@ import type {
   HqOwnerWordsService
 } from './hq-owner-words-types'
 import { journalEntryAsInput } from './hq-journal-adapters'
-import {
-  HQ_JOB_REPLY_SOURCE,
-  hqJobReplyRows,
-  hqOwnerAnswerRow,
-  hqOwnerAnswerWords
-} from './hq-journal-jobs'
+import { HQ_JOB_REPLY_SOURCE, hqJobReplyRows, hqOwnerAnswerRow } from './hq-journal-jobs'
 
 const TRIES = 2
 // Why: right after a start the chats are still coming back.
@@ -181,13 +176,15 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
 
   const carry = async (first: Sending, tries: number): Promise<HqOwnerWordsResult> => {
     let sending = first
+    let result: HqOwnerWordsResult
+    let decided: 'done' | 'dropped' | null = null
     try {
       const taken = await send(first, tries, (next) => {
         sending = next
       })
       const { entry, words, attempt, sessionId } = taken
       if (attempt.outcome && entry.refId) {
-        deps.decide(entry.refId, attempt.outcome)
+        decided = deps.decide(entry.refId, attempt.outcome)
       }
       const delivered = { sessionId, operationId: attempt.operationId }
       const recorded = pulse.record([
@@ -196,18 +193,12 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
           : [
               hqOwnerAnswerRow(entry, words, deps.now(), delivered),
               // Why here: until the draft's own sync closes it, a second press would send again.
-              ...(attempt.outcome
-                ? [
-                    journalEntryAsInput(entry, {
-                      status: attempt.outcome === 'rejected' ? 'dropped' : 'done'
-                    })
-                  ]
-                : [])
+              ...(decided ? [journalEntryAsInput(entry, { status: decided })] : [])
             ]),
         attemptRow(taken, 'done'),
         ...failuresClosed(entry.id)
       ])
-      return {
+      result = {
         address: entry.address,
         recorded,
         chat: { sessionId, name: deps.name(sessionId), started: attempt.mode === 'new' }
@@ -222,6 +213,13 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
       ])
       throw new Error(`Not delivered: ${reason}`)
     }
+    const { outcome } = sending.attempt
+    if (decided && decided !== (outcome === 'rejected' ? 'dropped' : 'done')) {
+      throw new Error(
+        `The chat has your words, but the request was already ${decided === 'done' ? 'approved' : 'rejected'}.`
+      )
+    }
+    return result
   }
 
   const start = (sending: Sending, tries: number): Promise<HqOwnerWordsResult> => {
@@ -285,10 +283,11 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
         ])
         return { address: entry.address, recorded }
       }
-      const given = pulse
-        .list({ source: HQ_JOB_REPLY_SOURCE, refId: entry.id })
-        .find((row) => row.sessionId && hqOwnerAnswerWords(row) === words)
-      if (given?.sessionId && (job || !decision || entry.status !== 'open')) {
+      const given = attemptsOf(entry.id)
+        .filter((row) => row.status === 'done' && row.body === words)
+        .map(readAttempt)
+        .find((attempt) => attempt?.outcome === decision)
+      if (given?.sessionId) {
         return {
           address: entry.address,
           recorded: { added: 0, settled: 0, moved: 0 },
