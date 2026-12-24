@@ -18,6 +18,8 @@ export type Trace = {
   at: number
   /** The owner chose this chat for the thread: what stood here before no longer counts. */
   choice: boolean
+  /** Found by the other id of the task. `DEV-N` does not say its workspace, so it is a guess. */
+  otherId?: boolean
 }
 
 export type Question = {
@@ -93,7 +95,9 @@ function keysOf(tx: OgeTx, key: string): string[] {
 /** The chats that wrote, asked or were chosen in this very thread. */
 export const inThread = (tx: OgeTx, { key }: Question): Trace[] =>
   keysOf(tx, key)
-    .flatMap((one) => threadTraces(tx, one, 'thread'))
+    .flatMap((one) =>
+      threadTraces(tx, one, 'thread').map((trace) => ({ ...trace, otherId: one !== key }))
+    )
     .sort((a, b) => b.at - a.at)
 
 /** The same for the threads the message links to, each on its own. */

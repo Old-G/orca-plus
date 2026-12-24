@@ -290,6 +290,7 @@ function findFor(tx: OgeTx, question: Question): Answer {
   // Two records that lead to two chats: neither is certain. A send elsewhere in the DM is no such record.
   const certain =
     first?.sure &&
+    !first.trace.otherId &&
     known.every(
       ({ found, agreed }) =>
         (found!.trace.kind === 'sent' && first.trace.kind !== 'sent') ||

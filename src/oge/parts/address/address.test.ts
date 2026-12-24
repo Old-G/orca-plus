@@ -319,8 +319,9 @@ test('a clickup comment is addressed by the chat that wrote in its task', async 
   await look()
   const at = (ts: string, id: string, source?: string) =>
     findAddress(tx, comes('clickup', ts, `${task(id)}?comment=5`, source))
-  expect(at('comment:1', '86abc1')).toMatchObject({ chat: 'named', trace: 'thread' })
-  expect(at('comment:2', 'DEV-7')).toMatchObject({ chat: 'named', trace: 'thread' })
+  // `DEV-7` may be of another workspace too: what is filed under it is a guess about 86abc1.
+  expect(at('comment:1', '86abc1')).toMatchObject({ trust: 'hint', chat: 'named', trace: 'thread' })
+  expect(at('comment:2', 'DEV-7')).toMatchObject({ trust: 'exact', chat: 'named' })
   // A title may begin with the id of another task, and one short id may be of two tasks.
   expect(at('comment:3', '86abc2', 'DEV-7: Follow-up')).toMatchObject(NOBODY)
   expect(at('comment:4', '86abc3')).toMatchObject(NOBODY)
