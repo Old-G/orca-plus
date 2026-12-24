@@ -191,12 +191,30 @@ export async function closedLegacyTurn(sessionId: string, prompt: string) {
   return 'dropped' as const
 }
 
-type PendingStart = { worktreeId?: string; sessionId: string; tabId?: string; prompt: string }
+/** The inbox rows a legacy send answers: one, or every line of a card OGE's view folded. */
+export type LegacyRows = readonly { id: string; refId: string | null }[]
+type PendingStart = {
+  worktreeId?: string
+  sessionId: string
+  tabId?: string
+  prompt: string
+  rows?: LegacyRows
+}
 const pendingStarts = new Map<string, PendingStart>()
 
 /** The new chat of a legacy start whose first turn is still pending, by the card it answers. */
 export const pendingLegacyStart = {
   get: (key?: string) => (key ? pendingStarts.get(key) : undefined),
+  /** Pending turns of other cards that share a line with this one: a fold that grew or fell apart. */
+  sharing: (key: string | undefined, rows: LegacyRows = []) =>
+    [...pendingStarts].flatMap(([other, start]) =>
+      other !== key &&
+      start.rows &&
+      (rows.length > 1 || start.rows.length > 1) &&
+      start.rows.some(({ id }) => rows.some((row) => row.id === id))
+        ? [{ key: other, sessionId: start.sessionId, rows: start.rows }]
+        : []
+    ),
   set(key: string | undefined, start: PendingStart | null) {
     if (!key) {
       return

@@ -4,13 +4,20 @@ import {
   deliverWaitingReply,
   submitNativeTurn
 } from '../orca-plus/waiting-replies/deliver-waiting-reply'
-import { closedLegacyTurn, legacyChatOpen, legacyTurn, pendingLegacyStart } from './hq-legacy-turn'
+import {
+  closedLegacyTurn,
+  legacyChatOpen,
+  legacyTurn,
+  pendingLegacyStart,
+  type LegacyRows
+} from './hq-legacy-turn'
 import { legacyGeneration } from './hq-incoming-hold'
 
 export type LegacyCheck = (() => boolean) & {
   waiting?: PulseWaiting
   scoutTake?: boolean
   key?: string
+  rows?: LegacyRows
 }
 
 const gone = { ok: false, reason: 'gone' } as const
@@ -50,6 +57,17 @@ export async function settleEarlierTurn(current: LegacyCheck) {
   return result.ok ? ('accepted' as const) : ('dropped' as const)
 }
 
+/** Settles what the same lines still wait on under another fold; null when this card is free to go. */
+export async function settleSharedTurns(current: LegacyCheck) {
+  for (const { key, sessionId, rows } of pendingLegacyStart.sharing(current.key, current.rows)) {
+    const state = await settleEarlierTurn(Object.assign(() => current(), { key }))
+    if (state === 'accepted' || state === 'pending' || state === 'gone') {
+      return { state, sessionId, rows }
+    }
+  }
+  return null
+}
+
 export async function deliverLegacyRoute(
   sessionId: string,
   prompt: string,
@@ -85,7 +103,8 @@ export async function deliverLegacyRoute(
           worktreeId: chat?.worktreeId ?? kept?.worktreeId,
           tabId: chat?.tabId ?? kept?.tabId,
           sessionId,
-          prompt
+          prompt,
+          rows: current.rows
         }
       : null
   )
