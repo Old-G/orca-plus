@@ -23,7 +23,8 @@ Run by hand: `node scripts/oge/build.mjs /tmp/oge.mjs`, then `node /tmp/oge.mjs 
 with `OGE_HOME`, `OGE_PULSE_DB`, `OGE_RUNS_DIR` set. Tests: `src/oge/**/*.test.ts`.
 
 Install or update on the Mac: `scripts/oge/install.sh` (always from `origin/oge`), back: `install.sh rollback`.
-The installed process runs in a macOS sandbox (`oge.sb`): no network, no writes outside its folder.
+The installed process runs in a macOS sandbox (`oge.sb`): nothing goes out, one local port listens (g8), no
+writes outside its folder.
 
 ## Works (g2): whose work is it, and who carries it on now
 
@@ -90,3 +91,23 @@ The installed process runs in a macOS sandbox (`oge.sb`): no network, no writes 
   is a question. A lead is never replaced. A worker starts no chats.
 - **Silence** is checked three times and then asked about; only the window's word `exited` lets another chat start.
 - **On the live base** `oge verify g6` prints `WOULD …`: it reads and does nothing.
+
+## A work in one answer (g8)
+
+- **Ask:** `oge work <plan | work id | chat> --room <room>`, or `--chat <id>` for that chat's own work; `--note` gives
+  the note for a new chat (under 2000 tokens). In code: `workContext(tx, ref, room)` (`parts/serve/work-context.ts`).
+- **In it:** goal, step (rows of the plan file as it is now), who waits, last decisions, `proof`, lead, links; `more`
+  counts what is not shown.
+- **`proof`:** `checked` and `failed` are `evidence` rows, `said` is a report. While a work has no evidence at all,
+  the plan's own DONE rows stand under `said`: a word in a plan is never a check.
+- **Room:** `_all` sees everything. Another room sees a work only if its plan or one of its chats is there. When chats of
+  a third room carry it too (`mixed`), the plan's decisions, other rows and other chats' waits are counted as `hidden`.
+  "Not yours" and "no such work" are one answer.
+- **MCP:** `http://127.0.0.1:<port>/mcp`, tools `work_get` and `work_note`, the same text as the command. The port is in
+  `config.json`; none there → nothing listens. A client's key is `oge token --room <room>`: it names the room, so a
+  client cannot ask for another. It guards against mistakes and web pages, not against a program of the same user,
+  who can read the files anyway. Anything with an `Origin` or a foreign `Host` gets 403.
+- **Claude:** `{"type": "http", "url": …, "headers": {"Authorization": "Bearer ${OGE_TOKEN}"}}`.
+  **Codex:** `mcp_servers.oge.url` and `mcp_servers.oge.bearer_token_env_var = "OGE_TOKEN"`.
+- **A part may now also** add a command (`commands`) and live beside the looks (`start`), see `kernel/part.ts`.
+- **`oge verify g8`** asks the command and the running MCP about every work from every room: `SAME n/n`.

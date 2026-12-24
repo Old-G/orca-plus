@@ -46,7 +46,15 @@ export async function runLoop(
   let last: OgePassResult = { rows: 0, plans: 0, events: 0, errors: {}, complete: false }
   let passMs = 0
   let goodAt: number | null = null
+  const stops: (() => void)[] = []
   try {
+    for (const part of parts) {
+      try {
+        stops.push(part.start?.(config) ?? (() => {}))
+      } catch (error) {
+        console.error(`oge ${part.name}: ${error instanceof Error ? error.message : error}`)
+      }
+    }
     for (;;) {
       const usage = await (options.usage ?? readUsage)()
       const stopped = signal ?? stopReason(config.home, usage)
@@ -87,6 +95,7 @@ export async function runLoop(
       }
     }
   } finally {
+    stops.forEach((stop) => stop())
     process.off('SIGTERM', onSignal)
     process.off('SIGINT', onSignal)
     store.close()

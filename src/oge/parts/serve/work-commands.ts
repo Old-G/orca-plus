@@ -1,8 +1,10 @@
 import { parseArgs } from 'node:util'
 import type { OgeHostContext } from '../../kernel/part'
+import { roomToken, serveSecret } from './room-token'
 import { answerWork, openToRead } from './work-answer'
 
 const WORK_USAGE = 'oge work [<plan | work id | chat>] (--room <room> | --chat <chat id>) [--note]'
+const TOKEN_USAGE = 'oge token --room <room>'
 
 function options(args: readonly string[]) {
   return parseArgs({
@@ -37,4 +39,15 @@ export function workCommand({ home }: OgeHostContext, args: readonly string[]): 
   } finally {
     db.close()
   }
+}
+
+/** The key for a client's config: `Authorization: Bearer <key>`. */
+export function tokenCommand({ home }: OgeHostContext, args: readonly string[]): number {
+  const { room } = options(args).values
+  if (!room) {
+    console.error(TOKEN_USAGE)
+    return 2
+  }
+  console.log(roomToken(serveSecret(home), room))
+  return 0
 }
