@@ -2,7 +2,7 @@
 // The gate opens its own connection to orca-plus-pulse.db so approving a draft never joins the runtime
 // surface that RPC and the CLI reach.
 import type { PhoneDecision } from '../pulse/pulse-decisions'
-import { bindBoardHost, boardGrant } from './board-review'
+import { bindBoardHost, boardGrant, heldIds } from './board-review'
 import { ipcMain } from 'electron'
 import { getAppEnvironment } from '../../../shared/app-lifecycle/app-environment'
 import {
@@ -124,7 +124,9 @@ export function registerOutgoingApproval(
     if (kept) {
       return kept
     }
-    const named = await withTimeout(describeOutgoingDraft(draft, sources), {})
+    const described = await withTimeout(describeOutgoingDraft(draft, sources), {})
+    // Why again: the slow sweep may have named it meanwhile, and it tries each card only once.
+    const named = contexts.get(draft.id) ?? described
     contexts.set(draft.id, named)
     return named
   }
@@ -249,11 +251,21 @@ export function registerOutgoingApproval(
       }
     })
   }
+  const restored = heldIds(() => gate.pending())
   bindBoardHost({
     db: pulseDb,
     pending: () => gate.pendingCards(),
     context: decideDeps.context,
     work: works.planOf,
+    options: (draft) =>
+      outgoingApprovalOptions(draft, decideDeps.context(draft.id) ?? {}, decideDeps),
+    name: async (id) => {
+      // Why the last run's cards only: naming a new call here would skip its moved-text and rule checks.
+      const draft = restored.has(id) && gate.pendingCards().find((held) => held.id === id)
+      if (draft) {
+        await contextOf(draft)
+      }
+    },
     decide: (id, outcome, body, choice, phone) => decide(id, outcome, body, choice, null, phone),
     review: (cmd) => runtime.pulseReviewWork(cmd)
   })

@@ -27,7 +27,7 @@ import {
   HqWorkspaceAddParams
 } from '../../../../shared/rpc-contract/hq-journal-params'
 import { HqBoardReviewParams } from '../../../../shared/rpc-contract/hq-board-params'
-import { reviewFromPhone } from '../../../orca-plus/outgoing-approval/board-review'
+import { answerBoardPhone } from '../../../orca-plus/outgoing-approval/board-review'
 import { HQ_CHAT_OPENED_METHOD, HQ_FEED_METHOD, HQ_STOPPED_SEEN_METHOD } from './hq-feed-method'
 import { HQ_SECRET_PUT_METHOD } from './hq-secret-put-method'
 import {
@@ -385,7 +385,7 @@ export const HQ_JOURNAL_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: HqBoardReviewParams,
-    handler: async (params, context) => reviewFromPhone(context, params)
+    handler: async (params, context) => answerBoardPhone(context, params)
   }),
   HQ_SECRET_PUT_METHOD,
   defineMethod({
