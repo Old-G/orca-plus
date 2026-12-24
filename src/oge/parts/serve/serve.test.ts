@@ -65,6 +65,10 @@ async function workIn(rooms: readonly string[]): Promise<void> {
     live.lock('2026-12-22-demo', ['A2', 'B1'][i]!, `in-${room}`)
     live.wait(`wait of ${room}`, `in-${room}`)
   }
+  live.chat('stranger')
+  place('stranger', 'third')
+  live.chat('homeless')
+  live.db.prepare("UPDATE sessions SET workspace = NULL WHERE session_id = 'homeless'").run()
   live.wait('wait of the lead', 'lead1', live.start + MINUTE)
   live.db.prepare("UPDATE waitings SET person_id = 'p1', direction = 'on-them'").run()
   const result = await runPass({
@@ -76,10 +80,11 @@ async function workIn(rooms: readonly string[]): Promise<void> {
   expect(result.errors).toEqual({})
 }
 
-function ask(ref: string, room: string): WorkContext | null {
+/** `W1` and the rest as the chat `chat` may see them. */
+function ask(ref: string | undefined, chat: string): WorkContext | null {
   const db = openToRead(dir)
   try {
-    const answer = answerWork(db, ref, room, 'context')
+    const answer = answerWork(db, chat, ref, 'context')
     return answer.found ? (JSON.parse(answer.text) as WorkContext) : null
   } finally {
     db.close()
@@ -93,7 +98,7 @@ test('the work context answers in one call', async () => {
     tx.put('evidence', 'e1', { ...claim, kind: 'verified', claim: 'tests', outcome: '12 of 12' })
     tx.put('evidence', 'e2', { ...claim, kind: 'reported', claim: 'all done' })
   })
-  const context = ask('2026-12-22-demo', 'acme')!
+  const context = ask('2026-12-22-demo', 'in-acme')!
   expect(context).toMatchObject({
     work: 'W1',
     goal: 'every order ships in a day',
@@ -115,20 +120,20 @@ test('the work context answers in one call', async () => {
   expect(context.proof.checked.map((claim) => claim.claim)).toEqual(['tests → 12 of 12'])
   expect(context.proof.said.map((claim) => claim.claim)).toEqual(['all done'])
   for (const ref of ['W1', 'in-acme', 'acme/in-acme', 'chat/lead-demo']) {
-    expect(ask(ref, '_all')?.work, ref).toBe('W1')
+    expect(ask(ref, 'lead1')?.work, ref).toBe('W1')
   }
 })
 
 test('a DONE in the plan is only said, never checked', async () => {
   await workIn(['acme'])
-  const { proof } = ask('W1', 'acme')!
+  const { proof } = ask('W1', 'in-acme')!
   expect(proof.checked).toEqual([])
   expect(proof.said.map((claim) => claim.claim)).toEqual(['A1 First: DONE'])
 })
 
 test('the work context keeps to the room', async () => {
   await workIn(['acme', 'other'])
-  const context = ask('W1', 'acme')!
+  const context = ask('W1', 'in-acme')!
   // Its own row and wait; the lead's words and the plan's decisions may be about the other room.
   expect(context.step!.open.map((row) => row.id)).toEqual(['A2'])
   expect(context.waits.map((wait) => wait.what)).toEqual(['wait of acme'])
@@ -139,9 +144,24 @@ test('the work context keeps to the room', async () => {
   expect(context.more.hidden).toBe(2 + 2 + 3)
   // A room that carries nothing here learns nothing, by any name of the work.
   for (const ref of ['W1', '2026-12-22-demo', 'in-acme', 'acme/in-acme', 'chat/lead-demo']) {
-    expect(ask(ref, 'third'), ref).toBeNull()
+    expect(ask(ref, 'stranger'), ref).toBeNull()
   }
-  expect(ask('W1', '_all')!.waits).toHaveLength(3)
+  expect(ask('W1', 'lead1')!.waits).toHaveLength(3)
+})
+
+test('the room is the one on record for the asking chat', async () => {
+  await workIn(['acme'])
+  expect(ask(undefined, 'in-acme')?.work).toBe('W1')
+  const db = openToRead(dir)
+  try {
+    // An unknown chat, one without a room, and the name of a room itself: refused, never taken for the room above.
+    for (const chat of ['nobody', 'homeless', '_all', '']) {
+      const { found, text } = answerWork(db, chat, 'W1', 'context')
+      expect([found, text]).toEqual([false, `OGE has no room on record for the chat "${chat}".`])
+    }
+  } finally {
+    db.close()
+  }
 })
 
 test('the work context is read only', async () => {
@@ -152,8 +172,8 @@ test('the work context is read only', async () => {
     expect(() => db.exec('CREATE TABLE x (a)')).toThrow(/readonly/)
     const events = () => store.db.prepare('SELECT COUNT(*) AS n FROM event').get()?.n
     const before = events()
-    expect(answerWork(db, 'W1', 'acme', 'context').found).toBe(true)
-    expect(answerWork(db, 'W1', 'acme', 'note').found).toBe(true)
+    expect(answerWork(db, 'in-acme', 'W1', 'context').found).toBe(true)
+    expect(answerWork(db, 'in-acme', 'W1', 'note').found).toBe(true)
     expect(events()).toBe(before)
   } finally {
     db.close()
@@ -162,7 +182,7 @@ test('the work context is read only', async () => {
 
 test('a start note stays under two thousand tokens', async () => {
   await workIn(['acme'])
-  const context = ask('W1', 'acme')!
+  const context = ask('W1', 'in-acme')!
   // Letters that cost more than one token each, and every list full.
   const long = (length: number): string => '\u{1f9ea}\u0449'.repeat(length / 2)
   const claims = Array.from({ length: 5 }, () => ({

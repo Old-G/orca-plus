@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { OgeTx } from '../../store/oge-tx'
 import { workContext } from './work-context'
 import { startNote } from './work-note'
+import { roomOfChat } from './work-room'
 
 export type AnswerForm = 'context' | 'note'
 export type WorkAnswer = { found: boolean; text: string }
@@ -20,16 +21,24 @@ export function openToRead(home: string): DatabaseSync {
   return db
 }
 
-/** The very text that both the command and MCP give. */
+/**
+ * The very text that both the command and MCP give. The room is the one on record for the asking chat, never one
+ * it names itself. Without `ref`: that chat's own work.
+ */
 export function answerWork(
   db: DatabaseSync,
-  ref: string,
-  room: string,
+  chat: string,
+  ref: string | undefined,
   form: AnswerForm
 ): WorkAnswer {
-  const context = workContext(new OgeTx(db, 'serve'), ref, room)
+  const tx = new OgeTx(db, 'serve')
+  const room = roomOfChat(tx, chat)
+  if (room === null) {
+    return { found: false, text: `OGE has no room on record for the chat "${chat}".` }
+  }
+  const context = workContext(tx, ref ?? chat, room)
   if (!context) {
-    return { found: false, text: `No work "${ref}" in the room "${room}".` }
+    return { found: false, text: `No work "${ref ?? chat}" in the room "${room}".` }
   }
   return {
     found: true,

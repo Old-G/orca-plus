@@ -13,7 +13,8 @@ export type WorkView = {
   sees: (chat: string | null) => boolean
 }
 
-const roomOfChat = (tx: OgeTx, chat: string): string | null => {
+/** The room Orca+ keeps for this chat; null when OGE does not know the chat or its room. */
+export const roomOfChat = (tx: OgeTx, chat: string): string | null => {
   const room = tx.all('SELECT room FROM works_origin WHERE chat = ?', chat)[0]?.room
   return typeof room === 'string' ? room : null
 }
