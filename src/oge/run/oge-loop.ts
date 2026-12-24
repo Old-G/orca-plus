@@ -90,7 +90,12 @@ export async function runLoop(
   config: OgeConfig,
   parts: readonly OgePart[],
   version: string,
-  options: { usage?: () => Promise<OgeUsage>; everyMs?: number; pageRows?: number } = {}
+  options: {
+    usage?: () => Promise<OgeUsage>
+    everyMs?: number
+    pageRows?: number
+    onLook?: (health: OgeHealth) => Promise<void>
+  } = {}
 ): Promise<string> {
   mkdirSync(config.home, { recursive: true, mode: 0o700 })
   const store = new OgeStore(join(config.home, 'oge.db'), parts)
@@ -137,6 +142,7 @@ export async function runLoop(
         writeFileSync(join(config.home, 'stopped.txt'), `${new Date().toISOString()} ${stopped}\n`)
         return stopped
       }
+      await options.onLook?.(health)
       const from = performance.now()
       last = await runPass({ ...config, store, parts, pageRows: options.pageRows })
       passMs = Math.round(performance.now() - from)

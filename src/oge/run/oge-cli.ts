@@ -3,7 +3,8 @@ import { join } from 'node:path'
 import type { OgePart } from '../kernel/part'
 import { OGE_PARTS } from '../parts'
 import { OgeStore } from '../store/oge-store'
-import { dropForeignEnv, readOgeConfig, type OgeConfig } from './oge-config'
+import { dropForeignEnv, ogeHome, readOgeConfig, type OgeConfig } from './oge-config'
+import { keepRunning, readLife } from './oge-life'
 import { judgeHealth, runLoop, type OgeHealth } from './oge-loop'
 import { verifyCore } from './verify-core'
 
@@ -27,7 +28,7 @@ function health(config: OgeConfig): number {
   try {
     const state = store.as('cli').state<OgeHealth>('health')
     const verdict = judgeHealth(state, Date.now())
-    console.log(JSON.stringify({ ...verdict, ...state }, null, 2))
+    console.log(JSON.stringify({ ...verdict, ...state, life: readLife(config.home) }, null, 2))
     return verdict.ok ? 0 : 1
   } finally {
     store.close()
@@ -52,15 +53,17 @@ async function verify(config: OgeConfig, row: string, args: readonly string[]): 
 
 async function main([command, ...args]: readonly string[]): Promise<number> {
   dropForeignEnv()
+  if (command === 'run') {
+    // Why the config is read inside: a broken one is a stop to tell about too.
+    return keepRunning(ogeHome(), __OGE_VERSION__, (onLook) =>
+      runLoop(readOgeConfig(), OGE_PARTS, __OGE_VERSION__, {
+        pageRows: Number(process.env.OGE_PAGE_ROWS) || undefined,
+        onLook
+      })
+    )
+  }
   const config = readOgeConfig()
   switch (command) {
-    case 'run': {
-      const why = await runLoop(config, OGE_PARTS, __OGE_VERSION__, {
-        pageRows: Number(process.env.OGE_PAGE_ROWS) || undefined
-      })
-      console.log(`${new Date().toISOString()} oge stopped: ${why}`)
-      return 0
-    }
     case 'health':
       return health(config)
     case 'verify':

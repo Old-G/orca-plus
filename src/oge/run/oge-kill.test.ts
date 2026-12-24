@@ -30,7 +30,9 @@ test('a killed run resumes without loss or repeats', async () => {
   const home = join(dir, 'home')
   const env = { ...process.env, OGE_HOME: home, OGE_PULSE_DB: pulseDb, OGE_RUNS_DIR: runsDir }
   const start = () =>
-    spawn(process.execPath, [outfile, 'run'], { env: { ...env, OGE_PAGE_ROWS: '10' } })
+    spawn(process.execPath, [outfile, 'run'], {
+      env: { ...env, OGE_PAGE_ROWS: '10', OGE_NOTICE: 'off' }
+    })
   const messages = (): number => {
     try {
       const db = new DatabaseSync(join(home, 'oge.db'), { readOnly: true, timeout: 1000 })
