@@ -42,7 +42,10 @@ export function MobileSessionHqWaiting({
         creating={false}
         createError=""
         onReconnect={reconnect ? () => void reconnect(controller.hostId) : null}
-        onRetryTabs={() => void controller.fetchSessionTabs()}
+        onRetryTabs={() => {
+          controller.hqChat?.retry()
+          void controller.fetchSessionTabs()
+        }}
         onNewTab={() => {}}
       />
     </View>

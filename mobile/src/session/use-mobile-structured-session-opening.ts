@@ -9,6 +9,8 @@ import {
 } from './native-chat/agent-session/open-mobile-structured-session'
 import type { StructuredSessionOpenSource } from '../../../src/shared/agent-session/view/open-structured-agent-session'
 import { mobileStructuredSessionOpenMessage } from './native-chat/agent-session/mobile-structured-session-open-message'
+import { hqChatQuery } from '../navigation/hq-chat-route'
+import { chatPaneKey } from '../../../src/shared/agent-session/view/structured-agent-session-projection'
 import { isStructuredAgentId } from '../../../src/shared/agent-session/lifecycle/provider-handles/agent-session-provider-handle-encoding'
 import { worktreeIdsEqual } from '../../../src/shared/worktree/id'
 import type { MobileSessionTab } from './tabs/mobile-session-tabs'
@@ -51,7 +53,8 @@ export function useMobileStructuredSessionOpening(
     }
   }, [owner])
   return useCallback(
-    async (source: StructuredSessionOpenSource) => {
+    /** False when the Mac never answered: a dropped link or a newer pick. */
+    async (source: StructuredSessionOpenSource): Promise<boolean> => {
       const ticket = ++attempt.current
       const sourceId = scope.activeSessionTabIdRef.current
       if (sourceId && scope.sessionTabsRef.current.some((tab) => tab.id === sourceId)) {
@@ -65,7 +68,7 @@ export function useMobileStructuredSessionOpening(
         scope.pendingSelectionRef.current === pending &&
         scope.selectedSessionTabIdRef.current === selected
       if (!client || connState !== 'connected') {
-        return
+        return false
       }
       const result = await openMobileStructuredSession({
         client,
@@ -81,11 +84,17 @@ export function useMobileStructuredSessionOpening(
         }
       })
       if (!current()) {
-        return
+        return false
       }
       if (result.kind === 'opened') {
         if (!worktreeIdsEqual(result.target.worktreeId, worktreeId)) {
-          router.push(mobileStructuredSessionHref(hostId, result.target))
+          const href = mobileStructuredSessionHref(hostId, result.target)
+          // From a chat shown alone, a linked chat in another workspace shows alone too.
+          router.push(
+            scope.hqChatPane === null
+              ? href
+              : `${href}&${hqChatQuery(chatPaneKey(result.target.sessionId))}`
+          )
         } else if (isStructuredAgentId(result.tab.agent)) {
           const existing = scope.sessionTabsRef.current.find((tab) => tab.id === result.tab.id)
           const tab: MobileSessionTab = existing ?? {
@@ -101,7 +110,7 @@ export function useMobileStructuredSessionOpening(
       } else if (result.kind === 'failed' && result.failure.reason === 'workspace-missing') {
         // The HQ+ chat screen says the chat is closed itself.
         if (scope.hqChatPane !== null) {
-          return
+          return true
         }
         router.replace(hostRouteWithNotice(hostId, 'worktree-missing'))
       } else if (result.kind === 'failed') {
@@ -120,6 +129,7 @@ export function useMobileStructuredSessionOpening(
           3_000
         )
       }
+      return result.kind !== 'failed' || result.failure.reason !== 'unreachable'
     },
     [
       owner,

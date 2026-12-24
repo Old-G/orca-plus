@@ -40,6 +40,7 @@ type ContinuationScope = Pick<
   | 'hostCapabilities'
   | 'handleCloseSessionTab'
   | 'sessionTabsRef'
+  | 'showInHqChat'
 >
 
 const PROBE_TIMEOUT_MS = 5_000
@@ -184,6 +185,7 @@ export async function continueMobileTerminalInChat(
       scope.pendingSelectionRef.current = withLaunchReply(scope.pendingSelectionRef.current, lock, {
         sessionId: result.sessionId
       })
+      scope.showInHqChat?.(result.sessionId)
       void scope.fetchSessionTabs()
     } else if (result.kind === 'unknown') {
       report(copy.unconfirmed())
