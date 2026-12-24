@@ -123,22 +123,28 @@ function offerClosedChat(
 
 type PassFailure = Extract<HqWaitingReplyPassResult, { ok: false }>
 
-/** Where the owner pressed Pass. `say` puts the reason on the card itself; `otherChats`: the card has its
- *  own «New chat in …» and «Other chat…», so a closed chat is brought back without asking. */
-export type HqReplyPlace = { say: (reason: string) => void; otherChats?: boolean }
+/** Where the owner pressed Pass. `say` puts the reason on the card itself; `buttons`: the card has its own
+ *  way to another chat, so a closed chat is brought back without asking, and the reason names these. */
+export type HqReplyPlace = {
+  say: (reason: string) => void
+  buttons?: { open: string; other: string }
+}
 
-function failureText(failure: PassFailure, otherChats: boolean): string {
+function failureText(failure: PassFailure, buttons: HqReplyPlace['buttons']): string {
+  const open = buttons?.open ?? 'Open chat'
   if (failure.reason === 'gone') {
     return translate(
       'auto.hqWaitingReply.gone',
-      'This answer was already handled or has changed. Press «Open chat» to check.'
+      'This answer was already handled or has changed. Press «{{open}}» to check.',
+      { open }
     )
   }
   if (failure.reason === 'chat-closed') {
-    return otherChats
+    return buttons
       ? translate(
           'auto.hqWaitingReply.closedOther',
-          'The chat is closed and could not be opened. Press «Other chat…» to send the answer elsewhere.'
+          'The chat is closed and could not be opened. Press «{{other}}» to send the answer elsewhere.',
+          { other: buttons.other }
         )
       : translate(
           'auto.hqWaitingReply.closedOpen',
@@ -146,10 +152,11 @@ function failureText(failure: PassFailure, otherChats: boolean): string {
         )
   }
   if (failure.noTarget) {
-    return otherChats
+    return buttons
       ? translate(
           'auto.hqWaitingReply.noTargetOther',
-          'It is not clear which chat should get this answer now. Press «Other chat…» to pick one.'
+          'It is not clear which chat should get this answer now. Press «{{other}}» to pick one.',
+          { other: buttons.other }
         )
       : translate(
           'auto.hqWaitingReply.noTargetOpen',
@@ -159,7 +166,8 @@ function failureText(failure: PassFailure, otherChats: boolean): string {
   // Why no other chat here: this one may have the answer already, and another would be a second copy.
   return translate(
     'auto.hqWaitingReply.unconfirmed',
-    'It is not confirmed that the chat got the answer. Press «Open chat» and check before sending again.'
+    'It is not confirmed that the chat got the answer. Press «{{open}}» and check before sending again.',
+    { open }
   )
 }
 
@@ -167,7 +175,8 @@ function failureText(failure: PassFailure, otherChats: boolean): string {
 function sayFailure(reason: string, place?: HqReplyPlace): void {
   place?.say(reason)
   if (!place || !hqCardsWatched()) {
-    toast.error(reason)
+    // Why the id: the card that comes back unseen says the same line, and one toast is enough.
+    toast.error(reason, { id: reason })
   }
 }
 
@@ -185,7 +194,7 @@ function reportPassed(
     )
     return true
   }
-  sayFailure(failureText(result, place?.otherChats === true), place)
+  sayFailure(failureText(result, place?.buttons), place)
   return false
 }
 
@@ -221,7 +230,7 @@ async function passReserved(ref: HqWaitingReplyRef, place?: HqReplyPlace): Promi
   const worktreeId =
     (sessionId ? worktreeOfSession(sessionId) : null) ?? first.liveWorktreeId ?? ref.worktreeId
   const chat = sessionId && worktreeId ? { worktreeId, sessionId } : null
-  if (!place?.otherChats && liveSessionId && prompt && chat) {
+  if (!place?.buttons && liveSessionId && prompt && chat) {
     offerClosedChat(ref, chat, prompt)
     place?.say(
       translate(

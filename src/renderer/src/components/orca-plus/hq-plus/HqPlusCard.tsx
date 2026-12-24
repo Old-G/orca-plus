@@ -537,7 +537,7 @@ export function HqPlusCardView({
         onSettling?.(null, message)
         // Why: with HQ+ closed meanwhile, nobody sees the card come back.
         if (!hqCardsWatched()) {
-          toast.error(message)
+          toast.error(message, { id: message })
         }
       }
     }
@@ -865,8 +865,14 @@ export function HqPlusCardView({
                     'It did not go through — the card is back.'
                   )
                   // Why (Codex 14.11): a Pass that could not deliver brings the card back.
-                  const went = await runPulseBellAction(item, action.id, (reason) => {
-                    message = reason
+                  const went = await runPulseBellAction(item, action.id, {
+                    say: (reason) => {
+                      message = reason
+                    },
+                    buttons: {
+                      open: translate('auto.hqPlus.toChat', 'To chat'),
+                      other: translate('auto.hqPlus.reply.route', 'Send to…')
+                    }
                   })
                   return went ? { ok: true } : { ok: false, message }
                 },

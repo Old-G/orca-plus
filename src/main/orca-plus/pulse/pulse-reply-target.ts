@@ -39,6 +39,22 @@ function checkpointText(raw: unknown): string {
     : ''
 }
 
+/** The message was seen with other words after the ones the waiting keeps: those are out of date. */
+export function answerEdited(core: PulseCore, id: string, ts: string): boolean {
+  const observed = core.db
+    .prepare(
+      'SELECT digest FROM hq_answers WHERE question=? AND message=? ORDER BY rowid DESC LIMIT 1'
+    )
+    .get(id, ts)
+  return (
+    !!observed &&
+    observed.digest !==
+      createHash('sha256')
+        .update(getWaiting(core, id)?.reply ?? '')
+        .digest('hex')
+  )
+}
+
 // Automatic delivery requires a unique, continuous chain in the question's original room.
 /** `closed`: the owner's own press may pass an answer whose question was closed before he decided. */
 export function answerTarget(
@@ -63,18 +79,7 @@ export function answerTarget(
   if (!start || !start.workspace) {
     return null
   }
-  const observed = core.db
-    .prepare(
-      'SELECT digest FROM hq_answers WHERE question=? AND message=? ORDER BY rowid DESC LIMIT 1'
-    )
-    .get(id, ts)
-  if (
-    observed &&
-    observed.digest !==
-      createHash('sha256')
-        .update(waiting.reply ?? '')
-        .digest('hex')
-  ) {
+  if (answerEdited(core, id, ts)) {
     return null
   }
   const bound = core.db

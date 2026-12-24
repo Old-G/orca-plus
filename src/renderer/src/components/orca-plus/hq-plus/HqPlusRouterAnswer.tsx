@@ -66,7 +66,15 @@ export function HqPlusRouterAnswerView({
     })
   }
   const press = (action: string): void =>
-    settle((say) => runHqWaitingReplyAction(reply, action, { say, otherChats: true }))
+    settle((say) =>
+      runHqWaitingReplyAction(reply, action, {
+        say,
+        buttons: {
+          open: translate('auto.hqPlus.router.openAsker', 'Open chat'),
+          other: translate('auto.hqPlus.router.other', 'Other chat…')
+        }
+      })
+    )
   const startNew = (project: { id: string; name: string }): void =>
     settle(async (say) => {
       const where = projectWhere(project.id, `${reply.author}: answer`)

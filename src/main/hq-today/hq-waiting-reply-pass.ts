@@ -36,6 +36,8 @@ export type HqWaitingReplyPassDeps = {
   ) => { sessionId: string; memory: string; room?: string; assignment?: string } | null
   /** Owner 09.12: the chat the router itself already sent this answer's Slack message to; null for none. */
   routerSent?: (waiting: PulseWaiting) => string | null
+  /** The person changed the message after the answer was kept. */
+  answerEdited?: (waitingId: string, replyTs: string) => boolean
   /** The workspace a closed chat is brought back in; the live end of a handoff may be in another one. */
   worktreeOf?: (sessionId: string) => string | null
   log?: (message: string) => void
@@ -142,7 +144,10 @@ export async function passHqWaitingReply(
     // answer goes to the chat that continues it (handoffs and Lead handovers, router v3 T3).
     const exact = deps.answerTarget?.(waiting.id, waiting.replyTs ?? '')
     if (deps.answerTarget && !exact) {
-      return { ok: false, reason: 'no-chat', noTarget: true }
+      // Why not `noTarget`: another chat would get the words the person has changed since.
+      return deps.answerEdited?.(waiting.id, waiting.replyTs ?? '')
+        ? { ok: false, reason: 'gone' }
+        : { ok: false, reason: 'no-chat', noTarget: true }
     }
     const live = exact?.sessionId ?? deps.liveChat?.(asker) ?? asker
     if (

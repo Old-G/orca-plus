@@ -132,7 +132,7 @@ describe('a card folded into a conversation closes on the click (hq-plus-instant
     expect(bellAction).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'intake-1' }),
       'dismiss',
-      expect.any(Function)
+      expect.objectContaining({ say: expect.any(Function) })
     )
     await act(async () => answer(true))
     expect(onSettling).toHaveBeenCalledTimes(1)

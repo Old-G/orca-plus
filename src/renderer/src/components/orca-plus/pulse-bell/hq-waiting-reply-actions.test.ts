@@ -26,7 +26,10 @@ vi.mock('@/store', () => ({
   }
 }))
 vi.mock('../hq/hq-ask-chat', () => ({ startHqChatWithPrompt: mocks.start }))
-vi.mock('@/i18n/i18n', () => ({ translate: (_key: string, fallback: string) => fallback }))
+vi.mock('@/i18n/i18n', () => ({
+  translate: (_key: string, fallback: string, values: Record<string, string> = {}) =>
+    fallback.replace(/{{(\w+)}}/g, (_all, name: string) => values[name] ?? '')
+}))
 
 import { watchHqCards } from '../hq-plus/hq-card-settling'
 import { passHqWaitingReply, runHqWaitingReplyAction } from './hq-waiting-reply-actions'
@@ -175,7 +178,8 @@ describe('passHqWaitingReply', () => {
     mocks.pass.mockResolvedValueOnce({ ok: false, reason: 'gone' })
     expect(await passHqWaitingReply(ref)).toBe(false)
     expect(mocks.error).toHaveBeenCalledWith(
-      'This answer was already handled or has changed. Press «Open chat» to check.'
+      'This answer was already handled or has changed. Press «Open chat» to check.',
+      expect.anything()
     )
   })
 })
@@ -188,6 +192,7 @@ describe('Pass on a card with New chat and Other chat of its own', () => {
     liveWorktreeId: 'wt9',
     prompt: 'Анна answered: Sun–Thu'
   }
+  const buttons = { open: 'To chat', other: 'Send to…' }
   let leave: () => void = () => {}
   beforeEach(() => {
     leave = watchHqCards()
@@ -200,7 +205,7 @@ describe('Pass on a card with New chat and Other chat of its own', () => {
       .mockResolvedValueOnce(closed)
       .mockResolvedValueOnce({ ok: true })
     const say = vi.fn()
-    const place = { say, otherChats: true }
+    const place = { say, buttons }
     const first = passHqWaitingReply(ref, place)
     const second = passHqWaitingReply(ref, place)
     await vi.advanceTimersByTimeAsync(20_000)
@@ -217,15 +222,16 @@ describe('Pass on a card with New chat and Other chat of its own', () => {
   })
 
   it.each([
-    ['a chat that cannot be opened', closed, 'Other chat…'],
-    ['no chat to name', { ok: false, reason: 'no-chat', noTarget: true }, 'Other chat…'],
+    ['a chat that cannot be opened', closed, 'Send to…'],
+    ['no chat to name', { ok: false, reason: 'no-chat', noTarget: true }, 'Send to…'],
     // Another chat would get a second copy when the first one has the answer already.
-    ['a send that is not confirmed', { ok: false, reason: 'no-chat' }, 'Open chat']
+    ['a send that is not confirmed', { ok: false, reason: 'no-chat' }, 'To chat'],
+    ['an answer that has changed', { ok: false, reason: 'gone' }, 'To chat']
   ])('says one line on the card after %s', async (_name, result, button) => {
     mocks.tryOpen.mockResolvedValueOnce('gone')
     mocks.pass.mockResolvedValue(result)
     const say = vi.fn()
-    expect(await passHqWaitingReply(ref, { say, otherChats: true })).toBe(false)
+    expect(await passHqWaitingReply(ref, { say, buttons })).toBe(false)
     expect(say).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(`«${button}»`))
     expect(mocks.error).not.toHaveBeenCalled()
     expect(mocks.offer).not.toHaveBeenCalled()
@@ -235,7 +241,7 @@ describe('Pass on a card with New chat and Other chat of its own', () => {
   it('tells the owner in a toast when HQ+ was left meanwhile', async () => {
     leave()
     mocks.pass.mockResolvedValueOnce({ ok: false, reason: 'no-chat', noTarget: true })
-    await passHqWaitingReply(ref, { say: vi.fn(), otherChats: true })
+    await passHqWaitingReply(ref, { say: vi.fn(), buttons })
     expect(mocks.error).toHaveBeenCalledTimes(1)
     leave = watchHqCards()
   })
