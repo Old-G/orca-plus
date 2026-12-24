@@ -199,6 +199,22 @@ describe('a phone page shipped into the profile', () => {
     }
   )
 
+  it('answers and returns to the packaged page when a brotli copy cannot be read', async () => {
+    const bytes = mobileWebBundleFiller(4096, 9)
+    const path = `assets/${sha256Hex(bytes)}.js`
+    const page = writePage('phone-1', 2, {}, [
+      { path, bytes, contentType: 'text/javascript', brotli: true }
+    ])
+    await point('phone-1')
+    // A folder opens like a file and fails on the first read, as a failing disk does.
+    rmSync(join(page.root, `${path}.br`))
+    mkdirSync(join(page.root, `${path}.br`))
+    expect(await readChunk(page.buildId, path, 0, MOBILE_WEB_BUNDLE_BROTLI_RANGE_METHOD)).toBe(
+      'mobile_web_bundle_asset_changed'
+    )
+    await vi.waitFor(async () => expect(await servedBuild()).toBe(packaged.buildId))
+  })
+
   it('does not trust a page file because the packaged one with the same build id was good', async () => {
     expect(await readChunk(packaged.buildId, 'index.html')).toBe('served')
     const page = writePage('phone-1', 1)
