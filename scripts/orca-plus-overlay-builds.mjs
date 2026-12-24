@@ -61,9 +61,9 @@ export function borrowModules(repo, folders) {
     for (const folder of folders) {
       const link = join(repo, folder)
       const there = lstatSync(link, { throwIfNoEntry: false })
-      // A run killed halfway leaves its link behind: still a loan, checked and given back like a new one.
-      const leftBehind = there?.isSymbolicLink() && readlinkSync(link) === join(donor, folder)
-      if (there && !leftBehind) {
+      // Someone's own link to the main checkout stays, but its dependencies must be this commit's too.
+      const linked = there?.isSymbolicLink() && readlinkSync(link) === join(donor, folder)
+      if (there && !linked) {
         continue
       }
       const donorHead = gitIn(donor, 'rev-parse', 'HEAD')
@@ -73,10 +73,10 @@ export function borrowModules(repo, folders) {
       ) {
         stop(`${folder} in ${donor} is missing or not this commit's; use scripts/orca-plus-ship.sh`)
       }
-      if (!leftBehind) {
+      if (!linked) {
         symlinkSync(join(donor, folder), link)
+        borrowed.push(link)
       }
-      borrowed.push(link)
     }
   } catch (error) {
     giveBackModules()
