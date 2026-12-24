@@ -110,7 +110,7 @@ const nothingDecided = (): void => {
 beforeEach(() => {
   localStorage.clear()
   mocks.open.mockReset().mockResolvedValue({ kind: 'chat' })
-  mocks.reveal.mockReset().mockResolvedValue({ kind: 'unreachable' })
+  mocks.reveal.mockReset().mockResolvedValue({ reason: 'unreachable' })
   call.mockResolvedValue({ ok: true, result: { entries: [], sessions: [], inbox: [], now: 1 } })
   vi.stubGlobal('api', {
     runtime: { call },
@@ -130,6 +130,8 @@ beforeEach(() => {
       'repo-1': [{ id: 'wt-acme', isMainWorktree: true, isArchived: false }],
       'repo-hq': [{ id: 'wt-hq', isMainWorktree: true, isArchived: false }]
     },
+    runtimeEnvironments: [],
+    tabsByWorktree: {},
     settings: { hqPath: '/Users/me/HQ' }
   } as never)
 })
@@ -468,7 +470,7 @@ it('a held call in a popup opens the chat that asked; a failed lookup starts not
 it('a known chat is replaced by a new one only when its host says it is gone', async () => {
   startsChat('chat-new')
   mocks.open.mockResolvedValue({ kind: 'none' })
-  mocks.reveal.mockResolvedValue({ kind: 'unreachable' })
+  mocks.reveal.mockResolvedValue({ reason: 'unreachable' })
   render(view(cardOf({ type: 'wait', sessionId: 'chat-old' }), null))
   for (let presses = 1; presses <= 3; presses++) {
     await press()
@@ -526,4 +528,23 @@ it('an unread project list starts no chat in HQ instead', async () => {
   await press()
   await screen.findByText(/project of this card could not be looked up/)
   expect(mocks.start).not.toHaveBeenCalled()
+})
+
+it('with a paired server, this Mac not knowing a chat of no known workspace starts nothing', async () => {
+  useAppStore.setState({ runtimeEnvironments: [{ id: 'env-1' }] } as never)
+  mocks.open.mockResolvedValue({ kind: 'none' })
+  mocks.reveal.mockResolvedValue('gone')
+  render(view(cardOf({ type: 'wait', sessionId: 'chat-far' }), null))
+  await press()
+  await screen.findByText(/could not be reopened/)
+  expect(mocks.start).not.toHaveBeenCalled()
+})
+
+it('a chat whose workspace was deleted is replaced by a new one', async () => {
+  startsChat('chat-new')
+  mocks.open.mockResolvedValue({ kind: 'none' })
+  mocks.reveal.mockResolvedValue({ reason: 'workspace-missing', beforeEffects: true })
+  render(view(cardOf({ type: 'wait', sessionId: 'chat-old' }), null))
+  await press()
+  await vi.waitFor(() => expect(mocks.start).toHaveBeenCalledTimes(1))
 })

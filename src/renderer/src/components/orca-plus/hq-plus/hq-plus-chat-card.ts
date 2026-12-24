@@ -4,7 +4,7 @@ import {
   chatPaneKeySessionId,
   structuredAgentSessionTabId
 } from '../../../../../shared/agent-session/view/chat-pane-address'
-import type { HqPlusCard } from '../../../../../shared/hq-plus-log'
+import type { HqPlusCard, HqPlusLogItem } from '../../../../../shared/hq-plus-log'
 import { hqPlusSaid } from '../../../../../shared/hq-plus-said'
 import { isHqFeed } from '../../../../../shared/hq-plus-rpc-readers'
 import { HQ_JOURNAL_KIND } from '../../../../../shared/hq-journal'
@@ -25,6 +25,7 @@ import {
   readPulseBellSessionId
 } from '../../../../../shared/pulse-bell'
 import type { PulseInboxItem } from '../../../../../shared/pulse-types'
+import { hqApproveCardDraft } from '../hq/hq-open-chat-or-lead'
 import type { HqPlusChatCard } from './hq-plus-card-chat'
 
 const NATIVE_CHAT_TAB = structuredAgentSessionTabId('')
@@ -42,6 +43,21 @@ async function askerOfDraft(draftId: string): Promise<string | null> {
     (entry) => entry.kind === HQ_JOURNAL_KIND.approveRequest && entry.refId === draftId
   )
   return asked?.sessionId ?? null
+}
+
+/** The feed's way to a chat. `toChat`: null for one not in the list, which «To chat» looks for itself. */
+export type HqPlusOpenChat = (
+  sessionId: string | null,
+  draft?: string | null,
+  how?: { toChat?: boolean }
+) => (() => void) | null
+
+export function hqPlusFeedChat(
+  openChat: HqPlusOpenChat,
+  item: HqPlusLogItem
+): ReturnType<HqPlusOpenChat> {
+  const toChat = item.kind === 'card' && item.open
+  return openChat(item.sessionId, hqApproveCardDraft(item), { toChat })
 }
 
 type KnownChat = NonNullable<Awaited<ReturnType<HqPlusChatCard['chat']>>>
@@ -136,8 +152,11 @@ export function hqPlusChatCardOf(card: HqPlusCard): HqPlusChatCard {
   // Why the tab first: a terminal agent's session is not a chat that can be opened by id.
   const inRef = chatInRef(card.inbox?.refId ?? null)
   const inTab = inRef === 'terminal-unknown' || (inRef !== null && 'pane' in inRef)
+  const refChat = inRef !== null && typeof inRef === 'object' && 'sessionId' in inRef ? inRef : null
   const chat = async (): ReturnType<HqPlusChatCard['chat']> =>
-    sessionId && !inTab ? { sessionId, worktreeId: null } : ((await ofItem?.chat()) ?? null)
+    sessionId && !inTab
+      ? { sessionId, worktreeId: refChat?.sessionId === sessionId ? refChat.worktreeId : null }
+      : ((await ofItem?.chat()) ?? null)
   if (ofItem) {
     return { ...ofItem, project: card.project ?? ofItem.project, chat }
   }

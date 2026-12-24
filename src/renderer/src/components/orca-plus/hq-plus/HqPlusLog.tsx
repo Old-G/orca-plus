@@ -1,6 +1,5 @@
 // Custom build (hq-plus-ui): the conversation with HQ — oldest at the top, newest at the bottom, and it
 // follows the bottom unless the owner scrolled up to read; then a «↓ new: N» button brings it back.
-import { hqApproveCardDraft } from '../hq/hq-open-chat-or-lead'
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { readHqPlusViewState, saveHqPlusViewState } from './hq-plus-view-state'
 import { hqPlusSettleKey } from '../../../../../shared/hq-plus-settled'
@@ -29,6 +28,7 @@ import type { HqPlusLinkClick } from './hq-plus-link-open'
 import type { HqPlusChatRef } from './HqPlusChatName'
 import { noteHqPlusTakeHint } from './hq-plus-take-hint'
 import { HqPlusRouterCardView } from './HqPlusRouterCard'
+import { hqPlusFeedChat, type HqPlusOpenChat } from './hq-plus-chat-card'
 import { hqPlusRouterCardOf, hqPlusRouterSendsTo } from './hq-plus-router'
 import { hqPlusTileOf } from '../../../../../shared/hq-plus-tile'
 import { hqPlusPointerOver } from './hq-plus-pointer-hold'
@@ -39,7 +39,7 @@ export type HqPlusLogContext = IncomingContext & {
   hqPath: string | null
   hqWorktreeId: string | null
   roomColor: (room: string) => string | null
-  openChat: (sessionId: string | null, draft?: string | null) => (() => void) | null
+  openChat: HqPlusOpenChat
   /** Custom build (hq-plus-round6): a link opens in HQ+'s Browser tab. */
   openLink: (url: string, event?: HqPlusLinkClick) => void
   onScope: (key: string) => void
@@ -197,7 +197,7 @@ function LogItem({
     )
   }
   // Why: a chat's row opens that chat on the right, to read on and write into it from HQ+.
-  const openChat = ctx.openChat(item.sessionId, hqApproveCardDraft(item))
+  const openChat = hqPlusFeedChat(ctx.openChat, item)
   if (look.kind === 'chat' && item.kind === 'line') {
     return (
       <ChatCard
