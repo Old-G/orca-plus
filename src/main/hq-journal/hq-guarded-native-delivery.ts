@@ -1,6 +1,6 @@
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import { sendAgentTurn } from '../runtime/orchestration/turn-delivery/send-agent-turn'
-import { chatFolderGone } from '../orca-plus/waiting-replies/chat-folder-gone'
+import { chatFolderGone, chatFolderReachable } from '../orca-plus/waiting-replies/chat-folder-gone'
 import type { RelayDeps } from './hq-parent-reports'
 
 export function guardedNativeDelivery(
@@ -39,7 +39,7 @@ export function guardedNativeDelivery(
         return false
       }
       // Custom build (T38): the host would take the turn and fail its start; nothing reads that later.
-      if (chatFolderGone(host, sessionId)) {
+      if (chatFolderGone(host, sessionId) || !(await chatFolderReachable(host, sessionId))) {
         return false
       }
       const check = () => {

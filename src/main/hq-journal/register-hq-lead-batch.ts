@@ -67,7 +67,17 @@ export function registerHqLeadBatch(
         id
       )
     },
-    giveBack: (held) => hqGiveBackLeadBatch({ ...native, pulse: threadPulse, now: Date.now }, held),
+    giveBack: (held) =>
+      hqGiveBackLeadBatch(
+        {
+          ...native,
+          pulse: threadPulse,
+          // Unknown tabs count as open: trying again is safer than giving up on the sender.
+          canTake: (id) => delivery.openTabs?.()?.has(id) !== false && !folderGone(id),
+          now: Date.now
+        },
+        held
+      ),
     folderGone,
     // null until the chat host is up: without it the receipt store cannot be read.
     admitted: async (held) => {
