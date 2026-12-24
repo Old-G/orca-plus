@@ -72,9 +72,16 @@ const translate = (_key: string, text: string, values?: Record<string, unknown>)
   text.replace(/\{\{(\w+)\}\}/g, (_all, name: string) => String(values?.[name]))
 
 /** The sample with every state a row can wear, on the Mac and as the phone gets it. */
-function bothBoards(change: (items: HqChatItem[]) => HqChatItem[] = (items) => items) {
+function bothBoards(
+  change: (items: HqChatItem[]) => HqChatItem[] = (items) => items,
+  said: Record<string, string> = {}
+) {
   const { facts, summaries, ...sample } = hqPlusBoardSample(NOW)
-  const replies = new Map(sample.replies).set('support-lead', 'BLOCKED: the staging key is gone')
+  const replies = new Map([
+    ...sample.replies,
+    ['support-lead', 'BLOCKED: the staging key is gone'],
+    ...Object.entries(said)
+  ])
   replies.forEach((reply, id) => reads.replies.set(id, reply))
   summaries.forEach((summary, id) => reads.summaries.set(id, summary))
   const items = facts.items.map((item) =>
@@ -232,7 +239,9 @@ it('the phone project card uses the same markup as the Mac', () => {
   ] as const) {
     fireEvent.click(root.querySelector('button.hqw-identity')!)
     fireEvent.click(root.querySelector('.hqw-run-open')!)
-    expect(vi.mocked(open).mock.calls.map(([{ key }]) => key)).toEqual(['store-lead', 'store-lead'])
+    expect(open).toHaveBeenCalledTimes(2)
+    expect(open).toHaveBeenNthCalledWith(1, expect.objectContaining({ key: 'store-lead' }))
+    expect(open).toHaveBeenNthCalledWith(2, expect.objectContaining({ key: 'store-lead' }))
   }
 
   // A Mac from before sends none of the new fields: its board is still drawn, and nothing folds.
@@ -302,6 +311,43 @@ it('the phone lead header folds its chats like the Mac', () => {
   toggle()
   same()
   expect(shown()).toHaveLength(4)
+})
+
+it('a fold on the phone never hides a chat its own answer calls blocked or waiting', () => {
+  const said = { 'store-w1': 'BLOCKED: no key.', 'store-w3': "Don't close: the receipt from Ann." }
+  const { room } = bothBoards(
+    (items) =>
+      items.map((item) =>
+        item.key in said ? ({ ...item, group: 'quiet', card: null } as HqChatItem) : item
+      ),
+    said
+  )
+  const rows = room.active.flatMap(({ runs }) => runs.flatMap((run) => run.rows))
+  for (const key of Object.keys(said)) {
+    expect(rows.find((row) => row.key === key)?.foldable, key).toBe(false)
+  }
+})
+
+it('the phone counts new chats by the clock of the Mac', () => {
+  const run = 'clock'
+  const boardWith = (keys: string[]) => {
+    const { room } = bothBoards()
+    const [store] = room.active
+    const rows = store.runs[0].rows
+      .filter(({ key }) => keys.includes(key))
+      .map((row) => (row.key === 'store-w1' ? { ...row, placedAt: NOW + 60_000 } : row))
+    return { ...room, active: [{ ...store, runs: [{ ...store.runs[0], key: run, rows }] }] }
+  }
+  // The phone's clock runs an hour ahead of the board.
+  vi.useFakeTimers({ now: NOW + 3_600_000, toFake: ['Date'] })
+  try {
+    const phone = render(phoneOf(boardWith(['store-lead', 'store-w3'])))
+    fireEvent.click(phone.container.querySelector('button.hqw-rs')!)
+    phone.rerender(phoneOf(boardWith(['store-lead', 'store-w3', 'store-w1'])))
+    expect(phone.container.querySelector('.hqw-fresh')?.textContent).toBe('+1 new')
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 it('the phone board search finds a project or a lead', () => {

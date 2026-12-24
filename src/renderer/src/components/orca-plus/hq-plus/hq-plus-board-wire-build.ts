@@ -89,7 +89,8 @@ export function hqPlusBoardWireRoom({
       you: item.group === 'needs',
       live: state.live,
       ...(urgency ? { urgent: urgency } : {}),
-      foldable,
+      // By the whole answer, which the fold rule does not read: a blocked or waiting chat stays in sight.
+      foldable: foldable && !urgency && !state.waitingFor,
       placedAt: item.placedAt,
       at: item.sortAt || 0
     }
