@@ -129,7 +129,8 @@ beforeEach(() => {
   openLink.mockClear()
   settling.now = new HqpCardSettling()
   preview = shown
-  answer = (request) => (request.kind === 'preview' ? { kind: 'preview', preview } : { kind: 'saved' })
+  answer = (request) =>
+    request.kind === 'preview' ? { kind: 'preview', preview } : { kind: 'saved' }
   tree = undefined as unknown as ReactTestRenderer
 })
 afterEach(() => {
