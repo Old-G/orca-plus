@@ -55,3 +55,38 @@ The installed process runs in a macOS sandbox (`oge.sb`): no network, no writes 
   a glob or a `$VARIABLE` in a command is not opened: a real sender must refuse those.
 - **Which rules:** Orca+'s own (`src/shared/outgoing-approval`), with its default switches.
 - `FakeSender` is the only sender, and a test holds that. Nothing runs the door yet; after a start call `deliverReady()`.
+
+## Address (g4): which chat a message is for
+
+- **Ask:** `findAddress(tx, messageId)` (`parts/address/find-address.ts`), always as of now. It never sends.
+- **Order:** this thread → a thread the message links to → the task or MR it names → our send in this DM in the
+  72 h before the message. Each trace goes to its work's live chat (`liveChatOfWork`). A name like that of a closed chat is a guess.
+- **`trust`:** `exact` = a record names it; `hint` = a guess, records that disagree (two links, two tasks, two chats
+  in one DM), or a send made for another work: show it, never act on it; `sort` = nobody known, `chat` is null, a person sorts it out. `askFirst` is always true.
+- **Why this one:** `trace` (`thread | link | task | mr | sent | name`), `record` (the row that says so) and
+  `via` (from that row's chat to the live one). With `sort` they name the trace that led to nobody.
+- **As first answered:** `firstAddress(tx, messageId)`; the event is `address.found`. Messages from before the
+  first pass have none: today's chats say nothing about those days.
+- **Known gap:** a chat that asked here and closed itself is not offered, though Orca+ wakes it when the answer comes.
+  Offering it added 9 false answers and no found ones; g9 looks at it on the live flow.
+- **Replay:** `oge verify g4`. `PulseMoment` shows Orca+'s base as it was at each message, so the answer cannot
+  look ahead. `REPLAY` = at the moment the router decided (the labels stand on it), `WRITTEN` = when the message
+  was written. On 24.12, of 40 messages with a live chat and 20 with none: `found=29 false=1 auto=0`, and 28 and 1.
+  These are familiar days, the rule was fitted on them: no proof for new ones. The exam is g9's.
+
+## Dispatch (g6): who works, who waits, who is asked
+
+- **The window contract** is `host/window.ts`: twelve commands and nothing else. `host/fake-window.ts` is the only
+  window in this build, and `Dispatcher` refuses any other. A new app = one new `ChatWindow`; the chats go on there
+  by their session ids.
+- **`DispatchDesk`** is for chats and their owner: `add`, `tell`, `report`, `ask`, `note`, `check`, `questions`,
+  `reply`, `cancel`. It only writes down. **`Dispatcher.tick()`** acts: reads the window's list, then stops, sends, starts, sleeps.
+- **An attempt** (`<task>#<n>`) is one chat at a task and its name in the window. Whatever comes from an older one is
+  `late`; a second final report is a `repeat`; `unread` = letters came that the chat has not seen; `open-workers` =
+  a lead finishes after its workers (or `cancel`s them). After the final report nothing opens the task again.
+- **An answer** is for one question of one chat, never for the next one.
+- **Limits:** 8 chats of the whole window work at once; 3 failed starts in a row stop the task; the 3rd failure in a
+  row of one check leaves a note, the 5th gives the task to a fresh chat with the note and the diff, the next 5th
+  is a question. A lead is never replaced. A worker starts no chats.
+- **Silence** is checked three times and then asked about; only the window's word `exited` lets another chat start.
+- **On the live base** `oge verify g6` prints `WOULD …`: it reads and does nothing.
