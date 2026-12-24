@@ -29,6 +29,9 @@ import { INBOX_GONE_ACTION } from '../orca-plus/pulse/pulse-inbox'
 import { HQ_JOURNAL_ALL_ROOMS } from '../../shared/hq-journal'
 import { hqJobRow } from '../hq-journal/hq-journal-jobs'
 import { isHqReactionReply, parseSlackThreadRef } from '../../shared/hq-waiting-replies'
+import { hqDmParts, hqJoinDm } from '../../shared/hq-dm-burst-parts'
+import type { PulseInboxItem } from '../../shared/pulse-types'
+import type { RouterEngineEntry } from '../orca-plus/pulse/pulse-router-engine-log'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { hqRouterGuessContext } from './hq-router-guess'
@@ -41,6 +44,16 @@ import {
   manualRouterPrompt
 } from './hq-router-guard'
 import { launchHqBackgroundChat, limitHqChatToAuto } from './hq-background-chat'
+import {
+  logEngineAction,
+  messageIds,
+  rowsAsShown,
+  shownCard,
+  shownMoreThanRow,
+  withEveryLine,
+  type ShownCard,
+  type ShownRow
+} from './oge-actions'
 import { intakeTurn, showTurnBadges } from './hq-intake-turn'
 import { checkOwnerDelivery, ownerDeliveries } from './hq-intake-delivery'
 import { projectReceiptPass } from './hq-project-receipts'
@@ -59,6 +72,7 @@ import {
 } from '../slack/slack-reader-api'
 import {
   closeHqIntake,
+  keepFoldedInNotes,
   keepHqIntakeInNotes,
   type HqIntakeActionDeps
 } from './hq-slack-intake-actions'
@@ -111,6 +125,8 @@ const ERROR_REPEAT_MS = 60 * 60_000
 let lastError: { key: string; at: number } | null = null
 // Why: routing a message is a small judgement; HQ's main text model would be slow and dear here.
 const INTAKE_MODEL = 'haiku'
+
+const CARD_CHANGED = 'The request changed. Check the updated card before acting.'
 
 function text(value: unknown): string {
   return typeof value === 'string' ? value : ''
@@ -545,7 +561,19 @@ export function registerHqSlackIntake(
       { action: 'sent', resolution: 'Sent to the selected chat' }
     )
   }
+  // Custom build (oge-actions): the rows of the card the owner pressed, when OGE's view drew it.
+  const readItem = (id: string) => runtime.pulseGetInboxItem(id)
+  const chosenRows = (chosen: HqIntakeSelection): ShownRow[] | null => {
+    const shown = shownCard(chosen.id, chosen.refId)
+    return shown && rowsAsShown(shown.members, readItem)
+  }
   const currentCard = (chosen: HqIntakeSelection) => {
+    if (shownCard(chosen.id, chosen.refId)) {
+      const card = chosenRows(chosen) && readHqIntake(chosen.refId)
+      return card && runtime.pulseIntake().turns.lookup(card)
+        ? { ...card, deliveryPending: true as const }
+        : card
+    }
     const item = deps.openItems().find((row) => row.id === chosen.id)
     if (protectIncoming(item)) {
       return null
@@ -559,6 +587,58 @@ export function registerHqSlackIntake(
     taken: (card, on) => on && routerDeps().taken?.(card, on),
     note: hqRouterNote
   })
+  /** Cards whose send is logged; the window's own close of the same card follows it. */
+  const sentLogged = new Set<string>()
+  const logAction = (
+    item: PulseInboxItem | null,
+    shown: ShownCard | null,
+    action: RouterEngineEntry['action'],
+    chat: string | null
+  ) => {
+    if (item) {
+      logEngineAction((entry) => runtime.pulseRouter().logEngine(entry), {
+        item,
+        shown,
+        action,
+        chosen: chat
+      })
+    }
+  }
+  /** A chat took the card: every row whose words it got closes, a row it did not get stays. */
+  const finishSend = async (
+    action: 'send' | 'start',
+    chosen: HqIntakeSelection,
+    card: HqIntake,
+    taken: { admitted: HqIntake; sessionId: string },
+    admission: Pick<RouterAdmission, 'scope'>
+  ) => {
+    const { admitted, sessionId: chat } = taken
+    const shown = shownCard(chosen.id, chosen.refId)
+    deliveries.note(chosen.id, card, chat)
+    sentLogged.add(chosen.id)
+    logAction(readItem(chosen.id), shown, action, chat)
+    if (!shown) {
+      finishDirect(chosen.id, admitted, chat, admission)
+      return
+    }
+    const got = new Set(messageIds(admitted))
+    for (const { id, refId } of shown.members) {
+      const intake = readHqIntake(refId)
+      const parts = intake
+        ? hqDmParts(intake).filter((part) => messageIds(part).every((ts) => got.has(ts)))
+        : []
+      if (!intake || parts.length === 0) {
+        continue
+      }
+      finishDirect(id, hqJoinDm(parts), chat, admission)
+      const whole = messageIds(intake).every((ts) => got.has(ts))
+      if (shown.members.length > 1 && whole && rowsAsShown([{ id, refId }], readItem)) {
+        await closeOne(id, 'sent', 'Sent to the selected chat', chat, refId).catch(
+          (error: unknown) => console.warn('[oge-actions] a sent row stays open:', error)
+        )
+      }
+    }
+  }
   /** The router marks a message its chat only queued; a chat that gives it back loses the 🤖. */
   const unmarkReturned = (card: HqIntake, state: string | undefined) => {
     if (state === 'rejected' && card.deliveryPending && !card.sent && !card.taken) {
@@ -566,7 +646,11 @@ export function registerHqSlackIntake(
     }
   }
   /** What the card's earlier send came to; undefined when this call is free to send. */
-  const earlierDelivery = async (chosen: HqIntakeSelection, card: HqIntake) => {
+  const earlierDelivery = async (
+    chosen: HqIntakeSelection,
+    card: HqIntake,
+    action: 'send' | 'start'
+  ) => {
     const taken = deliveries.takenBy(chosen.id, card)
     if (taken) {
       return { state: 'accepted' as const, sessionId: taken }
@@ -577,11 +661,18 @@ export function registerHqSlackIntake(
     const result = await checkOwnerDelivery(runtime, card, undefined, settleRouter)
     unmarkReturned(card, result?.state)
     if (result?.state === 'accepted') {
-      deliveries.note(chosen.id, card, result.sessionId)
-      finishDirect(chosen.id, result.admitted, result.sessionId, { scope: result.scope })
+      await finishSend(action, chosen, card, result, { scope: result.scope })
     }
     return result
   }
+  /** Why not over `text`: the owner had the whole of it before him and edited it. */
+  const everyLine = (prompt: string, chosen: HqIntakeSelection, card: HqIntake): string =>
+    chosen.text === undefined ? withEveryLine(prompt, card, chosenRows(chosen) ?? []) : prompt
+  /** OGE's address, taken as shown: it passes the room check, which the owner's own pick does not need. */
+  const ogeAddress = (chosen: HqIntakeSelection, sessionId: string): boolean =>
+    chosen.note === undefined &&
+    shownCard(chosen.id, chosen.refId)?.route === sessionId &&
+    readHqIntake(readItem(chosen.id)?.refId ?? null)?.route?.target !== sessionId
   ipcMain.handle(
     'hqIntake:prepareStart',
     async (event, worktreeId: unknown, prompt: unknown, chosen: HqIntakeSelection) => {
@@ -611,7 +702,7 @@ export function registerHqSlackIntake(
       if (!guardedIntake(card)) {
         return { prompt }
       }
-      const earlier = await earlierDelivery(chosen, card)
+      const earlier = await earlierDelivery(chosen, card, 'start')
       if (earlier !== undefined) {
         return !earlier || earlier.state === 'refused'
           ? null
@@ -649,7 +740,9 @@ export function registerHqSlackIntake(
         card,
         scope: admission.scope,
         owner: true,
-        prompt: hq ? manualHqPrompt(card, chosen) : manualRouterPrompt(prompt, card),
+        prompt: hq
+          ? manualHqPrompt(card, chosen)
+          : everyLine(manualRouterPrompt(prompt, card), chosen, card),
         validate: () => requireCurrentRoute(admission, current),
         target: async () => {
           const start = await launchHqBackgroundChat(runtime, { kind: 'existing', worktreeId })
@@ -676,8 +769,7 @@ export function registerHqSlackIntake(
             }
           : { status: 'rejected' }
       }
-      deliveries.note(chosen.id, card, result.sessionId)
-      finishDirect(chosen.id, result.admitted, result.sessionId, admission)
+      await finishSend('start', chosen, card, result, admission)
       return { sessionId: result.sessionId, tabId: result.tabId, recovered: result.recovered }
     }
   )
@@ -701,7 +793,8 @@ export function registerHqSlackIntake(
       if (chosen && !selected) {
         return { ok: false, reason: 'gone' }
       }
-      const earlier = chosen && selected ? await earlierDelivery(chosen, selected) : undefined
+      const earlier =
+        chosen && selected ? await earlierDelivery(chosen, selected, 'send') : undefined
       if (earlier !== undefined) {
         return !earlier || earlier.state === 'refused'
           ? { ok: false, reason: 'gone' }
@@ -716,12 +809,20 @@ export function registerHqSlackIntake(
               }
       }
       const cards = deps.openItems().flatMap((item) => readHqIntake(item.refId) ?? [])
-      const already = hqIntakeAlreadyWith(
-        text(prompt),
-        sessionId,
-        selected ? [selected] : cards,
-        (key) => runtime.pulseRouter().sends(key)
-      )
+      const sends = (key: string) => runtime.pulseRouter().sends(key)
+      const rows = (chosen && chosenRows(chosen)) ?? []
+      // Why every row: a chat that has the first message still needs the ones folded under it.
+      const already =
+        rows.length > 1
+          ? selected &&
+            rows.every(({ intake }) =>
+              sends(hqRouterLogKey(intake)).some(
+                (send) => send.chat === sessionId && send.refusedAt === null
+              )
+            )
+            ? selected
+            : null
+          : hqIntakeAlreadyWith(text(prompt), sessionId, selected ? [selected] : cards, sends)
       if (already) {
         console.info('[hq-router] send skipped: the chat already has', hqRouterLogKey(already))
         return { ok: true }
@@ -745,7 +846,7 @@ export function registerHqSlackIntake(
           'manual',
           sessionId,
           undefined,
-          !!chosen
+          !!chosen && !ogeAddress(chosen, sessionId)
         )
         if (!admission) {
           return { ok: false, reason: 'no-chat' }
@@ -754,6 +855,9 @@ export function registerHqSlackIntake(
         if (!card.route?.scope || card.route.target !== sessionId) {
           forward = manualRouterPrompt(forward, card)
         }
+      }
+      if (chosen && selected) {
+        forward = everyLine(forward, chosen, selected)
       }
       const current = () =>
         !routed.some(holdIntake) &&
@@ -806,16 +910,25 @@ export function registerHqSlackIntake(
         }
       }
       if (chosen && selected) {
-        deliveries.note(chosen.id, selected, result.sessionId)
-        finishDirect(chosen.id, result.admitted, result.sessionId, accepted)
+        await finishSend('send', chosen, selected, result, accepted)
       }
       return { ok: true, deliveredTo: result.sessionId }
     }
   )
   registerHqRouterLink(store, runtime, cache)
-  ipcMain.handle('hqIntake:later', (_event, itemId: unknown, project: unknown, note: unknown) =>
-    keepHqIntakeInNotes(deps, text(itemId), { project: text(project) || null, note: text(note) })
-  )
+  ipcMain.handle('hqIntake:later', (_event, itemId: unknown, project: unknown, note: unknown) => {
+    const item = readItem(text(itemId))
+    const shown = shownCard(text(itemId))
+    const choice = { project: text(project) || null, note: text(note) }
+    const folded = shown && shown.members.length > 1 ? shown : null
+    const kept = folded
+      ? keepFoldedInNotes(deps, folded, readItem, choice)
+      : keepHqIntakeInNotes(deps, text(itemId), choice)
+    if (kept.ok) {
+      logAction(item, shown, 'later', null)
+    }
+    return kept
+  })
   // Custom build (hq-intake-thread, owner 03.11): the thread whole for «To work», read when it opens.
   ipcMain.handle('hqIntake:thread', async (_event, channel: unknown, threadTs: unknown) => {
     const where = text(channel)
@@ -838,6 +951,132 @@ export function registerHqSlackIntake(
   })
   /** Cards whose chat is being told to drop them: each wait ends when that chat takes the turn. */
   const withdrawing = new Set<string>()
+  const closeOne = async (
+    itemId: unknown,
+    asked: unknown,
+    said: unknown,
+    sessionId: unknown,
+    confirmedRef?: unknown
+  ) => {
+    const item = runtime
+      .pulseListInbox(true, { kind: HQ_INTAKE_KIND })
+      .find((i) => i.id === text(itemId))
+    // Why (T8): a skip sends nothing, so a hold on the message does not keep its Router card open.
+    if (asked === 'skipped' ? isIncomingReview(item) : protectIncoming(item)) {
+      throw new Error('Review this incoming request on the Board.')
+    }
+    const readIntake = item ? readHqIntake(item.refId) : null
+    if (
+      (asked === 'sent' || asked === 'ok' || asked === 'skipped') &&
+      !sameIntakeUpdate(readIntake, readHqIntake(text(confirmedRef)))
+    ) {
+      throw new Error(CARD_CHANGED)
+    }
+    deliveries.forget(text(itemId))
+    if (asked === 'sent' && item?.doneAt != null && readIntake?.directRequest) {
+      return
+    }
+    // Why: the page may still show a card a Withdraw has closed; its Close must not bind the thread again.
+    if (asked === 'ok' && item?.doneAt != null) {
+      return
+    }
+    // Custom build (hq-request-ledger): the thread taken into a chat stays with that chat. Router v3 T9:
+    // «Close» (`ok`) on a sent card takes the chat that has it now, so it never sends anything.
+    const closing = hqIntakeCloseAction(
+      asked,
+      text(sessionId),
+      readIntake,
+      readIntake && asked === 'ok' ? runtime.pulseRouter().sends(hqRouterLogKey(readIntake)) : [],
+      withdrawing.has(text(itemId))
+    )
+    // Owner 10.12: a ClickUp / mail / GitLab card — no Slack message, no router log, no 🤖 to move.
+    if (readIntake && hqIsExternalChannel(readIntake.channel)) {
+      return closeHqExternalIntake(
+        readIntake,
+        { ...closing, resolution: closing.resolution ?? (text(said) || null) },
+        {
+          deliver: (chatId, prompt) => deliverToNativeChat(chatId, prompt, 'hq-router'),
+          close: (input) => closeHqIntake(deps, text(itemId), input)
+        }
+      )
+    }
+    // Why (Codex 04.12): the chat the router's record names, not the card's stale one.
+    const intake = readIntake && closing.sent ? { ...readIntake, sent: closing.sent } : readIntake
+    const { action, chat } = closing
+    const resolution = closing.resolution ?? said
+    const key = intake ? `slack:${intake.channel}:${intake.threadTs ?? intake.ts}` : null
+    // X1: «Cancel» on a card the router sent by itself — the chat is told not to do it, the log says
+    // `cancelled` (not ok, not wrong: it must not teach the router), the card closes. A chat that
+    // could not take the turn leaves the card open and the error reaches the owner.
+    if (action === 'cancelled') {
+      const router = runtime.pulseRouter()
+      withdrawing.add(text(itemId))
+      const result = intake
+        ? await hqIntakeSentCancel(intake, {
+            deliver: (chatId, prompt) => deliverToNativeChat(chatId, prompt, 'hq-router'),
+            cancelOutcome: (logKey, at) => router.cancelAutoOutcome(logKey, at),
+            now: Date.now()
+          }).finally(() => withdrawing.delete(text(itemId)))
+        : null
+      if (result !== 'cancelled') {
+        throw new Error(
+          result === 'undelivered'
+            ? 'The chat could not take the cancel — it is closed or not running. The card stays open.'
+            : 'Only a card the router sent by itself can be cancelled.'
+        )
+      }
+      if (key) {
+        runtime.pulseNoteAttributionSkip(key)
+      }
+      // Router v3 T1: no chat has it now — the 🤖 comes off.
+      if (intake) {
+        routerDeps().taken?.(intake, false)
+        hqIntakeFollowUpsLeft(intake, 'cancelled', (logKey, had, why) =>
+          runtime.pulseRouter().recordRefusal(logKey, had, Date.now(), why)
+        )
+      }
+      return closeHqIntake(deps, text(itemId), {
+        action: 'skipped',
+        resolution: text(resolution) || 'Cancelled'
+      })
+    }
+    // Custom build (hq-request-ledger, hq-router graph 26.11): the owner's choice keeps the thread with
+    // that chat, binds it to the task and goes into the router's log — the week's evidence.
+    if (action === 'sent' && chat && intake) {
+      recordOwnerSend(intake, chat)
+    }
+    // Router v2 T5: a card the router had sent by itself — «OK» or «Wrong chat» (a new chat comes with
+    // no session id); the chat that had it ignores it, and the owner's chat is the outcome.
+    if (action === 'sent' && intake?.sent) {
+      const router = runtime.pulseRouter()
+      if ((chat || 'new') !== intake.sent.chat) {
+        hqIntakeFollowUpsLeft(intake, 'wrong-chat', (logKey, had, why) =>
+          router.recordRefusal(logKey, had, Date.now(), why)
+        )
+      }
+      void hqIntakeSentClose(intake, chat || 'new', {
+        deliver: (wrong, prompt) => deliverToNativeChat(wrong, prompt, 'hq-router'),
+        rewriteOutcome: (logKey, input) => router.rewriteAutoOutcome(logKey, input),
+        now: Date.now()
+      }).catch((error: unknown) => console.warn('[hq-router] sent card close not handled', error))
+    }
+    // T0 (router v2): a card closed with no chat ends in the router's log too.
+    if (intake && !(action === 'sent' && chat)) {
+      runtime.pulseRouter().logOutcome(hqRouterLogKey(intake), {
+        outcome: action === 'sent' ? 'sent' : 'skipped',
+        at: Date.now(),
+        reason: action === 'sent' ? 'closed-without-chat' : 'skipped'
+      })
+    }
+    // Custom build (hq-attribution-log): a skipped card says nothing about its guesses.
+    if (action !== 'sent' && key) {
+      runtime.pulseNoteAttributionSkip(key)
+    }
+    return closeHqIntake(deps, text(itemId), {
+      action: action === 'sent' ? 'sent' : 'skipped',
+      resolution: text(resolution) || 'Handled'
+    })
+  }
   ipcMain.handle(
     'hqIntake:close',
     async (
@@ -848,124 +1087,50 @@ export function registerHqSlackIntake(
       sessionId: unknown,
       confirmedRef?: unknown
     ) => {
-      const item = runtime
-        .pulseListInbox(true, { kind: HQ_INTAKE_KIND })
-        .find((i) => i.id === text(itemId))
-      // Why (T8): a skip sends nothing, so a hold on the message does not keep its Router card open.
-      if (asked === 'skipped' ? isIncomingReview(item) : protectIncoming(item)) {
-        throw new Error('Review this incoming request on the Board.')
+      const id = text(itemId)
+      const item = readItem(id)
+      const shown = shownCard(id, text(confirmedRef))
+      const logged = asked === 'sent' && sentLogged.delete(id)
+      if (!shown && asked !== 'cancelled' && shownMoreThanRow(item, text(confirmedRef))) {
+        throw new Error(CARD_CHANGED)
       }
-      const readIntake = item ? readHqIntake(item.refId) : null
-      if (
-        (asked === 'sent' || asked === 'ok' || asked === 'skipped') &&
-        !sameIntakeUpdate(readIntake, readHqIntake(text(confirmedRef)))
-      ) {
-        throw new Error('The request changed. Check the updated card before acting.')
-      }
-      deliveries.forget(text(itemId))
-      if (asked === 'sent' && item?.doneAt != null && readIntake?.directRequest) {
-        return
-      }
-      // Why: the page may still show a card a Withdraw has closed; its Close must not bind the thread again.
-      if (asked === 'ok' && item?.doneAt != null) {
-        return
-      }
-      // Custom build (hq-request-ledger): the thread taken into a chat stays with that chat. Router v3 T9:
-      // «Close» (`ok`) on a sent card takes the chat that has it now, so it never sends anything.
-      const closing = hqIntakeCloseAction(
-        asked,
-        text(sessionId),
-        readIntake,
-        readIntake && asked === 'ok' ? runtime.pulseRouter().sends(hqRouterLogKey(readIntake)) : [],
-        withdrawing.has(text(itemId))
-      )
-      // Owner 10.12: a ClickUp / mail / GitLab card — no Slack message, no router log, no 🤖 to move.
-      if (readIntake && hqIsExternalChannel(readIntake.channel)) {
-        return closeHqExternalIntake(
-          readIntake,
-          { ...closing, resolution: closing.resolution ?? (text(said) || null) },
-          {
-            deliver: (chatId, prompt) => deliverToNativeChat(chatId, prompt, 'hq-router'),
-            close: (input) => closeHqIntake(deps, text(itemId), input)
+      if (shown && shown.members.length > 1 && asked !== 'cancelled') {
+        // Why: the send closed the rows its chat got; one that changed since is not this card's any more.
+        if (logged) {
+          return
+        }
+        const rows = rowsAsShown(shown.members, readItem, asked === 'skipped')
+        if (!rows) {
+          throw new Error(CARD_CHANGED)
+        }
+        if (asked === 'ok') {
+          // It throws for a message its chat gave back: before any row closes, not between two.
+          for (const { intake } of rows) {
+            hqIntakeCloseAction(
+              asked,
+              '',
+              intake,
+              runtime.pulseRouter().sends(hqRouterLogKey(intake))
+            )
           }
-        )
-      }
-      // Why (Codex 04.12): the chat the router's record names, not the card's stale one.
-      const intake = readIntake && closing.sent ? { ...readIntake, sent: closing.sent } : readIntake
-      const { action, chat } = closing
-      const resolution = closing.resolution ?? said
-      const key = intake ? `slack:${intake.channel}:${intake.threadTs ?? intake.ts}` : null
-      // X1: «Cancel» on a card the router sent by itself — the chat is told not to do it, the log says
-      // `cancelled` (not ok, not wrong: it must not teach the router), the card closes. A chat that
-      // could not take the turn leaves the card open and the error reaches the owner.
-      if (action === 'cancelled') {
-        const router = runtime.pulseRouter()
-        withdrawing.add(text(itemId))
-        const result = intake
-          ? await hqIntakeSentCancel(intake, {
-              deliver: (chatId, prompt) => deliverToNativeChat(chatId, prompt, 'hq-router'),
-              cancelOutcome: (logKey, at) => router.cancelAutoOutcome(logKey, at),
-              now: Date.now()
-            }).finally(() => withdrawing.delete(text(itemId)))
-          : null
-        if (result !== 'cancelled') {
-          throw new Error(
-            result === 'undelivered'
-              ? 'The chat could not take the cancel — it is closed or not running. The card stays open.'
-              : 'Only a card the router sent by itself can be cancelled.'
-          )
         }
-        if (key) {
-          runtime.pulseNoteAttributionSkip(key)
+        for (const row of rows) {
+          await closeOne(row.id, asked, said, sessionId, row.refId)
         }
-        // Router v3 T1: no chat has it now — the 🤖 comes off.
-        if (intake) {
-          routerDeps().taken?.(intake, false)
-          hqIntakeFollowUpsLeft(intake, 'cancelled', (logKey, had, why) =>
-            runtime.pulseRouter().recordRefusal(logKey, had, Date.now(), why)
-          )
-        }
-        return closeHqIntake(deps, text(itemId), {
-          action: 'skipped',
-          resolution: text(resolution) || 'Cancelled'
-        })
+      } else {
+        await closeOne(itemId, asked, said, sessionId, confirmedRef)
       }
-      // Custom build (hq-request-ledger, hq-router graph 26.11): the owner's choice keeps the thread with
-      // that chat, binds it to the task and goes into the router's log — the week's evidence.
-      if (action === 'sent' && chat && intake) {
-        recordOwnerSend(intake, chat)
+      if (!logged && item?.doneAt === null) {
+        const action =
+          asked === 'sent'
+            ? 'send'
+            : asked === 'ok'
+              ? 'ok'
+              : asked === 'cancelled'
+                ? 'cancel'
+                : 'skip'
+        logAction(item, shown, action, asked === 'sent' ? text(sessionId) || null : null)
       }
-      // Router v2 T5: a card the router had sent by itself — «OK» or «Wrong chat» (a new chat comes with
-      // no session id); the chat that had it ignores it, and the owner's chat is the outcome.
-      if (action === 'sent' && intake?.sent) {
-        const router = runtime.pulseRouter()
-        if ((chat || 'new') !== intake.sent.chat) {
-          hqIntakeFollowUpsLeft(intake, 'wrong-chat', (logKey, had, why) =>
-            router.recordRefusal(logKey, had, Date.now(), why)
-          )
-        }
-        void hqIntakeSentClose(intake, chat || 'new', {
-          deliver: (wrong, prompt) => deliverToNativeChat(wrong, prompt, 'hq-router'),
-          rewriteOutcome: (logKey, input) => router.rewriteAutoOutcome(logKey, input),
-          now: Date.now()
-        }).catch((error: unknown) => console.warn('[hq-router] sent card close not handled', error))
-      }
-      // T0 (router v2): a card closed with no chat ends in the router's log too.
-      if (intake && !(action === 'sent' && chat)) {
-        runtime.pulseRouter().logOutcome(hqRouterLogKey(intake), {
-          outcome: action === 'sent' ? 'sent' : 'skipped',
-          at: Date.now(),
-          reason: action === 'sent' ? 'closed-without-chat' : 'skipped'
-        })
-      }
-      // Custom build (hq-attribution-log): a skipped card says nothing about its guesses.
-      if (action !== 'sent' && key) {
-        runtime.pulseNoteAttributionSkip(key)
-      }
-      return closeHqIntake(deps, text(itemId), {
-        action: action === 'sent' ? 'sent' : 'skipped',
-        resolution: text(resolution) || 'Handled'
-      })
     }
   )
 }
