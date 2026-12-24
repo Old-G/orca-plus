@@ -534,7 +534,7 @@ it('a Work the phone cannot read does not cost it the Board', () => {
 
 it('the Work sent to the phone follows the order of the Mac and never sets it', () => {
   const { facts } = hqPlusBoardSample(NOW)
-  const room = 'order'
+  let room = 'order'
   const at = (items: HqChatItem[]) => ({
     ...facts,
     room,
@@ -560,6 +560,13 @@ it('the Work sent to the phone follows the order of the Mac and never sets it', 
   expect(first).not.toEqual(before)
   expect(phone(items)).toEqual(first)
   expect(mac(items)).toEqual(first)
+  // A lead the Mac's Work has not listed yet keeps its place on the phone when others move.
+  room = 'late'
+  const listed = mac(items.filter((item) => !item.key.startsWith('store')))
+  const shown = phone(items)
+  expect(shown.filter((key) => listed.includes(key))).toEqual(listed)
+  expect(shown).toHaveLength(listed.length + 1)
+  expect(phone(moved)).toEqual(shown)
 })
 
 it('the phone Work screen shows the same rows as the Mac', () => {
