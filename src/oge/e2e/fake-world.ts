@@ -27,6 +27,7 @@ export class FakeWorld {
   store!: OgeStore
   door!: SendDoor
   dispatcher!: Dispatcher
+  private planStatus = ''
 
   constructor() {
     mkdirSync(this.runsDir)
@@ -35,6 +36,9 @@ export class FakeWorld {
 ALTER TABLE waitings ADD COLUMN sent_ts TEXT;
 ALTER TABLE waitings ADD COLUMN reply_ts TEXT;
 ALTER TABLE waitings ADD COLUMN reply_author_id TEXT;
+ALTER TABLE journal ADD COLUMN title TEXT;
+ALTER TABLE journal ADD COLUMN needs TEXT;
+ALTER TABLE journal ADD COLUMN status TEXT;
 CREATE TABLE inbox (id TEXT PRIMARY KEY, kind TEXT, ref_id TEXT, dedupe_key TEXT, created_at INTEGER, done_at INTEGER);`)
     this.restart()
   }
@@ -74,7 +78,12 @@ CREATE TABLE inbox (id TEXT PRIMARY KEY, kind TEXT, ref_id TEXT, dedupe_key TEXT
     return runPass({ store, pulseDb, runsDir, parts: OGE_PARTS })
   }
 
+  /** Written once per status: a step done again is no new edit of the plan. */
   writePlan(status: string): void {
+    if (this.planStatus === status) {
+      return
+    }
+    this.planStatus = status
     writeFileSync(
       join(this.runsDir, `${PLAN_KEY}.md`),
       `# Demo work
@@ -139,8 +148,15 @@ Goal: Ann knows when the report comes
   orcaClosesWork(): void {
     this.writePlan('DONE')
     this.orca.db
-      .prepare("UPDATE works SET state = 'done', updated_at = ? WHERE key = ?")
+      .prepare("UPDATE works SET state = 'done', updated_at = ? WHERE key = ? AND state <> 'done'")
       .run(Date.now(), PLAN_KEY)
+  }
+
+  /** OGE forgets how far it had read and takes in every record of Orca+ again. */
+  async readAllAgain(): Promise<void> {
+    this.store.db.exec("DELETE FROM oge_state WHERE name LIKE 'pulse:%'")
+    await this.look()
+    await this.look() // what the parts wrote in the first one reaches them in the next
   }
 
   rows(query: string, ...values: string[]): OgeRow[] {
