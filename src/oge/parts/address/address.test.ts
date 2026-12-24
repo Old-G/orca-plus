@@ -176,8 +176,47 @@ test('a send approved for another work names that work only as a hint', async ()
   live.approved('d2', '2.1', '2.2', 'open-writer', 'lead2', live.start)
   await look()
   expect(asked('C1:1.1')).toMatchObject({ trust: 'hint', chat: 'lead2' })
-  const own = { chat: 'open-writer', work: 'chat:open-writer' }
-  expect(asked('C1:2.1')).toMatchObject({ trust: 'hint', ...own })
+  expect(asked('C1:2.1')).toMatchObject({ trust: 'hint', chat: 'open-writer', work: 'W2' })
+})
+
+test('in one plan the chat chosen for a send is no other worker, and its own lead is no choice', async () => {
+  live.plan('W1', 'one', 'lead1')
+  live.chat('lead1', { role: 'lead' })
+  live.chat('worker', { launchedBy: 'lead1' })
+  live.chat('neighbour', { launchedBy: 'lead1' })
+  live.approved('d1', '1.1', '1.2', 'worker', 'neighbour', live.start)
+  live.approved('d2', '2.1', '2.2', 'worker', 'lead1', live.start)
+  await look()
+  expect(asked('C1:1.1')).toMatchObject({ trust: 'hint', chat: 'worker' })
+  expect(asked('C1:2.1')).toMatchObject({ trust: 'exact', chat: 'worker' })
+})
+
+test('a chat that took another work since is only a hint, and the thread keeps its work', async () => {
+  live.plan('W1', 'one', null)
+  live.plan('W2', 'two', null)
+  live.chat('a')
+  live.lock('one', 'A1', 'a', live.start)
+  live.sent('1.1', '1.2', 'a', live.start + MINUTE)
+  await look()
+  expect(asked('C1:1.1')).toMatchObject({ trust: 'exact', chat: 'a', work: 'W1' })
+  live.lock('two', 'B1', 'a', Date.now())
+  await look()
+  expect(asked('C1:1.1')).toMatchObject({ trust: 'hint', chat: 'a', work: 'W1' })
+})
+
+test('one MR number in two repositories is two MRs', async () => {
+  const mr = (repo: string): string => `https://gitlab.acme.dev/${repo}/-/merge_requests/77`
+  live.chat('a')
+  live.chat('b')
+  live.sent('1.1', '1.2', 'a', live.start)
+  live.sent('6.1', '6.2', 'a', live.start)
+  live.sent('7.1', '7.2', 'b', live.start + MINUTE)
+  moveThread('6.1', 'D6', mr('x/one'))
+  moveThread('7.1', 'D7', mr('x/two'))
+  await look()
+  expect(asked('C1:9.9', mr('x/one'))).toMatchObject({ trust: 'exact', chat: 'a' })
+  expect(asked('C1:9.9', `${mr('x/one')} ${mr('x/two')}`)).toMatchObject({ trust: 'hint' })
+  expect(asked('C1:9.9', 'what about !77')).toMatchObject({ trust: 'hint' })
 })
 
 test('a DM is explained by one chat and by what it sent before the message', async () => {
@@ -189,7 +228,7 @@ test('a DM is explained by one chat and by what it sent before the message', asy
   moveThread('3.1', 'D1')
   moveThread('4.1', 'D1')
   await look()
-  const early = findAddress(tx, asks('D1:9.9', 'ok?', live.start + MINUTE, 'early'))
+  const early = findAddress(tx, asks('D1:9.9', 'ok?', live.start + 2 * MINUTE, 'early'))
   expect(early).toMatchObject({ trust: 'exact', chat: 'a' })
   expect(asked('D1:9.9')).toMatchObject({ trust: 'hint', chat: 'b', work: 'W1' })
 })

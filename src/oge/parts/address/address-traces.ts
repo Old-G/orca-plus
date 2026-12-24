@@ -83,8 +83,10 @@ export function inLinked(tx: OgeTx, { key, text, around }: Question): Trace[][] 
     .map((one) => threadTraces(tx, one, 'link'))
 }
 
+type Named = { text: string; trace: Trace }
+
 /** Our chats that wrote about what the text names, in its own ticket or anywhere else. */
-function naming(tx: OgeTx, kind: 'task' | 'mr', name: string, end: RegExp): Trace[] {
+function naming(tx: OgeTx, kind: 'task' | 'mr', name: string, end: RegExp): Named[] {
   return tx
     .all(
       `SELECT m.id AS record, m.body, m.conversation_key, m.at, m.work_id, 'sent' AS via,
@@ -94,8 +96,30 @@ function naming(tx: OgeTx, kind: 'task' | 'mr', name: string, end: RegExp): Trac
          AND (instr(m.body, ?1) > 0 OR instr(m.conversation_key, ?1) > 0) ORDER BY m.at DESC, m.id`,
       name
     )
-    .filter((row) => end.test(`${row.conversation_key} ${row.body}`))
-    .map((row) => toTrace(row, kind))
+    .map((row) => ({ text: `${row.conversation_key} ${row.body}`, trace: toTrace(row, kind) }))
+    .filter(({ text }) => end.test(text))
+}
+
+const MR_LINK = /([\w.-]+(?:\/[\w.-]+)+?)\/(?:-\/)?(?:merge_requests|pull)\/(\d+)/g
+
+/** The repositories whose MR of this number the text links to; a bare «!77» names none. */
+const reposOf = (text: string, mr: string): string[] =>
+  Array.from(text.matchAll(MR_LINK))
+    .filter(([, , number]) => number === mr)
+    .map(([, repo]) => repo!)
+
+/** One number is another MR in every repository: each is a subject of its own. */
+function byRepo(named: readonly Named[], mr: string, asked: readonly string[]): Trace[][] {
+  const groups = new Map<string, Trace[]>()
+  for (const { text, trace } of named) {
+    const repos = new Set(reposOf(text, mr))
+    for (const repo of repos.size > 0 ? repos : ['']) {
+      if (!repo || asked.length === 0 || asked.includes(repo)) {
+        groups.set(repo, [...(groups.get(repo) ?? []), trace])
+      }
+    }
+  }
+  return [...groups.values()]
 }
 
 /** The traces of each task and MR the text names, each on its own. */
@@ -105,8 +129,16 @@ export function aboutNamed(tx: OgeTx, text: string): Trace[][] {
     return [] // a list of tasks names none
   }
   return [
-    ...tasks.map((task) => naming(tx, 'task', task, new RegExp(`${task}(?!\\d)`))),
-    ...mrs.map((mr) => naming(tx, 'mr', mr, new RegExp(`(?:!|merge_requests/|pull/)${mr}(?!\\d)`)))
+    ...tasks.map((task) =>
+      naming(tx, 'task', task, new RegExp(`${task}(?!\\d)`)).map(({ trace }) => trace)
+    ),
+    ...mrs.flatMap((mr) =>
+      byRepo(
+        naming(tx, 'mr', mr, new RegExp(`(?:!|merge_requests/|pull/)${mr}(?!\\d)`)),
+        mr,
+        reposOf(text, mr)
+      )
+    )
   ]
 }
 
@@ -119,7 +151,7 @@ export function sentHere(tx: OgeTx, { key, at }: Question): Trace[] {
   return tx
     .all(
       `SELECT t.*, f.chat AS meant FROM works_trace t LEFT JOIN works_for f ON f.record = t.record
-       WHERE t.thread >= ?1 AND t.thread < ?2 AND t.at BETWEEN ?3 AND ?4 AND t.via <> 'choice' ORDER BY t.at DESC, t.record, t.via`,
+       WHERE t.thread >= ?1 AND t.thread < ?2 AND t.at >= ?3 AND t.at < ?4 AND t.via <> 'choice' ORDER BY t.at DESC, t.record, t.via`,
       `slack:${channel}:`,
       `slack:${channel};`,
       at - DM_WINDOW_MS,
