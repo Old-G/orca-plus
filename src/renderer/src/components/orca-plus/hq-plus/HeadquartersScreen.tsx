@@ -18,7 +18,7 @@ import { useHqChatList, useHqProjectColor } from '../hq/use-hq-chat-list'
 import { hqChatLeadRoleByName, type HqChatItem } from '../hq/hq-chat-list'
 import { hqChatPicked } from '../hq/hq-chat-ask'
 import { acknowledgeHqChat, setShownHqChat } from '../hq/hq-chat-actions'
-import { onHqReportRequested } from '../hq/hq-report-target'
+import { openHqScreen } from '../hq/hq-view'
 import { findHqWorktreeId } from '../hq/hq-today-actions'
 import { OrcaPlusThemeMenu } from '../theme/OrcaPlusThemeMenu'
 import { PulseBellButton } from '../pulse-bell/PulseBellButton'
@@ -30,7 +30,7 @@ import { closeHqPlusChat, useHqPlusOpenChats } from './hq-plus-close-chat'
 import { hqPlusChatOfSession } from './hq-plus-chats'
 import { useHqPlusRootClass } from './hq-plus-theme'
 import { HqPlusLayoutSwitch } from './HqPlusLayoutSwitch'
-import { revealBoardApproval, setHqPlusLayout } from './hq-plus-layout'
+import { setHqPlusLayout } from './hq-plus-layout'
 import { HqPlusRooms } from './HqPlusRooms'
 import { WorkAgents, HeadquartersReview } from './HeadquartersReview'
 import { HeadquartersChats } from './HeadquartersChats'
@@ -57,6 +57,10 @@ import './hq-plus-graphite-light.css'
 
 function showBoard() {
   setHqPlusLayout('board')
+}
+
+function showApprove() {
+  openHqScreen('approve')
 }
 
 export function HeadquartersScreen({
@@ -139,8 +143,7 @@ export function HeadquartersScreen({
     cards,
     ready: snapshot?.room === room,
     reload: data.reload,
-    setDetails,
-    showBoard
+    setDetails
   })
   const byKey = direct ? chats.find((item) => item.key === direct) : null
   const selected = direct
@@ -186,7 +189,6 @@ export function HeadquartersScreen({
     )
     acknowledgeHqChat(item)
   }
-  useEffect(() => onHqReportRequested(showBoard), [])
   useEffect(() => {
     setShownHqChat(chat ?? null)
     return () => setShownHqChat(null)
@@ -339,7 +341,7 @@ export function HeadquartersScreen({
                       <Button
                         className="ml-1"
                         variant="outline"
-                        onClick={selected.decisions.length ? revealBoardApproval : showBoard}
+                        onClick={selected.decisions.length ? showApprove : showBoard}
                       >
                         {t('auto.headquartersOverview.openBoard', 'Review on Board')}
                       </Button>

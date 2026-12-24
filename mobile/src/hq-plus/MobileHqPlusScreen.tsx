@@ -121,7 +121,6 @@ export function MobileHqPlusScreen() {
   const {
     names,
     feed,
-    roomOfProject,
     roomChats,
     weWait,
     projectInput,
@@ -129,7 +128,7 @@ export function MobileHqPlusScreen() {
     column,
     deferred,
     colorByProject
-  } = useMobileProjectFeed(data, activeRoom, 'all', search, now)
+  } = useMobileProjectFeed(data, activeRoom, search, now)
   const openChat = useCallback(
     (chat: HqChatWireItem) => {
       const href = hostId ? hqChatSessionHref(hostId, chat) : null
@@ -324,13 +323,9 @@ export function MobileHqPlusScreen() {
         <MobileHqPlusPanel
           view={view}
           client={client}
-          room={activeRoom}
           roomName={roomName}
           spaces={{ spaces, active: activeRoom }}
-          roomOfProject={roomOfProject}
           chats={roomChats}
-          waits={data.pulse?.waitings ?? []}
-          names={names}
           deferred={deferred}
           browserUrl={browserUrl}
           report={report}
