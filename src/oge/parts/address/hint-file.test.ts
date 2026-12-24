@@ -98,10 +98,9 @@ test('the file holds the first answers of open cards, whatever happens to the ch
 
   const { v, at, hints } = cardHints(dir, 5)
   expect({ v, at }).toEqual({ v: 1, at: 5 })
-  expect(hints['slack:C1:1.3']).toMatchObject({ trust: 'exact', chat: 'a' })
-  expect(hints['card:card-1']).toEqual(hints['slack:C1:1.3'])
-  expect(hints['card:card-2']).toMatchObject({ trust: 'hint', chat: 'a' })
-  expect(Object.keys(hints)).toHaveLength(4)
+  expect(hints['card-1']).toMatchObject({ trust: 'exact', chat: 'a' })
+  expect(hints['card-2']).toMatchObject({ trust: 'hint', chat: 'a' })
+  expect(Object.keys(hints)).toHaveLength(2)
 })
 
 test('nobody known is an answer too, and the earliest answer speaks for a card', async () => {
@@ -113,21 +112,15 @@ test('nobody known is an answer too, and the earliest answer speaks for a card',
   await look()
   store.as('test').all("UPDATE address_first SET at = at - 1000 WHERE trust = 'sort'")
   const { hints } = cardHints(dir, 5)
-  expect(hints['card:card-1']).toEqual({ trust: 'sort', chat: null, name: null })
-  expect(hints['slack:C1:1.3']).toMatchObject({ trust: 'exact', chat: 'a' })
+  expect(hints).toEqual({ 'card-1': { trust: 'sort', chat: null, name: null } })
 })
 
-test('an answer that grew keeps its hint by card, never under a message OGE was not asked about', async () => {
+test('an answer that grew keeps the hint of its card', async () => {
   await look()
   comes('7.1', null, 'card-1', 'yes', 'wait:card-1')
-  comes('8.1', null, 'card-2', 'please check', 'card:8.1')
   await look()
   comes('7.2', null, 'card-1', 'yes, and more', 'wait:card-1')
-  expect(Object.keys(cardHints(dir, 5).hints).sort()).toEqual([
-    'card:card-1',
-    'card:card-2',
-    'slack:C1:8.1'
-  ])
+  expect(Object.keys(cardHints(dir, 5).hints)).toEqual(['card-1'])
 })
 
 test('the switch in config.json works while OGE runs', () => {

@@ -6,7 +6,7 @@ import { openToRead } from '../serve/work-answer'
 const EVERY_MS = 12_000
 const KEPT = 300
 
-/** What Orca+ shows on an incoming card: OGE's answer from the moment the message came. No text of the message. */
+/** By the inbox row of the card. What Orca+ shows on an incoming card: OGE's answer from the moment the message came. No text of the message. */
 export type CardHint = { trust: string; chat: string | null; name: string | null }
 export type CardHints = { v: 1; at: number; hints: Record<string, CardHint> }
 
@@ -23,7 +23,7 @@ export function cardHints(home: string, now: number): CardHints {
   try {
     const rows = db
       .prepare(
-        `SELECT a.message_id, a.trust, a.chat, c.address, l.channel, l.ts, l.card
+        `SELECT a.trust, a.chat, c.address, l.card
          FROM address_first a JOIN talks_line l ON l.message_id = a.message_id LEFT JOIN chat c ON c.id = a.chat
          WHERE l.done_at IS NULL ORDER BY a.at DESC, a.message_id DESC LIMIT ?`
       )
@@ -31,16 +31,11 @@ export function cardHints(home: string, now: number): CardHints {
     const hints: CardHints['hints'] = {}
     // Newest first, so the earliest answer for a card is written last and stays.
     for (const row of rows) {
-      const hint: CardHint = {
+      hints[String(row.card)] = {
         trust: String(row.trust),
         chat: row.chat === null ? null : String(row.chat),
         name: row.address === null ? null : String(row.address)
       }
-      // A growing answer moves to its newest message, and that one was never asked about.
-      if (/[#:]([\d.]+)$/.exec(String(row.message_id))?.[1] === row.ts) {
-        hints[`slack:${row.channel}:${row.ts}`] = hint
-      }
-      hints[`card:${row.card}`] = hint
     }
     return { v: 1, at: now, hints }
   } finally {
