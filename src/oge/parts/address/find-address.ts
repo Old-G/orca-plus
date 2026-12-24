@@ -58,7 +58,7 @@ const worksOf = (tx: OgeTx, trace: Trace): string[] => [
 ]
 
 /** The chat it was written for is the writer's own conversation or its lead: Orca+ files a send so by itself. */
-function ofOneLine(tx: OgeTx, { chat, writtenFor }: Trace): boolean {
+function ofOneLine(tx: OgeTx, { chat, writtenFor }: Pick<Trace, 'chat' | 'writtenFor'>): boolean {
   const lead = leadOfChat(tx, chat)
   return (
     !writtenFor ||
