@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { FakeWindow } from '../../host/fake-window'
 import { OgeStore } from '../../store/oge-store'
 import { Dispatcher } from './dispatcher'
+import { worksPart } from '../works/part'
 import { dispatchPart } from './part'
 
 const MINUTE = 60_000
@@ -20,7 +21,7 @@ const start = (): Dispatcher =>
 beforeEach(() => {
   now = 1_000_000_000
   plan = 'v1'
-  store = new OgeStore(':memory:', [dispatchPart])
+  store = new OgeStore(':memory:', [worksPart, dispatchPart])
   Object.assign(store.as('dispatch'), { now: () => now })
   window = new FakeWindow('A', () => now)
   dispatcher = start()

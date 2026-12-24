@@ -134,7 +134,7 @@ function linkThread(tx: OgeTx, thread: string): void {
   }
 }
 
-function placeChat(tx: OgeTx, chat: string): void {
+export function placeChat(tx: OgeTx, chat: string): void {
   const before = tx.all('SELECT work_id, via FROM works_chat WHERE chat = ?', chat)[0]
   const { work, via } = resolveWork(tx, chat)
   if (before?.work_id !== work || before.via !== via) {
@@ -182,7 +182,9 @@ function placeAlone(tx: OgeTx, table: OgeEntity, row: OgeRow, thread: string | n
 function traceOf(row: OgeRow, table: string): { thread: string; at: number } | null {
   const thread =
     table === 'message'
-      ? String(row.conversation_key)
+      ? row.conversation_key === null
+        ? null
+        : String(row.conversation_key)
       : table === 'wait'
         ? threadKeyOf(row.source_url === null ? null : String(row.source_url))
         : null
@@ -218,7 +220,11 @@ export function placeWorks(events: readonly OgeEvent[], tx: OgeTx): void {
       facts!.add(id)
     } else if (event.entity === 'chat' && concerns(event, 'address')) {
       chats!.add(id)
-    } else if (RECORDS.some((table) => table === event.entity) && concerns(event, 'chat_id')) {
+    } else if (
+      RECORDS.some((table) => table === event.entity) &&
+      // Why the key too: a letter of ours gets it only once it is sent.
+      (concerns(event, 'chat_id') || concerns(event, 'conversation_key'))
+    ) {
       const table = event.entity as (typeof RECORDS)[number]
       const row = tx.get(table, id)
       if (!row || (table === 'message' && row.direction !== 'out')) {

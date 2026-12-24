@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { OgeMigration } from '../../kernel/part'
 import type { OgeTx } from '../../store/oge-tx'
 import type { SendReceipt } from './fake-sender'
+import { conversationOf } from './send-conversation'
 import type { SendCall, SendVerdict } from './send-request'
 
 export type SendState =
@@ -237,6 +238,18 @@ export class SendBook {
     this.tx.put('approval', id, { decided_by: by, decided_at: this.tx.now() })
   }
 
+  /** Each letter leaves later than the one before it: an answer goes to whoever wrote there last.
+   *  Why only a second ahead: a clock once set far wrong must not drag every later letter with it. */
+  private leavesAt(): number {
+    const now = this.tx.now()
+    const last = this.tx.all(
+      'SELECT MAX(started_at) AS at FROM sending_request WHERE started_at BETWEEN ? AND ?',
+      now,
+      now + 1000
+    )[0]?.at
+    return last == null ? now : Number(last) + 1
+  }
+
   /** Moves the request only from one of the named states. False → someone else was first. */
   move(
     id: string,
@@ -244,8 +257,10 @@ export class SendBook {
     to: SendState,
     detail: { reason?: string; receipt?: SendReceipt } = {}
   ): boolean {
-    const now = this.tx.now()
+    const now = to === 'sending' ? this.leavesAt() : this.tx.now()
     const over = !['card', 'approved', 'sending', 'unknown'].includes(to)
+    // Why read first: the request drops its call once it is over.
+    const call = to === 'sent' ? this.get(id)?.call : null
     const moved = this.tx.db
       .prepare(
         `UPDATE sending_request SET state = ?, reason = ?, call = CASE WHEN ? THEN NULL ELSE call END,
@@ -277,9 +292,13 @@ export class SendBook {
       const stopped = to === 'rejected' || to === 'replaced'
       this.tx.put('message', id, {
         status: stopped ? 'failed' : to === 'approved' ? 'queued' : to,
+        // Why: a card may wait for days, and an answer is for whoever wrote there last.
+        ...(to === 'sending' ? { at: now } : {}),
         ...(detail.receipt
           ? { external_id: detail.receipt.externalId, url: detail.receipt.url }
-          : {})
+          : {}),
+        // Why only now: a letter that never left is no trace of the chat in that place.
+        ...(call ? conversationOf(call, detail.receipt ?? null) : {})
       })
     }
     this.tx.event(`send.${to}`, 'approval', id, detail.reason ? { reason: detail.reason } : {})

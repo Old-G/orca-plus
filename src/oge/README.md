@@ -60,6 +60,10 @@ the live base still comes in, and only that decides an install.
 - **What the yes covers:** the text, the addressee and the bytes of every file attached or named in the call. A folder, a pipe,
   a glob or a `$VARIABLE` in a command is not opened: a real sender must refuse those.
 - **Which rules:** Orca+'s own (`src/shared/outgoing-approval`), with its default switches.
+- **Where it landed:** once `sent`, the `message` row gets the `conversation_key` Orca+ gives that place, from the receipt's
+  link or else the call, so an answer there finds the chat. Nobody named the place → null, never a guess.
+  Its `at` is when it left, always later than the letter before it (unless the clock went back by over a second), so one
+  chat is the last to have written in a place.
 - `FakeSender` is the only sender, and a test holds that. Nothing runs the door yet; after a start call `deliverReady()`.
 
 ## Address (g4): which chat a message is for
@@ -94,6 +98,10 @@ the live base still comes in, and only that decides an install.
 - **Limits:** 8 chats of the whole window work at once; 3 failed starts in a row stop the task; the 3rd failure in a
   row of one check leaves a note, the 5th gives the task to a fresh chat with the note and the diff, the next 5th
   is a question. A lead is never replaced. A worker starts no chats.
+- **Its chat** has a `chat` row, a room and its work (its own or its lead's) in the same write that learns the session id,
+  before Orca+ lists it (`placeStartedChat`, `parts/works/started-chat.ts`). Orca+ then fills in the same row.
+  Replaced, cancelled or reported, it is over (`works_over`), even while Orca+ shows it open: answers to it go to its
+  lead. Whoever asks whether a chat is open asks `isOpenChat` (`parts/works/live-chat.ts`).
 - **Silence** is checked three times and then asked about; only the window's word `exited` lets another chat start.
 - **On the live base** `oge verify g6` prints `WOULD …`: it reads and does nothing.
 
