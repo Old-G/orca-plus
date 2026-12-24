@@ -1707,7 +1707,9 @@ export function HqPlusScreen({
       }}
     />
   )
-  const layoutSwitch = <HqPlusLayoutSwitch layout="board" onLayout={setHqPlusLayout} />
+  const layoutSwitch = (
+    <HqPlusLayoutSwitch layout={layout === 'map' ? 'map' : 'board'} onLayout={setHqPlusLayout} />
+  )
   const topTail = (
     <div className="hqp-meter">
       {/* Custom build (hq-plus-brain): Brain — everything about a task, an MR, a person or a project. */}
