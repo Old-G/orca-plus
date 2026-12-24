@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { OgeEvent } from '../../kernel/contract'
 import type { OgeTx } from '../../store/oge-tx'
 import type { Address } from '../address/find-address'
 import { firstAddress } from '../address/address-store'
@@ -27,14 +28,28 @@ const ASKER = `SELECT t.chat FROM works_trace t JOIN wait w ON w.id = t.record J
   WHERE t.via = 'wait' AND t.thread = ? AND w.created_at <= ? AND (w.status = 'open' OR w.resolved_at >= ?)
     AND c.closed_at < ? ORDER BY t.at DESC LIMIT 1`
 
-export const liveSince = (tx: OgeTx): number | null => tx.state<number>('address:since')
+const SINCE = 'shadow:since'
+/** Without these an answer is given blind: no cards, no trace of who launched whom. */
+const NEEDED = ['pulse:inbox_cards', 'pulse:works_origin']
+
+/** Notes once when everything the address stands on has been read to the end; earlier answers do not count. */
+export function noteReady(_events: readonly OgeEvent[], tx: OgeTx): void {
+  const read = (name: string): boolean => (tx.state<{ since: number }>(name)?.since ?? 0) > 0
+  if (tx.state(SINCE) === null && NEEDED.every(read)) {
+    tx.setState(SINCE, tx.now())
+  }
+}
+
+export const liveSince = (tx: OgeTx): number | null => tx.state<number>(SINCE)
 
 export function liveFlow(tx: OgeTx, pulse: DatabaseSync): LiveOne[] {
   const rows = tx.all(
     `SELECT m.id, m.at, m.body, m.conversation_key, l.channel, l.ts, l.author_name, l.kind,
        EXISTS (SELECT 1 FROM talks_line b WHERE b.talk_id = l.talk_id AND b.at < l.at) AS joined
      FROM address_first a JOIN message m ON m.id = a.message_id
-     LEFT JOIN talks_line l ON l.message_id = a.message_id ORDER BY m.at`
+     LEFT JOIN talks_line l ON l.message_id = a.message_id
+     WHERE m.at >= ? ORDER BY m.at`,
+    liveSince(tx) ?? Number.MAX_SAFE_INTEGER
   )
   return rows.map((row) => {
     const at = Number(row.at)

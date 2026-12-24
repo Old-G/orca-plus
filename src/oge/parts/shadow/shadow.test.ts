@@ -4,13 +4,14 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { feedPart } from '../../run/oge-pass'
 import { OgeStore } from '../../store/oge-store'
+import { OgeTx } from '../../store/oge-tx'
 import { addressPart } from '../address/part'
 import { talksPart } from '../talks/part'
 import { worksPart } from '../works/part'
 import { MINUTE, WorksFixture } from '../works/works-fixture'
 import { compareAll, countsOf } from './compare'
 import { parseLabelled } from './labelled'
-import { liveFlow } from './live-flow'
+import { liveFlow, noteReady } from './live-flow'
 import { cardStates, replayFlow } from './orca-flow'
 import { orcaRecord } from './orca-record'
 
@@ -176,6 +177,14 @@ test('a live message keeps the answer it got when it came', async () => {
     at(5)
   )
   decided(5, 'new', { chosen: LIVE_CHAT, outcome: 'other' })
+  tx.setState('pulse:works_origin', { since: 0, pass: { rowid: 7500 } })
+  tx.setState('pulse:inbox_cards', { since: at(4) })
+  noteReady([], tx)
+  expect(liveFlow(tx, live.db)).toEqual([]) // half of what it stands on was never read
+  tx.setState('pulse:works_origin', { since: at(4) })
+  noteReady([], new OgeTx(tx.db, 'test', () => at(6)))
+  expect(liveFlow(tx, live.db)).toEqual([]) // it came before
+  tx.setState('shadow:since', at(4))
   expect(liveFlow(tx, live.db)).toMatchObject([
     {
       author: 'Ann',
