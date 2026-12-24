@@ -302,7 +302,8 @@ export function MobileOutgoingReview({
   )
 }
 
-export function BoardOutbox({ client, room, onChanged }: Props & { room: string | null }) {
+/** Held messages of the room, as the Mac lists them for this phone. */
+export function useBoardOutbox({ client, room, onChanged }: Props & { room: string | null }) {
   const read = useCallback(
     async (rpc: RpcClient) => ({
       value: await runRpcOperation(rpc, boardReview, { kind: 'list', room })
@@ -310,42 +311,35 @@ export function BoardOutbox({ client, room, onChanged }: Props & { room: string 
     [room]
   )
   const { state, refresh } = useMobileHqPoll<BoardResult>(client, read)
-  if (state.status === 'loading') {
-    return null
+  const result = state.status === 'ready' ? state.value : null
+  const said =
+    state.status === 'error'
+      ? 'Outgoing review unavailable. Check the Mac version and connection.'
+      : result?.kind === 'denied'
+        ? denied
+        : null
+  return {
+    items: result?.kind === 'list' ? result.items : [],
+    said: said ? <Text style={hqpStyles.hint}>{said}</Text> : null,
+    changed: useCallback(() => {
+      refresh()
+      onChanged()
+    }, [refresh, onChanged])
   }
-  if (state.status === 'error') {
-    return (
-      <Text style={hqpStyles.hint}>
-        Outgoing review unavailable. Check the Mac version and connection.
-      </Text>
-    )
-  }
-  const result = state.value
-  if (result.kind === 'denied') {
-    return <Text style={hqpStyles.hint}>{denied}</Text>
-  }
-  if (result.kind !== 'list' || !result.items.length) {
-    return null
-  }
+}
+
+export function BoardOutboxItem({
+  item,
+  ...props
+}: Props & { item: Extract<BoardResult, { kind: 'list' }>['items'][number] }) {
   return (
-    <View style={s.panel}>
-      <Text style={hqpStyles.label}>Outgoing · {result.items.length}</Text>
-      {result.items.map((item) => (
-        <View style={s.card} key={item.draftId}>
-          <Text style={s.body}>{item.title}</Text>
-          <MobileOutgoingReview
-            draftId={item.draftId}
-            client={client}
-            onChanged={() => {
-              refresh()
-              onChanged()
-            }}
-          />
-        </View>
-      ))}
+    <View style={s.card}>
+      <Text style={s.body}>{item.title}</Text>
+      <MobileOutgoingReview draftId={item.draftId} {...props} />
     </View>
   )
 }
+
 const s = StyleSheet.create({
   panel: { gap: 8 },
   card: {

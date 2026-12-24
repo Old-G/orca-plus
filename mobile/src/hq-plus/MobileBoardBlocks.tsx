@@ -1,0 +1,85 @@
+// Custom build (hq-plus-views): the phone's own cards inside the Mac's Board column (MobileBoardColumn).
+import { useMemo } from 'react'
+import { hqPlusActivityRows, hqPlusActivityText } from '../../../src/shared/hq-plus-activity'
+import type { HqPlusCard, HqPlusLogItem } from '../../../src/shared/hq-plus-log'
+import type { HqPlusProjectFeed } from '../../../src/shared/hq-plus-project-cards'
+import { useMobileTranslation } from '../i18n/use-mobile-translation'
+import { useMobileColorScheme } from '../theme/use-mobile-color-scheme'
+import { hqpColumnCard, hqpPhoneColumn } from './hq-plus-phone-column'
+import { MobileBoardColumn } from './MobileBoardColumn'
+import { BoardOutboxItem, useBoardOutbox } from './MobileBoardReview'
+import { MobileHqPlusCard } from './MobileHqPlusCard'
+import { MobileHqPlusProjectCard } from './MobileHqPlusProjectCard'
+import { ChatRow, Line, Person, type HqpProjectContext } from './MobileHqPlusProjectParts'
+import { clock } from './mobile-hq-plus-parts'
+
+export type MobileBoardColumnInput = {
+  dock: HqPlusProjectFeed
+  fyi: ReadonlySet<string>
+  activity: readonly HqPlusLogItem[]
+  ctx: HqpProjectContext
+}
+
+export function MobileBoardBlocks({
+  dock,
+  fyi,
+  activity,
+  ctx: screen,
+  open,
+  focus,
+  room
+}: MobileBoardColumnInput & {
+  /** Every open card of the room. */
+  open: readonly HqPlusCard[]
+  focus: string | null
+  room: string | null
+}) {
+  const t = useMobileTranslation()
+  const dark = useMobileColorScheme() === 'dark'
+  const { client, onChanged, chatOf, openChat } = screen.feed
+  const { items, said, changed } = useBoardOutbox({ client, room, onChanged })
+  // Why: a message decided on its card must leave the held list too, or it comes back as a second card.
+  const ctx: HqpProjectContext = { ...screen, feed: { ...screen.feed, onChanged: changed } }
+  const column = useMemo(() => hqpPhoneColumn({ dock, open, fyi }), [dock, open, fyi])
+  const drafts = new Set(column.approve.map((row) => hqpColumnCard(row)?.inbox?.refId))
+  const held = items.filter((item) => !drafts.has(item.draftId))
+  const lines = hqPlusActivityRows(activity).map((row) => {
+    const chat = chatOf(row.sessionId)
+    return {
+      id: row.id,
+      mark: row.mark,
+      time: clock(row.at),
+      text: hqPlusActivityText(row),
+      go: chat && { word: t('board.openChat', 'chat ›'), open: () => openChat(chat) }
+    }
+  })
+  return (
+    <MobileBoardColumn
+      dark={dark}
+      column={column}
+      activity={lines}
+      outgoing={{
+        count: held.length,
+        said,
+        list: held.map((item) => (
+          <BoardOutboxItem key={item.draftId} item={item} client={client} onChanged={changed} />
+        ))
+      }}
+      focus={focus}
+      t={t}
+      parts={{
+        row: (row, state) =>
+          row.type === 'ask' ? (
+            <ChatRow chat={row.chat} open={state.open} onToggle={state.onToggle} ctx={ctx} />
+          ) : row.type === 'approve' ? (
+            <MobileHqPlusCard card={row.line.card} flash={state.flash} ctx={ctx.feed} />
+          ) : (
+            <Line line={row.line} unsorted={row.unsorted} ctx={ctx} {...state} />
+          ),
+        chat: (chat, state) => <ChatRow chat={chat} ctx={ctx} {...state} />,
+        person: (person) => <Person person={person} ctx={ctx} />,
+        project: (card) => <MobileHqPlusProjectCard card={card} ctx={ctx} />
+      }}
+    />
+  )
+}

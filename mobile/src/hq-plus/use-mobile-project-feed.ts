@@ -2,6 +2,7 @@ import { useCallback, useMemo } from 'react'
 import { hqPlusMatchesSearch } from '../../../src/shared/hq-plus-feed-filter'
 import { hqPlusDayStart, type HqPlusCard } from '../../../src/shared/hq-plus-log'
 import {
+  hqPlusProjectCards,
   hqPlusProjectFeed,
   type HqPlusProjectFilter
 } from '../../../src/shared/hq-plus-project-cards'
@@ -81,11 +82,11 @@ export function useMobileProjectFeed(
       }),
     [data.feed, spaces, activeRoom, feed.shown, weWait, roomChats, now]
   )
-  const projects = useMemo(
-    () =>
+  const feedOf = useCallback(
+    (chip: HqPlusProjectFilter) =>
       hqPlusProjectFeed({
         ...projectInput,
-        filter,
+        filter: chip,
         search: search?.trim()
           ? {
               query: search,
@@ -93,7 +94,18 @@ export function useMobileProjectFeed(
             }
           : null
       }),
-    [projectInput, filter, search, names]
+    [projectInput, search, names]
+  )
+  const projects = useMemo(() => feedOf(filter), [feedOf, filter])
+  // Why its own: the Board's blocks do not follow the Feed's chip.
+  const dock = useMemo(
+    () => (filter === 'all' ? projects : feedOf('all')),
+    [projects, feedOf, filter]
+  )
+  const fyi = useMemo(
+    () =>
+      new Set(hqPlusProjectCards(projectInput).flatMap((card) => card.fyi.map((line) => line.id))),
+    [projectInput]
   )
   const deferred = useMemo(
     () =>
@@ -124,6 +136,7 @@ export function useMobileProjectFeed(
     weWait,
     projectInput,
     projects,
+    column: { dock, fyi, activity: feed.all },
     deferred,
     colorByProject
   }

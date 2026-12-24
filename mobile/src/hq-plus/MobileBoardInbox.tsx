@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { FlatList, Text, View } from 'react-native'
+import { View } from 'react-native'
 import type { HqFeedResult } from '../../../src/shared/hq-plus-screen'
 import type { HeadquartersCard } from '../../../src/shared/hq-headquarters'
 import type { HqPlusCard } from '../../../src/shared/hq-plus-log'
@@ -10,7 +10,6 @@ import {
 } from '../../../src/shared/hq-waiting-reply-bell'
 import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
 import { MobileHqPlusCard } from './MobileHqPlusCard'
-import { hqpStyles } from './hq-plus-phone-theme'
 
 export function useBoardInbox(feed: HqFeedResult | null, query: string | null) {
   return useMemo(() => {
@@ -50,33 +49,23 @@ function belongs(item: HqPlusCard, work: HeadquartersCard) {
   )
 }
 
+/** The open cards of one work, in its details. */
 export function MobileBoardInbox({
   rows,
   work,
-  focus,
   ctx
 }: {
   rows: HqPlusCard[]
-  work?: HeadquartersCard
-  focus?: string
+  work: HeadquartersCard
   ctx: HqpFeedContext
 }) {
-  const render = (card: HqPlusCard) => (
-    <MobileHqPlusCard key={card.id} card={card} flash={focus === card.id} ctx={ctx} />
-  )
-  if (work) {
-    return <View>{rows.filter((item) => belongs(item, work)).map(render)}</View>
-  }
   return (
-    <FlatList
-      key={focus ?? 'inbox'}
-      data={focus ? rows.toSorted((a, b) => Number(b.id === focus) - Number(a.id === focus)) : rows}
-      contentContainerStyle={{ padding: 14, gap: 12 }}
-      keyExtractor={(item) => item.id}
-      renderItem={({ item }) => render(item)}
-      ListEmptyComponent={<Text style={hqpStyles.hint}>No open requests in this room.</Text>}
-      refreshing={false}
-      onRefresh={ctx.onChanged}
-    />
+    <View>
+      {rows
+        .filter((item) => belongs(item, work))
+        .map((card) => (
+          <MobileHqPlusCard key={card.id} card={card} flash={false} ctx={ctx} />
+        ))}
+    </View>
   )
 }
