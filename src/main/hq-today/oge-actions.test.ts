@@ -453,6 +453,25 @@ it('a single card that grew after it was shown is refused, and stays unread', as
   }
 })
 
+it('a card shown by OGE that grew is refused also after the switch back to Old', async () => {
+  const id = add(1)
+  for (const hinted of [true, false]) {
+    engine = 'oge'
+    await oge(hinted ? [id] : ['other'])
+    const card = await shown()
+    grow(id, hinted ? 2 : 3, 'and this')
+    engine = 'orca'
+    await watch.check()
+    const done = { id, action: 'done', confirmedRef: card.refId }
+    await expect(phone('pulse.markInboxDone', done)).rejects.toThrow(/request changed/)
+    await expect(close(card, 'skipped')).rejects.toThrow(/request changed/)
+    expect(await later(card)).toMatchObject({ ok: false })
+    expect(open()).toEqual([id])
+  }
+  await close(await shown(), 'skipped')
+  expect(open()).toEqual([])
+})
+
 it('with the old router every action is what it was', async () => {
   const ids = [add(1), add(2), add(3), add(4)]
   await oge(ids)
