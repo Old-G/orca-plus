@@ -19,6 +19,7 @@ let cleanup: HqDispatcherCleanupMode
 let coldSwitch: boolean
 let live: HqLiveSession[]
 let reads: number
+let plans: number
 let readFails: boolean
 // The next read of the chats waits for this; the ones after it do not.
 let held: Promise<void> | null
@@ -63,6 +64,7 @@ beforeEach(() => {
   coldSwitch = false
   live = [ann()]
   reads = 0
+  plans = 0
   readFails = false
   held = null
   service = createHqSessions({
@@ -101,7 +103,13 @@ beforeEach(() => {
     deliver: async () => true,
     offers: () => [],
     startHandoff: async () => ({ ok: true }),
-    planLeads: async () => [],
+    planLeads: async () => {
+      plans += 1
+      return []
+    },
+    planRowChats: () => new Set<string>(),
+    doneRowChats: async () => new Set(['ann']),
+    launchOf: () => ({ at: clock - 3 * HOUR, by: 'lead' }),
     launchedBy: () => null,
     reassignLead: async () => ({ ok: true, moved: 0 }),
     closeChat: async () => true,
@@ -126,6 +134,23 @@ describe('the chats list and its short cache', () => {
     clock += 200
     expect(names(await service.sweep())).toEqual(['ann', 'bob'])
     expect(reads).toBe(2)
+  })
+
+  it('a plain list never asks for the cleanup plan; run and plan do, and the cache keeps them apart', async () => {
+    cleanup = 'report'
+    const closes = (result: HqSessionsResult) =>
+      result.actions.flatMap((action) => (action.kind === 'cleanup' ? [action.sessionId] : []))
+    // The lead handover reads the plans on every list; the cleanup plan reads them once more.
+    const plansReadBy = async (options?: { run?: boolean; plan?: boolean }) => {
+      const before = plans
+      return { closes: closes(await service.sweep(options)), plans: plans - before }
+    }
+    const plain = await plansReadBy()
+    expect(plain.closes).toEqual([])
+    const planned = await plansReadBy({ plan: true })
+    expect(planned).toEqual({ closes: ['ann'], plans: plain.plans + 1 })
+    expect((await plansReadBy()).closes).toEqual([])
+    expect((await plansReadBy({ run: true })).closes).toEqual(['ann'])
   })
 
   it('one read answers everyone waiting for it', async () => {
@@ -208,8 +233,9 @@ describe('the chats list and its short cache', () => {
     expect((await service.sweep()).mode).toBe('report')
     mode = 'on'
     expect((await service.sweep()).mode).toBe('on')
-    cleanup = 'on'
-    await service.sweep()
+    await service.sweep({ plan: true })
+    cleanup = 'report'
+    await service.sweep({ plan: true })
     expect(reads).toBe(3)
   })
 

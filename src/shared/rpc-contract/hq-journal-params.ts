@@ -173,7 +173,9 @@ export const ChatPinParams = z.object({
 export const HqSessionsParams = z.object({
   ...CallerFields,
   /** Carry out what the sweep finds now (mode on); absent, it only lists. */
-  run: OptionalBoolean
+  run: OptionalBoolean,
+  /** Custom build (T48c): list the chats the cleanup would close too; dear, so only when shown. */
+  plan: OptionalBoolean
 })
 
 // Custom build (hq-plus-ui): the owner's HQ+ screen reads every room's whole rows at once.
