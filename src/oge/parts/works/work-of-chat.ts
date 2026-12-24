@@ -8,6 +8,17 @@ export type FoundWork = { work: string; via: WorkVia }
 // Why two: a lead's worker and that worker's helper. Deeper, a brain chat's whole tree would be one work.
 const LAUNCH_LEVELS = 2
 
+const STRENGTH: Record<WorkVia, number> = {
+  lock: 4,
+  lead: 4,
+  plan: 3,
+  handoff: 3,
+  moved: 3,
+  launch: 2,
+  own: 1
+}
+export const isWeaker = (via: WorkVia, than: WorkVia): boolean => STRENGTH[via] < STRENGTH[than]
+
 /** `chat:…`, `thread:…`, `wait:…`: no plan behind it, so there is no `work` row either. */
 export const isOwnWork = (work: string): boolean => /^(?:chat|thread|wait|approval):/.test(work)
 
@@ -57,6 +68,20 @@ function listed(tx: OgeTx, chat: string, at: number | null): FoundWork | null {
   return plans[0] ? { work: plans[0].work, via: 'plan' } : null
 }
 
+/** Is the chat on this plan's card only because a chat of the plan launched it? */
+function onlyLaunched(tx: OgeTx, chat: string, work: string): boolean {
+  const launcher = originOf(tx, earlierOf(tx, chat).at(-1)!)?.launchedBy
+  return (
+    !!launcher &&
+    tx.all(
+      `SELECT 1 FROM works_in_plan WHERE chat = ?1 AND work_id = ?2
+       UNION SELECT 1 FROM works_lead WHERE chat = ?1 AND work_id = ?2`,
+      launcher,
+      work
+    ).length > 0
+  )
+}
+
 function found(tx: OgeTx, chat: string, at: number | null, levels: number): FoundWork | null {
   const own = taken(tx, chat, at)
   if (own) {
@@ -78,7 +103,8 @@ function found(tx: OgeTx, chat: string, at: number | null, levels: number): Foun
   }
   for (const id of chain) {
     const work = taken(tx, id, at) ?? listed(tx, id, at)
-    if (work) {
+    const givenAway = move && !move.lead && work?.via === 'plan' && onlyLaunched(tx, id, work.work)
+    if (work && !givenAway) {
       return id === chat ? work : { ...work, via: 'handoff' }
     }
   }
