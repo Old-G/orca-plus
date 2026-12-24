@@ -9,6 +9,7 @@ const assetsDir = join(projectDir, 'src/renderer/src/assets')
 
 /** The Mac's files in the Mac's order (HqPlusScreen.tsx), then what only a phone needs. */
 export const HQ_PLUS_STYLE_FILES = [
+  'hq-plus-feed.css',
   'hq-plus.css',
   'hq-plus-work.css',
   'hq-plus-board.css',

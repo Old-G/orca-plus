@@ -87,3 +87,9 @@ export function hqPlusActivityRows(
     .sort((a, b) => b.at - a.at)
     .slice(0, limit)
 }
+
+/** The line's words, with its project when they do not name it. */
+export function hqPlusActivityText(row: HqPlusActivityRow): string {
+  const project = row.project?.trim()
+  return project && !row.text.includes(`(${project})`) ? `${row.text} (${project})` : row.text
+}
