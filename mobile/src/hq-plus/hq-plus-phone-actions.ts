@@ -21,6 +21,8 @@ export type HqPlusPhoneResult = { ok: true } | { ok: false; message: string }
 
 const OK: HqPlusPhoneResult = { ok: true }
 const REPLY_KEEP = 300
+// Why: the Mac answers once a chat has the words, and a new chat takes minutes to start.
+const JOB_REPLY_TIMEOUT_MS = 300_000
 
 async function attempt(run: () => Promise<HqPlusPhoneResult>): Promise<HqPlusPhoneResult> {
   try {
@@ -66,7 +68,12 @@ export function replyOnHqPlusPhoneCard(
   if (card.job && entryId) {
     // Why: a job has no chat; the Mac takes the words to one, or says why it could not.
     return attempt(async () => {
-      await runRpcOperation(client, hqPlusJobReply, { entryId, text: words })
+      await runRpcOperation(
+        client,
+        hqPlusJobReply,
+        { entryId, text: words },
+        { timeoutMs: JOB_REPLY_TIMEOUT_MS }
+      )
       return OK
     })
   }
