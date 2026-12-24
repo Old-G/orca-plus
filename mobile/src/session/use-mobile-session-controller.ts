@@ -233,6 +233,13 @@ export function useMobileSessionController() {
     },
     leave: closeActions.requestLeaveSession
   })
+  const hqChatShown = hqChat?.view === 'chat'
+  useEffect(() => {
+    // A chat that was shown and then leaves the list was closed; asking again would reopen it on the Mac.
+    if (hqChatShown && hqAsk === 'dropped') {
+      setHqAsk('answered')
+    }
+  }, [hqChatShown, hqAsk])
   const { handleCloseSessionTab } = closeActions
   const closingHqChat =
     (chat: HqChatFocus, leaves: boolean): typeof handleCloseSessionTab =>
@@ -267,8 +274,8 @@ export function useMobileSessionController() {
     /** Makes a chat started from this screen the one it shows. */
     showInHqChat: hqChat
       ? (sessionId: string) => {
-          setHqAsk('dropped')
           bot.router.setParams({ [HQ_PANE_PARAM]: chatPaneKey(sessionId) })
+          setHqAsk('dropped')
         }
       : null
   })

@@ -374,15 +374,27 @@ export const HQ_CHAT_OPEN_SCENARIOS = [
     routes: ['/h/[hostId]/hq', '/h/[hostId]/session/[worktreeId]'],
     allowedUnknownMethods: STRUCTURED_CHAT_PROBES,
     replies: repliesWith({ continues: true }),
-    async run({ page, shot }) {
+    async run({ page, shot, post, calls, subscriptions }) {
       await watchForNeighbour(page)
       await openFromDrawer(page)
       await header(page).getByRole('button', { name: 'More session actions' }).click()
       await page.getByText('Continue in chat', { exact: true }).click()
       await page.getByText(STRUCTURED_TEXT).waitFor()
       await shot('continued')
+      calls.on('agentSession.reveal', () => {
+        throw new Error('a chat closed on the Mac was opened there again')
+      })
+      const tabs = subscriptions.get('session.tabs.subscribe')
+      const neighbourOnly = tabsResult([terminalTab('neighbour', NEIGHBOUR, true)])
+      await post({
+        type: 'event',
+        id: tabs.id,
+        seq: tabs.nextSeq(),
+        payload: { type: 'updated', ...neighbourOnly, snapshotVersion: 2 }
+      })
+      await page.getByText('This chat is closed').waitFor()
       await assertNeighbourNeverShown(page)
-      await header(page).getByRole('button', { name: 'Back to HQ+' }).click()
+      await page.getByRole('button', { name: 'Back to HQ+' }).last().click()
       await assertAtHq(page)
     }
   },
