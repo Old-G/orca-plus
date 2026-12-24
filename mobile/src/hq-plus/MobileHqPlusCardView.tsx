@@ -62,12 +62,14 @@ export function MobileHqPlusCardView({
     <HqPlusTextLines
       text={said}
       maxLines={max}
+      numbers
       words={(words) => words}
       link={(href, words) => (
         <a
           href={href}
           onClick={(event) => {
             event.preventDefault()
+            event.stopPropagation()
             onOpenLink(href)
           }}
         >
