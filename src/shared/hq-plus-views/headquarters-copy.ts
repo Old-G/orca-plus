@@ -58,6 +58,9 @@ export type HeadquartersWords = {
   empty: string
   reset: string
   retry: string
+  search: string
+  searchPlaceholder: string
+  clearSearch: string
 }
 
 export function headquartersTime(at: number, locale: string): string {

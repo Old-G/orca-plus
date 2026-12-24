@@ -11,6 +11,7 @@ import { useHqChatSources } from './use-hq-chat-sources'
 import { leadSummaryOf } from '@/components/native-chat/session/status/use-lead-summary'
 import { buildHqChatWire } from './hq-chat-wire-build'
 import { useHqChatList, useHqProjectColor } from './use-hq-chat-list'
+import { useHqProjectPages } from './use-hq-project-pages'
 
 const PUBLISH_DEBOUNCE_MS = 1_500
 const NOW_TICK_MS = 5 * 60_000
@@ -19,6 +20,12 @@ const NO_KEPT: string[] = []
 function Publisher(): null {
   const { items } = useHqChatList()
   const sources = useHqChatSources(items)
+  const pages = useHqProjectPages()
+  const slugOf = useMemo(
+    () =>
+      new Map(pages.status === 'ready' ? pages.pages.map((page) => [page.repoId, page.slug]) : []),
+    [pages]
+  )
   const colorFor = useHqProjectColor()
   const now = useNow(NOW_TICK_MS)
   const kept = useAppStore((state) => state.settings?.hqKeptProjectIds) ?? NO_KEPT
@@ -68,8 +75,12 @@ function Publisher(): null {
       generatedTitles,
       isLead,
       leadSummaryOf
-    ).map((item) => (sources.has(item.key) ? { ...item, connectors: sources.get(item.key) } : item))
-  }, [items, kept, now, colorFor, generatedTitles, roles, sources])
+    ).map((item) => ({
+      ...item,
+      connectors: sources.get(item.key),
+      slug: item.repoId ? slugOf.get(item.repoId) : undefined
+    }))
+  }, [items, kept, now, colorFor, generatedTitles, roles, sources, slugOf])
   useEffect(() => {
     const timer = setTimeout(() => {
       void window.api.hqProjects.publishChatList?.(wire)?.catch(() => undefined)

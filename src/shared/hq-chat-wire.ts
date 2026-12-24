@@ -26,6 +26,8 @@ export const HqChatWireItemSchema = z.object({
   color: z.string().max(40).nullable(),
   /** Custom build (hq-spaces): places the chat in its workspace; absent from older Macs. */
   repoId: z.string().max(200).optional(),
+  /** Custom build (phone-hq): the project's HQ slug; absent from older Macs. */
+  slug: z.string().max(200).optional().catch(undefined),
   /** Custom build (hq-plus-phone): the native chat's session, as HQ+'s feed names it; absent from older Macs. */
   sessionId: z.string().max(200).nullable().optional(),
   /** Custom build (hq-stable-chat-order): when the chat took its place; absent from older Macs. */
