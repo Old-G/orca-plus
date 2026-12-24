@@ -16,6 +16,7 @@ import { createSlackIntakeApi } from '../slack/slack-reader-api'
 import { setSlackVoiceBook } from '../slack/slack-voice-book'
 import { hqPassableWaitings, type HqHeldAnswersSource } from './hq-held-answers'
 import { hqMarkSightings, type HqAnswerMarkState } from './hq-intake-answers'
+import { hqBurstDecisions, hqMarkBefore } from './hq-intake-decided-burst'
 import { reopenHqIntakes } from './hq-intake-reopen'
 import { passHqMarkedAnswer } from './hq-router-answer-by-hand'
 import { bindHqRouterMode } from './hq-router-mode'
@@ -174,6 +175,14 @@ async function poll(read: Read): Promise<void> {
     read: (run) => run(createSlackIntakeApi('xoxp-test', 'UOWNER', async () => 'Ann')),
     skipMentions: () => true,
     raised: () => new Map(rows().map((row) => [row.dedupeKey ?? '', row.refId])),
+    open: () =>
+      new Map(
+        db.listInbox({ kind: HQ_INTAKE_KIND }).map((row) => [row.dedupeKey ?? '', row.refId])
+      ),
+    burstDecisions: () => hqBurstDecisions(rows()),
+    aiDoneAt: (draft) => db.router.aiDoneAt(draft.channel, draft.ts),
+    markFirstSeen: (draft) => db.router.markFirstSeen(draft.channel, draft.ts),
+    markSeen: (draft) => db.router.markSeen(hqIntakeKey(draft), now, 'intake', draft.threadTs),
     handled: () => hqIntakeOwnerHandled(rows()),
     guess: async () => ({ repoId: null, project: null, summary: '' }),
     sync: (kind, items) => void db.syncInboxKind(kind, items),
@@ -305,4 +314,107 @@ it('a router pass with many decided cards does not hold the main process', async
   expect(inWork.mock.calls.map(([draft]) => draft.ts)).toEqual([many[7]])
   const back = db.listInbox({ kind: HQ_INTAKE_KIND }).find((i) => i.dedupeKey === keyOf(many[7]))
   expect(readHqIntake(back?.refId ?? null)?.taken).toEqual(taken)
+})
+
+const WEEK = 7 * 24 * 60 * 60_000
+const [TAIL, HEAD] = OLD
+
+/** Ann's two messages under one 👾 card, closed by `action`; `now` ends up between their ages of a week. */
+async function burstAtWeekEdge(action = 'skipped'): Promise<void> {
+  marked = [TAIL, HEAD]
+  db.addInboxItem({
+    ...hqIntakeBellItem({
+      channel: 'DANN001',
+      ts: HEAD,
+      threadTs: null,
+      author: 'Ann',
+      authorSlackId: 'UANN',
+      venue: 'dm',
+      text: 'Can you check the label?',
+      links: [],
+      files: [],
+      permalink: null,
+      at: Number(HEAD) * 1000,
+      repoId: null,
+      project: null,
+      summary: '',
+      byHand: true,
+      more: [TAIL]
+    }),
+    kind: HQ_INTAKE_KIND
+  })
+  await poll('complete')
+  expect(openKeys()).toEqual([keyOf(HEAD)])
+  now += 1_000
+  const card = db.listInbox({ kind: HQ_INTAKE_KIND })[0]
+  if (action === 'gone') {
+    db.syncInboxKind(HQ_INTAKE_KIND, [])
+  } else {
+    db.markInboxDone(card.id, action)
+  }
+  now = Number(HEAD) * 1000 + WEEK + 60_000
+}
+
+it.each(['same run', 'after a restart'])(
+  'the second message of a decided burst raises no card at the week edge',
+  async (run) => {
+    await burstAtWeekEdge()
+    if (run === 'after a restart') {
+      sightings = hqMarkSightings()
+    }
+    for (const read of ['complete', 'short', 'complete'] as const) {
+      await poll(read)
+      expect(openKeys()).toEqual([])
+    }
+    // His 👾 off the first message leaves the second one alone in the read.
+    marked = [TAIL]
+    await poll('complete')
+    expect(openKeys()).toEqual([])
+  }
+)
+
+it.each(['pushed', 'found by a read after a restart'])(
+  'a live mark on a decided burst still brings a card',
+  async (how) => {
+    await burstAtWeekEdge()
+    now -= 2 * 24 * 60 * 60_000
+    if (how === 'pushed') {
+      await poll('complete')
+      sightings.pushed(keyOf(TAIL), now + 1_000)
+    } else {
+      sightings = hqMarkSightings()
+      marked = [HEAD]
+      await poll('complete')
+      marked = [TAIL, HEAD]
+    }
+    for (const read of ['complete', 'complete', 'short'] as const) {
+      await poll(read)
+      expect(openKeys()).toEqual([keyOf(TAIL)])
+    }
+    const card = db.listInbox({ kind: HQ_INTAKE_KIND })[0]
+    db.markInboxDone(card.id, 'skipped')
+    await poll('complete')
+    expect(openKeys()).toEqual([])
+  }
+)
+
+it('a new message in the thread of a decided burst brings a card', async () => {
+  await burstAtWeekEdge()
+  marked = [FRESH, TAIL, HEAD]
+  await poll('complete')
+  await poll('complete')
+  expect(openKeys()).toEqual([keyOf(FRESH)])
+})
+
+it('a burst the bell closed by itself is not a decision', async () => {
+  await burstAtWeekEdge('gone')
+  await poll('complete')
+  expect(openKeys()).not.toEqual([])
+})
+
+it('a mark first seen after the decision, its time unknown, brings a card', () => {
+  const none = hqMarkSightings()
+  expect(hqMarkBefore('k', 100, none, () => null)).toBe(false)
+  expect(hqMarkBefore('k', 100, none, () => 101)).toBe(false)
+  expect(hqMarkBefore('k', 100, none, () => 99)).toBe(true)
 })
