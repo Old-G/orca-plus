@@ -64,6 +64,15 @@ export async function reuseOrBuild({ base, stamp, sources, outputs, build }) {
   return 'built'
 }
 
+/** The repo's own files among the phone page's `inputs`; packages are pinned by the lockfile. */
+export function pageSources(base, inputs) {
+  // Relative to mobile/, some behind a plugin's `name:`.
+  return inputs
+    .map((path) => relative(base, resolve(base, 'mobile', path.replace(/^[a-z-]{2,}:/, ''))))
+    .filter((path) => path.startsWith('src/') || path.startsWith('mobile/'))
+    .filter((path) => !path.includes('node_modules/'))
+}
+
 const output = (command, ...args) => execFileSync(command, args, { cwd: root, encoding: 'utf8' })
 const run = (...args) =>
   execFileSync(process.execPath, args, { cwd: root, stdio: ['ignore', 'inherit', 'inherit'] })
@@ -99,11 +108,7 @@ const steps = {
         brotli: true
       })
       await writeMobileWebSourceMaps({ outDir, sourceMaps, manifest, projectDir: root })
-      // Relative to mobile/, some behind a plugin's `name:`; packages are pinned by the lockfile.
-      return inputs
-        .map((path) => relative(root, resolve(root, 'mobile', path.replace(/^[a-z-]{2,}:/, ''))))
-        .filter((path) => path.startsWith('src/') || path.startsWith('mobile/'))
-        .filter((path) => !path.includes('node_modules/'))
+      return pageSources(root, inputs)
     }
   },
   'mac-helpers': {
