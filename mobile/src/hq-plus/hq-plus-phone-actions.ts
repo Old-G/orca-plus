@@ -58,7 +58,7 @@ export function markHqPlusPhoneDone(
         action,
         ...(item.kind === 'hq-intake' && item.refId ? { confirmedRef: item.refId } : {})
       },
-      // Why: the words are with the chat already; «not sent» here would have them sent twice.
+      // Why: the words are with the chat already, so a late mark is still true.
       afterReply ? undefined : NOW_OR_NEVER
     )
     return OK
@@ -105,12 +105,14 @@ export function replyOnHqPlusPhoneCard(
       },
       NOW_OR_NEVER
     )
-    return markHqPlusPhoneDone(
+    // Why ignored: the chat has the words; a failed mark shown as a failed answer would have them sent twice.
+    await markHqPlusPhoneDone(
       client,
       card,
       `${HQ_PLUS_REPLY_ACTION}${words.slice(0, REPLY_KEEP)}`,
       true
     )
+    return OK
   })
 }
 
