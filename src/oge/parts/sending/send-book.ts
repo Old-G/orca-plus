@@ -17,19 +17,20 @@ export type SendState =
 export const SENDING_MIGRATIONS: readonly OgeMigration[] = [
   {
     version: 1,
-    // Why the index: the base itself refuses a second open send of the same content.
+    // Why the indexes: the base itself refuses a second open ask, and a second send of what already may leave.
     sql: `
 CREATE TABLE sending_request (
   id TEXT PRIMARY KEY, asker TEXT NOT NULL, outside INTEGER NOT NULL, call TEXT, needs_card INTEGER NOT NULL,
   service TEXT, operation TEXT, target TEXT, edit_field TEXT, files TEXT NOT NULL,
-  asked_hash TEXT NOT NULL, hash TEXT NOT NULL, repeat_of TEXT, reason TEXT,
+  asked_hash TEXT NOT NULL, hash TEXT NOT NULL, reason TEXT,
   state TEXT NOT NULL CHECK (state IN
     ('card', 'approved', 'rejected', 'replaced', 'sending', 'sent', 'unknown', 'failed')),
   created_at INTEGER NOT NULL, started_at INTEGER, finished_at INTEGER);
 CREATE UNIQUE INDEX sending_open ON sending_request(asked_hash)
   WHERE state IN ('card', 'approved', 'sending', 'unknown');
+CREATE UNIQUE INDEX sending_leaving ON sending_request(hash) WHERE state IN ('approved', 'sending', 'unknown');
 CREATE INDEX sending_by_state ON sending_request(state);
-CREATE TABLE sending_ask (key TEXT PRIMARY KEY, request_id TEXT NOT NULL);`
+CREATE TABLE sending_ask (key TEXT PRIMARY KEY, request_id TEXT NOT NULL, hash TEXT NOT NULL);`
   }
 ]
 
@@ -69,6 +70,11 @@ const APPROVAL_STATUS: Partial<Record<SendState, string>> = {
   replaced: 'replaced'
 }
 
+// Why read each time: the same words may leave under another request while a card is still open.
+const SELECT = `SELECT r.*, (SELECT o.id FROM sending_request o
+  WHERE o.id <> r.id AND (o.hash = r.hash OR o.asked_hash = r.hash) AND o.state IN ('sent', 'unknown')
+  ORDER BY o.rowid DESC LIMIT 1) AS repeat_of FROM sending_request r`
+
 /** The rows of the door. Every method runs inside the caller's transaction. */
 export class SendBook {
   constructor(private readonly tx: OgeTx) {}
@@ -99,21 +105,28 @@ export class SendBook {
   }
 
   get(id: string): SendRecord | null {
-    return this.one('SELECT * FROM sending_request WHERE id = ?', id)
+    return this.one(`${SELECT} WHERE r.id = ?`, id)
   }
 
   asked(key: string): SendRecord | null {
+    return this.one(`${SELECT} JOIN sending_ask a ON a.request_id = r.id WHERE a.key = ?`, key)
+  }
+
+  /** The open request for this content, asked for or worded by the owner; one on its way comes first. */
+  open(hash: string): SendRecord | null {
     return this.one(
-      'SELECT r.* FROM sending_ask a JOIN sending_request r ON r.id = a.request_id WHERE a.key = ?',
-      key
+      `${SELECT} WHERE (r.asked_hash = ? OR r.hash = ?) AND r.state IN ('card', 'approved', 'sending', 'unknown')
+       ORDER BY r.state = 'card'`,
+      hash,
+      hash
     )
   }
 
-  open(askedHash: string): SendRecord | null {
+  /** The request under which exactly this may already leave. */
+  leaving(hash: string): SendRecord | null {
     return this.one(
-      `SELECT * FROM sending_request
-       WHERE asked_hash = ? AND state IN ('card', 'approved', 'sending', 'unknown')`,
-      askedHash
+      `${SELECT} WHERE r.hash = ? AND r.state IN ('approved', 'sending', 'unknown')`,
+      hash
     )
   }
 
@@ -123,14 +136,19 @@ export class SendBook {
       .map((row) => String(row.id))
   }
 
+  /** Whether this ask was made for this very content: its request may have begun with other words. */
+  askedFor(key: string, hash: string): boolean {
+    return this.tx.all('SELECT 1 FROM sending_ask WHERE key = ? AND hash = ?', key, hash).length > 0
+  }
+
   /** From now on this ask means that request. Returns how many asks still mean the one it left. */
-  point(key: string, id: string): number {
+  point(key: string, id: string, hash: string): number {
     const before = this.asked(key)?.id
     this.tx.db
       .prepare(
-        'INSERT INTO sending_ask VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET request_id = excluded.request_id'
+        'INSERT INTO sending_ask VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET request_id = excluded.request_id, hash = excluded.hash'
       )
-      .run(key, id)
+      .run(key, id, hash)
     return before ? this.askers(before) : 0
   }
 
@@ -140,26 +158,22 @@ export class SendBook {
     )
   }
 
-  moveAsks(from: string, to: string): void {
-    this.tx.db.prepare('UPDATE sending_ask SET request_id = ? WHERE request_id = ?').run(to, from)
+  moveAsks(from: string, to: string, hash: string): void {
+    this.tx.db
+      .prepare('UPDATE sending_ask SET request_id = ?, hash = ? WHERE request_id = ?')
+      .run(to, hash, from)
   }
 
   add({ asker, call, verdict, files, hash }: NewSend): string {
     const id = `oge:${randomUUID()}`
     const { action, needsCard, isMessage } = verdict
     const chat = this.tx.get('chat', asker)
-    const repeatOf = this.one(
-      `SELECT * FROM sending_request WHERE (asked_hash = ? OR hash = ?) AND state IN ('sent', 'unknown')
-       ORDER BY rowid DESC`,
-      hash,
-      hash
-    )
     const now = this.tx.now()
     this.tx.db
       .prepare(
         `INSERT INTO sending_request (id, asker, outside, call, needs_card, service, operation, target, edit_field,
-           files, asked_hash, hash, repeat_of, state, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           files, asked_hash, hash, state, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         id,
@@ -174,7 +188,6 @@ export class SendBook {
         JSON.stringify(files.map(({ path, sha256 }) => ({ path, sha256 }))),
         hash,
         hash,
-        repeatOf?.id ?? null,
         needsCard ? 'card' : 'approved',
         now
       )
