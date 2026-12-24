@@ -11,9 +11,11 @@ import { BRIDGE_OPEN_ROUTE_PARAM } from '../mobile-web-shell/bridge/page-lifecyc
 import { usePageBridgeClient } from '../transport/connection/client-context.web'
 import { createRefusalReporter, handOffRoute, servedHere } from './route-handoff.web'
 import { isStandaloneSessionHref } from './host-stack-navigation'
+import { hqChatPaneOf, HQ_ORIGIN_PARAM, HQ_PANE_PARAM } from './hq-chat-route'
 
 type StackState = ReturnType<typeof Navigator.useContext>['state']
 type StackRoute = { name: string; params?: object }
+const HOST_HQ_ROUTE = '[hostId]/hq'
 type OpenSplice = { target: string; state: object }
 
 function openTargetOf(route: BridgeInitRoute | null | undefined): string {
@@ -76,7 +78,16 @@ function planOpenSplice(
   }
   delete params[BRIDGE_OPEN_ROUTE_PARAM]
   // A standalone session takes the list's place, leaving no in-page Back to the list.
-  const routes = isStandaloneSessionHref(target) ? [opened] : [{ ...only, params }, opened]
+  // A chat opened from HQ+ comes back over HQ+.
+  const overHq =
+    hqChatPaneOf(opened.params ?? {}) !== null && state.routeNames.includes(HOST_HQ_ROUTE)
+  const routes = isStandaloneSessionHref(target)
+    ? [opened]
+    : [
+        { ...only, params },
+        ...(overHq ? [{ name: HOST_HQ_ROUTE, params: { hostId: params.hostId } }] : []),
+        opened
+      ]
   return { target, state: { ...state, index: routes.length - 1, routes } }
 }
 
@@ -121,7 +132,11 @@ export function useShellOpenTarget(): boolean {
       if (decodedPathnameOf(target) === getRouteInfoFromState(container.getRootState()).pathname) {
         const params = searchParamsOf(target)
         if (Object.keys(params).length > 0) {
-          router.setParams(params)
+          // A pane named from outside HQ+ is a workspace request: the chat HQ+ showed alone gets its tabs back.
+          const outside = params.paneKey && hqChatPaneOf(params) === null
+          router.setParams(
+            outside ? { [HQ_ORIGIN_PARAM]: '', [HQ_PANE_PARAM]: '', ...params } : params
+          )
         }
         return
       }
