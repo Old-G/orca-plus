@@ -19,9 +19,12 @@ export function provideHqOwnerWordsDecide(decide: HqOwnerWordsDeps['decide']): v
   decideDraft = decide
 }
 
-export function decideHqOwnerWordsDraft(draftId: string, outcome: HqOwnerDecision): void {
+export function decideHqOwnerWordsDraft(
+  draftId: string,
+  outcome: HqOwnerDecision
+): 'done' | 'dropped' {
   if (!decideDraft) {
     throw new Error('This Orca cannot decide the request.')
   }
-  decideDraft(draftId, outcome)
+  return decideDraft(draftId, outcome)
 }

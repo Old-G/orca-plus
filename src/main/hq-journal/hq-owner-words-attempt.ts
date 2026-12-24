@@ -140,3 +140,12 @@ export class NotDelivered extends Error {
     super(message)
   }
 }
+
+/** What a host's refusal says, by its own journal of the id. Why not by the refusal's code: the host also
+ *  refuses an id it took once when the journal will not open. */
+export async function refusalProof(
+  readAnswer: () => Promise<{ kind: string }>
+): Promise<'refused' | 'unsure'> {
+  const answer = await readAnswer().catch(() => null)
+  return answer?.kind === 'absent' || answer?.kind === 'refused' ? 'refused' : 'unsure'
+}
