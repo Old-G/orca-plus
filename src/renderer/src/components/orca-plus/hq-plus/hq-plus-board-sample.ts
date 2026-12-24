@@ -117,6 +117,22 @@ const SAMPLES: readonly Sample[] = [
 const colorFor = (repoId: string): string | null =>
   PROJECTS.find(([slug]) => slug === repoId)?.[2] ?? null
 
+/** The day's closed chats, more than Work shows at first; one without a name, project or workspace. */
+export const hqPlusClosedSample = (now: number): HqLiveSession[] =>
+  Array.from({ length: 23 }, (_, n) => ({
+    sessionId: `closed-${n}`,
+    worktreeId: n === 2 ? null : `wt-closed-${n}`,
+    project: n === 2 ? null : PROJECTS[n % 4][0],
+    workspace: 'acme',
+    name: n === 2 ? null : `W · T${n + 10} · Closed task number ${n + 1} with a fairly long name`,
+    state: 'closed',
+    role: null,
+    tabOpen: false,
+    lastActivityAt: now - (n + 6) * 13 * MINUTE,
+    closedAt: now - (n + 5) * 13 * MINUTE
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: Work reads only these.
+  })) as unknown as HqLiveSession[]
+
 export function hqPlusBoardSample(now: number): {
   facts: HqPlusBoardFacts
   replies: ReadonlyMap<string, string>
