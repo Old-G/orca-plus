@@ -2,6 +2,7 @@
 // desktop's HQ+ uses — `chat.send` into the card's thread, the bell's done mark, a wait closed as
 // `orca pulse wait` does, a bell button pressed in the Mac's window. Approvals are refused by the Mac.
 import { HQ_PLUS_REPLY_ACTION, type HqPlusCard } from '../../../src/shared/hq-plus-log'
+import { pulsePermissionAnswer } from '../../../src/shared/pulse-permission'
 import { hqReportDecisions } from '../hq/hq-messenger-operations'
 import {
   hqBellActionOnDesktop,
@@ -32,12 +33,12 @@ export type HqPlusPhoneResult = { ok: true } | { ok: false; message: string }
 const OK: HqPlusPhoneResult = { ok: true }
 const REPLY_KEEP = 300
 // Why: the Mac answers once a chat has the words, and a new chat takes minutes to start.
-const JOB_REPLY_TIMEOUT_MS = 300_000
+export const NEW_CHAT_TIMEOUT_MS = 300_000
 // Why: a press made without a link must not reach anyone when the link returns.
 const NOW_OR_NEVER = { failWhenDisconnected: true }
 
 /** What a failed press says; the two may never be mixed up, or the owner sends the words twice. */
-function pressFailure(error: unknown): string {
+export function pressFailure(error: unknown): string {
   if (isRpcDeliveryUnknown(error) || isLogicalClientCutoverError(error)) {
     return HQP_UNCONFIRMED
   }
@@ -98,7 +99,7 @@ export function replyOnHqPlusPhoneCard(
         client,
         hqPlusJobReply,
         { entryId, text: words },
-        { ...NOW_OR_NEVER, timeoutMs: JOB_REPLY_TIMEOUT_MS }
+        { ...NOW_OR_NEVER, timeoutMs: NEW_CHAT_TIMEOUT_MS }
       )
       return OK
     })
@@ -124,6 +125,48 @@ export function replyOnHqPlusPhoneCard(
       card,
       `${HQ_PLUS_REPLY_ACTION}${words.slice(0, REPLY_KEEP)}`,
       true
+    )
+    return OK
+  })
+}
+
+/** Custom build (agent-permission): the owner's note on a request, to the chat that asked; decides nothing. */
+export function tellHqPlusPhoneAsker(
+  client: RpcClient,
+  card: HqPlusCard,
+  { title, note, decided }: { title: string; note: string; decided: boolean },
+  hqPath: string | null
+): Promise<HqPlusPhoneResult> {
+  const address = card.entry?.sessionId ?? card.sessionId
+  const entryId = card.entry?.id
+  if (client.getState() !== 'connected') {
+    return Promise.resolve({ ok: false, message: HQP_OFFLINE })
+  }
+  return attempt(async () => {
+    if (address) {
+      await runRpcOperation(
+        client,
+        hqPlusChatSend,
+        {
+          address,
+          text: pulsePermissionAnswer('note', title, note, decided),
+          onClosed: 'revive',
+          // Why: the chat that asked, never its successor.
+          exact: true,
+          ...(hqPath ? { callerCwd: hqPath } : {})
+        },
+        NOW_OR_NEVER
+      )
+      return OK
+    }
+    if (!entryId) {
+      return { ok: false, message: 'This card has no request.' }
+    }
+    await runRpcOperation(
+      client,
+      hqPlusJobReply,
+      { entryId, text: note },
+      { ...NOW_OR_NEVER, timeoutMs: NEW_CHAT_TIMEOUT_MS }
     )
     return OK
   })

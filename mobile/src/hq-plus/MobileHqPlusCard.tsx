@@ -2,6 +2,7 @@
 // answer, a held message with paired review, a wait on the owner, a new report or
 // a request that came in. Open while it waits; once decided it folds to two lines and opens on a tap.
 import { ReviewCard } from './MobileBoardReview'
+import { MobileGoAheadReview } from './MobileGoAheadReview'
 import { useState } from 'react'
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import type { HqPlusCard } from '../../../src/shared/hq-plus-log'
@@ -140,11 +141,12 @@ export function MobileHqPlusCard({
       {card.type === 'approve' ? (
         draftId ? (
           <ReviewCard card={card} draftId={draftId} ctx={ctx} />
+        ) : card.open && card.entry?.refKind === 'draft' && card.entry.refId ? (
+          <MobileGoAheadReview key={card.id} card={card} draftId={card.entry.refId} ctx={ctx} />
         ) : (
           <>
             <Text style={hqpStyles.hint}>{card.title.replace(/^Approve:\s*/, '')}</Text>
             {card.body ? <Text style={s.said}>{card.body}</Text> : null}
-            {card.open ? <Text style={hqpStyles.hint}>Open this draft on the Mac.</Text> : null}
           </>
         )
       ) : card.type === 'report' ? (

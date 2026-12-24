@@ -49,7 +49,11 @@ function useInSight() {
   return { box, visible: inSight && page }
 }
 
-export function useApprovePreview(client: RpcClient | null, draftId: string) {
+export function useApprovePreview(
+  client: RpcClient | null,
+  draftId: string,
+  kind: 'preview' | 'ask' = 'preview'
+) {
   const { box, visible } = useInSight()
   const [state, setState] = useState<ApprovePreview>(NOTHING)
   const due = useRef(0)
@@ -72,7 +76,7 @@ export function useApprovePreview(client: RpcClient | null, draftId: string) {
     }
     const read = async (): Promise<void> => {
       try {
-        const result = await runRpcOperation(client, boardReview, { kind: 'preview', draftId })
+        const result = await runRpcOperation(client, boardReview, { kind, draftId })
         if (left) {
           return
         }
@@ -105,6 +109,6 @@ export function useApprovePreview(client: RpcClient | null, draftId: string) {
       left = true
       clearTimeout(timer)
     }
-  }, [client, draftId, visible, over])
+  }, [client, draftId, kind, visible, over])
   return { ...state, box }
 }
