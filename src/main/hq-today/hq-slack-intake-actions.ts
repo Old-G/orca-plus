@@ -11,6 +11,7 @@ import {
 } from '../../shared/hq-slack-intake'
 import { hqDmParts } from '../../shared/hq-dm-burst-parts'
 import { messageRef, rowsAsShown } from './oge-actions'
+import { OGE_FOLDS } from './oge-folds'
 import type {
   PulseInboxItem,
   PulsePerson,
@@ -165,7 +166,11 @@ export function closeHqIntake(
     }
     return
   }
-  if (intake) {
+  const own = intake && !OGE_FOLDS ? savedNote(deps, intake) : null
+  if (own) {
+    deps.closeWaiting(own.id, outcome.resolution)
+  }
+  if (intake && OGE_FOLDS) {
     // Why (oge-actions): one line may keep several requests; it closes with the last of them still open.
     const others = deps.openItems().flatMap((item) => {
       const other =

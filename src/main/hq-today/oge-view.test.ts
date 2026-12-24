@@ -1,9 +1,11 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { HQ_INCOMING_REVIEW_ACTION } from '../../shared/hq-incoming-review'
 import { hqIntakeBellItem, readHqIntake, type HqIntake } from '../../shared/hq-slack-intake'
 import type { OgeAnswer, OgeHints, OgeTalk } from '../../shared/oge-answer'
 import type { PulseInboxItem } from '../../shared/pulse-types'
 import { ogeView } from './oge-view'
+
+vi.mock('./oge-folds', () => ({ OGE_FOLDS: true }))
 
 const T0 = 1_800_000_000_000
 
