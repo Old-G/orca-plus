@@ -8,9 +8,10 @@ export type WindowChat = {
   name: string
   cwd: string
   status: ChatStatus
+  /** The question a `blocked` chat stands at: every new one gets a new id. Null = it stands at none. */
+  promptId: string | null
   /** The agent's own id of the conversation; null until the window learns it. */
   sessionId: string | null
-  /** Stands still while a `blocked` chat waits at one and the same question. */
   lastActivityAt: number
   /** Work goes on behind an ended turn; null = the window cannot tell. */
   background: boolean | null
@@ -43,8 +44,8 @@ export type ChatWindow = {
   resume(sessionId: string, start: ChatStart): Promise<{ hostId: string }>
   wait(hostId: string, until: ChatStatus, timeoutMs: number): Promise<boolean>
   read(hostId: string, lines: number): Promise<string>
-  /** Answers the question a `blocked` chat stands at. */
-  answer(hostId: string, choice: string): Promise<void>
+  /** Rejects, with nothing answered, unless the chat still stands at this very question. */
+  answer(hostId: string, promptId: string, choice: string): Promise<void>
   /** Shows the chat to the person. */
   focus(hostId: string): Promise<void>
   machines(): Promise<readonly string[]>

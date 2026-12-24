@@ -298,6 +298,58 @@ test('an answer reaches only the question it was given to', async () => {
   expect(window.named('a#2').said.slice(1)).toEqual(['answer: maybe'])
 })
 
+test('an answer is refused when the question changes during the tick', async () => {
+  add('a')
+  add('b')
+  await tick()
+  window.turn('a#1', 'blocked')
+  await tick()
+  dispatcher.reply(dispatcher.questions()[0]!.id, 'yes, delete')
+  const { list } = window
+  // Same moment, next question: only its id tells them apart.
+  window.list = async () => {
+    const seen = await list.call(window)
+    window.list = list
+    window.turn('a#1', 'blocked')
+    return seen
+  }
+  await tick()
+  expect(window.named('a#1').said).toHaveLength(1)
+  await tick()
+  expect(asked()).toEqual(['blocked'])
+  dispatcher.reply(dispatcher.questions()[0]!.id, 'no')
+  await tick()
+  expect(window.named('a#1').said.slice(1)).toEqual(['answer: no'])
+})
+
+test('a chat that dies at a question goes on in the same conversation', async () => {
+  add('a')
+  await tick()
+  window.turn('a#1', 'blocked')
+  await tick(1)
+  dispatcher.reply(dispatcher.questions()[0]!.id, 'yes')
+  window.named('a#1').status = 'exited'
+  dispatcher.tell('a', 'l1', 'news')
+  await tick(1)
+  await tick(1)
+  expect(count('launch')).toBe(1)
+  expect(window.named('a#1').said.slice(1)).toEqual(['news', expect.stringContaining('go on')])
+})
+
+test('a sleeping lead hears that its last worker is given up', async () => {
+  add('lead')
+  add('a', 'lead')
+  await tick()
+  window.turn('lead#1', 'idle')
+  await tick(6)
+  await tick(6)
+  expect(() => window.named('lead#1')).toThrow()
+  dispatcher.cancel('a')
+  await tick(1)
+  expect(window.named('lead#1').said.at(-1)).toContain('a is given up')
+  expect(dispatcher.report(attempt('lead'), 'done', 'ok')).toBe('accepted')
+})
+
 test('a lead does not finish before its workers', async () => {
   add('lead')
   add('a', 'lead')

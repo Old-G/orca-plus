@@ -107,7 +107,7 @@ function syncLive(
     book.closeQuestion(`silent:${attempt.id}`)
   }
   const blocked = chat.status === 'blocked' && !reported
-  book.standsAt(attempt, blocked ? `blocked:${attempt.id}:${chat.lastActivityAt}` : null)
+  book.standsAt(attempt, blocked ? `blocked:${attempt.id}:${chat.promptId}` : null)
 }
 
 /** Another app took over: what ran in the old one goes on here, in the same conversation. */

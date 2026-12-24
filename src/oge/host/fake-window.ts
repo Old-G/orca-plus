@@ -12,6 +12,7 @@ export class FakeWindow implements ChatWindow {
   tellsSession = true
   /** Why a private field: a look-alike object with a real `launch` does not pass. */
   #count = 0
+  #prompts = 0
 
   constructor(
     readonly name = 'fake',
@@ -52,6 +53,7 @@ export class FakeWindow implements ChatWindow {
       name: start.name,
       cwd: start.cwd,
       status,
+      promptId: null,
       sessionId,
       lastActivityAt: this.now(),
       background: false,
@@ -79,7 +81,8 @@ export class FakeWindow implements ChatWindow {
 
   /** What happens inside the app by itself. */
   turn(name: string, status: ChatStatus): FakeChat {
-    return Object.assign(this.named(name), { status, lastActivityAt: this.now() })
+    const promptId = status === 'blocked' ? `prompt-${++this.#prompts}` : null
+    return Object.assign(this.named(name), { status, promptId, lastActivityAt: this.now() })
   }
 
   async capabilities(): Promise<readonly WindowAbility[]> {
@@ -143,11 +146,14 @@ export class FakeWindow implements ChatWindow {
     return this.act('read', hostId, () => this.chat(hostId).screen)
   }
 
-  answer(hostId: string, choice: string): Promise<void> {
+  answer(hostId: string, promptId: string, choice: string): Promise<void> {
     return this.act('answer', hostId, () => {
       const chat = this.chat(hostId)
+      if (chat.promptId !== promptId) {
+        throw new Error(`the chat no longer stands at ${promptId}`)
+      }
       chat.said.push(`answer: ${choice}`)
-      Object.assign(chat, { status: 'working', lastActivityAt: this.now() })
+      Object.assign(chat, { status: 'working', promptId: null, lastActivityAt: this.now() })
     })
   }
 

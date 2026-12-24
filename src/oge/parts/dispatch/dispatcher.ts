@@ -125,7 +125,8 @@ export class Dispatcher extends DispatchDesk {
 
   private async deliver(slots: { free: number }, seen: readonly WindowChat[]): Promise<void> {
     for (const { id, task: taskId, state, host_id } of this.book.attempts('live', 'asleep')) {
-      if (state === 'live' && !seen.some((chat) => chat.hostId === host_id)) {
+      const chat = seen.find((one) => one.hostId === host_id)
+      if (state === 'live' && !chat) {
         continue // nobody knows what it stands at now
       }
       const task = this.book.task(taskId)!
@@ -155,7 +156,7 @@ export class Dispatcher extends DispatchDesk {
           const text =
             letter.tries > 0 ? `(You may have this already.) ${letter.body}` : letter.body
           await (blocked
-            ? this.window.answer(attempt.host_id!, letter.body)
+            ? this.window.answer(attempt.host_id!, chat?.promptId ?? '', letter.body)
             : this.window.send(attempt.host_id!, text))
         } catch (error) {
           if (letter.tries + 1 >= LETTER_TRIES) {

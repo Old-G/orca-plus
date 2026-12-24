@@ -131,7 +131,9 @@ export class DispatchBook {
   /** The process is gone. With a conversation to go back to the chat sleeps, without one it is over. */
   rest(attempt: DispatchAttempt): 'asleep' | 'ended' {
     const state = attempt.session_id === null ? 'ended' : 'asleep'
-    this.setAttempt(attempt.id, { state, session_id: attempt.session_id, silent_checks: 0 })
+    // `idle`: whatever it stood at went with the process.
+    const { session_id } = attempt
+    this.setAttempt(attempt.id, { state, session_id, status: 'idle', silent_checks: 0 })
     this.closeQuestion(`silent:${attempt.id}`)
     this.standsAt(attempt, null)
     if (state === 'ended') {

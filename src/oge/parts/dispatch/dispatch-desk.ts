@@ -125,6 +125,14 @@ export class DispatchDesk {
       this.replace(book, id, book.latest(id))
       book.setTask(id, { state: 'done' })
       book.tx.event('dispatch.cancelled', 'dispatch_task', id, {})
+      if (task.parent) {
+        book.write(
+          `cancelled:${id}`,
+          task.parent,
+          'text',
+          `${id} is given up: no report will come.`
+        )
+      }
       return true
     })
   }
