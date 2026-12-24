@@ -96,6 +96,8 @@ Take a copy with `sqlite3 -readonly <live> ".backup <copy>"`, then `PRAGMA journ
 What was overwritten before the copy was taken is lost in it too. A chat opened again counts as open from its own next
 turn (`chat.effort`, `chat-finished`, `chat-report`), not from a letter to it; only
 a Codex chat, whose turns leave no record at the start, counts from the letter (`chat-send`) that woke it.
+**Known gap:** Orca+ records no reopening. A letter held for a closed Codex lead looks like one that woke it, and a Codex
+chat woken just before the copy, with no report yet, still counts as closed. Taking the Codex rule out changes no answer of g4.
 
 ## Dispatch (g6): who works, who waits, who is asked
 
