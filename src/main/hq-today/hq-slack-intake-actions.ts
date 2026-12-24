@@ -9,7 +9,8 @@ import {
   readHqIntake,
   type HqIntake
 } from '../../shared/hq-slack-intake'
-import { rowsAsShown } from './oge-actions'
+import { hqDmParts } from '../../shared/hq-dm-burst-parts'
+import { messageRef, rowsAsShown } from './oge-actions'
 import type {
   PulseInboxItem,
   PulsePerson,
@@ -97,17 +98,28 @@ export function keepFoldedInNotes(
   const [head] = rows
   const kept = savedNote(deps, head.intake)
   const none = !rows.some(({ intake }) => savedNote(deps, intake))
+  const saved = new Set(kept?.detail?.split('\n'))
+  const refsOf = (intake: HqIntake) => hqDmParts(intake).map(messageRef)
+  const others = rows.slice(1).flatMap(({ intake }) => refsOf(intake))
   const open = deps.openItems()
   const seen = open.map((item) => (item.id === head.id ? { ...item, refId: card.refId } : item))
   for (const row of rows) {
-    // Why the text: the line of the whole card is saved under its first message only.
-    const inHead = none ? row !== head : `${kept?.detail}\n`.includes(`\n${row.intake.text}\n`)
+    // Why the refs: the line of the whole card is saved under its first message only; equal words in
+    // another thread are another message.
+    const inHead = none
+      ? row !== head
+      : row !== head && refsOf(row.intake).every((ref) => saved.has(ref))
     if (inHead) {
       deps.markRead(row.id)
       continue
     }
     const result = keepHqIntakeInNotes(
-      { ...deps, openItems: () => (none ? seen : open) },
+      {
+        ...deps,
+        openItems: () => (none ? seen : open),
+        addWaiting: (line) =>
+          deps.addWaiting(none ? { ...line, detail: [line.detail, ...others].join('\n') } : line)
+      },
       row.id,
       choice
     )

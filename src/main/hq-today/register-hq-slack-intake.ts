@@ -673,6 +673,18 @@ export function registerHqSlackIntake(
     chosen.note === undefined &&
     shownCard(chosen.id, chosen.refId)?.route === sessionId &&
     readHqIntake(readItem(chosen.id)?.refId ?? null)?.route?.target !== sessionId
+  /** The other rows of a folded card: each may come from a thread of another room, so each is asked about. */
+  const otherAdmissions = async (
+    chosen: HqIntakeSelection,
+    admit: (card: HqIntake) => Promise<RouterAdmission | null>
+  ): Promise<RouterAdmission[] | null> => {
+    const others = (chosenRows(chosen) ?? []).filter(({ id }) => id !== chosen.id)
+    const admissions = await Promise.all(
+      others.flatMap(({ intake }) => (guardedIntake(intake) ? [admit(intake)] : []))
+    )
+    const admitted = admissions.filter((admission) => admission !== null)
+    return admitted.length === admissions.length ? admitted : null
+  }
   ipcMain.handle(
     'hqIntake:prepareStart',
     async (event, worktreeId: unknown, prompt: unknown, chosen: HqIntakeSelection) => {
@@ -724,26 +736,35 @@ export function registerHqSlackIntake(
         const live = store.getRepo(selected.id)
         return !!currentCard(chosen) && !!live && !live.connectionId && live.path === selected.path
       }
-      const admission = await hqRouterAdmission(
-        runtime,
-        path,
-        card,
-        'manual-start',
-        undefined,
-        hq ? null : selected.id,
-        true
-      )
-      if (!admission || !current()) {
+      const admit = (one: HqIntake) =>
+        hqRouterAdmission(
+          runtime,
+          path,
+          one,
+          'manual-start',
+          undefined,
+          hq ? null : selected.id,
+          true
+        )
+      const admission = await admit(card)
+      const others = admission && (await otherAdmissions(chosen, admit))
+      if (!admission || !others || !current()) {
         return null
       }
       const result = await intakeTurn(runtime, {
         card,
         scope: admission.scope,
         owner: true,
-        prompt: hq
-          ? manualHqPrompt(card, chosen)
-          : everyLine(manualRouterPrompt(prompt, card), chosen, card),
-        validate: () => requireCurrentRoute(admission, current),
+        prompt: everyLine(
+          hq ? manualHqPrompt(card, chosen) : manualRouterPrompt(prompt, card),
+          chosen,
+          card
+        ),
+        validate: () => {
+          for (const one of [admission, ...others]) {
+            requireCurrentRoute(one, current)
+          }
+        },
         target: async () => {
           const start = await launchHqBackgroundChat(runtime, { kind: 'existing', worktreeId })
           if (
@@ -838,16 +859,19 @@ export function registerHqSlackIntake(
       }
       let forward = text(prompt)
       const admissions: RouterAdmission[] = []
-      for (const card of routed) {
-        const admission = await hqRouterAdmission(
+      const ownerPicked = !!chosen && !ogeAddress(chosen, sessionId)
+      const admit = (card: HqIntake) =>
+        hqRouterAdmission(
           runtime,
           () => store.getSettings().hqPath,
           card,
           'manual',
           sessionId,
           undefined,
-          !!chosen && !ogeAddress(chosen, sessionId)
+          ownerPicked
         )
+      for (const card of routed) {
+        const admission = await admit(card)
         if (!admission) {
           return { ok: false, reason: 'no-chat' }
         }
@@ -857,6 +881,11 @@ export function registerHqSlackIntake(
         }
       }
       if (chosen && selected) {
+        const others = await otherAdmissions(chosen, admit)
+        if (!others) {
+          return { ok: false, reason: 'no-chat' }
+        }
+        admissions.push(...others)
         forward = everyLine(forward, chosen, selected)
       }
       const current = () =>
@@ -916,19 +945,25 @@ export function registerHqSlackIntake(
     }
   )
   registerHqRouterLink(store, runtime, cache)
-  ipcMain.handle('hqIntake:later', (_event, itemId: unknown, project: unknown, note: unknown) => {
-    const item = readItem(text(itemId))
-    const shown = shownCard(text(itemId))
-    const choice = { project: text(project) || null, note: text(note) }
-    const folded = shown && shown.members.length > 1 ? shown : null
-    const kept = folded
-      ? keepFoldedInNotes(deps, folded, readItem, choice)
-      : keepHqIntakeInNotes(deps, text(itemId), choice)
-    if (kept.ok) {
-      logAction(item, shown, 'later', null)
+  ipcMain.handle(
+    'hqIntake:later',
+    (_event, itemId: unknown, project: unknown, note: unknown, confirmedRef?: unknown) => {
+      const item = readItem(text(itemId))
+      const shown = shownCard(text(itemId), text(confirmedRef))
+      if (!shown && shownMoreThanRow(item, text(confirmedRef))) {
+        return { ok: false, error: CARD_CHANGED }
+      }
+      const choice = { project: text(project) || null, note: text(note) }
+      const folded = shown && shown.members.length > 1 ? shown : null
+      const kept = folded
+        ? keepFoldedInNotes(deps, folded, readItem, choice)
+        : keepHqIntakeInNotes(deps, text(itemId), choice)
+      if (kept.ok) {
+        logAction(item, shown, 'later', null)
+      }
+      return kept
     }
-    return kept
-  })
+  )
   // Custom build (hq-intake-thread, owner 03.11): the thread whole for «To work», read when it opens.
   ipcMain.handle('hqIntake:thread', async (_event, channel: unknown, threadTs: unknown) => {
     const where = text(channel)

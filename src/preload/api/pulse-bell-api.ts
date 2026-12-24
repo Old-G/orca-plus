@@ -80,7 +80,8 @@ export type PulseBellApi = {
   keepIntakeInNotes: (
     itemId: string,
     project: string | null,
-    note: string
+    note: string,
+    confirmedRef?: string | null
   ) => Promise<{ ok: true } | { ok: false; error: string }>
   closeIntake: (
     itemId: string,

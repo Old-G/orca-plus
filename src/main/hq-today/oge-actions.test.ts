@@ -46,11 +46,11 @@ vi.mock('./register-hq-router', () => ({
   hqRouterIntakeDeps: () => ({}),
   registerHqRouterLink: () => {}
 }))
-// The room check itself is hq-router-room.test.ts; here `away` is a chat of another room.
+// The room check itself is hq-router-room.test.ts; here `away` is a chat and 1600000000 a thread of another room.
 vi.mock('./hq-router-guard', async (original) => ({
   ...(await original<typeof HqRouterGuard>()),
   hqRouterAdmission: async (...args: unknown[]) =>
-    args[4] === 'away' && args[6] !== true
+    (args[4] === 'away' && args[6] !== true) || Object(args[2]).threadTs === '1600000000.000100'
       ? null
       : { source: {}, scope: 'scope', room: 'work', current: () => true }
 }))
@@ -108,6 +108,7 @@ const send = (item: PulseInboxItem, chat = 'c1', over: Partial<HqIntakeSelection
   call('hqIntake:sendToSession', chat, promptOf(item), { ...chosenOf(item), ...over })
 const close = (item: PulseInboxItem, action: string, chat: string | null = null) =>
   call('hqIntake:close', item.id, action, 'Handled', chat, item.refId)
+const later = (item: PulseInboxItem) => call('hqIntake:later', item.id, null, '', item.refId)
 const open = () => db.listInbox().map((row) => row.id)
 const actionOf = (id: string) => db.getInboxItem(id)?.doneAction
 const log = () =>
@@ -192,7 +193,9 @@ it('a send from a folded card carries the text of every line', async () => {
   expect(capture.sessions).toEqual(['c1'])
   const [said] = capture.committed
   expect(said.match(/message 1/g)).toHaveLength(1)
-  expect(said).toMatch(/"""\nYou: hello[^"]*Ann: message 2\nAnn: message 3\n"""/)
+  expect(said).toMatch(
+    /"""\nYou: hello[^"]*Ann: message 2\n\(https:.*\)\nAnn: message 3\n\(https:.*\)\n"""/
+  )
   expect(ids.map(actionOf)).toEqual(['sent', 'sent', 'sent'])
 })
 
@@ -245,7 +248,7 @@ it('a folded card whose line changed is refused and nothing closes', async () =>
     await expect(
       phone('pulse.markInboxDone', { id: card.id, action: 'done', confirmedRef: card.refId })
     ).rejects.toThrow(/request changed/)
-    expect(await call('hqIntake:later', card.id, null, '')).toMatchObject({ ok: false })
+    expect(await later(card)).toMatchObject({ ok: false })
   }
   await refused()
   expect(open().sort()).toEqual([...ids].sort())
@@ -317,6 +320,57 @@ it("OGE's address in another room is refused, the owner's own pick is not", asyn
   expect(await send(card, 'away', { note: '' })).toMatchObject({ ok: true })
 })
 
+it('a line from a thread of another room stops the whole card, for a chat and for a new one', async () => {
+  const ids = [add(1), add(2, { threadTs: '1600000000.000100' })]
+  await oge(ids)
+  capture.worktree = 'repo::/repo'
+  const card = await shown()
+  expect(card.engine?.members).toHaveLength(2)
+  expect(await send(card, 'c1', { note: '' })).toEqual({ ok: false, reason: 'no-chat' })
+  expect(
+    await call('hqIntake:prepareStart', 'repo::/repo', promptOf(card), chosenOf(card))
+  ).toBeNull()
+  expect(capture.committed).toEqual([])
+  expect(open()).toHaveLength(2)
+})
+
+it('equal words in two threads reach the chat and the note as two messages', async () => {
+  const yes = { text: 'yes, ship it' }
+  const ids = [
+    add(1, { ...yes, threadTs: '1700000000.000100' }),
+    add(2, { ...yes, threadTs: '1700000005.000100' })
+  ]
+  await oge([ids[0]])
+  await later(await shown())
+  await oge(ids)
+  const card = await shown()
+  await later(card)
+  expect(db.listWaitings({ status: 'open' })).toHaveLength(2)
+  const thread = hqIntakePrompt(
+    { ...readHqIntake(card.refId)!, text: 'You: ship?\nAnn: yes, ship it', wholeThread: true },
+    { projectName: null, note: '' }
+  )
+  await call('hqIntake:sendToSession', 'c1', thread, chosenOf(card))
+  expect(capture.committed[0].match(/yes, ship it/g)).toHaveLength(2)
+  expect(capture.committed[0]).toContain('/D1/p1800000002000100')
+})
+
+it('a card on screen acts on the lines it showed, not on one that joined since', async () => {
+  const ids = [add(1), add(2)]
+  await oge(ids)
+  const old = await shown()
+  const late = add(3)
+  await oge([...ids, late])
+  expect((await shown()).engine?.members).toHaveLength(3)
+  await later(old)
+  expect(db.getInboxItem(late)!.readAt).toBeNull()
+  expect(db.listWaitings({ status: 'open' })).toHaveLength(1)
+  commands.pulseMarkInboxRead(old.id, old.refId)
+  expect(db.getInboxItem(late)!.readAt).toBeNull()
+  commands.pulseMarkSeenInboxDone(old.id, 'done', old.refId)
+  expect(open()).toEqual([late])
+})
+
 it('the phone acts on a folded card as the Mac does', async () => {
   const ids = [add(1), add(2)]
   await oge(ids)
@@ -324,7 +378,7 @@ it('the phone acts on a folded card as the Mac does', async () => {
   const late = add(3)
   await oge([...ids, late])
   expect(commands.pulseListSeenInbox()[0].engine?.members).toHaveLength(3)
-  await phone('pulse.markInboxRead', { id: card.id })
+  await phone('pulse.markInboxRead', { id: card.id, confirmedRef: card.refId })
   const read = [...ids, late].map((id) => db.getInboxItem(id)!.readAt !== null)
   expect(read).toEqual([true, true, false])
   await phone('pulse.markInboxDone', { id: card.id, action: 'done', confirmedRef: card.refId })
@@ -336,15 +390,15 @@ it('Later keeps every line in one note and a line that came after it in its own'
   const ids = [add(1), add(2)]
   await oge(ids)
   const card = await shown()
-  await call('hqIntake:later', card.id, null, '')
+  await later(card)
   const late = add(3)
   await oge([...ids, late])
-  await shown()
-  await call('hqIntake:later', card.id, null, '')
-  await call('hqIntake:later', card.id, null, '')
+  const grown = await shown()
+  await later(grown)
+  await later(grown)
   const details = db.listWaitings({ status: 'open' }).map((note) => note.detail ?? '')
   expect(details).toHaveLength(2)
-  expect(details.filter((detail) => detail.endsWith('\nmessage 1\nmessage 2'))).toHaveLength(1)
+  expect(details.filter((detail) => detail.includes('\nmessage 1\nmessage 2\n'))).toHaveLength(1)
   expect(details.filter((detail) => detail.endsWith('\nmessage 3'))).toHaveLength(1)
 })
 
@@ -371,7 +425,7 @@ it('each action records who decided', async () => {
   const ids = [add(1), add(2)]
   await oge(ids)
   const folded = await shown()
-  await call('hqIntake:later', folded.id, null, '')
+  await later(folded)
   await logged(1)
   await send(folded)
   await close(folded, 'sent', 'c1')
