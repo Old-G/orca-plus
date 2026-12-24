@@ -88,17 +88,6 @@ export function hqPlusWaitsOnThem(
 // Kept for the app's life, so the Mac's board and the phone's list the leads in one order.
 const runOrders = new Map<string, string[]>()
 
-/** The Mac's order, with each block it has not listed yet after the one the phone showed it under. */
-function phoneOrder(mac: readonly string[] = [], phone: readonly string[] = []): string[] {
-  const order = [...mac]
-  phone.forEach((key, index) => {
-    if (!order.includes(key)) {
-      order.splice(index ? order.indexOf(phone[index - 1]) + 1 : 0, 0, key)
-    }
-  })
-  return order
-}
-
 export function hqPlusWorkModelOf({
   layout,
   items,
@@ -108,11 +97,8 @@ export function hqPlusWorkModelOf({
   sessions,
   dayStart,
   roleOf,
-  activePlans,
-  forPhone = false
+  activePlans
 }: {
-  /** The phone's Work follows the Mac's order of blocks and never sets it. */
-  forPhone?: boolean
   layout: 'work' | 'board' | 'metro'
   items: readonly HqChatItem[]
   room: string | null
@@ -128,8 +114,7 @@ export function hqPlusWorkModelOf({
   const isLead = (item: HqChatItem): boolean => hqChatRoleLeads(roleOf(item))
   const isProjectLead = board ? (item: HqChatItem) => roleOf(item) === 'lead' : undefined
   const chats = hqPlusBoardChats({ isLead, isProjectLead, items, room, roomOfRepo, links })
-  const screenKey = `${layout}:${room ?? ''}`
-  const orderKey = forPhone ? `phone:${screenKey}` : screenKey
+  const orderKey = `${layout}:${room ?? ''}`
   const view = hqPlusWorkView({
     tree: hqPlusChatTree(chats, links, isLead, isProjectLead),
     links,
@@ -147,9 +132,7 @@ export function hqPlusWorkModelOf({
     since: dayStart,
     chats,
     open: items,
-    order: forPhone
-      ? phoneOrder(runOrders.get(screenKey), runOrders.get(orderKey))
-      : (runOrders.get(orderKey) ?? [])
+    order: runOrders.get(orderKey) ?? []
   })
   runOrders.set(
     orderKey,
@@ -247,13 +230,18 @@ export type HqPlusBoardFacts = {
   dayStart: number
 }
 
-function modelOf(facts: HqPlusBoardFacts, layout: 'work' | 'board') {
-  const { room, items, roomOfRepo, links, sessions } = facts
+/** The whole Board of one room, from its facts. */
+export function hqPlusBoardOf(facts: HqPlusBoardFacts): {
+  model: HqPlusWorkModel
+  projects: BoardProject[]
+  readers: HqPlusBoardReaders
+} {
+  const { room, items, roomOfRepo, links, sessions, repos, slugOfRepo } = facts
   const byId = new Map(sessions.map((session) => [session.sessionId, session]))
   const plans = hqPlusLeadPlans(links, byId, room)
   const activePlans = hqPlusActivePlans(plans)
   const model = hqPlusWorkModelOf({
-    layout,
+    layout: 'board',
     items,
     room,
     roomOfRepo,
@@ -261,42 +249,8 @@ function modelOf(facts: HqPlusBoardFacts, layout: 'work' | 'board') {
     sessions,
     dayStart: facts.dayStart,
     roleOf: (item) => hqPlusRoleOf(item, byId, activePlans),
-    activePlans,
-    forPhone: layout === 'work'
+    activePlans
   })
-  const readersWith = (projects: readonly BoardProject[] | undefined): HqPlusBoardReaders =>
-    hqPlusBoardReaders({
-      projects,
-      slugOfRepo: facts.slugOfRepo,
-      tileFamilies: facts.tileFamilies,
-      colorFor: facts.colorFor,
-      plans,
-      activePlans,
-      sessions: byId,
-      waits: facts.waits,
-      waitsOnThem: hqPlusWaitsOnThem(facts.waits, facts.names),
-      draftOfKey: facts.draftOfKey
-    })
-  return { model, byId, plans, readersWith }
-}
-
-/** Work of one room for the phone, from the Board's facts. */
-export function hqPlusWorkOf(facts: HqPlusBoardFacts): {
-  model: HqPlusWorkModel
-  readers: HqPlusBoardReaders
-} {
-  const { model, readersWith } = modelOf(facts, 'work')
-  return { model, readers: readersWith(undefined) }
-}
-
-/** The whole Board of one room, from its facts. */
-export function hqPlusBoardOf(facts: HqPlusBoardFacts): {
-  model: HqPlusWorkModel
-  projects: BoardProject[]
-  readers: HqPlusBoardReaders
-} {
-  const { room, roomOfRepo, links, repos, slugOfRepo } = facts
-  const { model, byId, plans, readersWith } = modelOf(facts, 'board')
   const projects = hqPlusBoardProjects({
     repos,
     hqRepoId: facts.hqRepoId,
@@ -310,5 +264,17 @@ export function hqPlusBoardOf(facts: HqPlusBoardFacts): {
     room,
     roomOfRepo
   })
-  return { model, projects, readers: readersWith(projects) }
+  const readers = hqPlusBoardReaders({
+    projects,
+    slugOfRepo,
+    tileFamilies: facts.tileFamilies,
+    colorFor: facts.colorFor,
+    plans,
+    activePlans,
+    sessions: byId,
+    waits: facts.waits,
+    waitsOnThem: hqPlusWaitsOnThem(facts.waits, facts.names),
+    draftOfKey: facts.draftOfKey
+  })
+  return { model, projects, readers }
 }
