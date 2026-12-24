@@ -150,9 +150,9 @@ it.each(['approved', 'rejected'] as const)(
   async (outcome) => {
     const request = askPermission()
     const words = service({ undecided: (draft) => draft !== 'draft-1' })
-    await expect(
-      words.answer({ entryId: request.id, text: 'at night', outcome })
-    ).rejects.toThrow('already decided')
+    await expect(words.answer({ entryId: request.id, text: 'at night', outcome })).rejects.toThrow(
+      'already decided'
+    )
     expect([opened, sent, decided]).toEqual([[], [], []])
     expect(words.deciding('draft-1')).toBe(false)
   }
