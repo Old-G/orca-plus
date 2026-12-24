@@ -10522,6 +10522,9 @@
     "againRejected": "The asking chat gets your answer once more: rejected",
     "againHint": "Note for the agent…",
     "againTo": "asking chat",
+    "againNote": "Send again does not carry the note. Send it with → first, or clear it.",
+    "unreadTitle": "Waits for your decision",
+    "unreadSaid": "Open it on the Mac to decide.",
     "draftTitle": "An agent's draft",
     "drop": "Not needed",
     "draftSaid": "To send it, press «Send via HQ» on the Mac."

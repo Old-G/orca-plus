@@ -67,7 +67,8 @@ const look = (ask: Ask, over = {}) => ({
   ...over
 })
 
-let preview: ReturnType<typeof look>
+/** null: the Mac shows this one only itself. */
+let preview: ReturnType<typeof look> | null
 let answer: (params: Call) => unknown
 let link: 'connected' | 'reconnecting'
 let calls: { method: string; params: Call; options: unknown }[]
@@ -76,7 +77,11 @@ const client = {
   sendRequest: async (method: string, params: Call, options: unknown) => {
     calls.push({ method, params, options })
     return params.kind === 'ask'
-      ? { id: '1', ok: true, result: { kind: 'preview', preview } }
+      ? {
+          id: '1',
+          ok: true,
+          result: preview ? { kind: 'preview', preview } : { kind: 'changed', why: 'mac-only' }
+        }
       : { id: '1', ok: true, result: await answer(params) }
   }
 } as unknown as RpcClient
@@ -244,6 +249,27 @@ it('a request no chat made: its note waits for a chat to take it, and a failure 
     method: 'hq.jobReply',
     params: { entryId: 'e3', text: 'at night' }
   })
+})
+
+it('Send again with a note still typed sends neither, and says where the note goes', async () => {
+  preview = look({ kind: 'again', chat: true, given: 'approved' })
+  await draw(AGAIN)
+  await type('only the web one')
+  await press('Send again')
+  expect(answers()).toEqual([])
+  expect(words()).toContain('Send again does not carry the note.')
+  expect(note().props.value).toBe('only the web one')
+  await press('Tell agent')
+  await press('Send again')
+  expect(answers()).toEqual([{ action: 'again' }])
+})
+
+it("a held message without its own row yet is not called an agent's draft", async () => {
+  preview = null
+  await draw(DRAFT)
+  expect(words()).toContain('Open it on the Mac to decide.')
+  expect(words()).not.toContain("An agent's draft")
+  expect(words()).not.toContain('Send via HQ')
 })
 
 it("an agent's own draft can be dropped here; sending it is said to be the Mac's", async () => {

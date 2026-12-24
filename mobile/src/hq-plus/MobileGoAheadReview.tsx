@@ -35,14 +35,16 @@ function askOfCard({ entry, sessionId }: HqPlusCard): BoardAsk {
 
 function viewOf(
   ask: BoardAsk,
+  read: boolean,
   { goAhead: words }: MobileApproveWords,
   send: (note: string) => Promise<boolean>
 ): HqpGoAhead {
   if (ask.kind === 'draft') {
+    // Why: until the Mac says so, the feed's row may be a held message, whose Approve is another card's.
     return {
-      title: words.draftTitle,
+      title: read ? words.draftTitle : words.unreadTitle,
       only: { label: words.drop, outcome: 'rejected' },
-      said: words.draftSaid,
+      said: read ? words.draftSaid : words.unreadSaid,
       tell: null
     }
   }
@@ -104,6 +106,11 @@ export function MobileGoAheadReview({
   const title = preview?.title ?? card.title.replace(/^(Approve|Permission):\s*/, '')
 
   const send = (pressed: HqpApproveReply, note = ''): void => {
+    // Why: Send again repeats the saved answer, so a note still typed would be lost with the card.
+    if (ask.kind === 'again' && note) {
+      setTold({ busy: false, error: words.goAhead.againNote })
+      return
+    }
     if (!client || !preview || telling.current || !hold.begin()) {
       return
     }
@@ -131,7 +138,12 @@ export function MobileGoAheadReview({
     return result.ok
   }
 
-  const over = stop === 'mac-only' ? words.macOnly : stop === 'gone' ? words.gone : null
+  const over =
+    stop === 'mac-only' && ask.kind !== 'draft'
+      ? words.macOnly
+      : stop === 'gone'
+        ? words.gone
+        : null
   const deniedHere = stop === 'denied' && !listed && !ctx.outbox ? words.denied : null
   const answered = stop === 'denied' || preview !== null
   const refused = answered && hold.reason === words.denied ? null : hold.reason
@@ -155,7 +167,7 @@ export function MobileGoAheadReview({
       busy={!client || told.busy || settling.hidden(card)}
       error={over ?? told.error ?? refused}
       hint={failed ? words.failed : deniedHere}
-      goAhead={viewOf(ask, words, tell)}
+      goAhead={viewOf(ask, preview !== null, words, tell)}
       onSend={send}
       onOpenChat={chat ? () => ctx.openChat(chat) : null}
       onOpenLink={ctx.openLink}

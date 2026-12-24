@@ -33,6 +33,9 @@ export type MobileApproveWords = {
     | 'againRejected'
     | 'againHint'
     | 'againTo'
+    | 'againNote'
+    | 'unreadTitle'
+    | 'unreadSaid'
     | 'draftTitle'
     | 'drop'
     | 'draftSaid',
@@ -118,6 +121,12 @@ export function mobileApproveWords(t: Translate, locale: string): MobileApproveW
       ),
       againHint: t('approveCard.againHint', 'Note for the agent…'),
       againTo: t('approveCard.againTo', 'asking chat'),
+      againNote: t(
+        'approveCard.againNote',
+        'Send again does not carry the note. Send it with → first, or clear it.'
+      ),
+      unreadTitle: t('approveCard.unreadTitle', 'Waits for your decision'),
+      unreadSaid: t('approveCard.unreadSaid', 'Open it on the Mac to decide.'),
       draftTitle: t('approveCard.draftTitle', "An agent's draft"),
       drop: t('approveCard.drop', 'Not needed'),
       draftSaid: t('approveCard.draftSaid', 'To send it, press «Send via HQ» on the Mac.')
