@@ -10,6 +10,7 @@ import { worksPart } from '../works/part'
 import { MINUTE, WorksFixture } from '../works/works-fixture'
 import { chatKey, serveSecret } from './chat-key'
 import { createWorkServer, startServing } from './mcp-server'
+import { verifyServe } from './verify-serve'
 import { answerWork, openToRead } from './work-answer'
 import type { WorkContext } from './work-context'
 import { startNote, tokensAtMost } from './work-note'
@@ -151,6 +152,29 @@ test('the work context keeps to the room', async () => {
     expect(ask(ref, 'stranger'), ref).toBeNull()
   }
   expect(ask('W1', 'lead1')!.waits).toHaveLength(3)
+})
+
+test('a row given to another room leaves the room that had it', async () => {
+  await workIn(['acme', 'other'])
+  // Orca+ keeps one holder of a row; OGE keeps the former ones too.
+  store.db
+    .prepare("INSERT INTO works_lock VALUES ('in-other', 'W1', 'A2', ?)")
+    .run(live.start + MINUTE)
+  expect(ask('W1', 'in-acme')!.step!.open).toEqual([])
+  expect(ask('W1', 'in-other')!.step!.open.map((row) => row.id)).toEqual(['A2', 'B1'])
+})
+
+test('verify gives no key away while OGE is not the one on the port', async () => {
+  await workIn(['acme'])
+  const context = { pulseDb: '', runsDir: '', args: [], home: dir, port: 1 }
+  const verify = (health: unknown) => {
+    store.transaction('test', (tx) => tx.setState('health', health))
+    return verifyServe({ ...context, tx: store.as('test') })
+  }
+  const well = { goodAt: Date.now(), stopped: null, down: {} }
+  await expect(verify({ ...well, down: { serve: 'EADDRINUSE' } })).rejects.toThrow('EADDRINUSE')
+  await expect(verify({ ...well, stopped: 'STOP file' })).rejects.toThrow('STOP file')
+  await expect(verify({ ...well, goodAt: 1 })).rejects.toThrow('it is not running')
 })
 
 test('the room is the one on record for the asking chat', async () => {

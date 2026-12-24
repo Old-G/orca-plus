@@ -105,12 +105,14 @@ writes outside its folder.
 - **Room:** the one Orca+ has on record for the asking chat; nobody can name a room, and a chat without one is refused.
   `_all` sees everything. Another room sees a work only if its plan or one of its chats is there. When chats of
   a third room carry it too (`mixed`), the plan's decisions, other rows and other chats' waits are counted as `hidden`.
+  A row belongs to the chat that holds it now.
   "Not yours" and "no such work" are one answer.
 - **MCP:** `http://127.0.0.1:<port>/mcp`, tools `work_get` and `work_note`, the same text as the command. The port is in
   `config.json`; none there → nothing listens; a taken port is named in `down` of `oge health`. A client's key is
   `oge key --chat <id>`: it names the chat, and the room comes from the base at each call. It guards against mistakes
   and web pages, not against a program of the same user, who can read the files anyway. Anything with an `Origin` or a
-  foreign `Host` gets 403.
+  foreign `Host` gets 403. A client cannot tell who answers on the port: if OGE is down and another program took it,
+  that program gets the key. Then remove `serve.secret` and hand out new keys.
 - **Claude:** `{"type": "http", "url": …, "headers": {"Authorization": "Bearer ${OGE_KEY}"}}`.
   **Codex:** `mcp_servers.oge.url` and `mcp_servers.oge.bearer_token_env_var = "OGE_KEY"`.
 - **`oge verify g8`** asks the command and the running MCP about every work for a chat of every room: `SAME n/n`.

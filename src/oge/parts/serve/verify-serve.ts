@@ -1,5 +1,6 @@
 import { request } from 'node:http'
 import type { OgeVerifyContext } from '../../kernel/part'
+import { PASS_EVERY_MS, type OgeHealth } from '../../run/oge-loop'
 import type { OgeTx } from '../../store/oge-tx'
 import { chatKey, serveSecret } from './chat-key'
 import { answerWork, openToRead, type AnswerForm } from './work-answer'
@@ -59,6 +60,14 @@ const askersOf = (tx: OgeTx): { room: string; chat: string }[] =>
 export async function verifyServe({ tx, home, port }: OgeVerifyContext): Promise<string[]> {
   if (!home || !port) {
     throw new Error('oge: no port in config.json, MCP is off')
+  }
+  // Why before any key leaves: with OGE down or its port taken, somebody else would be reading it.
+  const health = tx.state<OgeHealth>('health')
+  const why = health?.stopped ?? health?.down?.serve
+  if (why || Date.now() - (health?.goodAt ?? 0) > PASS_EVERY_MS * 10) {
+    throw new Error(
+      `oge: the running OGE does not answer on ${port}: ${why ?? 'it is not running'}`
+    )
   }
   const secret = serveSecret(home)
   const askers = askersOf(tx)

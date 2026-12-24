@@ -153,11 +153,15 @@ function describe(tx: OgeTx, view: WorkView, room: string): WorkContext {
   const hidden = new Hidden()
   const row = tx.get('work', view.work)
   const plan = readWorkPlan(text(row?.plan_path), text(row?.key))
-  // In a plan shared with a third room only the rows this room's chats have taken are its own.
+  // In a plan shared with a third room only the rows this room's chats hold now are its own: a row given away is not.
   const mine = new Set(
     view.mixed
       ? tx
-          .all('SELECT line, chat FROM works_lock WHERE work_id = ?', view.work)
+          .all(
+            `SELECT line, chat FROM works_lock l WHERE work_id = ?1 AND at =
+               (SELECT MAX(at) FROM works_lock WHERE work_id = ?1 AND line = l.line)`,
+            view.work
+          )
           .filter((lock) => view.sees(text(lock.chat)))
           .map((lock) => String(lock.line))
       : []
