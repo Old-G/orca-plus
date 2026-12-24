@@ -1,0 +1,47 @@
+name: Branch check
+on:
+  push:
+    branches: ['ci-check/**']
+permissions:
+  contents: read
+concurrency:
+  group: branch-check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  types:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/install-node-dependencies
+        with:
+          native-runtime: node
+          node-version: '24'
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            mobile/pnpm-lock.yaml
+      - uses: ./.github/actions/install-mobile-dependencies
+      - run: pnpm run typecheck
+      - run: node config/scripts/typecheck/project-execution/run-typecheck-projects-in-parallel.mjs --project=mobile/tsconfig.json
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/install-node-dependencies
+        with: { native-runtime: none, node-version: '24' }
+      - run: pnpm run build:electron-vite
+  tests:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    # Весь набор, поделённый на 4 машины; fail-fast выключен, чтобы каждая часть дошла до конца
+    strategy: { fail-fast: false, matrix: { shard: [1, 2, 3, 4] } }
+    steps:
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/install-node-dependencies
+        with: { native-runtime: node, node-version: '24' }
+      - run: node config/scripts/workspace-package-build/build-workspace-packages.mjs
+      - run: node config/scripts/test-runtime/execution-policy/run-vitest.mjs run --config config/vitest.config.ts --shard=${{ matrix.shard }}/4 src/renderer src/shared
