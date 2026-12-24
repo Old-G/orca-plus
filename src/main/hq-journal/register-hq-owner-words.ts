@@ -15,7 +15,11 @@ import { submitNativeTurn } from '../orca-plus/waiting-replies/deliver-waiting-r
 import { mintAgentSessionOperationId } from '../runtime/orchestration/mailbox/structured-pointer/structured-pointer-operation-id'
 import { createHqOwnerWords } from './hq-owner-words'
 import { refusalProof } from './hq-owner-words-attempt'
-import { decideHqOwnerWordsDraft, provideHqOwnerWords } from './hq-owner-words-registry'
+import {
+  decideHqOwnerWordsDraft,
+  provideHqOwnerWords,
+  undecidedHqOwnerWordsDraft
+} from './hq-owner-words-registry'
 import type { hqThreadPulse } from './hq-thread-pulse'
 
 // Why this sender: permission-turn-state withdraws only what `hq-chat-send` sent.
@@ -92,6 +96,7 @@ export function registerHqOwnerWords(
     state: permissionTurnState,
     withdraw: withdrawPermissionTurn,
     decide: decideHqOwnerWordsDraft,
+    undecided: undecidedHqOwnerWordsDraft,
     name: (sessionId) => records()?.getRecord(sessionId)?.conversationName?.trim() || null,
     newOperationId: () => mintAgentSessionOperationId(Date.now()),
     now: Date.now,

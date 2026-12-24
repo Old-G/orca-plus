@@ -5,7 +5,7 @@ import type { PulseDb } from '../pulse/pulse-db'
 import type { BoardAskHost } from './board-ask'
 import {
   getHqOwnerWords,
-  provideHqOwnerWordsDecide
+  provideHqOwnerWordsDrafts
 } from '../../hq-journal/hq-owner-words-registry'
 import { createPermissionCourier, settleAgentDraft } from './outgoing-permission-delivery'
 import { permissionTurnState, withdrawPermissionTurn } from './permission-turn-state'
@@ -35,12 +35,15 @@ export function registerPermissionAnswer(
   })
 
   // Custom build (hq-owner-words): a request no chat made is decided once a chat has the owner's note.
-  provideHqOwnerWordsDecide((draftId, outcome) => {
-    if (pulseDb().getDraft(draftId)?.status === 'pending') {
-      settleAgentDraft(pulseDb(), draftId, outcome)
+  provideHqOwnerWordsDrafts({
+    undecided: (draftId) => pulseDb().getDraft(draftId)?.status === 'pending',
+    decide: (draftId, outcome) => {
+      if (pulseDb().getDraft(draftId)?.status === 'pending') {
+        settleAgentDraft(pulseDb(), draftId, outcome)
+      }
+      // Why read back: it may have been decided elsewhere while the note was on its way.
+      return pulseDb().getDraft(draftId)?.status === 'rejected' ? 'dropped' : 'done'
     }
-    // Why read back: it may have been decided elsewhere while the note was on its way.
-    return pulseDb().getDraft(draftId)?.status === 'rejected' ? 'dropped' : 'done'
   })
 
   const ready = setInterval(() => {
