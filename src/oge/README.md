@@ -53,8 +53,9 @@ The installed process runs in a macOS sandbox (`oge.sb`): no network, no writes 
   `via` (from that row's chat to the live one). With `sort` they name the trace that led to nobody.
 - **As first answered:** `firstAddress(tx, messageId)`; the event is `address.found`. Messages from before the
   first pass have none: today's chats say nothing about those days.
-- **Not offered:** a chat that asked here and is closed, even with its wait open. On the labelled days that rule
-  added 9 false answers and no found ones.
+- **Known gap:** a chat that asked here and closed itself is not offered, though Orca+ wakes it when the answer comes.
+  Offering it added 9 false answers and no found ones; g9 looks at it on the live flow.
 - **Replay:** `oge verify g4`. `PulseMoment` shows Orca+'s base as it was at each message, so the answer cannot
   look ahead. `REPLAY` = at the moment the router decided (the labels stand on it), `WRITTEN` = when the message
-  was written. The rule was fitted on these same days; the exam is g9's.
+  was written. On 24.12, of 40 messages with a live chat and 20 with none: `found=29 false=1 auto=0`, and 28 and 1.
+  These are familiar days, the rule was fitted on them: no proof for new ones. The exam is g9's.
