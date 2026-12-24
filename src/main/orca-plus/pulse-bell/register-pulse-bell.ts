@@ -526,16 +526,21 @@ export function registerPulseBell(
   )
   ipcMain.handle('pulseBell:reviewWork', (_event, input: unknown) => runtime.pulseReviewWork(input))
   ipcMain.handle('pulseBell:list', (): Promise<PulseInboxItem[]> => runtime.pulseReadInbox(false))
-  ipcMain.handle('pulseBell:markRead', (_event, ids: unknown) => {
-    for (const id of Array.isArray(ids) ? ids : []) {
+  ipcMain.handle('pulseBell:markRead', (_event, ids: unknown, refs: unknown) => {
+    for (const [at, id] of (Array.isArray(ids) ? ids : []).entries()) {
       if (typeof id === 'string') {
-        runtime.pulseMarkInboxRead(id)
+        const ref: unknown = Array.isArray(refs) ? refs[at] : null
+        runtime.pulseMarkInboxRead(id, typeof ref === 'string' ? ref : null)
       }
     }
   })
-  ipcMain.handle('pulseBell:markDone', (_event, id: unknown, action: unknown) => {
+  ipcMain.handle('pulseBell:markDone', (_event, id: unknown, action: unknown, ref: unknown) => {
     if (typeof id === 'string') {
-      runtime.pulseMarkSeenInboxDone(id, typeof action === 'string' ? action : undefined)
+      runtime.pulseMarkSeenInboxDone(
+        id,
+        typeof action === 'string' ? action : undefined,
+        typeof ref === 'string' ? ref : null
+      )
     }
   })
   ipcMain.handle('pulseBell:syncKind', (_event, kind: unknown, items: unknown) => {
