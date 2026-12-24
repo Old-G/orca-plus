@@ -29,7 +29,7 @@ import { HqpCardSettling, useHqpCardSettling } from './hqp-card-settling'
 import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
 import type { HqpView } from './mobile-hq-plus-views-model'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
-import { useHeadquartersLink } from './MobileHqPlusLayoutSwitch'
+import { useHeadquartersLink } from './use-headquarters-link'
 import { MobileHeadquarters } from './MobileHeadquarters'
 import { MobileHqPlusComposer } from './MobileHqPlusComposer'
 import { MobileHqPlusGround } from './MobileHqPlusGround'
@@ -106,10 +106,7 @@ export function MobileHqPlusScreen() {
     return () => clearTimeout(timer)
   }, [notice])
   useEffect(() => {
-    if (!flash) {
-      return
-    }
-    const timer = setTimeout(() => setFlash(null), 1600)
+    const timer = flash ? setTimeout(() => setFlash(null), 1600) : undefined
     return () => clearTimeout(timer)
   }, [flash])
 
@@ -131,6 +128,7 @@ export function MobileHqPlusScreen() {
     weWait,
     projectInput,
     projects,
+    column,
     deferred,
     colorByProject
   } = useMobileProjectFeed(data, activeRoom, filter, search, now)
@@ -276,6 +274,7 @@ export function MobileHqPlusScreen() {
             board={layout === 'board'}
             failed={layout === 'headquarters' && !!data.error && !data.feed}
             inboxContext={layout === 'board' ? ctx : headquartersCtx}
+            column={{ ...column, ctx: projectCtx }}
             focusCard={flash?.id}
             client={client}
             hostId={hostId}
