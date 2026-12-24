@@ -24,9 +24,7 @@ async function replayDay(
       .map((row) => notCome(row, { at: null, said: null, owner: null }))
     try {
       const rows = measureDay(store.as('measure'), frozen.tx, [...replayed, ...outside])
-      // A comment has no time in its id; the days of the messages are enough.
-      const said = replayed.map(({ row }) => Number(row.ts) * 1000).filter(Number.isFinite)
-      return { rows, cards: cardsLine(set.name, frozen.pulseDb, said) }
+      return { rows, cards: cardsLine(set.name, frozen.pulseDb, set.days) }
     } finally {
       store.close()
     }

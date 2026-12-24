@@ -66,10 +66,11 @@ function countHeads(cards: readonly Card[], days: ReadonlySet<number>, by: 'said
   }
 }
 
-/** Every DM card Orca+ made on the days of these moments, labelled or not: how many a day the owner had, and
+/** Every DM card Orca+ made on these days, labelled or not: how many a day the owner had, and
  *  how many he would have with OGE's talks, by the time of the message and by the time the card came up. */
-export function cardsLine(name: string, pulseDb: string, moments: readonly number[]): string {
-  const days = new Set(moments.map(dayOf))
+export function cardsLine(name: string, pulseDb: string, dates: readonly string[]): string {
+  // Without a zone it is the owner's own midnight.
+  const days = new Set(dates.map((date) => dayOf(Date.parse(`${date}T00:00`))))
   const pulse = openPulse(pulseDb)
   try {
     const first = Math.min(...days) - DAY_MS
@@ -80,7 +81,7 @@ export function cardsLine(name: string, pulseDb: string, moments: readonly numbe
       .map(readCard)
       .filter(({ madeAt }) => dayOf(madeAt) <= last)
     const dm = cards.filter((card) => card.dm && days.has(dayOf(card.madeAt))).length
-    const perDay = (count: number): string => (count / (days.size || 1)).toFixed(1)
+    const perDay = (count: number): string => (count / days.size).toFixed(1)
     return [
       `CARDS set=${name} dm=${dm} days=${days.size} now=${perDay(dm)}`,
       `perDay=${perDay(countHeads(cards, days, 'saidAt'))}`,
