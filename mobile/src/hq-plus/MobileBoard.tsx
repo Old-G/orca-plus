@@ -6,14 +6,16 @@ import {
   hqBoardIsStale,
   hqBoardOfRoom,
   hqBoardSearch,
-  type HqBoardRow,
-  type HqBoardWire
+  type HqBoardWire,
+  type HqWorkClosedChat
 } from '../../../src/shared/hq-board-wire'
 import type { HqChatWireItem } from '../../../src/shared/hq-chat-wire'
 import { hqPlusStamp } from '../../../src/shared/hq-plus-stamp'
-import { useMobileTranslation } from '../i18n/use-mobile-translation'
+import { intlLocaleFor } from '../i18n/ui-intl-locale'
+import { useMobileTranslation, useMobileUiLocale } from '../i18n/use-mobile-translation'
 import { useMobileColorScheme } from '../theme/use-mobile-color-scheme'
 import { MobileBoardRows } from './MobileBoardRows'
+import { MobileWorkRows } from './MobileWorkRows'
 import { hqp, hqpStyles } from './hq-plus-phone-theme'
 
 export function MobileBoard({
@@ -25,6 +27,7 @@ export function MobileBoard({
   loading,
   header,
   onOpen,
+  onOpenClosed,
   onNotice,
   onRefresh
 }: {
@@ -37,16 +40,19 @@ export function MobileBoard({
   loading: boolean
   header?: ReactElement
   onOpen: (chat: HqChatWireItem) => void
+  /** Set in Work: the same chats as the Mac's Work lays them out, with the day's closed ones. */
+  onOpenClosed?: (chat: HqWorkClosedChat) => void
   onNotice?: (text: string) => void
   onRefresh: () => void
 }) {
   const t = useMobileTranslation()
+  const locale = useMobileUiLocale()
   const dark = useMobileColorScheme() === 'dark'
   const board = useMemo(() => {
     const found = hqBoardOfRoom(wire, room)
     return found && hqBoardSearch(found, search ?? '')
   }, [wire, room, search])
-  const open = (row: HqBoardRow): void => {
+  const open = (row: { key: string; name: string }): void => {
     const chat = chats.find((entry) => entry.key === row.key)
     if (chat) {
       onOpen(chat)
@@ -69,7 +75,24 @@ export function MobileBoard({
           )}
         </Text>
       ) : null}
-      {wire && board ? (
+      {board && onOpenClosed ? (
+        board.work ? (
+          <MobileWorkRows
+            work={board.work}
+            dark={dark}
+            searched={!!search?.trim()}
+            now={now}
+            locale={intlLocaleFor(locale)}
+            t={t}
+            onOpen={open}
+            onOpenClosed={onOpenClosed}
+          />
+        ) : (
+          <Text style={hqpStyles.hint}>
+            {t('board.workMissing', 'Update Orca+ on the Mac to see Work here.')}
+          </Text>
+        )
+      ) : wire && board ? (
         <MobileBoardRows
           board={board}
           dark={dark}

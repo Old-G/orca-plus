@@ -8,16 +8,11 @@ import {
 import { useOptionalHostProtocolGates } from '../components/host-connection/host-protocol-gates-context'
 import { rpcClientForExecutionHost } from '../worktree/execution-hosts/execution-host-scoped-rpc-client'
 import { workspaceRouteHref } from '../navigation/workspace-execution-host'
-import { hqChatQuery } from '../navigation/hq-chat-route'
-import { chatPaneKey } from '../../../src/shared/agent-session/view/structured-agent-session-projection'
 import { hqPlusPhoneChatSession } from './hq-plus-phone-feed'
 import type { HeadquartersCard } from '../../../src/shared/hq-headquarters'
-import {
-  mobileStructuredSessionHref,
-  openMobileStructuredSession
-} from '../session/native-chat/agent-session/open-mobile-structured-session'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
 import { HqpButtons, HqpButton } from './mobile-hq-plus-parts'
+import { reopenHqChat } from './reopen-hq-chat'
 import { chatRowText, MobileLeadNewerAnswer } from './MobileLeadLines'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { useOverviewPalette } from './hq-overview-phone-theme'
@@ -63,25 +58,19 @@ export function ReopenBoardChat({
     setBusy(true)
     setError('')
     try {
-      const result = await openMobileStructuredSession({
+      const href = await reopenHqChat({
         client,
         current,
-        source: { kind: 'history', structuredSession: { sessionId, workspaceId: worktreeId } }
+        hostId,
+        sessionId,
+        worktreeId,
+        executionHost
       })
       if (!current()) {
         return
       }
-      if (
-        result.kind === 'opened' &&
-        result.target.sessionId === sessionId &&
-        result.target.worktreeId === worktreeId
-      ) {
-        onNavigate(
-          workspaceRouteHref(
-            `${mobileStructuredSessionHref(hostId, result.target)}&${hqChatQuery(chatPaneKey(sessionId))}`,
-            executionHost
-          )
-        )
+      if (href) {
+        onNavigate(href)
       } else {
         setError('The original chat is unavailable on this host.')
       }

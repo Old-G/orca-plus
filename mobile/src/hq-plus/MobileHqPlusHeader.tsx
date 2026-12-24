@@ -111,12 +111,13 @@ export function MobileHqPlusHeader({
           onRoom(slug)
         }}
         newRoom={{ label: t('headquarters.newRoom', 'New room'), onPress: onNewRoom }}
-        // The Mac's order and names; Work and Metro are not on the phone yet.
+        // The Mac's order and names; Metro is not on the phone yet.
         modes={[
           { id: 'headquarters', label: 'Headquarters' },
           { id: 'feed', label: t('headquarters.feed', 'Feed') },
           { id: 'board', label: t('headquarters.board', 'Board') },
-          { id: 'map', label: t('headquarters.map', 'Map') }
+          { id: 'map', label: t('headquarters.map', 'Map') },
+          { id: 'work', label: t('board.work', 'Work') }
         ]}
         mode={layout}
         onMode={onLayout}
@@ -155,7 +156,7 @@ export function MobileHqPlusHeader({
           />
         </View>
       ) : null}
-      {layout === 'board' || overview ? null : (
+      {layout === 'board' || layout === 'work' || overview ? null : (
         <View style={styles.bar}>
           {layout === 'map' ? (
             <ScrollView
