@@ -42,6 +42,7 @@
     "../mobile/src/hq-plus/MobileApproveDecision.tsx",
     "../mobile/src/hq-plus/MobileBoardColumn.tsx",
     "../mobile/src/hq-plus/MobileBoardRows.tsx",
+    "../mobile/src/hq-plus/hqp-approve-press.ts",
     "../mobile/src/hq-plus/hqp-card-hold.ts",
     "../mobile/src/hq-plus/mobile-approve-copy.ts",
     "../mobile/src/hq-plus/mobile-headquarters-copy.ts",
