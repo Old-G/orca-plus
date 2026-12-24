@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ConnectionState } from '../../transport/connection/connection-state'
 import { isMobileMethodUnavailableError } from '../../transport/rpc/mobile-method-unavailable'
+import { SEND_OFFLINE, canSendNow } from '../../transport/rpc/phone-send-policy'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 import {
   workspaceNotificationMuteSet,
@@ -24,8 +25,9 @@ export function useWorkspaceNotificationMutes(args: {
   connState: ConnectionState
   /** Read each time a row menu opens, for the label. */
   menuOpen: boolean
+  onError: (message: string) => void
 }) {
-  const { client, connState, menuOpen } = args
+  const { client, connState, menuOpen, onError } = args
   // Kept with the client it was read from, so another host's map is never shown.
   const [read, setRead] = useState<{ client: RpcClient; mutes: Mutes | null } | null>(null)
   const mutes = read && read.client === client ? read.mutes : null
@@ -52,6 +54,10 @@ export function useWorkspaceNotificationMutes(args: {
   const setMuted = useCallback(
     (worktreeId: string, muted: boolean) => {
       if (!client) {
+        return
+      }
+      if (!canSendNow(client)) {
+        onError(SEND_OFFLINE)
         return
       }
       // Prefer the host's atomic per-worktree mute RPC so concurrent toggles on desktop are never overwritten.
@@ -95,7 +101,7 @@ export function useWorkspaceNotificationMutes(args: {
         })
         .catch(() => {})
     },
-    [client]
+    [client, onError]
   )
 
   return { mutes, setMuted }

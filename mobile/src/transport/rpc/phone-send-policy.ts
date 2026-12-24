@@ -31,7 +31,7 @@ export const PHONE_SENDS_REFUSED_OFFLINE: ReadonlySet<string> = new Set(
       resumeUsageLimitContinue rewind skipAsyncQuestions threadGoal`,
     automation: 'create delete runNow update',
     bots: `access.decide access.redeem avatar.upload chat.reset create delete kickoff.retry offer.answer
-      sendRunAgain session.start takeOver update upNext.unseen`,
+      sendRunAgain session.start takeOver update`,
     'bots.composio': 'add connect declineKey disconnect eventsByHand setKey setUpEvents',
     'bots.connect': 'start',
     'bots.github': 'setDefaultBot unlink',
@@ -82,6 +82,7 @@ export const PHONE_SENDS_REFUSED_OFFLINE: ReadonlySet<string> = new Set(
     'session.tabs': 'close createTerminal',
     'sharedBots.phone': 'accept decline provision',
     'speech.models': 'delete download',
+    settings: 'updateTerminalQuickCommands',
     terminal: 'clearBuffer close rename send setAutoRestoreFit',
     ui: 'mutateOrcaHookTrust setWorkspaceNotificationMuted',
     updater: 'download install',
@@ -104,6 +105,9 @@ export const PHONE_SENDS_THAT_MAY_WAIT: ReadonlyMap<string, string> = new Map([
     clipboard:
       'abortImageUpload appendImageUploadChunk commitImageUpload saveImageAsTempFile startImageUpload'
   }),
+  ...waits('a picked file waits in the upload list, in sight', {
+    files: 'saveAbort saveChunk uploadBegin uploadCommit'
+  }),
   ...waits('marks a card done after its answer already landed', { pulse: 'markInboxDone' }),
   ...waits('records what the owner has already seen', {
     agentActivity: 'setRead',
@@ -124,7 +128,7 @@ export const PHONE_SENDS_THAT_MAY_WAIT: ReadonlyMap<string, string> = new Map([
     worktree: 'activate'
   }),
   ...waits('remembers a view choice the phone already shows; the last one wins', {
-    settings: 'mutateNativeChatSessionOptions update updateTerminalQuickCommands',
+    settings: 'mutateNativeChatSessionOptions update',
     terminal: 'setDisplayMode updateViewport',
     ui: 'set setCollapsed'
   }),
@@ -195,7 +199,19 @@ export function refusingOfflineSends(
 }
 
 export function isSendRefusedOffline(error: unknown): boolean {
-  return error instanceof Error && error.message === SEND_OFFLINE
+  return error instanceof Error && error.message.startsWith('Not connected:')
+}
+
+/** For a tap that reads before it sends: every request refuses offline, so the read can't carry the send past a lost link. */
+export function sendingNow(client: UnvalidatedRpcRequestPort): UnvalidatedRpcRequestPort {
+  return {
+    sendRequest: (method, params, options) =>
+      client
+        .sendRequest(method, params, { ...options, failWhenDisconnected: true })
+        .catch((error: unknown) => {
+          throw phoneSendError(error)
+        })
+  }
 }
 
 /** What to say when the link, not the host, stopped a send; null when the host answered. */
