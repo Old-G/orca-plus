@@ -10770,7 +10770,20 @@
     "changed": "The card changed. Check it and press again.",
     "failed": "Review unavailable. Check your Mac version and connection.",
     "denied": "On the Mac, open Settings → Mobile → Paired devices and allow Board approvals for this phone.",
-    "unconfirmed": "Decision unconfirmed. Check the Mac before trying again."
+    "unconfirmed": "Decision unconfirmed. Check the Mac before trying again.",
+    "requestTitle": "A chat asks for your go-ahead",
+    "requestTitleNew": "A go-ahead request",
+    "requestHint": "Note for the agent, sent with Approve or Reject…",
+    "requestTo": "asking chat — with Approve / Reject, or alone with →",
+    "requestToNew": "a chat that will do it — with Approve / Reject, or alone with →",
+    "againTitle": "The chat did not take your answer",
+    "again": "Send again",
+    "againSaid": "The asking chat gets the answer you already gave",
+    "againHint": "Note for the agent…",
+    "againTo": "asking chat",
+    "draftTitle": "An agent's draft",
+    "drop": "Not needed",
+    "draftSaid": "To send it, press «Send via HQ» on the Mac."
   },
   "hq": {
     "chat": {
