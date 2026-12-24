@@ -76,24 +76,28 @@ export function shownMoreThanRow(item: PulseInboxItem | null, refId: string | nu
   return messageIds(seen).some((ts) => !known.has(ts))
 }
 
-/** The page may put the head's thread in place of the card's words; rows of other threads are put back. */
+/** Where a message is, for a reader and to know it again: two people's or two threads' words can be equal. */
+export const messageRef = (part: Pick<HqIntake, 'permalink' | 'channel' | 'ts'>): string =>
+  part.permalink ?? `slack:${part.channel}:${part.ts}`
+
+/** The page may put the head's thread in place of the card's words; every other row is then named whole. */
 export function withEveryLine(prompt: string, card: HqIntake, rows: readonly ShownRow[]): string {
-  if (rows.length < 2 || prompt.includes(quotable(card.text))) {
-    return prompt
-  }
-  const lines = prompt.split('\n')
-  const said = new Set(lines)
-  const missing = rows
-    .flatMap(({ intake }) => hqDmParts(intake))
-    .filter(
-      ({ author, text }) =>
-        text && !said.has(quotable(`${author}: ${text.replace(/\s+/g, ' ').trim()}`))
-    )
-    .map(({ author, text }) => `${author}: ${text}`)
+  const [head, ...others] = rows
+  const whole = prompt.includes(quotable(card.text))
+  // Why not looked up by its words in the thread: an equal answer in another thread is another message.
+  const missing = others.filter(({ intake }) => !whole || intake.threadTs !== head.intake.threadTs)
   if (missing.length === 0) {
     return prompt
   }
-  const added = quotable(['The other messages of this request:', ...missing].join('\n'))
+  const lines = prompt.split('\n')
+  const added = quotable(
+    [
+      'The other messages of this request:',
+      ...missing
+        .flatMap(({ intake }) => hqDmParts(intake))
+        .flatMap((part) => [`${part.author}: ${part.text}`, `(${messageRef(part)})`])
+    ].join('\n')
+  )
   // Inside the quote: it is someone else's text, and the source lines are read up to the last quote.
   const end = lines.lastIndexOf('"""')
   return end === -1

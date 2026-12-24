@@ -25,8 +25,8 @@ export const pulseBellApi = {
   prepareIntakeStart: (worktreeId, prompt, chosen) =>
     ipcRenderer.invoke('hqIntake:prepareStart', worktreeId, prompt, chosen),
   intakeThread: (channel, threadTs) => ipcRenderer.invoke('hqIntake:thread', channel, threadTs),
-  keepIntakeInNotes: (itemId, project, note) =>
-    ipcRenderer.invoke('hqIntake:later', itemId, project, note),
+  keepIntakeInNotes: (itemId, project, note, confirmedRef) =>
+    ipcRenderer.invoke('hqIntake:later', itemId, project, note, confirmedRef),
   closeIntake: (itemId, action, resolution, sessionId, confirmedRef) =>
     ipcRenderer.invoke(
       'hqIntake:close',
