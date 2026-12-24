@@ -10779,6 +10779,8 @@
     "againTitle": "The chat did not take your answer",
     "again": "Send again",
     "againSaid": "The asking chat gets the answer you already gave",
+    "againApproved": "The asking chat gets your answer once more: approved",
+    "againRejected": "The asking chat gets your answer once more: rejected",
     "againHint": "Note for the agent…",
     "againTo": "asking chat",
     "draftTitle": "An agent's draft",
