@@ -11,7 +11,7 @@ import { HqPlusApproveVenue } from './HqPlusApproveVenue'
 import { HqPlusApproveWork } from './HqPlusApproveWork'
 import type { HqPlusApproveControls, HqPlusApproveWords } from './hq-plus-approve-controls'
 import { hqPlusClasses } from './hq-plus-look'
-import { useSteadyClick } from './use-steady-click'
+import { useSteadyClick, type SteadyClick } from './use-steady-click'
 
 export type HqPlusApprovePicked = {
   /** The text being edited; null when it is not. */
@@ -43,6 +43,8 @@ export function HqPlusApproveDecision({
   Textarea,
   Checkbox,
   toChat,
+  confirm,
+  aim,
   onEdit,
   onThread,
   onWork,
@@ -56,7 +58,8 @@ export function HqPlusApproveDecision({
   head: string
   text: string
   unread: boolean
-  at: number
+  /** Null when nobody said when it was held. */
+  at: number | null
   canEdit: boolean
   /** Custom build (hq-spaces): the message is about to leave through another workspace's messenger. */
   wrongChannel: { space: string; channel: string } | null
@@ -70,6 +73,10 @@ export function HqPlusApproveDecision({
   words: HqPlusApproveWords
   /** The side's own way to the asking chat; it decides nothing. */
   toChat: ReactNode
+  /** The phone's second press, right under the row it asks about. */
+  confirm?: ReactNode
+  /** The side's own guard against a button that moved; without it, the mouse's. */
+  aim?: SteadyClick
   onEdit: (text: string | null) => void
   onThread: (ts: string | null) => void
   onWork: (id: string | null) => void
@@ -81,7 +88,8 @@ export function HqPlusApproveDecision({
     extra?: OutgoingApprovalChoice
   ) => void
 } & HqPlusApproveControls): JSX.Element {
-  const steady = useSteadyClick()
+  const pointer = useSteadyClick()
+  const steady = aim ?? pointer
   // Why above the buttons in a toast and last elsewhere: a note that appears must not move them.
   const heldNote = steady.held ? (
     <p role="status" className="text-xs text-muted-foreground">
@@ -115,7 +123,9 @@ export function HqPlusApproveDecision({
             {head}
           </p>
         </div>
-        <span className="shrink-0 text-[11px] text-muted-foreground">{words.ago(at)}</span>
+        {at === null ? null : (
+          <span className="shrink-0 text-[11px] text-muted-foreground">{words.ago(at)}</span>
+        )}
       </div>
       {wrongChannel ? (
         <p
@@ -210,6 +220,7 @@ export function HqPlusApproveDecision({
           </>
         )}
       </div>
+      {confirm}
       {error ? <p className="text-xs text-destructive">{error}</p> : null}
       {/* Why off, not hidden, in a picked thread (HX T11): main keeps no rule for it, and a vanished
           row would move Approve under the pointer. */}

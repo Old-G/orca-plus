@@ -172,9 +172,10 @@ export function MobileHqPlusScreen() {
         setView('reports')
       },
       onChanged: data.reload,
-      settling
+      settling,
+      spaces
     }),
-    [client, hqPath, data.chats, data.reload, colorByProject, openChat, settling]
+    [client, hqPath, data.chats, data.reload, colorByProject, openChat, settling, spaces]
   )
   const projectCtx: HqpProjectContext = {
     feed: ctx,
