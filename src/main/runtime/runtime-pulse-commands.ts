@@ -41,6 +41,9 @@ import type {
   PulseWaitingStatus
 } from '../../shared/pulse-types'
 import { findPersonByName } from '../../shared/hq-pulse-snapshot'
+import { ogeView } from '../hq-today/oge-view'
+import { ogeAnswerNow } from '../hq-today/oge-view-source'
+import { HQ_INTAKE_KIND } from '../../shared/hq-slack-intake'
 import { withHqAliases } from '../hq-today/hq-people-aliases'
 import { getAppEnvironment } from '../../shared/app-lifecycle/app-environment'
 import type { HqFeedItem, HqFeedQuery } from '../../shared/hq-feed'
@@ -112,7 +115,7 @@ export class RuntimePulseCommands {
     return this.reads
   }
 
-  /** listInbox off main; same rows as `pulseListInbox`. */
+  /** listInbox off main, as the owner sees the cards (oge-view); `pulseListInbox` gives the rows. */
   async pulseReadInbox(
     includeDone?: boolean,
     filter: Omit<ListInboxOptions, 'includeDone'> = {}
@@ -121,7 +124,28 @@ export class RuntimePulseCommands {
     const worker = this.readWorker()
     // Why: the worker reads a file main has opened (schema, WAL); open it first.
     this.db()
-    return worker ? worker.listInbox(options) : this.db().listInbox(options)
+    const rows = await (worker ? worker.listInbox(options) : this.db().listInbox(options))
+    return this.seen(rows, includeDone === true || Object.keys(filter).length > 0)
+  }
+
+  /** Custom build (oge-view): the open cards as the owner sees them, for the push count. */
+  pulseListSeenInbox(): PulseInboxItem[] {
+    return this.seen(this.db().listInbox(), false)
+  }
+
+  /** Custom build (oge-view): one item by id; a folded card is the card it is folded into. */
+  pulseGetSeenInboxItem(id: string): PulseInboxItem | null {
+    const item = this.db().getInboxItem(id)
+    return item ? this.seen([item], true)[0] : null
+  }
+
+  private seen(rows: PulseInboxItem[], narrowed: boolean): PulseInboxItem[] {
+    const answer = ogeAnswerNow()
+    if (!answer?.ok || !rows.some((row) => row.kind === HQ_INTAKE_KIND && row.doneAt === null)) {
+      return rows
+    }
+    const open = narrowed ? this.db().listInbox({ kind: HQ_INTAKE_KIND }) : rows
+    return ogeView(rows, answer, open).rows
   }
 
   /** listDrafts off main; same rows as `pulseListDrafts`. */

@@ -251,7 +251,7 @@ export const PULSE_METHODS = [
     params: PulseListInboxParams,
     handler: async (params, { runtime }) => {
       if (params?.id !== undefined) {
-        const item = runtime.pulseGetInboxItem(params.id)
+        const item = runtime.pulseGetSeenInboxItem(params.id)
         return item ? [item] : []
       }
       return runtime.pulseReadInbox(params?.includeDone, {

@@ -1,0 +1,170 @@
+import { expect, it } from 'vitest'
+import { HQ_INCOMING_REVIEW_ACTION } from '../../shared/hq-incoming-review'
+import { hqIntakeBellItem, readHqIntake, type HqIntake } from '../../shared/hq-slack-intake'
+import type { OgeAnswer, OgeHints, OgeTalk } from '../../shared/oge-answer'
+import type { PulseInboxItem } from '../../shared/pulse-types'
+import { ogeView } from './oge-view'
+
+const T0 = 1_800_000_000_000
+
+function card(n: number, over: Partial<HqIntake> = {}): PulseInboxItem {
+  const intake: HqIntake = {
+    channel: 'D1',
+    ts: `${1_800_000_000 + n}.000100`,
+    threadTs: null,
+    author: 'Ann',
+    authorSlackId: 'U1',
+    venue: 'dm',
+    text: `message ${n}`,
+    links: [],
+    files: [],
+    permalink: `https://acme.slack.com/archives/D1/p${1_800_000_000 + n}000100`,
+    at: T0 + n * 1000,
+    via: 'mention',
+    directRequest: true,
+    repoId: null,
+    project: null,
+    summary: `message ${n}`,
+    ...over
+  }
+  const bell = hqIntakeBellItem(intake)
+  return {
+    id: `i${n}`,
+    kind: bell.kind,
+    title: bell.title,
+    body: bell.body ?? null,
+    urgency: 'urgent',
+    refKind: bell.refKind ?? null,
+    refId: bell.refId ?? null,
+    actions: bell.actions ?? [],
+    dedupeKey: bell.dedupeKey ?? null,
+    createdAt: T0 + n * 1000,
+    readAt: null,
+    doneAt: null,
+    doneAction: null
+  }
+}
+/** As the inbox lists them: newest first. */
+const inbox = (...items: PulseInboxItem[]): PulseInboxItem[] =>
+  [...items].sort((a, b) => b.createdAt - a.createdAt)
+const talk = (id: string, ...cards: string[]): OgeTalk => ({ id, cards, needs: 'unsure' })
+const says = (talks: OgeTalk[], hints: OgeHints = {}): OgeAnswer => ({ ok: true, talks, hints })
+const ids = (rows: PulseInboxItem[]): string[] => rows.map((row) => row.id)
+const route = (target: string): HqIntake['route'] => ({
+  target,
+  targetTitle: 'store/old',
+  repoId: 'r1',
+  project: null,
+  level: 'worker',
+  how: 'model',
+  why: 'the model chose it',
+  auto: false,
+  alternatives: [],
+  confidence: 0.6,
+  model: 'jev'
+})
+
+it('every open card is seen or is a member of exactly one seen card', () => {
+  const review = card(6)
+  review.actions = [{ id: HQ_INCOMING_REVIEW_ACTION, label: 'Review' }]
+  const rows = inbox(
+    card(1),
+    card(2),
+    card(3, { authorSlackId: 'U2' }),
+    card(4, { channel: 'D2' }),
+    card(5, { sent: { chat: 'c1', title: null, at: T0 } as HqIntake['sent'] }),
+    review,
+    card(7, { newMark: true }),
+    card(8, { directRequest: undefined }),
+    card(9, { ts: '1800000001.000100' }),
+    card(10),
+    card(11),
+    card(12, { authorSlackId: null }),
+    { ...card(13), kind: 'hq-report' },
+    card(14, { notMine: [{ chat: 'c1', title: null, reason: '' }] })
+  )
+  const all = rows.map((row) => row.id)
+  const answer = says([talk('a', ...all.filter((id) => id !== 'i11')), talk('b', 'i10', 'i11')])
+  for (const read of [rows, rows.slice(0, 5), rows.slice(-4), rows.toReversed()]) {
+    const seen = ogeView(read, answer, rows).rows
+    for (const { id } of read) {
+      expect(
+        seen.filter((row) =>
+          row.engine ? row.engine.members.some((member) => member.id === id) : row.id === id
+        ),
+        id
+      ).toHaveLength(1)
+    }
+    expect(new Set(ids(seen)).size).toBe(seen.length)
+  }
+  const seen = ogeView(rows, answer).rows
+  expect(ids(seen)).toEqual(all.filter((id) => id !== 'i2'))
+  expect(seen.find((row) => row.id === 'i1')?.engine?.members).toEqual(
+    [1, 2].map((n) => ({ id: `i${n}`, refId: card(n).refId }))
+  )
+})
+
+it("the old router's view is the input itself", () => {
+  const rows = inbox(card(1), card(2))
+  expect(ogeView(rows, null).rows).toBe(rows)
+  expect(ogeView(rows, says([])).rows).toEqual(rows)
+})
+
+it('a folded card keeps the head and its place, and carries every message whole', () => {
+  const rows = inbox(
+    { ...card(1), readAt: T0 },
+    card(2, { channel: 'D2' }),
+    card(3, { byHand: true, links: ['https://acme.test/3'] }),
+    // Found late: said before the head, yet its card came last.
+    card(4, { ts: '1799999000.000100', at: T0 - 1_000_000 })
+  )
+  const seen = ogeView(rows, says([{ ...talk('a', 'i1', 'i3', 'i4'), needs: 'work' }])).rows
+  expect(ids(seen)).toEqual(['i2', 'i1'])
+  expect(seen[1]).toMatchObject({
+    createdAt: T0 + 1000,
+    readAt: null,
+    dedupeKey: card(1).dedupeKey
+  })
+  expect(seen[1].engine?.needs).toBe('work')
+  const intake = readHqIntake(seen[1].refId)
+  expect(intake).toMatchObject({
+    ts: '1800000001.000100',
+    text: 'message 1\nmessage 4\nmessage 3',
+    more: ['1799999000.000100', '1800000003.000100'],
+    links: ['https://acme.test/3'],
+    byHand: true
+  })
+  expect(intake?.dmParts).toHaveLength(3)
+})
+
+it('shows the chat OGE names, and the router’s where OGE knows none or it said «not mine»', () => {
+  const at = (trust: 'exact' | 'hint' | 'sort', over: Partial<HqIntake> = {}) => {
+    const hint = { trust, chat: trust === 'sort' ? null : 'c-oge', name: 'store/labels' }
+    const [row] = ogeView(
+      [card(1, { route: route('c-old'), ...over })],
+      says([], { i1: hint })
+    ).rows
+    return { row, route: readHqIntake(row.refId)?.route }
+  }
+  expect(at('exact').route).toMatchObject({
+    target: 'c-oge',
+    targetTitle: 'store/labels',
+    how: 'ref',
+    auto: false,
+    alternatives: [{ sessionId: 'c-old' }]
+  })
+  expect(at('exact').row.body).toContain('store/labels')
+  expect(at('hint').route).toMatchObject({ target: 'c-oge', guessedChat: true })
+  expect(at('sort').route?.target).toBe('c-old')
+  expect(at('sort').row.engine).toMatchObject({ trust: 'sort', chat: null })
+  const refused = { notMine: [{ chat: 'c-oge', title: null, reason: '' }] }
+  expect(at('exact', refused).route?.target).toBe('c-old')
+  expect(at('exact', { route: undefined }).route?.target).toBe('c-oge')
+})
+
+it('two records that name different chats are not folded', () => {
+  const exact = (chat: string) => ({ trust: 'exact' as const, chat, name: null })
+  const rows = inbox(card(1), card(2))
+  const seen = ogeView(rows, says([talk('a', 'i1', 'i2')], { i1: exact('c1'), i2: exact('c2') }))
+  expect(seen.rows.map((row) => row.engine?.chat)).toEqual(['c2', 'c1'])
+})

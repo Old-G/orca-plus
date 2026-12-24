@@ -31,6 +31,7 @@ function setup() {
     pulseAddInboxItem: commands.pulseAddInboxItem.bind(commands),
     pulseListInbox: commands.pulseListInbox.bind(commands),
     pulseGetInboxItem: commands.pulseGetInboxItem.bind(commands),
+    pulseGetSeenInboxItem: commands.pulseGetSeenInboxItem.bind(commands),
     pulseReadInbox: commands.pulseReadInbox.bind(commands),
     pulseMarkInboxRead: commands.pulseMarkInboxRead.bind(commands),
     pulseMarkInboxDone: commands.pulseMarkInboxDone.bind(commands)
