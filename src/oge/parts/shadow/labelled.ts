@@ -73,7 +73,7 @@ export function parseLabelled(set: Labelled['set'], text: string): Labelled[] {
     if (row.need !== 'repeat') {
       continue
     }
-    // Why the nearest one before it: the older files say «a repeat» and not of what.
+    // Why a guess: the older files say «a repeat» and not of what. The same topic first, then the nearest.
     const before = rows
       .map((one) => one.row)
       .filter(
@@ -81,7 +81,8 @@ export function parseLabelled(set: Labelled['set'], text: string): Labelled[] {
           one.need !== 'repeat' && one.channel === row.channel && Number(one.ts) < Number(row.ts)
       )
       .sort((a, b) => Number(b.ts) - Number(a.ts))
-    row.head = rows[repeats - 1]?.row ?? before[0] ?? row
+    const same = before.find((one) => one.topic === row.topic)
+    row.head = rows[repeats - 1]?.row ?? same ?? before[0] ?? row
   }
   return rows.map(({ row }) => row)
 }
