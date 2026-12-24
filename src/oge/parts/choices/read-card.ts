@@ -35,7 +35,7 @@ const object = (value: unknown): Json => {
 }
 
 /** One press leaves its records within moments of each other. */
-const SAME_PRESS_MS = 60 * 1000
+export const SAME_PRESS_MS = 60 * 1000
 
 /** Every message on the card, by its own address: Orca+ joins a burst into one card. */
 function messagesOn(kind: string, card: Json, replyParts: string[]): MessageKey[] {

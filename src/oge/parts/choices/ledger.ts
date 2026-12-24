@@ -1,7 +1,7 @@
 import type { OgeMigration } from '../../kernel/part'
 import type { OgeTx } from '../../store/oge-tx'
 import type { CardAct, ChoiceAct, MessageKey, OrcaDecision } from './read-card'
-import { OWNER_ACTS } from './read-card'
+import { OWNER_ACTS, SAME_PRESS_MS } from './read-card'
 
 /** Nothing is ever deleted. `words` only where our `message` has none of its own; for counting, never for a model. */
 export const CHOICES_MIGRATIONS: readonly OgeMigration[] = [
@@ -98,7 +98,8 @@ export function keepOwnAnswers(tx: OgeTx): void {
 
 export type Choice = { act: ChoiceAct; at: number; chat: string | null; opened: boolean }
 
-/** The first thing the owner did with it; when he did nothing, what happened to it instead. */
+/** The first thing the owner did with it; when he did nothing, what happened to it instead. A message may sit on
+ *  two cards: skipping one and at once sending the other to a chat is the choice of that chat. */
 export function firstChoice(tx: OgeTx, { channel, ts }: MessageKey): Choice | null {
   const acts = tx.all(
     `SELECT a.act, a.at, a.chat, c.opened_at >= COALESCE(m.orca_at, m.card_at) AS opened
@@ -107,7 +108,16 @@ export function firstChoice(tx: OgeTx, { channel, ts }: MessageKey): Choice | nu
     channel,
     ts
   )
-  const owner = acts.find(({ act }) => OWNER_ACTS.includes(act as ChoiceAct))
+  const first = acts.find(({ act }) => OWNER_ACTS.includes(act as ChoiceAct))
+  const sent =
+    first?.act === 'skipped' &&
+    acts.find(
+      ({ act, at }) =>
+        act === 'chat' &&
+        Number(at) >= Number(first.at) &&
+        Number(at) - Number(first.at) < SAME_PRESS_MS
+    )
+  const owner = sent || first
   const row = owner ?? acts.find(({ act }) => act !== 'unknown') ?? acts[0]
   return row
     ? {
