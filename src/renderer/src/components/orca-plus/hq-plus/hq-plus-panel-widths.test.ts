@@ -16,6 +16,6 @@ describe('hq-plus panel widths', () => {
   it('keeps the Board feed width apart from the current left panel', () => {
     saveHqPlusPanelWidth('boardLeft', 460)
     expect(readHqPlusPanelWidth('boardLeft')).toBe(460)
-    expect(readHqPlusPanelWidth('left')).toBe(260)
+    expect(readHqPlusPanelWidth('right')).toBe(420)
   })
 })

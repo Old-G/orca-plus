@@ -116,7 +116,6 @@ it('manual mode puts an answer from a person on the Router page, not in the side
 it('a screen without the Router page keeps the cards in its feed', () => {
   expect(hqPlusHasRouterPage('board', false)).toBe(true)
   expect(hqPlusHasRouterPage('board', true)).toBe(false)
-  expect(hqPlusHasRouterPage('current', false)).toBe(false)
   expect(hqPlusHasRouterPage('map', false)).toBe(false)
 })
 

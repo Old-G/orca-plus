@@ -1,7 +1,7 @@
 /* eslint-disable max-lines -- Existing HQ shell owns the panel and native composer state. */
 // Custom build (hq-plus-ui): HQ+ — the day's conversation with HQ in the middle (decisions as cards that
-// stay in place), what waits on the owner and the live chats on the left, Граф / Река / Сессия / a report
-// on the right, rooms above and Orca's composer below. Every button goes through the paths agents use.
+// stay in place), what waits on the owner and the live chats on the left, the open chat, a report
+// or a list on the right, rooms above and Orca's composer below. Every button goes through the paths agents use.
 import type { IncomingCard } from './incoming-review'
 import { isIncomingReview } from '../../../../../shared/hq-incoming-review'
 import { toast } from 'sonner'
@@ -42,13 +42,6 @@ import {
 } from '../../../../../shared/hq-plus-project-lines'
 import type { HqPlusMapChatState } from '../../../../../shared/hq-plus-map'
 import { hqPlusNeedsOwner, type HqPlusBadge } from '../../../../../shared/hq-plus-kinds'
-import {
-  hqPlusGraph,
-  hqPlusGraphMembers,
-  hqPlusLanes,
-  type HqPlusLane,
-  type HqPlusWait
-} from '../../../../../shared/hq-plus-river-graph'
 import type { HqLiveSession } from '../../../../../shared/hq-sessions'
 import { hqChatOfKey, type HqChatItem } from '../hq/hq-chat-list'
 import { useNow } from '@/lib/window-activity/use-now'
@@ -58,13 +51,7 @@ import { translate } from '@/i18n/i18n'
 import type { HqSpacesView } from '../hq/use-hq-spaces'
 import { useHqProjectPages } from '../hq/use-hq-project-pages'
 import { findHqWorktreeId } from '../hq/hq-today-actions'
-import { HqCommandBox } from '../hq/HqCommandBox'
-import {
-  acknowledgeHqChat,
-  acknowledgeHqChats,
-  setHqProjectKept,
-  setShownHqChat
-} from '../hq/hq-chat-actions'
+import { acknowledgeHqChat, setShownHqChat } from '../hq/hq-chat-actions'
 import { useHqPeople } from '../hq/HqPeopleTab'
 import { HqPlusPeople } from './HqPlusPeople'
 import { HqNotesTab } from '../hq/HqNotesTab'
@@ -85,12 +72,11 @@ import { HqPlusProjectChips, HqPlusProjectFeed } from './HqPlusProjectFeed'
 import { HqPlusBoardColumn } from './HqPlusBoardDock'
 import type { HqPlusProjectCardContext } from './HqPlusProjectParts'
 import { useHqPlusDraftChats, useHqPlusSessionDrafts } from './use-hq-plus-drafts'
-import { HqPlusSide, type HqPlusTile } from './HqPlusSide'
+import type { HqPlusTile } from './HqPlusChatRow'
 import { HqPlusNewChat, useHqPlusNewChatTargets } from './HqPlusNewChat'
 import { HqPlusHqChatButton } from './HqPlusHqChatButton'
 import { HqPlusActivityLog } from './HqPlusActivityLog'
 import type { HqPlusOtherWait, HqPlusQueueActions } from './HqPlusSideQueues'
-import { HqPlusTicker } from './HqPlusTicker'
 import type { HqPlusChatCloser } from './HqPlusCloseChat'
 import { HqPlusChatStarting } from './HqPlusChatStarting'
 import { HqPlusChatBar, HqPlusChatSession } from './HqPlusChatSession'
@@ -105,8 +91,6 @@ import {
 } from './hq-plus-chat-history'
 import { canFinishHqPlusCard, finishHqPlusCard } from './hq-plus-actions'
 import { HQ_PLUS_PANEL, readHqPlusPanelWidth, saveHqPlusPanelWidth } from './hq-plus-panel-widths'
-import { HqPlusRiver } from './HqPlusRiver'
-import { HqPlusGraph } from './HqPlusGraph'
 import { HqPlusSession, type HqPlusPick } from './HqPlusSession'
 import { HqPlusAgents } from './HqPlusAgents'
 import { HqPlusRooms } from './HqPlusRooms'
@@ -161,10 +145,9 @@ import {
   hqPlusChatIsIdle,
   hqPlusChatOfSession,
   hqPlusLiveChats,
-  hqPlusProjectChats,
   hqPlusTerminalTabMates
 } from './hq-plus-chats'
-import { hqPlusLayout, setHqPlusLayout, type HqPlusLayout } from './hq-plus-layout'
+import { hqPlusLayout, setHqPlusLayout, type HqPlusMode } from './hq-plus-layout'
 import { HqPlusMapLayout } from './HqPlusMapLayout'
 import { saveHqPlusMapView } from './hq-plus-map-view'
 import { HqPlusLayoutSwitch } from './HqPlusLayoutSwitch'
@@ -172,7 +155,6 @@ import { hqPlusBoardProjects } from './hq-plus-board-projects'
 import { HqPlusBoardLaunch } from './HqPlusBoardLaunch'
 import { HqPlusNewChatMenu } from './HqPlusNewChatMenu'
 import { HqPlusWork, type HqPlusWorkActions } from './HqPlusWork'
-import { HqPlusMetro } from './HqPlusMetro'
 import {
   hqPlusActivePlans,
   hqPlusBoardReaders,
@@ -189,7 +171,6 @@ import { HqPlusTopBar } from '../../../../../shared/hq-plus-views/HqPlusTopBar'
 import '../../../../../shared/hq-plus-views/hq-plus.css'
 import './hq-plus-map.css'
 import '../../../../../shared/hq-plus-views/hq-plus-work.css'
-import './hq-plus-metro.css'
 import '../../../../../shared/hq-plus-views/hq-plus-board.css'
 import '../../../../../shared/hq-plus-views/hq-plus-paper.css'
 import '../../../../../shared/hq-plus-views/hq-plus-palette.css'
@@ -228,8 +209,6 @@ const PAGE_OF_REQUEST: Partial<Record<string, Tab>> = {
 }
 
 const TAB_LABEL: Record<Tab, [string, string]> = {
-  graph: ['auto.hqPlus.tab.graph', 'Graph'],
-  river: ['auto.hqPlus.tab.river', 'River'],
   session: ['auto.hqPlus.tab.session', 'Session'],
   report: ['auto.hqPlus.tab.reports', 'Reports'],
   agents: ['auto.hqPlus.tab.agents', 'Agents'],
@@ -243,7 +222,7 @@ export function HqPlusScreen({
   spaces,
   data
 }: {
-  layout: Exclude<HqPlusLayout, 'headquarters'>
+  layout: Exclude<HqPlusMode, 'headquarters'>
   spaces: HqSpacesView
   data: HqPlusData
 }): React.JSX.Element {
@@ -318,7 +297,7 @@ export function HqPlusScreen({
       : (requestedPage ?? (requestedChat || view.tab === 'browser' ? 'session' : view.tab))
   )
   const [wide, setWide] = useState(view.wide && !forBoard)
-  // Custom build (hq-plus-ui-v3): the open chat folded to a bar under Graph / River, until «Expand».
+  // Custom build (hq-plus-ui-v3): the open chat folded to a bar under another tab, until «Expand».
   const [chatFolded, setChatFolded] = useState(
     requestedChat ? false : requestedPage !== null || view.chatFolded
   )
@@ -330,9 +309,6 @@ export function HqPlusScreen({
   // Custom build (hq-closed-loop): «Open» on the chat already open on the right lights it up briefly.
   const [chatFlash, setChatFlash] = useState(false)
   const chatFlashTimer = useRef<number | null>(null)
-  // Custom build (hq-plus-ui-v3): where a project picked in the River or Graph came from, for «← Back».
-  const [pickedFrom, setPickedFrom] = useState<'river' | 'graph' | null>(view.pickedFrom)
-  const [leftWidth, setLeftWidth] = useState(() => readHqPlusPanelWidth('left'))
   const [boardLeftWidth, setBoardLeftWidth] = useState(() => readHqPlusPanelWidth('boardLeft'))
   const [rightWidth, setRightWidth] = useState(() => readHqPlusPanelWidth('right'))
   const [reportPath, setReportPath] = useState<string | null>(requestedReport ?? view.reportPath)
@@ -406,7 +382,7 @@ export function HqPlusScreen({
       ? view.chatKey
       : null
   })
-  // Custom build (hq-closed-loop): People — the left block, the right tab and the graph's members.
+  // Custom build (hq-closed-loop): People — the right tab.
   const peopleState = useHqPeople()
   const [personKey, setPersonKey] = useState<string | null>(null)
   useEffect(() => {
@@ -415,13 +391,12 @@ export function HqPlusScreen({
       tab,
       wide,
       chatFolded,
-      pickedFrom,
       pick,
       reportPath,
       chatKey,
       expanded: [...expandedIds]
     })
-  }, [scope, tab, wide, chatFolded, pickedFrom, pick, reportPath, chatKey, expandedIds])
+  }, [scope, tab, wide, chatFolded, pick, reportPath, chatKey, expandedIds])
   useEffect(() => {
     window.addEventListener('pagehide', flushHqPlusViewState)
     return () => {
@@ -608,56 +583,19 @@ export function HqPlusScreen({
       hqPlusRoomOfRepo(pages.status === 'ready' ? pages.pages : [], spaces.spaces, roomOfProject),
     [pages, roomOfProject, spaces.spaces]
   )
-  const keptProjectIds =
-    useAppStoreKey('settings', (settings) => settings?.hqKeptProjectIds) ?? NO_IDS
-  const markedChatKeys =
-    useAppStoreKey('settings', (settings) => settings?.hqMarkedChatKeys) ?? NO_IDS
-  // Custom build (hq-stable-chat-order): the sidebar's project order, which only the owner changes.
   const sidebarRepos = useAppStoreKey('repos')
-  const repoOrder = useMemo(() => sidebarRepos.map((repo) => repo.id), [sidebarRepos])
-  // Custom build (hq-plus-chats-by-project): the left column lists chats by project, as the classic HQ.
-  const sideChats = useMemo(
-    () =>
-      hqPlusProjectChats(
-        chatItems.filter((item) => !room || (roomOfRepo.get(item.repoId) ?? room) === room),
-        keptProjectIds,
-        markedChatKeys,
-        repoOrder
-      ),
-    [chatItems, room, roomOfRepo, keptProjectIds, markedChatKeys, repoOrder]
-  )
-  // Custom build (hq-plus-drafts): chats the owner left unsent on purpose, at the top of the column.
   const roomChats = useMemo(
     () => chatItems.filter((item) => !room || (roomOfRepo.get(item.repoId) ?? room) === room),
     [chatItems, room, roomOfRepo]
   )
-  // Why (Codex 03.12): drafts of every chat, so a Lead's worker from another room keeps its «draft» on the
-  // board; the column lists only the room's.
+  // Why (Codex 03.12): drafts of every chat, so a Lead's worker from another room keeps its «draft» on the board.
   const allDraftChats = useHqPlusDraftChats(chatItems)
-  const draftChats = useMemo(() => {
-    const keys = new Set(roomChats.map((item) => item.key))
-    return allDraftChats.filter((draft) => keys.has(draft.item.key))
-  }, [allDraftChats, roomChats])
-  // Custom build (hq-plus-draft-status, owner 01.12): Work marks a chat holding unsent words «draft».
+  // Custom build (hq-plus-draft-status, owner 01.12): Board marks a chat holding unsent words «draft».
   const draftOfKey = useMemo(
     () => new Map(allDraftChats.map((draft) => [draft.item.key, draft.text])),
     [allDraftChats]
   )
   const sessionDrafts = useHqPlusSessionDrafts()
-  const waits = useMemo<HqPlusWait[]>(
-    () =>
-      data.waits
-        .filter((wait) => !room || (wait.project && roomOfProject.get(wait.project) === room))
-        .map((wait) => ({
-          personId: wait.personId,
-          personName: wait.personId ? (names.get(wait.personId) ?? null) : null,
-          project: wait.project,
-          title: wait.title,
-          createdAt: wait.createdAt,
-          direction: wait.direction
-        })),
-    [data.waits, room, roomOfProject, names]
-  )
   // Custom build (hq-plus-cards): an answered waiting's text lives on its card; the row only leads there.
   const answerOfWaiting = useMemo(() => {
     const cards = new Map<string, HqPlusCard>()
@@ -904,32 +842,6 @@ export function HqPlusScreen({
         return chat && !hqPlusChatIsIdle(chat, now) ? { label: 'STARTING', tone: 'working' } : null
     }
   }
-  const activity = useMemo(
-    () => (data.stats?.activity ?? []).filter((row) => !room || row.workspace === room),
-    [data.stats, room]
-  )
-  const lanes = useMemo(() => hqPlusLanes(activity, waits, now), [activity, waits, now])
-  const graph = useMemo(
-    () =>
-      hqPlusGraph({
-        waits,
-        pages:
-          pages.status === 'ready'
-            ? pages.pages.map((page) => ({
-                slug: page.slug,
-                room: roomOfProject.get(page.slug) ?? '',
-                relations: page.relations
-              }))
-            : [],
-        active: new Set(
-          lanes.filter((lane) => lane.lastAt >= now - 24 * 60 * 60_000).map((lane) => lane.project)
-        ),
-        members: hqPlusGraphMembers(peopleState.people),
-        now
-      }),
-    [waits, pages, roomOfProject, lanes, now, peopleState.people]
-  )
-
   const sessionsById = useMemo(
     () => new Map(data.sessions?.sessions.map((session) => [session.sessionId, session])),
     [data.sessions]
@@ -1031,36 +943,9 @@ export function HqPlusScreen({
     },
     []
   )
-  const pickProject = (project: string, sessionId: string | null): void => {
-    const live = liveOf(sessionId)
-    const newest = all.findLast((item) => item.project === project && item.address)
-    setPick({
-      project,
-      address: live?.address ?? newest?.address ?? null,
-      sessionId: live?.sessionId ?? sessionId,
-      name: live?.name ?? null
-    })
-    // Why: «Session» shows the picked project's thread; an open chat would hide it.
-    setChatKey(null)
-    setPickedFrom(tab === 'river' || tab === 'graph' ? tab : null)
-    setTab('session')
-  }
-  const backFromPick =
-    tab === 'session' && !chatKey && pickedFrom
-      ? {
-          label: translate(...TAB_LABEL[pickedFrom]),
-          go: () => {
-            setTab(pickedFrom)
-            setPickedFrom(null)
-          }
-        }
-      : null
-  // Esc first folds the wide panel, then steps back from a picked project.
-  const backRef = useRef(backFromPick)
-  backRef.current = backFromPick
-  const canGoBack = backFromPick !== null
+  // Esc folds the wide panel.
   useEffect(() => {
-    if (!wide && !canGoBack) {
+    if (!wide) {
       return
     }
     const onKey = (event: KeyboardEvent): void => {
@@ -1068,15 +953,11 @@ export function HqPlusScreen({
         return
       }
       event.preventDefault()
-      if (wide) {
-        setWide(false)
-      } else {
-        backRef.current?.go()
-      }
+      setWide(false)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [wide, canGoBack])
+  }, [wide])
   // Why: a line hidden by the chips brings the whole feed back before the scroll.
   const goToFeedItem = (goId: string, item: HqPlusLogItem | undefined): void => {
     // Why: a chat's turn is its chat's row in the project card (the row opens on the flash), and an FYI
@@ -1342,8 +1223,8 @@ export function HqPlusScreen({
   const closeSearch = (): void => setSearch({ open: false, query: '', at: -1 })
   useHqPlusFeedKeys({
     // Custom build (hq-plus-brain): with Brain over the feed, the feed's keys have no rows to walk.
-    items: brainStack || layout === 'work' || layout === 'metro' ? [] : feedItems,
-    moveIds: brainStack || layout === 'work' || layout === 'metro' ? [] : moveIds,
+    items: brainStack ? [] : feedItems,
+    moveIds: brainStack ? [] : moveIds,
     // Why: on «All» J/K walk the owner's lines first; on a chip, every line it shows.
     filter: feedFilter === 'all' ? 'all' : 'move',
     selectedId,
@@ -1487,26 +1368,18 @@ export function HqPlusScreen({
     (scopedItem?.project
       ? `${scopedItem.project} · ${liveOf(scopedItem.sessionId)?.name ?? translate('auto.hqPlus.chat', 'chat')}`
       : (scope ?? ''))
-  // Custom build (T5 board): in the Board layout the left zone is the feed and has its own width.
   const boardLayout = layout === 'board'
-  const leftSide = boardLayout ? 'boardLeft' : 'left'
+  // Custom build (T5 board): the Board's left zone is the feed.
   const left = useSidebarResize<HTMLDivElement>({
     isOpen: true,
-    width: boardLayout ? boardLeftWidth : leftWidth,
-    minWidth: HQ_PLUS_PANEL[leftSide].min,
-    maxWidth: HQ_PLUS_PANEL[leftSide].max,
+    width: boardLeftWidth,
+    minWidth: HQ_PLUS_PANEL.boardLeft.min,
+    maxWidth: HQ_PLUS_PANEL.boardLeft.max,
     deltaSign: 1,
-    setWidth: useCallback(
-      (width: number) => {
-        if (boardLayout) {
-          setBoardLeftWidth(width)
-        } else {
-          setLeftWidth(width)
-        }
-        saveHqPlusPanelWidth(leftSide, width)
-      },
-      [boardLayout, leftSide]
-    )
+    setWidth: useCallback((width: number) => {
+      setBoardLeftWidth(width)
+      saveHqPlusPanelWidth('boardLeft', width)
+    }, [])
   })
   const right = useSidebarResize<HTMLElement>({
     isOpen: true,
@@ -1522,14 +1395,14 @@ export function HqPlusScreen({
     }, [])
   })
 
-  // Custom build (hq-plus-map): back from the Map the Feed's panels mount anew, and the resize hook only
+  // Custom build (hq-plus-map): back from the Map the Board's panels mount anew, and the resize hook only
   // writes a width when it changes — so the widths the owner dragged are put back here (owner, 31.10).
   useLayoutEffect(() => {
     if (layout === 'map') {
       return
     }
     const sides: [HTMLElement | null, number][] = [
-      [left.containerRef.current, boardLayout ? boardLeftWidth : leftWidth],
+      [left.containerRef.current, boardLeftWidth],
       [right.containerRef.current, rightWidth]
     ]
     for (const [element, width] of sides) {
@@ -1674,17 +1547,6 @@ export function HqPlusScreen({
             />
           ) : tab === 'session' && chatKey ? (
             <HqPlusChatStarting key={chatKey} onOpenAgain={openAgain(chatKey)} />
-          ) : tab === 'graph' ? (
-            <HqPlusGraph
-              graph={graph}
-              roomColor={roomColor}
-              onPickProject={(project) =>
-                pickProject(
-                  project,
-                  lanes.find((lane) => lane.project === project)?.sessionId ?? null
-                )
-              }
-            />
           ) : tab === 'people' ? (
             <HqPlusPeople
               state={peopleState}
@@ -1706,14 +1568,6 @@ export function HqPlusScreen({
               tileOfRepo={tileOfRepo}
               openPane={ctx.openPane}
             />
-          ) : tab === 'river' ? (
-            <HqPlusRiver
-              lanes={lanes}
-              upcoming={data.upcoming}
-              current={pick?.project ?? null}
-              now={now}
-              onPick={(lane: HqPlusLane) => pickProject(lane.project, lane.sessionId)}
-            />
           ) : tab === 'session' ? (
             <HqPlusSession
               pick={pick}
@@ -1724,7 +1578,6 @@ export function HqPlusScreen({
               onScope={() => setScope(pickKey && scope !== pickKey ? pickKey : null)}
               onOpenChat={openChat(pick?.sessionId ?? null)}
               onDispatched={data.reload}
-              onBack={backFromPick}
             />
           ) : tab === 'browser' ? null : (
             <HqPlusReportView path={reportPath} onPick={setReportPath} />
@@ -1758,9 +1611,7 @@ export function HqPlusScreen({
       }}
     />
   )
-  const layoutSwitch = (
-    <HqPlusLayoutSwitch layout={layout === 'map' ? 'map' : 'board'} onLayout={setHqPlusLayout} />
-  )
+  const layoutSwitch = <HqPlusLayoutSwitch layout={layout} onLayout={setHqPlusLayout} />
   const topTail = (
     <div className="hqp-meter">
       {/* Custom build (hq-plus-brain): Brain — everything about a task, an MR, a person or a project. */}
@@ -1781,13 +1632,11 @@ export function HqPlusScreen({
       <PulseBellButton />
     </div>
   )
-  // Custom build (hq-plus-work-view, owner 06.11): the Work view — the same tree as «By work», on the
-  // whole screen, every chat in it.
+  // Custom build (T5 board): the chat tree in the middle, a block per lead.
   const workModel = useMemo(
     () =>
-      layout === 'work' || layout === 'board' || layout === 'metro'
+      boardLayout
         ? hqPlusWorkModelOf({
-            layout,
             items: chatItems,
             room,
             roomOfRepo,
@@ -1799,7 +1648,7 @@ export function HqPlusScreen({
           })
         : null,
     [
-      layout,
+      boardLayout,
       chatItems,
       roomOfRepo,
       data.chatLinks,
@@ -1812,7 +1661,7 @@ export function HqPlusScreen({
   )
   const boardProjects = useMemo(
     () =>
-      boardLayout && workModel
+      workModel
         ? hqPlusBoardProjects({
             repos: sidebarRepos,
             hqRepoId: hqWorktreeId ? getRepoIdFromWorktreeId(hqWorktreeId) : undefined,
@@ -1828,7 +1677,6 @@ export function HqPlusScreen({
           })
         : undefined,
     [
-      boardLayout,
       workModel,
       hqWorktreeId,
       sidebarRepos,
@@ -1867,89 +1715,48 @@ export function HqPlusScreen({
     now,
     picked: tab === 'session' ? chatKey : null,
     onOpen: (item) => showChat(item.key),
-    closerOf: boardLayout ? closerOf : undefined,
-    newChatWorktreeOf: boardLayout ? (item) => boardTargets.get(item.repoId) ?? null : undefined,
+    closerOf,
+    newChatWorktreeOf: (item) => boardTargets.get(item.repoId) ?? null,
     onOpenClosed: (session) => {
-      if (boardLayout && session.worktreeId) {
+      if (session.worktreeId) {
         void openExactBoardChat({ sessionId: session.sessionId, worktreeId: session.worktreeId })
         return
       }
-      const open = openChat(session.sessionId)
-      if (open) {
-        open()
-      } else if (session.worktreeId) {
-        void openHqRouteChat({ worktreeId: session.worktreeId, sessionId: session.sessionId })
-      }
+      openChat(session.sessionId)?.()
     },
     colorOfProject: projectColor,
-    launch: boardLayout
-      ? (repoId, parent) => {
-          const repo = boardRepos.get(repoId)
-          const worktreeId = parent?.worktreeId ?? boardTargets.get(repoId)
-          const local =
-            repo &&
-            isRepoOnCatalogHost(repo) &&
-            (!parent ||
-              (parent.kind === 'chat' && parent.hostKind === 'local' && parent.tab.entityId)) &&
-            worktreeId &&
-            getKnownExecutionHostIdForWorktree(useAppStore.getState(), worktreeId) === 'local'
-          return (
-            <HqPlusBoardLaunch
-              repoId={repoId}
-              worktreeId={worktreeId}
-              local={Boolean(local)}
-              parentSessionId={parent?.kind === 'chat' ? parent.tab.entityId : undefined}
-            />
-          )
-        }
-      : undefined,
+    launch: (repoId, parent) => {
+      const repo = boardRepos.get(repoId)
+      const worktreeId = parent?.worktreeId ?? boardTargets.get(repoId)
+      const local =
+        repo &&
+        isRepoOnCatalogHost(repo) &&
+        (!parent ||
+          (parent.kind === 'chat' && parent.hostKind === 'local' && parent.tab.entityId)) &&
+        worktreeId &&
+        getKnownExecutionHostIdForWorktree(useAppStore.getState(), worktreeId) === 'local'
+      return (
+        <HqPlusBoardLaunch
+          repoId={repoId}
+          worktreeId={worktreeId}
+          local={Boolean(local)}
+          parentSessionId={parent?.kind === 'chat' ? parent.tab.entityId : undefined}
+        />
+      )
+    },
     draftOfSession: (sessionId) => sessionDrafts.get(sessionId) ?? null
   }
   const tileOfRepoId = (repoId: string, name: string): HqPlusTile => ({
     letters: hqPlusTileOf(slugOfRepo.get(repoId) ?? name, tileFamilies),
     color: colorFor(repoId)
   })
-  // Custom build (hq-plus-work-view, owner 07.11): the Work view's projects lead its «+ Chat» picker.
+  // Custom build (hq-plus-work-view, owner 07.11): the tree's projects lead its «+ Chat» picker.
   const workRepoIds = useMemo(
     () =>
       workModel
         ? [...new Set(workModel.runs.flatMap((run) => run.rows.map((row) => row.item.repoId)))]
         : NO_IDS,
     [workModel]
-  )
-  const side = (
-    <HqPlusSide
-      ticker={
-        <HqPlusTicker
-          items={all}
-          onGo={(item) => {
-            setScope(null)
-            setSelectedId(item.id)
-            goToFeedItem(item.id, item)
-            // Custom build (hq-plus-ticker-open, owner 14.11): a Live line opens its chat on the
-            // right too; a line with no chat (a request, a report) only finds its place in the feed.
-            openChat(item.sessionId)?.()
-          }}
-        />
-      }
-      waitsOnThem={waitsOnThem}
-      chats={sideChats}
-      drafts={draftChats}
-      colorFor={colorFor}
-      tileOfRepo={tileOfRepoId}
-      onKeepProject={setHqProjectKept}
-      onMarkDoneRead={acknowledgeHqChats}
-      stats={data.stats}
-      picked={tab === 'session' ? chatKey : null}
-      tileOf={tileOfChat}
-      closerOf={closerOf}
-      queue={queue}
-      onPickChat={(item) => showChat(item.key)}
-      openChats={chatItems}
-      chatLinks={data.chatLinks}
-      slugOf={(item) => slugOfRepo.get(item.repoId) ?? item.projectName}
-      roleOf={roleOfChat}
-    />
   )
   // Custom build (hq-plus-brain): what Brain's rows open — a chat on the right, a link, an HQ page.
   const brainActions: HqPlusBrainActions = {
@@ -2069,7 +1876,6 @@ export function HqPlusScreen({
     )
   }
 
-  const workOnly = workModel !== null && !boardLayout
   const workPinned = (
     <HqPlusRouterRow
       open={routerOpen}
@@ -2090,7 +1896,6 @@ export function HqPlusScreen({
       <HqPlusHqChatButton hqPath={hqPath} hqWorktreeId={hqWorktreeId} />
     </>
   )
-  // Why: the feed's header, list and composer are the middle of the current layout and the left zone of Board.
   const feedBody = (
     <>
       <div className="hqp-fh">
@@ -2123,7 +1928,7 @@ export function HqPlusScreen({
         />
       ) : null}
       {data.error && !data.feed ? <p className="hqp-error">{data.error}</p> : null}
-      {boardLayout && dockFeed ? (
+      {dockFeed ? (
         <HqPlusBoardColumn
           dockFeed={dockFeed}
           ctx={projectCtx}
@@ -2147,45 +1952,34 @@ export function HqPlusScreen({
             />
           }
         />
-      ) : (
-        <HqPlusProjectFeed
-          feed={projectFeed}
-          filter={feedFilter}
-          onFilter={changeFeedFilter}
-          ctx={projectCtx}
-        />
-      )}
-      {/* Why (owner 02.12): on Board «Ask HQ» is the HQ button by «+ Chat»; the box stays in the Feed layout
-          and for a thread's reply. */}
-      {boardLayout && !scope ? null : (
+      ) : null}
+      {/* Why only a thread's reply (owner 02.12): «Ask HQ» is the HQ button by «+ Chat». */}
+      {scope ? (
         <div className="hqp-composer">
-          {scope ? (
-            <HqPlusThreadComposer
-              key={scope}
-              target={{
-                address: scopedItem?.address ?? null,
-                sessionId: scopedItem?.sessionId ?? null,
-                replyTo: null,
-                about: null
-              }}
-              openQuestion={
-                all.findLast(
-                  (item): item is HqPlusCard =>
-                    item.kind === 'card' &&
-                    item.type === 'move' &&
-                    item.open &&
-                    hqPlusThreadKey(item) === scope
-                ) ?? null
-              }
-              label={scopeLabel}
-              hqPath={hqPath}
-              onSent={data.reload}
-            />
-          ) : (
-            <HqCommandBox hqWorktreeId={hqWorktreeId} newChatEach compact={boardLayout} />
-          )}
+          <HqPlusThreadComposer
+            key={scope}
+            target={{
+              address: scopedItem?.address ?? null,
+              sessionId: scopedItem?.sessionId ?? null,
+              replyTo: null,
+              about: null
+            }}
+            openQuestion={
+              all.findLast(
+                (item): item is HqPlusCard =>
+                  item.kind === 'card' &&
+                  item.type === 'move' &&
+                  item.open &&
+                  hqPlusThreadKey(item) === scope
+              ) ?? null
+            }
+            label={scopeLabel}
+            draftPlace="thread"
+            hqPath={hqPath}
+            onSent={data.reload}
+          />
         </div>
-      )}
+      ) : null}
     </>
   )
 
@@ -2202,97 +1996,50 @@ export function HqPlusScreen({
         className="hqp-body"
         data-wide={wide ? 'true' : undefined}
         data-center-full={centerBrowser && browserFull ? 'true' : undefined}
-        data-work={workOnly ? 'true' : undefined}
-        data-board={boardLayout ? 'true' : undefined}
+        data-board="true"
       >
-        {workOnly ? (
-          <main
-            className="hqp-feed hqw-main"
-            aria-label={translate('auto.hqPlus.work.label', 'Work')}
-          >
-            {/* B5: Metro draws the same Work data as a metro map. */}
-            {layout === 'metro' ? (
-              <HqPlusMetro
-                model={workModel}
-                actions={workActions}
-                pinned={workPinned}
-                newChat={workNewChat}
-              />
-            ) : (
-              <HqPlusWork
-                model={workModel}
-                actions={workActions}
-                pinned={workPinned}
-                newChat={workNewChat}
-              />
-            )}
-            {centerOverlay}
-          </main>
-        ) : (
-          <>
-            {boardLayout ? (
-              <section
-                className="hqp-side-wrap hqp-feed hqb-feed"
-                ref={left.containerRef}
-                aria-label={translate('auto.hqPlus.feed', 'Conversation with HQ')}
-              >
-                {feedBody}
-              </section>
-            ) : (
-              <div className="hqp-side-wrap" ref={left.containerRef}>
-                {side}
-              </div>
-            )}
-            <button
-              type="button"
-              className="hqp-resize"
-              data-active={left.isResizing ? 'true' : undefined}
-              aria-label={translate('auto.hqPlus.resizeLeft', 'Resize the left panel')}
-              onMouseDown={left.onResizeStart}
-            >
-              <i aria-hidden="true" />
-            </button>
-          </>
-        )}
-
-        {workOnly ? null : boardLayout ? (
-          <main
-            className="hqp-feed hqw-main hqb-tree"
-            aria-label={translate('auto.hqPlus.board.tree', 'Chat tree')}
-          >
-            {workModel ? (
-              <HqPlusWork
-                model={workModel}
-                actions={workActions}
-                board
-                projects={boardProjects}
-                personalChat={
-                  hqWorktreeId ? (
-                    <HqPlusNewChatMenu worktreeId={hqWorktreeId} align="end">
-                      <button type="button" className="hqp-pill hqw-run-new">
-                        {translate('auto.hqPlus.board.runNewChat', '+ chat')}
-                      </button>
-                    </HqPlusNewChatMenu>
-                  ) : (
-                    workNewChat
-                  )
-                }
-                pinned={workPinned}
-                newChat={workNewChat}
-              />
-            ) : null}
-            {centerOverlay}
-          </main>
-        ) : (
-          <main
-            className="hqp-feed"
-            aria-label={translate('auto.hqPlus.feed', 'Conversation with HQ')}
-          >
-            {feedBody}
-            {centerOverlay}
-          </main>
-        )}
-
+        <section
+          className="hqp-side-wrap hqp-feed hqb-feed"
+          ref={left.containerRef}
+          aria-label={translate('auto.hqPlus.feed', 'Conversation with HQ')}
+        >
+          {feedBody}
+        </section>
+        <button
+          type="button"
+          className="hqp-resize"
+          data-active={left.isResizing ? 'true' : undefined}
+          aria-label={translate('auto.hqPlus.resizeLeft', 'Resize the left panel')}
+          onMouseDown={left.onResizeStart}
+        >
+          <i aria-hidden="true" />
+        </button>
+        <main
+          className="hqp-feed hqw-main hqb-tree"
+          aria-label={translate('auto.hqPlus.board.tree', 'Chat tree')}
+        >
+          {workModel ? (
+            <HqPlusWork
+              model={workModel}
+              actions={workActions}
+              projects={boardProjects}
+              personalChat={
+                hqWorktreeId ? (
+                  <HqPlusNewChatMenu worktreeId={hqWorktreeId} align="end">
+                    <button type="button" className="hqp-pill hqw-run-new">
+                      {translate('auto.hqPlus.board.runNewChat', '+ chat')}
+                    </button>
+                  </HqPlusNewChatMenu>
+                ) : (
+                  workNewChat
+                )
+              }
+              pinned={workPinned}
+              newChat={workNewChat}
+            />
+          ) : null}
+          {centerOverlay}
+        </main>
         <button
           type="button"
           className="hqp-resize"

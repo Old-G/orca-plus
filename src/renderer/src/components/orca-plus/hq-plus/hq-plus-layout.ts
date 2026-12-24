@@ -1,12 +1,9 @@
 // Custom build (hq-plus-two-screens, owner 24.12): HQ+ has Headquarters, Board and Map. A per-device
-// choice, remembered in this browser profile; a choice of a removed screen (current, work, metro) and no
-// choice open Board. Switching needs no restart.
+// choice, remembered in this browser profile; any other saved choice and no choice
+// open Board. Switching needs no restart.
 import { useSyncExternalStore } from 'react'
 
-/** The screens HQ+ offers. */
 export type HqPlusMode = 'headquarters' | 'board' | 'map'
-/** Also names the screens nothing opens any more, while their code is still here (T51b removes it). */
-export type HqPlusLayout = HqPlusMode | 'current' | 'work' | 'metro'
 
 const KEY = 'orca-plus.hq-plus-layout'
 const listeners = new Set<() => void>()

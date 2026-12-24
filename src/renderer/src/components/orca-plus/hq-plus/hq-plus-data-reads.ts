@@ -19,24 +19,15 @@ export function hqPlusReadWait(lastStart: number, now: number, gap = HQ_PLUS_REA
 }
 
 /** Custom build (p1c-feed-delta): the screen's reads, each reread only on a write that may change it. */
-export type HqPlusRead =
-  | 'feed'
-  | 'waits'
-  | 'people'
-  | 'sessions'
-  | 'stats'
-  | 'upcoming'
-  | 'chatLinks'
+export type HqPlusRead = 'feed' | 'waits' | 'people' | 'sessions' | 'stats' | 'chatLinks'
 
 const ACTIVITY: readonly PulseEntity[] = ['journal', 'inbox', 'conversation', 'waiting']
-// Why: null — no pulse write changes it (the automations); the 20 s timer rereads it.
-const READ_ENTITIES: Record<HqPlusRead, readonly PulseEntity[] | null> = {
+const READ_ENTITIES: Record<HqPlusRead, readonly PulseEntity[]> = {
   feed: ACTIVITY,
   waits: ['waiting'],
   people: ['person', 'waiting'],
   sessions: ACTIVITY,
   stats: ACTIVITY,
-  upcoming: null,
   chatLinks: ACTIVITY
 }
 export const ALL_READS = Object.keys(READ_ENTITIES) as HqPlusRead[]
@@ -45,10 +36,7 @@ export function hqPlusReadsFor(change?: PulseBellChange | null): HqPlusRead[] {
   if (!change || !change.entities) {
     return ALL_READS
   }
-  return ALL_READS.filter((read) => {
-    const wanted = READ_ENTITIES[read]
-    return wanted !== null && pulseBellChangeTouches(change, wanted)
-  })
+  return ALL_READS.filter((read) => pulseBellChangeTouches(change, READ_ENTITIES[read]))
 }
 
 /**
