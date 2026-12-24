@@ -58,7 +58,6 @@ export function hqPlusBoardWireRoom({
     const { chip, under, ask, last, mr, urgency } = hqPlusRowText({
       item,
       lead,
-      board: true,
       reply,
       state,
       leadSummary,

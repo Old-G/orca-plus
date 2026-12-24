@@ -1,7 +1,7 @@
 // Custom build (hq-plus-ui): HQ+'s chats are the same live list the classic HQ shows — every open
 // agent chat and terminal, so one started a second ago is there — not only the ones the journal knows.
 import type { HqPlusLiveChat } from '../../../../../shared/hq-plus-fold'
-import { compareHqChatPlacement, type HqChatItem } from '../hq/hq-chat-list'
+import type { HqChatItem } from '../hq/hq-chat-list'
 import { hqChatSessionId } from '../hq/hq-chat-cleanup'
 
 // Why: a chat opened a moment ago has no turn yet, so the board calls it quiet; it is the newest work.
@@ -86,59 +86,6 @@ export function hqPlusTerminalTabMates(items: readonly HqChatItem[], item: HqCha
       other.card.worktreeId === item.card.worktreeId &&
       other.card.tabId === item.card.tabId
   ).length
-}
-
-export type HqPlusProjectChats = {
-  repoId: string
-  projectName: string
-  /** Kept by the owner, so it stays even when it has gone quiet. */
-  kept: boolean
-  items: HqChatItem[]
-}
-
-/**
- * Custom build (hq-plus-chats-by-project): the left column's chats by project; marked chats above.
- * Custom build (hq-plus-all-open-chats, owner 02.11): every open chat stays under its project however
- * quiet or old — no time window, no cap, no Quiet fold; the owner closes chats himself. Custom build
- * (hq-stable-chat-order, owner 25.11): the column never reorders itself — projects stand in the
- * sidebar's project order (`repoOrder`, the owner's), a new chat takes the top of its project and stays
- * there, and a state change only repaints its row.
- */
-export function hqPlusProjectChats(
-  items: readonly HqChatItem[],
-  keptRepoIds: readonly string[],
-  markedKeys: readonly string[],
-  repoOrder: readonly string[] = []
-): { marked: HqChatItem[]; projects: HqPlusProjectChats[]; quiet: HqChatItem[] } {
-  const markedSet = new Set(markedKeys)
-  // Why not splitHqMarkedChats: there a marked chat that asks leaves for Needs you and comes back.
-  const marked = items.filter((item) => markedSet.has(item.key)).sort(compareHqChatPlacement)
-  const byRepo = new Map<string, HqPlusProjectChats>()
-  for (const item of items) {
-    if (markedSet.has(item.key)) {
-      continue
-    }
-    const project = byRepo.get(item.repoId) ?? {
-      repoId: item.repoId,
-      projectName: item.projectName,
-      kept: keptRepoIds.includes(item.repoId),
-      items: []
-    }
-    project.items.push(item)
-    byRepo.set(item.repoId, project)
-  }
-  const rankOf = new Map(repoOrder.map((repoId, index) => [repoId, index]))
-  const rank = (project: HqPlusProjectChats): number =>
-    rankOf.get(project.repoId) ?? Number.MAX_SAFE_INTEGER
-  const projects = [...byRepo.values()]
-    .map((project) => ({ ...project, items: project.items.sort(compareHqChatPlacement) }))
-    .sort(
-      (a, b) =>
-        rank(a) - rank(b) ||
-        a.projectName.localeCompare(b.projectName) ||
-        (a.repoId < b.repoId ? -1 : a.repoId > b.repoId ? 1 : 0)
-    )
-  return { marked, projects, quiet: [] }
 }
 
 const KEEP_OPEN = /(?:не\s+закрывай|don['’]?t\s+close)/i

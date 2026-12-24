@@ -15,35 +15,28 @@ export const HQ_PLUS_VIEW_TABS = [
   'notes',
   'browser'
 ] as const
-// Why the two more: nothing opens Graph or River any more, but their code is still here (T51b removes it).
-export type HqPlusViewTab = (typeof HQ_PLUS_VIEW_TABS)[number] | 'graph' | 'river'
+export type HqPlusViewTab = (typeof HQ_PLUS_VIEW_TABS)[number]
+
 export const HQ_PLUS_SIDE_BLOCKS = ['waiting', 'weWait', 'tracked', 'people', 'chats'] as const
 export type HqPlusSideBlockId = (typeof HQ_PLUS_SIDE_BLOCKS)[number]
-export type HqPlusChatsBy = 'status' | 'work'
 
 export type HqPlusViewState = {
+  /** Blocks of the waiting queues the owner folded. */
+  foldedSides: HqPlusSideBlockId[]
+  /** Custom build (hq-plus-round6): blocks that start folded and the owner opened. */
+  openedSides: HqPlusSideBlockId[]
   scope: string | null
   tab: HqPlusViewTab
   chatKey: string | null
   chatFolded: boolean
   wide: boolean
-  pickedFrom: 'river' | 'graph' | null
   pick: HqPlusPick | null
   reportPath: string | null
   /** Custom build (hq-plus-round6): the page the Browser tab was on. */
   browserUrl: string | null
   expanded: string[]
-  showIdle: boolean
-  /** Custom build (hq-plus-all-projects): the «All projects» fold is open. */
-  showAllProjects: boolean
-  /** Left-column blocks the owner folded. */
-  foldedSides: HqPlusSideBlockId[]
-  /** Custom build (hq-plus-round6): blocks that start folded and the owner opened. */
-  openedSides: HqPlusSideBlockId[]
   /** Pixels between the feed's bottom edge and the end of the log; null = following the bottom. */
   fromBottom: number | null
-  /** Custom build (hq-plus-chat-tree): the Chats column by status (by project) or as the work tree. */
-  chatsBy: HqPlusChatsBy
 }
 
 const INITIAL: HqPlusViewState = {
@@ -52,17 +45,13 @@ const INITIAL: HqPlusViewState = {
   chatKey: null,
   chatFolded: false,
   wide: false,
-  pickedFrom: null,
   pick: null,
   reportPath: null,
   browserUrl: null,
   expanded: [],
-  showIdle: false,
-  showAllProjects: false,
-  foldedSides: [],
-  openedSides: [],
   fromBottom: null,
-  chatsBy: 'status'
+  foldedSides: [],
+  openedSides: []
 }
 
 let current: HqPlusViewState | null = null
@@ -90,25 +79,21 @@ export function parseHqPlusViewState(raw: unknown): HqPlusViewState {
   const get = (name: string): unknown => Reflect.get(raw, name)
   const tab = HQ_PLUS_VIEW_TABS.find((name) => name === get('tab')) ?? INITIAL.tab
   const fromBottom = get('fromBottom')
-  const expanded = get('expanded')
   const foldedSides = get('foldedSides')
   const openedSides = get('openedSides')
+  const expanded = get('expanded')
   return {
     scope: text(get('scope')),
     tab,
     chatKey: text(get('chatKey')),
     chatFolded: get('chatFolded') === true,
     wide: get('wide') === true,
-    // Why: a saved way back would lead to Graph or River.
-    pickedFrom: null,
     pick: readPick(get('pick')),
     reportPath: text(get('reportPath')),
     browserUrl: text(get('browserUrl')),
     expanded: Array.isArray(expanded)
       ? expanded.filter((id): id is string => typeof id === 'string').slice(-MAX_EXPANDED)
       : [],
-    showIdle: get('showIdle') === true,
-    showAllProjects: get('showAllProjects') === true,
     foldedSides: Array.isArray(foldedSides)
       ? HQ_PLUS_SIDE_BLOCKS.filter((id) => foldedSides.includes(id))
       : [],
@@ -118,8 +103,7 @@ export function parseHqPlusViewState(raw: unknown): HqPlusViewState {
     fromBottom:
       typeof fromBottom === 'number' && Number.isFinite(fromBottom) && fromBottom > 0
         ? fromBottom
-        : null,
-    chatsBy: get('chatsBy') === 'work' ? 'work' : 'status'
+        : null
   }
 }
 

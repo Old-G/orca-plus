@@ -1,6 +1,5 @@
 // Custom build (board-on-phone, owner 22.12): what a board row says, worked out once — the Mac's row draws
 // it and the publisher sends it to the phone.
-import { translate } from '@/i18n/i18n'
 import { hqBoardRowText, type HqBoardRowText } from '../../../../../shared/hq-board-row-text'
 import { reportUrgency } from '../../../../../shared/hq-report-urgency'
 import type { LeadSummary } from '../../../../../shared/agent-session/requests/lead-summary-pin'
@@ -11,14 +10,6 @@ import type { HqPlusTreeRow } from './hq-plus-chat-tree'
 import { hqPlusMrOf, type HqPlusWorkRun } from './hq-plus-work-view'
 import { hqPlusFirstLine, hqPlusWorkTopic } from '../../../../../shared/hq-work-topic'
 import type { HqPlusWorkActions } from './HqPlusWork'
-
-export function lastReportOf(item: HqChatItem, reply: string | null): string | null {
-  return (
-    hqPlusFirstLine(reply ?? item.card?.lastAgentMessage) ??
-    hqPlusFirstLine(item.card?.askSummary) ??
-    null
-  )
-}
 
 export function boardUrgency(
   item: HqChatItem,
@@ -72,7 +63,6 @@ export type HqPlusRowText = {
 export function hqPlusRowText({
   item,
   lead,
-  board,
   reply,
   state,
   leadSummary,
@@ -80,7 +70,6 @@ export function hqPlusRowText({
 }: {
   item: HqChatItem
   lead: boolean
-  board: boolean
   reply: string | null
   state: Pick<HqPlusChatState, 'chip' | 'waitingFor'>
   leadSummary: LeadSummary | undefined
@@ -88,7 +77,7 @@ export function hqPlusRowText({
 }): HqPlusRowText {
   const { waitingFor } = state
   const draft = actions.draftOf?.(item) ?? null
-  const urgency = board ? boardUrgency(item, reply) : null
+  const urgency = boardUrgency(item, reply)
   const chip = hqPlusDraftChip(
     urgency
       ? { label: urgency, tone: urgency === 'WAITING FOR LEAD' ? 'waits' : 'move' }
@@ -105,26 +94,16 @@ export function hqPlusRowText({
     waitsOn,
     waitingFor
   })
-  const ask = board
-    ? (actions.ownerWaitOf?.(item) ??
-      (item.group === 'needs'
-        ? // A lead's own answer is already whole under its row.
-          (hqPlusFirstLine(item.card?.askSummary) ??
-          (under.summary && !under.newer ? null : report))
-        : null))
-    : null
-  const waiting = waitsOn
-    ? translate('auto.hqPlus.side.waitsFor', 'Waits for {{who}} · {{what}}', {
-        who: waitsOn.who ?? translate('auto.hqPlus.side.someone', 'someone'),
-        what: waitsOn.title
-      })
-    : waitingFor
+  const ask =
+    actions.ownerWaitOf?.(item) ??
+    (item.group === 'needs'
+      ? // A lead's own answer is already whole under its row.
+        (hqPlusFirstLine(item.card?.askSummary) ?? (under.summary && !under.newer ? null : report))
+      : null)
   const last =
-    board && urgency && !draft?.trim()
+    urgency && !draft?.trim()
       ? report?.replace(/^(?:WAITING FOR LEAD|NEEDS DECISION|BLOCKED)\b\s*[:·-]?\s*/i, '')
-      : board
-        ? report
-        : (lastReportOf(item, reply) ?? waiting)
+      : report
   return {
     draft,
     urgency,

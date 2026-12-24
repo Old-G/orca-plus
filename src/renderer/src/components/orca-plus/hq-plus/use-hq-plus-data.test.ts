@@ -18,7 +18,7 @@ describe('hqPlusSameAs (13.11)', () => {
 
 describe('hqPlusReadsFor (P1c)', () => {
   it('rereads everything on the timer, a button or an unknown write', () => {
-    const all = ['feed', 'waits', 'people', 'sessions', 'stats', 'upcoming', 'chatLinks']
+    const all = ['feed', 'waits', 'people', 'sessions', 'stats', 'chatLinks']
     expect(hqPlusReadsFor()).toEqual(all)
     expect(hqPlusReadsFor(null)).toEqual(all)
     expect(hqPlusReadsFor({ entities: null })).toEqual(all)

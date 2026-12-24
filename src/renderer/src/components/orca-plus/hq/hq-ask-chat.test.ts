@@ -46,7 +46,6 @@ import {
   HQ_STATUS_UPDATE_PROMPT,
   askHq,
   hqAskChatName,
-  startHqAskSession,
   startHqChatWithPrompt,
   startHqStatusUpdate
 } from './hq-ask-chat'
@@ -104,26 +103,7 @@ describe('askHq', () => {
   })
 })
 
-describe('startHqAskSession (HQ+)', () => {
-  it('opens a new HQ chat for every send, with the words as they are, even beside the standing one', async () => {
-    mocks.settings.hqAskSessionId = 's-ask'
-    mocks.targets.push(
-      chat('s-ask', 'tab-a:leaf', 'tab-a'),
-      chat('s-new', 'tab-new:leaf', 'tab-new')
-    )
-    await expect(startHqAskSession('wt-hq', '  проверь ожидания по Пете ')).resolves.toEqual({
-      ok: true
-    })
-    expect(mocks.send).not.toHaveBeenCalled()
-    expect(mocks.launch).toHaveBeenCalledWith(
-      expect.objectContaining({ worktreeId: 'wt-hq', prompt: 'проверь ожидания по Пете' })
-    )
-    expect(mocks.updateSettings).not.toHaveBeenCalled()
-    expect(mocks.setTabCustomLabel).toHaveBeenCalledWith('tab-new', 'проверь ожидания по Пете', {
-      recordInteraction: false
-    })
-  })
-
+describe('hqAskChatName', () => {
   it('names the chat after the first words, short', () => {
     expect(hqAskChatName('a\n b')).toBe('a b')
     expect(hqAskChatName('x'.repeat(60))).toBe(`${'x'.repeat(47)}…`)
