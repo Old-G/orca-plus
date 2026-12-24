@@ -323,7 +323,6 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
       service.schedule()
     }
   })
-  const timer = setInterval(() => service.schedule(), REREAD_EVERY_MS)
-  timer.unref?.()
+  setInterval(() => service.schedule(), REREAD_EVERY_MS).unref?.()
   service.schedule()
 }
