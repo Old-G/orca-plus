@@ -15,6 +15,7 @@ import { dropDoubleClick, hqInboxCardId, settleHqCard, useHqCardSettling } from 
 import type { HqPlusRouterAnswer } from './hq-plus-router'
 import { hqPlusSourceLabel } from './hq-plus-source-label'
 import { projectWhere } from './HqPlusRouterNoChat'
+import { HqPlusOgeHint } from './HqPlusOgeHint'
 import './hq-plus-router.css'
 
 /** The title of the chat that asked and the project a new chat would open in, as the app has them now. */
@@ -107,6 +108,7 @@ export function HqPlusRouterAnswerView({
           question: reply.question
         })}
       </p>
+      <HqPlusOgeHint item={item} />
       <div className="hqr-acts">
         {reply.sessionId ? (
           <button

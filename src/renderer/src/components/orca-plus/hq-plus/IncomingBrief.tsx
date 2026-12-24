@@ -22,6 +22,7 @@ import {
 } from '../../../../../shared/hq-waiting-reply-bell'
 import { hqSourceService } from '../../../../../shared/hq-source-link'
 import { humanText, incomingTitle, chatCaption, incomingChatTitle } from './IncomingContext'
+import { HqPlusOgeHint } from './HqPlusOgeHint'
 import type { HqPlusLogContext } from './HqPlusLog'
 
 const services = { slack: 'Slack', clickup: 'ClickUp', gitlab: 'GitLab' }
@@ -76,6 +77,7 @@ export function incomingBrief(
     humanText(intake?.source) ||
     humanText(item.title)
   return {
+    item,
     source,
     at,
     now,
@@ -213,6 +215,7 @@ export function IncomingBrief({
           </div>
         </>
       )}
+      <HqPlusOgeHint item={brief.item} />
     </div>
   )
 }
