@@ -57,6 +57,9 @@ export const PAIRED_DESKTOP_METHODS = [
   'hq.skipOwner',
   // Custom build (oge-hint): what OGE wrote down for an incoming card, a line on it.
   'hq.ogeHints',
+  // Custom build (owner-asks): his messages in the chats, and that he read an answer.
+  'hq.ownerAsks',
+  'hq.askSeen',
   'hqProjects.people',
   'hqProjects.person',
   // Its notes, waitings and bell, which live in the Mac's pulse database.

@@ -87,7 +87,6 @@ export type JournalSqlDatabaseRead =
       kind: 'owner-asks'
       since: number
       known: readonly (readonly [sessionId: string, version: string])[]
-      opened: readonly string[]
     }
   | {
       kind: 'bot-memory-sources-batch'
