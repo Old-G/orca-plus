@@ -1,4 +1,4 @@
-// Custom build (hq-plus-two-screens): Headquarters | Board beside the rooms, and the Map layout's crumb
+// Custom build (hq-plus-two-screens): Headquarters | Board | Map beside the rooms, and the Map layout's crumb
 // line: where the owner is, each step but the last a way back.
 import { translate } from '@/i18n/i18n'
 import { HqPlusModeSwitch } from '../../../../../shared/hq-plus-views/HqPlusTopBar'
@@ -59,6 +59,14 @@ export function HqPlusLayoutSwitch({
           tip: translate(
             'auto.hqPlus.layout.boardTip',
             'Feed on the left, chat tree in the middle, the open chat on the right'
+          )
+        },
+        {
+          id: 'map',
+          label: translate('auto.hqPlus.layout.map', 'Map'),
+          tip: translate(
+            'auto.hqPlus.layout.mapTip',
+            'The room as a map: sources, projects, people'
           )
         }
       ]}

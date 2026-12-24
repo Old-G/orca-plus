@@ -20,7 +20,7 @@ describe('hq-plus layout', () => {
 
   it('HQ+ offers only Headquarters and Board, and an old choice opens Board', async () => {
     const { HqPlusLayoutSwitch } = await import('./HqPlusLayoutSwitch')
-    for (const saved of [null, 'current', 'map', 'work', 'metro', 'grid', 'board']) {
+    for (const saved of [null, 'current', 'work', 'metro', 'grid', 'board']) {
       vi.resetModules()
       if (saved) {
         window.localStorage.setItem('orca-plus.hq-plus-layout', saved)
@@ -34,15 +34,17 @@ describe('hq-plus layout', () => {
     const names = [...html.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map(([, inside]) =>
       inside.replace(/<[^>]*>/g, '')
     )
-    expect(names).toEqual(['Headquarters', 'Board'])
+    expect(names).toEqual(['Headquarters', 'Board', 'Map'])
   })
 
-  it('keeps Headquarters across a restart', async () => {
-    const first = await import('./hq-plus-layout')
-    first.setHqPlusLayout('headquarters')
-    vi.resetModules()
-    const second = await import('./hq-plus-layout')
-    expect(second.hqPlusLayout()).toBe('headquarters')
+  it('keeps Headquarters and Map across a restart', async () => {
+    for (const kept of ['headquarters', 'map'] as const) {
+      const first = await import('./hq-plus-layout')
+      first.setHqPlusLayout(kept)
+      vi.resetModules()
+      const second = await import('./hq-plus-layout')
+      expect(second.hqPlusLayout()).toBe(kept)
+    }
   })
 
   it('a saved Graph or River leaves neither a tab nor a way back to it', async () => {

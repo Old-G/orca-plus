@@ -1,5 +1,5 @@
 // Custom build (hq-plus-phone): HQ+ on the phone, as the desktop's HQ+ laid out for one hand —
-// Headquarters or the Board in the centre, everything else in a drawer on the left (☰ or a swipe from
+// Headquarters, the Board or the Map in the centre, everything else in a drawer on the left (☰ or a swipe from
 // the edge), views on a panel from the right, links in a sheet from the bottom. The same reads and feed
 // rules as the desktop. Board approvals require an explicit grant for this phone.
 import { useLocalSearchParams } from 'expo-router'
@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { HqChatWireItem } from '../../../src/shared/hq-chat-wire'
+import { hqPlusProjectCardOf } from '../../../src/shared/hq-plus-project-cards'
 import { hqChatSessionHref } from '../hq/MobileHqChatList'
 import { MobileVoicePromptSheet } from '../hq/MobileVoicePromptSheet'
 import { hostStackHostRoute } from '../navigation/host-stack-navigation'
@@ -30,6 +31,8 @@ import { MobileHqPlusDrawer } from './MobileHqPlusDrawer'
 import type { HqpProjectContext } from './MobileHqPlusProjectParts'
 import { MobileHqPlusHeader, type HqpLayout } from './MobileHqPlusHeader'
 import { MobileHqPlusLinkSheet } from './MobileHqPlusLinkSheet'
+import { MobileHqPlusMap } from './MobileHqPlusMap'
+import { MobileHqPlusMapLayers } from './MobileHqPlusMapLayers'
 import { MobileHqPlusPanel } from './MobileHqPlusPanel'
 import { useHqpSwipe } from './use-hqp-swipe'
 import { useMobileProjectFeed } from './use-mobile-project-feed'
@@ -67,8 +70,9 @@ export function MobileHqPlusScreen() {
   const [hqPath, setHqPath] = useState<string | null>(null)
   // Why: the project cards show whom we wait for, so the waits on people are read with the feed.
   const onBoard = layout === 'board'
-  const scope = linkWork ? null : room
-  const data = useHqPlusPhoneData(client, scope, true, onBoard)
+  const workView = layout !== 'map'
+  const scope = linkWork && workView ? null : room
+  const data = useHqPlusPhoneData(client, workView ? scope : undefined, workView, onBoard)
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), TICK_MS)
@@ -98,8 +102,14 @@ export function MobileHqPlusScreen() {
   }, [flash])
 
   const spaces = data.spaces
+  // Why: a room the Mac removed falls back to All instead of an empty feed.
+  const activeRoom = workView
+    ? scope
+    : room && spaces.some((space) => space.slug === room)
+      ? room
+      : null
   const roomName =
-    spaces.find((space) => space.slug === scope)?.name ??
+    spaces.find((space) => space.slug === activeRoom)?.name ??
     (layout === 'headquarters' ? t('headquarters.all', 'All') : 'All')
   const {
     names,
@@ -107,11 +117,12 @@ export function MobileHqPlusScreen() {
     roomOfProject,
     roomChats,
     weWait,
+    projectInput,
     projects,
     column,
     deferred,
     colorByProject
-  } = useMobileProjectFeed(data, scope, 'all', search, now)
+  } = useMobileProjectFeed(data, activeRoom, 'all', search, now)
   const openChat = useCallback(
     (chat: HqChatWireItem) => {
       const href = hostId ? hqChatSessionHref(hostId, chat) : null
@@ -124,12 +135,11 @@ export function MobileHqPlusScreen() {
     [hostId, router]
   )
   const map = useHqPlusPhoneMap({
-    // Why: the Map is gone; the Board's cards still take closeChat and workspaceOf from here.
-    shown: false,
+    shown: layout === 'map',
     client,
     hostId,
     spaces,
-    room: scope,
+    room: activeRoom,
     items: feed.all,
     waits: weWait,
     chats: roomChats,
@@ -137,6 +147,10 @@ export function MobileHqPlusScreen() {
     onNotice: setNotice,
     closing: data.closing
   })
+  const toBoard = (): void => {
+    clearLink()
+    setLayout('board')
+  }
   const pickLink = useHqPlusPhoneLinks({ client, hostId, hqPath, onNotice: setNotice })
   const ctx = useMemo<HqpFeedContext>(
     () => ({
@@ -171,6 +185,8 @@ export function MobileHqPlusScreen() {
   }
   const pickCard = (id: string): void => {
     clearLink()
+    // The Map draws no cards; the Board shows the picked one.
+    setLayout((at) => (at === 'map' ? 'board' : at))
     setDrawer(false)
     setSearch(null)
     setFlash((previous) => ({ id, n: (previous?.n ?? 0) + 1 }))
@@ -183,8 +199,8 @@ export function MobileHqPlusScreen() {
     }
   }
   const swipe = useHqpSwipe({
-    layer: !!view,
-    onBack: () => setView(null),
+    layer: !!view || !!map.project,
+    onBack: () => (view ? setView(null) : map.setProject(null)),
     drawer,
     onDrawer: setDrawer
   })
@@ -194,6 +210,9 @@ export function MobileHqPlusScreen() {
       <View style={styles.screen} {...swipe}>
         <MobileHqPlusHeader
           layout={layout}
+          mapChats={map.chats.length}
+          onMapChats={() => map.setSheet(true)}
+          onYourMove={toBoard}
           onLayout={(next) => {
             if (next === 'headquarters') {
               leaveLink(data.feed?.headquarters, room)
@@ -203,7 +222,7 @@ export function MobileHqPlusScreen() {
             setLayout(next)
           }}
           spaces={spaces}
-          room={scope}
+          room={activeRoom}
           openByRoom={feed.openByRoom}
           moveCount={projects.counts.move}
           search={search}
@@ -218,6 +237,14 @@ export function MobileHqPlusScreen() {
         />
         {data.error && !data.feed && layout !== 'headquarters' ? (
           <Text style={styles.error}>{data.error}</Text>
+        ) : layout === 'map' ? (
+          <MobileHqPlusMap
+            rooms={map.rooms}
+            all={activeRoom === null}
+            now={now}
+            colorOf={(slug) => colorByProject.get(slug) ?? null}
+            onProject={(slug, picked) => map.setProject({ room: slug, slug: picked })}
+          />
         ) : (
           <MobileHeadquarters
             key={JSON.stringify([hostId, scope, linkWork, layout])}
@@ -244,10 +271,7 @@ export function MobileHqPlusScreen() {
             onLeaveLink={() => leaveLink(data.feed?.headquarters, room)}
             onOpen={openChat}
             onRefresh={data.reload}
-            onBoard={() => {
-              clearLink()
-              setLayout('board')
-            }}
+            onBoard={toBoard}
           />
         )}
         <MobileHqPlusComposer
@@ -292,9 +316,9 @@ export function MobileHqPlusScreen() {
         <MobileHqPlusPanel
           view={view}
           client={client}
-          room={scope}
+          room={activeRoom}
           roomName={roomName}
-          spaces={{ spaces, active: scope }}
+          spaces={{ spaces, active: activeRoom }}
           roomOfProject={roomOfProject}
           chats={roomChats}
           waits={data.pulse?.waitings ?? []}
@@ -311,6 +335,13 @@ export function MobileHqPlusScreen() {
           onReport={setReport}
           onClose={() => setView(null)}
           onBrowser={(how) => (browserUrl ? pickLink(browserUrl, how) : undefined)}
+        />
+        <MobileHqPlusMapLayers
+          map={map}
+          ctx={ctx}
+          projectCard={(slug) => hqPlusProjectCardOf(projectInput, slug)}
+          projectCtx={projectCtx}
+          bottom={insets.bottom}
         />
         <MobileHqPlusLinkSheet
           url={link}
