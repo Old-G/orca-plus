@@ -65,15 +65,17 @@ export const messageIds = (card: Pick<HqIntake, 'ts' | 'more'>): string[] => [
   ...(card.more ?? [])
 ]
 
-/** A folded card pressed after a restart: its rows are forgotten, and the row alone is not what was seen. */
-export function shownMoreThanRow(item: PulseInboxItem | null, refId: string | null): boolean {
+const said = (card: HqIntake): string => JSON.stringify([messageIds(card), card.text])
+
+/** With OGE's view: the row no longer says what the card pressed did — it grew, or a restart forgot the fold. */
+export function rowMovedOn(item: PulseInboxItem | null, refId: string | null | undefined): boolean {
   const row = readHqIntake(item?.refId ?? null)
-  const seen = readHqIntake(refId)
-  if (!ogeAnswerNow() || !row || !seen) {
+  if (!item || !row || !refId || !ogeAnswerNow()) {
     return false
   }
-  const known = new Set(messageIds(row))
-  return messageIds(seen).some((ts) => !known.has(ts))
+  const drawn = shownCard(item.id, refId)?.members.find(({ id }) => id === item.id)
+  const seen = readHqIntake(drawn?.refId ?? refId)
+  return !seen || said(row) !== said(seen)
 }
 
 /** The page may put the head's thread in place of the card's words; rows of other threads are put back. */
