@@ -1,7 +1,12 @@
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
+import ts from 'typescript-api'
 import { expect, it } from 'vitest'
-import { HQ_PLUS_STYLE_FILES, readHqPlusStyles } from './hq-plus-styles-plugin.mjs'
+import {
+  HQ_PLUS_STYLE_FILES,
+  headquartersViewSources,
+  readHqPlusStyles
+} from './hq-plus-styles-plugin.mjs'
 
 const read = (path) =>
   readFile(fileURLToPath(new URL(`../../../../${path}`, import.meta.url)), 'utf8')
@@ -30,4 +35,59 @@ it('the phone HQ+ background comes from the Mac stylesheet', async () => {
     ([, file]) => file
   )
   expect(HQ_PLUS_STYLE_FILES).toEqual([...imported, 'hq-plus-phone.css'])
+})
+
+/** Every word of a class in one source: what className is given, and strings with a class of their own. */
+function classWords(source, known) {
+  const words = new Set()
+  const add = (node, always) => {
+    if (ts.isTemplateExpression(node)) {
+      throw new Error(`a class is written in pieces: ${node.getText()}`)
+    }
+    if (ts.isStringLiteralLike(node)) {
+      const parts = node.text.split(/\s+/).filter(Boolean)
+      if (always || parts.some((part) => part.includes('-') && known(part))) {
+        parts.forEach((part) => words.add(part))
+      }
+    }
+  }
+  const visit = (node, inClass) => {
+    // What a condition compares with is no class.
+    if (ts.isBinaryExpression(node) && /^[!=]==$/.test(node.operatorToken.getText())) {
+      return
+    }
+    const here = inClass || (ts.isJsxAttribute(node) && node.name.getText() === 'className')
+    add(node, here)
+    ts.forEachChild(node, (child) => visit(child, here))
+  }
+  visit(ts.createSourceFile('view.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX))
+  return words
+}
+
+it("every class of the shared Headquarters views is in the phone's stylesheet", async () => {
+  const [{ css }, sources, scrollbars] = await Promise.all([
+    readHqPlusStyles(),
+    headquartersViewSources(),
+    // The page's own styles carry this one for every screen.
+    read('src/shared/styles/scrollbar-sleek.css')
+  ])
+  const sheet = `${css}\n${scrollbars}`.replace(/\\(.)/g, '$1')
+  const known = (word) => {
+    for (let at = sheet.indexOf(`.${word}`); at !== -1; at = sheet.indexOf(`.${word}`, at + 1)) {
+      if (!/[\w-]/.test(sheet[at + word.length + 1] ?? '')) {
+        return true
+      }
+    }
+    return false
+  }
+  const words = new Set(sources.flatMap((source) => [...classWords(source, known)]))
+  for (const word of ['rounded-full', 'gap-1.5', 'dark:text-amber-300', 'focus-visible:ring-2']) {
+    expect(words).toContain(word)
+  }
+  expect([...words].filter((word) => !known(word))).toEqual([])
+
+  // The reset is in Tailwind's own layer: outside of it, it would beat every one of these classes.
+  expect(css).toMatch(/@layer theme,\s*base,\s*components,\s*utilities/)
+  expect(css.split(':where(.hqp-phone-rows),')).toHaveLength(2)
+  expect(css).toContain('@layer base{:where(.hqp-phone-rows),')
 })

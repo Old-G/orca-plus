@@ -3,6 +3,9 @@ import type { HeadquartersCard } from '../../../../../shared/hq-headquarters'
 import { HeadquartersFeed } from './HeadquartersFeed'
 import { WorkCheckpoint } from './HeadquartersCheckpoint'
 import '../../../../../shared/hq-plus-views/hq-plus.css'
+import '../../../../../shared/hq-plus-views/hq-plus-paper.css'
+import '../../../../../shared/hq-plus-views/hq-plus-palette.css'
+import '../../../../../shared/hq-plus-views/hq-plus-calm.css'
 
 const card: HeadquartersCard = {
   workId: 'work',
@@ -159,6 +162,20 @@ function preview(cards: HeadquartersCard[], collapsed: boolean) {
 
 export const projects = defineFixture({ width: 1440, render: () => preview(exhibition, false) })
 export const narrow = defineFixture({ width: 460, render: () => preview(exhibition, true) })
+
+/** As on the Mac: the feed inside HQ+'s own root, whose button and input rules reach it. */
+const inHqPlus = (width: number, collapsed: boolean) =>
+  defineFixture({
+    width,
+    render: () => (
+      <div className="hq-plus" style={{ display: 'block', height: 'auto' }}>
+        {preview(exhibition, collapsed)}
+      </div>
+    )
+  })
+export const hqPlus = inHqPlus(1160, false)
+export const hqPlusPhone = inHqPlus(390, true)
+export const phone = defineFixture({ width: 390, render: () => preview(exhibition, true) })
 export const empty = defineFixture({ width: 640, render: () => preview([], false) })
 
 const ended: HeadquartersCard = {

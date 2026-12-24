@@ -19,14 +19,10 @@ import {
   type OverviewProject
 } from '../../../../../shared/hq-overview'
 import {
-  Asks,
-  focus,
-  icons,
-  marks,
-  overviewLabel,
-  projectName,
-  tones
-} from './HeadquartersOverviewParts'
+  headquartersFocus as focus,
+  headquartersTones as tones
+} from '../../../../../shared/hq-plus-views/HeadquartersFilters'
+import { Asks, icons, marks, overviewLabel, projectName } from './HeadquartersOverviewParts'
 import { hqPlusWorkTopic } from './hq-plus-work-view'
 
 type Props = {
