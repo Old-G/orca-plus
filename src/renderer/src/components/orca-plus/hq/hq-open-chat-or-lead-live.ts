@@ -112,6 +112,49 @@ export async function openExactBoardChat(
   return { kind: 'chat' }
 }
 
+type ChatToOpen = HqChatTarget & { guessed: boolean }
+
+async function chatsToOpen(sessionId: string): Promise<ChatToOpen[]> {
+  const reply = await call('hq.liveChat', { sessionId }).catch(() => null)
+  const rows = hqResultField(reply, 'open')
+  return (Array.isArray(rows) ? rows : []).flatMap((row: unknown) => {
+    const id = hqResultField(row, 'sessionId')
+    const worktreeId = hqResultField(row, 'worktreeId')
+    return typeof id === 'string' && id
+      ? [
+          {
+            sessionId: id,
+            worktreeId:
+              worktreeOfOpenTab(id) ?? (typeof worktreeId === 'string' ? worktreeId : null),
+            guessed: hqResultField(row, 'guessed') === true
+          }
+        ]
+      : []
+  })
+}
+
+/**
+ * T8: «Open chat» on a Router card — the open chat the work goes on in, else its likely Lead (`lead`), else
+ * the closed chat from History. Never throws and shows no notice: the card says what came of it.
+ */
+export async function openHqRouterChat(sessionId: string): Promise<HqOpenOutcome['kind']> {
+  const current = hqNewChatAsk()
+  const known = await chatsToOpen(sessionId)
+  for (const chat of known) {
+    const shown = current() && (await openLive(chat, current).catch(() => false))
+    if (!current()) {
+      return 'cancelled'
+    }
+    if (shown) {
+      return chat.guessed ? 'lead' : 'chat'
+    }
+  }
+  if (known.length > 0) {
+    return 'none'
+  }
+  return (await openExactBoardChat({ worktreeId: null, sessionId }, { quiet: true })).kind
+}
+
 const liveDeps: Omit<HqOpenDeps, 'open'> = {
   goesOnIn,
   leadsOf: async (sessionId) => {

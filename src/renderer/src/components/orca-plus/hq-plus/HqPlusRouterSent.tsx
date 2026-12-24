@@ -10,14 +10,15 @@ import type { HqIntakeSent, HqIntakeTaken } from '../../../../../shared/hq-route
 import { useState } from 'react'
 import { translate } from '@/i18n/i18n'
 import { useTranslate } from '@/i18n/use-translate'
-import { useAppStore } from '@/store'
-import { openHqChatOrLeadLive } from '../hq/hq-open-chat-or-lead-live'
-import {
-  hqPlusRouterChatWorktree,
-  hqPlusRouterOthers,
-  hqPlusRouterWhyLine,
-  type HqPlusRouterCard
-} from './hq-plus-router'
+import { HqPlusRouterOpenNote, useHqPlusRouterOpen } from './HqPlusRouterOpen'
+import { hqPlusRouterOthers, hqPlusRouterWhyLine, type HqPlusRouterCard } from './hq-plus-router'
+
+/** Closes the card, whatever else it is busy with; a refusal is shown on the card. */
+export type HqPlusRouterClose = (
+  action: 'ok' | 'skipped',
+  resolution: string,
+  sessionId: string | null
+) => void
 
 type Other = NonNullable<HqIntake['route']>['alternatives'][number]
 
@@ -95,14 +96,20 @@ export function HqPlusRouterSentActions({
   card,
   sent,
   busy,
+  closing,
+  closeRefused,
   run,
+  close,
   onOther,
   onPick
 }: {
   card: HqPlusRouterCard
   sent: HqIntakeSent
   busy: boolean
+  closing: boolean
+  closeRefused: boolean
   run: (work: () => Promise<void>) => void
+  close: HqPlusRouterClose
   onOther: (other: Other) => Promise<void>
   onPick: () => void
 }): React.JSX.Element {
@@ -111,26 +118,13 @@ export function HqPlusRouterSentActions({
   const title = sent.title ?? sent.chat
   // Router v3 T8/T9: «Close» is the old «OK» — the log gets `ok`, the thread stays there, nothing is sent.
   // `ok`, not `sent`: main takes the chat that has it now, so a card drawn before a move never reroutes.
+  // Why: a Close main refused was told to him on the card; the next one closes it whatever its chats say.
   const onClose = (): void =>
-    run(() =>
-      window.api.pulseBell.closeIntake(
-        card.item.id,
-        'ok',
-        `Sent to «${title}»`,
-        sent.chat,
-        card.item.refId
-      )
-    )
+    closeRefused
+      ? close('skipped', 'Closed · no chat has it', null)
+      : close('ok', `Sent to «${title}»`, sent.chat)
   // Router v3 T8: only shows the chat; the card stays until «Close» or the chat is done.
-  const onOpen = (): void =>
-    run(async () => {
-      const worktreeId = hqPlusRouterChatWorktree(
-        useAppStore.getState().unifiedTabsByWorktree,
-        sent.chat,
-        null
-      )
-      await openHqChatOrLeadLive({ worktreeId: worktreeId || null, sessionId: sent.chat }, null)
-    })
+  const chat = useHqPlusRouterOpen(sent.chat)
   // X1: not «Close» and not another chat — the router's log gets `cancelled`, so it learns nothing from it.
   const onWithdraw = (): void =>
     run(() => window.api.pulseBell.closeIntake(card.item.id, 'cancelled', `Cancelled · «${title}»`))
@@ -141,13 +135,13 @@ export function HqPlusRouterSentActions({
           type="button"
           className="hqp-opt"
           data-main="true"
-          disabled={busy}
+          disabled={closing}
           title={t('auto.hqPlus.router.sentCloseTip', 'Close the card. Nothing is sent.')}
           onClick={onClose}
         >
           {t('auto.hqPlus.router.sentClose', 'Close')}
         </button>
-        <button type="button" className="hqp-opt" disabled={busy} onClick={onOpen}>
+        <button type="button" className="hqp-opt" disabled={chat.opening} onClick={chat.open}>
           {t('auto.hqPlus.router.openChat', 'Open chat')}
         </button>
         <span className="hqp-spacer" />
@@ -195,51 +189,36 @@ export function HqPlusRouterSentActions({
           </button>
         </div>
       ) : null}
+      <HqPlusRouterOpenNote outcome={chat.outcome} />
     </>
   )
 }
 
 /** Router v3 T2 (owner 03.12): a 👾 on a message a chat already has — where it is, the chat's last report,
- *  and «Send to another chat anyway» through the picker; nothing goes anywhere by itself. */
+ *  and «Send to another chat anyway» through the picker; nothing goes anywhere by itself. T8 (owner 24.12):
+ *  «Close» closes it whatever became of that chat. */
 export function HqPlusRouterTakenActions({
   card,
   taken,
   busy,
-  run,
+  closing,
+  close,
   onPick
 }: {
   card: HqPlusRouterCard
   taken: HqIntakeTaken
   busy: boolean
-  run: (work: () => Promise<void>) => void
+  closing: boolean
+  close: HqPlusRouterClose
   onPick: () => void
 }): React.JSX.Element {
   const t = useTranslate()
   const title = taken.title ?? taken.chat
   const at = new Date(taken.at).toTimeString().slice(0, 5)
-  const onOpen = (): void =>
-    run(async () => {
-      const worktreeId = hqPlusRouterChatWorktree(
-        useAppStore.getState().unifiedTabsByWorktree,
-        taken.chat,
-        null
-      )
-      const opened = await openHqChatOrLeadLive(
-        { worktreeId: worktreeId || null, sessionId: taken.chat },
-        null
-      )
-      if (opened.kind !== 'chat') {
-        return
-      }
-      // Why: the owner saw where it is; the card has done its job (no router_log row, nothing learned).
-      await window.api.pulseBell.closeIntake(
-        card.item.id,
-        'skipped',
-        `Already in work · «${title}»`,
-        null,
-        card.item.refId
-      )
-    })
+  // Why `skipped`: no router_log choice, nothing learned; the chat is told nothing.
+  const onClose = (): void => close('skipped', `Already in work · «${title}»`, null)
+  // The owner saw where it is, so the card has done its job; a guessed Lead proves nothing, so it stays.
+  const chat = useHqPlusRouterOpen(taken.chat, onClose)
   const permalink = card.intake.permalink
   return (
     <>
@@ -251,8 +230,23 @@ export function HqPlusRouterTakenActions({
       </p>
       {taken.report ? <p className="hqr-why">{taken.report.slice(0, 200)}</p> : null}
       <div className="hqr-acts">
-        <button type="button" className="hqp-opt" data-main="true" disabled={busy} onClick={onOpen}>
+        <button
+          type="button"
+          className="hqp-opt"
+          data-main="true"
+          disabled={chat.opening}
+          onClick={chat.open}
+        >
           {t('auto.hqPlus.router.openChat', 'Open chat')}
+        </button>
+        <button
+          type="button"
+          className="hqp-opt"
+          disabled={closing}
+          title={t('auto.hqPlus.router.sentCloseTip', 'Close the card. Nothing is sent.')}
+          onClick={onClose}
+        >
+          {t('auto.hqPlus.router.sentClose', 'Close')}
         </button>
         {permalink ? (
           <button
@@ -268,6 +262,7 @@ export function HqPlusRouterTakenActions({
           {t('auto.hqPlus.router.sendAnyway', 'Send to another chat anyway')}
         </button>
       </div>
+      <HqPlusRouterOpenNote outcome={chat.outcome} />
     </>
   )
 }

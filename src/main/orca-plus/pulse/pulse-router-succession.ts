@@ -289,6 +289,22 @@ export function guessedLeadOf(core: PulseCore, sessionId: string): string | null
   return seen.size > 0 ? current : null
 }
 
+export type HqChatToOpen = { sessionId: string; worktreeId: string | null; guessed: boolean }
+
+/**
+ * T8: what «Open chat» may show for `sessionId`, best first: the open chat its work goes on in, the likely
+ * Lead (`guessed`), then the closed chats themselves — History can bring those back. Nothing is sent to any.
+ */
+export function chatsToOpen(core: PulseCore, sessionId: string): HqChatToOpen[] {
+  const live = liveChatOf(core, sessionId)
+  const guess = isClosed(core, live) ? guessedLeadOf(core, sessionId) : null
+  return [...new Set([...(guess ? [guess] : []), live, sessionId])].map((id) => ({
+    sessionId: id,
+    worktreeId: placeOf(core, id)?.worktreeId ?? null,
+    guessed: id === guess
+  }))
+}
+
 export function newestHandover(core: PulseCore, chain: readonly string[]): Handover | null {
   const newest = liveHandover(core, chain, chain)
   // Why (Codex 03.12 r1): the newest handover decides; one into the chain itself moves nothing further.
