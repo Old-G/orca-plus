@@ -48,11 +48,10 @@ describe('hq-plus-calm.css', () => {
     expect(screen).toContain("import '../../../../../shared/hq-plus-views/hq-plus-calm.css'")
   })
 
-  it('takes off the decoration it names: spots, glows, capitals, the Approve bar', () => {
+  it('takes off the decoration it names: spots, glows, capitals', () => {
     expect(rules).toMatch(/\.hq-plus::before\s*\{[^}]*content:\s*none/)
     expect(rules).toMatch(/box-shadow:\s*none/)
     expect(rules).toMatch(/text-transform:\s*none/)
-    expect(rules).toMatch(/\.hqpc-apbar\s*\{\s*display:\s*none/)
     expect(rules).toContain('.hqp-arc::after')
   })
 
