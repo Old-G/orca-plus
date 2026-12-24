@@ -17,6 +17,8 @@ ALTER TABLE hq_work ADD COLUMN lead TEXT;
 ALTER TABLE hq_work ADD COLUMN room TEXT;
 ALTER TABLE sessions ADD COLUMN workspace TEXT;
 ALTER TABLE decisions ADD COLUMN project TEXT;
+ALTER TABLE decisions ADD COLUMN context TEXT;
+CREATE TABLE chat_events (id INTEGER PRIMARY KEY, at INTEGER, kind TEXT, session_id TEXT, channel TEXT, thread_ts TEXT);
 CREATE TABLE hq_work_roles (work_id TEXT PRIMARY KEY, room TEXT, original TEXT, lead TEXT);
 CREATE TABLE task_locks (plan TEXT, row TEXT, session_id TEXT, at INTEGER, PRIMARY KEY (plan, row));
 CREATE TABLE lead_handovers (from_lead TEXT PRIMARY KEY, to_lead TEXT, to_session_id TEXT, at INTEGER);
@@ -119,13 +121,51 @@ CREATE TABLE router_bindings (channel TEXT, ts TEXT, thread_ts TEXT, task TEXT, 
   }
 
   choice(thread: string, chat: string, at: number): void {
+    this.insert('chat_events', {
+      kind: 'bind_choice',
+      session_id: chat,
+      channel: 'C1',
+      thread_ts: thread,
+      at
+    })
+  }
+
+  /** The owner approved a send of `chat` and chose the work of `task` for it. */
+  approved(id: string, thread: string, ts: string, chat: string, task: string, at: number): void {
+    this.insert('drafts', {
+      id,
+      kind: 'message',
+      status: 'sent',
+      created_at: at,
+      updated_at: at,
+      payload: JSON.stringify({ service: 'Slack', agentSessionId: chat })
+    })
+    this.insert('decisions', {
+      id: `yes-${id}`,
+      kind: 'approve',
+      draft_id: id,
+      decided_at: at,
+      context: JSON.stringify({ workId: task })
+    })
+    this.sent(thread, ts, chat, at)
     this.insert('router_bindings', {
       channel: 'C1',
-      ts: String(at),
+      ts,
       thread_ts: thread,
-      task: '',
+      task,
       chat,
-      source: 'choice',
+      source: 'approve',
+      at
+    })
+  }
+
+  move(chat: string, lead: string, at: number): void {
+    this.insert('chat_lead_moves', {
+      chat,
+      from_lead: String(at),
+      to_lead: lead,
+      session_id: chat,
+      to_session_id: lead,
       at
     })
   }

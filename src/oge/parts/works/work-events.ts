@@ -3,7 +3,7 @@ import type { OgeRow, OgeTx } from '../../store/oge-tx'
 import { linkChoices, linkDecisions } from './work-decisions'
 import { chainOf, originOf } from './work-chain'
 import { rebuildLeads } from './work-leads'
-import { isOwnWork, resolveWork, STRENGTH, type WorkVia } from './work-of-chat'
+import { isOwnWork, resolveWork } from './work-of-chat'
 import { addTrace, threadKeyOf, workOfThread } from './work-threads'
 
 const RECORDS = ['message', 'wait', 'approval'] as const
@@ -59,33 +59,50 @@ function worksLedBy(tx: OgeTx, chat: string): string[] {
     .map((row) => String(row.work_id))
 }
 
-/** A record keeps the work it was written for, unless that was a weaker guess about the same chat. */
-function moveRecords(tx: OgeTx, chat: string, work: string, corrected: string | null): void {
+/** The work of a record at its own moment: a chat's later work is not what it wrote this for. */
+function workOfRecord(tx: OgeTx, chat: string, at: number, known: string | null): string {
+  const { work } = resolveWork(tx, chat, at)
+  // Why: Orca+ drops a chat from a plan's card, and what it did there stays done there.
+  return isOwnWork(work) && known && !isOwnWork(known) ? known : work
+}
+
+/** Everything `chat` wrote and everything written for its work. */
+function placeRecords(tx: OgeTx, chat: string): void {
+  const known = (row: OgeRow) => (row.work_id === null ? null : String(row.work_id))
   for (const table of RECORDS) {
+    const at = table === 'message' ? 'r.at' : 'r.created_at'
     const rows = tx.all(
-      `SELECT id, work_id FROM ${table} WHERE chat_id = ? AND work_id IS NOT ?`,
-      chat,
-      work
+      `SELECT r.id, r.work_id, ${at} AS at, COALESCE(f.chat, r.chat_id) AS chat
+       FROM ${table} r LEFT JOIN works_for f ON f.record = r.id
+       WHERE r.chat_id = ?1 OR r.id IN (SELECT record FROM works_for WHERE chat = ?1)`,
+      chat
     )
     for (const row of rows) {
-      const old = row.work_id === null ? null : String(row.work_id)
-      if (old === null || isOwnWork(old) || old === corrected) {
-        tx.put(table, String(row.id), { work_id: work })
-      }
+      tx.put(table, String(row.id), {
+        work_id: workOfRecord(tx, String(row.chat), Number(row.at), known(row))
+      })
     }
   }
-  const traces = tx.all('SELECT DISTINCT thread, work_id FROM works_trace WHERE chat = ?', chat)
+  const traces = tx.all(
+    `SELECT t.record, t.via, t.thread, t.at, t.work_id, COALESCE(f.chat, t.chat) AS chat
+     FROM works_trace t LEFT JOIN works_for f ON f.record = t.record
+     WHERE t.chat = ?1 OR t.record IN (SELECT record FROM works_for WHERE chat = ?1)`,
+    chat
+  )
+  const threads = new Set<string>()
   for (const row of traces) {
-    const old = row.work_id === null ? null : String(row.work_id)
-    if (old !== work && (old === null || isOwnWork(old) || old === corrected)) {
-      tx.db
-        .prepare(
-          'UPDATE works_trace SET work_id = ? WHERE chat = ? AND thread = ? AND work_id IS ?'
-        )
-        .run(work, chat, row.thread!, old)
-      linkThread(tx, String(row.thread))
+    const work = workOfRecord(tx, String(row.chat), Number(row.at), known(row))
+    if (work !== row.work_id) {
+      tx.all(
+        'UPDATE works_trace SET work_id = ? WHERE record = ? AND via = ?',
+        work,
+        String(row.record),
+        String(row.via)
+      )
+      threads.add(String(row.thread))
     }
   }
+  threads.forEach((thread) => linkThread(tx, thread))
 }
 
 function linkThread(tx: OgeTx, thread: string): void {
@@ -143,12 +160,14 @@ function placeChat(tx: OgeTx, chat: string): void {
     })
   }
   tx.setLinks(`works:chat:${chat}`, links)
-  const weaker = before && STRENGTH[via] > STRENGTH[before.via as WorkVia]
-  moveRecords(tx, chat, work, weaker ? String(before.work_id) : null)
+  placeRecords(tx, chat)
 }
 
 /** A record no chat stands behind goes with its thread, else it is its own work. */
 function placeAlone(tx: OgeTx, table: OgeEntity, row: OgeRow, thread: string | null): void {
+  if (tx.all('SELECT 1 FROM works_for WHERE record = ?', String(row.id)).length > 0) {
+    return // placed with the chat it was written for
+  }
   const at = Number(row.at ?? row.created_at)
   tx.put(table, String(row.id), {
     work_id: thread ? workOfThread(tx, thread, at) : `${table}:${row.id}`
@@ -184,6 +203,9 @@ export function placeWorks(events: readonly OgeEvent[], tx: OgeTx): void {
       decisions = true
     } else if (event.kind === 'works.trace') {
       chats!.add(id)
+    } else if (event.kind === 'works.for') {
+      const row = tx.all('SELECT chat FROM works_for WHERE record = ?', id)[0]
+      chats!.add(String(row!.chat))
     } else if (event.kind.startsWith('works.')) {
       facts!.add(id)
     } else if (event.entity === 'chat' && concerns(event, 'address')) {
@@ -205,7 +227,7 @@ export function placeWorks(events: readonly OgeEvent[], tx: OgeTx): void {
       const chat = String(row.chat_id)
       chats!.add(chat)
       if (trace) {
-        addTrace(tx, trace.thread, chat, table === 'wait' ? 'wait' : 'sent', trace.at)
+        addTrace(tx, id, table === 'wait' ? 'wait' : 'sent', { ...trace, chat })
       }
     }
   }

@@ -23,14 +23,19 @@ export function threadKeyOf(ref: string | null): string | null {
   return /^(?:slack:[A-Z0-9]+:\d+\.\d+|clickup:[A-Z]+-\d+|gitlab:\S+)$/.test(ref) ? ref : null
 }
 
-export function addTrace(tx: OgeTx, thread: string, chat: string, via: string, at: number): void {
-  tx.all(TRACE, thread, chat, via, at)
+export function addTrace(
+  tx: OgeTx,
+  record: string,
+  via: 'sent' | 'wait',
+  trace: { thread: string; chat: string; at: number }
+): void {
+  tx.all(TRACE, record, via, trace.thread, trace.chat, trace.at)
 }
 
 /** Which chats were in this thread and what work each did there, newest first. */
 export function tracesOf(tx: OgeTx, thread: string): ThreadTrace[] {
   return tx
-    .all('SELECT * FROM works_trace WHERE thread = ? ORDER BY at DESC, chat, via', thread)
+    .all('SELECT * FROM works_trace WHERE thread = ? ORDER BY at DESC, record, via', thread)
     .map((row) => ({
       chat: String(row.chat),
       via: String(row.via),

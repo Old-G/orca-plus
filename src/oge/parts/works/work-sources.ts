@@ -36,6 +36,42 @@ const HANDOVER = `INSERT INTO works_handover VALUES (?, ?, ?, ?) ON CONFLICT (fr
   DO UPDATE SET to_ref = COALESCE(excluded.to_ref, to_ref), at = excluded.at WHERE excluded.at > at`
 const PLAN_HANDOVER = `'session.plan:lead-handover:' || t.session_id || ':' || t.ref_id`
 
+/** A chat was here: it wrote, asked or was chosen in this thread. One trace per record. */
+export const TRACE = `INSERT INTO works_trace (record, via, thread, chat, at) VALUES (?, ?, ?, ?, ?)
+  ON CONFLICT DO UPDATE SET chat = excluded.chat, at = excluded.at
+  WHERE chat <> excluded.chat OR at <> excluded.at`
+
+/** The owner's own word, or Orca+'s: this record is for the work of `chat`, whoever wrote it. */
+function writtenFor(tx: OgeTx, entity: string, record: string, chat: string | null): void {
+  const changed = chat
+    ? tx.all(
+        `INSERT INTO works_for VALUES (?, ?) ON CONFLICT DO UPDATE SET chat = excluded.chat
+         WHERE chat <> excluded.chat RETURNING 1 AS changed`,
+        record,
+        chat
+      )
+    : []
+  if (changed.length > 0) {
+    tx.event('works.for', entity, record, {})
+  }
+}
+
+function addChoice(tx: OgeTx, row: OgeRow): void {
+  const thread = `slack:${row.channel}:${row.thread_ts}`
+  const [chat, at] = [String(row.chat), Number(row.at)]
+  const id = `choice:${thread}:${at}`
+  fact(tx, 'trace', chat, TRACE, id, 'choice', thread, chat, at)
+  tx.put('approval', id, {
+    kind: 'choice',
+    chat_id: chat,
+    channel: 'slack',
+    target: thread,
+    status: 'approved',
+    decided_at: at,
+    created_at: at
+  })
+}
+
 /** The records a chat's work follows from. Rows Orca+ later deletes stay here: they are history. */
 export const WORK_SOURCES: readonly PulseSource[] = [
   {
@@ -133,9 +169,8 @@ export const WORK_SOURCES: readonly PulseSource[] = [
         tx,
         'move',
         String(row.session_id),
-        `INSERT INTO works_move VALUES (?, ?, ?) ON CONFLICT (chat) DO UPDATE SET
-           lead = excluded.lead, at = excluded.at
-         WHERE excluded.at >= at AND (lead IS NOT excluded.lead OR at <> excluded.at)`,
+        `INSERT INTO works_move (chat, lead, at) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET
+           lead = excluded.lead WHERE lead IS NOT excluded.lead`,
         String(row.session_id),
         text(row.to_session_id),
         Number(row.at)
@@ -144,25 +179,33 @@ export const WORK_SOURCES: readonly PulseSource[] = [
   {
     name: 'works_binding',
     from: 'router_bindings t',
-    columns: 't.channel, t.ts, t.thread_ts, t.chat, t.source, t.at',
-    where: 'length(t.chat) > 8',
+    columns: 't.channel, t.ts, t.thread_ts, t.task, t.chat, t.at',
+    where: "t.source = 'approve' AND length(t.chat) > 8",
     changedSince: 't.at >= :since',
     apply: (row, tx) => {
       const thread = `slack:${row.channel}:${row.thread_ts ?? row.ts}`
-      const [chat, at] = [String(row.chat), Number(row.at)]
-      fact(tx, 'trace', chat, TRACE, thread, chat, String(row.source), at)
-      if (row.source === 'choice') {
-        tx.put('approval', `choice:${thread}:${at}`, {
-          kind: 'choice',
-          chat_id: chat,
-          channel: 'slack',
-          target: thread,
-          status: 'approved',
-          decided_at: at,
-          created_at: at
-        })
-      }
+      const record = `${thread}#${row.ts}`
+      const chat = String(row.chat)
+      fact(tx, 'trace', chat, TRACE, record, 'approve', thread, chat, Number(row.at))
+      writtenFor(tx, 'message', record, text(row.task))
     }
+  },
+  {
+    // Why the events: the bindings keep only the last choice of a thread.
+    name: 'works_choice',
+    from: 'chat_events t',
+    columns: 't.channel, t.thread_ts, t.session_id AS chat, t.at',
+    where: "t.kind = 'bind_choice' AND length(t.session_id) > 8",
+    changedSince: 't.at >= :since',
+    apply: (row, tx) => addChoice(tx, row)
+  },
+  {
+    name: 'works_approved',
+    from: 'decisions t',
+    columns: "t.draft_id, json_extract(t.context, '$.workId') AS task",
+    where: "t.draft_id IS NOT NULL AND json_extract(t.context, '$.workId') IS NOT NULL",
+    changedSince: 't.decided_at >= :since',
+    apply: (row, tx) => writtenFor(tx, 'approval', String(row.draft_id), text(row.task))
   },
   {
     name: 'works_decision',
@@ -184,7 +227,3 @@ export const WORK_SOURCES: readonly PulseSource[] = [
       )
   }
 ]
-
-/** A chat was here: it wrote, asked or was chosen in this thread. */
-export const TRACE = `INSERT INTO works_trace (thread, chat, via, at) VALUES (?, ?, ?, ?)
-  ON CONFLICT DO UPDATE SET at = excluded.at WHERE excluded.at > at`
