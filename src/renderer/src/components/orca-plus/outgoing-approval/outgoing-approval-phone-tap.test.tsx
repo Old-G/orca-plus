@@ -31,7 +31,7 @@ const card = (busy = false) => (
       move: { to: 'clickup', task: { id: 'TASK-1', name: 'Returns', url: null } },
       threads: [],
       workOptions: null,
-      always: null
+      always: { targetName: 'Ann' }
     }}
     held={{ place: null, title: '', head: '', text: '', unread: true, at: null, canEdit: true }}
     hold={{ draft: () => ({}), keep: () => {} }}
@@ -143,4 +143,13 @@ it("the owner's own scroll does not count as a move; one he did not make does", 
   wait(200)
   tap()
   expect(onSend).toHaveBeenCalledTimes(1)
+})
+
+it('a tap on the words of a checkbox ticks it', () => {
+  render(card())
+  wait(1000)
+  const box = screen.getByRole('checkbox')
+  fireEvent.pointerDown(screen.getByText(/Approve sends the next ones/), { pointerType: 'touch' })
+  fireEvent.click(box, { detail: 1 })
+  expect(box.getAttribute('aria-checked')).toBe('true')
 })

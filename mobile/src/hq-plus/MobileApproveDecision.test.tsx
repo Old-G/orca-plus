@@ -568,3 +568,26 @@ it('one press never sends to the whole channel for a thread that is gone, after 
   await press('Approve')
   expect(replies()).toHaveLength(1)
 })
+
+it('a change is told on a card drawn anew too, until a press has seen it', async () => {
+  mode.press = 'one'
+  await draw()
+  act(() => tree.unmount())
+  tree = undefined as unknown as ReactTestRenderer
+  preview = { ...shown, body: 'Yes, write access too.' }
+  await draw()
+  expect(words()).toContain('The card changed.')
+  await press('Approve')
+  expect(replies()).toEqual([])
+  expect(words()).toContain('The card changed.')
+  await press('Approve')
+  expect(replies()).toEqual([{ action: 'approve' }])
+})
+
+it('a message decided meanwhile is said to be decided, not changed', async () => {
+  await draw()
+  answer = () => ({ kind: 'changed' })
+  await later(150_000)
+  expect(words()).toContain('No longer waiting')
+  expect(words()).not.toContain('The card changed.')
+})

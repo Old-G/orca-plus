@@ -1,7 +1,7 @@
 // Custom build (hq-plus-views): the Mac's Approve card on the phone — the shared view with the phone's controls,
 // what one press may send, and «Tell agent».
 // Nothing of React Native here, so the desktop's tests can hold it against the Mac's card.
-import { useState, type Ref } from 'react'
+import { useEffect, useState, type Ref } from 'react'
 import { hqSpaceWrongChannel, type HqSpace } from '../../../src/shared/hq-spaces'
 import {
   HqPlusApproveDecision,
@@ -135,7 +135,9 @@ export function MobileApproveDecision({
   const [ask, setAsk] = useState<
     (Press & { shown: string; sent: string; label: string; at: number }) | null
   >(null)
-  const [seen, setSeen] = useState<string | null>(null)
+  const [seen, setSeen] = useState<string | null>(draft.seen ?? null)
+  /** A press was spent on seeing this change. */
+  const [noted, setNoted] = useState<string | null>(null)
   const aim = useStillTap()
 
   const place = preview?.place === undefined ? held.place : preview.place
@@ -165,6 +167,12 @@ export function MobileApproveDecision({
   if (preview && seen === null) {
     setSeen(shown)
   }
+  useEffect(() => {
+    if (seen !== null) {
+      hold.keep({ seen })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seen])
   const asking =
     ask &&
     preview &&
@@ -175,12 +183,13 @@ export function MobileApproveDecision({
   // Without its thread the message would go to the whole channel: the owner has to see that first.
   const pickGone =
     !!preview && ((!!draft.threadTs && !picked.threadTs) || (!!draft.workId && !picked.workId))
-  const unseen = pickGone || (seen !== null && seen !== shown)
-  const changed = unseen || (ask !== null && !asking)
+  const unseen = pickGone || (!!preview && seen !== null && seen !== shown)
+  const changed = unseen || noted === shown || (ask !== null && !asking)
 
   const touch = (): void => {
     setAsk(null)
-    setSeen(preview ? shown : null)
+    setNoted(null)
+    setSeen((now) => (preview ? shown : now))
   }
   const keep = (next: HqpDraft): void => {
     // Why not `touch`: typing on is not a look at what changed around the field.
@@ -303,6 +312,7 @@ export function MobileApproveDecision({
           if (pickGone || (press === 'one' && unseen)) {
             keep({ threadTs: picked.threadTs, workId: picked.workId })
             touch()
+            setNoted(press === 'one' ? shown : null)
             return
           }
           const pressed: Press = { edited: outcome === 'edited' ? edited : undefined, extra }
