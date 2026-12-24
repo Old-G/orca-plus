@@ -55,6 +55,8 @@ it('remembers what he read across a restart, and starts with nothing from before
     ['waits', null]
   ])
   expect([...(await new HqOwnerAsks(read).unreadChats(seen, T + 100))]).toEqual(['chat'])
+  // An unread answer holds its chat open for a day, no longer.
+  expect((await new HqOwnerAsks(read).unreadChats(seen, T + 25 * HOUR)).size).toBe(0)
   seen.note('chat', ['unread'], T + 101)
   expect((await new HqOwnerAsks(read).unreadChats(seen, T + 102)).size).toBe(0)
 })

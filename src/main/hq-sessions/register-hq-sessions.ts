@@ -21,6 +21,7 @@ import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire
 import { getClaudeHandoffLauncher, onClaudeHandoffOffersChanged } from '../ipc/claude-handoff'
 import { hqLeadReportsHeld } from '../hq-journal/register-hq-lead-batch'
 import { readOwnerOpened } from '../hq-today/hq-stopped-lines'
+import { hqOwnerAsks } from '../hq-today/hq-owner-asks'
 import { readHqLastReply } from './hq-last-reply'
 import { withHqContinuations } from './hq-chat-continuation'
 import { createHqNextChats } from './hq-next-chats'
@@ -177,6 +178,7 @@ export function registerHqSessions(
       const ps = await runtime
         .getWorktreePs(WORKTREE_PS_LIMIT, true, false, undefined, { includeSidebarHidden: true })
         .catch(() => null)
+      const unreadAnswers = await hqOwnerAsks.unreadChats(runtime.pulseOwnerAsksSeen(), now)
       const tabs = hqChatTabs(store)
       tabCloses.read(tabs)
       const seen = hqLiveSessions({
@@ -191,6 +193,7 @@ export function registerHqSessions(
         name: (sessionId) => record(sessionId)?.conversationName?.trim() || null,
         role: (sessionId) => runtime.pulseChats().roleOf(sessionId),
         pinned: (sessionId) => runtime.pulseChats().isPinned(sessionId),
+        unreadAnswers,
         successor: (sessionId) => {
           const live = runtime.pulseLiveSessionOf(sessionId)
           return live === sessionId ? null : live
