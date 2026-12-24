@@ -85,6 +85,16 @@ function problemsOf(services: ReadonlyMap<string, OgeService>): Record<string, s
   return down
 }
 
+function tellServices(services: ReadonlyMap<string, OgeService>, goodAt: number | null): void {
+  for (const [name, service] of services) {
+    try {
+      service.looked?.(goodAt)
+    } catch (error) {
+      console.error(`oge ${name}: ${reason(error)}`)
+    }
+  }
+}
+
 /** Looks every 12 s until something says stop; returns why it stopped. */
 export async function runLoop(
   config: OgeConfig,
@@ -154,6 +164,7 @@ export async function runLoop(
         Object.keys(last.errors).map((name) => [name, (failing[name] ?? 0) + 1])
       )
       goodAt = last.complete ? Date.now() : goodAt
+      tellServices(services, goodAt)
       if (!signal) {
         await new Promise<void>((resolve) => {
           const timer = setTimeout(resolve, options.everyMs ?? PASS_EVERY_MS)
