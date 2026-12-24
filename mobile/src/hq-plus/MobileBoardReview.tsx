@@ -1,17 +1,16 @@
 import type { HqPlusCard } from '../../../src/shared/hq-plus-log'
 import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
-import { hqpCardDraft } from './hq-plus-phone-column'
-import { HQP_OFFLINE, type HqpCardHold, type HqpDraftWords } from './hqp-card-settling'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { HQP_OFFLINE } from './hqp-card-settling'
+import { MobileOutgoingReview } from './MobileOutgoingReview'
+import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { Text, TextInput, View, StyleSheet } from 'react-native'
 import type { HeadquartersCard } from '../../../src/shared/hq-headquarters'
-import type {
-  BoardPreview,
-  BoardRequest,
-  BoardResult
-} from '../../../src/shared/rpc-contract/hq-board-params'
+import type { BoardRequest, BoardResult } from '../../../src/shared/rpc-contract/hq-board-params'
 import { reviewActions, type ReviewCommand } from '../../../src/shared/hq-work-review'
-import { MAX_OUTGOING_BODY_LENGTH } from '../../../src/shared/outgoing-approval/outgoing-action'
+import {
+  OUTGOING_APPROVAL_ACTION,
+  splitOutgoingApprovalBody
+} from '../../../src/shared/outgoing-approval/outgoing-approval-bell'
 import { isHostNotConnectedError } from '../query/host-query-errors'
 import { runRpcOperation } from '../transport/rpc/rpc-operation'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
@@ -33,7 +32,7 @@ const labels: Record<ReviewCommand['action'], string> = {
   revise: 'Request changes'
 }
 
-function useDecision({ client, onChanged }: Props, hold?: HqpCardHold) {
+function useDecision({ client, onChanged }: Props) {
   const active = useRef(false)
   const generation = useRef(0)
   useLayoutEffect(
@@ -51,13 +50,8 @@ function useDecision({ client, onChanged }: Props, hold?: HqpCardHold) {
     setMessage('')
     setSaved(false)
   }, [client])
-  async function run(request: BoardRequest, preview?: (value: BoardPreview) => void) {
+  async function run(request: Extract<BoardRequest, { kind: 'work' }>) {
     if (!client || active.current || saved) {
-      return
-    }
-    // Why: the held card is gone from the screen by the time the Mac answers.
-    const held = request.kind === 'decide' ? hold : undefined
-    if (held && !held.begin()) {
       return
     }
     const ticket = generation.current
@@ -66,46 +60,24 @@ function useDecision({ client, onChanged }: Props, hold?: HqpCardHold) {
     setBusy(true)
     setMessage('')
     try {
-      const result = await runRpcOperation(
-        client,
-        boardReview,
-        request,
-        // Why: a look may wait for the link; a decision must not be made by its return.
-        request.kind === 'preview' ? undefined : { failWhenDisconnected: true }
-      )
-      if (held) {
-        held.end(result.kind === 'saved' ? null : result.kind === 'denied' ? denied : changed)
-        onChanged()
-      }
+      // Why: a decision must not be made by the link's return.
+      const result = await runRpcOperation(client, boardReview, request, {
+        failWhenDisconnected: true
+      })
       if (!current()) {
         return
       }
       if (result.kind === 'saved') {
         setSaved(true)
         setMessage('Decision recorded.')
-        if (!held) {
-          onChanged()
-        }
-      } else if (
-        result.kind === 'preview' &&
-        request.kind === 'preview' &&
-        result.preview.draftId === request.draftId
-      ) {
-        preview?.(result.preview)
+        onChanged()
       } else {
         setMessage(result.kind === 'denied' ? denied : changed)
       }
     } catch (error) {
-      const lost = isHostNotConnectedError(error) ? HQP_OFFLINE : offline
-      held?.end(lost)
-      if (!current()) {
-        return
+      if (current()) {
+        setMessage(isHostNotConnectedError(error) ? HQP_OFFLINE : offline)
       }
-      setMessage(
-        request.kind === 'preview'
-          ? 'Review unavailable. Check your Mac version and connection.'
-          : lost
-      )
     } finally {
       if (current()) {
         active.current = false
@@ -113,12 +85,10 @@ function useDecision({ client, onChanged }: Props, hold?: HqpCardHold) {
       }
     }
   }
-  const said = message || (busy ? '' : hold?.reason)
   return {
     run,
     disabled: busy || !client || saved,
-    saved,
-    status: said ? <Text style={saved ? hqpStyles.hint : hqpStyles.error}>{said}</Text> : null
+    status: message ? <Text style={saved ? hqpStyles.hint : hqpStyles.error}>{message}</Text> : null
   }
 }
 
@@ -166,158 +136,6 @@ export function MobileWorkReview({ card, ...props }: Props & { card: Headquarter
   )
 }
 
-type Choice = Extract<BoardRequest, { kind: 'decide' }>['reply']['action']
-const confirm: Record<Choice, string> = {
-  approve: 'Confirm approval',
-  reject: 'Confirm rejection',
-  edit: 'Approve edited text',
-  revise: 'Return to agent'
-}
-
-export function MobileOutgoingReview({
-  draftId,
-  hold,
-  words = hold,
-  ...props
-}: Props & { draftId: string; hold?: HqpCardHold; words?: HqpDraftWords }) {
-  const [preview, setPreview] = useState<BoardPreview | null>(null)
-  const [choice, setChoice] = useState<Choice | null>(null)
-  const [edit, setEdit] = useState<string | null>(null)
-  const [note, setNote] = useState('')
-  const text = choice === 'edit' ? (edit ?? preview?.body ?? '') : note
-  const { run, disabled, saved, status } = useDecision(props, hold)
-  const close = useCallback(() => {
-    setPreview(null)
-    setChoice(null)
-    setEdit(null)
-    setNote('')
-  }, [])
-  useLayoutEffect(close, [close, draftId, props.client])
-  useEffect(() => {
-    if (saved) {
-      words?.forget()
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [saved])
-  function show(next: BoardPreview) {
-    setPreview(next)
-    // Why: an edit of a text the agent has changed since would send the old words.
-    const kept = words?.draft()
-    setEdit(kept?.body === next.body ? (kept.edit ?? null) : null)
-    setNote(kept?.note ?? '')
-    hold?.read()
-  }
-  function type(value: string) {
-    if (choice === 'edit') {
-      setEdit(value)
-      words?.keep({ body: preview?.body, edit: value })
-    } else {
-      setNote(value)
-      words?.keep({ note: value })
-    }
-  }
-  function decide() {
-    if (!preview || !choice) {
-      return
-    }
-    const { token, expires } = preview
-    const reply: Extract<BoardRequest, { kind: 'decide' }>['reply'] =
-      choice === 'edit'
-        ? { action: choice, text }
-        : choice === 'revise'
-          ? { action: choice, note: text }
-          : { action: choice }
-    void run({ kind: 'decide', draftId, token, expires, reply })
-  }
-  const writing = choice === 'edit' || choice === 'revise'
-  return (
-    <View style={s.panel}>
-      {!saved && !preview ? (
-        <HqpButtons>
-          <HqpButton
-            disabled={disabled}
-            label="Review outgoing action"
-            onPress={() => void run({ kind: 'preview', draftId }, show)}
-          />
-        </HqpButtons>
-      ) : null}
-      {preview && !saved ? (
-        <View style={s.panel}>
-          <Text style={hqpStyles.label}>Outgoing · {preview.room ?? 'Unassigned'}</Text>
-          <Text selectable style={s.body}>
-            {preview.title}
-          </Text>
-          <Text selectable style={s.body}>
-            Target · {preview.target}
-            {preview.thread ? ' · Thread ' + preview.thread : ''}
-          </Text>
-          {preview.work ? <Text style={hqpStyles.hint}>Work · {preview.work}</Text> : null}
-          {choice !== 'edit' ? (
-            <Text selectable style={s.body}>
-              {preview.body}
-            </Text>
-          ) : null}
-          {writing ? (
-            <TextInput
-              style={s.field}
-              multiline
-              editable={!disabled}
-              placeholder="What should the agent change?"
-              placeholderTextColor={hqp.faint}
-              value={text}
-              onChangeText={type}
-              maxLength={choice === 'edit' ? MAX_OUTGOING_BODY_LENGTH : 1000}
-            />
-          ) : null}
-          {choice ? (
-            <>
-              <Text style={hqpStyles.hint}>
-                {choice === 'reject' || choice === 'revise'
-                  ? 'This action will not run.'
-                  : 'This releases one external action without an added footer.'}
-              </Text>
-              <HqpButtons>
-                <HqpButton
-                  main
-                  label={confirm[choice]}
-                  disabled={disabled || (writing && !text.trim())}
-                  onPress={decide}
-                />
-                <HqpButton ghost label="Back" disabled={disabled} onPress={() => setChoice(null)} />
-              </HqpButtons>
-            </>
-          ) : (
-            <HqpButtons>
-              <HqpButton label="Approve" disabled={disabled} onPress={() => setChoice('approve')} />
-              {preview.editable ? (
-                <HqpButton label="Edit" disabled={disabled} onPress={() => setChoice('edit')} />
-              ) : null}
-              <HqpButton label="Reject" disabled={disabled} onPress={() => setChoice('reject')} />
-              <HqpButton
-                label="Request changes"
-                disabled={disabled}
-                onPress={() => setChoice('revise')}
-              />
-            </HqpButtons>
-          )}
-          <HqpButtons>
-            <HqpButton
-              ghost
-              label="Close review"
-              disabled={disabled}
-              onPress={() => {
-                words?.forget()
-                close()
-              }}
-            />
-          </HqpButtons>
-        </View>
-      ) : null}
-      {status}
-    </View>
-  )
-}
-
 /** Held messages of the room, as the Mac lists them for this phone. */
 export function useBoardOutbox({ client, room, onChanged }: Props & { room: string | null }) {
   const read = useCallback(
@@ -344,17 +162,31 @@ export function useBoardOutbox({ client, room, onChanged }: Props & { room: stri
   }
 }
 
+/** A held message with no card of its own in the feed. */
 export function BoardOutboxItem({
   item,
-  ...props
-}: Props & {
-  words: HqpDraftWords
+  ctx
+}: {
   item: Extract<BoardResult, { kind: 'list' }>['items'][number]
+  ctx: HqpFeedContext
 }) {
   return (
     <View style={s.card}>
-      <Text style={s.body}>{item.title}</Text>
-      <MobileOutgoingReview draftId={item.draftId} {...props} />
+      <MobileOutgoingReview
+        draftId={item.draftId}
+        held={{
+          place: null,
+          title: item.title,
+          head: item.title,
+          text: '',
+          unread: false,
+          at: null,
+          canEdit: false
+        }}
+        holdOf={(settling) => settling.ofHeld(item.draftId, ctx.client)}
+        sessionId={null}
+        ctx={ctx}
+      />
     </View>
   )
 }
@@ -369,7 +201,6 @@ const s = StyleSheet.create({
     borderRadius: 12,
     gap: 8
   },
-  body: { color: hqp.fg, fontSize: 14, lineHeight: 20 },
   field: {
     color: hqp.fg,
     backgroundColor: hqp.soft2,
@@ -380,18 +211,30 @@ const s = StyleSheet.create({
   }
 })
 
-export function ReviewCard({ card, ctx }: { card: HqPlusCard; ctx: HqpFeedContext }) {
-  const draftId = hqpCardDraft(card, ctx.outbox?.listed)
-  return draftId ? (
+export function ReviewCard({
+  card,
+  draftId,
+  ctx
+}: {
+  card: HqPlusCard
+  draftId: string
+  ctx: HqpFeedContext
+}) {
+  const { inbox } = card
+  return (
     <MobileOutgoingReview
       key={draftId}
       draftId={draftId}
-      client={ctx.client}
-      onChanged={ctx.onChanged}
-      hold={ctx.settling?.of(card, ctx.client)}
-      words={ctx.outbox?.wordsOf(draftId)}
+      held={{
+        ...splitOutgoingApprovalBody(inbox?.body ?? card.body),
+        title: inbox?.title ?? card.title.replace(/^Approve:\s*/, ''),
+        unread: inbox?.readAt === null,
+        at: inbox?.createdAt ?? card.at,
+        canEdit: !!inbox?.actions.some((action) => action.id === OUTGOING_APPROVAL_ACTION.edit)
+      }}
+      holdOf={(settling) => settling.of(card, ctx.client)}
+      sessionId={card.sessionId}
+      ctx={ctx}
     />
-  ) : (
-    <Text style={hqpStyles.hint}>Open this draft on the Mac.</Text>
   )
 }

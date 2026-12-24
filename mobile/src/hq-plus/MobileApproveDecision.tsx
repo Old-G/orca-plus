@@ -1,0 +1,289 @@
+// Custom build (hq-plus-views): the Mac's Approve card on the phone — the shared view with the phone's controls,
+// a second press for what leaves the Mac, and «Tell agent».
+// Nothing of React Native here, so the desktop's tests can hold it against the Mac's card.
+import { useState, type Ref } from 'react'
+import { hqSpaceWrongChannel, type HqSpace } from '../../../src/shared/hq-spaces'
+import {
+  HqPlusApproveDecision,
+  type HqPlusApprovePicked
+} from '../../../src/shared/hq-plus-views/HqPlusApproveDecision'
+import {
+  HqPlusApprovePhoneButton,
+  HqPlusApprovePhoneCard,
+  HqPlusApprovePhoneConfirm,
+  HqPlusApprovePhoneTell,
+  hqPlusApprovePhoneControls
+} from '../../../src/shared/hq-plus-views/HqPlusApprovePhone'
+import { MAX_OUTGOING_BODY_LENGTH } from '../../../src/shared/outgoing-approval/outgoing-action'
+import {
+  outgoingApprovalHeadChannel,
+  outgoingApprovalHeadProject,
+  outgoingPlaceInPickedThread
+} from '../../../src/shared/outgoing-approval/outgoing-approval-bell'
+import {
+  NO_OUTGOING_APPROVAL_OPTIONS,
+  type OutgoingApprovalChoice,
+  type OutgoingApprovalOptions
+} from '../../../src/shared/outgoing-approval/outgoing-approval-options'
+import type { BoardPreview, BoardRequest } from '../../../src/shared/rpc-contract/hq-board-params'
+import type { HqpCardHold, HqpDraft } from './hqp-card-settling'
+import type { MobileApproveWords } from './mobile-approve-copy'
+
+/** 'one': a press sends at once, as on the Mac; 'confirm': what leaves the Mac asks a second press. */
+export type HqpApprovePress = 'one' | 'confirm'
+export const HQP_APPROVE_PRESS: HqpApprovePress = 'confirm'
+
+const NOTE_MAX = 1000
+
+export type HqpApproveReply = Extract<BoardRequest, { kind: 'decide' }>['reply']
+type Sent = Extract<HqpApproveReply, { action: 'approve' | 'edit' }>
+
+/** What the phone knows of the message before the Mac's own look at it. */
+export type HqpHeldMessage = {
+  place: string | null
+  title: string
+  head: string
+  text: string
+  unread: boolean
+  at: number | null
+  canEdit: boolean
+}
+
+type Press = { edited: string | undefined; extra: OutgoingApprovalChoice }
+
+function pickedOf(
+  draft: HqpDraft,
+  preview: BoardPreview | null,
+  text: string
+): HqPlusApprovePicked {
+  const has = <T,>(list: readonly T[] | undefined, is: (item: T) => boolean) => !!list?.some(is)
+  return {
+    // Why: an edit of a text the agent has changed since would send the old words.
+    editing: draft.body === text ? (draft.edit ?? null) : null,
+    threadTs: has(preview?.threads, (thread) => thread.ts === draft.threadTs)
+      ? (draft.threadTs ?? null)
+      : null,
+    workId: has(preview?.workOptions?.choices, (work) => work.id === draft.workId)
+      ? (draft.workId ?? null)
+      : null,
+    always: !!draft.always && !!preview?.always
+  }
+}
+
+/** Only what this look at the message offers; null when it no longer offers what was pressed. */
+function sentOf(
+  { edited, extra }: Press,
+  { threadTs, workId }: HqPlusApprovePicked,
+  preview: BoardPreview
+): Sent | null {
+  if (extra.moveTo && preview.move?.to !== extra.moveTo) {
+    return null
+  }
+  if (extra.always && (!preview.always || threadTs)) {
+    return null
+  }
+  const venue = {
+    ...(threadTs ? { threadTs } : {}),
+    ...(workId ? { workId } : {}),
+    ...(extra.moveTo ? { moveTo: extra.moveTo } : {})
+  }
+  if (edited !== undefined) {
+    return { action: 'edit', text: edited, ...(Object.keys(venue).length ? { choice: venue } : {}) }
+  }
+  const choice = { ...venue, ...(extra.always ? { always: true as const } : {}) }
+  return { action: 'approve', ...(Object.keys(choice).length ? { choice } : {}) }
+}
+
+export function MobileApproveDecision({
+  preview,
+  held,
+  hold,
+  spaces,
+  words,
+  dark,
+  box,
+  busy,
+  error,
+  hint,
+  press = HQP_APPROVE_PRESS,
+  onSend,
+  onOpenChat,
+  onOpenLink
+}: {
+  preview: BoardPreview | null
+  held: HqpHeldMessage
+  hold: Pick<HqpCardHold, 'draft' | 'keep'>
+  spaces: readonly HqSpace[]
+  words: MobileApproveWords
+  dark: boolean
+  box: Ref<HTMLDivElement>
+  /** On its way, or nothing here can decide it. */
+  busy: boolean
+  error: string | null
+  /** Said when the card has nothing more pressing to say. */
+  hint: string | null
+  press?: HqpApprovePress
+  onSend: (reply: HqpApproveReply) => void
+  onOpenChat: (() => void) | null
+  onOpenLink: (url: string) => void
+}) {
+  const [draft, setDraft] = useState<HqpDraft>(hold.draft)
+  const [ask, setAsk] = useState<(Press & { key: string; sent: string; label: string }) | null>(
+    null
+  )
+  const [seen, setSeen] = useState<string | null>(null)
+
+  const place = preview?.place === undefined ? held.place : preview.place
+  const head = preview?.title ?? held.head
+  const text = preview?.body ?? held.text
+  const options: OutgoingApprovalOptions = preview
+    ? {
+        move: preview.move ?? null,
+        threads: preview.threads ?? [],
+        work: preview.workOptions ?? null,
+        source: preview.source ?? null,
+        always: preview.always ?? null
+      }
+    : NO_OUTGOING_APPROVAL_OPTIONS
+  const picked = pickedOf(draft, preview, text)
+  // Another message in the same place is another card: a press aimed at the old one is not taken.
+  const key = JSON.stringify([!!preview, place, head, text, options.source?.text ?? null])
+  if (preview && seen === null) {
+    setSeen(key)
+  }
+  const asking =
+    ask && preview && ask.key === key && JSON.stringify(sentOf(ask, picked, preview)) === ask.sent
+      ? ask
+      : null
+  const changed = (seen !== null && seen !== key) || (ask !== null && !asking)
+
+  const touch = (): void => {
+    setAsk(null)
+    setSeen(preview ? key : null)
+  }
+  const keep = (next: HqpDraft): void => {
+    touch()
+    setDraft((now) => ({ ...now, ...next }))
+    hold.keep(next)
+  }
+  const channel = outgoingApprovalHeadChannel(head)
+  const wrongSpace = hqSpaceWrongChannel(spaces, outgoingApprovalHeadProject(head), channel)
+  const labelOf = ({ edited, extra }: Press): string => {
+    if (extra.moveTo && options.move) {
+      return options.move.to === 'clickup'
+        ? words.card.moveToTask(options.move.task.id)
+        : words.card.moveToSlack
+    }
+    return edited === undefined ? words.card.approve : words.card.sendEdited
+  }
+  const send = (pressed: Press): void => {
+    const reply = preview && sentOf(pressed, picked, preview)
+    if (reply && !busy) {
+      touch()
+      onSend(reply)
+    }
+  }
+  const note = draft.note ?? ''
+  const off = busy || !preview
+
+  return (
+    <HqPlusApprovePhoneCard
+      dark={dark}
+      box={box}
+      under={
+        <HqPlusApprovePhoneTell
+          value={note}
+          label={words.tell}
+          placeholder={words.tellHint}
+          to={words.tellTo}
+          max={NOTE_MAX}
+          disabled={off}
+          onChange={(value) => {
+            setDraft((now) => ({ ...now, note: value }))
+            hold.keep({ note: value })
+          }}
+          onSend={() => {
+            if (!off && note.trim()) {
+              onSend({ action: 'revise', note: note.trim() })
+            }
+          }}
+        />
+      }
+    >
+      <HqPlusApproveDecision
+        key={key}
+        place={outgoingPlaceInPickedThread(place, picked.threadTs !== null)}
+        title={held.title === head ? words.title : held.title}
+        head={head}
+        text={text}
+        unread={held.unread}
+        at={held.at}
+        canEdit={preview?.editable ?? held.canEdit}
+        wrongChannel={
+          wrongSpace
+            ? { space: wrongSpace.name, channel: head.split(' · ')[0] ?? channel ?? '' }
+            : null
+        }
+        options={options}
+        picked={picked}
+        busy={off || !!asking}
+        error={error ?? (changed ? words.changed : hint)}
+        growsUp={false}
+        words={words.card}
+        {...hqPlusApprovePhoneControls}
+        toChat={
+          onOpenChat ? (
+            <HqPlusApprovePhoneButton
+              type="button"
+              size="xs"
+              variant="ghost"
+              disabled={false}
+              onClick={onOpenChat}
+            >
+              {words.toChat}
+            </HqPlusApprovePhoneButton>
+          ) : null
+        }
+        confirm={
+          asking ? (
+            <HqPlusApprovePhoneConfirm
+              yes={words.confirm(asking.label)}
+              back={words.back}
+              disabled={busy}
+              onYes={() => send(asking)}
+              onBack={touch}
+            />
+          ) : null
+        }
+        onEdit={(value) =>
+          keep({
+            body: text,
+            edit: value === null ? null : value.slice(0, MAX_OUTGOING_BODY_LENGTH)
+          })
+        }
+        onThread={(threadTs) => keep({ threadTs })}
+        onWork={(workId) => keep({ workId })}
+        onAlways={(always) => keep({ always })}
+        onOpenLink={onOpenLink}
+        onDecide={(outcome, edited, extra = {}) => {
+          if (off) {
+            return
+          }
+          if (outcome === 'rejected') {
+            touch()
+            onSend({ action: 'reject' })
+            return
+          }
+          const pressed: Press = { edited: outcome === 'edited' ? edited : undefined, extra }
+          const reply = sentOf(pressed, picked, preview)
+          if (press === 'one' || !reply) {
+            send(pressed)
+            return
+          }
+          touch()
+          setAsk({ ...pressed, key, sent: JSON.stringify(reply), label: labelOf(pressed) })
+        }}
+      />
+    </HqPlusApprovePhoneCard>
+  )
+}
