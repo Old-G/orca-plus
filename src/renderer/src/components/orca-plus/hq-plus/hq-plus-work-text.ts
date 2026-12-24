@@ -1,13 +1,10 @@
-// Custom build (work-on-phone): what Work says about a block and about a chat that needs the owner — the
+// Custom build (work-on-phone): what the Board says about a block of chats — the
 // Mac's screen draws it and the publisher sends it to the phone.
 import type { HqChatItem } from '../hq/hq-chat-list'
 import type { HqPlusTreeRow } from './hq-plus-chat-tree'
-import { lastReportOf } from './hq-plus-row-text'
 import { hqPlusWorkTopic } from '../../../../../shared/hq-work-topic'
 import type { HqPlusWorkRun } from './hq-plus-work-view'
 import type { HqPlusWorkActions } from './HqPlusWork'
-
-const TASK = /\b[A-Z][A-Z0-9]+-\d+\b/
 
 export function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`
@@ -40,18 +37,6 @@ export function hqPlusLooseCount(
   ]
     .filter(Boolean)
     .join(' · ')
-}
-
-export function hqPlusNeedText(
-  item: HqChatItem,
-  title: string,
-  reply: string | null
-): { task: string; text: string } {
-  const text = lastReportOf(item, reply)
-  return {
-    task: TASK.exec(title)?.[0] ?? TASK.exec(text ?? '')?.[0] ?? title,
-    text: text ?? title
-  }
 }
 
 /** The chat a block's heading names and opens. */
