@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -153,6 +153,11 @@ async function until(done: () => boolean): Promise<void> {
 }
 
 const logged = (words: string) => () => log.some((line) => line.includes(words))
+/** Tries the book has written down: the audio is gone a moment before its next try has a time. */
+const triesOf = (id: string): number => {
+  const saved = readFileSync(join(userData, 'hq-voice-transcripts-T1-UOWNER.json'), 'utf8')
+  return JSON.parse(saved).files[id].tries
+}
 const leftovers = () => readdirSync(userData).filter((name) => name === 'hq-voice-tmp')
 
 beforeEach(() => {
@@ -261,7 +266,8 @@ it('a voice message the Mac could not transcribe gets no router card and is trie
   await poll()
   await until(() => heardWith.length === 1)
   for (const tries of [2, 3]) {
-    await until(() => leftovers().length === 0)
+    await until(() => triesOf('F2') === tries - 1)
+    expect(leftovers()).toEqual([])
     await vi.advanceTimersByTimeAsync(10 * 60_000)
     await until(() => heardWith.length === tries)
   }
@@ -373,10 +379,12 @@ it('nothing is downloaded without the right, the memory or the switch, and the w
   expect(await poll()).toEqual([])
 
   fileInfo = allowed
-  await vi.advanceTimersByTimeAsync(HOUR)
+  // Why not an hour: a fast disk fits two model pauses into it, a slow one only the first.
+  await vi.advanceTimersByTimeAsync(5 * 60_000)
   await until(logged('the speech model could not be installed'))
   // The pause belongs to the model, so waiting messages do not start 740 MB again and again.
   await vi.advanceTimersByTimeAsync(20 * 60_000)
+  await until(logged('the speech model is not here yet'))
   expect(downloads.length).toBe(1)
 
   modelReady = true
