@@ -114,7 +114,8 @@ export function MobileHqPlusScreen() {
   // Why: a room the Mac removed falls back to All instead of an empty feed.
   const activeRoom = workView
     ? scope
-    : room && spaces.some((space) => space.slug === room)
+    : room &&
+        (spaces.some((space) => space.slug === room) || (layout === 'work' && spaces.length === 0))
       ? room
       : null
   const roomName =
@@ -288,7 +289,7 @@ export function MobileHqPlusScreen() {
             hostId={hostId}
             reopening={reopening}
             wire={data.board}
-            room={spaces.length > 0 ? activeRoom : room}
+            room={activeRoom}
             search={search}
             chats={data.chats}
             now={now}
