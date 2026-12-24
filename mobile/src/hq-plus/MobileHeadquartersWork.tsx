@@ -3,9 +3,11 @@ import { StyleSheet, View } from 'react-native'
 import type { HeadquartersCard } from '../../../src/shared/hq-headquarters'
 import type { HqChatWireItem } from '../../../src/shared/hq-chat-wire'
 import type { HqPlusCard } from '../../../src/shared/hq-plus-log'
-import { HeadquartersCheckpoint } from '../../../src/shared/hq-plus-views/HeadquartersCheckpoint'
 import { HeadquartersPhoneOwn } from '../../../src/shared/hq-plus-views/HeadquartersPhone'
-import { HeadquartersPhoneFacts } from '../../../src/shared/hq-plus-views/HeadquartersPhoneWork'
+import {
+  HeadquartersPhoneCheckpoint,
+  HeadquartersPhoneFacts
+} from '../../../src/shared/hq-plus-views/HeadquartersPhoneWork'
 import { intlLocaleFor } from '../i18n/ui-intl-locale'
 import { useMobileTranslation, useMobileUiLocale } from '../i18n/use-mobile-translation'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
@@ -62,7 +64,7 @@ export function MobileHeadquartersWork({
           ) : null}
         </View>
       </HeadquartersPhoneOwn>
-      <HeadquartersCheckpoint card={said} words={words}>
+      <HeadquartersPhoneCheckpoint card={said} words={words}>
         <HeadquartersPhoneFacts card={card} words={words} />
         <HeadquartersPhoneOwn>
           <MobileWorkReview
@@ -72,7 +74,7 @@ export function MobileHeadquartersWork({
             onChanged={onRefresh}
           />
         </HeadquartersPhoneOwn>
-      </HeadquartersCheckpoint>
+      </HeadquartersPhoneCheckpoint>
     </>
   )
 }
