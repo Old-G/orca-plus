@@ -304,3 +304,59 @@ test('an answer to a question says who passed it on, or that it was skipped', as
   await look()
   replies.forEach(({ act, chat }, i) => expect(choice(i + 1)).toMatchObject({ act, chat }))
 })
+
+test('a letter is never copied', async () => {
+  card('m', [1], { channel: 'gmail', ts: 'letter-1', dmParts: undefined, text: 'a private letter' })
+  card('w', [2], {
+    waitingId: 'w1',
+    replyTs: 'letter-2',
+    reply: 'a private answer',
+    replyLink: 'https://mail.google.com/mail/u/0/#inbox/github'
+  })
+  await look()
+  expect(tx.all('SELECT ts, words FROM choices_message ORDER BY ts')).toEqual([
+    { ts: 'letter-1', words: null },
+    { ts: 'letter-2', words: null }
+  ])
+})
+
+test('every message of an answer is kept, also after the next answer took its place', async () => {
+  const link = `https://acme.slack.com/archives/${DM}/p${ts(3).replace('.', '')}`
+  pulse.wait('w1', CHAT)
+  const setAnswer = 'UPDATE waitings SET reply_ts = ?, reply_parts = ?'
+  pulse.db.prepare(setAnswer).run(ts(3), [ts(2), ts(3)].join(','))
+  card('a', [3], { waitingId: 'w1', replyTs: ts(3), replyLink: link })
+  const passed = { replyTs: ts(3), replyParts: [ts(2), ts(3)], replyDeliveredAt: at(5) }
+  event('waiting.replyDelivered', 'w1', { ...passed, replySkipped: true }, 5)
+  close('a', 'skipped', 5)
+  pulse.db.prepare(setAnswer).run(ts(9), [ts(8), ts(9)].join(','))
+  card('b', [9], { waitingId: 'w1', replyTs: ts(9), replyLink: link })
+  await look()
+  expect([2, 3].map((minute) => choice(minute)?.act)).toEqual(['skipped', 'skipped'])
+  expect(tx.all('SELECT ts FROM choices_message').map((row) => row.ts)).toEqual(
+    [2, 3, 8, 9].map(ts)
+  )
+})
+
+test('an answer he approved on the board is his choice', async () => {
+  pulse.wait('w1', OTHER)
+  card('a', [1], {
+    waitingId: 'w1',
+    replyTs: ts(1),
+    replyLink: `https://acme.slack.com/archives/${DM}/p${ts(1).replace('.', '')}`
+  })
+  const passed = { replyTs: ts(1), replyDeliveredAt: at(2), replyDeliveredTo: CHAT }
+  event('waiting.replyDelivered', 'w1', { ...passed, agentSessionId: OTHER }, 2)
+  close('a', 'sent', 2)
+  await look()
+  expect(choice(1)).toMatchObject({ act: 'chat', chat: CHAT })
+})
+
+test('a card of the scout is incoming too', async () => {
+  card('s', [1])
+  const ref = { id: 'clickup-change:7', kind: 'fyi', link: 'https://app.clickup.com/t/7' }
+  pulse.db.prepare("UPDATE inbox SET kind = 'slack-request', ref_id = ?").run(JSON.stringify(ref))
+  close('s', 'skipped', 2)
+  await look()
+  expect(firstChoice(tx, { channel: 'scout', ts: 'clickup-change:7' })?.act).toBe('skipped')
+})

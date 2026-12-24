@@ -1,4 +1,4 @@
-import { parseSlackThreadRef } from '../../../shared/hq-waiting-replies'
+import { parseSlackMessageRef, parseSlackThreadRef } from '../../../shared/hq-waiting-replies'
 import type { OgeRow } from '../../store/oge-tx'
 
 /** What became of a message. The owner's own: `chat` (one he picked or opened), `skipped`, `answered`.
@@ -38,29 +38,37 @@ const object = (value: unknown): Json => {
 const SAME_PRESS_MS = 60 * 1000
 
 /** Every message on the card, by its own address: Orca+ joins a burst into one card. */
-function messagesOn(kind: string, card: Json, replyParts: unknown): MessageKey[] {
+function messagesOn(kind: string, card: Json, replyParts: string[]): MessageKey[] {
+  if (kind === 'slack-request') {
+    // The scout's card: only a name and a link, which may lead to ClickUp.
+    const slack = parseSlackMessageRef(text(card.link))
+    return slack ? keys(slack.channel, [slack.ts]) : keys('scout', [text(card.id)])
+  }
   if (kind === 'hq-waiting-reply') {
-    const ts = text(card.replyTs)
-    const url = text(card.replyLink) ?? text(card.link) ?? text(card.questionLink) ?? ''
-    const channel =
-      parseSlackThreadRef(url)?.channel ?? /[?&]channel=([CDG][A-Z0-9]+)/.exec(url)?.[1]
-    const parts = Array.isArray(replyParts) ? replyParts.map(text) : []
-    return keys(channel ?? `wait-${String(card.waitingId)}`, [ts, ...parts])
+    const channel = slackChannelOf(card) ?? `wait-${String(card.waitingId)}`
+    return keys(channel, [text(card.replyTs), ...replyParts])
   }
   const more = Array.isArray(card.more) ? card.more.map(text) : []
   const parts = list(card.dmParts).map((part) => text(part.ts))
   return keys(text(card.channel), [text(card.ts), ...more, ...parts])
 }
 
+const linkOf = (card: Json): string =>
+  text(card.replyLink) ?? text(card.link) ?? text(card.questionLink) ?? ''
+const slackChannelOf = (card: Json): string | undefined =>
+  parseSlackThreadRef(linkOf(card))?.channel ??
+  /[?&]channel=([CDG][A-Z0-9]+)/.exec(linkOf(card))?.[1]
+
+/** Why a list of what may be copied: letters are forgotten by Orca+ after 30 days, and a copy would outlive that. */
+const COPIED_CHANNEL = /^(?:[CDG][A-Z0-9]+|clickup|gitlab|github)$/
+const COPIED_LINK = /^https:\/\/[^/?#]*(?:clickup|gitlab|github)[^/?#]*\//
+
 /** What the card says; a burst is one text, and each of its messages gets the whole of it. */
 function wordsOn(kind: string, card: Json): string | null {
   if (kind !== 'hq-waiting-reply') {
-    return text(card.text)
+    return COPIED_CHANNEL.test(text(card.channel) ?? '') ? text(card.text) : null
   }
-  // Why: an answer without a link may be a letter, and letters are not copied (see `talks`).
-  return (text(card.replyLink) ?? text(card.link) ?? text(card.questionLink))
-    ? text(card.reply)
-    : null
+  return slackChannelOf(card) || COPIED_LINK.test(linkOf(card)) ? text(card.reply) : null
 }
 
 const keys = (channel: string | null, all: (string | null)[]): MessageKey[] =>
@@ -80,7 +88,6 @@ const BY_ACTION: Record<string, ChoiceAct> = {
 export function readCard(row: OgeRow): SeenOnCard[] {
   const kind = String(row.kind)
   const card = object(row.ref_id)
-  const answered = row.reply_ts === card.replyTs ? parse(row.reply_parts) : null
   const marks = list(parse(row.marks))
   const near = (rows: Json[], at: number): string | null =>
     text(rows.find((one) => Math.abs(Number(one.at) - at) < SAME_PRESS_MS)?.chat)
@@ -102,8 +109,17 @@ export function readCard(row: OgeRow): SeenOnCard[] {
       : { at, act, chat: null, raw }
   }
 
+  const passes = list(parse(row.passes))
+  const passOf = (ref: Json): Json | undefined => passes.find((one) => one.ts === ref.replyTs)
+  /** The waiting holds only its latest answer; an earlier one is in the event of its passing on. */
+  const partsOf = (ref: Json): string[] => {
+    const parts = passOf(ref)?.parts
+    const now = row.reply_ts === ref.replyTs ? (text(row.reply_parts)?.split(',') ?? []) : []
+    return Array.isArray(parts) ? parts.filter((one) => text(one) !== null).map(String) : now
+  }
+
   const passed = (ref: Json): CardAct | null => {
-    const event = list(parse(row.passes)).find((one) => one.ts === ref.replyTs)
+    const event = passOf(ref)
     if (kind !== 'hq-waiting-reply' || !event) {
       return null
     }
@@ -112,8 +128,11 @@ export function readCard(row: OgeRow): SeenOnCard[] {
       return { at, act: 'skipped', chat: null, raw: 'reply-skipped' }
     }
     const chat = text(event.to) ?? text(event.asker)
-    // Orca+ never passes an answer marked `byHand` by itself.
-    return { at, act: ref.byHand === true ? 'chat' : 'router', chat, raw: 'reply-passed' }
+    // Orca+ never passes an answer marked `byHand` by itself, and closes a card as `sent` only when he approved it.
+    const his =
+      ref.byHand === true ||
+      closings.some((one) => one.raw === 'sent' && (one.ref as Json).replyTs === ref.replyTs)
+    return { at, act: his ? 'chat' : 'router', chat, raw: 'reply-passed' }
   }
 
   const closings = list(parse(row.closes)).map((one) => ({ ...one, ref: object(one.ref) }) as Json)
@@ -127,7 +146,7 @@ export function readCard(row: OgeRow): SeenOnCard[] {
   )
   return [
     {
-      messages: messagesOn(kind, card, answered),
+      messages: messagesOn(kind, card, partsOf(card)),
       words: wordsOn(kind, card),
       madeAt: Number(row.created_at),
       acts: [...picks, ...moved.map((one) => pick(one, 'mark')), passed(card)].filter(
@@ -138,7 +157,7 @@ export function readCard(row: OgeRow): SeenOnCard[] {
       const ref = one.ref as Json
       const act = passed(ref) ?? closed(String(one.raw), Number(one.at), ref)
       return {
-        messages: messagesOn(kind, ref, null),
+        messages: messagesOn(kind, ref, partsOf(ref)),
         words: wordsOn(kind, ref),
         madeAt: Number(one.made),
         acts: [act]

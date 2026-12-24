@@ -32,7 +32,7 @@ export const CHOICE_CARDS: PulseSource = {
     ${rows(
       `'at', json_extract(e.payload, '$.replyDeliveredAt'), 'ts', json_extract(e.payload, '$.replyTs'),
        'skipped', json_extract(e.payload, '$.replySkipped'), 'to', json_extract(e.payload, '$.replyDeliveredTo'),
-       'asker', json_extract(e.payload, '$.agentSessionId')`,
+       'asker', json_extract(e.payload, '$.agentSessionId'), 'parts', json_extract(e.payload, '$.replyParts')`,
       "events e WHERE e.kind = 'waiting.replyDelivered' AND e.entity_id = w.id ORDER BY e.seq"
     )} AS passes,
     ${rows(
@@ -50,7 +50,7 @@ export const CHOICE_CARDS: PulseSource = {
     )} AS marks,
     (SELECT json_object('at', r.at, 'target', r.target, 'how', r.how) FROM router_log r
      WHERE r.key = 'slack:' || ${field('channel')} || ':' || ${field('ts')}) AS route`,
-  where: `t.kind IN ('hq-intake', 'hq-waiting-reply')
+  where: `t.kind IN ('hq-intake', 'hq-waiting-reply', 'slack-request')
     AND (t.done_at IS NULL OR t.done_at >= ${FIRST_DAY} OR t.created_at >= ${FIRST_DAY})`,
   changedSince: 't.created_at >= :since OR t.done_at >= :since OR t.done_at IS NULL',
   apply: (row, tx) => {
