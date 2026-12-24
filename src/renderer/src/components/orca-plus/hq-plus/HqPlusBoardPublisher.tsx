@@ -47,6 +47,16 @@ function titleOf(item: HqChatItem, generatedTitles: boolean): string {
   return hqChatTitle(item, name, generatedTitles)
 }
 
+/** A Work that fails to build must not keep the Board from the phone. */
+function workOrNone(build: () => HqBoardRoom['work']): HqBoardRoom['work'] {
+  try {
+    return build()
+  } catch (error) {
+    console.warn('[hq-board] work failed', error)
+    return undefined
+  }
+}
+
 function Publisher(): null {
   const { items } = useHqChatList()
   const { spaces } = useHqSpaces()
@@ -114,7 +124,7 @@ function Publisher(): null {
       return [
         {
           ...hqPlusBoardWireRoom({ room, ...hqPlusBoardOf(facts), reads, now }),
-          work: hqPlusWorkWireRoom({ ...work, ...hqPlusWorkOf(facts) })
+          work: workOrNone(() => hqPlusWorkWireRoom({ ...work, ...hqPlusWorkOf(facts) }))
         }
       ]
     })

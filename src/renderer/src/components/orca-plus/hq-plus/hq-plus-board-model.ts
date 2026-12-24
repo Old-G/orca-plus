@@ -88,6 +88,17 @@ export function hqPlusWaitsOnThem(
 // Kept for the app's life, so the Mac's board and the phone's list the leads in one order.
 const runOrders = new Map<string, string[]>()
 
+/** The Mac's order, with each block it has not listed yet after the one the phone showed it under. */
+function phoneOrder(mac: readonly string[] = [], phone: readonly string[] = []): string[] {
+  const order = [...mac]
+  phone.forEach((key, index) => {
+    if (!order.includes(key)) {
+      order.splice(index ? order.indexOf(phone[index - 1]) + 1 : 0, 0, key)
+    }
+  })
+  return order
+}
+
 export function hqPlusWorkModelOf({
   layout,
   items,
@@ -136,7 +147,9 @@ export function hqPlusWorkModelOf({
     since: dayStart,
     chats,
     open: items,
-    order: runOrders.get(screenKey) ?? runOrders.get(orderKey) ?? []
+    order: forPhone
+      ? phoneOrder(runOrders.get(screenKey), runOrders.get(orderKey))
+      : (runOrders.get(orderKey) ?? [])
   })
   runOrders.set(
     orderKey,
