@@ -10,6 +10,9 @@ export type HqProjectPagesState =
   | { status: 'error'; message: string }
 
 const RETRY_MS = 30_000
+// One object each: a new one per render would republish what the readers send.
+const OFF: HqProjectPagesState = { status: 'off' }
+const LOADING: HqProjectPagesState = { status: 'loading' }
 
 type Loaded = { hqPath: string; state: HqProjectPagesState }
 
@@ -59,7 +62,7 @@ export function useHqProjectPages(rereadMs?: number): HqProjectPagesState {
     }
   }, [hqPath, rereadMs])
   if (!hqPath) {
-    return { status: 'off' }
+    return OFF
   }
-  return loaded?.hqPath === hqPath ? loaded.state : { status: 'loading' }
+  return loaded?.hqPath === hqPath ? loaded.state : LOADING
 }
