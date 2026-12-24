@@ -39,6 +39,7 @@ import {
   hqPlusRouterToLine
 } from './HqPlusRouterSent'
 import { HqPlusRouterNoTarget } from './HqPlusRouterNoChat'
+import { HqPlusOgeHint } from './HqPlusOgeHint'
 import './hq-plus-router.css'
 
 function sourceOf(card: HqPlusRouterCard): string {
@@ -219,6 +220,7 @@ export function HqPlusRouterCardView({
         ) : null}
       </div>
       <HqPlusRouterWhy intake={intake} />
+      <HqPlusOgeHint item={item} />
       <HqPlusRouterNotMine intake={intake} />
       {taken ? (
         <HqPlusRouterTakenActions card={card} taken={taken} busy={busy} run={run} onPick={pick} />

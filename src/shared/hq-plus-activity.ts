@@ -1,11 +1,11 @@
 // Custom build (hq-feed-mechanical T1): the «Activity» block over the Board's dock — what the router and
 // the owner's Approve did, newest first, built from the feed's lines with no model and no parsing:
 // the router's own words («Ann: … → chat (project)» and its outcome) are shown as they were written.
-import { HQ_JOURNAL_KIND } from '../../../../../shared/hq-journal'
-import type { HqPlusLogItem } from '../../../../../shared/hq-plus-log'
-import { createMarkdownFenceTracker } from '../../../../../shared/markdown/markdown-fence-scanner'
-import { markdownPlainLine } from '../../../../../shared/markdown/markdown-plain-line'
-import { splitOutgoingApprovalBody } from '../../../../../shared/outgoing-approval/outgoing-approval-bell'
+import { HQ_JOURNAL_KIND } from './hq-journal'
+import type { HqPlusLogItem } from './hq-plus-log'
+import { createMarkdownFenceTracker } from './markdown/markdown-fence-scanner'
+import { markdownPlainLine } from './markdown/markdown-plain-line'
+import { splitOutgoingApprovalBody } from './outgoing-approval/outgoing-approval-bell'
 
 export const HQ_PLUS_ACTIVITY_SHOWN = 60
 
@@ -86,4 +86,10 @@ export function hqPlusActivityRows(
     .filter((row) => row.text)
     .sort((a, b) => b.at - a.at)
     .slice(0, limit)
+}
+
+/** The line's words, with its project when they do not name it. */
+export function hqPlusActivityText(row: HqPlusActivityRow): string {
+  const project = row.project?.trim()
+  return project && !row.text.includes(`(${project})`) ? `${row.text} (${project})` : row.text
 }

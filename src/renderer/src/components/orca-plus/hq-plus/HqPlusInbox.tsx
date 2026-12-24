@@ -18,11 +18,13 @@ import {
   hqPlusInboxQueue,
   type HqPlusInboxPart,
   type HqPlusInboxRow
-} from './hq-plus-inbox'
+} from '../../../../../shared/hq-plus-inbox'
+import {
+  HqPlusFeedStrip,
+  type HqPlusFeedDrawer
+} from '../../../../../shared/hq-plus-views/HqPlusBoardColumn'
 import { hqPlusMoveWhenPointerAway } from './hq-plus-pointer-hold'
 import { hqPlusCenterInside, hqPlusScrollToEnd } from './hq-plus-scroll-inside'
-
-type Drawer = 'wait' | 'working' | 'today' | null
 
 export function HqPlusInbox({
   feed,
@@ -43,7 +45,7 @@ export function HqPlusInbox({
   /** The scroller, for the feed to mark the rows the owner has seen. */
   ref?: React.Ref<HTMLDivElement>
 }): React.JSX.Element {
-  const [drawer, setDrawer] = useState<Drawer>(null)
+  const [drawer, setDrawer] = useState<HqPlusFeedDrawer | null>(null)
   const [chatKey, setChatKey] = useState<string | null>(null)
   const full = hqPlusInboxQueue(feed)
   const queue =
@@ -105,7 +107,7 @@ export function HqPlusInbox({
     unsorted
       ? { name: 'No project', color: null }
       : { name: slug, color: ctx.log.projectColor(slug) }
-  const toggle = (next: Drawer): void => setDrawer(drawer === next ? null : next)
+  const toggle = (next: HqPlusFeedDrawer): void => setDrawer(drawer === next ? null : next)
   const openChat = (key: string, lineId: string | null): void => {
     const opening = chatKey !== key
     setChatKey(opening ? key : null)
@@ -174,21 +176,11 @@ export function HqPlusInbox({
   }
   return (
     <div className="hqp-log hqpi scrollbar-sleek" ref={ref}>
-      <div className="hqpi-strip" role="group" aria-label="Around the queue">
-        <button type="button" aria-expanded={drawer === 'wait'} onClick={() => toggle('wait')}>
-          We wait <b>{queue.waits}</b>
-        </button>
-        <button
-          type="button"
-          aria-expanded={drawer === 'working'}
-          onClick={() => toggle('working')}
-        >
-          Working <b>{queue.working.length}</b>
-        </button>
-        <button type="button" aria-expanded={drawer === 'today'} onClick={() => toggle('today')}>
-          Done today <b>{queue.today.length}</b>
-        </button>
-      </div>
+      <HqPlusFeedStrip
+        drawer={drawer}
+        counts={{ wait: queue.waits, working: queue.working.length, today: queue.today.length }}
+        onDrawer={toggle}
+      />
       {drawer === 'wait' && !waitsInQueue ? (
         <section className="hqpi-drawer">
           {persons}

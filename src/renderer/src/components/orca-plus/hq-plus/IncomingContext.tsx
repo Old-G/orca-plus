@@ -54,7 +54,7 @@ export function chatCaption(value?: string | null) {
   return readable.length > 60 ? `${readable.slice(0, 58)}…` : readable
 }
 export function incomingChatTitle(
-  target: IncomingTarget & { sessionId?: string },
+  target: Pick<IncomingTarget, 'kind' | 'label'> & { sessionId?: string },
   chatOf: HqPlusLogContext['chatOf']
 ) {
   const session = target.kind === 'chat' && target.sessionId ? chatOf(target.sessionId) : null

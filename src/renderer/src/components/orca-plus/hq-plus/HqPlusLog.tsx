@@ -17,13 +17,15 @@ import { HqPlusCardView } from './HqPlusCard'
 import { HqPlusConversationCard } from './HqPlusConversationCard'
 import { HqPlusBadges } from './HqPlusBadge'
 import { HqPlusText } from './HqPlusText'
+import { HqPlusOgeChats } from './HqPlusOgeHint'
 import type { HqPlusChatCloser } from './HqPlusCloseChat'
 import { HqPlusGrow } from './HqPlusGrow'
 import type { PulseInboxItem } from '../../../../../shared/pulse-types'
 import type { HqPlusTile } from './HqPlusSide'
 import { ChatCard, FeedRow, NewMark, hqPlusClock as clock } from './HqPlusChatCard'
 import { observeHqPlusNewRows } from './use-hq-plus-new-marks'
-import { hqPlusDaysAgo, hqPlusSameDay } from '../../../../../shared/hq-plus-feed-days'
+import { hqPlusSameDay } from '../../../../../shared/hq-plus-feed-days'
+import { hqPlusDayLabel } from './hq-plus-day-label'
 import type { HqPlusLinkClick } from './hq-plus-link-open'
 import type { HqPlusChatRef } from './HqPlusChatName'
 import { noteHqPlusTakeHint } from './hq-plus-take-hint'
@@ -90,21 +92,6 @@ export function hqPlusThreadKey(item: {
   sessionId: string | null
 }): string | null {
   return item.address ?? item.sessionId
-}
-
-function dayLabel(at: number, now: number): string {
-  const ago = hqPlusDaysAgo(at, now)
-  if (ago === 0) {
-    return translate('auto.hqPlus.day.today', 'Today')
-  }
-  if (ago === 1) {
-    return translate('auto.hqPlus.day.yesterday', 'Yesterday')
-  }
-  return new Date(at).toLocaleDateString('en-GB', {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short'
-  })
 }
 
 function roomStyle(color: string): React.CSSProperties & Record<'--hqp-room', string> {
@@ -320,9 +307,11 @@ export function HqPlusLogCards({
 }): React.JSX.Element {
   return (
     <div className="hqm-cards">
-      {items.map((item) => (
-        <LogItem key={item.id} item={item} flash={false} ctx={ctx} bare={bare} />
-      ))}
+      <HqPlusOgeChats value={ctx.chatOf}>
+        {items.map((item) => (
+          <LogItem key={item.id} item={item} flash={false} ctx={ctx} bare={bare} />
+        ))}
+      </HqPlusOgeChats>
     </div>
   )
 }
@@ -419,19 +408,21 @@ export function HqPlusLog({
             {translate('auto.hqPlus.log.empty', 'Nothing in this room this week yet.')}
           </p>
         ) : null}
-        {items.map((item, index) => {
-          const previous = items[index - 1]
-          return (
-            <Fragment key={item.id}>
-              {!previous || !hqPlusSameDay(previous.at, item.at) ? (
-                <div className="hqp-day" role="separator">
-                  <span>{dayLabel(item.at, ctx.now)}</span>
-                </div>
-              ) : null}
-              <LogItem item={item} flash={item.id === flashId} ctx={ctx} />
-            </Fragment>
-          )
-        })}
+        <HqPlusOgeChats value={ctx.chatOf}>
+          {items.map((item, index) => {
+            const previous = items[index - 1]
+            return (
+              <Fragment key={item.id}>
+                {!previous || !hqPlusSameDay(previous.at, item.at) ? (
+                  <div className="hqp-day" role="separator">
+                    <span>{hqPlusDayLabel(item.at, ctx.now)}</span>
+                  </div>
+                ) : null}
+                <LogItem item={item} flash={item.id === flashId} ctx={ctx} />
+              </Fragment>
+            )
+          })}
+        </HqPlusOgeChats>
         <div className="hqp-live">
           <i aria-hidden="true" />
           {translate('auto.hqPlus.log.live', 'agents are working — new rows appear below')}

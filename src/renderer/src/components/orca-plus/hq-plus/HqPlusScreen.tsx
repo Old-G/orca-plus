@@ -118,6 +118,7 @@ import {
 import { hqPlusLinkClick, type HqPlusLinkClick } from './hq-plus-link-open'
 import { readHqWaitingReplyRef } from '../../../../../shared/hq-waiting-reply-bell'
 import { HqPlusTakePanel } from './HqPlusTakePanel'
+import { HqPlusOgeChats } from './HqPlusOgeHint'
 import { HqPlusRouter, HqPlusRouterRow } from './HqPlusRouter'
 import { useHqRouterSide } from './HqPlusRouterMode'
 import { hqPlusHasRouterPage, hqPlusSideRows } from './hq-plus-router'
@@ -183,6 +184,7 @@ import { hqPlusRoomOfProject, hqPlusRoomOfRepo } from './hq-plus-board-rooms'
 import { activateAndRevealWorktree } from '@/lib/workspace/activation/worktree-activation'
 import { useHqPlusRootClass } from './hq-plus-theme'
 import { OrcaPlusThemeMenu } from '../theme/OrcaPlusThemeMenu'
+import { HqPlusTopBar } from '../../../../../shared/hq-plus-views/HqPlusTopBar'
 import '../../../../../shared/hq-plus-views/hq-plus.css'
 import './hq-plus-map.css'
 import '../../../../../shared/hq-plus-views/hq-plus-work.css'
@@ -1601,7 +1603,9 @@ export function HqPlusScreen({
               }}
             />
           ) : routerOpen ? (
-            <HqPlusRouter now={now} onTake={setTake} />
+            <HqPlusOgeChats value={ctx.chatOf}>
+              <HqPlusRouter now={now} onTake={setTake} />
+            </HqPlusOgeChats>
           ) : tab === 'session' && chatItem ? (
             <HqPlusChatSession
               item={chatItem}
@@ -2135,19 +2139,12 @@ export function HqPlusScreen({
 
   return (
     <div className={rootClass}>
-      <header className="hqp-top">
-        <span className="hqp-brand">
-          <span className="hqp-arc" aria-hidden="true">
-            <i />
-          </span>
-          HQ+
-        </span>
-        {roomsBar}
-        {layoutSwitch}
-        <HqBackgroundPauseBadge className="hqp-bg-pause" />
-        <span className="hqp-spacer" />
-        {topTail}
-      </header>
+      <HqPlusTopBar
+        rooms={roomsBar}
+        modes={layoutSwitch}
+        badge={<HqBackgroundPauseBadge className="hqp-bg-pause" />}
+        tail={topTail}
+      />
 
       <div
         className="hqp-body"

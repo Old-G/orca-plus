@@ -100,6 +100,22 @@ export class HqpCardSettling {
   }
 }
 
+export type HqpDraftWords = Pick<HqpCardHold, 'draft' | 'keep' | 'forget'>
+
+/** Typed text by held message: its line and its card take each other's place between two reads. */
+export function hqpWordsByDraft(): (draftId: string) => HqpDraftWords {
+  const drafts = new Map<string, HqpDraft>()
+  return (draftId) => ({
+    draft: () => drafts.get(draftId) ?? {},
+    keep: (draft) => {
+      drafts.set(draftId, { ...drafts.get(draftId), ...draft })
+    },
+    forget: () => {
+      drafts.delete(draftId)
+    }
+  })
+}
+
 export type HqpCardHold = {
   /** Why the last press did not go through. */
   reason: string | null

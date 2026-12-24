@@ -2,7 +2,7 @@
 // behind a row, a project's colour, and the screen's sheets a button opens.
 import type { HqChatWireItem } from '../../../src/shared/hq-chat-wire'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
-import type { HqpCardSettling } from './hqp-card-settling'
+import type { HqpCardSettling, HqpDraftWords } from './hqp-card-settling'
 
 export type HqpFeedContext = {
   client: RpcClient | null
@@ -17,4 +17,6 @@ export type HqpFeedContext = {
   onChanged: () => void
   /** Set on the HQ view, where a decided card leaves before the Mac answers. */
   settling?: HqpCardSettling
+  /** Set on the Board: the held messages the Mac lists for this phone, and what was typed for each. */
+  outbox?: { listed: ReadonlySet<string>; wordsOf: (draftId: string) => HqpDraftWords }
 }

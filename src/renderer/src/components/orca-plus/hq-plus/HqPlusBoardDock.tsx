@@ -8,11 +8,16 @@ import type { HqPlusProjectFeed as Feed } from '../../../../../shared/hq-plus-pr
 import { onBoardApproval } from './hq-plus-layout'
 import { IncomingModeControl } from './IncomingModeControl'
 import { HqPlusInbox } from './HqPlusInbox'
-import { hqPlusInboxPartCounts, type HqPlusInboxPart } from './hq-plus-inbox'
+import { hqPlusInboxPartCounts, type HqPlusInboxPart } from '../../../../../shared/hq-plus-inbox'
 import type { HqPlusProjectCardContext } from './HqPlusProjectParts'
 import { observeHqPlusNewRows } from './use-hq-plus-new-marks'
-
-export type HqPlusFoldId = 'activity' | 'approve' | 'asks' | 'notes' | 'feed'
+import {
+  HqPlusBoardColumnView,
+  HqPlusFoldView,
+  type HqPlusColumnWords,
+  type HqPlusFoldBlock,
+  type HqPlusFoldId
+} from '../../../../../shared/hq-plus-views/HqPlusBoardColumn'
 
 const FOLD_KEY = 'orca-plus.hq-plus-fold.'
 
@@ -38,25 +43,10 @@ function saveHqPlusFold(id: HqPlusFoldId, open: boolean): void {
 
 /** One block of the column: a title line that folds it, and its body. `locked` keeps it open. */
 export function HqPlusFold({
-  id,
-  title,
-  count,
   locked = false,
-  bodyClass,
-  keepMounted = false,
-  action,
-  children
-}: {
-  id: HqPlusFoldId
-  title: string
-  count?: number
-  locked?: boolean
-  bodyClass?: string
-  /** Folded, the body is hidden, not removed: an unsent edit inside it survives the fold. */
-  keepMounted?: boolean
-  action?: React.ReactNode
-  children: React.ReactNode
-}): React.JSX.Element {
+  ...block
+}: HqPlusFoldBlock & { locked?: boolean }): React.JSX.Element {
+  const { id } = block
   const [stored, setStored] = useState(() => readHqPlusFold(id))
   useEffect(() => {
     if (id === 'approve') {
@@ -75,44 +65,7 @@ export function HqPlusFold({
     saveHqPlusFold(id, !stored)
     setStored(!stored)
   }
-  const trigger = (
-    <button
-      type="button"
-      className="hqb-fold-h"
-      aria-expanded={open}
-      aria-disabled={locked || undefined}
-      onClick={toggle}
-    >
-      <span className="hqb-fold-chev" aria-hidden="true">
-        {open ? '▾' : '▸'}
-      </span>
-      <span className="hqb-fold-t">{title}</span>
-      {count !== undefined && count > 0 ? <span className="hqpc-n">{count}</span> : null}
-    </button>
-  )
-  return (
-    <section
-      className="hqb-fold"
-      data-fold={id}
-      data-open={open ? 'true' : 'false'}
-      data-empty={count === 0 ? 'true' : undefined}
-      aria-label={title}
-    >
-      {action ? (
-        <div className="hqb-fold-tools flex min-w-0 shrink-0 items-center justify-between gap-1">
-          {trigger}
-          {action}
-        </div>
-      ) : (
-        trigger
-      )}
-      {open || keepMounted ? (
-        <div className={bodyClass ? `hqb-fold-b ${bodyClass}` : 'hqb-fold-b'} hidden={!open}>
-          {children}
-        </div>
-      ) : null}
-    </section>
-  )
+  return <HqPlusFoldView {...block} open={open} locked={locked} onToggle={toggle} />
 }
 
 /** How many rows wait for the owner: Approves, chats that ask, the lines of «Your move» and the notes. */
@@ -140,6 +93,16 @@ function DockList({
   return <HqPlusInbox ref={scroller} feed={feed} filter="all" part={part} emptyText="" ctx={ctx} />
 }
 
+const WORDS: HqPlusColumnWords = {
+  approve: 'Approve',
+  activity: 'Activity',
+  asks: 'Your move',
+  notes: 'Notes',
+  feed: 'Feed',
+  nothingToApprove: 'Nothing to approve',
+  nothingWaits: 'Nothing waits ✓'
+}
+
 /** `dockFeed` must be built with the «All» filter: the waiting blocks do not follow the chip above. */
 export function HqPlusBoardColumn({
   activity,
@@ -153,41 +116,17 @@ export function HqPlusBoardColumn({
   ctx: HqPlusProjectCardContext
 }): React.JSX.Element {
   const counts = hqPlusInboxPartCounts(dockFeed)
-  const nothingWaits = counts.approve + counts.asks + counts.notes === 0
   return (
-    <div className="hqb-col">
-      <HqPlusFold
-        id="approve"
-        title="Approve"
-        count={counts.approve}
-        keepMounted
-        action={<IncomingModeControl onChanged={ctx.log.onChanged} />}
-      >
-        {/* Why: the list mounts only with a card, so its «seen» set starts full and the search finds the
-            feed's log first; the empty line is a plain paragraph. */}
-        {counts.approve > 0 ? (
-          <DockList feed={dockFeed} part="approve" ctx={ctx} />
-        ) : (
-          <p className="hqp-empty">Nothing to approve</p>
-        )}
-      </HqPlusFold>
-      <HqPlusFold id="activity" title="Activity">
-        {activity}
-      </HqPlusFold>
-      {counts.asks > 0 ? (
-        <HqPlusFold id="asks" title="Your move" count={counts.asks}>
-          <DockList feed={dockFeed} part="asks" ctx={ctx} />
-        </HqPlusFold>
-      ) : null}
-      {counts.notes > 0 ? (
-        <HqPlusFold id="notes" title="Notes" count={counts.notes}>
-          <DockList feed={dockFeed} part="notes" ctx={ctx} />
-        </HqPlusFold>
-      ) : null}
-      {nothingWaits ? <p className="hqp-empty hqp-quiet hqb-nothing">Nothing waits ✓</p> : null}
-      <HqPlusFold id="feed" title="Feed" bodyClass="hqb-window">
-        {feedWindow}
-      </HqPlusFold>
-    </div>
+    <HqPlusBoardColumnView
+      Fold={HqPlusFold}
+      words={WORDS}
+      counts={counts}
+      approveAction={<IncomingModeControl onChanged={ctx.log.onChanged} />}
+      approve={<DockList feed={dockFeed} part="approve" ctx={ctx} />}
+      activity={activity}
+      asks={<DockList feed={dockFeed} part="asks" ctx={ctx} />}
+      notes={<DockList feed={dockFeed} part="notes" ctx={ctx} />}
+      feed={feedWindow}
+    />
   )
 }

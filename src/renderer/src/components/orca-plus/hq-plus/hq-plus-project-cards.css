@@ -321,38 +321,6 @@ button.hqpc-sum:hover {
   color: var(--hqp-fg);
   font-weight: 500;
 }
-.hqpc-today {
-  list-style: none;
-  margin: 0;
-  padding: 0 14px 10px;
-  display: grid;
-  gap: 8px;
-}
-.hqpc-today li {
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr);
-  gap: 8px;
-  font-size: 13px;
-  line-height: 1.45;
-  color: var(--hqp-mute);
-}
-.hqpc-today b {
-  color: var(--hqp-fg);
-  font-weight: 500;
-}
-.hqpc-tt {
-  font-family: var(--hqp-mono);
-  font-size: 11px;
-  line-height: 19px;
-  color: var(--hqp-faint);
-}
-.hqpc-to {
-  color: var(--hqp-ice);
-}
-.hqpc-said {
-  display: block;
-  overflow-wrap: anywhere;
-}
 .hqpc-by {
   display: block;
   font-family: var(--hqp-mono);
@@ -379,10 +347,6 @@ button.hqpc-sum:hover {
 .hqpc-fyi b {
   color: var(--hqp-fg);
   font-weight: 500;
-}
-.hqpc-n {
-  font-family: var(--hqp-mono);
-  font-size: 11px;
 }
 .hqp-chip-btn[data-move='true'] {
   border-color: color-mix(in srgb, var(--hqp-amber) 50%, transparent);
@@ -677,84 +641,6 @@ button.hqpc-sum:hover {
   font-weight: 600;
 }
 
-/* Custom build (hq-plus-inbox, owner 02.11: variant B): Inbox and Projects above the feed; Inbox reads
-   top to bottom as one queue; a folded project card is its head line, a button. */
-.hqpi-tabs {
-  display: flex;
-  gap: 4px;
-  padding: 0 4px;
-  border-bottom: 1px solid var(--hqp-line);
-  flex: none;
-}
-.hqpi-tabs button {
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: none;
-  color: var(--hqp-mute);
-  font-size: 14px;
-  font-weight: 500;
-  padding: 8px 12px 9px;
-}
-.hqpi-tabs button[aria-selected='true'] {
-  color: var(--hqp-fg);
-  border-bottom-color: var(--hqp-ice);
-}
-.hqpi-tabs .hqpc-n {
-  margin-left: 4px;
-}
-.hqpi {
-  gap: 14px;
-}
-.hqpi-strip {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 18px;
-  font-size: 13px;
-  color: var(--hqp-mute);
-}
-.hqpi-strip button {
-  border: 0;
-  background: none;
-  padding: 0;
-  color: inherit;
-}
-.hqpi-strip button:hover,
-.hqpi-strip button[aria-expanded='true'] {
-  color: var(--hqp-fg);
-}
-.hqpi-strip b {
-  color: var(--hqp-fg);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.hqpi-drawer,
-.hqpi-group {
-  display: grid;
-  gap: 8px;
-}
-.hqpi-drawer {
-  padding: 10px 12px;
-  border: 1px solid var(--hqp-line);
-  border-radius: 12px;
-  background: var(--hqp-card);
-}
-.hqpi-h {
-  margin: 0;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--hqp-mute);
-}
-.hqpi-h[data-tone='ap'] {
-  color: var(--hqp-red);
-}
-.hqpi-h[data-tone='you'] {
-  color: var(--hqp-amber);
-}
-.hqpi-h span {
-  font-weight: 400;
-  color: var(--hqp-faint);
-  margin-left: 6px;
-}
 .hqpi-ap {
   display: grid;
   gap: 4px;
