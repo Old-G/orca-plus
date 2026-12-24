@@ -53,6 +53,15 @@ CREATE TABLE event (
   seq INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, actor TEXT NOT NULL, kind TEXT NOT NULL,
   entity TEXT NOT NULL, entity_id TEXT NOT NULL, payload TEXT NOT NULL, dedupe_key TEXT UNIQUE);
 CREATE TABLE oge_state (name TEXT PRIMARY KEY, value TEXT NOT NULL);`
+  },
+  {
+    // A work's id is always Orca+'s own; the made-up `plan:<key>` ones go, and the plans are read again.
+    version: 2,
+    sql: `
+DELETE FROM link WHERE (from_type = 'work' AND from_id LIKE 'plan:%') OR (to_type = 'work' AND to_id LIKE 'plan:%');
+DELETE FROM event WHERE entity = 'work' AND entity_id LIKE 'plan:%';
+DELETE FROM work WHERE id LIKE 'plan:%';
+DELETE FROM oge_state WHERE name = 'plans';`
   }
 ]
 

@@ -70,8 +70,15 @@ export const CORE_SOURCES: readonly PulseSource[] = [
     columns: `h.work_id, t.key, t.title, t.goal_text AS goal, t.goal_source, t.state, t.state_why, t.plan_path,
       t.created_at, t.updated_at, t.gone_at AS closed_at`,
     apply: (row, tx) => {
-      const known = tx.all('SELECT id FROM work WHERE key = ?', String(row.key))[0]
-      tx.put('work', String(known?.id ?? row.work_id ?? `plan:${row.key}`), pick(row, WORK))
+      // Why skipped: a renamed plan leaves its old key behind with no id; the id lives on under the new key.
+      if (typeof row.work_id !== 'string') {
+        return
+      }
+      const holder = tx.all('SELECT id FROM work WHERE key = ?', String(row.key))[0]
+      if (holder && holder.id !== row.work_id) {
+        tx.put('work', String(holder.id), { key: null })
+      }
+      tx.put('work', row.work_id, pick(row, WORK))
     }
   },
   {

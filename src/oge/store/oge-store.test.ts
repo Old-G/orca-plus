@@ -1,5 +1,7 @@
+import { DatabaseSync } from 'node:sqlite'
 import { expect, test } from 'vitest'
 import type { OgeLink } from '../kernel/contract'
+import { CORE_MIGRATIONS, migrate } from './oge-migrations'
 import { OgeStore } from './oge-store'
 
 const launched = (from: string, to: string): OgeLink => ({
@@ -54,4 +56,27 @@ test('a write that throws leaves neither rows nor events', () => {
   expect(store.as('test').eventsAfter(0, 10)).toEqual([])
   expect(store.as('test').get('work', 'w1')).toBeUndefined()
   store.close()
+})
+
+test('a base with made-up work ids loses only them and reads the plans again', () => {
+  const db = new DatabaseSync(':memory:')
+  migrate(db, 'core', CORE_MIGRATIONS.slice(0, 1))
+  db.exec(`INSERT INTO work (id, key) VALUES ('plan:a', 'a'), ('w1', 'b');
+    INSERT INTO event (at, actor, kind, entity, entity_id, payload, dedupe_key) VALUES
+      (1, 'reader', 'plan.changed', 'work', 'plan:a', '{}', 'plan:a:1'),
+      (1, 'reader', 'plan.changed', 'work', 'w1', '{}', 'plan:b:1');
+    INSERT INTO link VALUES ('chat', 'c1', 'belongs_to', 'work', 'plan:a', 's', 1),
+      ('chat', 'c2', 'belongs_to', 'work', 'w1', 's', 1);
+    INSERT INTO oge_state VALUES ('plans', '{"a":1,"b":1}'), ('pulse:works', '{}')`)
+  migrate(db, 'core', CORE_MIGRATIONS)
+  const all = (query: string) =>
+    db
+      .prepare(query)
+      .all()
+      .map((row) => Object.values(row)[0])
+  expect(all('SELECT id FROM work')).toEqual(['w1'])
+  expect(all('SELECT dedupe_key FROM event')).toEqual(['plan:b:1'])
+  expect(all('SELECT from_id FROM link')).toEqual(['c2'])
+  expect(all('SELECT name FROM oge_state')).toEqual(['pulse:works'])
+  db.close()
 })
