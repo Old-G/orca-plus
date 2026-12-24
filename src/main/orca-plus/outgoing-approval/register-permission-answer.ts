@@ -2,7 +2,8 @@ import { ipcMain } from 'electron'
 import { getHqThreads } from '../../hq-journal/hq-journal-threads'
 import { getStructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import type { PulseDb } from '../pulse/pulse-db'
-import { createPermissionCourier } from './outgoing-permission-delivery'
+import { provideHqOwnerWordsDecide } from '../../hq-journal/hq-owner-words-registry'
+import { createPermissionCourier, settleAgentDraft } from './outgoing-permission-delivery'
 import { permissionTurnState, withdrawPermissionTurn } from './permission-turn-state'
 
 const RETRY_MS = 20_000
@@ -24,6 +25,15 @@ export function registerPermissionAnswer(pulseDb: () => PulseDb): void {
     state: permissionTurnState,
     withdraw: withdrawPermissionTurn,
     wait: () => new Promise((resolve) => setTimeout(resolve, RETRY_MS))
+  })
+
+  // Custom build (hq-owner-words): a request no chat made is decided once a chat has the owner's note.
+  provideHqOwnerWordsDecide((draftId, outcome) => {
+    if (pulseDb().getDraft(draftId)?.status === 'pending') {
+      settleAgentDraft(pulseDb(), draftId, outcome)
+    }
+    // Why read back: it may have been decided elsewhere while the note was on its way.
+    return pulseDb().getDraft(draftId)?.status === 'rejected' ? 'dropped' : 'done'
   })
 
   const ready = setInterval(() => {

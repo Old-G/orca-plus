@@ -293,7 +293,11 @@ export const HqJobParams = z
 /** Custom build (hq-closed-loop): the owner's answer on a background job's card in HQ+. */
 export const HqJobReplyParams = z.object({
   entryId: z.string().trim().min(1).max(200),
-  text: z.string().trim().min(1).max(2000)
+  text: z.string().trim().min(1).max(2000),
+  /** Custom build (hq-owner-words): Approve / Reject pressed with the words; the desktop only. */
+  outcome: z.enum(['approved', 'rejected']).optional(),
+  /** Custom build (hq-owner-words): the chat «To chat» opened about this card. */
+  chat: z.string().trim().min(1).max(200).optional()
 })
 
 /** Custom build (hq-closed-loop): `orca hq person <name|@handle|id>` and `orca hq who <project>`. */
