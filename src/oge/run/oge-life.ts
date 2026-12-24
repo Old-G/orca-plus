@@ -103,14 +103,14 @@ export async function keepRunning(
     })
   }
 
-  /** Written down before it is said: a process that dies in between must not say it again. */
+  /**
+   * Written down only when macOS took it. A process killed in that instant says it twice: macOS gives a script no
+   * notice id to compare, and a second notice does less harm than silence.
+   */
   const sayOnce = async (said: OgeDown, title: string, body: string): Promise<void> => {
-    const { down } = life
-    save({ ...life, down: said })
     if (await tell(title, body)) {
+      save({ ...life, down: said })
       log(`told: ${title}`)
-    } else {
-      save({ ...life, down })
     }
   }
 

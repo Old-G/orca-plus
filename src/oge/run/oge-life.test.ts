@@ -228,9 +228,9 @@ test('it is back only after five full looks in a row', async () => {
   expect(toldAfter).toEqual([looks.length])
 })
 
-test('a process that dies while it speaks does not say it again', async () => {
+test('a notice macOS has not taken yet is still to be said after a restart', async () => {
   swapMb = 12_289
-  let written: unknown
+  let written: number | null | undefined
   const running = keepRunning(home, 'test', real, {
     usage,
     tell: async () => {
@@ -242,5 +242,5 @@ test('a process that dies while it speaks does not say it again', async () => {
   await until(() => written !== undefined)
   stopByHand()
   await running
-  expect(typeof written).toBe('number')
+  expect(written).toBeNull()
 })
