@@ -28,7 +28,7 @@ const intake: HqIntake = {
   summary: ''
 }
 
-function Stage({ hint }: { hint: OgeHint }): React.JSX.Element | null {
+function Stage({ hint, work }: { hint: OgeHint; work?: string }): React.JSX.Element | null {
   const [ready, setReady] = useState(false)
   useEffect(() => {
     const runtime = window.api.runtime
@@ -61,7 +61,19 @@ function Stage({ hint }: { hint: OgeHint }): React.JSX.Element | null {
               createdAt: AT,
               readAt: null,
               doneAt: null,
-              doneAction: null
+              doneAction: null,
+              ...(work
+                ? {
+                    engine: {
+                      kind: 'oge' as const,
+                      members: [{ id: 'card-1', refId: null }],
+                      chat: hint.chat,
+                      trust: hint.trust,
+                      needs: 'unsure' as const,
+                      work
+                    }
+                  }
+                : {})
             }
           }}
           now={AT + 60_000}
@@ -72,9 +84,10 @@ function Stage({ hint }: { hint: OgeHint }): React.JSX.Element | null {
   ) : null
 }
 
-const shot = (hint: OgeHint) =>
-  defineFixture({ width: 640, render: () => <Stage key={hint.trust} hint={hint} /> })
+const shot = (hint: OgeHint, work?: string) =>
+  defineFixture({ width: 640, render: () => <Stage key={hint.trust} hint={hint} work={work} /> })
 
 export const exact = shot({ trust: 'exact', chat: 'chat-1', name: null })
 export const guess = shot({ trust: 'hint', chat: 'chat-1', name: null })
 export const unknown = shot({ trust: 'sort', chat: null, name: null })
+export const closed = shot({ trust: 'exact', chat: 'chat-1', name: null }, 'Labels for the store')

@@ -259,3 +259,28 @@ it('with the old router the order is what it was', () => {
   expect(ogeView(rows, null).rows).toBe(rows)
   expect(ogeView(rows, { ok: false, why: 'stale' }).rows).toBe(rows)
 })
+
+it('a work with an open chat shows no closed note', () => {
+  const hint = { trust: 'exact' as const, chat: 'c1', name: 'store/labels' }
+  const seen = (work: object, isOpen: boolean | null) =>
+    ogeView([card(1)], says([], { i1: { ...hint, ...work } }), undefined, () => isOpen).rows[0]
+  expect(seen({}, true).engine).not.toHaveProperty('work')
+  // OGE's file is older than the chat's reopening.
+  const reopened = seen({ work: 'Labels' }, true)
+  expect(reopened.engine).not.toHaveProperty('work')
+  expect(reopened.engine).not.toHaveProperty('closed')
+  expect(seen({ work: 'Labels' }, false).engine).toMatchObject({ work: 'Labels', closed: true })
+  // OGE knows the work and no chat of it.
+  const [none] = ogeView(
+    [card(1)],
+    says([], { i1: { trust: 'sort', chat: null, name: null, work: 'Labels' } })
+  ).rows
+  expect(none.engine?.work).toBe('Labels')
+})
+
+it('the old router’s own closed chat stays its address', () => {
+  const hint = { trust: 'exact' as const, chat: 'c1', name: 'store/labels' }
+  const own = card(1, { route: route('c1') })
+  const [row] = ogeView([own], says([], { i1: hint }), undefined, () => false).rows
+  expect(row.refId).toBe(own.refId)
+})

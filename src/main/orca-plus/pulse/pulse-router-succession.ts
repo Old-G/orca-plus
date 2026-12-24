@@ -326,15 +326,18 @@ export function placeOf(
 }
 
 /** The chat is closed (no tab to come back to). */
-export function isClosed(core: PulseCore, sessionId: string): boolean {
+export const isClosed = (core: PulseCore, sessionId: string): boolean =>
+  chatOpen(core, sessionId) === false
+
+/** Null: no record of the chat. */
+export function chatOpen(core: PulseCore, sessionId: string): boolean | null {
   const row = core.db
     .prepare('SELECT state, closed_at FROM sessions WHERE session_id = ?')
     .get(sessionId)
-  return (
-    !!row &&
-    hqSessionClosed({
-      state: String(row.state),
-      closedAt: row.closed_at == null ? null : Number(row.closed_at)
-    })
-  )
+  return row
+    ? !hqSessionClosed({
+        state: String(row.state),
+        closedAt: row.closed_at == null ? null : Number(row.closed_at)
+      })
+    : null
 }

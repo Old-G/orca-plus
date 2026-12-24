@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { hqIntakeBellItem } from '../../shared/hq-slack-intake'
+import { hqIntakeBellItem, readHqIntake } from '../../shared/hq-slack-intake'
 import type { PulseInboxItem } from '../../shared/pulse-types'
 import { ogeAnswerNow, watchOgeView, type OgeViewWatch } from '../hq-today/oge-view-source'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
@@ -61,7 +61,12 @@ beforeEach(async () => {
   commands = new RuntimePulseCommands(() => db)
   ids = [add(1), add(2)]
   engine = 'oge'
-  watch = watchOgeView(() => ({ hqRouterEngine: engine }), changed, file)
+  watch = watchOgeView(
+    () => ({ hqRouterEngine: engine }),
+    changed,
+    file,
+    (chat) => db.chats.isOpen(chat)
+  )
   await watch.check()
   // The first read says the file is not there yet.
   changed.mockClear()
@@ -141,4 +146,39 @@ it('says the cards changed when the answer or the switch does, and only then', a
   engine = 'orca'
   await watch.check()
   expect(changed).toHaveBeenCalledTimes(3)
+})
+
+it('a closed chat with no known work is not the address', async () => {
+  const chat = (state: 'working' | 'closed', at: number): unknown =>
+    db.noteSessions([
+      {
+        sessionId: 'c1',
+        address: null,
+        agent: 'claude',
+        worktreeId: null,
+        workspace: 'work',
+        project: null,
+        contextPct: null,
+        parentSessionId: null,
+        taskRef: null,
+        state,
+        at
+      }
+    ])
+  const target = async (): Promise<string | undefined> =>
+    readHqIntake((await commands.pulseReadInbox(false))[0].refId)?.route?.target
+  chat('working', 1)
+  await answer()
+  await watch.check()
+  expect(await target()).toBe('c1')
+  changed.mockClear()
+
+  // OGE's file says the same as before: only Orca+ knows.
+  chat('closed', 2)
+  expect(await target()).toBeUndefined()
+  await watch.check()
+  await watch.check()
+  expect(changed).toHaveBeenCalledTimes(1)
+  chat('working', 3)
+  expect(await target()).toBe('c1')
 })

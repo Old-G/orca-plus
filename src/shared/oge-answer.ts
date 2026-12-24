@@ -20,6 +20,9 @@ export type OgeTalk = { id: string; cards: string[]; needs: OgeNeeds }
 export type OgeWhy = 'no-file' | 'broken' | 'old-format' | 'stale' | 'not-reading'
 export type OgeAnswer = { ok: true; hints: OgeHints; talks: OgeTalk[] } | { ok: false; why: OgeWhy }
 
+/** What Orca+ itself knows of a chat; null: it has no record of it. */
+export type OgeChatOpen = (chat: string) => boolean | null
+
 /** When a card last grew; without OGE's view, when it came. */
 export const ogeLastAt = (item: { createdAt: number; engine?: OgeCardEngine }): number =>
   item.engine?.lastAt ?? item.createdAt
@@ -32,7 +35,10 @@ export type OgeCardEngine = {
   /** null: OGE has not named an address yet. */
   trust: OgeHint['trust'] | null
   needs: OgeNeeds
+  /** The known work whose chat is closed: the card offers a new chat for it. */
   work?: string
+  /** Orca+ knows `chat` is closed: it is not the card's address. */
+  closed?: true
   /** When the newest of its messages came, ms: the card's place in a list. */
   lastAt?: number
 }

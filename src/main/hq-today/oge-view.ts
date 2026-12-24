@@ -15,6 +15,7 @@ import { hqIsExternalChannel } from '../../shared/hq-intake-external'
 import {
   ogeLastAt,
   type OgeAnswer,
+  type OgeChatOpen,
   type OgeHint,
   type OgeHints,
   type OgeTalk,
@@ -131,11 +132,11 @@ function hintOf(pile: Card[], hints: OgeHints): OgeHint | null {
 }
 
 /** OGE's address over the router's, which stays the first alternative; null keeps the router's. */
-function routeTo(intake: HqIntake, hint: OgeHint | null): HqRoute | null {
+function routeTo(intake: HqIntake, hint: OgeHint | null, closed: boolean): HqRoute | null {
   const chat = hint?.trust === 'sort' ? null : hint?.chat
   const old = intake.route
   // Why GitLab: such a card has no room to check OGE's address against (hqRouterAdmission).
-  if (hint?.work || intake.channel === 'gitlab') {
+  if (closed || hint?.work || intake.channel === 'gitlab') {
     return null
   }
   if (!hint || !chat || old?.target === chat || intake.notMine?.some((no) => no.chat === chat)) {
@@ -167,14 +168,21 @@ function routeTo(intake: HqIntake, hint: OgeHint | null): HqRoute | null {
   }
 }
 
-function drawn(pile: Card[], hints: OgeHints, talk: OgeTalk | null): PulseInboxItem {
+function drawn(
+  pile: Card[],
+  hints: OgeHints,
+  talk: OgeTalk | null,
+  isOpen: OgeChatOpen
+): PulseInboxItem {
   const head = pile[0].item
   const hint = hintOf(pile, hints)
   if (!hint && !talk) {
     return head
   }
   const intake = joined(pile)
-  const route = routeTo(intake, hint)
+  // Why asked here: OGE's file is older than this moment, and it names no work it does not know.
+  const chatOpen = hint?.chat ? isOpen(hint.chat) : null
+  const route = routeTo(intake, hint, chatOpen === false)
   const item: PulseInboxItem = {
     ...head,
     engine: {
@@ -183,7 +191,8 @@ function drawn(pile: Card[], hints: OgeHints, talk: OgeTalk | null): PulseInboxI
       chat: hint?.chat ?? null,
       trust: hint?.trust ?? null,
       needs: talk?.needs ?? 'unsure',
-      ...(hint?.work ? { work: hint.work } : {}),
+      ...(hint?.work && chatOpen !== true ? { work: hint.work } : {}),
+      ...(chatOpen === false ? { closed: true as const } : {}),
       lastAt: Math.max(...pile.flatMap((card) => [card.item.createdAt, card.intake.lastAt ?? 0]))
     }
   }
@@ -202,7 +211,8 @@ function drawn(pile: Card[], hints: OgeHints, talk: OgeTalk | null): PulseInboxI
 export function ogeView(
   rows: PulseInboxItem[],
   answer: OgeAnswer | null,
-  open: readonly PulseInboxItem[] = rows
+  open: readonly PulseInboxItem[] = rows,
+  isOpen: OgeChatOpen = () => null
 ): { rows: PulseInboxItem[]; why: OgeWhy | null } {
   if (!answer?.ok) {
     return { rows, why: answer?.why ?? null }
@@ -220,7 +230,7 @@ export function ogeView(
   const seenAs = new Map<string, PulseInboxItem>()
   for (const cards of byKey.values()) {
     for (const pile of piles(cards, answer.hints)) {
-      const item = drawn(pile, answer.hints, talks.get(pile[0].item.id) ?? null)
+      const item = drawn(pile, answer.hints, talks.get(pile[0].item.id) ?? null, isOpen)
       pile.forEach((card) => seenAs.set(card.item.id, item))
     }
   }

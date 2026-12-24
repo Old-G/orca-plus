@@ -1,6 +1,6 @@
 // Custom build (oge-view): OGE's last answer, held in main so the Mac, the phone, the RPC and the push count
 // all draw from the same one. Read only while the owner's switch says `oge`.
-import type { OgeAnswer, OgeWhy } from '../../shared/oge-answer'
+import type { OgeAnswer, OgeChatOpen, OgeWhy } from '../../shared/oge-answer'
 import type { CustomBuildSettings } from '../../shared/custom-build-settings'
 import { ogeAnswerAt, readOgeFile, type OgeFile } from './oge-hints'
 
@@ -39,11 +39,18 @@ export type OgeViewWatch = { check(): Promise<void>; stop(): void }
 export function watchOgeView(
   read: () => EngineSettings,
   onChange: () => void,
-  file?: string
+  file?: string,
+  isOpen: OgeChatOpen = () => null
 ): OgeViewWatch {
   settings = read
   source = file
-  let shown = JSON.stringify(ogeAnswerNow())
+  // Why with the closed chats: a chat can close while OGE's answer stays the same.
+  const look = (): string => {
+    const answer = ogeAnswerNow()
+    const chats = answer?.ok ? Object.values(answer.hints).flatMap(({ chat }) => chat ?? []) : []
+    return JSON.stringify([answer, [...new Set(chats)].filter((chat) => isOpen(chat) === false)])
+  }
+  let shown = look()
   let timer: ReturnType<typeof setTimeout> | undefined
   let stopped = false
   const check = async (): Promise<void> => {
@@ -59,7 +66,7 @@ export function watchOgeView(
       // Why: turned on again, an old read would show its reason before the file is read.
       last = null
     }
-    const now = JSON.stringify(ogeAnswerNow())
+    const now = look()
     if (now !== shown) {
       shown = now
       onChange()

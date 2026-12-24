@@ -946,6 +946,14 @@ export function registerHqSlackIntake(
       ) {
         return { ok: false, reason: 'gone' }
       }
+      // Why: it closed after the card was shown, and a send would open it again.
+      if (
+        chosen &&
+        ogeAddress(chosen, sessionId) &&
+        runtime.pulseChats().isOpen(sessionId) === false
+      ) {
+        return { ok: false, reason: 'gone' }
+      }
       let forward = text(prompt)
       const admissions: RouterAdmission[] = []
       const admit = (card: HqIntake, ownerPicked: boolean) =>

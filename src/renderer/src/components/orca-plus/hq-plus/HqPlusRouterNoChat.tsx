@@ -48,9 +48,13 @@ export function HqPlusRouterNoTarget({
   const route = card.intake.route
   // Why: a pasted card never passes the poll's no-chat step; its «new» route gets the same pick here (manual only).
   const place = beside && route?.repoId ? route : card.intake
+  // OGE knows the work and its chat is closed: a new one is offered whatever the router said.
+  const closed = !!card.item.engine?.work
   const noChat =
     (beside ? null : card.intake.noChat) ??
-    (beside || (route?.target === 'new' && (route.how !== 'new-mark' || card.intake.byHand))
+    (beside ||
+    closed ||
+    (route?.target === 'new' && (route.how !== 'new-mark' || card.intake.byHand))
       ? hqRouterNoChatChoice(
           [{ repoId: place.repoId, project: place.project }],
           repos.find((repo) => !!hqPath && repo.path === hqPath)?.id ?? null
@@ -87,7 +91,7 @@ export function HqPlusRouterNoTarget({
   const options = noChat
     ? [
         ...(noChat.project ? [{ pick: 'project' as const, label: noChat.project.name }] : []),
-        ...(beside ? [] : [{ pick: 'hq' as const, label: null }])
+        ...(beside && !(closed && !noChat.project) ? [] : [{ pick: 'hq' as const, label: null }])
       ].sort((a, b) => Number(b.pick === noChat.pick) - Number(a.pick === noChat.pick))
     : []
   return (

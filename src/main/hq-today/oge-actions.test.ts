@@ -104,6 +104,35 @@ async function oge(ids: string[], hint: object = { trust: 'exact', chat: 'c1', n
   )
   await watch.check()
 }
+const oldRoute: NonNullable<HqIntake['route']> = {
+  target: 'c-old',
+  targetTitle: 'store/old',
+  repoId: null,
+  project: null,
+  level: 'worker',
+  how: 'model',
+  why: 'the model chose it',
+  auto: false,
+  alternatives: [],
+  confidence: 0.6,
+  model: null
+}
+const closeChat = (): unknown =>
+  db.noteSessions([
+    {
+      sessionId: 'c1',
+      address: null,
+      agent: 'claude',
+      worktreeId: null,
+      workspace: 'work',
+      project: null,
+      contextPct: null,
+      parentSessionId: null,
+      taskRef: null,
+      state: 'closed',
+      at: 1
+    }
+  ])
 const shown = async (): Promise<PulseInboxItem> => (await commands.pulseReadInbox(false))[0]
 const chosenOf = (item: PulseInboxItem): HqIntakeSelection => ({ id: item.id, refId: item.refId })
 const call = (name: string, ...args: unknown[]) =>
@@ -694,4 +723,22 @@ it('a line the owner cut from the waiting draft stays open and goes on its own',
   }
   expect(capture.sessions.at(-1)).toBe('c2')
   expect(ids.map(actionOf)).toEqual([null, null])
+})
+
+it("OGE's chat that closed after the card was shown gets nothing, the owner's own pick does", async () => {
+  await oge([add(1)])
+  const card = await shown()
+  closeChat()
+  expect(await send(card)).toEqual({ ok: false, reason: 'gone' })
+  expect(capture.sessions).toEqual([])
+  expect(open()).toEqual([card.id])
+  expect(await send(card, 'c1', { note: '' })).toMatchObject({ ok: true })
+  expect(capture.sessions).toEqual(['c1'])
+})
+
+it('a closed chat the old router named itself still takes the card', async () => {
+  await oge([add(1, { route: { ...oldRoute, target: 'c1' } })])
+  closeChat()
+  expect(await send(await shown())).toMatchObject({ ok: true })
+  expect(capture.sessions).toEqual(['c1'])
 })
