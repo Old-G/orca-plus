@@ -1,5 +1,6 @@
 // Custom build (hq-plus-views): what each block of the phone's Board column holds — the Mac's own split of
 // the project feed, plus every open card the old phone Inbox showed and that split leaves out.
+import { hqPlusNeedsOwner } from '../../../src/shared/hq-plus-kinds'
 import type { HqPlusCard } from '../../../src/shared/hq-plus-log'
 import type { HqPlusProjectFeed } from '../../../src/shared/hq-plus-project-cards'
 import { hqPlusProjectLine } from '../../../src/shared/hq-plus-project-lines'
@@ -38,8 +39,6 @@ export function hqpPhoneColumn(input: {
   dock: HqPlusProjectFeed
   /** Every open card of the room, newest first. */
   open: readonly HqPlusCard[]
-  /** Cards that went by and wait for nobody. */
-  fyi: ReadonlySet<string>
 }): HqpPhoneColumn {
   const queue = hqPlusInboxQueue(input.dock)
   const shown = new Set(queue.stream.flatMap((row) => idsOf(hqpColumnCard(row))))
@@ -58,7 +57,7 @@ export function hqpPhoneColumn(input: {
       continue
     }
     const line = hqPlusProjectLine(card)
-    const type = card.type === 'approve' ? 'approve' : input.fyi.has(card.id) ? 'fyi' : 'move'
+    const type = card.type === 'approve' ? 'approve' : hqPlusNeedsOwner(card) ? 'move' : 'fyi'
     const row: HqPlusInboxRow = {
       type,
       at: type === 'fyi' ? line.at : line.since,
@@ -75,16 +74,25 @@ export function hqpPhoneColumn(input: {
   return column
 }
 
+/** The held message a card stands for and can decide here: its bell's, or one the Mac lists for this phone. */
+export function hqpCardDraft(card: HqPlusCard, listed?: ReadonlySet<string>): string | null {
+  if (card.inbox?.kind === 'outgoing-approval') {
+    return card.inbox.refId
+  }
+  const draft = card.entry?.refKind === 'draft' ? card.entry.refId : null
+  return draft && listed?.has(draft) ? draft : null
+}
+
 /** Held messages the block has no card for: a draft with its card there is that card. */
 export function hqpColumnHeld<Item extends { draftId: string }>(
   column: HqpPhoneColumn,
-  items: readonly Item[]
+  items: readonly Item[],
+  listed: ReadonlySet<string>
 ): Item[] {
   const drafts = new Set(
-    column.approve.flatMap((row) => {
-      const bell = hqpColumnCard(row)?.inbox
-      // Why the kind: only such a card carries the review's buttons.
-      return bell?.kind === 'outgoing-approval' ? [bell.refId] : []
+    column.approve.map((row) => {
+      const card = hqpColumnCard(row)
+      return card && hqpCardDraft(card, listed)
     })
   )
   return items.filter((item) => !drafts.has(item.draftId))

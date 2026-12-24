@@ -429,6 +429,47 @@ describeRender('HQ+ on the phone in a real browser', () => {
     await page.close()
   }, 60_000)
 
+  it('shows the day on the Board, and keeps what was typed for a held message when its card goes', async () => {
+    const day = REPLIES['hq.feed']
+    const title = 'Ann: the export runs nightly now → chat (acme-app)'
+    const routed = entry({ id: 'e-out', at: NOW - 60_000, kind: 'router.outcome', title })
+    const { page, errors } = await openHq(HQ_ROUTE, 'the export runs nightly now', {
+      ...REPLIES,
+      // The Board's own read holds only what is open.
+      'hq.feed#headquarters': day,
+      'hq.feed': { ...day, entries: [...day.entries, routed] },
+      'hq.boardReview': { kind: 'list', items: [{ draftId: 'd1', room: null, title: 'Held d1' }] },
+      'hq.boardReview#preview': {
+        kind: 'preview',
+        preview: {
+          draftId: 'd1',
+          token: 'a'.repeat(64),
+          expires: NOW + 600_000,
+          title: 'Slack',
+          target: '#general',
+          thread: null,
+          room: null,
+          work: null,
+          body: 'Ann, the billing page ships today.',
+          editable: true
+        }
+      }
+    })
+    const block = page.locator('[data-fold="approve"]')
+    const write = async () => {
+      await block.getByRole('button', { name: 'Review outgoing action' }).click()
+      await block.getByRole('button', { name: 'Request changes' }).click()
+      return block.getByPlaceholder('What should the agent change?')
+    }
+    await (await write()).fill('Say Monday')
+    await page.getByRole('button', { name: 'Search the feed' }).click()
+    await page.getByRole('textbox', { name: 'Search the feed' }).fill('no such card')
+    await waitForText(page, 'held d1')
+    expect(await (await write()).inputValue()).toBe('Say Monday')
+    expect(errors).toEqual([])
+    await page.close()
+  }, 60_000)
+
   it('asks where a link opens: Orca browser, Safari or copied', async () => {
     const { page } = await openFeed(ANSWER)
     await page.getByRole('link', { name: 'Slack ↗' }).click()

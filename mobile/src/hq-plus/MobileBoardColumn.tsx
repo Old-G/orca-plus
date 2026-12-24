@@ -76,7 +76,8 @@ export function MobileBoardColumn({
 }: {
   dark: boolean
   column: HqpPhoneColumn
-  activity: readonly HqPlusActivityLine[]
+  /** The lines, or the words said in their place. */
+  activity: readonly HqPlusActivityLine[] | string
   /** Held messages the feed has no card for, and what the Mac said about them. */
   outgoing: { count: number; list: ReactNode; said: ReactNode }
   /** The card a notification opens. */
@@ -210,7 +211,9 @@ export function MobileBoardColumn({
           approveExtra={outgoing.said}
           approve={dock(approve, outgoing.list)}
           activity={
-            activity.length ? (
+            typeof activity === 'string' ? (
+              <p className="hqp-empty hqp-quiet">{activity}</p>
+            ) : activity.length ? (
               <HqPlusActivityList label={t('board.activity', 'Activity')} lines={activity} />
             ) : (
               <p className="hqp-empty hqp-quiet">{t('board.activityEmpty', 'nothing yet')}</p>

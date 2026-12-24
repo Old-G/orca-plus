@@ -10446,7 +10446,9 @@
     "feed": "Feed",
     "nothingToApprove": "Nothing to approve",
     "nothingWaits": "Nothing waits ✓",
-    "activityEmpty": "nothing yet"
+    "activityEmpty": "nothing yet",
+    "activityLoading": "reading the day…",
+    "activityFailed": "the day could not be read from the Mac"
   },
   "hq": {
     "chat": {
