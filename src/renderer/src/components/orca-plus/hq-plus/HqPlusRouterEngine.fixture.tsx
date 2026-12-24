@@ -110,7 +110,10 @@ function Stage({ why }: { why: OgeWhy | null }): React.JSX.Element | null {
     }
   }, [why])
   return ready ? (
-    <div className="hq-plus relative p-4 [transform:translateZ(0)]" style={{ height: 720 }}>
+    <div
+      className="hq-plus relative p-4 [transform:translateZ(0)]"
+      style={{ height: 680, gridTemplateRows: 'minmax(0, 1fr)' }}
+    >
       <HqPlusRouter now={AT + 60_000} onTake={() => {}} />
     </div>
   ) : null
