@@ -138,7 +138,7 @@ describe('hqPassMarkedAnswers: a 👾 on an answer already passed (fix 05.12)', 
       [fresh],
       [{ ...answers[0], ts: fresh.ts }],
       WEEK,
-      { full: true, complete: true, at: NOW }
+      { full: true, toEnd: true, at: NOW }
     )
     expect([...routed]).toEqual([fresh.ts])
   })
@@ -184,7 +184,7 @@ describe('hqMarkSightings (Codex P1: when a 👾 was made)', () => {
   it('a mark the pass left out of its drafts was still seen by the read', async () => {
     const sightings = hqMarkSightings()
     const deps = { now: () => NOW, sightings }
-    const read = { full: true, complete: true, at: NOW - 30_000, marked: [answerDraft] }
+    const read = { full: true, toEnd: true, at: NOW - 30_000, marked: [answerDraft] }
     await hqPassMarkedAnswers(deps, [], answers, WEEK, read)
     await hqPassMarkedAnswers(deps, [answerDraft], answers, WEEK, { ...read, at: NOW })
     expect(sightings.madeAfter(KEY)).toBeNull()
@@ -208,12 +208,12 @@ describe('hqMarkSightings (Codex P1: when a 👾 was made)', () => {
     const deps = { passAnswer, now: () => NOW, sightings }
     await hqPassMarkedAnswers(deps, [], answers, WEEK, {
       full: true,
-      complete: true,
+      toEnd: true,
       at: NOW - 30_000
     })
     await hqPassMarkedAnswers(deps, [answerDraft], answers, WEEK, {
       full: true,
-      complete: true,
+      toEnd: true,
       at: NOW
     })
     expect(passAnswer).toHaveBeenCalledWith(
@@ -333,11 +333,11 @@ describe('hqPassMarkedAnswers: 👾 and 🆕 kept apart (Codex P2 05.12)', () =>
       ],
       answers,
       WEEK,
-      { full: true, complete: true, at: NOW - 60_000 }
+      { full: true, toEnd: true, at: NOW - 60_000 }
     )
     await hqPassMarkedAnswers(deps, [answerDraft, hidden], answers, WEEK, {
       full: true,
-      complete: true,
+      toEnd: true,
       at: NOW
     })
     // The 👾 came after the 🆕-only read: its bound is that read. The 👾 under the 🆕 was there all along.
@@ -356,7 +356,7 @@ describe('hqPassMarkedAnswers: a live 👾 during the record start (Codex P2 05.
       [answerDraft],
       answers,
       WEEK,
-      { full: true, complete: true, at: NOW }
+      { full: true, toEnd: true, at: NOW }
     )
     expect([...routed]).toEqual([TS])
     expect(marks.rows.get(KEY)).toBe('routed')
@@ -402,7 +402,7 @@ describe('hqPassMarkedAnswers: a message a chat already has (owner 09.12)', () =
       [answerDraft],
       answers,
       WEEK,
-      { full: true, complete: true, at: NOW }
+      { full: true, toEnd: true, at: NOW }
     )
     expect(passAnswer).not.toHaveBeenCalled()
     expect([...toRoute]).toEqual([TS])

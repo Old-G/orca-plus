@@ -7,6 +7,7 @@ import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import type * as SlackRequestModule from '../slack/slack-request'
 import { SlackApiError } from '../slack/slack-request'
 import { createSlackIntakeApi } from '../slack/slack-reader-api'
+import { setSlackVoiceBook } from '../slack/slack-voice-book'
 import { hqPassableWaitings, type HqHeldAnswersSource } from './hq-held-answers'
 import { hqMarkSightings, type HqAnswerMarkState } from './hq-intake-answers'
 import { reopenHqIntake } from './hq-intake-reopen'
@@ -37,6 +38,8 @@ let sightings: ReturnType<typeof hqMarkSightings>
 let answerStates: Map<string, HqAnswerMarkState>
 /** Messages under the owner's 👾, as Slack lists them: the first is on page one, the rest further on. */
 let marked: string[]
+/** The one of them that is a voice message, and its words once heard. */
+let voice: { ts: string; words?: string } | null
 
 beforeEach(() => {
   now = SAID + 1_000
@@ -45,6 +48,14 @@ beforeEach(() => {
   saved = { hqRouterMode: 'manual', hqRouterModeAt: 0 }
   sent = []
   marked = [FRESH, ...OLD]
+  voice = null
+  setSlackVoiceBook(() => ({
+    textOf: () => voice?.words,
+    ask: () => (voice?.words ? 'done' : 'soon'),
+    late: () => [],
+    lateRead: () => undefined,
+    run: async () => undefined
+  }))
   sightings = hqMarkSightings()
   answerStates = new Map()
   bindHqRouterMode(() => saved)
@@ -56,6 +67,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   bindHqRouterMode(null)
+  setSlackVoiceBook(null)
   slack.mockReset()
 })
 
@@ -117,7 +129,8 @@ function slackLists(read: Read): void {
     message: {
       ts,
       user: 'UANN',
-      text: 'Can you check the label?',
+      text: ts === voice?.ts ? '' : 'Can you check the label?',
+      ...(ts === voice?.ts ? { files: [{ id: 'F1', subtype: 'slack_audio' }] } : {}),
       reactions: [{ name: 'space_invader', users: ['UOWNER'] }]
     }
   }))
@@ -246,4 +259,18 @@ it('a live mark after a short read still brings its card back', async () => {
   await poll('capped')
   expect(openKeys().toSorted()).toEqual([FRESH, ...OLD].map(keyOf).toSorted())
   expect(sent).toEqual(['chat-1'])
+})
+
+it('a voice message waiting for its words neither hides a live mark nor becomes one', async () => {
+  const [live, spoken] = OLD
+  voice = { ts: spoken }
+  marked = [FRESH, spoken]
+  decidedCard(live)
+  decidedCard(spoken)
+  await poll('complete')
+  marked = [live, FRESH, spoken]
+  await poll('complete')
+  voice = { ts: spoken, words: 'Can you check the label?' }
+  await poll('complete')
+  expect(openKeys().toSorted()).toEqual([FRESH, live].map(keyOf).toSorted())
 })
