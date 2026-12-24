@@ -180,7 +180,7 @@ export function HqPlusLedgerOnlyButtons({
       ghost: true,
       disabled: cardChat.pending,
       pending: cardChat.pending,
-      onClick: ctx.openChat(card.sessionId) ?? cardChat.open
+      onClick: ctx.openChat(card.sessionId, null, { toChat: true }) ?? cardChat.open
     }
   ]
   return (
