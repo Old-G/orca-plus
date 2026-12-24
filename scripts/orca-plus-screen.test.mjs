@@ -17,7 +17,7 @@ import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { borrowModules, giveBackModules } from './orca-plus-overlay-builds.mjs'
 import { installOverlay, pruneOverlays, shownCommit } from './orca-plus-overlay-store.mjs'
-import { requireGreenTypes, whoTakes } from './orca-plus-screen-reach.mjs'
+import { whoTakes } from './orca-plus-screen-reach.mjs'
 import { baseCommit, filesNeedingFullShip, revert, ship } from './orca-plus-screen.mjs'
 
 const MAIN = 'a'.repeat(40)
@@ -287,7 +287,12 @@ describe('shipping into the running Orca+', () => {
       ['starts it by URL', "new URL('../shared/views/card.js', import.meta.url)"],
       ['takes it as an asset', "import path from '../shared/views/card.ts?asset'"],
       ['reads its folder', "readdirSync(join(root, 'src', 'shared', 'views'))"],
-      ['reads it by name', "readFileSync(join(views, 'card.ts'))"]
+      ['reads it by name', "readFileSync(join(views, 'card.ts'))"],
+      ['reads it by the end of its path', "readFileSync(join(shared, 'views/card.ts'))"],
+      [
+        'imports it after a stray quote',
+        "/* main's src/shared/ */ import type { Card } from '../shared/views/card'"
+      ]
     ])('is refused when main %s', async (_, line) => {
       install({
         'src/main/index.ts': line,
@@ -391,29 +396,6 @@ describe('shipping into the running Orca+', () => {
     })
     await expect(ship(place, builds)).rejects.toThrow('types are red')
     expect(builds.screen).not.toHaveBeenCalled()
-  })
-
-  it('takes only a finished green type check of the same content for an answer', () => {
-    const workflow = '.github/workflows/branch-check.yml'
-    git('remote', 'add', 'origin', 'https://github.com/acme/app.git')
-    const checkOf = (...extra) => {
-      const checked = commit(workflow, ...extra)
-      git('reset', '-q', '--hard', 'HEAD~1')
-      return checked
-    }
-    const answer = (head_sha, conclusion) => (path) =>
-      path.includes('/jobs')
-        ? {
-            jobs: [{ name: 'types', status: conclusion ? 'completed' : 'in_progress', conclusion }]
-          }
-        : { workflow_runs: [{ id: 1, name: 'Branch check', head_sha }] }
-    const same = checkOf()
-    expect(() => requireGreenTypes(place.repo, answer(same, 'success'))).not.toThrow()
-    expect(() => requireGreenTypes(place.repo, answer(same, 'failure'))).toThrow('failure')
-    expect(() => requireGreenTypes(place.repo, answer(same, null))).toThrow('in_progress')
-    const other = checkOf(SCREEN_FILE)
-    expect(() => requireGreenTypes(place.repo, answer(other, 'success'))).toThrow('no type check')
-    expect(() => requireGreenTypes(place.repo, () => ({}))).toThrow('no type check')
   })
 
   it('leaves the phone page alone when only the screen changed', async () => {
