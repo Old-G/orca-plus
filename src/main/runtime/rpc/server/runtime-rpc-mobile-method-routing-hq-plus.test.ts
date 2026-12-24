@@ -5,7 +5,6 @@ import { MOBILE_RPC_METHOD_ROUTES } from './runtime-rpc-mobile-method-routing'
 describe('mobile RPC method routing — HQ+ on the phone (custom build)', () => {
   it.each([
     'hq.feed',
-    'hq.screenStats',
     'hq.stoppedSeen',
     'chat.send',
     'pulse.markInboxDone',
@@ -15,6 +14,10 @@ describe('mobile RPC method routing — HQ+ on the phone (custom build)', () => 
     'pulse.snapshot'
   ])('answers HQ+ %s on the paired desktop', (method) => {
     expect(MOBILE_RPC_METHOD_ROUTES.get(method)).toBe('paired-desktop')
+  })
+
+  it('keeps the numbers only the Mac reads off the phone', () => {
+    expect(MOBILE_RPC_METHOD_ROUTES.has('hq.screenStats')).toBe(false)
   })
 
   it('routes no way to decide an outgoing message from the phone', () => {

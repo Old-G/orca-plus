@@ -35,11 +35,10 @@ export const PAIRED_DESKTOP_METHODS = [
   'hqProjects.saveIdea',
   'hqProjects.createVoiceTask',
   'pulse.feed',
-  // Custom build (hq-plus-phone): HQ+ on the phone — its feed and the week's work, a reply into a
+  // Custom build (hq-plus-phone): HQ+ on the phone — its feed, a reply into a
   // thread, a card marked done (approval cards refuse), and «Write to HQ» for the Ask HQ chat.
   'hq.feed',
   'hq.boardReview',
-  'hq.screenStats',
   // Custom build (hq-stopped-line): the owner opened the line of a chat that ended.
   'hq.stoppedSeen',
   'chat.send',

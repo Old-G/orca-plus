@@ -11,12 +11,7 @@ import {
 } from './hq-plus-log'
 import { parseHqPlusReport, summarizeHqPlusReport } from './hq-plus-screen'
 import { hqPlusFoldChats, hqPlusLiftActiveChats, hqPlusWithLiveChats } from './hq-plus-fold'
-import {
-  hqPlusInFeedFilter,
-  hqPlusInRoom,
-  hqPlusMatchesSearch,
-  type HqPlusFeedFilter
-} from './hq-plus-feed-filter'
+import { hqPlusInRoom, hqPlusMatchesSearch } from './hq-plus-feed-filter'
 import { hqPlusDaysAgo, hqPlusSameDay } from './hq-plus-feed-days'
 
 const NOW = Date.UTC(2026, 9, 23, 12)
@@ -751,41 +746,6 @@ describe('hqPlusWithLiveChats', () => {
     ])
     expect(feed.map((item) => item.id)).toEqual([later.id, turn.id])
     expect(feed[1]).toMatchObject({ at: NOW - 1_000, title: 'Took it' })
-  })
-})
-
-describe('hqPlusInFeedFilter', () => {
-  it('sorts the feed into your move, chats and inbox; background lines show in All only', () => {
-    const log = hqPlusLog(
-      [
-        row({ id: 'chat', at: NOW - 3 * HOUR, title: 'kite: login works' }),
-        row({
-          id: 'held',
-          kind: 'approve.request',
-          needs: 'owner:approve',
-          status: 'open',
-          refKind: 'draft',
-          refId: 'd1'
-        })
-      ],
-      [
-        bell({ id: 'ap', kind: 'outgoing-approval', refId: 'd1' }),
-        bell({ id: 'rp', kind: 'hq-report', refId: 'daily/2026-10-23.md' }),
-        bell({ id: 'limit', kind: 'claude-chat-limit', title: 'A chat hit its limit' })
-      ],
-      DAY_START
-    )
-    const ids = (filter: HqPlusFeedFilter): string[] =>
-      log.filter((item) => hqPlusInFeedFilter(item, filter)).map((item) => item.id)
-    expect(ids('all')).toHaveLength(log.length)
-    // Why: an unread report waits on the owner too, so it is both «Your move» and «Inbox».
-    expect(ids('move')).toEqual(['held', 'inbox:rp'])
-    expect(ids('chats')).toEqual(['chat'])
-    expect(ids('inbox')).toEqual(['inbox:rp'])
-    const filtered = new Set([...ids('move'), ...ids('chats'), ...ids('inbox')])
-    expect(log.filter((item) => !filtered.has(item.id)).map((item) => item.id)).toEqual([
-      'inbox:limit'
-    ])
   })
 })
 

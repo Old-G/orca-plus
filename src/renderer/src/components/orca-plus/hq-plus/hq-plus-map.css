@@ -366,16 +366,6 @@ p.hqm-sub {
   text-transform: uppercase;
   color: var(--hqp-faint);
 }
-.hqm-acts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.hq-plus .hqm-pri {
-  background: var(--hqp-ice);
-  color: var(--hqp-ice-ink);
-  border-color: var(--hqp-ice);
-}
 .hqm-list {
   list-style: none;
   margin: 0;

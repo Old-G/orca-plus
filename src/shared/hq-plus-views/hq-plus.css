@@ -291,13 +291,6 @@
 }
 
 /* left: waiting + sessions + numbers */
-.hqp-side {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  min-height: 0;
-  overflow: auto;
-}
 .hqp-qi {
   display: grid;
   grid-template-columns: 18px minmax(0, 1fr) auto;
@@ -366,34 +359,6 @@
   color: var(--hqp-green);
   padding: 6px 10px;
   margin: 0;
-}
-.hqp-stats {
-  display: grid;
-  gap: 6px;
-  margin-top: auto;
-}
-.hqp-st {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 10px;
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: var(--hqp-soft);
-  font-size: 12.5px;
-  color: var(--hqp-mute);
-}
-.hqp-st b {
-  font-family: var(--hqp-mono);
-  font-weight: 500;
-  color: var(--hqp-fg);
-  font-size: 13px;
-  white-space: nowrap;
-}
-.hqp-st small {
-  display: block;
-  color: var(--hqp-faint);
-  font-size: 11.5px;
 }
 
 /* centre: the conversation log */
@@ -503,35 +468,6 @@
   text-align: left;
   overflow-wrap: anywhere;
 }
-.hqp-tg {
-  font-family: var(--hqp-mono);
-  font-size: 9.5px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  margin-right: 6px;
-  color: var(--hqp-ice);
-}
-.hqp-tg[data-tone='person'] {
-  color: var(--hqp-violet);
-}
-.hqp-sys {
-  display: flex;
-  gap: 10px;
-  align-items: baseline;
-  font-size: 13px;
-  color: var(--hqp-faint);
-  padding-left: 6px;
-  overflow-wrap: anywhere;
-}
-.hqp-sys i {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--hqp-green);
-  display: block;
-  flex: none;
-  transform: translateY(-1px);
-}
 .hqp-me {
   align-self: flex-end;
   max-width: 78%;
@@ -582,20 +518,6 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 10px;
-}
-.hqp-lab {
-  font-family: var(--hqp-mono);
-  font-size: 10.5px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--hqp-amber);
-}
-.hqp-card[data-type='approve'] .hqp-lab {
-  color: var(--hqp-rose);
-}
-.hqp-card[data-type='report'] .hqp-lab,
-.hqp-card[data-type='reply'] .hqp-lab {
-  color: var(--hqp-violet);
 }
 .hqp-q {
   font-size: 17px;
@@ -846,162 +768,6 @@
   min-height: 0;
   overflow: auto;
 }
-.hqp-graph svg {
-  display: block;
-  width: 100%;
-  height: auto;
-}
-.hqp-graph g.nd {
-  cursor: pointer;
-}
-.hqp-graph .dim {
-  opacity: 0.13;
-}
-.hqp-ginfo {
-  margin-top: 8px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: var(--hqp-soft);
-  font-size: 13px;
-  color: var(--hqp-mute);
-  min-height: 52px;
-}
-.hqp-ginfo b {
-  color: var(--hqp-fg);
-  font-weight: 600;
-}
-.hqp-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 14px;
-  font-size: 12px;
-  color: var(--hqp-faint);
-  margin: 10px 0 4px;
-}
-.hqp-legend span {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.hqp-sw {
-  width: 18px;
-  height: 0;
-  border-top: 3px solid var(--hqp-sw);
-  display: inline-block;
-  border-radius: 2px;
-}
-.hqp-sw[data-dash='true'] {
-  border-top: 2px dashed var(--hqp-sw);
-}
-.hqp-river {
-  display: grid;
-  gap: 4px;
-}
-.hqp-lane {
-  display: grid;
-  grid-template-columns: 112px minmax(0, 1fr) 112px;
-  gap: 10px;
-  align-items: center;
-  padding: 7px 6px;
-  border-radius: 8px;
-  border: 0;
-  background: none;
-  text-align: left;
-  width: 100%;
-}
-.hqp-lane:hover,
-.hqp-lane[aria-current='true'] {
-  background: var(--hqp-soft);
-}
-.hqp-lane .nm {
-  font-size: 13px;
-  color: var(--hqp-fg);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.hqp-tr {
-  position: relative;
-  height: 12px;
-}
-.hqp-tr::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 5px;
-  height: 2px;
-  background: color-mix(in srgb, var(--hqp-ice) 7%, transparent);
-  border-radius: 2px;
-}
-.hqp-tr b {
-  position: absolute;
-  top: 4px;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--hqp-green);
-}
-.hqp-tr s {
-  position: absolute;
-  top: 5px;
-  height: 2px;
-  background: repeating-linear-gradient(90deg, var(--hqp-amber) 0 6px, transparent 6px 10px);
-}
-.hqp-tr s[data-long='true'] {
-  background: repeating-linear-gradient(90deg, var(--hqp-red) 0 6px, transparent 6px 10px);
-}
-.hqp-tr u {
-  position: absolute;
-  top: 2px;
-  right: -4px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--hqp-ice);
-  box-shadow: 0 0 8px var(--hqp-ice);
-}
-.hqp-lane .why {
-  font-size: 11.5px;
-  color: var(--hqp-faint);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.hqp-lane .why[data-tone='long'] {
-  color: #ff9a93;
-}
-.hqp-lane .why[data-tone='wait'] {
-  color: var(--hqp-amber);
-}
-.hqp-axis {
-  display: grid;
-  grid-template-columns: 112px minmax(0, 1fr) 112px;
-  gap: 10px;
-  padding: 2px 6px;
-}
-.hqp-ticks {
-  display: flex;
-  justify-content: space-between;
-  font-family: var(--hqp-mono);
-  font-size: 10px;
-  color: var(--hqp-faint);
-}
-.hqp-ticks span:last-child {
-  color: var(--hqp-ice);
-}
-.hqp-up {
-  display: grid;
-  grid-template-columns: 48px minmax(0, 1fr);
-  gap: 10px;
-  font-size: 13px;
-  padding: 5px 6px;
-  color: var(--hqp-mute);
-}
-.hqp-up span:first-child {
-  font-family: var(--hqp-mono);
-  font-size: 11px;
-  color: var(--hqp-ice);
-}
 .hqp-sess {
   display: grid;
   gap: 12px;
@@ -1070,9 +836,6 @@
 .hqp-exp {
   font-size: 15px;
 }
-.hqp-side-h {
-  padding: 0 10px 6px;
-}
 .hqp-quiet {
   color: var(--hqp-faint);
 }
@@ -1100,12 +863,6 @@
   background: none;
   color: var(--hqp-violet);
   font-size: 12px;
-}
-.hqp-river-next {
-  margin: 14px 0 4px;
-}
-.hqp-ginfo-go {
-  margin-left: 8px;
 }
 .hqp-report-view .hqp-fh {
   margin-bottom: 10px;
@@ -1143,9 +900,6 @@
   background:
     var(--hqp-open-report) padding-box,
     var(--hqp-edge-report) border-box;
-}
-.hqp-card[data-type='bell'] .hqp-lab {
-  color: var(--hqp-violet);
 }
 .hqp-thread-input {
   min-height: 48px;
@@ -1248,8 +1002,7 @@
   .hqp-tab,
   .hqp-room,
   .hqp-qi,
-  .hqp-opt,
-  .hqp-lane {
+  .hqp-opt {
     transition:
       background 0.2s ease,
       color 0.2s ease,
@@ -1259,43 +1012,10 @@
   .hqp-go:active {
     transform: scale(0.96);
   }
-  .hqp-tr b,
-  .hqp-tr s {
-    transform-origin: left center;
-    animation: hqp-grow 0.7s cubic-bezier(0.22, 0.8, 0.2, 1) both;
-    animation-delay: calc(var(--hqp-i, 0) * 70ms);
-  }
   @keyframes hqp-grow {
     from {
       transform: scaleX(0);
       opacity: 0.2;
-    }
-  }
-  .hqp-tr u::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    border-radius: 50%;
-    box-shadow: 0 0 14px var(--hqp-ice);
-    opacity: 0;
-    animation: hqp-glow 2.4s steps(7, jump-none) infinite;
-  }
-  .hqp-graph path.rel {
-    stroke-dasharray: 400;
-    stroke-dashoffset: 400;
-    animation: hqp-draw 1s cubic-bezier(0.22, 0.8, 0.2, 1) forwards;
-  }
-  @keyframes hqp-draw {
-    to {
-      stroke-dashoffset: 0;
-    }
-  }
-  .hqp-graph path.flow {
-    animation: hqp-dash 1.4s steps(7) infinite;
-  }
-  @keyframes hqp-dash {
-    to {
-      stroke-dashoffset: -20;
     }
   }
   .hqp-live i {
@@ -1607,29 +1327,6 @@
 .hqp-card[data-look='inbox'] > .hqp-row-h {
   padding: 2px 12px 0;
 }
-/* left column sections */
-.hqp-side-sec {
-  display: grid;
-  gap: 4px;
-}
-.hqp-wq {
-  display: grid;
-  gap: 3px;
-  padding: 7px 8px;
-  border: 0;
-  border-radius: 8px;
-  background: none;
-  color: var(--hqp-fg);
-  text-align: left;
-  font-size: 13px;
-  line-height: 1.35;
-}
-.hqp-wq:hover {
-  background: var(--hqp-soft-2);
-}
-.hqp-wq .hqp-badges {
-  justify-self: start;
-}
 .hqp-wf {
   display: flex;
   justify-content: space-between;
@@ -1649,17 +1346,6 @@
   font-size: 11px;
   color: var(--hqp-faint);
   flex: none;
-}
-.hqp-fyi {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  border: 1px dashed var(--hqp-line);
-  font-size: 12.5px;
-  color: var(--hqp-mute);
 }
 .hqp-qi .hqp-tile {
   width: 18px;
@@ -1734,11 +1420,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.hqp-pgrp-hist {
-  flex-basis: 100%;
-  min-width: 0;
-  padding: 4px 0 6px 14px;
-}
 .hqp-projchats {
   display: grid;
   gap: 2px;
@@ -1754,22 +1435,6 @@
   font-weight: 600;
   padding: 4px 6px 8px;
   color: var(--hqp-fg);
-}
-button.hqp-allproj {
-  width: 100%;
-  text-align: left;
-}
-.hqp-allproj-row {
-  display: flex;
-  align-items: center;
-}
-.hqp-allproj-row button.hqp-allproj {
-  flex: 1;
-  min-width: 0;
-}
-.hqp-allproj-q {
-  width: 100%;
-  margin: 4px 0;
 }
 .hqp-pill[aria-pressed='true'] {
   background: var(--hqp-ice);
@@ -1796,12 +1461,6 @@ button.hqp-allproj {
     var(--hqp-open-move) padding-box,
     var(--hqp-edge-move) border-box;
 }
-.hqp-wq > span:last-child {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
 /* Custom build (hq-plus-ui-v5): the chat open on the right shows on the border only; the card keeps its ground. */
 /* Custom build (hq-plus-picked-chat): the chat open on the right stands out in the feed — an ice frame
    and a bolder head — so the eye finds it among the other chats. */
@@ -1818,10 +1477,7 @@ button.hqp-allproj {
 }
 /* an open chat fills the panel, its composer at the bottom */
 .hqp-pane:has(.hqp-chat),
-.hqp-pv:has(> .hqp-chat),
-/* Custom build (hq-plus-round6): so does the Browser tab's page while it shows */
-.hqp-pane:has(> .hqp-pv:not([hidden]) > .hqp-browser),
-.hqp-pv:has(> .hqp-browser) {
+.hqp-pv:has(> .hqp-chat) {
   height: 100%;
   overflow: hidden;
 }
@@ -1834,12 +1490,6 @@ button.hqp-allproj {
   display: grid;
   min-height: 0;
   min-width: 0;
-}
-.hqp-side-wrap > .hqp-side {
-  width: auto;
-}
-.hqp-side-h[data-tone='move'] {
-  color: var(--hqp-amber);
 }
 /* Custom build (hq-plus-ui-v3): ⤢ lifts the right panel over the feed as its own screen; the resize hook
    keeps writing the narrow width inline, so the wide size has to win with !important. */
@@ -1860,13 +1510,6 @@ button.hqp-allproj {
 .hqp-exp[aria-pressed='true'] {
   color: var(--hqp-ice);
   font-size: 13px;
-}
-.hqp-back {
-  justify-self: start;
-  align-self: flex-start;
-}
-.hqp-ginfo-sel {
-  color: var(--hqp-faint);
 }
 .hqp-proj .hqp-tabs {
   padding: 8px 0 4px;
@@ -1924,12 +1567,6 @@ button.hqp-allproj {
 }
 .hqp-cc {
   cursor: pointer;
-}
-.hqp-chatc-full {
-  max-height: var(--hqp-open-max);
-  overflow: auto;
-  padding-top: 4px;
-  cursor: auto;
 }
 .hqp-chatc-reply {
   padding-top: 8px;
@@ -2032,10 +1669,6 @@ button.hqp-wf[aria-expanded='true'] span:first-child {
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.hqp-more {
-  justify-self: start;
-  padding: 2px 8px;
-}
 /* Custom build (hq-plus-ui-v3): the chat folded down to a slim bar at the foot of the right column. */
 .hqp-ctx:has(> .hqp-cbar) {
   grid-template-rows: auto minmax(0, 1fr) auto;
@@ -2075,7 +1708,6 @@ button.hqp-wf[aria-expanded='true'] span:first-child {
   }
 }
 /* Custom build (hq-plus-ui-v3): long names wrap or ellipsize inside the column instead of widening it. */
-.hqp-side-sec,
 .hqp-qcard {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -2135,7 +1767,6 @@ button.hqp-wf[aria-expanded='true'] span:first-child {
   overflow: auto;
 }
 /* the queues: the whole text, formatted, with the actions under it */
-.hqp-wq > span.hqp-qtext,
 .hqp-wf > span.hqp-qtext {
   display: block;
   min-width: 0;
@@ -2165,11 +1796,6 @@ button.hqp-wf[aria-expanded='true'] span:first-child {
   transform: rotate(90deg);
 }
 /* chips above the feed and the pinned lines */
-.hqp-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
 .hqp-chip-btn[aria-pressed='false'] {
   color: var(--hqp-mute);
 }
@@ -2177,28 +1803,6 @@ button.hqp-wf[aria-expanded='true'] span:first-child {
   border-color: var(--hqp-line-2);
   background: var(--hqp-soft-2);
   color: var(--hqp-fg);
-}
-.hqp-pins {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.hqp-pins:empty {
-  display: none;
-}
-.hqp-ymove {
-  height: 26px;
-  padding: 0 12px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--hqp-amber) 45%, transparent);
-  background: color-mix(in srgb, var(--hqp-amber) 10%, transparent);
-  color: var(--hqp-amber);
-  font-size: 12.5px;
-}
-.hqp-ymove[data-kind='new'] {
-  border-color: color-mix(in srgb, var(--hqp-ice) 45%, transparent);
-  background: color-mix(in srgb, var(--hqp-ice) 10%, transparent);
-  color: var(--hqp-ice);
 }
 /* P1b (owner 28.11): over a block card the NEW mark takes no height — it rides the card's top edge, so the
    rows below do not jump when it goes away once seen. */
@@ -2560,24 +2164,6 @@ button.hqp-wf[aria-expanded='true'] span:first-child {
 
 /* Custom build (hq-plus-ui-v5): the owner's queue reads as its own block; we-wait stays neutral,
    FYI is a quiet line, chats start after a rule. */
-.hqp-side-sec[data-list='waiting'] {
-  padding: 8px 8px 10px;
-  margin-bottom: 8px;
-  border-radius: 10px;
-  border: 1px solid color-mix(in srgb, var(--hqp-amber) 22%, transparent);
-  border-top: 2px solid color-mix(in srgb, var(--hqp-amber) 55%, transparent);
-}
-.hqp-fyi {
-  padding: 0 2px;
-  border: 0;
-  border-radius: 0;
-  font-size: 12px;
-  color: var(--hqp-faint);
-}
-.hqp-side-sec[data-list='chats'] {
-  padding-top: 12px;
-  border-top: 1px solid var(--hqp-line);
-}
 
 .hqp-dfr-list {
   list-style: none;
@@ -2711,39 +2297,6 @@ button.hqp-wf[aria-expanded='true'] span:first-child {
   stroke: currentColor;
 }
 
-/* Custom build (hq-plus-side-blocks): each left block folds by its title; the owner's queue and what we
-   wait for scroll inside the same height, the title stays put. */
-.hqp-side-fold {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  border: 0;
-  background: none;
-  text-align: left;
-  cursor: pointer;
-}
-.hqp-side-fold:hover {
-  color: var(--hqp-mute);
-}
-.hqp-side-fold[data-tone='move']:hover {
-  color: var(--hqp-amber);
-}
-.hqp-side-list {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 4px;
-}
-.hqp-side-sec[data-list='waiting'] .hqp-side-list,
-.hqp-side-sec[data-list='weWait'] .hqp-side-list {
-  max-height: 38vh;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-.hqp-side-sec[data-list='waiting'][data-open='false'] {
-  padding-bottom: 2px;
-}
-
 /* Custom build (hq-plus-side-blocks): a selected decision card is ringed on its own edge — its row
    wrapper starts above the card's top margin, so a ring there floated off the card. */
 .hqp-m[data-selected='true'] > .b:has(.hqp-card) {
@@ -2826,65 +2379,8 @@ button.hqp-wf[aria-expanded='true'] span:first-child {
 .hqp-qcard[data-open='true'] .hqp-qmore {
   padding: 2px 8px 8px;
 }
-.hqp-snoozed {
-  display: grid;
-  gap: 2px;
-  opacity: 0.6;
-}
 .hqp-pv[hidden] {
   display: none;
-}
-
-/* Custom build (hq-plus-round6): the Browser tab — an address row over one page. */
-.hqp-browser {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  height: 100%;
-  min-height: 0;
-}
-.hqp-browser-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.hqp-browser-bar input {
-  flex: 1;
-  min-width: 0;
-  height: 30px;
-  padding: 0 12px;
-  border-radius: 999px;
-  border: 1px solid var(--hqp-line);
-  background: var(--hqp-bg);
-  color: var(--hqp-fg);
-  font-family: var(--hqp-mono);
-  font-size: 12px;
-}
-.hqp-browser-bar input:focus {
-  outline: none;
-  border-color: var(--hqp-line-2);
-}
-.hqp-browser-bar .hqp-link {
-  font-size: 16px;
-  line-height: 1;
-}
-.hqp-browser-host {
-  flex: 1;
-  min-height: 0;
-  border-radius: 12px;
-  overflow: hidden;
-  border: 1px solid var(--hqp-line);
-}
-.hqp-browser-page {
-  display: flex;
-  width: 100%;
-  height: 100%;
-  border: 0;
-}
-/* Custom build (hq-plus-round6): back/forward with nowhere to go read as off, not as dead buttons. */
-.hqp-browser-bar .hqp-link:disabled {
-  opacity: 0.3;
-  cursor: default;
 }
 
 /* Custom build (hq-plus-links): which chat a card is — the name the Chats list on the left shows. */
@@ -3162,35 +2658,7 @@ button.hqp-wf[aria-expanded='true'] span:first-child {
     border-color: var(--hqp-ice);
   }
 }
-
-/* Custom build (hq-plus-chats-by-project): the left column's chats under their projects, as the
-   classic HQ's Active projects — the project's dot, «+» and pin, then its chats with bright tiles. */
-.hqp-side-sec[data-list='chats'] {
-  position: relative;
-}
 /* Why: title and buttons share one row, so a long title shrinks instead of running under them. */
-.hqp-side-row {
-  display: flex;
-  align-items: center;
-  /* Custom build (hq-plus-map): a narrow column moves the buttons under the title, never over it. */
-  flex-wrap: wrap;
-  gap: 6px;
-  min-width: 0;
-}
-.hqp-side-row > .hqp-side-fold {
-  flex: 1 0 auto;
-  max-width: 100%;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.hqp-side-acts {
-  flex: none;
-  display: flex;
-  gap: 6px;
-  padding-right: 8px;
-}
 .hqp-side-sub {
   padding: 8px 10px 2px;
   font-family: var(--hqp-mono);
@@ -3199,63 +2667,6 @@ button.hqp-wf[aria-expanded='true'] span:first-child {
   text-transform: uppercase;
   color: var(--hqp-faint);
 }
-.hqp-pgrp-sec {
-  display: grid;
-  /* Custom build (hq-plus-history-width): a long past-chat title must not widen the column and push
-     the project's buttons, History among them, out of sight. */
-  grid-template-columns: minmax(0, 1fr);
-  gap: 2px;
-  padding-top: 8px;
-}
-.hqp-pgrp {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 2px 2px 2px 10px;
-}
-.hqp-pgrp-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  flex-shrink: 0;
-  background: var(--hqp-room, var(--hqp-ice));
-}
-.hqp-pgrp-name {
-  flex: 1;
-  min-width: 0;
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.hqp-pgrp-n {
-  font-family: var(--hqp-mono);
-  font-size: 10.5px;
-  color: var(--hqp-faint);
-}
-.hqp-pgrp-btn {
-  width: 26px;
-  height: 26px;
-  display: grid;
-  place-items: center;
-  border: 0;
-  border-radius: 7px;
-  background: none;
-  color: var(--hqp-faint);
-}
-.hqp-pgrp-btn svg {
-  width: 14px;
-  height: 14px;
-}
-.hqp-pgrp-btn:hover,
-.hqp-pgrp-btn[aria-pressed='true'] {
-  color: var(--hqp-ice);
-}
-.hqp-pgrp-btn:hover {
-  background: var(--hqp-soft-2);
-}
-.hqp-pgrp-btn:focus-visible,
 .hqp-pc:focus-visible,
 .hqp-newchat-opt:focus-visible {
   outline: 2px solid var(--hqp-ice);
@@ -3316,15 +2727,6 @@ button.hqp-wf[aria-expanded='true'] span:first-child {
 }
 /* Custom build (hq-plus-chat-tree): «By status | By work» over the chats, and the work tree — a chat
    under the one that started it, indented with a hook line (its project line: hq-plus-work.css). */
-.hq-plus .hqm-seg.hqp-chats-by {
-  align-self: flex-start;
-  width: fit-content;
-  margin: 4px 10px 6px;
-}
-.hq-plus .hqm-seg.hqp-chats-by button {
-  padding: 2px 11px;
-  font-size: 12px;
-}
 .hqp-qi-row[data-child='true'] {
   position: relative;
   margin-left: calc(var(--hqp-depth, 1) * 18px);
@@ -3450,92 +2852,6 @@ button.hqp-wf[aria-expanded='true'] span:first-child {
   color: var(--hqp-yellow);
   white-space: nowrap;
 }
-/* Custom build (hq-plus-ticker): the left column's live strip, newest sliding in at the bottom */
-.hqp-ticker {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  height: 168px;
-  flex: none;
-  border: 1px solid var(--hqp-line);
-  border-radius: 12px;
-  background: var(--hqp-card);
-  overflow: hidden;
-}
-.hqp-ticker-h {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 10px 4px;
-  font: 600 10.5px/1 var(--font-mono, ui-monospace, monospace);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--hqp-faint);
-}
-.hqp-ticker-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #ff6a5c;
-}
-.hqp-ticker-list {
-  list-style: none;
-  margin: 0;
-  padding: 0 6px 6px;
-  overflow-y: auto;
-  scrollbar-width: none;
-}
-.hqp-ticker-list li {
-  animation: hqp-ticker-in 0.35s var(--hqp-ease, ease-out);
-}
-.hqp-ticker-list button {
-  display: flex;
-  gap: 6px;
-  align-items: baseline;
-  width: 100%;
-  min-width: 0;
-  padding: 2px 4px;
-  border: 0;
-  border-radius: 6px;
-  background: none;
-  color: var(--hqp-mute);
-  font-size: 12px;
-  text-align: left;
-}
-.hqp-ticker-list button:hover {
-  background: color-mix(in srgb, var(--hqp-ice) 6%, transparent);
-  color: var(--hqp-fg);
-}
-.hqp-ticker-list .tm {
-  flex: none;
-  font: 10.5px var(--font-mono, ui-monospace, monospace);
-  color: var(--hqp-faint);
-}
-.hqp-ticker-list .pj {
-  flex: none;
-  max-width: 34%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--hqp-fg);
-  font-weight: 600;
-}
-.hqp-ticker-list .tx {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-@keyframes hqp-ticker-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .hqp-ticker-list li {
-    animation: none;
-  }
-}
 .hqp-waits {
   display: grid;
   align-content: start;
@@ -3610,62 +2926,6 @@ button.hqp-chat-name[data-opens='true']:hover {
 .hqp-cc .l1 .hqp-txt-l + .hqp-txt-l::before {
   content: ' ';
 }
-/* Custom build (hq-plus-ticker): Live reads alive — a softly pulsing red dot, a mark per line, and the
-   lines that ask the owner in his colour. The dot's ring is its own layer that grows and fades (battery-idle). */
-.hqp-ticker {
-  background: linear-gradient(180deg, rgba(255, 106, 92, 0.06), transparent 40%), var(--hqp-card);
-}
-.hqp-ticker-h {
-  color: #ffb1a8;
-}
-.hqp-ticker-dot {
-  width: 7px;
-  height: 7px;
-  position: relative;
-  animation: hqp-live-pulse 1.8s steps(6, jump-none) infinite;
-}
-.hqp-ticker-dot::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  box-shadow: 0 0 0 1.5px rgba(255, 106, 92, 0.55);
-  animation: hqp-live-ring 1.8s steps(14, jump-none) infinite;
-}
-@keyframes hqp-live-pulse {
-  60% {
-    opacity: 0.55;
-  }
-}
-@keyframes hqp-live-ring {
-  0% {
-    transform: scale(1);
-    opacity: 1;
-  }
-  60%,
-  100% {
-    transform: scale(2.7);
-    opacity: 0;
-  }
-}
-.hqp-ticker-list .mk {
-  flex: none;
-  width: 1.3em;
-  text-align: center;
-  font-size: 12px;
-}
-.hqp-ticker-list button[data-asks='true'] .tx {
-  color: var(--hqp-amber);
-}
-.hqp-ticker-list li:last-child button {
-  background: color-mix(in srgb, var(--hqp-ice) 5%, transparent);
-}
-@media (prefers-reduced-motion: reduce) {
-  .hqp-ticker-dot,
-  .hqp-ticker-dot::after {
-    animation: none;
-  }
-}
 /* Custom build (hq-plus-center-browser): Orca's own browser over the feed; «⤢» gives it the window */
 .hqp-center-browser-host {
   position: relative;
@@ -3722,9 +2982,6 @@ button.hqp-chat-name[data-opens='true']:hover {
   border-radius: 999px;
   padding: 2px 10px;
   cursor: pointer;
-}
-.hqp-pgrp:has(> .hqp-pgrp-hist) {
-  flex-wrap: wrap;
 }
 
 /* Custom build (hq-ledger-feed): one conversation — its gist, the last messages, the folded cards. */

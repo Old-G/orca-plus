@@ -17,14 +17,7 @@ export const HQ_PLUS_VIEW_TABS = [
 ] as const
 export type HqPlusViewTab = (typeof HQ_PLUS_VIEW_TABS)[number]
 
-export const HQ_PLUS_SIDE_BLOCKS = ['waiting', 'weWait', 'tracked', 'people', 'chats'] as const
-export type HqPlusSideBlockId = (typeof HQ_PLUS_SIDE_BLOCKS)[number]
-
 export type HqPlusViewState = {
-  /** Blocks of the waiting queues the owner folded. */
-  foldedSides: HqPlusSideBlockId[]
-  /** Custom build (hq-plus-round6): blocks that start folded and the owner opened. */
-  openedSides: HqPlusSideBlockId[]
   scope: string | null
   tab: HqPlusViewTab
   chatKey: string | null
@@ -49,9 +42,7 @@ const INITIAL: HqPlusViewState = {
   reportPath: null,
   browserUrl: null,
   expanded: [],
-  fromBottom: null,
-  foldedSides: [],
-  openedSides: []
+  fromBottom: null
 }
 
 let current: HqPlusViewState | null = null
@@ -79,8 +70,6 @@ export function parseHqPlusViewState(raw: unknown): HqPlusViewState {
   const get = (name: string): unknown => Reflect.get(raw, name)
   const tab = HQ_PLUS_VIEW_TABS.find((name) => name === get('tab')) ?? INITIAL.tab
   const fromBottom = get('fromBottom')
-  const foldedSides = get('foldedSides')
-  const openedSides = get('openedSides')
   const expanded = get('expanded')
   return {
     scope: text(get('scope')),
@@ -93,12 +82,6 @@ export function parseHqPlusViewState(raw: unknown): HqPlusViewState {
     browserUrl: text(get('browserUrl')),
     expanded: Array.isArray(expanded)
       ? expanded.filter((id): id is string => typeof id === 'string').slice(-MAX_EXPANDED)
-      : [],
-    foldedSides: Array.isArray(foldedSides)
-      ? HQ_PLUS_SIDE_BLOCKS.filter((id) => foldedSides.includes(id))
-      : [],
-    openedSides: Array.isArray(openedSides)
-      ? HQ_PLUS_SIDE_BLOCKS.filter((id) => openedSides.includes(id))
       : [],
     fromBottom:
       typeof fromBottom === 'number' && Number.isFinite(fromBottom) && fromBottom > 0
