@@ -140,7 +140,7 @@ describe('the chats list and its short cache', () => {
     cleanup = 'report'
     const closes = (result: HqSessionsResult) =>
       result.actions.flatMap((action) => (action.kind === 'cleanup' ? [action.sessionId] : []))
-    // The lead handover reads the plans on every list; the cleanup plan reads them once more.
+    // Why relative: the lead handover may read the plans too; the cleanup plan reads them once more.
     const plansReadBy = async (options?: { run?: boolean; plan?: boolean }) => {
       const before = plans
       return { closes: closes(await service.sweep(options)), plans: plans - before }
