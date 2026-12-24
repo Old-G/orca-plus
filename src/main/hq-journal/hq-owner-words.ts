@@ -5,15 +5,10 @@
 import {
   HQ_JOURNAL_KIND,
   HQ_OWNER_WORDS_SOURCE,
-  HQ_OWNER_WORDS_UNDELIVERED_SOURCE,
-  hqJournalTitle,
-  type HqJournalEntry,
-  type HqJournalInput
+  type HqJournalEntry
 } from '../../shared/hq-journal'
 import {
   NotDelivered,
-  attemptKey,
-  cardNote,
   hqOwnerWordsChatName,
   hqOwnerWordsPrompt,
   isHqCardButton,
@@ -23,6 +18,7 @@ import {
   type HqOwnerDecision,
   type Sending
 } from './hq-owner-words-attempt'
+import { hqOwnerWordsRows } from './hq-owner-words-rows'
 import type {
   HqOwnerWordsDeps,
   HqOwnerWordsResult,
@@ -46,44 +42,14 @@ const NEW_STATE_READS = 3
 
 export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService {
   const { pulse } = deps
+  const { attemptRow, attemptsOf, unsureOf, failuresClosed, failureRow, change } =
+    hqOwnerWordsRows(deps)
   const underWay = new Map<
     string,
     { words: string; outcome: HqOwnerDecision | null; done: Promise<HqOwnerWordsResult> }
   >()
   // Why a line per job: its next card's words go to the chat the last ones opened.
   const lines = new Map<string, Promise<unknown>>()
-
-  const attemptRow = (
-    { entry, words, attempt }: Sending,
-    status: 'open' | 'dropped' | 'done'
-  ): HqJournalInput =>
-    cardNote(entry, {
-      at: deps.now(),
-      title: hqJournalTitle(`Sending the owner's words: ${words}`),
-      body: words,
-      status,
-      source: HQ_OWNER_WORDS_SOURCE,
-      dedupeKey: attemptKey(attempt)
-    })
-
-  const attemptsOf = (card: string): HqJournalEntry[] =>
-    pulse.list({ source: HQ_OWNER_WORDS_SOURCE, refId: card })
-
-  const failuresOf = (card: string): HqJournalEntry[] =>
-    pulse.list({ source: HQ_OWNER_WORDS_UNDELIVERED_SOURCE, refId: card, status: 'open' })
-
-  const failuresClosed = (card: string): HqJournalInput[] =>
-    failuresOf(card).map((row) => journalEntryAsInput(row, { status: 'done' }))
-
-  /** The same sending under a new id or in a chat known now; the old row gives way in one write. */
-  const change = (sending: Sending, fields: Partial<Attempt>): Sending => {
-    const next = {
-      ...sending,
-      attempt: { ...sending.attempt, ...fields, row: deps.newOperationId() }
-    }
-    pulse.record([attemptRow(sending, 'dropped'), attemptRow(next, 'open')])
-    return next
-  }
 
   const live = (sessionId: string | null | undefined): string | null => {
     const now = sessionId ? deps.successor(sessionId) : null
@@ -110,15 +76,20 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
   ): Attempt => {
     const last = attemptsOf(entry.id)[0]
     const tried = readAttempt(last)
-    const unsure = failuresOf(entry.id).some((note) => note.dedupeKey?.endsWith(':unsure'))
-    if (tried?.sessionId && unsure && last?.body === text && tried.outcome === outcome) {
+    if (
+      tried?.sessionId &&
+      unsureOf(entry.id) &&
+      last?.body === text &&
+      tried.outcome === outcome
+    ) {
       return { ...tried, row: deps.newOperationId() }
     }
     const row = deps.newOperationId()
     const fresh = { card: entry.id, operationId: deps.newOperationId(), outcome, row }
     const again = live(tried?.sessionId)
     if (tried && again) {
-      return { ...fresh, mode: tried.mode, sessionId: again }
+      // Why: a chat that took his words once is at work, maybe busy; it is not waited for as a new one.
+      return { ...fresh, mode: last?.status === 'done' ? 'live' : tried.mode, sessionId: again }
     }
     const known = live(chat) ?? lastChatOf(entry)
     return { ...fresh, mode: known ? 'live' : 'new', sessionId: known }
@@ -146,17 +117,25 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
         await deps.wait()
       }
       if (!sending.attempt.sessionId) {
-        moved({
-          sessionId: await deps.open(sending.entry.project, hqOwnerWordsChatName(sending.entry))
-        })
+        // Why saved at once: a quit before the chat is ready must find it, not open a second one.
+        moved({ sessionId: await deps.open(sending.entry.project) })
       }
       const { sessionId, operationId, mode, outcome } = sending.attempt
       if (!sessionId) {
         break
       }
+      if (mode === 'new') {
+        await deps.prepare(sessionId, hqOwnerWordsChatName(sending.entry))
+      }
       const prompt = hqOwnerWordsPrompt(sending.entry, sending.words, outcome)
       const sent = await deps.deliver(sessionId, prompt, operationId)
       if (sent === 'unavailable') {
+        continue
+      }
+      if (sent === 'refused') {
+        // Why a new id: this one is proven to have brought nothing, and one too old is refused for good.
+        moved({ operationId: deps.newOperationId() })
+        unsure = false
         continue
       }
       const budget = mode === 'live' ? LIVE_STATE_MS : NEW_STATE_MS
@@ -187,18 +166,17 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
           !out
         )
       }
-      if (sent === 'refused') {
-        // Why a new id: the host never admitted this one, and an id too old is refused for good.
-        moved({ operationId: deps.newOperationId() })
-        unsure = false
-        continue
-      }
       if (state === 'rejected') {
         throw new NotDelivered('The chat refused the message. Send again.')
       }
       unsure = true
     }
-    throw new NotDelivered('The chat did not confirm it got your words. Send again.', unsure)
+    throw new NotDelivered(
+      unsure
+        ? 'The chat did not confirm it got your words. Send again.'
+        : 'The chat did not take your words. Send again.',
+      unsure
+    )
   }
 
   const carry = async (first: Sending, tries: number): Promise<HqOwnerWordsResult> => {
@@ -215,7 +193,17 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
       const recorded = pulse.record([
         ...(entry.kind === HQ_JOURNAL_KIND.jobReport
           ? hqJobReplyRows(entry, words, deps.now(), delivered)
-          : [hqOwnerAnswerRow(entry, words, deps.now(), delivered)]),
+          : [
+              hqOwnerAnswerRow(entry, words, deps.now(), delivered),
+              // Why here: until the draft's own sync closes it, a second press would send again.
+              ...(attempt.outcome
+                ? [
+                    journalEntryAsInput(entry, {
+                      status: attempt.outcome === 'rejected' ? 'dropped' : 'done'
+                    })
+                  ]
+                : [])
+            ]),
         attemptRow(taken, 'done'),
         ...failuresClosed(entry.id)
       ])
@@ -226,20 +214,11 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
       }
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)
-      const { entry, attempt } = sending
+      const unsure = !(error instanceof NotDelivered) || error.unsure
       pulse.record([
         attemptRow(sending, 'dropped'),
-        ...failuresClosed(entry.id),
-        cardNote(entry, {
-          at: deps.now(),
-          title: hqJournalTitle(`Not delivered: ${reason}`),
-          body: reason,
-          status: 'open',
-          source: HQ_OWNER_WORDS_UNDELIVERED_SOURCE,
-          dedupeKey: `${HQ_OWNER_WORDS_UNDELIVERED_SOURCE}:${attempt.operationId}:${deps.now()}:${
-            error instanceof NotDelivered && !error.unsure ? 'sure' : 'unsure'
-          }`
-        })
+        ...failuresClosed(sending.entry.id),
+        failureRow(sending, reason, unsure)
       ])
       throw new Error(`Not delivered: ${reason}`)
     }
