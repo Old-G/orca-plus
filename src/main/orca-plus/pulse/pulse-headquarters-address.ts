@@ -173,15 +173,10 @@ export function checkpointPlan(
   ).run(id, id)
 }
 
-/** The room `bindQuestion` tied a question to; null when the asker had not been placed in one yet. A new
- *  chat stays `_unassigned` for minutes, and that marker names a room only while the chat has no other. */
-export function boundRoom(recorded: unknown, askerRoom: string): string | null {
-  return typeof recorded !== 'string' ||
-    !recorded ||
-    (recorded === HQ_JOURNAL_UNASSIGNED && askerRoom !== HQ_JOURNAL_UNASSIGNED)
-    ? null
-    : recorded
-}
+/** SQL for the room of question `q`. A new chat stays `_unassigned` for minutes, so that marker means
+ *  "not known yet": the asker's room now stands in for it. A real room is never replaced. */
+export const QUESTION_ROOM = `CASE WHEN q.room='${HQ_JOURNAL_UNASSIGNED}'
+  THEN COALESCE((SELECT workspace FROM sessions WHERE session_id=q.asker),q.room) ELSE q.room END`
 
 export function bindQuestion(core: PulseCore, waiting: PulseWaiting): void {
   if (waiting.direction !== 'on-them') {

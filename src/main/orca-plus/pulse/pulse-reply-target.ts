@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import type { HqSession } from '../../../shared/hq-journal'
 import type { PulseCore } from './pulse-core'
 import { successorsOf } from './pulse-chat-chain'
-import { boundRoom } from './pulse-headquarters-address'
+import { QUESTION_ROOM } from './pulse-headquarters-address'
 import { getSession } from './pulse-sessions'
 import { getWaiting } from './pulse-waitings'
 import { handedOverTo } from './pulse-router-succession'
@@ -83,12 +83,13 @@ export function answerTarget(
     return null
   }
   const bound = core.db
-    .prepare(`SELECT q.asker,q.room,q.ambiguous,q.work_id,w.room AS work_room,w.lead,w.checkpoint,
+    .prepare(`SELECT q.asker,${QUESTION_ROOM} AS room,q.room AS recorded,q.ambiguous,q.work_id,w.room AS work_room,w.lead,w.checkpoint,
     r.lead AS assigned,p.gone_at,p.state FROM hq_questions q LEFT JOIN hq_work w ON w.work_id=q.work_id
     LEFT JOIN works p ON p.key=w.plan_key LEFT JOIN hq_work_roles r ON r.work_id=w.work_id AND r.room=w.room AND r.original=w.lead
     WHERE q.question=?`)
     .get(id)
-  const room = boundRoom(bound?.room, start.workspace)
+  // A room learned only after the question was asked proves nothing about handoffs.
+  const room = bound && bound.room === bound.recorded ? bound.room : null
   const workMoved =
     !!bound?.checkpoint &&
     (bound.work_room !== start.workspace || bound.gone_at != null || !bound.state)

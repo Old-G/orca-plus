@@ -15,6 +15,7 @@ import { getSession } from './pulse-sessions'
 import { hqSessionClosed } from '../../../shared/hq-sessions'
 import { successorsOf } from './pulse-chat-chain'
 import { questionSource } from './pulse-clickup-checks'
+import { QUESTION_ROOM } from './pulse-headquarters-address'
 
 export function headquarters(core: PulseCore, room: string | null): HeadquartersSnapshot {
   const db = core.db
@@ -131,7 +132,7 @@ export function headquarters(core: PulseCore, room: string | null): Headquarters
        AND m.direction='in' AND m.at>=COALESCE(CASE WHEN w.sent_ts IS NOT NULL THEN w.sent_at END,w.created_at)) AS observed_at,
       EXISTS(SELECT 1 FROM inbox WHERE inbox.done_at IS NULL AND +inbox.kind='${HQ_WAITING_REPLY_KIND}'
         AND inbox.dedupe_key LIKE '${HQ_WAITING_REPLY_KIND}:' || w.id || ':%') AS live,
-      CASE WHEN q.question IS NULL THEN s.workspace ELSE q.room END AS scope,
+      CASE WHEN q.question IS NULL THEN s.workspace ELSE ${QUESTION_ROOM} END AS scope,
       CASE WHEN q.question IS NULL THEN w.agent_session_id ELSE q.asker END AS asker
     FROM waitings w LEFT JOIN hq_questions q ON q.question=w.id
     LEFT JOIN people p ON p.id=w.person_id LEFT JOIN hq_clickup_checks k ON k.question=w.id

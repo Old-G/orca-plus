@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { HqJournalInput } from '../../../shared/hq-journal'
 import Database from '../../sqlite/sync-database'
 import { liveSessionOf } from './pulse-chat-chain'
+import { headquarters } from './pulse-headquarters'
 import { reportParentOf } from './pulse-chat-supervision'
 import { PulseCore } from './pulse-core'
 import { addInboxItem, listInbox, markInboxDone, syncInboxKind } from './pulse-inbox'
@@ -97,6 +98,17 @@ describe('pulse hot-path indexes', () => {
       syncInboxKind(core, 'hq-remind', [bell('ann'), bell('carol')])
     })
     expect(plans.length).toBeGreaterThan(0)
+    expect(scans(plans, 'inbox')).toEqual([])
+  })
+
+  it("reads the Board's questions by the open cards' index and never scans chats for a room", () => {
+    const core = openCore()
+    const plans = plansOf(core, () => headquarters(core, 'work')).filter(({ sql }) =>
+      sql.includes('hq_questions')
+    )
+    expect(plans).toHaveLength(1)
+    expect(plans[0].plan).toContain('USING INDEX inbox_open')
+    expect(scans(plans, 'sessions')).toEqual([])
     expect(scans(plans, 'inbox')).toEqual([])
   })
 
