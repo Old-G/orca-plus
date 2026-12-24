@@ -31,6 +31,10 @@ export const HqBoardRowSchema = z.object({
   you: z.boolean().optional(),
   live: z.boolean().optional(),
   urgent: text(60).optional(),
+  /** Whether folding its lead may hide it, and when it was opened, for «+N new»; absent from older Macs,
+   *  whose leads do not fold on the phone. */
+  foldable: z.boolean().optional(),
+  placedAt: z.number().optional(),
   /** When the chat last spoke; 0 when unknown. */
   at: z.number()
 })
@@ -40,6 +44,8 @@ export const HqBoardRunSchema = z.object({
   key: text(400),
   title: text(300),
   count: text(60),
+  /** What the search knows its lead by, besides the title; absent from older Macs. */
+  names: z.array(text(300)).optional(),
   rows: z.array(HqBoardRowSchema)
 })
 export type HqBoardRun = z.infer<typeof HqBoardRunSchema>
@@ -60,7 +66,9 @@ export const HqBoardRoomSchema = z.object({
   room: text(200).nullable(),
   active: z.array(HqBoardProjectSchema),
   other: z.array(HqBoardProjectSchema),
-  loose: z.array(HqBoardRowSchema)
+  loose: z.array(HqBoardRowSchema),
+  /** What the chats without a lead add up to; absent from older Macs. */
+  looseCount: text(60).optional()
 })
 export type HqBoardRoom = z.infer<typeof HqBoardRoomSchema>
 
@@ -99,7 +107,12 @@ export function hqBoardSearch(board: HqBoardRoom, search: string): HqBoardRoom {
         found(name) ||
         found(slug) ||
         folded?.some(found) ||
-        runs.some((run) => found(run.title) || run.rows.some((row) => row.lead && found(row.name)))
+        runs.some(
+          (run) =>
+            found(run.title) ||
+            run.names?.some(found) ||
+            run.rows.some((row) => row.lead && found(row.name))
+        )
     ),
     other: [],
     loose: board.loose.filter((row) => found(row.name) || found(row.project))

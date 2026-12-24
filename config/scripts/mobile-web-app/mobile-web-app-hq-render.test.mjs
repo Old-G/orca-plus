@@ -15,7 +15,7 @@ import {
 
 /**
  * Custom build (hq-mobile): HQ's page route in a real browser. Custom build (hq-plus-phone): the route
- * is HQ+ now — the feed painted from the Mac's replies by the desktop's rules, the drawer, the link
+ * is HQ+ now — it opens on the Board; the feed painted from the Mac's replies by the desktop's rules, the drawer, the link
  * sheet, and the verbs each button sends; an approval shows its text and offers no way to send it.
  * Custom build (hq-plus-phone-map): Feed | Map — the room's tiles, a project's screen with its cards,
  * and × on a working chat that asks first.
@@ -198,6 +198,12 @@ const REPLIES = {
   'session.tabs.close': { closed: true, retirementConfirmed: true }
 }
 
+/** These replies carry no Board, so the Board says so. */
+const BOARD_READY = 'the mac has not sent this board yet'
+
+const QUESTION = 'Billing: which plan first?'
+const ANSWER = 'Bob answered: access to the dashboard'
+
 const bundles = mobileWebAppDependenciesPresent()
 const describeRender = bundles ? describe : describe.skip
 
@@ -233,9 +239,27 @@ afterAll(async () => {
   }
 })
 
+const waitForText = (page, text) =>
+  page.waitForFunction((words) => document.body.innerText.toLowerCase().includes(words), text, {
+    timeout: 30_000,
+    polling: 250
+  })
+
+/** HQ+ opens on the Board; the feed is one tap away. */
+async function openFeed(line = null) {
+  const opened = await openHq()
+  await opened.page.getByRole('button', { name: 'Feed', exact: true }).click()
+  await waitForText(opened.page, 'review outgoing action')
+  if (line) {
+    // A project card's lines are folded until tapped.
+    await opened.page.getByTestId('hq-plus-feed').getByRole('button', { name: line }).click()
+  }
+  return opened
+}
+
 async function openHq(
   pathname = HQ_ROUTE,
-  ready = 'today',
+  ready = BOARD_READY,
   replies = REPLIES,
   safeAreaInsets = null
 ) {
@@ -261,14 +285,7 @@ async function openHq(
     }
   })
   await page.goto(`${origin}/`, { waitUntil: 'load' })
-  await page.waitForFunction(
-    (text) => document.body.innerText.toLowerCase().includes(text),
-    ready,
-    {
-      timeout: 30_000,
-      polling: 250
-    }
-  )
+  await waitForText(page, ready)
   return { page, errors }
 }
 
@@ -289,16 +306,22 @@ describeRender('HQ+ on the phone in a real browser', () => {
   it('opens HQ+ from the worktree list header without leaving the document', async () => {
     const { page, errors } = await openHq(HOST_ROUTE, SHELL_HOST.name.toLowerCase())
     await page.getByRole('button', { name: 'HQ+' }).click()
-    await page.waitForFunction(() => document.body.innerText.includes('TODAY'))
+    await waitForText(page, BOARD_READY)
+    await page.getByRole('button', { name: 'Feed', exact: true }).click()
+    await waitForText(page, 'review outgoing action')
     expect(await page.evaluate(() => location.pathname)).toBe(HQ_ROUTE)
     expect(errors).toEqual([])
     await page.close()
   }, 60_000)
 
   it('paints the feed by the desktop rules, with the approval read only', async () => {
-    const { page, errors } = await openHq()
-    await page.waitForFunction(() => document.body.innerText.includes('Approve on Mac'))
-    const text = await page.evaluate(() => document.body.innerText)
+    const { page, errors } = await openFeed(QUESTION)
+    const feed = page.getByTestId('hq-plus-feed')
+    await feed.getByRole('button', { name: '(a) Monthly' }).waitFor()
+    const asked = await feed.innerText()
+    await feed.getByRole('button', { name: ANSWER }).click()
+    await feed.getByRole('button', { name: 'Send answer to chat' }).waitFor()
+    const text = `${asked}\n${await page.evaluate(() => document.body.innerText)}`
     expect(text).toContain('Release notes drafted')
     expect(text).toContain('Which plan goes first?')
     expect(text).toContain('Ann, the billing page ships today.')
@@ -308,7 +331,9 @@ describeRender('HQ+ on the phone in a real browser', () => {
     for (const room of ['All', 'Personal', 'Acme']) {
       expect(await page.getByRole('button', { name: room, exact: true }).count()).toBe(1)
     }
-    expect(await page.getByRole('button', { name: /^Approve/ }).count()).toBe(0)
+    // The drawer's line about the draft only leads to its card.
+    expect(await feed.getByRole('button', { name: /^Approve/ }).count()).toBe(0)
+    expect(await page.getByRole('button', { name: 'Approve', exact: true }).count()).toBe(0)
     expect(await page.getByRole('button', { name: 'Reject' }).count()).toBe(0)
     await shot(page, '')
     expect(errors).toEqual([])
@@ -316,7 +341,7 @@ describeRender('HQ+ on the phone in a real browser', () => {
   }, 60_000)
 
   it("answers the agent's question into its thread, as the desktop card does", async () => {
-    const { page } = await openHq()
+    const { page } = await openFeed(QUESTION)
     await page.getByRole('button', { name: '(a) Monthly' }).click()
     await page.waitForFunction(() =>
       globalThis.__orcaRenderCheckRequests.some((r) => r.method === 'chat.send')
@@ -336,7 +361,7 @@ describeRender('HQ+ on the phone in a real browser', () => {
   }, 60_000)
 
   it("passes a person's answer on in the Mac's window", async () => {
-    const { page } = await openHq()
+    const { page } = await openFeed(ANSWER)
     await page.getByRole('button', { name: 'Send answer to chat' }).click()
     await page.waitForFunction(() =>
       globalThis.__orcaRenderCheckRequests.some(
@@ -353,7 +378,7 @@ describeRender('HQ+ on the phone in a real browser', () => {
   }, 60_000)
 
   it('keeps the rest in the drawer and flashes a picked card in the feed', async () => {
-    const { page, errors } = await openHq()
+    const { page, errors } = await openFeed()
     await page.getByRole('button', { name: 'Menu: waiting on you, chats, views' }).click()
     await page.waitForFunction(() => /WAITING ON YOU · 3/i.test(document.body.innerText))
     // Why: the waits are read once the drawer opens.
@@ -372,7 +397,7 @@ describeRender('HQ+ on the phone in a real browser', () => {
   }, 60_000)
 
   it('asks where a link opens: Orca browser, Safari or copied', async () => {
-    const { page } = await openHq()
+    const { page } = await openFeed(ANSWER)
     await page.getByRole('link', { name: 'Slack ↗' }).click()
     const sheet = page.getByTestId('hq-plus-link-sheet')
     await page.waitForTimeout(400)
@@ -386,7 +411,7 @@ describeRender('HQ+ on the phone in a real browser', () => {
   }, 60_000)
 
   it('sends «Write to HQ» to the Ask HQ chat on the Mac', async () => {
-    const { page } = await openHq()
+    const { page } = await openFeed()
     await page.getByLabel('Write to HQ').fill('What did we decide about billing?')
     await page.getByRole('button', { name: 'Send' }).last().click()
     await page.waitForFunction(() => document.body.innerText.includes('Sent to Ask HQ on the Mac'))
@@ -400,7 +425,7 @@ describeRender('HQ+ on the phone in a real browser', () => {
   }, 60_000)
 
   it('shows the Map: room → tiles → project → its card, × on a working chat asks', async () => {
-    const { page, errors } = await openHq()
+    const { page, errors } = await openFeed()
     await page.getByRole('button', { name: 'Map', exact: true }).click()
     await page.getByRole('button', { name: 'Acme', exact: true }).click()
     await page.waitForFunction(() => /acme · from outside/i.test(document.body.innerText))
@@ -412,9 +437,11 @@ describeRender('HQ+ on the phone in a real browser', () => {
     await page.getByRole('button', { name: 'Project acme-app' }).click()
     const project = page.getByTestId('hq-plus-project')
     await page.waitForTimeout(400)
+    await project.getByRole('button', { name: QUESTION }).click()
+    await project.getByRole('button', { name: '(a) Monthly' }).waitFor()
     const text = await project.innerText()
     expect(text).toContain('Which plan goes first?')
-    expect(text).toMatch(/You wait for · 1/i)
+    expect(text).toMatch(/We wait · 1/i)
     expect(text).toContain('Bob')
     expect(text).toContain('Release notes')
     await shot(page, '-project')
@@ -429,7 +456,7 @@ describeRender('HQ+ on the phone in a real browser', () => {
     expect(await sent(page, 'session.tabs.close')).toEqual([
       {
         method: 'session.tabs.close',
-        params: { worktree: 'id:wt1', tabId: 'structured-agent-session-s-chat', reason: 'user' }
+        params: { worktree: 'id:wt1', tabId: 'agent-session:s-chat', reason: 'user' }
       }
     ])
     await project.getByRole('button', { name: 'Back to the Map' }).click()

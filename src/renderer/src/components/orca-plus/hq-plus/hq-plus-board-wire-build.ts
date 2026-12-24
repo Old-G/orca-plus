@@ -4,11 +4,11 @@ import type { LeadSummary } from '../../../../../shared/agent-session/requests/l
 import type { HqBoardProject, HqBoardRoom, HqBoardRow } from '../../../../../shared/hq-board-wire'
 import type { HqChatItem } from '../hq/hq-chat-list'
 import type { HqPlusWorkActions } from './HqPlusWork'
-import { hqPlusRunCount, type HqPlusBoardReaders } from './hq-plus-board-model'
-import { boardSections, type BoardProject } from './hq-plus-board-projects'
+import { hqPlusLooseCount, hqPlusRunCount, type HqPlusBoardReaders } from './hq-plus-board-model'
+import { boardSections, hqPlusRunNames, type BoardProject } from './hq-plus-board-projects'
 import { hqPlusChatState } from './hq-plus-chat-state'
 import type { HqPlusTreeRow } from './hq-plus-chat-tree'
-import { boardUrgency, hqPlusRowName, hqPlusRowText } from './hq-plus-row-text'
+import { boardUrgency, hqPlusRowFolds, hqPlusRowName, hqPlusRowText } from './hq-plus-row-text'
 import type { HqPlusWorkModel } from './hq-plus-work-view'
 
 const cut = (text: string, max: number): string =>
@@ -46,7 +46,11 @@ export function hqPlusBoardWireRoom({
     onOpenClosed: () => undefined,
     colorOfProject: () => null
   }
-  const rowOf = ({ item, depth, children }: HqPlusTreeRow, lead: boolean): HqBoardRow => {
+  const rowOf = (
+    row: HqPlusTreeRow,
+    { lead, foldable }: { lead: boolean; foldable: boolean }
+  ): HqBoardRow => {
+    const { item, depth, children } = row
     const reply = reads.replyOf(item)
     const leadSummary = lead ? reads.summaryOf(item) : undefined
     const state = hqPlusChatState(item, now, reply)
@@ -85,6 +89,9 @@ export function hqPlusBoardWireRoom({
       you: item.group === 'needs',
       live: state.live,
       ...(urgency ? { urgent: urgency } : {}),
+      // By the whole answer, which the fold rule does not read: a blocked or waiting chat stays in sight.
+      foldable: foldable && !urgency && !state.waitingFor,
+      placedAt: item.placedAt,
       at: item.sortAt || 0
     }
   }
@@ -99,15 +106,20 @@ export function hqPlusBoardWireRoom({
         key: run.key,
         title: cut((head && actions.leadLabelOf?.(head)) || '', 300),
         count: hqPlusRunCount(run),
-        rows: run.rows.map((row) => rowOf(row, run.hub === row.item))
+        names: [...new Set(hqPlusRunNames(run, actions).map((name) => cut(name, 300)))],
+        rows: run.rows.map((row) =>
+          rowOf(row, { lead: run.hub === row.item, foldable: hqPlusRowFolds(run, row, actions) })
+        )
       }
     })
   })
+  const loose = model.loose ?? []
   const { active, other } = boardSections(projects, '', actions, (item) => !!boardUrgency(item))
   return {
     room,
     active: active.map(projectOf),
     other: other.map(projectOf),
-    loose: (model.loose ?? []).map((row) => rowOf(row, false))
+    loose: loose.map((row) => rowOf(row, { lead: false, foldable: false })),
+    looseCount: cut(hqPlusLooseCount(loose, actions), 60)
   }
 }
