@@ -1,3 +1,4 @@
+import { isIncomingReview } from '../../shared/hq-incoming-review'
 import {
   deliverLegacyRoute,
   legacyChoice,
@@ -838,6 +839,8 @@ export function registerHqSlackIntake(
       return null
     })
   })
+  /** Cards whose chat is being told to drop them: each wait ends when that chat takes the turn. */
+  const withdrawing = new Set<string>()
   ipcMain.handle(
     'hqIntake:close',
     async (
@@ -851,7 +854,8 @@ export function registerHqSlackIntake(
       const item = runtime
         .pulseListInbox(true, { kind: HQ_INTAKE_KIND })
         .find((i) => i.id === text(itemId))
-      if (protectIncoming(item)) {
+      // Why (T8): a skip sends nothing, so a hold on the message does not keep its Router card open.
+      if (asked === 'skipped' ? isIncomingReview(item) : protectIncoming(item)) {
         throw new Error('Review this incoming request on the Board.')
       }
       const readIntake = item ? readHqIntake(item.refId) : null
@@ -865,13 +869,18 @@ export function registerHqSlackIntake(
       if (asked === 'sent' && item?.doneAt != null && readIntake?.directRequest) {
         return
       }
+      // Why: the page may still show a card a Withdraw has closed; its Close must not bind the thread again.
+      if (asked === 'ok' && item?.doneAt != null) {
+        return
+      }
       // Custom build (hq-request-ledger): the thread taken into a chat stays with that chat. Router v3 T9:
       // «Close» (`ok`) on a sent card takes the chat that has it now, so it never sends anything.
       const closing = hqIntakeCloseAction(
         asked,
         text(sessionId),
         readIntake,
-        readIntake && asked === 'ok' ? runtime.pulseRouter().sends(hqRouterLogKey(readIntake)) : []
+        readIntake && asked === 'ok' ? runtime.pulseRouter().sends(hqRouterLogKey(readIntake)) : [],
+        withdrawing.has(text(itemId))
       )
       // Owner 10.12: a ClickUp / mail / GitLab card — no Slack message, no router log, no 🤖 to move.
       if (readIntake && hqIsExternalChannel(readIntake.channel)) {
@@ -894,12 +903,13 @@ export function registerHqSlackIntake(
       // could not take the turn leaves the card open and the error reaches the owner.
       if (action === 'cancelled') {
         const router = runtime.pulseRouter()
+        withdrawing.add(text(itemId))
         const result = intake
           ? await hqIntakeSentCancel(intake, {
               deliver: (chatId, prompt) => deliverToNativeChat(chatId, prompt, 'hq-router'),
               cancelOutcome: (logKey, at) => router.cancelAutoOutcome(logKey, at),
               now: Date.now()
-            })
+            }).finally(() => withdrawing.delete(text(itemId)))
           : null
         if (result !== 'cancelled') {
           throw new Error(
