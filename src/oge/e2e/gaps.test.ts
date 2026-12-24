@@ -50,6 +50,48 @@ test.each<[string, Record<string, string>, SendReceipt | null, string]>([
   }
 )
 
+test('a letter the owner found sent has its place too, one he found unsent has none', async () => {
+  const journey = new Journey(world)
+  await journey.workStarts()
+  for (const [outcome, thread] of [
+    ['sent', '5.5'],
+    ['failed', '6.5']
+  ] as const) {
+    world.sender.mood = 'breaks after'
+    const ask = { ...journey.ask(`Text for ${thread}`), requestId: thread }
+    await world.door.ask({ ...ask, toolInput: { ...ask.toolInput, thread_ts: thread } })
+    const [card] = world.door.cards()
+    await world.door.decide(card!.id, { outcome: 'approved', by: 'owner', shown: card!.hash })
+    expect(world.door.settle(card!.id, outcome, 'owner')).toMatchObject({ state: outcome })
+  }
+  await world.look()
+  expect(world.rows("SELECT thread FROM works_trace WHERE record LIKE 'oge:%'")).toEqual([
+    { thread: 'slack:C1:5.5' }
+  ])
+  expect(findAddress(world.tx, await annAnswers('5.5')).chat).toBe(journey.session)
+})
+
+test('a chat Orca+ listed first keeps what Orca+ knows and gets its work', async () => {
+  world.writePlan('in work')
+  world.orca.plan('W1', 'demo', null)
+  // The window tells the conversation's id only when the chat is already gone.
+  world.window.tellsSession = false
+  world.dispatcher.add({ id: TASK, work: 'W1', cwd: '/work/acme', brief: 'Lead the demo work' })
+  await world.dispatcher.tick()
+  world.orca.chat('late', { address: 'other/late', role: 'review' })
+  world.orca.db.exec("UPDATE sessions SET workspace = 'other' WHERE session_id = 'late'")
+  await world.look()
+  Object.assign(world.window.named(`${TASK}#1`), { sessionId: 'late', status: 'exited' })
+  await world.dispatcher.tick()
+  await world.look()
+  expect(
+    world.rows(
+      `SELECT c.role, c.address, c.work_id, o.room FROM chat c JOIN works_origin o ON o.chat = c.id
+       WHERE c.id = 'late'`
+    )
+  ).toEqual([{ role: 'review', address: 'other/late', work_id: 'W1', room: 'other' }])
+})
+
 test('a chat OGE started is of its work before Orca+ knows it', async () => {
   world.writePlan('in work')
   world.orca.plan('W1', 'demo', null)
