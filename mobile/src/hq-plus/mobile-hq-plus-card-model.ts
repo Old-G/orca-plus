@@ -17,7 +17,9 @@ import {
 } from '../../../src/shared/hq-waiting-reply-bell'
 import { HQ_FIX_NOW_DONE_PREFIX } from '../../../src/shared/hq-fix-now'
 import { HQ_REPORT_FOLDERS } from '../../../src/shared/hq-reports'
-import { clock } from './mobile-hq-plus-parts'
+import { hqPlusLedgerOnly } from '../../../src/shared/hq-plus-ledger-cards'
+import { HQ_JOB_UNDO } from '../../../src/shared/hq-journal'
+import { clock } from './hqp-clock'
 
 export type HqpCardAction = { id: string; label: string; hint?: string; ghost?: boolean }
 
@@ -174,4 +176,140 @@ export function hqpReportPath(card: HqPlusCard): { path: string; folder: string 
   return path && folder && HQ_REPORT_FOLDERS.some((known) => known === folder)
     ? { path, folder }
     : null
+}
+
+/** One button of a card; `act` says what a press does, `value` what it says or opens. */
+export type HqpOffered = {
+  id: string
+  act:
+    | 'reply'
+    | 'to-chat'
+    | 'done'
+    | 'skip'
+    | 'wait'
+    | 'bell'
+    | 'open-report'
+    | 'open-link'
+    | 'conversation-done'
+  value: string
+  label: string
+  hint?: string
+  main?: boolean
+  ghost?: boolean
+  /** Nothing here can carry it out. */
+  off?: boolean
+}
+
+function decisionsOf(card: HqPlusCard, look: HqPlusLook, chat: boolean): HqpOffered[] {
+  if (!card.open) {
+    return !card.done && card.job && card.report?.learned
+      ? [{ id: 'undo', act: 'reply', value: HQ_JOB_UNDO, label: 'Undo', ghost: true }]
+      : []
+  }
+  const openChat: HqpOffered[] = chat
+    ? [{ id: 'to-chat', act: 'to-chat', value: '', label: 'Open chat' }]
+    : []
+  // Custom build (hq-ledger-sources): an MR or a mail thread no other card stands for.
+  if (hqPlusLedgerOnly(card)) {
+    const link = card.conversation?.link?.startsWith('https://') ? card.conversation.link : null
+    const yours = card.conversation?.ledgerState === 'you'
+    return [
+      ...(link
+        ? [
+            {
+              id: 'open',
+              act: 'open-link' as const,
+              value: link,
+              label: 'Open ↗',
+              main: yours,
+              ghost: !yours
+            }
+          ]
+        : []),
+      { id: 'done', act: 'conversation-done', value: '', label: 'Done', ghost: true }
+    ]
+  }
+  if (card.type === 'move') {
+    return [
+      ...hqpChoices(card).map((choice, index) => ({
+        id: `choice-${index}`,
+        act: 'reply' as const,
+        value: choice,
+        label: choice,
+        main: index === 0,
+        off: !card.address
+      })),
+      ...openChat,
+      ...(card.inbox
+        ? [{ id: 'got-it', act: 'done' as const, value: 'seen', label: 'Got it', ghost: true }]
+        : card.entry?.status === 'open'
+          ? [{ id: 'skip', act: 'skip' as const, value: '', label: 'Skip', ghost: true }]
+          : [])
+    ]
+  }
+  if (card.type === 'wait') {
+    return [
+      { id: 'wait-done', act: 'wait', value: 'resolved', label: 'Done', main: true },
+      { id: 'wait-drop', act: 'wait', value: 'cancelled', label: 'Not needed', ghost: true }
+    ]
+  }
+  if (card.type === 'report') {
+    const report = hqpReportPath(card)
+    // Why: read on the phone, the report leaves «Waiting on you» there too, as Done does on the Mac.
+    return [
+      ...(report
+        ? [
+            {
+              id: 'open-report',
+              act: 'open-report' as const,
+              value: report.path,
+              label: 'Open report',
+              main: true
+            }
+          ]
+        : []),
+      {
+        id: 'seen',
+        act: 'done',
+        value: 'seen',
+        label: 'Done',
+        main: !report,
+        ghost: report !== null,
+        off: !card.inbox
+      }
+    ]
+  }
+  if (!card.inbox || card.type === 'approve') {
+    return []
+  }
+  return [
+    ...hqpInboxActions(card, look).map((action, index): HqpOffered => ({
+      ...action,
+      act: chat && HQP_OPEN_CHAT_ACTIONS.has(action.id) ? 'to-chat' : 'bell',
+      value: action.id,
+      main: index === 0
+    })),
+    ...(look.kind === 'inbox'
+      ? [{ id: 'queue-done', act: 'done' as const, value: 'done', label: 'Done', ghost: true }]
+      : [])
+  ]
+}
+
+/** The buttons a card shows on the phone, with where it came from at the end. */
+export function hqpCardButtons(card: HqPlusCard, look: HqPlusLook, chat: boolean): HqpOffered[] {
+  const source = hqPlusLedgerOnly(card) ? null : hqpSourceLink(card)
+  return [
+    ...decisionsOf(card, look, chat),
+    ...(source
+      ? [
+          {
+            id: 'source',
+            act: 'open-link' as const,
+            value: source.url,
+            label: source.label,
+            ghost: true
+          }
+        ]
+      : [])
+  ]
 }

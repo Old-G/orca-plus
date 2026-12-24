@@ -1,63 +1,25 @@
-// Custom build (hq-plus-card-shell): the one shell HQ+'s feed cards are drawn in — a decision, a chat, a
-// conversation, a report (owner, 31.10: one component per card, not five copies). The head (badges, who,
-// the chat, the time, the source on the right), a folded line, the body, a row of buttons, the reply box
-// (HqPlusComposer), «✓ done», an error and «Collapse»; a card kind gives only its own parts.
+// Custom build (hq-plus-card-shell): the Mac's side of the cards' one shell (shared/hq-plus-views) — its
+// chat names, Brain links and words — and the one way a card runs what is pressed.
 import { useState } from 'react'
 import { translate } from '@/i18n/i18n'
 import type { HqPlusBadge } from '../../../../../shared/hq-plus-kinds'
-import { HqPlusBadges } from './HqPlusBadge'
+import {
+  HqPlusCardFold as SharedFold,
+  HqPlusCardHead as SharedHead,
+  HqPlusCardShell as SharedShell,
+  type HqPlusCardButton,
+  type HqPlusCardShellProps
+} from '../../../../../shared/hq-plus-views/HqPlusCardShell'
 import { HqPlusText } from './HqPlusText'
 import { HqPlusChatName, type HqPlusChatRef } from './HqPlusChatName'
 import { hqPlusSourceLabel } from './hq-plus-source-label'
 import type { HqPlusLinkClick } from './hq-plus-link-open'
 import type { HqPlusResult } from './hq-plus-actions'
 
-export type HqPlusCardButton = {
-  id: string
-  label: React.ReactNode
-  hint?: string
-  /** The card's first answer, filled; a ghost button is a quiet one (Not now, Got it, a link). */
-  main?: boolean
-  ghost?: boolean
-  disabled?: boolean
-  /** The pressed button of a slow action, so it shows that it works. */
-  pending?: boolean
-  onClick: (event: React.MouseEvent<HTMLButtonElement>) => void
-}
-
-export function HqPlusCardButtons({
-  buttons
-}: {
-  buttons: readonly HqPlusCardButton[]
-}): React.JSX.Element | null {
-  if (buttons.length === 0) {
-    return null
-  }
-  return (
-    <div className="hqp-opts">
-      {buttons.map((button) => (
-        <button
-          key={button.id}
-          type="button"
-          className="hqp-opt"
-          data-main={button.main ? 'true' : undefined}
-          data-ghost={button.ghost ? 'true' : undefined}
-          aria-busy={button.pending ? 'true' : undefined}
-          disabled={button.disabled}
-          title={button.hint}
-          onClick={(event) => {
-            // Why: an answered card leaves on the click, and a double click would press the next one's.
-            if (event.detail < 2) {
-              button.onClick(event)
-            }
-          }}
-        >
-          {button.label}
-        </button>
-      ))}
-    </div>
-  )
-}
+export {
+  HqPlusCardButtons,
+  type HqPlusCardButton
+} from '../../../../../shared/hq-plus-views/HqPlusCardShell'
 
 /** Where a card came from — the Slack thread, ClickUp task or MR — as «Slack ↗». */
 export function hqPlusSourceButton(
@@ -86,136 +48,35 @@ export function HqPlusCardSource({
   )
 }
 
-/** One head for every card: badges, who and where, the chat's name, the time; the right end after. */
 export function HqPlusCardHead({
-  badges,
-  lead,
   chat,
   onOpenChat = null,
-  when,
-  extra,
-  right
+  ...parts
 }: {
   badges: readonly HqPlusBadge[]
-  /** Who or what the card is about: the project, the person, a note beside it. */
   lead: React.ReactNode
   chat: HqPlusChatRef | null
   onOpenChat?: (() => void) | null
   when: string
-  /** After the time: the thread's address. */
   extra?: React.ReactNode
-  /** The right end: the source, a state, ×, «Open». */
   right?: React.ReactNode
 }): React.JSX.Element {
-  return (
-    <div className="hqp-row-h">
-      <HqPlusBadges badges={badges} />
-      {lead}
-      <HqPlusChatName chat={chat} onOpen={onOpenChat} />
-      <span className="hqp-tm">{when}</span>
-      {extra}
-      <span className="hqp-spacer" />
-      {right}
-    </div>
-  )
+  return <SharedHead {...parts} chat={<HqPlusChatName chat={chat} onOpen={onOpenChat} />} />
 }
 
-/** Why no tick on «… sending»: the chat has not taken it yet. */
-const ticked = (done: string): string => (done.startsWith('…') ? done : `✓ ${done}`)
-
-/** A card folded to two lines: what it is about, and what became of it; a click opens it. */
 export function HqPlusCardFold({
   line,
-  done,
-  onOpen
+  ...parts
 }: {
   line: string
   done: string | null
   onOpen: () => void
 }): React.JSX.Element {
-  return (
-    <button type="button" className="hqp-cc" aria-expanded="false" onClick={onOpen}>
-      <span className="l1">
-        <HqPlusText text={line} maxLines={1} />
-      </span>
-      {done ? <span className="l2">{ticked(done)}</span> : null}
-    </button>
-  )
+  return <SharedFold {...parts} line={<HqPlusText text={line} maxLines={1} />} />
 }
 
-type ShellAttributes = Omit<React.HTMLAttributes<HTMLDivElement>, 'className'> &
-  Record<`data-${string}`, string | undefined>
-
-const NO_BUTTONS: readonly HqPlusCardButton[] = []
-
-export function HqPlusCardShell({
-  className = 'hqp-card',
-  padded = true,
-  head,
-  folded,
-  children,
-  done,
-  buttons = NO_BUTTONS,
-  composer,
-  trailing = NO_BUTTONS,
-  error,
-  footer,
-  ...attributes
-}: ShellAttributes & {
-  className?: string
-  /** The open card's parts sit in the padded column (hqp-cb); a chat's card is its own column. */
-  padded?: boolean
-  head: React.ReactNode
-  /** Folded, the card is its head and this line, nothing else. */
-  folded?: React.ReactNode
-  children?: React.ReactNode
-  /** What became of the card, as «✓ sent · 14:02». */
-  done?: string | null
-  buttons?: readonly HqPlusCardButton[]
-  /** The reply box: an HqPlusComposer, or a thread's composer built on it. */
-  composer?: React.ReactNode
-  /** Buttons that stand under the reply box (Not now). */
-  trailing?: readonly HqPlusCardButton[]
-  error?: string | null
-  /** The bottom line: an address on the left, «Collapse» and the right end's buttons. */
-  footer?: { left?: React.ReactNode; onCollapse?: (() => void) | null; right?: React.ReactNode }
-}): React.JSX.Element {
-  if (folded) {
-    return (
-      <div className={className} {...attributes}>
-        {head}
-        {folded}
-      </div>
-    )
-  }
-  const parts = (
-    <>
-      {head}
-      {children}
-      {done ? <p className="hqp-done">{ticked(done)}</p> : null}
-      <HqPlusCardButtons buttons={buttons} />
-      {composer}
-      <HqPlusCardButtons buttons={trailing} />
-      {error ? <p className="hqp-error">{error}</p> : null}
-      {footer && (footer.left || footer.onCollapse || footer.right) ? (
-        <div className="hqp-row-f">
-          {footer.left}
-          <span className="hqp-spacer" />
-          {footer.onCollapse ? (
-            <button type="button" className="hqp-pill" onClick={footer.onCollapse}>
-              {translate('auto.hqPlus.collapseCard', 'Collapse')}
-            </button>
-          ) : null}
-          {footer.right}
-        </div>
-      ) : null}
-    </>
-  )
-  return (
-    <div className={className} {...attributes}>
-      {padded ? <div className="hqp-cb">{parts}</div> : parts}
-    </div>
-  )
+export function HqPlusCardShell(props: HqPlusCardShellProps): React.JSX.Element {
+  return <SharedShell {...props} collapse={translate('auto.hqPlus.collapseCard', 'Collapse')} />
 }
 
 /**
