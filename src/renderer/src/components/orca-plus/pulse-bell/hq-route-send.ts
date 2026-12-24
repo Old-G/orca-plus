@@ -9,7 +9,6 @@ import { translate } from '@/i18n/i18n'
 import { useAppStore } from '@/store'
 import type { HqRouteChat } from './hq-route-targets'
 import { hqChatKey } from '../hq/hq-chat-list'
-import { revealBoardApproval } from '../hq-plus/hq-plus-layout'
 import { openHqScreen } from '../hq/hq-view'
 import { openHqChat } from '../hq/hq-chat-open'
 import {
@@ -44,8 +43,7 @@ export function suggestBoardReview() {
     action: {
       label: translate('auto.hqRoute.open', 'Open'),
       onClick: () => {
-        revealBoardApproval()
-        openHqScreen()
+        openHqScreen('approve')
       }
     }
   })

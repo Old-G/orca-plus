@@ -6,6 +6,9 @@ import type { HqPlusCard } from '../../../../../shared/hq-plus-log'
 import { HqPlusComposer } from './HqPlusComposer'
 import { replyOnHqPlusCard, sendIntoHqPlusChat, type HqPlusChatTarget } from './hq-plus-actions'
 
+/** Unsent words per thread: a request from the bell may close the thread under them. */
+const drafts = new Map<string, string>()
+
 export function HqPlusThreadComposer({
   target,
   openQuestion,
@@ -24,7 +27,12 @@ export function HqPlusThreadComposer({
   onSent: () => void
 }): React.JSX.Element {
   const inputId = useId()
-  const [text, setText] = useState('')
+  const draftKey = target.sessionId ?? target.address ?? label
+  const [text, setDraft] = useState(() => drafts.get(draftKey) ?? '')
+  const setText = (next: string): void => {
+    drafts.set(draftKey, next)
+    setDraft(next)
+  }
   // Custom build (hq-plus-ui-v3): what just went out, until the chat answers and the card moves on.
   const [sent, setSent] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)

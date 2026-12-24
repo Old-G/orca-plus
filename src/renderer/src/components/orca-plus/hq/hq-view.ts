@@ -3,6 +3,7 @@
 import type { TopLevelView } from '../../../../../shared/ui-chrome/ui-chrome-types'
 import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 import { useAppStore } from '@/store'
+import { hqPlusLayout, revealBoard, setHqPlusLayout } from '../hq-plus/hq-plus-layout'
 
 // Why: below this width the sidebar would leave HQ a sliver; on a phone it gives way to HQ.
 const NARROW_WEB_QUERY = '(max-width: 767px)'
@@ -11,8 +12,25 @@ let viewBeforeHq: TopLevelView | null = null
 let requestedTab: string | null = null
 const tabListeners = new Set<(tab: string) => void>()
 
+/** What a request shows in the Board's own blocks; «approve» is a held message or a decision. */
+const BOARD_REQUEST: Partial<Record<string, Parameters<typeof revealBoard>[0]>> = {
+  today: ['approve', 'asks', 'feed'],
+  approve: ['approve']
+}
+
+export function isHqBoardRequest(tab: string | null): boolean {
+  return tab !== null && BOARD_REQUEST[tab] !== undefined
+}
+
 /** Opens HQ; with `tab`, on that tab — the open screen switches, a new one starts there. */
 export function openHqScreen(tab?: string): void {
+  const blocks = BOARD_REQUEST[tab ?? '']
+  if (blocks) {
+    revealBoard(blocks)
+  } else if (tab && tab !== 'chats' && hqPlusLayout() === 'headquarters') {
+    // Why here: Headquarters has a place for chats only, and may not be mounted to say so.
+    setHqPlusLayout('board')
+  }
   if (tab) {
     requestedTab = tab
     for (const listener of tabListeners) {

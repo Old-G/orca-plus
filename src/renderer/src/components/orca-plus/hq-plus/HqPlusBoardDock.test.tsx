@@ -23,7 +23,7 @@ vi.mock('./HqPlusProjectCard', () => ({
 }))
 
 import { HqPlusBoardColumn, hqPlusDockCount } from './HqPlusBoardDock'
-import { revealBoardApproval } from './hq-plus-layout'
+import { revealBoard } from './hq-plus-layout'
 import { HqPlusProjectFeed } from './HqPlusProjectFeed'
 
 type Card = Feed['cards'][number]
@@ -128,12 +128,12 @@ describe('Board column of folding blocks (hq-board-fold)', () => {
 
   it('reveals Approve when requested before mounting or while folded on the Board', () => {
     localStorage.setItem('orca-plus.hq-plus-fold.approve', 'closed')
-    revealBoardApproval()
+    revealBoard(['approve'])
     column(withApprove)
     expect(head('Approve').getAttribute('aria-expanded')).toBe('true')
     fireEvent.click(head('Approve'))
     expect(head('Approve').getAttribute('aria-expanded')).toBe('false')
-    act(() => revealBoardApproval())
+    act(() => revealBoard(['approve']))
     expect(head('Approve').getAttribute('aria-expanded')).toBe('true')
   })
 

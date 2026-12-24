@@ -11,6 +11,8 @@ import {
   type HqPlusMapChatState,
   type HqPlusMapLeaf
 } from '../../../../../shared/hq-plus-map'
+import { rememberedHqChat } from '../hq/hq-chat-open'
+import { onHqTabRequested } from '../hq/hq-view'
 import type { HqChatGroup, HqChatItem } from '../hq/hq-chat-list'
 import type { HqPlusProjectCard } from '../../../../../shared/hq-plus-project-cards'
 import type { HqPlusProjectCardContext } from './HqPlusProjectParts'
@@ -121,6 +123,17 @@ export function HqPlusMapLayout(props: HqPlusMapLayoutProps): React.JSX.Element 
   useEffect(
     () => saveHqPlusMapView({ expanded: expandedByRoom, dock, dockFolded }),
     [expandedByRoom, dock, dockFolded]
+  )
+
+  // Why: a page asked for by the bell shows in the panel, even folded.
+  useEffect(
+    () =>
+      onHqTabRequested((tab) => {
+        if (tab !== 'chats' || rememberedHqChat()) {
+          setDockFolded(false)
+        }
+      }),
+    []
   )
 
   const chatByKey = useMemo(() => new Map(chats.map((item) => [item.key, item])), [chats])
