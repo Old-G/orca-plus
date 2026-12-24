@@ -15,7 +15,7 @@ A separate program next to Orca+: every 12 s it reads the live base and the plan
    closed list in `kernel/contract.ts`. `setLinks` replaces everything that `source` said before.
 5. Own tables: `migrations`, named `<name>_…`, versions from 1. Write them through `tx.db`.
 6. Need another Orca+ table? Add a `PulseSource` to `sources`; copy the shape from `read-orca/pulse-core-sources.ts`.
-7. `verify(context)` returns the lines of `oge verify g<N>`; replays may open `context.pulseDb` with `openPulse`.
+7. `verify(context)` returns the lines of `oge verify g<N>`; a replay of past days reads `openFrozen(context)`, never `context.pulseDb`.
    `commands` adds `oge <name> …`. `start(context)` runs something beside the looks and says its `problem()`: a
    service that fails is named in `down` of `oge health` and stops nobody else.
 8. `work.id` is always Orca+'s `hq_work.work_id`: it survives a rename of the plan, `work.key` does not.
@@ -92,10 +92,22 @@ the live base still comes in, and only that decides an install.
   shows them and drops a file older than two minutes. Taking the line out removes the file; neither needs a restart.
 - **Known gap:** a chat that asked here and closed itself is not offered, though Orca+ wakes it when the answer comes.
   Offering it added 9 false answers and no found ones; g9 looks at it on the live flow.
-- **Replay:** `oge verify g4`. `PulseMoment` shows Orca+'s base as it was at each message, so the answer cannot
+- **Replay:** `oge verify g4`, on the frozen copy (below). `PulseMoment` shows Orca+'s base as it was at each message, so the answer cannot
   look ahead. `REPLAY` = at the moment the router decided (the labels stand on it), `WRITTEN` = when the message
   was written. On 24.12, of 40 messages with a live chat and 20 with none: `found=29 false=1 auto=0`, and 28 and 1.
   These are familiar days, the rule was fitted on them: no proof for new ones. The exam is g9's.
+
+### The frozen copy
+
+`frozenDir` in `config.json` (or `OGE_FROZEN_DIR`) is a folder outside the repository with `pulse.db` and `oge.db` of one
+day; `verify g3`, `g4` and `g9` replay past days on it and fail without it. Orca+ keeps only the last closing of a chat and
+does not always write a `close` event, so in the live base a chat opened again looks as if it had never been closed.
+Take a copy with `sqlite3 -readonly <live> ".backup <copy>"`, then `PRAGMA journal_mode = DELETE` and `chmod 400` on the copy.
+What was overwritten before the copy was taken is lost in it too. A chat opened again counts as open from its own next
+turn (`chat.effort`, `chat-finished`, `chat-report`), not from a letter to it; only
+a Codex chat, whose turns leave no record at the start, counts from the letter (`chat-send`) that woke it.
+**Known gap:** Orca+ records no reopening. A letter held for a closed Codex lead looks like one that woke it, and a Codex
+chat woken just before the copy, with no report yet, still counts as closed. Taking the Codex rule out changes no answer of g4.
 
 ## Dispatch (g6): who works, who waits, who is asked
 
@@ -126,9 +138,9 @@ the live base still comes in, and only that decides an install.
   `live` = what `address_first` wrote down as messages came; nobody labelled those, only the owner's choice judges.
   It counts from `shadow:since`: the first moment `inbox_cards` and `works_origin` had been read to the end.
 - **How:** every Slack card of those days goes through the real g2, g3 and g4 in order (`replayFlow`), each message
-  asked about when Orca+ decided on it. Before each card all earlier ones count as dealt with: the worst case for `lost`.
+  asked about when Orca+ decided on it, on the frozen copy (g4); only `live` reads the live base. Before each card all earlier ones count as dealt with: the worst case for `lost`.
 - **By the labels:** `right` is the very chat, `team` one of the same work, `other` a wrong one, `nobody` left to a
-  person, `undecided` no decision of Orca+ on record. `team` leans on what is known today, for all three alike.
+  person, `undecided` no decision of Orca+ on record. `team` leans on what was known on the day of the copy, for all three alike.
 - **The owner's choice** has one source: `slack_ai_marks` with `via = 'owner'`, the first by time. No mark means no
   record: such messages are printed as a number of their own and count neither for nor against anyone.
 - **`oge verify g9 json`** prints the rows with real words and names: for the owner's page, never for this repository.

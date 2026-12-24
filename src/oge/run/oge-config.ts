@@ -2,7 +2,13 @@ import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
-export type OgeConfig = { home: string; pulseDb: string; runsDir: string; port?: number }
+export type OgeConfig = {
+  home: string
+  pulseDb: string
+  runsDir: string
+  frozenDir?: string
+  port?: number
+}
 
 export function ogeHome(env: NodeJS.ProcessEnv = process.env): string {
   return env.OGE_HOME ?? join(homedir(), 'Library', 'Application Support', 'og-plus')
@@ -22,7 +28,7 @@ export function readOgeConfig(env: NodeJS.ProcessEnv = process.env): OgeConfig {
   }
   // Closed unless the owner wrote a port into the file: no default and no variable opens it.
   const port = Number(saved.port) || undefined
-  return { home, pulseDb, runsDir, port }
+  return { home, pulseDb, runsDir, frozenDir: env.OGE_FROZEN_DIR ?? saved.frozenDir, port }
 }
 
 // Why a list of what stays: OGE must have nothing to act with, whatever launchd hands down.

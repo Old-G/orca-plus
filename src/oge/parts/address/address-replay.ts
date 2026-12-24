@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { OgeVerifyContext } from '../../kernel/part'
 import { CORE_SOURCES } from '../../read-orca/pulse-core-sources'
+import { openFrozen } from '../../read-orca/frozen-copy'
 import { readSource, type PulseSource } from '../../read-orca/pulse-source'
 import { feedPart } from '../../run/oge-pass'
 import { OgeStore } from '../../store/oge-store'
@@ -14,7 +15,7 @@ import { leadsOfWork } from '../works/work-leads'
 import { chainOf } from '../works/work-chain'
 import { worksPart } from '../works/part'
 import { findAddress, type Address } from './find-address'
-import { PulseMoment, type LedSince } from './pulse-moment'
+import { ledSince, PulseMoment } from './pulse-moment'
 
 const BASE_DIR = '2026-12-23-router-pereborka'
 /** Each file's first day; the rows of the 21st carry the time alone, in the owner's time zone. */
@@ -120,16 +121,6 @@ function judge(tx: OgeTx, { chat }: Address, right: string): Verdict {
   return full && sameTeam(tx, chat, String(full)) ? 'team' : 'other'
 }
 
-/** When each chat began to lead each work, by the dated records the running OGE holds. */
-function ledSince(tx: OgeTx): LedSince[] {
-  return tx
-    .all(
-      `SELECT l.work_id, l.chat, MAX(COALESCE(l.since, 0), COALESCE(c.opened_at, 0)) AS since
-       FROM works_lead l JOIN chat c ON c.id = l.chat`
-    )
-    .map((row) => ({ work: String(row.work_id), chat: String(row.chat), since: Number(row.since) }))
-}
-
 function report(outcomes: readonly Outcome[], moment: Case['moment']): string[] {
   const mine = outcomes.filter((one) => one.moment === moment)
   const of = (label: string): Outcome[] => mine.filter(({ row }) => row.label === label)
@@ -171,8 +162,9 @@ export async function replayAddresses(context: OgeVerifyContext): Promise<string
       { row, moment: 'written', at: Math.ceil(Number(row.ts) * 1000) }
     ])
     .sort((a, b) => a.at - b.at)
+  const frozen = openFrozen(context)
   const store = new OgeStore(':memory:', [worksPart, talksPart])
-  const pulse = new PulseMoment(context.pulseDb, ledSince(context.tx))
+  const pulse = new PulseMoment(frozen.pulseDb, ledSince(frozen.tx))
   const outcomes: Outcome[] = []
   let unread = 0
   try {
@@ -201,5 +193,6 @@ export async function replayAddresses(context: OgeVerifyContext): Promise<string
   } finally {
     pulse.close()
     store.close()
+    frozen.close()
   }
 }

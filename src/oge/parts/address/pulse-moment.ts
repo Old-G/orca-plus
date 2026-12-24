@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite'
+import type { OgeTx } from '../../store/oge-tx'
 
 const REOPENED_AFTER_MS = 10 * 60 * 1000
 const NOW = '(SELECT at FROM temp.moment)'
@@ -57,6 +58,16 @@ const VIEWS: Record<string, string> = {
 
 export type LedSince = { work: string; chat: string; since: number }
 
+/** When each chat began to lead each work, by the dated records OGE holds. */
+export function ledSince(tx: OgeTx): LedSince[] {
+  return tx
+    .all(
+      `SELECT l.work_id, l.chat, MAX(COALESCE(l.since, 0), COALESCE(c.opened_at, 0)) AS since
+       FROM works_lead l JOIN chat c ON c.id = l.chat`
+    )
+    .map((row) => ({ work: String(row.work_id), chat: String(row.chat), since: Number(row.since) }))
+}
+
 /** When each chat was closed, and until when: one opened again is closed until it is seen at work. */
 function closings(db: DatabaseSync, chat: string, closedAt: number | null): [number, number][] {
   const at = db
@@ -67,8 +78,13 @@ function closings(db: DatabaseSync, chat: string, closedAt: number | null): [num
   if (closedAt !== null && (last === undefined || closedAt > last + REOPENED_AFTER_MS)) {
     at.push(closedAt)
   }
+  // Why its own turns: a letter is also filed under a chat that is closed and never reads it.
+  // Codex leaves no record of a turn it began, so there the letter that woke it is the first sign.
   const work = db.prepare(
-    "SELECT MIN(at) AS at FROM main.journal WHERE kind = 'chat.message' AND session_id = ? AND at > ? AND at < ?"
+    `SELECT MIN(at) AS at FROM main.journal WHERE session_id = ? AND at > ? AND at < ? AND (kind = 'chat.effort'
+       OR (kind = 'chat.report' AND source IN ('chat-finished', 'chat-report'))
+       OR (kind = 'chat.message' AND source = 'chat-send'
+         AND (SELECT agent FROM main.sessions WHERE session_id = journal.session_id) = 'codex'))`
   )
   return at.map((closed, i) => {
     const next = at[i + 1]

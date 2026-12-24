@@ -14,7 +14,7 @@ export type Compared = Replayed & {
   ogeAgrees: ReturnType<typeof agreesWithOwner>
 }
 
-/** `tx` is the running OGE's own base: one yardstick for all three, with what is known today. */
+/** `tx` is OGE's own base in the frozen copy: one yardstick for all three, with what was known that day. */
 export function compareAll(tx: OgeTx, replayed: readonly Replayed[]): Compared[] {
   const first = new Map<string, Replayed>()
   for (const one of [...replayed].sort((a, b) => Number(a.row.ts) - Number(b.row.ts))) {

@@ -66,7 +66,7 @@ test('a chat closed later was open, and one opened again is closed until it is s
   live.chat('a', { at: at(0) })
   live.db.exec(`UPDATE sessions SET state = 'closed', closed_at = ${at(50)} WHERE session_id = 'a';
 INSERT INTO chat_events (at, kind, session_id) VALUES (${at(10)}, 'close', 'a'), (${at(50)}, 'close', 'a');
-INSERT INTO journal (id, at, kind, session_id) VALUES ('j', ${at(30)}, 'chat.message', 'a')`)
+INSERT INTO journal (id, at, kind, session_id) VALUES ('j', ${at(30)}, 'chat.effort', 'a')`)
   const open = "SELECT closed_at IS NULL, state FROM sessions WHERE session_id = 'a'"
   expect([5, 15, 35, 55].map((minute) => seen(minute, open)[0])).toEqual([
     '1 done',
@@ -74,4 +74,25 @@ INSERT INTO journal (id, at, kind, session_id) VALUES ('j', ${at(30)}, 'chat.mes
     '1 done',
     '0 closed'
   ])
+})
+
+test('a chat closed before the moment and reopened today is closed at that moment', () => {
+  live.chat('a', { at: at(0) })
+  // A letter comes to the closed chat; its own next turn is much later.
+  live.db.exec(`INSERT INTO chat_events (at, kind, session_id) VALUES (${at(10)}, 'close', 'a');
+INSERT INTO journal (id, at, kind, session_id, source) VALUES ('letter', ${at(25)}, 'chat.message', 'a', 'chat-send'),
+  ('held', ${at(28)}, 'chat.report', 'a', 'lead-batch'), ('turn', ${at(50)}, 'chat.report', 'a', 'chat-finished')`)
+  const closed = "SELECT closed_at IS NOT NULL FROM sessions WHERE session_id = 'a'"
+  expect([5, 30, 55].map((minute) => seen(minute, closed)[0])).toEqual(['0', '1', '0'])
+})
+
+test('a Codex chat woken by a letter is open before its first report', () => {
+  live.chat('a', { at: at(0) })
+  live.db.exec(`UPDATE sessions SET agent = 'codex' WHERE session_id = 'a';
+INSERT INTO chat_events (at, kind, session_id) VALUES (${at(10)}, 'close', 'a');
+INSERT INTO journal (id, at, kind, session_id, source) VALUES
+  ('lead', ${at(22)}, 'chat.message', 'a', 'lead-reassign'), ('letter', ${at(30)}, 'chat.message', 'a', 'chat-send'),
+  ('turn', ${at(50)}, 'chat.report', 'a', 'chat-finished')`)
+  const closed = "SELECT closed_at IS NOT NULL FROM sessions WHERE session_id = 'a'"
+  expect([25, 35].map((minute) => seen(minute, closed)[0])).toEqual(['1', '0'])
 })
