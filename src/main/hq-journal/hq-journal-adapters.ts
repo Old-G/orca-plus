@@ -17,6 +17,7 @@ import type { HqPlace, HqRoomRef } from './hq-journal-rooms'
 import {
   HQ_PERMISSION_JOURNAL_SOURCE,
   isPulsePermissionDraft,
+  pulseDraftTitle,
   pulsePermissionAuthor
 } from '../../shared/pulse-permission'
 
@@ -189,9 +190,7 @@ export function draftJournal(
     address: null,
     sessionId: sessionId ?? null,
     personId: draft.personId,
-    title: permission
-      ? `Permission: ${draft.title ?? draft.body.split('\n')[0]?.slice(0, 80) ?? 'request'}`
-      : `Approve: ${draft.title ?? `${draft.kind} → ${draft.target ?? 'no target'}`}`,
+    title: `${permission ? 'Permission' : 'Approve'}: ${pulseDraftTitle(draft)}`,
     body: draft.body,
     needs: 'owner:approve',
     status,
