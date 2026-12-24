@@ -12,7 +12,7 @@ import type { HqPlusOtherWait } from './HqPlusSideQueues'
 import type { HqPlusWorkActions } from './HqPlusWork'
 import { hqPlusBoardChats, hqPlusBoardSessions } from './hq-plus-board-chats'
 import { hqPlusBoardProjects, type BoardProject } from './hq-plus-board-projects'
-import { hqPlusChatTree } from './hq-plus-chat-tree'
+import { hqPlusChatTree, type HqPlusTreeRow } from './hq-plus-chat-tree'
 import {
   hqPlusLooseRows,
   hqPlusWorkView,
@@ -33,6 +33,30 @@ export function plural(count: number, one: string, many: string): string {
 export function hqPlusRunCount(run: HqPlusWorkRun): string {
   const workers = run.rows.filter((row) => row.depth > 0 && !row.earlier).length
   return workers ? plural(workers, 'worker', 'workers') : plural(run.counts.chats, 'chat', 'chats')
+}
+
+/** Custom build (hq-plus-draft-status): the group's counts stay by the real state; drafts get their own. */
+export function hqPlusDraftCount(
+  rows: readonly HqPlusTreeRow[],
+  actions: Pick<HqPlusWorkActions, 'draftOf'>
+): string | null {
+  const count = rows.filter((row) => actions.draftOf?.(row.item)?.trim()).length
+  return count > 0 ? plural(count, 'draft', 'drafts') : null
+}
+
+/** What the chats without a lead add up to. */
+export function hqPlusLooseCount(
+  loose: readonly HqPlusTreeRow[],
+  actions: Pick<HqPlusWorkActions, 'draftOf'>
+): string {
+  const working = loose.filter((row) => row.item.group === 'working').length
+  return [
+    plural(loose.length, 'chat', 'chats'),
+    working > 0 ? `${working} working` : null,
+    hqPlusDraftCount(loose, actions)
+  ]
+    .filter(Boolean)
+    .join(' · ')
 }
 
 /** The plans' leads, each only while its session is in the plan's room. */
