@@ -117,3 +117,18 @@ The installed process runs in a macOS sandbox (`oge.sb`): nothing goes out, no p
   the port, that program gets the key. Chats are to get MCP over stdio, with no port and no key.
 - **`oge verify g8`** asks the command and MCP, on a listener of its own, about every work for a chat of every
   room: `SAME n/n`.
+
+## Proof (g7): what was asked, what is proved, what waits for the owner
+
+- **What was asked:** `briefOfWork(tx, work)` (`parts/proof/read-works.ts`): goal, rows with their Check, what it
+  leaves out, budget, stops. `briefGaps(brief)` names what the plan does not say.
+- **What is proved:** `workProof(tx, work)` (`work-evidence.ts`). For each row `reported` is somebody's word and
+  `check` is the output written down in the task file or the plan, with its place. They are two rows of `evidence`:
+  `kind` is `reported`, or `verified | failed`. A work is `checked` only when every row said to be done has a passed Check.
+- **OGE never runs a Check:** it is somebody else's command. A result nobody wrote down stays a word.
+- **What waits for the owner:** `ownerWaits(tx)` (`owner-waits.ts`): cards, then questions, then waits; `source` is the
+  record in Orca+, `also` the other records of the same ask. Two cards are never folded: they are two yeses.
+- **A review:** `new ReviewBook(store)` (`review-book.ts`): `open` → `task` → `closeList` → `fixed` → `task` → `recheck`.
+  The list closes after round one, there is one fix, round two is the last. `advice`: `split` or `second-solution`.
+- **Lessons:** `lessonsOfDay(tx, from, to)` (`lessons.ts`), at most three, from the `rakes.md` next to a plan.
+- **On the live base:** `oge verify g7`, with `works` or `waits` every line and its source.
