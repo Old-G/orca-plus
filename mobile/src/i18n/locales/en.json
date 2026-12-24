@@ -10460,7 +10460,7 @@
     "bringBack": "Bring back chat",
     "reopenFailed": "Could not open «{{name}}». Check the connection to the Mac.",
     "opening": "Opening «{{name}}»…",
-    "workMissing": "Update Orca+ on the Mac to see Work here."
+    "workMissing": "Work did not come from the Mac. If this stays, update Orca+ there."
   },
   "hq": {
     "chat": {
