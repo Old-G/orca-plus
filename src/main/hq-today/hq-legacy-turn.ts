@@ -215,26 +215,9 @@ export async function holdingRows<T>(rows: LegacyRows = [], run: () => Promise<T
 export const legacyOperation = (sessionId: string, prompt: string) =>
   pendingOperations.get(`${sessionId}\0${prompt}`)
 
-/** Whether an accepted turn carried these words: a draft edited in the queue keeps its id. */
-export async function legacyTurnSaid(sessionId: string, prompt: string, operationId?: string) {
-  const host = getStructuredAgentSessionHost()
-  const proof =
-    host && operationId
-      ? await host.deps.store.readCommandReceipt({ kind: 'global' }, operationId).catch(() => null)
-      : null
-  const result =
-    proof?.verdict === 'readable' && proof.receipt.status === 'accepted' && proof.receipt.result
-  if (!host || !operationId) {
-    return 'unknown' as const
-  }
-  const messageId = result && result.kind === 'queued-draft' ? result.messageId : operationId
-  const state = result ? await providerAccepted(host, sessionId, messageId, prompt) : 'unknown'
-  if (state === 'unknown') {
-    // Why: the next press asks about the same turn again, not with a new one.
-    pendingOperations.set(`${sessionId}\0${prompt}`, operationId)
-  }
-  return state
-}
+/** The next press asks about the same turn again, not with a new one. */
+export const keepLegacyOperation = (sessionId: string, prompt: string, operation: string) =>
+  void pendingOperations.set(`${sessionId}\0${prompt}`, operation)
 
 type PendingStart = {
   worktreeId?: string

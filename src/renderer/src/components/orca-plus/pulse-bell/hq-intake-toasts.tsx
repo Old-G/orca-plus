@@ -16,6 +16,7 @@ import {
 } from '../../../../../shared/hq-slack-intake'
 import type { PulseInboxItem } from '../../../../../shared/pulse-types'
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/class-names'
 import { translate } from '@/i18n/i18n'
 import { formatShortTimeAgo } from '../../../../../shared/time-format/short-time-ago'
 import { useAppStore } from '@/store'
@@ -240,7 +241,13 @@ function HqIntakeCard({
         ) : null}
       </div>
       {intake.summary ? <p className="text-xs font-medium">{intake.summary}</p> : null}
-      <p className="line-clamp-4 text-xs whitespace-pre-line text-muted-foreground">
+      <p
+        className={cn(
+          'text-xs whitespace-pre-line text-muted-foreground',
+          // Why: Skip closes every request of a folded card, so none may be cut off.
+          (item.engine?.members.length ?? 0) > 1 ? 'max-h-[40vh] overflow-y-auto' : 'line-clamp-4'
+        )}
+      >
         {intake.text}
       </p>
       {intake.links.length + intake.files.length > 0 ? (
