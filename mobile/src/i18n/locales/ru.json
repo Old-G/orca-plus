@@ -10842,7 +10842,7 @@
     "project": "Проект",
     "work": "Работа",
     "search": "Найти проект или лида",
-    "fresh": "+{{count}} новых",
+    "fresh": "Новых: {{count}}",
     "yourMove": "Ваш ход",
     "waitingFor": "Ждёт: {{who}}",
     "waiting": "Ждёт",
