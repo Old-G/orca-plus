@@ -2267,6 +2267,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'hq.linkChat': HqLinkChatParams,
   'hq.liveChat': HqLiveChatParams,
   'hq.mergeSlot': HqMergeSlotParams,
+  'hq.ogeHints': null,
   'hq.person': HqPersonLookupParams,
   'hq.reassign': HqReassignParams,
   'hq.report': HqReportParams,
