@@ -26,15 +26,3 @@ jobs:
         run: node_modules/.bin/oxlint src/oge scripts/oge && node_modules/.bin/oxfmt --check src/oge scripts/oge
       - name: Tests
         run: node node_modules/vitest/vitest.mjs run --config config/vitest.config.ts src/oge
-  sandbox:
-    runs-on: macos-15
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/install-node-dependencies
-        with:
-          node-version: '24'
-      - name: The macOS sandbox
-        run: node node_modules/vitest/vitest.mjs run --config config/vitest.config.ts src/oge/run/oge-sandbox.test.ts

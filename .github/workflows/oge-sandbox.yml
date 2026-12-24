@@ -1,0 +1,25 @@
+name: OGE sandbox
+# Why apart from oge-tests: macOS runners may queue for long, and the rows wait for that workflow's verdict.
+on:
+  pull_request:
+    branches: [oge]
+  push:
+    branches: [oge]
+permissions:
+  contents: read
+concurrency:
+  group: oge-sandbox-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+jobs:
+  sandbox:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/install-node-dependencies
+        with:
+          node-version: '24'
+      - name: The macOS sandbox
+        run: node node_modules/vitest/vitest.mjs run --config config/vitest.config.ts src/oge/run/oge-sandbox.test.ts
