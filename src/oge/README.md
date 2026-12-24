@@ -102,5 +102,6 @@ The installed process runs in a macOS sandbox (`oge.sb`): no network, no writes 
   asked about when Orca+ decided on it. Before each card all earlier ones count as dealt with: the worst case for `lost`.
 - **By the labels:** `right` is the very chat, `team` one of the same work, `other` a wrong one, `nobody` left to a
   person, `undecided` no decision of Orca+ on record. `team` leans on what is known today, for all three alike.
-- **The owner's choice** is only what he pressed: a card Orca+ sent by itself is not his choice.
+- **The owner's choice** has one source: `slack_ai_marks` with `via = 'owner'`, the first by time. No mark means no
+  record: such messages are printed as a number of their own and count neither for nor against anyone.
 - **`oge verify g9 json`** prints the rows with real words and names: for the owner's page, never for this repository.

@@ -74,7 +74,7 @@ export function countsOf(rows: readonly Compared[]) {
     live: of('live-chat'),
     fresh: of('new-chat'),
     noise: of('noise'),
-    chosen: rows.filter(({ orca }) => orca.owner.did === 'chat')
+    chosen: rows.filter(({ orca }) => orca.owner !== null)
   }
 }
 
@@ -85,6 +85,7 @@ export function reportSet(title: string, rows: readonly Compared[]): string[] {
     `same=${list.filter((one) => one[side] === 'same').length} team=${list.filter((one) => one[side] === 'team').length}`
   const decided = (list: readonly Compared[]): number =>
     list.filter(({ orca }) => orca.said !== null).length
+  const unrecorded = rows.length - all.chosen.length
   const opened = all.chosen.filter(({ ownerNew }) => ownerNew)
   const picked = all.chosen.filter(({ ownerNew }) => !ownerNew)
   const places = [...Map.groupBy(all.live, ({ row }) => row.place)].map(
@@ -102,6 +103,7 @@ export function reportSet(title: string, rows: readonly Compared[]): string[] {
     `  noise, of ${all.noise.length}: OGE quiet=${all.noise.filter(({ raised }) => !raised).length}`,
     `  owner picked a chat, of ${picked.length}: ORCA ${agreed(picked, 'orcaAgrees')} of ${decided(picked)} | OGE ${agreed(picked, 'ogeAgrees')}`,
     `  owner opened a new one, of ${opened.length}: ORCA ${agreed(opened, 'orcaAgrees')} of ${decided(opened)} | OGE ${agreed(opened, 'ogeAgrees')}`,
+    `  no record of the owner's choice: ${unrecorded} of ${all.rows}, counted for nobody`,
     `  LOST ${names(all.lost)} QUIET-WORDS ${names(all.ownQuiet)} EXACT-WRONG ${names(wrong)}`
   ]
 }

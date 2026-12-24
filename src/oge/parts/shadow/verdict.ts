@@ -8,7 +8,7 @@ import type { OrcaRecord } from './orca-record'
 /** `team`: not the chat itself but one of the same work. `new`: a fresh chat was offered. `nobody`: OGE left
  *  it to a person. `undecided`: Orca+ has no decision on record. */
 export type Landed = 'right' | 'team' | 'other' | 'new' | 'nobody' | 'undecided'
-/** Against what the owner chose; null when he chose no chat. */
+/** Against what the owner chose; null when there is no record of a choice. */
 export type Agrees = 'same' | 'team' | 'no' | null
 
 /** As in g4's replay: one leads the other, one goes on with the other's talk, or both led one work. */
@@ -48,13 +48,13 @@ export const ogeLanded = (
 
 /** Did he open a chat for it? Then the one he chose began after the card was decided on. */
 export function openedNew(tx: OgeTx, { at, owner }: OrcaRecord): boolean {
-  const opened = owner.chat && tx.get('chat', owner.chat)?.opened_at
-  return owner.chat === 'new' || (!!opened && at !== null && Number(opened) >= at)
+  const opened = owner && tx.get('chat', owner)?.opened_at
+  return !!opened && at !== null && Number(opened) >= at
 }
 
 /** `named` is a chat, or null for «no chat to offer», which is what a new chat of his agrees with. */
 export function agreesWithOwner(tx: OgeTx, named: string | null, orca: OrcaRecord): Agrees {
-  const chosen = orca.owner.chat
+  const chosen = orca.owner
   if (!chosen) {
     return null
   }

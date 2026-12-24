@@ -9,7 +9,7 @@ import { addressPart } from '../address/part'
 import { talksPart } from '../talks/part'
 import { worksPart } from '../works/part'
 import { MINUTE, WorksFixture } from '../works/works-fixture'
-import { compareAll, countsOf } from './compare'
+import { compareAll, countsOf, reportSet } from './compare'
 import { parseLabelled } from './labelled'
 import { liveFlow, noteReady } from './live-flow'
 import { cardStates, replayFlow } from './orca-flow'
@@ -33,6 +33,7 @@ ALTER TABLE inbox ADD COLUMN done_action TEXT;
 ALTER TABLE chat_events ADD COLUMN detail TEXT; ALTER TABLE chat_events ADD COLUMN ref TEXT;
 ALTER TABLE waitings ADD COLUMN sent_ts TEXT; ALTER TABLE waitings ADD COLUMN reply_ts TEXT;
 ALTER TABLE waitings ADD COLUMN reply_author_id TEXT; ALTER TABLE waitings ADD COLUMN replied_at INTEGER;
+CREATE TABLE slack_ai_marks (channel TEXT, ts TEXT, chat TEXT, via TEXT, at INTEGER, off_at INTEGER, done_at INTEGER);
 CREATE TABLE router_log (key TEXT PRIMARY KEY, at INTEGER, target TEXT, auto INTEGER, chosen TEXT, outcome TEXT,
   reason TEXT);`)
 })
@@ -77,6 +78,11 @@ function decided(minute: number, target: string, more: Record<string, string | n
       row.outcome,
       row.reason
     )
+}
+function mark(minute: number, chat: string, via: string, when: number): void {
+  live.db
+    .prepare('INSERT INTO slack_ai_marks (channel, ts, chat, via, at) VALUES (?, ?, ?, ?, ?)')
+    .run(DM, ts(minute), chat, via, at(when))
 }
 const label = (minute: number, right: string, name: string, topic: string, repeat = '-'): string =>
   `hq-intake:${DM}:${ts(minute)}\t2026-12-19 10:00:00\tAnn\tdm\tnone\tnew\t-\t${name.startsWith('NOISE') ? 'no' : 'yes'}\t${topic}\t${right}\t${name}\thigh\t-\trouter\t2026-12-19\tno\t${repeat}`
@@ -130,6 +136,9 @@ test('the comparison sees a lost request, a fold and who chose the chat', async 
   decided(0, 'new', { chosen: LIVE_CHAT, outcome: 'other' })
   decided(2, LIVE_CHAT, { auto: 1, chosen: LIVE_CHAT, outcome: 'auto' })
   decided(40, LIVE_CHAT, { auto: 1, chosen: LIVE_CHAT, outcome: 'auto', reason: 'ok' })
+  mark(0, LIVE_CHAT, 'owner', 1)
+  mark(2, LIVE_CHAT, 'router', 3)
+  mark(40, LIVE_CHAT, 'owner', 41)
   const rows = parseLabelled(
     'unseen',
     [
@@ -143,11 +152,9 @@ test('the comparison sees a lost request, a fold and who chose the chat', async 
   const tx = store.as('test')
   const compared = compareAll(tx, replayed)
   expect(compared.map(({ folded }) => folded)).toEqual([false, true, false])
-  expect(compared.map(({ orca }) => orca.owner)).toEqual([
-    { did: 'chat', chat: LIVE_CHAT },
-    { did: 'orca', chat: null },
-    { did: 'chat', chat: LIVE_CHAT }
-  ])
+  expect(compared.map(({ orca }) => orca.owner)).toEqual([LIVE_CHAT, null, LIVE_CHAT])
+  expect(countsOf(compared).chosen).toHaveLength(2)
+  expect(reportSet('SET', compared).join('\n')).toContain('choice: 1 of 3,')
   expect(compared.map((one) => one.orcaLanded)).toEqual(['new', 'right', 'right'])
   expect(countsOf(compared)).toMatchObject({ requests: 3, folded: 1, mixed: 0, lost: [], cut: [] })
   const hidden = compared.map((one, i) => ({ ...one, raised: i !== 2 }))
@@ -177,6 +184,7 @@ test('a live message keeps the answer it got when it came', async () => {
     at(5)
   )
   decided(5, 'new', { chosen: LIVE_CHAT, outcome: 'other' })
+  mark(5, LIVE_CHAT, 'owner', 6)
   tx.setState('pulse:works_origin', { since: 0, pass: { rowid: 7500 } })
   tx.setState('pulse:inbox_cards', { since: at(4) })
   noteReady([], tx)
@@ -199,30 +207,35 @@ test('a live message keeps the answer it got when it came', async () => {
   store.close()
 })
 
-test('a chat the owner picked himself is his choice in every record of it', () => {
-  const choice = live.db.prepare(
-    'INSERT INTO chat_events (at, kind, session_id, channel, thread_ts, ref) VALUES (?, ?, ?, ?, ?, ?)'
-  )
-  const sent = (id: string, minute: number, direct: boolean): void => {
-    card(id, [[minute, 'please look']])
-    live.db
-      .prepare(
-        "UPDATE inbox SET done_action = 'sent', done_at = ?, ref_id = json_set(ref_id, '$.directRequest', json(?)) WHERE id = ?"
-      )
-      .run(at(minute + 1), String(direct), id)
-    choice.run(at(minute + 1) - 10, 'bind_choice', LIVE_CHAT, DM, ts(minute), null)
+test("the owner's choice is read from his marks alone, and no mark is no record", () => {
+  const other = 'bbbbbbbb-2222-4222-8222-222222222222'
+  // Six cards sent with no decision of Orca+: two plain, two after a waiting chat had the message, two moved later.
+  for (const minute of [0, 10, 20, 30, 40, 50]) {
+    card(`c${minute}`, [[minute, 'please look']])
   }
-  // Orca+ gave up on its own send, then he picked the chat.
-  decided(0, 'new', { auto: 1, chosen: LIVE_CHAT, outcome: 'other', reason: 'not-mine-twice' })
-  const key = `hq-intake:${DM}:${ts(0)}`
-  expect(orcaRecord(live.db, DM, ts(0)).owner.did).toBe('orca')
-  choice.run(at(1), 'owner_choice', LIVE_CHAT, null, null, key)
-  expect(orcaRecord(live.db, DM, ts(0)).owner).toEqual({ did: 'chat', chat: LIVE_CHAT })
-  sent('a', 10, true)
-  sent('b', 20, false)
-  expect(orcaRecord(live.db, DM, ts(10)).owner).toEqual({ did: 'chat', chat: LIVE_CHAT })
-  expect(orcaRecord(live.db, DM, ts(20))).toMatchObject({
-    went: LIVE_CHAT,
-    owner: { did: 'sent', chat: null }
-  })
+  mark(0, LIVE_CHAT, 'owner', 1)
+  mark(10, LIVE_CHAT, 'owner', 11)
+  mark(20, other, 'answer', 21)
+  mark(20, LIVE_CHAT, 'owner', 22)
+  mark(30, LIVE_CHAT, 'owner', 31)
+  mark(30, other, 'answer', 32)
+  mark(40, other, 'owner', 45)
+  mark(40, LIVE_CHAT, 'owner', 41)
+  mark(50, other, 'owner', 59)
+  mark(50, LIVE_CHAT, 'owner', 51)
+  for (const minute of [0, 10, 20, 30, 40, 50]) {
+    expect(orcaRecord(live.db, DM, ts(minute))).toEqual({
+      at: at(minute),
+      said: null,
+      owner: LIVE_CHAT
+    })
+  }
+  // Every other table says he chose; without a mark that is no record.
+  card('d', [[60, 'please look']])
+  decided(60, 'new', { chosen: LIVE_CHAT, outcome: 'other', reason: 'ok' })
+  live.db
+    .prepare('INSERT INTO chat_events (at, kind, session_id, ref) VALUES (?, ?, ?, ?)')
+    .run(at(61), 'owner_choice', LIVE_CHAT, `hq-intake:${DM}:${ts(60)}`)
+  mark(60, LIVE_CHAT, 'answer', 61)
+  expect(orcaRecord(live.db, DM, ts(60))).toEqual({ at: at(60), said: 'new', owner: null })
 })

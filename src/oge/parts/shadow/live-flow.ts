@@ -84,7 +84,7 @@ export function reportLive(rows: readonly LiveOne[]): string[] {
   )
   const agreed = (list: readonly LiveOne[], side: 'orcaAgrees' | 'ogeAgrees'): string =>
     `same=${list.filter((one) => one[side] === 'same').length} team=${list.filter((one) => one[side] === 'team').length}`
-  const chosen = rows.filter(({ orca }) => orca.owner.did === 'chat')
+  const chosen = rows.filter(({ orca }) => orca.owner !== null)
   const decided = (list: readonly LiveOne[]): number =>
     list.filter(({ orca }) => orca.said !== null).length
   const opened = chosen.filter(({ ownerNew }) => ownerNew)
@@ -94,6 +94,7 @@ export function reportLive(rows: readonly LiveOne[]): string[] {
     `  Orca+ decided=${count(({ orca }) => orca.said !== null)} new=${count(({ orca }) => orca.said === 'new')}`,
     `  owner picked a chat, of ${picked.length}: ORCA ${agreed(picked, 'orcaAgrees')} of ${decided(picked)} | OGE ${agreed(picked, 'ogeAgrees')}`,
     `  owner opened a new one, of ${opened.length}: ORCA ${agreed(opened, 'orcaAgrees')} of ${decided(opened)} | OGE ${agreed(opened, 'ogeAgrees')}`,
+    `  no record of the owner's choice: ${rows.length - chosen.length} of ${rows.length}, counted for nobody`,
     `  the chat that asked is closed and its question open: ${count(({ asker }) => asker !== null)}`
   ]
 }
