@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import type { OgeVerifyContext } from '../../kernel/part'
 import { CORE_SOURCES } from '../../read-orca/pulse-core-sources'
+import { openFrozen } from '../../read-orca/frozen-copy'
 import { openPulse, readSource } from '../../read-orca/pulse-source'
 import { OgeStore } from '../../store/oge-store'
 import { cardLines, INBOX_CARDS, WAITING_ASKS } from './inbox-cards'
@@ -100,13 +101,14 @@ function arrivals(pulse: DatabaseSync, store: OgeStore, rows: readonly BaseRow[]
 /** The labelled cards through the real rule. A base row is a card with all its messages («Hi» and the ask
  *  may be two). `lost`: a request none of whose messages is on a card and turned it unread when it came —
  *  with everything before it already dealt with, the worst case. */
-export async function replayTalks({ pulseDb, runsDir }: OgeVerifyContext): Promise<string[]> {
-  const rows = readBase(runsDir)
+export async function replayTalks(context: OgeVerifyContext): Promise<string[]> {
+  const frozen = openFrozen(context)
+  const rows = readBase(context.runsDir)
   const base = new Map(rows.map((row) => [`${row.channel}:${row.ts}`, row]))
   const store = new OgeStore(':memory:', [
     { row: 'g3', name: 'talks', migrations: TALK_MIGRATIONS }
   ])
-  const pulse = openPulse(pulseDb)
+  const pulse = openPulse(frozen.pulseDb)
   try {
     for (const source of CORE_SOURCES) {
       if (source.name === 'people' || source.name === 'conversation_messages') {
@@ -163,5 +165,6 @@ export async function replayTalks({ pulseDb, runsDir }: OgeVerifyContext): Promi
   } finally {
     pulse.close()
     store.close()
+    frozen.close()
   }
 }
