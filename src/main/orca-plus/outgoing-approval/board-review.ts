@@ -1,5 +1,3 @@
-import { createHmac, randomBytes } from 'node:crypto'
-import type { RpcContext } from '../../runtime/rpc/core'
 import type { PhoneDecision } from '../pulse/pulse-decisions'
 import type { PulseDb } from '../pulse/pulse-db'
 import type { PulseDraft, PulseApprovalOutcome } from '../../../shared/pulse-types'
@@ -17,16 +15,17 @@ import {
   MAX_OUTGOING_BODY_LENGTH
 } from '../../../shared/outgoing-approval/outgoing-action'
 import type { BoardRequest, BoardResult } from '../../../shared/rpc-contract/hq-board-params'
+import { answerBoardAsk, type BoardAskHost, type BoardAskRequest } from './board-ask'
+import {
+  admitBoardPhone,
+  BOARD_PASS_MS,
+  boardPass,
+  boardPassHolds,
+  type PhoneContext
+} from './board-phone'
 import type { OutgoingWorkPlan } from './outgoing-work'
 
-type PhoneContext = Pick<
-  RpcContext,
-  'callerScope' | 'clientKind' | 'pairedDeviceId' | 'pairedDeviceParentId' | 'signal'
-> & {
-  deviceSelf?: Pick<NonNullable<RpcContext['deviceSelf']>, 'currentBoardPhone'>
-}
-type BoardHost = {
-  db: () => PulseDb
+type BoardHost = BoardAskHost & {
   pending: () => PulseDraft[]
   context: (id: string) => OutgoingApprovalContext | undefined
   work: (draft: PulseDraft) => OutgoingWorkPlan | null
@@ -58,9 +57,6 @@ export function heldIds(pending: () => PulseDraft[]): ReadonlySet<string> {
   }
 }
 
-const key = randomBytes(32)
-const ttl = 3 * 60_000
-
 /** Whether the card just shown offers all of this; `always` goes with a plain Approve only. */
 function isOffered(choice: OutgoingApprovalChoice, offer: OutgoingApprovalOptions): boolean {
   const { threadTs, workId, moveTo, always } = choice
@@ -78,6 +74,9 @@ export async function answerBoardPhone(
   request: BoardRequest,
   service = host
 ): Promise<BoardResult> {
+  if (request.kind === 'ask' || request.kind === 'answer') {
+    return service ? answerBoardAsk(ctx, request, service) : { kind: 'denied' }
+  }
   if (
     service &&
     request.kind === 'preview' &&
@@ -93,28 +92,14 @@ export async function answerBoardPhone(
 
 export function reviewFromPhone(
   ctx: PhoneContext,
-  request: BoardRequest,
+  request: Exclude<BoardRequest, BoardAskRequest>,
   service = host
 ): BoardResult {
-  if (
-    !service ||
-    ctx.signal?.aborted ||
-    ctx.callerScope?.kind !== 'mobile' ||
-    ctx.callerScope.delegated ||
-    ctx.pairedDeviceParentId ||
-    ctx.clientKind !== 'mobile'
-  ) {
+  const phone = service ? admitBoardPhone(ctx, service.db) : null
+  if (!service || !phone) {
     return { kind: 'denied' }
   }
-  const device = ctx.deviceSelf?.currentBoardPhone?.()
-  if (!device || device.deviceId !== ctx.pairedDeviceId) {
-    return { kind: 'denied' }
-  }
-  const db = service.db()
-  const grant = db.boardGrant(device.deviceId, device.pairedAt)
-  if (!grant) {
-    return { kind: 'denied' }
-  }
+  const { db, device, grant } = phone
   if (request.kind === 'work') {
     return { kind: service.review(request.command) ? 'saved' : 'changed' }
   }
@@ -145,7 +130,7 @@ export function reviewFromPhone(
     return { kind: 'changed', why: 'mac-only' }
   }
   const now = Date.now()
-  const expires = request.kind === 'preview' ? now + ttl : request.expires
+  const expires = request.kind === 'preview' ? now + BOARD_PASS_MS : request.expires
   const plan = service.work(d)
   const offer = service.options(d)
   const fields = {
@@ -166,13 +151,11 @@ export function reviewFromPhone(
     always: offer.always ?? null
   }
   // Bind the undisclosed tool arguments as well as the text, destination and choices shown to this phone.
-  const token = createHmac('sha256', key)
-    .update(JSON.stringify([device, grant, d, fields, plan?.current]))
-    .digest('hex')
+  const token = boardPass(phone, [d, fields, plan?.current])
   if (request.kind === 'preview') {
     return { kind: 'preview', preview: { ...fields, token } }
   }
-  if (token !== request.token || expires <= now || expires > now + ttl) {
+  if (!boardPassHolds(token, request, now)) {
     return { kind: 'changed' }
   }
   const proof = { deviceId: device.deviceId, pairedAt: device.pairedAt, grant, expected: d }
