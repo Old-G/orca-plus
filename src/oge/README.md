@@ -23,3 +23,20 @@ with `OGE_HOME`, `OGE_PULSE_DB`, `OGE_RUNS_DIR` set. Tests: `src/oge/**/*.test.t
 
 Install or update on the Mac: `scripts/oge/install.sh` (always from `origin/oge`), back: `install.sh rollback`.
 The installed process runs in a macOS sandbox (`oge.sb`): no network, no writes outside its folder.
+
+## Works (g2): whose work is it, and who carries it on now
+
+- **Work id** = `work.id` = Orca+'s `hq_work.work_id`; it survives a renamed plan. `chat.work_id`, `wait.work_id`,
+  `approval.work_id` and an outgoing `message.work_id` hold it.
+- **No plan behind it:** `chat:<first chat of the handoff chain>`, `thread:<conversation key>`, `wait:<id>` or
+  `approval:<id>`. Such an id has no row in `work`; ask `isOwnWork(id)` (`parts/works/work-of-chat.ts`).
+- **By what record:** `works_chat.via` is `lock | lead | plan | handoff | moved | launch | own`.
+- **Leads:** `leadsOfWork(tx, work)` (`work-leads.ts`): the current one first, then the former ones.
+- **Thread:** `workOfThread(tx, key)`, `tracesOf(tx, key)`, `threadKeyOf(link)` (`work-threads.ts`); the key is
+  `message.conversation_key`. Also the link `thread belongs_to work`.
+- **Live chat:** `liveChatOfWork(tx, work, { chat })` (`live-chat.ts`) → `{ chat, via }` with `via` one of
+  `same | successor | lead | work-lead`, or null. Pass `chat`, the one that wrote here last, when it is known.
+- **A guess, for a hint only:** `guessLeadByName(tx, address)`.
+- **Decisions:** `replacedBy(tx, approvalId)` (`work-decisions.ts`); the link is `approval replaces approval`.
+- Links used: `belongs_to`, `continues`, `handed_to`, `replaces`. A chat's room is `works_origin.room`, a work's
+  is `works_plan.room`.

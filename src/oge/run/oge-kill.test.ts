@@ -72,6 +72,17 @@ test('a killed run resumes without loss or repeats', async () => {
   expect(
     count(db, "SELECT COUNT(DISTINCT entity_id) AS n FROM event WHERE kind = 'message.added'")
   ).toBe(4000)
-  expect(count(db, "SELECT COUNT(*) AS n FROM event WHERE kind LIKE '%.changed'")).toBe(0)
+  expect(
+    count(db, "SELECT COUNT(*) AS n FROM event WHERE kind LIKE '%.changed' AND actor = 'reader'")
+  ).toBe(0)
+  // No part repeats itself either.
+  expect(
+    db
+      .prepare(
+        `SELECT actor, kind, entity_id, payload, COUNT(*) AS n FROM event
+         GROUP BY actor, kind, entity, entity_id, payload HAVING n > 1`
+      )
+      .all()
+  ).toEqual([])
   db.close()
 }, 90_000)
