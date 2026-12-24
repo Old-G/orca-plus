@@ -26,6 +26,7 @@ import {
 } from '../components/sidebar/threads/unified/unified-threads-store'
 import { AppRail } from '../components/app-rail/AppRail'
 import { HqShownChatsReporter } from '../components/orca-plus/code-chat/HqShownChatsReporter'
+import { HqAnswerReadWatcher } from '../components/orca-plus/hq-plus/HqAnswerReadWatcher'
 import { RecoverableRenderErrorBoundary } from '../components/error-boundaries/RecoverableRenderErrorBoundary'
 import { FloatingTerminalToggleButton } from '../components/floating-terminal/trigger/FloatingTerminalToggleButton'
 import { TerminalWorkbenchContainer } from '../components/terminal/workbench/TerminalWorkbenchContainer'
@@ -408,6 +409,8 @@ export function AppWorkspaceShell(props: {
           workbenchVisible={layout.terminalWorkbenchVisible}
           sidebarShown={layout.showRightSidebarControls}
         />
+        {/* Custom build (owner-asks): which answers to his questions he has had in front of him. */}
+        <HqAnswerReadWatcher />
         {/* Retain the shell for stable layout while heavy panels disconnect; tasks can unmount it. */}
         {shouldMountRightSidebar ? (
           <RightSidebarLazyHost layout={layout}>
