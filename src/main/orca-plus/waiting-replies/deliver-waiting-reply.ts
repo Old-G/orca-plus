@@ -11,6 +11,7 @@ import {
 } from '../../runtime/orchestration/turn-delivery/send-agent-turn'
 import { mintAgentSessionOperationId } from '../../runtime/orchestration/mailbox/structured-pointer/structured-pointer-operation-id'
 import { showNativeChatTab } from './native-chat-tab-reveal'
+import { chatFolderGone, chatFolderGoneError, turnFoundNoFolder } from './chat-folder-gone'
 import {
   admitWaitingReply,
   readWaitingReplyReceipt,
@@ -27,8 +28,29 @@ export async function deliverToNativeChat(
   operationId = mintAgentSessionOperationId(Date.now()),
   validate?: () => void
 ): Promise<boolean> {
+  return (await sendToChat(sessionId, prompt, sender, operationId, validate)) === 'taken'
+}
+
+async function sendToChat(
+  sessionId: string,
+  prompt: string,
+  sender: string,
+  operationId: string,
+  validate?: () => void
+): Promise<'taken' | 'not-taken' | 'folder-gone'> {
+  if (folderGoneNow(sessionId)) {
+    return 'folder-gone'
+  }
   const outcome = await submitNativeTurn(sessionId, prompt, sender, operationId, validate)
-  return !!outcome && outcome.kind !== 'refused'
+  if (turnFoundNoFolder(outcome)) {
+    return 'folder-gone'
+  }
+  return outcome && outcome.kind !== 'refused' ? 'taken' : 'not-taken'
+}
+
+function folderGoneNow(sessionId: string): boolean {
+  const host = getStructuredAgentSessionHost()
+  return !!host && chatFolderGone(host, sessionId)
 }
 
 /** The chat refused the turn after admission; the same operation id would replay that refusal. */
@@ -98,16 +120,26 @@ export async function deliverAcceptedToNativeChat(
   return state === 'accepted'
 }
 
-/** `orca chat send`'s delivery: under the sender's own operation id when it gives one. */
-export function hqChatSendDelivery(
+/** `orca chat send`'s delivery: under the sender's own operation id when it gives one. Throws when the
+ *  chat's folder is gone: reopening its tab would not help, and the sender must know at once. */
+export async function hqChatSendDelivery(
   sessionId: string,
   prompt: string,
   validate?: () => void,
   operationId?: string
 ): Promise<boolean> {
-  return operationId
-    ? deliverAcceptedToNativeChat(sessionId, prompt, 'hq-chat-send', operationId, validate)
-    : deliverToNativeChat(sessionId, prompt, 'hq-chat-send', undefined, validate)
+  if (operationId) {
+    if (folderGoneNow(sessionId)) {
+      throw chatFolderGoneError()
+    }
+    return deliverAcceptedToNativeChat(sessionId, prompt, 'hq-chat-send', operationId, validate)
+  }
+  const newId = mintAgentSessionOperationId(Date.now())
+  const sent = await sendToChat(sessionId, prompt, 'hq-chat-send', newId, validate)
+  if (sent === 'folder-gone') {
+    throw chatFolderGoneError()
+  }
+  return sent === 'taken'
 }
 
 export async function submitNativeTurn(
@@ -152,7 +184,7 @@ export async function submitNativeTurn(
         : {})
     }
   })
-  if (outcome.kind === 'refused') {
+  if (outcome.kind === 'refused' || turnFoundNoFolder(outcome)) {
     return outcome
   }
   // Custom build (chat-tab-reveal): a chat whose tab was closed still took the turn; it works
