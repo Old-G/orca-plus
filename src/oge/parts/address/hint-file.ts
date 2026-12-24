@@ -23,7 +23,7 @@ export function cardHints(home: string, now: number): CardHints {
   try {
     const rows = db
       .prepare(
-        `SELECT a.trust, a.chat, c.address, l.channel, l.ts, l.card
+        `SELECT a.message_id, a.trust, a.chat, c.address, l.channel, l.ts, l.card
          FROM address_first a JOIN talks_line l ON l.message_id = a.message_id LEFT JOIN chat c ON c.id = a.chat
          WHERE l.done_at IS NULL ORDER BY a.at DESC, a.message_id DESC LIMIT ?`
       )
@@ -36,7 +36,10 @@ export function cardHints(home: string, now: number): CardHints {
         chat: row.chat === null ? null : String(row.chat),
         name: row.address === null ? null : String(row.address)
       }
-      hints[`slack:${row.channel}:${row.ts}`] = hint
+      // A growing answer moves to its newest message, and that one was never asked about.
+      if (/[#:]([\d.]+)$/.exec(String(row.message_id))?.[1] === row.ts) {
+        hints[`slack:${row.channel}:${row.ts}`] = hint
+      }
       hints[`card:${row.card}`] = hint
     }
     return { v: 1, at: now, hints }

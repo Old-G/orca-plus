@@ -45,7 +45,13 @@ async function look(): Promise<void> {
 }
 
 /** Ann's message at `ts`, on the card `card`. */
-function comes(ts: string, root: string | null, card: string, text = 'any news?'): void {
+function comes(
+  ts: string,
+  root: string | null,
+  card: string,
+  text = 'any news?',
+  summary: string | null = null
+): void {
   addLine(store.as('test'), {
     channel: 'C1',
     ts,
@@ -57,7 +63,7 @@ function comes(ts: string, root: string | null, card: string, text = 'any news?'
     text,
     attached: 0,
     url: null,
-    summary: null,
+    summary,
     answer: false,
     card,
     cardAt: Date.now() + 1,
@@ -109,6 +115,19 @@ test('nobody known is an answer too, and the earliest answer speaks for a card',
   const { hints } = cardHints(dir, 5)
   expect(hints['card:card-1']).toEqual({ trust: 'sort', chat: null, name: null })
   expect(hints['slack:C1:1.3']).toMatchObject({ trust: 'exact', chat: 'a' })
+})
+
+test('an answer that grew keeps its hint by card, never under a message OGE was not asked about', async () => {
+  await look()
+  comes('7.1', null, 'card-1', 'yes', 'wait:card-1')
+  comes('8.1', null, 'card-2', 'please check', 'card:8.1')
+  await look()
+  comes('7.2', null, 'card-1', 'yes, and more', 'wait:card-1')
+  expect(Object.keys(cardHints(dir, 5).hints).sort()).toEqual([
+    'card:card-1',
+    'card:card-2',
+    'slack:C1:8.1'
+  ])
 })
 
 test('the switch in config.json works while OGE runs', () => {
