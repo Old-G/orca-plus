@@ -19,7 +19,7 @@ export function HqPlusDecorSetting({
       label={title}
       description={translate(
         'auto.orcaPlus.decor.description',
-        'Full is the look HQ+ always had. Calm takes off the background glow, the shadows and glowing dots, the gradient edges, the capital letters on labels and the second Approve bar, and gives project cards one plain edge. Works with either palette.'
+        'Full is the look HQ+ always had. Calm takes off the background glow, the shadows and glowing dots, the gradient edges and the capital letters on labels, and gives project cards one plain edge. Works with either palette.'
       )}
       control={
         <SettingsSegmentedControl<HqPlusDecor>

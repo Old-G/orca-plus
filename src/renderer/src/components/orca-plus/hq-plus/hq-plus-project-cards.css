@@ -335,14 +335,6 @@ button.hqpc-sum:hover {
     0 0 0 1px color-mix(in srgb, var(--hqp-red) 15%, transparent),
     0 0 28px color-mix(in srgb, var(--hqp-red) 12%, transparent);
 }
-.hqpc[data-flash='true'] {
-  animation: hqpc-flash 1.2s ease-out;
-}
-@keyframes hqpc-flash {
-  from {
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--hqp-red) 55%, transparent);
-  }
-}
 .hqpc-pill[data-tone='ap'] {
   border-color: color-mix(in srgb, var(--hqp-red) 60%, transparent);
   color: var(--hqp-red);
@@ -420,8 +412,7 @@ button.hqpc-sum:hover {
   border: 1.5px solid var(--hqp-faint);
 }
 @media (prefers-reduced-motion: reduce) {
-  .hqpc-st[data-state='working'] i,
-  .hqpc[data-flash='true'] {
+  .hqpc-st[data-state='working'] i {
     animation: none;
   }
 }
@@ -505,7 +496,7 @@ button.hqpc-sum:hover {
     padding-left: 10px;
   }
 }
-/* the Approve bar at the feed's bottom while any action waits */
+/* The feed's filter button while an Approve waits outside the filter. */
 .hqp-chip-btn[data-ap='true'] {
   border-color: color-mix(in srgb, var(--hqp-red) 55%, transparent);
   color: var(--hqp-red);
