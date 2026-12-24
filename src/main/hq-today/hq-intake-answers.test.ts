@@ -77,7 +77,7 @@ function run(pass: HqAnswerPass, marks: HqAnswerMarks, full = true) {
         [answerDraft],
         answers,
         WEEK,
-        { full, complete: full, at: NOW }
+        { full, toEnd: full, at: NOW }
       )
   }
 }
@@ -253,7 +253,7 @@ describe("hqPassMarkedAnswers: Slack's push lands after the read (Codex P1 05.12
       sightings
     }
     const poll = (drafts: HqIntakeDraft[], at: number, full: boolean) =>
-      hqPassMarkedAnswers(deps, drafts, answers, WEEK, { full, complete: full, at })
+      hqPassMarkedAnswers(deps, drafts, answers, WEEK, { full, toEnd: full, at })
     return { sightings, marks, notes, passAnswer, poll }
   }
 
