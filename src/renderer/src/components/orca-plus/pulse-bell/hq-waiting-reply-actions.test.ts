@@ -226,7 +226,7 @@ describe('Pass on a card with New chat and Other chat of its own', () => {
     ['no chat to name', { ok: false, reason: 'no-chat', noTarget: true }, 'Send to…'],
     // Another chat would get a second copy when the first one has the answer already.
     ['a send that is not confirmed', { ok: false, reason: 'no-chat' }, 'To chat'],
-    ['an answer that has changed', { ok: false, reason: 'gone' }, 'To chat']
+    ['an answer that has changed', { ok: false, reason: 'no-chat', edited: true }, 'To chat']
   ])('says one line on the card after %s', async (_name, result, button) => {
     mocks.tryOpen.mockResolvedValueOnce('gone')
     mocks.pass.mockResolvedValue(result)
