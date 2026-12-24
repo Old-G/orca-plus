@@ -383,6 +383,16 @@ export async function answerHqPlusPermission(
   if (!author && outcome !== 'again' && note.trim()) {
     return sendHqPlusOwnerWords(card, note, outcome === 'note' ? undefined : outcome)
   }
+  // Why: «again» repeats the saved answer, so a note still typed would be lost with the card.
+  if (outcome === 'again' && note.trim()) {
+    return {
+      ok: false,
+      message: translate(
+        'auto.hqPlus.permission.againNote',
+        'Send again does not carry the note. Send it with → first, or clear it.'
+      )
+    }
+  }
   const decided = card.entry?.source === HQ_PERMISSION_RESEND_SOURCE
   // Why: «again» sends the answer as it was saved.
   const text =

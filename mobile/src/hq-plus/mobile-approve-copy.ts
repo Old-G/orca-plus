@@ -20,6 +20,27 @@ export type MobileApproveWords = {
   failed: string
   denied: string
   unconfirmed: string
+  goAhead: Record<
+    | 'requestTitle'
+    | 'requestTitleNew'
+    | 'requestHint'
+    | 'requestTo'
+    | 'requestToNew'
+    | 'againTitle'
+    | 'again'
+    | 'againSaid'
+    | 'againApproved'
+    | 'againRejected'
+    | 'againHint'
+    | 'againTo'
+    | 'againNote'
+    | 'unreadTitle'
+    | 'unreadSaid'
+    | 'draftTitle'
+    | 'drop'
+    | 'draftSaid',
+    string
+  >
 }
 
 export function mobileApproveWords(t: Translate, locale: string): MobileApproveWords {
@@ -77,6 +98,38 @@ export function mobileApproveWords(t: Translate, locale: string): MobileApproveW
     unconfirmed: t(
       'approveCard.unconfirmed',
       'Decision unconfirmed. Check the Mac before trying again.'
-    )
+    ),
+    goAhead: {
+      requestTitle: t('approveCard.requestTitle', 'A chat asks for your go-ahead'),
+      requestTitleNew: t('approveCard.requestTitleNew', 'A go-ahead request'),
+      requestHint: t('approveCard.requestHint', 'Note for the agent, sent with Approve or Reject…'),
+      requestTo: t('approveCard.requestTo', 'asking chat — with Approve / Reject, or alone with →'),
+      requestToNew: t(
+        'approveCard.requestToNew',
+        'a chat that will do it — with Approve / Reject, or alone with →'
+      ),
+      againTitle: t('approveCard.againTitle', 'The chat did not take your answer'),
+      again: t('approveCard.again', 'Send again'),
+      againSaid: t('approveCard.againSaid', 'The asking chat gets the answer you already gave'),
+      againApproved: t(
+        'approveCard.againApproved',
+        'The asking chat gets your answer once more: approved'
+      ),
+      againRejected: t(
+        'approveCard.againRejected',
+        'The asking chat gets your answer once more: rejected'
+      ),
+      againHint: t('approveCard.againHint', 'Note for the agent…'),
+      againTo: t('approveCard.againTo', 'asking chat'),
+      againNote: t(
+        'approveCard.againNote',
+        'Send again does not carry the note. Send it with → first, or clear it.'
+      ),
+      unreadTitle: t('approveCard.unreadTitle', 'Waits for your decision'),
+      unreadSaid: t('approveCard.unreadSaid', 'Open it on the Mac to decide.'),
+      draftTitle: t('approveCard.draftTitle', "An agent's draft"),
+      drop: t('approveCard.drop', 'Not needed'),
+      draftSaid: t('approveCard.draftSaid', 'To send it, press «Send via HQ» on the Mac.')
+    }
   }
 }
