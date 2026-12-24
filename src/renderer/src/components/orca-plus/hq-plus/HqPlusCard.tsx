@@ -924,7 +924,7 @@ export function HqPlusCardView({
           disabled: busy,
           onClick: () =>
             settle(
-              () => answerHqPlusPermission(card, 'again', '', hqPath),
+              () => answerHqPlusPermission(card, 'again', text, hqPath),
               'permission-again',
               HQ_CARD_SENDING
             )
