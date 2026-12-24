@@ -178,9 +178,11 @@ export function HqPlusApprovePhoneConfirm({
   )
 }
 
+/** The phone's reply box: «Tell agent» here, an answer on a feed card. */
 export function HqPlusApprovePhoneTell({
   value,
   label,
+  sendLabel = label,
   placeholder,
   to,
   max,
@@ -190,9 +192,10 @@ export function HqPlusApprovePhoneTell({
 }: {
   value: string
   label: string
+  sendLabel?: string
   placeholder: string
-  to: string
-  max: number
+  to: string | null
+  max?: number
   disabled: boolean
   onChange: (value: string) => void
   onSend: () => void
@@ -212,13 +215,13 @@ export function HqPlusApprovePhoneTell({
           type="button"
           className="hqp-go"
           disabled={disabled || !value.trim()}
-          aria-label={label}
+          aria-label={sendLabel}
           onClick={onSend}
         >
           <Drawn className="size-3" d="M5 12h14M13 6l6 6-6 6" />
         </button>
       </div>
-      <div className="hqp-composer-to">→ {to}</div>
+      {to ? <div className="hqp-composer-to">→ {to}</div> : null}
     </div>
   )
 }
