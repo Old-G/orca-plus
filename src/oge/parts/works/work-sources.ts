@@ -72,6 +72,20 @@ function addChoice(tx: OgeTx, row: OgeRow): void {
   })
 }
 
+/** A move is history: what is known of it does not change. */
+function addMove(row: OgeRow, tx: OgeTx): void {
+  const chat = String(row.session_id)
+  fact(
+    tx,
+    'move',
+    chat,
+    'INSERT INTO works_move (chat, lead, at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING',
+    chat,
+    text(row.to_session_id),
+    Number(row.at)
+  )
+}
+
 /** The records a chat's work follows from. Rows Orca+ later deletes stay here: they are history. */
 export const WORK_SOURCES: readonly PulseSource[] = [
   {
@@ -160,29 +174,32 @@ export const WORK_SOURCES: readonly PulseSource[] = [
       )
   },
   {
+    // Why the events first: a chat moved twice keeps only its last move in chat_lead_moves.
+    name: 'works_move_event',
+    from: 'chat_events t',
+    columns: 't.session_id, t.other_session_id AS to_session_id, t.at',
+    where: "t.kind = 'lead_move' AND t.session_id IS NOT NULL",
+    changedSince: 't.at >= :since',
+    apply: addMove
+  },
+  {
     name: 'works_move',
     from: 'chat_lead_moves t',
     columns: 't.session_id, t.to_session_id, t.at',
     changedSince: 't.at >= :since',
-    apply: (row, tx) =>
-      fact(
-        tx,
-        'move',
-        String(row.session_id),
-        `INSERT INTO works_move (chat, lead, at) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET
-           lead = excluded.lead WHERE lead IS NOT excluded.lead`,
-        String(row.session_id),
-        text(row.to_session_id),
-        Number(row.at)
-      )
+    apply: addMove
   },
   {
     name: 'works_binding',
     from: 'router_bindings t',
-    columns: 't.channel, t.ts, t.thread_ts, t.task, t.chat, t.at',
-    where: "t.source = 'approve' AND length(t.chat) > 8",
+    columns: 't.channel, t.ts, t.thread_ts, t.task, t.chat, t.source, t.at',
+    where: 'length(t.chat) > 8',
     changedSince: 't.at >= :since',
     apply: (row, tx) => {
+      if (row.source === 'choice') {
+        addChoice(tx, row)
+        return
+      }
       const thread = `slack:${row.channel}:${row.thread_ts ?? row.ts}`
       const record = `${thread}#${row.ts}`
       const chat = String(row.chat)
@@ -191,7 +208,7 @@ export const WORK_SOURCES: readonly PulseSource[] = [
     }
   },
   {
-    // Why the events: the bindings keep only the last choice of a thread.
+    // Why the events too: a binding keeps only the last choice of a thread, an event only 60 days.
     name: 'works_choice',
     from: 'chat_events t',
     columns: 't.channel, t.thread_ts, t.session_id AS chat, t.at',
@@ -202,10 +219,28 @@ export const WORK_SOURCES: readonly PulseSource[] = [
   {
     name: 'works_approved',
     from: 'decisions t',
-    columns: "t.draft_id, json_extract(t.context, '$.workId') AS task",
+    columns: "t.draft_id AS id, json_extract(t.context, '$.workId') AS task",
     where: "t.draft_id IS NOT NULL AND json_extract(t.context, '$.workId') IS NOT NULL",
     changedSince: 't.decided_at >= :since',
-    apply: (row, tx) => writtenFor(tx, 'approval', String(row.draft_id), text(row.task))
+    apply: (row, tx) => writtenFor(tx, 'approval', String(row.id), text(row.task))
+  },
+  {
+    // Why by the decision and not by the thread: Orca+ may file a send under another conversation.
+    name: 'works_approved_message',
+    from: `conversation_messages t JOIN conversations c ON c.id = t.conversation_id
+      JOIN decisions d ON d.id = t.decision_id`,
+    columns: "c.key || '#' || t.ts AS id, json_extract(d.context, '$.workId') AS task",
+    where: "json_extract(d.context, '$.workId') IS NOT NULL AND c.key NOT LIKE 'gmail%'",
+    changedSince: 't.at >= :since OR c.last_at >= :since',
+    apply: (row, tx) => writtenFor(tx, 'message', String(row.id), text(row.task))
+  },
+  {
+    name: 'works_approved_wait',
+    from: 'waitings t JOIN decisions d ON d.id = t.decision_id',
+    columns: "t.id, json_extract(d.context, '$.workId') AS task",
+    where: "json_extract(d.context, '$.workId') IS NOT NULL",
+    changedSince: 't.created_at >= :since OR t.sent_at >= :since',
+    apply: (row, tx) => writtenFor(tx, 'wait', String(row.id), text(row.task))
   },
   {
     name: 'works_decision',
