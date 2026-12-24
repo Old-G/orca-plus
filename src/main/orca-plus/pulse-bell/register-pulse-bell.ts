@@ -535,7 +535,7 @@ export function registerPulseBell(
   })
   ipcMain.handle('pulseBell:markDone', (_event, id: unknown, action: unknown) => {
     if (typeof id === 'string') {
-      runtime.pulseMarkInboxDone(id, typeof action === 'string' ? action : undefined)
+      runtime.pulseMarkSeenInboxDone(id, typeof action === 'string' ? action : undefined)
     }
   })
   ipcMain.handle('pulseBell:syncKind', (_event, kind: unknown, items: unknown) => {
