@@ -1033,6 +1033,7 @@
     "hq.linkChat",
     "hq.liveChat",
     "hq.mergeSlot",
+    "hq.ogeHints",
     "hq.person",
     "hq.reassign",
     "hq.report",

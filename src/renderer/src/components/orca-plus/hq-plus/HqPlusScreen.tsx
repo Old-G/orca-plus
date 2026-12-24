@@ -118,6 +118,7 @@ import {
 import { hqPlusLinkClick, type HqPlusLinkClick } from './hq-plus-link-open'
 import { readHqWaitingReplyRef } from '../../../../../shared/hq-waiting-reply-bell'
 import { HqPlusTakePanel } from './HqPlusTakePanel'
+import { HqPlusOgeChats } from './HqPlusOgeHint'
 import { HqPlusRouter, HqPlusRouterRow } from './HqPlusRouter'
 import { useHqRouterSide } from './HqPlusRouterMode'
 import { hqPlusHasRouterPage, hqPlusSideRows } from './hq-plus-router'
@@ -1600,7 +1601,9 @@ export function HqPlusScreen({
               }}
             />
           ) : routerOpen ? (
-            <HqPlusRouter now={now} onTake={setTake} />
+            <HqPlusOgeChats value={ctx.chatOf}>
+              <HqPlusRouter now={now} onTake={setTake} />
+            </HqPlusOgeChats>
           ) : tab === 'session' && chatItem ? (
             <HqPlusChatSession
               item={chatItem}

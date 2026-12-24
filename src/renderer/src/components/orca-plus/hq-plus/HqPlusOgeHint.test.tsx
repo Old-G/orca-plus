@@ -1,0 +1,198 @@
+// @vitest-environment happy-dom
+
+import { act, cleanup, render } from '@testing-library/react'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { HqPlusCard } from '../../../../../shared/hq-plus-log'
+import { hqPlusLook } from '../../../../../shared/hq-plus-kinds'
+import {
+  HQ_INTAKE_KIND,
+  hqIntakeBellItem,
+  type HqIntake
+} from '../../../../../shared/hq-slack-intake'
+import {
+  HQ_WAITING_REPLY_KIND,
+  type HqWaitingReplyRef
+} from '../../../../../shared/hq-waiting-reply-bell'
+import { ogeHintKey, type OgeHint } from '../../../../../shared/oge-hint'
+import type { PulseInboxItem } from '../../../../../shared/pulse-types'
+import { HqPlusCardView } from './HqPlusCard'
+import { HqPlusOgeChats } from './HqPlusOgeHint'
+import { IncomingBrief, incomingBrief } from './IncomingBrief'
+import { HqPlusRouterAnswerView } from './HqPlusRouterAnswer'
+import { HqPlusRouterCardView } from './HqPlusRouterCard'
+
+const AT = 1_800_000_000_000
+const intake: HqIntake = {
+  channel: 'D100',
+  ts: '1800000000.000100',
+  threadTs: null,
+  author: 'Ann',
+  authorSlackId: 'U100',
+  venue: 'dm',
+  text: 'The label is on the list, can you check it?',
+  links: [],
+  files: [],
+  permalink: null,
+  at: AT,
+  repoId: null,
+  project: 'Store',
+  summary: ''
+}
+const reply: HqWaitingReplyRef = {
+  waitingId: 'w1',
+  sessionId: null,
+  worktreeId: null,
+  project: null,
+  question: 'Which phone hours?',
+  askedAt: AT,
+  author: 'Ann',
+  replyTs: intake.ts,
+  reply: 'Sunday to Thursday',
+  link: null,
+  byHand: true
+}
+const item = (kind: string, refId: string | null): PulseInboxItem => ({
+  id: 'card-1',
+  kind,
+  title: 'Ann wrote',
+  body: null,
+  urgency: 'urgent',
+  refKind: null,
+  refId,
+  actions: [],
+  dedupeKey: null,
+  createdAt: AT,
+  readAt: null,
+  doneAt: null,
+  doneAction: null
+})
+const asked = item(HQ_INTAKE_KIND, hqIntakeBellItem(intake).refId ?? null)
+const answered = item(HQ_WAITING_REPLY_KIND, JSON.stringify(reply))
+
+const call = vi.fn<(request: { method: string }) => Promise<unknown>>()
+const gives = (hints: Record<string, OgeHint>): void => {
+  call.mockResolvedValue({ ok: true, result: { hints } })
+}
+const nextRead = (): Promise<void> =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(15_000)
+  })
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.stubGlobal('api', undefined)
+  Reflect.set(window, 'api', { runtime: { call }, pulseBell: {} })
+  gives({})
+})
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+  Reflect.deleteProperty(window, 'api')
+})
+
+function feedCard(bare: boolean): React.JSX.Element {
+  const card = {
+    kind: 'card',
+    id: 'inbox:card-1',
+    type: 'bell',
+    at: AT,
+    open: true,
+    title: 'Ann wrote',
+    body: null,
+    project: 'Store',
+    sessionId: null,
+    address: null,
+    inbox: asked,
+    entry: null,
+    report: null,
+    done: null
+  } as unknown as HqPlusCard
+  return (
+    <HqPlusCardView
+      bare={bare}
+      card={card}
+      look={hqPlusLook(card)}
+      flash={false}
+      hqPath={null}
+      hqWorktreeId={null}
+      when="09:00"
+      threadLabel={null}
+      onThread={null}
+      chat={null}
+      onOpenChat={null}
+      onOpenLink={() => {}}
+      onOpenReport={() => {}}
+      onNotNow={null}
+      onChanged={() => {}}
+      expanded={false}
+      onExpand={() => {}}
+      onToWork={null}
+    />
+  )
+}
+const cards = {
+  'a folded request': feedCard(false),
+  'a part of a conversation': feedCard(true),
+  'a Router card': (
+    <HqPlusRouterCardView card={{ item: asked, intake }} now={AT} onTake={() => {}} />
+  ),
+  'a card of the manual mode': (
+    <IncomingBrief
+      brief={incomingBrief(asked, () => null, AT)}
+      expanded={false}
+      pending={false}
+      onToggle={() => {}}
+    />
+  ),
+  "a person's answer": (
+    <HqPlusRouterAnswerView card={{ item: answered, reply }} now={AT} onTake={() => {}} />
+  )
+}
+
+it.each(Object.entries(cards))(
+  '%s gets one plain line, and without a hint stays as it was',
+  async (_name, card) => {
+    const { container } = render(
+      <HqPlusOgeChats value={(id) => (id === 'c1' ? { item: null, name: 'Labels' } : null)}>
+        {card}
+      </HqPlusOgeChats>
+    )
+    const before = container.innerHTML
+    const line = (): string | null | undefined => container.querySelector('.hqp-oge')?.textContent
+    await nextRead()
+    expect(container.innerHTML).toBe(before)
+
+    gives({ 'card-1': { trust: 'exact', chat: 'c1', name: 'store/old-name' } })
+    await nextRead()
+    expect(line()).toBe('OGE would suggest: Labels')
+    const shown = container.querySelector('.hqp-oge')!
+    expect(shown.closest('button')).toBeNull()
+    expect(shown.children).toHaveLength(0)
+
+    gives({ 'card-1': { trust: 'hint', chat: 'c2', name: 'store/labels' } })
+    await nextRead()
+    expect(line()).toBe('OGE would suggest: store/labels, a guess')
+
+    gives({ 'card-1': { trust: 'sort', chat: null, name: null } })
+    await nextRead()
+    expect(line()).toBe('OGE does not know, the choice is yours')
+
+    gives({ 'card-1': { trust: 'exact', chat: 'c3', name: null } })
+    await nextRead()
+    expect(container.innerHTML).toBe(before)
+
+    gives({ 'card-1': { trust: 'sort', chat: null, name: null } })
+    await nextRead()
+    call.mockRejectedValue(new Error('no such method'))
+    await nextRead()
+    expect(container.innerHTML).toBe(before)
+  }
+)
+
+it('a done card and another kind ask for nothing', () => {
+  expect(ogeHintKey(asked)).toBe('card-1')
+  expect(ogeHintKey({ ...asked, doneAt: AT })).toBeNull()
+  expect(ogeHintKey({ ...asked, kind: 'hq-remind' })).toBeNull()
+  expect(ogeHintKey(null)).toBeNull()
+})
