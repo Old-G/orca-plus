@@ -141,7 +141,6 @@ src/renderer/src/components/orca-plus/hq/use-hq-web-settings.ts
 src/renderer/src/components/orca-plus/hq/use-hq-wiki-page.ts
 src/renderer/src/components/orca-plus/measured-custom-toast.tsx
 src/renderer/src/components/orca-plus/outgoing-approval/OutgoingApprovalCard.tsx
-src/renderer/src/components/orca-plus/outgoing-approval/OutgoingApprovalVenue.tsx
 src/renderer/src/components/orca-plus/outgoing-approval/outgoing-approval-toasts.tsx
 src/renderer/src/components/orca-plus/outgoing-approval/use-outgoing-approval-options.ts
 src/renderer/src/components/orca-plus/outgoing-approval/use-steady-click.ts

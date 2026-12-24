@@ -1,6 +1,7 @@
 // Custom build (hq-plus-views): what each side brings to the shared Approve card — its words, icons and controls.
 import type { ChangeEventHandler, ComponentType, ReactNode } from 'react'
 
+/** Made anew on each draw: the ages come from `ago`, and a kept object keeps them on the screen as they were. */
 export type HqPlusApproveWords = {
   ago: (at: number) => string
   approve: string
