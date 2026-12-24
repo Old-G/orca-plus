@@ -191,7 +191,8 @@ function HqIntakeCard({
     const noted = await window.api.pulseBell.keepIntakeInNotes(
       item.id,
       repoId === intake.repoId ? intake.project : repoName(repoId),
-      note
+      note,
+      item.refId
     )
     if (!noted.ok) {
       toast.error(noted.error)
