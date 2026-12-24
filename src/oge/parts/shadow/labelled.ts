@@ -50,13 +50,20 @@ function needOf(label: string, rightChat: string, work: string): Need {
     : 'unclear'
 }
 
+/** A comment's id has a colon of its own, and its key may name the MR or the task before it. */
+function messageOf(key: string): [channel: string, ts: string] {
+  const comment = /(?:^|:)(gitlab|clickup):(?:.*?[:#])??((?:note|page|comment|task):.+)$/.exec(key)
+  const [channel = '', ts = ''] = comment?.slice(1) ?? key.split(':').slice(-2)
+  return [channel, ts]
+}
+
 export function parseLabelled(set: Labelled['set'], text: string): Labelled[] {
   const [head, ...lines] = text.trim().split('\n')
   const names = head!.split('\t')
   const rows = lines.map((line, i) => {
     const cells = line.split('\t')
     const cell = (name: string): string => cells[names.indexOf(name)] ?? ''
-    const [channel = '', ts = ''] = cell('key').split(':').slice(-2)
+    const [channel, ts] = messageOf(cell('key'))
     const place = cell('place').replace(/[ /]/, '-')
     const row = {
       set,

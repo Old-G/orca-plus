@@ -15,6 +15,7 @@ import { talksPart } from '../talks/part'
 import { worksPart } from '../works/part'
 import { MINUTE, WorksFixture } from '../works/works-fixture'
 import { verifyDays } from './verify-days'
+import { verifyExternal } from './verify-external'
 
 const DM = 'D0ACME0001'
 const HEAD = 'key\ttime\twork\ttopic\tright_chat\tlabel\trepeat_of\ttheme'
@@ -120,21 +121,33 @@ test('a request under another heading counts as lost', async () => {
   })
 })
 
-test('a label speaks for the unlabelled rest of its card, and GitLab is counted', async () => {
+test('a label speaks for the unlabelled rest of its card, and a comment of GitLab too', async () => {
   const parts = [
     { ts: ts(0), at: day.start, length: 2 },
     { ts: ts(1), at: day.start + MINUTE, length: 30 }
   ]
   card(0, 'Hi\ncan you check the May invoice?', { dmParts: parts })
-  freeze('2026-12-24-day')
   label([[0, 'yes', 'REQUEST', '-', 'invoice']])
+  const review = 'please fix the title'
+  const mr = 'https://gitlab.com/acme/shop/-/merge_requests/7'
+  const note = (id: number) => ({ channel: 'gitlab', ts: `note:${id}`, permalink: mr })
+  card(2, review, note(1))
+  card(3, review, note(2))
+  day.db.exec(
+    "UPDATE inbox SET dedupe_key = 'hq-intake:gitlab:' || (ref_id ->> '$.ts') WHERE id <> 'c0'"
+  )
+  freeze('2026-12-24-day')
+  const row = (key: string, name: string, repeats: string): string =>
+    `\nhq-intake:${key}\t2026-12-24\tyes\tx\tnone\t${name}\t${repeats}\treview`
   appendFileSync(
     join(dir, RUNS, 'live-2412.tsv'),
-    '\nhq-intake:gitlab:note:4500000001\t2026-12-24\tyes\tx\tnone\tREQUEST\t-\treview'
+    row('gitlab:note:1', 'REQUEST', '-') +
+      row('gitlab:note:2', 'BURST_DUP', '2') +
+      row('gmail:msg-1', 'REQUEST', '-')
   )
   expect(await measure('live')).toEqual([
-    'DAY set=live rows=2 lost=1 mixed=0 folded=0/0 quiet=0/0 found=0/0 false=0 chats=0/0',
-    'OUTSIDE set=live rows=1 lost=1: not from Slack'
+    'DAY set=live rows=4 lost=1 mixed=0 folded=1/1 quiet=0/0 found=0/0 false=0 chats=0/0',
+    'OUTSIDE set=live rows=1 lost=1: OGE does not read there'
   ])
 })
 
@@ -213,5 +226,39 @@ test('a labelled live day reads its own frozen copy', async () => {
 test('a day nobody has labelled yet is named and not counted', async () => {
   expect(await measure('fresh')).toEqual([
     `DAY set=fresh not labelled yet: no ${join(RUNS, 'fresh-1617.tsv')}`
+  ])
+})
+
+test('the cards of the services are asked about as they came, with nothing later in sight', async () => {
+  const start = Date.UTC(2026, 11, 20)
+  day.chat('late', { at: start })
+  const mr = (iid: number): string => `https://gitlab.com/acme/shop/-/merge_requests/${iid}`
+  const comes = (id: string, minute: number, done: number, channel: string, link: string): void => {
+    const at = start + minute * MINUTE
+    const body = { channel, ts: `note:${id}`, author: 'Ann', at, text: 'ok', permalink: link }
+    day.db
+      .prepare('INSERT INTO inbox VALUES (?, ?, ?, ?, ?, ?, NULL)')
+      .run(
+        id,
+        'hq-intake',
+        JSON.stringify({ ...body, sent: { chat: 'late' } }),
+        id,
+        at,
+        start + done * MINUTE
+      )
+  }
+  comes('a', 1, 9, 'gitlab', `${mr(7)}#note_1`)
+  comes('b', 2, 3, 'gitlab', `${mr(7)}#note_2`)
+  comes('c', 10, 11, 'gitlab', mr(7))
+  comes('d', 12, 13, 'gitlab', mr(8))
+  comes('e', 12, 13, 'clickup', 'https://app.clickup.com/t/86abc1')
+  day.report('late', `opened ${mr(7)}`, start + 5 * MINUTE)
+  day.report('late', `opened ${mr(8)}`, start + 20 * MINUTE)
+  freeze('2026-12-24-day')
+  const context = { tx: store.as('test'), pulseDb: join(dir, 'live.db'), runsDir: dir, args: [] }
+  expect(await verifyExternal({ ...context, frozenDir: join(dir, '2026-12-24') })).toEqual([
+    'L7 cards=5 read=5 unread=0 mixed=0 hidden=0',
+    'L7 joined gitlab=1/1 clickup=0/0',
+    'L7 address clickup=0/1 gitlab=1/4 future=0 right=1/1'
   ])
 })

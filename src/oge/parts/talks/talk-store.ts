@@ -1,5 +1,7 @@
 import type { OgeMigration } from '../../kernel/part'
 import type { OgeRow, OgeTx } from '../../store/oge-tx'
+import { asks } from './ask-words'
+import { isService, placeKey } from './service-card'
 import {
   lineKind,
   pickTalk,
@@ -105,7 +107,31 @@ function nearTalks(tx: OgeTx, line: IncomingLine): { id: string; lines: TalkLine
   }))
 }
 
+/** The card of the same MR the owner still had before him when this one came, whoever wrote on it. Never by
+ *  time: a request put on a card he is done with is not seen. Comments of one task are rarely one matter. */
+function openTalk(tx: OgeTx, line: IncomingLine): string | null {
+  if (line.channel !== 'gitlab' || line.root === null) {
+    return null
+  }
+  const open = tx.all(
+    `SELECT talk_id FROM talks_line WHERE channel = ? AND root = ? AND (done_at IS NULL OR done_at > ?)
+     AND card_at < ? ORDER BY card_at, message_id LIMIT 1`,
+    line.channel,
+    line.root,
+    line.cardAt,
+    line.doneAt ?? Number.MAX_SAFE_INTEGER
+  )[0]
+  return open ? String(open.talk_id) : null
+}
+
+const talkFor = (tx: OgeTx, line: IncomingLine): string | null =>
+  isService(line.channel) ? openTalk(tx, line) : (pickTalk(nearTalks(tx, line), line)?.id ?? null)
+
 function kindOf(tx: OgeTx, line: IncomingLine): TalkLineKind {
+  if (isService(line.channel)) {
+    // Never quiet: what we wrote there is not known well enough to call an «ok» courtesy.
+    return line.attached > 0 || asks(line.text) ? 'ask' : 'said'
+  }
   const asked = tx.all(
     'SELECT ts FROM talks_ask WHERE channel = ? AND (until IS NULL OR until > ?)',
     line.channel,
@@ -121,9 +147,7 @@ function kindOf(tx: OgeTx, line: IncomingLine): TalkLineKind {
 
 export const lineMessageId = (line: Omit<IncomingLine, 'card' | 'cardAt' | 'doneAt'>): string =>
   // Why no `ts` for a summary: a growing answer moves to its newest message and is still the same line.
-  line.summary
-    ? `slack:${line.channel}#${line.summary}`
-    : `slack:${line.channel}:${line.root ?? line.ts}#${line.ts}`
+  line.summary ? `slack:${line.channel}#${line.summary}` : `${placeKey(line)}#${line.ts}`
 
 function personOf(tx: OgeTx, slackId: string | null): string | null {
   const person = tx.all('SELECT id FROM person WHERE slack_user_id = ?', slackId)[0]
@@ -141,9 +165,9 @@ export function addLine(tx: OgeTx, line: IncomingLine): string {
   if (!tx.get('message', messageId)) {
     tx.put('message', messageId, {
       direction: 'in',
-      channel: 'slack',
-      conversation_key: `slack:${line.channel}:${line.root ?? line.ts}`,
-      thread_ref: line.root ?? line.ts,
+      channel: isService(line.channel) ? line.channel : 'slack',
+      conversation_key: placeKey(line),
+      thread_ref: isService(line.channel) ? null : (line.root ?? line.ts),
       author_ref: line.authorId,
       person_id: personOf(tx, line.authorId),
       body: line.text,
@@ -153,8 +177,8 @@ export function addLine(tx: OgeTx, line: IncomingLine): string {
       at: line.at
     })
   }
-  const joined = pickTalk(nearTalks(tx, line), line)
-  const id = joined?.id ?? `talk:${line.channel}:${line.summary ?? line.ts}`
+  const joined = talkFor(tx, line)
+  const id = joined ?? `talk:${line.channel}:${line.summary ?? line.ts}`
   const kind = kindOf(tx, line)
   tx.db
     .prepare('INSERT INTO talks_line VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
@@ -190,7 +214,7 @@ function updateLine(tx: OgeTx, known: OgeRow, line: IncomingLine): void {
   const moved =
     line.summary !== null &&
     tx.put('message', messageId, {
-      conversation_key: `slack:${line.channel}:${line.root ?? line.ts}`,
+      conversation_key: placeKey(line),
       thread_ref: line.root ?? line.ts,
       author_ref: line.authorId,
       person_id: personOf(tx, line.authorId),

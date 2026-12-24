@@ -111,13 +111,17 @@ const choice = (minute: number) => firstChoice(tx, { channel: DM, ts: ts(minute)
 const report = (): string =>
   verifyChoices({ tx, pulseDb: join(dir, 'pulse.db'), runsDir: '', args: [] }).join('\n')
 
-function ogeAnswered(minute: number, chat: string | null): void {
+function ogeAnswered(
+  minute: number,
+  chat: string | null,
+  [channel, stamp] = [DM, ts(minute)]
+): void {
   const id = `slack:${DM}:${ts(minute)}#${ts(minute)}`
   tx.all(
     `INSERT INTO talks_line VALUES (?, ?, ?, 't', 'UANN', 'Ann', NULL, ?, 'any news?', 0, NULL, 'ask', 'a', ?, NULL)`,
     id,
-    DM,
-    ts(minute),
+    channel!,
+    stamp!,
     at(minute),
     at(minute)
   )
@@ -136,6 +140,7 @@ test('every incoming message is kept with both decisions', async () => {
     ogeAnswered(minute, CHAT)
   }
   card('c', [4], { channel: 'clickup', ts: 'comment:7', dmParts: undefined })
+  ogeAnswered(4, CHAT, ['clickup', 'comment:7'])
   decided(5, 'new') // Orca+ decided and made no card
   mark(6, OTHER, 'reply', 7) // may be a line of our own
   card('old', [-9])
@@ -151,7 +156,7 @@ test('every incoming message is kept with both decisions', async () => {
       oge_kind: 'ask'
     })),
     { ts: ts(5), card: null, orca_target: 'new', oge_chat: null, oge_kind: null },
-    { ts: 'comment:7', card: 'c', orca_target: null, oge_chat: null, oge_kind: null }
+    { ts: 'comment:7', card: 'c', orca_target: null, oge_chat: CHAT, oge_kind: 'ask' }
   ])
   // Both sides may think better of it later; the ledger keeps what was said when the message came.
   pulse.db.exec(`UPDATE router_log SET target = '${CHAT}', at = at + 60000`)

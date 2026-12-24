@@ -186,6 +186,16 @@ CREATE TABLE router_bindings (channel TEXT, ts TEXT, thread_ts TEXT, task TEXT, 
     this.insert('chat_events', { kind: 'lead_move', session_id: chat, other_session_id: lead, at })
   }
 
+  /** The owner approved a comment in a ClickUp task: the record holds both ids of it. */
+  approvedInTask(taskId: string, taskUrl: string, at: number): void {
+    this.insert('decisions', {
+      id: `task-${taskUrl}`,
+      kind: 'approval',
+      decided_at: at,
+      context: JSON.stringify({ taskId, taskUrl })
+    })
+  }
+
   decision(id: string, title: string, at: number, project = 'acme'): void {
     this.insert('decisions', {
       id,

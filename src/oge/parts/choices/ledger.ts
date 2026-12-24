@@ -93,7 +93,7 @@ export function keepOwnAnswers(tx: OgeTx): void {
       oge_talk, oge_kind) = (SELECT a.at, a.trust, a.chat, a.work_id, a.trace, a.record, a.via, l.talk_id, l.kind
         FROM talks_line l JOIN address_first a ON a.message_id = l.message_id
         WHERE l.channel = m.channel AND l.ts = m.ts ORDER BY a.at, a.message_id LIMIT 1)
-    WHERE oge_at IS NULL AND channel GLOB '[CDG]*'`)
+    WHERE oge_at IS NULL AND (channel GLOB '[CDG]*' OR channel IN ('gitlab', 'clickup'))`)
 }
 
 export type Choice = { act: ChoiceAct; at: number; chat: string | null; opened: boolean }

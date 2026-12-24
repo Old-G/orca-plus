@@ -9,7 +9,7 @@ import { PulseMoment } from '../address/pulse-moment'
 import { INBOX_CARDS, WAITING_ASKS } from '../talks/inbox-cards'
 import { talksPart } from '../talks/part'
 import type { TalkLineKind } from '../talks/talk-rule'
-import { readTalk } from '../talks/talk-store'
+import { closeCard, readTalk } from '../talks/talk-store'
 import { worksPart } from '../works/part'
 import type { Labelled } from './labelled'
 import { orcaRecord, type OrcaRecord } from './orca-record'
@@ -35,7 +35,7 @@ export type Replayed = {
   /** What the rule took it for when it came, with those parts. */
   kind: TalkLineKind | null
   /** The line that speaks for the label: its first ask, else the message itself. */
-  spoke: { ts: string; talk: string } | null
+  spoke: { ts: string; at: number; talk: string } | null
   /** Words of its card that are on no line of the talk. */
   cut: boolean
   address: Address | null
@@ -71,7 +71,7 @@ const PAST: readonly PulseSource[] = [
   ...(worksPart.sources ?? []).filter(({ name }) => name !== 'works_decision')
 ]
 
-async function moveOn(past: PulseMoment, store: OgeStore, at: number): Promise<void> {
+export async function moveOn(past: PulseMoment, store: OgeStore, at: number): Promise<void> {
   past.moveTo(at)
   const reader = store.as('reader')
   for (const source of PAST) {
@@ -93,7 +93,7 @@ const cardsBetween = (pulse: DatabaseSync, from: number, to: number): OgeRow[] =
        WHERE ${INBOX_CARDS.where} AND t.created_at BETWEEN ? AND ? ORDER BY t.created_at`
     )
     .all(from, to)
-    .map((row) => ({ ...row, done_at: null }))
+    .map((row) => ({ ...row, done_at: null, closed_at: row.done_at ?? null }))
 
 const squash = (text: string): string => text.replaceAll(/\s+/g, '')
 
@@ -109,9 +109,10 @@ function isCut(tx: OgeTx, talk: string, row: OgeRow): boolean {
   return (text ?? '').split('\n').some((line) => !said.includes(squash(line)))
 }
 
-/** One card comes in, with everything before it already dealt with: the worst case for a new request. */
+/** One card comes in, with everything before it already dealt with: the worst case for a new request. A card of
+ *  an MR is closed when the owner closed it, for whether it was open is what its talk goes by. */
 function comeIn(tx: OgeTx, row: OgeRow, asked: ReadonlyMap<string, Replayed>): void {
-  tx.db.exec('UPDATE talks_line SET done_at = 1 WHERE done_at IS NULL')
+  tx.db.exec(`UPDATE talks_line SET done_at = 1 WHERE done_at IS NULL AND channel <> 'gitlab'`)
   INBOX_CARDS.apply(row, tx)
   const lines = tx.all('SELECT * FROM talks_line WHERE card = ?', String(row.id))
   const loud = lines.some((line) => line.kind !== 'quiet' && line.done_at === null)
@@ -127,7 +128,7 @@ function comeIn(tx: OgeTx, row: OgeRow, asked: ReadonlyMap<string, Replayed>): v
       one.cut = isCut(tx, talk, row)
     }
   }
-  const parts = lines.toSorted((a, b) => Number(a.ts) - Number(b.ts))
+  const parts = lines.toSorted((a, b) => Number(a.at) - Number(b.at))
   const last = parts.findLastIndex((line) => asked.has(`${line.channel}:${line.ts}`))
   const latest = asked.get(`${parts[last]?.channel}:${parts[last]?.ts}`)
   if (latest) {
@@ -137,7 +138,19 @@ function comeIn(tx: OgeTx, row: OgeRow, asked: ReadonlyMap<string, Replayed>): v
     const speaks = ask ?? (latest.spoke ? null : covered[0]!)
     if (speaks) {
       latest.kind = speaks.kind as TalkLineKind
-      latest.spoke = { ts: String(speaks.ts), talk: String(speaks.talk_id) }
+      latest.spoke = { ts: String(speaks.ts), at: Number(speaks.at), talk: String(speaks.talk_id) }
+    }
+  }
+}
+
+/** Closes the cards of MRs the owner was done with by now. */
+function closeDue(tx: OgeTx, cards: readonly OgeRow[], at: number): void {
+  for (const { card } of tx.all(
+    "SELECT DISTINCT card FROM talks_line WHERE done_at IS NULL AND channel = 'gitlab'"
+  )) {
+    const closedAt = cards.find(({ id }) => id === card)?.closed_at
+    if (typeof closedAt === 'number' && closedAt <= at) {
+      closeCard(tx, String(card), closedAt)
     }
   }
 }
@@ -158,7 +171,7 @@ export const notCome = (row: Labelled, orca: OrcaRecord): Replayed => ({
   address: null
 })
 
-/** Every Slack card of the labelled days through the real parts, in the order Orca+ got them; each labelled
+/** Every card of the labelled days through the real parts, in the order Orca+ got them; each labelled
  *  message is asked about at the moment Orca+ decided on it, with nothing later in sight. */
 export async function replayFlow(
   pulseDb: string,
@@ -171,8 +184,11 @@ export async function replayFlow(
   try {
     const replayed = rows.map((row) => notCome(row, orcaRecord(pulse, row.channel, row.ts)))
     const asked = new Map(replayed.map((one) => [`${one.row.channel}:${one.row.ts}`, one]))
-    const times = replayed.map(({ orca, row }) => orca.at ?? Number(row.ts) * 1000)
-    const cards = cardsBetween(pulse, Math.min(...times) - DAY_MS, Math.max(...times) + DAY_MS)
+    // A comment has no time in its id: one without a card is asked about at the end.
+    const known = replayed.map(({ orca, row }) => orca.at ?? Number(row.ts) * 1000)
+    const days = known.filter(Number.isFinite)
+    const times = known.map((at) => (Number.isFinite(at) ? at : Math.max(...days)))
+    const cards = cardsBetween(pulse, Math.min(...days) - DAY_MS, Math.max(...days) + DAY_MS)
     const waiting = replayed.map((one, i) => ({ at: times[i]!, one }))
     const steps = [
       ...cards.flatMap(cardStates).map((card) => ({ ...card, one: null })),
@@ -199,7 +215,10 @@ export async function replayFlow(
         moved = at
       }
       if (row) {
-        store.transaction('talks', (tx) => comeIn(tx, row, asked))
+        store.transaction('talks', (tx) => {
+          closeDue(tx, cards, at)
+          comeIn(tx, row, asked)
+        })
         late = late.filter((ask) => !answer(ask))
       } else if (one && !answer(one)) {
         late.push(one)
