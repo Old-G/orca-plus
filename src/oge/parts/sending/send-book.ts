@@ -1,0 +1,275 @@
+import { randomUUID } from 'node:crypto'
+import type { OgeMigration } from '../../kernel/part'
+import type { OgeTx } from '../../store/oge-tx'
+import type { SendReceipt } from './fake-sender'
+import type { SendCall, SendVerdict } from './send-request'
+
+export type SendState =
+  | 'card'
+  | 'approved'
+  | 'rejected'
+  | 'replaced'
+  | 'sending'
+  | 'sent'
+  | 'unknown'
+  | 'failed'
+
+export const SENDING_MIGRATIONS: readonly OgeMigration[] = [
+  {
+    version: 1,
+    // Why the index: the base itself refuses a second open send of the same content.
+    sql: `
+CREATE TABLE sending_request (
+  id TEXT PRIMARY KEY, asker TEXT NOT NULL, outside INTEGER NOT NULL, call TEXT, needs_card INTEGER NOT NULL,
+  service TEXT, operation TEXT, target TEXT, edit_field TEXT, files TEXT NOT NULL,
+  asked_hash TEXT NOT NULL, hash TEXT NOT NULL, repeat_of TEXT, reason TEXT,
+  state TEXT NOT NULL CHECK (state IN
+    ('card', 'approved', 'rejected', 'replaced', 'sending', 'sent', 'unknown', 'failed')),
+  created_at INTEGER NOT NULL, started_at INTEGER, finished_at INTEGER);
+CREATE UNIQUE INDEX sending_open ON sending_request(asked_hash)
+  WHERE state IN ('card', 'approved', 'sending', 'unknown');
+CREATE INDEX sending_by_state ON sending_request(state);
+CREATE TABLE sending_ask (key TEXT PRIMARY KEY, request_id TEXT NOT NULL);`
+  }
+]
+
+export type SendRecord = {
+  id: string
+  state: SendState
+  asker: string
+  /** Not a chat Orca+ knows. */
+  outside: boolean
+  /** Dropped once the request is over: a command may carry a key. */
+  call: SendCall | null
+  needsCard: boolean
+  service: string
+  operation: string
+  target: string | null
+  editField: string | null
+  files: { path: string; sha256: string }[]
+  /** What the chat asked for; `hash` is what the card shows and the yes covers. */
+  askedHash: string
+  hash: string
+  /** The same content already went out, or may have, under this request. */
+  repeatOf: string | null
+  reason: string | null
+}
+
+type NewSend = {
+  asker: string
+  call: SendCall
+  verdict: SendVerdict
+  files: readonly { path: string; sha256: string }[]
+  hash: string
+}
+
+const APPROVAL_STATUS: Partial<Record<SendState, string>> = {
+  approved: 'approved',
+  rejected: 'rejected',
+  replaced: 'replaced'
+}
+
+/** The rows of the door. Every method runs inside the caller's transaction. */
+export class SendBook {
+  constructor(private readonly tx: OgeTx) {}
+
+  private one(query: string, ...values: string[]): SendRecord | null {
+    const row = this.tx.all(query, ...values)[0]
+    if (!row) {
+      return null
+    }
+    const text = (name: string): string | null => (row[name] === null ? null : String(row[name]))
+    return {
+      id: String(row.id),
+      state: String(row.state) as SendState,
+      asker: String(row.asker),
+      outside: row.outside === 1,
+      call: row.call === null ? null : (JSON.parse(String(row.call)) as SendCall),
+      needsCard: row.needs_card === 1,
+      service: String(row.service),
+      operation: String(row.operation),
+      target: text('target'),
+      editField: text('edit_field'),
+      files: JSON.parse(String(row.files)) as SendRecord['files'],
+      askedHash: String(row.asked_hash),
+      hash: String(row.hash),
+      repeatOf: text('repeat_of'),
+      reason: text('reason')
+    }
+  }
+
+  get(id: string): SendRecord | null {
+    return this.one('SELECT * FROM sending_request WHERE id = ?', id)
+  }
+
+  asked(key: string): SendRecord | null {
+    return this.one(
+      'SELECT r.* FROM sending_ask a JOIN sending_request r ON r.id = a.request_id WHERE a.key = ?',
+      key
+    )
+  }
+
+  open(askedHash: string): SendRecord | null {
+    return this.one(
+      `SELECT * FROM sending_request
+       WHERE asked_hash = ? AND state IN ('card', 'approved', 'sending', 'unknown')`,
+      askedHash
+    )
+  }
+
+  idsIn(state: SendState): string[] {
+    return this.tx
+      .all('SELECT id FROM sending_request WHERE state = ? ORDER BY created_at, rowid', state)
+      .map((row) => String(row.id))
+  }
+
+  /** From now on this ask means that request. Returns how many asks still mean the one it left. */
+  point(key: string, id: string): number {
+    const before = this.asked(key)?.id
+    this.tx.db
+      .prepare(
+        'INSERT INTO sending_ask VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET request_id = excluded.request_id'
+      )
+      .run(key, id)
+    return before ? this.askers(before) : 0
+  }
+
+  private askers(id: string): number {
+    return Number(
+      this.tx.all('SELECT COUNT(*) AS n FROM sending_ask WHERE request_id = ?', id)[0]?.n
+    )
+  }
+
+  moveAsks(from: string, to: string): void {
+    this.tx.db.prepare('UPDATE sending_ask SET request_id = ? WHERE request_id = ?').run(to, from)
+  }
+
+  add({ asker, call, verdict, files, hash }: NewSend): string {
+    const id = `oge:${randomUUID()}`
+    const { action, needsCard, isMessage } = verdict
+    const chat = this.tx.get('chat', asker)
+    const repeatOf = this.one(
+      `SELECT * FROM sending_request WHERE (asked_hash = ? OR hash = ?) AND state IN ('sent', 'unknown')
+       ORDER BY rowid DESC`,
+      hash,
+      hash
+    )
+    const now = this.tx.now()
+    this.tx.db
+      .prepare(
+        `INSERT INTO sending_request (id, asker, outside, call, needs_card, service, operation, target, edit_field,
+           files, asked_hash, hash, repeat_of, state, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        id,
+        asker,
+        chat ? 0 : 1,
+        JSON.stringify(call),
+        needsCard ? 1 : 0,
+        action.service,
+        action.operation,
+        action.target,
+        action.editField,
+        JSON.stringify(files.map(({ path, sha256 }) => ({ path, sha256 }))),
+        hash,
+        hash,
+        repeatOf?.id ?? null,
+        needsCard ? 'card' : 'approved',
+        now
+      )
+    const shared = {
+      chat_id: asker,
+      work_id: chat?.work_id == null ? null : String(chat.work_id),
+      channel: action.service,
+      // Why none for a command: it may carry a key; the card reads it from this part's own row.
+      body: call.toolName === 'Bash' ? null : action.body
+    }
+    this.tx.put('approval', id, {
+      ...shared,
+      kind: 'send',
+      operation: action.operation,
+      target: call.toolName === 'Bash' ? null : action.target,
+      tool_name: call.toolName,
+      content_hash: hash,
+      status: needsCard ? 'pending' : 'approved',
+      ...(needsCard ? {} : { decided_by: 'rule', decided_at: now }),
+      created_at: now
+    })
+    if (isMessage) {
+      this.tx.put('message', id, {
+        ...shared,
+        direction: 'out',
+        idempotency_key: id,
+        status: 'queued',
+        at: now
+      })
+    }
+    return id
+  }
+
+  /** The owner's own wording takes the place of the chat's; the yes covers that. */
+  edit(record: SendRecord, call: SendCall, hash: string, text: string): void {
+    this.tx.db
+      .prepare('UPDATE sending_request SET call = ?, hash = ? WHERE id = ?')
+      .run(JSON.stringify(call), hash, record.id)
+    const secret = call.toolName === 'Bash'
+    this.tx.put('approval', record.id, { content_hash: hash, edited_body: secret ? null : text })
+    if (this.tx.get('message', record.id)) {
+      this.tx.put('message', record.id, { body: secret ? null : text })
+    }
+  }
+
+  decided(id: string, by: string): void {
+    this.tx.put('approval', id, { decided_by: by, decided_at: this.tx.now() })
+  }
+
+  /** Moves the request only from one of the named states. False → someone else was first. */
+  move(
+    id: string,
+    from: readonly SendState[],
+    to: SendState,
+    detail: { reason?: string; receipt?: SendReceipt } = {}
+  ): boolean {
+    const now = this.tx.now()
+    const over = !['card', 'approved', 'sending', 'unknown'].includes(to)
+    const moved = this.tx.db
+      .prepare(
+        `UPDATE sending_request SET state = ?, reason = ?, call = CASE WHEN ? THEN NULL ELSE call END,
+           started_at = CASE WHEN ? THEN ? ELSE started_at END, finished_at = CASE WHEN ? THEN ? END
+         WHERE id = ? AND state IN (${from.map(() => '?').join(', ')})`
+      )
+      .run(
+        to,
+        detail.reason ?? null,
+        over ? 1 : 0,
+        to === 'sending' ? 1 : 0,
+        now,
+        over ? 1 : 0,
+        now,
+        id,
+        ...from
+      )
+    if (moved.changes === 0) {
+      return false
+    }
+    const isMessage = this.tx.get('message', id) !== undefined
+    const status = APPROVAL_STATUS[to]
+    this.tx.put('approval', id, {
+      ...(status ? { status } : {}),
+      ...(to === 'sending' ? { released_at: now } : {}),
+      ...(to === 'sent' && isMessage ? { sent_message_id: id } : {})
+    })
+    if (isMessage) {
+      const stopped = to === 'rejected' || to === 'replaced'
+      this.tx.put('message', id, {
+        status: stopped ? 'failed' : to === 'approved' ? 'queued' : to,
+        ...(detail.receipt
+          ? { external_id: detail.receipt.externalId, url: detail.receipt.url }
+          : {})
+      })
+    }
+    this.tx.event(`send.${to}`, 'approval', id, detail.reason ? { reason: detail.reason } : {})
+    return true
+  }
+}
