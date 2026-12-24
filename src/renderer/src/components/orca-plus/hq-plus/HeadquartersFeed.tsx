@@ -47,7 +47,7 @@ import {
 import { headquartersWords, updateTime } from './headquarters-overview-copy'
 import { HQ_PLUS_PANEL, readHqPlusPanelWidth, saveHqPlusPanelWidth } from './hq-plus-panel-widths'
 
-const icons: HeadquartersIcons = {
+export const headquartersIcons: HeadquartersIcons = {
   Feed: Inbox,
   Decisions: CircleHelp,
   Goals: Target,
@@ -174,7 +174,7 @@ export function HeadquartersFeed({
       section={section}
       counted={!notice}
       words={words}
-      icons={icons}
+      icons={headquartersIcons}
       Button={Button}
       onPick={setSection}
     />
@@ -262,7 +262,7 @@ export function HeadquartersFeed({
           section={section}
           query={query}
           words={words}
-          icons={icons}
+          icons={headquartersIcons}
           Button={Button}
           Input={Input}
           onQuery={search}
@@ -276,7 +276,7 @@ export function HeadquartersFeed({
         {!notice && (
           <HeadquartersFilters
             words={words}
-            icons={icons}
+            icons={headquartersIcons}
             counts={counts}
             value={filter}
             onChange={filterBy}
@@ -311,7 +311,7 @@ export function HeadquartersFeed({
             onPick={onPick}
             now={now}
             words={words}
-            icons={icons}
+            icons={headquartersIcons}
           />
         </div>
       </main>

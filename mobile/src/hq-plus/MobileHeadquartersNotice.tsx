@@ -1,57 +1,57 @@
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native'
+// Custom build (phone-hq): the same Headquarters while there are no works to show, so nothing jumps when they come.
+import { StyleSheet, View } from 'react-native'
+import { HeadquartersPhone } from '../../../src/shared/hq-plus-views/HeadquartersPhone'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
-import { useOverviewPalette } from './hq-overview-phone-theme'
-import { HQP_TOUCH } from './hq-plus-phone-theme'
+import { useHeadquartersLook } from './mobile-headquarters-look'
+
+const NO_DRAFTS: ReadonlySet<string> = new Set()
 
 export function MobileHeadquartersNotice({
   mode,
+  search,
+  now,
+  onSearch,
   onPress
 }: {
   mode: 'loading' | 'unsupported' | 'error'
+  search: string | null
+  now: number
+  onSearch: (query: string | null) => void
   onPress: () => void
 }) {
-  const palette = useOverviewPalette()
   const t = useMobileTranslation()
-  const loading = mode === 'loading'
-  const message = loading
-    ? t('headquarters.loading', 'Loading work…')
-    : mode === 'error'
-      ? t('headquarters.loadFailure', 'Couldn’t load work for this room.')
-      : t(
-          'headquarters.updateMac',
-          'Update the Mac app to use Headquarters. You can still open the Board.'
-        )
+  const { words, ...shared } = useHeadquartersLook()
+  const notice =
+    mode === 'loading'
+      ? t('headquarters.loading', 'Loading work…')
+      : mode === 'error'
+        ? t('headquarters.loadFailure', 'Couldn’t load work for this room.')
+        : t(
+            'headquarters.updateMac',
+            'Update the Mac app to use Headquarters. You can still open the Board.'
+          )
   return (
-    <View style={[styles.root, { backgroundColor: palette.bg }]}>
-      {loading ? <ActivityIndicator color={palette.accent} /> : null}
-      <Text accessibilityLiveRegion="polite" style={[styles.message, { color: palette.mute }]}>
-        {message}
-      </Text>
-      {loading ? null : (
-        <Pressable
-          accessibilityRole="button"
-          style={[styles.action, { borderColor: palette.line }]}
-          onPress={onPress}
-        >
-          <Text style={[styles.link, { color: palette.accent }]}>
-            {mode === 'error'
-              ? t('headquarters.retry', 'Try again')
-              : t('headquarters.openBoard', 'Open Board')}
-          </Text>
-        </Pressable>
-      )}
+    <View style={styles.root}>
+      <HeadquartersPhone
+        {...shared}
+        words={
+          mode === 'unsupported'
+            ? { ...words, retry: t('headquarters.openBoard', 'Open Board') }
+            : words
+        }
+        cards={[]}
+        notice={notice}
+        retry={mode === 'loading' ? undefined : onPress}
+        query={search ?? ''}
+        onQuery={(value) => onSearch(value || null)}
+        current={null}
+        drafts={NO_DRAFTS}
+        onPick={() => undefined}
+        now={now}
+        scroll={(children) => <View style={styles.list}>{children}</View>}
+      />
     </View>
   )
 }
-const styles = StyleSheet.create({
-  root: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 14 },
-  message: { fontSize: 15, lineHeight: 21, textAlign: 'center' },
-  action: {
-    minHeight: HQP_TOUCH,
-    justifyContent: 'center',
-    paddingHorizontal: 18,
-    borderRadius: 12,
-    borderWidth: 1
-  },
-  link: { fontWeight: '600', fontSize: 15 }
-})
+
+const styles = StyleSheet.create({ root: { flex: 1 }, list: { flex: 1, paddingHorizontal: 16 } })

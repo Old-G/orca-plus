@@ -64,11 +64,7 @@ export function MobileHeadquartersDetail({
     return () => subscription.remove()
   }, [onBack])
   return (
-    <View
-      style={[StyleSheet.absoluteFill, { backgroundColor: palette.bg }]}
-      accessibilityViewIsModal
-      testID="mobile-hq-work"
-    >
+    <View style={StyleSheet.absoluteFill} accessibilityViewIsModal testID="mobile-hq-work">
       <View style={[styles.bar, { borderBottomColor: palette.line }]}>
         <Pressable
           accessibilityRole="button"

@@ -10,38 +10,41 @@ import type { HqPlusCard } from '../../../src/shared/hq-plus-log'
 import type { ConnectionState } from '../transport/connection/connection-state'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
 
-vi.mock('react-native', async () => {
-  const { createElement: h } = await import('react')
-  type ListProps = {
-    ListHeaderComponent: React.ReactNode
-    data: { key: string }[]
-    renderItem: (row: { item: unknown }) => React.ReactNode
-  }
-  return {
-    BackHandler: { addEventListener: () => ({ remove: () => {} }) },
-    FlatList: ({ ListHeaderComponent, data, renderItem }: ListProps) =>
-      h('View', null, ListHeaderComponent, ...data.map((item) => renderItem({ item }))),
-    Platform: { OS: 'ios' },
-    Pressable: 'Pressable',
-    ScrollView: 'ScrollView',
-    StyleSheet: { create: <T,>(styles: T) => styles, absoluteFill: {}, hairlineWidth: 1 },
-    Text: 'Text',
-    TextInput: 'TextInput',
-    View: 'View'
-  }
-})
+vi.mock('react-native', () => ({
+  BackHandler: { addEventListener: () => ({ remove: () => {} }) },
+  Platform: { OS: 'ios' },
+  Pressable: 'Pressable',
+  RefreshControl: 'RefreshControl',
+  ScrollView: 'ScrollView',
+  StyleSheet: { create: <T,>(styles: T) => styles, absoluteFill: {}, hairlineWidth: 1 },
+  Text: 'Text',
+  TextInput: 'TextInput',
+  View: 'View'
+}))
 vi.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 })
 }))
 vi.mock('lucide-react-native', () => ({
+  Activity: 'Icon',
+  Bell: 'Icon',
+  Bot: 'Icon',
   ChevronDown: 'Icon',
   ChevronLeft: 'Icon',
   ChevronRight: 'Icon',
+  CircleCheck: 'Icon',
   CircleDashed: 'Icon',
+  CircleQuestionMark: 'Icon',
+  CircleStop: 'Icon',
+  Clock3: 'Icon',
+  FolderKanban: 'Icon',
+  Inbox: 'Icon',
   Layers: 'Icon',
   Search: 'Icon',
+  Target: 'Icon',
+  UserX: 'Icon',
   X: 'Icon'
 }))
+vi.mock('../theme/use-mobile-color-scheme', () => ({ useMobileColorScheme: () => 'dark' }))
 vi.mock('./MobileBoardBlocks', () => ({ MobileBoardBlocks: () => null }))
 vi.mock('./MobileHeadquartersStatusSign', () => ({ StatusSign: () => null }))
 vi.mock('./hq-overview-phone-theme', () => ({
@@ -224,12 +227,11 @@ const press = (where: ReactTestInstance, label: string, times = 1) =>
     }
   })
 const openAsk = () =>
-  act(async () =>
-    pressables(
-      overview(),
-      (props) => props.accessibilityHint === 'Opens the work with its decision'
-    )[0].props.onPress()
-  )
+  act(async () => {
+    const asks = overview().find((node) => node.props['aria-labelledby'] === 'hq-overview-asks')
+    const [ask] = asks.findAll((node) => node.type === 'button')
+    ask.props.onClick({ currentTarget: null })
+  })
 const answerField = () =>
   page().find(
     (node) =>
