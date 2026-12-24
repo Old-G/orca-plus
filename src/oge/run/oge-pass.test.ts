@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
@@ -23,6 +23,11 @@ beforeEach(() => {
   mkdirSync(runsDir)
 })
 afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+function addWork(db: DatabaseSync, id: string, key: string): void {
+  db.prepare("INSERT INTO works (key, title, state) VALUES (?, 'Demo', 'going')").run(key)
+  db.prepare('INSERT INTO hq_work VALUES (?, ?)').run(id, key)
+}
 
 function count(db: DatabaseSync, query: string): number {
   return Number(db.prepare(query).get()?.n)
@@ -159,27 +164,102 @@ test('a part that fails keeps its place and does not stop the others', async () 
   store.close()
 })
 
-test('a plan file becomes a work, once per edit', async () => {
-  createPulseFixture(pulseDb, 0).close()
+test('a plan waits for the id Orca+ gives its work, then is told once per edit', async () => {
+  const live = createPulseFixture(pulseDb, 0)
   writeFileSync(join(runsDir, '2026-01-01-demo.md'), PLAN)
   const store = new OgeStore(':memory:')
-  await runPass({ store, pulseDb, runsDir, parts: [] })
-  await runPass({ store, pulseDb, runsDir, parts: [] })
-  expect(store.as('test').all('SELECT key, state FROM work')).toEqual([
-    { key: '2026-01-01-demo', state: 'going' }
+  const pass = () => runPass({ store, pulseDb, runsDir, parts: [] })
+  await pass()
+  expect(count(store.db, 'SELECT COUNT(*) AS n FROM work')).toBe(0)
+  addWork(live, 'w1', '2026-01-01-demo')
+  live.close()
+  await pass()
+  await pass()
+  expect(store.as('test').all('SELECT id, key FROM work')).toEqual([
+    { id: 'w1', key: '2026-01-01-demo' }
   ])
-  expect(count(store.db, "SELECT COUNT(*) AS n FROM event WHERE kind = 'plan.changed'")).toBe(1)
+  expect(store.as('test').all("SELECT entity_id FROM event WHERE kind = 'plan.changed'")).toEqual([
+    { entity_id: 'w1' }
+  ])
+  store.close()
+})
+
+test('a made-up work id gives all it holds to the real one', async () => {
+  const live = createPulseFixture(pulseDb, 0)
+  const key = '2026-01-01-demo'
+  writeFileSync(join(runsDir, `${key}.md`), PLAN)
+  const store = new OgeStore(':memory:')
+  const pass = () => runPass({ store, pulseDb, runsDir, parts: [] })
+  await pass()
+  const madeUp = `INSERT INTO work (id, key) VALUES ('plan:${key}', '${key}')`
+  expect(() => store.db.exec(madeUp)).toThrow('waits for its id')
+  store.db.exec(`DROP TRIGGER work_id_is_from_orca; ${madeUp};
+    UPDATE chat SET work_id = 'plan:${key}';
+    INSERT INTO link VALUES ('chat', 's1', 'belongs_to', 'work', 'plan:${key}', 'part', 1)`)
+  store.transaction('reader', (tx) => {
+    const mtime = statSync(join(runsDir, `${key}.md`)).mtimeMs
+    tx.setState('plans', { [key]: mtime })
+    tx.event('plan.changed', 'work', `plan:${key}`, { rows: 0 }, `plan:${key}:1`)
+    tx.event('plan.changed', 'work', `plan:${key}`, { rows: 1 }, `plan:${key}:${mtime}`)
+  })
+  const before = count(store.db, 'SELECT MAX(seq) AS n FROM event')
+  addWork(live, 'w1', key)
+  live.close()
+  await pass()
+  await pass()
+  const all = (query: string) => store.as('test').all(query)
+  expect(all('SELECT id, key FROM work')).toEqual([{ id: 'w1', key }])
+  expect(all('SELECT work_id FROM chat')).toEqual([{ work_id: 'w1' }])
+  expect(all('SELECT to_id FROM link')).toEqual([{ to_id: 'w1' }])
+  const told = store.as('test').eventsAfter(before, 10)
+  expect(told.map((event) => [event.kind, event.entityId, event.payload])).toEqual([
+    ['work.added', 'w1', {}],
+    ['plan.changed', 'w1', { rows: 0 }],
+    ['plan.changed', 'w1', { rows: 1 }]
+  ])
+  expect(count(store.db, "SELECT COUNT(*) AS n FROM event WHERE entity_id LIKE 'plan:%'")).toBe(0)
+  store.close()
+})
+
+test('a renamed plan stays the same work, and its old key can serve a new one', async () => {
+  const live = createPulseFixture(pulseDb, 0)
+  addWork(live, 'w1', 'old')
+  const store = new OgeStore(':memory:')
+  const pass = () => runPass({ store, pulseDb, runsDir, parts: [] })
+  const works = () => store.as('test').all('SELECT id, key, closed_at FROM work ORDER BY id')
+  await pass()
+  live.exec(`UPDATE works SET gone_at = 5 WHERE key = 'old';
+    INSERT INTO works (key, title, state) VALUES ('new', 'Demo', 'going');
+    UPDATE hq_work SET plan_key = 'new' WHERE work_id = 'w1'`)
+  await pass()
+  expect(works()).toEqual([{ id: 'w1', key: 'new', closed_at: null }])
+  // Both keys change hands between two looks.
+  live.exec(`UPDATE works SET gone_at = NULL WHERE key = 'old';
+    UPDATE hq_work SET plan_key = 'moving' WHERE work_id = 'w1';
+    INSERT INTO hq_work VALUES ('w2', 'new');
+    UPDATE hq_work SET plan_key = 'old' WHERE work_id = 'w1'`)
+  await pass()
+  live.close()
+  expect(works()).toEqual([
+    { id: 'w1', key: 'old', closed_at: null },
+    { id: 'w2', key: 'new', closed_at: null }
+  ])
+  const settled = count(store.db, 'SELECT COUNT(*) AS n FROM event')
+  await pass()
+  expect(count(store.db, 'SELECT COUNT(*) AS n FROM event')).toBe(settled)
   store.close()
 })
 
 test('a plan that cannot be read spoils the look, the other plans still come in', async () => {
-  createPulseFixture(pulseDb, 0).close()
+  const live = createPulseFixture(pulseDb, 0)
+  addWork(live, 'w1', '2026-01-02-demo')
+  live.close()
   mkdirSync(join(runsDir, '2026-01-01-broken.md'))
   writeFileSync(join(runsDir, '2026-01-02-demo.md'), PLAN)
   const store = new OgeStore(':memory:')
   const result = await runPass({ store, pulseDb, runsDir, parts: [] })
   expect(result.complete).toBe(false)
   expect(result.errors.plans).toContain('2026-01-01-broken.md')
-  expect(store.as('test').all('SELECT key FROM work')).toEqual([{ key: '2026-01-02-demo' }])
+  expect(count(store.db, "SELECT COUNT(*) AS n FROM event WHERE kind = 'plan.changed'")).toBe(1)
   store.close()
 })

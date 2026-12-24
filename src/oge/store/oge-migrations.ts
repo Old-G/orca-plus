@@ -53,6 +53,13 @@ CREATE TABLE event (
   seq INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, actor TEXT NOT NULL, kind TEXT NOT NULL,
   entity TEXT NOT NULL, entity_id TEXT NOT NULL, payload TEXT NOT NULL, dedupe_key TEXT UNIQUE);
 CREATE TABLE oge_state (name TEXT PRIMARY KEY, value TEXT NOT NULL);`
+  },
+  {
+    // Why in the base: a rollback runs the first OGE on it, and that one made up ids; now its plans wait too.
+    version: 2,
+    sql: `
+CREATE TRIGGER work_id_is_from_orca BEFORE INSERT ON work WHEN new.id LIKE 'plan:%'
+BEGIN SELECT RAISE(ABORT, 'a work waits for its id from Orca+'); END;`
   }
 ]
 
