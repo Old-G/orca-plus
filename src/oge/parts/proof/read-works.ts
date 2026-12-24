@@ -1,10 +1,11 @@
 import { readFileSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import type { OgeEvent } from '../../kernel/contract'
+import type { PulseSource } from '../../read-orca/pulse-source'
 import type { OgeTx } from '../../store/oge-tx'
-import { checkResult } from './check-result'
+import { checkResult, type CheckResult } from './check-result'
 import { readLessons } from './lessons'
-import { checkRow, reportRow } from './work-evidence'
+import { checkRow, nameHolders, reportRow } from './work-evidence'
 import { readWorkBrief, type WorkBrief } from './work-brief'
 
 const LOOK_EVERY_MS = 60_000
@@ -19,17 +20,30 @@ const mark = (path: string): number => statSync(path, { throwIfNoEntry: false })
 const read = (path: string): string | null =>
   statSync(path, { throwIfNoEntry: false }) ? readFileSync(path, 'utf8') : null
 
-/** The chat that took this row last. */
-const chatOfRow = (tx: OgeTx, work: string, row: string): string | null => {
-  const lock = tx.all(
-    'SELECT chat FROM works_lock WHERE work_id = ? AND line = ? ORDER BY at DESC LIMIT 1',
-    work,
-    row
-  )[0]
-  return lock ? String(lock.chat) : null
+const isDue = (tx: OgeTx): boolean => tx.now() - (tx.state<number>(LOOKED) ?? 0) >= LOOK_EVERY_MS
+
+/** Wakes the part once a minute: a task file changes with no event, and without events a part is not called. */
+export const LOOK_SOURCE: PulseSource = {
+  name: 'proof_look',
+  from: 'works t',
+  columns: '1 AS one',
+  where: 't.rowid = (SELECT MAX(rowid) FROM works)',
+  apply: (_row, tx) => {
+    if (isDue(tx)) {
+      tx.event('proof.look', 'proof', 'files', {})
+    }
+  }
 }
 
-function readWork(tx: OgeTx, work: string, path: string, rowsSeen: readonly string[]): string[] {
+type Seen = Record<string, { said: string; at: number }>
+
+function readWork(
+  tx: OgeTx,
+  work: string,
+  path: string,
+  rowsSeen: readonly string[],
+  before: Seen
+): string[] {
   const text = read(path)
   if (text === null) {
     return [...rowsSeen] // the plan is put away; what it proved stays
@@ -38,28 +52,42 @@ function readWork(tx: OgeTx, work: string, path: string, rowsSeen: readonly stri
   const folder = path.replace(/\.md$/, '')
   const at = mark(path)
   const ids = brief.rows.map((row) => row.id)
+  const results: Seen = {}
+  /** A file is saved for many reasons: a result keeps the time it was first seen. */
+  const dated = (result: CheckResult | null, source: string, by: string, savedAt: number) => {
+    if (!result) {
+      return null
+    }
+    // The same failure on a new line is a new failure.
+    const said = `${result.passed ? '' : result.line} ${result.output}`
+    const seen = before[source]?.said === said ? before[source] : { said, at: savedAt }
+    results[source] = seen
+    return { result, source: by === 'plan' ? path : `${source}:${result.line}`, by, at: seen.at }
+  }
   for (const row of brief.rows) {
     const taskFile = join(folder, `${row.id}.md`)
-    reportRow(tx, work, row.id, {
-      claim: row.done ? row.status : null,
-      chat: chatOfRow(tx, work, row.id),
-      source: path,
-      at
-    })
-    // Why the plan first: the lead writes there what it saw when it took the row, after the task file.
-    const inPlan = checkResult(row.status, row.id, ids)
-    const inFile = inPlan ? null : checkResult(read(taskFile) ?? '', row.id, ids)
+    reportRow(tx, work, row.id, { claim: row.done ? row.status : null, source: path, at })
+    const fileAt = mark(taskFile)
+    const inPlan = dated(checkResult(row.status, row.id, ids), `plan:${row.id}`, 'plan', at)
+    const inFile = dated(
+      checkResult(read(taskFile) ?? '', row.id, ids),
+      taskFile,
+      basename(taskFile),
+      fileAt
+    )
+    // The lead's cell speaks for the row unless the task file says otherwise and later.
+    const isFile =
+      inFile &&
+      (!inPlan || (inFile.result.passed !== inPlan.result.passed && inFile.at >= inPlan.at))
+    const last = isFile ? inFile : inPlan
     checkRow(tx, work, row.id, {
-      result: inPlan ?? inFile,
       command: row.check,
-      source: inFile ? `${taskFile}:${inFile.line}` : path,
-      by: inFile ? basename(taskFile) : 'plan',
-      at: inFile ? mark(taskFile) : at
+      ...(last ?? { result: null, source: path, by: 'plan', at })
     })
   }
   tx.db
-    .prepare('UPDATE proof_plan SET brief = ? WHERE work_id = ?')
-    .run(JSON.stringify(brief), work)
+    .prepare('UPDATE proof_plan SET brief = ?, results = ? WHERE work_id = ?')
+    .run(JSON.stringify(brief), JSON.stringify(results), work)
   return ids
 }
 
@@ -77,8 +105,8 @@ export function readWorks(events: readonly OgeEvent[], tx: OgeTx): void {
         .run(event.entityId, event.payload.path)
     }
   }
-  // A task file changes with no event of its own.
-  if (!isNew && tx.now() - (tx.state<number>(LOOKED) ?? 0) < LOOK_EVERY_MS) {
+  nameHolders(tx, mark)
+  if (!isNew && !isDue(tx)) {
     return
   }
   const unread: string[] = []
@@ -100,7 +128,7 @@ export function readWorks(events: readonly OgeEvent[], tx: OgeTx): void {
       // Taken before reading, so a file saved meanwhile is read again.
       const seen = seenAs(rows)
       if (plan.seen !== seen) {
-        const now = readWork(tx, work, path, rows)
+        const now = readWork(tx, work, path, rows, JSON.parse(String(plan.results ?? '{}')) as Seen)
         readLessons(tx, work, path, plan.brief === null)
         const isSameRows = now.join() === rows.join()
         tx.db

@@ -19,5 +19,7 @@ CREATE TABLE proof_finding (
   review TEXT NOT NULL, id TEXT NOT NULL, severity TEXT NOT NULL CHECK (severity IN ('P0', 'P1')),
   title TEXT NOT NULL, place TEXT NOT NULL,
   state TEXT NOT NULL CHECK (state IN ('open', 'fixed', 'left')), PRIMARY KEY (review, id));`
-  }
+  },
+  // When each result was first seen where it stands now, to tell the later of two that disagree.
+  { version: 2, sql: 'ALTER TABLE proof_plan ADD COLUMN results TEXT' }
 ]

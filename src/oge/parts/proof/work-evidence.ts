@@ -23,7 +23,7 @@ export function reportRow(
   tx: OgeTx,
   work: string,
   row: string,
-  word: { claim: string | null; chat: string | null; source: string; at: number }
+  word: { claim: string | null; source: string; at: number }
 ): void {
   const id = wordId(work, row)
   const before = tx.get('evidence', id)
@@ -35,7 +35,8 @@ export function reportRow(
   }
   tx.put('evidence', id, {
     work_id: work,
-    chat_id: word.chat,
+    // New words belong to nobody until `nameHolders` knows who held the row when they were written.
+    ...(before?.outcome === word.claim ? {} : { chat_id: null }),
     kind: 'reported',
     claim: row,
     outcome: word.claim,
@@ -78,6 +79,23 @@ export function checkRow(
     verified_by: check.by,
     at: before?.kind && before.outcome === check.result.output ? Number(before.at) : check.at
   })
+}
+
+/** A row may change hands with no edit of its plan, and a room must not read what another room's chat said.
+ *  A plan newer than the last read of the holders waits for the next one. */
+export function nameHolders(tx: OgeTx, changedAt: (plan: string) => number): void {
+  const readAt = tx.state<{ since: number }>('pulse:works_lock')?.since ?? 0
+  const stale = tx.all(
+    `SELECT e.id, h.chat, p.path FROM evidence e JOIN proof_plan p ON p.work_id = e.work_id
+     LEFT JOIN (SELECT work_id, line, chat, MAX(at) FROM works_lock GROUP BY work_id, line) h
+       ON h.work_id = e.work_id AND h.line = e.claim
+     WHERE e.kind = 'reported' AND e.chat_id IS NOT h.chat`
+  )
+  for (const row of stale) {
+    if (changedAt(String(row.path)) < readAt) {
+      tx.put('evidence', String(row.id), { chat_id: row.chat ?? null })
+    }
+  }
 }
 
 const text = (value: unknown): string | null => (typeof value === 'string' ? value : null)

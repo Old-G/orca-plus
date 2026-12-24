@@ -55,10 +55,9 @@ const plan = (...rows: string[]): string =>
     ...rows
   ].join('\n')
 
-/** One pass that looks at the files, however recently it looked. */
+/** One pass a minute later: nothing but the clock tells it to look. */
 async function look(): Promise<void> {
   store.db.exec("DELETE FROM oge_state WHERE name = 'proof:looked'")
-  tx.event('test.look', 'test', 'x', {})
   const result = await runPass({
     store,
     pulseDb: join(dir, 'pulse.db'),
@@ -95,6 +94,55 @@ test('checked is kept apart from reported', async () => {
   save('one.md', plan('| A1 | First | doing | 5 | x |'))
   await look()
   expect(workProof(tx, 'W1').rows[0]).toMatchObject({ reported: null, check: { passed: false } })
+})
+
+test('of a plan and a task file that disagree the later one is believed', async () => {
+  const passed = (): boolean => workProof(tx, 'W1').rows[0]!.check!.passed
+  save('one/A1.md', 'RED A1')
+  save('one.md', plan('| A1 | First | DONE, Check PASS | 5 | x |'))
+  await look()
+  expect(passed()).toBe(true)
+
+  // Saved again for another reason, the old failure is not a new one.
+  save('one/A1.md', 'RED A1\nnotes')
+  await look()
+  expect(passed()).toBe(true)
+
+  save('one/A1.md', 'RED A1\nnotes\nRED A1')
+  await look()
+  expect(passed()).toBe(false)
+
+  // An edit of another row does not make the old PASS of this one newer.
+  save(
+    'one.md',
+    plan('| A1 | First | DONE, Check PASS | 5 | x |', '| A2 | Second | doing | 5 | x |')
+  )
+  await look()
+  expect(passed()).toBe(false)
+})
+
+test('a report belongs to the chat that holds the row, and to nobody while that is unknown', async () => {
+  const holder = () => tx.get('evidence', 'word:W1:A1')!.chat_id
+  live.chat('a')
+  live.chat('b')
+  live.lock('one', 'A1', 'a')
+  save('one.md', plan('| A1 | First | DONE | 5 | x |'))
+  const path = join(dir, 'runs', 'one.md')
+  utimesSync(path, 1000, 1000)
+  await look()
+  await look()
+  expect(holder()).toBe('a')
+
+  // Another chat takes the row with no edit of the plan.
+  live.lock('one', 'A1', 'b', Date.now())
+  await look()
+  expect(holder()).toBe('b')
+
+  // New words, saved after the holders were read.
+  save('one.md', plan('| A1 | First | DONE again | 5 | x |'))
+  await look()
+  await look()
+  expect(holder()).toBe(null)
 })
 
 test('a look at unchanged files writes nothing', async () => {
