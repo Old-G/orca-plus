@@ -1,6 +1,6 @@
 import { Button } from '@/components/ui/button'
 import { useTranslate } from '@/i18n/use-translate'
-import { useSteadyClick } from '../outgoing-approval/use-steady-click'
+import { useSteadyClick } from '../../../../../shared/hq-plus-views/use-steady-click'
 
 export function IncomingDecision({
   children,

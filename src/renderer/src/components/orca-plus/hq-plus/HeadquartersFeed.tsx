@@ -40,14 +40,14 @@ import {
 } from '../../../../../shared/hq-plus-views/HeadquartersFilters'
 import { HeadquartersProjects } from '../../../../../shared/hq-plus-views/HeadquartersOverview'
 import {
+  HeadquartersBar,
   HeadquartersEmpty,
-  HeadquartersHeading,
   HeadquartersSections
 } from '../../../../../shared/hq-plus-views/HeadquartersSections'
 import { headquartersWords, updateTime } from './headquarters-overview-copy'
 import { HQ_PLUS_PANEL, readHqPlusPanelWidth, saveHqPlusPanelWidth } from './hq-plus-panel-widths'
 
-const icons: HeadquartersIcons = {
+export const headquartersIcons: HeadquartersIcons = {
   Feed: Inbox,
   Decisions: CircleHelp,
   Goals: Target,
@@ -63,7 +63,8 @@ const icons: HeadquartersIcons = {
   done: CircleCheck,
   overview: Layers,
   opened: ChevronDown,
-  folded: ChevronRight
+  folded: ChevronRight,
+  clear: X
 }
 
 export function useHeadquartersFocus(open: boolean) {
@@ -173,7 +174,7 @@ export function HeadquartersFeed({
       section={section}
       counted={!notice}
       words={words}
-      icons={icons}
+      icons={headquartersIcons}
       Button={Button}
       onPick={setSection}
     />
@@ -257,42 +258,25 @@ export function HeadquartersFeed({
             {controls}
           </nav>
         )}
-        <div className="flex flex-wrap items-center gap-2 px-4 pt-4 pb-3">
+        <HeadquartersBar
+          section={section}
+          query={query}
+          words={words}
+          icons={headquartersIcons}
+          Button={Button}
+          Input={Input}
+          onQuery={search}
+        >
           {onMenu && (
             <Button variant="ghost" size="sm" aria-pressed={!collapsed} onClick={onMenu}>
               {translate('auto.headquartersOverview.menu', 'Menu')}
             </Button>
           )}
-          <HeadquartersHeading section={section} words={words} icons={icons} />
-          <div className="relative ml-auto max-w-sm min-w-0 flex-[1_1_10rem]">
-            <Input
-              className="h-8 pr-8"
-              aria-label={translate('auto.headquartersOverview.search', 'Search work')}
-              value={query}
-              placeholder={translate(
-                'auto.headquartersOverview.searchPlaceholder',
-                'Find work or project'
-              )}
-              onChange={(e) => search(e.target.value)}
-              onKeyDown={(e) => e.key === 'Escape' && search('')}
-            />
-            {query && (
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                className="absolute top-1 right-1"
-                aria-label={translate('auto.headquartersOverview.clearSearch', 'Clear search')}
-                onClick={() => search('')}
-              >
-                <X />
-              </Button>
-            )}
-          </div>
-        </div>
+        </HeadquartersBar>
         {!notice && (
           <HeadquartersFilters
             words={words}
-            icons={icons}
+            icons={headquartersIcons}
             counts={counts}
             value={filter}
             onChange={filterBy}
@@ -327,7 +311,7 @@ export function HeadquartersFeed({
             onPick={onPick}
             now={now}
             words={words}
-            icons={icons}
+            icons={headquartersIcons}
           />
         </div>
       </main>

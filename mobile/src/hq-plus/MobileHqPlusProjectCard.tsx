@@ -44,22 +44,12 @@ function edgeOf(color: string, asks: boolean): string {
 
 export function MobileHqPlusProjectCard({
   card,
-  ctx,
-  flashId = null,
-  openId = null
+  ctx
 }: {
   card: HqPlusProjectCard
   ctx: HqpProjectContext
-  /** The line a pick from the menu went to: it opens and lights up. */
-  flashId?: string | null
-  openId?: string | null
 }) {
-  const [opened, setOpened] = useState<string | null>(openId)
-  useEffect(() => {
-    if (openId) {
-      setOpened(openId)
-    }
-  }, [openId])
+  const [opened, setOpened] = useState<string | null>(null)
   // Why: «We wait» opens the people on view; Hide still folds them.
   const [waitOpen, setWaitOpen] = useState(!card.shown.you)
   useEffect(() => setWaitOpen(!card.shown.you), [card.shown.you])
@@ -111,7 +101,7 @@ export function MobileHqPlusProjectCard({
         key={line.id}
         line={line}
         open={openLine === line.id}
-        flash={flashId === line.id}
+        flash={false}
         unsorted={card.unsorted}
         onToggle={() => setOpened(openLine === line.id ? null : line.id)}
         ctx={ctx}
@@ -147,7 +137,7 @@ export function MobileHqPlusProjectCard({
           <Section label={`Approve · ${card.approve.length}`} open={null} red />
           {card.approve.map((line) => (
             <View key={line.id} style={styles.apWrap}>
-              <MobileHqPlusCard card={line.card} flash={flashId === line.id} ctx={ctx.feed} />
+              <MobileHqPlusCard card={line.card} flash={false} ctx={ctx.feed} />
             </View>
           ))}
         </>

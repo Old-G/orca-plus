@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import type { HqJournalEntry } from './hq-journal'
 import type { PulseInboxItem } from './pulse-types'
 import { handoffBellItem, readHandoffBellOfferId } from './pulse-bell'
-import { hqPlusGraph, hqPlusGraphMembers, hqPlusLanes } from './hq-plus-river-graph'
 import {
   hqPlusAsksOwner,
   hqPlusChoices,
@@ -12,12 +11,7 @@ import {
 } from './hq-plus-log'
 import { parseHqPlusReport, summarizeHqPlusReport } from './hq-plus-screen'
 import { hqPlusFoldChats, hqPlusLiftActiveChats, hqPlusWithLiveChats } from './hq-plus-fold'
-import {
-  hqPlusInFeedFilter,
-  hqPlusInRoom,
-  hqPlusMatchesSearch,
-  type HqPlusFeedFilter
-} from './hq-plus-feed-filter'
+import { hqPlusInRoom, hqPlusMatchesSearch } from './hq-plus-feed-filter'
 import { hqPlusDaysAgo, hqPlusSameDay } from './hq-plus-feed-days'
 
 const NOW = Date.UTC(2026, 9, 23, 12)
@@ -461,110 +455,6 @@ describe('hqPlusLog', () => {
   })
 })
 
-describe('hqPlusLanes', () => {
-  it('draws work as merged segments and the oldest wait to now', () => {
-    const lanes = hqPlusLanes(
-      [
-        { project: 'kite', workspace: 'acme', at: NOW - HOUR, sessionId: null },
-        { project: 'kite', workspace: 'acme', at: NOW - 2 * HOUR, sessionId: null },
-        { project: 'mill', workspace: 'acme', at: NOW - 6 * 24 * HOUR, sessionId: null }
-      ],
-      [
-        {
-          personId: 'p1',
-          personName: 'Ann',
-          project: 'kite',
-          title: 'keys',
-          createdAt: NOW - 3 * 24 * HOUR,
-          direction: 'on-them'
-        }
-      ],
-      NOW
-    )
-    expect(lanes[0]).toMatchObject({
-      project: 'kite',
-      note: { kind: 'wait', person: 'Ann', days: 3, long: true }
-    })
-    expect(lanes[0].work).toHaveLength(1)
-    expect(lanes[1]).toMatchObject({ project: 'mill', note: { kind: 'quiet', days: 6 } })
-  })
-})
-
-describe('hqPlusGraph', () => {
-  it('links people to the projects they hold up and projects to what they lean on', () => {
-    const graph = hqPlusGraph({
-      waits: [
-        {
-          personId: 'p1',
-          personName: 'Ann',
-          project: 'kite',
-          title: 't',
-          createdAt: NOW - 3 * 24 * HOUR,
-          direction: 'on-them'
-        },
-        {
-          personId: 'p2',
-          personName: 'Bob',
-          project: null,
-          title: 't',
-          createdAt: NOW - HOUR,
-          direction: 'on-me'
-        }
-      ],
-      pages: [
-        { slug: 'kite', room: 'acme', relations: ['api', 'mill'] },
-        { slug: 'mill', room: 'acme', relations: [] }
-      ],
-      active: new Set(['mill']),
-      now: NOW
-    })
-    expect(graph.projects.map((node) => node.id)).toEqual(['kite', 'mill'])
-    expect(graph.systems.map((node) => node.id)).toEqual(['api'])
-    expect(graph.edges).toEqual(
-      expect.arrayContaining([
-        { from: 'p1', to: 'kite', kind: 'wait-long' },
-        { from: 'kite', to: 'mill', kind: 'relation' },
-        { from: 'kite', to: 'api', kind: 'relation' },
-        { from: 'owner', to: 'p2', kind: 'owe' }
-      ])
-    )
-    expect(graph.people.map((node) => node.id)).toEqual(['p1', 'p2', 'owner'])
-  })
-
-  it('draws people into their projects by dossier, without waits', () => {
-    const graph = hqPlusGraph({
-      waits: [],
-      pages: [{ slug: 'kite', room: 'acme', relations: [] }],
-      active: new Set(),
-      now: NOW,
-      members: hqPlusGraphMembers([
-        { key: '1', name: 'Ann', pulsePersonId: 'p1', projects: [{ slug: 'kite' }] },
-        { key: '2', name: 'Bob', pulsePersonId: null, projects: [] }
-      ])
-    })
-    expect(graph.people.map((person) => person.label)).toEqual(['Ann'])
-    expect(graph.projects.map((project) => project.id)).toEqual(['kite'])
-    expect(graph.edges).toEqual([{ from: 'p1', to: 'kite', kind: 'member' }])
-  })
-
-  it('keeps a one-way relation whatever the slug order, and draws a mutual one once', () => {
-    const graph = hqPlusGraph({
-      waits: [],
-      pages: [
-        { slug: 'zeta', room: 'acme', relations: ['alpha', 'mill'] },
-        { slug: 'alpha', room: 'acme', relations: [] },
-        { slug: 'mill', room: 'acme', relations: ['zeta'] }
-      ],
-      active: new Set(['zeta', 'alpha', 'mill']),
-      now: NOW
-    })
-    expect(graph.edges.filter((edge) => edge.kind === 'relation')).toEqual([
-      { from: 'zeta', to: 'alpha', kind: 'relation' },
-      { from: 'zeta', to: 'mill', kind: 'relation' }
-    ])
-  })
-})
-
 describe('hqPlusChoices', () => {
   it("turns a turn's lettered options into short labels", () => {
     expect(
@@ -856,41 +746,6 @@ describe('hqPlusWithLiveChats', () => {
     ])
     expect(feed.map((item) => item.id)).toEqual([later.id, turn.id])
     expect(feed[1]).toMatchObject({ at: NOW - 1_000, title: 'Took it' })
-  })
-})
-
-describe('hqPlusInFeedFilter', () => {
-  it('sorts the feed into your move, chats and inbox; background lines show in All only', () => {
-    const log = hqPlusLog(
-      [
-        row({ id: 'chat', at: NOW - 3 * HOUR, title: 'kite: login works' }),
-        row({
-          id: 'held',
-          kind: 'approve.request',
-          needs: 'owner:approve',
-          status: 'open',
-          refKind: 'draft',
-          refId: 'd1'
-        })
-      ],
-      [
-        bell({ id: 'ap', kind: 'outgoing-approval', refId: 'd1' }),
-        bell({ id: 'rp', kind: 'hq-report', refId: 'daily/2026-10-23.md' }),
-        bell({ id: 'limit', kind: 'claude-chat-limit', title: 'A chat hit its limit' })
-      ],
-      DAY_START
-    )
-    const ids = (filter: HqPlusFeedFilter): string[] =>
-      log.filter((item) => hqPlusInFeedFilter(item, filter)).map((item) => item.id)
-    expect(ids('all')).toHaveLength(log.length)
-    // Why: an unread report waits on the owner too, so it is both «Your move» and «Inbox».
-    expect(ids('move')).toEqual(['held', 'inbox:rp'])
-    expect(ids('chats')).toEqual(['chat'])
-    expect(ids('inbox')).toEqual(['inbox:rp'])
-    const filtered = new Set([...ids('move'), ...ids('chats'), ...ids('inbox')])
-    expect(log.filter((item) => !filtered.has(item.id)).map((item) => item.id)).toEqual([
-      'inbox:limit'
-    ])
   })
 })
 

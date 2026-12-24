@@ -16,11 +16,13 @@ import {
 import { withOpenChats } from '../../../src/shared/hq-headquarters-chats'
 import type { HqBoardWire } from '../../../src/shared/hq-board-wire'
 import type { HqChatWireItem } from '../../../src/shared/hq-chat-wire'
+import { hqSpaceOf, type HqSpace } from '../../../src/shared/hq-spaces'
 import type { HqFeedResult } from '../../../src/shared/hq-plus-screen'
 import { hqPlusPhoneChatSession } from './hq-plus-phone-feed'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
 import { MobileBoardInbox, useBoardInbox } from './MobileBoardInbox'
-import { HeadquartersCards, useHeadquartersCards } from './MobileHeadquartersCards'
+import { useBoardInboxLeft } from './use-board-inbox-left'
+import { useHeadquartersCards } from './MobileHeadquartersCards'
 import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
 import { MobileWorkReview } from './MobileBoardReview'
 import { MobileBoard } from './MobileBoard'
@@ -28,13 +30,14 @@ import { MobileBoardBlocks, type MobileBoardColumnInput } from './MobileBoardBlo
 import { BoardChats } from './MobileBoardChats'
 import { headquartersStyles as styles } from './mobile-headquarters-overview-styles'
 import { hqpStyles } from './hq-plus-phone-theme'
-import { MobileHeadquartersNotice } from './MobileHeadquartersNotice'
 import { useMobileTranslation, useMobileUiLocale } from '../i18n/use-mobile-translation'
 import { runRpcOperation } from '../transport/rpc/rpc-operation'
 import { hqStoppedSeen } from './hq-plus-phone-operations'
-import { useOverviewPalette } from './hq-overview-phone-theme'
 import { MobileHeadquartersDetail } from './MobileHeadquartersDetail'
 import { MobileHeadquartersOverview } from './MobileHeadquartersOverview'
+import { MobileHeadquartersWork } from './MobileHeadquartersWork'
+
+const NO_SPACES: HqSpace[] = []
 
 // Under an open work the overview keeps its layout and scroll, out of reach of touch and focus.
 const covered = {
@@ -53,6 +56,7 @@ export function MobileHeadquarters({
   onNavigate,
   feed,
   room,
+  spaces = NO_SPACES,
   chats,
   allChats = chats,
   wire = null,
@@ -79,6 +83,7 @@ export function MobileHeadquarters({
   onNavigate?: (href: string) => void
   feed: HqFeedResult | null
   room: string | null
+  spaces?: readonly HqSpace[]
   chats: HqChatWireItem[]
   /** The Board's rows open any of these, whatever room the chat is in. */
   allChats?: HqChatWireItem[]
@@ -97,8 +102,12 @@ export function MobileHeadquarters({
 }) {
   const t = useMobileTranslation()
   const locale = useMobileUiLocale()
-  const palette = useOverviewPalette()
-  const incoming = useBoardInbox(feed, board ? search : null)
+  const inbox = useBoardInboxLeft(
+    useBoardInbox(feed, board ? search : null),
+    board ? column?.leaving : undefined,
+    board ? inboxContext?.settling : undefined
+  )
+  const incoming = inbox.open
   const [selection, setSelection] = useState<HeadquartersSelection | null>(
     initialWorkId ? { workId: initialWorkId, lead: null } : null
   )
@@ -123,6 +132,11 @@ export function MobileHeadquarters({
                 ? [
                     {
                       session,
+                      slug: chat.slug,
+                      room: hqSpaceOf(spaces, {
+                        repoId: chat.repoId,
+                        project: chat.projectName
+                      })?.slug,
                       connectors: chat.connectors,
                       title: chat.title || chat.projectName,
                       project: chat.projectName,
@@ -136,8 +150,9 @@ export function MobileHeadquarters({
             })
           )
         : [],
-    [snapshot, chats, room]
+    [snapshot, chats, room, spaces]
   )
+  const drafts = useMemo(() => new Set(wire?.drafts), [wire?.drafts])
   const selected = selectedCard(cards, selection, room, (lead) =>
     chats.some((chat) => chat.group === 'working' && hqPlusPhoneChatSession(chat) === lead)
   )
@@ -189,7 +204,7 @@ export function MobileHeadquarters({
         loading={wireLoading}
         header={
           column ? (
-            <MobileBoardBlocks {...column} open={incoming} focus={focusCard ?? null} room={room} />
+            <MobileBoardBlocks {...column} {...inbox} focus={focusCard ?? null} room={room} />
           ) : undefined
         }
         onOpen={onOpen}
@@ -198,10 +213,68 @@ export function MobileHeadquarters({
       />
     )
   }
-  if (!board && (failed || !feed || !snapshot || snapshot.room !== room || wireLoading)) {
+  if (!board) {
     // Why wireLoading: with no chats read yet, every open question would show as a Reminder.
-    const mode = failed ? 'error' : feed && !snapshot ? 'unsupported' : 'loading'
-    return <MobileHeadquartersNotice mode={mode} onPress={failed ? onRefresh : onBoard} />
+    const mode = failed
+      ? 'error'
+      : feed && !snapshot
+        ? 'unsupported'
+        : !feed || snapshot?.room !== room || wireLoading
+          ? 'loading'
+          : null
+    const under = !!workId && !mode
+    const work = asks.settled(selected)
+    return (
+      <View style={styles.feed}>
+        <View
+          style={[styles.feed, under ? covered : null]}
+          aria-hidden={under}
+          accessibilityElementsHidden={under}
+          importantForAccessibility={under ? 'no-hide-descendants' : 'auto'}
+        >
+          <MobileHeadquartersOverview
+            mode={mode}
+            onNotice={failed ? onRefresh : onBoard}
+            cards={asks.works}
+            loose={asks.loose}
+            focus={focusCard}
+            focused={asks.focused}
+            inboxContext={inboxContext}
+            search={search}
+            now={now}
+            recentWorkId={recent}
+            drafts={drafts}
+            onSearch={onSearch}
+            onOpen={(id) => {
+              setRecent(id)
+              const card = cards.find((item) => item.workId === id)
+              if (card) {
+                open(card)
+              }
+            }}
+            onRefresh={onRefresh}
+          />
+        </View>
+        {under ? (
+          <MobileHeadquartersDetail card={work} onBack={toOverview}>
+            {work ? (
+              <MobileHeadquartersWork
+                card={work}
+                rows={asks.page}
+                focus={focusCard}
+                inboxContext={inboxContext}
+                chats={chats}
+                hostId={hostId}
+                client={client}
+                onNavigate={onNavigate}
+                onOpen={onOpen}
+                onRefresh={onRefresh}
+              />
+            ) : null}
+          </MobileHeadquartersDetail>
+        ) : null}
+      </View>
+    )
   }
   if (!feed || (snapshot && snapshot.room !== room)) {
     return <Text style={styles.message}>Loading work…</Text>
@@ -218,30 +291,22 @@ export function MobileHeadquarters({
       </View>
     )
   }
-  // The work's live parts, shared by the Board and the overview details.
-  const body = board ? styles.body : [styles.body, { color: palette.fg }]
-  const hint = board ? hqpStyles.hint : [hqpStyles.hint, { color: palette.mute }]
   const rest = selected ? (
     <>
-      {!board && inboxContext ? (
-        <HeadquartersCards rows={asks.page} focus={focusCard} ctx={inboxContext} />
-      ) : null}
       {selected.stopped ? (
         <>
-          <Text style={hint}>
+          <Text style={hqpStyles.hint}>
             {selected.stopped.closed
               ? t('headquarters.chatClosed', 'Chat closed')
               : t('headquarters.chatStopped', 'Chat stopped')}{' '}
             · {new Date(selected.stopped.at).toLocaleString(locale)}
           </Text>
-          <Text selectable style={body}>
+          <Text selectable style={styles.body}>
             {selected.stopped.text}
           </Text>
         </>
       ) : null}
-      <View
-        style={!board && (selected.lead || selected.members.length) ? styles.embedded : undefined}
-      >
+      <View>
         <BoardChats
           key={JSON.stringify([selected.workId, selected.lead, selected.worktreeId])}
           card={selected}
@@ -250,26 +315,21 @@ export function MobileHeadquarters({
           client={client}
           onNavigate={onNavigate}
           onOpen={onOpen}
-          board={board}
+          board
         />
       </View>
-      {selected.goal ? <Text style={body}>{selected.goal}</Text> : null}
+      {selected.goal ? <Text style={styles.body}>{selected.goal}</Text> : null}
       {selected.total > 0 ? (
-        <Text style={hint}>
-          {board
-            ? `${selected.finished}/${selected.total} steps closed`
-            : t('headquarters.progress', '{{finished}} of {{total}} steps closed', {
-                finished: selected.finished,
-                total: selected.total
-              })}
+        <Text style={hqpStyles.hint}>
+          {`${selected.finished}/${selected.total} steps closed`}
           {selected.previous &&
             ` · ${t('headquarters.previously', 'Previously')} ${selected.previous.finished}/${selected.previous.total}`}
         </Text>
       ) : null}
-      {selected.next ? <Text style={body}>{selected.next}</Text> : null}
-      {selected.decision ? <Text style={body}>{selected.decision}</Text> : null}
+      {selected.next ? <Text style={styles.body}>{selected.next}</Text> : null}
+      {selected.decision ? <Text style={styles.body}>{selected.decision}</Text> : null}
       {selected.result && (
-        <Text style={body}>
+        <Text style={styles.body}>
           {t('headquarters.review', 'Local review')} ·{' '}
           {selected.result.stale
             ? t('headquarters.resultChanged', 'Changed')
@@ -278,24 +338,24 @@ export function MobileHeadquarters({
         </Text>
       )}
       {selected.sources?.map((s) => (
-        <Text key={JSON.stringify([s.place, s.thread])} style={hint}>
+        <Text key={JSON.stringify([s.place, s.thread])} style={hqpStyles.hint}>
           {s.provider} · {t('headquarters.updates', 'Updates {{total}}', { total: s.count })} ·{' '}
           {s.last ? new Date(s.last).toLocaleString() : t('headquarters.noEvents', 'No events yet')}
         </Text>
       ))}
-      {board && inboxContext ? (
+      {inboxContext ? (
         <MobileBoardInbox rows={incoming} ctx={inboxContext} work={selected} />
       ) : null}
       {selected.decisions
-        .filter((d) => !inboxContext || !incoming.some((i) => i.id === d.id))
+        .filter((d) => !inboxContext || ![...incoming, ...inbox.leaving].some((i) => i.id === d.id))
         .map((d) => (
-          <Text key={d.id} style={body}>
+          <Text key={d.id} style={styles.body}>
             {d.source} · {d.title}
           </Text>
         ))}
       {selected.questions.map((q) => (
-        <View key={q.id} style={[styles.thread, !board && { borderTopColor: palette.line }]}>
-          <Text style={hint}>
+        <View key={q.id} style={styles.thread}>
+          <Text style={hqpStyles.hint}>
             {q.source} ·{' '}
             {q.pending
               ? t('headquarters.answer', 'Unread answer')
@@ -303,10 +363,10 @@ export function MobileHeadquarters({
                 ? t('headquarters.waiting', 'Waiting')
                 : t('headquarters.closed', 'Closed')}
           </Text>
-          {q.reading && <Text style={hint}>{questionReading(q.reading)}</Text>}
-          <Text style={[styles.title, !board && { color: palette.fg }]}>{q.title}</Text>
+          {q.reading && <Text style={hqpStyles.hint}>{questionReading(q.reading)}</Text>}
+          <Text style={styles.title}>{q.title}</Text>
           {q.answers.map((a) => (
-            <Text style={body} key={a.id}>
+            <Text style={styles.body} key={a.id}>
               {a.correction ? `${t('headquarters.correction', 'Correction')} · ` : ''}
               {a.text}
             </Text>
@@ -314,7 +374,7 @@ export function MobileHeadquarters({
         </View>
       ))}
       {selected.result && (
-        <View style={!board ? styles.embedded : undefined}>
+        <View>
           <MobileWorkReview
             key={selected.result.token}
             client={client}
@@ -325,43 +385,6 @@ export function MobileHeadquarters({
       )}
     </>
   ) : null
-  if (!board) {
-    return (
-      <View style={styles.feed}>
-        <View
-          style={[styles.feed, workId ? covered : null]}
-          aria-hidden={!!workId}
-          accessibilityElementsHidden={!!workId}
-          importantForAccessibility={workId ? 'no-hide-descendants' : 'auto'}
-        >
-          <MobileHeadquartersOverview
-            cards={asks.works}
-            loose={asks.loose}
-            focus={focusCard}
-            focused={asks.focused}
-            inboxContext={inboxContext}
-            search={search}
-            now={now}
-            recentWorkId={recent}
-            onSearch={onSearch}
-            onOpen={(id) => {
-              setRecent(id)
-              const card = cards.find((item) => item.workId === id)
-              if (card) {
-                open(card)
-              }
-            }}
-            onRefresh={onRefresh}
-          />
-        </View>
-        {workId ? (
-          <MobileHeadquartersDetail card={asks.settled(selected)} onBack={toOverview}>
-            {rest}
-          </MobileHeadquartersDetail>
-        ) : null}
-      </View>
-    )
-  }
   return (
     <ScrollView contentContainerStyle={styles.detail}>
       <Pressable accessibilityRole="button" style={styles.action} onPress={toOverview}>

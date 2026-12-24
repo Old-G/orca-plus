@@ -53,15 +53,12 @@ export function HqPlusProjectFeed({
   feed,
   filter,
   onFilter,
-  ctx,
-  board = false
+  ctx
 }: {
   feed: Feed
   filter: HqPlusProjectFilter
   onFilter: (filter: HqPlusProjectFilter) => void
   ctx: HqPlusProjectCardContext
-  /** Board (U3): Approve and the asks leave the feed for the dock under it, so no Approve bar here. */
-  board?: boolean
 }): React.JSX.Element {
   // Custom build (hq-plus-inbox, owner 02.11: variant B): Inbox — one queue of what to do next — and
   // Projects — the project cards, each its head line until opened.
@@ -77,16 +74,12 @@ export function HqPlusProjectFeed({
     const element = scroller.current
     return element && newKeys ? observeHqPlusNewRows(element, markSeen) : undefined
   }, [newKeys, markSeen, feed, tab])
-  // Why (U4): in Board the feed is a window with no scrollbar; a fade on top and «↑ N more above» tell that
+  // Why (U4): the feed is a window with no scrollbar; a fade on top and «↑ N more above» tell that
   // cards wait above. It counts the rows wholly above the visible top; a window with no layout counts none.
   const [above, setAbove] = useState(0)
   useEffect(() => {
     const element = scroller.current
     if (!element) {
-      return
-    }
-    if (!board) {
-      delete element.dataset.above
       return
     }
     const measure = (): void => {
@@ -112,7 +105,7 @@ export function HqPlusProjectFeed({
       element.removeEventListener('scroll', measure)
       resize?.disconnect()
     }
-  }, [board, tab, feed])
+  }, [tab, feed])
   const toTop = (): void => scroller.current?.scrollTo({ top: 0, behavior: 'smooth' })
   const atBottom = useRef(true)
   const [unseen, setUnseen] = useState<string | null>(null)
@@ -136,23 +129,6 @@ export function HqPlusProjectFeed({
       setUnseen(last.unsorted ? 'Unsorted' : last.slug)
     }
   }, [arrival, last, tab])
-  // Custom build (hq-card-v2): every action waiting for Approve, oldest first, on a bar at the bottom
-  // until it is decided (owner, 01.11: 2A).
-  const approvals = feed.cards
-    .flatMap((card) => card.approve.map((line) => ({ ...line, slug: card.slug })))
-    .sort((a, b) => a.since - b.since)
-  const goToApprove = (slug: string): void => {
-    const element = scroller.current
-    const target = document.getElementById(`hqpc-${slug}`)
-    if (!element || !target) {
-      return
-    }
-    const offset = target.getBoundingClientRect().top - element.getBoundingClientRect().top
-    element.scrollTo({ top: element.scrollTop + offset - 12, behavior: 'smooth' })
-    target.removeAttribute('data-flash')
-    void target.offsetWidth
-    target.setAttribute('data-flash', 'true')
-  }
   const toBottom = (): void => {
     const element = scroller.current
     if (element) {
@@ -180,17 +156,11 @@ export function HqPlusProjectFeed({
           ref={scroller}
           feed={feed}
           filter={filter}
-          part={board && filter === 'all' ? 'window' : 'all'}
-          emptyText={
-            board
-              ? 'Nothing else came in.'
-              : filter === 'all'
-                ? 'Nothing waits on you.'
-                : EMPTY[filter]
-          }
+          part={filter === 'all' ? 'window' : 'all'}
+          emptyText="Nothing else came in."
           ctx={ctx}
         />
-        {board && above > 0 ? (
+        {above > 0 ? (
           <button type="button" className="hqp-jump hqp-jump-up" onClick={toTop}>
             ↑ {above} more above
           </button>
@@ -227,39 +197,22 @@ export function HqPlusProjectFeed({
           <p className="hqp-empty">{EMPTY[filter]}</p>
         ) : null}
         {/* Why: one keyed list, so a card moving down keeps its open parts and drafts. */}
-        {/* Why (U3): in Board the dock lists Approve and «Your move» rows, so the cards do not repeat them. */}
+        {/* Why (U3): the dock lists Approve and «Your move» rows, so the cards do not repeat them. */}
         {feed.cards.map((card) => (
           <HqPlusProjectCard
             key={card.slug}
-            card={board ? { ...card, approve: [], you: [] } : card}
+            card={{ ...card, approve: [], you: [] }}
             ctx={ctx}
             folded
           />
         ))}
-        {/* Why: sticky at the scroller's bottom, so it never covers the Ask HQ box below the feed. */}
-        {!board && approvals.length > 0 ? (
-          <div className="hqpc-apbar" role="status">
-            <span className="hqpc-lab">Approve · {approvals.length}</span>
-            <span className="hqpc-apbar-list">
-              {approvals.map((line, index) => (
-                <span key={line.id}>
-                  {index > 0 ? '  ·  ' : ''}
-                  <b>{line.slug}</b> · {line.what}
-                </span>
-              ))}
-            </span>
-            <button type="button" onClick={() => goToApprove(approvals[0].slug)}>
-              Show
-            </button>
-          </div>
-        ) : null}
       </div>
-      {board && above > 0 ? (
+      {above > 0 ? (
         <button type="button" className="hqp-jump hqp-jump-up" onClick={toTop}>
           ↑ {above} more above
         </button>
       ) : null}
-      {unseen && (board || approvals.length === 0) ? (
+      {unseen ? (
         <button type="button" className="hqp-jump" onClick={toBottom}>
           ↓ new in {unseen}
         </button>

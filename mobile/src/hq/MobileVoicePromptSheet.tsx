@@ -12,7 +12,8 @@ import { BottomDrawer } from '../components/bottom-drawer/BottomDrawer'
 import { runRpcOperation } from '../transport/rpc/rpc-operation'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
 import { radii, spacing, typography } from '../theme/mobile-theme'
-import { hqVoiceIdea, hqVoiceRewrite, hqVoiceTask } from './hq-operations'
+import { fileVoicePromptFromPhone } from '../hq-plus/hq-plus-phone-actions'
+import { hqVoiceRewrite } from './hq-operations'
 import { HqActionButton, hqStylesSheet } from './mobile-hq-parts'
 import {
   closeMobileVoicePrompt,
@@ -54,6 +55,7 @@ function PromptBody({
     raw: { status: 'ready', text: prompt.text }
   }))
   const [saving, setSaving] = useState(false)
+  const [refusal, setRefusal] = useState<string | null>(null)
   const shown = texts[mode]
 
   useEffect(() => {
@@ -79,14 +81,13 @@ function PromptBody({
 
   const file = async (kind: 'idea' | 'task'): Promise<void> => {
     setSaving(true)
-    const reply = await (
-      kind === 'idea'
-        ? runRpcOperation(client, hqVoiceIdea, { text })
-        : runRpcOperation(client, hqVoiceTask, { text })
-    ).catch((failure: unknown) => ({ ok: false as const, error: errorText(failure) }))
+    setRefusal(null)
+    const result = await fileVoicePromptFromPhone(client, kind, text)
     setSaving(false)
-    if (!reply.ok) {
-      showToast(reply.error)
+    if (!result.ok) {
+      // Why both: the sheet covers HQ+'s toast, and it may be closed by now.
+      setRefusal(result.message)
+      showToast(result.message)
       return
     }
     showToast(kind === 'idea' ? 'Saved to HQ ideas' : 'Task created in ClickUp')
@@ -103,7 +104,10 @@ function PromptBody({
             accessibilityRole="radio"
             accessibilityState={{ checked: entry === mode }}
             accessibilityLabel={MODE_LABELS[entry]}
-            onPress={() => setMode(entry)}
+            onPress={() => {
+              setMode(entry)
+              setRefusal(null)
+            }}
             style={[styles.mode, entry === mode && styles.modeOn]}
           >
             <Text style={[styles.modeLabel, entry === mode && styles.modeLabelOn]}>
@@ -126,6 +130,7 @@ function PromptBody({
           style={[hqStyles.input, styles.input]}
         />
       )}
+      {refusal ? <Text style={hqStyles.error}>{refusal}</Text> : null}
       <View style={hqStyles.actions}>
         <HqActionButton
           primary
@@ -136,6 +141,12 @@ function PromptBody({
             prompt.insert(text)
           }}
         />
+        {shown?.status === 'error' ? (
+          <HqActionButton
+            label="Try again"
+            onPress={() => setTexts((current) => ({ ...current, [mode]: undefined }))}
+          />
+        ) : null}
         {mode === 'clickup' ? (
           <HqActionButton
             label={saving ? 'Creating…' : 'Create in ClickUp'}

@@ -26,6 +26,7 @@ import { MOBILE_NATIVE_CHAT_MIN_WRITE_TIMEOUT_MS } from '../composer/delivery/mo
 import { translate } from '../../../i18n/mobile-i18n'
 import { queueBatchBlockText } from '../../../../../src/shared/agent-session/requests/agent-session-queued-message-wire'
 import { QUEUE_BATCH_METHOD } from '../../../../../src/shared/agent-session/view/structured-agent-session-queue-batch'
+import { SEND_OFFLINE, isSendRefusedOffline } from '../../../transport/rpc/phone-send-policy'
 
 export const STRUCTURED_SEND_TIMEOUT_MS = 15_000
 
@@ -246,10 +247,15 @@ export async function requestStructuredAgentSessionMutation<TValue>(args: {
     }
     return {
       status: 'failed',
-      message: mobileAgentSessionWriteNoticeText(
-        agentSessionWriteNoticeParts({ kind: 'failed' }, phoneWriteKind(fingerprintMethod, fields)),
-        translate
-      ),
+      message: isSendRefusedOffline(error)
+        ? SEND_OFFLINE
+        : mobileAgentSessionWriteNoticeText(
+            agentSessionWriteNoticeParts(
+              { kind: 'failed' },
+              phoneWriteKind(fingerprintMethod, fields)
+            ),
+            translate
+          ),
       failure: { kind: 'failed' }
     }
   }

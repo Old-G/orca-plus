@@ -149,6 +149,23 @@ app_running() { pgrep -a -f "^($app|$repo/dist/mac[^/]*/Orca Plus\.app)/Contents
 # Why: the CLI asks the running app — since upstream moved profiles to SQLite, orca-data.json is
 # only a compatibility export refreshed on clean quit, so reading it would compare stale copies.
 orca_plus_cli() { env -u ORCA_USER_DATA_PATH -u ORCA_PLUS_USER_DATA_PATH /usr/local/bin/orca-plus "$@"; }
+# Every question to the running app goes through here: one failed answer (24.12: the Mac slept right after the
+# launch) is asked again, an answer that came is never asked twice. The tries are shared by all reads of a phase
+# and counted, not timed, because a clock runs out while the Mac sleeps.
+# Why `answer` and not stdout: in $(…) the count of tries would be lost with the subshell.
+read_tries=5
+[ "$dry" = 0 ] || read_tries=0
+read_pause_s=15
+read_answer() {
+  local what="$1"
+  shift
+  until answer=$("$@"); do
+    [ "$read_tries" -gt 0 ] || return 1
+    step "$what not read — asking again in $read_pause_s s ($read_tries tries left)"
+    read_tries=$((read_tries - 1))
+    sleep "$read_pause_s"
+  done
+}
 repo_count() {
   orca_plus_cli repo list --json | python3 -c "import json,sys;print(len(json.load(sys.stdin)['result']['repos']))"
 }
@@ -170,9 +187,8 @@ list_ids() { if [ "$1" = automations ]; then automation_ids; else wait_ids; fi; 
 # Lines of the saved list ($1) missing from stdin; empty = nothing lost.
 ids_lost() { LC_ALL=C comm -23 "$1" -; }
 # A9: the chats whose turn or alarms the restart cuts off, one session id per line (see wake_window_min).
-# Why a warning and not a stop: without the list the ship still goes, the chats are only not told.
 chats_to_wake() {
-  { orca_plus_cli hq sessions --json 2>/dev/null | WINDOW_MIN="$wake_window_min" python3 -c "
+  orca_plus_cli hq sessions --json 2>/dev/null | WINDOW_MIN="$wake_window_min" python3 -c "
 import json, os, sys, time
 window_ms = int(os.environ['WINDOW_MIN']) * 60_000
 now = time.time() * 1000
@@ -183,7 +199,7 @@ for s in r if isinstance(r, list) else r.get('sessions') or []:
     if s.get('sessionId') and (s.get('midTurn') or s.get('state') == 'working'
                                or now - (s.get('lastActivityAt') or 0) <= window_ms):
         settled = s.get('state') == 'done' and s.get('midTurn') is False
-        print(s['sessionId'], (s.get('lastActivityAt') or 0) if settled else 0)"; } || echo "WARNING: the open chats were not read — none will be told to re-arm" >&2
+        print(s['sessionId'], (s.get('lastActivityAt') or 0) if settled else 0)"
 }
 # Why: the selection survives a restart but the CLI login may not (plan 10.4); a mismatch means new
 # chats run under another org and lose its connectors. Empty output = nothing selected, skip.
@@ -209,19 +225,31 @@ cli_claude_status() {
     env -u CLAUDE_CONFIG_DIR "$HOME/.local/bin/claude" auth status --json 2>/dev/null
   fi
 }
+# Empty = not signed in (the CLI then answers with JSON and exit 1); a failure = it did not answer.
 cli_claude_org() {
-  cli_claude_status | python3 -c "import json,sys;print(json.load(sys.stdin).get('orgId') or '')" 2>/dev/null || true
+  { cli_claude_status || true; } | python3 -c "import json,sys;print(json.load(sys.stdin).get('orgId') or '')" 2>/dev/null
 }
+# 0 = same org or nothing to compare, 1 = another org, 2 = could not be read.
 claude_org_matches() {
-  local want got
-  want=$(selected_claude_org) || return 1
+  local want got other=""
+  read_answer "the selected Claude account" selected_claude_org || return 2
+  want="$answer"
   [ -z "$want" ] && return 0
+  if [ ! -x "$HOME/.local/bin/claude" ]; then
+    echo "WARNING: no claude CLI at $HOME/.local/bin/claude — its org is not compared"
+    return 0
+  fi
   # Why: the router writes its pointer once the login shell's env arrives after startup.
   for _ in $(seq 1 15); do
-    got=$(cli_claude_org)
-    [ "$got" = "$want" ] && return 0
+    if got=$(cli_claude_org); then
+      [ "$got" = "$want" ] && return 0
+      other="$got"
+    fi
     sleep 2
   done
+  # Why `other`: another org seen above stays a mismatch even if the CLI has stopped answering since.
+  if read_answer "the Claude CLI sign-in" cli_claude_org; then got="$answer"; else got="$other"; [ -n "$got" ] || return 2; fi
+  [ "$got" = "$want" ] && return 0
   # Why not a failure: a folder nobody signed in to yet asks for a login, it never runs another org.
   if [ -z "$got" ]; then
     echo "WARNING: the selected Claude account's folder $(routed_claude_home) is not signed in — sign in once (Settings → Accounts)"
@@ -250,7 +278,13 @@ wait_runtime_ready() {
 write_restart_marker() {
   local chats session="${ORCA_AGENT_SESSION_ID:-}" sha
   [ "${ORCA_USER_DATA_PATH:-$profile}" = "$profile" ] || session=""
-  chats=$(chats_to_wake)
+  # Why a warning and not a stop: without the list the ship still goes, the chats are only not told.
+  if read_answer "the open chats" chats_to_wake; then
+    chats="$answer"
+  else
+    chats=""
+    step "WARNING: the open chats were not read — none will be told to re-arm"
+  fi
   step "chats to wake after the restart: $(printf '%s' "$chats" | grep -c . || true)"
   [ "$dry" = 1 ] && { printf '%s\n' "$chats" | sed '/^$/d; s/^/  would wake: /'; return 0; }
   [ -n "$session" ] || [ -n "$chats" ] || return 0
@@ -422,6 +456,16 @@ if [ "$dry" = 0 ] && [ "$detached" = 0 ]; then
   exit 0
 fi
 
+# Why here: a caffeinate around the caller ends with the caller, and this detached run was left to idle sleep
+# (24.12). -w ends it with the ship; without 9>&- it would hold the install lock.
+if [ "$dry" = 0 ]; then
+  if command -v caffeinate >/dev/null; then
+    caffeinate -i -w $$ </dev/null >/dev/null 2>&1 9>&- &
+  else
+    step "WARNING: no caffeinate — the Mac may fall asleep during the ship"
+  fi
+fi
+
 shipped_commits || true
 if [ "$dry" = 1 ] && [ "$review_later" = 0 ]; then
   echo "  would run: Codex review of the unreviewed commits ($reviewer ship)"
@@ -453,9 +497,9 @@ run backup_profile
 
 # A list that cannot be read or written keeps the one saved earlier in this ship; returns 1 when there is none.
 save_list() {
-  local name="$1" file="$backup/$1" next="$backup/shared/$1.next" ids
+  local name="$1" file="$backup/$1" next="$backup/shared/$1.next"
   shift
-  if ids=$("$@") && printf '%s\n' "$ids" >"$next" && mv "$next" "$file"; then
+  if read_answer "$name" "$@" && printf '%s\n' "$answer" >"$next" && mv "$next" "$file"; then
     return 0
   fi
   if [ -f "$file" ]; then
@@ -573,6 +617,7 @@ if ! { refuse_dropped_commits && refuse_dropped_screen; }; then
   exit 4
 fi
 # Why not fatal: the lists from before the build are still there.
+read_tries=5
 run snapshot_state || step "WARNING: the state was not read again — the check after the restart uses the one from before the build"
 step "quit Orca+ (waits up to 3 minutes)"
 if [ "$dry" = 0 ]; then
@@ -626,33 +671,41 @@ run launch_orca_plus
 
 step "verify profile"
 if [ "$dry" = 0 ]; then
+  # ok=0: something is lost or changed. unread: nothing seen lost, but not everything could be asked.
   ok=1
-  wait_runtime_ready || { echo "runtime not ready after 45 minutes"; ok=0; }
+  unread=""
+  read_tries=40
+  # Why no tries then: the app did not come up, asking it for ten more minutes adds nothing.
+  wait_runtime_ready || { echo "runtime not ready after 45 minutes"; ok=0; read_tries=0; }
   shasum -c "$backup/state.sha" || ok=0
-  if [ -f "$backup/repos.count" ]; then
-    [ "$(repo_count)" = "$(cat "$backup/repos.count")" ] || { echo "repo count changed"; ok=0; }
-  else
-    echo "repo count not compared: the old app was incomplete — now $(repo_count)"
+  if ! read_answer "repo count" repo_count; then
+    [ ! -f "$backup/repos.count" ] || unread="$unread, repo count"
+  elif [ ! -f "$backup/repos.count" ]; then
+    echo "repo count not compared: the old app was incomplete — now $answer"
+  elif [ "$answer" != "$(cat "$backup/repos.count")" ]; then
+    echo "repo count changed"
+    ok=0
   fi
   for list in automations waits; do
     [ -f "$backup/$list.ids" ] || continue
-    if ! now_ids=$(list_ids "$list"); then
-      echo "$list not read after the restart"
-      ok=0
-      continue
-    fi
-    if ! lost=$(printf '%s\n' "$now_ids" | ids_lost "$backup/$list.ids"); then
-      echo "$list not compared"
-      ok=0
+    if ! read_answer "$list" list_ids "$list" || ! lost=$(printf '%s\n' "$answer" | ids_lost "$backup/$list.ids"); then
+      unread="$unread, $list"
       continue
     fi
     [ -z "$lost" ] || { echo "$list lost: $(echo $lost)"; ok=0; }
   done
   "$repo/scripts/orca-plus-shared-config-snapshot.sh" check "$backup/shared" || ok=0
-  claude_org_matches || ok=0
+  org_check=0
+  claude_org_matches || org_check=$?
+  case "$org_check" in
+    0) ;;
+    2) unread="$unread, Claude account" ;;
+    *) ok=0 ;;
+  esac
+  unread="${unread#, }"
   commit=$(git -C "$repo" rev-parse --short "$verified_commit")
   # Why: HQ+ shows the ship in thread job/ship, so nobody has to ask whether it landed (24.10).
-  if [ "$ok" = 1 ]; then
+  if [ "$ok" = 1 ] && [ -z "$unread" ]; then
     # The profile checks can wait 45 minutes for Keychain. Do not record a superseded ship.
     verify_copy "$app" || { step "installed package no longer verified — ship not recorded"; exit 1; }
     step "OK — Orca+ $version installed, profile intact. Backup: $backup"
@@ -668,10 +721,17 @@ if [ "$dry" = 0 ]; then
     else
       step "no old app in $backup — older rollback copies stay"
     fi
+  elif [ "$ok" = 1 ]; then
+    step "NOT READ — Orca+ $version installed, nothing seen lost, but not checked: $unread. Old app and profile are in $backup"
+    orca_plus_cli hq job --job ship --found "Orca+ $version ($commit) installed; nothing seen lost, but could not read after the restart: $unread — check them by hand" >/dev/null ||
+      step "WARNING: no card in HQ about this"
+    exit 1
   else
+    [ -z "$unread" ] || echo "not read after the restart: $unread"
     step "MISMATCH — check above. Old app and profile are in $backup"
     orca_plus_cli hq job --job ship --found "Orca+ $version ($commit) installed, profile check failed; old app and profile in $backup" \
-      --ask "Roll back to the backup?" --options "roll back|keep" >/dev/null || true
+      --ask "Roll back to the backup?" --options "roll back|keep" >/dev/null ||
+      step "WARNING: no card in HQ about this"
     exit 1
   fi
 fi

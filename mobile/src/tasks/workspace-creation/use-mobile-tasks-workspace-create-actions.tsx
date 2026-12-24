@@ -38,6 +38,7 @@ import {
   resolveComposerHostedItemBase,
   type ComposerHostedBase
 } from '../../new-workspace/source-selection/composer-source-base-resolve'
+import { assertCanSendNow } from '../../transport/rpc/phone-send-policy'
 
 export function useMobileTasksWorkspaceCreateActions(model: WorkspaceSshStateModel) {
   const {
@@ -95,6 +96,8 @@ export function useMobileTasksWorkspaceCreateActions(model: WorkspaceSshStateMod
               : translate('tasks.workspaceCreateDrawer.repositoryNotFound', 'Repository not found.')
           )
         }
+        // The reads below would wait for the link and let the create out later.
+        assertCanSendNow(client)
         await ensureWorkspaceSshReady(targetRepo)
         let latestRuntimeTaskSettings = runtimeTaskSettings
         try {

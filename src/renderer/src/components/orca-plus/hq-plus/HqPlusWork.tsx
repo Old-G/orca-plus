@@ -1,17 +1,13 @@
-// Custom build (hq-plus-work-view, owner 06.11): HQ+'s «Work» view — the «By work» tree on the whole
-// screen. «Needs you» on top (the tree's chats that wait on the owner, each opens on the right), then a
-// block per lead with its chats as a table, and every closed chat of the day folded at the bottom.
-// Facts only: the last report is the chat's own first line, the MR the one its reply names.
+// Custom build (T5 board): the chat tree in the middle of the Board — a card per project with a block per
+// lead and its chats, the chats no lead holds, and every closed chat of the day folded at the bottom.
 import { useState } from 'react'
 import { translate } from '@/i18n/i18n'
 import { Input } from '@/components/ui/input'
 import { boardSections, type BoardProject } from './hq-plus-board-projects'
 import type { HqLiveSession } from '../../../../../shared/hq-sessions'
 import type { HqChatItem } from '../hq/hq-chat-list'
-import { useHqChatTitle } from '../hq/HqChatAvatar'
 import type { HqPlusWorkModel, HqPlusWorkRun } from './hq-plus-work-view'
-import { useHqPlusChatChip } from './use-hq-plus-chat-chip'
-import type { HqPlusOtherWait } from './HqPlusSideQueues'
+import type { HqPlusOtherWait } from './hq-plus-queue-types'
 import type { HqPlusTile } from './HqPlusChatRow'
 import type { HqPlusChatCloser } from './HqPlusCloseChat'
 import { HqPlusRunHeader } from './HqPlusRunHeader'
@@ -23,21 +19,11 @@ import {
   HqPlusProjectCard
 } from '../../../../../shared/hq-plus-views/HqPlusBoardCards'
 import { useHqPlusRunFold } from '../../../../../shared/hq-plus-views/hq-plus-run-fold'
-import {
-  HqPlusNeedCard,
-  HqPlusNeeds,
-  HqPlusWorkHeads
-} from '../../../../../shared/hq-plus-views/HqPlusWorkParts'
-import {
-  hqPlusLooseCount,
-  hqPlusNeedText,
-  hqPlusRunCount,
-  hqPlusRunSummary
-} from './hq-plus-work-text'
+import { HqPlusWorkHeads } from '../../../../../shared/hq-plus-views/HqPlusWorkParts'
+import { hqPlusLooseCount, hqPlusRunCount, hqPlusRunSummary } from './hq-plus-work-text'
 import { HqPlusClosedToday } from './HqPlusClosedToday'
 import { WorkRow } from './HqPlusWorkRow'
-import { boardUrgency, hqPlusRowFolds, lastReportOf } from './hq-plus-row-text'
-export { lastReportOf }
+import { boardUrgency, hqPlusRowFolds } from './hq-plus-row-text'
 
 export type HqPlusWorkActions = {
   now: number
@@ -72,41 +58,18 @@ export type HqPlusWorkActions = {
   draftOfSession?: (sessionId: string) => string | null
 }
 
-export function NeedCard({
-  item,
-  actions
-}: {
-  item: HqChatItem
-  actions: HqPlusWorkActions
-}): React.JSX.Element {
-  const title = useHqChatTitle(item)
-  const { reply } = useHqPlusChatChip(item, actions.now, true)
-  return (
-    <HqPlusNeedCard
-      project={actions.slugOf(item)}
-      color={actions.colorOf(item)}
-      {...hqPlusNeedText(item, title, reply)}
-      openWord={translate('auto.hqPlus.work.open', 'Open')}
-      picked={actions.picked === item.key}
-      onOpen={() => actions.onOpen(item)}
-    />
-  )
-}
-
 function Run({
   run,
-  actions,
-  board
+  actions
 }: {
   run: HqPlusWorkRun
   actions: HqPlusWorkActions
-  board: boolean
 }): React.JSX.Element {
   const { hidden, fold } = useHqPlusRunFold({
     run: run.key,
     rows: run.rows.map((row) => ({
       key: row.item.key,
-      foldable: board && hqPlusRowFolds(run, row, actions),
+      foldable: hqPlusRowFolds(run, row, actions),
       placedAt: row.item.placedAt
     })),
     clock: Date.now,
@@ -114,11 +77,10 @@ function Run({
   })
   const summary = actions.launch ? hqPlusRunCount(run) : hqPlusRunSummary(run, actions)
   return (
-    <section className={board && actions.launch ? 'hqw-team' : 'hqw-run'}>
+    <section className={actions.launch ? 'hqw-team' : 'hqw-run'}>
       <HqPlusRunHeader
         run={run}
         actions={actions}
-        board={board}
         summary={summary}
         fold={
           fold && {
@@ -134,7 +96,7 @@ function Run({
         }
       />
       <div className="hqw-table">
-        {!board || !actions.launch ? (
+        {!actions.launch ? (
           <HqPlusWorkHeads
             words={{
               chat: translate('auto.hqPlus.work.col.chat', 'Chat'),
@@ -149,13 +111,7 @@ function Run({
         {run.rows
           .filter((row) => !hidden.has(row.item.key))
           .map((row) => (
-            <WorkRow
-              key={row.item.key}
-              row={row}
-              actions={actions}
-              board={board}
-              lead={board && run.hub === row.item}
-            />
+            <WorkRow key={row.item.key} row={row} actions={actions} lead={run.hub === row.item} />
           ))}
       </div>
     </section>
@@ -168,8 +124,7 @@ export function HqPlusWork({
   newChat,
   pinned,
   projects,
-  personalChat,
-  board = false
+  personalChat
 }: {
   /** Custom build (hq-router T4): rows pinned above the tree — «👾 Router». */
   pinned?: React.ReactNode
@@ -177,10 +132,8 @@ export function HqPlusWork({
   personalChat?: React.ReactNode
   model: HqPlusWorkModel
   actions: HqPlusWorkActions
-  /** Custom build (hq-plus-work-view, owner 07.11): «+ Chat» — a new chat in any project from Work. */
+  /** Custom build (hq-plus-work-view, owner 07.11): «+ Chat» — a new chat in any project. */
   newChat?: React.ReactNode
-  /** Board layout (T5): the tree sits in the middle zone, so its table drops the project column. */
-  board?: boolean
 }): React.JSX.Element {
   const [showOther, setShowOther] = useState(false)
   const [query, setQuery] = useState('')
@@ -210,16 +163,13 @@ export function HqPlusWork({
         }
       >
         {project.runs.map((run) => (
-          <Run key={run.key} run={run} actions={actions} board />
+          <Run key={run.key} run={run} actions={actions} />
         ))}
       </HqPlusProjectCard>
     )
   }
   return (
-    <div
-      className={board ? 'hqw hqw-board' : 'hqw'}
-      aria-label={translate('auto.hqPlus.work.label', 'Work')}
-    >
+    <div className="hqw hqw-board" aria-label={translate('auto.hqPlus.work.label', 'Work')}>
       {/* Router sticky (owner 27.11): «+ Chat» and «👾 Router» stay on top while the tree scrolls under them. */}
       {newChat || pinned || projects ? (
         <HqPlusBoardPin
@@ -248,39 +198,18 @@ export function HqPlusWork({
           {pinned}
         </HqPlusBoardPin>
       ) : null}
-      {!board && model.needsYou.length > 0 ? (
-        <HqPlusNeeds
-          label={translate('auto.hqPlus.work.needsYou', 'NEEDS YOU · {{count}}', {
-            count: model.needsYou.length
-          })}
-        >
-          {model.needsYou.map((item) => (
-            <NeedCard key={item.key} item={item} actions={actions} />
-          ))}
-        </HqPlusNeeds>
-      ) : null}
-      {!board && model.runs.length === 0 ? (
-        <p className="hqp-empty hqp-quiet">
-          {translate(
-            'auto.hqPlus.work.empty',
-            'No chat has started others yet. A lead chat and its workers show here.'
-          )}
-        </p>
-      ) : null}
       {projects
         ? active.map(card)
-        : model.runs.map((run) => <Run key={run.key} run={run} actions={actions} board={board} />)}
-      {board ? (
-        <HqPlusLooseCard
-          label={translate('auto.hqPlus.board.noLead', 'NO LEAD')}
-          summary={hqPlusLooseCount(loose, actions)}
-          actions={personalChat}
-        >
-          {loose.map((row) => (
-            <WorkRow key={row.item.key} row={row} actions={actions} board />
-          ))}
-        </HqPlusLooseCard>
-      ) : null}
+        : model.runs.map((run) => <Run key={run.key} run={run} actions={actions} />)}
+      <HqPlusLooseCard
+        label={translate('auto.hqPlus.board.noLead', 'NO LEAD')}
+        summary={hqPlusLooseCount(loose, actions)}
+        actions={personalChat}
+      >
+        {loose.map((row) => (
+          <WorkRow key={row.item.key} row={row} actions={actions} />
+        ))}
+      </HqPlusLooseCard>
       {projects && !active.length && needle ? (
         <p className="hqp-empty hqp-quiet">
           {translate('auto.hqPlus.side.newChatNone', 'no such project')}

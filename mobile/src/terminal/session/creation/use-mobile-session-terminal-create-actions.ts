@@ -1,10 +1,9 @@
-import type { RpcSuccess } from '../../../transport/rpc/rpc-wire-types'
 import { sessionTabCreateTerminal } from '../../../session/tabs/mobile-session-tab-write-operations'
 import { triggerError, triggerSelection } from '../../../platform/haptics/haptics'
 import { terminalCreateCopy } from './mobile-session-terminal-create-copy'
 import { useHostUpdateToast } from '../../../host-update-notice/HostUpdateNotice'
 import { createMobileSessionTerminalCreateFeedback } from './mobile-session-terminal-create-feedback'
-import { buildTerminalSendParams } from '../../input-delivery/terminal-send-request'
+import { sendCreatedTerminalPrompt } from './created-terminal-prompt'
 import { terminalRecordsEqual } from '../inventory/mobile-terminal-records'
 import type { MobileNewTabAgentOption } from '../../../session/agent-launch/mobile-new-tab-agent-options'
 import { formatAgentTypeLabel } from '../../../../../src/shared/agent-status/presentation/agent-type-label'
@@ -39,6 +38,7 @@ import { releaseTerminalCreateLock } from './terminal-create-lock'
 import { hostViewModeForNewAgentTab } from '../../../storage/session-view-preferences'
 import { placeCreatedSessionTab } from '../../../../../src/shared/workspace-layout/tab-groups/session-tab-placement'
 import { SESSION_TABS_SPLIT_GROUP_PLACEMENT_RUNTIME_CAPABILITY } from '../../../../../src/shared/remote-runtime/protocol/session-tabs-runtime-capabilities'
+import { SEND_OFFLINE, canSendNow } from '../../../transport/rpc/phone-send-policy'
 
 export function useMobileSessionTerminalCreateActions(scope: MobileSessionAttachmentsModel) {
   const {
@@ -97,6 +97,11 @@ export function useMobileSessionTerminalCreateActions(scope: MobileSessionAttach
     if (creatingTerminalRef.current) {
       reportFork(terminalCreateCopy.forkBusy(agentName))
       return sourceOutcome('busy')
+    }
+    // The launch path reads first, and that read would wait for the link.
+    if (!canSendNow(client)) {
+      reportCreateFailure(SEND_OFFLINE)
+      return sourceOutcome('reported-failure')
     }
     // Use a compact idempotency key so reconnect retries resolve the same terminal within schema length limits.
     const clientMutationId = `mobile-create:${Date.now().toString(36)}-${Math.random()
@@ -241,37 +246,13 @@ export function useMobileSessionTerminalCreateActions(scope: MobileSessionAttach
         })
         subscribeToTerminal(createdHandle, { intent: 'user' })
         if (options?.initialPrompt?.trim()) {
-          void client
-            .sendRequest(
-              'terminal.send',
-              buildTerminalSendParams({
-                terminal: createdHandle,
-                text: options.initialPrompt,
-                enter: options.enter !== false,
-                deviceToken: deviceTokenRef.current
-              })
-            )
-            .then((sendResponse) => {
-              if (!sendResponse.ok) {
-                throw new Error(sendResponse.error.message || terminalCreateCopy.sendNotesFailed())
-              }
-              const result = (sendResponse as RpcSuccess).result as {
-                send?: { accepted?: boolean }
-              }
-              if (result.send?.accepted === false) {
-                throw new Error(terminalCreateCopy.inputLocked())
-              }
-              showToast(options.successToast ?? terminalCreateCopy.notesSent())
-              options.onPromptSent?.()
-            })
-            .catch((err) => {
-              triggerError()
-              showToast(
-                options.errorToast ??
-                  (err instanceof Error ? err.message : terminalCreateCopy.sendNotesError()),
-                1800
-              )
-            })
+          sendCreatedTerminalPrompt(
+            client,
+            createdHandle,
+            deviceTokenRef.current,
+            options,
+            showToast
+          )
         } else if (options?.successToast) {
           showToast(options.successToast)
         }

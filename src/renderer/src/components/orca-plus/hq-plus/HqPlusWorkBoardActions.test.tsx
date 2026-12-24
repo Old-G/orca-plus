@@ -84,13 +84,13 @@ function actions(close = vi.fn()): HqPlusWorkActions {
 describe('board row actions (T5e)', () => {
   it('× on a row closes that chat only', () => {
     const close = vi.fn()
-    render(<HqPlusWork model={model} actions={actions(close)} board />)
+    render(<HqPlusWork model={model} actions={actions(close)} />)
     fireEvent.click(screen.getByRole('button', { name: 'Close chat a' }))
     expect(close).toHaveBeenCalledTimes(1)
   })
 
   it('«+» of a row starts a chat in that row’s project; the lead’s group has «+ chat» too', () => {
-    const { container } = render(<HqPlusWork model={model} actions={actions()} board />)
+    const { container } = render(<HqPlusWork model={model} actions={actions()} />)
     const plus = screen.getByRole('button', { name: 'New chat in proj-r2' })
     expect(plus.closest('[data-worktree]')?.getAttribute('data-worktree')).toBe('wt-r2')
     const runNew = container.querySelector('.hqw-run-new')
@@ -98,15 +98,9 @@ describe('board row actions (T5e)', () => {
   })
 
   it('a board row’s tooltip names the project, not what the chat said', () => {
-    const { container } = render(<HqPlusWork model={model} actions={actions()} board />)
+    const { container } = render(<HqPlusWork model={model} actions={actions()} />)
     const rows = [...container.querySelectorAll('button.hqw-tr')]
     expect(rows.map((row) => row.getAttribute('title'))).toEqual(['proj-r1', 'proj-r1', 'proj-r2'])
-  })
-
-  it('outside the board a row has no extra buttons', () => {
-    const { container } = render(<HqPlusWork model={model} actions={actions()} />)
-    expect(container.querySelector('.hqw-acts')).toBeNull()
-    expect(container.querySelector('.hqw-run-new')).toBeNull()
   })
 })
 
@@ -141,7 +135,6 @@ describe('one lead per project', () => {
         model={model}
         projects={projects}
         actions={{ ...actions(), nameOf: () => null, launch }}
-        board
       />
     )
     const found = screen

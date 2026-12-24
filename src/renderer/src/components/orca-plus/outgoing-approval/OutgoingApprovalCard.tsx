@@ -11,7 +11,6 @@ import {
 } from '../hq-plus/hq-card-settling'
 import { HqCardToChatButton } from '../hq-plus/HqCardToChatButton'
 import { toast } from 'sonner'
-import { TriangleAlert } from 'lucide-react'
 import type { PulseApprovalOutcome, PulseInboxItem } from '../../../../../shared/pulse-types'
 import {
   OUTGOING_APPROVAL_ACTION,
@@ -20,31 +19,21 @@ import {
   outgoingPlaceInPickedThread,
   splitOutgoingApprovalBody
 } from '../../../../../shared/outgoing-approval/outgoing-approval-bell'
+import {
+  HqPlusApproveDecision,
+  type HqPlusApprovePicked
+} from '../../../../../shared/hq-plus-views/HqPlusApproveDecision'
 import { hqSpaceWrongChannel } from '../../../../../shared/hq-spaces'
-import { Button } from '@/components/ui/button'
-import { Textarea } from '@/components/ui/textarea'
-import { formatRelativeTime } from '@/components/activity/threads/activity-thread-presentation'
 import { translate } from '@/i18n/i18n'
-import { cn } from '@/lib/class-names'
 import { answerOutgoingApproval } from './answer-outgoing-approval'
 import { useOutgoingApprovalOptions } from './use-outgoing-approval-options'
-import { OutgoingApprovalVenue } from './OutgoingApprovalVenue'
-import { OutgoingApprovalSource } from './OutgoingApprovalSource'
-import { OutgoingApprovalWork } from './OutgoingApprovalWork'
-import { OutgoingApprovalAlways } from './OutgoingApprovalAlways'
-import { useSteadyClick } from './use-steady-click'
+import { outgoingApprovalControls, outgoingApprovalWords } from './outgoing-approval-look'
 import type { OutgoingApprovalChoice } from '../../../../../shared/outgoing-approval/outgoing-approval-options'
 import { hqSpaceStripeStyle, useHqSpaces } from '../hq/use-hq-spaces'
 
 /** Custom build (hq-plus-instant): the card leaves on the click; what he typed and picked waits here,
  *  so a refused answer comes back as he left it. */
-type ApprovalDraft = {
-  editing: string | null
-  threadTs: string | null
-  workId: string | null
-  always: boolean
-}
-const approvalDrafts = heldHqDrafts<ApprovalDraft>()
+const approvalDrafts = heldHqDrafts<HqPlusApprovePicked>()
 
 /** The decision itself — what is held, its whole text, and Approve / Edit / Reject — shared by the
  *  bell's card and the toast that pops for it. */
@@ -78,23 +67,11 @@ export function OutgoingApprovalDecision({
     [cardId, editing, threadTs, workId, always]
   )
   const options = useOutgoingApprovalOptions(item.refId)
-  const steady = useSteadyClick()
   const { place: storedPlace, head, text } = splitOutgoingApprovalBody(item.body)
-  const place = outgoingPlaceInPickedThread(storedPlace, threadTs !== null)
   // Custom build (hq-spaces): a message about to leave through another workspace's messenger.
   const { spaces } = useHqSpaces()
   const channel = outgoingApprovalHeadChannel(head)
   const wrongSpace = hqSpaceWrongChannel(spaces, outgoingApprovalHeadProject(head), channel)
-  const canEdit = item.actions.some((action) => action.id === OUTGOING_APPROVAL_ACTION.edit)
-  // Why above the buttons in a toast and last elsewhere: a note that appears must not move them.
-  const heldNote = steady.held ? (
-    <p role="status" className="text-xs text-muted-foreground">
-      {translate(
-        'auto.outgoingApproval.movedUnderPointer',
-        'The card moved under the pointer — nothing was sent. Point at the button you want and click again.'
-      )}
-    </p>
-  ) : null
 
   const decide = (
     outcome: PulseApprovalOutcome,
@@ -137,155 +114,34 @@ export function OutgoingApprovalDecision({
   }
 
   return (
-    // Custom build (hq-approve-steady): a button takes a click only where the pointer saw it.
-    <div ref={steady.ref} className="contents" onClickCapture={steady.onClickCapture}>
-      <div className="flex items-start gap-2">
-        <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-destructive" aria-hidden="true" />
-        <div className="min-w-0 flex-1">
-          {/* Custom build (approve-slack-place): a Slack message's card opens with where it lands —
-              `DM: Name`, `Thread in #channel: Name` — named from the call's own ids. */}
-          {place ? (
-            <p
-              data-approval-place="true"
-              className={cn(
-                'text-sm break-words text-foreground',
-                item.readAt === null ? 'font-semibold' : 'font-medium'
-              )}
-            >
-              {place}
-            </p>
-          ) : (
-            <p className={cn('truncate text-sm', item.readAt === null && 'font-semibold')}>
-              {translate(`auto.pulseBell.kind.${item.kind}.${item.urgency}`, item.title)}
-            </p>
-          )}
-          {/* Custom build (outgoing-approval-target): where it goes and from which chat, wrapped. */}
-          <p className="text-xs break-words text-muted-foreground" title={head}>
-            {head}
-          </p>
-        </div>
-        <span className="shrink-0 text-[11px] text-muted-foreground">
-          {formatRelativeTime(item.createdAt)}
-        </span>
-      </div>
-      {wrongSpace ? (
-        <p
-          role="alert"
-          className="rounded-md border border-destructive/50 bg-destructive/10 px-2 py-1 text-xs text-destructive"
-        >
-          {translate(
-            'auto.outgoingApproval.wrongChannel',
-            '{{space}} does not use {{channel}} — this goes out from the {{channel}} connected to Orca+.',
-            { space: wrongSpace.name, channel: head.split(' · ')[0] ?? channel ?? '' }
-          )}
-        </p>
-      ) : null}
-      {/* Custom build (hq-approve-source): the message this answers, above the draft. */}
-      <OutgoingApprovalSource source={options.source} />
-      {editing === null ? (
-        <pre className="scrollbar-sleek max-h-[70vh] overflow-auto rounded-md border border-border/60 bg-muted/40 px-2 py-1.5 font-sans text-[13.5px] leading-[1.5] whitespace-pre-wrap [overflow-wrap:anywhere] text-foreground">
-          {text}
-        </pre>
-      ) : (
-        <Textarea
-          variant="code"
-          rows={6}
-          value={editing}
-          autoFocus
-          aria-label={translate('auto.outgoingApproval.editLabel', 'Text to send')}
-          onChange={(event) => setEditing(event.target.value)}
-        />
-      )}
-      {/* Custom build (hq-approve-steady): the buttons sit right under the text; what loads later
-          (another venue) appears below them, so Approve never moves under the pointer. The
-          mark lets HQ+ style this row alone — its rule on any .justify-end also painted «Ask in … instead»
-          as Approve, right under it. */}
-      {growsUp ? heldNote : null}
-      <div className="flex flex-wrap justify-end gap-1" data-approval-decide="true">
-        {editing === null ? (
-          <>
-            <Button
-              type="button"
-              size="xs"
-              variant="secondary"
-              disabled={busy}
-              onClick={() =>
-                decide('approved', undefined, always && threadTs === null ? { always: true } : {})
-              }
-            >
-              {translate('auto.pulseBell.action.approve', 'Approve')}
-            </Button>
-            {canEdit ? (
-              <Button
-                type="button"
-                size="xs"
-                variant="ghost"
-                disabled={busy}
-                onClick={() => setEditing(text)}
-              >
-                {translate('auto.pulseBell.action.edit', 'Edit')}
-              </Button>
-            ) : null}
-            <Button
-              type="button"
-              size="xs"
-              variant="ghost"
-              disabled={busy}
-              onClick={() => decide('rejected')}
-            >
-              {translate('auto.pulseBell.action.reject', 'Reject')}
-            </Button>
-            <HqCardToChatButton item={item} onOpenChat={onOpenChat} onPress={onLeave} />
-          </>
-        ) : (
-          <>
-            <Button
-              type="button"
-              size="xs"
-              variant="secondary"
-              disabled={busy || !editing.trim()}
-              onClick={() => decide('edited', editing)}
-            >
-              {translate('auto.outgoingApproval.sendEdited', 'Send edited')}
-            </Button>
-            <Button
-              type="button"
-              size="xs"
-              variant="ghost"
-              disabled={busy}
-              onClick={() => setEditing(null)}
-            >
-              {translate('auto.outgoingApproval.cancelEdit', 'Cancel')}
-            </Button>
-          </>
-        )}
-      </div>
-      {error ? <p className="text-xs text-destructive">{error}</p> : null}
-      {/* Why off, not hidden, in a picked thread (HX T11): main keeps no rule for it, and a vanished
-          row would move Approve under the pointer. */}
-      <OutgoingApprovalAlways
-        always={options.always}
-        checked={always && threadTs === null}
-        busy={busy || threadTs !== null}
-        onChange={setAlways}
-      />
-      <OutgoingApprovalWork
-        work={options.work}
-        selected={workId}
-        busy={busy}
-        onSelect={setWorkId}
-      />
-      <OutgoingApprovalVenue
-        options={options}
-        threadTs={threadTs}
-        busy={busy}
-        onThread={setThreadTs}
-        onMove={(moveTo) =>
-          decide(editing === null ? 'approved' : 'edited', editing ?? undefined, { moveTo })
-        }
-      />
-      {growsUp ? null : heldNote}
-    </div>
+    <HqPlusApproveDecision
+      place={outgoingPlaceInPickedThread(storedPlace, threadTs !== null)}
+      title={translate(`auto.pulseBell.kind.${item.kind}.${item.urgency}`, item.title)}
+      head={head}
+      text={text}
+      unread={item.readAt === null}
+      at={item.createdAt}
+      canEdit={item.actions.some((action) => action.id === OUTGOING_APPROVAL_ACTION.edit)}
+      wrongChannel={
+        wrongSpace
+          ? { space: wrongSpace.name, channel: head.split(' · ')[0] ?? channel ?? '' }
+          : null
+      }
+      options={options}
+      picked={{ editing, threadTs, workId, always }}
+      busy={busy}
+      error={error}
+      growsUp={growsUp}
+      words={outgoingApprovalWords()}
+      {...outgoingApprovalControls}
+      toChat={<HqCardToChatButton item={item} onOpenChat={onOpenChat} onPress={onLeave} />}
+      onEdit={setEditing}
+      onThread={setThreadTs}
+      onWork={setWorkId}
+      onAlways={setAlways}
+      onOpenLink={(url) => void window.api.shell.openUrl(url)}
+      onDecide={decide}
+    />
   )
 }
 

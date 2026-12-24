@@ -28,6 +28,7 @@ import {
   useMobileGoogleSetupAnswer,
   type MobileGoogleSetupScope
 } from './MobileGoogleSetupCardParts'
+import { assertCanSendNow } from '../../../../transport/rpc/phone-send-policy'
 
 /** Where the setup is stuck and its buttons. One that signs in, imports a key or opens Google Cloud
  *  is on the computer, so the phone names it in one line instead. */
@@ -64,6 +65,7 @@ export function MobileGoogleSetupBlockerPanel({
     if (action.id === 'check-again') {
       // Asks Google again; once it answers, the bot hears and runs done again.
       return async (live) => {
+        assertCanSendNow(live)
         googleStatusRead.interpret(await googleStatusRead.request(live, { check: true }))
         await answerMobileGoogleSetup(live, hostKey, botId, 'step', ['resume'])
       }

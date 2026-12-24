@@ -4,6 +4,7 @@ import {
   headquartersTime,
   type HeadquartersWords
 } from '../../../../../shared/hq-plus-views/headquarters-copy'
+import type { HeadquartersWorkWords } from '../../../../../shared/hq-plus-views/HeadquartersCheckpoint'
 
 export function updateTime(at: number) {
   return headquartersTime(at, getIntlLocale())
@@ -87,6 +88,53 @@ export function headquartersWords(): HeadquartersWords {
     noDecisions: translate('auto.headquartersOverview.noDecisions', 'No open decisions.'),
     empty: translate('auto.headquartersOverview.empty', 'No work here yet.'),
     reset: translate('auto.headquartersOverview.reset', 'Show all work'),
-    retry: translate('auto.headquartersOverview.retry', 'Retry')
+    retry: translate('auto.headquartersOverview.retry', 'Retry'),
+    search: translate('auto.headquartersOverview.search', 'Search work'),
+    searchPlaceholder: translate(
+      'auto.headquartersOverview.searchPlaceholder',
+      'Find work or project'
+    ),
+    clearSearch: translate('auto.headquartersOverview.clearSearch', 'Clear search')
+  }
+}
+
+/** Every line an open work has, on top of the overview's words. */
+export function headquartersWorkWords(): HeadquartersWorkWords {
+  return {
+    ...headquartersWords(),
+    origins: {
+      lead: translate('auto.headquartersOverview.lead', 'Lead'),
+      owner: translate('auto.headquartersOverview.owner', 'Owner'),
+      Plan: translate('auto.headquartersOverview.plan', 'Plan'),
+      Chat: translate('auto.headquartersOverview.chat', 'Chat')
+    },
+    planProgress: (steps) =>
+      translate(
+        'auto.headquartersOverview.planProgress',
+        'Plan · {{finished}}/{{total}} steps closed',
+        steps
+      ),
+    measured: translate('auto.headquartersOverview.changed', 'Changed'),
+    attempted: (time) =>
+      translate('auto.headquartersOverview.attempted', 'Attempted {{time}}', { time }),
+    lastRead: (time) =>
+      translate('auto.headquartersOverview.lastRead', 'Last read {{time}}', { time }),
+    previous: translate('auto.headquartersOverview.previous', 'Previous'),
+    goal: translate('auto.headquartersOverview.goal', 'Goal'),
+    nextStep: translate('auto.headquartersOverview.nextStep', 'Next step'),
+    lastDecision: translate('auto.headquartersOverview.lastDecision', 'Last decision'),
+    linkedChat: translate('auto.headquartersOverview.linkedChat', 'Linked chat'),
+    leadChat: translate('auto.headquartersOverview.leadChat', 'Lead chat'),
+    noLead: translate(
+      'auto.headquartersOverview.noLead',
+      'No confirmed lead. Check the assignment before passing work.'
+    ),
+    threadActivity: translate('auto.headquartersOverview.threadActivity', 'Thread activity'),
+    awaiting: translate('auto.headquartersOverview.awaiting', 'Waiting'),
+    closed: translate('auto.headquartersOverview.closed', 'Closed'),
+    notRead: translate('auto.headquartersOverview.notRead', 'No confirmed read'),
+    correction: translate('auto.headquartersOverview.correction', 'Correction'),
+    answer: translate('auto.headquartersOverview.answer', 'Answer'),
+    close: translate('auto.headquartersOverview.close', 'Close')
   }
 }

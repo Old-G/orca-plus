@@ -8,7 +8,7 @@ import type { HqLiveSession } from '../../../../../shared/hq-sessions'
 import { readHqWaitingTags } from '../../../../../shared/hq-waiting-tags'
 import type { PulseWaiting } from '../../../../../shared/pulse-types'
 import { hqChatLeadRoleByName, type HqChatItem } from '../hq/hq-chat-list'
-import type { HqPlusOtherWait } from './HqPlusSideQueues'
+import type { HqPlusOtherWait } from './hq-plus-queue-types'
 import type { HqPlusWorkActions } from './HqPlusWork'
 import { hqPlusBoardChats, hqPlusBoardSessions } from './hq-plus-board-chats'
 import { hqPlusBoardProjects, type BoardProject } from './hq-plus-board-projects'
@@ -89,7 +89,6 @@ export function hqPlusWaitsOnThem(
 const runOrders = new Map<string, string[]>()
 
 export function hqPlusWorkModelOf({
-  layout,
   items,
   room,
   roomOfRepo,
@@ -99,7 +98,6 @@ export function hqPlusWorkModelOf({
   roleOf,
   activePlans
 }: {
-  layout: 'work' | 'board' | 'metro'
   items: readonly HqChatItem[]
   room: string | null
   roomOfRepo: ReadonlyMap<string, string>
@@ -110,20 +108,17 @@ export function hqPlusWorkModelOf({
   activePlans: ReadonlySet<string>
 }): HqPlusWorkModel {
   // Custom build (hq-plus-board-any-room, lead 03.12): a Lead's workers by chat links, in any room.
-  const board = layout === 'board'
   const isLead = (item: HqChatItem): boolean => hqChatRoleLeads(roleOf(item))
-  const isProjectLead = board ? (item: HqChatItem) => roleOf(item) === 'lead' : undefined
+  const isProjectLead = (item: HqChatItem) => roleOf(item) === 'lead'
   const chats = hqPlusBoardChats({ isLead, isProjectLead, items, room, roomOfRepo, links })
-  const orderKey = `${layout}:${room ?? ''}`
+  const orderKey = room ?? ''
   const view = hqPlusWorkView({
     tree: hqPlusChatTree(chats, links, isLead, isProjectLead),
     links,
     sessions: hqPlusBoardSessions({
       sessions,
       room,
-      isProjectLead: board
-        ? (session) => session.role === 'lead' || activePlans.has(session.sessionId)
-        : undefined,
+      isProjectLead: (session) => session.role === 'lead' || activePlans.has(session.sessionId),
       boardSessionIds: new Set(
         chats.flatMap((item) => (item.kind === 'chat' ? [item.tab.entityId] : []))
       ),
@@ -139,7 +134,7 @@ export function hqPlusWorkModelOf({
     view.runs.map((run) => run.key)
   )
   // T5f: the board also lists the chats no lead's block holds.
-  return board ? { ...view, loose: hqPlusLooseRows(view, chats) } : view
+  return { ...view, loose: hqPlusLooseRows(view, chats) }
 }
 
 export type HqPlusBoardReaders = Pick<
@@ -241,7 +236,6 @@ export function hqPlusBoardOf(facts: HqPlusBoardFacts): {
   const plans = hqPlusLeadPlans(links, byId, room)
   const activePlans = hqPlusActivePlans(plans)
   const model = hqPlusWorkModelOf({
-    layout: 'board',
     items,
     room,
     roomOfRepo,

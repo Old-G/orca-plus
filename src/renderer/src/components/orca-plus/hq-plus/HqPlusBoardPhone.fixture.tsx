@@ -51,7 +51,6 @@ const board = (palette: HqPlusPalette, decor: HqPlusDecor, width = 980) =>
       >
         <div className="hqw-board" style={{ padding: 8 }}>
           <HqPlusWork
-            board
             model={model}
             projects={projects}
             actions={{

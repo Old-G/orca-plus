@@ -10,40 +10,42 @@ import type { HqPlusCard } from '../../../src/shared/hq-plus-log'
 import type { ConnectionState } from '../transport/connection/connection-state'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
 
-vi.mock('react-native', async () => {
-  const { createElement: h } = await import('react')
-  type ListProps = {
-    ListHeaderComponent: React.ReactNode
-    data: { key: string }[]
-    renderItem: (row: { item: unknown }) => React.ReactNode
-  }
-  return {
-    BackHandler: { addEventListener: () => ({ remove: () => {} }) },
-    FlatList: ({ ListHeaderComponent, data, renderItem }: ListProps) =>
-      h('View', null, ListHeaderComponent, ...data.map((item) => renderItem({ item }))),
-    Platform: { OS: 'ios' },
-    Pressable: 'Pressable',
-    ScrollView: 'ScrollView',
-    StyleSheet: { create: <T,>(styles: T) => styles, absoluteFill: {}, hairlineWidth: 1 },
-    Text: 'Text',
-    TextInput: 'TextInput',
-    View: 'View'
-  }
-})
+vi.mock('react-native', () => ({
+  BackHandler: { addEventListener: () => ({ remove: () => {} }) },
+  Platform: { OS: 'ios' },
+  Pressable: 'Pressable',
+  RefreshControl: 'RefreshControl',
+  ScrollView: 'ScrollView',
+  StyleSheet: { create: <T,>(styles: T) => styles, absoluteFill: {}, hairlineWidth: 1 },
+  Text: 'Text',
+  TextInput: 'TextInput',
+  View: 'View'
+}))
 vi.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 })
 }))
 vi.mock('lucide-react-native', () => ({
+  Activity: 'Icon',
+  Bell: 'Icon',
+  Bot: 'Icon',
   ChevronDown: 'Icon',
   ChevronLeft: 'Icon',
   ChevronRight: 'Icon',
+  CircleCheck: 'Icon',
   CircleDashed: 'Icon',
+  CircleQuestionMark: 'Icon',
+  CircleStop: 'Icon',
+  Clock3: 'Icon',
+  FolderKanban: 'Icon',
+  Inbox: 'Icon',
   Layers: 'Icon',
   Search: 'Icon',
+  Target: 'Icon',
+  UserX: 'Icon',
   X: 'Icon'
 }))
+vi.mock('../theme/use-mobile-color-scheme', () => ({ useMobileColorScheme: () => 'dark' }))
 vi.mock('./MobileBoardBlocks', () => ({ MobileBoardBlocks: () => null }))
-vi.mock('./MobileHeadquartersStatusSign', () => ({ StatusSign: () => null }))
 vi.mock('./hq-overview-phone-theme', () => ({
   useOverviewPalette: () => ({
     marks: [{}],
@@ -53,7 +55,6 @@ vi.mock('./hq-overview-phone-theme', () => ({
 vi.mock('./hq-plus-phone-feed', () => ({ hqPlusPhoneChatSession: () => null }))
 vi.mock('./MobileBoard', () => ({ MobileBoard: () => null }))
 vi.mock('./MobileBoardChats', () => ({ BoardChats: () => null }))
-vi.mock('./MobileHeadquartersNotice', () => ({ MobileHeadquartersNotice: () => 'notice' }))
 
 import { MobileHeadquarters } from './MobileHeadquarters'
 import { HqpCardSettling } from './hqp-card-settling'
@@ -224,12 +225,11 @@ const press = (where: ReactTestInstance, label: string, times = 1) =>
     }
   })
 const openAsk = () =>
-  act(async () =>
-    pressables(
-      overview(),
-      (props) => props.accessibilityHint === 'Opens the work with its decision'
-    )[0].props.onPress()
-  )
+  act(async () => {
+    const asks = overview().find((node) => node.props['aria-labelledby'] === 'hq-overview-asks')
+    const [ask] = asks.findAll((node) => node.type === 'button')
+    ask.props.onClick({ currentTarget: null })
+  })
 const answerField = () =>
   page().find(
     (node) =>
@@ -380,6 +380,72 @@ it('a card picked in the drawer opens its work, or the overview when no work hol
   await show(open, 'inbox:r0')
   expect(tree.root.findAll((node) => node.props.testID === 'mobile-hq-work')).toHaveLength(0)
   expect(words(overview()).match(/Report \d/g)).toHaveLength(5)
+})
+
+/** Presses a tab or a status filter of the overview; its words come first, then the count. */
+const pick = (name: string) =>
+  act(async () => {
+    const [button] = overview().findAll(
+      (node) => node.type === 'button' && words(node).trim().startsWith(name)
+    )
+    button.props.onClick({ currentTarget: null })
+  })
+const picked = (name: string) =>
+  overview().findAll(
+    (node) =>
+      node.type === 'button' &&
+      node.props['aria-pressed'] === true &&
+      words(node).trim().startsWith(name)
+  ).length
+
+it('a request no work holds is in Overview and Decisions, and a review being read stays open', async () => {
+  const loose = approval('d2', 'Post to the store channel')
+  await show(feed({ inbox: [loose.bell] }, [work({ review: true, lead: null })]))
+  await press(overview(), REVIEW)
+  await press(overview(), 'Approve')
+  for (const section of ['Overview', 'Decisions', 'Overview']) {
+    await pick(section)
+    for (const filter of ['All', 'Needs you', 'All']) {
+      await pick(filter)
+      expect(words(overview()), `${section}, ${filter}`).toContain('Post to the store channel')
+      expect(buttons(overview(), 'Confirm approval'), `${section}, ${filter}`).toHaveLength(1)
+    }
+  }
+  expect(decisions()).toHaveLength(0)
+})
+
+it('the section and the search picked while the works load stay when they come', async () => {
+  await show(null)
+  const field = overview().findByType('input' as never)
+  await pick('Goals')
+  await show(feed())
+  expect(picked('Goals')).toBe(1)
+  expect(overview().findByType('input' as never)).toBe(field)
+  await show(null)
+  expect(words(overview())).toContain('Loading work…')
+  await show(feed())
+  expect(picked('Goals')).toBe(1)
+})
+
+it('a decision is said once: by its card, or by a line when no card is open for it', async () => {
+  const held = approval('d1', 'Reply to Ann')
+  const own = [
+    work({
+      goal: 'Ship on Friday',
+      decisions: [
+        { id: 'e-d1', title: 'Reply to Ann', source: 'approve', live: true },
+        { id: 'plan-1', title: 'Keep the date?', source: 'Plan' }
+      ]
+    })
+  ]
+  await show(feed({ entries: [held.entry], inbox: [held.bell] }, own))
+  await openAsk()
+  expect(words(page()).match(/Reply to Ann/g)).toHaveLength(1)
+  expect(words(page()).match(/Keep the date\?/g)).toHaveLength(1)
+  // Only the Mac's checkpoint says whose goal it is, so the page is drawn from it.
+  expect(words(page())).toMatch(/Goal\s+·\s+Plan\s+Ship on Friday/)
+  await show(feed({}, own))
+  expect(words(page()).match(/Reply to Ann/g)).toHaveLength(1)
 })
 
 it('a decision pressed without a link sends nothing and keeps the card with the reason', async () => {

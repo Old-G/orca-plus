@@ -1,4 +1,5 @@
 import { useCallback, useRef } from 'react'
+import { SEND_OFFLINE, canSendNow } from '../../transport/rpc/phone-send-policy'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 import {
   getWorktreeRowIdentity,
@@ -13,10 +14,13 @@ type RowPatch = Partial<Pick<Worktree, 'unread' | 'workspaceStatus'>>
 /** Read state and status, written at the row's owner as desktop does, drawn before the host answers. */
 export function useHostWorktreeRowWrites(args: {
   clientForRow: (item: Worktree) => RpcClient | null
-  state: Pick<HostScreenState, 'setServerWorkspaces' | 'setWorktrees' | 'setLastKnownWorktrees'>
+  state: Pick<
+    HostScreenState,
+    'setActionError' | 'setServerWorkspaces' | 'setWorktrees' | 'setLastKnownWorktrees'
+  >
 }) {
   const { clientForRow, state } = args
-  const { setServerWorkspaces, setWorktrees, setLastKnownWorktrees } = state
+  const { setActionError, setServerWorkspaces, setWorktrees, setLastKnownWorktrees } = state
   // Writes to one row field run in order; only the latest one's refusal puts the row back, to the
   // value the host last took.
   const writesRef = useRef(
@@ -48,6 +52,10 @@ export function useHostWorktreeRowWrites(args: {
       if (!rowClient) {
         return
       }
+      if (!canSendNow(rowClient)) {
+        setActionError(SEND_OFFLINE)
+        return
+      }
       const key = `${getWorktreeRowIdentity(item)}:${Object.keys(patch).join()}`
       const before = writesRef.current.get(key)
       const id = (before?.id ?? 0) + 1
@@ -72,7 +80,7 @@ export function useHostWorktreeRowWrites(args: {
         })
       writesRef.current.set(key, { id, done, committed: before?.committed ?? previous })
     },
-    [clientForRow, patchRow]
+    [clientForRow, patchRow, setActionError]
   )
 
   const setWorktreeUnread = useCallback(

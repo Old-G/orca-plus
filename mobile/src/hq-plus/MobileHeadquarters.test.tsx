@@ -23,7 +23,6 @@ vi.mock('./MobileBoardReview', () => ({ MobileWorkReview: () => null }))
 vi.mock('./MobileBoardBlocks', () => ({ MobileBoardBlocks: () => null }))
 vi.mock('./MobileBoard', () => ({ MobileBoard: () => null }))
 vi.mock('./MobileBoardChats', () => ({ BoardChats: () => null }))
-vi.mock('./MobileHeadquartersNotice', () => ({ MobileHeadquartersNotice: () => null }))
 vi.mock('./MobileHeadquartersOverview', () => ({ MobileHeadquartersOverview: 'Overview' }))
 vi.mock('./MobileHeadquartersDetail', () => ({
   MobileHeadquartersDetail: ({ card, children }: { card?: unknown; children: ReactNode }) =>

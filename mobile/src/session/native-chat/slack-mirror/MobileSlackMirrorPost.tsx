@@ -22,8 +22,9 @@ export function MobileSlackMirrorPostLine({
   const say = useMobileSlackMirrorCopy()
   const mirror = useMobileSlackMirrorContext()
   const line = slackMirrorPostLine(mirror?.link.mirrorPosts?.[messageId])
+  const failure = mirror?.failure?.itemId === messageId ? mirror.failure.text : null
   if (!mirror || !line) {
-    return null
+    return failure ? <Text style={[styles.failed, styles.alone]}>{failure}</Text> : null
   }
   if (line.kind === 'posting') {
     return (
@@ -36,7 +37,7 @@ export function MobileSlackMirrorPostLine({
   return (
     <View style={styles.line}>
       <CircleAlert size={12} color={colors.statusRed} />
-      <Text style={styles.failed}>{say(line.copy)}</Text>
+      <Text style={styles.failed}>{failure ?? say(line.copy)}</Text>
       {mirror.link.mirrorBlocked ? null : (
         <Pressable onPress={() => void mirror.post(messageId, 'retry')} hitSlop={8}>
           <Text style={styles.action}>
@@ -62,6 +63,7 @@ const stylesSheet = themedStyleSheet((colors) => ({
     gap: spacing.sm,
     marginTop: spacing.xxs
   },
+  alone: { alignSelf: 'flex-end', marginTop: spacing.xxs },
   failed: { fontSize: typography.metaSize, color: colors.statusRed },
   action: { fontSize: typography.metaSize, color: colors.textSecondary, fontWeight: '500' }
 }))

@@ -2,10 +2,20 @@
 // desktop's HQ+ uses — `chat.send` into the card's thread, the bell's done mark, a wait closed as
 // `orca pulse wait` does, a bell button pressed in the Mac's window. Approvals are refused by the Mac.
 import { HQ_PLUS_REPLY_ACTION, type HqPlusCard } from '../../../src/shared/hq-plus-log'
-import { hqBellActionOnDesktop, hqWaitingClose } from '../hq/hq-operations'
+import { hqReportDecisions } from '../hq/hq-messenger-operations'
+import {
+  hqBellActionOnDesktop,
+  hqVoiceIdea,
+  hqVoiceTask,
+  hqWaitingClose
+} from '../hq/hq-operations'
 import { errorText } from '../hq/use-mobile-hq-poll'
+import { isHostNotConnectedError } from '../query/host-query-errors'
+import { isLogicalClientCutoverError } from '../transport/connection/logical-client-cutover-error'
+import { isRpcDeliveryUnknown } from '../transport/rpc/rpc-delivery-ambiguity'
 import { runRpcOperation } from '../transport/rpc/rpc-operation'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
+import { HQP_OFFLINE, HQP_UNCONFIRMED } from './hqp-card-settling'
 import {
   hqPlusAskHq,
   hqPlusChatSend,
@@ -23,12 +33,22 @@ const OK: HqPlusPhoneResult = { ok: true }
 const REPLY_KEEP = 300
 // Why: the Mac answers once a chat has the words, and a new chat takes minutes to start.
 const JOB_REPLY_TIMEOUT_MS = 300_000
+// Why: a press made without a link must not reach anyone when the link returns.
+const NOW_OR_NEVER = { failWhenDisconnected: true }
+
+/** What a failed press says; the two may never be mixed up, or the owner sends the words twice. */
+function pressFailure(error: unknown): string {
+  if (isRpcDeliveryUnknown(error) || isLogicalClientCutoverError(error)) {
+    return HQP_UNCONFIRMED
+  }
+  return isHostNotConnectedError(error) ? HQP_OFFLINE : errorText(error)
+}
 
 async function attempt(run: () => Promise<HqPlusPhoneResult>): Promise<HqPlusPhoneResult> {
   try {
     return await run()
   } catch (error) {
-    return { ok: false, message: errorText(error) }
+    return { ok: false, message: pressFailure(error) }
   }
 }
 
@@ -36,18 +56,24 @@ export function markHqPlusPhoneDone(
   client: RpcClient,
   card: HqPlusCard,
   action: string,
-  overAutoClose = false
+  afterReply = false
 ): Promise<HqPlusPhoneResult> {
   const item = card.inbox
-  if (!item || (item.doneAt && !overAutoClose)) {
+  if (!item || (item.doneAt && !afterReply)) {
     return Promise.resolve(OK)
   }
   return attempt(async () => {
-    await runRpcOperation(client, hqPlusMarkDone, {
-      id: item.id,
-      action,
-      ...(item.kind === 'hq-intake' && item.refId ? { confirmedRef: item.refId } : {})
-    })
+    await runRpcOperation(
+      client,
+      hqPlusMarkDone,
+      {
+        id: item.id,
+        action,
+        ...(item.kind === 'hq-intake' && item.refId ? { confirmedRef: item.refId } : {})
+      },
+      // Why: the words are with the chat already, so a late mark is still true.
+      afterReply ? undefined : NOW_OR_NEVER
+    )
     return OK
   })
 }
@@ -72,7 +98,7 @@ export function replyOnHqPlusPhoneCard(
         client,
         hqPlusJobReply,
         { entryId, text: words },
-        { timeoutMs: JOB_REPLY_TIMEOUT_MS }
+        { ...NOW_OR_NEVER, timeoutMs: JOB_REPLY_TIMEOUT_MS }
       )
       return OK
     })
@@ -81,18 +107,25 @@ export function replyOnHqPlusPhoneCard(
     return Promise.resolve({ ok: false, message: 'This chat has no thread; open it to answer.' })
   }
   return attempt(async () => {
-    await runRpcOperation(client, hqPlusChatSend, {
-      address,
-      text: words,
-      ...(card.entry?.id ? { replyTo: card.entry.id } : {}),
-      ...(hqPath ? { callerCwd: hqPath } : {})
-    })
-    return markHqPlusPhoneDone(
+    await runRpcOperation(
+      client,
+      hqPlusChatSend,
+      {
+        address,
+        text: words,
+        ...(card.entry?.id ? { replyTo: card.entry.id } : {}),
+        ...(hqPath ? { callerCwd: hqPath } : {})
+      },
+      NOW_OR_NEVER
+    )
+    // Why ignored: the chat has the words; a failed mark shown as a failed answer would have them sent twice.
+    await markHqPlusPhoneDone(
       client,
       card,
       `${HQ_PLUS_REPLY_ACTION}${words.slice(0, REPLY_KEEP)}`,
       true
     )
+    return OK
   })
 }
 
@@ -106,7 +139,7 @@ export function doneHqPlusPhoneConversation(
     return Promise.resolve(OK)
   }
   return attempt(async () => {
-    await runRpcOperation(client, hqPlusConversationDone, { key })
+    await runRpcOperation(client, hqPlusConversationDone, { key }, NOW_OR_NEVER)
     return OK
   })
 }
@@ -132,7 +165,7 @@ export function setHqPlusPhoneConversationProject(
     return Promise.resolve(OK)
   }
   return attempt(async () => {
-    await runRpcOperation(client, hqPlusConversationProject, { key, project })
+    await runRpcOperation(client, hqPlusConversationProject, { key, project }, NOW_OR_NEVER)
     return OK
   })
 }
@@ -147,7 +180,7 @@ export function skipHqPlusPhoneOwner(
     return Promise.resolve(OK)
   }
   return attempt(async () => {
-    await runRpcOperation(client, hqPlusSkipOwner, { id })
+    await runRpcOperation(client, hqPlusSkipOwner, { id }, NOW_OR_NEVER)
     return OK
   })
 }
@@ -163,7 +196,7 @@ export function closeHqPlusPhoneWait(
     return Promise.resolve(OK)
   }
   return attempt(async () => {
-    await runRpcOperation(client, hqWaitingClose, { id, status, resolution: 'HQ+' })
+    await runRpcOperation(client, hqWaitingClose, { id, status, resolution: 'HQ+' }, NOW_OR_NEVER)
     return OK
   })
 }
@@ -179,10 +212,12 @@ export function runHqPlusPhoneBellAction(
     return Promise.resolve(OK)
   }
   return attempt(async () => {
-    const reply = await runRpcOperation(client, hqBellActionOnDesktop, {
-      itemId: item.id,
-      actionId
-    })
+    const reply = await runRpcOperation(
+      client,
+      hqBellActionOnDesktop,
+      { itemId: item.id, actionId },
+      NOW_OR_NEVER
+    )
     return reply.ok ? OK : { ok: false, message: reply.error }
   })
 }
@@ -194,7 +229,38 @@ export function askHqFromPhone(client: RpcClient, text: string): Promise<HqPlusP
     return Promise.resolve(OK)
   }
   return attempt(async () => {
-    const reply = await runRpcOperation(client, hqPlusAskHq, { text: words })
+    const reply = await runRpcOperation(client, hqPlusAskHq, { text: words }, NOW_OR_NEVER)
+    return reply.ok ? OK : { ok: false, message: reply.error }
+  })
+}
+
+/** The voice prompt's «Save to HQ ideas» and «Create in ClickUp». */
+export function fileVoicePromptFromPhone(
+  client: RpcClient,
+  kind: 'idea' | 'task',
+  text: string
+): Promise<HqPlusPhoneResult> {
+  return attempt(async () => {
+    const reply = await (kind === 'idea'
+      ? runRpcOperation(client, hqVoiceIdea, { text }, NOW_OR_NEVER)
+      : runRpcOperation(client, hqVoiceTask, { text }, NOW_OR_NEVER))
+    return reply.ok ? OK : { ok: false, message: reply.error }
+  })
+}
+
+/** The owner's decisions on a report start an HQ chat in the Mac's window. */
+export function sendReportDecisionsFromPhone(
+  client: RpcClient,
+  path: string,
+  text: string
+): Promise<HqPlusPhoneResult> {
+  return attempt(async () => {
+    const reply = await runRpcOperation(
+      client,
+      hqReportDecisions,
+      { path, text: text.trim() },
+      NOW_OR_NEVER
+    )
     return reply.ok ? OK : { ok: false, message: reply.error }
   })
 }

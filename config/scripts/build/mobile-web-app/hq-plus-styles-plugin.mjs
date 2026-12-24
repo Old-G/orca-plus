@@ -62,13 +62,15 @@ export function hqPlusAppText(mainCss) {
   }
 }
 
-/** The shared Headquarters views: the Mac's markup in Tailwind classes. */
-export async function headquartersViewSources() {
-  const files = (await readdir(viewsDir)).filter((file) => /^Headquarters\w*\.tsx$/.test(file))
+/** The shared views written in the Mac's Tailwind classes: Headquarters and the Approve card. */
+export async function tailwindViewSources() {
+  const files = (await readdir(viewsDir)).filter((file) =>
+    /^(Headquarters|HqPlusApprove)\w*\.tsx$/.test(file)
+  )
   return Promise.all(files.map((file) => readFile(join(viewsDir, file), 'utf8')))
 }
 
-/** The Tailwind the Mac's build makes from the shared Headquarters views, for those words only. */
+/** The Tailwind the Mac's build makes from those shared views, for those words only. */
 export async function headquartersUtilities(mainCss, sources) {
   const themes = mainCss.match(/^@theme(?: inline)? \{[\s\S]*?^\}/gm) ?? []
   if (themes.length < 2) {
@@ -92,7 +94,13 @@ export async function headquartersUtilities(mainCss, sources) {
     }
   )
   // Only by quotes and spaces: a class may hold a comma or an equals sign, as in grid-cols-[auto_minmax(0,1fr)].
-  const words = new Set(sources.flatMap((source) => source.split(/[\s'"`]+/)))
+  // Also by spaces alone: `[&_svg:not([class*='size-'])]:size-4` holds quotes of its own.
+  const words = new Set(
+    sources.flatMap((source) => [
+      ...source.split(/[\s'"`]+/),
+      ...source.split(/\s+/).map((word) => word.replace(/^['"`]+|['"`,]+$/g, ''))
+    ])
+  )
   // Why a target: Tailwind writes nested rules, which the oldest iOS of the page cannot read.
   const { code } = await esbuild.transform(tailwind.build([...words].filter(Boolean)), {
     loader: 'css',
@@ -110,7 +118,7 @@ export async function readHqPlusStyles() {
   const mainCss = mainFile.replace(/\r\n/g, '\n')
   const app = hqPlusAppText(mainCss)
   // First: its @layer line sets the order that the phone file's own @layer base falls into.
-  const utilities = await headquartersUtilities(mainCss, await headquartersViewSources())
+  const utilities = await headquartersUtilities(mainCss, await tailwindViewSources())
   const { code } = await esbuild.transform([utilities, app.css, ...views].join('\n'), {
     loader: 'css',
     minify: true,
