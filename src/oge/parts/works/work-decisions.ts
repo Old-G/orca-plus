@@ -37,8 +37,8 @@ export function replacesDecision(newer: DecisionNote, older: DecisionNote): bool
   if (!SAYS_REPLACES.test(text)) {
     return false
   }
-  const olderTasks = `${older.title}\n${older.body}`.match(TASK) ?? []
-  const tasks = text.match(TASK) ?? []
+  const olderTasks: string[] = `${older.title}\n${older.body}`.match(TASK) ?? []
+  const tasks: string[] = text.match(TASK) ?? []
   if (olderTasks.length > 0 && tasks.length > 0 && !tasks.some((id) => olderTasks.includes(id))) {
     return false
   }
