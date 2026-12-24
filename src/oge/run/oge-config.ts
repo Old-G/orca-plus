@@ -22,7 +22,8 @@ export function readOgeConfig(env: NodeJS.ProcessEnv = process.env): OgeConfig {
 }
 
 // Why a list of what stays: OGE must have nothing to act with, whatever launchd hands down.
-const KEPT_ENV = /^(?:PATH|HOME|TMPDIR|LANG|LC_\w+|USER|OGE_\w+)$/
+// SQLITE_TMPDIR: big sorts need a temp file, and the sandbox allows one only in OGE's folder.
+const KEPT_ENV = /^(?:PATH|HOME|TMPDIR|LANG|LC_\w+|USER|SQLITE_TMPDIR|OGE_\w+)$/
 
 export function dropForeignEnv(env: NodeJS.ProcessEnv = process.env): void {
   for (const name of Object.keys(env)) {

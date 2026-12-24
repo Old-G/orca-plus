@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { dropForeignEnv } from './oge-config'
 import { parseSwapUsedMb } from './oge-limits'
-import { runLoop } from './oge-loop'
+import { OgeStore } from '../store/oge-store'
+import { judgeHealth, runLoop, type OgeHealth } from './oge-loop'
 import { createPulseFixture } from './pulse-fixture'
 
 let home: string
@@ -45,4 +46,36 @@ test('no token and no ORCA_ variable survives the start', () => {
   }
   dropForeignEnv(env)
   expect(env).toEqual({ PATH: '/bin', OGE_HOME: '/x' })
+})
+
+test('a part that keeps failing is named and not ok, but the reading still counts', async () => {
+  let looks = 0
+  const weak = {
+    row: 'g2' as const,
+    name: 'weak',
+    onEvents: () => {
+      looks++
+      throw new Error('boom')
+    }
+  }
+  const config = { home, pulseDb: join(home, 'pulse.db'), runsDir: home }
+  const after = async (passes: number) => {
+    looks = 0
+    rmSync(join(home, 'STOP'), { force: true })
+    await runLoop(config, [weak], 'test', {
+      everyMs: 1,
+      usage: async () => {
+        if (looks >= passes) {
+          writeFileSync(join(home, 'STOP'), '')
+        }
+        return { rssMb: 50, swapMb: 100 }
+      }
+    })
+    const store = new OgeStore(join(home, 'oge.db'))
+    const state = store.as('test').state<OgeHealth>('health')!
+    store.close()
+    return judgeHealth({ ...state, stopped: null }, Date.now())
+  }
+  expect(await after(2)).toMatchObject({ ok: true, reading: true, broken: [] })
+  expect(await after(5)).toMatchObject({ ok: false, reading: true, broken: ['part:weak: boom'] })
 })

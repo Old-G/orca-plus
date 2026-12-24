@@ -40,7 +40,10 @@ export class OgeStore {
       this.db.exec('COMMIT')
       return result
     } catch (error) {
-      this.db.exec('ROLLBACK')
+      // Why asked: SQLite may have rolled back by itself, and a second one would hide the real error.
+      if (this.db.isTransaction) {
+        this.db.exec('ROLLBACK')
+      }
       throw error
     }
   }
