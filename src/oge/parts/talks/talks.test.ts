@@ -141,6 +141,12 @@ test('a link in one thread of a card says nothing about a request in another', (
     )?.items.map((item) => item.text)
   expect(near(20, -9000)).toEqual(['and what about lunch?', 'or tea'])
   expect(near(0, -5000)).toEqual(['here it is https://acme.example/work'])
+  // Two roots at the top of the DM do not tie their threads together.
+  const top = say(9000, 'the bot is silent')
+  expect(say(9010, 'and the lamp')).toBe(top)
+  expect(say(9020, 'see https://acme.example/bot', { root: 9000 })).toBe(top)
+  expect(say(9030, 'who has a spare one?', { root: 9010 })).toBe(top)
+  expect(near(9030, 9010)).toEqual(['and the lamp', 'who has a spare one?'])
 })
 
 test('a request inside a talk is taken for one in the words people use', () => {

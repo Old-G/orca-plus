@@ -47,18 +47,10 @@ const place = (line: TalkLine): string =>
 const sameThread = (known: TalkLine, line: TalkLine): boolean =>
   known.root === null ? known.ts === line.root : known.root === (line.root ?? line.ts)
 
-const samePlace = (known: TalkLine, line: TalkLine): boolean =>
+/** Written in one thread, or both at the top of the DM. Not carried from line to line: two roots at the top
+ *  would tie their threads together. */
+export const samePlace = (known: TalkLine, line: TalkLine): boolean =>
   sameThread(known, line) || place(known) === place(line)
-
-/** The lines of a talk joined to this one by their place, one through another. What a talk took from other
- *  threads only because it was the same minute is not among them. */
-export function ofOnePlace<T extends TalkLine>(lines: readonly T[], line: T): T[] {
-  const reached = [line]
-  for (const from of reached) {
-    reached.push(...lines.filter((one) => !reached.includes(one) && samePlace(one, from)))
-  }
-  return lines.filter((one) => reached.includes(one))
-}
 
 /** 0 for a talk that already has lines where this one was written: it goes before a nearer one elsewhere. */
 const away = (talk: Talk, line: TalkLine): 0 | 1 =>
