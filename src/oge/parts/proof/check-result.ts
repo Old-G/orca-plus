@@ -52,7 +52,7 @@ function outcomeOf(line: string, row: string, rows: ReadonlySet<string>): boolea
       .slice(0, named.index)
       .split(/;|\.\s/)
       .at(-1)!
-    const owner = (sentence.match(ROW_NAMES) ?? []).filter((name) => rows.has(name)).at(-1)
+    const owner = (sentence.match(ROW_NAMES) ?? []).findLast((name) => rows.has(name))
     const isNamedAfter = (said.slice(0, 14).match(ROW_NAMES) ?? []).includes(row)
     if (owner !== undefined && owner !== row && !isNamedAfter) {
       continue
