@@ -2,13 +2,21 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test } from 'vitest'
-import { WorksFixture } from '../works/works-fixture'
+import { feedPart } from '../../run/oge-pass'
+import { OgeStore } from '../../store/oge-store'
+import { addressPart } from '../address/part'
+import { talksPart } from '../talks/part'
+import { worksPart } from '../works/part'
+import { MINUTE, WorksFixture } from '../works/works-fixture'
+import { compareAll, countsOf } from './compare'
 import { parseLabelled } from './labelled'
-import { cardStates } from './orca-flow'
+import { liveFlow } from './live-flow'
+import { cardStates, replayFlow } from './orca-flow'
 
 const DM = 'D0ACME0001'
 const HEAD =
   'key\ttime\tauthor\tplace\thow\trouter_said\tfinal\twork\ttopic\tright_chat\tlabel\tconfidence\tevidence\tsource\tday\tseen\trepeat_of'
+const LIVE_CHAT = 'aaaaaaaa-1111-4111-8111-111111111111'
 
 let dir: string
 let live: WorksFixture
@@ -54,6 +62,20 @@ function card(id: string, parts: [minute: number, text: string][]): void {
     .prepare('INSERT INTO inbox (id, kind, ref_id, dedupe_key, created_at) VALUES (?, ?, ?, ?, ?)')
     .run(id, 'hq-intake', JSON.stringify(body), `hq-intake:${DM}:${ts(first![0])}`, at(first![0]))
 }
+function decided(minute: number, target: string, more: Record<string, string | number> = {}): void {
+  const row = { auto: 0, chosen: null, outcome: null, reason: null, ...more }
+  live.db
+    .prepare('INSERT INTO router_log VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(
+      `hq-intake:${DM}:${ts(minute)}`,
+      at(minute),
+      target,
+      row.auto,
+      row.chosen,
+      row.outcome,
+      row.reason
+    )
+}
 const label = (minute: number, right: string, name: string, topic: string, repeat = '-'): string =>
   `hq-intake:${DM}:${ts(minute)}\t2026-12-19 10:00:00\tAnn\tdm\tnone\tnew\t-\t${name.startsWith('NOISE') ? 'no' : 'yes'}\t${topic}\t${right}\t${name}\thigh\t-\trouter\t2026-12-19\tno\t${repeat}`
 
@@ -96,4 +118,73 @@ test('a card that grew is seen message by message', () => {
     'Hi',
     'Hi\nsend the export'
   ])
+})
+
+test('the comparison sees a lost request, a fold and who chose the chat', async () => {
+  live.chat(LIVE_CHAT, {})
+  card('a', [[0, 'please send the export for Acme']])
+  card('b', [[2, 'and the prices too, please']])
+  card('c', [[40, 'can you check the invoice?']])
+  decided(0, 'new', { chosen: LIVE_CHAT, outcome: 'other' })
+  decided(2, LIVE_CHAT, { auto: 1, chosen: LIVE_CHAT, outcome: 'auto' })
+  decided(40, LIVE_CHAT, { auto: 1, chosen: LIVE_CHAT, outcome: 'auto', reason: 'ok' })
+  const rows = parseLabelled(
+    'unseen',
+    [
+      HEAD,
+      label(0, 'aaaaaaaa chat/ann', 'MISSED_CHAT', 'export'),
+      label(2, 'aaaaaaaa chat/ann', 'BURST_DUP', 'export', '1'),
+      label(40, 'aaaaaaaa chat/ann', 'OK', 'invoice')
+    ].join('\n')
+  )
+  const { replayed, store } = await replayFlow(join(dir, 'pulse.db'), rows, [])
+  const tx = store.as('test')
+  const compared = compareAll(tx, replayed)
+  expect(compared.map(({ folded }) => folded)).toEqual([false, true, false])
+  expect(compared.map(({ orca }) => orca.owner)).toEqual([
+    { did: 'chat', chat: LIVE_CHAT },
+    { did: 'orca', chat: null },
+    { did: 'chat', chat: LIVE_CHAT }
+  ])
+  expect(compared.map((one) => one.orcaLanded)).toEqual(['new', 'right', 'right'])
+  expect(countsOf(compared)).toMatchObject({ requests: 3, folded: 1, mixed: 0, lost: [], cut: [] })
+  const hidden = compared.map((one, i) => ({ ...one, raised: i !== 2 }))
+  expect(countsOf(hidden).lost.map(({ row }) => row.topic)).toEqual(['invoice'])
+  store.close()
+})
+
+test('a live message keeps the answer it got when it came', async () => {
+  const store = new OgeStore(':memory:', [worksPart, talksPart, addressPart])
+  const tx = store.as('test')
+  tx.setState('address:since', at(0))
+  tx.put('chat', LIVE_CHAT, { state: 'open', opened_at: at(0) - 5 * MINUTE })
+  tx.put('message', `slack:${DM}:${ts(5)}#${ts(5)}`, {
+    direction: 'in',
+    channel: 'slack',
+    conversation_key: `slack:${DM}:${ts(5)}`,
+    body: 'any news?',
+    at: at(5)
+  })
+  await feedPart(store, addressPart)
+  tx.all(
+    `INSERT INTO talks_line VALUES (?, ?, ?, 't', 'UANN', 'Ann', NULL, ?, 'any news?', 0, NULL, 'ask', 'a', ?, NULL)`,
+    `slack:${DM}:${ts(5)}#${ts(5)}`,
+    DM,
+    ts(5),
+    at(5),
+    at(5)
+  )
+  decided(5, 'new', { chosen: LIVE_CHAT, outcome: 'other' })
+  expect(liveFlow(tx, live.db)).toMatchObject([
+    {
+      author: 'Ann',
+      joined: false,
+      address: { trust: 'sort', chat: null },
+      ownerNew: false,
+      orcaAgrees: 'no',
+      ogeAgrees: 'no',
+      asker: null
+    }
+  ])
+  store.close()
 })
