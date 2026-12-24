@@ -12,11 +12,15 @@ let settings: () => EngineSettings = () => ({})
 /** Null: not read since the switch was turned to `oge`. */
 let last: OgeFile | null = null
 let source: string | undefined
+let wasOn = false
 
 /** Null: the old router, also until the file is first read. */
 export function ogeAnswerNow(now = Date.now()): OgeAnswer | null {
   return last && settings().hqRouterEngine === 'oge' ? ogeAnswerAt(last, now) : null
 }
+
+/** Whether OGE's view was on since the start: a phone may still show its cards after the switch back. */
+export const ogeViewWasOn = (): boolean => wasOn
 
 /** Why the cards are drawn the old way although the switch says `oge`. */
 export function ogeWhyNow(): OgeWhy | null {
@@ -50,6 +54,7 @@ export function watchOgeView(
       }
       // Why asked again: the switch may have been turned back while the file was read.
       last = read().hqRouterEngine === 'oge' ? next : null
+      wasOn ||= last !== null
     } else {
       // Why: turned on again, an old read would show its reason before the file is read.
       last = null
@@ -78,6 +83,7 @@ export function watchOgeView(
       clearTimeout(timer)
       settings = () => ({})
       last = null
+      wasOn = false
     }
   }
 }
