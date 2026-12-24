@@ -1,6 +1,7 @@
+import { parseSlackMessageRef, parseSlackThreadRef } from '../../../shared/hq-waiting-replies'
 import type { PulseSource } from '../../read-orca/pulse-source'
 import type { OgeRow, OgeTx } from '../../store/oge-tx'
-import { addLine, type IncomingLine } from './talk-store'
+import { addLine, closeCard, type IncomingLine } from './talk-store'
 
 type Json = Record<string, unknown>
 const text = (value: unknown): string | null => (typeof value === 'string' && value ? value : null)
@@ -8,9 +9,8 @@ const size = (value: unknown): number => (Array.isArray(value) ? value.length : 
 const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null
 
 const SLACK_CHANNEL = /^[CDG][A-Z0-9]+$/
-const SLACK_LINK = /\/archives\/([CDG][A-Z0-9]+)\/p(\d+)(\d{6})(?:\?(?:.*&)?thread_ts=([\d.]+))?/
 
-type Line = Omit<IncomingLine, 'cardAt' | 'doneAt'>
+type Line = Omit<IncomingLine, 'card' | 'cardAt' | 'doneAt'>
 
 /** A request card; the lines Orca+ already joined come apart again, one per message. */
 function intakeLines(card: Json): Line[] | null {
@@ -24,9 +24,17 @@ function intakeLines(card: Json): Line[] | null {
     return []
   }
   const threadTs = text(card.threadTs)
+  const parts = Array.isArray(card.dmParts) ? card.dmParts.filter(isObject) : []
+  // A whole conversation under its newest author, or a burst whose messages cannot be told apart.
+  const conversation = text(card.conversationId) !== null
+  const joined = conversation || (!parts.length && size(card.more) > 0)
+  const authorId = text(card.authorSlackId)
   const common = {
     channel,
-    author: text(card.authorSlackId) ?? text(card.author) ?? '',
+    summary: joined ? `card:${ts}` : null,
+    answer: false,
+    author: authorId ?? text(card.author) ?? '',
+    authorId: conversation ? null : authorId,
     authorName: text(card.author)
   }
   const line = (part: Json, partTs: string, at: number, body: string): Line => ({
@@ -38,8 +46,7 @@ function intakeLines(card: Json): Line[] | null {
     attached: size(part.files) + size(part.links),
     url: text(part.permalink)
   })
-  const parts = Array.isArray(card.dmParts) ? card.dmParts.filter(isObject) : []
-  if (!parts.length) {
+  if (joined || !parts.length) {
     return [line(card, ts, card.at, said)]
   }
   let start = 0
@@ -56,39 +63,46 @@ function intakeLines(card: Json): Line[] | null {
   return lines
 }
 
-/** An answer to a question of ours: Orca+ shows it on the waiting, never as a request card. */
-function replyLines(card: Json, tx: OgeTx): Line[] | null {
-  const url = text(card.replyLink)
-  if (url && !url.includes('/archives/')) {
-    return [] // an answer in ClickUp or GitLab
-  }
-  const [, channel, seconds, micros, threadTs] = SLACK_LINK.exec(url ?? '') ?? []
+/** An answer to a question of ours: Orca+ shows it on the waiting, never as a request card. It may be
+ *  several messages in one text or a reaction to the question, so it is a line of its own. */
+function replyLines(card: Json, row: OgeRow, tx: OgeTx): Line[] | null {
   const reply = text(card.reply)
-  if (!url || !channel || !reply) {
+  const ts = text(card.replyTs)
+  if (!reply || !ts || !/^\d+\.\d+$/.test(ts)) {
     return null
   }
-  const ts = `${seconds}.${micros}`
+  const line = { summary: `wait:${row.id}`, answer: true, ts, at: Math.round(Number(ts) * 1000) }
+  // Without a link of its own it is where the question was asked.
+  const url = text(card.replyLink) ?? text(card.link)
+  if (!url) {
+    // Why no words: with no place known it may be a letter, and letters are not copied.
+    const author = String(card.waitingId ?? row.id)
+    const nobody = { author, authorId: null, authorName: null }
+    return [
+      { ...line, ...nobody, channel: `wait-${author}`, root: null, text: '', attached: 0, url }
+    ]
+  }
+  const thread = parseSlackThreadRef(url)
+  const channel = thread?.channel ?? /[?&]channel=([CDG][A-Z0-9]+)/.exec(url)?.[1]
+  if (!channel) {
+    return [] // an answer in ClickUp or GitLab
+  }
+  // Why: under a plain DM link the answer is as likely the next line of the talk as a thread.
+  const top = !url.includes('thread_ts=') && channel.startsWith('D')
+  const root = top || !thread || thread.threadTs === ts ? null : thread.threadTs
   const name = text(card.author) ?? ''
   const known =
     tx.all(
-      'SELECT author AS id FROM talks_line WHERE channel = ? AND author_name = ? LIMIT 1',
+      `SELECT author AS id, author_name FROM talks_line
+       WHERE channel = ? AND author_name = ? AND author <> author_name LIMIT 1`,
       channel,
       name
     )[0] ?? tx.all('SELECT slack_user_id AS id FROM person WHERE name = ?', name)[0]
-  return [
-    {
-      channel,
-      ts,
-      root: !threadTs || threadTs === ts ? null : threadTs,
-      at: Math.round(Number(ts) * 1000),
-      author: text(known?.id) ?? name,
-      authorName: name,
-      // Several messages of the answer come as one text, each under the author's name.
-      text: `\n${reply}`.replaceAll(`\n${name}: `, '\n').slice(1),
-      attached: 0,
-      url
-    }
-  ]
+  const authorId = text(known?.id)
+  // Several messages come as one text, each under the author's name.
+  const words = `\n${reply}`.replaceAll(`\n${name}: `, '\n').slice(1)
+  const who = { author: authorId ?? name, authorId, authorName: name }
+  return [{ ...line, ...who, channel, root, text: words, attached: 0, url }]
 }
 
 /** The lines of one inbox row, or null when it cannot be read. */
@@ -102,9 +116,10 @@ export function cardLines(row: OgeRow, tx: OgeTx): IncomingLine[] | null {
   if (!isObject(card)) {
     return null
   }
-  const lines = row.kind === 'hq-waiting-reply' ? replyLines(card, tx) : intakeLines(card)
+  const lines = row.kind === 'hq-waiting-reply' ? replyLines(card, row, tx) : intakeLines(card)
   const doneAt = row.done_at === null ? null : Number(row.done_at)
-  return lines?.map((line) => ({ ...line, cardAt: Number(row.created_at), doneAt })) ?? null
+  const from = { card: String(row.id), cardAt: Number(row.created_at), doneAt }
+  return lines?.map((line) => ({ ...line, ...from })) ?? null
 }
 
 /** Slack messages of people as Orca+ carded them: since 02.12 its ledger holds only our own lines. */
@@ -125,6 +140,26 @@ export const INBOX_CARDS: PulseSource = {
     }
     for (const line of lines) {
       addLine(tx, line)
+    }
+    if (typeof row.done_at === 'number') {
+      closeCard(tx, String(row.id), row.done_at)
+    }
+  }
+}
+
+/** The lines of ours an open waiting asked with: an «ok» after one of them is an answer. */
+export const WAITING_ASKS: PulseSource = {
+  name: 'waiting_asks',
+  from: 'waitings t',
+  columns: 't.id, t.source_ref, t.sent_ts, t.resolved_at',
+  where: "t.direction = 'on-them' AND t.source_ref IS NOT NULL",
+  changedSince: "t.status = 'open' OR t.created_at >= :since OR t.resolved_at >= :since",
+  apply: (row, tx) => {
+    const ref = parseSlackMessageRef(text(row.source_ref))
+    if (ref) {
+      tx.db
+        .prepare('INSERT OR REPLACE INTO talks_ask VALUES (?, ?, ?, ?)')
+        .run(row.id!, ref.channel, text(row.sent_ts) ?? ref.ts, row.resolved_at ?? null)
     }
   }
 }

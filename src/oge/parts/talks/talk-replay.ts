@@ -5,8 +5,8 @@ import type { OgeVerifyContext } from '../../kernel/part'
 import { CORE_SOURCES } from '../../read-orca/pulse-core-sources'
 import { openPulse, readSource } from '../../read-orca/pulse-source'
 import { OgeStore } from '../../store/oge-store'
-import { cardLines, INBOX_CARDS } from './inbox-cards'
-import { addLine, readTalk, TALK_MIGRATIONS, type IncomingLine } from './talk-store'
+import { cardLines, INBOX_CARDS, WAITING_ASKS } from './inbox-cards'
+import { addLine, lineMessageId, readTalk, TALK_MIGRATIONS, type IncomingLine } from './talk-store'
 
 const BASE_DIR = '2026-12-23-router-pereborka'
 const BASE_FILES = ['base-21.tsv', 'base-22-23.tsv']
@@ -86,7 +86,7 @@ function arrivals(pulse: DatabaseSync, store: OgeStore, rows: readonly BaseRow[]
         seen.set(String(part.ts), Number(part.dmSeenAt ?? part.at))
       }
       for (const line of cardLines(card, store.as('talks')) ?? []) {
-        const key = `${line.channel}:${line.ts}`
+        const key = lineMessageId(line)
         const seenAt = seen.get(line.ts) ?? line.cardAt
         const before = found.get(key)
         const cards = (before?.cards ?? new Set()).add(row)
@@ -113,6 +113,7 @@ export async function replayTalks({ pulseDb, runsDir }: OgeVerifyContext): Promi
         await readSource(pulse, store, source)
       }
     }
+    await readSource(pulse, store, WAITING_ASKS)
     const talkOf = new Map<BaseRow, string>()
     const raised = new Set<BaseRow>()
     const passedOver: string[] = []
@@ -121,11 +122,11 @@ export async function replayTalks({ pulseDb, runsDir }: OgeVerifyContext): Promi
         tx.db.exec('UPDATE talks_line SET done_at = 1')
         const id = addLine(tx, { ...line, doneAt: null })
         const row = base.get(`${line.channel}:${line.ts}`)
-        if (row) {
+        if (row && !talkOf.has(row)) {
           talkOf.set(row, id)
         }
         const card = readTalk(tx, id)
-        if (card?.unread && card.items.some((item) => item.messageId.endsWith(`#${line.ts}`))) {
+        if (card?.unread && card.items.some((item) => item.messageId === lineMessageId(line))) {
           line.cards.forEach((one) => raised.add(one))
         } else if ([...line.cards].some((one) => one.work === 'yes')) {
           passedOver.push(line.text)

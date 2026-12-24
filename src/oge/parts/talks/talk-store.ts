@@ -7,19 +7,32 @@ export const TALK_MIGRATIONS: readonly OgeMigration[] = [
     version: 1,
     sql: `
 CREATE TABLE talks_line (
-  channel TEXT NOT NULL, ts TEXT NOT NULL, message_id TEXT NOT NULL UNIQUE, talk_id TEXT NOT NULL,
+  message_id TEXT PRIMARY KEY, channel TEXT NOT NULL, ts TEXT NOT NULL, talk_id TEXT NOT NULL,
   author TEXT NOT NULL, author_name TEXT, root TEXT, at INTEGER NOT NULL, text TEXT NOT NULL,
   attached INTEGER NOT NULL, url TEXT, kind TEXT NOT NULL CHECK (kind IN ('ask', 'said', 'quiet')),
-  card_at INTEGER NOT NULL, done_at INTEGER, PRIMARY KEY (channel, ts)) WITHOUT ROWID;
+  card TEXT NOT NULL, card_at INTEGER NOT NULL, done_at INTEGER) WITHOUT ROWID;
+CREATE INDEX talks_line_by_card ON talks_line(card);
 CREATE INDEX talks_line_by_talk ON talks_line(talk_id, at);
-CREATE INDEX talks_line_by_author ON talks_line(channel, author, at);`
+CREATE INDEX talks_line_by_author ON talks_line(channel, author, at);
+CREATE TABLE talks_ask (
+  wait_id TEXT PRIMARY KEY, channel TEXT NOT NULL, ts TEXT NOT NULL, until INTEGER) WITHOUT ROWID;
+CREATE INDEX talks_ask_by_channel ON talks_ask(channel);`
   }
 ]
 
 export type IncomingLine = TalkLine & {
+  /** Set when the text is not that of the message at `ts`: several messages in one, or a reaction. Such a
+   *  line has a record of its own under this name and never speaks for the message. */
+  summary: string | null
+  /** It answers a question we wait on, so it is never courtesy. */
+  answer: boolean
+  /** Whose talk it is; `authorId` only when Slack named the author of these very words. */
   author: string
+  authorId: string | null
   authorName: string | null
   url: string | null
+  /** The inbox row it came on. */
+  card: string
   /** When Orca+ made the card it came on, and when the owner was done with that card. */
   cardAt: number
   doneAt: number | null
@@ -85,44 +98,59 @@ function nearTalks(tx: OgeTx, line: IncomingLine): { id: string; lines: TalkLine
   }))
 }
 
+function kindOf(tx: OgeTx, line: IncomingLine): TalkLineKind {
+  const asked = tx.all(
+    'SELECT ts FROM talks_ask WHERE channel = ? AND (until IS NULL OR until > ?)',
+    line.channel,
+    line.at
+  )
+  const kind = lineKind(
+    line,
+    ourLines(tx, line.channel, line.at),
+    new Set(asked.map((row) => `${line.channel}|${row.ts}`))
+  )
+  return kind === 'quiet' && line.answer ? 'said' : kind
+}
+
+export const lineMessageId = (line: Omit<IncomingLine, 'card' | 'cardAt' | 'doneAt'>): string =>
+  // Why no `ts` for a summary: a growing answer moves to its newest message and is still the same line.
+  line.summary
+    ? `slack:${line.channel}#${line.summary}`
+    : `slack:${line.channel}:${line.root ?? line.ts}#${line.ts}`
+
 /** Puts one incoming line on its card. The same line again changes only what is new about it. */
 export function addLine(tx: OgeTx, line: IncomingLine): string {
-  const known = tx.all(
-    'SELECT * FROM talks_line WHERE channel = ? AND ts = ?',
-    line.channel,
-    line.ts
-  )[0]
+  const messageId = lineMessageId(line)
+  const known = tx.all('SELECT * FROM talks_line WHERE message_id = ?', messageId)[0]
   if (known) {
     updateLine(tx, known, line)
     return String(known.talk_id)
   }
-  const key = `slack:${line.channel}:${line.root ?? line.ts}`
-  const messageId = `${key}#${line.ts}`
   if (!tx.get('message', messageId)) {
-    const person = tx.all('SELECT id FROM person WHERE slack_user_id = ?', line.author)[0]
+    const person = tx.all('SELECT id FROM person WHERE slack_user_id = ?', line.authorId)[0]
     tx.put('message', messageId, {
       direction: 'in',
       channel: 'slack',
-      conversation_key: key,
+      conversation_key: `slack:${line.channel}:${line.root ?? line.ts}`,
       thread_ref: line.root ?? line.ts,
-      author_ref: line.author,
+      author_ref: line.authorId,
       person_id: person ? String(person.id) : null,
       body: line.text,
       url: line.url,
-      external_id: line.ts,
+      external_id: line.summary ? null : line.ts,
       status: 'received',
       at: line.at
     })
   }
   const joined = pickTalk(nearTalks(tx, line), line)
-  const id = joined?.id ?? `talk:${line.channel}:${line.ts}`
-  const kind = lineKind(line, ourLines(tx, line.channel, line.at))
+  const id = joined?.id ?? `talk:${line.channel}:${line.summary ?? line.ts}`
+  const kind = kindOf(tx, line)
   tx.db
-    .prepare('INSERT INTO talks_line VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .prepare('INSERT INTO talks_line VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .run(
+      messageId,
       line.channel,
       line.ts,
-      messageId,
       id,
       line.author,
       line.authorName,
@@ -132,6 +160,7 @@ export function addLine(tx: OgeTx, line: IncomingLine): string {
       line.attached,
       line.url,
       kind,
+      line.card,
       line.cardAt,
       line.doneAt
     )
@@ -141,27 +170,52 @@ export function addLine(tx: OgeTx, line: IncomingLine): string {
 
 function updateLine(tx: OgeTx, known: OgeRow, line: IncomingLine): void {
   // Why: a message may sit on two cards; only the later one speaks for it, or they would take turns.
-  if (line.cardAt < Number(known.card_at)) {
+  const knownAt = Number(known.card_at)
+  if (line.cardAt < knownAt || (line.cardAt === knownAt && line.card < String(known.card))) {
     return
   }
   const said = line.text !== known.text || line.attached !== known.attached
   const done = line.doneAt !== known.done_at
-  if (!said && !done && line.cardAt === known.card_at) {
+  if (!said && !done && line.cardAt === knownAt && line.card === known.card) {
     return
   }
-  const kind = said ? lineKind(line, ourLines(tx, line.channel, line.at)) : String(known.kind)
+  const kind = said ? kindOf(tx, line) : String(known.kind)
+  const messageId = String(known.message_id)
   tx.db
     .prepare(
-      `UPDATE talks_line SET text = ?, attached = ?, kind = ?, card_at = ?, done_at = ?
-       WHERE channel = ? AND ts = ?`
+      `UPDATE talks_line SET ts = ?, text = ?, attached = ?, kind = ?, at = ?, card = ?,
+       card_at = ?, done_at = ? WHERE message_id = ?`
     )
-    .run(line.text, line.attached, kind, line.cardAt, line.doneAt, line.channel, line.ts)
-  const messageId = String(known.message_id)
+    .run(
+      line.ts,
+      line.text,
+      line.attached,
+      kind,
+      line.at,
+      line.card,
+      line.cardAt,
+      line.doneAt,
+      messageId
+    )
   if (said) {
-    tx.put('message', messageId, { body: line.text })
+    tx.put('message', messageId, { body: line.text, at: line.at })
   }
   if (said || done) {
     tx.event('talk.changed', 'talk', String(known.talk_id), { messageId, kind, done: line.doneAt })
+  }
+}
+
+/** A card dealt with closes every line it ever held, also those it no longer names; a line a later card
+ *  took over is that card's. */
+export function closeCard(tx: OgeTx, card: string, doneAt: number): void {
+  for (const row of tx.all('SELECT * FROM talks_line WHERE card = ? AND done_at IS NULL', card)) {
+    const messageId = String(row.message_id)
+    tx.db.prepare('UPDATE talks_line SET done_at = ? WHERE message_id = ?').run(doneAt, messageId)
+    tx.event('talk.changed', 'talk', String(row.talk_id), {
+      messageId,
+      kind: row.kind,
+      done: doneAt
+    })
   }
 }
 

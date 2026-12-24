@@ -86,8 +86,13 @@ export function pickTalk<T extends Talk>(talks: readonly T[], line: TalkLine): T
 }
 
 /** `ours`: what we wrote in this channel before it, as far as known. A «yes» with no known question of
- *  ours is shown: a lost answer costs more than an extra line. */
-export function lineKind(line: TalkLine, ours: readonly OwnLine[]): TalkLineKind {
+ *  ours is shown: a lost answer costs more than an extra line. `asked`: `channel|ts` of the lines an open
+ *  waiting asked with; they expect an answer whatever they say. */
+export function lineKind(
+  line: TalkLine,
+  ours: readonly OwnLine[],
+  asked: ReadonlySet<string>
+): TalkLineKind {
   const { text } = line
   if (
     line.attached > 0 ||
@@ -114,5 +119,5 @@ export function lineKind(line: TalkLine, ours: readonly OwnLine[]): TalkLineKind
     at: line.at
   }
   const talk = ours.map((own) => ({ ...own, mine: true }))
-  return hqDmStillOpen([draft], talk, () => new Set()) ? 'said' : 'quiet'
+  return hqDmStillOpen([draft], talk, () => asked) ? 'said' : 'quiet'
 }
