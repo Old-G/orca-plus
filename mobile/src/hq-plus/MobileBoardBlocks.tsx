@@ -1,11 +1,12 @@
 // Custom build (hq-plus-views): the phone's own cards inside the Mac's Board column (MobileBoardColumn).
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { hqPlusActivityRows, hqPlusActivityText } from '../../../src/shared/hq-plus-activity'
 import type { HqPlusCard, HqPlusLogItem } from '../../../src/shared/hq-plus-log'
 import type { HqPlusProjectFeed } from '../../../src/shared/hq-plus-project-cards'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { useMobileColorScheme } from '../theme/use-mobile-color-scheme'
 import { hqpColumnHeld, hqpPhoneColumn } from './hq-plus-phone-column'
+import { hqpWordsByDraft } from './hqp-card-settling'
 import { MobileBoardColumn } from './MobileBoardColumn'
 import { BoardOutboxItem, useBoardOutbox } from './MobileBoardReview'
 import { MobileHqPlusCard } from './MobileHqPlusCard'
@@ -15,14 +16,13 @@ import { clock } from './mobile-hq-plus-parts'
 
 export type MobileBoardColumnInput = {
   dock: HqPlusProjectFeed
-  fyi: ReadonlySet<string>
-  activity: readonly HqPlusLogItem[]
+  /** The day's rows, or why there are none to show. */
+  activity: readonly HqPlusLogItem[] | 'loading' | 'failed'
   ctx: HqpProjectContext
 }
 
 export function MobileBoardBlocks({
   dock,
-  fyi,
   activity,
   ctx: screen,
   open,
@@ -38,30 +38,48 @@ export function MobileBoardBlocks({
   const dark = useMobileColorScheme() === 'dark'
   const { client, onChanged, chatOf, openChat } = screen.feed
   const { items, said, changed } = useBoardOutbox({ client, room, onChanged })
+  const listed = useMemo(() => new Set(items.map((item) => item.draftId)), [items])
+  const [wordsOf] = useState(hqpWordsByDraft)
   // Why: a message decided on its card must leave the held list too, or it comes back as a second card.
-  const ctx: HqpProjectContext = { ...screen, feed: { ...screen.feed, onChanged: changed } }
-  const column = useMemo(() => hqpPhoneColumn({ dock, open, fyi }), [dock, open, fyi])
-  const held = hqpColumnHeld(column, items)
-  const lines = hqPlusActivityRows(activity).map((row) => {
-    const chat = chatOf(row.sessionId)
-    return {
-      id: row.id,
-      mark: row.mark,
-      time: clock(row.at),
-      text: hqPlusActivityText(row),
-      go: chat && { word: t('board.openChat', 'chat ›'), open: () => openChat(chat) }
-    }
-  })
+  const ctx: HqpProjectContext = {
+    ...screen,
+    feed: { ...screen.feed, onChanged: changed, outbox: { listed, wordsOf } }
+  }
+  const column = useMemo(() => hqpPhoneColumn({ dock, open }), [dock, open])
+  const held = hqpColumnHeld(column, items, listed)
+  const linesOf = (rows: readonly HqPlusLogItem[]) =>
+    hqPlusActivityRows(rows).map((row) => {
+      const chat = chatOf(row.sessionId)
+      return {
+        id: row.id,
+        mark: row.mark,
+        time: clock(row.at),
+        text: hqPlusActivityText(row),
+        go: chat && { word: t('board.openChat', 'chat ›'), open: () => openChat(chat) }
+      }
+    })
   return (
     <MobileBoardColumn
       dark={dark}
       column={column}
-      activity={lines}
+      activity={
+        activity === 'loading'
+          ? t('board.activityLoading', 'reading the day…')
+          : activity === 'failed'
+            ? t('board.activityFailed', 'the day could not be read from the Mac')
+            : linesOf(activity)
+      }
       outgoing={{
         count: held.length,
         said,
         list: held.map((item) => (
-          <BoardOutboxItem key={item.draftId} item={item} client={client} onChanged={changed} />
+          <BoardOutboxItem
+            key={item.draftId}
+            item={item}
+            words={wordsOf(item.draftId)}
+            client={client}
+            onChanged={changed}
+          />
         ))
       }}
       focus={focus}

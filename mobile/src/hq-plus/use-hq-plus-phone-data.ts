@@ -63,6 +63,9 @@ export type HqpChatClosing = {
 
 export type HqPlusPhoneData = {
   feed: HqFeedResult | null
+  /** The day's whole feed, read beside the Board's: that one holds only what is still open. */
+  day: HqFeedResult | null
+  dayFailed: boolean
   spaces: HqSpace[]
   chats: HqChatWireItem[]
   /** The Mac's Board as it last worked it out; null until read, or when the Mac predates it. */
@@ -79,7 +82,8 @@ export type HqPlusPhoneData = {
 export function useHqPlusPhoneData(
   client: RpcClient | null,
   room?: string | null,
-  board = false
+  board = false,
+  withDay = false
 ): HqPlusPhoneData {
   const read = useCallback(
     (rpc: RpcClient) =>
@@ -91,18 +95,21 @@ export function useHqPlusPhoneData(
     [room, board]
   )
   const feed = useMobileHqPoll(client, read)
+  const day = useMobileHqPoll(withDay ? client : null, readFeed)
   const spaces = useMobileHqPoll(client, readSpaces)
   const chats = useMobileHqPoll(client, readChats, true)
   // Custom build (hq-project-cards): the feed's cards count the waits, so they are always read.
   const pulse = useMobileHqPoll(client, readPulse)
   const { refresh: refreshFeed } = feed
+  const { refresh: refreshDay } = day
   const { refresh: refreshChats } = chats
   const { refresh: refreshPulse } = pulse
   const reload = useCallback(() => {
     refreshFeed()
+    refreshDay()
     refreshChats()
     refreshPulse()
-  }, [refreshFeed, refreshChats, refreshPulse])
+  }, [refreshFeed, refreshDay, refreshChats, refreshPulse])
   const lastRead = chats.state.status === 'ready' ? chats.state.value : null
   const listed = lastRead?.list?.items ?? NO_CHATS
   const [closed, setClosed] = useState(NONE_CLOSED)
@@ -155,6 +162,8 @@ export function useHqPlusPhoneData(
   )
   return {
     feed: feed.state.status === 'ready' ? feed.state.value : null,
+    day: day.state.status === 'ready' ? day.state.value : null,
+    dayFailed: day.state.status === 'error',
     spaces: spaces.state.status === 'ready' ? spaces.state.value : [],
     chats: open,
     board: openBoard,
