@@ -497,7 +497,7 @@ describeRender('HQ+ on the phone in a real browser', () => {
     await page.close()
   }, 60_000)
 
-  it('HQ+ offers only Headquarters and Board, and an old choice opens Board', async () => {
+  it('HQ+ offers only Headquarters, Board and Map, and an old choice opens Board', async () => {
     const { page, errors } = await openBoard()
     const modes = page.getByRole('group', { name: 'Layout' }).getByRole('button')
     expect(await modes.allInnerTexts()).toEqual(['Headquarters', 'Board', 'Map'])
