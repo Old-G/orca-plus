@@ -9,7 +9,7 @@
   padding: 0;
   border: 0 solid;
 }
-:where(.hqp-phone-rows) :where(button) {
+:where(.hqp-phone-rows) :where(button, input) {
   border-radius: 0;
   background: transparent;
   letter-spacing: inherit;
@@ -53,7 +53,39 @@ html .hq-plus.hqp-phone-rows::before {
 .hqp-phone-rows .hqw-board .hqw-row > .hqw-acts {
   display: inline-flex;
 }
-/* The run's own head draws the line above the rows. */
-.hqp-phone-rows .hqw-team {
-  border-top: 0;
+/* The heads: the finger's height comes from the buttons, not from the band around them. */
+.hqp-phone-rows .hqw-board .hqw-project-h,
+.hqp-phone-rows .hqw-board .hqw-run-h {
+  min-height: 44px;
+  padding-block: 0;
+}
+.hqp-phone-rows .hqw-board button.hqw-identity,
+.hqp-phone-rows .hqw-board .hqw-run-open,
+.hqp-phone-rows .hqw-board button.hqw-rs {
+  min-width: 44px;
+  min-height: 44px;
+  padding-block: 12px;
+}
+/* Its text is smaller than the lead's: the same middle needs more above and below. */
+.hqp-phone-rows .hqw-board button.hqw-rs {
+  padding-block: 14px;
+}
+.hqp-phone-rows .hqw-board .hqw-closed-h {
+  min-height: 44px;
+  align-items: center;
+}
+/* The Mac's shadcn field, as far as its own rule above does not say it; 16px, or iOS zooms the page in. */
+.hqp-phone-rows .hqw-board .hqw-search {
+  height: 44px;
+  appearance: none;
+  outline: none;
+  border-radius: 8px;
+  font-size: 16px;
+}
+.hqp-phone-rows .hqw-board .hqw-search::placeholder {
+  color: var(--hqp-mute);
+  opacity: 1;
+}
+.hqp-phone-rows .hqw-board .hqw-search:focus-visible {
+  border-color: var(--hqp-ice);
 }
