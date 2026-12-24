@@ -43,6 +43,7 @@ export type HqPlusKeybindingActionId =
   | 'hqPlus.filterInbox'
   | 'hqPlus.escape'
   | 'hqPlus.brain'
+  | 'hqPlus.nextAnswer'
 export type PluginKeybindingActionId = `plugin:${string}`
 
 export type KeybindingActionId =
