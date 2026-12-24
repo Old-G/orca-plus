@@ -122,6 +122,22 @@ export function legacyChoice(
   })
 }
 
+/** The same for a card OGE's view folded: every row it showed must still be one the owner may send. */
+export function legacyFold(
+  runtime: OrcaRuntimeService,
+  chosen: HqIntakeSelection,
+  members: readonly { id: string; refId: string | null }[],
+  starting = false
+): LegacyCheck | null {
+  if (members.length < 2 || readHqIntake(chosen.refId)?.channel !== 'gitlab') {
+    return null
+  }
+  const checks = members.map(({ id, refId }) => legacyChoice(runtime, { id, refId }, starting))
+  return Object.assign(() => checks.every((check) => check?.() === true), {
+    key: `${chosen.id}\0${chosen.refId}`
+  })
+}
+
 /** A legacy source must not be embedded in an unattended launch that submits after readiness. */
 export async function startLegacyRoute(
   runtime: OrcaRuntimeService,

@@ -2,6 +2,7 @@ import { isIncomingReview } from '../../shared/hq-incoming-review'
 import {
   deliverLegacyRoute,
   legacyChoice,
+  legacyFold,
   primaryLegacySender,
   startLegacyRoute
 } from './hq-legacy-route'
@@ -668,6 +669,13 @@ export function registerHqSlackIntake(
   /** Why not over `text`: the owner had the whole of it before him and edited it. */
   const everyLine = (prompt: string, chosen: HqIntakeSelection, card: HqIntake): string =>
     chosen.text === undefined ? withEveryLine(prompt, card, chosenRows(chosen) ?? []) : prompt
+  /** A folded GitLab card: it has no room or receipt of its own, so it goes the way a single one does. */
+  const foldedLegacy = (chosen: HqIntakeSelection, starting = false) =>
+    legacyFold(runtime, chosen, shownCard(chosen.id, chosen.refId)?.members ?? [], starting)
+  const legacyTaken = (action: 'send' | 'start', chosen: HqIntakeSelection, sessionId: string) => {
+    const card = readHqIntake(chosen.refId)
+    return card && finishSend(action, chosen, card, { admitted: card, sessionId }, { scope: '' })
+  }
   /** The address the card suggested, not a chat the owner picked: his own pick may be in any room. */
   const suggested = (chosen: HqIntakeSelection, sessionId: string): boolean =>
     chosen.note === undefined && shownCard(chosen.id, chosen.refId)?.route === sessionId
@@ -712,6 +720,19 @@ export function registerHqSlackIntake(
       const card = currentCard(chosen)
       if (!card) {
         return null
+      }
+      const fold = foldedLegacy(chosen, true)
+      if (fold) {
+        if (chosen.check) {
+          return { status: 'pending' }
+        }
+        const trusted = primaryLegacySender(event, fold)
+        const whole = everyLine(prompt, chosen, card)
+        const started = await startLegacyRoute(runtime, store, worktreeId, whole, trusted)
+        if (started && 'sessionId' in started && started.sessionId) {
+          await legacyTaken('start', chosen, started.sessionId)
+        }
+        return started
       }
       if (!guardedIntake(card)) {
         return { prompt }
@@ -815,6 +836,20 @@ export function registerHqSlackIntake(
       const selected = chosen ? currentCard(chosen) : null
       if (chosen && !selected) {
         return { ok: false, reason: 'gone' }
+      }
+      const fold = chosen && selected ? foldedLegacy(chosen) : null
+      if (chosen && selected && fold) {
+        if (chosen.check) {
+          return { ok: false, reason: 'no-chat', intakeStatus: 'pending' }
+        }
+        const trusted = primaryLegacySender(event, fold)
+        const whole = everyLine(text(prompt), chosen, selected)
+        const given = await deliverLegacyRoute(sessionId, whole, trusted)
+        if (given.ok) {
+          const to = 'deliveredTo' in given ? given.deliveredTo : undefined
+          await legacyTaken('send', chosen, to ?? sessionId)
+        }
+        return given
       }
       const earlier =
         chosen && selected ? await earlierDelivery(chosen, selected, 'send') : undefined

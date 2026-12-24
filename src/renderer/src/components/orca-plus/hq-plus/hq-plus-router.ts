@@ -7,6 +7,7 @@ import {
   readHqIntake,
   type HqIntake
 } from '../../../../../shared/hq-slack-intake'
+import { ogeLastAt } from '../../../../../shared/oge-answer'
 import type { PulseInboxItem } from '../../../../../shared/pulse-types'
 import { parseSlackMessageRef } from '../../../../../shared/hq-waiting-replies'
 import {
@@ -76,7 +77,7 @@ export function hqPlusRouterCards(
           answered.has(`${entry.intake.channel}|${ts}`)
         )
     )
-    .sort((a, b) => b.item.createdAt - a.item.createdAt)
+    .sort((a, b) => ogeLastAt(b.item) - ogeLastAt(a.item))
 }
 
 /** Whether this screen has the Router page and can read its cards; where not, the feed keeps them. */
