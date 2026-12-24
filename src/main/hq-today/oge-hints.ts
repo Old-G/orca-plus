@@ -23,7 +23,8 @@ function isHint(value: unknown): value is OgeHint {
     (value.trust === 'sort' ||
       ((value.trust === 'exact' || value.trust === 'hint') && typeof value.chat === 'string')) &&
     isName(value.chat) &&
-    isName(value.name)
+    isName(value.name) &&
+    (value.work === undefined || typeof value.work === 'string')
   )
 }
 

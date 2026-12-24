@@ -18,6 +18,7 @@ import { watchOgeView, type OgeViewWatch } from './oge-view-source'
 import { registerHqSlackIntake } from './register-hq-slack-intake'
 
 const ipc = vi.hoisted(() => new Map<string, (...args: unknown[]) => unknown>())
+const page = vi.hoisted(() => ({ mainFrame: {} }))
 vi.mock('electron', () => ({
   app: { getPath: () => '/tmp', on: () => {} },
   BrowserWindow: { getAllWindows: () => [] },
@@ -46,6 +47,8 @@ vi.mock('./register-hq-router', () => ({
   hqRouterIntakeDeps: () => ({}),
   registerHqRouterLink: () => {}
 }))
+vi.mock('../ipc/ui', () => ({ isFullTrustUIRendererMainFrame: () => true }))
+vi.mock('../window/app-window-registry', () => ({ mainWindowWebContents: () => page }))
 // The room check itself is hq-router-room.test.ts; here `away` is a chat and 1600000000 a thread of another room.
 vi.mock('./hq-router-guard', async (original) => ({
   ...(await original<typeof HqRouterGuard>()),
@@ -103,7 +106,8 @@ async function oge(ids: string[], hint: object = { trust: 'exact', chat: 'c1', n
 }
 const shown = async (): Promise<PulseInboxItem> => (await commands.pulseReadInbox(false))[0]
 const chosenOf = (item: PulseInboxItem): HqIntakeSelection => ({ id: item.id, refId: item.refId })
-const call = (name: string, ...args: unknown[]) => Promise.resolve(ipc.get(name)!({}, ...args))
+const call = (name: string, ...args: unknown[]) =>
+  Promise.resolve(ipc.get(name)!({ sender: page, senderFrame: page.mainFrame }, ...args))
 const promptOf = (item: PulseInboxItem) =>
   hqIntakePrompt(readHqIntake(item.refId)!, { projectName: null, note: '' })
 const send = (item: PulseInboxItem, chat = 'c1', over: Partial<HqIntakeSelection> = {}) =>
@@ -504,3 +508,84 @@ it('each action records who decided', async () => {
     { ...alone, why: null, oge: 'c1', trust: 'exact', action: 'done' }
   ])
 })
+
+const comment = (n: number, channel: 'gitlab' | 'clickup'): string =>
+  add(n, {
+    channel,
+    ts: channel === 'gitlab' ? `note:${n}` : `comment:${n}`,
+    author: 'Ann',
+    authorSlackId: null,
+    authorId: 'ann',
+    venue: 'channel',
+    via: undefined,
+    directRequest: undefined,
+    sourceAccount: 'acme',
+    permalink: linkOf(n, channel)
+  })
+const linkOf = (n: number, channel: 'gitlab' | 'clickup'): string =>
+  channel === 'gitlab'
+    ? `https://gitlab.com/acme/app/-/merge_requests/7#note_${n}`
+    : `https://app.clickup.com/t/abc?comment=${n}`
+
+it.each(['gitlab', 'clickup'] as const)(
+  'a folded external card sends every link: %s',
+  async (channel) => {
+    // The second link starts with the first one: it must not pass for it.
+    const ids = [comment(12, channel), comment(1, channel), comment(123, channel)]
+    await oge(ids)
+    const card = await shown()
+    expect(card.engine?.members).toHaveLength(3)
+    expect(await send(card)).toMatchObject({ ok: true })
+    expect(capture.sessions).toEqual(['c1'])
+    const said = capture.committed[0].split(/[\s()]+/)
+    for (const n of [12, 1, 123]) {
+      expect(said).toContain(linkOf(n, channel))
+    }
+    expect(ids.map(actionOf)).toEqual(['sent', 'sent', 'sent'])
+    // The window's own close of the card it sent, and a second press.
+    await close(card, 'sent', 'c1')
+    expect(await send(card)).toMatchObject({ ok: false })
+    expect(capture.committed).toHaveLength(1)
+    expect(await logged(1)).toMatchObject([{ action: 'send', chosen: 'c1', size: 3 }])
+  }
+)
+
+it.each(['gitlab', 'clickup'] as const)(
+  'a new chat from a folded external card gets every link: %s',
+  async (channel) => {
+    const ids = [comment(1, channel), comment(2, channel)]
+    await oge(ids)
+    capture.worktree = 'repo::/repo'
+    const card = await shown()
+    expect(
+      await call('hqIntake:prepareStart', 'repo::/repo', promptOf(card), chosenOf(card))
+    ).toMatchObject({ sessionId: 'new' })
+    expect(capture.committed[0]).toContain(linkOf(2, channel))
+    expect(ids.map(actionOf)).toEqual(['sent', 'sent'])
+  }
+)
+
+it.each(['gitlab', 'clickup'] as const)(
+  'a folded external card closes every line, and none when one changed: %s',
+  async (channel) => {
+    const ids = [comment(1, channel), comment(2, channel)]
+    await oge(ids)
+    const card = await shown()
+    const row = db.getInboxItem(ids[1])!
+    const intake = readHqIntake(row.refId)!
+    const write = (text: string) =>
+      db.setInboxCard(ids[1], {
+        title: row.title,
+        body: null,
+        refId: JSON.stringify({ ...intake, text })
+      })
+    write('edited')
+    expect(await send(card)).toEqual({ ok: false, reason: 'gone' })
+    await expect(close(card, 'skipped')).rejects.toThrow(/request changed/)
+    expect(open()).toHaveLength(2)
+    expect(capture.committed).toEqual([])
+    write(intake.text)
+    await close(card, 'skipped')
+    expect(ids.map(actionOf)).toEqual(['skipped', 'skipped'])
+  }
+)

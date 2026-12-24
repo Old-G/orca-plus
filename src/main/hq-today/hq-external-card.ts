@@ -45,6 +45,7 @@ export function hqExternalIntake(source: HqExternalSource): HqIntake | null {
     threadTs: null,
     author: source.author || 'Someone',
     authorSlackId: null,
+    ...(source.authorId ? { authorId: source.authorId } : {}),
     venue: ref.channel === 'gmail' ? 'dm' : 'channel',
     text,
     links: [],

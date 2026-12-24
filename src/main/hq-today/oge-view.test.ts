@@ -110,7 +110,7 @@ it("the old router's view is the input itself", () => {
   expect(ogeView(rows, says([])).rows).toEqual(rows)
 })
 
-it('a folded card keeps the head and its place, and carries every message whole', () => {
+it('a folded card keeps the head, and carries every message whole', () => {
   const rows = inbox(
     { ...card(1), readAt: T0 },
     card(2, { channel: 'D2' }),
@@ -119,14 +119,14 @@ it('a folded card keeps the head and its place, and carries every message whole'
     card(4, { ts: '1799999000.000100', at: T0 - 1_000_000 })
   )
   const seen = ogeView(rows, says([{ ...talk('a', 'i1', 'i3', 'i4'), needs: 'work' }])).rows
-  expect(ids(seen)).toEqual(['i2', 'i1'])
-  expect(seen[1]).toMatchObject({
+  expect(ids(seen)).toEqual(['i1', 'i2'])
+  expect(seen[0]).toMatchObject({
     createdAt: T0 + 1000,
     readAt: null,
     dedupeKey: card(1).dedupeKey
   })
-  expect(seen[1].engine?.needs).toBe('work')
-  const intake = readHqIntake(seen[1].refId)
+  expect(seen[0].engine?.needs).toBe('work')
+  const intake = readHqIntake(seen[0].refId)
   expect(intake).toMatchObject({
     ts: '1800000001.000100',
     text: 'message 1\nmessage 4\nmessage 3',
@@ -167,4 +167,95 @@ it('two records that name different chats are not folded', () => {
   const rows = inbox(card(1), card(2))
   const seen = ogeView(rows, says([talk('a', 'i1', 'i2')], { i1: exact('c1'), i2: exact('c2') }))
   expect(seen.rows.map((row) => row.engine?.chat)).toEqual(['c2', 'c1'])
+})
+
+const note = (n: number, over: Partial<HqIntake> = {}): PulseInboxItem =>
+  card(n, {
+    channel: 'gitlab',
+    ts: `note:${n}`,
+    author: 'Ann',
+    authorSlackId: null,
+    authorId: 'ann',
+    venue: 'channel',
+    via: undefined,
+    directRequest: undefined,
+    permalink: `https://gitlab.com/acme/app/-/merge_requests/7#note_${n}`,
+    ...over
+  })
+const sizes = (rows: PulseInboxItem[]) => rows.map((row) => row.engine?.members.length ?? 0)
+
+it('two GitLab lines of one author fold into one card', () => {
+  const clickup = (n: number) =>
+    note(n, {
+      channel: 'clickup',
+      ts: `comment:${n}`,
+      authorId: '42',
+      permalink: `https://app.clickup.com/t/abc?comment=${n}`
+    })
+  for (const make of [note, clickup]) {
+    const { rows } = ogeView(inbox(make(1), make(2)), says([talk('a', 'i1', 'i2')]))
+    expect(sizes(rows)).toEqual([2])
+    expect(readHqIntake(rows[0].refId)?.text).toBe('message 1\nmessage 2')
+  }
+})
+
+it('external cards of different authors stay apart', () => {
+  const rows = inbox(
+    note(1),
+    note(2, { authorId: 'ann.b' }),
+    note(3, { permalink: 'https://gitlab.acme.test/acme/app/-/merge_requests/7#note_3' }),
+    note(4, { sourceAccount: 'other' }),
+    note(5, { channel: 'clickup', ts: 'comment:5' })
+  )
+  const seen = ogeView(rows, says([talk('a', 'i1', 'i2', 'i3', 'i4', 'i5')])).rows
+  expect(sizes(seen)).toEqual([1, 1, 1, 1, 1])
+})
+
+it('an external card with no author id stays alone', () => {
+  const nameless = { authorId: undefined, author: 'Someone' }
+  const rows = inbox(note(1, nameless), note(2, nameless), note(3))
+  expect(sizes(ogeView(rows, says([talk('a', 'i1', 'i2', 'i3')])).rows)).toEqual([1, 1, 1])
+  const letter = { channel: 'gmail', authorId: 'ann@acme.test' }
+  const mail = inbox(note(1, letter), note(2, letter))
+  expect(ogeView(mail, says([talk('a', 'i1', 'i2')])).rows).toEqual(mail)
+})
+
+it('a joined line lifts the folded card to the top', () => {
+  const answer = says([talk('a', 'i1', 'i4'), talk('b', 'i2')])
+  const quiet = { ...card(5, { channel: 'D5' }), urgency: 'normal' as const }
+  const other = card(3, { channel: 'D3' })
+  const before = [other, card(2, { channel: 'D2' }), card(1), quiet]
+  expect(ids(ogeView(before, answer).rows)).toEqual(['i3', 'i2', 'i1', 'i5'])
+  const joinedRow = ogeView([card(4), ...before], answer).rows
+  expect(ids(joinedRow)).toEqual(['i1', 'i3', 'i2', 'i5'])
+  expect(joinedRow[0].createdAt).toBe(card(1).createdAt)
+  // The collector writes a reply into the open row itself: the row's own time stays.
+  const grown = card(2, { channel: 'D2', more: ['1800000009.000100'], lastAt: T0 + 9000 })
+  expect(ids(ogeView([other, grown, card(1), quiet], answer).rows)).toEqual([
+    'i2',
+    'i3',
+    'i1',
+    'i5'
+  ])
+})
+
+it('a closed chat is never the address of a card', () => {
+  const closed = { trust: 'exact' as const, chat: 'c-closed', name: 'store/old', work: 'Labels' }
+  for (const old of [route('c-old'), undefined]) {
+    const [row] = ogeView([card(1, { route: old })], says([], { i1: closed })).rows
+    expect(readHqIntake(row.refId)?.route?.target).toBe(old?.target)
+    expect(row.engine).toMatchObject({ chat: 'c-closed', work: 'Labels' })
+  }
+})
+
+it('a GitLab card keeps the address of the router: its room cannot be checked', () => {
+  const open = { trust: 'exact' as const, chat: 'c-oge', name: 'store/labels' }
+  const [row] = ogeView([note(1, { route: route('c-old') })], says([], { i1: open })).rows
+  expect(readHqIntake(row.refId)?.route?.target).toBe('c-old')
+})
+
+it('with the old router the order is what it was', () => {
+  const rows = inbox(card(1, { lastAt: T0 + 9_000_000 }), card(2), note(3))
+  expect(ogeView(rows, null).rows).toBe(rows)
+  expect(ogeView(rows, { ok: false, why: 'stale' }).rows).toBe(rows)
 })

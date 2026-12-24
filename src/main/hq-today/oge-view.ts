@@ -11,10 +11,22 @@ import {
   readHqIntake,
   type HqIntake
 } from '../../shared/hq-slack-intake'
-import type { OgeAnswer, OgeHint, OgeHints, OgeTalk, OgeWhy } from '../../shared/oge-answer'
+import { hqIsExternalChannel } from '../../shared/hq-intake-external'
+import {
+  ogeLastAt,
+  type OgeAnswer,
+  type OgeHint,
+  type OgeHints,
+  type OgeTalk,
+  type OgeWhy
+} from '../../shared/oge-answer'
 import type { PulseInboxItem } from '../../shared/pulse-types'
 
 type Card = { item: PulseInboxItem; intake: HqIntake }
+
+/** GitLab and ClickUp; a letter, a note and pasted text are not in OGE's talks. */
+const isComment = ({ channel }: HqIntake): boolean =>
+  hqIsExternalChannel(channel) && channel !== 'gmail'
 
 /** A card still waiting for the owner; one already with a chat, on review or marked 🆕 stays as it is. */
 function cardOf(item: PulseInboxItem): Card | null {
@@ -30,7 +42,7 @@ function cardOf(item: PulseInboxItem): Card | null {
     !intake.noChat?.wait &&
     !intake.newMark &&
     !intake.conversationId &&
-    !hqIntakeHasNoSlackMessage(intake)
+    (!hqIntakeHasNoSlackMessage(intake) || isComment(intake))
     ? { item, intake }
     : null
 }
@@ -47,12 +59,16 @@ function talksByCard(talks: readonly OgeTalk[]): Map<string, OgeTalk | null> {
 }
 
 function foldKey({ item, intake }: Card, talk: OgeTalk | null | undefined): string {
+  // Never the name: two people can share one, and an unread author is «Someone».
+  const author = intake.authorSlackId ?? intake.authorId
   // Why notMine: who refused one message has not refused the others.
-  return talk && intake.authorSlackId && !intake.notMine
+  return talk && author && !intake.notMine
     ? JSON.stringify([
         talk.id,
         intake.channel,
-        intake.authorSlackId,
+        author,
+        // Why: a GitLab username belongs to one server.
+        isComment(intake) ? intake.permalink?.split('/')[2] : null,
         // Why: the Router page lists only its own cards; under a mention a 👾 would leave it.
         hqIntakeIsRouterCard(intake),
         intake.sourceAccount,
@@ -118,6 +134,10 @@ function hintOf(pile: Card[], hints: OgeHints): OgeHint | null {
 function routeTo(intake: HqIntake, hint: OgeHint | null): HqRoute | null {
   const chat = hint?.trust === 'sort' ? null : hint?.chat
   const old = intake.route
+  // Why GitLab: such a card has no room to check OGE's address against (hqRouterAdmission).
+  if (hint?.work || intake.channel === 'gitlab') {
+    return null
+  }
   if (!hint || !chat || old?.target === chat || intake.notMine?.some((no) => no.chat === chat)) {
     return null
   }
@@ -162,7 +182,9 @@ function drawn(pile: Card[], hints: OgeHints, talk: OgeTalk | null): PulseInboxI
       members: pile.map(({ item: { id, refId } }) => ({ id, refId })),
       chat: hint?.chat ?? null,
       trust: hint?.trust ?? null,
-      needs: talk?.needs ?? 'unsure'
+      needs: talk?.needs ?? 'unsure',
+      ...(hint?.work ? { work: hint.work } : {}),
+      lastAt: Math.max(...pile.flatMap((card) => [card.item.createdAt, card.intake.lastAt ?? 0]))
     }
   }
   if (pile.length === 1 && !route) {
@@ -202,19 +224,11 @@ export function ogeView(
       pile.forEach((card) => seenAs.set(card.item.id, item))
     }
   }
-  const place = new Map<string, number>()
-  const ids = new Set(rows.map((row) => row.id))
-  rows.forEach((row, index) => {
-    const head = seenAs.get(row.id)?.id ?? row.id
-    if (row.id === head || !ids.has(head)) {
-      place.set(head, index)
-    }
-  })
+  const seen = new Map(rows.map((row) => seenAs.get(row.id) ?? row).map((item) => [item.id, item]))
+  const urgent = (item: PulseInboxItem): number => Number(item.urgency === 'urgent')
   return {
-    rows: rows.flatMap((row, index) => {
-      const item = seenAs.get(row.id) ?? row
-      return place.get(item.id) === index ? [item] : []
-    }),
+    // The inbox's own order, by the newest message of a card.
+    rows: [...seen.values()].sort((a, b) => urgent(b) - urgent(a) || ogeLastAt(b) - ogeLastAt(a)),
     why: null
   }
 }
