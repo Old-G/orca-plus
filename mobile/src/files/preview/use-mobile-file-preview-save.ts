@@ -1,6 +1,7 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { FileWriteDiskConflict } from '../../../../src/shared/file-write/file-write-disk-precondition'
 import { translate } from '../../i18n/mobile-i18n'
+import { sendFailureText, sendingNow } from '../../transport/rpc/phone-send-policy'
 import { editorTextOfFileText, fileTextOfEditorText } from './mobile-file-preview-line-endings'
 import type { MobileFilePreviewRpcSender } from './mobile-file-preview-operations'
 import {
@@ -76,7 +77,9 @@ export function useMobileFilePreviewSave(target: SaveTarget) {
     setConflict(null)
   }, [setDraftContent])
 
-  const { client, source, canWrite, supportsStagedSave, onSourceRefreshed, onSaved } = target
+  const { source, canWrite, supportsStagedSave, onSourceRefreshed, onSaved } = target
+  // An overwrite and an artifact save read the file first.
+  const client = useMemo(() => target.client && sendingNow(target.client), [target.client])
   const save = useCallback(
     async (mode: 'save' | 'overwrite') => {
       const draft = draftContent
@@ -205,6 +208,6 @@ function saveFailureMessage(err: unknown): string {
   }
   // The host's staged-save codes (staged_save_limit) aren't sentences.
   return err instanceof Error && !err.message.startsWith('staged_save_')
-    ? err.message
+    ? sendFailureText(err)
     : translate('files.filePreviewScreen.saveFailed', 'Unable to save file')
 }

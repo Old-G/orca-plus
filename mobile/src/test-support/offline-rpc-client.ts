@@ -24,7 +24,15 @@ export function createOfflineRpcClient(answer?: (method: string) => unknown): {
   const tracker = new RpcClientRequestTracker({
     nextId: () => String((lastId += 1)),
     getState: () => state,
-    waitForConnected: () => link.promise,
+    waitForConnected: (timeoutMs) =>
+      timeoutMs === undefined
+        ? link.promise
+        : Promise.race([
+            link.promise,
+            new Promise<void>((_, reject) =>
+              setTimeout(() => reject(new Error('Connection timed out')), timeoutMs)
+            )
+          ]),
     sendFrame: (frame) => {
       sent.push({ method: frame.method, params: frame.params })
       if (answer) {
