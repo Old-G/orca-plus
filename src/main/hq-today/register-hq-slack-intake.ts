@@ -47,9 +47,9 @@ import { launchHqBackgroundChat, limitHqChatToAuto } from './hq-background-chat'
 import {
   logEngineAction,
   messageIds,
+  rowMovedOn,
   rowsAsShown,
   shownCard,
-  shownMoreThanRow,
   withEveryLine,
   type ShownCard,
   type ShownRow
@@ -668,10 +668,12 @@ export function registerHqSlackIntake(
   /** Why not over `text`: the owner had the whole of it before him and edited it. */
   const everyLine = (prompt: string, chosen: HqIntakeSelection, card: HqIntake): string =>
     chosen.text === undefined ? withEveryLine(prompt, card, chosenRows(chosen) ?? []) : prompt
-  /** OGE's address, taken as shown: it passes the room check, which the owner's own pick does not need. */
+  /** The address the card suggested, not a chat the owner picked: his own pick may be in any room. */
+  const suggested = (chosen: HqIntakeSelection, sessionId: string): boolean =>
+    chosen.note === undefined && shownCard(chosen.id, chosen.refId)?.route === sessionId
+  /** OGE's own address passes the room check; the router's was checked when it was made, for the first row. */
   const ogeAddress = (chosen: HqIntakeSelection, sessionId: string): boolean =>
-    chosen.note === undefined &&
-    shownCard(chosen.id, chosen.refId)?.route === sessionId &&
+    suggested(chosen, sessionId) &&
     readHqIntake(readItem(chosen.id)?.refId ?? null)?.route?.target !== sessionId
   /** The other rows of a folded card: each may come from a thread of another room, so each is asked about. */
   const otherAdmissions = async (
@@ -859,8 +861,7 @@ export function registerHqSlackIntake(
       }
       let forward = text(prompt)
       const admissions: RouterAdmission[] = []
-      const ownerPicked = !!chosen && !ogeAddress(chosen, sessionId)
-      const admit = (card: HqIntake) =>
+      const admit = (card: HqIntake, ownerPicked: boolean) =>
         hqRouterAdmission(
           runtime,
           () => store.getSettings().hqPath,
@@ -871,7 +872,7 @@ export function registerHqSlackIntake(
           ownerPicked
         )
       for (const card of routed) {
-        const admission = await admit(card)
+        const admission = await admit(card, !!chosen && !ogeAddress(chosen, sessionId))
         if (!admission) {
           return { ok: false, reason: 'no-chat' }
         }
@@ -881,7 +882,9 @@ export function registerHqSlackIntake(
         }
       }
       if (chosen && selected) {
-        const others = await otherAdmissions(chosen, admit)
+        const others = await otherAdmissions(chosen, (card) =>
+          admit(card, !suggested(chosen, sessionId))
+        )
         if (!others) {
           return { ok: false, reason: 'no-chat' }
         }
@@ -950,7 +953,7 @@ export function registerHqSlackIntake(
     (_event, itemId: unknown, project: unknown, note: unknown, confirmedRef?: unknown) => {
       const item = readItem(text(itemId))
       const shown = shownCard(text(itemId), text(confirmedRef))
-      if (!shown && shownMoreThanRow(item, text(confirmedRef))) {
+      if (rowMovedOn(item, text(confirmedRef))) {
         return { ok: false, error: CARD_CHANGED }
       }
       const choice = { project: text(project) || null, note: text(note) }
@@ -1126,7 +1129,11 @@ export function registerHqSlackIntake(
       const item = readItem(id)
       const shown = shownCard(id, text(confirmedRef))
       const logged = asked === 'sent' && sentLogged.delete(id)
-      if (!shown && asked !== 'cancelled' && shownMoreThanRow(item, text(confirmedRef))) {
+      if (asked !== 'cancelled' && rowMovedOn(item, text(confirmedRef))) {
+        // Why: the send is done and closed what its chat got; what joined the row since stays open.
+        if (logged) {
+          return
+        }
         throw new Error(CARD_CHANGED)
       }
       if (shown && shown.members.length > 1 && asked !== 'cancelled') {

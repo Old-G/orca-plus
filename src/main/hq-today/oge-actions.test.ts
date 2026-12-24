@@ -50,7 +50,9 @@ vi.mock('./register-hq-router', () => ({
 vi.mock('./hq-router-guard', async (original) => ({
   ...(await original<typeof HqRouterGuard>()),
   hqRouterAdmission: async (...args: unknown[]) =>
-    (args[4] === 'away' && args[6] !== true) || Object(args[2]).threadTs === '1600000000.000100'
+    (args[4] === 'away' && args[6] !== true) ||
+    (Object(args[2]).threadTs === '1600000000.000100' && args[4] !== 'c1') ||
+    (Object(args[2]).threadTs === '1600000000.000100' && args[6] !== true)
       ? null
       : { source: {}, scope: 'scope', room: 'work', current: () => true }
 }))
@@ -192,10 +194,13 @@ it('a send from a folded card carries the text of every line', async () => {
   })
   expect(capture.sessions).toEqual(['c1'])
   const [said] = capture.committed
-  expect(said.match(/message 1/g)).toHaveLength(1)
-  expect(said).toMatch(
-    /"""\nYou: hello[^"]*Ann: message 2\n\(https:.*\)\nAnn: message 3\n\(https:.*\)\n"""/
-  )
+  // The thread the page read may be cut: each row is named, also the one the thread belongs to.
+  for (const n of [1, 2, 3]) {
+    expect(said).toContain(
+      `Ann: message ${n}\n(https://acme.slack.com/archives/D1/p180000000${n}000100)`
+    )
+  }
+  expect(said).toMatch(/"""\nYou: hello[^"]*message 3[^"]*\n"""/)
   expect(ids.map(actionOf)).toEqual(['sent', 'sent', 'sent'])
 })
 
@@ -326,12 +331,14 @@ it('a line from a thread of another room stops the whole card, for a chat and fo
   capture.worktree = 'repo::/repo'
   const card = await shown()
   expect(card.engine?.members).toHaveLength(2)
-  expect(await send(card, 'c1', { note: '' })).toEqual({ ok: false, reason: 'no-chat' })
+  expect(await send(card)).toEqual({ ok: false, reason: 'no-chat' })
   expect(
     await call('hqIntake:prepareStart', 'repo::/repo', promptOf(card), chosenOf(card))
   ).toBeNull()
   expect(capture.committed).toEqual([])
   expect(open()).toHaveLength(2)
+  // His own pick of the same chat is his to make.
+  expect(await send(card, 'c1', { note: '' })).toMatchObject({ ok: true })
 })
 
 it('equal words in two threads reach the chat and the note as two messages', async () => {
@@ -351,7 +358,7 @@ it('equal words in two threads reach the chat and the note as two messages', asy
     { projectName: null, note: '' }
   )
   await call('hqIntake:sendToSession', 'c1', thread, chosenOf(card))
-  expect(capture.committed[0].match(/yes, ship it/g)).toHaveLength(2)
+  expect(capture.committed[0].match(/yes, ship it/g)).toHaveLength(3)
   expect(capture.committed[0]).toContain('/D1/p1800000002000100')
 })
 
@@ -400,6 +407,50 @@ it('Later keeps every line in one note and a line that came after it in its own'
   expect(details).toHaveLength(2)
   expect(details.filter((detail) => detail.includes('\nmessage 1\nmessage 2\n'))).toHaveLength(1)
   expect(details.filter((detail) => detail.endsWith('\nmessage 3'))).toHaveLength(1)
+})
+
+/** What the collector does with a reply that joins a row: the same link, one more id. */
+function grow(id: string, n: number, text: string): void {
+  const intake = readHqIntake(db.getInboxItem(id)!.refId)!
+  const grown = hqIntakeBellItem({
+    ...intake,
+    text: `${intake.text}\n${text}`,
+    more: [...(intake.more ?? []), `${1_800_000_000 + n}.000100`]
+  })
+  db.setInboxCard(id, { title: grown.title, body: null, refId: grown.refId ?? null })
+}
+
+it('Later again keeps what joined a saved line, and a send closes every note of it', async () => {
+  const channel = { channel: 'C1', venue: 'channel', directRequest: undefined } as const
+  const ids = [add(1, channel), add(2, channel)]
+  await oge(ids)
+  await later(await shown())
+  grow(ids[1], 3, 'and this')
+  await later(await shown())
+  await later(await shown())
+  const notes = () => db.listWaitings({ status: 'open' }).map((note) => note.detail ?? '')
+  expect(notes()).toHaveLength(2)
+  expect(notes().filter((detail) => detail.includes('and this'))).toHaveLength(1)
+  grow(ids[1], 4, 'and that')
+  await later(await shown())
+  expect(notes()).toHaveLength(3)
+  await close(await shown(), 'skipped')
+  expect(notes()).toEqual([])
+})
+
+it('a single card that grew after it was shown is refused, and stays unread', async () => {
+  const id = add(1, { channel: 'C1', venue: 'channel', directRequest: undefined })
+  for (const hinted of [true, false]) {
+    await oge(hinted ? [id] : ['other'])
+    const card = await shown()
+    expect(!!card.engine).toBe(hinted)
+    grow(id, hinted ? 2 : 3, 'and this')
+    expect(await later(card)).toMatchObject({ ok: false })
+    await expect(close(card, 'skipped')).rejects.toThrow(/request changed/)
+    expect(() => commands.pulseMarkSeenInboxDone(id, 'done', card.refId)).toThrow(/request changed/)
+    commands.pulseMarkInboxRead(id, card.refId)
+    expect(db.getInboxItem(id)).toMatchObject({ readAt: null, doneAt: null })
+  }
 })
 
 it('with the old router every action is what it was', async () => {
