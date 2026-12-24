@@ -59,14 +59,11 @@ export function revealBoard(blocks: readonly BoardBlock[]): void {
     if (show) {
       show()
     } else {
+      // Why also on an open Board: a block with no rows for the thread on view mounts a moment later.
       revealed.add(block)
     }
   }
   setHqPlusLayout('board')
-}
-
-export function revealBoardApproval(): void {
-  revealBoard(['approve'])
 }
 
 export function onBoardReveal(block: BoardBlock, show: () => void): () => void {
