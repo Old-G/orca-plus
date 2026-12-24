@@ -34,6 +34,8 @@ export type Replayed = {
   raisedAtOnce: boolean
   /** What the rule took it for when it came, with those parts. */
   kind: TalkLineKind | null
+  /** The line that speaks for the label: its first ask, else the message itself. */
+  spoke: { ts: string; talk: string } | null
   /** Words of its card that are on no line of the talk. */
   cut: boolean
   address: Address | null
@@ -131,8 +133,12 @@ function comeIn(tx: OgeTx, row: OgeRow, asked: ReadonlyMap<string, Replayed>): v
   if (latest) {
     const covered = parts.slice(last)
     latest.raisedAtOnce ||= covered.some((line) => line.kind !== 'quiet' && line.done_at === null)
-    const kinds = covered.map((line) => line.kind as TalkLineKind)
-    latest.kind = kinds.includes('ask') ? 'ask' : (latest.kind ?? kinds[0]!)
+    const ask = latest.kind === 'ask' ? undefined : covered.find((line) => line.kind === 'ask')
+    const speaks = ask ?? (latest.spoke ? null : covered[0]!)
+    if (speaks) {
+      latest.kind = speaks.kind as TalkLineKind
+      latest.spoke = { ts: String(speaks.ts), talk: String(speaks.talk_id) }
+    }
   }
 }
 
@@ -147,6 +153,7 @@ export const notCome = (row: Labelled, orca: OrcaRecord): Replayed => ({
   raised: false,
   raisedAtOnce: false,
   kind: null,
+  spoke: null,
   cut: false,
   address: null
 })

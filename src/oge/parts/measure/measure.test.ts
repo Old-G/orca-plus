@@ -167,6 +167,35 @@ test('each label answers for its own words on a card of several', async () => {
   ])
 })
 
+test('a request is judged by the talk its ask went to, not by its greeting', async () => {
+  const greeted = (minute: number, ask: string): void => {
+    const dmParts = ['Hi', ask].map((text, i) => ({
+      ts: ts(minute + i),
+      at: day.start + (minute + i) * MINUTE,
+      length: text.length
+    }))
+    card(minute, `Hi\n${ask}`, { dmParts })
+  }
+  card(0, 'please send the export, DEV-10001')
+  greeted(1, 'Separately, can you check the invoice?')
+  card(30, 'please send the export, DEV-10002')
+  card(31, 'please check the invoice, DEV-10003')
+  greeted(32, 'can you check DEV-10002 for the invoice?')
+  freeze('2026-12-24-day')
+  label([
+    [0, 'yes', 'REQUEST', '-', 'export'],
+    [1, 'yes', 'REQUEST', '-', 'invoice'],
+    [30, 'yes', 'REQUEST', '-', 'export'],
+    [31, 'yes', 'REQUEST', '-', 'invoice'],
+    [32, 'yes', 'REQUEST', '-', 'invoice']
+  ])
+  const [, rows] = await measure('live', 'json')
+  // #2 greets under the export and asks on a talk of its own; #5 greets under its theme and asks under another.
+  expect(JSON.parse(rows!).lost).toEqual([
+    { n: '2026-12-24#5', key: `${DM}:${ts(32)}`, why: 'heading' }
+  ])
+})
+
 test('a labelled live day reads its own frozen copy', async () => {
   freeze('2026-12-24')
   card(0, 'please send the export for Acme')

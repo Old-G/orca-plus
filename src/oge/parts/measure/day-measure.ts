@@ -17,18 +17,22 @@ export type Measured = Replayed & {
 /** `talks` is the base the replay filled, `known` OGE's own base in the frozen copy: who works with whom. */
 export function measureDay(talks: OgeTx, known: OgeTx, replayed: readonly Replayed[]): Measured[] {
   const first = new Map<string, Replayed>()
-  for (const one of [...replayed].sort((a, b) => Number(a.row.ts) - Number(b.row.ts))) {
-    if (one.talk && !first.has(one.talk)) {
-      first.set(one.talk, one)
+  const byTime = replayed
+    .filter(({ spoke }) => spoke !== null)
+    .sort((a, b) => Number(a.spoke!.ts) - Number(b.spoke!.ts))
+  for (const one of byTime) {
+    if (!first.has(one.spoke!.talk)) {
+      first.set(one.spoke!.talk, one)
     }
   }
   // Why the talk itself: its first line may be one nobody labelled.
-  const opens = ({ talk, row }: Replayed): boolean =>
-    talks.all('SELECT ts FROM talks_line WHERE talk_id = ? ORDER BY at, ts LIMIT 1', talk)[0]
-      ?.ts === row.ts
+  const opens = ({ spoke }: Replayed): boolean =>
+    spoke !== null &&
+    talks.all('SELECT ts FROM talks_line WHERE talk_id = ? ORDER BY at, ts LIMIT 1', spoke.talk)[0]
+      ?.ts === spoke.ts
   return replayed.map((one) => {
-    const { row, talk, address } = one
-    const head = talk ? first.get(talk)! : one
+    const { row, spoke, address } = one
+    const head = spoke ? first.get(spoke.talk)! : one
     const astray = head.row.theme !== row.theme
     const unmarked = row.label === 'REQUEST' && one.kind !== 'ask' && !opens(one)
     const lost = !row.request
