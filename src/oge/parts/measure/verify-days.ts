@@ -2,13 +2,14 @@ import type { OgeVerifyContext } from '../../kernel/part'
 import { openFrozen } from '../../read-orca/frozen-copy'
 import { ledSince } from '../address/pulse-moment'
 import { notCome, replayFlow } from '../shadow/orca-flow'
+import { cardsLine } from './card-count'
 import { dayLine, dayRows, measureDay, type Measured } from './day-measure'
 import { copyOf, DAY_SETS, isRead, missingFile, readDaySet } from './day-sets'
 
 async function replayDay(
   context: OgeVerifyContext,
   set: (typeof DAY_SETS)[number]
-): Promise<Measured[]> {
+): Promise<{ rows: Measured[]; cards: string }> {
   const frozen = openFrozen({ ...context, frozenDir: copyOf(set, context) })
   try {
     const labelled = readDaySet(set, context.runsDir)
@@ -22,7 +23,10 @@ async function replayDay(
       .filter((row) => !isRead(row))
       .map((row) => notCome(row, { at: null, said: null, owner: null }))
     try {
-      return measureDay(store.as('measure'), frozen.tx, [...replayed, ...outside])
+      const rows = measureDay(store.as('measure'), frozen.tx, [...replayed, ...outside])
+      // A comment has no time in its id; the days of the messages are enough.
+      const said = replayed.map(({ row }) => Number(row.ts) * 1000).filter(Number.isFinite)
+      return { rows, cards: cardsLine(set.name, frozen.pulseDb, said) }
     } finally {
       store.close()
     }
@@ -42,8 +46,8 @@ export async function verifyDays(context: OgeVerifyContext): Promise<string[]> {
       lines.push(`DAY set=${set.name} not labelled yet: no ${missing}`)
       continue
     }
-    const rows = await replayDay(context, set)
-    lines.push(dayLine(set.name, rows))
+    const { rows, cards } = await replayDay(context, set)
+    lines.push(dayLine(set.name, rows), cards)
     const outside = rows.filter(({ row }) => !isRead(row))
     if (outside.length > 0) {
       const lost = outside.filter((one) => one.lost !== null).length

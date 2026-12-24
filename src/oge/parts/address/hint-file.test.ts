@@ -7,6 +7,7 @@ import { readOgeConfig } from '../../run/oge-config'
 import { runLoop } from '../../run/oge-loop'
 import { runPass } from '../../run/oge-pass'
 import { OgeStore } from '../../store/oge-store'
+import type { OgeRow } from '../../store/oge-tx'
 import { addLine } from '../talks/talk-store'
 import { INBOX_CARDS } from '../talks/inbox-cards'
 import { talksPart } from '../talks/part'
@@ -176,6 +177,65 @@ test('the hint file lists the cards of one talk', async () => {
     { id: 'talk:C1:102.1', cards: ['card-3'] }
   ])
   expect(hints).toEqual({})
+})
+
+/** Ann's lines in one DM, a card each, as the reader takes them in; `done` closes the card of that name. */
+function dmCards(...steps: ([card: string, minute: number, text: string] | { done: string })[]) {
+  const tx = store.as('test')
+  const start = Date.now()
+  const rows = new Map<string, OgeRow>()
+  for (const step of steps) {
+    if ('done' in step) {
+      INBOX_CARDS.apply({ ...rows.get(step.done)!, done_at: start }, tx)
+      continue
+    }
+    const [id, minute, text] = step
+    const at = start + minute * 60_000
+    const body = {
+      channel: 'D0ACME0001',
+      ts: `${at / 1000}`,
+      threadTs: null,
+      author: 'Ann',
+      at,
+      text
+    }
+    const row = {
+      id,
+      kind: 'hq-intake',
+      created_at: at,
+      done_at: null,
+      ref_id: JSON.stringify(body)
+    }
+    rows.set(id, row)
+    INBOX_CARDS.apply(row, tx)
+  }
+  return cardHints(dir, 5, 4).talks.map(({ cards }) => cards)
+}
+
+test('a second dm line joins the open card at once', () => {
+  expect(
+    dmCards(['card-1', 0, 'please send the export'], ['card-2', 9, 'it is the one from May'])
+  ).toEqual([['card-1', 'card-2']])
+})
+
+test('a line after done starts a new card', () => {
+  expect(
+    dmCards(['card-1', 0, 'please send the export'], { done: 'card-1' }, [
+      'card-2',
+      2,
+      'it is the one from May'
+    ])
+  ).toEqual([['card-2']])
+})
+
+test('a new matter in the same dm stays a separate card', () => {
+  expect(
+    dmCards(
+      ['card-1', 0, 'please send the export for Acme'],
+      ['card-2', 2, 'can you check why the printer in the hall is silent?'],
+      ['card-3', 3, 'Separately, who has the keys?']
+    )
+  ).toEqual([['card-1'], ['card-2'], ['card-3']])
 })
 
 test('a known work whose chat is closed is named with an offer of a new chat', async () => {
