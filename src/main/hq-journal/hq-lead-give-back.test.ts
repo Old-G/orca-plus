@@ -236,8 +236,13 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true })
 })
 
-const report = (sessionId: string, text: string) =>
-  threads.send({ sessionId }, { address: LEAD, text, onClosed: 'refuse' })
+/** Returns once a held message is in the file, so an empty file later means it left the queue. */
+async function report(sessionId: string, text: string): Promise<void> {
+  await threads.send({ sessionId }, { address: LEAD, text, onClosed: 'refuse' })
+  await eventually(onDisk, (held) =>
+    held.some((item) => item.prompts.some((prompt) => prompt.includes(text)))
+  )
+}
 
 it('a queued message to a chat whose folder is gone goes back to its sender once', async () => {
   await report('w1', 'DONE · one')
