@@ -1,38 +1,15 @@
+import { relativeTimeFormatter, relativeTimeWords } from '../../../shared/i18n/relative-time-words'
 import { getIntlLocale } from './i18n'
 
-// Relative-time words follow the UI language; resolve plugin tags through getIntlLocale and cache per locale for live switches.
-let cached: { locale: string; formatter: Intl.RelativeTimeFormat } | null = null
-
+// Relative-time words follow the UI language; resolve plugin tags through getIntlLocale.
 export function getUiRelativeTimeFormatter(
   intlLocale: string = getIntlLocale()
 ): Intl.RelativeTimeFormat {
-  const locale = intlLocale
-  if (!cached || cached.locale !== locale) {
-    cached = { locale, formatter: new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }) }
-  }
-  return cached.formatter
+  return relativeTimeFormatter(intlLocale)
 }
 
-// Rolls days up into months and years so an old date reads "3 months ago", not "95 days ago".
-export function formatUiRelativeTime(diffMs: number, intlLocale?: string): string {
-  const formatter = getUiRelativeTimeFormatter(intlLocale)
-  const diffMinutes = Math.round(diffMs / 60_000)
-  if (Math.abs(diffMinutes) < 60) {
-    return formatter.format(diffMinutes, 'minute')
-  }
-  const diffHours = Math.round(diffMinutes / 60)
-  if (Math.abs(diffHours) < 24) {
-    return formatter.format(diffHours, 'hour')
-  }
-  const diffDays = Math.round(diffHours / 24)
-  if (Math.abs(diffDays) < 30) {
-    return formatter.format(diffDays, 'day')
-  }
-  const diffMonths = Math.round(diffDays / 30)
-  if (Math.abs(diffMonths) < 12) {
-    return formatter.format(diffMonths, 'month')
-  }
-  return formatter.format(Math.round(diffDays / 365), 'year')
+export function formatUiRelativeTime(diffMs: number, intlLocale: string = getIntlLocale()): string {
+  return relativeTimeWords(diffMs, intlLocale)
 }
 
 export function formatUiRelativeTimeFromDate(
