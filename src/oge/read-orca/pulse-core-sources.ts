@@ -1,5 +1,5 @@
-import type { OgeValue } from '../kernel/contract'
-import type { OgeRow } from '../store/oge-tx'
+import type { OgeFields, OgeValue } from '../kernel/contract'
+import type { OgeRow, OgeTx } from '../store/oge-tx'
 import type { PulseSource } from './pulse-source'
 
 const value = (row: OgeRow, name: string): OgeValue => {
@@ -56,6 +56,36 @@ const COPIED_SERVICES = "'slack', 'clickup', 'gitlab', 'github', 'github/gitlab'
 const COPIED = `lower(json_extract(t.payload, '$.service')) IN (${COPIED_SERVICES})`
 const NOT_MAIL = "NOT LIKE 'gmail%'"
 
+const HOLDS_WORK = ['chat', 'message', 'wait', 'approval', 'evidence']
+
+/** The first OGE made up `plan:<key>` ids, and a rollback brings it back: hand all they hold to the real id. */
+function adoptWork(tx: OgeTx, madeUp: string, id: string, fields: OgeFields): void {
+  const told = tx.all(
+    "SELECT * FROM event WHERE entity = 'work' AND entity_id = ? AND kind <> 'work.added' ORDER BY seq",
+    madeUp
+  )
+  tx.db.prepare("DELETE FROM event WHERE entity = 'work' AND entity_id = ?").run(madeUp)
+  tx.db.prepare('DELETE FROM work WHERE id = ?').run(madeUp)
+  tx.put('work', id, fields)
+  for (const table of HOLDS_WORK) {
+    tx.db.prepare(`UPDATE ${table} SET work_id = ? WHERE work_id = ?`).run(id, madeUp)
+  }
+  for (const end of ['from', 'to']) {
+    tx.db
+      .prepare(
+        `UPDATE OR REPLACE link SET ${end}_id = ? WHERE ${end}_type = 'work' AND ${end}_id = ?`
+      )
+      .run(id, madeUp)
+  }
+  // Told again as new events: the parts are already past the old ones.
+  const again = tx.db.prepare(
+    'INSERT INTO event (at, actor, kind, entity, entity_id, payload, dedupe_key) VALUES (?, ?, ?, ?, ?, ?, ?)'
+  )
+  for (const event of told) {
+    again.run(event.at, event.actor, event.kind, 'work', id, event.payload, event.dedupe_key)
+  }
+}
+
 /** People, works, chats, waits, messages and cards. `work_id` is never written here: it belongs to G2. */
 export const CORE_SOURCES: readonly PulseSource[] = [
   {
@@ -69,16 +99,19 @@ export const CORE_SOURCES: readonly PulseSource[] = [
     from: 'works t LEFT JOIN hq_work h ON h.plan_key = t.key',
     columns: `h.work_id, t.key, t.title, t.goal_text AS goal, t.goal_source, t.state, t.state_why, t.plan_path,
       t.created_at, t.updated_at, t.gone_at AS closed_at`,
+    // Why: a renamed plan leaves its old key behind with no id; the id lives on under the new key.
+    where: 'h.work_id IS NOT NULL',
     apply: (row, tx) => {
-      // Why skipped: a renamed plan leaves its old key behind with no id; the id lives on under the new key.
-      if (typeof row.work_id !== 'string') {
+      const id = String(row.work_id)
+      const holder = tx.all('SELECT id FROM work WHERE key = ?', String(row.key))[0]?.id
+      if (typeof holder === 'string' && holder.startsWith('plan:')) {
+        adoptWork(tx, holder, id, pick(row, WORK))
         return
       }
-      const holder = tx.all('SELECT id FROM work WHERE key = ?', String(row.key))[0]
-      if (holder && holder.id !== row.work_id) {
-        tx.put('work', String(holder.id), { key: null })
+      if (holder && holder !== id) {
+        tx.put('work', String(holder), { key: null })
       }
-      tx.put('work', row.work_id, pick(row, WORK))
+      tx.put('work', id, pick(row, WORK))
     }
   },
   {

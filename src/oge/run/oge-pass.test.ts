@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
@@ -181,6 +181,41 @@ test('a plan waits for the id Orca+ gives its work, then is told once per edit',
   expect(store.as('test').all("SELECT entity_id FROM event WHERE kind = 'plan.changed'")).toEqual([
     { entity_id: 'w1' }
   ])
+  store.close()
+})
+
+test('a made-up work id gives all it holds to the real one', async () => {
+  const live = createPulseFixture(pulseDb, 0)
+  const key = '2026-01-01-demo'
+  writeFileSync(join(runsDir, `${key}.md`), PLAN)
+  const store = new OgeStore(':memory:')
+  const pass = () => runPass({ store, pulseDb, runsDir, parts: [] })
+  await pass()
+  store.db.exec(`INSERT INTO work (id, key) VALUES ('plan:${key}', '${key}');
+    UPDATE chat SET work_id = 'plan:${key}';
+    INSERT INTO link VALUES ('chat', 's1', 'belongs_to', 'work', 'plan:${key}', 'part', 1)`)
+  store.transaction('reader', (tx) => {
+    const mtime = statSync(join(runsDir, `${key}.md`)).mtimeMs
+    tx.setState('plans', { [key]: mtime })
+    tx.event('plan.changed', 'work', `plan:${key}`, { rows: 0 }, `plan:${key}:1`)
+    tx.event('plan.changed', 'work', `plan:${key}`, { rows: 1 }, `plan:${key}:${mtime}`)
+  })
+  const before = count(store.db, 'SELECT MAX(seq) AS n FROM event')
+  addWork(live, 'w1', key)
+  live.close()
+  await pass()
+  await pass()
+  const all = (query: string) => store.as('test').all(query)
+  expect(all('SELECT id, key FROM work')).toEqual([{ id: 'w1', key }])
+  expect(all('SELECT work_id FROM chat')).toEqual([{ work_id: 'w1' }])
+  expect(all('SELECT to_id FROM link')).toEqual([{ to_id: 'w1' }])
+  const told = store.as('test').eventsAfter(before, 10)
+  expect(told.map((event) => [event.kind, event.entityId, event.payload])).toEqual([
+    ['work.added', 'w1', {}],
+    ['plan.changed', 'w1', { rows: 0 }],
+    ['plan.changed', 'w1', { rows: 1 }]
+  ])
+  expect(count(store.db, "SELECT COUNT(*) AS n FROM event WHERE entity_id LIKE 'plan:%'")).toBe(0)
   store.close()
 })
 

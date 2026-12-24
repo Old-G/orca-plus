@@ -52,7 +52,7 @@ write_plist() {
 <key>Label</key><string>$label</string>
 <key>ProgramArguments</key><array>
 <string>/usr/bin/sandbox-exec</string><string>-f</string><string>$home/oge.sb</string>
-<string>$node</string><string>--max-old-space-size=128</string>
+<string>$node</string><string>--max-old-space-size=128</string><string>--max-semi-space-size=1</string>
 <string>$home/current/oge.mjs</string><string>run</string>
 </array>
 <key>RunAtLoad</key><true/>

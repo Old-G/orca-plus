@@ -17,6 +17,7 @@ export type OgeHealth = {
   passMs: number
   passes: number
   cpuPct: number
+  /** The peak the system saw, a pass included. */
   maxRssMb: number
   usage: OgeUsage
   last: OgePassResult
@@ -34,7 +35,6 @@ export async function runLoop(
   const store = new OgeStore(join(config.home, 'oge.db'), parts)
   const startedAt = Date.now()
   let passes = 0
-  let maxRssMb = 0
   let signal: string | null = null
   let wake = (): void => {}
   const onSignal = (name: NodeJS.Signals): void => {
@@ -49,7 +49,6 @@ export async function runLoop(
   try {
     for (;;) {
       const usage = await (options.usage ?? readUsage)()
-      maxRssMb = Math.max(maxRssMb, usage.rssMb)
       const stopped = signal ?? stopReason(config.home, usage)
       const cpu = process.cpuUsage()
       const health: OgeHealth = {
@@ -62,7 +61,7 @@ export async function runLoop(
         cpuPct:
           Math.round(((cpu.user + cpu.system) / 10 / Math.max(1, Date.now() - startedAt)) * 100) /
           100,
-        maxRssMb,
+        maxRssMb: Math.round(process.resourceUsage().maxRSS / 1024),
         usage,
         last,
         stopped
