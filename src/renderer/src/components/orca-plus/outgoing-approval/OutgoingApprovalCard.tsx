@@ -9,6 +9,7 @@ import {
   settleHqCard,
   useHqCardSettleError
 } from '../hq-plus/hq-card-settling'
+import { HqCardToChatButton } from '../hq-plus/HqCardToChatButton'
 import { toast } from 'sonner'
 import { TriangleAlert } from 'lucide-react'
 import type { PulseApprovalOutcome, PulseInboxItem } from '../../../../../shared/pulse-types'
@@ -50,11 +51,14 @@ const approvalDrafts = heldHqDrafts<ApprovalDraft>()
 export function OutgoingApprovalDecision({
   item,
   onOpenChat = null,
+  onLeave,
   growsUp = false
 }: {
   item: PulseInboxItem
   /** Custom build (hq-plus-approve-to-chat): opens the chat that asked; decides nothing. */
   onOpenChat?: (() => void) | null
+  /** Closes the bell over the chat being opened. */
+  onLeave?: () => void
   /** Custom build (hq-approve-steady): the box is pinned at its bottom (a toast), so a line added
    *  below the buttons lifts them. */
   growsUp?: boolean
@@ -197,7 +201,7 @@ export function OutgoingApprovalDecision({
           mark lets HQ+ style this row alone — its rule on any .justify-end also painted «Ask in … instead»
           as Approve, right under it. */}
       {growsUp ? heldNote : null}
-      <div className="flex justify-end gap-1" data-approval-decide="true">
+      <div className="flex flex-wrap justify-end gap-1" data-approval-decide="true">
         {editing === null ? (
           <>
             <Button
@@ -231,11 +235,7 @@ export function OutgoingApprovalDecision({
             >
               {translate('auto.pulseBell.action.reject', 'Reject')}
             </Button>
-            {onOpenChat ? (
-              <Button type="button" size="xs" variant="ghost" onClick={onOpenChat}>
-                {translate('auto.hqPlus.toChat', 'To chat')}
-              </Button>
-            ) : null}
+            <HqCardToChatButton item={item} onOpenChat={onOpenChat} onPress={onLeave} />
           </>
         ) : (
           <>
@@ -289,7 +289,13 @@ export function OutgoingApprovalDecision({
   )
 }
 
-export function OutgoingApprovalCard({ item }: { item: PulseInboxItem }): React.JSX.Element {
+export function OutgoingApprovalCard({
+  item,
+  onLeave
+}: {
+  item: PulseInboxItem
+  onLeave?: () => void
+}): React.JSX.Element {
   // Custom build (hq-spaces): the workspace the message goes out from, as a thin stripe.
   const spaces = useHqSpaces()
   const project = outgoingApprovalHeadProject(splitOutgoingApprovalBody(item.body).head)
@@ -298,7 +304,7 @@ export function OutgoingApprovalCard({ item }: { item: PulseInboxItem }): React.
       style={hqSpaceStripeStyle(spaces.stripeOf({ project }))}
       className="flex flex-col gap-1.5 rounded-md px-2 py-2 hover:bg-accent"
     >
-      <OutgoingApprovalDecision item={item} />
+      <OutgoingApprovalDecision item={item} onLeave={onLeave} />
     </li>
   )
 }

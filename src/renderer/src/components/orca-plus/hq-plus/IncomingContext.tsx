@@ -310,3 +310,17 @@ export function IncomingRecipient({
     </Select>
   )
 }
+
+/** The owner's own text, while its delivery is not confirmed yet. */
+export function IncomingSentText({ draft }: { draft: { body: string; note: string } }) {
+  const t = useTranslate()
+  return (
+    <details className="text-xs">
+      <summary className="cursor-pointer">
+        {t('auto.hqIncoming.body', 'Text for the agent')}
+      </summary>
+      <p className="mt-1 select-text whitespace-pre-wrap">{draft.body}</p>
+      {draft.note && <p className="mt-1 select-text whitespace-pre-wrap">{draft.note}</p>}
+    </details>
+  )
+}

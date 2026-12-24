@@ -43,15 +43,6 @@ afterEach(() => {
   decide.mockClear()
 })
 
-it('shows «To chat» only when the asking chat can be opened', () => {
-  render(<OutgoingApprovalDecision item={item} />)
-  expect(screen.queryByRole('button', { name: 'To chat' })).toBeNull()
-  cleanup()
-
-  render(<OutgoingApprovalDecision item={item} onOpenChat={null} />)
-  expect(screen.queryByRole('button', { name: 'To chat' })).toBeNull()
-})
-
 it('opens the chat and decides nothing', () => {
   const onOpenChat = vi.fn()
   render(<OutgoingApprovalDecision item={item} onOpenChat={onOpenChat} />)
