@@ -94,7 +94,8 @@ day; `verify g3`, `g4` and `g9` replay past days on it and fail without it. Orca
 does not always write a `close` event, so in the live base a chat opened again looks as if it had never been closed.
 Take a copy with `sqlite3 -readonly <live> ".backup <copy>"`, then `PRAGMA journal_mode = DELETE` and `chmod 400` on the copy.
 What was overwritten before the copy was taken is lost in it too. A chat opened again counts as open from its own next
-turn (`chat.effort`, `chat-finished`, `chat-report`), not from a letter to it.
+turn (`chat.effort`, `chat-finished`, `chat-report`), not from a letter to it; only
+a Codex chat, whose turns leave no record at the start, counts from the letter (`chat-send`) that woke it.
 
 ## Dispatch (g6): who works, who waits, who is asked
 

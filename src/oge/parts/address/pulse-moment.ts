@@ -79,9 +79,12 @@ function closings(db: DatabaseSync, chat: string, closedAt: number | null): [num
     at.push(closedAt)
   }
   // Why its own turns: a letter is also filed under a chat that is closed and never reads it.
+  // Codex leaves no record of a turn it began, so there the letter that woke it is the first sign.
   const work = db.prepare(
     `SELECT MIN(at) AS at FROM main.journal WHERE session_id = ? AND at > ? AND at < ? AND (kind = 'chat.effort'
-       OR (kind = 'chat.report' AND source IN ('chat-finished', 'chat-report')))`
+       OR (kind = 'chat.report' AND source IN ('chat-finished', 'chat-report'))
+       OR (kind = 'chat.message' AND source = 'chat-send'
+         AND (SELECT agent FROM main.sessions WHERE session_id = journal.session_id) = 'codex'))`
   )
   return at.map((closed, i) => {
     const next = at[i + 1]

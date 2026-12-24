@@ -85,3 +85,14 @@ INSERT INTO journal (id, at, kind, session_id, source) VALUES ('letter', ${at(25
   const closed = "SELECT closed_at IS NOT NULL FROM sessions WHERE session_id = 'a'"
   expect([5, 30, 55].map((minute) => seen(minute, closed)[0])).toEqual(['0', '1', '0'])
 })
+
+test('a Codex chat woken by a letter is open before its first report', () => {
+  live.chat('a', { at: at(0) })
+  live.db.exec(`UPDATE sessions SET agent = 'codex' WHERE session_id = 'a';
+INSERT INTO chat_events (at, kind, session_id) VALUES (${at(10)}, 'close', 'a');
+INSERT INTO journal (id, at, kind, session_id, source) VALUES
+  ('lead', ${at(22)}, 'chat.message', 'a', 'lead-reassign'), ('letter', ${at(30)}, 'chat.message', 'a', 'chat-send'),
+  ('turn', ${at(50)}, 'chat.report', 'a', 'chat-finished')`)
+  const closed = "SELECT closed_at IS NOT NULL FROM sessions WHERE session_id = 'a'"
+  expect([25, 35].map((minute) => seen(minute, closed)[0])).toEqual(['1', '0'])
+})
