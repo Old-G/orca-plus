@@ -62,12 +62,47 @@ export function correctRouterAnswerMark(core: PulseCore, key: string, at: number
     .run(at, key)
 }
 
+// Why a prefix: the message's own row says what became of its answer; no reader of those keys sees this one.
+const takenOffKey = (key: string): string => `off:${key}`
+
+/** When a pass first saw the 👾 now on the message; null when the log has none, or it was taken off since:
+ *  the one there now was put later, at a time nothing here tells. */
+export function ownerMarkFirstSeen(core: PulseCore, key: string): number | null {
+  const place = slackPlaceOfKey(key)
+  if (!place?.ts) {
+    return null
+  }
+  try {
+    const row = core.db
+      .prepare(
+        "SELECT MIN(at) AS at FROM chat_events WHERE kind = 'mark' AND channel = ? AND ts = ? " +
+          "AND json_extract(detail, '$.mark') = 'intake'"
+      )
+      .get(place.channel, place.ts) as { at: number | null } | undefined
+    const off = core.db
+      .prepare('SELECT at FROM router_answer_marks WHERE key = ?')
+      .get(takenOffKey(key)) as { at: number } | undefined
+    const seen = row?.at ?? null
+    return seen === null || (off && off.at >= seen) ? null : seen
+  } catch {
+    return null
+  }
+}
+
 export function routerAnswerMarksApi(core: () => PulseCore) {
   return {
     answerMark: (key: string): RouterAnswerMarkState | null => routerAnswerMarkOf(core(), key),
     recordAnswerMark: (key: string, state: RouterAnswerMarkState, at: number): void =>
       recordRouterAnswerMark(core(), key, state, at),
     correctAnswerMark: (key: string, at: number): void => correctRouterAnswerMark(core(), key, at),
+    markFirstSeen: (key: string): number | null => ownerMarkFirstSeen(core(), key),
+    recordMarkTakenOff: (key: string, at: number): void =>
+      void core()
+        .db.prepare(
+          "INSERT INTO router_answer_marks (key, state, at) VALUES (?, 'off', ?) " +
+            'ON CONFLICT(key) DO UPDATE SET at = excluded.at'
+        )
+        .run(takenOffKey(key), at),
     answerMarksStarted: (): boolean =>
       core().db.prepare('SELECT 1 FROM router_answer_marks WHERE key = ?').get(STARTED_KEY) !==
       undefined,

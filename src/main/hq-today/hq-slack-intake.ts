@@ -186,7 +186,7 @@ export type HqSlackIntakeDeps = {
   burstDecisions?: () => ReadonlyMap<string, number>
   /** Router T8b: when the chat that has this message finished it. */
   aiDoneAt?: (draft: HqIntakeDraft) => number | null
-  /** Router T8b: when a pass first saw this 👾 or 🆕 on the message (the chat event log). */
+  /** Router T8b: when a pass first saw the 👾 on the message; null when it was taken off since. */
   markFirstSeen?: (draft: HqIntakeDraft) => number | null
   taken?: HqRouterTaken // router v3 T1: the 🤖 on a message a chat took by itself (auto, passed answer)
   seriesMs?: () => number // router v3 T1: one person's marks in a thread or DM this close (ms) are one
@@ -550,13 +550,9 @@ export async function pollHqSlackIntake(
   }
   const decidedBefore = (key: string, draft: HqIntakeDraft, decidedAt: number | null): boolean =>
     decidedAt !== null &&
-    !(draft.intakeMark && (deps.sightings?.madeAfter(key) ?? 0) > decidedAt) &&
-    hqMarkBefore(
-      key,
-      decidedAt,
-      draft.newMark ? undefined : deps.sightings,
-      () => deps.markFirstSeen?.(draft) ?? null
-    )
+    // Why never a 🆕: it folds into no card, so nothing decided on a burst answers it.
+    !draft.newMark &&
+    hqMarkBefore(key, decidedAt, deps.sightings, () => deps.markFirstSeen?.(draft) ?? null)
   for (const draft of drafts) {
     const key = hqIntakeKey(draft)
     const mark = draft.via !== 'mention'

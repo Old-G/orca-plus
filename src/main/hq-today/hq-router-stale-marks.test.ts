@@ -69,7 +69,7 @@ beforeEach(() => {
     lateRead: () => undefined,
     run: async () => undefined
   }))
-  sightings = hqMarkSightings()
+  sightings = newSightings()
   answerStates = new Map()
   bindHqRouterMode(() => saved)
   runtime = {
@@ -83,6 +83,8 @@ afterEach(() => {
   setSlackVoiceBook(null)
   slack.mockReset()
 })
+
+const newSightings = () => hqMarkSightings((key, at) => db.router.recordMarkTakenOff(key, at))
 
 const openKeys = () => db.listInbox({ kind: HQ_INTAKE_KIND }).map((item) => item.dedupeKey)
 
@@ -188,8 +190,7 @@ async function poll(read: Read): Promise<void> {
       ),
     burstDecisions: () => hqBurstDecisions(rows()),
     aiDoneAt: (draft) => db.router.aiDoneAt(draft.channel, draft.ts),
-    markFirstSeen: (draft) =>
-      db.router.markFirstSeen(draft.channel, draft.ts, draft.newMark ? 'new' : 'intake'),
+    markFirstSeen: (draft) => db.router.markFirstSeen(hqIntakeKey(draft)),
     markSeen: (draft) =>
       db.router.markSeen(hqIntakeKey(draft), now, draft.newMark ? 'new' : 'intake', draft.threadTs),
     handled: () => hqIntakeOwnerHandled(rows()),
@@ -261,7 +262,7 @@ it('a restart with a short first read reopens no decided card', async () => {
   OLD.slice(0, 2).forEach((ts) => decidedCard(ts))
   await deliveredAnswer(OLD[2])
   await poll('complete')
-  sightings = hqMarkSightings()
+  sightings = newSightings()
   // The restarted run has no record of this 👾, as after an answer passed by its card's button.
   answerStates.clear()
   for (const read of ['short', 'complete', 'short', 'capped'] as const) {
@@ -369,7 +370,7 @@ it.each(['same run', 'after a restart'])(
   async (run) => {
     await burstAtWeekEdge()
     if (run === 'after a restart') {
-      sightings = hqMarkSightings()
+      sightings = newSightings()
     }
     for (const read of ['complete', 'short', 'complete'] as const) {
       await poll(read)
@@ -391,7 +392,7 @@ it.each(['pushed', 'found by a read after a restart'])(
       await poll('complete')
       sightings.pushed(keyOf(TAIL), now + 1_000)
     } else {
-      sightings = hqMarkSightings()
+      sightings = newSightings()
       marked = [HEAD]
       await poll('complete')
       marked = [TAIL, HEAD]
@@ -450,18 +451,34 @@ it('a first mark on a message its chat already finished brings a card', async ()
   expect(openKeys()).toEqual([keyOf(TAIL)])
 })
 
-it('a 👾 taken off and put again on a decided burst brings a card without a push', async () => {
+it.each(['same run', 'after a restart'])(
+  'a 👾 taken off and put again on a decided burst brings a card without a push',
+  async (run) => {
+    await burstAtWeekEdge()
+    now -= 2 * 24 * 60 * 60_000
+    await poll('complete')
+    marked = [HEAD]
+    await poll('complete')
+    if (run === 'after a restart') {
+      sightings = newSightings()
+    }
+    marked = [TAIL, HEAD]
+    await poll('complete')
+    await poll('complete')
+    expect(openKeys()).toEqual([keyOf(TAIL)])
+  }
+)
+
+it('a 🆕 put on a decided burst brings a card', async () => {
   await burstAtWeekEdge()
-  now -= 2 * 24 * 60 * 60_000
-  marked = [HEAD]
-  await poll('complete')
-  marked = [TAIL, HEAD]
+  newMarked = [TAIL]
   await poll('complete')
   await poll('complete')
   expect(openKeys()).toEqual([keyOf(TAIL)])
 })
 
-it('a 🆕 put on a decided burst brings a card', async () => {
+it('a 🆕 on a decided burst brings a card also when the log knows an earlier 🆕 there', async () => {
+  db.router.markSeen(keyOf(TAIL), now, 'new', null)
   await burstAtWeekEdge()
   newMarked = [TAIL]
   await poll('complete')
