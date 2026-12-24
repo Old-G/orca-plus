@@ -1,0 +1,62 @@
+// Custom build (hq-owner-words, T44): what carries the owner's words to a chat, and what it needs of Orca+.
+import type {
+  HqJournalEntry,
+  HqJournalInput,
+  HqJournalQuery,
+  HqJournalRecordResult
+} from '../../shared/hq-journal'
+import type { PermissionTurnState } from '../orca-plus/outgoing-approval/outgoing-permission-delivery'
+import type { HqOwnerDecision } from './hq-owner-words-attempt'
+
+export type HqOwnerWords = {
+  entryId: string
+  text: string
+  /** Approve / Reject pressed with the words on a request no chat made. */
+  outcome?: HqOwnerDecision
+  /** The chat «To chat» already opened about this card. */
+  chat?: string
+}
+
+export type HqOwnerWordsResult = {
+  address: string | null
+  recorded: HqJournalRecordResult
+  /** Where the words went; absent for a button's answer, which only settles the card. */
+  chat?: { sessionId: string; name: string | null; started: boolean }
+}
+
+export type HqOwnerWordsDeps = {
+  pulse: {
+    getEntry: (id: string) => HqJournalEntry | null
+    list: (query: HqJournalQuery) => HqJournalEntry[]
+    record: (inputs: readonly HqJournalInput[]) => HqJournalRecordResult
+  }
+  /** The chat that goes on with this one's work now; null when none does. */
+  successor: (sessionId: string) => string | null
+  /** The chats with a tab open; null while that cannot be told. */
+  openTabs: () => ReadonlySet<string> | null
+  /** Whether the chat's folder is still there to start it in. */
+  canStart: (sessionId: string) => boolean
+  /** Opens an empty chat in the project's workspace, HQ's when it has none; throws with the reason. */
+  open: (project: string | null, name: string) => Promise<string>
+  /** `refused`: this id was not admitted; `unavailable`: the chat host cannot be asked now. */
+  deliver: (
+    sessionId: string,
+    prompt: string,
+    operationId: string
+  ) => Promise<'taken' | 'refused' | 'unavailable'>
+  state: (sessionId: string, operationId: string, budgetMs: number) => Promise<PermissionTurnState>
+  withdraw: (sessionId: string, operationId: string) => Promise<boolean>
+  /** Decides the request's draft if it still waits. */
+  decide: (draftId: string, outcome: HqOwnerDecision) => void
+  name: (sessionId: string) => string | null
+  newOperationId: () => string
+  now: () => number
+  /** The pause before the same words are tried again. */
+  wait: () => Promise<void>
+}
+
+export type HqOwnerWordsService = {
+  answer: (words: HqOwnerWords) => Promise<HqOwnerWordsResult>
+  /** After a start: carries on the answers the last run did not finish. */
+  resume: () => void
+}

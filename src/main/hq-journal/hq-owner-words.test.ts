@@ -7,7 +7,8 @@ import { hqPlusLog, type HqPlusCard } from '../../shared/hq-plus-log'
 import type { PermissionTurnState } from '../orca-plus/outgoing-approval/outgoing-permission-delivery'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import { hqJobRow } from './hq-journal-jobs'
-import { createHqOwnerWords, type HqOwnerWordsDeps } from './hq-owner-words'
+import { createHqOwnerWords } from './hq-owner-words'
+import type { HqOwnerWordsDeps } from './hq-owner-words-types'
 
 // Custom build (hq-owner-words, T44): his answers to a job's card were written down and nobody read them.
 
