@@ -26,7 +26,7 @@ import {
   type OutgoingApprovalOptions
 } from '../../../src/shared/outgoing-approval/outgoing-approval-options'
 import type { BoardPreview, BoardRequest } from '../../../src/shared/rpc-contract/hq-board-params'
-import type { HqpCardHold, HqpDraft } from './hqp-card-settling'
+import type { HqpCardHold, HqpDraft } from './hqp-card-hold'
 import type { MobileApproveWords } from './mobile-approve-copy'
 
 /** 'one': a press sends at once, as on the Mac; 'confirm': what leaves the Mac asks a second press. */

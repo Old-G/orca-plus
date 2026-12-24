@@ -3,7 +3,8 @@ import { useState } from 'react'
 import { useMobileColorScheme } from '../theme/use-mobile-color-scheme'
 import { answerHeldMessage } from './approve-answer'
 import { useDeniedToldOnce } from './approve-denied-once'
-import { HqpCardSettling, useHqpCardSettling, type HqpCardHold } from './hqp-card-settling'
+import type { HqpCardHold } from './hqp-card-hold'
+import { HqpCardSettling, useHqpCardSettling } from './hqp-card-settling'
 import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
 import {
   MobileApproveDecision,
