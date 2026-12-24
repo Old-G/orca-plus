@@ -261,6 +261,7 @@ function closable(session: HqLiveSession, now: number, saidSo: boolean): boolean
     session.state === 'done' &&
     !session.midTurn &&
     !session.pinned &&
+    !session.answerUnread &&
     !hqChatInSight(session) &&
     (saidSo || !hqOwnerIn(session, now)) &&
     session.worktreeId !== null
@@ -275,6 +276,9 @@ export function notClosableWhy(
 ): string | null {
   if (session.pinned) {
     return 'pinned'
+  }
+  if (session.answerUnread) {
+    return 'answerUnread: the owner has not read the answer to his message'
   }
   if (hqChatInSight(session)) {
     return 'inSight: the owner has it on screen'
