@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { HqJournalInput } from '../../../shared/hq-journal'
 import Database from '../../sqlite/sync-database'
 import { liveSessionOf } from './pulse-chat-chain'
+import { reportParentOf } from './pulse-chat-supervision'
 import { PulseCore } from './pulse-core'
 import { addInboxItem, listInbox, markInboxDone, syncInboxKind } from './pulse-inbox'
 import { hqPlusFeedInbox, hqPlusFeedKeep } from '../../../shared/hq-plus-feed-inbox'
@@ -14,6 +15,8 @@ import { listDecisions } from './pulse-decisions'
 import { forgetLedgerMail } from './pulse-ledger-forget'
 import { listJournal, recordJournal } from './pulse-journal'
 import { PULSE_SCHEMA_VERSION } from './pulse-schema'
+import { chainBack } from './pulse-router-graph'
+import { listSessionsByAddress } from './pulse-sessions'
 
 const cores: PulseCore[] = []
 const directories: string[] = []
@@ -260,6 +263,33 @@ describe('pulse hot-path indexes', () => {
     expect(plans.length).toBeGreaterThan(0)
     expect(scans(plans, 'sessions')).toEqual([])
     expect(scans(plans, 'journal')).toEqual([])
+  })
+
+  it("T49 feed read stays cheap: a thread's chats look up their own handoff, not every handoff", () => {
+    const core = openCore()
+    const plans = plansOf(core, () => {
+      listSessionsByAddress(core, 'acme-api/billing')
+    })
+    expect(plans).toHaveLength(1)
+    expect(plans[0].plan).toContain('journal_by_ref (kind=? AND ref_id=?)')
+    expect(plans[0].plan).not.toContain('journal_by_kind_session')
+  })
+
+  it('T49 the way back along a handoff chain reads one chat, not every handoff', () => {
+    const core = openCore()
+    recordJournal(core, [
+      entry({ kind: 'session.handoff', sessionId: 'session-2', refId: 'session-1' })
+    ])
+    const plans = plansOf(core, () => {
+      expect(chainBack(core, 'session-2')).toEqual(['session-2', 'session-1'])
+      reportParentOf(core, 'session-2')
+    }).filter(({ sql }) => sql.includes('ref_id AS prev'))
+    expect(plans).toHaveLength(2)
+    for (const { sql, plan } of plans) {
+      // Why the text too: Node's SQLite picks this index itself, the app's newer one does not.
+      expect(sql).toContain('INDEXED BY journal_by_kind_session')
+      expect(plan).toContain('journal_by_kind_session (kind=? AND session_id=?)')
+    }
   })
 
   it('finds a row by its key, and only that row', () => {
