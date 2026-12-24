@@ -196,7 +196,7 @@ export function HeadquartersPhone({
               cards={shown}
               asks={section === 'Feed' && filter === 'all' && !notice ? matched : null}
               onAllAsks={() => filterBy('needs')}
-              between={extra}
+              between={extra && <div className="hqp-phone-own">{extra}</div>}
               section={section}
               current={current}
               drafts={drafts}

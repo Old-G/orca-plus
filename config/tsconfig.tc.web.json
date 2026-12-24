@@ -41,6 +41,7 @@
     "../cloud/packages/connector-contract/src/connect-messages.ts",
     "../mobile/src/hq-plus/MobileBoardColumn.tsx",
     "../mobile/src/hq-plus/MobileBoardRows.tsx",
+    "../mobile/src/hq-plus/mobile-headquarters-copy.ts",
     "../mobile/src/hq-plus/MobileWorkRows.tsx",
     "../mobile/src/hq-plus/MobileHqPlusTop.tsx",
     "../mobile/src/hq-plus/hq-plus-phone-column.ts",

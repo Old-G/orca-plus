@@ -10,11 +10,13 @@ import { HeadquartersPhone } from '../../../../../shared/hq-plus-views/Headquart
 const NOW = Date.UTC(2026, 0, 10, 12)
 vi.mock('@/lib/window-activity/use-now', () => ({ useNow: () => Date.UTC(2026, 0, 10, 12) }))
 
-import { translate as mobileTranslate } from '../../../../../../mobile/src/i18n/mobile-i18n'
 import { headquartersWords as phoneWords } from '../../../../../../mobile/src/hq-plus/mobile-headquarters-copy'
 import { HeadquartersFeed, headquartersIcons } from './HeadquartersFeed'
 
 afterEach(cleanup)
+
+const mobileTranslate = (_key: string, fallback: string, values: Record<string, unknown> = {}) =>
+  fallback.replace(/\{\{(\w+)\}\}/g, (_, name: string) => String(values[name]))
 
 const work = (workId: string, more: Partial<HeadquartersCard> = {}): HeadquartersCard => ({
   workId,

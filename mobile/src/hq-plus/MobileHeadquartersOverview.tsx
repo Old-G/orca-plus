@@ -85,6 +85,7 @@ export function MobileHeadquartersOverview({
         scroll={(children: ReactNode) => (
           <ScrollView
             ref={list}
+            style={styles.root}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
             contentContainerStyle={[styles.list, { paddingBottom: 28 + insets.bottom }]}
