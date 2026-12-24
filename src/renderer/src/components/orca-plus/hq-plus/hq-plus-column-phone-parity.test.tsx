@@ -118,15 +118,20 @@ it('every open card of the old phone Inbox stands in one block, once', () => {
     notes: ['late-note'],
     feed: ['news']
   })
-  // A held message with its card in the block is that card.
+  // A held message with its card in the block is that card, if the card can decide it.
   const [row] = column.approve
   if (row.type === 'ask') {
     throw new Error('an approval stands first')
   }
-  const inbox = { id: 'bell-1', refId: 'draft-1' } as never
-  column.approve[0] = { ...row, line: { ...row.line, card: { ...row.line.card, inbox } } }
   const held = [{ draftId: 'draft-1' }, { draftId: 'draft-2' }]
-  expect(hqpColumnHeld(column, held)).toEqual([{ draftId: 'draft-2' }])
+  const beside = (kind: string) => {
+    const inbox = { id: 'bell-1', kind, refId: 'draft-1' } as never
+    const card = { ...row.line.card, inbox }
+    const approve = [{ ...row, line: { ...row.line, card } }]
+    return hqpColumnHeld({ ...column, approve }, held).map((item) => item.draftId)
+  }
+  expect(beside('outgoing-approval')).toEqual(['draft-2'])
+  expect(beside('something-else')).toEqual(['draft-1', 'draft-2'])
 })
 
 it('a notification opens its card inside the phone board column', () => {
