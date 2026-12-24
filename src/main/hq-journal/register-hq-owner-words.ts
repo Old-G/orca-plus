@@ -14,6 +14,7 @@ import { chatFolderGone } from '../orca-plus/waiting-replies/chat-folder-gone'
 import { submitNativeTurn } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { mintAgentSessionOperationId } from '../runtime/orchestration/mailbox/structured-pointer/structured-pointer-operation-id'
 import { createHqOwnerWords } from './hq-owner-words'
+import { refusalProof } from './hq-owner-words-attempt'
 import { decideHqOwnerWordsDraft, provideHqOwnerWords } from './hq-owner-words-registry'
 import type { hqThreadPulse } from './hq-thread-pulse'
 
@@ -65,6 +66,10 @@ export function registerHqOwnerWords(
       return launched.sessionId
     },
     prepare: async (sessionId, name) => {
+      // Why: the name is written last, so a named chat is set up; its permission may be the owner's now.
+      if (records()?.getRecord(sessionId)?.conversationName?.trim()) {
+        return
+      }
       await openHqChatWithFullAccess(sessionId, SENDER, { runtime, store })
       await records()
         ?.compareAndSetConversationName(sessionId, name, null)
@@ -82,9 +87,7 @@ export function registerHqOwnerWords(
       if (outcome.kind !== 'refused') {
         return 'taken'
       }
-      // Why not the refusal's code: the host also refuses an id it took once when the journal will not open.
-      const answer = await host.sendAnswer(sessionId, operationId).catch(() => null)
-      return answer?.kind === 'absent' || answer?.kind === 'refused' ? 'refused' : 'unsure'
+      return refusalProof(async () => host.sendAnswer(sessionId, operationId))
     },
     state: permissionTurnState,
     withdraw: withdrawPermissionTurn,

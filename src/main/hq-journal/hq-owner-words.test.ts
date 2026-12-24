@@ -8,6 +8,7 @@ import type { PermissionTurnState } from '../orca-plus/outgoing-approval/outgoin
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import { hqJobRow } from './hq-journal-jobs'
 import { createHqOwnerWords } from './hq-owner-words'
+import { refusalProof } from './hq-owner-words-attempt'
 import type { HqOwnerWordsDeps } from './hq-owner-words-types'
 
 // Custom build (hq-owner-words, T44): his answers to a job's card were written down and nobody read them.
@@ -51,7 +52,10 @@ function service(change: Partial<HqOwnerWordsDeps> = {}) {
     },
     state: async (chat, id) => state(chat, id),
     withdraw: async () => true,
-    decide: (draft, outcome) => void decided.push(`${draft}:${outcome}`),
+    decide: (draft, outcome) => {
+      decided.push(`${draft}:${outcome}`)
+      return outcome === 'rejected' ? 'dropped' : 'done'
+    },
     name: (chat) => chat,
     newOperationId: () => `op-${(ids += 1)}`,
     now: () => (clock += 1),
@@ -221,7 +225,7 @@ it('a request no chat made is decided only once a chat has the note', async () =
   // Pressed again before the draft's own sync: it is closed already, and nothing goes out twice.
   const count = sent.length
   await service().answer(press)
-  await expect(service().answer({ ...press, outcome: 'rejected', text: 'No' })).rejects.toThrow(
+  await expect(service().answer({ ...press, outcome: 'rejected' })).rejects.toThrow(
     'already answered'
   )
   expect(sent).toHaveLength(count)
@@ -250,22 +254,14 @@ it.each([
     await vi.waitFor(() => expect(sent).toHaveLength(1))
     db.close()
     db = openDb()
-    const used = new Set(sent.map((turn) => turn.id))
-    let refused = false
-    state = () => (refused ? 'accepted' : 'unknown')
+    const tried = sent.map((turn) => turn.id)
+    state = () => (tried.length > 2 ? 'accepted' : 'unknown')
     const restarted = service({
-      deliver: async (_chat, _prompt, id) => {
-        used.add(id)
-        if (!refused) {
-          // The journal reads again only by the next try.
-          queueMicrotask(() => (refused = true))
-          return first
-        }
-        return 'taken'
-      }
+      deliver: async (_chat, _prompt, id) => (tried.push(id) > 2 ? 'taken' : first)
     })
     await restarted.answer({ entryId: card.id, text: 'Fix it' })
-    expect(used.size).toBe(ids)
+    expect(tried).toHaveLength(3)
+    expect(new Set(tried).size).toBe(ids)
     expect(opened).toEqual(['chat-1'])
     expect(cardOf(card.id)?.open).toBe(false)
   }
@@ -281,4 +277,26 @@ it('a chat whose setup a quit interrupted is used, not replaced', async () => {
   await service().answer({ entryId: card.id, text: 'Fix it' })
   expect(opened).toEqual(['chat-1'])
   expect(sent).toHaveLength(1)
+})
+
+it('a request decided elsewhere meanwhile closes as it was decided, and he is told', async () => {
+  const request = askPermission()
+  await expect(
+    service({ decide: () => 'dropped' }).answer({
+      entryId: request.id,
+      text: 'After six',
+      outcome: 'approved'
+    })
+  ).rejects.toThrow('already rejected')
+  expect(db.getJournalEntry(request.id)?.status).toBe('dropped')
+  expect(cardOf(request.id)?.undelivered).toBeUndefined()
+})
+
+it("only the host's journal proves that a refused id brought nothing", async () => {
+  const proof = (kind: string) => refusalProof(async () => ({ kind }))
+  expect(await proof('absent')).toBe('refused')
+  expect(await proof('refused')).toBe('refused')
+  expect(await proof('unknown')).toBe('unsure')
+  expect(await proof('accepted')).toBe('unsure')
+  expect(await refusalProof(() => Promise.reject(new Error('unreadable')))).toBe('unsure')
 })
