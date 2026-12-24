@@ -97,6 +97,7 @@ export function HqPlusRouterSentActions({
   sent,
   busy,
   closing,
+  closeRefused,
   run,
   close,
   onOther,
@@ -106,6 +107,7 @@ export function HqPlusRouterSentActions({
   sent: HqIntakeSent
   busy: boolean
   closing: boolean
+  closeRefused: boolean
   run: (work: () => Promise<void>) => void
   close: HqPlusRouterClose
   onOther: (other: Other) => Promise<void>
@@ -116,7 +118,11 @@ export function HqPlusRouterSentActions({
   const title = sent.title ?? sent.chat
   // Router v3 T8/T9: «Close» is the old «OK» — the log gets `ok`, the thread stays there, nothing is sent.
   // `ok`, not `sent`: main takes the chat that has it now, so a card drawn before a move never reroutes.
-  const onClose = (): void => close('ok', `Sent to «${title}»`, sent.chat)
+  // Why: a Close main refused was told to him on the card; the next one closes it whatever its chats say.
+  const onClose = (): void =>
+    closeRefused
+      ? close('skipped', 'Closed · no chat has it', null)
+      : close('ok', `Sent to «${title}»`, sent.chat)
   // Router v3 T8: only shows the chat; the card stays until «Close» or the chat is done.
   const chat = useHqPlusRouterOpen(sent.chat)
   // X1: not «Close» and not another chat — the router's log gets `cancelled`, so it learns nothing from it.

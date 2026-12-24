@@ -42,6 +42,7 @@ function mount(): {
       sent={sent}
       busy={false}
       closing={false}
+      closeRefused={false}
       close={(action, resolution, chat) =>
         void closeIntake('item-1', action, resolution, chat, undefined)
       }

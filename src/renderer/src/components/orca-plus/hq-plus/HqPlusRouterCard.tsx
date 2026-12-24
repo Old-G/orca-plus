@@ -120,11 +120,13 @@ export function HqPlusRouterCardView({
   const route = intake.route ?? null
   const [busy, setBusy] = useState(false)
   const [closing, setClosing] = useState(false)
-  const [closeError, setCloseError] = useState<string | null>(null)
+  const [closeError, setCloseError] = useState<{ refId: string | null; why: string } | null>(null)
   const cardId = hqInboxCardId(item.id)
   const { errors } = useHqCardSettling()
   const cardChat = useHqPlusCardChat(() => hqPlusChatCardOfItem(item))
-  const failure = closeError ?? errors.get(cardId) ?? cardChat.error
+  // Of this very card: one redrawn since is asked anew.
+  const closeRefused = closeError?.refId === item.refId ? closeError.why : null
+  const failure = closeRefused ?? errors.get(cardId) ?? cardChat.error
   const target = hqPlusRouterSendsTo(intake)
   const sure = sureOf(intake)
   const sendTo = async (
@@ -189,11 +191,12 @@ export function HqPlusRouterCardView({
   const send = (): void =>
     target ? sendBehind(target, route?.targetTitle ?? target, route?.worktreeId) : pick()
   // T8: apart from `busy`, so nothing the card waits for — a chat, a delivery check — locks its close.
+  // A Skip recalls no send: what a chat takes meanwhile stays with it, as for a Skip before the check.
   const closeCard: HqPlusRouterClose = (action, resolution, sessionId) => {
     setClosing(true)
     setCloseError(null)
     void close(item.id, action, resolution, sessionId, item.refId)
-      .catch((error: unknown) => setCloseError(hqPlusIpcReason(error)))
+      .catch((error: unknown) => setCloseError({ refId: item.refId, why: hqPlusIpcReason(error) }))
       .finally(() => setClosing(false))
   }
   const check = (): void =>
@@ -244,7 +247,7 @@ export function HqPlusRouterCardView({
         <HqPlusRouterTakenActions
           card={card}
           taken={taken}
-          busy={busy}
+          busy={busy || closing}
           closing={closing}
           close={closeCard}
           onPick={pick}
@@ -253,8 +256,9 @@ export function HqPlusRouterCardView({
         <HqPlusRouterSentActions
           card={card}
           sent={sent}
-          busy={busy}
+          busy={busy || closing}
           closing={closing}
+          closeRefused={closeRefused !== null}
           run={run}
           close={closeCard}
           onOther={async (other) => {

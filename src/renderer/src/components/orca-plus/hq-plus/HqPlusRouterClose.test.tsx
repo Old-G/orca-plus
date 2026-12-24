@@ -148,6 +148,17 @@ describe('every Router card can be closed without its chat', () => {
   })
 })
 
+it('a sent card its chat gave back says so, and the next Close skips it', async () => {
+  closeIntake.mockRejectedValueOnce(
+    new Error("Error invoking remote method 'hqIntake:close': Error: The chat gave this back.")
+  )
+  show({ sent: { chat: 'chat-old', title: 'Old work', at: AT } })
+  press('Close')
+  expect(await screen.findByText('The chat gave this back.')).toBeTruthy()
+  press('Close')
+  expect(closeIntake.mock.calls.map((call) => call[1])).toEqual(['ok', 'skipped'])
+})
+
 it('a taken card whose chat is gone closes and says why', async () => {
   openChat.mockResolvedValue('none')
   show({ taken })
