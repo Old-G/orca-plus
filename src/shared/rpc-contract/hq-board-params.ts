@@ -71,7 +71,12 @@ export const HqBoardReviewParams = z.discriminatedUnion('kind', [
 ])
 const task = z.object({ id: z.string(), url: z.string().nullable(), name: z.string().nullable() })
 /** `again`: decided, but the asking chat did not take the answer. `chat`: a chat asked and hears it. */
-const boardAsk = z.object({ kind: z.enum(['request', 'again', 'draft']), chat: z.boolean() })
+const boardAsk = z.object({
+  kind: z.enum(['request', 'again', 'draft']),
+  chat: z.boolean(),
+  /** What `again` repeats. */
+  given: z.enum(['approved', 'rejected']).optional()
+})
 export const boardPreview = z.object({
   draftId,
   room,

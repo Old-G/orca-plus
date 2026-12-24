@@ -34,7 +34,6 @@ import { createOutgoingGateRequestHandler } from './outgoing-gate-http'
 import { gitRepoOfCwd, recordOutgoingSent } from './outgoing-sent-recorder'
 import { createHqChatProjects } from '../../hq-journal/hq-chat-project'
 import { getHqJournalService } from '../../hq-journal/hq-journal-service'
-import { getHqOwnerWords } from '../../hq-journal/hq-owner-words-registry'
 import { backfillLegacySentContext } from './outgoing-sent-history'
 import { createUnnamedSweep, NAME_LATER_SLACK_MS, slackOrLedgerName } from './outgoing-name-later'
 import { getClickUpChatChannelName } from '../../clickup/clickup-chat-destination'
@@ -253,17 +252,9 @@ export function registerOutgoingApproval(
     })
   }
   const restored = heldIds(() => gate.pending())
-  const courier = registerPermissionAnswer(pulseDb)
   bindBoardHost({
     db: pulseDb,
-    answer: courier.answer,
-    words: async (input) => {
-      const words = getHqOwnerWords()
-      if (!words) {
-        throw new Error('HQ+ is still starting; nothing was sent. Try again in a moment.')
-      }
-      return words.answer(input)
-    },
+    ...registerPermissionAnswer(pulseDb),
     pending: () => gate.pendingCards(),
     context: decideDeps.context,
     work: works.planOf,

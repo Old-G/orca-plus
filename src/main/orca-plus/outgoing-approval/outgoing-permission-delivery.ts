@@ -76,6 +76,8 @@ export type PermissionCourierDeps = {
   state: (sessionId: string, operationId: string) => Promise<PermissionTurnState>
   /** Takes a held answer out of the chat's queue; true only once it is out. */
   withdraw: (sessionId: string, operationId: string) => Promise<boolean>
+  /** His decision is on its way to a chat with a note; only that one may settle the request. */
+  deciding: (draftId: string) => boolean
   /** The pause before the same answer is tried again. */
   wait: () => Promise<void>
 }
@@ -172,6 +174,9 @@ export function createPermissionCourier(deps: PermissionCourierDeps): Permission
 
   return {
     answer(id, outcome, text, phone) {
+      if (outcome !== 'again' && deps.deciding(id)) {
+        throw new Error('Your earlier answer to this request is still on its way.')
+      }
       const draft = deps.pulse().getDraft(id)
       const known = undelivered(decisionOf(deps.pulse(), id))
       if (outcome !== 'again' && draft?.status === 'pending') {
