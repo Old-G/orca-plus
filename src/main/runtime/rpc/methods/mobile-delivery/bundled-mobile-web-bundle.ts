@@ -31,6 +31,64 @@ let missingBundleCheck: { appPath: string; checkedAt: number } | undefined
 let cached: { root: string; raw: Buffer; bundle: BundledMobileWebBundle | null } | undefined
 let inFlightLoad: { appPath: string; promise: Promise<BundledMobileWebBundle | null> } | undefined
 
+/** Custom build (renderer-overlay): a checked page from the profile, served instead of the packaged one. The code that
+ * picks it lives with the window; the capability stays tied to the packaged page, so swapping pages never blinks it. */
+export type MobileWebBundleOverlay = {
+  bundle: BundledMobileWebBundle
+  /** The manifest bytes the files were checked against; other bytes on disk mean the page is no longer that one. */
+  rawManifest: Buffer
+  onReadFailure: () => void
+}
+
+const OVERLAY_HOLD_CAP_MS = 5_000
+let overlay: MobileWebBundleOverlay | null = null
+let overlayHold: Promise<void> | undefined
+
+export function setMobileWebBundleOverlay(next: MobileWebBundleOverlay | null): void {
+  overlay = next
+}
+
+/** Bundle reads wait for this check, but never longer than the cap: the packaged page always works. */
+export function holdMobileWebBundleFor(check: Promise<void>): void {
+  let cap: ReturnType<typeof setTimeout> | undefined
+  const hold = Promise.race([
+    check,
+    new Promise<void>((resolve) => {
+      cap = setTimeout(resolve, OVERLAY_HOLD_CAP_MS)
+    })
+  ]).finally(() => {
+    clearTimeout(cap)
+    if (overlayHold === hold) {
+      overlayHold = undefined
+    }
+  })
+  overlayHold = hold
+}
+
+/** A file of the shipped page went missing or changed: its owner checks the page again. */
+export function reportMobileWebBundleReadFailure(root: string): void {
+  if (overlay?.bundle.root === root) {
+    overlay.onReadFailure()
+  }
+}
+
+/** The page phones get now: the shipped one while its manifest is intact, else the packaged one. */
+export async function loadBundledMobileWebBundle(): Promise<BundledMobileWebBundle | null> {
+  await overlayHold
+  const current = overlay
+  if (current) {
+    const raw = await readFile(join(current.bundle.root, MANIFEST_FILENAME)).catch(() => null)
+    if (overlay !== current) {
+      return loadBundledMobileWebBundle()
+    }
+    if (raw?.equals(current.rawManifest)) {
+      return current.bundle
+    }
+    current.onReadFailure()
+  }
+  return loadPackagedMobileWebBundle()
+}
+
 /** Probe packaged and unpacked entrypoint layouts like findBundledWebClientRoot. */
 function candidateBundleRoots(appPath: string): string[] {
   if (probedRoot?.appPath === appPath) {
@@ -45,7 +103,7 @@ function candidateBundleRoots(appPath: string): string[] {
   ]
 }
 
-export async function loadBundledMobileWebBundle(): Promise<BundledMobileWebBundle | null> {
+export async function loadPackagedMobileWebBundle(): Promise<BundledMobileWebBundle | null> {
   if (!hasAppEnvironment()) {
     return null
   }
@@ -113,7 +171,7 @@ function needsBundleCheck(): boolean {
 // A dev bundle can appear after startup. Refresh for the next graph without delaying this one.
 export function warmBundledMobileWebBundle(): void {
   if (!inFlightLoad && needsBundleCheck()) {
-    void loadBundledMobileWebBundle().catch(() => {})
+    void loadPackagedMobileWebBundle().catch(() => {})
   }
 }
 
@@ -128,7 +186,7 @@ function lostKnownBundle(): boolean {
 
 export async function ensureBundledMobileWebBundleCheckedAsync(): Promise<void> {
   if (lostKnownBundle() || needsBundleCheck()) {
-    await loadBundledMobileWebBundle()
+    await loadPackagedMobileWebBundle()
   }
 }
 
@@ -152,7 +210,7 @@ function parseAndCacheBundledMobileWebBundle(
   return cached.bundle
 }
 
-function parseBundledMobileWebBundle(
+export function parseBundledMobileWebBundle(
   root: string,
   manifestPath: string,
   raw: string
