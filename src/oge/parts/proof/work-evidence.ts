@@ -18,12 +18,14 @@ export type WorkProof = {
 const wordId = (work: string, row: string): string => `word:${work}:${row}`
 const checkId = (work: string, row: string): string => `check:${work}:${row}`
 
+const text = (value: unknown): string | null => (typeof value === 'string' ? value : null)
+
 /** Someone says the row is done; `claim` null = it is open again. */
 export function reportRow(
   tx: OgeTx,
   work: string,
   row: string,
-  word: { claim: string | null; chat: string | null; source: string; at: number }
+  word: { claim: string | null; source: string; at: number }
 ): void {
   const id = wordId(work, row)
   const before = tx.get('evidence', id)
@@ -35,7 +37,8 @@ export function reportRow(
   }
   tx.put('evidence', id, {
     work_id: work,
-    chat_id: word.chat,
+    // New words belong to nobody until `nameHolders` knows who held the row when they were written.
+    ...(before?.outcome === word.claim ? {} : { chat_id: null }),
     kind: 'reported',
     claim: row,
     outcome: word.claim,
@@ -80,7 +83,28 @@ export function checkRow(
   })
 }
 
-const text = (value: unknown): string | null => (typeof value === 'string' ? value : null)
+/** A row may change hands with no edit of its plan, and a room must not read what another room's chat said.
+ *  While a plan is newer than the last read of the holders, its reports belong to nobody. */
+export function nameHolders(tx: OgeTx, changedAt: (plan: string) => number): void {
+  const readAt = tx.state<{ since: number }>('pulse:works_lock')?.since ?? 0
+  const isKnown = new Map<string, boolean>()
+  const reports = tx.all(
+    `SELECT e.id, e.chat_id, h.chat, p.path FROM evidence e JOIN proof_plan p ON p.work_id = e.work_id
+     LEFT JOIN (SELECT work_id, line, chat, MAX(at) FROM works_lock GROUP BY work_id, line) h
+       ON h.work_id = e.work_id AND h.line = e.claim
+     WHERE e.kind = 'reported'`
+  )
+  for (const row of reports) {
+    const path = String(row.path)
+    if (!isKnown.has(path)) {
+      isKnown.set(path, changedAt(path) < readAt)
+    }
+    const chat = isKnown.get(path) ? text(row.chat) : null
+    if (chat !== row.chat_id) {
+      tx.put('evidence', String(row.id), { chat_id: chat })
+    }
+  }
+}
 
 export function workProof(tx: OgeTx, work: string): WorkProof {
   const rows = new Map<string, RowProof>()

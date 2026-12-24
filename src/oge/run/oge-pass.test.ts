@@ -263,3 +263,26 @@ test('a plan that cannot be read spoils the look, the other plans still come in'
   expect(count(store.db, "SELECT COUNT(*) AS n FROM event WHERE kind = 'plan.changed'")).toBe(1)
   store.close()
 })
+
+test('each pass calls a part once, events or not, and its failure stops nothing else', async () => {
+  const live = createPulseFixture(pulseDb, 3)
+  const called: string[] = []
+  const weak: OgePart = {
+    row: 'g98',
+    name: 'weak',
+    onPass: (tx) => {
+      tx.event('weak.half', 'test', 'x', {})
+      throw new Error('boom')
+    }
+  }
+  const strong: OgePart = { row: 'g99', name: 'strong', onPass: () => void called.push('pass') }
+  const store = new OgeStore(':memory:', [weak, strong])
+  for (const passes of [1, 2, 3]) {
+    const result = await runPass({ store, pulseDb, runsDir, parts: [weak, strong] })
+    expect(result).toMatchObject({ complete: true, errors: { 'part:weak': 'boom' } })
+    expect(called).toHaveLength(passes)
+  }
+  expect(count(store.db, "SELECT COUNT(*) AS n FROM event WHERE kind = 'weak.half'")).toBe(0)
+  store.close()
+  live.close()
+})
