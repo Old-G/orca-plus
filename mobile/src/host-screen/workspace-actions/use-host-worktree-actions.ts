@@ -5,10 +5,10 @@ import type { useRouter } from 'expo-router'
 import { BRIDGE_OPEN_INTENT_ROUTE_PARAM } from '../../mobile-web-shell/bridge/page-lifecycle/bridge-route-update'
 import { floatingWorkspaceSessionPath } from '../../session/floating-workspace'
 import { holdSessionLeave } from '../../session/session-leave-guard'
-import { savePinnedIds } from '../../storage/preferences'
 import type { useForgetHostClient } from '../../transport/connection/host-client-hooks'
 import { removeHostAndCloseClient } from '../../host-catalog/host-removal-lifecycle'
 import { isPageHostRemovalUnavailable } from '../../host-catalog/page-host-removal-refusal'
+import { SEND_OFFLINE, canSendNow } from '../../transport/rpc/phone-send-policy'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 import {
   rpcClientForExecutionHost,
@@ -17,16 +17,13 @@ import {
 import { serverUpdateNeededNotice } from '../../host-route-notice'
 import type { ConnectionState } from '../../transport/connection/connection-state'
 import { leaveHostRoute } from '../../host-route-exit'
-import {
-  getWorktreeRowIdentity,
-  isSameWorktreeRow
-} from '../../worktree/row-presentation/worktree-host-row-identity'
+import { getWorktreeRowIdentity } from '../../worktree/row-presentation/worktree-host-row-identity'
 import { noteLastVisitedWorktree } from '../../worktree/navigation/last-visited-worktree-by-host'
-import { isWorktreePinned } from '../../worktree/workspace-list/workspace-list-sections'
 import type { Worktree } from '../../worktree/workspace-list/workspace-list-types'
-import { worktreeActivate, worktreePinWrite, worktreeSleep } from '../host-screen-operations'
+import { worktreeActivate, worktreeSleep } from '../host-screen-operations'
 import type { HostScreenState } from '../use-host-screen-state'
 import { removeHostErrorMessage, useHostWorktreeDelete } from './use-host-worktree-delete'
+import { useHostWorktreePin } from './use-host-worktree-pin'
 import { useHostWorktreeRowWrites } from './use-host-worktree-row-writes'
 import { useHostMutation, type HostMutationPhase } from '../../query/host-mutation'
 import { workspaceRename } from './workspace-rename-mutation'
@@ -57,19 +54,13 @@ export function useHostWorktreeActions(args: {
   } = args
   const queryClient = useQueryClient()
   const {
-    pinnedIds,
     setActionError,
     setConfirmRemoveHost,
-    setLastKnownWorktrees,
     setOptimisticActiveWorktreeIdentity,
-    setPinnedIds,
     serverWorkspaces,
     setNewWorktreeVisible,
     setServerNotice,
-    setServerWorkspaces,
-    setSleptIds,
-    setWorktrees,
-    worktrees
+    setSleptIds
   } = state
 
   // Route server-workspace actions through the desktop to their owning server.
@@ -95,81 +86,15 @@ export function useHostWorktreeActions(args: {
     [setNewWorktreeVisible]
   )
 
-  const updateLocalPins = useCallback(
-    (worktreeId: string, pinned: boolean) => {
-      // Switch point: a feed-built list keeps no pin cache of its own.
-      if (ORCA_SIDEBAR_INPUTS_IS_MAIN) {
-        return
-      }
-      setPinnedIds((prev) => {
-        const next = new Set(prev)
-        if (pinned) {
-          next.add(worktreeId)
-        } else {
-          next.delete(worktreeId)
-        }
-        if (hostId) {
-          void savePinnedIds(hostId, next)
-        }
-        return next
-      })
-    },
-    [hostId]
-  )
-
-  const togglePin = useCallback(
-    (item: Worktree) => {
-      // Why: the desktop pins a server's workspace on that server (worktree.set at its owner).
-      if (item.hostId?.startsWith('runtime:')) {
-        const rowClient = clientForRow(item)
-        if (!rowClient) {
-          return
-        }
-        const isPinned = !item.isPinned
-        setServerWorkspaces((prev) => ({
-          ...prev,
-          worktrees: prev.worktrees.map((w) =>
-            isSameWorktreeRow(w, item) ? { ...w, isPinned } : w
-          )
-        }))
-        void worktreePinWrite
-          .request(rowClient, { worktree: `id:${item.worktreeId}`, isPinned })
-          .catch(() => {})
-        return
-      }
-      const { worktreeId } = item
-      const worktree = worktrees.find((w) => w.worktreeId === worktreeId)
-      const currentlyPinned = worktree
-        ? isWorktreePinned(worktree, pinnedIds)
-        : pinnedIds.has(worktreeId)
-      const newPinned = !currentlyPinned
-
-      setWorktrees((prev) =>
-        prev.map((w) => (w.worktreeId === worktreeId ? { ...w, isPinned: newPinned } : w))
-      )
-      setLastKnownWorktrees((prev) =>
-        prev.map((w) => (w.worktreeId === worktreeId ? { ...w, isPinned: newPinned } : w))
-      )
-
-      updateLocalPins(worktreeId, newPinned)
-
-      if (client) {
-        worktreePinWrite
-          .request(client, {
-            worktree: `id:${worktreeId}`,
-            isPinned: newPinned
-          })
-          .catch(() => {})
-      }
-    },
-    [client, clientForRow, worktrees, pinnedIds, updateLocalPins]
-  )
-
   const putWorktreeToSleep = useCallback(
     (item: Worktree) => {
       // Slept at the row's owner, as desktop does; the paired desktop would sleep its own same-id row.
       const rowClient = clientForRow(item)
       if (!rowClient) {
+        return
+      }
+      if (!canSendNow(rowClient)) {
+        setActionError(SEND_OFFLINE)
         return
       }
       const identity = getWorktreeRowIdentity(item)
@@ -189,7 +114,7 @@ export function useHostWorktreeActions(args: {
           }
         })
     },
-    [clientForRow, setSleptIds]
+    [clientForRow, setSleptIds, setActionError]
   )
 
   const workspaceRenameWrite = useHostMutation(workspaceRename, { hostId: hostId ?? '', client })
@@ -213,6 +138,7 @@ export function useHostWorktreeActions(args: {
 
   const worktreeDelete = useHostWorktreeDelete({ client, clientForRow, fetchWorktrees, state })
   const rowWrites = useHostWorktreeRowWrites({ clientForRow, state })
+  const togglePin = useHostWorktreePin({ client, clientForRow, hostId, state })
 
   const handleRemoveHost = useCallback(async () => {
     if (!hostId) {

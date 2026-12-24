@@ -8,7 +8,6 @@ import type {
   GoogleSetupCard,
   GoogleSetupRun
 } from '../../../../../../src/shared/google/google-setup-run'
-import { errorMessage } from '../../../../../../src/shared/errors/error-message'
 import { MobileConnectorLogo } from '../../../../bots/MobileConnectorSourceIcon'
 import { useMobileTranslation } from '../../../../i18n/use-mobile-translation'
 import { pressedStyle, spacing, typography } from '../../../../theme/mobile-theme'
@@ -18,6 +17,7 @@ import { scaledType } from '../messages/mobile-native-chat-message-styles'
 import { MobileBotCardFrame, MobileBotCardMeta } from './MobileBotCardFrame'
 import { answerMobileGoogleSetup } from './mobile-google-setup-store'
 import { useMobileColors } from '../../../../theme/use-mobile-color-scheme'
+import { sendFailureText } from '../../../../transport/rpc/phone-send-policy'
 
 /** What a setup card acts on: the chat's host, the bot, and its run as last read. */
 export type MobileGoogleSetupScope = {
@@ -50,7 +50,7 @@ export function useMobileGoogleSetupAnswer(scope: MobileGoogleSetupScope): {
       await work()
       return true
     } catch (caught) {
-      setError(errorMessage(caught))
+      setError(sendFailureText(caught))
       return false
     } finally {
       setBusy(false)

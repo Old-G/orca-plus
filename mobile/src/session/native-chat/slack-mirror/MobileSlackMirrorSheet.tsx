@@ -42,7 +42,7 @@ export function MobileSlackMirrorSheet({
       <SheetHeader title={say(view.heading)} onClose={onClose} />
       <SwitchRow
         label={t('components.native-chat.slackMirror.switch', 'Post this chat to Slack')}
-        detail={say(view.detail)}
+        detail={mirror.failure?.itemId === null ? mirror.failure.text : say(view.detail)}
         value={view.on}
         disabled={view.blocked !== null}
         onChange={(on) => void mirror.setOn(on)}

@@ -18,6 +18,7 @@ import {
 import { pushMobileHostedReviewBranch } from './mobile-hosted-review-git-preparation'
 import { linkMobileHostedReview } from './mobile-pr-link'
 import type { UnvalidatedRpcRequestPort } from '../../../transport/rpc/unvalidated-rpc-request-port'
+import { sendFailureText } from '../../../transport/rpc/phone-send-policy'
 
 // Mobile ids combine repo::path; hosted-review RPCs need separate selectors.
 export function mobileRepoSelectorFromWorktreeId(worktreeId: string): string {
@@ -195,12 +196,22 @@ function formatMobileHostedReviewCreateError(
     return hostedReviewCreateFailureText(result, provider, translate)
   }
   const prefix = provider === 'gitlab' ? /^Create MR failed:\s*/i : /^Create PR failed:\s*/i
+  return pushedButNotCreatedText(
+    hostedReviewCreateFailureDetail(result, translate) ?? result.error.replace(prefix, ''),
+    provider
+  )
+}
+
+function pushedButNotCreatedText(
+  error: string,
+  provider: MobileHostedReviewCreateInput['provider']
+): string {
   return translate(
     'sourceControl.hostedReviewCreate.pushSucceeded',
     'Push succeeded, but {{shortLabel}} creation failed: {{error}}',
     {
       shortLabel: hostedReviewCopy(provider, translate).shortLabel,
-      error: hostedReviewCreateFailureDetail(result, translate) ?? result.error.replace(prefix, '')
+      error
     }
   )
 }
@@ -287,15 +298,17 @@ export async function createMobileHostedReview(
     }
   } catch (err) {
     // Inline creation must display transport errors instead of leaking rejected promises.
+    const error =
+      err instanceof Error
+        ? sendFailureText(err)
+        : translate(
+            'sourceControl.hostedReviewService.createFailed',
+            'Failed to create pull request'
+          )
+    // The branch did go: "nothing was sent" alone would be wrong.
     return {
       ok: false,
-      error:
-        err instanceof Error
-          ? err.message
-          : translate(
-              'sourceControl.hostedReviewService.createFailed',
-              'Failed to create pull request'
-            )
+      error: pushed ? pushedButNotCreatedText(error, input.provider) : error
     }
   }
 }
