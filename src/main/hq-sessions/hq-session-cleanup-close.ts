@@ -137,9 +137,14 @@ export async function carryOutHqCleanup(
     }
     // Why (Codex 07.12, r2): a chat it launched may have opened since the sweep's snapshot.
     const runs = deps.launchOf
-      ? hqCoordinators(fresh, deps.launchOf, plans, deps.liveSessionOf, deps.threadExists).get(
-          action.sessionId
-        )
+      ? hqCoordinators(
+          fresh,
+          deps.launchOf,
+          deps.reportLeadOf,
+          plans,
+          deps.liveSessionOf,
+          deps.threadExists
+        ).get(action.sessionId)
       : undefined
     if (runs) {
       stay(`coordinates: it launched ${runs}, still open`)
@@ -217,6 +222,6 @@ export async function carryOutHqCleanup(
     deps.log(`hq-owner-autoclose: closed ${label} to History: ${action.why}`)
   }
   if (action.noReport) {
-    await tellLeadNoReport(deps, action.sessionId, label)
+    await tellLeadNoReport(deps, journal, action.sessionId, label)
   }
 }
