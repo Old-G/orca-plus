@@ -22,6 +22,7 @@ import {
 import { translate } from '@/i18n/i18n'
 import { OutgoingApprovalDecision } from '../outgoing-approval/OutgoingApprovalCard'
 import { runPulseBellAction } from '../pulse-bell/pulse-bell-actions'
+import { useHqPlusPermissionChat } from './hq-plus-permission-chat'
 import { useHqPlusClickUpReply } from './use-hq-plus-clickup-reply'
 import {
   PULSE_BELL_ACTION,
@@ -511,6 +512,9 @@ export function HqPlusCardView({
     card.type === 'approve' &&
     !card.inbox &&
     (resend || card.entry?.source === HQ_PERMISSION_JOURNAL_SOURCE)
+  // Custom build (hq-plus-approve-to-chat): a script's request has no chat that asked, so none hears the answer.
+  const asker = card.entry?.sessionId ?? card.sessionId
+  const permissionChat = useHqPlusPermissionChat(card)
   // Custom build (hq-plus-links): the pressed button, so a slow action (a new session) shows it works.
   const hidden = useRef(false)
   const { busy, pending, error, run } = useHqPlusRun(
@@ -733,6 +737,23 @@ export function HqPlusCardView({
       (card.inbox && readPulseBellPaneRef(card.inbox.refId))
     )
 
+  const toChat: HqPlusCardButton = {
+    id: 'permission-to-chat',
+    label: permissionChat.pending
+      ? translate('auto.hqPlus.starting', 'Starting…')
+      : translate('auto.hqPlus.toChat', 'To chat'),
+    hint: onOpenChat
+      ? translate('auto.hqPlus.permission.toChatHint', 'Opens the chat that asked; decides nothing')
+      : translate(
+          'auto.hqPlus.permission.newChatHint',
+          'Opens a chat about this card in its project; decides nothing'
+        ),
+    ghost: true,
+    pending: permissionChat.pending,
+    disabled: permissionChat.pending,
+    onClick: onOpenChat ?? permissionChat.open
+  }
+
   const buttons = ((): HqPlusCardButton[] => {
     if (open && card.type === 'move') {
       const item = card.inbox
@@ -906,7 +927,8 @@ export function HqPlusCardView({
               'permission-again',
               HQ_CARD_SENDING
             )
-        }
+        },
+        toChat
       ]
     }
     // Custom build (agent-permission): an agent's go-ahead request is answered in its own chat.
@@ -915,10 +937,15 @@ export function HqPlusCardView({
         {
           id: 'permission-approve',
           label: translate('auto.hqPlus.permission.approve', 'Approve'),
-          hint: translate(
-            'auto.hqPlus.permission.approveHint',
-            'The asking chat gets «Approved by owner» and the note, if any'
-          ),
+          hint: asker
+            ? translate(
+                'auto.hqPlus.permission.approveHint',
+                'The asking chat gets «Approved by owner» and the note, if any'
+              )
+            : translate(
+                'auto.hqPlus.permission.savedHint',
+                'Saves your decision; no chat asked, so none is told'
+              ),
           main: true,
           disabled: busy,
           onClick: () =>
@@ -930,17 +957,23 @@ export function HqPlusCardView({
         {
           id: 'permission-reject',
           label: translate('auto.hqPlus.permission.reject', 'Reject'),
-          hint: translate(
-            'auto.hqPlus.permission.rejectHint',
-            'The asking chat gets «Rejected by owner» and the note, if any'
-          ),
+          hint: asker
+            ? translate(
+                'auto.hqPlus.permission.rejectHint',
+                'The asking chat gets «Rejected by owner» and the note, if any'
+              )
+            : translate(
+                'auto.hqPlus.permission.savedHint',
+                'Saves your decision; no chat asked, so none is told'
+              ),
           disabled: busy,
           onClick: () =>
             sendWords(
               () => answerHqPlusPermission(card, 'rejected', text, hqPath),
               'permission-reject'
             )
-        }
+        },
+        toChat
       ]
     }
     if (open && card.type === 'approve' && !card.inbox) {
@@ -973,7 +1006,15 @@ export function HqPlusCardView({
   })()
 
   const composer =
-    open && permission ? (
+    open && permission && !asker ? (
+      // Why no field: with no chat that asked, a note has no reader and main drops it.
+      <p className="hqp-note">
+        {translate(
+          'auto.hqPlus.permission.noAsker',
+          'No chat asked for this: Approve and Reject only save your decision. To write about it, press To chat.'
+        )}
+      </p>
+    ) : open && permission ? (
       <HqPlusComposer
         id={`hqp-p-${card.id}`}
         label={translate('auto.hqPlus.tellAgent', 'Tell agent')}
@@ -1035,7 +1076,7 @@ export function HqPlusCardView({
 
   // Why: a held call's own decision block says why it is back.
   const heldCall = open && !bare && card.type === 'approve' && Boolean(card.inbox)
-  const shownError = error ?? (heldCall ? null : settleError)
+  const shownError = error ?? permissionChat.error ?? (heldCall ? null : settleError)
 
   // Custom build (hq-closed-loop): an item with its own «Not now» (a handoff) shows it once.
   const trailing: HqPlusCardButton[] =
