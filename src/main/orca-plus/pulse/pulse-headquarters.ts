@@ -15,6 +15,7 @@ import { getSession } from './pulse-sessions'
 import { hqSessionClosed } from '../../../shared/hq-sessions'
 import { successorsOf } from './pulse-chat-chain'
 import { questionSource } from './pulse-clickup-checks'
+import { QUESTION_ROOM } from './pulse-headquarters-address'
 
 export function headquarters(core: PulseCore, room: string | null): HeadquartersSnapshot {
   const db = core.db
@@ -131,7 +132,7 @@ export function headquarters(core: PulseCore, room: string | null): Headquarters
        AND m.direction='in' AND m.at>=COALESCE(CASE WHEN w.sent_ts IS NOT NULL THEN w.sent_at END,w.created_at)) AS observed_at,
       EXISTS(SELECT 1 FROM inbox WHERE inbox.done_at IS NULL AND +inbox.kind='${HQ_WAITING_REPLY_KIND}'
         AND inbox.dedupe_key LIKE '${HQ_WAITING_REPLY_KIND}:' || w.id || ':%') AS live,
-      CASE WHEN q.question IS NULL THEN s.workspace ELSE q.room END AS scope,
+      CASE WHEN q.question IS NULL THEN s.workspace ELSE ${QUESTION_ROOM} END AS scope,
       CASE WHEN q.question IS NULL THEN w.agent_session_id ELSE q.asker END AS asker
     FROM waitings w LEFT JOIN hq_questions q ON q.question=w.id
     LEFT JOIN people p ON p.id=w.person_id LEFT JOIN hq_clickup_checks k ON k.question=w.id
@@ -150,16 +151,22 @@ export function headquarters(core: PulseCore, room: string | null): Headquarters
       /gmail|mail\.google\./i.test(String(s))
     )
     const title = mail ? 'Mail thread' : text(row, 'title').slice(0, 240)
-    const id = bound ?? (asker && !ambiguous ? `chat:${asker}` : `question:${question}`)
+    let id = bound ?? (asker && !ambiguous ? `chat:${asker}` : `question:${question}`)
     let card = cards.get(id)
     if (!card && (!bound || bound.startsWith('chat:')) && !ambiguous && active?.room === scope) {
       card = active
+    }
+    // A card of another room never takes the question, but an open one still needs a place.
+    const elsewhere = !!card && card.room !== scope
+    if (elsewhere) {
+      card = undefined
+      id = `question:${question}`
     }
     if (!card && row.status !== 'open') {
       continue
     }
     if (!card) {
-      const detached = ambiguous || (!!bound && !bound.startsWith('chat:'))
+      const detached = elsewhere || ambiguous || (!!bound && !bound.startsWith('chat:'))
       card = standalone(
         id,
         detached ? null : asker,
@@ -169,9 +176,6 @@ export function headquarters(core: PulseCore, room: string | null): Headquarters
         integer(row, 'created_at'),
         detached || !asker
       )
-    }
-    if (card.room !== scope) {
-      continue
     }
     const { history, pendingTs, pendingId } = readAnswerHistory(core, row, mail)
     const currentAsker = optionalText(row, 'agent_session_id')
