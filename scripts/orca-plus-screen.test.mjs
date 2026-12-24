@@ -1,4 +1,5 @@
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
+import { once } from 'node:events'
 import {
   existsSync,
   lstatSync,
@@ -8,12 +9,13 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { borrowModules } from './orca-plus-overlay-builds.mjs'
+import { borrowModules, giveBackModules } from './orca-plus-overlay-builds.mjs'
 import { installOverlay, pruneOverlays, shownCommit } from './orca-plus-overlay-store.mjs'
 import { baseCommit, filesNeedingFullShip, revert, ship } from './orca-plus-screen.mjs'
 
@@ -56,6 +58,21 @@ describe('orca-plus-screen', () => {
       'mobile/app.tsx',
       'electron.vite.config.ts'
     ])
+  })
+
+  it('lets test files and files nothing reads go along with a phone page', () => {
+    const riding = [
+      'mobile/src/i18n/locales/en.json',
+      'mobile/web-entry/web-overrides.json',
+      'mobile/packages/audio/README.md',
+      'mobile/src/test-support/offline-rpc-client.ts',
+      'mobile/src/mobile-web-shell/bridge/test-support/bridge-port-lane.ts',
+      'mobile/src/session/bot.test-fixture.ts',
+      'src/main/claude/__fixtures__/a.jsonl',
+      'src/main/runtime/a.test-support.ts'
+    ]
+    const native = ['mobile/locales/en.json', 'src/main/test-support.ts', 'resources/fixtures/a']
+    expect(filesNeedingFullShip([...riding, ...native])).toEqual(native)
   })
 
   it('installs a whole build and forgets it once another main is installed', () => {
@@ -250,14 +267,29 @@ describe('shipping into the running Orca+', () => {
     expect(inProfile('current.json')).toBeNull()
   })
 
-  it('puts the page before back when Orca+ drops the screen shipped with it', async () => {
-    commit(PAGE_FILE)
-    await ship(place, builds)
-    const before = inProfile('phone.json')
+  it('puts the screen and the page before back when Orca+ drops the screen', async () => {
+    const files = ['current.json', 'previous.json', 'phone.json', 'phone-previous.json']
+    for (let shipped = 0; shipped < 2; shipped += 1) {
+      commit(PAGE_FILE, SCREEN_FILE)
+      await ship(place, builds)
+    }
+    const before = files.map(inProfile)
+    expect(before).not.toContain(null)
     commit(PAGE_FILE, SCREEN_FILE)
     answers.screen = ['blank']
-    await expect(ship(place, builds)).rejects.toThrow('dropped this renderer')
-    expect(inProfile('phone.json')).toEqual(before)
+    await expect(ship(place, builds)).rejects.toThrow(
+      /dropped this renderer: blank; the screen before is back; the phone page before is back$/
+    )
+    expect(files.map(inProfile)).toEqual(before)
+    expect(before.every(({ dir: folder }) => existsSync(join(place.root, folder)))).toBe(true)
+  })
+
+  it('says at once that the packaged screen is back when Orca+ drops the first one', async () => {
+    commit(SCREEN_FILE)
+    answers.screen = ['blank']
+    await expect(ship(place, builds)).rejects.toThrow(/the screen before is back$/)
+    expect(inProfile('current.json')).toBeNull()
+    expect(inProfile('previous.json')).toBeNull()
   })
 
   it('reverts to the build shown before, then to the packaged one', async () => {
@@ -315,6 +347,24 @@ describe('shipping into the running Orca+', () => {
     expect(readdirSync(place.root).filter((name) => name !== 'phone-status.json')).toEqual([])
   })
 
+  it('gives the borrowed node_modules back when it is killed', async () => {
+    const lent = join(dir, 'lent')
+    git('worktree', 'add', '-q', '--detach', lent)
+    mkdirSync(join(place.repo, 'node_modules'))
+    const code = `
+      const builds = await import(${JSON.stringify(new URL('./orca-plus-overlay-builds.mjs', import.meta.url).href)})
+      builds.giveBackModulesWhenKilled()
+      builds.borrowModules(${JSON.stringify(lent)}, ['node_modules'])
+      setInterval(() => {}, 1000)
+      console.log('borrowed')`
+    const run = spawn(process.execPath, ['--input-type=module', '-e', code])
+    await once(run.stdout, 'data')
+    expect(existsSync(join(lent, 'node_modules'))).toBe(true)
+    run.kill('SIGTERM')
+    expect(await once(run, 'exit')).toEqual([143, null])
+    expect(existsSync(join(lent, 'node_modules'))).toBe(false)
+  })
+
   it('gives every borrowed node_modules back when a later one cannot be borrowed', () => {
     const lent = join(dir, 'lent')
     git('worktree', 'add', '-q', '--detach', lent)
@@ -325,9 +375,11 @@ describe('shipping into the running Orca+', () => {
     expect(existsSync(join(lent, 'node_modules'))).toBe(false)
 
     mkdirSync(join(place.repo, 'mobile/node_modules'), { recursive: true })
-    const giveBack = borrowModules(lent, folders)
+    // Left behind by a run killed halfway.
+    symlinkSync(join(place.repo, 'node_modules'), join(lent, 'node_modules'))
+    borrowModules(lent, folders)
     expect(folders.every((folder) => lstatSync(join(lent, folder)).isSymbolicLink())).toBe(true)
-    giveBack()
+    giveBackModules()
     expect(folders.some((folder) => existsSync(join(lent, folder)))).toBe(false)
     expect(existsSync(join(place.repo, 'mobile/node_modules'))).toBe(true)
   })
