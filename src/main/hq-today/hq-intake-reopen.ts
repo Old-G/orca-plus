@@ -2,24 +2,43 @@
 // very card back — the same row, so one message stays one card.
 import { hqIntakeBellItem, HQ_INTAKE_KIND, readHqIntake } from '../../shared/hq-slack-intake'
 import type { HqIntakeTaken } from '../../shared/hq-router-send-first'
+import type { PulseInboxItem } from '../../shared/pulse-types'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 
-export function reopenHqIntake(
+/** `taken`: the chat that has the message. A function: it reads a day of finished turns, so only for a card
+ *  that does come back (24.12: asked for each decided card, it held the app 7 s a pass). */
+export type HqIntakeReopen = { key: string; after: number; taken: () => HqIntakeTaken | null }
+
+/** The closed cards whose 👾 was made after they closed, in one read of the rows. */
+export function reopenHqIntakes(
   runtime: Pick<OrcaRuntimeService, 'pulseListInbox' | 'pulseReopenInboxCard'>,
   since: number,
-  dedupeKey: string,
-  after: number,
-  taken: HqIntakeTaken | null
-): boolean {
-  const rows = runtime
-    .pulseListInbox(true, { kind: HQ_INTAKE_KIND, since })
-    .filter((item) => item.dedupeKey === dedupeKey)
+  marks: readonly HqIntakeReopen[]
+): void {
+  if (marks.length === 0) {
+    return
+  }
+  const rows = Map.groupBy(
+    runtime.pulseListInbox(true, { kind: HQ_INTAKE_KIND, since }),
+    (item) => item.dedupeKey
+  )
+  for (const mark of marks) {
+    reopenHqIntake(runtime, rows.get(mark.key) ?? [], mark)
+  }
+}
+
+function reopenHqIntake(
+  runtime: Pick<OrcaRuntimeService, 'pulseReopenInboxCard'>,
+  rows: readonly PulseInboxItem[],
+  { after, taken: takenBy }: HqIntakeReopen
+): void {
   const [last] = rows.toSorted((a, b) => (b.doneAt ?? Infinity) - (a.doneAt ?? Infinity))
   const card = readHqIntake(last?.refId ?? null)
   // Why strictly after: the 👾 that raised the card is still on the message once he has closed it.
   if (!last || !card || last.doneAt === null || last.doneAt >= after) {
-    return false
+    return
   }
+  const taken = takenBy()
   const {
     sent: _sent,
     taken: _taken,
@@ -34,5 +53,4 @@ export function reopenHqIntake(
     body: item.body ?? null,
     refId: item.refId ?? null
   })
-  return true
 }

@@ -14,7 +14,7 @@ import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import { hqCloseFinishedCards } from './hq-ai-marks-card'
 import { hqHeldAnswers, hqPassableWaitings, type HqHeldAnswersSource } from './hq-held-answers'
 import { hqMarkSightings, hqPassMarkedAnswers } from './hq-intake-answers'
-import { reopenHqIntake } from './hq-intake-reopen'
+import { reopenHqIntakes } from './hq-intake-reopen'
 import { hqAnswerByHand, passHqMarkedAnswer } from './hq-router-answer-by-hand'
 import { bindHqRouterMode } from './hq-router-mode'
 import { hqIntakeOwnerHandled, pollHqSlackIntake, type HqSlackIntakeDeps } from './hq-slack-intake'
@@ -33,7 +33,7 @@ let db: PulseDb
 let now: number
 let saved: HqRouterModeSettings
 let sent: string[]
-let runtime: HqHeldAnswersSource & Parameters<typeof reopenHqIntake>[0]
+let runtime: HqHeldAnswersSource & Parameters<typeof reopenHqIntakes>[0]
 
 beforeEach(() => {
   now = SAID + 1_000
@@ -117,7 +117,7 @@ const poll = (sightings = hqMarkSightings(), marked = [message]) => {
     guess: async () => ({ repoId: null, project: null, summary: '' }),
     sync: (kind, items) => void db.syncInboxKind(kind, items),
     sightings,
-    reopen: (dedupeKey, after, taken) => void reopenHqIntake(runtime, 0, dedupeKey, after, taken),
+    reopen: (marks) => reopenHqIntakes(runtime, 0, marks),
     now: () => now
   }
   return pollHqSlackIntake(deps)

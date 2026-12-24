@@ -27,6 +27,7 @@ import {
   type HqIntake
 } from '../../shared/hq-slack-intake'
 import type { HqIntakeTaken } from '../../shared/hq-router-send-first'
+import type { HqIntakeReopen } from './hq-intake-reopen'
 import type { PulseBellInput } from '../../shared/pulse-bell'
 import { INBOX_GONE_ACTION } from '../orca-plus/pulse/pulse-inbox'
 import type { HqIntakeDraft, HqIntakeGuess } from './hq-slack-intake-suggest'
@@ -165,9 +166,8 @@ export type HqSlackIntakeDeps = {
   autoSend?: (intake: HqIntake) => Promise<boolean>
   /** Custom build (hq-router): closes a card that was sent by itself, after it was raised. */
   settle?: (dedupeKey: string, intake: HqIntake) => void
-  /** Manual: the owner's 👾, made after `after`, brings back a card closed before it; `taken`: the chat
-   *  that has the message. */
-  reopen?: (dedupeKey: string, after: number, taken: HqIntakeTaken | null) => void
+  /** Manual: the owner's 👾, each made after its `after`, bring back cards closed before them. */
+  reopen?: (marks: readonly HqIntakeReopen[]) => void
   /** Custom build (hq-router T1c): one line for each 👾 mark a poll saw and what became of it. */
   noteMark?: (key: string, outcome: string) => void
   /** Custom build (hq-router T7): what the router said about a card before (by the card's key) —
@@ -868,6 +868,7 @@ export async function pollHqSlackIntake(
       deps.settle?.(key, card)
     }
   }
+  const again: HqIntakeReopen[] = []
   for (const draft of read.marked.drafts) {
     const key = hqIntakeKey(draft)
     if (
@@ -885,9 +886,10 @@ export async function pollHqSlackIntake(
       const why = 'decided card stays closed: no push told when the 👾 was put'
       hqRouterNoteOnce(deps.sightings, key, why, deps.noteMark)
     } else {
-      deps.reopen?.(key, after, deps.inWork?.(draft) ?? null)
+      again.push({ key, after, taken: () => deps.inWork?.(draft) ?? null })
     }
   }
+  deps.reopen?.(again)
   return guessed
 }
 

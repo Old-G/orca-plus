@@ -1,8 +1,14 @@
 // Custom build (hq-router T7): Slack reads that stop short, against the real store and the real reader — an old
 // 👾 a later read reaches is never taken for a new one, on a decided card or on a delivered answer.
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi, type Mock } from 'vitest'
 import type { HqRouterModeSettings } from '../../shared/hq-router-mode'
-import { HQ_INTAKE_KIND, hqIntakeBellItem, hqIntakeKey } from '../../shared/hq-slack-intake'
+import {
+  HQ_INTAKE_KIND,
+  hqIntakeBellItem,
+  hqIntakeKey,
+  readHqIntake
+} from '../../shared/hq-slack-intake'
+import type { HqIntakeTaken } from '../../shared/hq-router-send-first'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import type * as SlackRequestModule from '../slack/slack-request'
 import { SlackApiError } from '../slack/slack-request'
@@ -10,7 +16,7 @@ import { createSlackIntakeApi } from '../slack/slack-reader-api'
 import { setSlackVoiceBook } from '../slack/slack-voice-book'
 import { hqPassableWaitings, type HqHeldAnswersSource } from './hq-held-answers'
 import { hqMarkSightings, type HqAnswerMarkState } from './hq-intake-answers'
-import { reopenHqIntake } from './hq-intake-reopen'
+import { reopenHqIntakes } from './hq-intake-reopen'
 import { passHqMarkedAnswer } from './hq-router-answer-by-hand'
 import { bindHqRouterMode } from './hq-router-mode'
 import { hqIntakeOwnerHandled, pollHqSlackIntake } from './hq-slack-intake'
@@ -33,11 +39,13 @@ let db: PulseDb
 let now: number
 let saved: HqRouterModeSettings
 let sent: string[]
-let runtime: HqHeldAnswersSource & Parameters<typeof reopenHqIntake>[0]
+let runtime: HqHeldAnswersSource & Parameters<typeof reopenHqIntakes>[0]
 let sightings: ReturnType<typeof hqMarkSightings>
 let answerStates: Map<string, HqAnswerMarkState>
 /** Messages under the owner's 👾, as Slack lists them: the first is on page one, the rest further on. */
 let marked: string[]
+/** The chat that has a message: in the app each ask reads a day of finished turns. */
+let inWork: Mock<(draft: { ts: string }) => HqIntakeTaken | null>
 /** The one of them that is a voice message, and its words once heard. */
 let voice: { ts: string; words?: string } | null
 
@@ -49,6 +57,7 @@ beforeEach(() => {
   sent = []
   marked = [FRESH, ...OLD]
   voice = null
+  inWork = vi.fn(() => null)
   setSlackVoiceBook(() => ({
     textOf: () => voice?.words,
     ask: () => (voice?.words ? 'done' : 'soon'),
@@ -192,7 +201,8 @@ async function poll(read: Read): Promise<void> {
       started: () => true,
       start: () => undefined
     },
-    reopen: (key, after, taken) => void reopenHqIntake(runtime, 0, key, after, taken),
+    inWork,
+    reopen: (marks) => reopenHqIntakes(runtime, 0, marks),
     now: () => now
   })
 }
@@ -273,4 +283,26 @@ it('a voice message waiting for its words neither hides a live mark nor becomes 
   voice = { ts: spoken, words: 'Can you check the label?' }
   await poll('complete')
   expect(openKeys().toSorted()).toEqual([FRESH, live].map(keyOf).toSorted())
+})
+
+it('a router pass with many decided cards does not hold the main process', async () => {
+  const many = Array.from({ length: 60 }, (_, i) => `${1792180000 + i}.000000`)
+  marked = [FRESH, ...many]
+  many.forEach(decidedCard)
+  // Slack's push told when each 👾 was put, all before their cards were closed.
+  many.forEach((ts) => sightings.pushed(keyOf(ts), now - 1))
+  const reads = vi.spyOn(runtime, 'pulseListInbox')
+  await poll('complete')
+  expect(openKeys()).toEqual([keyOf(FRESH)])
+  expect(reads).toHaveBeenCalledTimes(1)
+  // FRESH is a new card, so its chat is asked for; no decided card's is.
+  expect(inWork.mock.calls.map(([draft]) => draft.ts)).toEqual([FRESH])
+
+  const taken = { chat: 'chat-1', title: 'Labels', at: now, report: null }
+  inWork.mockReset().mockReturnValue(taken)
+  sightings.pushed(keyOf(many[7]), now + 1_000)
+  await poll('complete')
+  expect(inWork.mock.calls.map(([draft]) => draft.ts)).toEqual([many[7]])
+  const back = db.listInbox({ kind: HQ_INTAKE_KIND }).find((i) => i.dedupeKey === keyOf(many[7]))
+  expect(readHqIntake(back?.refId ?? null)?.taken).toEqual(taken)
 })

@@ -9,6 +9,18 @@ import type { HqIntakeDraft } from './hq-slack-intake-suggest'
 
 const REPORT_LOOKBACK_MS = 24 * 60 * 60_000
 
+/** One load for all asks of a synchronous run: nothing else can write in between. */
+function oncePerRun<T>(load: () => T): () => T {
+  let held: { value: T } | null = null
+  return () => {
+    if (!held) {
+      held = { value: load() }
+      queueMicrotask(() => (held = null))
+    }
+    return held.value
+  }
+}
+
 /** The `taken` dep of the 👾 watch; undefined while the router is off (no send-first deps). */
 export function hqRouterTakenOf(
   runtime: Pick<OrcaRuntimeService, 'pulseListWaitings' | 'pulseRouter'>,
@@ -22,9 +34,17 @@ export function hqRouterTakenOf(
   if (!sendFirst) {
     return undefined
   }
+  // Why: a pass may ask for many cards at once, and each of these reads takes tens of ms.
+  const turns = oncePerRun(() => sendFirst.finishedTurns(sendFirst.now() - REPORT_LOOKBACK_MS))
+  const answered = oncePerRun(answers)
+  const waitingsById = oncePerRun(
+    () =>
+      new Map(
+        runtime.pulseListWaitings({ direction: 'on-them' }).map((waiting) => [waiting.id, waiting])
+      )
+  )
   const chatInfo = (chat: string): Pick<HqIntakeTaken, 'title' | 'report'> => {
-    const last = sendFirst
-      .finishedTurns(sendFirst.now() - REPORT_LOOKBACK_MS)
+    const last = turns()
       .filter((turn) => turn.chat === chat)
       .sort((a, b) => b.at - a.at)[0]
     return {
@@ -41,15 +61,12 @@ export function hqRouterTakenOf(
         done: mark.doneAt !== null
       }
     }
-    const waitings = new Map(
-      runtime.pulseListWaitings({ direction: 'on-them' }).map((waiting) => [waiting.id, waiting])
-    )
     const taken = hqRouterTakenBy(draft, {
       sends: sendFirst.sends,
-      answers: answers(),
+      answers: answered(),
       seriesMs: seriesMs?.(),
       passedTo: (waitingId) => {
-        const waiting = waitings.get(waitingId)
+        const waiting = waitingsById().get(waitingId)
         // Why (router v3 T2b): a skipped answer (Skip, a thanks) reached no chat.
         // Codex 04.12: the chat the owner sent it to wins; the asker is only the fallback.
         if (!waiting || waiting.replyDeliveredAt == null || waiting.replySkipped) {
