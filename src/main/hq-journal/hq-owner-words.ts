@@ -11,6 +11,7 @@ import {
   type HqJournalInput
 } from '../../shared/hq-journal'
 import {
+  NotDelivered,
   attemptKey,
   cardNote,
   hqOwnerWordsChatName,
@@ -42,16 +43,6 @@ const LIVE_STATE_MS = 2_000
 const NEW_STATE_MS = 60_000
 // Why: a cold agent may take longer than one read; past this the owner is told.
 const NEW_STATE_READS = 3
-
-class NotDelivered extends Error {
-  /** `unsure`: the chat may have the words, so only the same operation id is safe to send again. */
-  constructor(
-    message: string,
-    readonly unsure = false
-  ) {
-    super(message)
-  }
-}
 
 export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService {
   const { pulse } = deps
@@ -341,28 +332,4 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
       pulse.list({ source: HQ_OWNER_WORDS_SOURCE, status: 'open' }).forEach(takeUp)
     }
   }
-}
-
-let provided: HqOwnerWordsService | null = null
-
-export function provideHqOwnerWords(service: HqOwnerWordsService | null): void {
-  provided = service
-}
-
-export function getHqOwnerWords(): HqOwnerWordsService | null {
-  return provided
-}
-
-let decideDraft: HqOwnerWordsDeps['decide'] | null = null
-
-/** The Approve gate keeps the drafts; it hands over how one is decided. */
-export function provideHqOwnerWordsDecide(decide: HqOwnerWordsDeps['decide']): void {
-  decideDraft = decide
-}
-
-export function decideHqOwnerWordsDraft(draftId: string, outcome: HqOwnerDecision): void {
-  if (!decideDraft) {
-    throw new Error('This Orca cannot decide the request.')
-  }
-  decideDraft(draftId, outcome)
 }

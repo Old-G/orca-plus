@@ -2,7 +2,7 @@ import { ipcMain } from 'electron'
 import { getHqThreads } from '../../hq-journal/hq-journal-threads'
 import { getStructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import type { PulseDb } from '../pulse/pulse-db'
-import { provideHqOwnerWordsDecide } from '../../hq-journal/hq-owner-words'
+import { provideHqOwnerWordsDecide } from '../../hq-journal/hq-owner-words-registry'
 import { createPermissionCourier, settleAgentDraft } from './outgoing-permission-delivery'
 import { permissionTurnState, withdrawPermissionTurn } from './permission-turn-state'
 
