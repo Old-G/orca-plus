@@ -61,9 +61,10 @@ beforeEach(async () => {
   commands = new RuntimePulseCommands(() => db)
   ids = [add(1), add(2)]
   engine = 'oge'
-  changed.mockClear()
   watch = watchOgeView(() => ({ hqRouterEngine: engine }), changed, file)
   await watch.check()
+  // The first read says the file is not there yet.
+  changed.mockClear()
 })
 afterEach(async () => {
   watch.stop()

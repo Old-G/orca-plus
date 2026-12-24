@@ -1,5 +1,8 @@
 import { hqOwnClickUpCommentOf } from '../../hq-today/hq-own-message-deps'
-import { registerHqRouterMode } from '../../hq-today/register-hq-router-mode'
+import {
+  registerHqRouterEngine,
+  registerHqRouterMode
+} from '../../hq-today/register-hq-router-mode'
 import { watchOgeView } from '../../hq-today/oge-view-source'
 import { bindScoutReader } from '../../hq-today/hq-incoming-slack-refresh'
 import { registerIncomingReview } from '../../hq-today/hq-incoming-service'
@@ -256,10 +259,11 @@ export function registerPulseBell(
   // Before any reader starts: they and every send ask it.
   registerHqRouterMode(store)
   // Custom build (oge-view): OGE's answer changes the cards without a write to the inbox.
-  watchOgeView(
+  const ogeWatch = watchOgeView(
     () => store.getSettings(),
     () => broadcastChanged({ entities: ['inbox'] })
   )
+  registerHqRouterEngine(store, ogeWatch)
   // Custom build (hq-mail-intake): GitLab and ClickUp emails join the requests and close waitings.
   registerHqMailIntake(store, runtime)
   // Custom build (keychain-lockout, T6): a start the Keychain refused says so, not an hourly line.
