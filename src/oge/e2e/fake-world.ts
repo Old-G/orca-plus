@@ -39,7 +39,14 @@ ALTER TABLE waitings ADD COLUMN reply_author_id TEXT;
 ALTER TABLE journal ADD COLUMN title TEXT;
 ALTER TABLE journal ADD COLUMN needs TEXT;
 ALTER TABLE journal ADD COLUMN status TEXT;
-CREATE TABLE inbox (id TEXT PRIMARY KEY, kind TEXT, ref_id TEXT, dedupe_key TEXT, created_at INTEGER, done_at INTEGER);`)
+ALTER TABLE waitings ADD COLUMN reply_parts TEXT;
+ALTER TABLE chat_events ADD COLUMN ts TEXT;
+CREATE TABLE inbox (id TEXT PRIMARY KEY, kind TEXT, ref_id TEXT, dedupe_key TEXT, created_at INTEGER, done_at INTEGER,
+  done_action TEXT);
+CREATE TABLE events (seq INTEGER PRIMARY KEY, at INTEGER, kind TEXT, entity_id TEXT, payload TEXT);
+CREATE TABLE slack_ai_marks (channel TEXT, ts TEXT, chat TEXT, via TEXT, at INTEGER);
+CREATE TABLE router_log (key TEXT PRIMARY KEY, at INTEGER, how TEXT, target TEXT, chosen TEXT, outcome TEXT,
+  outcome_at INTEGER);`)
     this.restart()
   }
 
@@ -124,13 +131,9 @@ Goal: Ann knows when the report comes
         at,
         text
       }
-      db.prepare('INSERT OR IGNORE INTO inbox VALUES (?, ?, ?, ?, ?, NULL)').run(
-        'card-1',
-        'hq-intake',
-        JSON.stringify(card),
-        'ann-1',
-        at
-      )
+      db.prepare(
+        'INSERT OR IGNORE INTO inbox (id, kind, ref_id, dedupe_key, created_at, done_at) VALUES (?, ?, ?, ?, ?, NULL)'
+      ).run('card-1', 'hq-intake', JSON.stringify(card), 'ann-1', at)
     } else {
       db.prepare(
         `INSERT OR IGNORE INTO conversation_messages (conversation_id, ts, direction, author_id, text, at, reader)

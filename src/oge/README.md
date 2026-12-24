@@ -6,7 +6,7 @@ A separate program next to Orca+: every 12 s it reads the live base and the plan
 ## Plug in a row
 
 1. Your folder is `parts/<name>/` (g2 works, g3 talks, g4 address, g5 sending, g6 dispatch, g7 proof, g8 serve,
-   g9 shadow). Fill `part.ts` there; `parts/index.ts` already imports it, so nobody edits a shared file.
+   g9 shadow, l1 choices). Fill `part.ts` there; `parts/index.ts` already imports it, so nobody edits a shared file.
 2. `onEvents(events, tx)`: every event once, in order, from the very first. Your writes and your cursor land
    in one transaction; throw → all of it rolls back and comes again. It must be synchronous.
    `onPass(tx)`: once in every pass after the events, also when there are none; the same rules.
@@ -203,3 +203,15 @@ chat woken just before the copy, with no report yet, still counts as closed. Tak
   The list closes after round one, there is one fix, round two is the last. `advice`: `split` or `second-solution`.
 - **Lessons:** `lessonsOfDay(tx, from, to)` (`lessons.ts`), at most three, from the `rakes.md` next to a plan.
 - **On the live base:** `oge verify g7`, with `works` or `waits` every line and its source.
+
+## Choices (l1): who decided what about each incoming message
+
+- `choices_message`: one row per message since `shadow:since`: the card, Orca+'s first decision (`orca_*`) and OGE's answer
+  as it was given when the message came (`oge_*`). `choices_act`: everything that happened to it, one row each, never rewritten.
+- Nothing is deleted when Orca+ prunes its own base. The words of a message stay in `message`, which nobody deletes from;
+  `choices_message.words` holds them only when it has no record of its own there (ClickUp, GitLab, an answer of several
+  messages). It is for counting only: not a text for a model, and it goes nowhere.
+- `firstChoice(tx, { channel, ts })` (`ledger.ts`): the owner's first act (`chat`, `skipped`, `answered`), else `router`, `left`
+  or `unknown`. `unknown` is a card that went away and nobody wrote why. `opened`: the chat began after the message was decided on.
+- `verify l1` counts `messages` anew from the live base, so `kept` below it is a loss; `fresh` came after the last look.
+- A message in ClickUp or GitLab has no OGE answer; which chat he sent a ClickUp card to is not on Orca+'s record.

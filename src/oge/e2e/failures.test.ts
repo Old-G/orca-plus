@@ -61,7 +61,7 @@ test.each(['slack', 'clickup'] as const)(
     const before = world.dump()
     await journey.run()
     world.orca.db.exec(
-      "INSERT INTO inbox SELECT 'card-2', kind, ref_id, dedupe_key, created_at, done_at FROM inbox"
+      "INSERT INTO inbox SELECT 'card-2', kind, ref_id, dedupe_key, created_at, done_at, done_action FROM inbox"
     )
     await world.readAllAgain()
     // The line only moves to the later card of the two, as a card raised again should have it.

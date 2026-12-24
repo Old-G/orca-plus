@@ -6,6 +6,8 @@ import { feedPart } from '../../run/oge-pass'
 import { OgeStore } from '../../store/oge-store'
 import { OgeTx } from '../../store/oge-tx'
 import { addressPart } from '../address/part'
+import { keepAct, keepMessage } from '../choices/ledger'
+import { choicesPart } from '../choices/part'
 import { talksPart } from '../talks/part'
 import { worksPart } from '../works/part'
 import { MINUTE, WorksFixture } from '../works/works-fixture'
@@ -163,7 +165,7 @@ test('the comparison sees a lost request, a fold and who chose the chat', async 
 })
 
 test('a live message keeps the answer it got when it came', async () => {
-  const store = new OgeStore(':memory:', [worksPart, talksPart, addressPart])
+  const store = new OgeStore(':memory:', [worksPart, talksPart, addressPart, choicesPart])
   const tx = store.as('test')
   tx.setState('address:since', at(0))
   tx.put('chat', LIVE_CHAT, { state: 'open', opened_at: at(0) - 5 * MINUTE })
@@ -184,7 +186,9 @@ test('a live message keeps the answer it got when it came', async () => {
     at(5)
   )
   decided(5, 'new', { chosen: LIVE_CHAT, outcome: 'other' })
-  mark(5, LIVE_CHAT, 'owner', 6)
+  const message = { channel: DM, ts: ts(5) }
+  keepMessage(tx, message, 'hq-intake', { id: 'a', at: at(5) })
+  keepAct(tx, message, { at: at(6), act: 'chat', chat: LIVE_CHAT, raw: 'sent' })
   tx.setState('pulse:works_origin', { since: 0, pass: { rowid: 7500 } })
   tx.setState('pulse:inbox_cards', { since: at(4) })
   noteReady([], tx)
