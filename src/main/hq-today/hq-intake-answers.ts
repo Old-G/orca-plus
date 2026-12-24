@@ -245,6 +245,18 @@ export function hqMarkSightings(): HqMarkSightings {
       }
       if (toEnd) {
         previous = { at, keys: new Set(keys) }
+        // Why: this read proves a 👾 not in it was taken off, so one put again gets a time of its own; a
+        // push newer than the read is that new one already.
+        for (const key of after.keys()) {
+          if (!previous.keys.has(key)) {
+            after.delete(key)
+          }
+        }
+        for (const [key, pushedAt] of exact) {
+          if (pushedAt <= at && !previous.keys.has(key)) {
+            exact.delete(key)
+          }
+        }
       }
     },
     pushed: (key, at) => {
