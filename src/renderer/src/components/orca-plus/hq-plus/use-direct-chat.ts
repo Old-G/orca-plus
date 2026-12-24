@@ -11,8 +11,7 @@ export function useDirectChat({
   cards,
   ready,
   reload,
-  setDetails,
-  showBoard
+  setDetails
 }: {
   chats: readonly HqChatItem[]
   cards: readonly HeadquartersCard[]
@@ -20,23 +19,17 @@ export function useDirectChat({
   ready: boolean
   reload: () => void
   setDetails: (open: boolean) => void
-  showBoard: () => void
 }) {
-  const [asked] = useState(takeRequestedHqTab)
-  const [direct, setDirect] = useState(() => (asked === 'chats' ? rememberedHqChat() : null))
-  // Why: a bell line can open HQ+ on a page only the Board has, before this screen listens.
-  useEffect(() => {
-    if (asked && asked !== 'chats') {
-      showBoard()
-    }
-  }, [asked, showBoard])
+  // Why: any other page was already sent to the Board by openHqScreen, so only chats arrive here.
+  const [direct, setDirect] = useState(() =>
+    takeRequestedHqTab() === 'chats' ? rememberedHqChat() : null
+  )
   /** The remembered chat just opened, until its card is read and its line cleared. */
   const recalled = useRef(direct)
   useEffect(
     () =>
       onHqTabRequested((tab) => {
         if (tab !== 'chats') {
-          showBoard()
           return
         }
         takeRequestedHqTab()
@@ -45,7 +38,7 @@ export function useDirectChat({
         setDirect(remembered)
         setDetails(false)
       }),
-    [setDetails, showBoard]
+    [setDetails]
   )
   useEffect(() => {
     const item = chats.find((chat) => chat.key === recalled.current)

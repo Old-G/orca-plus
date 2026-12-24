@@ -5,7 +5,7 @@
 // the owner's click (kept between restarts), never by a new card (approve-section, owner 02.12).
 import { useEffect, useRef, useState } from 'react'
 import type { HqPlusProjectFeed as Feed } from '../../../../../shared/hq-plus-project-cards'
-import { onBoardApproval } from './hq-plus-layout'
+import { onBoardReveal } from './hq-plus-layout'
 import { IncomingModeControl } from './IncomingModeControl'
 import { HqPlusInbox } from './HqPlusInbox'
 import { hqPlusInboxPartCounts, type HqPlusInboxPart } from '../../../../../shared/hq-plus-inbox'
@@ -48,15 +48,14 @@ export function HqPlusFold({
 }: HqPlusFoldBlock & { locked?: boolean }): React.JSX.Element {
   const { id } = block
   const [stored, setStored] = useState(() => readHqPlusFold(id))
-  useEffect(() => {
-    if (id === 'approve') {
-      return onBoardApproval(() => {
+  useEffect(
+    () =>
+      onBoardReveal(id, () => {
         saveHqPlusFold(id, true)
         setStored(true)
-      })
-    }
-    return undefined
-  }, [id])
+      }),
+    [id]
+  )
   const open = locked || stored
   const toggle = (): void => {
     if (locked) {

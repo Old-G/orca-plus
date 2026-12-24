@@ -48,25 +48,35 @@ export function useHqPlusLayout(): HqPlusMode {
   return useSyncExternalStore(subscribe, hqPlusLayout, hqPlusLayout)
 }
 
-let approvalRequested = false
-const approvalListeners = new Set<() => void>()
+type BoardBlock = 'approve' | 'activity' | 'asks' | 'notes' | 'feed'
+const revealed = new Set<BoardBlock>()
+const revealListeners = new Map<BoardBlock, () => void>()
 
-/** A click in the bell also targets Approve when the Board is loading or already open. */
-export function revealBoardApproval(): void {
-  approvalRequested = !approvalListeners.size
-  for (const show of approvalListeners) {
-    show()
+/** Opens the Board with these blocks unfolded, whether it is already on screen or still loading. */
+export function revealBoard(blocks: readonly BoardBlock[]): void {
+  for (const block of blocks) {
+    const show = revealListeners.get(block)
+    if (show) {
+      show()
+    } else {
+      revealed.add(block)
+    }
   }
   setHqPlusLayout('board')
 }
 
-export function onBoardApproval(show: () => void): () => void {
-  approvalListeners.add(show)
-  if (approvalRequested) {
-    approvalRequested = false
+export function revealBoardApproval(): void {
+  revealBoard(['approve'])
+}
+
+export function onBoardReveal(block: BoardBlock, show: () => void): () => void {
+  revealListeners.set(block, show)
+  if (revealed.delete(block)) {
     show()
   }
   return () => {
-    approvalListeners.delete(show)
+    if (revealListeners.get(block) === show) {
+      revealListeners.delete(block)
+    }
   }
 }
