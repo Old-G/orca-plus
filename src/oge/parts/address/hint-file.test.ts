@@ -123,6 +123,18 @@ test('an answer that grew keeps the hint of its card', async () => {
   expect(Object.keys(cardHints(dir, 5).hints)).toEqual(['card-1'])
 })
 
+test('a folded conversation with a link in a later reply is known by its card alone', async () => {
+  live.chat('a')
+  live.sent('1700000000.000001', '1700000000.000002', 'a', live.start)
+  await look()
+  const link = 'https://acme.slack.com/archives/C1/p1700000000000001'
+  comes('5.5', '5.5', 'card-1', `Ann: any news?\nAnn: see ${link}`, 'card:5.5')
+  await look()
+  expect(cardHints(dir, 5).hints).toEqual({
+    'card-1': { trust: 'exact', chat: 'a', name: 'acme/a' }
+  })
+})
+
 test('the switch in config.json works while OGE runs', () => {
   vi.useFakeTimers()
   service = startHintFile({ home: dir })
