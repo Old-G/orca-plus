@@ -6,6 +6,9 @@
 // BLOCKED goes at once. C9: the batch used to wait a fixed 10 minutes and then for the turn's end,
 // so a DONE reached the Lead up to 20 minutes late, after the Lead had already moved on.
 import { reportUrgency } from '../../shared/hq-report-urgency'
+import { sendersOf, type HqLeadHeld } from './hq-lead-held'
+
+export { parseHqLeadHeld, type HqLeadHeld } from './hq-lead-held'
 
 /** In userData: the held messages, so a restart of Orca+ does not lose them. */
 export const HQ_LEAD_BATCH_FILE = 'hq-lead-batch.json'
@@ -25,19 +28,6 @@ export const HQ_LEAD_BATCH_MAX_CHECKS = 20
 /** A report the Lead must see at once: its first line starts with NEEDS DECISION or BLOCKED. */
 export function hqLeadUrgent(text: string): boolean {
   return reportUrgency(text) !== null
-}
-
-export type HqLeadHeld = {
-  /** The Lead's thread, the batch's key: a handoff's new chat takes it over, and the batch with it. */
-  address: string
-  /** The chat the first message was for; the batch goes there when no chat holds the thread. */
-  sessionId: string
-  /** Each message as it would have been delivered alone. */
-  prompts: string[]
-  since: number
-  dueAt: number
-  /** Deliveries that failed so far. */
-  tries: number
 }
 
 function clock(at: number): string {
@@ -61,8 +51,13 @@ export type HqLeadBatchDeps = {
   settleMs?: number
   /** True while the chat on the batch's thread is in a turn or waits on a prompt. */
   busy: (held: HqLeadHeld) => boolean
-  /** Delivers the joined prompt, bringing a closed chat back; false keeps the batch held. */
-  flush: (held: HqLeadHeld, prompt: string) => Promise<boolean>
+  /** Delivers the joined prompt, bringing a closed chat back; false keeps the batch held;
+   *  `folder-gone` when the Lead can never start again and no chat continues it (T38). */
+  flush: (held: HqLeadHeld, prompt: string) => Promise<boolean | 'folder-gone'>
+  /** Custom build (T38): hands the messages back to their senders; returns those to try again. */
+  giveBack?: (held: HqLeadHeld) => Promise<HqLeadHeld | null>
+  /** Custom build (T38): the chat's folder was removed from Orca, so nothing may be held for it. */
+  folderGone?: (sessionId: string) => boolean
   /** The Lead took nothing for HQ_LEAD_BATCH_MAX_TRIES windows: tell the owner, the batch goes. */
   giveUp: (held: HqLeadHeld, prompt: string) => void
   load: () => Promise<HqLeadHeld[]>
@@ -87,7 +82,13 @@ export type HqLeadBatch = {
   ready: Promise<void>
   accepts: (address: string, eligible: (held: HqLeadHeld) => boolean) => boolean
   /** Holds one message for the Lead's thread; returns when its batch goes at the latest. */
-  hold: (address: string, sessionId: string, prompt: string) => { dueAt: number }
+  hold: (
+    address: string,
+    sessionId: string,
+    prompt: string,
+    sender?: string | null
+  ) => { dueAt: number }
+  folderGone: (sessionId: string) => boolean
   /**
    * Takes the thread's held messages out to go now with an urgent one; null when none. They stay
    * in the saved file until `delivered` or `restore`, so a restart mid-delivery keeps them.
@@ -101,32 +102,6 @@ export type HqLeadBatch = {
   restore: (held: HqLeadHeld) => void
   /** Picks up the batches saved before a restart; call once, right after creating — `ready` waits for it. */
   start: () => Promise<void>
-}
-
-export function parseHqLeadHeld(text: string): HqLeadHeld[] {
-  let value: unknown
-  try {
-    value = JSON.parse(text)
-  } catch {
-    return []
-  }
-  if (!Array.isArray(value)) {
-    return []
-  }
-  return value
-    .filter(
-      (item): item is HqLeadHeld =>
-        typeof item === 'object' &&
-        item !== null &&
-        typeof item.sessionId === 'string' &&
-        typeof item.address === 'string' &&
-        Array.isArray(item.prompts) &&
-        item.prompts.length > 0 &&
-        item.prompts.every((prompt: unknown) => typeof prompt === 'string') &&
-        typeof item.since === 'number' &&
-        typeof item.dueAt === 'number'
-    )
-    .map((item) => ({ ...item, tries: typeof item.tries === 'number' ? item.tries : 0 }))
 }
 
 export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
@@ -180,20 +155,27 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
     }
     held.delete(address)
     inFlight.add(batch)
-    const prompt = hqLeadBatchPrompt(batch.prompts, batch.since)
-    const delivered = await deps.flush(batch, prompt).catch((error: unknown) => {
+    let left: HqLeadHeld | null = batch
+    try {
+      const result = await deps.flush(batch, hqLeadBatchPrompt(batch.prompts, batch.since))
+      if (result === 'folder-gone') {
+        deps.log(`the folder of the chat on ${address} is gone; its batch goes back`)
+        left = deps.giveBack ? await deps.giveBack(batch) : batch
+      } else if (result) {
+        left = null
+      }
+    } catch (error) {
       deps.log(`batch for ${address} failed: ${String(error)}`)
-      return false
-    })
+    }
     inFlight.delete(batch)
-    if (delivered) {
+    if (!left) {
       save()
       return
     }
     const tries = batch.tries + 1
     if (tries >= HQ_LEAD_BATCH_MAX_TRIES) {
       try {
-        deps.giveUp({ ...batch, tries }, prompt)
+        deps.giveUp({ ...left, tries }, hqLeadBatchPrompt(left.prompts, left.since))
         deps.log(`batch for ${address} not taken ${tries} times; handed to the owner`)
         save()
         return
@@ -203,7 +185,7 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
       }
     }
     deps.log(`batch for ${address} not taken; tries again in ${windowMs / 60_000} min`)
-    restore({ ...batch, tries, dueAt: deps.now() + windowMs })
+    restore({ ...left, tries, dueAt: deps.now() + windowMs })
   }
 
   const restore = (batch: HqLeadHeld): void => {
@@ -214,6 +196,7 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
           ...batch,
           sessionId: later.sessionId,
           prompts: [...batch.prompts, ...later.prompts],
+          senders: [...sendersOf(batch), ...sendersOf(later)],
           since: Math.min(batch.since, later.since),
           dueAt: Math.min(batch.dueAt, later.dueAt),
           // Why: messages held after a failed try get the full count of tries of their own.
@@ -285,10 +268,12 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
         [...inFlight, ...unverified].every((item) => item.address !== address || eligible(item))
       )
     },
-    hold(address, sessionId, prompt) {
+    folderGone: (sessionId) => deps.folderGone?.(sessionId) ?? false,
+    hold(address, sessionId, prompt, sender = null) {
       const at = deps.now()
       const known = held.get(address)
       if (known) {
+        known.senders = [...sendersOf(known), sender]
         known.prompts.push(prompt)
         known.sessionId = sessionId
         save()
@@ -298,6 +283,7 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
         address,
         sessionId,
         prompts: [prompt],
+        senders: [sender],
         since: at,
         dueAt: at + settleMs,
         tries: 0
