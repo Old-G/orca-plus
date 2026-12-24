@@ -94,6 +94,21 @@ The installed process runs in a macOS sandbox (`oge.sb`): nothing goes out, no p
 - **Silence** is checked three times and then asked about; only the window's word `exited` lets another chat start.
 - **On the live base** `oge verify g6` prints `WOULD …`: it reads and does nothing.
 
+## Compare (g9): Orca+, OGE and the owner side by side
+
+- **Run:** `oge verify g9` (about 45 s, read only). `COMPARE base=… unseen=… live=…`, then each set by itself.
+- **Sets:** `base` = the 160 cards of 21–23.12, the days g3 and g4 were fitted on: no proof. `unseen seen=yes` = 18.12,
+  another day, though earlier replays of the router had it. `seen=no` = ten messages: counts only, never a share.
+  `live` = what `address_first` wrote down as messages came; nobody labelled those, only the owner's choice judges.
+  It counts from `shadow:since`: the first moment `inbox_cards` and `works_origin` had been read to the end.
+- **How:** every Slack card of those days goes through the real g2, g3 and g4 in order (`replayFlow`), each message
+  asked about when Orca+ decided on it. Before each card all earlier ones count as dealt with: the worst case for `lost`.
+- **By the labels:** `right` is the very chat, `team` one of the same work, `other` a wrong one, `nobody` left to a
+  person, `undecided` no decision of Orca+ on record. `team` leans on what is known today, for all three alike.
+- **The owner's choice** has one source: `slack_ai_marks` with `via = 'owner'`, the first by time. No mark means no
+  record: such messages are printed as a number of their own and count neither for nor against anyone.
+- **`oge verify g9 json`** prints the rows with real words and names: for the owner's page, never for this repository.
+
 ## A work in one answer (g8)
 
 - **Ask:** `oge work [<plan | work id | chat>] --chat <id of the asking chat>`; without a name it is that chat's own
