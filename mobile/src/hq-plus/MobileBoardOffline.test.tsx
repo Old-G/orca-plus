@@ -387,6 +387,31 @@ it('an answer the chat has taken is not called unsent when the link drops before
   expect(words()).not.toContain(OFFLINE)
 })
 
+it('an answer the chat has taken is not offered again when its done mark fails', async () => {
+  const asked = bell({
+    id: 'i-q',
+    kind: 'chat-needs-decision',
+    refKind: question.refKind,
+    refId: question.refId,
+    dedupeKey: 'q',
+    title: question.title
+  })
+  const linked = { ...question, refKind: 'inbox', refId: 'i-q' }
+  await show(read({ entries: [linked], inbox: [asked] }))
+  await type('The left one')
+  const before = answer
+  answer = (call) => {
+    if (call.method === 'pulse.markInboxDone') {
+      throw new Error('Client suspended')
+    }
+    return before(call)
+  }
+  await press('Send')
+  expect(messages()).toEqual(['The left one'])
+  expect(words()).not.toContain(OFFLINE)
+  expect(words()).not.toContain('Which till first?')
+})
+
 it('a review asked for without a link opens once the link is back', async () => {
   await show(read({ entries: [approval.entry], inbox: [approval.bell] }))
   drop()
