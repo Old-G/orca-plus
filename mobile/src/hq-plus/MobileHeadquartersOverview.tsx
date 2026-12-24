@@ -7,12 +7,15 @@ import type { HqPlusCard } from '../../../src/shared/hq-plus-log'
 import { HeadquartersPhone } from '../../../src/shared/hq-plus-views/HeadquartersPhone'
 import { useOverviewPalette } from './hq-overview-phone-theme'
 import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
+import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { useHeadquartersLook } from './mobile-headquarters-look'
 import { LooseCards } from './MobileHeadquartersCards'
 
 const NO_CARDS: HqPlusCard[] = []
 
 export function MobileHeadquartersOverview({
+  mode = null,
+  onNotice,
   cards,
   loose = NO_CARDS,
   focus,
@@ -26,6 +29,10 @@ export function MobileHeadquartersOverview({
   onOpen,
   onRefresh
 }: {
+  /** Why there are no works to show. The screen is the same one, so what was picked or typed stays. */
+  mode?: 'loading' | 'unsupported' | 'error' | null
+  /** The way out of an error or of an older Mac. */
+  onNotice?: () => void
   cards: HeadquartersCard[]
   /** Open cards that belong to no work. */
   loose?: HqPlusCard[]
@@ -44,7 +51,19 @@ export function MobileHeadquartersOverview({
   onRefresh: () => void
 }) {
   const palette = useOverviewPalette()
-  const shared = useHeadquartersLook()
+  const t = useMobileTranslation()
+  const { words, ...shared } = useHeadquartersLook()
+  const notice =
+    mode === 'loading'
+      ? t('headquarters.loading', 'Loading work…')
+      : mode === 'error'
+        ? t('headquarters.loadFailure', 'Couldn’t load work for this room.')
+        : mode === 'unsupported'
+          ? t(
+              'headquarters.updateMac',
+              'Update the Mac app to use Headquarters. You can still open the Board.'
+            )
+          : null
   const insets = useSafeAreaInsets()
   const list = useRef<ScrollViewInstance>(null)
   const onTop = useCallback(() => list.current?.scrollTo({ y: 0, animated: false }), [])
@@ -59,6 +78,13 @@ export function MobileHeadquartersOverview({
     <View style={styles.root} testID="mobile-hq-overview">
       <HeadquartersPhone
         {...shared}
+        words={
+          mode === 'unsupported'
+            ? { ...words, retry: t('headquarters.openBoard', 'Open Board') }
+            : words
+        }
+        notice={notice}
+        retry={mode === 'loading' ? undefined : onNotice}
         cards={cards}
         query={query}
         onQuery={(value) => onSearch(value || null)}

@@ -1,14 +1,6 @@
 // Custom build (phone-hq): Headquarters on the phone page — the Mac's narrow layout from the Mac's own parts.
 // Nothing of React Native here, so the desktop's tests can hold it against the Mac's screen.
-import {
-  Fragment,
-  useEffect,
-  useMemo,
-  useState,
-  type ComponentProps,
-  type JSX,
-  type ReactNode
-} from 'react'
+import { useEffect, useMemo, useState, type ComponentProps, type JSX, type ReactNode } from 'react'
 import {
   HQ_SECTIONS,
   worksFor,
@@ -34,6 +26,8 @@ const buttonLooks = {
     "inline-flex shrink-0 items-center cursor-pointer text-sm font-medium whitespace-nowrap outline-none focus-visible:border-ring disabled:pointer-events-none disabled:opacity-50 aria-disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50 transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring h-8 gap-1.5 rounded-md px-3 has-[>svg]:px-2.5",
   'outline sm':
     "inline-flex shrink-0 items-center justify-center cursor-pointer text-sm font-medium whitespace-nowrap transition-[color,background-color,opacity] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 border border-border bg-background text-foreground shadow-xs hover:border-muted-foreground/35 hover:bg-accent hover:text-accent-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50 h-8 gap-1.5 rounded-md px-3 has-[>svg]:px-2.5",
+  'ghost sm':
+    "inline-flex shrink-0 items-center justify-center cursor-pointer text-sm font-medium whitespace-nowrap transition-[color,background-color,opacity] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50 h-8 gap-1.5 rounded-md px-3 has-[>svg]:px-2.5",
   'outline default':
     "inline-flex shrink-0 items-center justify-center gap-2 rounded-md cursor-pointer text-sm font-medium whitespace-nowrap transition-[color,background-color,opacity] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 border border-border bg-background text-foreground shadow-xs hover:border-muted-foreground/35 hover:bg-accent hover:text-accent-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50 h-9 px-4 py-2 has-[>svg]:px-3",
   'ghost icon-xs':
@@ -77,6 +71,11 @@ export function HeadquartersPhoneInput({
       {...rest}
     />
   )
+}
+
+/** The phone's own React Native parts, which keep their own type. */
+export function HeadquartersPhoneOwn({ children }: { children: ReactNode }): JSX.Element {
+  return <div className="hqp-phone-own">{children}</div>
 }
 
 const NO_CARDS: HeadquartersCard[] = []
@@ -177,7 +176,7 @@ export function HeadquartersPhone({
           <HeadquartersFilters {...shared} counts={counts} value={filter} onChange={filterBy} />
         )}
         {scroll(
-          <Fragment key={section}>
+          <>
             {!shown.length && !extra ? (
               <HeadquartersEmpty
                 notice={notice}
@@ -196,7 +195,7 @@ export function HeadquartersPhone({
               cards={shown}
               asks={section === 'Feed' && filter === 'all' && !notice ? matched : null}
               onAllAsks={() => filterBy('needs')}
-              between={extra && <div className="hqp-phone-own">{extra}</div>}
+              between={extra && <HeadquartersPhoneOwn>{extra}</HeadquartersPhoneOwn>}
               section={section}
               current={current}
               drafts={drafts}
@@ -204,7 +203,7 @@ export function HeadquartersPhone({
               now={now}
               {...shared}
             />
-          </Fragment>
+          </>
         )}
       </div>
     </div>

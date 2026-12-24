@@ -44,6 +44,7 @@ import {
   useHeadquartersFocus,
   useHeadquartersResize
 } from './HeadquartersFeed'
+import { HeadquartersWorkBar } from '../../../../../shared/hq-plus-views/HeadquartersCheckpoint'
 import { WorkCheckpoint } from './HeadquartersCheckpoint'
 import { clearEndedLine } from './headquarters-selection'
 import { useDirectChat } from './use-direct-chat'
@@ -258,10 +259,7 @@ export function HeadquartersScreen({
                   : 'flex min-w-0 flex-1 flex-col @3xl:max-w-[56%] @3xl:flex-none'
               }
             >
-              <div className="flex items-center gap-1 border-b px-2 py-1">
-                <h2 className="min-w-0 flex-1 truncate px-1 text-sm font-semibold">
-                  {selected?.title || 'Headquarters'}
-                </h2>
+              <HeadquartersWorkBar title={selected?.title || 'Headquarters'}>
                 {selected && (
                   <HeadquartersChats
                     card={selected}
@@ -294,7 +292,7 @@ export function HeadquartersScreen({
                 <Button ref={closeButton} variant="ghost" size="sm" onClick={dismiss}>
                   {t('auto.headquartersOverview.close', 'Close')}
                 </Button>
-              </div>
+              </HeadquartersWorkBar>
               {selected && (details || !chat) && (
                 <div
                   className={
