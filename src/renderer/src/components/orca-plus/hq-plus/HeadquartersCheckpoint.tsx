@@ -1,7 +1,12 @@
 // Custom build (headquarters)
 import { translate } from '@/i18n/i18n'
 import { sourceLabel, type HeadquartersCard } from '../../../../../shared/hq-headquarters'
-import { decisionTitle, nextLabel, stoppedLabel, updateTime } from './headquarters-overview-copy'
+import {
+  decisionTitle,
+  nextLabel,
+  stoppedLabel
+} from '../../../../../shared/hq-plus-views/headquarters-copy'
+import { headquartersWords, updateTime } from './headquarters-overview-copy'
 
 function sourceName(source: string) {
   switch (source) {
@@ -25,6 +30,7 @@ export function WorkCheckpoint({
   card: HeadquartersCard
   children?: React.ReactNode
 }) {
+  const words = headquartersWords()
   return (
     <div className="space-y-3 p-4 text-sm wrap-anywhere">
       <p className="text-xs text-muted-foreground">
@@ -35,7 +41,7 @@ export function WorkCheckpoint({
       {card.stopped && (
         <p className="whitespace-pre-wrap">
           <strong>
-            {stoppedLabel(card.stopped)} · {updateTime(card.stopped.at)}
+            {stoppedLabel(card.stopped, words)} · {updateTime(card.stopped.at)}
           </strong>
           <br />
           {card.stopped.text}
@@ -76,7 +82,7 @@ export function WorkCheckpoint({
         <p>
           <strong>{translate('auto.headquartersOverview.nextStep', 'Next step')}</strong>
           <br />
-          {nextLabel(card)}
+          {nextLabel(card, words)}
         </p>
       )}
       {card.decision && (
@@ -109,7 +115,7 @@ export function WorkCheckpoint({
       )}
       {card.decisions.map((d) => (
         <p key={d.id}>
-          <strong>{sourceName(d.source)}</strong> · {decisionTitle(card, d)}
+          <strong>{sourceName(d.source)}</strong> · {decisionTitle(card, d, words)}
         </p>
       ))}
       {card.questions.map((q) => (

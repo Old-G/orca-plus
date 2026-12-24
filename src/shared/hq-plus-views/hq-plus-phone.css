@@ -1,18 +1,48 @@
 /* Custom build (hq-plus-views): what the phone page needs around the Mac's HQ+ markup. Only the phone loads
    this file. Colours, fonts and the row itself come from the Mac's files, never from here. */
 
-/* The Mac's reset (Tailwind preflight), which the page does not have, at no weight of its own. */
-:where(.hqp-phone-rows),
-:where(.hqp-phone-rows) :where(*, ::before, ::after) {
-  box-sizing: border-box;
-  margin: 0;
-  padding: 0;
-  border: 0 solid;
+/* The Mac's reset (Tailwind preflight), which the page does not have. In Tailwind's own layer: outside of it,
+   it would beat every utility class of the shared Headquarters views, however weak its selector. */
+@layer base {
+  :where(.hqp-phone-rows),
+  :where(.hqp-phone-rows) :where(*, ::before, ::after) {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    border: 0 solid;
+  }
+  :where(.hqp-phone-rows) :where(button, input) {
+    border-radius: 0;
+    background: transparent;
+    letter-spacing: inherit;
+  }
+  :where(.hqp-phone-hq) :where(*, ::before, ::after) {
+    border-color: var(--border);
+  }
+  :where(.hqp-phone-hq) :where(h2, h3) {
+    font-size: inherit;
+    font-weight: inherit;
+  }
+  :where(.hqp-phone-hq) :where(svg) {
+    display: block;
+    vertical-align: middle;
+  }
+  :where(.hqp-phone-hq) ::placeholder {
+    opacity: 1;
+    color: var(--muted-foreground);
+  }
 }
-:where(.hqp-phone-rows) :where(button, input) {
-  border-radius: 0;
-  background: transparent;
-  letter-spacing: inherit;
+/* Headquarters is drawn in the app's tokens; on the phone they are HQ+'s own colours. */
+.hqp-phone-hq {
+  --background: var(--hqp-bg);
+  --foreground: var(--hqp-fg);
+  --accent: var(--hqp-soft-2);
+  --accent-foreground: var(--hqp-fg);
+  --muted: var(--hqp-soft-2);
+  --muted-foreground: var(--hqp-mute);
+  --border: var(--hqp-line);
+  --input: var(--hqp-line-2);
+  --ring: var(--hqp-ice);
 }
 .hqp-phone-rows {
   -webkit-text-size-adjust: 100%;

@@ -13,9 +13,14 @@ it('the shared HQ+ views import no store, preload or RPC', () => {
     const from = [
       ...code.matchAll(/(?:\bfrom|\bimport|\bimport\(|\brequire\()\s*['"]([^'"]+)['"]/g)
     ].map(([, path = '']) => path)
-    // Itself, plain HQ+ facts beside it, and React.
+    // Itself, plain HQ facts beside it, and React.
     expect(
-      from.filter((path) => !/^(react|\.\/[\w-]+|\.\.\/hq-plus-(palette|decor))$/.test(path)),
+      from.filter(
+        (path) =>
+          !/^(react|\.\/[\w-]+|\.\.\/hq-(plus-palette|plus-decor|overview|headquarters|work-topic)|\.\.\/agent-session\/requests\/lead-summary-pin)$/.test(
+            path
+          )
+      ),
       file
     ).toEqual([])
     expect(code, file).not.toMatch(/window\.api|useAppStore|appStoreActions/)

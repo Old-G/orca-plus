@@ -1,11 +1,7 @@
-// Custom build (headquarters)
-import { useMemo, useState } from 'react'
-import { ChevronDown, ChevronRight, CircleCheck } from 'lucide-react'
-import { translate } from '@/i18n/i18n'
-import { useNow } from '@/lib/window-activity/use-now'
-import { ageLabel, quietLabel, stoppedLabel, summaryLine } from './headquarters-overview-copy'
-import { cn } from '@/lib/class-names'
-import type { HeadquartersCard, HeadquartersSection } from '../../../../../shared/hq-headquarters'
+// Custom build (hq-plus-views): the Headquarters overview — the asks, then the projects with their works — as
+// plain markup in Tailwind classes. The Mac and the phone page draw this same file.
+import { useMemo, useState, type JSX, type ReactNode } from 'react'
+import type { HeadquartersCard, HeadquartersSection } from '../hq-headquarters'
 import {
   OVERVIEW_STATUSES,
   overviewAsks,
@@ -17,26 +13,41 @@ import {
   overviewWaitingOn,
   type OverviewAsk,
   type OverviewProject
-} from '../../../../../shared/hq-overview'
+} from '../hq-overview'
+import { hqPlusWorkTopic } from '../hq-work-topic'
+import { HeadquartersAsks } from './HeadquartersAsks'
+import { headquartersFocus, headquartersTones, type HeadquartersIcons } from './HeadquartersFilters'
 import {
-  Asks,
-  focus,
-  icons,
-  marks,
-  overviewLabel,
-  projectName,
-  tones
-} from './HeadquartersOverviewParts'
-import { hqPlusWorkTopic } from './hq-plus-work-view'
+  ageLabel,
+  headquartersTime,
+  quietLabel,
+  stoppedLabel,
+  summaryLine,
+  type HeadquartersWords
+} from './headquarters-copy'
+import { hqPlusClasses } from './hq-plus-look'
+
+const marks = [
+  'bg-teal-500/15 text-teal-800 dark:text-teal-200',
+  'bg-sky-500/15 text-sky-800 dark:text-sky-200',
+  'bg-indigo-500/15 text-indigo-800 dark:text-indigo-200',
+  'bg-violet-500/15 text-violet-800 dark:text-violet-200',
+  'bg-rose-500/15 text-rose-800 dark:text-rose-200',
+  'bg-orange-500/15 text-orange-800 dark:text-orange-200',
+  'bg-lime-500/15 text-lime-800 dark:text-lime-200',
+  'bg-slate-500/15 text-slate-800 dark:text-slate-200'
+]
 
 type Props = {
   current: string | null
   section: HeadquartersSection
   drafts: ReadonlyMap<string, string>
   onPick: (card: HeadquartersCard, trigger: HTMLButtonElement) => void
-  updateTime: (at: number) => string
+  now: number
+  words: HeadquartersWords
+  icons: HeadquartersIcons
 }
-type Timed = Props & { now: number; visibleAsks: OverviewAsk[] }
+type Shown = Props & { visibleAsks: OverviewAsk[] }
 
 function WorkRow({
   card,
@@ -44,26 +55,27 @@ function WorkRow({
   section,
   drafts,
   onPick,
-  updateTime,
   open,
   visibleAsks,
-  now
-}: Timed & {
+  now,
+  words,
+  icons
+}: Shown & {
   card: HeadquartersCard
   open: boolean
-}) {
+}): JSX.Element {
   const selected = current === card.workId
   const status = overviewStatus(card)
-  const Icon = status === 'quiet' && card.state === 'done' ? CircleCheck : icons[status]
+  const Icon = status === 'quiet' && card.state === 'done' ? icons.done : icons[status]
   const who = overviewWaitingOn(card)
   const label =
     status === 'stopped' && card.stopped
-      ? stoppedLabel(card.stopped)
+      ? stoppedLabel(card.stopped, words)
       : status === 'quiet'
-        ? quietLabel(card)
+        ? quietLabel(card, words)
         : status === 'waiting' && who
-          ? `${translate('auto.headquartersOverview.waitingOn', 'Waiting on')} ${who}`
-          : overviewLabel(status)
+          ? `${words.waitingOn} ${who}`
+          : words.statuses[status]
   const title =
     section === 'Goals'
       ? card.goal
@@ -71,7 +83,7 @@ function WorkRow({
         ? hqPlusWorkTopic(card.title)
         : card.title
   const agent = section === 'Agents' ? card.address || card.lead : null
-  const summary = summaryLine(card, title)
+  const summary = summaryLine(card, title, words)
   const line = visibleAsks.some((ask) => ask.card === card && ask.text === summary) ? '' : summary
   const progress = overviewProgress(card)
   return (
@@ -80,16 +92,19 @@ function WorkRow({
       aria-pressed={selected}
       data-current={selected}
       onClick={(event) => onPick(card, event.currentTarget)}
-      className={cn(
+      className={hqPlusClasses(
         'flex w-full min-w-0 items-start gap-2 rounded-md p-2 text-left transition-colors hover:bg-accent @sm:pl-12',
-        focus,
+        headquartersFocus,
         selected && 'bg-teal-500/10 ring-1 ring-teal-700/35 ring-inset dark:ring-teal-300/40'
       )}
     >
-      <Icon aria-hidden="true" className={cn('mt-0.5 size-4 shrink-0', tones[status])} />
+      <Icon
+        aria-hidden="true"
+        className={hqPlusClasses('mt-0.5 size-4 shrink-0', headquartersTones[status])}
+      />
       <span className="min-w-0 flex-1">
         <span
-          className={cn(
+          className={hqPlusClasses(
             'text-sm font-medium wrap-anywhere',
             open ? 'block' : 'line-clamp-2 @md:line-clamp-1'
           )}
@@ -102,26 +117,22 @@ function WorkRow({
           </span>
         )}
         <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
-          <span className={cn('max-w-full truncate font-medium', tones[status])}>{label}</span>
-          {card.lead && drafts.has(card.lead) && (
-            <span className="shrink-0">
-              · {translate('auto.headquartersOverview.draft', 'Draft')}
-            </span>
-          )}
+          <span
+            className={hqPlusClasses('max-w-full truncate font-medium', headquartersTones[status])}
+          >
+            {label}
+          </span>
+          {card.lead && drafts.has(card.lead) && <span className="shrink-0">· {words.draft}</span>}
           {line && <span className="min-w-0 flex-1 truncate">· {line}</span>}
         </span>
       </span>
       <span className="flex shrink-0 flex-col items-end gap-1 text-xs text-muted-foreground tabular-nums">
-        <span title={updateTime(card.at)}>{ageLabel(card.at, now)}</span>
+        <span title={headquartersTime(card.at, words.locale)}>{ageLabel(card.at, now, words)}</span>
         {progress && (
           <span
             className="flex items-center gap-1"
             role="img"
-            aria-label={translate(
-              'auto.headquartersOverview.progress',
-              '{{finished}} of {{total}} steps closed',
-              progress
-            )}
+            aria-label={words.progress(progress)}
           >
             <span
               aria-hidden="true"
@@ -147,17 +158,18 @@ function Project({
   open,
   onToggle,
   ...props
-}: Timed & {
+}: Shown & {
   project: OverviewProject
   open: boolean
   onToggle: () => void
-}) {
+}): JSX.Element {
+  const { words, icons } = props
   const { rows, counts } = project
   const picked = rows.find((card) => card.workId === props.current)
   const shown = open ? rows : picked && picked !== rows[0] ? [rows[0], picked] : [rows[0]]
-  const name = projectName(project.name)
+  const name = project.name || words.noProject
   const present = OVERVIEW_STATUSES.filter((id) => counts[id] > 0)
-  const legend = present.map((id) => `${overviewLabel(id)} ${counts[id]}`).join(', ')
+  const legend = present.map((id) => `${words.statuses[id]} ${counts[id]}`).join(', ')
   const highlights = present.filter((id) => id === 'needs' || id === 'stopped' || id === 'waiting')
   return (
     <section className="@container min-w-0 border-b py-2 last:border-b-0">
@@ -166,15 +178,15 @@ function Project({
         aria-expanded={open}
         onClick={onToggle}
         title={legend}
-        className={cn(
+        className={hqPlusClasses(
           'group flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent',
           open && '@max-xs:grid @max-xs:grid-cols-[auto_minmax(0,1fr)]',
-          focus
+          headquartersFocus
         )}
       >
         <span
           aria-hidden="true"
-          className={cn(
+          className={hqPlusClasses(
             'flex size-8 shrink-0 items-center justify-center rounded-md text-xs font-semibold',
             marks[overviewHue(project.key, marks.length)]
           )}
@@ -182,12 +194,17 @@ function Project({
           {overviewInitials(name)}
         </span>
         <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
-          <span className={cn('text-sm font-semibold', open ? 'wrap-anywhere' : 'truncate')}>
+          <span
+            className={hqPlusClasses('text-sm font-semibold', open ? 'wrap-anywhere' : 'truncate')}
+          >
             {name}
           </span>
           {project.area && (
             <span
-              className={cn('text-xs text-muted-foreground', open ? 'wrap-anywhere' : 'truncate')}
+              className={hqPlusClasses(
+                'text-xs text-muted-foreground',
+                open ? 'wrap-anywhere' : 'truncate'
+              )}
             >
               {project.area}
             </span>
@@ -199,9 +216,9 @@ function Project({
             return (
               <span
                 key={id}
-                className={cn(
+                className={hqPlusClasses(
                   'hidden items-center gap-1 text-sm font-medium tabular-nums @sm:flex',
-                  tones[id]
+                  headquartersTones[id]
                 )}
               >
                 <Icon aria-hidden="true" className="size-4" />
@@ -211,11 +228,11 @@ function Project({
           })}
         </span>
         <span className="col-start-2 flex w-fit shrink-0 items-center gap-1 rounded-md bg-muted px-2 py-1 text-xs font-medium tabular-nums group-hover:bg-background">
-          {translate('auto.headquartersOverview.total', '{{n}} total', { n: rows.length })}
+          {words.total(rows.length)}
           {open ? (
-            <ChevronDown aria-hidden="true" className="size-4" />
+            <icons.opened aria-hidden="true" className="size-4" />
           ) : (
-            <ChevronRight aria-hidden="true" className="size-4" />
+            <icons.folded aria-hidden="true" className="size-4" />
           )}
         </span>
       </button>
@@ -230,20 +247,22 @@ export function HeadquartersProjects({
   cards,
   asks,
   onAllAsks,
+  between,
   ...props
 }: Props & {
   cards: HeadquartersCard[]
   /** The unfiltered works of the section, when the decision zone is shown. */
   asks: HeadquartersCard[] | null
   onAllAsks: () => void
-}) {
+  /** After the asks: the phone's own cards. */
+  between?: ReactNode
+}): JSX.Element {
   const projects = useMemo(
     () => overviewProjects(cards, props.section === 'Projects'),
     [cards, props.section]
   )
   // Open projects are kept by key, so a filter, a search or fresh data never folds them.
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
-  const now = useNow(60_000, cards.length > 0)
   const decisions = useMemo(() => overviewAsks(asks ?? []), [asks])
   const half = Math.ceil(projects.length / 2)
   const column = (items: OverviewProject[]) => (
@@ -262,7 +281,6 @@ export function HeadquartersProjects({
           }}
           {...props}
           visibleAsks={decisions.asks}
-          now={now}
         />
       ))}
     </div>
@@ -270,7 +288,7 @@ export function HeadquartersProjects({
   return (
     <div className="@container">
       {asks && (
-        <Asks
+        <HeadquartersAsks
           asks={decisions.asks}
           total={decisions.total}
           projects={projects}
@@ -283,12 +301,15 @@ export function HeadquartersProjects({
             setOpen((previous) => new Set([...previous, ...needed]))
             onAllAsks()
           }}
-          now={now}
+          now={props.now}
+          words={props.words}
+          icons={props.icons}
         />
       )}
+      {between}
       {!!projects.length && (
         <h3 className="mb-1 px-1 text-sm font-semibold">
-          {translate('auto.headquartersOverview.projects', 'Projects')}
+          {props.words.sections.Projects}
           <span className="ml-1.5 font-normal text-muted-foreground tabular-nums">
             {projects.length}
           </span>
