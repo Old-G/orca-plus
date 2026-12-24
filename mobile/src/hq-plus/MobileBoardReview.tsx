@@ -1,7 +1,7 @@
 import type { HqPlusCard } from '../../../src/shared/hq-plus-log'
 import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
 import { hqpCardDraft } from './hq-plus-phone-column'
-import type { HqpCardHold, HqpDraftWords } from './hqp-card-settling'
+import { HQP_OFFLINE, type HqpCardHold, type HqpDraftWords } from './hqp-card-settling'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Text, TextInput, View, StyleSheet } from 'react-native'
 import type { HeadquartersCard } from '../../../src/shared/hq-headquarters'
@@ -12,6 +12,7 @@ import type {
 } from '../../../src/shared/rpc-contract/hq-board-params'
 import { reviewActions, type ReviewCommand } from '../../../src/shared/hq-work-review'
 import { MAX_OUTGOING_BODY_LENGTH } from '../../../src/shared/outgoing-approval/outgoing-action'
+import { isHostNotConnectedError } from '../query/host-query-errors'
 import { runRpcOperation } from '../transport/rpc/rpc-operation'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
 import { useMobileHqPoll } from '../hq/use-mobile-hq-poll'
@@ -65,7 +66,13 @@ function useDecision({ client, onChanged }: Props, hold?: HqpCardHold) {
     setBusy(true)
     setMessage('')
     try {
-      const result = await runRpcOperation(client, boardReview, request)
+      const result = await runRpcOperation(
+        client,
+        boardReview,
+        request,
+        // Why: a look may wait for the link; a decision must not be made by its return.
+        request.kind === 'preview' ? undefined : { failWhenDisconnected: true }
+      )
       if (held) {
         held.end(result.kind === 'saved' ? null : result.kind === 'denied' ? denied : changed)
         onChanged()
@@ -88,15 +95,16 @@ function useDecision({ client, onChanged }: Props, hold?: HqpCardHold) {
       } else {
         setMessage(result.kind === 'denied' ? denied : changed)
       }
-    } catch {
-      held?.end(offline)
+    } catch (error) {
+      const lost = isHostNotConnectedError(error) ? HQP_OFFLINE : offline
+      held?.end(lost)
       if (!current()) {
         return
       }
       setMessage(
         request.kind === 'preview'
           ? 'Review unavailable. Check your Mac version and connection.'
-          : offline
+          : lost
       )
     } finally {
       if (current()) {

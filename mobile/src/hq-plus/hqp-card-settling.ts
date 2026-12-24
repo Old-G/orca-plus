@@ -7,7 +7,7 @@ import { hqPlusNotNowKey, type HqPlusCard } from '../../../src/shared/hq-plus-lo
 
 /** After a success the card may show again only if the Mac still lists it this much later. */
 const DONE_HOLD_MS = 60_000
-const OFFLINE = 'Not sent: no connection to your Mac. Try again once it is back.'
+export const HQP_OFFLINE = 'Not sent: no connection to your Mac. Try again once it is back.'
 
 type State =
   | { kind: 'sending' }
@@ -66,7 +66,7 @@ export class HqpCardSettling {
         }
         // Why: a request made without a link waits for one unseen, its card already gone.
         if (client && client.getState() !== 'connected') {
-          this.set(card, { kind: 'refused', reason: OFFLINE })
+          this.set(card, { kind: 'refused', reason: HQP_OFFLINE })
           return false
         }
         this.set(card, { kind: 'sending' })
