@@ -104,13 +104,13 @@
       transparent 72%
     );
 }
-.hq-plus button:not(:where([data-incoming], [data-incoming] *)),
-.hq-plus input,
-.hq-plus textarea:not(:where([data-incoming] *)) {
+.hq-plus button:not(:where([data-incoming], [data-incoming] *, .hqp-phone-own *)),
+.hq-plus input:not(:where(.hqp-phone-own *)),
+.hq-plus textarea:not(:where([data-incoming] *, .hqp-phone-own *)) {
   font: inherit;
   color: inherit;
 }
-.hq-plus button {
+.hq-plus button:not(:where(.hqp-phone-own *)) {
   cursor: pointer;
 }
 .hq-plus :focus-visible {
