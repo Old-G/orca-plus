@@ -4,7 +4,8 @@ import { defineMethod } from '../core'
 import { HqJobParams, HqJobReplyParams } from '../../../../shared/rpc-contract/hq-journal-params'
 import { getHqJournalService } from '../../../hq-journal/hq-journal-service'
 import { hqPlaceOf } from '../../../hq-journal/hq-journal-rooms'
-import { hqJobAddress, hqJobReplyRows, hqJobRow } from '../../../hq-journal/hq-journal-jobs'
+import { getHqOwnerWords } from '../../../hq-journal/hq-owner-words'
+import { hqJobAddress, hqJobRow } from '../../../hq-journal/hq-journal-jobs'
 import { HQ_JOURNAL_ALL_ROOMS } from '../../../../shared/hq-journal'
 
 export const HQ_JOB_METHODS = [
@@ -34,17 +35,20 @@ export const HQ_JOB_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: HqJobReplyParams,
-    handler: (params, { runtime, caller }) => {
+    handler: async (params, { caller }) => {
       // Why: an answer is the owner's; only his own window or paired phone gives it, never the CLI or a chat.
       if (caller?.kind !== 'desktop' && caller?.kind !== 'paired-device') {
         throw new Error("Only the owner answers a job's card, from HQ+ on the Mac or the phone.")
       }
-      const entry = runtime.pulseGetJournalEntry(params.entryId)
-      if (!entry) {
-        throw new Error(`No journal entry ${params.entryId}.`)
+      // Why: a phone's Approve goes through its own confirmed review.
+      if (params.outcome && caller.kind !== 'desktop') {
+        throw new Error('Approve or reject this request in Orca on the desktop.')
       }
-      const recorded = runtime.pulseRecordJournal(hqJobReplyRows(entry, params.text, Date.now()))
-      return { address: entry.address, recorded }
+      const words = getHqOwnerWords()
+      if (!words) {
+        throw new Error('HQ+ is still starting; nothing was sent. Try again in a moment.')
+      }
+      return words.answer(params)
     }
   })
 ]

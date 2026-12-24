@@ -8,7 +8,11 @@ export { markHqPlusDone }
 import { HQ_PLUS_REPLY_ACTION, type HqPlusCard } from '../../../../../shared/hq-plus-log'
 import type { HqReport } from '../../../../../shared/hq-reports'
 import type { ExecutionHostId } from '../../../../../shared/execution-host/execution-host'
+import { toast } from 'sonner'
 import { translate } from '@/i18n/i18n'
+import { openExactBoardChat } from '../hq/hq-open-chat-or-lead-live'
+import { hqPlusCardChatStarted } from './hq-plus-card-chat'
+import { hqPlusChatCardOf } from './hq-plus-chat-card'
 import { startHqChatWithPrompt, startHqReportDecisions } from '../hq/hq-ask-chat'
 import { answerOutgoingApproval } from '../outgoing-approval/answer-outgoing-approval'
 import { hqPlusCall } from './use-hq-plus-data'
@@ -210,15 +214,45 @@ export async function replyOnHqPlusCard(
   return markHqPlusDone(card, `${HQ_PLUS_REPLY_ACTION}${words.slice(0, REPLY_KEEP)}`, true)
 }
 
-/** Custom build (hq-closed-loop): a background job's card answered — the words wait in the job's
- *  thread for its next run. */
-export async function replyOnHqPlusJob(card: HqPlusCard, text: string): Promise<HqPlusResult> {
+/** Custom build (hq-owner-words, T44): the owner's words on a card no chat asked. The host takes them to
+ *  one chat that carries them out; a job's own button only settles the card. */
+export async function sendHqPlusOwnerWords(
+  card: HqPlusCard,
+  text: string,
+  outcome?: 'approved' | 'rejected'
+): Promise<HqPlusResult> {
   const words = text.trim()
   if (!words || !card.entry) {
     return OK
   }
-  const sent = await hqPlusCall('hq.jobReply', { entryId: card.entry.id, text: words })
-  return sent.ok ? OK : sent
+  const chat = hqPlusCardChatStarted(hqPlusChatCardOf(card).key)
+  const sent = await hqPlusCall('hq.jobReply', {
+    entryId: card.entry.id,
+    text: words,
+    ...(outcome ? { outcome } : {}),
+    ...(chat ? { chat } : {})
+  })
+  if (!sent.ok) {
+    return sent
+  }
+  const taken = hqResultField(sent.result, 'chat')
+  const sessionId = hqResultField(taken, 'sessionId')
+  if (typeof sessionId === 'string') {
+    const name = hqResultField(taken, 'name')
+    const where = typeof name === 'string' && name ? name : sessionId.slice(-8)
+    toast.success(
+      hqResultField(taken, 'started') === true
+        ? translate('auto.hqPlus.words.started', 'A new chat is on it: {{where}}', { where })
+        : translate('auto.hqPlus.take.sent', 'Sent to {{where}}', { where }),
+      {
+        action: {
+          label: translate('auto.hqPlus.open', 'Open'),
+          onClick: () => void openExactBoardChat({ worktreeId: null, sessionId })
+        }
+      }
+    )
+  }
+  return OK
 }
 
 /** «Tell agent» on a held message: not sent; the drafting chat gets the owner's words and drafts again. */
@@ -345,11 +379,9 @@ export async function answerHqPlusPermission(
   hqPath: string | null
 ): Promise<HqPlusResult> {
   const author = card.entry?.sessionId ?? card.sessionId
-  if (outcome === 'note' && !author) {
-    return {
-      ok: false,
-      message: translate('auto.hqPlus.noChat', 'This has no chat to answer; open it instead.')
-    }
+  // Custom build (hq-owner-words): no chat asked, so the note goes to a new one; without a note only the decision is saved.
+  if (!author && outcome !== 'again' && note.trim()) {
+    return sendHqPlusOwnerWords(card, note, outcome === 'note' ? undefined : outcome)
   }
   const decided = card.entry?.source === HQ_PERMISSION_RESEND_SOURCE
   // Why: «again» sends the answer as it was saved.

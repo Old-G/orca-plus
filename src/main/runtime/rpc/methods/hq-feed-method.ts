@@ -11,7 +11,7 @@ import {
   HqStoppedSeenParams
 } from '../../../../shared/rpc-contract/hq-journal-params'
 import { hqPlusFeedInbox, hqPlusFeedKeep } from '../../../../shared/hq-plus-feed-inbox'
-import { HQ_JOURNAL_MAX_LIMIT } from '../../../../shared/hq-journal'
+import { HQ_JOURNAL_MAX_LIMIT, HQ_OWNER_WORDS_UNDELIVERED_SOURCE } from '../../../../shared/hq-journal'
 import { HQ_FEED_DEFAULT_LIMIT, HQ_PLUS_FEED_WINDOW_MS } from '../../../../shared/hq-plus-screen'
 import {
   HQ_PLUS_CARD_KINDS,
@@ -209,8 +209,14 @@ export const HQ_FEED_METHOD = defineMethod({
           : null
       return asked?.needs.startsWith('owner:') ? [asked] : []
     })
+    // Custom build (hq-owner-words): why his words on an open card reached no chat, however old it is.
+    const undelivered = runtime.pulseListJournal({
+      source: HQ_OWNER_WORDS_UNDELIVERED_SOURCE,
+      status: 'open',
+      limit: HQ_JOURNAL_MAX_LIMIT
+    })
     const entries = [...recent]
-    for (const entry of [...yours, ...decided, ...answered]) {
+    for (const entry of [...yours, ...decided, ...answered, ...undelivered]) {
       if (!seen.has(entry.id)) {
         seen.add(entry.id)
         entries.push(entry)
