@@ -60,7 +60,8 @@ export function writeSyntheticMobileWebBundle(
   root: string,
   seed: number,
   extraAssets: readonly SyntheticAsset[] = [],
-  localeCatalogs: Readonly<Record<string, Record<string, unknown>>> = {}
+  localeCatalogs: Readonly<Record<string, Record<string, unknown>>> = {},
+  manifestFields: Readonly<Record<string, unknown>> = {}
 ): SyntheticMobileWebBundle {
   mkdirSync(join(root, 'assets'), { recursive: true })
   const catalogs = Object.entries(localeCatalogs).map(([locale, catalog]) => {
@@ -103,7 +104,8 @@ export function writeSyntheticMobileWebBundle(
       totalBytes: assets.reduce((total, asset) => total + asset.byteLength, 0),
       assets,
       routes: [],
-      ...(catalogs.length === 0 ? {} : { catalogs })
+      ...(catalogs.length === 0 ? {} : { catalogs }),
+      ...manifestFields
     }),
     'utf8'
   )
