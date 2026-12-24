@@ -9,7 +9,14 @@ export type OgeVerifyContext = {
   pulseDb: string
   runsDir: string
   args: readonly string[]
+  home?: string
+  port?: number
 }
+
+export type OgeHostContext = { home: string; port?: number }
+
+/** `problem`: why it does not work right now, for `oge health`; null when it does. */
+export type OgeService = { stop: () => void; problem: () => string | null }
 
 /** One row of the plan. Everything it owns lives in its folder under `src/oge/parts`. */
 export type OgePart = {
@@ -21,6 +28,10 @@ export type OgePart = {
   sources?: readonly PulseSource[]
   /** Every event once, in order, from the first one on; the cursor moves in the same transaction. */
   onEvents?: (events: readonly OgeEvent[], tx: OgeTx) => void
+  /** `oge <name> …` for chats and the owner; returns the exit code. It opens the base itself, to read. */
+  commands?: Record<string, (context: OgeHostContext, args: readonly string[]) => number>
+  /** Lives beside the looks in the running process; its failure stops nothing else. Null: nothing to run. */
+  start?: (context: OgeHostContext) => OgeService | null
   /** Lines printed by `oge verify <row>`. */
   verify?: (context: OgeVerifyContext) => readonly string[] | Promise<readonly string[]>
 }
