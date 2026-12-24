@@ -5,14 +5,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { HqIntake } from '../../../../../shared/hq-slack-intake'
 import type { HqIntakeSent } from '../../../../../shared/hq-router-send-first'
 
-const openLive = vi.fn(async () => undefined)
+const openLive = vi.fn(async () => 'chat')
 vi.mock('../hq/hq-open-chat-or-lead-live', () => ({
-  openHqChatOrLeadLive: (...args: unknown[]) => openLive(...(args as []))
+  openHqRouterChat: (...args: unknown[]) => openLive(...(args as []))
 }))
-vi.mock('@/store', () => ({
-  useAppStore: { getState: () => ({ unifiedTabsByWorktree: {} }) }
-}))
-
 import { HqPlusRouterSentActions, hqPlusRouterToLine } from './HqPlusRouterSent'
 import type { HqPlusRouterCard } from './hq-plus-router'
 
@@ -45,6 +41,10 @@ function mount(): {
       card={card}
       sent={sent}
       busy={false}
+      closing={false}
+      close={(action, resolution, chat) =>
+        void closeIntake('item-1', action, resolution, chat, undefined)
+      }
       run={(work) => void work()}
       onOther={onOther}
       onPick={vi.fn()}
@@ -109,7 +109,7 @@ describe('router v3 T8/T9: a card the router sent by itself', () => {
     const { closeIntake } = mount()
     fireEvent.click(screen.getByRole('button', { name: 'Open chat' }))
     await vi.waitFor(() => expect(openLive).toHaveBeenCalledTimes(1))
-    expect(openLive).toHaveBeenCalledWith({ worktreeId: null, sessionId: 'chat-ann' }, null)
+    expect(openLive).toHaveBeenCalledWith('chat-ann')
     expect(closeIntake).not.toHaveBeenCalled()
   })
 

@@ -42,7 +42,14 @@ import { routerSendsApi } from './pulse-router-sends'
 import { routerAnswerMarksApi } from './pulse-router-answer-marks'
 import { leadOfChat } from './pulse-chat-supervision'
 import { answerTarget } from './pulse-reply-target'
-import { guessedLeadOf, isClosed, placeOf, roleOf } from './pulse-router-succession'
+import {
+  chatsToOpen,
+  guessedLeadOf,
+  isClosed,
+  placeOf,
+  roleOf,
+  type HqChatToOpen
+} from './pulse-router-succession'
 import { routerRoomReads } from './pulse-router-room'
 import { routerPersonTopics } from './pulse-router-topics'
 import { routerThreadState } from './pulse-router-thread-state'
@@ -311,6 +318,7 @@ export function pulseRouter(core: () => PulseCore) {
       const ids = sessionsByShortId(core(), shortId)
       return ids.length === 1 ? ids[0] : null
     },
+    chatsToOpen: (sessionId: string): HqChatToOpen[] => chatsToOpen(core(), sessionId),
     guessedLead: (work: string): string | null => guessedLeadOf(core(), work),
     bindChoice: (input: Parameters<typeof bindChosenThread>[1]): void =>
       bindChosenThread(core(), input),
