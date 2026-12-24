@@ -18,7 +18,7 @@ describe('hq-plus layout', () => {
     vi.unstubAllGlobals()
   })
 
-  it('HQ+ offers only Headquarters and Board, and an old choice opens Board', async () => {
+  it('HQ+ offers only Headquarters, Board and Map, and an old choice opens Board', async () => {
     const { HqPlusLayoutSwitch } = await import('./HqPlusLayoutSwitch')
     for (const saved of [null, 'current', 'work', 'metro', 'grid', 'board']) {
       vi.resetModules()
