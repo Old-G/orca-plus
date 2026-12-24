@@ -17,11 +17,14 @@ import { withOpenChats } from '../../../src/shared/hq-headquarters-chats'
 import type { HqBoardWire } from '../../../src/shared/hq-board-wire'
 import type { HqChatWireItem } from '../../../src/shared/hq-chat-wire'
 import { hqSpaceOf, type HqSpace } from '../../../src/shared/hq-spaces'
+import type { HqPlusCard } from '../../../src/shared/hq-plus-log'
 import type { HqFeedResult } from '../../../src/shared/hq-plus-screen'
 import { hqPlusPhoneChatSession } from './hq-plus-phone-feed'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
 import { MobileBoardInbox, useBoardInbox } from './MobileBoardInbox'
 import { useHeadquartersCards } from './MobileHeadquartersCards'
+import { hqpLeaving } from './hq-plus-phone-column'
+import { useHqpCardSettling } from './hqp-card-settling'
 import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
 import { MobileWorkReview } from './MobileBoardReview'
 import { MobileBoard } from './MobileBoard'
@@ -39,6 +42,7 @@ import { MobileHeadquartersWork } from './MobileHeadquartersWork'
 const NO_SPACES: HqSpace[] = []
 
 // Under an open work the overview keeps its layout and scroll, out of reach of touch and focus.
+const NONE_LEAVING: readonly HqPlusCard[] = []
 const covered = {
   pointerEvents: 'none',
   ...(Platform.OS === 'web' ? { visibility: 'hidden' } : null)
@@ -101,7 +105,22 @@ export function MobileHeadquarters({
 }) {
   const t = useMobileTranslation()
   const locale = useMobileUiLocale()
-  const incoming = useBoardInbox(feed, board ? search : null)
+  const read = useBoardInbox(feed, board ? search : null)
+  const settling = inboxContext?.settling
+  const moves = useHqpCardSettling(settling)
+  // Why: the Board's cards come from two reads, folded in one and single in the other.
+  const leaving = useMemo(
+    () =>
+      board
+        ? [...(column?.leaving ?? []), ...read.filter((card) => settling?.hidden(card))]
+        : NONE_LEAVING,
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- moves: a card left or came back
+    [board, column?.leaving, read, settling, moves]
+  )
+  const incoming = useMemo(() => {
+    const gone = hqpLeaving(leaving)
+    return leaving.length ? read.filter((card) => !gone.has(card)) : read
+  }, [read, leaving])
   const [selection, setSelection] = useState<HeadquartersSelection | null>(
     initialWorkId ? { workId: initialWorkId, lead: null } : null
   )
@@ -198,7 +217,13 @@ export function MobileHeadquarters({
         loading={wireLoading}
         header={
           column ? (
-            <MobileBoardBlocks {...column} open={incoming} focus={focusCard ?? null} room={room} />
+            <MobileBoardBlocks
+              {...column}
+              leaving={leaving}
+              open={incoming}
+              focus={focusCard ?? null}
+              room={room}
+            />
           ) : undefined
         }
         onOpen={onOpen}
@@ -341,7 +366,7 @@ export function MobileHeadquarters({
         <MobileBoardInbox rows={incoming} ctx={inboxContext} work={selected} />
       ) : null}
       {selected.decisions
-        .filter((d) => !inboxContext || !incoming.some((i) => i.id === d.id))
+        .filter((d) => !inboxContext || ![...incoming, ...leaving].some((i) => i.id === d.id))
         .map((d) => (
           <Text key={d.id} style={styles.body}>
             {d.source} · {d.title}

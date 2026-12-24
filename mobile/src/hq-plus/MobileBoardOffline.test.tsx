@@ -198,13 +198,33 @@ const found = (type: string, label: string) =>
 /** The first copy: the Board may show one card in its column and in its project. */
 const press = (label: string, times = 1) =>
   act(async () => {
-    const [button] = found('Pressable', label)
-    expect(button, label).toBeTruthy()
+    // An idle copy first: a closed one may stand beside it.
+    const button = found('Pressable', label).find((node) => !node.props.disabled)
+    if (!button) {
+      throw new Error(`no button: ${label}`)
+    }
     for (let n = 0; n < times; n++) {
       button.props.onPress()
     }
   })
-const field = () => found('TextInput', 'Answer this chat')[0]
+/** Unfolds the question's row unless its card is drawn already. */
+const field = async (label = 'Answer this chat') => {
+  if (!found('TextInput', label).length) {
+    await act(async () => {
+      const [row] = tree.root.findAll(
+        (node) =>
+          String(node.type) === 'Pressable' &&
+          String(node.props.accessibilityLabel).includes('Which till first?')
+      )
+      row.props.onPress()
+    })
+  }
+  return found('TextInput', label)[0]
+}
+const type = async (text: string, label?: string) => {
+  const input = await field(label)
+  await act(async () => input.props.onChangeText(text))
+}
 const layout = (next: string) =>
   act(async () => tree.root.find((n) => String(n.type) === 'Header').props.onLayout(next))
 const review = async (choice: string) => {
@@ -261,4 +281,155 @@ it('an approval pressed on the Board without a link is refused, not sent when th
   expect(words()).toContain(OFFLINE)
   await press('Confirm approval', 2)
   expect(decisions()).toEqual([{ action: 'approve' }])
+})
+
+it('an approval from the project panel on the Map is refused the same way', async () => {
+  await show(read({ entries: [approval.entry], inbox: [approval.bell] }))
+  await layout('map')
+  await act(async () =>
+    tree.root.find((n) => String(n.type) === 'Map').props.onProject('all', 'store')
+  )
+  await review('Approve')
+  drop()
+  await press('Confirm approval')
+  await back()
+  expect(decisions()).toEqual([])
+  expect(words()).toContain(OFFLINE)
+})
+
+it('an edited text and a rejection outlive a press without a link', async () => {
+  await show(read({ entries: [approval.entry], inbox: [approval.bell] }))
+  await review('Edit')
+  const typed = () => tree.root.findAll((n) => String(n.type) === 'TextInput')[0]
+  await act(async () => typed().props.onChangeText('Hello Ann, tomorrow'))
+  drop()
+  await press('Approve edited text')
+  expect(typed().props.value).toBe('Hello Ann, tomorrow')
+  expect(words()).toContain(OFFLINE)
+  await press('Back')
+  await press('Reject')
+  await press('Confirm rejection')
+  await back()
+  expect(decisions()).toEqual([])
+  await press('Back')
+  await press('Edit')
+  expect(typed().props.value).toBe('Hello Ann, tomorrow')
+  await press('Approve edited text')
+  expect(decisions()).toEqual([{ action: 'edit', text: 'Hello Ann, tomorrow' }])
+})
+
+it('a held message with no card of its own is refused without a link too', async () => {
+  held = [{ draftId: 'd9', room: null, title: 'Post to the store channel' }]
+  await show(read({}))
+  await review('Approve')
+  drop()
+  await press('Confirm approval', 2)
+  await back()
+  expect(decisions()).toEqual([])
+  expect(words()).toContain(OFFLINE)
+  expect(words()).toContain('Post to the store channel')
+})
+
+it('an answer to a chat pressed without a link stays typed and is not sent later', async () => {
+  await show(read({ entries: [question] }))
+  await type('The left one')
+  drop()
+  await press('Send', 2)
+  await back()
+  expect(messages()).toEqual([])
+  expect((await field()).props.value).toBe('The left one')
+  expect(words()).toContain(OFFLINE)
+  await press('Send', 2)
+  expect(messages()).toEqual(['The left one'])
+})
+
+it('a page that has not heard of the lost link gets the same refusal from the shell', async () => {
+  await show(read({ entries: [question] }))
+  await type('The left one')
+  believed = 'connected'
+  drop()
+  await press('Send')
+  await back()
+  expect(messages()).toEqual([])
+  expect((await field()).props.value).toBe('The left one')
+  expect(words()).toContain(OFFLINE)
+  expect(words()).not.toContain('chat.send')
+})
+
+it('an answer the chat has taken is not called unsent when the link drops before its done mark', async () => {
+  const asked = bell({
+    id: 'i-q',
+    kind: 'chat-needs-decision',
+    refKind: question.refKind,
+    refId: question.refId,
+    dedupeKey: 'q',
+    title: question.title
+  })
+  const linked = { ...question, refKind: 'inbox', refId: 'i-q' }
+  await show(read({ entries: [linked], inbox: [asked] }))
+  await type('The left one')
+  const before = answer
+  answer = (call) => {
+    if (call.method === 'chat.send') {
+      drop()
+    }
+    return before(call)
+  }
+  await press('Send')
+  expect(words()).not.toContain(OFFLINE)
+  await back()
+  expect(messages()).toEqual(['The left one'])
+  expect(words()).not.toContain(OFFLINE)
+})
+
+it('a review asked for without a link opens once the link is back', async () => {
+  await show(read({ entries: [approval.entry], inbox: [approval.bell] }))
+  drop()
+  await press(REVIEW)
+  await back()
+  expect(words()).toContain('Hello Ann')
+})
+
+it('an answer to a job keeps its five minutes', async () => {
+  const job = entry({
+    id: 'e-job',
+    kind: 'job.report',
+    needs: 'owner:decision',
+    address: 'jobs/till',
+    refKind: 'job',
+    refId: 'till-check',
+    title: 'Which till first?',
+    body: 'Which till first?'
+  })
+  await show(read({ entries: [job] }))
+  await type('The left one', 'Answer this job')
+  await press('Send')
+  expect(sent.find((call) => call.method === 'hq.jobReply')?.options).toMatchObject({
+    timeoutMs: 300_000,
+    failWhenDisconnected: true
+  })
+})
+
+it('a decided card leaves the Board at once and comes back only when refused', async () => {
+  const open = () => read({ entries: [approval.entry], inbox: [approval.bell] })
+  await show(open())
+  const replies: ((value: unknown) => void)[] = []
+  const before = answer
+  answer = (call) =>
+    call.params?.kind === 'decide'
+      ? new Promise((resolve) => replies.push(resolve))
+      : before(call)
+  await review('Approve')
+  await press('Confirm approval', 2)
+  // Neither as its card nor as a held message the Mac still lists.
+  expect(words()).not.toContain('Reply to Ann')
+  await act(async () => replies[0]({ kind: 'changed' }))
+  expect(words()).toContain('Reply to Ann')
+  expect(words()).toContain('This review expired or changed.')
+  await review('Approve')
+  await press('Confirm approval')
+  await act(async () => replies[1]({ kind: 'saved' }))
+  await show(open())
+  expect(words()).not.toContain('Reply to Ann')
+  expect(decisions()).toHaveLength(2)
 })

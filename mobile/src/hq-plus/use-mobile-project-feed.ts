@@ -4,7 +4,7 @@ import { hqPlusDayStart, type HqPlusCard } from '../../../src/shared/hq-plus-log
 import { hqPlusProjectFeed } from '../../../src/shared/hq-plus-project-cards'
 import { HQ_DEFERRED_KIND } from '../../../src/shared/hq-morning-briefing'
 import { hqPlusPhoneFeed, hqPlusPhoneRoomOf } from './hq-plus-phone-feed'
-import { hqpWordsByDraft } from './hqp-card-settling'
+import { hqpWordsByDraft, useHqpCardSettling, type HqpCardSettling } from './hqp-card-settling'
 import type { HqpWeWait } from './MobileHqPlusDrawer'
 import { hqPlusPhoneProjectInput } from './hq-plus-phone-projects'
 import type { HqPlusPhoneData } from './use-hq-plus-phone-data'
@@ -13,7 +13,8 @@ export function useMobileProjectFeed(
   data: HqPlusPhoneData,
   activeRoom: string | null,
   search: string | null,
-  now: number
+  now: number,
+  settling: HqpCardSettling
 ) {
   const spaces = data.spaces
   // Why: the Board's own read has neither the router's lines nor what was sent today.
@@ -22,6 +23,7 @@ export function useMobileProjectFeed(
     () => new Map((data.pulse?.people ?? []).map((person) => [person.id, person.name])),
     [data.pulse]
   )
+  const moves = useHqpCardSettling(settling)
   const feed = useMemo(
     () =>
       hqPlusPhoneFeed({
@@ -29,9 +31,11 @@ export function useMobileProjectFeed(
         spaces,
         chats: data.chats,
         room: activeRoom,
-        now
+        now,
+        hidden: (card) => settling.hidden(card)
       }),
-    [read, spaces, data.chats, activeRoom, now]
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- moves: a card left or came back
+    [read, spaces, data.chats, activeRoom, now, settling, moves]
   )
   const roomOfProject = useCallback(
     (project: string | null) => (project ? hqPlusPhoneRoomOf(spaces, { project }) : null),
@@ -127,6 +131,7 @@ export function useMobileProjectFeed(
     column: {
       dock: projects,
       day,
+      leaving: feed.leaving,
       wordsOf,
       activity: data.day ? feed.all : data.dayFailed ? 'failed' : 'loading'
     } as const,
