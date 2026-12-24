@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -185,6 +186,39 @@ test("the owner's own wording is what leaves", async () => {
   // Those words asked for later by a chat: the card says they already went out.
   await door.ask(slack('r2', 'Better words'))
   expect(door.cards()).toMatchObject([{ repeatOf: idOf(asked) }])
+})
+
+test("the owner's wording is held once too while its send is unknown", async () => {
+  const first = await door.ask(slack('r1', 'A'))
+  const second = await door.ask({ ...slack('r2', 'B'), asker: 's2' })
+  sender.mood = 'breaks after'
+  expect(await yes(idOf(first), 'B')).toMatchObject({ state: 'unknown' })
+  sender.mood = 'works'
+
+  // The card for B was open all along: it now says B may have left, and a yes to it sends nothing.
+  expect(door.cards()).toMatchObject([{ id: idOf(second), repeatOf: idOf(first) }])
+  expect(await yes(idOf(second))).toMatchObject({ state: 'stopped' })
+  const third = await door.ask(slack('r3', 'C'))
+  expect(await yes(idOf(third), 'B')).toMatchObject({ state: 'stopped' })
+  // A fresh ask for B, and the first chat taking over the owner's words, both mean the unknown one.
+  for (const id of ['r4', 'r1']) {
+    expect(await door.ask(slack(id, 'B'))).toMatchObject({ state: 'unknown', id: idOf(first) })
+  }
+  expect(sender.letters).toHaveLength(1)
+
+  door.settle(idOf(first), 'failed', 'owner')
+  expect(await yes(idOf(second))).toMatchObject({ state: 'sent' })
+})
+
+test('a pipe instead of a file stops the send and does not hold OGE', async () => {
+  const pipe = join(dir, 'pipe')
+  execFileSync('mkfifo', [pipe])
+  for (const path of [pipe, dir]) {
+    expect(await door.ask({ ...slack('r1'), attachments: [path] })).toMatchObject({
+      state: 'stopped'
+    })
+  }
+  expect(door.cards()).toEqual([])
 })
 
 test('a chat started outside Orca+ gets a card', async () => {

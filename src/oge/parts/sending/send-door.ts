@@ -72,7 +72,7 @@ export class SendDoor {
       const hash = hashSend(call, files)
       const id = this.write((book) => {
         const before = book.asked(key)
-        if (before?.askedHash === hash) {
+        if (before && [before.askedHash, before.hash].includes(hash)) {
           return before.id
         }
         if (before && ['sending', 'sent', 'unknown'].includes(before.state)) {
@@ -116,13 +116,19 @@ export class SendDoor {
         if (card.hash !== answer.shown) {
           throw new Error('the card changed after it was shown')
         }
+        let { hash } = card
         if (answer.outcome === 'approved' && answer.editedText !== undefined) {
           if (!card.editField) {
             throw new Error('this card has no text to edit')
           }
           const toolInput = { ...card.call.toolInput, [card.editField]: answer.editedText }
           const call = { ...card.call, toolInput }
-          book.edit(card, call, hashSend(call, card.files), answer.editedText)
+          hash = hashSend(call, card.files)
+          book.edit(card, call, hash, answer.editedText)
+        }
+        const twin = answer.outcome === 'approved' ? book.leaving(hash) : null
+        if (twin) {
+          throw new Error(`the same content is already ${twin.state} as ${twin.id}`)
         }
         // Why spelled out: an outcome this build does not know must never read as a yes.
         book.move(id, ['card'], answer.outcome === 'approved' ? 'approved' : 'rejected')

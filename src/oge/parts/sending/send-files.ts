@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { readFileSync, statSync } from 'node:fs'
+import { closeSync, constants, fstatSync, openSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { isAbsolute, resolve } from 'node:path'
 import type { SendFile } from './fake-sender'
@@ -49,6 +49,27 @@ function namedFiles(call: SendCall): string[] {
     .filter(isFile)
 }
 
+/** Why not by path: a pipe would hold the whole process, and the path may change between two looks. */
+function readRegularFile(path: string, maxBytes: number): Buffer {
+  const file = openSync(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0))
+  try {
+    const stat = fstatSync(file)
+    if (!stat.isFile()) {
+      throw new Error('an attachment is not a regular file')
+    }
+    if (stat.size > maxBytes) {
+      throw new Error('the files are over 25 MB')
+    }
+    const content = readFileSync(file)
+    if (content.length !== stat.size) {
+      throw new Error('a file is still being written')
+    }
+    return content
+  } finally {
+    closeSync(file)
+  }
+}
+
 /** Every file that leaves with the call, read whole. Throws when one cannot be read. */
 export function readSendFiles(call: SendCall, withNamed: boolean): SendFile[] {
   const attached = call.attachments.map((path) => {
@@ -60,11 +81,8 @@ export function readSendFiles(call: SendCall, withNamed: boolean): SendFile[] {
   })
   let left = MAX_TOTAL_BYTES
   return [...new Set([...attached, ...(withNamed ? namedFiles(call) : [])])].sort().map((path) => {
-    left -= statSync(path).size
-    if (left < 0) {
-      throw new Error('the files are over 25 MB')
-    }
-    const content = readFileSync(path)
+    const content = readRegularFile(path, left)
+    left -= content.length
     return { path, sha256: createHash('sha256').update(content).digest('hex'), content }
   })
 }
