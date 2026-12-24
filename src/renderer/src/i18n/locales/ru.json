@@ -3883,6 +3883,8 @@
       "ogeUnknown": "OGE не знает, выбирать тебе",
       "ogeNoAnswer": "OGE ещё не ответила",
       "ogeOldAddress": "OGE не знает, адрес старого роутера",
+      "ogeClosedWork": "Дело «{{work}}», чат закрыт",
+      "ogeClosedChat": "OGE называет {{chat}}, но этот чат закрыт",
       "engine": "Чьи карточки показывать",
       "engineOld": "Old",
       "engineOldTip": "Карточки, как их складывает и адресует старый роутер",
