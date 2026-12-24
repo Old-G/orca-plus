@@ -1,6 +1,14 @@
 // Builds of a checkout that scripts/orca-plus-screen.mjs can put into the running Orca+.
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, lstatSync, readFileSync, rmSync, symlinkSync, unlinkSync } from 'node:fs'
+import {
+  existsSync,
+  lstatSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync
+} from 'node:fs'
 import { createRequire } from 'node:module'
 import { extname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -27,20 +35,37 @@ const DEPENDENCIES = {
   ].map((path) => `mobile/${path}`)
 }
 
-/** Dependencies come from the main checkout; valid only while both lock the same ones. Returns the give-back. */
+const borrowed = []
+
+export function giveBackModules() {
+  borrowed.splice(0).forEach((link) => unlinkSync(link))
+}
+
+/** A signal skips every `finally`, and the links would stay. */
+export function giveBackModulesWhenKilled() {
+  for (const [signal, code] of [
+    ['SIGINT', 130],
+    ['SIGTERM', 143]
+  ]) {
+    process.on(signal, () => {
+      giveBackModules()
+      process.exit(code)
+    })
+  }
+}
+
+/** Dependencies come from the main checkout; valid only while both lock the same ones. */
 export function borrowModules(repo, folders) {
-  const links = []
-  const giveBack = () => links.splice(0).forEach((link) => unlinkSync(link))
+  const donor = join(gitIn(repo, 'rev-parse', '--path-format=absolute', '--git-common-dir'), '..')
   try {
     for (const folder of folders) {
       const link = join(repo, folder)
-      if (lstatSync(link, { throwIfNoEntry: false })) {
+      const there = lstatSync(link, { throwIfNoEntry: false })
+      // A run killed halfway leaves its link behind: still a loan, checked and given back like a new one.
+      const leftBehind = there?.isSymbolicLink() && readlinkSync(link) === join(donor, folder)
+      if (there && !leftBehind) {
         continue
       }
-      const donor = join(
-        gitIn(repo, 'rev-parse', '--path-format=absolute', '--git-common-dir'),
-        '..'
-      )
       const donorHead = gitIn(donor, 'rev-parse', 'HEAD')
       if (
         !existsSync(join(donor, folder)) ||
@@ -48,14 +73,15 @@ export function borrowModules(repo, folders) {
       ) {
         stop(`${folder} in ${donor} is missing or not this commit's; use scripts/orca-plus-ship.sh`)
       }
-      symlinkSync(join(donor, folder), link)
-      links.push(link)
+      if (!leftBehind) {
+        symlinkSync(join(donor, folder), link)
+      }
+      borrowed.push(link)
     }
   } catch (error) {
-    giveBack()
+    giveBackModules()
     throw error
   }
-  return giveBack
 }
 
 function runNode(cwd, what, ...args) {
@@ -68,7 +94,7 @@ function runNode(cwd, what, ...args) {
 export async function buildScreen(repo) {
   const dir = join(repo, 'out/renderer')
   rmSync(dir, { recursive: true, force: true })
-  const giveBack = borrowModules(repo, ['node_modules'])
+  borrowModules(repo, ['node_modules'])
   try {
     runNode(
       repo,
@@ -79,7 +105,7 @@ export async function buildScreen(repo) {
       '--ignoreConfigWarning'
     )
   } finally {
-    giveBack()
+    giveBackModules()
   }
   return { dir }
 }
@@ -89,7 +115,7 @@ export async function buildPhonePage(repo, changed) {
   const dir = join(repo, 'out/mobile-web')
   const scripts = 'config/scripts/build/mobile-web-app'
   rmSync(dir, { recursive: true, force: true })
-  const giveBack = borrowModules(repo, ['node_modules', 'mobile/node_modules'])
+  borrowModules(repo, ['node_modules', 'mobile/node_modules'])
   try {
     // Generated sources git does not have; pnpm's postinstall makes them in a checkout of its own.
     for (const name of [
@@ -126,6 +152,6 @@ export async function buildPhonePage(repo, changed) {
     }
     return { dir, foreign }
   } finally {
-    giveBack()
+    giveBackModules()
   }
 }
