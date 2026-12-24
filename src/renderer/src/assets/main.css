@@ -1,6 +1,8 @@
 @import 'tailwindcss';
 @source not '../**/*.test.{ts,tsx}';
 @source not '../**/*.spec.{ts,tsx}';
+/* Tailwind reads only src/renderer by itself: without this the shared Headquarters views lose their classes. */
+@source '../../../shared/hq-plus-views/**/*.tsx';
 @import 'tw-animate-css';
 @import './terminal.css';
 @import './text-shimmer.css';
