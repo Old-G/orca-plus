@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { open, readFile } from 'node:fs/promises'
+import { open, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { brotliDecompress, createBrotliDecompress } from 'node:zlib'
@@ -16,36 +16,61 @@ function isEnoent(error: unknown): boolean {
 }
 
 // Include content-hash buildId so live dev rebuilds cannot reuse verdicts for previous bytes, and the root: two installs of one build are two sets of files.
-const verdicts = new Map<string, Promise<boolean>>()
+const verdicts = new Map<string, { fileState: string; matches: Promise<boolean> }>()
 
 /** Tests own the process, so they own the cache; nothing in the app may call this. */
 export function resetMobileWebBundleAssetVerdictsForTests(): void {
   verdicts.clear()
 }
 
-/** Cache one passing asset hash verdict per build; store the pending promise before await so concurrent readers share the hash. */
-export function verifyMobileWebBundleAsset(
+/** Changes with any rewrite of the file, so a verdict never outlives the bytes it was given for. */
+async function readFileState(path: string): Promise<string> {
+  try {
+    const { size, mtimeMs, ctimeMs, ino } = await stat(path)
+    return `${size} ${mtimeMs} ${ctimeMs} ${ino}`
+  } catch (error) {
+    if (isEnoent(error)) {
+      return 'missing'
+    }
+    throw error
+  }
+}
+
+/** Cache one passing hash verdict per served file, the asset or its brotli copy; store the pending promise before await so concurrent readers share the hash. */
+export async function verifyMobileWebBundleAsset(
   root: string,
   buildId: string,
-  asset: MobileWebBundleAsset
+  asset: MobileWebBundleAsset,
+  servedPath: string = asset.path
 ): Promise<boolean> {
-  const key = `${root} ${buildId} ${asset.path}`
-  const cached = verdicts.get(key)
-  if (cached) {
-    return cached
+  const copyPath = mobileWebBundleBrotliPath(asset.path)
+  let fileState = await readFileState(join(root, servedPath))
+  if (fileState === 'missing' && asset.brotliByteLength !== undefined) {
+    fileState = `copy ${await readFileState(join(root, copyPath))}`
   }
-  const verdict = hashAsset(root, asset)
+  const key = `${root} ${buildId} ${servedPath}`
+  const cached = verdicts.get(key)
+  if (cached?.fileState === fileState) {
+    return cached.matches
+  }
+  const matches =
+    servedPath === copyPath
+      ? hashBrotliAsset(root, asset).then((hash) => hash === asset.sha256)
+      : hashAsset(root, asset)
+  const verdict = { fileState, matches }
+  const forget = (): void => {
+    if (verdicts.get(key) === verdict) {
+      verdicts.delete(key)
+    }
+  }
   // Keep only a match: a package install may still be writing this build's files, and a failed read proves nothing.
-  void verdict.then(
-    (matches) => {
-      if (!matches) {
-        verdicts.delete(key)
-      }
-    },
-    () => verdicts.delete(key)
-  )
+  void matches.then((isMatch) => {
+    if (!isMatch) {
+      forget()
+    }
+  }, forget)
   verdicts.set(key, verdict)
-  return verdict
+  return matches
 }
 
 async function hashAsset(root: string, asset: MobileWebBundleAsset): Promise<boolean> {
