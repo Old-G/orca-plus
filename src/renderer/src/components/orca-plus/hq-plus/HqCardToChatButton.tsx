@@ -1,6 +1,5 @@
 // Custom build (hq-card-to-chat): «To chat» on the cards drawn outside HQ+'s own shell — the popups, the
 // bell, a held call, a message to review.
-import { useEffect } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { translate } from '@/i18n/i18n'
@@ -20,13 +19,11 @@ export function HqCardToChatButton({
   onPress?: () => void
   size?: 'xs' | 'sm'
 }): React.JSX.Element {
-  const { pending, error, open } = useHqPlusCardChat(() => hqPlusChatCardOfItem(item))
   // Why a toast: a line added to the card would move Approve under the pointer.
-  useEffect(() => {
-    if (error) {
-      toast.error(error)
-    }
-  }, [error])
+  const { pending, open } = useHqPlusCardChat(
+    () => hqPlusChatCardOfItem(item),
+    (message) => toast.error(message)
+  )
   return (
     <Button
       type="button"

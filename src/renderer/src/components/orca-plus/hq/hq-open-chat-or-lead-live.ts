@@ -89,7 +89,11 @@ async function openLive(chat: HqChatTarget, current: () => boolean): Promise<boo
   return outcome === 'opened'
 }
 
-export async function openExactBoardChat(chat: HqChatTarget): Promise<HqOpenOutcome> {
+export async function openExactBoardChat(
+  chat: HqChatTarget,
+  /** The caller tells the owner itself. */
+  { quiet = false }: { quiet?: boolean } = {}
+): Promise<HqOpenOutcome> {
   const current = hqNewChatAsk()
   const opened = await openHqChatOrSuccessor(chat, {
     open: (target) => openLive(target, current),
@@ -100,7 +104,9 @@ export async function openExactBoardChat(chat: HqChatTarget): Promise<HqOpenOutc
     return { kind: 'cancelled' }
   }
   if (!opened) {
-    toast.error('This chat could not be reopened. Its work and saved draft are unchanged.')
+    if (!quiet) {
+      toast.error('This chat could not be reopened. Its work and saved draft are unchanged.')
+    }
     return { kind: 'none' }
   }
   return { kind: 'chat' }

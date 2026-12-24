@@ -12,32 +12,33 @@ export function paneRefTabId(ref: PulseBellPaneRef): string | undefined {
   return ref.tabId ?? parsePaneKey(ref.paneKey)?.tabId
 }
 
-/** Custom build (hq-closed-loop): also HQ+'s «Open» on a terminal agent's run. */
-export function openPane(ref: PulseBellPaneRef): void {
-  if (!ref.worktreeId) {
-    return
+/** Custom build (hq-closed-loop): also HQ+'s «Open» on a terminal agent's run. False: that tab is not
+ *  open any more. */
+export function openPane(ref: PulseBellPaneRef): boolean {
+  const { worktreeId } = ref
+  if (!worktreeId) {
+    return false
   }
   const tabId = paneRefTabId(ref)
-  if (openChatInShownHq(ref.worktreeId, tabId)) {
-    return
+  const listed = (): boolean =>
+    (useAppStore.getState().tabsByWorktree[worktreeId] ?? []).some((tab) => tab.id === tabId)
+  if (openChatInShownHq(worktreeId, tabId)) {
+    return listed()
   }
-  if (activateAndRevealWorkspace(ref.worktreeId, { revealInSidebar: false }) === false) {
-    return
+  if (activateAndRevealWorkspace(worktreeId, { revealInSidebar: false }) === false) {
+    return false
   }
-  if (
-    ref.tabId &&
-    activateStructuredAgentSessionTab({ worktreeId: ref.worktreeId, tabId: ref.tabId })
-  ) {
-    return
+  if (ref.tabId && activateStructuredAgentSessionTab({ worktreeId, tabId: ref.tabId })) {
+    return true
   }
-  const state = useAppStore.getState()
-  if (!tabId || !(state.tabsByWorktree[ref.worktreeId] ?? []).some((tab) => tab.id === tabId)) {
-    return
+  if (!tabId || !listed()) {
+    return false
   }
-  state.setActiveTabType('terminal', ref.worktreeId)
+  useAppStore.getState().setActiveTabType('terminal', worktreeId)
   const parsed = parsePaneKey(ref.paneKey)
   activateTabAndFocusPane(tabId, parsed?.tabId === tabId ? parsed.leafId : null, {
     flashFocusedPane: true,
     scrollToBottomIfOutputSinceLastView: true
   })
+  return true
 }

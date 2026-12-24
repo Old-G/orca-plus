@@ -1,5 +1,9 @@
 // Custom build (hq-card-to-chat): a feed card or a bell item as «To chat» needs it — one key wherever it
 // is drawn, its words, and the chat it came from.
+import {
+  chatPaneKeySessionId,
+  structuredAgentSessionTabId
+} from '../../../../../shared/agent-session/view/chat-pane-address'
 import type { HqPlusCard } from '../../../../../shared/hq-plus-log'
 import { hqPlusSaid } from '../../../../../shared/hq-plus-said'
 import { isHqFeed } from '../../../../../shared/hq-plus-rpc-readers'
@@ -23,6 +27,8 @@ import {
 import type { PulseInboxItem } from '../../../../../shared/pulse-types'
 import type { HqPlusChatCard } from './hq-plus-card-chat'
 
+const NATIVE_CHAT_TAB = structuredAgentSessionTabId('')
+
 /** A held call names only its draft; the journal keeps the chat that asked. */
 async function askerOfDraft(draftId: string): Promise<string | null> {
   const reply = await window.api.runtime.call({
@@ -38,6 +44,23 @@ async function askerOfDraft(draftId: string): Promise<string | null> {
   return asked?.sessionId ?? null
 }
 
+type KnownChat = NonNullable<Awaited<ReturnType<HqPlusChatCard['chat']>>>
+
+/** The native chat or the terminal a bell ref names. A native chat goes by its id: that also brings a
+ *  closed one back, which its tab cannot. */
+function chatInRef(refId: string | null): KnownChat | 'terminal-unknown' | null {
+  const pane = readPulseBellPaneRef(refId)
+  const sessionId =
+    readPulseBellSessionId(refId) ??
+    (pane && chatPaneKeySessionId(pane.paneKey)) ??
+    (pane?.tabId?.startsWith(NATIVE_CHAT_TAB) ? pane.tabId.slice(NATIVE_CHAT_TAB.length) : null)
+  if (sessionId) {
+    const worktreeId = pane?.worktreeId ?? readHqWaitingReplyRef(refId)?.worktreeId ?? null
+    return { sessionId, worktreeId }
+  }
+  return pane && (pane.worktreeId ? { pane } : 'terminal-unknown')
+}
+
 async function chatOfItem(item: PulseInboxItem): ReturnType<HqPlusChatCard['chat']> {
   if (item.kind === OUTGOING_APPROVAL_BELL_KIND) {
     const sessionId = item.refId ? await askerOfDraft(item.refId) : null
@@ -51,13 +74,11 @@ async function chatOfItem(item: PulseInboxItem): ReturnType<HqPlusChatCard['chat
     // Why: seen, not answered — the card stays.
     void window.api.pulseBell.markRead([item.id])
   }
-  const pane = readPulseBellPaneRef(item.refId)
-  if (pane?.worktreeId) {
-    return { pane }
+  const chat = chatInRef(item.refId)
+  if (chat === 'terminal-unknown') {
+    throw new Error('This card does not say which workspace its terminal is in.')
   }
-  const sessionId = readPulseBellSessionId(item.refId)
-  const worktreeId = readHqWaitingReplyRef(item.refId)?.worktreeId ?? null
-  return sessionId ? { sessionId, worktreeId } : null
+  return chat
 }
 
 function projectInRef(refId: string | null): string | null {
@@ -113,7 +134,8 @@ export function hqPlusChatCardOf(card: HqPlusCard): HqPlusChatCard {
   const ofItem = card.inbox ? hqPlusChatCardOfItem(card.inbox) : null
   const sessionId = card.sessionId ?? card.entry?.sessionId ?? null
   // Why the tab first: a terminal agent's session is not a chat that can be opened by id.
-  const inTab = Boolean(readPulseBellPaneRef(card.inbox?.refId ?? null)?.worktreeId)
+  const inRef = chatInRef(card.inbox?.refId ?? null)
+  const inTab = inRef === 'terminal-unknown' || (inRef !== null && 'pane' in inRef)
   const chat = async (): ReturnType<HqPlusChatCard['chat']> =>
     sessionId && !inTab ? { sessionId, worktreeId: null } : ((await ofItem?.chat()) ?? null)
   if (ofItem) {
