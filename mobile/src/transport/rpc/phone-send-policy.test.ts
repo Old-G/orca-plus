@@ -1,8 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { createStableLogicalRpcClient } from '../connection/stable-logical-rpc-client'
-import type { ConnectionState } from '../connection/connection-state'
+import { createOfflineRpcClient } from '../../test-support/offline-rpc-client'
 import {
   PHONE_SENDS_REFUSED_OFFLINE,
   PHONE_SENDS_THAT_MAY_WAIT,
@@ -11,8 +10,6 @@ import {
   refusingOfflineSends,
   sendFailureText
 } from './phone-send-policy'
-import { RpcClientRequestTracker } from './rpc-client-request-tracker'
-import type { RpcClient } from './rpc-client-contract'
 import { markRpcDeliveryUnknown } from './rpc-delivery-ambiguity'
 
 const SRC = join(import.meta.dirname, '../..')
@@ -188,36 +185,6 @@ function phoneMethods(phone: Source[]): string[] {
   return [...used].sort()
 }
 
-/** The real request path over a link that is down until `reconnect`. */
-function offlineClient(): { client: RpcClient; sent: string[]; reconnect: () => void } {
-  let state: ConnectionState = 'reconnecting'
-  const sent: string[] = []
-  const link = Promise.withResolvers<void>()
-  const tracker = new RpcClientRequestTracker({
-    nextId: () => String(sent.length),
-    getState: () => state,
-    waitForConnected: () => link.promise,
-    sendFrame: (frame) => {
-      sent.push(frame.method)
-      return true
-    }
-  })
-  const session = {
-    sendRequest: tracker.sendRequest.bind(tracker),
-    getState: () => state,
-    onStateChange: () => () => {},
-    onInboundActivity: () => () => {}
-  } as unknown as RpcClient
-  return {
-    client: createStableLogicalRpcClient(session, 'lan'),
-    sent,
-    reconnect: () => {
-      state = 'connected'
-      link.resolve()
-    }
-  }
-}
-
 describe('phone sends without a link', () => {
   beforeEach(() => void vi.spyOn(console, 'log').mockImplementation(() => {}))
 
@@ -232,7 +199,7 @@ describe('phone sends without a link', () => {
       ).length
     expect(methods.filter((method) => homes(method) !== 1)).toEqual([])
 
-    const { client, sent, reconnect } = offlineClient()
+    const { client, sent, reconnect } = createOfflineRpcClient()
     const outcomes = [...PHONE_SENDS_REFUSED_OFFLINE].map((method) =>
       client.sendRequest(method, {}).then(
         () => `${method}: sent`,
@@ -251,11 +218,11 @@ describe('phone sends without a link', () => {
   }, 60_000)
 
   it('a chat message typed offline still leaves once the link is back', async () => {
-    const { client, sent, reconnect } = offlineClient()
+    const { client, sent, reconnect } = createOfflineRpcClient()
     void client.sendRequest('agentSession.send', {}).catch(() => {})
     reconnect()
     await new Promise((resolve) => setTimeout(resolve))
-    expect(sent).toEqual(['agentSession.send'])
+    expect(sent.map(({ method }) => method)).toEqual(['agentSession.send'])
   })
 
   it('never calls a possibly delivered send unsent', async () => {
