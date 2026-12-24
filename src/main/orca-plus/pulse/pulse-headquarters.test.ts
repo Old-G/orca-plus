@@ -661,6 +661,29 @@ it('a question asked before its chat had a room shows on the card of its work', 
   }
 })
 
+it('an open question stays on the Board of all rooms while its work is still in another room', () => {
+  const core = new PulseCore(':memory:')
+  try {
+    seed(core, lead, '_unassigned')
+    syncWorks(core, [plan('release')])
+    const late = askFrom(core, lead, 'Asked before the room?')
+    place(core, lead, 'work')
+    const early = askFrom(core, lead, 'Asked in work?')
+    place(core, lead, 'personal')
+    const cards = headquarters(core, null).cards
+    const shown = cards.flatMap((card) => card.questions.map((q) => [q.id, card.room]))
+    expect(shown.sort()).toEqual(
+      [
+        [late, 'personal'],
+        [early, 'work']
+      ].sort()
+    )
+    expect(cards.find((card) => card.plan)?.questions).toEqual([])
+  } finally {
+    core.close()
+  }
+})
+
 it('a question keeps the room it was asked in unless that room was not known yet', () => {
   const core = new PulseCore(':memory:')
   try {

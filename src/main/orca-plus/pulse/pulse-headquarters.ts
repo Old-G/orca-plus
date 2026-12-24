@@ -151,16 +151,22 @@ export function headquarters(core: PulseCore, room: string | null): Headquarters
       /gmail|mail\.google\./i.test(String(s))
     )
     const title = mail ? 'Mail thread' : text(row, 'title').slice(0, 240)
-    const id = bound ?? (asker && !ambiguous ? `chat:${asker}` : `question:${question}`)
+    let id = bound ?? (asker && !ambiguous ? `chat:${asker}` : `question:${question}`)
     let card = cards.get(id)
     if (!card && (!bound || bound.startsWith('chat:')) && !ambiguous && active?.room === scope) {
       card = active
+    }
+    // A card of another room never takes the question, but an open one still needs a place.
+    const elsewhere = !!card && card.room !== scope
+    if (elsewhere) {
+      card = undefined
+      id = `question:${question}`
     }
     if (!card && row.status !== 'open') {
       continue
     }
     if (!card) {
-      const detached = ambiguous || (!!bound && !bound.startsWith('chat:'))
+      const detached = elsewhere || ambiguous || (!!bound && !bound.startsWith('chat:'))
       card = standalone(
         id,
         detached ? null : asker,
@@ -170,9 +176,6 @@ export function headquarters(core: PulseCore, room: string | null): Headquarters
         integer(row, 'created_at'),
         detached || !asker
       )
-    }
-    if (card.room !== scope) {
-      continue
     }
     const { history, pendingTs, pendingId } = readAnswerHistory(core, row, mail)
     const currentAsker = optionalText(row, 'agent_session_id')
