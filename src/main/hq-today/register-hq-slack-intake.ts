@@ -101,6 +101,7 @@ import { hqRouterTakenOf } from './hq-router-card-state-deps'
 import { hqIntakeMessages, hqRouterSeriesMs } from './hq-router-taken'
 import { hqAiAlreadyLine, hqAiMarks } from './hq-ai-marks'
 import { reopenHqIntakes } from './hq-intake-reopen'
+import { hqBurstDecisions } from './hq-intake-decided-burst'
 import { hqNoteRaisedKeys, hqNotesInConversations, startHqNoteCards } from './hq-note-cards'
 import { HQ_SLACK_REQUEST_BELL_KIND } from '../../shared/hq-slack-request-bell'
 import { hqIntakeAlreadyWith, routedCardInPrompt } from './hq-router-taken'
@@ -185,7 +186,7 @@ export function registerHqSlackIntake(
     ours: (message) => runtime.pulseRouter().ourSend(message)
   }
   let account: string | null = null
-  const sightings = hqMarkSightings()
+  const sightings = hqMarkSightings((key, at) => runtime.pulseRouter().recordMarkTakenOff(key, at))
   let cardsStarted = false
   const startRouterCards = (): void => {
     if (cardsStarted) {
@@ -481,6 +482,17 @@ export function registerHqSlackIntake(
       start: () => runtime.pulseRouter().startAnswerMarks(Date.now())
     },
     sightings,
+    // Why by the time closed: a burst decided this week may have begun long before it.
+    burstDecisions: () =>
+      hqBurstDecisions([
+        ...runtime.pulseListInbox(true, {
+          kind: HQ_INTAKE_KIND,
+          doneSince: Date.now() - RAISED_LOOKBACK_MS
+        }),
+        ...runtime.pulseListInbox(false, { kind: HQ_INTAKE_KIND })
+      ]),
+    aiDoneAt: (draft) => runtime.pulseRouter().aiDoneAt(draft.channel, draft.ts),
+    markFirstSeen: (draft) => runtime.pulseRouter().markFirstSeen(hqIntakeKey(draft)),
     // Why: a failing poll used to leave cards stale with no word anywhere the owner looks (26.10).
     onError: reportError,
     searchFailed: () =>

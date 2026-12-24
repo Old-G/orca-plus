@@ -205,6 +205,8 @@ export function aiMarksApi(core: () => PulseCore) {
     aiMarkOf: (channel: string, ts: string): AiMark | null => aiMarkOf(core(), channel, ts),
     /** Whether a chat has it, without walking to the chat that carries the work now: asked per 👾 a pass. */
     aiHasMessage: (channel: string, ts: string): boolean => !!liveRow(core(), channel, ts),
+    aiDoneAt: (channel: string, ts: string): number | null =>
+      liveRow(core(), channel, ts)?.done_at ?? null,
     aiMarksToFinish: (since: number): AiMark[] => aiMarksToFinish(core(), since),
     aiFinished: (input: Parameters<typeof finishAiMark>[1]): void => finishAiMark(core(), input),
     aiIsOwnSend: (channel: string, ts: string): boolean => aiIsOwnSend(core(), channel, ts),
