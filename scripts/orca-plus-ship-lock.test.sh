@@ -36,6 +36,7 @@ for i in {1..100}; do
   sleep 0.1
 done
 test -s "$root/ready"
+pgrep -f "^caffeinate -i -w $(cat "$root/ready")\$" >/dev/null || { echo "FAIL: the detached ship lets the Mac sleep" >&2; exit 1; }
 for option in normal --detached --drop-shipped; do
   args=("$root/b/ship")
   [ "$option" = normal ] || args+=("$option")
@@ -53,4 +54,4 @@ for i in {1..100}; do
   sleep 0.1
 done
 "$root/b/ship" --detached
-echo "PASS: competing ships refused, dry run allowed, lock released"
+echo "PASS: competing ships refused, dry run allowed, lock released, Mac kept awake"
