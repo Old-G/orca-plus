@@ -13,6 +13,14 @@ export type StartedChat = {
   cwd: string
 }
 
+/** Nobody reads letters to this chat any more. Once Orca+ lists a chat, only Orca+ says whether it is open. */
+export function closeStartedChat(tx: OgeTx, chat: string): void {
+  const row = tx.get('chat', chat)
+  if (row && row.host !== 'orca' && row.closed_at === null) {
+    tx.put('chat', chat, { state: 'closed', closed_at: tx.now() })
+  }
+}
+
 /** A chat OGE itself started has its row and its work at once. What Orca+ knows of it is never overwritten. */
 export function placeStartedChat(tx: OgeTx, started: StartedChat): void {
   const { chat, task, role, work, launchedBy, cwd } = started

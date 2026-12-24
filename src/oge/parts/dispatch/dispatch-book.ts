@@ -1,6 +1,6 @@
 import type { OgeValue } from '../../kernel/contract'
 import type { OgeRow, OgeTx } from '../../store/oge-tx'
-import { placeStartedChat } from '../works/started-chat'
+import { closeStartedChat, placeStartedChat } from '../works/started-chat'
 
 export type DispatchTask = {
   id: string
@@ -85,6 +85,9 @@ export class DispatchBook {
 
   setTask(id: string, fields: Partial<DispatchTask>): void {
     this.set('dispatch_task', id, fields)
+    if (fields.state === 'done') {
+      this.closeIfOver(this.latest(id))
+    }
   }
 
   attempt(id: string): DispatchAttempt | undefined {
@@ -132,6 +135,16 @@ export class DispatchBook {
     this.set('dispatch_attempt', id, fields)
     if (fields.session_id && fields.session_id !== before.session_id) {
       this.placeChat(before.task, fields.session_id)
+    }
+    this.closeIfOver(this.attempt(id))
+  }
+
+  /** A chat that was replaced, or whose task is done, gets no more letters; one asleep still wakes for them. */
+  private closeIfOver(attempt: DispatchAttempt | undefined): void {
+    const over =
+      attempt?.state === 'ended' || (attempt && this.task(attempt.task)?.state === 'done')
+    if (over && attempt.session_id) {
+      closeStartedChat(this.tx, attempt.session_id)
     }
   }
 

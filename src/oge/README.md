@@ -97,6 +97,7 @@ the live base still comes in, and only that decides an install.
   is a question. A lead is never replaced. A worker starts no chats.
 - **Its chat** has a `chat` row, a room and its work (its own or its lead's) in the same write that learns the session id,
   before Orca+ lists it (`placeStartedChat`, `parts/works/started-chat.ts`). Orca+ then fills in the same row.
+  Replaced, cancelled or reported, the row is closed: answers to it go to its lead.
 - **Silence** is checked three times and then asked about; only the window's word `exited` lets another chat start.
 - **On the live base** `oge verify g6` prints `WOULD …`: it reads and does nothing.
 

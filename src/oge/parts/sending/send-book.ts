@@ -280,6 +280,8 @@ export class SendBook {
       const stopped = to === 'rejected' || to === 'replaced'
       this.tx.put('message', id, {
         status: stopped ? 'failed' : to === 'approved' ? 'queued' : to,
+        // Why: a card may wait for days, and an answer is for whoever wrote there last.
+        ...(to === 'sending' ? { at: now } : {}),
         ...(detail.receipt
           ? { external_id: detail.receipt.externalId, url: detail.receipt.url }
           : {}),
