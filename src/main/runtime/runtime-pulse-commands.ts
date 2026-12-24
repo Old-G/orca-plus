@@ -43,6 +43,13 @@ import type {
 import { findPersonByName } from '../../shared/hq-pulse-snapshot'
 import { ogeView } from '../hq-today/oge-view'
 import { ogeAnswerNow } from '../hq-today/oge-view-source'
+import {
+  logEngineAction,
+  rememberShown,
+  rowsAsShown,
+  shownCard,
+  shownMoreThanRow
+} from '../hq-today/oge-actions'
 import { HQ_INTAKE_KIND } from '../../shared/hq-slack-intake'
 import { withHqAliases } from '../hq-today/hq-people-aliases'
 import { getAppEnvironment } from '../../shared/app-lifecycle/app-environment'
@@ -125,7 +132,9 @@ export class RuntimePulseCommands {
     // Why: the worker reads a file main has opened (schema, WAL); open it first.
     this.db()
     const rows = await (worker ? worker.listInbox(options) : this.db().listInbox(options))
-    return this.seen(rows, includeDone === true || Object.keys(filter).length > 0)
+    const seen = this.seen(rows, includeDone === true || Object.keys(filter).length > 0)
+    rememberShown(seen)
+    return seen
   }
 
   /** Custom build (oge-view): the open cards as the owner sees them, for the push count. */
@@ -136,7 +145,12 @@ export class RuntimePulseCommands {
   /** Custom build (oge-view): one item by id; a folded card is the card it is folded into. */
   pulseGetSeenInboxItem(id: string): PulseInboxItem | null {
     const item = this.db().getInboxItem(id)
-    return item ? this.seen([item], true)[0] : null
+    if (!item) {
+      return null
+    }
+    const seen = this.seen([item], true)
+    rememberShown(seen)
+    return seen[0]
   }
 
   private seen(rows: PulseInboxItem[], narrowed: boolean): PulseInboxItem[] {
@@ -343,7 +357,13 @@ export class RuntimePulseCommands {
     return this.db().getInboxItem(id)
   }
 
+  /** A folded card is read with every row it was last shown with; one that came later stays unread. */
   pulseMarkInboxRead(id: string): PulseInboxItem {
+    for (const member of shownCard(id)?.members ?? []) {
+      if (member.id !== id && rowsAsShown([member], (row) => this.db().getInboxItem(row), true)) {
+        this.db().markInboxRead(member.id)
+      }
+    }
     return this.db().markInboxRead(id)
   }
 
@@ -370,6 +390,33 @@ export class RuntimePulseCommands {
 
   pulseMarkInboxDone(id: string, action?: string): PulseInboxItem {
     return this.db().markInboxDone(id, action)
+  }
+
+  /** Custom build (oge-actions): the owner's «Done» on a card, for every row he saw in it, or for none. */
+  pulseMarkSeenInboxDone(id: string, action?: string, refId?: string | null): PulseInboxItem {
+    const db = this.db()
+    const read = (row: string) => db.getInboxItem(row)
+    const item = read(id)
+    const shown = shownCard(id, refId)
+    const folded = shown && shown.members.length > 1 ? shown.members : null
+    if (folded ? !rowsAsShown(folded, read) : !shown && shownMoreThanRow(item, refId ?? null)) {
+      throw new Error('The request changed. Refresh the card before closing it.')
+    }
+    for (const member of folded ?? []) {
+      if (member.id !== id) {
+        db.markInboxDone(member.id, action)
+      }
+    }
+    const done = db.markInboxDone(id, action)
+    if (item?.kind === HQ_INTAKE_KIND && item.doneAt === null) {
+      logEngineAction((entry) => this.pulseRouter().logEngine(entry), {
+        item,
+        shown,
+        action: action === 'skipped' ? 'skip' : 'done',
+        chosen: null
+      })
+    }
+    return done
   }
 
   /** Custom build (hq-request-ledger): the chat that continues `sessionId` after handoffs. */

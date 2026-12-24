@@ -34,7 +34,7 @@ function setup() {
     pulseGetSeenInboxItem: commands.pulseGetSeenInboxItem.bind(commands),
     pulseReadInbox: commands.pulseReadInbox.bind(commands),
     pulseMarkInboxRead: commands.pulseMarkInboxRead.bind(commands),
-    pulseMarkInboxDone: commands.pulseMarkInboxDone.bind(commands)
+    pulseMarkSeenInboxDone: commands.pulseMarkSeenInboxDone.bind(commands)
   }
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the dispatcher reads only the two ids above and PULSE_METHODS only the pulse* methods listed.
   const runtime = host as unknown as OrcaRuntimeService
