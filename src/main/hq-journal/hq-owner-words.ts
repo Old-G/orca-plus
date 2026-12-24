@@ -306,6 +306,13 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
       pulse.record([attemptRow(sending, 'open'), ...failuresClosed(entry.id)])
       return start(sending, TRIES)
     },
+    deciding(draftId) {
+      // Why the saved rows: words the last run left are his decision too, before the start takes them up.
+      return pulse.list({ source: HQ_OWNER_WORDS_SOURCE, status: 'open' }).some((row) => {
+        const attempt = readAttempt(row)
+        return !!attempt?.outcome && pulse.getEntry(attempt.card)?.refId === draftId
+      })
+    },
     resume() {
       pulse.list({ source: HQ_OWNER_WORDS_SOURCE, status: 'open' }).forEach(takeUp)
     }

@@ -49,6 +49,7 @@ const courier = (): PermissionCourier =>
       withdrawn.push(operationId)
       return true
     },
+    deciding: () => false,
     wait: async () => undefined
   })
 

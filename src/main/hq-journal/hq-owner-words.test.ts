@@ -123,6 +123,27 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true })
 })
 
+it('a decision on its way with a note holds the request, across a restart, until it settles', async () => {
+  const request = askPermission()
+  let taken = (): void => undefined
+  const words = service({
+    prepare: () =>
+      new Promise((resolve) => {
+        taken = resolve
+      })
+  })
+  expect(words.deciding('draft-1')).toBe(false)
+  const answered = words.answer({ entryId: request.id, text: 'at night', outcome: 'approved' })
+  expect(words.deciding('draft-1')).toBe(true)
+  expect(service().deciding('draft-1')).toBe(true)
+  expect(words.deciding('draft-2')).toBe(false)
+  await vi.waitFor(() => expect(opened).toHaveLength(1))
+  taken()
+  await answered
+  expect(decided).toEqual(['draft-1:approved'])
+  expect(words.deciding('draft-1')).toBe(false)
+})
+
 it("the owner's words on a job card reach one chat", async () => {
   const card = ask()
   const words = service()

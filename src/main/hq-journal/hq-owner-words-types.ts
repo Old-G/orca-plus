@@ -60,6 +60,8 @@ export type HqOwnerWordsDeps = {
 
 export type HqOwnerWordsService = {
   answer: (words: HqOwnerWords) => Promise<HqOwnerWordsResult>
+  /** Whether his decision on this draft is on its way to a chat with his note; no other may be taken. */
+  deciding: (draftId: string) => boolean
   /** After a start: carries on the answers the last run did not finish. */
   resume: () => void
 }
