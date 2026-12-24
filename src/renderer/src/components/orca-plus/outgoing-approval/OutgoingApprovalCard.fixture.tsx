@@ -10,7 +10,10 @@ const AT = Date.UTC(2026, 0, 10, 12)
 const DAY = 86_400_000
 
 const everything: OutgoingApprovalOptions = {
-  move: { to: 'clickup', task: { id: 'TASK-1', name: 'Returns report' } },
+  move: {
+    to: 'clickup',
+    task: { id: 'TASK-1', name: 'Returns report', url: 'https://acme.example/t1' }
+  },
   threads: [
     { ts: '1700000000.000100', said: 'Which days does the report cover?', at: AT - DAY },
     { ts: '1700000000.000200', said: '', at: AT - 2 * DAY }
