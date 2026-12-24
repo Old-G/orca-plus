@@ -2,47 +2,51 @@
 // for (a script's): a new chat in the card's project that reads the card and waits for the owner. It
 // decides nothing — the card stays open, and Approve / Reject stay the only answer.
 import { useState } from 'react'
+import { toast } from 'sonner'
 import type { HqPlusCard } from '../../../../../shared/hq-plus-log'
 import { translate } from '@/i18n/i18n'
 import { useAppStore } from '@/store'
-import { hqAskChatName } from '../hq/hq-ask-chat'
-import { hqNewChatAsk } from '../hq/hq-chat-ask'
-import type { HqChatTarget } from '../hq/hq-open-chat-or-lead'
+import { hqAskChatName, startHqChatWithPrompt } from '../hq/hq-ask-chat'
 import { openExactBoardChat } from '../hq/hq-open-chat-or-lead-live'
-import { sendHqRoutePromptTo } from '../pulse-bell/hq-route-send'
 import type { HqPlusResult } from './hq-plus-actions'
 import { hqWhere, projectWhere } from './HqPlusRouterNoChat'
 
 const KEY = 'orca-plus.hq-plus-permission-chats'
 const KEEP = 50
+// Why: a launch waits this long for its chat; past that, one with no chat to show may be tried again.
+const STARTING_MS = 2 * 60_000
 
-type Started = [cardId: string, chat: HqChatTarget]
+type Started = { cardId: string; worktreeId: string; sessionId: string | null; at: number }
 
-/** Why stored: the card outlives a window reload, and a second press then must open the same chat. */
+function isStarted(row: unknown): row is Started {
+  return (
+    typeof row === 'object' &&
+    row !== null &&
+    'cardId' in row &&
+    typeof row.cardId === 'string' &&
+    'worktreeId' in row &&
+    typeof row.worktreeId === 'string' &&
+    'sessionId' in row &&
+    (row.sessionId === null || typeof row.sessionId === 'string') &&
+    'at' in row &&
+    typeof row.at === 'number'
+  )
+}
+
+/** Why stored: the card outlives a window reload, and a second press then must not start another chat. */
 function readStarted(): Started[] {
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(KEY) ?? '[]')
-    return Array.isArray(parsed)
-      ? parsed.filter(
-          (row): row is Started =>
-            Array.isArray(row) &&
-            typeof row[0] === 'string' &&
-            typeof row[1]?.sessionId === 'string' &&
-            typeof row[1]?.worktreeId === 'string'
-        )
-      : []
+    return Array.isArray(parsed) ? parsed.filter(isStarted) : []
   } catch {
     return []
   }
 }
 
-function rememberStarted(cardId: string, chat: HqChatTarget | null): void {
-  const others = readStarted().filter(([id]) => id !== cardId)
+function writeStarted(cardId: string, started: Started | null): void {
+  const others = readStarted().filter((row) => row.cardId !== cardId)
   try {
-    localStorage.setItem(
-      KEY,
-      JSON.stringify(chat ? [...others, [cardId, chat]].slice(-KEEP) : others)
-    )
+    localStorage.setItem(KEY, JSON.stringify(started ? [...others, started].slice(-KEEP) : others))
   } catch {
     // Why: storage can be blocked; a press after a reload then starts another chat.
   }
@@ -77,15 +81,52 @@ async function whereOf(card: HqPlusCard): Promise<{ worktreeId: string; name: st
   return (repoId ? projectWhere(repoId, card.project) : null) ?? hqWhere()
 }
 
-async function openOrStart(cardId: string, card: HqPlusCard): Promise<HqPlusResult> {
-  const known = readStarted().find(([id]) => id === cardId)?.[1]
-  if (known) {
-    if ((await openExactBoardChat(known)).kind === 'none') {
-      rememberStarted(cardId, null)
-    }
+const reopenFailed = new Set<string>()
+
+/** Null: nothing is known to open, so a chat may be started. */
+async function openKnown(cardId: string): Promise<HqPlusResult | null> {
+  const known = readStarted().find((row) => row.cardId === cardId)
+  if (!known) {
+    return null
+  }
+  if (!known.sessionId) {
+    return Date.now() - known.at < STARTING_MS
+      ? {
+          ok: false,
+          message: translate(
+            'auto.hqPlus.permission.chatStarting',
+            'A chat for this card has just been started — look for it in the chat list.'
+          )
+        }
+      : null
+  }
+  const opened = await openExactBoardChat({
+    worktreeId: known.worktreeId,
+    sessionId: known.sessionId
+  })
+  if (opened.kind !== 'none') {
+    reopenFailed.delete(cardId)
     return { ok: true }
   }
-  const stillAsked = hqNewChatAsk()
+  // Why twice: a host away for a moment fails the same way as a deleted chat.
+  if (reopenFailed.delete(cardId)) {
+    return null
+  }
+  reopenFailed.add(cardId)
+  return {
+    ok: false,
+    message: translate(
+      'auto.hqPlus.permission.chatNotReopened',
+      'This card’s chat could not be reopened. Press To chat once more to try again, or start a new one if it is gone.'
+    )
+  }
+}
+
+async function openOrStart(cardId: string, card: HqPlusCard): Promise<HqPlusResult> {
+  const known = await openKnown(cardId)
+  if (known) {
+    return known
+  }
   const where = await whereOf(card)
   if (!where) {
     return {
@@ -93,30 +134,37 @@ async function openOrStart(cardId: string, card: HqPlusCard): Promise<HqPlusResu
       message: translate('auto.hqPlus.router.noWorkspace', 'That workspace is not open in Orca')
     }
   }
-  let reason: string | null = null
-  const sent = await sendHqRoutePromptTo(
-    { kind: 'new', worktreeId: where.worktreeId, name: hqAskChatName(titleOf(card)) },
-    hqPlusPermissionChatPrompt(card),
-    undefined,
-    undefined,
-    (said) => {
-      reason = said
-    }
-  )
-  if (!sent.sent) {
+  const { worktreeId } = where
+  const at = Date.now()
+  const remember = (sessionId: string | null): void =>
+    writeStarted(cardId, { cardId, worktreeId, sessionId, at })
+  // Why before the launch: a reload while it starts must not forget it.
+  remember(null)
+  const name = hqAskChatName(titleOf(card))
+  // Why not sendHqRoutePromptTo: it names no chat when delivery is unconfirmed, and the next press
+  // would start a second one.
+  const started = await startHqChatWithPrompt(worktreeId, hqPlusPermissionChatPrompt(card), name)
+  if (!started.ok) {
+    writeStarted(cardId, null)
+    return started
+  }
+  if (started.chat) {
+    remember(started.chat.sessionId)
+  }
+  const sessionId = await started.sessionId
+  if (sessionId) {
+    remember(sessionId)
+  }
+  if ((await started.delivered) !== true) {
     return {
       ok: false,
-      message: reason ?? translate('auto.hqPlus.toChatFailed', 'The chat did not start')
+      message: translate(
+        'auto.hqPlus.permission.chatNotTaken',
+        'The new chat has not confirmed it got the card — check it there.'
+      )
     }
   }
-  if (sent.sessionId) {
-    const chat = { worktreeId: where.worktreeId, sessionId: sent.sessionId }
-    rememberStarted(cardId, chat)
-    // Why: a chat the owner picked while this one was starting stays in front.
-    if (stillAsked()) {
-      await openExactBoardChat(chat)
-    }
-  }
+  toast.success(translate('auto.hqRoute.started', 'Started a new chat: {{name}}', { name }))
   return { ok: true }
 }
 
