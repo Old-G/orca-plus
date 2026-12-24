@@ -159,6 +159,10 @@ chat woken just before the copy, with no report yet, still counts as closed. Tak
   weaker: `base` has no REQUEST label and no `repeat_of` either.
 - **A label speaks for the rest of its card** that has no label: «Hi» and the ask after it are one row,
   also when they land on two talks. **`quiet`** asks the same of noise; g9 looks at the whole card, so its number may be lower.
+- **`CARDS`** = every DM card Orca+ made on the days of the set, labelled or not. `now`: a day as it was; `perDay`: when a card
+  joins an open one of its talk, by the time of the message; `perDayByCard`: by the time the card came up, nearer to the
+  screen. Closed is the first `inbox.done` event, not `done_at`. Only the talk counts here: the view also keeps apart
+  cards already sent. `live` ends in the afternoon of its day.
 - **`OUTSIDE`** = rows from GitLab or ClickUp. OGE takes no such card, so a request among them is counted as lost.
 
 ## A work in one answer (g8)

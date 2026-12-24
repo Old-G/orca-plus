@@ -35,6 +35,7 @@ ALTER TABLE inbox ADD COLUMN done_action TEXT;
 ALTER TABLE chat_events ADD COLUMN detail TEXT; ALTER TABLE chat_events ADD COLUMN ref TEXT;
 ALTER TABLE waitings ADD COLUMN sent_ts TEXT; ALTER TABLE waitings ADD COLUMN reply_ts TEXT;
 ALTER TABLE waitings ADD COLUMN reply_author_id TEXT; ALTER TABLE waitings ADD COLUMN replied_at INTEGER;
+CREATE TABLE events (at INTEGER, kind TEXT, entity TEXT, entity_id TEXT);
 CREATE TABLE slack_ai_marks (channel TEXT, ts TEXT, chat TEXT, via TEXT, at INTEGER, off_at INTEGER, done_at INTEGER);
 CREATE TABLE router_log (key TEXT PRIMARY KEY, at INTEGER, target TEXT, auto INTEGER, chosen TEXT, outcome TEXT,
   reason TEXT);`)
@@ -79,7 +80,7 @@ function label(rows: readonly Label[]): void {
   writeFileSync(join(dir, RUNS, 'live-2412.tsv'), [HEAD, ...lines].join('\n'))
 }
 
-const measure = (...args: string[]): Promise<string[]> => {
+const verify = (...args: string[]): Promise<string[]> => {
   const context: OgeVerifyContext = {
     tx: store.as('test'),
     pulseDb: join(dir, 'live.db'),
@@ -89,6 +90,9 @@ const measure = (...args: string[]): Promise<string[]> => {
   }
   return verifyDays(context)
 }
+/** Without the count of cards: these days stand near the present moment, and may be one or two. */
+const measure = async (...args: string[]): Promise<string[]> =>
+  (await verify(...args)).filter((line) => !line.startsWith('CARDS '))
 
 test('a request under another heading counts as lost', async () => {
   card(0, 'please send the export for Acme')
@@ -260,5 +264,51 @@ test('the cards of the services are asked about as they came, with nothing later
     'L7 cards=5 read=5 unread=0 mixed=0 hidden=0',
     'L7 joined gitlab=1/1 clickup=0/0',
     'L7 address clickup=0/1 gitlab=1/4 future=0 right=1/1'
+  ])
+})
+
+test('the cards line counts every dm card of the day', async () => {
+  const noon = new Date(2026, 11, 20, 12).getTime()
+  const slackTs = (minute: number): string => `${noon / 1000 + minute * 60}.000100`
+  /** Ann writes at `said`, the card comes up at `made`; `done` is the press, `column` what the row says. */
+  const comes = (
+    id: string,
+    [said, made, done, column = done]: [number, number, number | null, (number | null)?],
+    text: string,
+    more: object = {}
+  ): void => {
+    const body = { channel: DM, ts: slackTs(said), threadTs: null, authorSlackId: 'UANN', text }
+    const time = (minute: number | null) => (minute === null ? null : noon + minute * MINUTE)
+    day.db
+      .prepare('INSERT INTO inbox VALUES (?, ?, ?, ?, ?, ?, NULL)')
+      .run(
+        id,
+        'hq-intake',
+        JSON.stringify({ ...body, at: time(said), ...more }),
+        id,
+        time(made),
+        time(column)
+      )
+    if (done !== null) {
+      day.db.prepare("INSERT INTO events VALUES (?, 'inbox.done', 'inbox', ?)").run(time(done), id)
+    }
+  }
+  comes('labelled', [0, 0, 5, 5000], 'please send the export')
+  comes('same talk', [2, 2, 30], 'the file is in the folder')
+  // It joins by the time it was written, not by the time it came up.
+  comes('late', [4, 60, 61], 'it is the one from May')
+  // The column says the card is still open when the next one comes; the event knows it is not.
+  comes('greeting', [200, 200, 201, 5000], 'hello')
+  comes('after done', [203, 203, 204], 'any news?')
+  comes('a channel', [1, 1, null], 'the plan', { channel: 'C0ACME0001' })
+  comes('next day', [24 * 60, 24 * 60, null], 'good day')
+  freeze('2026-12-24-day')
+  writeFileSync(
+    join(dir, RUNS, 'live-2412.tsv'),
+    `${HEAD}\nhq-intake:${DM}:${slackTs(0)}\t2026-12-20\tyes\tx\tnone\tREQUEST\t-\texport`
+  )
+  expect(await verify('live')).toEqual([
+    'DAY set=live rows=1 lost=0 mixed=0 folded=0/0 quiet=0/0 found=0/0 false=0 chats=0/0',
+    'CARDS set=live dm=5 days=1 now=5.0 perDay=3.0 perDayByCard=4.0'
   ])
 })
