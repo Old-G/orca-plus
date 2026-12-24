@@ -5,12 +5,21 @@ import { useState } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { HqChatWireListSchema } from '../../../../../shared/hq-chat-wire'
 import type { HeadquartersCard } from '../../../../../shared/hq-headquarters'
-import { HeadquartersPhone } from '../../../../../shared/hq-plus-views/HeadquartersPhone'
+import { Button } from '@/components/ui/button'
+import { HeadquartersCheckpoint } from '../../../../../shared/hq-plus-views/HeadquartersCheckpoint'
+import {
+  HeadquartersPhone,
+  HeadquartersPhoneButton
+} from '../../../../../shared/hq-plus-views/HeadquartersPhone'
 
 const NOW = Date.UTC(2026, 0, 10, 12)
 vi.mock('@/lib/window-activity/use-now', () => ({ useNow: () => Date.UTC(2026, 0, 10, 12) }))
 
-import { headquartersWords as phoneWords } from '../../../../../../mobile/src/hq-plus/mobile-headquarters-copy'
+import {
+  headquartersWords as phoneWords,
+  headquartersWorkWords as phoneWorkWords
+} from '../../../../../../mobile/src/hq-plus/mobile-headquarters-copy'
+import { WorkCheckpoint } from './HeadquartersCheckpoint'
 import { HeadquartersFeed, headquartersIcons } from './HeadquartersFeed'
 
 afterEach(cleanup)
@@ -167,4 +176,77 @@ it('an older or a broken Mac answer costs the phone the Draft mark, never the wo
   const sent = read({ slug: 'store' }, { drafts: ['picked'] })
   expect(sent.items[0].slug).toBe('store')
   expect(phone(sent.board?.drafts).textContent).toContain('· Draft')
+})
+
+it("the phone work page says what the Mac's checkpoint says", () => {
+  const answers = [
+    { id: 'first', at: NOW - 60_000, text: 'No duplicates.', correction: false },
+    { id: 'second', at: NOW, text: 'Still reserved.', correction: true }
+  ]
+  const reading = { scope: '#store', checkedAt: NOW, attemptedAt: NOW, reason: 'Rate limit' }
+  const ask = { title: 'Release it?', source: 'Slack', open: true, pending: false, answers: [] }
+  const full = work('full', {
+    goal: 'Release the stock',
+    decision: 'Check with QA first',
+    revision: 4,
+    total: 3,
+    finished: 1,
+    measuredAt: NOW,
+    previous: { finished: 0, total: 3, at: NOW - 86_400_000 },
+    connectors: ['slack'],
+    review: true,
+    stopped: { text: 'Report is ready.\n\nLast line.', at: NOW, closed: true },
+    decisions: [
+      { id: 'full', source: 'Chat', title: 'x' },
+      { id: 'd', source: 'Plan', title: 'Keep the date?' }
+    ],
+    questions: [
+      { ...ask, id: 'q1', pending: true, waitingOn: 'Ann', observedAt: NOW, answers, reading },
+      { ...ask, id: 'q2', reading: { ...reading, checkedAt: null, reason: null } },
+      { ...ask, id: 'q3', open: false }
+    ]
+  })
+  const chat = { plan: null, origin: 'Chat', workId: 'chat:own', lead: 'own' }
+  const works = [
+    full,
+    work('own', { ...chat, next: 'Project lead' }),
+    work('own', { ...chat, origin: 'owner', next: 'Open chat', goal: 'Title of own' })
+  ]
+  for (const card of works) {
+    const onMac = render(<WorkCheckpoint card={card} />).container
+    const onPhone = render(
+      <HeadquartersCheckpoint card={card} words={phoneWorkWords(mobileTranslate, 'en')} />
+    ).container
+    expect(onPhone.innerHTML).toBe(onMac.innerHTML)
+    if (card === full) {
+      for (const line of [
+        'Last line.',
+        'Plan · 1/3 steps closed',
+        'Goal · Lead',
+        'Next stepNext of full',
+        'Last decisionCheck with QA first',
+        'Lead chat · store/full',
+        'No confirmed lead.',
+        'Review the lead chat',
+        'Keep the date?',
+        'Unread answer',
+        'Last read',
+        'No confirmed read',
+        'Closed',
+        'Correction'
+      ]) {
+        expect(onPhone.textContent).toContain(line)
+      }
+    }
+    cleanup()
+  }
+})
+
+it("the phone's Close looks like the Mac's", () => {
+  const look = (root: HTMLElement) =>
+    new Set(root.querySelector('button')!.className.split(' ').sort())
+  const props = { variant: 'ghost', size: 'sm', onClick: () => {}, children: 'Close' } as const
+  expect(look(render(<HeadquartersPhoneButton {...props} />).container)).toEqual(
+    look(render(<Button {...props} />).container)
+  )
 })
