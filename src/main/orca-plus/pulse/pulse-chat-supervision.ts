@@ -28,9 +28,11 @@ function continuesChain(core: PulseCore, link: Record<string, unknown>): boolean
 }
 
 function assignment(core: PulseCore, child: string): Assignment | null {
+  // Why INDEXED BY (T49): the UNION's order makes SQLite walk every handoff row by journal_by_ref.
   const before = core.db.prepare(
     `SELECT parent_session_id AS prev FROM sessions WHERE session_id = ? AND parent_session_id IS NOT NULL
-     UNION SELECT ref_id AS prev FROM journal WHERE kind = 'session.handoff' AND session_id = ? AND ref_id IS NOT NULL`
+     UNION SELECT ref_id AS prev FROM journal INDEXED BY journal_by_kind_session
+       WHERE kind = 'session.handoff' AND session_id = ? AND ref_id IS NOT NULL`
   )
   const seen = new Set<string>()
   let current = child

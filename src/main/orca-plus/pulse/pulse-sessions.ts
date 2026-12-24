@@ -131,9 +131,11 @@ export function releaseSessionAddress(
 /**
  * Custom build (hq-handoff-parked, T7 25.11): a session another chat continued — a `session.handoff`
  * row names it as the old chat, or a session's parent link does. The same facts `liveSessionOf` follows.
+ * INDEXED BY (T49): without it SQLite reads every handoff row for each chat, 90% of `hq.feed`'s cost.
  */
 const HANDED_OFF_SQL =
-  "(EXISTS (SELECT 1 FROM journal j WHERE j.kind = 'session.handoff' AND j.ref_id = s.session_id " +
+  '(EXISTS (SELECT 1 FROM journal j INDEXED BY journal_by_ref ' +
+  "WHERE j.kind = 'session.handoff' AND j.ref_id = s.session_id " +
   'AND j.session_id IS NOT NULL AND j.session_id <> s.session_id) OR EXISTS (SELECT 1 FROM sessions c ' +
   'WHERE c.parent_session_id = s.session_id AND c.session_id <> s.session_id))'
 
