@@ -1,8 +1,10 @@
 import { parseArgs } from 'node:util'
 import type { OgeHostContext } from '../../kernel/part'
+import { chatKey, serveSecret } from './chat-key'
 import { answerWork, openToRead } from './work-answer'
 
 const WORK_USAGE = 'oge work [<plan | work id | chat>] --chat <id of the asking chat> [--note]'
+const KEY_USAGE = 'oge key --chat <chat id>'
 
 /** The answer is for `--chat`: its room is the one on record, and without a name it is that chat's own work. */
 export function workCommand({ home }: OgeHostContext, args: readonly string[]): number {
@@ -28,4 +30,15 @@ export function workCommand({ home }: OgeHostContext, args: readonly string[]): 
   } finally {
     db.close()
   }
+}
+
+/** The key for a chat's client: `Authorization: Bearer <key>`. */
+export function keyCommand({ home }: OgeHostContext, args: readonly string[]): number {
+  const { chat } = parseArgs({ args: [...args], options: { chat: { type: 'string' } } }).values
+  if (!chat) {
+    console.error(KEY_USAGE)
+    return 2
+  }
+  console.log(chatKey(serveSecret(home), chat))
+  return 0
 }

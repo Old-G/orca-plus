@@ -23,17 +23,25 @@ export type OgeHealth = {
   last: OgePassResult
   /** Services that do not work now, by part, and why. The looks go on without them, so `ok` stays. */
   down: Record<string, string>
+  /** Services that are switched off, by part; no error. */
+  off: Record<string, string>
   stopped: string | null
 }
 
 const reason = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
-function startServices(config: OgeConfig, parts: readonly OgePart[]): Map<string, OgeService> {
+function startServices(
+  config: OgeConfig,
+  parts: readonly OgePart[]
+): { services: Map<string, OgeService>; off: Record<string, string> } {
+  const off: Record<string, string> = {}
   const services = new Map<string, OgeService>()
   for (const part of parts) {
     try {
       const service = part.start?.(config)
-      if (service) {
+      if (service && 'off' in service) {
+        off[part.name] = service.off
+      } else if (service) {
         services.set(part.name, service)
       }
     } catch (error) {
@@ -42,7 +50,7 @@ function startServices(config: OgeConfig, parts: readonly OgePart[]): Map<string
       services.set(part.name, { stop: () => {}, problem: () => why })
     }
   }
-  return services
+  return { services, off }
 }
 
 function problemsOf(services: ReadonlyMap<string, OgeService>): Record<string, string> {
@@ -78,7 +86,7 @@ export async function runLoop(
   let last: OgePassResult = { rows: 0, plans: 0, events: 0, errors: {}, complete: false }
   let passMs = 0
   let goodAt: number | null = null
-  const services = startServices(config, parts)
+  const { services, off } = startServices(config, parts)
   try {
     for (;;) {
       const usage = await (options.usage ?? readUsage)()
@@ -98,6 +106,7 @@ export async function runLoop(
         usage,
         last,
         down: problemsOf(services),
+        off,
         stopped
       }
       store.transaction('oge', (tx) => tx.setState('health', health))

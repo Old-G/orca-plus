@@ -10,7 +10,6 @@ export type OgeVerifyContext = {
   runsDir: string
   args: readonly string[]
   home?: string
-  port?: number
 }
 
 export type OgeHostContext = { home: string; port?: number }
@@ -30,8 +29,8 @@ export type OgePart = {
   onEvents?: (events: readonly OgeEvent[], tx: OgeTx) => void
   /** `oge <name> …` for chats and the owner; returns the exit code. It opens the base itself, to read. */
   commands?: Record<string, (context: OgeHostContext, args: readonly string[]) => number>
-  /** Lives beside the looks in the running process; its failure stops nothing else. Null: nothing to run. */
-  start?: (context: OgeHostContext) => OgeService | null
+  /** Lives beside the looks in the running process; its failure stops nothing else. `off`: why nothing runs. */
+  start?: (context: OgeHostContext) => OgeService | { off: string }
   /** Lines printed by `oge verify <row>`. */
   verify?: (context: OgeVerifyContext) => readonly string[] | Promise<readonly string[]>
 }

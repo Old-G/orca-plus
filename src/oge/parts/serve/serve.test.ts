@@ -1,11 +1,18 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { request } from 'node:http'
+import { Server, type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, expect, test } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import type { OgeService } from '../../kernel/part'
+import { readOgeConfig } from '../../run/oge-config'
 import { runPass } from '../../run/oge-pass'
 import { OgeStore } from '../../store/oge-store'
 import { worksPart } from '../works/part'
 import { MINUTE, WorksFixture } from '../works/works-fixture'
+import { chatKey, serveSecret } from './chat-key'
+import { createWorkServer, startServing } from './mcp-server'
+import { verifyServe } from './verify-serve'
 import { answerWork, openToRead } from './work-answer'
 import type { WorkContext } from './work-context'
 import { startNote, tokensAtMost } from './work-note'
@@ -78,6 +85,12 @@ async function workIn(rooms: readonly string[]): Promise<void> {
     parts: [worksPart]
   })
   expect(result.errors).toEqual({})
+  looked(Date.now() + 1000)
+}
+
+/** Says that the live base was read to the end at `goodAt`. */
+function looked(goodAt: number, errors: Record<string, string> = {}): void {
+  store.transaction('test', (tx) => tx.setState('health', { goodAt, passMs: 1, last: { errors } }))
 }
 
 /** `W1` and the rest as the chat `chat` may see them. */
@@ -149,6 +162,59 @@ test('the work context keeps to the room', async () => {
   expect(ask('W1', 'lead1')!.waits).toHaveLength(3)
 })
 
+test('a row given to another room leaves the room that had it', async () => {
+  await workIn(['acme', 'other'])
+  // Orca+ keeps one holder of a row; OGE keeps the former ones too.
+  store.db
+    .prepare("INSERT INTO works_lock VALUES ('in-other', 'W1', 'A2', ?)")
+    .run(live.start + MINUTE)
+  expect(ask('W1', 'in-acme')!.step!.open).toEqual([])
+  expect(ask('W1', 'in-other')!.step!.open.map((row) => row.id)).toEqual(['A2', 'B1'])
+})
+
+test('a plan edited after the last look shows no rows to a room that shares it', async () => {
+  await workIn(['acme', 'other'])
+  const path = join(dir, 'runs', '2026-12-22-demo.md')
+  writeFileSync(path, PLAN.replace('Second', 'Moved to the other room'))
+  const later = new Date(Date.now() + 5000)
+  utimesSync(path, later, later)
+  expect(ask('W1', 'in-acme')!.step!.open).toEqual([])
+  expect(ask('W1', 'lead1')!.step!.open).toHaveLength(2)
+  looked(later.getTime() + 1000)
+  expect(ask('W1', 'in-acme')!.step!.open.map((row) => row.id)).toEqual(['A2'])
+  looked(later.getTime() + 1000, { 'read:works_lock': 'busy' })
+  expect(ask('W1', 'in-acme')!.step!.open).toEqual([])
+})
+
+test('nobody listens without a port in the config', async () => {
+  await workIn(['acme'])
+  const file = join(dir, 'config.json')
+  const listen = vi.spyOn(Server.prototype, 'listen')
+  const start = (saved: object) => {
+    writeFileSync(file, JSON.stringify({ pulseDb: 'x', runsDir: 'x', ...saved }))
+    return startServing(readOgeConfig({ OGE_HOME: dir, OGE_PORT: '47813' }))
+  }
+  try {
+    expect(start({})).toEqual({ off: 'the port is off: no port in config.json' })
+    expect(listen).not.toHaveBeenCalled()
+    expect(ask('W1', 'in-acme')?.work).toBe('W1')
+    // `verify` brings its own listener and takes it away.
+    const lines = await verifyServe({
+      pulseDb: '',
+      runsDir: '',
+      args: [],
+      home: dir,
+      tx: store.as('test')
+    })
+    expect(lines[0]).toBe('SAME 1/1')
+    expect(lines).toContain('GUARD ok=200 no_key=401 origin=403 host=403')
+    expect(listen).toHaveBeenCalledTimes(1)
+    expect((listen.mock.contexts[0] as Server).listening).toBe(false)
+  } finally {
+    listen.mockRestore()
+  }
+})
+
 test('the room is the one on record for the asking chat', async () => {
   await workIn(['acme'])
   expect(ask(undefined, 'in-acme')?.work).toBe('W1')
@@ -205,4 +271,141 @@ test('a start note stays under two thousand tokens', async () => {
   const short = startNote(context)
   expect(short).toContain('Goal (plan): every order ships in a day')
   expect(short).toContain('Left out: 0; of other rooms: 0.')
+})
+
+type Sent = { status: number; body: string }
+
+function send(
+  port: number,
+  headers: Record<string, string>,
+  body: string,
+  options: { path?: string; method?: string } = {}
+): Promise<Sent> {
+  return new Promise((resolve, reject) => {
+    const call = request(
+      {
+        host: '127.0.0.1',
+        port,
+        path: options.path ?? '/mcp',
+        method: options.method ?? 'POST',
+        headers: { 'content-type': 'application/json', ...headers }
+      },
+      (response) => {
+        let text = ''
+        response.on('data', (chunk: Buffer) => (text += chunk.toString('utf8')))
+        response.on('end', () => resolve({ status: response.statusCode ?? 0, body: text }))
+      }
+    )
+    call.on('error', reject)
+    call.end(body)
+  })
+}
+
+async function withServer(run: (port: number) => Promise<void>): Promise<void> {
+  const server = createWorkServer(dir)
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()))
+  try {
+    await run((server.address() as AddressInfo).port)
+  } finally {
+    server.closeAllConnections()
+    await new Promise((resolve) => server.close(resolve))
+  }
+}
+
+const rpc = (method: string, params: unknown = {}): string =>
+  JSON.stringify({ jsonrpc: '2.0', id: 7, method, params })
+
+test('a web page gets no answer from MCP', async () => {
+  await workIn(['acme'])
+  await withServer(async (port) => {
+    const secret = serveSecret(dir)
+    if (process.platform !== 'win32') {
+      expect(statSync(join(dir, 'serve.secret')).mode & 0o777).toBe(0o600)
+    }
+    const key = { authorization: `Bearer ${chatKey(secret, 'in-acme')}` }
+    const forged = chatKey(secret, 'in-acme').split('.')[1]
+    const status = async (
+      headers: Record<string, string>,
+      options: { path?: string; method?: string } = {}
+    ): Promise<number> => (await send(port, headers, rpc('ping'), options)).status
+    expect(await status(key)).toBe(200)
+    expect(await status({ ...key, origin: 'https://example.com' })).toBe(403)
+    expect(await status({ ...key, origin: `http://127.0.0.1:${port}` })).toBe(403)
+    expect(await status({ ...key, origin: 'null' })).toBe(403)
+    expect(await status({ ...key, 'sec-fetch-site': 'none' })).toBe(403)
+    expect(await status({ ...key, host: `example.com:${port}` })).toBe(403)
+    expect(await status({ ...key, 'content-type': 'text/plain' })).toBe(415)
+    expect(await status(key, { method: 'GET' })).toBe(405)
+    expect(await status(key, { path: '/' })).toBe(404)
+    expect(await status({})).toBe(401)
+    expect(await status({ authorization: 'Bearer x' })).toBe(401)
+    // A key made for one chat does not speak for another.
+    const other = `Bearer ${Buffer.from('lead1').toString('base64url')}.${forged}`
+    expect(await status({ authorization: other })).toBe(401)
+    expect((await send(port, key, 'x'.repeat(70_000))).status).toBe(413)
+    expect((await send(port, key, '{')).status).toBe(400)
+  })
+})
+
+test('MCP gives the very text of the command, for the chat of its key', async () => {
+  await workIn(['acme'])
+  await withServer(async (port) => {
+    const secret = serveSecret(dir)
+    const call = async (chat: string, method: string, params: unknown = {}) =>
+      JSON.parse(
+        (
+          await send(
+            port,
+            { authorization: `Bearer ${chatKey(secret, chat)}` },
+            rpc(method, params)
+          )
+        ).body
+      )
+    const hello = await call('in-acme', 'initialize', { protocolVersion: '2025-06-18' })
+    expect(hello.result.protocolVersion).toBe('2025-06-18')
+    const { tools } = (await call('in-acme', 'tools/list')).result
+    expect(tools.map((tool: { name: string }) => tool.name)).toEqual(['work_get', 'work_note'])
+    const db = openToRead(dir)
+    try {
+      for (const [name, form] of [
+        ['work_get', 'context'],
+        ['work_note', 'note']
+      ] as const) {
+        const { result } = await call('in-acme', 'tools/call', { name, arguments: { work: 'W1' } })
+        expect(result.isError).toBe(false)
+        expect(result.content[0].text).toBe(answerWork(db, 'in-acme', 'W1', form).text)
+      }
+    } finally {
+      db.close()
+    }
+    const strange = await call('stranger', 'tools/call', {
+      name: 'work_get',
+      arguments: { work: 'W1' }
+    })
+    expect(strange.result.isError).toBe(true)
+    expect(strange.result.content[0].text).toBe('No work "W1" in the room "third".')
+    const own = await call('in-acme', 'tools/call', { name: 'work_get', arguments: {} })
+    expect(JSON.parse(own.result.content[0].text).work).toBe('W1')
+    const nobody = await call('nobody', 'tools/call', {
+      name: 'work_get',
+      arguments: { work: 'W1' }
+    })
+    expect(nobody.result).toMatchObject({
+      isError: true,
+      content: [{ text: 'OGE has no room on record for the chat "nobody".' }]
+    })
+  })
+})
+
+test('a taken port is a problem on record, not a crash', async () => {
+  await withServer(async (port) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const service = startServing({ home: dir, port }) as OgeService
+    try {
+      await vi.waitFor(() => expect(service.problem()).toContain('EADDRINUSE'))
+    } finally {
+      service.stop()
+      vi.restoreAllMocks()
+    }
+  })
 })

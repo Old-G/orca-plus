@@ -1,3 +1,4 @@
+import type { OgeHealth } from '../../run/oge-loop'
 import type { OgeRow, OgeTx } from '../../store/oge-tx'
 import { liveChatOfWork } from '../works/live-chat'
 import { replacedBy } from '../works/work-decisions'
@@ -149,15 +150,31 @@ function threadsOf(tx: OgeTx, view: WorkView): { what: string; url: string }[] {
   return links
 }
 
+/** Were holders and rooms read after this moment? If not, a row may have passed to another room since. */
+function holdersReadAfter(tx: OgeTx, moment: number): boolean {
+  const health = tx.state<OgeHealth>('health')
+  const errors = health?.last?.errors ?? {}
+  return (
+    !!health?.goodAt &&
+    health.goodAt - health.passMs > moment &&
+    !('read:works_lock' in errors || 'read:works_origin' in errors)
+  )
+}
+
 function describe(tx: OgeTx, view: WorkView, room: string): WorkContext {
   const hidden = new Hidden()
   const row = tx.get('work', view.work)
   const plan = readWorkPlan(text(row?.plan_path), text(row?.key))
-  // In a plan shared with a third room only the rows this room's chats have taken are its own.
+  // In a plan shared with a third room only the rows this room's chats hold now are its own, and none while the
+  // file is newer than what we know of the holders.
   const mine = new Set(
-    view.mixed
+    view.mixed && plan && holdersReadAfter(tx, plan.changedAt)
       ? tx
-          .all('SELECT line, chat FROM works_lock WHERE work_id = ?', view.work)
+          .all(
+            `SELECT line, chat FROM works_lock l WHERE work_id = ?1 AND at =
+               (SELECT MAX(at) FROM works_lock WHERE work_id = ?1 AND line = l.line)`,
+            view.work
+          )
           .filter((lock) => view.sees(text(lock.chat)))
           .map((lock) => String(lock.line))
       : []

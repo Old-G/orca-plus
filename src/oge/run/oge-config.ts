@@ -16,8 +16,8 @@ export function readOgeConfig(env: NodeJS.ProcessEnv = process.env): OgeConfig {
   if (!pulseDb || !runsDir) {
     throw new Error(`oge: set pulseDb and runsDir in ${file}`)
   }
-  // Why no default: without a port written by the installer nothing listens, trials and tests included.
-  const port = Number(env.OGE_PORT ?? saved.port) || undefined
+  // Closed unless the owner wrote a port into the file: no default and no variable opens it.
+  const port = Number(saved.port) || undefined
   return { home, pulseDb, runsDir, port }
 }
 
