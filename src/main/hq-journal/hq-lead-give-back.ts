@@ -85,51 +85,57 @@ async function returnToSender(
   return null
 }
 
-/** Throws when a sender must be tried again, or a receipt or the journal fails: the batch then stays
- *  held, and a sender already told is not told twice. */
-export async function hqGiveBackLeadBatch(deps: GiveBackDeps, held: HqLeadHeld): Promise<void> {
+/** What is left to try again: the messages of a sender that refused for now, or whose receipt or journal
+ *  row failed; null when all are settled. A sender's own messages keep their return id meanwhile. */
+export async function hqGiveBackLeadBatch(
+  deps: GiveBackDeps,
+  held: HqLeadHeld
+): Promise<HqLeadHeld | null> {
   const bySender = new Map<string | null, string[]>()
   held.prompts.forEach((prompt, index) => {
     const sender = held.senders?.[index] ?? null
     bySender.set(sender, [...(bySender.get(sender) ?? []), prompt])
   })
   const lead = deps.pulse.getSession(held.sessionId)
-  const failures: unknown[] = []
+  const left = new Set<string | null>()
   for (const [sender, prompts] of bySender) {
-    let told: string | null = null
     try {
-      told = sender ? await returnToSender(deps, held, sender, prompts) : null
+      const told = sender ? await returnToSender(deps, held, sender, prompts) : null
+      const outcome = told
+        ? `returned to ${deps.pulse.getSession(told)?.address ?? told}`
+        : 'its sender could not be told'
+      deps.pulse.record(
+        prompts.flatMap(partsOf).map((part): HqJournalInput => ({
+          workspace: lead?.workspace ?? HQ_JOURNAL_ALL_ROOMS,
+          kind: HQ_JOURNAL_KIND.chatMessage,
+          at: deps.now(),
+          project: lead?.project ?? 'hq',
+          address: held.address,
+          sessionId: held.sessionId,
+          personId: null,
+          title: hqJournalTitle(
+            `Not delivered to ${held.address}: its folder no longer exists; ${outcome}`
+          ),
+          body: part.body,
+          needs: 'nobody',
+          status: 'dropped',
+          replyTo: null,
+          refKind: 'session',
+          refId: held.sessionId,
+          source: SOURCE,
+          dedupeKey: `${SOURCE}:${held.sessionId}:${held.since}:${digestOf([held.address, sender, ...part.key])}`
+        }))
+      )
     } catch (error) {
-      failures.push(error)
-      continue
+      console.warn('[hq-lead-batch] messages not handed back yet:', error)
+      left.add(sender)
     }
-    const outcome = told
-      ? `returned to ${deps.pulse.getSession(told)?.address ?? told}`
-      : 'its sender could not be told'
-    deps.pulse.record(
-      prompts.flatMap(partsOf).map((part): HqJournalInput => ({
-        workspace: lead?.workspace ?? HQ_JOURNAL_ALL_ROOMS,
-        kind: HQ_JOURNAL_KIND.chatMessage,
-        at: deps.now(),
-        project: lead?.project ?? 'hq',
-        address: held.address,
-        sessionId: held.sessionId,
-        personId: null,
-        title: hqJournalTitle(
-          `Not delivered to ${held.address}: its folder no longer exists; ${outcome}`
-        ),
-        body: part.body,
-        needs: 'nobody',
-        status: 'dropped',
-        replyTo: null,
-        refKind: 'session',
-        refId: held.sessionId,
-        source: SOURCE,
-        dedupeKey: `${SOURCE}:${held.sessionId}:${held.since}:${digestOf([held.address, sender, ...part.key])}`
-      }))
-    )
   }
-  if (failures.length > 0) {
-    throw failures[0]
-  }
+  const keep = held.prompts.flatMap((prompt, index) => {
+    const sender = held.senders?.[index] ?? null
+    return left.has(sender) ? [{ prompt, sender }] : []
+  })
+  return keep.length > 0
+    ? { ...held, prompts: keep.map((k) => k.prompt), senders: keep.map((k) => k.sender) }
+    : null
 }
