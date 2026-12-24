@@ -154,6 +154,7 @@ orca_plus_cli() { env -u ORCA_USER_DATA_PATH -u ORCA_PLUS_USER_DATA_PATH /usr/lo
 # and counted, not timed, because a clock runs out while the Mac sleeps.
 # Why `answer` and not stdout: in $(…) the count of tries would be lost with the subshell.
 read_tries=5
+[ "$dry" = 0 ] || read_tries=0
 read_pause_s=15
 read_answer() {
   local what="$1"
@@ -230,7 +231,7 @@ cli_claude_org() {
 }
 # 0 = same org or nothing to compare, 1 = another org, 2 = could not be read.
 claude_org_matches() {
-  local want got
+  local want got other=""
   read_answer "the selected Claude account" selected_claude_org || return 2
   want="$answer"
   [ -z "$want" ] && return 0
@@ -240,11 +241,14 @@ claude_org_matches() {
   fi
   # Why: the router writes its pointer once the login shell's env arrives after startup.
   for _ in $(seq 1 15); do
-    got=$(cli_claude_org) && [ "$got" = "$want" ] && return 0
+    if got=$(cli_claude_org); then
+      [ "$got" = "$want" ] && return 0
+      other="$got"
+    fi
     sleep 2
   done
-  read_answer "the Claude CLI sign-in" cli_claude_org || return 2
-  got="$answer"
+  # Why `other`: another org seen above stays a mismatch even if the CLI has stopped answering since.
+  if read_answer "the Claude CLI sign-in" cli_claude_org; then got="$answer"; else got="$other"; [ -n "$got" ] || return 2; fi
   [ "$got" = "$want" ] && return 0
   # Why not a failure: a folder nobody signed in to yet asks for a login, it never runs another org.
   if [ -z "$got" ]; then
@@ -613,6 +617,7 @@ if ! { refuse_dropped_commits && refuse_dropped_screen; }; then
   exit 4
 fi
 # Why not fatal: the lists from before the build are still there.
+read_tries=5
 run snapshot_state || step "WARNING: the state was not read again — the check after the restart uses the one from before the build"
 step "quit Orca+ (waits up to 3 minutes)"
 if [ "$dry" = 0 ]; then
