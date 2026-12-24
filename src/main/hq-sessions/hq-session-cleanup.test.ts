@@ -1042,7 +1042,7 @@ describe('the sweep and the send (A5, L3)', () => {
       /^Would close acme-api\/done1 to History/
     )
     cleanup = 'off'
-    expect((await service.sweep()).actions).toEqual([])
+    expect((await service.sweep({ plan: true })).actions).toEqual([])
   })
 
   it('a message to a cold chat opens a new chat from its report; off, it goes as before', async () => {

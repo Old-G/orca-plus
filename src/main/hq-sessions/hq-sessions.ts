@@ -34,8 +34,9 @@ export type HqDispatchRequest = { address: string; prompt: string; dryRun?: bool
 
 export type HqSessionsService = {
   dispatch: (caller: HqCaller, request: HqDispatchRequest) => Promise<HqDispatchResult>
-  /** The chats and what the dispatcher would do, from a short cache; `run` reads them anew and carries it out (mode on). */
-  sweep: (options?: { run?: boolean }) => Promise<HqSessionsResult>
+  /** The chats and what the dispatcher would do, from a short cache; `run` reads them anew and carries it out (mode on).
+   *  `plan` (T48c): also which chats the cleanup would close; without it a list has no such rows. */
+  sweep: (options?: { run?: boolean; plan?: boolean }) => Promise<HqSessionsResult>
   /** Custom build (hq-autoclose-seconds, T2 22.12): closes those of these chats that finished, without waiting
    *  for the sweep; returns the ones only something passing keeps open, to be looked at again. */
   closeFinished: (sessionIds: ReadonlySet<string>, retry?: boolean) => Promise<ReadonlySet<string>>
@@ -174,8 +175,10 @@ export function createHqSessions(deps: HqSessionsDeps): HqSessionsService {
       const cleanup = deps.cleanupMode?.() ?? 'off'
       if (!run) {
         // Why the settings: `orca hq sessions --cleanup on` switches one and lists right after.
-        const settings = `${deps.mode()}:${deps.enabled()}:${deps.autoHandoff()}:${cleanup}`
-        return listed.read(settings, () => sweepHqSessions(deps, journal, false, cleanup))
+        // Why only when asked (T48c): the cleanup plan took ~70% of a list, and the screens show the chats alone.
+        const planned = options.plan === true ? cleanup : 'off'
+        const settings = `${deps.mode()}:${deps.enabled()}:${deps.autoHandoff()}:${planned}`
+        return listed.read(settings, () => sweepHqSessions(deps, journal, false, planned))
       }
       // Why: the timer and a manual run must not start one handoff twice.
       // Why the mode (Codex 07.12, r2): a sweep that began under another cleanup mode (`orca hq sessions
