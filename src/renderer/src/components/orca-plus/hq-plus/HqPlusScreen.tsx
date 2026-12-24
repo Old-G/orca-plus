@@ -71,7 +71,7 @@ import { HqNotesTab } from '../hq/HqNotesTab'
 import { rememberedHqChat, rememberedHqChatByAsk } from '../hq/hq-chat-open'
 import { clampSidebarResizeWidth, useSidebarResize } from '@/hooks/useSidebarResize'
 import { useHqChatList, useHqProjectColor } from '../hq/use-hq-chat-list'
-import { onHqTabRequested, takeRequestedHqTab } from '../hq/hq-view'
+import { isHqBoardRequest, onHqTabRequested, takeRequestedHqTab } from '../hq/hq-view'
 import { onHqReportRequested, takeRequestedHqReport } from '../hq/hq-report-target'
 import { PulseBellButton } from '../pulse-bell/PulseBellButton'
 import { openHqRouteChat } from '../pulse-bell/hq-route-send'
@@ -260,14 +260,20 @@ export function HqPlusScreen({
   // Custom build (hq-plus-ui-v2): what the bell, a push or a new chat asked for before HQ+ opened.
   const [requestedTab] = useState(() => {
     const requested = takeRequestedHqTab()
-    if (requested) {
+    if (
+      layout === 'map' &&
+      requested &&
+      (PAGE_OF_REQUEST[requested] || (requested === 'chats' && rememberedHqChat()))
+    ) {
       // Why before the Map reads it: a folded panel would hide the page asked for.
       saveHqPlusMapView({ dockFolded: false })
     }
     return requested
   })
+  // Why: a thread on view, a widened panel or a full-window browser hides the Board's blocks.
+  const forBoard = isHqBoardRequest(requestedTab)
   const requestedPage = PAGE_OF_REQUEST[requestedTab ?? ''] ?? null
-  const [scope, setScope] = useState<string | null>(requestedTab === 'today' ? null : view.scope)
+  const [scope, setScope] = useState<string | null>(forBoard ? null : view.scope)
   // Custom build (hq-project-cards): which sections the project cards show, remembered per viewer.
   const [feedFilter, setFeedFilter] = useState<HqPlusProjectFilter>(readHqPlusProjectFilter)
   const changeFeedFilter = (filter: HqPlusProjectFilter): void => {
@@ -311,7 +317,7 @@ export function HqPlusScreen({
       ? 'report'
       : (requestedPage ?? (requestedChat || view.tab === 'browser' ? 'session' : view.tab))
   )
-  const [wide, setWide] = useState(view.wide)
+  const [wide, setWide] = useState(view.wide && !forBoard)
   // Custom build (hq-plus-ui-v3): the open chat folded to a bar under Graph / River, until «Expand».
   const [chatFolded, setChatFolded] = useState(
     requestedChat ? false : requestedPage !== null || view.chatFolded
@@ -1433,15 +1439,17 @@ export function HqPlusScreen({
         takeRequestedHqTab()
         // Why: a full-window browser hides the panel and the Board's column; over the Map any page does.
         setBrowserFull(false)
-        if (hqPlusLayout() === 'map') {
+        const page = PAGE_OF_REQUEST[requested]
+        const key = requested === 'chats' ? rememberedHqChat() : null
+        if (hqPlusLayout() === 'map' && (page || key)) {
           setCenterBrowser(false)
           setCenterFile(false)
           setBrainStack(null)
         }
-        if (requested === 'today') {
+        if (isHqBoardRequest(requested)) {
           setScope(null)
+          setWide(false)
         }
-        const page = PAGE_OF_REQUEST[requested]
         if (page) {
           setChatFolded(true)
           setTab(page)
@@ -1449,7 +1457,6 @@ export function HqPlusScreen({
           setRouterOpen(false)
           setPanelCard(false)
         }
-        const key = requested === 'chats' ? rememberedHqChat() : null
         if (key) {
           // Why: a chat started from the HQ button must not stay hidden behind an open Router or Take panel.
           hqPlusPickChat(

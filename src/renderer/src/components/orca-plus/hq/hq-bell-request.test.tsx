@@ -67,7 +67,7 @@ vi.mock('../pulse-bell/PulseBellButton', () => ({ PulseBellButton: () => null })
 vi.mock('../theme/OrcaPlusThemeMenu', () => ({ OrcaPlusThemeMenu: () => null }))
 
 import { useAppStore } from '@/store'
-import { saveHqPlusMapView } from '../hq-plus/hq-plus-map-view'
+import { readHqPlusMapView, saveHqPlusMapView } from '../hq-plus/hq-plus-map-view'
 import { saveHqPlusViewState } from '../hq-plus/hq-plus-view-state'
 import { setHqPlusLayout, type HqPlusMode } from '../hq-plus/hq-plus-layout'
 import { openPulseBellItemTarget } from '../pulse-bell/pulse-bell-actions'
@@ -90,7 +90,10 @@ const item = (kind: string, refId: string | null = null, actionId = 'open'): Pul
   doneAction: null
 })
 
+// Why: a widened panel covers the blocks, and a thread on view leaves its rows out of them.
 const block = (name: string) =>
+  !document.querySelector('[data-wide]') &&
+  screen.queryByText('whole log') === null &&
   screen
     .queryByRole('region', { name })
     ?.querySelector('.hqb-fold-h')
@@ -138,7 +141,14 @@ afterEach(cleanup)
 function leave(saved: HqPlusMode, opened: boolean): void {
   setHqPlusLayout(saved)
   saveHqPlusMapView({ dockFolded: true })
-  saveHqPlusViewState({ tab: 'people', chatKey: null, reportPath: null, scope: null })
+  saveHqPlusViewState({
+    tab: 'people',
+    chatKey: null,
+    chatFolded: true,
+    reportPath: null,
+    scope: 'thread-1',
+    wide: true
+  })
   localStorage.setItem('orca-plus.hq-plus-fold.approve', 'closed')
   localStorage.setItem('orca-plus.hq-plus-fold.asks', 'closed')
   useAppStore.setState({ activeView: opened ? 'hq' : 'terminal' })
@@ -167,7 +177,8 @@ async function shows(saved: HqPlusMode, name: string, opened: boolean): Promise<
     () => false
   )
   cleanup()
-  return ok
+  // Why: only a page shown over the Map may open the panel the owner folded there.
+  return ok && (saved === 'map' || readHqPlusMapView().dockFolded)
 }
 
 describe('requests from the bell', () => {
