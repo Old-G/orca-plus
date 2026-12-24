@@ -58,8 +58,8 @@ function readWork(
     if (!result) {
       return null
     }
-    // The same failure on a new line is a new failure.
-    const said = `${result.passed ? '' : result.line} ${result.output}`
+    // A PASS with other words around it is the same PASS; a failure on a new line is a new failure.
+    const said = result.passed ? 'PASS' : `${result.line} ${result.output}`
     const seen = before[source]?.said === said ? before[source] : { said, at: savedAt }
     results[source] = seen
     return { result, source: by === 'plan' ? path : `${source}:${result.line}`, by, at: seen.at }

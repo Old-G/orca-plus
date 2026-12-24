@@ -143,9 +143,10 @@ the live base still comes in, and only that decides an install.
   `check` is the output written down in the task file or the plan, with its place. They are two rows of `evidence`:
   `kind` is `reported`, or `verified | failed`. A work is `checked` only when every row said to be done has a passed Check.
 - **OGE never runs a Check:** it is somebody else's command. A result nobody wrote down stays a word.
-- **When the task file and the plan disagree,** the result first seen later wins; at the first look that is the time of the file.
+- **When the task file and the plan disagree,** the result first seen later wins; at the first look that is the time of
+  the file. A PASS keeps its first time however its line is edited.
 - **Whose words:** `chat_id` of a report is the chat that holds the row now; empty while the plan is newer than what
-  is known of the holders. Files are looked at once a minute, events or not.
+  is known of the holders. Files are looked at once a minute, events or not, but not while the live base cannot be read.
 - **What waits for the owner:** `ownerWaits(tx)` (`owner-waits.ts`): cards, then questions, then waits; `source` is the
   record in Orca+, `also` the other records of the same ask. Two cards are never folded: they are two yeses.
 - **A review:** `new ReviewBook(store)` (`review-book.ts`): `open` → `task` → `closeList` → `fixed` → `task` → `recheck`.

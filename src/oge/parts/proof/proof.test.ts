@@ -112,10 +112,10 @@ test('of a plan and a task file that disagree the later one is believed', async 
   await look()
   expect(passed()).toBe(false)
 
-  // An edit of another row does not make the old PASS of this one newer.
+  // Neither another row nor a note beside it makes the old PASS newer.
   save(
     'one.md',
-    plan('| A1 | First | DONE, Check PASS | 5 | x |', '| A2 | Second | doing | 5 | x |')
+    plan('| A1 | First | DONE, Check PASS, merged | 5 | x |', '| A2 | Second | doing | 5 | x |')
   )
   await look()
   expect(passed()).toBe(false)
@@ -138,8 +138,8 @@ test('a report belongs to the chat that holds the row, and to nobody while that 
   await look()
   expect(holder()).toBe('b')
 
-  // New words, saved after the holders were read.
-  save('one.md', plan('| A1 | First | DONE again | 5 | x |'))
+  // The same words in a plan saved after the holders were read: the row may have passed on.
+  save('one.md', plan('| A1 | First | DONE | 5 | x |'))
   await look()
   await look()
   expect(holder()).toBe(null)
