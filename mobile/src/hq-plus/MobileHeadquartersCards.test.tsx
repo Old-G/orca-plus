@@ -227,7 +227,7 @@ const press = (where: ReactTestInstance, label: string, times = 1) =>
     for (let n = 0; n < times; n++) {
       const { disabled, onPress, onClick } = found[0].props
       expect(disabled, label).not.toBe(true)
-      ;(onPress ?? onClick)()
+      ;(onPress ?? onClick)({ detail: 1 })
     }
   })
 const openAsk = () =>
@@ -237,10 +237,7 @@ const openAsk = () =>
     ask.props.onClick({ currentTarget: null })
   })
 const answerField = () =>
-  page().find(
-    (node) =>
-      String(node.type) === 'TextInput' && node.props.accessibilityLabel === 'Answer this chat'
-  )
+  page().find((node) => node.type === 'textarea' && node.props['aria-label'] === 'Answer this chat')
 
 beforeEach(() => {
   link = 'connected'
@@ -324,7 +321,7 @@ it('an answer typed on the HQ view goes to the asking chat', async () => {
   const asked = () => feed({ entries: [question] }, own)
   await show(asked())
   await openAsk()
-  await act(async () => answerField().props.onChangeText('The left one'))
+  await act(async () => answerField().props.onChange({ target: { value: 'The left one' } }))
   await show(asked())
   expect(answerField().props.value).toBe('The left one')
   // A failed read takes the whole view away for a while.
