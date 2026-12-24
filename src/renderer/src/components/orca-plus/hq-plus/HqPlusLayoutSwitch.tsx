@@ -2,6 +2,7 @@
 // map (owner, 31.10: one switch, not two) — and the Map layout's crumb line: where the owner is, each step
 // but the last a way back.
 import { translate } from '@/i18n/i18n'
+import { HqPlusModeSwitch } from '../../../../../shared/hq-plus-views/HqPlusTopBar'
 import type { HqPlusLayout } from './hq-plus-layout'
 
 export type HqPlusMapCrumb = { id: string; label: string; go: (() => void) | null }
@@ -95,21 +96,14 @@ export function HqPlusLayoutSwitch({
 }): React.JSX.Element {
   // Custom build (hq-plus-work-view, owner 06.11): Feed | Map | Work — one switch; B5 adds Metro.
   return (
-    <div className="hqm-seg hqm-layout" role="group" aria-label="HQ+ layout">
-      {(layout === 'headquarters' ? LAYOUTS.slice(0, 3) : LAYOUTS).map((name) => {
-        const { label, tip } = labelOf(name)
-        return (
-          <button
-            key={name}
-            type="button"
-            aria-pressed={layout === name}
-            title={tip}
-            onClick={() => onLayout(name)}
-          >
-            {label}
-          </button>
-        )
-      })}
-    </div>
+    <HqPlusModeSwitch
+      label="HQ+ layout"
+      active={layout}
+      modes={(layout === 'headquarters' ? LAYOUTS.slice(0, 3) : LAYOUTS).map((id) => ({
+        id,
+        ...labelOf(id)
+      }))}
+      onMode={onLayout}
+    />
   )
 }
