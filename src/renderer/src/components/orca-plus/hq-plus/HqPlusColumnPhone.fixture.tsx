@@ -98,7 +98,7 @@ const screen = (width: number) =>
                 />
               }
               window={
-                <HqPlusProjectFeed feed={feed} filter="all" onFilter={() => {}} ctx={ctx} board />
+                <HqPlusProjectFeed feed={feed} filter="all" onFilter={() => {}} ctx={ctx} />
               }
               dockFeed={feed}
               ctx={ctx}

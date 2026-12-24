@@ -159,14 +159,14 @@ describe('Board column of folding blocks (hq-board-fold)', () => {
 
   it('keeps an Approve out of the feed window', () => {
     render(
-      <HqPlusProjectFeed feed={withApprove} filter="all" onFilter={() => {}} ctx={ctx} board />
+      <HqPlusProjectFeed feed={withApprove} filter="all" onFilter={() => {}} ctx={ctx} />
     )
     expect(screen.queryByText('approve-card')).toBeNull()
   })
 
   it('does not repeat the waiting rows on the Projects tab', () => {
     render(
-      <HqPlusProjectFeed feed={withApprove} filter="all" onFilter={() => {}} ctx={ctx} board />
+      <HqPlusProjectFeed feed={withApprove} filter="all" onFilter={() => {}} ctx={ctx} />
     )
     fireEvent.click(screen.getByRole('tab', { name: /Projects/ }))
     expect(screen.getByText('card-rows:0')).toBeTruthy()

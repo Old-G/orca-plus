@@ -1943,7 +1943,6 @@ export function HqPlusScreen({
               filter={feedFilter}
               onFilter={changeFeedFilter}
               ctx={projectCtx}
-              board
             />
           }
         />
