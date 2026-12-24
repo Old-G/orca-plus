@@ -41,3 +41,21 @@ The installed process runs in a macOS sandbox (`oge.sb`): no network, no writes 
 - **Decisions:** `replacedBy(tx, approvalId)` (`work-decisions.ts`); the link is `approval replaces approval`.
 - Links used: `belongs_to`, `continues`, `handed_to`, `replaces`. A chat's room is `works_origin.room`, a work's
   is `works_plan.room`.
+
+## Address (g4): which chat a message is for
+
+- **Ask:** `findAddress(tx, messageId)` (`parts/address/find-address.ts`), always as of now. It never sends.
+- **Order:** this thread → a thread the message links to → the task or MR it names → our send in this DM in the
+  72 h before the message. Each trace goes to its work's live chat (`liveChatOfWork`). A name like that of a closed chat is a guess.
+- **`trust`:** `exact` = a record names it; `hint` = a guess, records that disagree (two links, two tasks, two chats
+  in one DM), or a send made for another work: show it, never act on it; `sort` = nobody known, `chat` is null, a person sorts it out. `askFirst` is always true.
+- **Why this one:** `trace` (`thread | link | task | mr | sent | name`), `record` (the row that says so) and
+  `via` (from that row's chat to the live one). With `sort` they name the trace that led to nobody.
+- **As first answered:** `firstAddress(tx, messageId)`; the event is `address.found`. Messages from before the
+  first pass have none: today's chats say nothing about those days.
+- **Known gap:** a chat that asked here and closed itself is not offered, though Orca+ wakes it when the answer comes.
+  Offering it added 9 false answers and no found ones; g9 looks at it on the live flow.
+- **Replay:** `oge verify g4`. `PulseMoment` shows Orca+'s base as it was at each message, so the answer cannot
+  look ahead. `REPLAY` = at the moment the router decided (the labels stand on it), `WRITTEN` = when the message
+  was written. On 24.12, of 40 messages with a live chat and 20 with none: `found=29 false=1 auto=0`, and 28 and 1.
+  These are familiar days, the rule was fitted on them: no proof for new ones. The exam is g9's.
