@@ -579,7 +579,8 @@ it('an answer edited after it was recorded is not offered to another chat', asyn
       },
       id
     )
-    expect(result).toEqual({ ok: false, reason: 'gone' })
+    // A 👾 settles on `gone` as already delivered; `no-chat` hands the message on to the router.
+    expect(result).toEqual({ ok: false, reason: 'no-chat', edited: true })
     expect(deliver).not.toHaveBeenCalled()
   } finally {
     core.close()

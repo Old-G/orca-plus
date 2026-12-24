@@ -132,7 +132,7 @@ export type HqReplyPlace = {
 
 function failureText(failure: PassFailure, buttons: HqReplyPlace['buttons']): string {
   const open = buttons?.open ?? 'Open chat'
-  if (failure.reason === 'gone') {
+  if (failure.reason === 'gone' || ('edited' in failure && failure.edited)) {
     return translate(
       'auto.hqWaitingReply.gone',
       'This answer was already handled or has changed. Press «{{open}}» to check.',
