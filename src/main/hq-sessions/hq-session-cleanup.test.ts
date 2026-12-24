@@ -168,6 +168,7 @@ describe('decideHqChatCleanup (A5)', () => {
           chat('closed', { state: 'closed', tabOpen: false }),
           chat('shown', { onScreen: true }),
           chat('pinned', { pinned: true }),
+          chat('answer-unread', { answerUnread: true }),
           chat('read', { ownerAt: T0 - 10 * MIN }),
           chat('lead', { role: 'lead' }),
           chat('row')
@@ -862,7 +863,8 @@ describe('the sweep and the send (A5, L3)', () => {
       ['batch: reports', () => (reportsHeld = true)],
       ['batch: ', () => (reportsHeld = null)],
       ['inSight', () => (live = boss({ onScreen: true }))],
-      ['pinned', () => (live = boss({ pinned: true }))]
+      ['pinned', () => (live = boss({ pinned: true }))],
+      ['answerUnread', () => (live = boss({ answerUnread: true }))]
     ]
     for (const [why, change] of changes) {
       live = boss()
