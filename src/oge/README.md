@@ -41,3 +41,17 @@ The installed process runs in a macOS sandbox (`oge.sb`): no network, no writes 
 - **Decisions:** `replacedBy(tx, approvalId)` (`work-decisions.ts`); the link is `approval replaces approval`.
 - Links used: `belongs_to`, `continues`, `handed_to`, `replaces`. A chat's room is `works_origin.room`, a work's
   is `works_plan.room`.
+
+## Sending (g5): the one way out
+
+- **For a chat:** `new SendDoor(store, sender).ask({ asker, requestId, toolName, toolInput, cwd, attachments })` and
+  `status(asker, requestId)`. The same `requestId` is the same ask, however often it is repeated.
+- **For the owner only:** `cards()`, `decide(id, { outcome, by, shown, editedText })`, `settle(id, outcome, by)`.
+  `shown` is the `hash` of the card he saw. Never hand these to a chat.
+- **Answers:** `pass` a read, do it yourself · `stopped` nothing was sent by this call · `card` waits for a yes ·
+  `sent` · `rejected` · `replaced` a newer text took its place · `failed` nothing left · `unknown` it may have left:
+  never repeated, only `settle` closes it.
+- **What the yes covers:** the text, the addressee and the bytes of every file attached or named in the call. A folder,
+  a glob or a `$VARIABLE` in a command is not opened: a real sender must refuse those.
+- **Which rules:** Orca+'s own (`src/shared/outgoing-approval`), with its default switches.
+- `FakeSender` is the only sender, and a test holds that. Nothing runs the door yet; after a start call `deliverReady()`.
