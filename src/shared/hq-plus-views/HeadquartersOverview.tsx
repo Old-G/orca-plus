@@ -41,7 +41,7 @@ const marks = [
 type Props = {
   current: string | null
   section: HeadquartersSection
-  drafts: ReadonlyMap<string, string>
+  drafts: { has: (session: string) => boolean }
   onPick: (card: HeadquartersCard, trigger: HTMLButtonElement) => void
   now: number
   words: HeadquartersWords
