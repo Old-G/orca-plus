@@ -39,22 +39,31 @@ export async function withHqWaitingReplyReserved<T>(
   }
 }
 
-export function sayHqReplyDelivering(say?: (reason: string) => void): void {
-  const reason = translate(
+export function hqReplyDelivering(): string {
+  return translate(
     'auto.hqWaitingReply.delivering',
     'This answer is on its way to a chat — wait for it before sending it again'
   )
+}
+
+export function sayHqReplyDelivering(say?: (reason: string) => void): void {
+  const reason = hqReplyDelivering()
   toast.error(reason)
   say?.(reason)
 }
 
 /** The owner's Skip; false while the answer is on its way to a chat, which may still take it. */
-export async function skipHqWaitingReply(ref: ReplyKeyRef): Promise<boolean> {
+export async function skipHqWaitingReply(
+  ref: ReplyKeyRef,
+  say?: (reason: string) => void
+): Promise<boolean> {
   const skipped = await withHqWaitingReplyReserved(ref, false, async () => {
     await window.api.pulseBell.skipWaitingReply(ref.waitingId, ref.replyTs)
     return true
   })
-  if (!skipped) {
+  if (!skipped && say) {
+    say(hqReplyDelivering())
+  } else if (!skipped) {
     sayHqReplyDelivering()
   }
   return skipped
@@ -62,7 +71,8 @@ export async function skipHqWaitingReply(ref: ReplyKeyRef): Promise<boolean> {
 
 // A picker or a closed-chat offer can outlive the bell item that opened it.
 async function legacySelection(
-  ref: HqWaitingReplyRef
+  ref: HqWaitingReplyRef,
+  silent = false
 ): Promise<HqIntakeSelection | false | undefined> {
   const bell = window.api.pulseBell
   if (!bell.incomingReview) {
@@ -84,12 +94,17 @@ async function legacySelection(
   ) {
     return { id: current.id, refId: current.refId }
   }
-  suggestBoardReview()
+  if (!silent) {
+    suggestBoardReview()
+  }
   return false
 }
 
-export async function legacyReplyAvailable(ref: HqWaitingReplyRef): Promise<boolean> {
-  return (await legacySelection(ref)) !== false
+export async function legacyReplyAvailable(
+  ref: HqWaitingReplyRef,
+  silent = false
+): Promise<boolean> {
+  return (await legacySelection(ref, silent)) !== false
 }
 
 /** The owner's Send of an answer to a chat he picked; `sent` once a chat took it, with that chat. */

@@ -12,6 +12,7 @@ import {
   RENDERER_OVERLAY_POINTER,
   setActiveRendererOverlay
 } from './renderer-overlay-selection'
+import { createPhonePageOverlay, PHONE_PAGE_POINTER } from './phone-page-overlay'
 import { createRendererOverlayBootGuard } from './renderer-overlay-boot-guard'
 
 const STATUS_FILE = 'status.json'
@@ -106,8 +107,16 @@ export function startRendererOverlay(): void {
     mkdirSync(dir, { recursive: true, mode: 0o700 })
     root = dir
     selectOverlay(false)
+    const phonePage = createPhonePageOverlay(dir, mainCommit())
+    void phonePage.start()
     let settle: ReturnType<typeof setTimeout> | undefined
+    let phoneSettle: ReturnType<typeof setTimeout> | undefined
     const watcher = watch(dir, (_event, name) => {
+      if (name === PHONE_PAGE_POINTER) {
+        clearTimeout(phoneSettle)
+        phoneSettle = setTimeout(() => void phonePage.check(), POINTER_SETTLE_MS)
+        return
+      }
       if (name !== null && name !== RENDERER_OVERLAY_POINTER) {
         return
       }
