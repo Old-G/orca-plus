@@ -86,9 +86,6 @@ html.light .hq-plus .hqpc-proj {
   color: color-mix(in srgb, var(--hqpc-c, var(--hqp-mute)) 55%, #000);
   border-color: color-mix(in srgb, var(--hqpc-c, var(--hqp-mute)) 45%, transparent);
 }
-html.light .hq-plus .hqp-pc .t .hqp-pc-pj {
-  color: var(--hqp-mute);
-}
 
 /* surfaces the dark theme paints as tinted glass */
 html.light .hq-plus .hqp-reply {
@@ -101,24 +98,6 @@ html.light .hq-plus .hqpc[data-ap='true'] {
   background:
     linear-gradient(#fff6f4, #fff6f4) padding-box,
     var(--hqp-edge-ap) border-box;
-}
-html.light .hq-plus .hqpc-apbar {
-  background:
-    linear-gradient(#fff1ee, #fff1ee) padding-box,
-    var(--hqp-edge-ap) border-box;
-}
-html.light .hq-plus .hqp-lane .why[data-tone='long'],
-html.light .hq-plus .hqp-ticker-h {
-  color: var(--hqp-red);
-}
-html.light .hq-plus .hqp-ticker {
-  background: linear-gradient(180deg, rgba(193, 37, 26, 0.05), transparent 40%), var(--hqp-card);
-}
-html.light .hq-plus .hqp-ticker-dot {
-  background: #c1251a;
-}
-html.light .hq-plus .hqp-ticker-dot::after {
-  box-shadow: 0 0 0 1.5px rgba(193, 37, 26, 0.55);
 }
 html.light ::highlight(hqp-search) {
   background-color: rgba(255, 214, 0, 0.45);

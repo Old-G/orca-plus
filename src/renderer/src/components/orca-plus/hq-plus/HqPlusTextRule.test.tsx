@@ -15,12 +15,11 @@ const counts = { approve: 2, asks: 0, move: 1, wait: 3, fyi: 0 }
 afterEach(cleanup)
 
 describe("one rule for a card's text (U4)", () => {
-  it('has no own pixel or em limit left on the nine text parts', () => {
+  it('has no own pixel or em limit left on the eight text parts', () => {
     const all =
       css('../../../../../shared/hq-plus-views/hq-plus.css') + css('hq-plus-project-cards.css')
     const own = [
       '.hqp-text',
-      '.hqp-chatc-full',
       '.hqp-chatc-text',
       ".hqp-chatc-text[data-open='true']",
       '.hqp-q',
