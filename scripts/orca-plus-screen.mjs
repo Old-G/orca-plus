@@ -14,18 +14,26 @@ import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { isDirectInvocation } from '../config/scripts/tool-invocation/script-entry-detection.mjs'
-import { buildPhonePage, buildScreen, gitIn, stop, Stopped } from './orca-plus-overlay-builds.mjs'
+import {
+  buildPhonePage,
+  buildScreen,
+  gitIn,
+  giveBackModulesWhenKilled,
+  stop,
+  Stopped
+} from './orca-plus-overlay-builds.mjs'
 import {
   appAnswer,
   installOverlay,
   previousPointer,
   pruneOverlays,
   readPointer,
-  rememberPrevious,
+  readPrevious,
   shownCommit,
   shownPointer,
   TARGETS,
-  writePointer
+  writePointer,
+  writePrevious
 } from './orca-plus-overlay-store.mjs'
 
 const RESOURCES = '/Applications/Orca Plus.app/Contents/Resources'
@@ -39,9 +47,14 @@ const NOT_PACKAGED = [
   /^\.github\//,
   /^scripts\/.*\.test\./,
   /^scripts\/(build-)?orca-plus-(?!worktree-sweep|rollback-copies)/,
-  /^(mobile\/)?[^/]+\.md$/,
-  /^mobile\/(src\/test-support|rpc-foundation)\//,
-  /\.test\.[cm]?[jt]sx?$/
+  /^[^/]+\.md$/,
+  /^mobile\/(.*\.md$|rpc-foundation\/)/,
+  // Read by a test alone.
+  /^mobile\/web-entry\/web-overrides\.json$/,
+  // English is in the code itself: neither the page nor the app reads the catalog translators start from.
+  /^mobile\/src\/i18n\/locales\/en\.json$/,
+  /^(src|mobile)\/(.*\/)?(__fixtures__|fixtures|test-fixtures|test-support)\//,
+  /\.test(-support|-fixtures?)?\.[cm]?[jt]sx?$/
 ]
 
 const PHONE_BRIDGE = 'mobile/src/mobile-web-shell/bridge/'
@@ -141,62 +154,79 @@ async function pointBack({ root, installed, waitMs }, target, text) {
   )
 }
 
-async function shipPhonePage(place, commit, built) {
+/** Moves `target` to a new build and waits for the app's word. `putBack` undoes it; true once the app shows it. */
+async function moveTo(place, target, commit, built, accept) {
   const { root, installed, waitMs } = place
-  const before = readPointer(root, 'phone')
-  const previous = shownPointer(root, 'phone', installed)
+  const before = readPointer(root, target)
+  const previousBefore = readPrevious(root, target)
+  const shown = shownPointer(root, target, installed)
   const since = new Date().toISOString()
+  writePrevious(root, target, shown && `${JSON.stringify(shown)}\n`)
   const dir = installOverlay({
     root,
-    target: 'phone',
+    target,
     built,
     commit,
     mainCommit: installed,
     stamp: Date.now()
   })
-  const answer = await appAnswer(
-    root,
-    'phone',
-    since,
-    (status) => status.dir === dir || status.reason === 'other-main',
-    waitMs
-  )
-  const putBack = () => pointBack(place, 'phone', before)
-  if (answer?.state !== 'active') {
-    const back = await putBack()
-    stop(
-      `${answer ? `Orca+ refused this phone page: ${answer.reason}` : 'Orca+ did not answer about this phone page'}. ` +
-        `The one before is back${back ? '' : ' in the profile, Orca+ has not confirmed it'}`
-    )
+  const answer = await appAnswer(root, target, since, (status) => accept(status, dir), waitMs)
+  return {
+    answer,
+    prune: () => pruneOverlays(root, target, dir, shown?.dir),
+    putBack: async () => {
+      writePrevious(root, target, previousBefore)
+      // The app takes a refused renderer's pointer away itself and has nothing more to say.
+      if (before === null && readPointer(root, target) === null) {
+        return true
+      }
+      const back = await pointBack(place, target, before)
+      return back !== null && back.state !== 'rejected'
+    }
   }
-  rememberPrevious(root, 'phone', previous)
-  pruneOverlays(root, 'phone', dir, previous?.dir)
-  return putBack
 }
 
-async function shipScreen({ root, installed, waitMs }, commit, built) {
-  const previous = shownPointer(root, 'screen', installed)
-  const since = new Date().toISOString()
-  rememberPrevious(root, 'screen', previous)
-  const dir = installOverlay({
-    root,
-    target: 'screen',
-    built,
+const backAgain = (what, confirmed) =>
+  `the ${what} before is back${confirmed ? '' : ' in the profile, Orca+ has not confirmed it'}`
+
+async function shipPhonePage(place, commit, built) {
+  const move = await moveTo(
+    place,
+    'phone',
     commit,
-    mainCommit: installed,
-    stamp: Date.now()
-  })
-  const answer = await appAnswer(
-    root,
-    'screen',
-    since,
-    (status) => status.rendererCommit === commit && status.state !== 'built-in',
-    waitMs
+    built,
+    (status, dir) => status.dir === dir || status.reason === 'other-main'
   )
-  if (answer?.state === 'active') {
-    pruneOverlays(root, 'screen', dir, previous?.dir)
+  if (move.answer?.state !== 'active') {
+    const back = backAgain('phone page', await move.putBack())
+    stop(
+      `${move.answer ? `Orca+ refused this phone page: ${move.answer.reason}` : 'Orca+ did not answer about this phone page'}; ${back}`
+    )
   }
-  return answer
+  return move
+}
+
+async function shipScreen(place, commit, built, newPage) {
+  const move = await moveTo(
+    place,
+    'screen',
+    commit,
+    built,
+    (status) => status.rendererCommit === commit && status.state !== 'built-in'
+  )
+  if (!move.answer) {
+    stop(
+      'Orca+ did not answer. The change is in place and opens at the next window load; --revert removes it'
+    )
+  }
+  if (move.answer.state !== 'active') {
+    const back = [backAgain('screen', await move.putBack())]
+    if (newPage) {
+      back.push(backAgain('phone page', await newPage.putBack()))
+    }
+    stop(`Orca+ dropped this renderer: ${move.answer.reason}; ${back.join('; ')}`)
+  }
+  return move
 }
 
 /** `place`: the checkout, the profile folder, the installed commit and its packaged page. */
@@ -266,31 +296,19 @@ export async function ship(place, builds = { screen: buildScreen, phone: buildPh
       `OK, ${head.slice(0, 11)} ${what} in ${Math.round((Date.now() - started) / 1000)} s (build ${builtIn} s)`
     )
   // The phone first: its answer takes a second, and a refusal leaves the windows alone.
-  const putPageBack = newPage ? await shipPhonePage(place, head, page.dir) : null
-  if (newPage) {
+  const pageMove = newPage ? await shipPhonePage(place, head, page.dir) : null
+  if (pageMove) {
     done('is the phone page; an open phone takes it at its next entry')
   } else if (page) {
     say('the phone page came out the same as the one in use')
   }
-  if (!renderer) {
-    return
-  }
-  const answer = await shipScreen(place, head, renderer.dir)
-  if (answer?.state === 'active') {
+  if (renderer) {
+    const screenMove = await shipScreen(place, head, renderer.dir, pageMove)
     done('is on screen')
-    return
+    screenMove.prune()
   }
-  if (answer) {
-    await putPageBack?.()
-    stop(
-      `Orca+ dropped this renderer and went back to the packaged one: ${answer.reason}${
-        putPageBack ? '; the phone page before is back too' : ''
-      }`
-    )
-  }
-  stop(
-    'Orca+ did not answer. The change is in place and opens at the next window load; --revert removes it'
-  )
+  // Last: a refused screen takes the page back, and its folders must still be there.
+  pageMove?.prune()
 }
 
 export async function revert(place, targets) {
@@ -309,7 +327,7 @@ export async function revert(place, targets) {
       continue
     }
     const previous = previousPointer(root, target, installed)
-    rememberPrevious(root, target, null)
+    writePrevious(root, target, null)
     let answer = await pointBack(place, target, previous && `${JSON.stringify(previous)}\n`)
     let now = previous
       ? `the ${what} of ${previous[TARGETS[target].commit].slice(0, 11)}`
@@ -362,6 +380,7 @@ async function main() {
     installed: JSON.parse(readFileSync(join(RESOURCES, 'orca-local-build.json'), 'utf8')).commit,
     packagedPage: join(RESOURCES, 'app.asar.unpacked/out/mobile-web')
   }
+  giveBackModulesWhenKilled()
   if (mode === '--base') {
     console.log(baseCommit(place))
   } else if (mode === '--revert') {
