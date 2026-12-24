@@ -100,6 +100,9 @@ switch_to() {
   if healthy "$next"; then
     [ -z "$before" ] || [ "$before" = "$next" ] || point previous "$before"
     echo "oge: $next runs${before:+ (was $before)}"
+    # A part's failure does not take the version back, but it must not pass in silence.
+    "$node" "$home/current/oge.mjs" health 2>/dev/null |
+      "$node" -e 'for (const [name, why] of Object.entries(JSON.parse(require("fs").readFileSync(0, "utf8")).last.errors)) console.error(`oge: ${name} fails: ${why}`)' || true
     return 0
   fi
   echo "oge: $next did not come up" >&2

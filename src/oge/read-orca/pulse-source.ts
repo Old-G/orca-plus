@@ -30,7 +30,8 @@ export const PULSE_PAGE_ROWS = 500
 /** Opens the live base read only, for one short pass. Never through PulseCore: it migrates on open. */
 export function openPulse(path: string): DatabaseSync {
   const db = new DatabaseSync(path, { readOnly: true, timeout: 2000 })
-  db.exec('PRAGMA query_only = ON; PRAGMA cache_size = -4096')
+  // Why in memory: the sandbox gives SQLite no folder for temp files, and a big sort needs one.
+  db.exec('PRAGMA query_only = ON; PRAGMA cache_size = -4096; PRAGMA temp_store = MEMORY')
   return db
 }
 

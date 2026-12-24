@@ -15,7 +15,7 @@ export class OgeStore {
       chmodSync(path, 0o600)
     }
     this.db.exec(
-      'PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA journal_size_limit = 16777216'
+      'PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA journal_size_limit = 16777216; PRAGMA temp_store = MEMORY'
     )
     migrate(this.db, 'core', CORE_MIGRATIONS)
     for (const part of parts) {
@@ -40,7 +40,10 @@ export class OgeStore {
       this.db.exec('COMMIT')
       return result
     } catch (error) {
-      this.db.exec('ROLLBACK')
+      // Why asked: SQLite may have rolled back by itself, and a second one would hide the real error.
+      if (this.db.isTransaction) {
+        this.db.exec('ROLLBACK')
+      }
       throw error
     }
   }
