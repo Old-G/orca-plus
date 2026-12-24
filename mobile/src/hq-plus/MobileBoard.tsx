@@ -89,7 +89,10 @@ export function MobileBoard({
           />
         ) : (
           <Text style={hqpStyles.hint}>
-            {t('board.workMissing', 'Update Orca+ on the Mac to see Work here.')}
+            {t(
+              'board.workMissing',
+              'Work did not come from the Mac. If this stays, update Orca+ there.'
+            )}
           </Text>
         )
       ) : wire && board ? (

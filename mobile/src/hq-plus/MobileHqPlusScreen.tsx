@@ -6,7 +6,7 @@
 // project's screen from the right, the room's open chats in a sheet from the bottom.
 // Custom build (hq-project-cards): the feed is one card per project, the desktop's own cards.
 import { useLocalSearchParams } from 'expo-router'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { HqChatWireItem } from '../../../src/shared/hq-chat-wire'
@@ -132,8 +132,10 @@ export function MobileHqPlusScreen() {
     deferred,
     colorByProject
   } = useMobileProjectFeed(data, activeRoom, filter, search, now)
+  const reopening = useRef<string | null>(null)
   const openChat = useCallback(
     (chat: HqChatWireItem) => {
+      reopening.current = null
       const href = hostId ? hqChatSessionHref(hostId, chat) : null
       if (href) {
         router.push(href)
@@ -198,9 +200,7 @@ export function MobileHqPlusScreen() {
       clearLink()
     }
     // Work draws no cards; the Board shows the picked one.
-    if (layout === 'work') {
-      setLayout('board')
-    }
+    setLayout((at) => (at === 'work' ? 'board' : at))
     setDrawer(false)
     setFilter('all')
     setSearch(null)
@@ -286,8 +286,9 @@ export function MobileHqPlusScreen() {
           <MobileWork
             client={client}
             hostId={hostId}
+            reopening={reopening}
             wire={data.board}
-            room={activeRoom}
+            room={spaces.length > 0 ? activeRoom : room}
             search={search}
             chats={data.chats}
             now={now}
