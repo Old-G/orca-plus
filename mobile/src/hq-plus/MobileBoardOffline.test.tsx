@@ -75,7 +75,6 @@ import { MobileHqPlusCard } from './MobileHqPlusCard'
 import { MobileHqPlusScreen } from './MobileHqPlusScreen'
 
 const OFFLINE = 'Not sent: no connection to your Mac.'
-const SENDS = 'Confirm: Approve'
 const entry = (over: Partial<HqJournalEntry> & { id: string; kind: string }): HqJournalEntry => ({
   at: NOW,
   workspace: 'acme',
@@ -281,15 +280,13 @@ beforeEach(async () => {
 
 it('an approval pressed on the Board without a link is refused, not sent when the link returns', async () => {
   await show(read({ entries: [approval.entry], inbox: [approval.bell] }))
-  await press('Approve')
   drop()
-  await press(SENDS, 2)
+  await press('Approve', 2)
   expect(words()).toContain('Reply to Ann')
   await back()
   expect(decisions()).toEqual([])
   expect(words()).toContain(OFFLINE)
-  await press('Approve')
-  await press(SENDS, 2)
+  await press('Approve', 2)
   expect(decisions()).toEqual([{ action: 'approve' }])
 })
 
@@ -299,9 +296,8 @@ it('an approval from the project panel on the Map is refused the same way', asyn
   await act(async () =>
     tree.root.find((n) => String(n.type) === 'Map').props.onProject('all', 'store')
   )
-  await press('Approve')
   drop()
-  await press(SENDS)
+  await press('Approve')
   await back()
   expect(decisions()).toEqual([])
   expect(words()).toContain(OFFLINE)
@@ -311,15 +307,13 @@ it('an edited text and a rejection outlive a press without a link', async () => 
   await show(read({ entries: [approval.entry], inbox: [approval.bell] }))
   await press('Edit')
   await act(async () => editor().props.onChange({ target: { value: 'Hello Ann, tomorrow' } }))
-  await press('Send edited')
   drop()
-  await press('Confirm: Send edited')
+  await press('Send edited')
   expect(editor().props.value).toBe('Hello Ann, tomorrow')
   expect(words()).toContain(OFFLINE)
   await back()
   expect(decisions()).toEqual([])
   await press('Send edited')
-  await press('Confirm: Send edited')
   expect(decisions()).toEqual([{ action: 'edit', text: 'Hello Ann, tomorrow' }])
 })
 
@@ -337,9 +331,8 @@ it('a rejection pressed without a link is refused, not sent later', async () => 
 it('a held message with no card of its own is refused without a link too', async () => {
   held = [{ draftId: 'd9', room: null, title: 'Post to the store channel' }]
   await show(read({}))
-  await press('Approve')
   drop()
-  await press(SENDS, 2)
+  await press('Approve', 2)
   await back()
   expect(decisions()).toEqual([])
   expect(words()).toContain(OFFLINE)
@@ -475,15 +468,13 @@ it('a decided card leaves the Board at once and comes back only when refused', a
   const before = answer
   answer = (call) =>
     call.params?.kind === 'decide' ? new Promise((resolve) => replies.push(resolve)) : before(call)
-  await press('Approve')
-  await press(SENDS, 2)
+  await press('Approve', 2)
   // Neither as its card nor as a held message the Mac still lists.
   expect(words()).not.toContain('Reply to Ann')
-  await act(async () => replies[0]({ kind: 'denied' }))
+  await act(async () => replies[0]({ kind: 'changed', why: 'mac-only' }))
   expect(words()).toContain('Reply to Ann')
-  expect(words()).toContain('allow Board approvals for this phone')
+  expect(words()).toContain('Open it on the Mac.')
   await press('Approve')
-  await press(SENDS)
   await act(async () => replies[1]({ kind: 'saved' }))
   await show(open())
   expect(words()).not.toContain('Reply to Ann')

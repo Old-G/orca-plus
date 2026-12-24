@@ -16,6 +16,13 @@ vi.mock('react-native', () => ({
 }))
 vi.mock('../theme/use-mobile-color-scheme', () => ({ useMobileColorScheme: () => 'dark' }))
 
+const mode = vi.hoisted(() => ({ press: 'confirm' as 'one' | 'confirm' }))
+vi.mock('./hqp-approve-press', () => ({
+  get HQP_APPROVE_PRESS() {
+    return mode.press
+  }
+}))
+
 import { HqpCardSettling } from './hqp-card-settling'
 import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
 import { MobileHqPlusCard } from './MobileHqPlusCard'
@@ -129,6 +136,7 @@ const buttons = () =>
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW })
   sent.length = 0
+  mode.press = 'confirm'
   openChat.mockClear()
   openLink.mockClear()
   settling.now = new HqpCardSettling()
@@ -468,6 +476,7 @@ it('a message pressed in one view cannot be pressed again in another', async () 
   expect(lock.hidden(single)).toBe(true)
   expect(lock.hidden(other)).toBe(false)
   hold.end(null)
+  expect(lock.hidden(single)).toBe(true)
   // Its other part is an ask of its own.
   expect(lock.hidden({ ...talk, inbox: other.inbox } as HqPlusCard)).toBe(false)
 })
@@ -502,4 +511,60 @@ it('a newer message in an answered talk is shown at once', () => {
   hold.end(null)
   expect(lock.hidden(talk)).toBe(true)
   expect(lock.hidden({ ...talk, at: talk.at + 1 })).toBe(false)
+})
+
+it('one press sends at once, and a second tap sends nothing more', async () => {
+  mode.press = 'one'
+  await draw()
+  await press('Approve', 2)
+  await later(5 * MIN)
+  expect(replies()).toEqual([{ action: 'approve' }])
+})
+
+const task = (id: string) => ({ to: 'clickup' as const, task: { id, url: null, name: 'Access' } })
+it.each<[string, Partial<BoardPreview>, string]>([
+  ['its text', { body: 'Yes, write access too.' }, 'Approve'],
+  ['its place', { place: '📍 DM: Bob' }, 'Approve'],
+  ['what came in', { source: { ...shown.source!, author: 'Bob' } }, 'Approve'],
+  ['the task it may go to', { move: task('ACME-2') }, 'Ask in ACME-2 instead']
+])('one press sends nothing when %s changed; the next one does', async (_what, over, label) => {
+  mode.press = 'one'
+  preview = { ...shown, move: task('ACME-1') }
+  await draw()
+  preview = { ...preview, ...over }
+  await later(150_000)
+  expect(words()).toContain('The card changed.')
+  await press(label)
+  expect(replies()).toEqual([])
+  await press(label)
+  expect(replies()).toHaveLength(1)
+})
+
+it('typing on is not a look at a place that changed around the field', async () => {
+  mode.press = 'one'
+  await draw()
+  await press('Edit')
+  await type('Text to send', 'Yes, until')
+  preview = { ...shown, place: '📍 DM: Bob' }
+  await later(150_000)
+  await type('Text to send', 'Yes, until Monday.')
+  await press('Send edited')
+  expect(replies()).toEqual([])
+  await press('Send edited')
+  expect(replies()).toEqual([{ action: 'edit', text: 'Yes, until Monday.' }])
+})
+
+it('one press never sends to the whole channel for a thread that is gone, after a refusal too', async () => {
+  mode.press = 'one'
+  preview = { ...shown, threads: [{ ts: '1700000009.000100', at: NOW, said: 'Orders' }] }
+  await draw()
+  await press('Orders')
+  decided(() => ({ kind: 'denied' }))
+  await press('Approve')
+  expect(replies()).toHaveLength(1)
+  preview = { ...shown, threads: [] }
+  await later(150_000)
+  expect(words()).toContain('The card changed.')
+  await press('Approve')
+  expect(replies()).toHaveLength(1)
 })

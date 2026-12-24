@@ -10484,7 +10484,7 @@
     "sendEdited": "Send edited",
     "cancelEdit": "Cancel",
     "editLabel": "Text to send",
-    "movedUnderPointer": "The card moved under the pointer — nothing was sent. Point at the button you want and click again.",
+    "movedUnderPointer": "The card moved under your finger — nothing was sent. Look at the button and press again.",
     "wrongChannel": "{{space}} does not use {{channel}} — this goes out from the {{channel}} connected to Orca+.",
     "source": "What came in",
     "sourceOpen": "Open the message",

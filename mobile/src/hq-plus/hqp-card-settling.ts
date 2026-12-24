@@ -14,7 +14,7 @@ export const HQP_UNCONFIRMED =
 
 type State =
   | { kind: 'sending' }
-  | { kind: 'done'; until: number; createdAt?: number; talk?: string }
+  | { kind: 'done'; until: number; id: string; createdAt?: number; talk?: string }
   | { kind: 'refused'; reason: string }
 
 /** What a folded conversation asks now: another part or a newer message is another ask. */
@@ -94,7 +94,7 @@ export class HqpCardSettling {
           !ask.approve &&
           ((ask.createdAt ?? 0) > (state.createdAt ?? Infinity) ||
             // Under a key two kinds of card share, only two talks can be told apart.
-            (ask.talk !== state.talk && (key === ask.id || (!!ask.talk && !!state.talk))))
+            (ask.talk !== state.talk && (state.id === ask.id || (!!ask.talk && !!state.talk))))
         return now < state.until && !reopened
       }
       return state?.kind === 'sending'
@@ -151,7 +151,7 @@ export class HqpCardSettling {
         this.drafts.delete(ask.words)
         // Why: an approval is decided once; no later read can make it open again.
         const until = ask.approve ? Infinity : Date.now() + DONE_HOLD_MS
-        this.set(ask, { kind: 'done', until, createdAt: ask.createdAt, talk: ask.talk })
+        this.set(ask, { kind: 'done', until, id: ask.id, createdAt: ask.createdAt, talk: ask.talk })
       },
       keep: (draft) => {
         this.drafts.set(ask.words, { ...this.drafts.get(ask.words), ...draft })

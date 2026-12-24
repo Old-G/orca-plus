@@ -11,7 +11,7 @@ import { HqPlusApproveVenue } from './HqPlusApproveVenue'
 import { HqPlusApproveWork } from './HqPlusApproveWork'
 import type { HqPlusApproveControls, HqPlusApproveWords } from './hq-plus-approve-controls'
 import { hqPlusClasses } from './hq-plus-look'
-import { useSteadyClick } from './use-steady-click'
+import { useSteadyClick, type SteadyClick } from './use-steady-click'
 
 export type HqPlusApprovePicked = {
   /** The text being edited; null when it is not. */
@@ -44,6 +44,7 @@ export function HqPlusApproveDecision({
   Checkbox,
   toChat,
   confirm,
+  aim,
   onEdit,
   onThread,
   onWork,
@@ -74,6 +75,8 @@ export function HqPlusApproveDecision({
   toChat: ReactNode
   /** The phone's second press, right under the row it asks about. */
   confirm?: ReactNode
+  /** The side's own guard against a button that moved; without it, the mouse's. */
+  aim?: SteadyClick
   onEdit: (text: string | null) => void
   onThread: (ts: string | null) => void
   onWork: (id: string | null) => void
@@ -85,7 +88,8 @@ export function HqPlusApproveDecision({
     extra?: OutgoingApprovalChoice
   ) => void
 } & HqPlusApproveControls): JSX.Element {
-  const steady = useSteadyClick()
+  const pointer = useSteadyClick()
+  const steady = aim ?? pointer
   // Why above the buttons in a toast and last elsewhere: a note that appears must not move them.
   const heldNote = steady.held ? (
     <p role="status" className="text-xs text-muted-foreground">
