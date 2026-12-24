@@ -77,6 +77,9 @@ the live base still comes in, and only that decides an install.
   `via` (from that row's chat to the live one). With `sort` they name the trace that led to nobody.
 - **As first answered:** `firstAddress(tx, messageId)`; the event is `address.found`. Messages from before the
   first pass have none: today's chats say nothing about those days.
+- **On Orca+'s cards:** with `"cardHint": true` in `config.json` OGE keeps `hints.json` in its folder, anew every 12 s: these
+  first answers for open cards, by the card's inbox id, with no text of a message. Orca+ only
+  shows them and drops a file older than two minutes. Taking the line out removes the file; neither needs a restart.
 - **Known gap:** a chat that asked here and closed itself is not offered, though Orca+ wakes it when the answer comes.
   Offering it added 9 false answers and no found ones; g9 looks at it on the live flow.
 - **Replay:** `oge verify g4`. `PulseMoment` shows Orca+'s base as it was at each message, so the answer cannot
