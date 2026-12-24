@@ -9,6 +9,8 @@ import type { HqpCardHold, HqpDraft } from './hqp-card-hold'
 /** After a success the card may show again only if the Mac still lists it this much later. */
 const DONE_HOLD_MS = 60_000
 export const HQP_OFFLINE = 'Not sent: no connection to your Mac. Try again once it is back.'
+export const HQP_UNCONFIRMED =
+  'Unconfirmed: no answer from your Mac. Check there before you send it again.'
 
 type State =
   | { kind: 'sending' }
