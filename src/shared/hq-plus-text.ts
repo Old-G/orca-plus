@@ -48,6 +48,7 @@ function labelled(line: HqPlusTextLine): HqPlusTextLine {
 const INLINE =
   /\*\*([^*]+)\*\*|__([^_]+)__|`([^`]+)`|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/\S+)/g
 const LIST_MARK = /^\s*(?:[-*\u2022\u00b7]|\d+[.)])\s+/
+const BULLET_MARK = /^\s*[-*\u2022\u00b7]\s+/
 const HEADING = /^\s*#{1,6}\s+/
 const QUOTE = /^\s*>\s?/
 
@@ -80,16 +81,21 @@ export function hqPlusSpans(text: string): HqPlusSpan[] {
   )
 }
 
-/** Non-empty lines, at most `maxLines`, the last one marked when more were cut. */
-export function hqPlusTextLines(markdown: string, maxLines = Infinity): HqPlusTextLine[] {
+/** Non-empty lines, at most `maxLines`, the last one marked when more were cut; `numbers` keeps «2.» to answer by. */
+export function hqPlusTextLines(
+  markdown: string,
+  maxLines = Infinity,
+  numbers = false
+): HqPlusTextLine[] {
+  const mark = numbers ? BULLET_MARK : LIST_MARK
   const lines = markdown
     .split('\n')
     .map((line) => line.replace(HEADING, '').replace(QUOTE, ''))
     .filter((line) => line.trim() !== '' && !/^\s*(?:-{3,}|\*{3,})\s*$/.test(line))
   const shown = lines.slice(0, maxLines).map((line) =>
     labelled({
-      bullet: LIST_MARK.test(line),
-      spans: hqPlusSpans(line.replace(LIST_MARK, '').trim())
+      bullet: mark.test(line),
+      spans: hqPlusSpans(line.replace(mark, '').trim())
     })
   )
   if (lines.length > shown.length && shown.length > 0) {

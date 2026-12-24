@@ -24,11 +24,12 @@ function Span({ span, words, link }: HqPlusTextParts & { span: HqPlusSpan }): JS
 export function HqPlusTextLines({
   text,
   maxLines,
+  numbers,
   ...parts
-}: HqPlusTextParts & { text: string; maxLines?: number }): JSX.Element {
+}: HqPlusTextParts & { text: string; maxLines?: number; numbers?: boolean }): JSX.Element {
   return (
     <span className="hqp-txt">
-      {hqPlusTextLines(text, maxLines).map((line, index) => (
+      {hqPlusTextLines(text, maxLines, numbers).map((line, index) => (
         <span
           key={index}
           className="hqp-txt-l"
