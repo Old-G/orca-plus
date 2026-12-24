@@ -1387,7 +1387,6 @@
         "waiting": "Waiting"
       },
       "today": {
-        "askPlaceholder": "Ask HQ anything — what we decided, what you wrote to whom, a task — or give it a command",
         "command": "Command",
         "commandPlaceholder": "Give HQ a command — Claude starts in the HQ workspace with it…",
         "commandShort": "Command to HQ…",
