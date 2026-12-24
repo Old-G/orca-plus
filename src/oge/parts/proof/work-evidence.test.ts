@@ -57,7 +57,7 @@ test('a word and a result of one row never overwrite each other', () => {
   const store = new OgeStore(':memory:', [proofPart])
   try {
     const tx = store.as('test')
-    const word = { claim: 'DONE', chat: 'a', source: 'one.md', at: 1 }
+    const word = { claim: 'DONE', source: 'one.md', at: 1 }
     const check = { command: null, source: 'one/A1.md:3', by: 'A1.md', at: 2 }
     expect(workProof(tx, 'W1')).toEqual({ state: 'none', rows: [] })
     reportRow(tx, 'W1', 'A1', word)

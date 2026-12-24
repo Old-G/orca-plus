@@ -9,6 +9,7 @@ A separate program next to Orca+: every 12 s it reads the live base and the plan
    g9 shadow). Fill `part.ts` there; `parts/index.ts` already imports it, so nobody edits a shared file.
 2. `onEvents(events, tx)`: every event once, in order, from the very first. Your writes and your cursor land
    in one transaction; throw → all of it rolls back and comes again. It must be synchronous.
+   `onPass(tx)`: once in every pass after the events, also when there are none; the same rules.
 3. An event says what changed (`chat.added`, `message.added`, `plan.changed`…); read the row with `tx.get`.
 4. Write contract rows only with `tx.put`, `tx.setLinks(source, links)` and `tx.event`. The relations are a
    closed list in `kernel/contract.ts`. `setLinks` replaces everything that `source` said before.
@@ -139,3 +140,22 @@ the live base still comes in, and only that decides an install.
   the port, that program gets the key. Chats are to get MCP over stdio, with no port and no key.
 - **`oge verify g8`** asks the command and MCP, on a listener of its own, about every work for a chat of every
   room: `SAME n/n`.
+
+## Proof (g7): what was asked, what is proved, what waits for the owner
+
+- **What was asked:** `briefOfWork(tx, work)` (`parts/proof/read-works.ts`): goal, rows with their Check, what it
+  leaves out, budget, stops. `briefGaps(brief)` names what the plan does not say.
+- **What is proved:** `workProof(tx, work)` (`work-evidence.ts`). For each row `reported` is somebody's word and
+  `check` is the output written down in the task file or the plan, with its place. They are two rows of `evidence`:
+  `kind` is `reported`, or `verified | failed`. A work is `checked` only when every row said to be done has a passed Check.
+- **OGE never runs a Check:** it is somebody else's command. A result nobody wrote down stays a word.
+- **When the task file and the plan disagree,** the result first seen later wins; at the first look that is the time of
+  the file. A PASS keeps its first time however its line is edited.
+- **Whose words:** `chat_id` of a report is the chat that holds the row now; empty while the plan is newer than what
+  is known of the holders. Files are looked at once a minute, also while the live base cannot be read.
+- **What waits for the owner:** `ownerWaits(tx)` (`owner-waits.ts`): cards, then questions, then waits; `source` is the
+  record in Orca+, `also` the other records of the same ask. Two cards are never folded: they are two yeses.
+- **A review:** `new ReviewBook(store)` (`review-book.ts`): `open` → `task` → `closeList` → `fixed` → `task` → `recheck`.
+  The list closes after round one, there is one fix, round two is the last. `advice`: `split` or `second-solution`.
+- **Lessons:** `lessonsOfDay(tx, from, to)` (`lessons.ts`), at most three, from the `rakes.md` next to a plan.
+- **On the live base:** `oge verify g7`, with `works` or `waits` every line and its source.
