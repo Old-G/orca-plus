@@ -19,7 +19,7 @@ export function MobileHeadquartersNotice({
       ? t('headquarters.loadFailure', 'Couldn’t load work for this room.')
       : t(
           'headquarters.updateMac',
-          'Update the Mac app to use Headquarters. You can still open the feed.'
+          'Update the Mac app to use Headquarters. You can still open the Board.'
         )
   return (
     <View style={[styles.root, { backgroundColor: palette.bg }]}>
@@ -36,7 +36,7 @@ export function MobileHeadquartersNotice({
           <Text style={[styles.link, { color: palette.accent }]}>
             {mode === 'error'
               ? t('headquarters.retry', 'Try again')
-              : t('headquarters.openFeed', 'Open Feed')}
+              : t('headquarters.openBoard', 'Open Board')}
           </Text>
         </Pressable>
       )}

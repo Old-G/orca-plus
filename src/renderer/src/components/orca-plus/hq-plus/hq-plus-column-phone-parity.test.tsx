@@ -229,9 +229,7 @@ it('the phone HQ+ header uses the same markup as the Mac', () => {
       newRoom={{ label: 'New room', onPress: () => {} }}
       modes={[
         { id: 'headquarters', label: 'Headquarters' },
-        { id: 'feed', label: 'Feed' },
-        { id: 'board', label: 'Board' },
-        { id: 'map', label: 'Map' }
+        { id: 'board', label: 'Board' }
       ]}
       mode="board"
       onMode={onMode}
@@ -248,13 +246,12 @@ it('the phone HQ+ header uses the same markup as the Mac', () => {
   expect(plain(phone, rooms)).toEqual(plain(mac, rooms))
   const onMac = plain(mac, '.hqm-layout button')
   const modes = plain(phone, '.hqm-layout button')
-  expect(modes).toHaveLength(4)
-  // The Mac's order, without the modes the phone lacks.
-  expect(onMac.filter((html) => modes.includes(html))).toEqual(modes)
+  expect(modes).toHaveLength(2)
+  expect(modes).toEqual(onMac)
   const parts = (root: Element): string[] =>
     [...root.querySelector('.hqp-top')!.children].map((part) => part.className)
   expect(parts(phone)).toEqual(['hqp-icon', ...parts(mac)])
   fireEvent.click(phone.querySelectorAll(rooms)[2])
-  fireEvent.click(phone.querySelectorAll('.hqm-layout button')[3])
-  expect([onRoom.mock.calls, onMode.mock.calls]).toEqual([[['acme']], [['map']]])
+  fireEvent.click(phone.querySelectorAll('.hqm-layout button')[1])
+  expect([onRoom.mock.calls, onMode.mock.calls]).toEqual([[['acme']], [['board']]])
 })

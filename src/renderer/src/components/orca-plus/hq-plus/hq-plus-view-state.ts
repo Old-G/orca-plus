@@ -7,8 +7,6 @@ const KEY = 'orca-plus.hq-plus-view'
 const MAX_EXPANDED = 200
 
 export const HQ_PLUS_VIEW_TABS = [
-  'graph',
-  'river',
   'session',
   'report',
   'agents',
@@ -17,7 +15,8 @@ export const HQ_PLUS_VIEW_TABS = [
   'notes',
   'browser'
 ] as const
-export type HqPlusViewTab = (typeof HQ_PLUS_VIEW_TABS)[number]
+// Why the two more: nothing opens Graph or River any more, but their code is still here (T51b removes it).
+export type HqPlusViewTab = (typeof HQ_PLUS_VIEW_TABS)[number] | 'graph' | 'river'
 export const HQ_PLUS_SIDE_BLOCKS = ['waiting', 'weWait', 'tracked', 'people', 'chats'] as const
 export type HqPlusSideBlockId = (typeof HQ_PLUS_SIDE_BLOCKS)[number]
 export type HqPlusChatsBy = 'status' | 'work'
@@ -49,7 +48,7 @@ export type HqPlusViewState = {
 
 const INITIAL: HqPlusViewState = {
   scope: null,
-  tab: 'graph',
+  tab: 'session',
   chatKey: null,
   chatFolded: false,
   wide: false,
@@ -90,7 +89,6 @@ export function parseHqPlusViewState(raw: unknown): HqPlusViewState {
   }
   const get = (name: string): unknown => Reflect.get(raw, name)
   const tab = HQ_PLUS_VIEW_TABS.find((name) => name === get('tab')) ?? INITIAL.tab
-  const pickedFrom = get('pickedFrom')
   const fromBottom = get('fromBottom')
   const expanded = get('expanded')
   const foldedSides = get('foldedSides')
@@ -101,7 +99,8 @@ export function parseHqPlusViewState(raw: unknown): HqPlusViewState {
     chatKey: text(get('chatKey')),
     chatFolded: get('chatFolded') === true,
     wide: get('wide') === true,
-    pickedFrom: pickedFrom === 'river' || pickedFrom === 'graph' ? pickedFrom : null,
+    // Why: a saved way back would lead to Graph or River.
+    pickedFrom: null,
     pick: readPick(get('pick')),
     reportPath: text(get('reportPath')),
     browserUrl: text(get('browserUrl')),

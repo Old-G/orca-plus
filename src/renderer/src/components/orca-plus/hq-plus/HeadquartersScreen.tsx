@@ -30,7 +30,7 @@ import { closeHqPlusChat, useHqPlusOpenChats } from './hq-plus-close-chat'
 import { hqPlusChatOfSession } from './hq-plus-chats'
 import { useHqPlusRootClass } from './hq-plus-theme'
 import { HqPlusLayoutSwitch } from './HqPlusLayoutSwitch'
-import { setHqPlusLayout } from './hq-plus-layout'
+import { revealBoardApproval, setHqPlusLayout } from './hq-plus-layout'
 import { HqPlusRooms } from './HqPlusRooms'
 import { WorkAgents, HeadquartersReview } from './HeadquartersReview'
 import { HeadquartersChats } from './HeadquartersChats'
@@ -55,8 +55,8 @@ import '../../../../../shared/hq-plus-views/hq-plus-palette.css'
 import '../../../../../shared/hq-plus-views/hq-plus-calm.css'
 import './hq-plus-graphite-light.css'
 
-function showFeed() {
-  setHqPlusLayout('current')
+function showBoard() {
+  setHqPlusLayout('board')
 }
 
 export function HeadquartersScreen({
@@ -140,7 +140,7 @@ export function HeadquartersScreen({
     ready: snapshot?.room === room,
     reload: data.reload,
     setDetails,
-    showFeed
+    showBoard
   })
   const byKey = direct ? chats.find((item) => item.key === direct) : null
   const selected = direct
@@ -186,7 +186,7 @@ export function HeadquartersScreen({
     )
     acknowledgeHqChat(item)
   }
-  useEffect(() => onHqReportRequested(showFeed), [])
+  useEffect(() => onHqReportRequested(showBoard), [])
   useEffect(() => {
     setShownHqChat(chat ?? null)
     return () => setShownHqChat(null)
@@ -197,7 +197,7 @@ export function HeadquartersScreen({
     (oldHost
       ? t(
           'auto.headquartersOverview.oldHost',
-          'Update the host for Headquarters. Feed and Board are still available.'
+          'Update the host for Headquarters. Board is still available.'
         )
       : !snapshot || snapshot.room !== room
         ? t('auto.headquartersOverview.loading', 'Loading work…')
@@ -336,8 +336,12 @@ export function HeadquartersScreen({
                     {(selected.decisions.length > 0 ||
                       selected.review ||
                       selected.questions.some((q) => q.pending)) && (
-                      <Button className="ml-1" variant="outline" onClick={showFeed}>
-                        {t('auto.headquartersOverview.openFeed', 'Review in Feed')}
+                      <Button
+                        className="ml-1"
+                        variant="outline"
+                        onClick={selected.decisions.length ? revealBoardApproval : showBoard}
+                      >
+                        {t('auto.headquartersOverview.openBoard', 'Review on Board')}
                       </Button>
                     )}
                     <HeadquartersSources
