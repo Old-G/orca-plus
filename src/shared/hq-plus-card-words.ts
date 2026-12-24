@@ -204,5 +204,7 @@ export function hqPlusCardWords(card: HqPlusCard, t: HqPlusTranslate): HqPlusCar
       }
     }
   }
-  return { ...words, body: card.type === 'approve' ? null : card.body }
+  // A report's bell often says its title again; the Mac draws a report from its file.
+  const again = card.type === 'report' && card.body?.trim() === words.question?.trim()
+  return { ...words, body: card.type === 'approve' || again ? null : card.body }
 }

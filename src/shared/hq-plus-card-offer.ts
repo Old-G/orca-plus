@@ -37,6 +37,9 @@ export type HqPlusOffered = {
 /** HQ+'s own choice on a handoff: the new session starts and the old chat stays. */
 export const HQ_PLUS_HANDOFF_KEEP = 'handoff-keep'
 
+/** «To chat» pressed on the phone for a chat it does not list: the Mac's window opens it, nothing is decided. */
+export const HQ_PLUS_TO_CHAT = 'to-chat'
+
 /** Buttons that open the card's chat and decide nothing. */
 export const HQ_PLUS_OPEN_CHAT_ACTIONS: ReadonlySet<string> = new Set([
   HQ_WAITING_REPLY_ACTION.open,
