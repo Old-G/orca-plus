@@ -1,6 +1,6 @@
 // Custom build (oge-view): OGE's last answer, held in main so the Mac, the phone, the RPC and the push count
 // all draw from the same one. Read only while the owner's switch says `oge`.
-import type { OgeAnswer } from '../../shared/oge-answer'
+import type { OgeAnswer, OgeWhy } from '../../shared/oge-answer'
 import type { CustomBuildSettings } from '../../shared/custom-build-settings'
 import { ogeAnswerAt, readOgeFile, type OgeFile } from './oge-hints'
 
@@ -9,12 +9,19 @@ const EVERY_MS = 5_000
 type EngineSettings = Pick<CustomBuildSettings, 'hqRouterEngine'>
 
 let settings: () => EngineSettings = () => ({})
-let last: OgeFile = { ok: false, why: 'no-file' }
+/** Null: not read since the switch was turned to `oge`. */
+let last: OgeFile | null = null
 let source: string | undefined
 
-/** Null: the old router. */
+/** Null: the old router, also until the file is first read. */
 export function ogeAnswerNow(now = Date.now()): OgeAnswer | null {
-  return settings().hqRouterEngine === 'oge' ? ogeAnswerAt(last, now) : null
+  return last && settings().hqRouterEngine === 'oge' ? ogeAnswerAt(last, now) : null
+}
+
+/** Why the cards are drawn the old way although the switch says `oge`. */
+export function ogeWhyNow(): OgeWhy | null {
+  const answer = ogeAnswerNow()
+  return !answer || answer.ok ? null : answer.why
 }
 
 /** What OGE says now, also while the old router draws the cards: only to compare the two. */
@@ -41,7 +48,11 @@ export function watchOgeView(
       if (stopped) {
         return
       }
-      last = next
+      // Why asked again: the switch may have been turned back while the file was read.
+      last = read().hqRouterEngine === 'oge' ? next : null
+    } else {
+      // Why: turned on again, an old read would show its reason before the file is read.
+      last = null
     }
     const now = JSON.stringify(ogeAnswerNow())
     if (now !== shown) {
@@ -66,7 +77,7 @@ export function watchOgeView(
       stopped = true
       clearTimeout(timer)
       settings = () => ({})
-      last = { ok: false, why: 'no-file' }
+      last = null
     }
   }
 }

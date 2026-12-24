@@ -98,6 +98,8 @@ export type PulseBellApi = {
   routeLink: (url: string) => Promise<{ ok: true; existing?: true } | { ok: false; error: string }>
   /** Whether the router sends by itself; rejects when it could not be saved. */
   setRouterMode: (mode: 'auto' | 'manual') => Promise<void>
+  /** Whose grouping and address the incoming cards show; rejects when it could not be saved. */
+  setRouterEngine: (engine: 'orca' | 'oge') => Promise<void>
   /** Custom build (hq-router T4): text pasted into «👾 Router» becomes one routed card. */
   routeText: (text: string) => Promise<{ ok: true } | { ok: false; error: string }>
 }
