@@ -120,8 +120,8 @@ it('the owner switches to OGE and back without a restart', async () => {
   const on = setHqRouterEngine(slow, view, 'oge')
   expect(ogeWhyNow()).toBeNull()
   await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(1), { timeout: 2_000 })
-  const folded = await commands.pulseReadInbox(false)
-  expect(folded.map((row) => row.engine?.members.length)).toEqual([2])
+  const byOge = await commands.pulseReadInbox(false)
+  expect(byOge.map((row) => row.engine?.members.length)).toEqual([1, 1])
 
   const off = setHqRouterEngine(slow, view, 'orca')
   expect(changed).toHaveBeenCalledTimes(2)
