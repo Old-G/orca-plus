@@ -145,6 +145,16 @@ it('a voice prompt whose answer was lost says unconfirmed and keeps its text', a
   expect(field('Text to insert').props.value).toBe('Fix the till')
 })
 
+it('a rewrite the link cut short can be asked for again', async () => {
+  const usual = answer
+  loseReplyOf('hqProjects.voiceRewrite')
+  await say('в кликап почини кассу')
+  answer = usual
+  await press('Try again')
+  await press('Create in ClickUp')
+  expect(reached('hqProjects.createVoiceTask')).toEqual(['Fix the till'])
+})
+
 it('words dictated as the link drops are inserted at once, not when it returns', async () => {
   const insert = vi.fn()
   await show(createElement(MobileVoicePromptSheet, { client, showToast }))
