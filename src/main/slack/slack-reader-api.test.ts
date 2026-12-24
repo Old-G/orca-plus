@@ -15,6 +15,7 @@ import {
   slackMessageUrl,
   slackTextLinks
 } from './slack-reader-api'
+import { hqIntakeKey } from '../../shared/hq-slack-intake'
 import { setSlackVoiceBook } from './slack-voice-book'
 
 it('keeps file names separate from the original words without changing the answer read', async () => {
@@ -77,6 +78,8 @@ describe('createSlackIntakeApi', () => {
     const api = createSlackIntakeApi('xoxp-1', 'UOWNER', async (id) => `name-${id}`)
     expect(await api.marked()).toEqual({
       complete: true,
+      held: [],
+      toEnd: true,
       drafts: [
         {
           channel: 'D0AAAAAAAAA',
@@ -168,9 +171,9 @@ describe('createSlackIntakeApi', () => {
     requestMock.mockReset()
   })
 
-  it('a marked voice message still waiting for its words makes the read partial', async () => {
+  it('a marked voice message still waiting for its words is held, in a read that reached the end', async () => {
     setSlackVoiceBook(() => ({
-      textOf: () => null,
+      textOf: () => undefined,
       ask: () => 'soon',
       late: () => [],
       lateRead: () => undefined,
@@ -194,7 +197,12 @@ describe('createSlackIntakeApi', () => {
       ]
     })
     const api = createSlackIntakeApi('xoxp-1', 'UOWNER', async (id) => id)
-    expect(await api.marked()).toEqual({ drafts: [], complete: false })
+    expect(await api.marked()).toEqual({
+      drafts: [],
+      complete: false,
+      held: [hqIntakeKey({ channel: 'D0AAAAAAAAA', ts: '1792600000.000100' })],
+      toEnd: true
+    })
     setSlackVoiceBook(null)
     requestMock.mockReset()
   })

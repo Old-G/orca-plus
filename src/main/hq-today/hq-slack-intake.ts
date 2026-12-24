@@ -64,8 +64,14 @@ export const HQ_MENTION_FRESH_MS = 2 * 60 * 60_000
 
 export type HqIntakeReadApi = {
   /** The owner's 👾-marked messages, newest first; `complete` is false when older reactions went unread.
-   *  `quick` (router v2 T7): only his newest reactions, for a mark Slack just pushed. */
-  marked: (opts?: { quick?: boolean }) => Promise<{ drafts: HqIntakeDraft[]; complete: boolean }>
+   *  `quick` (router v2 T7): only his newest reactions, for a mark Slack just pushed. `held`: keys of 👾 left
+   *  out of `drafts` until their voice has words (`complete` is false then); `toEnd`: every reaction was read. */
+  marked: (opts?: { quick?: boolean }) => Promise<{
+    drafts: HqIntakeDraft[]
+    complete: boolean
+    held?: readonly string[]
+    toEnd?: boolean
+  }>
   /** Messages since `since` (ms) that @mention the owner, newest first. */
   mentioned: (since: number) => Promise<HqIntakeDraft[]>
 }
@@ -453,9 +459,10 @@ export async function pollHqSlackIntake(
     HQ_INTAKE_WINDOW_MS,
     {
       full: !opts.quick,
-      complete: read.marked.complete,
+      toEnd: !opts.quick && (read.marked.toEnd ?? read.marked.complete),
       at: readAt,
-      marked: read.marked.drafts
+      marked: read.marked.drafts,
+      held: read.marked.held
     }
   )
   // Why (T7, owner 26.11): one message is one card — REPLY first, then a 👾 route, then a mention.
