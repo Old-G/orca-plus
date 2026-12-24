@@ -22,15 +22,15 @@ export function serveSecret(home: string): string {
   return secret
 }
 
-/** A client's key names its room, so a client cannot ask for another one. */
-export function roomToken(secret: string, room: string): string {
-  const name = Buffer.from(room, 'utf8').toString('base64url')
-  return `${name}.${createHmac('sha256', secret).update(room).digest('base64url')}`
+/** A client's key names its chat; which room that chat is in, only the base says. */
+export function chatKey(secret: string, chat: string): string {
+  const name = Buffer.from(chat, 'utf8').toString('base64url')
+  return `${name}.${createHmac('sha256', secret).update(chat).digest('base64url')}`
 }
 
-/** The room this key was made for; null when we did not make it. */
-export function roomOfToken(secret: string, token: string): string | null {
-  const room = Buffer.from(token.split('.')[0] ?? '', 'base64url').toString('utf8')
-  const [given, right] = [Buffer.from(token), Buffer.from(roomToken(secret, room))]
-  return room !== '' && given.length === right.length && timingSafeEqual(given, right) ? room : null
+/** The chat this key was made for; null when we did not make it. */
+export function chatOfKey(secret: string, key: string): string | null {
+  const chat = Buffer.from(key.split('.')[0] ?? '', 'base64url').toString('utf8')
+  const [given, right] = [Buffer.from(key), Buffer.from(chatKey(secret, chat))]
+  return chat !== '' && given.length === right.length && timingSafeEqual(given, right) ? chat : null
 }

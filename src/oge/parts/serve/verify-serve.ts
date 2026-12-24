@@ -1,7 +1,7 @@
 import { request } from 'node:http'
 import type { OgeVerifyContext } from '../../kernel/part'
 import type { OgeTx } from '../../store/oge-tx'
-import { roomToken, serveSecret } from './room-token'
+import { chatKey, serveSecret } from './chat-key'
 import { answerWork, openToRead, type AnswerForm } from './work-answer'
 import { planWorks } from './work-context'
 import { MAX_NOTE_TOKENS, tokensAtMost } from './work-note'
@@ -47,15 +47,13 @@ const call = (work: string, form: AnswerForm) => ({
   params: { name: TOOL[form], arguments: { work } }
 })
 
-/** The rooms that have chats, so that each is asked about every work. */
-const roomsOf = (tx: OgeTx): string[] => [
-  ...new Set([
-    EVERY_ROOM,
-    ...tx
-      .all('SELECT DISTINCT room FROM works_origin WHERE room IS NOT NULL ORDER BY room')
-      .map((row) => String(row.room))
-  ])
-]
+/** One chat of each room, so that every room is asked about every work. */
+const askersOf = (tx: OgeTx): { room: string; chat: string }[] =>
+  tx
+    .all(
+      'SELECT room, MIN(chat) AS chat FROM works_origin WHERE room IS NOT NULL GROUP BY room ORDER BY room'
+    )
+    .map((row) => ({ room: String(row.room), chat: String(row.chat) }))
 
 /** `SAME n/n`: every work, from every room, in both forms, asked of the command and of the running MCP. */
 export async function verifyServe({ tx, home, port }: OgeVerifyContext): Promise<string[]> {
@@ -63,18 +61,25 @@ export async function verifyServe({ tx, home, port }: OgeVerifyContext): Promise
     throw new Error('oge: no port in config.json, MCP is off')
   }
   const secret = serveSecret(home)
-  const rooms = roomsOf(tx)
+  const askers = askersOf(tx)
+  if (askers.length === 0) {
+    throw new Error('oge: no chat has a room on record, nobody to ask for')
+  }
   const works = planWorks(tx, EVERY_ROOM)
   const db = openToRead(home)
   let same = 0
   let longest = 0
   const different: string[] = []
-  const seen = new Map(rooms.map((room) => [room, 0]))
-  const agree = async (work: string, room: string, form: AnswerForm): Promise<boolean> => {
-    const auth = { authorization: `Bearer ${roomToken(secret, room)}` }
+  const seen = new Map(askers.map(({ room }) => [room, 0]))
+  const agree = async (
+    work: string,
+    { room, chat }: { room: string; chat: string },
+    form: AnswerForm
+  ): Promise<boolean> => {
+    const auth = { authorization: `Bearer ${chatKey(secret, chat)}` }
     // Why three tries: OGE may read something new between the two answers.
     for (let attempt = 0; attempt < 3; attempt++) {
-      const own = answerWork(db, work, room, form)
+      const own = answerWork(db, chat, work, form)
       const reply = await post(port, auth, call(work, form))
       const { result } = JSON.parse(reply.body || '{}') as {
         result?: { isError: boolean; content: { text: string }[] }
@@ -92,9 +97,9 @@ export async function verifyServe({ tx, home, port }: OgeVerifyContext): Promise
   try {
     for (const work of works) {
       let equal = true
-      for (const room of rooms) {
+      for (const asker of askers) {
         for (const form of ['context', 'note'] as const) {
-          equal = (await agree(work, room, form)) && equal
+          equal = (await agree(work, asker, form)) && equal
         }
       }
       if (equal) {
@@ -106,13 +111,14 @@ export async function verifyServe({ tx, home, port }: OgeVerifyContext): Promise
   } finally {
     db.close()
   }
-  const auth = { authorization: `Bearer ${roomToken(secret, EVERY_ROOM)}` }
+  const auth = { authorization: `Bearer ${chatKey(secret, askers[0]!.chat)}` }
   const status = async (headers: Record<string, string>): Promise<number> =>
     (await post(port, headers, { jsonrpc: '2.0', id: 1, method: 'ping' })).status
-  const mixed = rooms.map((room) => works.filter((work) => viewWork(tx, work, room)?.mixed).length)
+  const mixed = (room: string): number =>
+    works.filter((work) => viewWork(tx, work, room)?.mixed).length
   return [
     `SAME ${same}/${works.length}`,
-    `ROOMS ${rooms.map((room, i) => `${room}=${seen.get(room)} mixed=${mixed[i]}`).join(' · ')}`,
+    `ROOMS ${askers.map(({ room }) => `${room}=${seen.get(room)} mixed=${mixed(room)}`).join(' · ')}`,
     `NOTE longest=${longest}/${MAX_NOTE_TOKENS}`,
     `GUARD ok=${await status(auth)} no_key=${await status({})} origin=${await status({ ...auth, origin: 'https://example.com' })} host=${await status({ ...auth, host: `example.com:${port}` })}`,
     ...(different.length > 0 ? [`DIFFERENT ${different.join(' ')}`] : [])

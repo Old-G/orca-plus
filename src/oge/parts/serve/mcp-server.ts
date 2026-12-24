@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import type { OgeHostContext, OgeService } from '../../kernel/part'
+import { chatOfKey, serveSecret } from './chat-key'
 import { replyTo } from './mcp-messages'
-import { roomOfToken, serveSecret } from './room-token'
 import { answerWork, openToRead } from './work-answer'
 
 const MAX_BODY = 64 * 1024
@@ -56,8 +57,8 @@ async function handle(
     return end(refused)
   }
   const key = /^Bearer (\S+)$/.exec(request.headers.authorization ?? '')?.[1]
-  const room = key ? roomOfToken(serveSecret(home), key) : null
-  if (!room) {
+  const chat = key ? chatOfKey(serveSecret(home), key) : null
+  if (!chat) {
     return end(401)
   }
   const body = await readBody(request)
@@ -73,7 +74,7 @@ async function handle(
   const reply = replyTo(message, '1', (work, form) => {
     const db = openToRead(home)
     try {
-      return answerWork(db, work, room, form)
+      return answerWork(db, chat, work, form)
     } finally {
       db.close()
     }
@@ -97,12 +98,12 @@ export function createWorkServer(home: string, port: number): Server {
   return server
 }
 
-/** Listens on this Mac only. A taken port never stops OGE: it says so and tries again. */
-export function startServing(context: { home: string; port?: number }): () => void {
-  const { home, port } = context
+/** Listens on this Mac only. A taken port never stops OGE: `oge health` names it, and it is tried again. */
+export function startServing({ home, port }: OgeHostContext): OgeService | null {
   if (!port) {
-    return () => {}
+    return null
   }
+  serveSecret(home)
   const server = createWorkServer(home, port)
   let retry: NodeJS.Timeout | undefined
   let said = ''
@@ -118,9 +119,12 @@ export function startServing(context: { home: string; port?: number }): () => vo
   })
   server.on('listening', () => (said = ''))
   listen()
-  return () => {
-    clearTimeout(retry)
-    server.close()
-    server.closeAllConnections()
+  return {
+    problem: () => (server.listening ? null : said || 'not listening yet'),
+    stop: () => {
+      clearTimeout(retry)
+      server.close()
+      server.closeAllConnections()
+    }
   }
 }

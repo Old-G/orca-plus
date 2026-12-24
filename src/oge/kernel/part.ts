@@ -15,6 +15,9 @@ export type OgeVerifyContext = {
 
 export type OgeHostContext = { home: string; port?: number }
 
+/** `problem`: why it does not work right now, for `oge health`; null when it does. */
+export type OgeService = { stop: () => void; problem: () => string | null }
+
 /** One row of the plan. Everything it owns lives in its folder under `src/oge/parts`. */
 export type OgePart = {
   row: `g${number}`
@@ -27,8 +30,8 @@ export type OgePart = {
   onEvents?: (events: readonly OgeEvent[], tx: OgeTx) => void
   /** `oge <name> …` for chats and the owner; returns the exit code. It opens the base itself, to read. */
   commands?: Record<string, (context: OgeHostContext, args: readonly string[]) => number>
-  /** Lives beside the looks in the running process; returns how to stop it. */
-  start?: (context: OgeHostContext) => () => void
+  /** Lives beside the looks in the running process; its failure stops nothing else. Null: nothing to run. */
+  start?: (context: OgeHostContext) => OgeService | null
   /** Lines printed by `oge verify <row>`. */
   verify?: (context: OgeVerifyContext) => readonly string[] | Promise<readonly string[]>
 }
