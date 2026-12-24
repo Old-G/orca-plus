@@ -143,6 +143,8 @@ export function registerHqWaitingReplies(store: Store, runtime: OrcaRuntimeServi
     listOpen: () => hqPassableWaitings(runtime),
     ...waitingReplyDelivery,
     answerTarget: (id: string, ts: string) => runtime.pulseRouter().answerTarget(id, ts, true),
+    answerEdited: (id: string, ts: string) => runtime.pulseRouter().answerEdited(id, ts),
+    worktreeOf: (sessionId: string) => runtime.pulseGetSession(sessionId)?.worktreeId ?? null,
     // Router v3 T3: handoffs and Lead handovers (plan, reassign) followed.
     liveChat: (sessionId: string) => runtime.pulseRouter().liveChat(sessionId),
     markDelivered: (id: string, replyTs: string | undefined, skipped?: boolean, to?: string) =>

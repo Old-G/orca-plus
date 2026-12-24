@@ -39,7 +39,11 @@ import {
   HQ_WAITING_REPLY_KIND,
   readHqWaitingReplyRef
 } from '../../../../../shared/hq-waiting-reply-bell'
-import { openHqWaitingReplyChat, runHqWaitingReplyAction } from './hq-waiting-reply-actions'
+import {
+  openHqWaitingReplyChat,
+  runHqWaitingReplyAction,
+  type HqReplyPlace
+} from './hq-waiting-reply-actions'
 import { HQ_INTAKE_KIND } from '../../../../../shared/hq-slack-intake'
 import { showHqIntakeCard } from './hq-intake-toasts'
 import { openPane, paneRefTabId } from './pulse-bell-pane'
@@ -117,7 +121,12 @@ export async function closeFinishedPulseBellItemsForHqChat(
 /** Runs the button, then closes the item unless its producer closes it on its own. Custom build
  *  (hq-plus-instant): false when Pass, Close or a reminder's start did not go through, so HQ+ brings
  *  back a card it closed on the click. */
-export async function runPulseBellAction(item: PulseInboxItem, actionId: string): Promise<boolean> {
+export async function runPulseBellAction(
+  item: PulseInboxItem,
+  actionId: string,
+  /** The card that asks: it shows why a person's answer was not passed, instead of a toast. */
+  place?: HqReplyPlace
+): Promise<boolean> {
   if (isIncomingReview(item)) {
     openHqScreen('approve')
     return false
@@ -139,7 +148,7 @@ export async function runPulseBellAction(item: PulseInboxItem, actionId: string)
   const waitingReply =
     item.kind === HQ_WAITING_REPLY_KIND ? readHqWaitingReplyRef(item.refId) : null
   if (waitingReply) {
-    const went = await runHqWaitingReplyAction(waitingReply, actionId)
+    const went = await runHqWaitingReplyAction(waitingReply, actionId, place)
     await window.api.pulseBell.markRead([item.id])
     return went
   }
