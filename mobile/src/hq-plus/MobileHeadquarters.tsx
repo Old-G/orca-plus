@@ -21,6 +21,7 @@ import type { HqFeedResult } from '../../../src/shared/hq-plus-screen'
 import { hqPlusPhoneChatSession } from './hq-plus-phone-feed'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
 import { MobileBoardInbox, useBoardInbox } from './MobileBoardInbox'
+import { useBoardInboxLeft } from './use-board-inbox-left'
 import { useHeadquartersCards } from './MobileHeadquartersCards'
 import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
 import { MobileWorkReview } from './MobileBoardReview'
@@ -101,7 +102,12 @@ export function MobileHeadquarters({
 }) {
   const t = useMobileTranslation()
   const locale = useMobileUiLocale()
-  const incoming = useBoardInbox(feed, board ? search : null)
+  const inbox = useBoardInboxLeft(
+    useBoardInbox(feed, board ? search : null),
+    board ? column?.leaving : undefined,
+    board ? inboxContext?.settling : undefined
+  )
+  const incoming = inbox.open
   const [selection, setSelection] = useState<HeadquartersSelection | null>(
     initialWorkId ? { workId: initialWorkId, lead: null } : null
   )
@@ -198,7 +204,7 @@ export function MobileHeadquarters({
         loading={wireLoading}
         header={
           column ? (
-            <MobileBoardBlocks {...column} open={incoming} focus={focusCard ?? null} room={room} />
+            <MobileBoardBlocks {...column} {...inbox} focus={focusCard ?? null} room={room} />
           ) : undefined
         }
         onOpen={onOpen}
@@ -341,7 +347,7 @@ export function MobileHeadquarters({
         <MobileBoardInbox rows={incoming} ctx={inboxContext} work={selected} />
       ) : null}
       {selected.decisions
-        .filter((d) => !inboxContext || !incoming.some((i) => i.id === d.id))
+        .filter((d) => !inboxContext || ![...incoming, ...inbox.leaving].some((i) => i.id === d.id))
         .map((d) => (
           <Text key={d.id} style={styles.body}>
             {d.source} · {d.title}

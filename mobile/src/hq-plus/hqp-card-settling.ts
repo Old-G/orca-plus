@@ -7,14 +7,19 @@ import { hqPlusNotNowKey, type HqPlusCard } from '../../../src/shared/hq-plus-lo
 
 /** After a success the card may show again only if the Mac still lists it this much later. */
 const DONE_HOLD_MS = 60_000
-const OFFLINE = 'Not sent: no connection to your Mac. Try again once it is back.'
+export const HQP_OFFLINE = 'Not sent: no connection to your Mac. Try again once it is back.'
 
 type State =
   | { kind: 'sending' }
-  | { kind: 'done'; until: number; createdAt?: number }
+  | { kind: 'done'; until: number; createdAt?: number; talk?: string }
   | { kind: 'refused'; reason: string }
 
 export type HqpDraft = { body?: string; edit?: string; note?: string; reply?: string }
+
+/** What a folded conversation asks now: another part or a newer message is another ask. */
+function talkOf(card: HqPlusCard): string | undefined {
+  return card.type === 'conversation' ? `${card.inbox?.id}:${card.at}` : undefined
+}
 
 export class HqpCardSettling {
   private readonly states = new Map<string, State>()
@@ -47,7 +52,9 @@ export class HqpCardSettling {
     if (state?.kind === 'done') {
       // Why: a card opened again keeps its id and gets a new time.
       const reopened =
-        card.type !== 'approve' && (card.inbox?.createdAt ?? 0) > (state.createdAt ?? Infinity)
+        card.type !== 'approve' &&
+        ((card.inbox?.createdAt ?? 0) > (state.createdAt ?? Infinity) ||
+          talkOf(card) !== state.talk)
       return now < state.until && !reopened
     }
     return state?.kind === 'sending'
@@ -66,7 +73,7 @@ export class HqpCardSettling {
         }
         // Why: a request made without a link waits for one unseen, its card already gone.
         if (client && client.getState() !== 'connected') {
-          this.set(card, { kind: 'refused', reason: OFFLINE })
+          this.set(card, { kind: 'refused', reason: HQP_OFFLINE })
           return false
         }
         this.set(card, { kind: 'sending' })
@@ -83,7 +90,12 @@ export class HqpCardSettling {
         this.drafts.delete(key)
         // Why: an approval is decided once; no later read can make it open again.
         const until = card.type === 'approve' ? Infinity : Date.now() + DONE_HOLD_MS
-        this.set(card, { kind: 'done', until, createdAt: card.inbox?.createdAt })
+        this.set(card, {
+          kind: 'done',
+          until,
+          createdAt: card.inbox?.createdAt,
+          talk: talkOf(card)
+        })
       },
       keep: (draft) => {
         this.drafts.set(key, { ...this.drafts.get(key), ...draft })
@@ -133,16 +145,16 @@ export type HqpCardHold = {
 const never = (): (() => void) => () => {}
 const zero = (): number => 0
 
-/** Redraws the caller whenever a card leaves or comes back. */
-export function useHqpCardSettling(settling: HqpCardSettling | undefined): void {
-  useSyncExternalStore(
+/** Redraws the caller whenever a card leaves or comes back; the number changes with every such move. */
+export function useHqpCardSettling(settling: HqpCardSettling | undefined): number {
+  return useSyncExternalStore(
     settling?.subscribe ?? never,
     settling?.snapshot ?? zero,
     settling?.snapshot ?? zero
   )
 }
 
-/** A typed answer: on the HQ view it outlives its card, elsewhere it lives with it. */
+/** A typed answer: it outlives its card while the screen holds one for it. */
 export function useHeldReply(hold: HqpCardHold | undefined) {
   const [text, setText] = useState(hold?.draft().reply ?? '')
   return {
