@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it } from 'vitest'
 import type { HqPlusCard } from '../../../../../shared/hq-plus-log'
 import { hqRouterModeUpdate, type HqRouterMode } from '../../../../../shared/hq-router-mode'
@@ -17,6 +17,7 @@ import type { PulseInboxItem } from '../../../../../shared/pulse-types'
 import { useAppStore } from '@/store'
 import { hqPlusHasRouterPage, hqPlusRouterCards, hqPlusSideRows } from './hq-plus-router'
 import { HqPlusRouterRow } from './HqPlusRouter'
+import { HqPlusRouterAnswerView } from './HqPlusRouterAnswer'
 
 afterEach(cleanup)
 
@@ -133,4 +134,24 @@ it('the Router counter counts answers held in manual', async () => {
   expect(screen.getByText('2 to check')).toBeTruthy()
   act(() => mode('auto'))
   expect(screen.getByText('1 to check')).toBeTruthy()
+})
+
+it('the card says why Pass to chat did not work and what to press', async () => {
+  ;(window as unknown as { api: unknown }).api = {
+    pulseBell: {
+      passWaitingReply: async () => ({ ok: false, reason: 'no-chat', noTarget: true })
+    }
+  }
+  render(
+    <HqPlusRouterAnswerView
+      card={{ item: answer('a'), reply: ref }}
+      now={2}
+      onTake={() => undefined}
+    />
+  )
+  await act(async () => void fireEvent.click(screen.getByText('Pass to chat')))
+  expect(
+    screen.getByText(/not clear which chat should get this answer now\. Press «Other chat…»/)
+  ).toBeTruthy()
+  expect(screen.queryByText(/Could not finish this action/)).toBeNull()
 })

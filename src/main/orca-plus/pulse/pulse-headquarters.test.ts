@@ -2,21 +2,23 @@ import type { ReviewCommand } from '../../../shared/hq-work-review'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { PulseCore } from './pulse-core'
 import { parseBoardLabels } from '../../hq-today/hq-board-labels'
 import { listChatLinks } from './pulse-chat-links'
 import { syncWorks } from './pulse-works'
-import { answerTarget } from './pulse-reply-target'
+import { answerEdited, answerTarget } from './pulse-reply-target'
 import { addInboxItem, markInboxDone } from './pulse-inbox'
 import { recordJournal } from './pulse-journal'
 import {
   moveOpenWaitingsToChat,
   addWaiting,
+  listWaitings,
   recordWaitingReply,
   markWaitingReplyDelivered
 } from './pulse-waitings'
 import { headquarters } from './pulse-headquarters'
+import { passHqWaitingReply } from '../../hq-today/hq-waiting-reply-pass'
 import { readWorkSnapshot, reviewWork } from './pulse-headquarters-snapshot'
 import { ownerNeed, readHeadquarters, workStatus } from '../../../shared/hq-headquarters'
 
@@ -518,6 +520,106 @@ it("a background job's open question needs the owner; a wait with no chat stays 
       'asked by waiting': 'Reminder',
       'asked by session': 'Reminder'
     })
+  } finally {
+    core.close()
+  }
+})
+
+/** `asked`: the asker's room at the time of the question; `now`: its room when the answer came. */
+function answeredQuestion(core: PulseCore, asked: string, now: string) {
+  seed(core, 'asker', asked)
+  const q = addWaiting(core, {
+    direction: 'on-them',
+    title: 'Which hours?',
+    source: 'agent',
+    agentSessionId: 'asker'
+  })
+  core.db.prepare("UPDATE sessions SET workspace=? WHERE session_id='asker'").run(now)
+  recordWaitingReply(core, q.id, { ts: '4.1', text: 'Sun–Thu', author: 'Ann' })
+  return q.id
+}
+
+it('an answer reaches the chat that asked even when its room was not known at the time of the question', async () => {
+  const core = new PulseCore(':memory:')
+  try {
+    const id = answeredQuestion(core, '_unassigned', '_all')
+    const sent: (string | null)[] = []
+    const result = await passHqWaitingReply(
+      {
+        listOpen: () => listWaitings(core, { status: 'open' }),
+        answerTarget: (question, ts) => answerTarget(core, question, ts, true),
+        deliver: async (waiting) => {
+          sent.push(waiting.agentSessionId)
+          return true
+        },
+        markDelivered: (question, ts) => void markWaitingReplyDelivered(core, question, ts)
+      },
+      id
+    )
+    expect(result).toEqual({ ok: true, deliveredTo: 'asker' })
+    expect(sent).toEqual(['asker'])
+  } finally {
+    core.close()
+  }
+})
+
+it('an answer edited after it was recorded is not offered to another chat', async () => {
+  const core = new PulseCore(':memory:')
+  try {
+    const id = answeredQuestion(core, '_all', '_all')
+    core.db.prepare("UPDATE hq_answers SET digest='newer' WHERE question=?").run(id)
+    const deliver = vi.fn(async () => true as const)
+    const result = await passHqWaitingReply(
+      {
+        listOpen: () => listWaitings(core, { status: 'open' }),
+        answerTarget: (question, ts) => answerTarget(core, question, ts, true),
+        answerEdited: (question, ts) => answerEdited(core, question, ts),
+        deliver,
+        markDelivered: () => {}
+      },
+      id
+    )
+    // A 👾 settles on `gone` as already delivered; `no-chat` hands the message on to the router.
+    expect(result).toEqual({ ok: false, reason: 'no-chat', edited: true })
+    expect(deliver).not.toHaveBeenCalled()
+  } finally {
+    core.close()
+  }
+})
+
+it.each([
+  ['two real rooms', 'work', 'personal', ''],
+  ['a known room later lost', 'work', '_unassigned', ''],
+  [
+    'a handoff before the room was known',
+    '_unassigned',
+    '_all',
+    "INSERT INTO sessions (session_id,workspace,state,opened_at,last_activity_at,parent_session_id) VALUES ('next','_all','working',1,1,'asker')"
+  ],
+  ['two possible works', '_unassigned', '_all', 'UPDATE hq_questions SET ambiguous=1'],
+  [
+    'a work that is gone',
+    '_unassigned',
+    '_all',
+    "INSERT INTO hq_work VALUES ('chat:asker','gone',NULL,'asker','_all','{}',1)"
+  ]
+])('still refuses an answer after %s', (_name, asked, now, change) => {
+  const core = new PulseCore(':memory:')
+  try {
+    const id = answeredQuestion(core, asked, now)
+    core.db.exec(change)
+    expect(answerTarget(core, id, '4.1', true)).toBeNull()
+  } finally {
+    core.close()
+  }
+})
+
+it('follows a handoff between chats no room has claimed', () => {
+  const core = new PulseCore(':memory:')
+  try {
+    const id = answeredQuestion(core, '_unassigned', '_unassigned')
+    seed(core, 'next', '_unassigned', 'asker')
+    expect(answerTarget(core, id, '4.1')?.sessionId).toBe('next')
   } finally {
     core.close()
   }
