@@ -1,36 +1,44 @@
-// Puts a screen change into the running Orca+ without a restart: builds only the renderer of HEAD,
-// drops it into the profile, and the app reloads its windows onto it (src/main/window/renderer-overlay).
+// Puts a screen or phone page change into the running Orca+ without a restart: builds only what changed in
+// HEAD, drops it into the profile, and the app reloads its windows onto it or hands phones the new page
+// (src/main/window/renderer-overlay).
 //
-//   node scripts/orca-plus-screen.mjs            ship HEAD's renderer
-//   node scripts/orca-plus-screen.mjs --base     print the commit a screen change must start from
-//   node scripts/orca-plus-screen.mjs --revert   back to the renderer packaged with the app
+//   node scripts/orca-plus-screen.mjs            ship HEAD's screen, phone page or both, by its changed files
+//   node scripts/orca-plus-screen.mjs --base     print the commit such a change must start from
+//   node scripts/orca-plus-screen.mjs --revert [screen|phone|both]
+//                                                back to the build shown before, else to the packaged one
 //
-// HEAD may differ from the installed build only inside src/renderer; anything else needs
-// scripts/orca-plus-ship.sh. The next full ship refuses to go without the commit shipped here.
-import { execFileSync, spawnSync } from 'node:child_process'
-import {
-  cpSync,
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  symlinkSync,
-  unlinkSync,
-  writeFileSync
-} from 'node:fs'
+// HEAD may differ from the installed build only inside src/renderer and the phone page's part of mobile/;
+// anything else needs scripts/orca-plus-ship.sh. The next full ship refuses to go without the commits shipped here.
+import { spawnSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { isDirectInvocation } from '../config/scripts/tool-invocation/script-entry-detection.mjs'
+import {
+  buildPhonePage,
+  buildScreen,
+  gitIn,
+  giveBackModulesWhenKilled,
+  stop,
+  Stopped
+} from './orca-plus-overlay-builds.mjs'
+import {
+  appAnswer,
+  installOverlay,
+  previousPointer,
+  pruneOverlays,
+  readPointer,
+  readPrevious,
+  shownCommit,
+  shownPointer,
+  TARGETS,
+  writePointer,
+  writePrevious
+} from './orca-plus-overlay-store.mjs'
 
-const INSTALLED = '/Applications/Orca Plus.app/Contents/Resources/orca-local-build.json'
+const RESOURCES = '/Applications/Orca Plus.app/Contents/Resources'
 const OVERLAY_ROOT = join(homedir(), 'Library/Application Support/orca-plus/renderer-overlay')
 const SHIP_LOCK = join(homedir(), '.orca-plus-ship.lock')
-// The app waits up to 20 s for a typing pause and gives a new renderer 60 s to draw.
-const APP_ANSWER_MS = 95_000
-const KEPT_BUILDS = 2
 
 // Nothing here reaches the packaged app. Skills (.md) and the sweep and rollback scripts do, see electron-builder.config.cjs.
 const NOT_PACKAGED = [
@@ -40,197 +48,319 @@ const NOT_PACKAGED = [
   /^scripts\/.*\.test\./,
   /^scripts\/(build-)?orca-plus-(?!worktree-sweep|rollback-copies)/,
   /^[^/]+\.md$/,
-  /\.test\.[cm]?[jt]sx?$/
+  /^mobile\/(.*\.md$|rpc-foundation\/)/,
+  // Read by a test alone.
+  /^mobile\/web-entry\/web-overrides\.json$/,
+  // English is in the code itself: neither the page nor the app reads the catalog translators start from.
+  /^mobile\/src\/i18n\/locales\/en\.json$/,
+  /^(src|mobile)\/(.*\/)?(__fixtures__|fixtures|test-fixtures|test-support)\//,
+  /\.test(-support|-fixtures?)?\.[cm]?[jt]sx?$/
 ]
 
-/** Changed files the renderer alone cannot carry. */
+const PHONE_BRIDGE = 'mobile/src/mobile-web-shell/bridge/'
+const PHONE_PAGE = ['mobile/app/', 'mobile/src/', 'mobile/web-entry/', 'mobile/assets/']
+// Of the renderer the page reads these two, see hq-plus-styles-plugin.mjs.
+const READ_BY_PHONE_PAGE = /^src\/renderer\/src\/assets\/(main\.css|.*geist.*\.woff2)$/i
+
+const packaged = (file) => !NOT_PACKAGED.some((rule) => rule.test(file))
+const onScreen = (file) => packaged(file) && file.startsWith('src/renderer/')
+const mayBeOnPhonePage = (file) =>
+  packaged(file) &&
+  !file.startsWith(PHONE_BRIDGE) &&
+  PHONE_PAGE.some((folder) => file.startsWith(folder))
+
+/** Changed files neither the renderer nor the phone page can carry. */
 export function filesNeedingFullShip(changed) {
-  return changed.filter(
-    (file) => !file.startsWith('src/renderer/') && !NOT_PACKAGED.some((rule) => rule.test(file))
+  return changed.filter((file) => packaged(file) && !onScreen(file) && !mayBeOnPhonePage(file))
+}
+
+const list = (files) => files.slice(0, 20).join('\n  ')
+const say = (message) => console.log(`orca-plus-screen: ${message}`)
+const isAncestor = (repo, commit, of) =>
+  spawnSync('git', ['-C', repo, 'merge-base', '--is-ancestor', commit, of], { stdio: 'ignore' })
+    .status === 0
+
+function changedFiles(repo, from) {
+  return gitIn(repo, 'diff', '--name-only', '--no-renames', from, 'HEAD')
+    .split('\n')
+    .filter(Boolean)
+}
+
+/** The commit with everything Orca+ shows now: the installed one, the shipped screen or the shipped page. */
+export function baseCommit({ repo, root, installed }) {
+  const shown = Object.keys(TARGETS).map((target) => shownCommit(root, target, installed))
+  const commits = [...new Set(shown.filter(Boolean))]
+  if (commits.length < 2) {
+    return commits[0] ?? installed
+  }
+  const newest = commits.find((commit) => commits.every((other) => isAncestor(repo, other, commit)))
+  return (
+    newest ??
+    stop(`the screen and the phone page come from ${commits.join(' and ')}; merge them first`)
   )
 }
 
-/** The screen commit on top of `installed`, or null when the packaged renderer is the one in use. */
-export function overlayCommit(root, installed) {
+const clean = (repo) => !gitIn(repo, 'status', '--porcelain', '--untracked-files=normal')
+
+/** A main without phone pages, or one that is not running, writes no status of its own commit. */
+function requirePhonePages({ root, installed }) {
+  let status
   try {
-    const pointer = JSON.parse(readFileSync(join(root, 'current.json'), 'utf8'))
-    return pointer.mainCommit === installed ? pointer.rendererCommit : null
-  } catch (error) {
-    if (error.code === 'ENOENT') {
-      return null
-    }
-    throw error
+    status = JSON.parse(readFileSync(join(root, TARGETS.phone.status), 'utf8'))
+  } catch {
+    // Said below.
   }
-}
-
-function writeAtomically(path, value) {
-  writeFileSync(`${path}.tmp`, `${JSON.stringify(value)}\n`, { mode: 0o600 })
-  renameSync(`${path}.tmp`, path)
-}
-
-/** The pointer moves last, so the app never sees half a renderer. */
-export function installOverlay({ root, built, rendererCommit, mainCommit, stamp }) {
-  mkdirSync(root, { recursive: true, mode: 0o700 })
-  const name = `${rendererCommit.slice(0, 12)}-${stamp}`
-  const staging = join(root, `.staging-${name}`)
-  cpSync(built, staging, { recursive: true, filter: (source) => !source.endsWith('/.vite') })
-  renameSync(staging, join(root, name))
-  writeAtomically(join(root, 'current.json'), { dir: name, rendererCommit, mainCommit })
-  return name
-}
-
-/** Keeps the build in use and the one before it: a window that has not reloaded yet still reads it. */
-export function pruneOverlays(root, current) {
-  const builds = readdirSync(root, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && /^[0-9a-f]{12}-\d+$/.test(entry.name))
-    .map((entry) => entry.name)
-    .filter((name) => name !== current)
-    .sort((a, b) => Number(b.split('-')[1]) - Number(a.split('-')[1]))
-  for (const name of builds.slice(KEPT_BUILDS - 1)) {
-    rmSync(join(root, name), { recursive: true, force: true })
-  }
-}
-
-const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
-const contains = (commit) =>
-  spawnSync('git', ['merge-base', '--is-ancestor', commit, 'HEAD'], { stdio: 'ignore' }).status ===
-  0
-
-class Stopped extends Error {}
-
-// Thrown, not process.exit: the borrowed node_modules link must go back first.
-function stop(message) {
-  throw new Stopped(message)
-}
-
-async function appAnswer(accept) {
-  const until = Date.now() + APP_ANSWER_MS
-  while (Date.now() < until) {
-    try {
-      const status = JSON.parse(readFileSync(join(OVERLAY_ROOT, 'status.json'), 'utf8'))
-      if (accept(status)) {
-        return status
-      }
-    } catch {
-      // Not written yet.
-    }
-    await new Promise((resolve) => setTimeout(resolve, 250))
-  }
-  return null
-}
-
-/** Dependencies come from the main checkout; valid only while both lock the same ones. */
-function borrowModules() {
-  if (lstatSync('node_modules', { throwIfNoEntry: false })) {
-    return () => {}
-  }
-  const donor = join(git('rev-parse', '--path-format=absolute', '--git-common-dir'), '..')
-  const donorHead = execFileSync('git', ['-C', donor, 'rev-parse', 'HEAD'], { encoding: 'utf8' })
-  const inputs = ['package.json', 'pnpm-lock.yaml', 'config/patches', 'src/packages']
-  if (git('diff', '--name-only', donorHead.trim(), 'HEAD', '--', ...inputs)) {
-    stop(`the dependencies in ${donor} are not this commit's; use scripts/orca-plus-ship.sh`)
-  }
-  symlinkSync(join(donor, 'node_modules'), 'node_modules')
-  return () => unlinkSync('node_modules')
-}
-
-function buildRenderer() {
-  rmSync('out/renderer', { recursive: true, force: true })
-  const giveBack = borrowModules()
-  try {
-    const build = spawnSync(
-      process.execPath,
-      [
-        'config/scripts/desktop-build/execution/run-electron-vite-build.mjs',
-        '--config',
-        'config/electron-vite-target.config.cts',
-        '--ignoreConfigWarning'
-      ],
-      { stdio: 'inherit', env: { ...process.env, ORCA_ELECTRON_VITE_TARGET: 'renderer' } }
+  if (status?.mainCommit !== installed) {
+    stop(
+      'the running Orca+ cannot take a phone page yet: one full ship (scripts/orca-plus-ship.sh) first; nothing changed'
     )
-    if (build.status !== 0) {
-      stop('the renderer did not build; nothing changed')
-    }
-  } finally {
-    giveBack()
   }
 }
 
-async function revert() {
-  const since = new Date().toISOString()
-  if (!existsSync(join(OVERLAY_ROOT, 'current.json'))) {
-    console.log('orca-plus-screen: the packaged renderer is already in use')
-    return
-  }
-  rmSync(join(OVERLAY_ROOT, 'current.json'))
-  const answer = await appAnswer((status) => status.state === 'built-in' && status.at >= since)
-  console.log(
-    answer
-      ? 'orca-plus-screen: back on the packaged renderer'
-      : 'orca-plus-screen: the packaged renderer opens at the next start (the app did not answer)'
-  )
-}
+// buildId leaves the host's language catalogs out.
+const pageVersion = ({ buildId, catalogs = [] }) => JSON.stringify([buildId, catalogs])
+const readManifest = (dir) => JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'))
 
-async function ship(installed, base) {
-  const started = Date.now()
-  const head = git('rev-parse', 'HEAD')
-  if (git('status', '--porcelain', '--untracked-files=normal')) {
-    stop('commit the change first; the build is named after its commit')
-  }
-  for (const commit of new Set([installed, base])) {
-    if (!contains(commit)) {
+function requireSameProtocol(built, packagedPage) {
+  for (const key of [
+    'schemaVersion',
+    'runtimeProtocolVersion',
+    'minCompatibleRuntimeProtocolVersion',
+    'pageVersion'
+  ]) {
+    if (built[key] !== packagedPage[key]) {
       stop(
-        `HEAD lacks ${commit}, which Orca+ runs now. Start from it: git rebase --onto ${base} <old base>`
+        `the phone page has ${key} ${built[key]}, Orca+ has ${packagedPage[key]}; use scripts/orca-plus-ship.sh, nothing changed`
       )
     }
   }
-  const changed = git('diff', '--name-only', '--no-renames', installed, 'HEAD')
-  const foreign = filesNeedingFullShip(changed.split('\n').filter(Boolean))
-  if (foreign.length > 0) {
-    stop(
-      `not only the screen changed, use scripts/orca-plus-ship.sh:\n  ${foreign.slice(0, 20).join('\n  ')}`
-    )
-  }
-  buildRenderer()
-  // The build read the working tree for a while; an edit meanwhile would go out under this commit's name.
-  if (
-    git('rev-parse', 'HEAD') !== head ||
-    git('status', '--porcelain', '--untracked-files=normal')
-  ) {
-    stop('the checkout changed during the build; nothing changed in Orca+, run it again')
-  }
-  const builtIn = Math.round((Date.now() - started) / 1000)
+}
+
+/** Puts `pointer` (text or null) in place and waits for the app to follow it. */
+async function pointBack({ root, installed, waitMs }, target, text) {
   const since = new Date().toISOString()
-  const name = installOverlay({
-    root: OVERLAY_ROOT,
-    built: 'out/renderer',
-    rendererCommit: head,
-    mainCommit: installed,
-    stamp: Date.now()
-  })
-  const answer = await appAnswer(
-    (status) => status.rendererCommit === head && status.at >= since && status.state !== 'built-in'
-  )
-  const seconds = Math.round((Date.now() - started) / 1000)
-  if (answer?.state === 'active') {
-    pruneOverlays(OVERLAY_ROOT, name)
-    console.log(
-      `orca-plus-screen: OK, ${head.slice(0, 11)} is on screen in ${seconds} s (build ${builtIn} s)`
-    )
-    return
-  }
-  if (answer) {
-    stop(`Orca+ dropped this renderer and went back to the packaged one: ${answer.reason}`)
-  }
-  stop(
-    'Orca+ did not answer. The change is in place and opens at the next window load; --revert removes it'
+  const wanted = JSON.parse(text ?? 'null')
+  const commitKey = TARGETS[target].commit
+  writePointer(root, target, text)
+  return appAnswer(
+    root,
+    target,
+    since,
+    (status) =>
+      wanted?.mainCommit === installed
+        ? status[commitKey] === wanted[commitKey] && (!status.dir || status.dir === wanted.dir)
+        : status.state === 'built-in',
+    waitMs
   )
 }
 
+const NAMES = { screen: 'screen', phone: 'phone page' }
+
+/** Moves `target` to a new build and waits for the app's word. `putBack` undoes it and says how that went. */
+async function moveTo(place, target, commit, built, accept) {
+  const { root, installed, waitMs } = place
+  const before = readPointer(root, target)
+  const previousBefore = readPrevious(root, target)
+  const shown = shownPointer(root, target, installed)
+  const since = new Date().toISOString()
+  writePrevious(root, target, shown && `${JSON.stringify(shown)}\n`)
+  let dir
+  try {
+    dir = installOverlay({
+      root,
+      target,
+      built,
+      commit,
+      mainCommit: installed,
+      stamp: Date.now()
+    })
+  } catch (error) {
+    writePrevious(root, target, previousBefore)
+    throw error
+  }
+  const answer = await appAnswer(root, target, since, (status) => accept(status, dir), waitMs)
+  return {
+    answer,
+    prune: () => pruneOverlays(root, target, dir, shown?.dir),
+    putBack: async () => {
+      writePrevious(root, target, previousBefore)
+      // The app takes a refused renderer's pointer away itself and has nothing more to say.
+      if (before === null && readPointer(root, target) === null) {
+        return `the ${NAMES[target]} before is back`
+      }
+      const back = await pointBack(place, target, before)
+      if (back?.state === 'rejected') {
+        return `the ${NAMES[target]} before was refused too (${back.reason}), the packaged one is in use`
+      }
+      return `the ${NAMES[target]} before is back${back ? '' : ' in the profile, Orca+ has not confirmed it'}`
+    }
+  }
+}
+
+async function shipPhonePage(place, commit, built) {
+  const move = await moveTo(
+    place,
+    'phone',
+    commit,
+    built,
+    (status, dir) => status.dir === dir || status.reason === 'other-main'
+  )
+  if (move.answer?.state !== 'active') {
+    const back = await move.putBack()
+    stop(
+      `${move.answer ? `Orca+ refused this phone page: ${move.answer.reason}` : 'Orca+ did not answer about this phone page'}; ${back}`
+    )
+  }
+  return move
+}
+
+async function shipScreen(place, commit, built, newPage) {
+  const move = await moveTo(
+    place,
+    'screen',
+    commit,
+    built,
+    (status) => status.rendererCommit === commit && status.state !== 'built-in'
+  )
+  if (!move.answer) {
+    stop(
+      'Orca+ did not answer. The change is in place and opens at the next window load; --revert removes it'
+    )
+  }
+  if (move.answer.state !== 'active') {
+    const back = [await move.putBack()]
+    if (newPage) {
+      back.push(await newPage.putBack())
+    }
+    stop(`Orca+ dropped this renderer: ${move.answer.reason}; ${back.join('; ')}`)
+  }
+  return move
+}
+
+/** `place`: the checkout, the profile folder, the installed commit and its packaged page. */
+export async function ship(place, builds = { screen: buildScreen, phone: buildPhonePage }) {
+  const { repo, root, installed, packagedPage } = place
+  const started = Date.now()
+  const head = gitIn(repo, 'rev-parse', 'HEAD')
+  if (!clean(repo)) {
+    stop('commit the change first; the build is named after its commit')
+  }
+  const shown = {
+    screen: shownCommit(root, 'screen', installed),
+    phone: shownCommit(root, 'phone', installed)
+  }
+  for (const commit of new Set([installed, shown.screen, shown.phone].filter(Boolean))) {
+    if (!isAncestor(repo, commit, 'HEAD')) {
+      stop(
+        `HEAD lacks ${commit}, which Orca+ runs now. Start from it: git rebase --onto ${baseCommit(place)} <old base>`
+      )
+    }
+  }
+  const changed = changedFiles(repo, installed)
+  const foreign = filesNeedingFullShip(changed)
+  if (foreign.length > 0) {
+    const bridge = foreign.some((file) => file.startsWith('mobile/'))
+    stop(
+      `not only the screen and the phone page changed, use scripts/orca-plus-ship.sh${
+        bridge
+          ? ' (of mobile/, the bridge and the app itself reach a phone only with a new app)'
+          : ''
+      }:\n  ${list(foreign)}`
+    )
+  }
+  // From what each target shows now, so a phone change on top of a shipped screen reloads no window.
+  const toShip = (target, carries) => changedFiles(repo, shown[target] ?? installed).some(carries)
+  const screen = toShip('screen', onScreen)
+  const phone = toShip('phone', (file) => mayBeOnPhonePage(file) || READ_BY_PHONE_PAGE.test(file))
+  if (!screen && !phone) {
+    say('nothing to ship: Orca+ already shows this screen and this phone page')
+    return
+  }
+  if (phone) {
+    requirePhonePages(place)
+  }
+  const page = phone && (await builds.phone(repo, changed.filter(mayBeOnPhonePage)))
+  if (page && page.foreign.length > 0) {
+    stop(
+      `the phone page does not contain these, they reach a phone only with a new app; nothing changed:\n  ${list(page.foreign)}`
+    )
+  }
+  const renderer = screen && (await builds.screen(repo))
+  // The builds read the working tree for a while; an edit meanwhile would go out under this commit's name.
+  if (gitIn(repo, 'rev-parse', 'HEAD') !== head || !clean(repo)) {
+    stop('the checkout changed during the build; nothing changed in Orca+, run it again')
+  }
+  let newPage = false
+  if (page) {
+    const manifest = readManifest(page.dir)
+    requireSameProtocol(manifest, readManifest(packagedPage))
+    const { dir } = shownPointer(root, 'phone', installed) ?? {}
+    newPage =
+      pageVersion(manifest) !== pageVersion(readManifest(dir ? join(root, dir) : packagedPage))
+  }
+  const builtIn = Math.round((Date.now() - started) / 1000)
+  const done = (what) =>
+    say(
+      `OK, ${head.slice(0, 11)} ${what} in ${Math.round((Date.now() - started) / 1000)} s (build ${builtIn} s)`
+    )
+  // The phone first: its answer takes a second, and a refusal leaves the windows alone.
+  const pageMove = newPage ? await shipPhonePage(place, head, page.dir) : null
+  if (pageMove) {
+    done('is the phone page; an open phone takes it at its next entry')
+  } else if (page) {
+    say('the phone page came out the same as the one in use')
+  }
+  if (renderer) {
+    const screenMove = await shipScreen(place, head, renderer.dir, pageMove)
+    done('is on screen')
+    screenMove.prune()
+  }
+  // Last: a refused screen takes the page back, and its folders must still be there.
+  pageMove?.prune()
+}
+
+export async function revert(place, targets) {
+  const { root, installed } = place
+  for (const target of targets) {
+    const what = target === 'screen' ? 'renderer' : 'phone page'
+    let shown
+    try {
+      shown = shownPointer(root, target, installed)
+    } catch {
+      // An unreadable pointer shows nothing either.
+    }
+    if (!shown) {
+      writePointer(root, target, null)
+      say(`the packaged ${what} is already in use`)
+      continue
+    }
+    const previous = previousPointer(root, target, installed)
+    writePrevious(root, target, null)
+    let answer = await pointBack(place, target, previous && `${JSON.stringify(previous)}\n`)
+    let now = previous
+      ? `the ${what} of ${previous[TARGETS[target].commit].slice(0, 11)}`
+      : `the packaged ${what}`
+    if (answer?.state === 'rejected') {
+      now = `the packaged ${what}; the one before was refused: ${answer.reason}`
+      // The app drops a bad renderer's pointer itself.
+      answer = target === 'screen' ? answer : await pointBack(place, target, null)
+    }
+    say(answer ? `back on ${now}` : `${now} comes at the next start (the app did not answer)`)
+  }
+}
+
 async function main() {
-  const [mode = 'ship', ...rest] = process.argv.slice(2)
-  if (rest.length > 0 || !['ship', '--base', '--revert'].includes(mode)) {
-    stop('expected no option, --base or --revert')
+  const [mode = 'ship', target, ...rest] = process.argv.slice(2)
+  const targets = { screen: ['screen'], phone: ['phone'], both: ['screen', 'phone'] }[
+    target ?? 'both'
+  ]
+  if (
+    rest.length > 0 ||
+    !['ship', '--base', '--revert'].includes(mode) ||
+    (target !== undefined && mode !== '--revert') ||
+    !targets
+  ) {
+    stop('expected no option, --base or --revert [screen|phone|both]')
   }
   // The full ship holds the same lock: neither may change what is installed under the other.
   if (mode !== '--base' && process.env.ORCA_PLUS_SCREEN_LOCKED !== '1') {
@@ -252,15 +382,19 @@ async function main() {
     }
     process.exit(locked.status ?? 1)
   }
-  process.chdir(git('rev-parse', '--show-toplevel'))
-  const installed = JSON.parse(readFileSync(INSTALLED, 'utf8')).commit
-  const base = overlayCommit(OVERLAY_ROOT, installed) ?? installed
+  const place = {
+    repo: gitIn('.', 'rev-parse', '--show-toplevel'),
+    root: OVERLAY_ROOT,
+    installed: JSON.parse(readFileSync(join(RESOURCES, 'orca-local-build.json'), 'utf8')).commit,
+    packagedPage: join(RESOURCES, 'app.asar.unpacked/out/mobile-web')
+  }
+  giveBackModulesWhenKilled()
   if (mode === '--base') {
-    console.log(base)
+    console.log(baseCommit(place))
   } else if (mode === '--revert') {
-    await revert()
+    await revert(place, targets)
   } else {
-    await ship(installed, base)
+    await ship(place)
   }
 }
 
