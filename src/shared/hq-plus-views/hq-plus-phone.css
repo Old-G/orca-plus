@@ -292,6 +292,9 @@ html .hq-plus.hqp-phone-rows.hqp-phone-hq {
 .hqp-phone-card .hqp-card {
   margin-top: 0;
 }
+.hqp-phone-card .hqp-card[data-flash='true'][data-open='true'] {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--hqp-ice) 35%, transparent);
+}
 .hqp-phone-card button {
   min-width: 44px;
   min-height: 44px;

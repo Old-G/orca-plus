@@ -467,7 +467,7 @@ describeRender('HQ+ on the phone in a real browser', () => {
 
   it('asks where a link opens: Orca browser, Safari or copied', async () => {
     const { page } = await openBoard(ANSWER)
-    await page.getByRole('link', { name: 'Slack ↗' }).click()
+    await page.getByRole('button', { name: 'Slack ↗' }).click()
     const sheet = page.getByTestId('hq-plus-link-sheet')
     await page.waitForTimeout(400)
     const text = await sheet.innerText()
