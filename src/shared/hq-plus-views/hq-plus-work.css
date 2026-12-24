@@ -65,7 +65,6 @@
   text-overflow: ellipsis;
 }
 
-/* Work view: the body is the view and the right panel, no left column */
 .hqw {
   display: flex;
   flex-direction: column;
@@ -81,7 +80,6 @@
   margin-bottom: -6px;
 }
 
-/* Needs you */
 .hqw-rk {
   font-family: var(--hqp-mono);
   font-size: 11px;
