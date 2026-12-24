@@ -1,10 +1,9 @@
-// Custom build (hq-plus-phone): the feed's rows that are not decisions — a chat's newest turn (its
-// earlier turns folded in), the owner's own message, and a background line (sessions, notes, limits).
+// Custom build (hq-plus-phone): a chat's newest turn, its earlier turns folded in, as a project's
+// card opens it.
 import { useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import type { HqChatWireItem } from '../../../src/shared/hq-chat-wire'
 import type { HqPlusBadge } from '../../../src/shared/hq-plus-kinds'
-import { hqPlusLook } from '../../../src/shared/hq-plus-kinds'
 import type { HqPlusLogItem } from '../../../src/shared/hq-plus-log'
 import { MobileMarkdown } from '../components/markdown/MobileMarkdown'
 import { hqp, hqpStyles } from './hq-plus-phone-theme'
@@ -12,7 +11,6 @@ import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
 import { HqpBadge, HqpCardFrame, HqpHead, clock, hqpCardStyles as s } from './mobile-hq-plus-parts'
 
 type Line = Extract<HqPlusLogItem, { kind: 'line' }>
-type Mine = Extract<HqPlusLogItem, { kind: 'me' }>
 
 /** The chat's state, from the phone's chat list: what the desktop card's head says. */
 function statusOf(chat: HqChatWireItem | null): HqPlusBadge | null {
@@ -124,47 +122,7 @@ export function MobileHqPlusChatLine({
   )
 }
 
-export function MobileHqPlusMine({ item }: { item: Mine }) {
-  return (
-    <View style={styles.mineRow}>
-      <Text style={styles.mine}>{item.text}</Text>
-      <Text style={s.time}>
-        {item.project ? `→ ${item.address ?? item.project} · ` : ''}
-        {clock(item.at)}
-      </Text>
-    </View>
-  )
-}
-
-export function MobileHqPlusBackground({ item }: { item: Line }) {
-  const badge = hqPlusLook(item).badges[0]
-  return (
-    <View style={styles.bg}>
-      <Text style={styles.bgText} numberOfLines={2}>
-        {badge ? <Text style={styles.bgTag}>{badge.label} </Text> : null}
-        {item.project ? `${item.project}: ` : ''}
-        {item.title} · {clock(item.at)}
-      </Text>
-    </View>
-  )
-}
-
 const styles = StyleSheet.create({
   openPill: { minHeight: 32 },
-  newer: { gap: 2, paddingTop: 7, borderTopWidth: 1, borderTopColor: hqp.line },
-  mineRow: { alignItems: 'flex-end', gap: 3, paddingLeft: 48 },
-  mine: {
-    backgroundColor: hqp.ice,
-    color: hqp.ink,
-    fontSize: 14,
-    lineHeight: 20,
-    paddingVertical: 9,
-    paddingHorizontal: 12,
-    borderRadius: 14,
-    borderBottomRightRadius: 5,
-    overflow: 'hidden'
-  },
-  bg: { paddingLeft: 36 },
-  bgText: { color: hqp.faint, fontSize: 12.5, lineHeight: 18 },
-  bgTag: { fontFamily: hqp.mono, fontSize: 9.5, letterSpacing: 1.1, color: hqp.faint }
+  newer: { gap: 2, paddingTop: 7, borderTopWidth: 1, borderTopColor: hqp.line }
 })

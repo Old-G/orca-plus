@@ -1,6 +1,6 @@
 // Custom build (phone-close, T35): the chats × was pressed on, kept off every HQ+ view from the press.
 // The Mac publishes its list a moment after it closes a tab, so an early reread still names the chat.
-import type { HqBoardProject, HqBoardWire } from '../../../src/shared/hq-board-wire'
+import type { HqBoardProject, HqBoardRow, HqBoardWire } from '../../../src/shared/hq-board-wire'
 import type { HqChatWireItem, HqChatWireList } from '../../../src/shared/hq-chat-wire'
 import { hqPlusPhoneChatTabId } from './hq-plus-phone-map'
 
@@ -42,8 +42,7 @@ export function settleHqpClosedChats(
       ...[...room.active, ...room.other].flatMap((project) =>
         project.runs.flatMap((run) => run.rows.map((row) => row.key))
       ),
-      ...room.loose.map((row) => row.key),
-      ...(room.work?.runs ?? []).flatMap((run) => run.rows.map((row) => row.key))
+      ...room.loose.map((row) => row.key)
     ])
   )
   const next = new Map(closed)
@@ -74,18 +73,13 @@ export function settleHqpClosedChats(
 
 /** The Mac's Board without the closed chats, and without the runs and projects they leave empty. */
 export function hqpBoardWithout(board: HqBoardWire, closed: HqpClosedChats): HqBoardWire {
-  const open = <T extends { key: string }>(rows: T[]): T[] =>
-    rows.filter((row) => !closed.has(row.key))
-  const openRuns = <T extends { key: string }, R extends { rows: T[] }>(
-    runs: (R & { rows: T[] })[]
-  ): R[] =>
-    runs.flatMap((run) => {
-      const rows = open(run.rows)
-      return rows.length > 0 || run.rows.length === 0 ? [{ ...run, rows }] : []
-    })
+  const open = (rows: HqBoardRow[]): HqBoardRow[] => rows.filter((row) => !closed.has(row.key))
   const projects = (list: HqBoardProject[]): HqBoardProject[] =>
     list.flatMap((project) => {
-      const runs = openRuns(project.runs)
+      const runs = project.runs.flatMap((run) => {
+        const rows = open(run.rows)
+        return rows.length > 0 || run.rows.length === 0 ? [{ ...run, rows }] : []
+      })
       return runs.length > 0 || project.runs.length === 0 ? [{ ...project, runs }] : []
     })
   return {
@@ -94,16 +88,7 @@ export function hqpBoardWithout(board: HqBoardWire, closed: HqpClosedChats): HqB
       ...room,
       active: projects(room.active),
       other: projects(room.other),
-      loose: open(room.loose),
-      ...(room.work
-        ? {
-            work: {
-              ...room.work,
-              needsYou: open(room.work.needsYou),
-              runs: openRuns(room.work.runs)
-            }
-          }
-        : {})
+      loose: open(room.loose)
     }))
   }
 }

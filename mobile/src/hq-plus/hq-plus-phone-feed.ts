@@ -1,6 +1,6 @@
 // Custom build (hq-plus-phone): HQ+'s feed on the phone, built by the desktop's own rules from
-// src/shared — the day's log, one row per chat, chats the journal does not know yet, the room and the
-// chip filter — so the phone never decides what the feed shows on its own.
+// src/shared — the day's log, one row per chat, chats the journal does not know yet and the
+// room — so the phone never decides what the feed shows on its own.
 import { chatPaneKeySessionId } from '../../../src/shared/agent-session/view/chat-pane-address'
 import type { HqChatWireItem } from '../../../src/shared/hq-chat-wire'
 import {
@@ -16,11 +16,6 @@ import {
   hqPlusWithLiveChats,
   type HqPlusLiveChat
 } from '../../../src/shared/hq-plus-fold'
-import {
-  hqPlusInFeedFilter,
-  hqPlusMatchesSearch,
-  type HqPlusFeedFilter
-} from '../../../src/shared/hq-plus-feed-filter'
 import { hqPlusNeedsOwner } from '../../../src/shared/hq-plus-kinds'
 import type { HqFeedResult } from '../../../src/shared/hq-plus-screen'
 import { hqSpaceOf, type HqSpace } from '../../../src/shared/hq-spaces'
@@ -80,16 +75,12 @@ export function hqPlusPhoneLiveChats(
 export type HqPlusPhoneFeed = {
   /** Every room's rows, for the counts on the room tabs. */
   all: HqPlusLogItem[]
-  /** Custom build (hq-project-cards): this room's rows before the chip and search, for the cards. */
+  /** Custom build (hq-project-cards): this room's rows for the cards. */
   shown: HqPlusLogItem[]
-  /** What the feed shows: this room, chip and search. */
-  items: HqPlusLogItem[]
   /** «Waiting on you», oldest first. */
   waiting: HqPlusCard[]
   /** Open decisions per room slug. */
   openByRoom: Map<string, number>
-  /** Requests and reports still open in this room, for the Inbox chip. */
-  inboxOpen: number
 }
 
 export function hqPlusPhoneFeed(input: {
@@ -97,9 +88,6 @@ export function hqPlusPhoneFeed(input: {
   spaces: readonly HqSpace[]
   chats: readonly HqChatWireItem[]
   room: string | null
-  filter: HqPlusFeedFilter
-  query: string
-  personName: (personId: string) => string | null
   now: number
 }): HqPlusPhoneFeed {
   const dayStart = hqPlusDayStart(input.now)
@@ -119,12 +107,6 @@ export function hqPlusPhoneFeed(input: {
   const roomItems = all.filter(inRoom)
   const live = hqPlusPhoneLiveChats(input.chats, input.spaces, dayStart).filter(inRoom)
   const shown = hqPlusLiftActiveChats(hqPlusFoldChats(hqPlusWithLiveChats(roomItems, live)), live)
-  const query = input.query.trim()
-  const items = shown.filter(
-    (item) =>
-      hqPlusInFeedFilter(item, input.filter) &&
-      (!query || hqPlusMatchesSearch(item, query, input.personName))
-  )
   const openByRoom = new Map<string, number>()
   for (const item of all) {
     if (hqPlusNeedsOwner(item)) {
@@ -134,12 +116,8 @@ export function hqPlusPhoneFeed(input: {
   return {
     all,
     shown,
-    items,
     waiting: roomItems.filter((item): item is HqPlusCard => hqPlusNeedsOwner(item)),
-    openByRoom,
-    inboxOpen: roomItems.filter(
-      (item) => item.kind === 'card' && item.open && hqPlusInFeedFilter(item, 'inbox')
-    ).length
+    openByRoom
   }
 }
 

@@ -1,10 +1,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import { hqPlusMatchesSearch } from '../../../src/shared/hq-plus-feed-filter'
 import { hqPlusDayStart, type HqPlusCard } from '../../../src/shared/hq-plus-log'
-import {
-  hqPlusProjectFeed,
-  type HqPlusProjectFilter
-} from '../../../src/shared/hq-plus-project-cards'
+import { hqPlusProjectFeed } from '../../../src/shared/hq-plus-project-cards'
 import { HQ_DEFERRED_KIND } from '../../../src/shared/hq-morning-briefing'
 import { hqPlusPhoneFeed, hqPlusPhoneRoomOf } from './hq-plus-phone-feed'
 import { hqpWordsByDraft } from './hqp-card-settling'
@@ -15,7 +12,6 @@ import type { HqPlusPhoneData } from './use-hq-plus-phone-data'
 export function useMobileProjectFeed(
   data: HqPlusPhoneData,
   activeRoom: string | null,
-  filter: HqPlusProjectFilter,
   search: string | null,
   now: number
 ) {
@@ -33,13 +29,9 @@ export function useMobileProjectFeed(
         spaces,
         chats: data.chats,
         room: activeRoom,
-        // Why: the project cards take the chip; the rows come unfiltered.
-        filter: 'all',
-        query: '',
-        personName: (id) => names.get(id) ?? null,
         now
       }),
-    [read, spaces, data.chats, activeRoom, names, now]
+    [read, spaces, data.chats, activeRoom, now]
   )
   const roomOfProject = useCallback(
     (project: string | null) => (project ? hqPlusPhoneRoomOf(spaces, { project }) : null),
@@ -84,11 +76,11 @@ export function useMobileProjectFeed(
       }),
     [read, spaces, activeRoom, feed.shown, weWait, roomChats, now]
   )
-  const feedOf = useCallback(
-    (chip: HqPlusProjectFilter) =>
+  const projects = useMemo(
+    () =>
       hqPlusProjectFeed({
         ...projectInput,
-        filter: chip,
+        filter: 'all',
         search: search?.trim()
           ? {
               query: search,
@@ -97,12 +89,6 @@ export function useMobileProjectFeed(
           : null
       }),
     [projectInput, search, names]
-  )
-  const projects = useMemo(() => feedOf(filter), [feedOf, filter])
-  // Why its own: the Board's blocks do not follow the Feed's chip.
-  const dock = useMemo(
-    () => (filter === 'all' ? projects : feedOf('all')),
-    [projects, feedOf, filter]
   )
   const openAt = data.feed?.now
   const day = useMemo(
@@ -134,13 +120,12 @@ export function useMobileProjectFeed(
   return {
     names,
     feed,
-    roomOfProject,
     roomChats,
     weWait,
     projectInput,
     projects,
     column: {
-      dock,
+      dock: projects,
       day,
       wordsOf,
       activity: data.day ? feed.all : data.dayFailed ? 'failed' : 'loading'

@@ -8,5 +8,4 @@ export const HQP_VIEWS = [
   { id: 'deferred', label: 'Deferred', note: 'QUIET' }
 ] as const
 
-// Why the two more: nothing opens River or Graph any more, but their code is still here (T51b removes it).
-export type HqpView = (typeof HQP_VIEWS)[number]['id'] | 'river' | 'graph'
+export type HqpView = (typeof HQP_VIEWS)[number]['id']
