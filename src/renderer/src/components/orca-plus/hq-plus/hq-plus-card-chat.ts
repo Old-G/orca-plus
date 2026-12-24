@@ -59,6 +59,11 @@ function readStarted(): Started[] {
   }
 }
 
+/** Custom build (hq-owner-words): the chat «To chat» opened about a card, so his words go there too. */
+export function hqPlusCardChatStarted(cardKey: string): string | null {
+  return readStarted().find((row) => row.cardId === cardKey)?.sessionId ?? null
+}
+
 function writeStarted(cardId: string, started: Started | null): void {
   const others = readStarted().filter((row) => row.cardId !== cardId)
   try {

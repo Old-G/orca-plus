@@ -41,7 +41,7 @@ import {
   settleHqPlusAgentDraft,
   skipHqPlusOwner,
   replyOnHqPlusCard,
-  replyOnHqPlusJob,
+  sendHqPlusOwnerWords,
   tellHqPlusDraftingAgent,
   type HqPlusResult
 } from './hq-plus-actions'
@@ -744,7 +744,7 @@ export function HqPlusCardView({
   }
   const reply = (value: string): void => {
     const write = (): Promise<HqPlusResult> =>
-      card.job ? replyOnHqPlusJob(card, value) : replyOnHqPlusCard(card, value, hqPath)
+      card.job ? sendHqPlusOwnerWords(card, value) : replyOnHqPlusCard(card, value, hqPath)
     if (open && value.trim()) {
       sendWords(write, 'reply')
     } else {
@@ -938,7 +938,7 @@ export function HqPlusCardView({
               )
             : translate(
                 'auto.hqPlus.permission.savedHint',
-                'Saves your decision; no chat asked, so none is told'
+                'Saves your decision; with a note, a chat carries the note out'
               ),
           main: true,
           disabled: busy,
@@ -958,7 +958,7 @@ export function HqPlusCardView({
               )
             : translate(
                 'auto.hqPlus.permission.savedHint',
-                'Saves your decision; no chat asked, so none is told'
+                'Saves your decision; with a note, a chat carries the note out'
               ),
           disabled: busy,
           onClick: () =>
@@ -1002,15 +1002,7 @@ export function HqPlusCardView({
   const buttons = open && !heldCall ? [...decisions, toChat] : decisions
 
   const composer =
-    open && permission && !asker ? (
-      // Why no field: with no chat that asked, a note has no reader and main drops it.
-      <p className="hqp-note">
-        {translate(
-          'auto.hqPlus.permission.noAsker',
-          'No chat asked for this: Approve and Reject only save your decision. To write about it, press To chat.'
-        )}
-      </p>
-    ) : open && permission ? (
+    open && permission ? (
       <HqPlusComposer
         id={`hqp-p-${card.id}`}
         label={translate('auto.hqPlus.tellAgent', 'Tell agent')}
@@ -1027,10 +1019,15 @@ export function HqPlusCardView({
         to={
           resend
             ? translate('auto.hqPlus.permission.noteAfterTo', 'asking chat')
-            : translate(
-                'auto.hqPlus.permission.noteTo',
-                'asking chat — with Approve / Reject, or alone with →'
-              )
+            : asker
+              ? translate(
+                  'auto.hqPlus.permission.noteTo',
+                  'asking chat — with Approve / Reject, or alone with →'
+                )
+              : translate(
+                  'auto.hqPlus.permission.noteToNew',
+                  'a chat that will do it — with Approve / Reject, or alone with →'
+                )
         }
         sendLabel={translate('auto.hqPlus.tellAgent', 'Tell agent')}
         onChange={setText}
@@ -1067,10 +1064,9 @@ export function HqPlusCardView({
         value={text}
         busy={busy}
         placeholder={translate('auto.hqPlus.replyHint', 'Answer, or add to a button…')}
-        // Why in words: a job's answer closes the card and stays in its journal; no chat takes it.
         to={
           card.job
-            ? translate('auto.hqPlus.job.replyTo', 'job log only, no chat reads it')
+            ? translate('auto.hqPlus.job.replyTo', 'a chat that will do it')
             : (card.address ?? card.project)
         }
         sendLabel={translate('auto.hqPlus.send', 'Send')}
@@ -1079,7 +1075,13 @@ export function HqPlusCardView({
       />
     ) : null
 
-  const shownError = error ?? cardChat.error ?? (heldCall ? null : settleError)
+  // Custom build (hq-owner-words): the reason outlives the window that sent them.
+  const undelivered = card.undelivered
+    ? translate('auto.hqPlus.words.undelivered', 'Not delivered: {{why}}', {
+        why: card.undelivered
+      })
+    : null
+  const shownError = error ?? cardChat.error ?? (heldCall ? null : settleError) ?? undelivered
 
   // Custom build (hq-closed-loop): an item with its own «Not now» (a handoff) shows it once.
   const trailing: HqPlusCardButton[] =

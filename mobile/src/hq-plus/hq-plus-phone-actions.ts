@@ -64,7 +64,7 @@ export function replyOnHqPlusPhoneCard(
   }
   const entryId = card.entry?.id
   if (card.job && entryId) {
-    // Why: a job has no chat; its next run reads the answer in its thread.
+    // Why: a job has no chat; the Mac takes the words to one, or says why it could not.
     return attempt(async () => {
       await runRpcOperation(client, hqPlusJobReply, { entryId, text: words })
       return OK

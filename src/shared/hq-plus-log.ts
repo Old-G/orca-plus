@@ -1,7 +1,12 @@
 // Custom build (hq-plus-ui): HQ+'s feed as the day's conversation log — every journal row of the day in
 // the order it happened, the owner's decisions as cards that stay in place once decided, and the
 // bell's open decisions (Approve, people's answers, new reports) folded in where they arrived.
-import { HQ_JOURNAL_KIND, HQ_JOURNAL_REPORT_SOURCE, type HqJournalEntry } from './hq-journal'
+import {
+  HQ_JOURNAL_KIND,
+  HQ_JOURNAL_REPORT_SOURCE,
+  HQ_OWNER_WORDS_UNDELIVERED_SOURCE,
+  type HqJournalEntry
+} from './hq-journal'
 import type { PulseInboxItem } from './pulse-types'
 import { slackTsAt } from './hq-plus-stamp'
 import { HQ_INTAKE_KIND, readHqIntake } from './hq-slack-intake'
@@ -98,6 +103,8 @@ export type HqPlusLogItem =
       inbox: PulseInboxItem | null
       /** Custom build (hq-closed-loop): the background job a card is from; its answer goes to the job. */
       job?: string | null
+      /** Custom build (hq-owner-words): why the owner's words on this open card reached no chat. */
+      undelivered?: string
       /** Custom build (hq-ledger-feed): the conversation a `conversation` card stands for. */
       conversation?: HqPlusConversation
     })
@@ -305,6 +312,16 @@ export function hqPlusLog(
       }
     }
   }
+  const undelivered = new Map(
+    entries.flatMap((entry) =>
+      entry.source === HQ_OWNER_WORDS_UNDELIVERED_SOURCE &&
+      entry.status === 'open' &&
+      entry.replyTo &&
+      entry.body
+        ? [[entry.replyTo, entry.body] as const]
+        : []
+    )
+  )
   // Custom build (hq-plus-cards): the owner's Approve answer to a held message — its row keeps the
   // same text — so a decided card says where it went and what was chosen, not «decided».
   const approveResults = new Map<string, HqJournalEntry>()
@@ -350,6 +367,9 @@ export function hqPlusLog(
       Partial<Where> &
       Pick<Partial<HqPlusCard>, 'job'>
   ): HqPlusCard => ({
+    ...(entry && fields.open && undelivered.has(entry.id)
+      ? { undelivered: undelivered.get(entry.id) }
+      : {}),
     kind: 'card',
     id: entry ? entry.id : `inbox:${item?.id ?? ''}`,
     at: entry?.at ?? (item ? (hqPlusSentAt(item) ?? item.createdAt) : 0),
@@ -481,7 +501,9 @@ export function hqPlusLog(
             body: entry.body,
             open: ownerOpen && !done,
             done,
-            job: entry.refId
+            job: entry.refId,
+            // Custom build (hq-owner-words): the chat his words went to.
+            sessionId: answers.get(entry.id)?.sessionId ?? entry.sessionId
           })
         )
       } else {

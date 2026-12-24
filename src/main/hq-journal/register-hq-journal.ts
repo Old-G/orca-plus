@@ -13,6 +13,7 @@ import { registerHqParentReports } from './register-hq-parent-reports'
 import { registerHqBoard } from './register-hq-board'
 import { hqThreadPulse } from './hq-thread-pulse'
 import { createHqThreads, provideHqThreads } from './hq-journal-threads'
+import { registerHqOwnerWords } from './register-hq-owner-words'
 import { registerHqLeadBatch } from './register-hq-lead-batch'
 import { registerHqSessions } from '../hq-sessions/register-hq-sessions'
 import { registerHqChatEventsRetention } from './hq-chat-events-retention'
@@ -242,6 +243,7 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
       leadBatch
     })
   )
+  registerHqOwnerWords(store, runtime, threadPulse)
   registerHqBoard(runtime, planTexts, threadPulse)
   // Custom build (hq-task-lock, A3): one open chat per plan row, taken by `orca agent launch`.
   provideHqTaskLock(

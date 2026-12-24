@@ -42,6 +42,11 @@ export const HQ_JOURNAL_KIND = {
 /** Custom build (hq-closed-loop): the owner's answer that asks a job to take back what it learned. */
 export const HQ_JOB_UNDO = 'undo'
 
+/** Custom build (hq-owner-words, T44): the owner's words on a card on their way to a chat, and why they did
+ *  not get there; the second stays open until they do. */
+export const HQ_OWNER_WORDS_SOURCE = 'hq-owner-words'
+export const HQ_OWNER_WORDS_UNDELIVERED_SOURCE = 'hq-owner-words-undelivered'
+
 /** Who moves next: `nobody`, the owner (`owner:decide|approve|reply`), an agent (`agent:<address>`,
  *  `agent:new`) or a person (`person:<id>`). */
 const NEEDS = /^(?:nobody|owner:(?:decide|approve|reply)|agent:\S{1,200}|person:\S{1,200})$/

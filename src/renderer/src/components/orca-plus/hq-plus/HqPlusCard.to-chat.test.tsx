@@ -398,7 +398,7 @@ const startsChat = (sessionId: string): void => {
 it('a job card with no chat starts one with its text and stays open', async () => {
   startsChat('chat-job')
   render(view(job, null))
-  expect(screen.getByText(/no chat reads it/)).toBeTruthy()
+  expect(screen.getByText(/a chat that will do it/)).toBeTruthy()
   await press()
   await vi.waitFor(() => expect(mocks.start).toHaveBeenCalledTimes(1))
   const [worktreeId, prompt] = mocks.start.mock.calls[0] ?? []

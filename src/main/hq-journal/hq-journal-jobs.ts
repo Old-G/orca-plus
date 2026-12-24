@@ -70,31 +70,56 @@ export function hqJobRow(
 
 export const HQ_JOB_REPLY_SOURCE = 'hq-plus-job-reply'
 
-/** The owner's answer to a job's card: a message in the job's thread, which its next run reads
- *  (`orca hq thread job/<name>`), and the question settled. */
-export function hqJobReplyRows(entry: HqJournalEntry, text: string, at: number): HqJournalInput[] {
+/** The chat that took the owner's words, and the operation id they went under. */
+export type HqAnswerDelivery = { sessionId: string; operationId: string }
+
+/** The owner's answer on a card, as its log keeps it. */
+export function hqOwnerAnswerRow(
+  entry: HqJournalEntry,
+  text: string,
+  at: number,
+  delivered?: HqAnswerDelivery
+): HqJournalInput {
+  return {
+    workspace: entry.workspace,
+    kind: HQ_JOURNAL_KIND.chatMessage,
+    at,
+    project: entry.project,
+    address: entry.address,
+    sessionId: delivered?.sessionId ?? null,
+    personId: null,
+    title: hqJournalTitle(`From HQ+: ${text}`),
+    body: `> ${entry.title}\n\n${text}`,
+    needs:
+      !delivered && entry.kind === HQ_JOURNAL_KIND.jobReport && entry.refId
+        ? `agent:${hqJobAddress(entry.refId)}`
+        : 'nobody',
+    status: 'done',
+    replyTo: entry.id,
+    refKind: 'journal',
+    refId: entry.id,
+    source: HQ_JOB_REPLY_SOURCE,
+    dedupeKey: `${HQ_JOB_REPLY_SOURCE}:${entry.id}:${delivered?.operationId ?? at}`
+  }
+}
+
+export function hqOwnerAnswerWords(answer: HqJournalEntry): string {
+  return (answer.body ?? '').replace(/^> .*\n\n/, '').trim()
+}
+
+/** The owner's answer to a job's card: a message in the job's thread, and the question settled. A button's
+ *  answer waits there for the job's next run (`orca hq thread job/<name>`); his words went to a chat. */
+export function hqJobReplyRows(
+  entry: HqJournalEntry,
+  text: string,
+  at: number,
+  delivered?: HqAnswerDelivery
+): HqJournalInput[] {
   if (entry.kind !== HQ_JOURNAL_KIND.jobReport) {
     throw new Error(`${entry.id} is not a background job's report.`)
   }
   return [
-    {
-      workspace: entry.workspace,
-      kind: HQ_JOURNAL_KIND.chatMessage,
-      at,
-      project: entry.project,
-      address: entry.address,
-      sessionId: null,
-      personId: null,
-      title: hqJournalTitle(`From HQ+: ${text}`),
-      body: `> ${entry.title}\n\n${text}`,
-      needs: entry.refId ? `agent:${hqJobAddress(entry.refId)}` : 'nobody',
-      status: 'done',
-      replyTo: entry.id,
-      refKind: 'journal',
-      refId: entry.id,
-      source: HQ_JOB_REPLY_SOURCE,
-      dedupeKey: `${HQ_JOB_REPLY_SOURCE}:${entry.id}:${at}`
-    },
+    hqOwnerAnswerRow(entry, text, at, delivered),
     ...(entry.status === 'open' && entry.dedupeKey
       ? [journalEntryAsInput(entry, { status: 'done' })]
       : [])
