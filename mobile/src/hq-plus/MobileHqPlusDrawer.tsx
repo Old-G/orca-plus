@@ -8,7 +8,7 @@ import type { HqPlusCard } from '../../../src/shared/hq-plus-log'
 import type { HqWaiting } from '../../../src/shared/hq-pulse-snapshot'
 import { hqAgo } from '../hq/mobile-hq-parts'
 import { HQP_TOUCH, hqp, hqpStyles, hqpWeb } from './hq-plus-phone-theme'
-import { hqpQuestionOf } from './mobile-hq-plus-card-model'
+import { hqPlusQuestionOf } from '../../../src/shared/hq-plus-card-words'
 import { HqpTile, clock } from './mobile-hq-plus-parts'
 import { HQP_VIEWS, type HqpView } from './mobile-hq-plus-views-model'
 
@@ -150,7 +150,7 @@ export function MobileHqPlusDrawer({
               <Item
                 key={card.id}
                 lead={<Text style={styles.num}>{index + 1}</Text>}
-                title={card.type === 'move' ? hqpQuestionOf(card) : card.title}
+                title={card.type === 'move' ? hqPlusQuestionOf(card) : card.title}
                 meta={`${card.project ?? 'HQ'} · ${card.type}`}
                 status={clock(card.at)}
                 onPress={() => onPickCard(card.id)}

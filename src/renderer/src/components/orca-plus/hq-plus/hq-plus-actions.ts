@@ -6,6 +6,7 @@ import { isIncomingReview } from '../../../../../shared/hq-incoming-review'
 import { markHqPlusDone } from './hq-plus-mark-done'
 export { markHqPlusDone }
 import { HQ_PLUS_REPLY_ACTION, type HqPlusCard } from '../../../../../shared/hq-plus-log'
+import { hqPlusAnswerPrompt } from '../../../../../shared/hq-plus-card-words'
 import type { HqReport } from '../../../../../shared/hq-reports'
 import type { ExecutionHostId } from '../../../../../shared/execution-host/execution-host'
 import { toast } from 'sonner'
@@ -162,14 +163,7 @@ export async function sendIntoHqPlusChat(
       message: translate('auto.hqPlus.noChat', 'This has no chat to answer; open it instead.')
     }
   }
-  const prompt = [
-    target.about
-      ? `Orca+ · the owner answered your last turn from HQ+ («${target.about}»):`
-      : 'Orca+ · the owner wrote to this chat from HQ+:',
-    '"""',
-    words,
-    '"""'
-  ].join('\n')
+  const prompt = hqPlusAnswerPrompt(target.about ?? null, words)
   const taken = await bell.sendToChat(target.sessionId, prompt)
   if (taken.ok) {
     return OK
@@ -300,10 +294,6 @@ export function hqPlusReportOf(
     return null
   }
   return { path, folder, title: card.body ?? card.title }
-}
-
-export function isHqCodexReview(path: string): boolean {
-  return /(^|\/)updates\/codex-review-[^/]+\.md$/.test(path)
 }
 
 /** The report goes to a new HQ chat with the owner's words, as Reports' «Send decisions» does. */

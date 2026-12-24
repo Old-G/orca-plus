@@ -2,6 +2,7 @@
 // desktop's HQ+ uses — `chat.send` into the card's thread, the bell's done mark, a wait closed as
 // `orca pulse wait` does, a bell button pressed in the Mac's window. Approvals are refused by the Mac.
 import { HQ_PLUS_REPLY_ACTION, type HqPlusCard } from '../../../src/shared/hq-plus-log'
+import { hqPlusAnswerPrompt } from '../../../src/shared/hq-plus-card-words'
 import { pulsePermissionAnswer } from '../../../src/shared/pulse-permission'
 import { hqReportDecisions } from '../hq/hq-messenger-operations'
 import {
@@ -87,7 +88,7 @@ export function replyOnHqPlusPhoneCard(
   hqPath: string | null
 ): Promise<HqPlusPhoneResult> {
   const words = text.trim()
-  const address = card.address
+  const address = card.address ?? card.sessionId
   if (!words) {
     return Promise.resolve(OK)
   }
@@ -105,7 +106,10 @@ export function replyOnHqPlusPhoneCard(
     })
   }
   if (!address) {
-    return Promise.resolve({ ok: false, message: 'This chat has no thread; open it to answer.' })
+    return Promise.resolve({
+      ok: false,
+      message: 'This has no chat to answer; open it on the Mac.'
+    })
   }
   return attempt(async () => {
     await runRpcOperation(
@@ -113,8 +117,14 @@ export function replyOnHqPlusPhoneCard(
       hqPlusChatSend,
       {
         address,
-        text: words,
-        ...(card.entry?.id ? { replyTo: card.entry.id } : {}),
+        ...(card.address
+          ? { text: words, ...(entryId ? { replyTo: entryId } : {}) }
+          : {
+              // Why exact: with no thread it is this very chat's question, never its successor's.
+              text: hqPlusAnswerPrompt(card.title, words),
+              exact: true,
+              onClosed: 'revive'
+            }),
         ...(hqPath ? { callerCwd: hqPath } : {})
       },
       NOW_OR_NEVER

@@ -6,19 +6,22 @@ import { HqPlusText } from './HqPlusText'
 import { HqPlusComposer } from './HqPlusComposer'
 import { HqPlusCardShell, useHqPlusRun, type HqPlusCardButton } from './HqPlusCardShell'
 import type { HqPlusCard } from '../../../../../shared/hq-plus-log'
+import type { HqPlusLook } from '../../../../../shared/hq-plus-kinds'
+import {
+  hqPlusOffers,
+  isHqCodexReview,
+  type HqPlusOffered
+} from '../../../../../shared/hq-plus-card-offer'
+import { hqPlusReplyBox } from '../../../../../shared/hq-plus-card-words'
 import { summarizeHqPlusReport } from '../../../../../shared/hq-plus-screen'
 import { translate } from '@/i18n/i18n'
 import { useHqWikiPage } from '../hq/use-hq-wiki-page'
-import {
-  hqPlusReportOf,
-  isHqCodexReview,
-  markHqPlusDone,
-  sendHqPlusReport
-} from './hq-plus-actions'
+import { hqPlusReportOf, markHqPlusDone, sendHqPlusReport } from './hq-plus-actions'
 import { runHqPlusCodexFix } from './hq-plus-codex-fix'
 
 export function HqPlusReportCard({
   card,
+  look,
   attributes,
   head,
   done,
@@ -31,6 +34,7 @@ export function HqPlusReportCard({
   onDone
 }: {
   card: HqPlusCard
+  look: HqPlusLook
   /** The card's kind as data attributes, the same as every card's. */
   attributes: Record<`data-${string}`, string | undefined>
   head: React.ReactNode
@@ -53,93 +57,80 @@ export function HqPlusReportCard({
   const page = useHqWikiPage(report?.path ?? null)
   const summary =
     page?.status === 'ready' && report ? summarizeHqPlusReport(page.markdown, report.path) : null
-  const codex = report ? isHqCodexReview(report.path) : false
   const open = card.open
   const proposals = summary?.proposals ?? []
-  const openReport: HqPlusCardButton[] = report
-    ? [
-        {
-          id: 'open-report',
-          label: translate('auto.hqPlus.report.open', 'Open report'),
-          ghost: true,
-          onClick: () => onOpenReport(report.path)
-        }
-      ]
-    : []
-  const decide: HqPlusCardButton[] = !open
-    ? []
-    : codex
+  const accept: HqPlusCardButton[] =
+    open && report && !isHqCodexReview(report.path) && proposals.length > 0
       ? [
           {
-            id: 'fix-now',
-            label:
-              pending === 'fix-now'
-                ? translate('auto.hqPlus.report.fixing', 'Opening fixing chats…')
-                : translate('auto.hqPlus.report.fixNow', 'Fix now'),
-            main: true,
-            disabled: busy,
-            pending: pending === 'fix-now',
-            onClick: () => run(() => runHqPlusCodexFix(card, hqPath), 'fix-now')
-          },
-          {
-            id: 'wait-rule',
-            label: translate('auto.hqPlus.report.waitRule', 'Wait for 19:00'),
-            disabled: busy,
-            onClick: () => run(() => markHqPlusDone(card, 'wait-rule'))
+            id: 'accept',
+            label: translate('auto.hqPlus.report.accept', 'Accept {{numbers}}', {
+              numbers: proposals.join(', ')
+            }),
+            disabled: busy || !hqWorktreeId,
+            onClick: () =>
+              run(() =>
+                sendHqPlusReport(
+                  card,
+                  proposals.map((number) => `${number} да`).join(', '),
+                  hqWorktreeId,
+                  'accept'
+                )
+              )
           }
         ]
-      : [
-          // Custom build (hq-plus-stale): read and fine — the report leaves «waiting on you».
-          {
-            id: 'seen',
-            label: translate('auto.hqPlus.report.done', 'Done'),
-            hint: translate('auto.hqPlus.report.doneHint', 'Read it, nothing to do'),
-            main: true,
-            disabled: busy,
-            onClick: () => run(() => markHqPlusDone(card, 'seen'))
-          },
-          ...(proposals.length > 0
-            ? [
-                {
-                  id: 'accept',
-                  label: translate('auto.hqPlus.report.accept', 'Accept {{numbers}}', {
-                    numbers: proposals.join(', ')
-                  }),
-                  disabled: busy || !hqWorktreeId,
-                  onClick: () =>
-                    run(() =>
-                      sendHqPlusReport(
-                        card,
-                        proposals.map((number) => `${number} да`).join(', '),
-                        hqWorktreeId,
-                        'accept'
-                      )
-                    )
-                }
-              ]
-            : [])
-        ]
+      : []
+  const press = ({ id, act, value }: HqPlusOffered): void => {
+    if (act === 'open-report') {
+      onOpenReport(value)
+    } else if (act === 'codex-fix') {
+      run(() => runHqPlusCodexFix(card, hqPath), id)
+    } else {
+      run(() => markHqPlusDone(card, value))
+    }
+  }
+  const offered = hqPlusOffers(card, look, {
+    canReply: false,
+    reportPath: report?.path ?? null,
+    t: translate
+  }).map((button): HqPlusCardButton & Pick<HqPlusOffered, 'act'> => ({
+    id: button.id,
+    act: button.act,
+    label:
+      pending === 'fix-now' && button.id === 'fix-now'
+        ? translate('auto.hqPlus.report.fixing', 'Opening fixing chats…')
+        : button.label,
+    hint: button.hint,
+    main: button.main,
+    ghost: button.ghost,
+    pending: pending === button.id,
+    disabled: busy && button.act !== 'open-report',
+    onClick: () => press(button)
+  }))
+  const box = hqPlusReplyBox(card, translate)
 
   return (
     <HqPlusCardShell
       {...attributes}
       head={head}
       done={done}
-      buttons={[...decide, ...openReport, ...(toChat ? [toChat] : [])]}
+      buttons={[
+        ...offered.filter(({ act }) => act !== 'open-report'),
+        ...accept,
+        ...offered.filter(({ act }) => act === 'open-report'),
+        ...(toChat ? [toChat] : [])
+      ]}
       composer={
         open && report ? (
           <HqPlusComposer
             id={`hqp-rr-${card.id}`}
-            label={translate('auto.hqPlus.report.replyLabel', 'Decisions on this report')}
+            label={box.label}
             value={text}
             busy={busy}
             canSend={Boolean(hqWorktreeId)}
-            placeholder={translate(
-              'auto.hqPlus.report.replyHintChat',
-              'Decide or ask — «1 да, 2 нет» or a question…'
-            )}
-            to={translate('auto.hqPlus.report.toNewChat', 'new HQ chat')}
-            sendLabel={translate('auto.hqPlus.send', 'Send')}
+            placeholder={box.placeholder}
+            to={box.to}
+            sendLabel={box.send}
             onChange={setText}
             onSubmit={() => run(() => sendHqPlusReport(card, text.trim(), hqWorktreeId, 'review'))}
           />

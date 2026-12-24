@@ -155,6 +155,14 @@ export const feedCards = {
     address: null,
     sessionId: null,
     inbox: bell({ kind: 'hq-report', refId: 'daily/2026-12-24.md' })
+  }),
+  codex: feedCard({
+    type: 'report',
+    title: 'Codex review 2026-12-24',
+    body: 'Codex review is ready',
+    address: null,
+    sessionId: null,
+    inbox: bell({ kind: 'hq-report', refId: 'updates/codex-review-2026-12-24.md' })
   })
 } satisfies Record<string, HqPlusCard>
 
