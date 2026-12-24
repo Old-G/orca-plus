@@ -62,7 +62,11 @@ it('a report closes only once its chat has the decisions, and a refusal is told'
   start.mockResolvedValue({ ok: false, message: 'no room' })
   expect(await runReportDecisions(REPORT, '1 yes')).toBe('no room')
   expect(done).not.toHaveBeenCalled()
-  start.mockResolvedValue({ ok: true })
+  // The chat opened, but the words did not get into it.
+  start.mockResolvedValue({ ok: true, delivered: Promise.resolve(false) })
+  expect(await runReportDecisions(REPORT, '1 yes')).toMatch(/has not confirmed/)
+  expect(done).not.toHaveBeenCalled()
+  start.mockResolvedValue({ ok: true, delivered: Promise.resolve(true) })
   expect(await runReportDecisions(REPORT, '1 yes')).toBeNull()
   expect(start).toHaveBeenLastCalledWith('hq', { path: REPORT, folder: 'updates' }, '1 yes')
   expect(done).toHaveBeenCalledExactlyOnceWith('report', 'review')
