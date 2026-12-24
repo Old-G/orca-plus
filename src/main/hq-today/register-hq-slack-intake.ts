@@ -99,7 +99,7 @@ import { hqSweepDraftOf, startHqRouterSweep } from './hq-router-sweep'
 import { hqRouterTakenOf } from './hq-router-card-state-deps'
 import { hqIntakeMessages, hqRouterSeriesMs } from './hq-router-taken'
 import { hqAiAlreadyLine, hqAiMarks } from './hq-ai-marks'
-import { reopenHqIntake } from './hq-intake-reopen'
+import { reopenHqIntakes } from './hq-intake-reopen'
 import { hqNoteRaisedKeys, hqNotesInConversations, startHqNoteCards } from './hq-note-cards'
 import { HQ_SLACK_REQUEST_BELL_KIND } from '../../shared/hq-slack-request-bell'
 import { hqIntakeAlreadyWith, routedCardInPrompt } from './hq-router-taken'
@@ -340,8 +340,7 @@ export function registerHqSlackIntake(
           return [[item.dedupeKey, item.refId] as const]
         })
       ),
-    reopen: (key, after, taken) =>
-      void reopenHqIntake(runtime, Date.now() - RAISED_LOOKBACK_MS, key, after, taken),
+    reopen: (marks) => reopenHqIntakes(runtime, Date.now() - RAISED_LOOKBACK_MS, marks),
     handled: () =>
       hqIntakeOwnerHandled(
         runtime.pulseListInbox(true, {
