@@ -4,6 +4,7 @@
 import { useState, useSyncExternalStore } from 'react'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
 import { hqPlusNotNowKey, type HqPlusCard } from '../../../src/shared/hq-plus-log'
+import { HQ_PERMISSION_RESEND_SOURCE } from '../../../src/shared/pulse-permission'
 import type { HqpCardHold, HqpDraft } from './hqp-card-hold'
 
 /** After a success the card may show again only if the Mac still lists it this much later. */
@@ -49,7 +50,9 @@ function askOf(card: HqPlusCard): Ask {
       : card.entry?.refKind === 'draft'
         ? card.entry.refId
         : null
-  const held = draftId ? heldAsk(draftId).keys : []
+  // Why not «Send again»: the request it follows was decided for good, and would hide it with it.
+  const again = card.entry?.source === HQ_PERMISSION_RESEND_SOURCE
+  const held = draftId && !again ? heldAsk(draftId).keys : []
   const own = hqPlusNotNowKey(card)
   // Why card.id: between two reads the journal row may stand alone, its bell item already done.
   const keys = [own, card.id, ...(card.inbox ? [`inbox:${card.inbox.id}`] : []), ...held]
