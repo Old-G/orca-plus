@@ -93,7 +93,9 @@ export function chainBack(core: PulseCore, sessionId: string): string[] {
     const current = out.at(-1) as string
     const row = core.db
       .prepare(
-        "SELECT ref_id AS prev FROM journal WHERE kind = 'session.handoff' AND session_id = ? AND ref_id IS NOT NULL " +
+        // Why INDEXED BY (T49): the UNION's order makes SQLite walk every handoff row by journal_by_ref.
+        'SELECT ref_id AS prev FROM journal INDEXED BY journal_by_kind_session ' +
+          "WHERE kind = 'session.handoff' AND session_id = ? AND ref_id IS NOT NULL " +
           'UNION SELECT parent_session_id AS prev FROM sessions WHERE session_id = ? AND parent_session_id IS NOT NULL'
       )
       .get(current, current)
