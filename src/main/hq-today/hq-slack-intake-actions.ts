@@ -9,6 +9,7 @@ import {
   readHqIntake,
   type HqIntake
 } from '../../shared/hq-slack-intake'
+import { rowsAsShown } from './oge-actions'
 import type {
   PulseInboxItem,
   PulsePerson,
@@ -79,6 +80,41 @@ export function keepHqIntakeInNotes(
     })
   }
   deps.markRead(itemId)
+  return { ok: true }
+}
+
+/** Later on a card OGE folded: one line with every row's words; a row that came after it, a line of its own. */
+export function keepFoldedInNotes(
+  deps: HqIntakeActionDeps,
+  card: { refId: string | null; members: { id: string; refId: string | null }[] },
+  read: (id: string) => PulseInboxItem | null,
+  choice: { project: string | null; note: string }
+): { ok: true } | { ok: false; error: string } {
+  const rows = rowsAsShown(card.members, read)
+  if (!rows) {
+    return { ok: false, error: 'The request changed. Check the updated card before acting.' }
+  }
+  const [head] = rows
+  const kept = savedNote(deps, head.intake)
+  const none = !rows.some(({ intake }) => savedNote(deps, intake))
+  const open = deps.openItems()
+  const seen = open.map((item) => (item.id === head.id ? { ...item, refId: card.refId } : item))
+  for (const row of rows) {
+    // Why the text: the line of the whole card is saved under its first message only.
+    const inHead = none ? row !== head : `${kept?.detail}\n`.includes(`\n${row.intake.text}\n`)
+    if (inHead) {
+      deps.markRead(row.id)
+      continue
+    }
+    const result = keepHqIntakeInNotes(
+      { ...deps, openItems: () => (none ? seen : open) },
+      row.id,
+      choice
+    )
+    if (!result.ok) {
+      return result
+    }
+  }
   return { ok: true }
 }
 
