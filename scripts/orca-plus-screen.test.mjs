@@ -17,6 +17,7 @@ import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { borrowModules, giveBackModules } from './orca-plus-overlay-builds.mjs'
 import { installOverlay, pruneOverlays, shownCommit } from './orca-plus-overlay-store.mjs'
+import { whoTakes } from './orca-plus-screen-reach.mjs'
 import { baseCommit, filesNeedingFullShip, revert, ship } from './orca-plus-screen.mjs'
 
 const MAIN = 'a'.repeat(40)
@@ -196,7 +197,9 @@ describe('shipping into the running Orca+', () => {
         put(join(dir, 'screen/index.html'), '')
         return { dir: join(dir, 'screen') }
       }),
-      phone: vi.fn(async () => page())
+      phone: vi.fn(async () => page()),
+      takers: (...args) => whoTakes(...args),
+      types: vi.fn()
     }
     answers = { screen: [], phone: [] }
     app = { seen: { screen: 'null', phone: 'null' }, asked: [] }
@@ -228,6 +231,171 @@ describe('shipping into the running Orca+', () => {
     expect(builds.screen).not.toHaveBeenCalled()
     expect(app.asked).toEqual(['phone'])
     expect(baseCommit(place)).toBe(head)
+  })
+
+  // Each builds the import graph of two commits.
+  describe('a shared file', { timeout: 20_000 }, () => {
+    const SHARED = 'src/shared/views/card.ts'
+    const write = (files) => {
+      for (const [file, text] of Object.entries(files)) {
+        put(join(place.repo, file), text)
+      }
+      git('add', '-A')
+      git('commit', '-qm', 'change')
+      return git('rev-parse', 'HEAD')
+    }
+    const install = (files) => {
+      place.installed = write(files)
+      put(
+        join(place.root, 'phone-status.json'),
+        JSON.stringify({ state: 'built-in', mainCommit: place.installed, at: '2026' })
+      )
+    }
+    const nothingMoved = () => {
+      expect(builds.screen).not.toHaveBeenCalled()
+      expect(builds.phone).not.toHaveBeenCalled()
+      expect(app.asked).toEqual([])
+    }
+
+    it('lets a shared file only screens import through and refuses one main reaches', async () => {
+      install({
+        'src/main/index.ts': "import { boot } from './boot'\nboot()",
+        'src/main/boot.ts': "export { boot } from '../shared/contract'",
+        'src/shared/contract.ts': 'export const boot = () => 1',
+        [SHARED]: 'export const card = 1',
+        [SCREEN_FILE]:
+          "import { boot } from '../../shared/contract'\nimport { card } from '../../shared/views/card'\nboot(card)"
+      })
+      const head = write({ [SHARED]: 'export const card = 2' })
+      await ship(place, builds)
+      expect(inProfile('current.json').rendererCommit).toBe(head)
+      expect(builds.phone).not.toHaveBeenCalled()
+
+      builds.screen.mockClear()
+      app.asked = []
+      write({ 'src/shared/contract.ts': 'export const boot = () => 2' })
+      await expect(ship(place, builds)).rejects.toThrow(
+        'src/shared/contract.ts\n    src/main/boot.ts > src/shared/contract.ts'
+      )
+      nothingMoved()
+    })
+
+    it.each([
+      ['takes only its types', "import type { Card } from '../shared/views/card'"],
+      ['names its types in place', "export type Card = import('../shared/views/card').Card"],
+      ['loads it past the bundler', "createRequire(import.meta.url)('../shared/views/card')"],
+      ['starts it by URL', "new URL('../shared/views/card.js', import.meta.url)"],
+      ['takes it as an asset', "import path from '../shared/views/card.ts?asset'"],
+      ['reads its folder', "readdirSync(join(root, 'src', 'shared', 'views'))"],
+      ['reads it by name', "readFileSync(join(views, 'card.ts'))"],
+      ['reads it by the end of its path', "readFileSync(join(shared, 'views/card.ts'))"],
+      [
+        'imports it after a stray quote',
+        "/* main's src/shared/ */ import type { Card } from '../shared/views/card'"
+      ]
+    ])('is refused when main %s', async (_, line) => {
+      install({
+        'src/main/index.ts': line,
+        [SHARED]: 'export type Card = { a: 1 }',
+        [SCREEN_FILE]: "import type { Card } from '../../shared/views/card'"
+      })
+      write({ [SHARED]: 'export type Card = { a: 2 }' })
+      await expect(ship(place, builds)).rejects.toThrow(`src/main/index.ts > ${SHARED}`)
+      nothingMoved()
+    })
+
+    it('is refused while the installed main still imports it, whatever HEAD does', async () => {
+      install({
+        'src/main/index.ts': "import '../shared/hub'",
+        'src/shared/hub.ts': "import './views/card'",
+        [SHARED]: 'export const card = 1',
+        [SCREEN_FILE]: "import '../../shared/views/card'"
+      })
+      write({ 'src/shared/hub.ts': 'export {}', [SHARED]: 'export const card = 2' })
+      await expect(ship(place, builds)).rejects.toThrow(
+        `src/main/index.ts > src/shared/hub.ts > ${SHARED}`
+      )
+      nothingMoved()
+    })
+
+    it('is refused when the import graph cannot be built', async () => {
+      install({
+        'src/main/index.ts': "import './gone'",
+        [SHARED]: 'export const card = 1',
+        [SCREEN_FILE]: "import '../../shared/views/card'"
+      })
+      write({ [SHARED]: 'export const card = 2' })
+      await expect(ship(place, builds)).rejects.toThrow('cannot tell what main imports')
+      nothingMoved()
+    })
+
+    it('is refused when no screen is seen to take it', async () => {
+      install({ 'src/main/index.ts': '', [SHARED]: 'export const card = 1' })
+      write({ [SHARED]: 'export const card = 2' })
+      await expect(ship(place, builds)).rejects.toThrow(`${SHARED}\n    no screen imports it`)
+      nothingMoved()
+    })
+
+    it('goes to every target that takes it, and back again when the change is undone', async () => {
+      install({
+        'src/main/index.ts': '',
+        [SHARED]: 'export const card = 1',
+        [SCREEN_FILE]: "import '../../shared/views/card'",
+        [PAGE_FILE]: "import '../../src/shared/views/card'"
+      })
+      for (const text of ['export const card = 2', 'export const card = 1']) {
+        const head = write({ [SHARED]: text })
+        await ship(place, builds)
+        expect(inProfile('current.json').rendererCommit).toBe(head)
+        expect(inProfile('phone.json').pageCommit).toBe(head)
+      }
+    })
+
+    it('stays out of the phone page when it is part of the bridge to the app itself', async () => {
+      install({
+        'src/main/index.ts': '',
+        [SHARED]: 'export const card = 1',
+        [PAGE_FILE]: "import '../../src/shared/views/card'",
+        'mobile/src/mobile-web-shell/bridge/frame.ts': "import '../../../../src/shared/views/card'"
+      })
+      write({ [SHARED]: 'export const card = 2' })
+      await expect(ship(place, builds)).rejects.toThrow('mobile-web-shell/bridge/frame.ts >')
+      nothingMoved()
+    })
+  })
+
+  it('refuses a renderer file main imports, except the catalogs, which it warns about', async () => {
+    const catalog = 'src/renderer/src/i18n/locales/ru.json'
+    put(
+      join(place.repo, 'src/main/index.ts'),
+      "import '../renderer/src/App'\nimport '../renderer/src/i18n/locales/ru.json'"
+    )
+    put(join(place.repo, SCREEN_FILE), '')
+    put(join(place.repo, catalog), '{}')
+    git('add', '.')
+    git('commit', '-qm', 'base')
+    place.installed = git('rev-parse', 'HEAD')
+    put(join(place.repo, catalog), '{"a":"b"}')
+    git('commit', '-qam', 'words')
+    await ship(place, builds)
+    expect(console.log).toHaveBeenCalledWith(expect.stringContaining('menus and notifications'))
+    commit(SCREEN_FILE)
+    await expect(ship(place, builds)).rejects.toThrow(`src/main/index.ts > ${SCREEN_FILE}`)
+  })
+
+  it('ships a picture of the renderer that no code names', async () => {
+    const head = commit('src/renderer/src/assets/logo.png')
+    await ship(place, builds)
+    expect(inProfile('current.json').rendererCommit).toBe(head)
+  })
+
+  it('builds nothing until the types of this very content are green', async () => {
+    commit(SCREEN_FILE)
+    builds.types.mockImplementation(() => {
+      throw new Error('types are red')
+    })
+    await expect(ship(place, builds)).rejects.toThrow('types are red')
+    expect(builds.screen).not.toHaveBeenCalled()
   })
 
   it('leaves the phone page alone when only the screen changed', async () => {
