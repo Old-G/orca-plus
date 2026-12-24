@@ -3866,6 +3866,9 @@
       "updates": "{{provider}} · {{n}} thread updates"
     },
     "hqIncoming": {
+      "ogeExact": "OGE would suggest: {{chat}}",
+      "ogeGuess": "OGE would suggest: {{chat}}, a guess",
+      "ogeUnknown": "OGE does not know, the choice is yours",
       "related": "Also in this conversation · Read only",
       "accepted": "The chat accepted the message.",
       "alternative": "Alternative",

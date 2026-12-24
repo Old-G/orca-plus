@@ -66,6 +66,7 @@ import { useHqPlusDraftLink } from './use-hq-plus-draft-link'
 import { hqPlusSourceLabel } from './hq-plus-source-label'
 import type { HqPlusLinkClick } from './hq-plus-link-open'
 import type { HqPlusChatRef } from './HqPlusChatName'
+import { HqPlusOgeHint } from './HqPlusOgeHint'
 import {
   HqPlusCardFold,
   HqPlusCardHead,
@@ -646,7 +647,10 @@ export function HqPlusCardView({
         {...kind}
         head={head}
         folded={
-          <HqPlusCardFold line={questionOf(card)} done={null} onOpen={() => setExpanded(true)} />
+          <>
+            <HqPlusCardFold line={questionOf(card)} done={null} onOpen={() => setExpanded(true)} />
+            <HqPlusOgeHint item={card.inbox} />
+          </>
         }
       />
     )
@@ -1191,6 +1195,7 @@ export function HqPlusCardView({
           ) : null}
         </>
       )}
+      <HqPlusOgeHint item={card.inbox} />
     </HqPlusCardShell>
   )
 }
