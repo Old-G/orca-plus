@@ -7,17 +7,21 @@
 //   node scripts/orca-plus-screen.mjs --revert [screen|phone|both]
 //                                                back to the build shown before, else to the packaged one
 //
-// HEAD may differ from the installed build only inside src/renderer and the phone page's part of mobile/;
-// anything else needs scripts/orca-plus-ship.sh. The next full ship refuses to go without the commits shipped here.
+// HEAD may differ from the installed build only inside src/renderer, the phone page's part of mobile/ and the
+// files of src/shared that nothing but those two takes (orca-plus-screen-reach.mjs); anything else needs
+// scripts/orca-plus-ship.sh. HEAD's types must be green in GitHub.
+// The next full ship refuses to go without the commits shipped here.
 import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { isDirectInvocation } from '../config/scripts/tool-invocation/script-entry-detection.mjs'
 import {
+  borrowModules,
   buildPhonePage,
   buildScreen,
   gitIn,
+  giveBackModules,
   giveBackModulesWhenKilled,
   stop,
   Stopped
@@ -35,6 +39,7 @@ import {
   writePointer,
   writePrevious
 } from './orca-plus-overlay-store.mjs'
+import { requireGreenTypes, TEST_FILES, whoTakes } from './orca-plus-screen-reach.mjs'
 
 const RESOURCES = '/Applications/Orca Plus.app/Contents/Resources'
 const OVERLAY_ROOT = join(homedir(), 'Library/Application Support/orca-plus/renderer-overlay')
@@ -53,13 +58,14 @@ const NOT_PACKAGED = [
   /^mobile\/web-entry\/web-overrides\.json$/,
   // English is in the code itself: neither the page nor the app reads the catalog translators start from.
   /^mobile\/src\/i18n\/locales\/en\.json$/,
-  /^(src|mobile)\/(.*\/)?(__fixtures__|fixtures|test-fixtures|test-support)\//,
-  /\.test(-support|-fixtures?)?\.[cm]?[jt]sx?$/
+  ...TEST_FILES
 ]
 
 const PHONE_BRIDGE = 'mobile/src/mobile-web-shell/bridge/'
 const PHONE_PAGE = ['mobile/app/', 'mobile/src/', 'mobile/web-entry/', 'mobile/assets/']
 // Of the renderer the page reads these two, see hq-plus-styles-plugin.mjs.
+// Main takes only the words of its menus and notifications from here, see main-locale-subset.ts.
+const CATALOG = /^src\/renderer\/src\/i18n\/locales\/[^/]+\.json$/
 const READ_BY_PHONE_PAGE = /^src\/renderer\/src\/assets\/(main\.css|.*geist.*\.woff2)$/i
 
 const packaged = (file) => !NOT_PACKAGED.some((rule) => rule.test(file))
@@ -69,7 +75,7 @@ const mayBeOnPhonePage = (file) =>
   !file.startsWith(PHONE_BRIDGE) &&
   PHONE_PAGE.some((folder) => file.startsWith(folder))
 
-/** Changed files neither the renderer nor the phone page can carry. */
+/** Changed files neither the renderer nor the phone page can carry. Of these `whoTakes` may let src/shared through. */
 export function filesNeedingFullShip(changed) {
   return changed.filter((file) => packaged(file) && !onScreen(file) && !mayBeOnPhonePage(file))
 }
@@ -237,8 +243,24 @@ async function shipScreen(place, commit, built, newPage) {
   return move
 }
 
+async function takersInCheckout(repo, installed, files) {
+  borrowModules(repo, ['node_modules'])
+  try {
+    return await whoTakes(repo, installed, files)
+  } finally {
+    giveBackModules()
+  }
+}
+
+const STEPS = {
+  screen: buildScreen,
+  phone: buildPhonePage,
+  takers: takersInCheckout,
+  types: requireGreenTypes
+}
+
 /** `place`: the checkout, the profile folder, the installed commit and its packaged page. */
-export async function ship(place, builds = { screen: buildScreen, phone: buildPhonePage }) {
+export async function ship(place, builds = STEPS) {
   const { repo, root, installed, packagedPage } = place
   const started = Date.now()
   const head = gitIn(repo, 'rev-parse', 'HEAD')
@@ -257,7 +279,8 @@ export async function ship(place, builds = { screen: buildScreen, phone: buildPh
     }
   }
   const changed = changedFiles(repo, installed)
-  const foreign = filesNeedingFullShip(changed)
+  const shared = (file) => packaged(file) && file.startsWith('src/shared/')
+  const foreign = filesNeedingFullShip(changed).filter((file) => !shared(file))
   if (foreign.length > 0) {
     const bridge = foreign.some((file) => file.startsWith('mobile/'))
     stop(
@@ -269,9 +292,32 @@ export async function ship(place, builds = { screen: buildScreen, phone: buildPh
     )
   }
   // From what each target shows now, so a phone change on top of a shipped screen reloads no window.
-  const toShip = (target, carries) => changedFiles(repo, shown[target] ?? installed).some(carries)
-  const screen = toShip('screen', onScreen)
-  const phone = toShip('phone', (file) => mayBeOnPhonePage(file) || READ_BY_PHONE_PAGE.test(file))
+  const unshown = {
+    screen: changedFiles(repo, shown.screen ?? installed),
+    phone: changedFiles(repo, shown.phone ?? installed)
+  }
+  const ofMain = [...new Set([...changed, ...unshown.screen, ...unshown.phone])].filter(
+    (file) => shared(file) || (onScreen(file) && !CATALOG.test(file))
+  )
+  const takers =
+    ofMain.length > 0
+      ? await builds.takers(repo, installed, ofMain)
+      : { blocked: new Map(), screen: new Set(), phone: new Set() }
+  const blocked = changed.filter((file) => takers.blocked.has(file))
+  if (blocked.length > 0) {
+    stop(
+      `more than the screens takes these, use scripts/orca-plus-ship.sh; nothing changed:\n  ${list(
+        blocked.map((file) => `${file}\n    ${takers.blocked.get(file)}`)
+      )}`
+    )
+  }
+  const screen = unshown.screen.some((file) => onScreen(file) || takers.screen.has(file))
+  const phone = unshown.phone.some(
+    (file) =>
+      mayBeOnPhonePage(file) ||
+      READ_BY_PHONE_PAGE.test(file) ||
+      (shared(file) && takers.phone.has(file))
+  )
   if (!screen && !phone) {
     say('nothing to ship: Orca+ already shows this screen and this phone page')
     return
@@ -279,7 +325,20 @@ export async function ship(place, builds = { screen: buildScreen, phone: buildPh
   if (phone) {
     requirePhonePages(place)
   }
-  const page = phone && (await builds.phone(repo, changed.filter(mayBeOnPhonePage)))
+  builds.types(repo)
+  if (changed.some((file) => CATALOG.test(file))) {
+    say(
+      'the words of the Mac menus and notifications change only with scripts/orca-plus-ship.sh; the screen gets them now'
+    )
+  }
+  // A shared file only the app itself takes would be in no page; the bundler does not list styles and pictures.
+  const phoneOnly = (file) => /\.tsx?$/.test(file) && shared(file) && !takers.screen.has(file)
+  const page =
+    phone &&
+    (await builds.phone(
+      repo,
+      changed.filter((file) => mayBeOnPhonePage(file) || phoneOnly(file))
+    ))
   if (page && page.foreign.length > 0) {
     stop(
       `the phone page does not contain these, they reach a phone only with a new app; nothing changed:\n  ${list(page.foreign)}`
