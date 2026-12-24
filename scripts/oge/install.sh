@@ -30,15 +30,20 @@ stop() {
   return 1
 }
 
-# The kernel holds the promise, not the code: OGE writes only its own folder and has no network.
+# The kernel holds the promise, not the code: OGE writes only its own folder and reaches no network.
+# No port either, unless the owner wrote one into config.json: then that one listens on this Mac.
 # The -shm file of the live base is how SQLite registers a reader; without it a WAL base cannot be read.
 write_sandbox() {
-  local pulse
+  local pulse port listen=
+  port=$("$node" -p 'const p = Number(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).port); Number.isInteger(p) && p > 0 && p < 65536 ? p : ""' "$home/config.json")
+  [ -z "$port" ] || listen="(allow network-bind (local ip \"localhost:$port\"))
+(allow network-inbound (local ip \"localhost:$port\"))"
   pulse=$("$node" -p 'require("fs").realpathSync(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).pulseDb)' "$home/config.json")
   cat > "$home/oge.sb" <<SB
 (version 1)
 (allow default)
 (deny network*)
+$listen
 (deny file-write*)
 (allow file-write* (subpath "$home") (literal "/dev/null") (literal "$pulse-shm"))
 SB
