@@ -854,6 +854,10 @@ export function registerHqSlackIntake(
       if (asked === 'sent' && item?.doneAt != null && readIntake?.directRequest) {
         return
       }
+      // Why: the page may still show a card a Withdraw has closed; its Close must not bind the thread again.
+      if (asked === 'ok' && item?.doneAt != null) {
+        return
+      }
       // Custom build (hq-request-ledger): the thread taken into a chat stays with that chat. Router v3 T9:
       // «Close» (`ok`) on a sent card takes the chat that has it now, so it never sends anything.
       const closing = hqIntakeCloseAction(
