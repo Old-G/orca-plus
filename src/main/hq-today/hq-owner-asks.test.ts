@@ -54,11 +54,39 @@ it('remembers what he read across a restart, and starts with nothing from before
     ['unread', null],
     ['waits', null]
   ])
-  expect([...(await new HqOwnerAsks(read).unreadChats(seen, T + 100))]).toEqual(['chat'])
+  const unreadAt = async (now: number) => {
+    const asked = new HqOwnerAsks(read)
+    await asked.list(seen, now)
+    return [...((await asked.unreadChats(seen, now)) ?? ['unknown'])]
+  }
+  expect(await unreadAt(T + 100)).toEqual(['chat'])
   // An unread answer holds its chat open for a day, no longer.
-  expect((await new HqOwnerAsks(read).unreadChats(seen, T + 25 * HOUR)).size).toBe(0)
+  expect(await unreadAt(T + 25 * HOUR)).toEqual([])
   seen.note('chat', ['unread'], T + 101)
-  expect((await new HqOwnerAsks(read).unreadChats(seen, T + 102)).size).toBe(0)
+  expect(await unreadAt(T + 102)).toEqual([])
+})
+
+it('does not say «nothing unread» before the journal was read once', async () => {
+  const seen = open()
+  seen.startedAt(T)
+  let ready = false
+  const asked = new HqOwnerAsks(async () => {
+    if (!ready) {
+      throw new Error('not open yet')
+    }
+    return {
+      chats: [{ sessionId: 'chat', version: '1', asks: [ask('q', T + 1, 'answered')] }],
+      gone: []
+    }
+  })
+  expect(await asked.unreadChats(seen, T + 10)).toBeNull()
+  await expect(asked.list(seen, T + 20)).rejects.toThrow()
+  expect(await asked.unreadChats(seen, T + 30)).toBeNull()
+  // The read that call began.
+  await expect(asked.list(seen, T + 30)).rejects.toThrow()
+  ready = true
+  await asked.list(seen, T + 40)
+  expect([...((await asked.unreadChats(seen, T + 50)) ?? [])]).toEqual(['chat'])
 })
 
 it('drops a message once its window is over and gives up on one no turn took', async () => {

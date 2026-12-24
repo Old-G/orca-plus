@@ -60,10 +60,15 @@ export class HqOwnerAsks {
       }))
   }
 
-  /** The chats the cleanup leaves open: an answer to a message of the last day he has not read. */
-  async unreadChats(seen: Seen, now = Date.now()): Promise<ReadonlySet<string>> {
+  /** The chats the cleanup leaves open: an answer to a message of the last day he has not read; null before the
+   *  first read, which takes seconds on a large journal and is not waited for. */
+  async unreadChats(seen: Seen, now = Date.now()): Promise<ReadonlySet<string> | null> {
     // Why the last known ones: a journal busy for a moment must not close an unread answer.
-    const asks = await this.list(seen, now).catch(() => this.known(seen, now))
+    const reading = this.list(seen, now).catch(() => this.known(seen, now))
+    if (this.readAt === -Infinity) {
+      return null
+    }
+    const asks = await reading
     return new Set(
       asks
         .filter((ask) => now - ask.askedAt < HOLDS_CHAT_MS && hqOwnerAskUnread(ask))
