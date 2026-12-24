@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import type { HqSession } from '../../../shared/hq-journal'
 import type { PulseCore } from './pulse-core'
 import { successorsOf } from './pulse-chat-chain'
+import { boundRoom } from './pulse-headquarters-address'
 import { getSession } from './pulse-sessions'
 import { getWaiting } from './pulse-waitings'
 import { handedOverTo } from './pulse-router-succession'
@@ -82,10 +83,15 @@ export function answerTarget(
     LEFT JOIN works p ON p.key=w.plan_key LEFT JOIN hq_work_roles r ON r.work_id=w.work_id AND r.room=w.room AND r.original=w.lead
     WHERE q.question=?`)
     .get(id)
-  // Questions recorded before the session was indexed have no proof of a transferable scope.
-  if (!bound?.room) {
+  const room = boundRoom(bound?.room, start.workspace)
+  const workMoved =
+    !!bound?.checkpoint &&
+    (bound.work_room !== start.workspace || bound.gone_at != null || !bound.state)
+  // Questions recorded before the asker was indexed or placed have no proof of a transferable scope.
+  if (!room) {
     if (
       (bound && bound.asker !== asker) ||
+      (bound?.room && (bound.ambiguous || workMoved || (bound.lead === asker && bound.assigned))) ||
       (waiting.worktreeId && waiting.worktreeId !== start.worktreeId) ||
       successorsOf(core, asker).length ||
       handedOverTo(core, asker)
@@ -100,13 +106,10 @@ export function answerTarget(
       sameSessionOnly: true
     }
   }
-  if (bound && (bound.ambiguous || !bound.asker || bound.room !== start.workspace)) {
+  if (bound && (bound.ambiguous || !bound.asker || room !== start.workspace)) {
     return null
   }
-  if (
-    bound?.checkpoint &&
-    (bound.work_room !== start.workspace || bound.gone_at != null || !bound.state)
-  ) {
+  if (workMoved) {
     return null
   }
   const origin = typeof bound?.asker === 'string' ? bound.asker : asker

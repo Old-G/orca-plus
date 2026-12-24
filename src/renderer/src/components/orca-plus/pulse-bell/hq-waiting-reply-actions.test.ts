@@ -3,6 +3,7 @@ import type { HqWaitingReplyRef } from '../../../../../shared/hq-waiting-reply-b
 
 const mocks = vi.hoisted(() => ({
   open: vi.fn(async () => {}),
+  tryOpen: vi.fn(async () => 'opened'),
   pass: vi.fn(),
   skip: vi.fn(async () => {}),
   success: vi.fn(),
@@ -12,7 +13,10 @@ const mocks = vi.hoisted(() => ({
   start: vi.fn()
 }))
 
-vi.mock('../hq/hq-history-open', () => ({ openHqHistoryEntry: mocks.open }))
+vi.mock('../hq/hq-history-open', () => ({
+  openHqHistoryEntry: mocks.open,
+  tryOpenHqHistoryEntry: mocks.tryOpen
+}))
 vi.mock('sonner', () => ({
   toast: Object.assign(mocks.offer, { success: mocks.success, error: mocks.error })
 }))
@@ -24,6 +28,7 @@ vi.mock('@/store', () => ({
 vi.mock('../hq/hq-ask-chat', () => ({ startHqChatWithPrompt: mocks.start }))
 vi.mock('@/i18n/i18n', () => ({ translate: (_key: string, fallback: string) => fallback }))
 
+import { watchHqCards } from '../hq-plus/hq-card-settling'
 import { passHqWaitingReply, runHqWaitingReplyAction } from './hq-waiting-reply-actions'
 
 const ref: HqWaitingReplyRef = {
@@ -169,7 +174,70 @@ describe('passHqWaitingReply', () => {
   it('says so when the answer was already handled', async () => {
     mocks.pass.mockResolvedValueOnce({ ok: false, reason: 'gone' })
     expect(await passHqWaitingReply(ref)).toBe(false)
-    expect(mocks.error).toHaveBeenCalledWith('This answer was already handled')
+    expect(mocks.error).toHaveBeenCalledWith(
+      'This answer was already handled or has changed. Press «Open chat» to check.'
+    )
+  })
+})
+
+describe('Pass on a card with New chat and Other chat of its own', () => {
+  const closed = {
+    ok: false,
+    reason: 'chat-closed',
+    liveSessionId: 's9',
+    liveWorktreeId: 'wt9',
+    prompt: 'Анна answered: Sun–Thu'
+  }
+  let leave: () => void = () => {}
+  beforeEach(() => {
+    leave = watchHqCards()
+  })
+  afterEach(() => leave())
+
+  it('brings the closed chat back by itself and gives it the answer once', async () => {
+    mocks.pass
+      .mockResolvedValueOnce(closed)
+      .mockResolvedValueOnce(closed)
+      .mockResolvedValueOnce({ ok: true })
+    const say = vi.fn()
+    const place = { say, otherChats: true }
+    const first = passHqWaitingReply(ref, place)
+    const second = passHqWaitingReply(ref, place)
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(await first).toBe(true)
+    expect(await second).toBe(false)
+    expect(mocks.tryOpen).toHaveBeenCalledExactlyOnceWith(
+      { worktreeId: 'wt9', sessionId: 's9', tabId: 'structured-agent-session-s9' },
+      { show: false }
+    )
+    expect(mocks.pass).toHaveBeenCalledTimes(3)
+    expect(mocks.offer).not.toHaveBeenCalled()
+    expect(mocks.error).not.toHaveBeenCalled()
+    expect(say).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('on its way to a chat'))
+  })
+
+  it.each([
+    ['a chat that cannot be opened', closed, 'Other chat…'],
+    ['no chat to name', { ok: false, reason: 'no-chat', noTarget: true }, 'Other chat…'],
+    // Another chat would get a second copy when the first one has the answer already.
+    ['a send that is not confirmed', { ok: false, reason: 'no-chat' }, 'Open chat']
+  ])('says one line on the card after %s', async (_name, result, button) => {
+    mocks.tryOpen.mockResolvedValueOnce('gone')
+    mocks.pass.mockResolvedValue(result)
+    const say = vi.fn()
+    expect(await passHqWaitingReply(ref, { say, otherChats: true })).toBe(false)
+    expect(say).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(`«${button}»`))
+    expect(mocks.error).not.toHaveBeenCalled()
+    expect(mocks.offer).not.toHaveBeenCalled()
+    mocks.pass.mockReset()
+  })
+
+  it('tells the owner in a toast when HQ+ was left meanwhile', async () => {
+    leave()
+    mocks.pass.mockResolvedValueOnce({ ok: false, reason: 'no-chat', noTarget: true })
+    await passHqWaitingReply(ref, { say: vi.fn(), otherChats: true })
+    expect(mocks.error).toHaveBeenCalledTimes(1)
+    leave = watchHqCards()
   })
 })
 

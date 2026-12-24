@@ -24329,7 +24329,15 @@
     },
     "hqWaitingReply": {
       "openSlack": "Open in Slack",
-      "openClickUp": "Open in ClickUp"
+      "openClickUp": "Open in ClickUp",
+      "gone": "This answer was already handled or has changed. Press «Open chat» to check.",
+      "closedOther": "The chat is closed and could not be opened. Press «Other chat…» to send the answer elsewhere.",
+      "closedOpen": "The chat is closed and did not take the answer. Press «Open chat», then «Pass to chat».",
+      "closedChoose": "The chat is closed. Press «Reopen» or «New chat» in the pop-up.",
+      "noTargetOther": "It is not clear which chat should get this answer now. Press «Other chat…» to pick one.",
+      "noTargetOpen": "It is not clear which chat should get this answer now. Press «Open chat» to check.",
+      "unconfirmed": "It is not confirmed that the chat got the answer. Press «Open chat» and check before sending again.",
+      "delivering": "This answer is on its way to a chat — wait for it before sending it again"
     }
   },
   "components": {

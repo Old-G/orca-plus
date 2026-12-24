@@ -1,6 +1,6 @@
 // Custom build (headquarters)
 import { ChevronDown } from 'lucide-react'
-import { openHqRouteChat } from '../pulse-bell/hq-route-send'
+import { openHqRouteChat } from '../pulse-bell/hq-route-reopen'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
