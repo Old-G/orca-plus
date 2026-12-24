@@ -1,0 +1,154 @@
+import { hqRouterRefs } from '../../../shared/hq-router-refs'
+import type { OgeRow, OgeTx } from '../../store/oge-tx'
+import { talkOfMessage } from '../talks/talk-store'
+import { threadKeyOf } from '../works/work-threads'
+
+/** By what a chat was found. All are records but `name`, a guess. */
+export type TraceKind = 'thread' | 'link' | 'task' | 'mr' | 'sent' | 'name'
+
+export type Trace = {
+  kind: TraceKind
+  /** The record itself: a message of ours, a choice of the owner, a wait. */
+  record: string
+  /** Who wrote it, and the chat it was written for when Orca+ or the owner named another one. */
+  chat: string
+  writtenFor: string | null
+  work: string | null
+  at: number
+  /** The owner chose this chat for the thread: what stood here before no longer counts. */
+  choice: boolean
+}
+
+export type Question = {
+  key: string
+  at: number
+  /** Its own words, and those of the other lines on the same card: «Hi» and the ask are often two. */
+  text: string
+  around: string
+}
+
+/** How far back a send of ours still explains a new line in a DM. */
+const DM_WINDOW_MS = 72 * 60 * 60 * 1000
+const MAX_NAMED = 5
+
+export function questionOf(tx: OgeTx, messageId: string): Question | null {
+  const row = tx.get('message', messageId)
+  if (!row) {
+    return null
+  }
+  const items = talkOfMessage(tx, messageId)?.items ?? []
+  return {
+    key: String(row.conversation_key),
+    at: Number(row.at),
+    text: String(row.body ?? ''),
+    around: items
+      .filter((item) => item.messageId !== messageId)
+      .map((item) => item.text)
+      .join('\n')
+  }
+}
+
+const threadTraces = (tx: OgeTx, key: string, kind: TraceKind): Trace[] =>
+  tx
+    .all(
+      `SELECT t.*, f.chat AS meant FROM works_trace t LEFT JOIN works_for f ON f.record = t.record
+       WHERE t.thread = ? ORDER BY t.at DESC, t.record, t.via`,
+      key
+    )
+    .map((row) => toTrace(row, kind))
+
+const toTrace = (row: OgeRow, kind: TraceKind): Trace => ({
+  kind,
+  record: String(row.record),
+  chat: String(row.chat ?? row.meant),
+  writtenFor: row.meant === null || row.meant === row.chat ? null : String(row.meant),
+  work: row.work_id === null ? null : String(row.work_id),
+  at: Number(row.at),
+  choice: row.via === 'choice'
+})
+
+export const channelOf = (key: string): string | null =>
+  /^slack:([A-Z0-9]+):/.exec(key)?.[1] ?? null
+
+/** The chats that wrote, asked or were chosen in this very thread. */
+export const inThread = (tx: OgeTx, { key }: Question): Trace[] => threadTraces(tx, key, 'thread')
+
+/** The same for the threads the message links to. */
+export function inLinked(tx: OgeTx, { key, text, around }: Question): Trace[] {
+  const linked = Array.from(`${text}\n${around}`.matchAll(/https?:\/\/[^\s<>|)]+/g), ([url]) =>
+    threadKeyOf(url)
+  )
+  return [...new Set(linked)]
+    .filter((one): one is string => one !== null && one !== key && one.startsWith('slack:'))
+    .flatMap((one) => threadTraces(tx, one, 'link'))
+    .sort((a, b) => b.at - a.at)
+}
+
+/** Our chats that wrote about what the text names, in its own ticket or anywhere else. */
+function naming(tx: OgeTx, kind: 'task' | 'mr', name: string, end: RegExp): Trace[] {
+  return tx
+    .all(
+      `SELECT m.id AS record, m.body, m.conversation_key, m.at, m.work_id, 'sent' AS via,
+         m.chat_id AS chat, f.chat AS meant
+       FROM message m LEFT JOIN works_for f ON f.record = m.id
+       WHERE m.direction = 'out' AND COALESCE(f.chat, m.chat_id) IS NOT NULL
+         AND (instr(m.body, ?1) > 0 OR instr(m.conversation_key, ?1) > 0) ORDER BY m.at DESC, m.id`,
+      name
+    )
+    .filter((row) => end.test(`${row.conversation_key} ${row.body}`))
+    .map((row) => toTrace(row, kind))
+}
+
+export function aboutNamed(tx: OgeTx, text: string): Trace[] {
+  const { tasks, mrs } = hqRouterRefs(text)
+  if (tasks.length + mrs.length > MAX_NAMED) {
+    return [] // a list of tasks names none
+  }
+  return [
+    ...tasks.flatMap((task) => naming(tx, 'task', task, new RegExp(`${task}(?!\\d)`))),
+    ...mrs.flatMap((mr) =>
+      naming(tx, 'mr', mr, new RegExp(`(?:!|merge_requests/|pull/)${mr}(?!\\d)`))
+    )
+  ].sort((a, b) => b.at - a.at)
+}
+
+/** What our chats lately sent in this DM; a choice in another thread of it is no word of ours. In a channel each top-level message is a place of its own. */
+export function sentHere(tx: OgeTx, { key, at }: Question): Trace[] {
+  const channel = channelOf(key)
+  if (!channel?.startsWith('D')) {
+    return []
+  }
+  return tx
+    .all(
+      `SELECT t.*, f.chat AS meant FROM works_trace t LEFT JOIN works_for f ON f.record = t.record
+       WHERE t.thread >= ?1 AND t.thread < ?2 AND t.at >= ?3 AND t.via <> 'choice' ORDER BY t.at DESC, t.record, t.via`,
+      `slack:${channel}:`,
+      `slack:${channel};`,
+      at - DM_WINDOW_MS
+    )
+    .map((row) => toTrace(row, 'sent'))
+}
+
+/** Every room whose chats were in this channel: that is whose channel it is. */
+export function roomsOfChannel(tx: OgeTx, key: string): ReadonlySet<string> {
+  const channel = channelOf(key)
+  const [from, to] = channel ? [`slack:${channel}:`, `slack:${channel};`] : [key, `${key}\u0000`]
+  const works = tx.all(
+    'SELECT DISTINCT work_id FROM works_trace WHERE thread >= ? AND thread < ? AND work_id IS NOT NULL',
+    from,
+    to
+  )
+  return new Set(works.flatMap((row) => [...roomsOfWork(tx, String(row.work_id))]))
+}
+
+/** The rooms a work's chats sit in; the HQ folder (`_all`) is above rooms and is none of them. */
+export const roomsOfWork = (tx: OgeTx, work: string): ReadonlySet<string> =>
+  new Set(
+    tx
+      .all(
+        `SELECT DISTINCT o.room FROM works_chat c JOIN works_origin o ON o.chat = c.chat
+         WHERE c.work_id = ? AND o.room IS NOT NULL AND substr(o.room, 1, 1) <> '_'`,
+        work
+      )
+      .map((row) => String(row.room))
+  )
