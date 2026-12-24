@@ -31,6 +31,7 @@ export function HqPlusApproveDecision({
   unread,
   at,
   canEdit,
+  only,
   wrongChannel,
   options,
   picked: { editing, threadTs, workId, always },
@@ -61,6 +62,8 @@ export function HqPlusApproveDecision({
   /** Null when nobody said when it was held. */
   at: number | null
   canEdit: boolean
+  /** The one answer there is, in place of Approve / Edit / Reject; the Mac's card has none. */
+  only?: { label: string; outcome: 'approved' | 'rejected' }
   /** Custom build (hq-spaces): the message is about to leave through another workspace's messenger. */
   wrongChannel: { space: string; channel: string } | null
   options: OutgoingApprovalOptions
@@ -162,7 +165,20 @@ export function HqPlusApproveDecision({
           as Approve, right under it. */}
       {growsUp ? heldNote : null}
       <div className="flex flex-wrap justify-end gap-1" data-approval-decide="true">
-        {editing === null ? (
+        {only ? (
+          <>
+            <Button
+              type="button"
+              size="xs"
+              variant="secondary"
+              disabled={busy}
+              onClick={() => onDecide(only.outcome)}
+            >
+              {only.label}
+            </Button>
+            {toChat}
+          </>
+        ) : editing === null ? (
           <>
             <Button
               type="button"

@@ -49,6 +49,15 @@ export type HqpHeldMessage = {
   canEdit: boolean
 }
 
+/** Custom build (agent-permission): what a chat asks the owner itself, not a message held on its way out. */
+export type HqpGoAhead = {
+  title: string
+  only?: { label: string; outcome: 'approved' | 'rejected' }
+  said: string | null
+  /** The note's words and way; null where there is nobody to tell. True once it is with the chat. */
+  tell: { hint: string; to: string; send: (note: string) => Promise<boolean> } | null
+}
+
 type Press = { edited: string | undefined; extra: OutgoingApprovalChoice }
 
 function pickedOf(
@@ -109,6 +118,7 @@ export function MobileApproveDecision({
   busy,
   error,
   hint,
+  goAhead,
   press = HQP_APPROVE_PRESS,
   onSend,
   onOpenChat,
@@ -126,8 +136,9 @@ export function MobileApproveDecision({
   error: string | null
   /** Said when the card has nothing more pressing to say. */
   hint: string | null
+  goAhead?: HqpGoAhead
   press?: HqpApprovePress
-  onSend: (reply: HqpApproveReply) => void
+  onSend: (reply: HqpApproveReply, note: string) => void
   onOpenChat: (() => void) | null
   onOpenLink: (url: string) => void
 }) {
@@ -140,7 +151,7 @@ export function MobileApproveDecision({
   const [noted, setNoted] = useState<string | null>(null)
   const aim = useStillTap()
 
-  const place = preview?.place === undefined ? held.place : preview.place
+  const place = goAhead ? null : preview?.place === undefined ? held.place : preview.place
   const head = preview?.title ?? held.head
   const text = preview?.body ?? held.text
   const options: OutgoingApprovalOptions = preview
@@ -154,7 +165,9 @@ export function MobileApproveDecision({
     : NO_OUTGOING_APPROVAL_OPTIONS
   const picked = pickedOf(draft, preview, text)
   const channel = outgoingApprovalHeadChannel(head)
-  const wrongSpace = hqSpaceWrongChannel(spaces, outgoingApprovalHeadProject(head), channel)
+  const wrongSpace = goAhead
+    ? null
+    : hqSpaceWrongChannel(spaces, outgoingApprovalHeadProject(head), channel)
   // Another message in the same place is another card: a press aimed at the old one is not taken.
   const key = JSON.stringify([!!preview, place, head, text, options.source?.text ?? null])
   // All that is shown and offered; the pass wears out by itself.
@@ -209,40 +222,58 @@ export function MobileApproveDecision({
     const reply = preview && sentOf(pressed, picked, preview)
     if (reply && !busy) {
       touch()
-      onSend(reply)
+      onSend(reply, note.trim())
     }
   }
   const note = draft.note ?? ''
   const off = busy || !preview
+  const tell = (): void => {
+    if (off || !note.trim()) {
+      return
+    }
+    if (!goAhead) {
+      onSend({ action: 'revise', note: note.trim() }, '')
+      return
+    }
+    void goAhead.tell?.send(note.trim()).then((told) => {
+      // Why compared: what was typed while it was on its way is another note.
+      if (told && (hold.draft().note ?? '') === note) {
+        setDraft((now) => ({ ...now, note: '' }))
+        hold.keep({ note: '' })
+      }
+    })
+  }
 
   return (
     <HqPlusApprovePhoneCard
       dark={dark}
       box={box}
       under={
-        <HqPlusApprovePhoneTell
-          value={note}
-          label={words.tell}
-          placeholder={words.tellHint}
-          to={words.tellTo}
-          max={NOTE_MAX}
-          disabled={off}
-          onChange={(value) => {
-            setDraft((now) => ({ ...now, note: value }))
-            hold.keep({ note: value })
-          }}
-          onSend={() => {
-            if (!off && note.trim()) {
-              onSend({ action: 'revise', note: note.trim() })
-            }
-          }}
-        />
+        <>
+          {goAhead?.said ? <p className="text-xs text-muted-foreground">{goAhead.said}</p> : null}
+          {goAhead && !goAhead.tell ? null : (
+            <HqPlusApprovePhoneTell
+              value={note}
+              label={words.tell}
+              placeholder={goAhead?.tell?.hint ?? words.tellHint}
+              to={goAhead?.tell?.to ?? words.tellTo}
+              max={NOTE_MAX}
+              disabled={off}
+              onChange={(value) => {
+                setDraft((now) => ({ ...now, note: value }))
+                hold.keep({ note: value })
+              }}
+              onSend={tell}
+            />
+          )}
+        </>
       }
     >
       <HqPlusApproveDecision
         key={key}
         place={outgoingPlaceInPickedThread(place, picked.threadTs !== null)}
-        title={held.title === head ? words.title : held.title}
+        title={goAhead?.title ?? (held.title === head ? words.title : held.title)}
+        only={goAhead?.only}
         head={head}
         text={text}
         unread={held.unread}
@@ -303,9 +334,15 @@ export function MobileApproveDecision({
           if (off) {
             return
           }
+          // Why for a request only: its Reject is an answer the chat acts on, so it is aimed like Approve.
+          if (goAhead && unseen) {
+            touch()
+            setNoted(shown)
+            return
+          }
           if (outcome === 'rejected') {
             touch()
-            onSend({ action: 'reject' })
+            onSend({ action: 'reject' }, note.trim())
             return
           }
           // The first press after a change only says it was seen; the confirmation shows it by itself.
