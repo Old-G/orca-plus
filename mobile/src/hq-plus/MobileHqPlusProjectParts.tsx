@@ -317,7 +317,7 @@ export function ChatRow({
       ) : null}
       {open && line ? (
         <View style={styles.open}>
-          <MobileHqPlusChatLine item={line} flash={false} ctx={ctx.feed} bare />
+          <MobileHqPlusChatLine item={line} ctx={ctx.feed} />
         </View>
       ) : null}
     </View>

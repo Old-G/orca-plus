@@ -50,10 +50,9 @@ describe('hq-plus layout', () => {
   it('a saved Graph or River leaves neither a tab nor a way back to it', async () => {
     const { parseHqPlusViewState } = await import('./hq-plus-view-state')
     for (const old of ['graph', 'river']) {
-      expect(parseHqPlusViewState({ tab: old, pickedFrom: old })).toMatchObject({
-        tab: 'session',
-        pickedFrom: null
-      })
+      const state = parseHqPlusViewState({ tab: old, pickedFrom: old })
+      expect(state.tab).toBe('session')
+      expect(state).not.toHaveProperty('pickedFrom')
     }
   })
 })

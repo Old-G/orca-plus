@@ -63,16 +63,11 @@ afterEach(cleanup)
 
 describe('board rows name their project (T5g)', () => {
   it('each chat row shows the project name under the chat name, not only the tile letters', () => {
-    const { container } = render(<HqPlusWork model={model} actions={actions} board />)
+    const { container } = render(<HqPlusWork model={model} actions={actions} />)
     const rows = [...container.querySelectorAll('button.hqw-tr')]
     expect(rows).toHaveLength(2)
     const names = rows.map((row) => row.querySelector('.hqw-nm .hqw-proj')?.textContent)
     expect(names).toEqual(['acme-app', 'acme-spec-flow'])
-  })
-
-  it('the Work view (not board) keeps its own project column and has no name-cell label', () => {
-    const { container } = render(<HqPlusWork model={model} actions={actions} />)
-    expect(container.querySelector('.hqw-proj')).toBeNull()
   })
 
   it('the label stays inside the name cell: the board grid gets no project column', () => {

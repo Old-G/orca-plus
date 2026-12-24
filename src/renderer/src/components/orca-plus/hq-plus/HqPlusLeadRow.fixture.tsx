@@ -131,7 +131,7 @@ const board = (width: number) =>
         style={{ position: 'static', height: 'auto', maxHeight: 'none', overflow: 'visible' }}
       >
         <div className="hqw-board" style={{ padding: 8 }}>
-          <HqPlusWork model={model} actions={actions} board />
+          <HqPlusWork model={model} actions={actions} />
         </div>
       </div>
     )
@@ -179,7 +179,6 @@ export const closed = defineFixture({
             since: AT - 24 * 60 * 60_000
           })}
           actions={actions}
-          board
         />
       </div>
     </div>

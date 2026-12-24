@@ -73,7 +73,7 @@ function board(waitOf: HqPlusWorkActions['waitOf'] = () => null): HTMLElement {
     nameOf: () => null,
     waitOf
   }
-  return render(<HqPlusWork model={model} actions={actions} board />).container
+  return render(<HqPlusWork model={model} actions={actions} />).container
 }
 
 const STATUS = [
@@ -110,7 +110,13 @@ it('a board row shows no chat text and no Show all', () => {
   const rows = [...root.querySelectorAll('.hqw-row')]
   expect(rows.map((row) => row.querySelector('.hqw-tt')?.textContent)).toEqual(['lead', 'worker'])
   expect(rows.map((row) => row.querySelector('.hqw-last')?.textContent)).toEqual(['', ''])
-  for (const words of ['Refunds are live', 'load test', 'Pushed the fix', 'Which rate', 'Show all']) {
+  for (const words of [
+    'Refunds are live',
+    'load test',
+    'Pushed the fix',
+    'Which rate',
+    'Show all'
+  ]) {
     expect(root.textContent).not.toContain(words)
   }
 })

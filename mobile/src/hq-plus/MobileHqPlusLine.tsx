@@ -26,19 +26,8 @@ function statusOf(chat: HqChatWireItem | null): HqPlusBadge | null {
   }
 }
 
-export function MobileHqPlusChatLine({
-  item,
-  flash,
-  ctx,
-  bare = false
-}: {
-  item: Line
-  flash: boolean
-  ctx: HqpFeedContext
-  /** Custom build (hq-project-cards): opened from a project card's chats, without the tile. */
-  bare?: boolean
-}) {
-  const [open, setOpen] = useState(bare)
+export function MobileHqPlusChatLine({ item, ctx }: { item: Line; ctx: HqpFeedContext }) {
+  const [open, setOpen] = useState(true)
   const chat = ctx.chatOf(item.sessionId)
   const status = statusOf(chat)
   const answer = item.body ?? item.title
@@ -55,10 +44,10 @@ export function MobileHqPlusChatLine({
   return (
     <HqpCardFrame
       look="chat"
-      flash={flash}
+      flash={false}
       project={item.project}
       color={ctx.colorOf(item.project)}
-      bare={bare}
+      bare
     >
       <HqpHead>
         <HqpBadge badge={{ label: 'CHAT', tone: 'chat' }} />

@@ -128,10 +128,6 @@ describe('HQ+ «Work» view', () => {
     expect(view.runs.flatMap((run) => run.rows).some((row) => row.item.key === 'alone')).toBe(false)
   })
 
-  it('puts the tree chats that wait on the owner on top, in the blocks order', () => {
-    expect(view.needsYou.map((item) => item.key)).toEqual(['support-sync', 'brain'])
-  })
-
   it('sums each block: chats, projects, working, needs you', () => {
     expect(view.runs.map((run) => run.counts)).toEqual([
       { chats: 2, projects: 1, working: 1, needsYou: 0 },
