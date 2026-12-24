@@ -20,7 +20,7 @@ CREATE TABLE dispatch_attempt (
 CREATE TABLE dispatch_letter (
   seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, task TEXT NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('text', 'answer', 'step', 'nudge')), body TEXT NOT NULL,
-  state TEXT NOT NULL DEFAULT 'queued' CHECK (state IN ('queued', 'sending', 'sent')),
+  question TEXT, state TEXT NOT NULL DEFAULT 'queued' CHECK (state IN ('queued', 'sending', 'sent')),
   tries INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL);
 CREATE INDEX dispatch_letter_by_task ON dispatch_letter(task, state);
 CREATE TABLE dispatch_check (

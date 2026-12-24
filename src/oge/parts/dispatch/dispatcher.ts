@@ -3,15 +3,17 @@ import type { ChatWindow, WindowChat } from '../../host/window'
 import type { OgeStore } from '../../store/oge-store'
 import type { DispatchAttempt, DispatchTask } from './dispatch-book'
 import { DISPATCH_ACTOR, DispatchDesk } from './dispatch-desk'
-import { MAX_WORKING, SLEEP_AFTER_MS } from './dispatch-limits'
+import {
+  COMPACT_AT_TOKENS,
+  COMPACT_WINDOW_TOKENS,
+  LETTER_TRIES,
+  MAX_WORKING,
+  SLEEP_AFTER_MS,
+  STOP_TRIES
+} from './dispatch-limits'
 import { leadArgs, stepLead } from './lead-plan'
 import { syncAttempts } from './sync-attempts'
-
-const LETTER_TRIES = 3
-const STOP_TRIES = 3
-const COMPACT_AT_TOKENS = 230_000
-const COMPACT_WINDOW_TOKENS = 300_000
-const MAX_DIFF_CHARS = 20_000
+import { readDiff, taskPrompt, why } from './task-prompt'
 
 export type DispatcherOptions = {
   /** The unfinished change in a folder, for the chat that takes the task over. */
@@ -20,7 +22,6 @@ export type DispatcherOptions = {
   planMark: (path: string) => string | null
   compactAt?: number
 }
-const why = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
 /** Runs chats through the window contract and nothing else. `tick` does the acting, one at a time. */
 export class Dispatcher extends DispatchDesk {
@@ -71,7 +72,7 @@ export class Dispatcher extends DispatchDesk {
     const slots = {
       free: MAX_WORKING - starting - running.filter((chat) => chat.status === 'working').length
     }
-    await this.deliver(slots)
+    await this.deliver(slots, seen)
     await this.launch(slots, running)
     await this.sleepIdle(seen)
   }
@@ -104,6 +105,7 @@ export class Dispatcher extends DispatchDesk {
       }
       try {
         await this.window.stop(chat.hostId)
+        this.write((book) => book.closeQuestion(`stop:${attempt.id}`))
       } catch (error) {
         running.push(chat)
         this.write((book) => {
@@ -121,8 +123,11 @@ export class Dispatcher extends DispatchDesk {
     return running
   }
 
-  private async deliver(slots: { free: number }): Promise<void> {
-    for (const { id, task: taskId } of this.book.attempts('live', 'asleep')) {
+  private async deliver(slots: { free: number }, seen: readonly WindowChat[]): Promise<void> {
+    for (const { id, task: taskId, state, host_id } of this.book.attempts('live', 'asleep')) {
+      if (state === 'live' && !seen.some((chat) => chat.hostId === host_id)) {
+        continue // nobody knows what it stands at now
+      }
       const task = this.book.task(taskId)!
       if (task.state !== 'running') {
         continue
@@ -130,7 +135,7 @@ export class Dispatcher extends DispatchDesk {
       for (const letter of this.book.unsent(taskId, task.step ? ['step', 'answer'] : undefined)) {
         const before = this.book.attempt(id)!
         const blocked = before.status === 'blocked'
-        if (blocked && letter.kind !== 'answer') {
+        if (blocked !== (letter.kind === 'answer')) {
           continue
         }
         const idle = before.state === 'asleep' || before.status !== 'working'
@@ -155,6 +160,10 @@ export class Dispatcher extends DispatchDesk {
         } catch (error) {
           if (letter.tries + 1 >= LETTER_TRIES) {
             this.write((book) => {
+              const carries = book.latest(taskId)?.id === id && book.attempt(id)!.state !== 'ended'
+              if (!carries || book.task(taskId)!.state !== 'running') {
+                return
+              }
               book.setTask(taskId, { state: 'stopped' })
               book.ask(
                 `letter:${letter.id}`,
@@ -168,9 +177,6 @@ export class Dispatcher extends DispatchDesk {
         this.write((book) => {
           book.setLetter(letter.id, 'sent')
           book.setAttempt(id, { status: 'working' })
-          if (blocked) {
-            book.closeQuestion(`blocked:${id}`)
-          }
         })
       }
     }
@@ -190,7 +196,11 @@ export class Dispatcher extends DispatchDesk {
     slots.free--
     try {
       const { hostId } = await call()
-      this.write((book) => book.setAttempt(attempt.id, { state: 'live', host_id: hostId }))
+      this.write((book) => {
+        // Given up while it started: it stays so, and the next tick stops the chat.
+        const state = book.attempt(attempt.id)!.state === 'starting' ? 'live' : 'ended'
+        book.setAttempt(attempt.id, { state, host_id: hostId })
+      })
       return true
     } catch (error) {
       this.write((book) => book.setAttempt(attempt.id, { start_error: why(error) }))
@@ -228,36 +238,26 @@ export class Dispatcher extends DispatchDesk {
       if (occupied.has(task.id)) {
         continue
       }
-      const diff = task.fresh ? await this.diff(task.cwd) : ''
+      const diff = task.fresh ? await readDiff(this.options.diffOf, task.cwd) : ''
       const attempt = this.write((book) => {
+        if (book.task(task.id)!.state !== 'queued') {
+          return null
+        }
         book.setTask(task.id, { state: 'running' })
         const next = book.addAttempt(task.id, this.window.name)
         book.setAttempt(next.id, { status: 'working' })
         return next
       })
-      const prompt = [
-        task.brief,
-        `This is attempt ${attempt.n} of ${task.id}. End with one final report under this number.`,
-        task.note && `What is known from the attempts before:\n${task.note}`,
-        diff && `The change so far:\n${diff}`
-      ]
+      if (!attempt) {
+        continue
+      }
+      const prompt = taskPrompt(task, attempt, diff)
       await this.start(attempt, slots, () =>
         this.window.launch({
           ...this.startOf(task, attempt),
-          prompt: prompt.filter(Boolean).join('\n\n')
+          prompt
         })
       )
-    }
-  }
-
-  private async diff(cwd: string): Promise<string> {
-    try {
-      const diff = await this.options.diffOf(cwd)
-      return diff.length > MAX_DIFF_CHARS
-        ? `${diff.slice(0, MAX_DIFF_CHARS)}\n… cut here, the rest is in ${cwd}`
-        : diff
-    } catch (error) {
-      return `It could not be read (${why(error)}); look in ${cwd}.`
     }
   }
 
@@ -282,7 +282,12 @@ export class Dispatcher extends DispatchDesk {
       }
       try {
         if ((await this.window.stop(attempt.host_id!, { onlyIdle: true })) === 'stopped') {
-          this.write((book) => book.setAttempt(attempt.id, { state: 'asleep' }))
+          this.write((book) => {
+            const now = book.attempt(attempt.id)!
+            if (now.state === 'live') {
+              book.rest(now)
+            }
+          })
         }
       } catch {
         // The next list tells whether it stopped.

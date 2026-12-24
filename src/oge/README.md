@@ -48,9 +48,11 @@ The installed process runs in a macOS sandbox (`oge.sb`): no network, no writes 
   window in this build, and `Dispatcher` refuses any other. A new app = one new `ChatWindow`; the chats go on there
   by their session ids.
 - **`DispatchDesk`** is for chats and their owner: `add`, `tell`, `report`, `ask`, `note`, `check`, `questions`,
-  `reply`. It only writes down. **`Dispatcher.tick()`** acts: reads the window's list, then stops, sends, starts, sleeps.
+  `reply`, `cancel`. It only writes down. **`Dispatcher.tick()`** acts: reads the window's list, then stops, sends, starts, sleeps.
 - **An attempt** (`<task>#<n>`) is one chat at a task and its name in the window. Whatever comes from an older one is
-  `late`; a second final report is a `repeat`; `unread` = letters came that the chat has not seen.
+  `late`; a second final report is a `repeat`; `unread` = letters came that the chat has not seen; `open-workers` =
+  a lead finishes after its workers (or `cancel`s them). After the final report nothing opens the task again.
+- **An answer** is for one question of one chat, never for the next one.
 - **Limits:** 8 chats of the whole window work at once; 3 failed starts in a row stop the task; the 3rd failure in a
   row of one check leaves a note, the 5th gives the task to a fresh chat with the note and the diff, the next 5th
   is a question. A lead is never replaced. A worker starts no chats.

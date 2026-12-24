@@ -14,9 +14,15 @@ function lost(
   reason: string,
   wasRunning: boolean
 ): void {
-  const failed = book.task(attempt.task)!.failed_starts + 1
-  const asleep = attempt.session_id !== null
-  book.setAttempt(attempt.id, { state: asleep ? 'asleep' : 'ended', silent_checks: 0 })
+  const task = book.task(attempt.task)!
+  const asleep = book.rest(attempt) === 'asleep'
+  if (task.state !== 'running') {
+    return // reported, or waits for an answer: a lost process does not open it again
+  }
+  if (!asleep) {
+    book.closeQuestions(task.id)
+  }
+  const failed = task.failed_starts + 1
   book.setTask(attempt.task, { failed_starts: failed })
   if (failed >= MAX_FAILED_STARTS) {
     book.setTask(attempt.task, { state: 'stopped' })
@@ -32,7 +38,7 @@ function lost(
     book.write(
       `lost:${attempt.id}:${book.tx.now()}`,
       attempt.task,
-      book.task(attempt.task)!.step ? 'step' : 'nudge',
+      task.step ? 'step' : 'nudge',
       'Your process stopped in the middle of a turn. See what is done, then go on.'
     )
   }
@@ -43,17 +49,15 @@ function syncStarting(
   attempt: DispatchAttempt,
   chat: WindowChat | undefined
 ): void {
+  const session_id = chat?.sessionId ?? attempt.session_id
   if (chat && chat.status !== 'exited') {
-    book.setAttempt(attempt.id, {
-      state: 'live',
-      host_id: chat.hostId,
-      session_id: chat.sessionId ?? attempt.session_id
-    })
+    book.setAttempt(attempt.id, { state: 'live', host_id: chat.hostId, session_id })
     return
   }
   const late = book.tx.now() - attempt.started_at >= START_TIMEOUT_MS
   if (attempt.start_error || late) {
-    lost(book, attempt, attempt.start_error ?? 'the window shows no such chat', false)
+    const reason = attempt.start_error ?? 'the window shows no such chat'
+    lost(book, { ...attempt, session_id }, reason, !!chat && attempt.status === 'working')
   }
 }
 
@@ -83,11 +87,11 @@ function syncLive(
   }
   const session = chat.sessionId ?? attempt.session_id
   if (chat.status === 'exited') {
-    book.setAttempt(attempt.id, { session_id: session })
-    if (reported || (attempt.status === 'idle' && session)) {
-      book.setAttempt(attempt.id, { state: 'asleep' })
+    const gone = { ...attempt, session_id: session }
+    if (attempt.status === 'idle' && session) {
+      book.rest(gone)
     } else {
-      lost(book, { ...attempt, session_id: session }, 'the chat died in the middle of a turn', true)
+      lost(book, gone, 'the chat died in the middle of a turn', true)
     }
     return
   }
@@ -102,19 +106,12 @@ function syncLive(
     book.setAttempt(attempt.id, { silent_checks: 0, checked_at: 0 })
     book.closeQuestion(`silent:${attempt.id}`)
   }
-  if (chat.status === 'blocked' && !reported) {
-    book.ask(`blocked:${attempt.id}`, attempt.task, 'The chat stands at a question of its own.')
-  } else {
-    book.closeQuestion(`blocked:${attempt.id}`)
-  }
+  const blocked = chat.status === 'blocked' && !reported
+  book.standsAt(attempt, blocked ? `blocked:${attempt.id}:${chat.lastActivityAt}` : null)
 }
 
 /** Another app took over: what ran in the old one goes on here, in the same conversation. */
 function moveWindow(book: DispatchBook, attempt: DispatchAttempt): void {
-  if (attempt.report) {
-    book.setAttempt(attempt.id, { state: 'asleep' })
-    return
-  }
   const { failed_starts } = book.task(attempt.task)!
   book.setTask(attempt.task, { failed_starts: 0 })
   lost(book, attempt, 'the window changed', attempt.status !== 'idle')

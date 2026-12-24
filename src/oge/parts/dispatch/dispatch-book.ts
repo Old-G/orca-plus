@@ -37,7 +37,14 @@ export type DispatchAttempt = {
 
 /** `text` is for whoever carries the task; the others only for the chat that has it now. */
 export type LetterKind = 'text' | 'answer' | 'step' | 'nudge'
-export type DispatchLetter = { id: string; kind: LetterKind; body: string; tries: number }
+export type DispatchLetter = {
+  id: string
+  kind: LetterKind
+  body: string
+  tries: number
+  /** An `answer` is for this one question and for no later one. */
+  question: string | null
+}
 export type DispatchQuestion = { id: string; task: string; body: string }
 
 /** The dispatcher's own tables: every call is one plain read or write inside the caller's transaction. */
@@ -88,6 +95,14 @@ export class DispatchBook {
     )[0]
   }
 
+  /** Workers of this lead that may still write to it. */
+  openWorkers(lead: string): boolean {
+    return (
+      this.tx.all("SELECT 1 FROM dispatch_task WHERE parent = ? AND state <> 'done' LIMIT 1", lead)
+        .length > 0
+    )
+  }
+
   attempts(...states: DispatchAttempt['state'][]): DispatchAttempt[] {
     return this.rows(
       'SELECT * FROM dispatch_attempt WHERE state IN (SELECT value FROM json_each(?)) ORDER BY rowid',
@@ -113,6 +128,36 @@ export class DispatchBook {
     this.set('dispatch_attempt', id, fields)
   }
 
+  /** The process is gone. With a conversation to go back to the chat sleeps, without one it is over. */
+  rest(attempt: DispatchAttempt): 'asleep' | 'ended' {
+    const state = attempt.session_id === null ? 'ended' : 'asleep'
+    this.setAttempt(attempt.id, { state, session_id: attempt.session_id, silent_checks: 0 })
+    this.closeQuestion(`silent:${attempt.id}`)
+    this.standsAt(attempt, null)
+    if (state === 'ended') {
+      this.dropPersonal(attempt.task)
+    }
+    return state
+  }
+
+  /** The question a blocked chat stands at now; whatever was asked or answered about another one is void. */
+  standsAt(attempt: DispatchAttempt, question: string | null): void {
+    for (const { id } of this.questions(attempt.task)) {
+      if (id.startsWith('blocked:') && id !== question) {
+        this.closeQuestion(id)
+      }
+    }
+    this.tx.all(
+      `DELETE FROM dispatch_letter
+       WHERE task = ? AND state <> 'sent' AND kind = 'answer' AND question IS NOT ?`,
+      attempt.task,
+      question
+    )
+    if (question && this.unsent(attempt.task, ['answer']).length === 0) {
+      this.ask(question, attempt.task, 'The chat stands at a question of its own.')
+    }
+  }
+
   private set(table: string, id: string, fields: Record<string, OgeValue | undefined>): void {
     const names = Object.keys(fields)
     this.tx.all(
@@ -123,15 +168,22 @@ export class DispatchBook {
   }
 
   /** The same id is one letter, however often it is written. */
-  write(id: string, task: string, kind: LetterKind, body: string): boolean {
+  write(
+    id: string,
+    task: string,
+    kind: LetterKind,
+    body: string,
+    question: string | null = null
+  ): boolean {
     return (
       this.tx.all(
-        `INSERT INTO dispatch_letter (id, task, kind, body, at) VALUES (?, ?, ?, ?, ?)
+        `INSERT INTO dispatch_letter (id, task, kind, body, question, at) VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT (id) DO NOTHING RETURNING seq`,
         id,
         task,
         kind,
         body,
+        question,
         this.tx.now()
       ).length > 0
     )
@@ -139,7 +191,7 @@ export class DispatchBook {
 
   unsent(task: string, kinds?: readonly LetterKind[]): DispatchLetter[] {
     return this.rows<DispatchLetter>(
-      `SELECT id, kind, body, tries FROM dispatch_letter WHERE task = ? AND state <> 'sent' ORDER BY seq`,
+      `SELECT id, kind, body, tries, question FROM dispatch_letter WHERE task = ? AND state <> 'sent' ORDER BY seq`,
       task
     ).filter(({ kind }) => !kinds || kinds.includes(kind))
   }
@@ -212,7 +264,7 @@ export class DispatchBook {
     if (opened.length > 0) {
       this.tx.event('dispatch.question', 'dispatch_task', task, { id, body })
       const parent = this.task(task)?.parent
-      if (parent) {
+      if (parent && this.task(parent)?.state !== 'done') {
         this.write(
           `question:${id}:${this.tx.now()}`,
           parent,
@@ -229,6 +281,12 @@ export class DispatchBook {
        WHERE closed_at IS NULL AND task = COALESCE(?, task) ORDER BY at, rowid`,
       task ?? null
     )
+  }
+
+  closeQuestions(task: string): void {
+    for (const { id } of this.questions(task)) {
+      this.closeQuestion(id)
+    }
   }
 
   closeQuestion(id: string): void {

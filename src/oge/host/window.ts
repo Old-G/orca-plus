@@ -10,6 +10,7 @@ export type WindowChat = {
   status: ChatStatus
   /** The agent's own id of the conversation; null until the window learns it. */
   sessionId: string | null
+  /** Stands still while a `blocked` chat waits at one and the same question. */
   lastActivityAt: number
   /** Work goes on behind an ended turn; null = the window cannot tell. */
   background: boolean | null

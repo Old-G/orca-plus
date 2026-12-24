@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { FakeWindow } from '../../host/fake-window'
 import { OgeStore } from '../../store/oge-store'
 import { Dispatcher } from './dispatcher'
@@ -223,6 +223,113 @@ test('a late report of an old attempt does not close the new one', async () => {
   expect(dispatcher.report(attempt('a', 2), 'done', 'new')).toBe('accepted')
 })
 
+test('nothing after the final report opens the task again', async () => {
+  add('lead')
+  await tick()
+  add('a', 'lead')
+  // It started, reported and went away while the window said the start had failed.
+  window.failing.set('launch', { times: 1, late: true })
+  await tick()
+  for (let i = 1; i <= 4; i++) {
+    red('a', 1, `r${i}`)
+  }
+  expect(dispatcher.report(attempt('a'), 'done', 'ok')).toBe('accepted')
+  expect(red('a', 1, 'r5')).toBe('repeat')
+  expect(dispatcher.ask(attempt('a'), 'q', 'one more thing?')).toBe('repeat')
+  window.named('a#1').status = 'exited'
+  await tick(1)
+  await tick(5)
+  expect(count('launch')).toBe(2)
+  expect(asked()).toEqual([])
+  expect(window.named('lead#1').said.filter((text) => text.includes('a is done'))).toHaveLength(1)
+})
+
+test('a chat that started, was called failed and died goes on in the same conversation', async () => {
+  add('a')
+  window.failing.set('launch', { times: 1, late: true })
+  await tick()
+  window.named('a#1').status = 'exited'
+  await tick(1)
+  expect(count('launch')).toBe(1)
+  expect(window.named('a#1').said.at(-1)).toContain('go on')
+})
+
+test('a stopped task whose chat dies waits for its answer', async () => {
+  window.tellsSession = false
+  add('lead')
+  await tick()
+  for (let i = 1; i <= 5; i++) {
+    red('lead', 1, `r${i}`)
+  }
+  window.named('lead#1').status = 'exited'
+  await tick(1)
+  await tick(1)
+  expect(count('launch')).toBe(1)
+  expect(asked()).toEqual(['check'])
+  dispatcher.reply(dispatcher.questions()[0]!.id, 'try the other way')
+  await tick()
+  expect(window.named('lead#2').said[0]).toContain('try the other way')
+})
+
+test('an answer reaches only the question it was given to', async () => {
+  window.tellsSession = false
+  add('a')
+  await tick()
+  window.turn('a#1', 'blocked')
+  await tick(1)
+  const first = dispatcher.questions()[0]!.id
+  dispatcher.reply(first, 'yes, delete')
+  // The owner answered in the window; the chat stands at the next question before the letter goes.
+  now += MINUTE
+  window.turn('a#1', 'blocked')
+  await tick()
+  expect(count('answer')).toBe(0)
+  expect(asked()).toEqual(['blocked'])
+  expect(dispatcher.reply(first, 'yes, delete')).toBe(false)
+  // The chat dies with an answer on its way: the next chat does not get it.
+  dispatcher.reply(dispatcher.questions()[0]!.id, 'no')
+  window.named('a#1').status = 'exited'
+  await tick(1)
+  window.turn('a#2', 'blocked')
+  await tick(1)
+  expect(count('answer')).toBe(0)
+  dispatcher.reply(dispatcher.questions()[0]!.id, 'maybe')
+  await tick()
+  expect(window.named('a#2').said.slice(1)).toEqual(['answer: maybe'])
+})
+
+test('a lead does not finish before its workers', async () => {
+  add('lead')
+  add('a', 'lead')
+  add('b', 'lead')
+  await tick()
+  expect(dispatcher.report(attempt('lead'), 'done', 'ok')).toBe('open-workers')
+  dispatcher.report(attempt('a'), 'done', 'ok')
+  dispatcher.report(attempt('b'), 'failed', 'no access')
+  await tick()
+  expect(dispatcher.report(attempt('lead'), 'done', 'ok')).toBe('open-workers')
+  expect(dispatcher.cancel('lead')).toBe(false)
+  expect(dispatcher.cancel('b')).toBe(true)
+  await tick()
+  expect(asked()).toEqual([])
+  expect(() => window.named('b#1')).toThrow()
+  expect(dispatcher.report(attempt('lead'), 'done', 'ok')).toBe('accepted')
+  expect(() => add('c', 'lead')).toThrow('takes no workers')
+  await tick(1)
+  expect(count('launch')).toBe(3)
+})
+
+test('a task given up while its chat starts stays closed', async () => {
+  add('a')
+  const ticking = dispatcher.tick()
+  await vi.waitFor(() => expect(count('launch')).toBe(1), { interval: 0 })
+  expect(dispatcher.cancel('a')).toBe(true)
+  await ticking
+  await tick(1)
+  expect(working()).toBe(0)
+  expect(count('launch')).toBe(1)
+})
+
 test('a chat tree is two levels deep at most', () => {
   add('lead')
   add('worker', 'lead')
@@ -271,9 +378,11 @@ test('the answer to a blocked chat waits for a place', async () => {
   window.turn('t0#1', 'blocked')
   await tick(1)
   expect(working()).toBe(8)
-  dispatcher.reply('blocked:t0#1', 'yes')
+  dispatcher.reply(dispatcher.questions()[0]!.id, 'yes')
   await tick()
   expect(count('answer')).toBe(0)
+  // Answered and on its way: it is not asked again.
+  expect(asked()).toEqual([])
   window.turn('t1#1', 'idle')
   await tick()
   expect(window.named('t0#1').said.at(-1)).toBe('answer: yes')
@@ -308,7 +417,7 @@ test('a lead keeps its chat', async () => {
   lead.status = 'idle'
   dispatcher.reply(dispatcher.questions()[0]!.id, 'try the other way')
   await tick(1)
-  expect(lead.said.at(-1)).toBe('try the other way')
+  expect(lead.said.at(-1)).toContain('try the other way')
   expect(count('launch')).toBe(1)
 })
 

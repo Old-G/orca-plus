@@ -20,8 +20,9 @@ export type NewTask = {
   planPath?: string
 }
 type FromChat = { task: string; attempt: number }
-/** `unread`: letters came that the chat has not seen, so it is not done yet. */
-export type Heard = 'accepted' | 'repeat' | 'late' | 'unread'
+/** `repeat`: told already, or the final report is in and nothing after it counts. Not done yet: `unread` = letters
+ *  came that the chat has not seen, `open-workers` = its workers would report to nobody. */
+export type Heard = 'accepted' | 'repeat' | 'late' | 'unread' | 'open-workers'
 
 /** Where tasks, letters and reports are written down. It starts and sends nothing: that is the dispatcher's. */
 export class DispatchDesk {
@@ -41,6 +42,9 @@ export class DispatchDesk {
         const lead = book.task(task.parent)
         if (!lead) {
           throw new Error(`oge: no lead ${task.parent}`)
+        }
+        if (lead.state === 'done') {
+          throw new Error(`oge: lead ${lead.id} is done and takes no workers`)
         }
         if (lead.parent !== null) {
           throw new Error(
@@ -86,19 +90,41 @@ export class DispatchDesk {
         return false
       }
       book.closeQuestion(question)
+      if (task.state === 'done') {
+        return true
+      }
       const attempt = book.latest(task.id)
+      const answer = `Answer to «${asked.body}»: ${text}`
       if (task.state === 'stopped') {
         book.countAnew(task.id)
         if (task.parent !== null || !attempt || attempt.state === 'ended') {
-          book.addNote(task.id, `Answer to «${asked.body}»: ${text}`)
+          book.addNote(task.id, answer)
           this.replace(book, task.id, attempt)
           return true
         }
         book.setAttempt(attempt.id, { report: null })
         book.setTask(task.id, { state: 'running' })
       }
-      const kind = question.startsWith('blocked:') ? 'answer' : task.step ? 'step' : 'text'
-      book.write(`reply:${question}:${book.tx.now()}`, task.id, kind, text)
+      const id = `reply:${question}:${book.tx.now()}`
+      if (question.startsWith('blocked:')) {
+        book.write(id, task.id, 'answer', text, question)
+      } else {
+        book.write(id, task.id, task.step ? 'step' : 'text', answer)
+      }
+      return true
+    })
+  }
+
+  /** Gives a task up: its chat is stopped and its lead may finish without it. False = nothing to close. */
+  cancel(id: string): boolean {
+    return this.write((book) => {
+      const task = book.task(id)
+      if (!task || task.state === 'done' || book.openWorkers(id)) {
+        return false
+      }
+      this.replace(book, id, book.latest(id))
+      book.setTask(id, { state: 'done' })
+      book.tx.event('dispatch.cancelled', 'dispatch_task', id, {})
       return true
     })
   }
@@ -108,9 +134,7 @@ export class DispatchDesk {
       book.setAttempt(attempt.id, { state: 'ended', silent_checks: 0 })
     }
     book.dropPersonal(task)
-    for (const question of book.questions(task)) {
-      book.closeQuestion(question.id)
-    }
+    book.closeQuestions(task)
     book.setTask(task, { state: 'queued' })
   }
 
@@ -122,7 +146,13 @@ export class DispatchDesk {
     return this.write((book) => {
       const task = book.task(from.task)
       const attempt = book.latest(from.task)
-      if (!task || !attempt || attempt.n !== from.attempt || attempt.state === 'ended') {
+      if (!task || !attempt || attempt.n !== from.attempt) {
+        return 'late'
+      }
+      if (attempt.report) {
+        return 'repeat'
+      }
+      if (attempt.state === 'ended') {
         return 'late'
       }
       return work(book, task, attempt)
@@ -132,17 +162,15 @@ export class DispatchDesk {
   /** The one final report. `failed` = could not finish; a finished check with bad news is `done`. */
   report(from: FromChat, outcome: 'done' | 'failed', text: string): Heard {
     return this.hear(from, (book, task, attempt) => {
-      if (attempt.report) {
-        return 'repeat'
+      if (outcome === 'done' && book.openWorkers(task.id)) {
+        return 'open-workers'
       }
       if (outcome === 'done' && book.unsent(task.id, ['text']).length > 0) {
         return 'unread'
       }
       book.setAttempt(attempt.id, { report: outcome, report_text: text })
       book.tx.event('dispatch.report', 'dispatch_task', task.id, { attempt: attempt.n, outcome })
-      for (const question of book.questions(task.id)) {
-        book.closeQuestion(question.id)
-      }
+      book.closeQuestions(task.id)
       if (outcome === 'failed') {
         book.addNote(task.id, `Attempt ${attempt.n} could not finish: ${text}`)
         book.setTask(task.id, { state: 'stopped' })
