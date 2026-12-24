@@ -496,6 +496,10 @@ export class RuntimePulseCommands {
     return this.db().chatEvents
   }
 
+  pulseOwnerAsksSeen(): PulseDb['ownerAsksSeen'] {
+    return this.db().ownerAsksSeen
+  }
+
   /** Custom build (hq-attribution-log): the owner sent a conversation to work from its card. */
   pulseNoteAttributionTake(take: HqAttributionTake): void {
     this.db().attribution.take(take)

@@ -15,6 +15,7 @@ import type {
   JournalConnectorReplyRow
 } from '../../../shared/agent-session/journal/journal-connector-reply'
 import type { JournalStoredOutputPreparedRow } from './journal-stored-output-oversized'
+import type { JournalOwnerAsksRead } from './journal-owner-asks'
 import type { BotMemorySources } from '../../../shared/bots/bot-memory-source'
 
 export type JournalSqlStoredRecords = Omit<LoadedAgentSessionStoreState, 'sessionTabs'> & {
@@ -75,6 +76,11 @@ export type JournalSqlDatabaseRead =
   | { kind: 'owner-opened-chats'; sessionIds: readonly string[] }
   | { kind: 'last-answers'; sessionIds: readonly string[] }
   | {
+      kind: 'owner-asks'
+      since: number
+      known: readonly (readonly [sessionId: string, version: string])[]
+    }
+  | {
       kind: 'bot-memory-sources-batch'
       sessions: readonly { sessionId: string; after: number | null }[]
     }
@@ -111,4 +117,5 @@ export type JournalSqlDatabaseReadResult =
   | { kind: 'owner-typed-chats'; sessionIds: string[] }
   | { kind: 'owner-opened-chats'; sessionIds: string[] }
   | { kind: 'last-answers'; answers: [sessionId: string, answer: string][] }
+  | ({ kind: 'owner-asks' } & JournalOwnerAsksRead)
   | { kind: 'bot-memory-sources-batch'; sources: BotMemorySources; unconverted: string[] }

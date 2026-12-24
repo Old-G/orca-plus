@@ -1,0 +1,94 @@
+// Custom build (owner-asks, F1 25.12): the owner's messages of the last days with what became of each and
+// whether he has read it. One reader for the Mac, the phone and the cleanup.
+import {
+  HQ_OWNER_ASKS_WINDOW_MS,
+  hqOwnerAskUnread,
+  type HqOwnerAskSeen
+} from '../../shared/hq-owner-asks'
+import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
+import type {
+  JournalOwnerAsk,
+  JournalOwnerAsksRead
+} from '../native-chat/agent-session-journal/journal-owner-asks'
+import type { PulseDb } from '../orca-plus/pulse/pulse-db'
+
+/** Several screens and the cleanup ask at once; they share one read. */
+const FRESH_MS = 1_500
+/** Why: a turn starts a moment after its message is taken. */
+const LOST_AFTER_MS = 10 * 60_000
+
+type Read = (
+  since: number,
+  known: readonly (readonly [string, string])[]
+) => Promise<JournalOwnerAsksRead>
+type Seen = Pick<PulseDb['ownerAsksSeen'], 'startedAt' | 'list' | 'note'>
+
+export class HqOwnerAsks {
+  private readonly chats = new Map<string, { version: string; asks: JournalOwnerAsk[] }>()
+  private readAt = -Infinity
+  private reading: Promise<void> | null = null
+
+  constructor(private readonly read: Read) {}
+
+  async list(seen: Seen, now = Date.now()): Promise<HqOwnerAskSeen[]> {
+    if (now - this.readAt >= FRESH_MS) {
+      this.reading ??= this.refresh(now).finally(() => {
+        this.reading = null
+      })
+      await this.reading
+    }
+    const since = Math.max(seen.startedAt(now), now - HQ_OWNER_ASKS_WINDOW_MS)
+    const seenAt = new Map(seen.list().map((row) => [`${row.sessionId} ${row.askId}`, row.at]))
+    return [...this.chats.values()]
+      .flatMap(({ asks }) => asks)
+      .filter((ask) => ask.askedAt >= since)
+      .sort((a, b) => a.askedAt - b.askedAt)
+      .map((ask) => ({
+        ...ask,
+        state:
+          ask.state !== 'lost'
+            ? ask.state
+            : now - ask.askedAt < LOST_AFTER_MS
+              ? 'waiting'
+              : 'stopped',
+        seenAt: seenAt.get(`${ask.sessionId} ${ask.askId}`) ?? null
+      }))
+  }
+
+  /** The chats with an answer he has not read. */
+  async unreadChats(seen: Seen, now = Date.now()): Promise<ReadonlySet<string>> {
+    return new Set(
+      (await this.list(seen, now)).filter(hqOwnerAskUnread).map((ask) => ask.sessionId)
+    )
+  }
+
+  private async refresh(now: number): Promise<void> {
+    const known = [...this.chats].map(([id, { version }]) => [id, version] as const)
+    const { chats, gone } = await this.read(now - HQ_OWNER_ASKS_WINDOW_MS, known)
+    for (const id of gone) {
+      this.chats.delete(id)
+    }
+    for (const { sessionId, version, asks } of chats) {
+      this.chats.set(sessionId, { version, asks })
+    }
+    for (const [id, { asks }] of this.chats) {
+      // Why only those with messages: a chat still busy would be read again on every look.
+      if (asks.length > 0 && asks.every((ask) => ask.askedAt < now - HQ_OWNER_ASKS_WINDOW_MS)) {
+        this.chats.delete(id)
+      }
+    }
+    this.readAt = now
+  }
+}
+
+export const hqOwnerAsks = new HqOwnerAsks(async (since, known) => {
+  const readers = getStructuredAgentSessionHost()?.deps.journalDatabase.readers
+  if (!readers) {
+    throw new Error('the chat journal is not open yet')
+  }
+  const read = await readers.database({ kind: 'owner-asks', since, known })
+  if (read.kind !== 'owner-asks') {
+    throw new Error(`journal reader answered ${read.kind} for owner-asks`)
+  }
+  return read
+})
