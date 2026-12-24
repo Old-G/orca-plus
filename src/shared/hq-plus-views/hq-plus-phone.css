@@ -46,7 +46,7 @@
   --ring: var(--hqp-ice);
   --primary: var(--hqp-ice);
   --primary-foreground: var(--hqp-ice-ink);
-  --secondary: color-mix(in srgb, var(--hqp-fg) 12%, var(--hqp-card));
+  --secondary: var(--hqp-soft-2);
   --secondary-foreground: var(--hqp-fg);
   --destructive: var(--hqp-red);
 }
