@@ -281,3 +281,32 @@ html .hq-plus.hqp-phone-rows::before {
   flex: 1 1 auto;
   padding-inline: 4px;
 }
+
+/* Headquarters: the Mac's narrow layout over the whole screen, with 44px to hit and a 16px field, or iOS
+   zooms the page in. */
+html .hq-plus.hqp-phone-rows.hqp-phone-hq {
+  flex: 1 1 0;
+  min-height: 0;
+  position: relative;
+}
+.hqp-phone-hq > div {
+  position: absolute;
+  inset: 0;
+}
+.hqp-phone-hq :is([data-slot='button'], section > button, section > div > button) {
+  min-height: 44px;
+}
+.hqp-phone-hq [role='group'] > button {
+  padding-block: 6px;
+}
+.hqp-phone-hq input[data-slot='input'] {
+  height: 44px;
+  padding-right: 48px;
+  font-size: 16px;
+}
+.hqp-phone-hq [data-slot='button'][data-size='icon-xs'] {
+  top: 0;
+  right: 0;
+  width: 44px;
+  height: 44px;
+}

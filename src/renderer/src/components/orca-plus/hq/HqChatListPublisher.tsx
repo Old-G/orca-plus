@@ -20,7 +20,7 @@ const NO_KEPT: string[] = []
 function Publisher(): null {
   const { items } = useHqChatList()
   const sources = useHqChatSources(items)
-  const pages = useHqProjectPages()
+  const pages = useHqProjectPages(NOW_TICK_MS)
   const slugOf = useMemo(
     () =>
       new Map(pages.status === 'ready' ? pages.pages.map((page) => [page.repoId, page.slug]) : []),
