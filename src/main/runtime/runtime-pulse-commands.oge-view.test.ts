@@ -170,9 +170,8 @@ it('a closed chat with no known work is not the address', async () => {
       }
     ])
   const target = async (): Promise<string | undefined> =>
-    readHqIntake(
-      (await commands.pulseReadInbox(false)).find((row) => row.id === ids[0])!.refId
-    )?.route?.target
+    readHqIntake((await commands.pulseReadInbox(false)).find((row) => row.id === ids[0])!.refId)
+      ?.route?.target
   chat('working', 1)
   await answer()
   await watch.check()
