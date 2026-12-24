@@ -2,6 +2,7 @@ import { HQ_JOURNAL_ALL_ROOMS } from '../../../shared/hq-journal'
 import { HQ_ROUTING_KIND, HQ_ROUTING_SOURCE } from '../../../shared/hq-routing'
 import { hqRouterRefs } from '../../../shared/hq-router-refs'
 import type { PulseCore } from './pulse-core'
+import { QUESTION_ROOM } from './pulse-headquarters-address'
 import { optionalText, text } from './pulse-row-fields'
 import { ledgerRuleOf } from './pulse-ledger-feed'
 import { toSession } from './pulse-sessions'
@@ -76,7 +77,7 @@ export function routerRoomReads(core: () => PulseCore) {
         FROM waitings w JOIN sessions s ON s.session_id=w.agent_session_id
         LEFT JOIN hq_questions q ON q.question=w.id
         WHERE w.status='open' AND w.direction='on-them' AND s.workspace=?
-          AND (q.room IS NULL OR q.room=?) AND s.closed_at IS NULL AND s.state<>'closed'
+          AND (q.room IS NULL OR ${QUESTION_ROOM}=?) AND s.closed_at IS NULL AND s.state<>'closed'
           AND s.project COLLATE NOCASE IN (SELECT value FROM json_each(?))
           AND (w.project IS NULL OR w.project COLLATE NOCASE=s.project)
         ORDER BY w.created_at DESC`)
@@ -99,7 +100,7 @@ export function routerRoomReads(core: () => PulseCore) {
         WHERE w.status='open' AND w.created_at<=?
           AND w.project COLLATE NOCASE IN (SELECT value FROM json_each(?))
           AND (s.workspace IS NULL OR s.workspace IN (?,?))
-          AND (q.room IS NULL OR q.room IN (?,?)) ORDER BY w.created_at DESC`)
+          AND (q.room IS NULL OR ${QUESTION_ROOM} IN (?,?)) ORDER BY w.created_at DESC`)
         .all(
           user,
           now,
