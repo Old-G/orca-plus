@@ -11,6 +11,7 @@ import type { HqRouteChat } from './hq-route-targets'
 import { hqChatKey } from '../hq/hq-chat-list'
 import { openHqScreen } from '../hq/hq-view'
 import { openHqChat } from '../hq/hq-chat-open'
+import { openHqRouteChat, sendWithReopen } from './hq-route-reopen'
 import {
   hqChatTitle,
   alreadySending,
@@ -19,10 +20,6 @@ import {
   untilTaken,
   type Sent
 } from './hq-route-delivery'
-
-// Why: a reopened chat takes a moment to attach its session before it can take a turn.
-const REOPEN_TRIES = 15
-const REOPEN_STEP_MS = 1_000
 
 export type HqRouteTarget =
   | { kind: 'chat'; chat: Pick<HqRouteChat, 'sessionId' | 'worktreeId' | 'title'> }
@@ -49,51 +46,11 @@ export function suggestBoardReview() {
   })
 }
 
-// Why lazy: reopening a chat pulls in the session-restore stack, needed only on a click.
-// T6 (owner 03.12): `show: false` brings the chat back to the list without taking the owner's open chat.
-export async function openHqRouteChat(
-  chat: { worktreeId: string; sessionId: string },
-  { show = true, quiet = false }: { show?: boolean; quiet?: boolean } = {}
-): Promise<void> {
-  const { openHqHistoryEntry } = await import('../hq/hq-history-open')
-  await openHqHistoryEntry(
-    { ...chat, tabId: structuredAgentSessionTabId(chat.sessionId) },
-    { show, quiet }
-  )
-}
-
 function isHqRouteChatListed(chat: { worktreeId: string; sessionId: string }): boolean {
   const tabId = structuredAgentSessionTabId(chat.sessionId)
   return Boolean(
     useAppStore.getState().unifiedTabsByWorktree[chat.worktreeId]?.some((tab) => tab.id === tabId)
   )
-}
-
-/** Runs `send`; a closed chat is reopened and `send` tried again until it takes the turn. */
-export async function sendWithReopen(
-  chat: { worktreeId: string; sessionId: string } | null,
-  send: () => Promise<HqSendResult>,
-  /** T6: true only for the owner's own «Reopen» click; otherwise what the owner looks at stays. */
-  { show = false, available }: { show?: boolean; available?: () => Promise<boolean> } = {}
-): Promise<HqSendResult> {
-  let result = await send()
-  if (!result.ok && result.reason === 'chat-closed' && chat) {
-    if (available && !(await available())) {
-      return { ok: false, reason: 'gone' }
-    }
-    await openHqRouteChat(chat, { show })
-    for (let tries = 0; tries < REOPEN_TRIES && !result.ok; tries += 1) {
-      await new Promise((resolve) => setTimeout(resolve, REOPEN_STEP_MS))
-      if (available && !(await available())) {
-        return { ok: false, reason: 'gone' }
-      }
-      result = await send()
-      if (!result.ok && result.reason !== 'chat-closed') {
-        break
-      }
-    }
-  }
-  return result
 }
 
 const delivering = new Set<string>()

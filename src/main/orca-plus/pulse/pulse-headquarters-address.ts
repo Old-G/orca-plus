@@ -3,6 +3,7 @@ import { conflictingSlackReply } from '../../../shared/hq-waiting-replies'
 import { randomUUID, createHash } from 'node:crypto'
 import type { PulseWaiting, PulseWaitingReply } from '../../../shared/pulse-types'
 import type { HqWorkPlan, PulseWorkCard } from '../../../shared/hq-work-plan'
+import { HQ_JOURNAL_UNASSIGNED } from '../../../shared/hq-journal'
 import { successorsOf } from './pulse-chat-chain'
 import type { PulseCore } from './pulse-core'
 import { optionalText, text } from './pulse-row-fields'
@@ -170,6 +171,16 @@ export function checkpointPlan(
   db.prepare(
     'DELETE FROM hq_work_roles WHERE work_id=? AND lead NOT IN (SELECT session FROM hq_members WHERE work_id=?)'
   ).run(id, id)
+}
+
+/** The room `bindQuestion` tied a question to; null when the asker had not been placed in one yet. A new
+ *  chat stays `_unassigned` for minutes, and that marker names a room only while the chat has no other. */
+export function boundRoom(recorded: unknown, askerRoom: string): string | null {
+  return typeof recorded !== 'string' ||
+    !recorded ||
+    (recorded === HQ_JOURNAL_UNASSIGNED && askerRoom !== HQ_JOURNAL_UNASSIGNED)
+    ? null
+    : recorded
 }
 
 export function bindQuestion(core: PulseCore, waiting: PulseWaiting): void {
