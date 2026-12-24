@@ -23,7 +23,9 @@ Run by hand: `node scripts/oge/build.mjs /tmp/oge.mjs`, then `node /tmp/oge.mjs 
 with `OGE_HOME`, `OGE_PULSE_DB`, `OGE_RUNS_DIR` set. Tests: `src/oge/**/*.test.ts`.
 
 Install or update on the Mac: `scripts/oge/install.sh` (always from `origin/oge`), back: `install.sh rollback`.
-The installed process runs in a macOS sandbox (`oge.sb`): no network, no writes outside its folder.
+The installed process runs in a macOS sandbox (`scripts/oge/oge.sb`): no network, no writes outside its folder;
+SQLite's temp files go to its `tmp/`. `oge health`: `ok` is false and `broken` names a source or part that failed
+five looks in a row; `reading` says the live base still comes in, and only that decides an install.
 
 ## Works (g2): whose work is it, and who carries it on now
 

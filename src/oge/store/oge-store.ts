@@ -15,7 +15,7 @@ export class OgeStore {
       chmodSync(path, 0o600)
     }
     this.db.exec(
-      'PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA journal_size_limit = 16777216; PRAGMA temp_store = MEMORY'
+      'PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA journal_size_limit = 16777216'
     )
     migrate(this.db, 'core', CORE_MIGRATIONS)
     for (const part of parts) {

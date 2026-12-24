@@ -21,7 +21,28 @@ export type OgeHealth = {
   maxRssMb: number
   usage: OgeUsage
   last: OgePassResult
+  /** How many looks in a row each source or part has failed. */
+  failing: Record<string, number>
   stopped: string | null
+}
+
+// Why ten: a busy base or a loaded Mac may spoil a few looks in a row.
+const STALE_MS = PASS_EVERY_MS * 10
+const FAILING_LOOKS = 5
+
+/** `reading`: the live base and the plans come in. `ok`: that, and nothing keeps failing. */
+export function judgeHealth(state: OgeHealth | null, now: number) {
+  const ageMs = state?.goodAt ? now - state.goodAt : Infinity
+  const reading = state !== null && !state.stopped && ageMs < STALE_MS
+  const broken = Object.entries(state?.failing ?? {})
+    .filter(([, looks]) => looks >= FAILING_LOOKS)
+    .map(([name]) => `${name}: ${state?.last.errors[name]}`)
+  return {
+    ok: reading && broken.length === 0,
+    reading,
+    broken,
+    goodSecAgo: Number.isFinite(ageMs) ? Math.round(ageMs / 1000) : null
+  }
 }
 
 /** Looks every 12 s until something says stop; returns why it stopped. */
@@ -46,6 +67,7 @@ export async function runLoop(
   let last: OgePassResult = { rows: 0, plans: 0, events: 0, errors: {}, complete: false }
   let passMs = 0
   let goodAt: number | null = null
+  let failing: Record<string, number> = {}
   try {
     for (;;) {
       const usage = await (options.usage ?? readUsage)()
@@ -64,6 +86,7 @@ export async function runLoop(
         maxRssMb: Math.round(process.resourceUsage().maxRSS / 1024),
         usage,
         last,
+        failing,
         stopped
       }
       store.transaction('oge', (tx) => tx.setState('health', health))
@@ -75,6 +98,9 @@ export async function runLoop(
       last = await runPass({ ...config, store, parts, pageRows: options.pageRows })
       passMs = Math.round(performance.now() - from)
       passes++
+      failing = Object.fromEntries(
+        Object.keys(last.errors).map((name) => [name, (failing[name] ?? 0) + 1])
+      )
       goodAt = last.complete ? Date.now() : goodAt
       if (!signal) {
         await new Promise<void>((resolve) => {

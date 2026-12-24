@@ -7,6 +7,7 @@
 set -euo pipefail
 
 label=com.oldg.oge
+here=$(cd "$(dirname "$0")" && pwd)
 home="$HOME/Library/Application Support/og-plus"
 plist="$HOME/Library/LaunchAgents/$label.plist"
 domain="gui/$(id -u)"
@@ -30,31 +31,21 @@ stop() {
   return 1
 }
 
-# The kernel holds the promise, not the code: OGE writes only its own folder and has no network.
-# The -shm file of the live base is how SQLite registers a reader; without it a WAL base cannot be read.
-write_sandbox() {
+write_plist() {
   local pulse
   pulse=$("$node" -p 'require("fs").realpathSync(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).pulseDb)' "$home/config.json")
-  cat > "$home/oge.sb" <<SB
-(version 1)
-(allow default)
-(deny network*)
-(deny file-write*)
-(allow file-write* (subpath "$home") (literal "/dev/null") (literal "$pulse-shm"))
-SB
-}
-
-write_plist() {
   cat > "$plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>Label</key><string>$label</string>
 <key>ProgramArguments</key><array>
-<string>/usr/bin/sandbox-exec</string><string>-f</string><string>$home/oge.sb</string>
+<string>/usr/bin/sandbox-exec</string><string>-D</string><string>OGE=$home</string>
+<string>-D</string><string>PULSE_SHM=$pulse-shm</string><string>-f</string><string>$home/oge.sb</string>
 <string>$node</string><string>--max-old-space-size=128</string><string>--max-semi-space-size=1</string>
 <string>$home/current/oge.mjs</string><string>run</string>
 </array>
+<key>EnvironmentVariables</key><dict><key>SQLITE_TMPDIR</key><string>$home/tmp</string></dict>
 <key>RunAtLoad</key><true/>
 <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
 <key>ThrottleInterval</key><integer>30</integer>
@@ -67,16 +58,19 @@ PLIST
 }
 
 start() {
-  write_sandbox
+  mkdir -p "$home/tmp"
+  chmod 700 "$home/tmp"
+  cp "$here/oge.sb" "$home/oge.sb"
   write_plist
   launchctl bootstrap "$domain" "$plist"
 }
 
-# The running process itself says which version it is, after a look that read everything.
+# The running process itself says which version it is, after a look that read the live base and the plans.
+# Why not `ok`: a part that keeps failing must not send every new version back. Older versions say only `ok`.
 healthy() {
   for _ in $(seq 90); do
     if "$node" "$home/current/oge.mjs" health 2>/dev/null |
-      "$node" -e 'const h = JSON.parse(require("fs").readFileSync(0, "utf8")); process.exit(h.ok && h.version === process.argv[1] ? 0 : 1)' "$1" 2>/dev/null; then
+      "$node" -e 'const h = JSON.parse(require("fs").readFileSync(0, "utf8")); process.exit((h.reading ?? h.ok) && h.version === process.argv[1] ? 0 : 1)' "$1" 2>/dev/null; then
       return 0
     fi
     sleep 1
@@ -118,7 +112,7 @@ switch_to() {
 
 case ${1:-install} in
 install)
-  repo=$(cd "$(dirname "$0")/../.." && pwd)
+  repo=$(cd "$here/../.." && pwd)
   git -C "$repo" fetch -q origin +refs/heads/oge:refs/remotes/origin/oge
   version=$(git -C "$repo" rev-parse --short=12 origin/oge)
   if [ ! -f "$home/config.json" ]; then
