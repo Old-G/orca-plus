@@ -1,25 +1,29 @@
 // Custom build (outgoing-venue): on an approval card, the other places the message could go — the
 // ClickUp task instead of Slack (or Slack instead of the task), or a thread this chat already has in the
 // channel. The owner picks; nothing moves on its own.
-import { ArrowRightLeft, MessagesSquare } from 'lucide-react'
-import type { OutgoingApprovalOptions } from '../../../../../shared/outgoing-approval/outgoing-approval-options'
-import { Button } from '@/components/ui/button'
-import { formatRelativeTime } from '@/components/activity/threads/activity-thread-presentation'
-import { translate } from '@/i18n/i18n'
+import type { JSX } from 'react'
+import type { OutgoingApprovalOptions } from '../outgoing-approval/outgoing-approval-options'
+import type { HqPlusApproveControls, HqPlusApproveWords } from './hq-plus-approve-controls'
 
-export function OutgoingApprovalVenue({
+export function HqPlusApproveVenue({
   options,
   threadTs,
   busy,
+  words,
+  icons,
+  Button,
   onThread,
   onMove
 }: {
   options: OutgoingApprovalOptions
   threadTs: string | null
   busy: boolean
+  words: HqPlusApproveWords
+  icons: HqPlusApproveControls['icons']
+  Button: HqPlusApproveControls['Button']
   onThread: (ts: string | null) => void
   onMove: (to: 'clickup' | 'slack') => void
-}): React.JSX.Element | null {
+}): JSX.Element | null {
   const { move, threads } = options
   if (!move && threads.length === 0) {
     return null
@@ -29,13 +33,10 @@ export function OutgoingApprovalVenue({
       {threads.length > 0 ? (
         <div
           className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground"
-          aria-label={translate(
-            'auto.outgoingApproval.threads',
-            'Threads this chat already has here'
-          )}
+          aria-label={words.threads}
         >
-          <MessagesSquare className="size-3 shrink-0" aria-hidden />
-          <span>{translate('auto.outgoingApproval.intoThread', 'Into a thread:')}</span>
+          <icons.threads className="size-3 shrink-0" aria-hidden />
+          <span>{words.intoThread}</span>
           {threads.map((thread) => (
             <Button
               key={thread.ts}
@@ -46,9 +47,7 @@ export function OutgoingApprovalVenue({
               title={thread.said}
               onClick={() => onThread(threadTs === thread.ts ? null : thread.ts)}
             >
-              <span className="max-w-48 truncate">
-                {thread.said || formatRelativeTime(thread.at)}
-              </span>
+              <span className="max-w-48 truncate">{thread.said || words.ago(thread.at)}</span>
             </Button>
           ))}
         </div>
@@ -63,12 +62,8 @@ export function OutgoingApprovalVenue({
             title={move.task?.name ?? undefined}
             onClick={() => onMove(move.to)}
           >
-            <ArrowRightLeft />
-            {move.to === 'clickup'
-              ? translate('auto.outgoingApproval.moveToTask', 'Ask in {{value0}} instead', {
-                  value0: move.task.id
-                })
-              : translate('auto.outgoingApproval.moveToSlack', 'Send in Slack instead')}
+            <icons.move />
+            {move.to === 'clickup' ? words.moveToTask(move.task.id) : words.moveToSlack}
           </Button>
         </div>
       ) : null}

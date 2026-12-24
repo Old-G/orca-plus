@@ -20,6 +20,10 @@ import {
   outgoingPlaceInPickedThread,
   splitOutgoingApprovalBody
 } from '../../../../../shared/outgoing-approval/outgoing-approval-bell'
+import { HqPlusApproveAlways } from '../../../../../shared/hq-plus-views/HqPlusApproveAlways'
+import { HqPlusApproveSource } from '../../../../../shared/hq-plus-views/HqPlusApproveSource'
+import { HqPlusApproveVenue } from '../../../../../shared/hq-plus-views/HqPlusApproveVenue'
+import { HqPlusApproveWork } from '../../../../../shared/hq-plus-views/HqPlusApproveWork'
 import { hqSpaceWrongChannel } from '../../../../../shared/hq-spaces'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
@@ -28,10 +32,7 @@ import { translate } from '@/i18n/i18n'
 import { cn } from '@/lib/class-names'
 import { answerOutgoingApproval } from './answer-outgoing-approval'
 import { useOutgoingApprovalOptions } from './use-outgoing-approval-options'
-import { OutgoingApprovalVenue } from './OutgoingApprovalVenue'
-import { OutgoingApprovalSource } from './OutgoingApprovalSource'
-import { OutgoingApprovalWork } from './OutgoingApprovalWork'
-import { OutgoingApprovalAlways } from './OutgoingApprovalAlways'
+import { outgoingApprovalControls, outgoingApprovalWords } from './outgoing-approval-look'
 import { useSteadyClick } from './use-steady-click'
 import type { OutgoingApprovalChoice } from '../../../../../shared/outgoing-approval/outgoing-approval-options'
 import { hqSpaceStripeStyle, useHqSpaces } from '../hq/use-hq-spaces'
@@ -79,6 +80,7 @@ export function OutgoingApprovalDecision({
   )
   const options = useOutgoingApprovalOptions(item.refId)
   const steady = useSteadyClick()
+  const words = outgoingApprovalWords()
   const { place: storedPlace, head, text } = splitOutgoingApprovalBody(item.body)
   const place = outgoingPlaceInPickedThread(storedPlace, threadTs !== null)
   // Custom build (hq-spaces): a message about to leave through another workspace's messenger.
@@ -181,7 +183,12 @@ export function OutgoingApprovalDecision({
         </p>
       ) : null}
       {/* Custom build (hq-approve-source): the message this answers, above the draft. */}
-      <OutgoingApprovalSource source={options.source} />
+      <HqPlusApproveSource
+        source={options.source}
+        words={words}
+        icons={outgoingApprovalControls.icons}
+        onOpenLink={(url) => void window.api.shell.openUrl(url)}
+      />
       {editing === null ? (
         <pre className="scrollbar-sleek max-h-[70vh] overflow-auto rounded-md border border-border/60 bg-muted/40 px-2 py-1.5 font-sans text-[13.5px] leading-[1.5] whitespace-pre-wrap [overflow-wrap:anywhere] text-foreground">
           {text}
@@ -263,22 +270,28 @@ export function OutgoingApprovalDecision({
       {error ? <p className="text-xs text-destructive">{error}</p> : null}
       {/* Why off, not hidden, in a picked thread (HX T11): main keeps no rule for it, and a vanished
           row would move Approve under the pointer. */}
-      <OutgoingApprovalAlways
+      <HqPlusApproveAlways
         always={options.always}
         checked={always && threadTs === null}
         busy={busy || threadTs !== null}
+        words={words}
+        Checkbox={outgoingApprovalControls.Checkbox}
         onChange={setAlways}
       />
-      <OutgoingApprovalWork
+      <HqPlusApproveWork
         work={options.work}
         selected={workId}
         busy={busy}
+        words={words}
+        {...outgoingApprovalControls}
         onSelect={setWorkId}
       />
-      <OutgoingApprovalVenue
+      <HqPlusApproveVenue
         options={options}
         threadTs={threadTs}
         busy={busy}
+        words={words}
+        {...outgoingApprovalControls}
         onThread={setThreadTs}
         onMove={(moveTo) =>
           decide(editing === null ? 'approved' : 'edited', editing ?? undefined, { moveTo })
