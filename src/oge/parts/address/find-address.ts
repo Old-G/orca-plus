@@ -48,15 +48,20 @@ const worksOf = (tx: OgeTx, trace: Trace): string[] => [
 
 /** Who wrote here goes first; the chat it wrote for is next, by what that one handed on. */
 function foundBy(tx: OgeTx, trace: Trace): Found | null {
+  const [meant, own] = worksOf(tx, trace)
+  // Why unsure: the record is for one work and stands in the name of a chat of another.
+  const sure = !trace.writtenFor || meant === own
   if (isOpenChat(tx.get('chat', trace.chat))) {
-    return { trace, live: { chat: trace.chat, via: 'same' }, sure: true }
+    return {
+      trace: { ...trace, work: own || meant! },
+      live: { chat: trace.chat, via: 'same' },
+      sure
+    }
   }
-  // Why unsure: the record names two works, and the chat that wrote it is gone.
-  const sure = new Set(worksOf(tx, trace)).size === 1
   const live =
     (trace.writtenFor && liveChatOfWork(tx, workOf(trace), { chat: trace.writtenFor })) ||
     liveChatOfWork(tx, workOf(trace), { chat: trace.chat })
-  return live && { trace, live, sure: sure || !trace.writtenFor }
+  return live && { trace, live, sure }
 }
 
 /** The newest trace whose work still has a live chat. */
@@ -81,6 +86,32 @@ function follow(
     }
   }
   return { found: null, dead }
+}
+
+type Step = Followed & { agreed: boolean }
+
+/** Several threads or tasks in one message: each is followed alone, and one word against another is no agreement. */
+function followEach(
+  tx: OgeTx,
+  subjects: readonly Trace[][],
+  may?: (trace: Trace, live: LiveChat) => boolean
+): Step {
+  const known = subjects.filter((traces) => traces.length > 0).map((one) => follow(tx, one, may))
+  const found = known.flatMap((one) => one.found ?? []).sort((a, b) => b.trace.at - a.trace.at)
+  return {
+    found: found[0] ?? null,
+    dead: known.find((one) => one.dead)?.dead ?? null,
+    agreed: found.length === known.length && new Set(found.map(({ live }) => live.chat)).size <= 1
+  }
+}
+
+/** The last send in a DM speaks for the talk only when every send of those days leads to one chat of one work. */
+function followSent(tx: OgeTx, sent: readonly Trace[]): Step {
+  const ends = new Set(sent.map((trace) => foundBy(tx, trace)?.live.chat).filter(Boolean))
+  return {
+    ...follow(tx, sent),
+    agreed: ends.size === 1 && new Set(sent.map(workOf)).size === 1
+  }
 }
 
 /** A chat no record of this very place points at must be of this room; one of the HQ folder, by its work. */
@@ -144,22 +175,24 @@ export function findAddress(tx: OgeTx, messageId: string): Address {
   const may = ofThisRoom(tx, question)
   const thread = inThread(tx, question)
   const sent = thread.length > 0 ? [] : sentHere(tx, question)
-  const steps = [
-    follow(tx, thread),
-    follow(tx, inLinked(tx, question)),
-    follow(tx, aboutNamed(tx, question.text), may),
-    follow(tx, aboutNamed(tx, question.around), may),
-    follow(tx, sent)
+  const steps: Step[] = [
+    { ...follow(tx, thread), agreed: true },
+    followEach(tx, inLinked(tx, question)),
+    followEach(tx, aboutNamed(tx, question.text), may),
+    followEach(tx, aboutNamed(tx, question.around), may),
+    followSent(tx, sent)
   ]
-  const exact = steps.flatMap(({ found }) => found ?? [])
-  const first = exact[0]
+  const known = steps.filter((step) => step.found)
+  const first = known[0]?.found
   if (first) {
-    const works = new Set(sent.map(workOf))
+    // Two records that lead to two chats: neither is certain. A send elsewhere in the DM is no such record.
     const certain =
       first.sure &&
-      (first.trace.kind !== 'sent' || works.size === 1) &&
-      // Two records that lead to two chats: neither is certain.
-      exact.every(({ trace, live }) => trace.kind === 'sent' || live.chat === first.live.chat)
+      known.every(
+        ({ found, agreed }) =>
+          (found!.trace.kind === 'sent' && first.trace.kind !== 'sent') ||
+          (agreed && found!.live.chat === first.live.chat)
+      )
     return answer(certain ? 'exact' : 'hint', first)
   }
   const dead = steps.find((step) => step.dead)?.dead ?? null

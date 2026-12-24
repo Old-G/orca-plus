@@ -73,15 +73,14 @@ export const channelOf = (key: string): string | null =>
 /** The chats that wrote, asked or were chosen in this very thread. */
 export const inThread = (tx: OgeTx, { key }: Question): Trace[] => threadTraces(tx, key, 'thread')
 
-/** The same for the threads the message links to. */
-export function inLinked(tx: OgeTx, { key, text, around }: Question): Trace[] {
+/** The same for the threads the message links to, each on its own. */
+export function inLinked(tx: OgeTx, { key, text, around }: Question): Trace[][] {
   const linked = Array.from(`${text}\n${around}`.matchAll(/https?:\/\/[^\s<>|)]+/g), ([url]) =>
     threadKeyOf(url)
   )
   return [...new Set(linked)]
     .filter((one): one is string => one !== null && one !== key && one.startsWith('slack:'))
-    .flatMap((one) => threadTraces(tx, one, 'link'))
-    .sort((a, b) => b.at - a.at)
+    .map((one) => threadTraces(tx, one, 'link'))
 }
 
 /** Our chats that wrote about what the text names, in its own ticket or anywhere else. */
@@ -99,20 +98,19 @@ function naming(tx: OgeTx, kind: 'task' | 'mr', name: string, end: RegExp): Trac
     .map((row) => toTrace(row, kind))
 }
 
-export function aboutNamed(tx: OgeTx, text: string): Trace[] {
+/** The traces of each task and MR the text names, each on its own. */
+export function aboutNamed(tx: OgeTx, text: string): Trace[][] {
   const { tasks, mrs } = hqRouterRefs(text)
   if (tasks.length + mrs.length > MAX_NAMED) {
     return [] // a list of tasks names none
   }
   return [
-    ...tasks.flatMap((task) => naming(tx, 'task', task, new RegExp(`${task}(?!\\d)`))),
-    ...mrs.flatMap((mr) =>
-      naming(tx, 'mr', mr, new RegExp(`(?:!|merge_requests/|pull/)${mr}(?!\\d)`))
-    )
-  ].sort((a, b) => b.at - a.at)
+    ...tasks.map((task) => naming(tx, 'task', task, new RegExp(`${task}(?!\\d)`))),
+    ...mrs.map((mr) => naming(tx, 'mr', mr, new RegExp(`(?:!|merge_requests/|pull/)${mr}(?!\\d)`)))
+  ]
 }
 
-/** What our chats lately sent in this DM; a choice in another thread of it is no word of ours. In a channel each top-level message is a place of its own. */
+/** What our chats lately sent in this DM before the message; a choice in another thread of it is no word of ours. In a channel each top-level message is a place of its own. */
 export function sentHere(tx: OgeTx, { key, at }: Question): Trace[] {
   const channel = channelOf(key)
   if (!channel?.startsWith('D')) {
@@ -121,10 +119,11 @@ export function sentHere(tx: OgeTx, { key, at }: Question): Trace[] {
   return tx
     .all(
       `SELECT t.*, f.chat AS meant FROM works_trace t LEFT JOIN works_for f ON f.record = t.record
-       WHERE t.thread >= ?1 AND t.thread < ?2 AND t.at >= ?3 AND t.via <> 'choice' ORDER BY t.at DESC, t.record, t.via`,
+       WHERE t.thread >= ?1 AND t.thread < ?2 AND t.at BETWEEN ?3 AND ?4 AND t.via <> 'choice' ORDER BY t.at DESC, t.record, t.via`,
       `slack:${channel}:`,
       `slack:${channel};`,
-      at - DM_WINDOW_MS
+      at - DM_WINDOW_MS,
+      at
     )
     .map((row) => toTrace(row, 'sent'))
 }
