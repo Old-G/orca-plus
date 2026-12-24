@@ -7,6 +7,11 @@ export function hqPlusRootClass(dark: boolean, extra?: string): string {
   return ['hq-plus', dark ? 'dark' : null, extra ?? null].filter(Boolean).join(' ')
 }
 
+/** Joins what is set, in order. Unlike the Mac's `cn` it settles no conflict: write one class or the other. */
+export function hqPlusClasses(...parts: (string | false | null | undefined)[]): string {
+  return parts.filter(Boolean).join(' ')
+}
+
 /** Custom build (hq-palette): the palette goes on <html>, not on the root, because menus portal out of the
  *  HQ+ root. Classic leaves no attribute at all, so nothing in hq-plus-palette.css matches. */
 export function applyHqPlusPalette(
