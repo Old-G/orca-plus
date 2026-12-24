@@ -114,6 +114,8 @@ html .hq-plus.hqp-phone-rows::before {
 }
 .hqp-phone-rows .hqw:not(.hqw-board) .hqw-last {
   grid-area: 2 / 1 / auto / 4;
+}
+.hqp-phone-rows .hqw:not(.hqw-board) :is(.hqw-last, .hqw-tt, .hqw-projects) {
   white-space: normal;
   overflow-wrap: anywhere;
 }
