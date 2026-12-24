@@ -60,12 +60,12 @@ afterEach(cleanup)
 
 describe('board marks the chat open on the right (T5d)', () => {
   it('only the open chat row is current, and the mark moves when another chat opens', () => {
-    const { rerender } = render(<HqPlusWork model={model} actions={actions('a')} board />)
+    const { rerender } = render(<HqPlusWork model={model} actions={actions('a')} />)
     const current = (): string[] =>
       screen.getAllByRole('button', { current: true }).map((b) => b.textContent ?? '')
     expect(current()).toHaveLength(1)
     expect(current()[0]).toContain('a')
-    rerender(<HqPlusWork model={model} actions={actions('b')} board />)
+    rerender(<HqPlusWork model={model} actions={actions('b')} />)
     expect(current()).toHaveLength(1)
     expect(current()[0]).toContain('b')
   })
@@ -85,7 +85,6 @@ describe('Router sticky (owner 27.11): «+ Chat» and «👾 Router» stay on to
       <HqPlusWork
         model={model}
         actions={actions(null)}
-        board
         newChat={<button type="button">+ Chat</button>}
         pinned={<button type="button">Router</button>}
       />
