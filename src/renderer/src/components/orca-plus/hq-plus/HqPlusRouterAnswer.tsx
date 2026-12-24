@@ -15,6 +15,7 @@ import { dropDoubleClick, hqInboxCardId, settleHqCard, useHqCardSettling } from 
 import type { HqPlusRouterAnswer } from './hq-plus-router'
 import { hqPlusSourceLabel } from './hq-plus-source-label'
 import { projectWhere } from './HqPlusRouterNoChat'
+import { HqPlusRouterOpenNote, useHqPlusRouterOpen } from './HqPlusRouterOpen'
 import { HqPlusOgeHint } from './HqPlusOgeHint'
 import './hq-plus-router.css'
 
@@ -48,6 +49,7 @@ export function HqPlusRouterAnswerView({
   const cardId = hqInboxCardId(item.id)
   const failure = useHqCardSettling().errors.get(cardId) ?? null
   const { title, repo } = placeOf(reply)
+  const chat = useHqPlusRouterOpen(reply.sessionId)
   const settle = (work: (say: (reason: string) => void) => Promise<boolean>): void => {
     let reason = translate(
       'auto.hqIntake.retry',
@@ -137,12 +139,8 @@ export function HqPlusRouterAnswerView({
             ? translate('auto.hqPlus.router.other', 'Other chat…')
             : translate('auto.hqPlus.router.pick', 'Pick a chat')}
         </button>
-        {reply.sessionId && reply.worktreeId ? (
-          <button
-            type="button"
-            className="hqp-opt"
-            onClick={() => void runHqWaitingReplyAction(reply, HQ_WAITING_REPLY_ACTION.open)}
-          >
+        {reply.sessionId ? (
+          <button type="button" className="hqp-opt" disabled={chat.opening} onClick={chat.open}>
             {translate('auto.hqPlus.router.openAsker', 'Open chat')}
           </button>
         ) : null}
@@ -156,6 +154,7 @@ export function HqPlusRouterAnswerView({
           {translate('auto.hqIntake.skip', 'Skip')}
         </button>
       </div>
+      <HqPlusRouterOpenNote outcome={chat.outcome} />
       {failure ? <p className="hqp-error">{failure}</p> : null}
     </article>
   )

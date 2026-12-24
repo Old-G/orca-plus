@@ -13,7 +13,11 @@ import {
   bindSentMessage
 } from '../orca-plus/pulse/pulse-router-graph'
 import { routerWorkTarget } from '../orca-plus/pulse/pulse-router'
-import { guessedLeadOf, handedOverTo } from '../orca-plus/pulse/pulse-router-succession'
+import {
+  chatsToOpen,
+  guessedLeadOf,
+  handedOverTo
+} from '../orca-plus/pulse/pulse-router-succession'
 import { hqProjectLiveChat } from '../../shared/hq-router-succession'
 import { hqRouteBySignals, type HqRouterChat, type HqRouterInput } from '../../shared/hq-router'
 import type { PulseWaiting } from '../../shared/pulse-types'
@@ -447,6 +451,24 @@ describe('successors: Lead handovers', () => {
       routerBindingFor(c, { channel: 'DANN', threadTs: '1.0', linked: null, at: 20 })?.chat
     ).toBe('L11')
   })
+})
+
+it('«Open chat» tries the live continuation, then the closed chat with its own workspace (T8)', () => {
+  const c = core()
+  session(c, 'old', { state: 'closed', worktree: 'wt-old' })
+  session(c, 'next', { worktree: 'wt-next' })
+  teamHandover(c, 'old', 'x/next', 'next')
+  expect(chatsToOpen(c, 'old')).toEqual([
+    { sessionId: 'next', worktreeId: 'wt-next', guessed: false },
+    { sessionId: 'old', worktreeId: 'wt-old', guessed: false }
+  ])
+  c.db
+    .prepare("UPDATE sessions SET state = 'closed', closed_at = 9 WHERE session_id = 'next'")
+    .run()
+  expect(chatsToOpen(c, 'old').map((chat) => chat.sessionId)).toEqual(['next', 'old'])
+  expect(chatsToOpen(c, 'unknown')).toEqual([
+    { sessionId: 'unknown', worktreeId: null, guessed: false }
+  ])
 })
 
 describe('the chain: closed → successor → Lead → the project’s live chat', () => {

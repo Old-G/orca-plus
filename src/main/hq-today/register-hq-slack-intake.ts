@@ -1,3 +1,4 @@
+import { isIncomingReview } from '../../shared/hq-incoming-review'
 import {
   deliverLegacyRoute,
   legacyChoice,
@@ -851,7 +852,8 @@ export function registerHqSlackIntake(
       const item = runtime
         .pulseListInbox(true, { kind: HQ_INTAKE_KIND })
         .find((i) => i.id === text(itemId))
-      if (protectIncoming(item)) {
+      // Why (T8): a skip sends nothing, so a hold on the message does not keep its Router card open.
+      if (asked === 'skipped' ? isIncomingReview(item) : protectIncoming(item)) {
         throw new Error('Review this incoming request on the Board.')
       }
       const readIntake = item ? readHqIntake(item.refId) : null

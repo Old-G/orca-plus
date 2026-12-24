@@ -36,7 +36,8 @@ import {
   HqPlusRouterTakenActions,
   HqPlusRouterSend,
   HqPlusRouterWhy,
-  hqPlusRouterToLine
+  hqPlusRouterToLine,
+  type HqPlusRouterClose
 } from './HqPlusRouterSent'
 import { HqPlusRouterNoTarget } from './HqPlusRouterNoChat'
 import { HqPlusOgeHint } from './HqPlusOgeHint'
@@ -72,6 +73,14 @@ function sureOf(intake: HqIntake): { label: string; tone: 'sure' | 'mid' | 'low'
     label: `${route.model ?? 'model'} · ${share}`,
     tone: route.confidence >= 0.8 ? 'sure' : route.confidence >= 0.5 ? 'mid' : 'low'
   }
+}
+
+/** Main's own words, without Electron's «Error invoking remote method …» around them. */
+function hqPlusIpcReason(error: unknown): string {
+  return String(error).replace(
+    /^(?:Error: )?(?:Error invoking remote method '[^']*': )?(?:Error: )?/,
+    ''
+  )
 }
 
 async function promptFor(intake: HqIntake, projectName: string | null): Promise<string> {
@@ -110,10 +119,12 @@ export function HqPlusRouterCardView({
   const { item, intake } = card
   const route = intake.route ?? null
   const [busy, setBusy] = useState(false)
+  const [closing, setClosing] = useState(false)
+  const [closeError, setCloseError] = useState<string | null>(null)
   const cardId = hqInboxCardId(item.id)
   const { errors } = useHqCardSettling()
   const cardChat = useHqPlusCardChat(() => hqPlusChatCardOfItem(item))
-  const failure = errors.get(cardId) ?? cardChat.error
+  const failure = closeError ?? errors.get(cardId) ?? cardChat.error
   const target = hqPlusRouterSendsTo(intake)
   const sure = sureOf(intake)
   const sendTo = async (
@@ -177,7 +188,14 @@ export function HqPlusRouterCardView({
   const pending = !!intake.deliveryPending
   const send = (): void =>
     target ? sendBehind(target, route?.targetTitle ?? target, route?.worktreeId) : pick()
-  const skip = () => close(item.id, 'skipped', 'Skipped in the router', null, item.refId)
+  // T8: apart from `busy`, so nothing the card waits for — a chat, a delivery check — locks its close.
+  const closeCard: HqPlusRouterClose = (action, resolution, sessionId) => {
+    setClosing(true)
+    setCloseError(null)
+    void close(item.id, action, resolution, sessionId, item.refId)
+      .catch((error: unknown) => setCloseError(hqPlusIpcReason(error)))
+      .finally(() => setClosing(false))
+  }
   const check = (): void =>
     run(async () => {
       const result = await checkHqRouteDelivery({ id: item.id, refId: item.refId })
@@ -223,13 +241,22 @@ export function HqPlusRouterCardView({
       <HqPlusOgeHint item={item} />
       <HqPlusRouterNotMine intake={intake} />
       {taken ? (
-        <HqPlusRouterTakenActions card={card} taken={taken} busy={busy} run={run} onPick={pick} />
+        <HqPlusRouterTakenActions
+          card={card}
+          taken={taken}
+          busy={busy}
+          closing={closing}
+          close={closeCard}
+          onPick={pick}
+        />
       ) : sent ? (
         <HqPlusRouterSentActions
           card={card}
           sent={sent}
           busy={busy}
+          closing={closing}
           run={run}
+          close={closeCard}
           onOther={async (other) => {
             await sendTo(other.sessionId, other.title, other.worktreeId)
           }}
@@ -280,8 +307,8 @@ export function HqPlusRouterCardView({
             type="button"
             className="hqp-opt"
             data-ghost="true"
-            disabled={busy}
-            onClick={() => run(skip)}
+            disabled={closing}
+            onClick={() => closeCard('skipped', 'Skipped in the router', null)}
           >
             {translate('auto.hqIntake.skip', 'Skip')}
           </button>
