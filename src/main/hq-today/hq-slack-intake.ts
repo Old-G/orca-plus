@@ -186,7 +186,7 @@ export type HqSlackIntakeDeps = {
   burstDecisions?: () => ReadonlyMap<string, number>
   /** Router T8b: when the chat that has this message finished it. */
   aiDoneAt?: (draft: HqIntakeDraft) => number | null
-  /** Router T8b: when a pass first saw the 👾 on this message (the chat event log). */
+  /** Router T8b: when a pass first saw this 👾 or 🆕 on the message (the chat event log). */
   markFirstSeen?: (draft: HqIntakeDraft) => number | null
   taken?: HqRouterTaken // router v3 T1: the 🤖 on a message a chat took by itself (auto, passed answer)
   seriesMs?: () => number // router v3 T1: one person's marks in a thread or DM this close (ms) are one
@@ -544,6 +544,19 @@ export async function pollHqSlackIntake(
     }
   }
   let burstDecisions: ReadonlyMap<string, number> | undefined
+  const decisionOn = (key: string, draft: HqIntakeDraft): number | null => {
+    burstDecisions ??= deps.burstDecisions?.() ?? new Map()
+    return burstDecisions.get(key) ?? (raised.has(key) ? null : (deps.aiDoneAt?.(draft) ?? null))
+  }
+  const decidedBefore = (key: string, draft: HqIntakeDraft, decidedAt: number | null): boolean =>
+    decidedAt !== null &&
+    !(draft.intakeMark && (deps.sightings?.madeAfter(key) ?? 0) > decidedAt) &&
+    hqMarkBefore(
+      key,
+      decidedAt,
+      draft.newMark ? undefined : deps.sightings,
+      () => deps.markFirstSeen?.(draft) ?? null
+    )
   for (const draft of drafts) {
     const key = hqIntakeKey(draft)
     const mark = draft.via !== 'mention'
@@ -554,7 +567,11 @@ export async function pollHqSlackIntake(
     }
     const waits = readHqIntake(raised.get(key) ?? null)
     if (deps.now() - draft.at > HQ_INTAKE_WINDOW_MS) {
-      if (waits && inWindow(key, waits)) {
+      if (
+        waits &&
+        inWindow(key, waits) &&
+        !(mark && decidedBefore(key, draft, decisionOn(key, draft)))
+      ) {
         cards.set(key, waits)
       }
       note('older than a week')
@@ -607,21 +624,11 @@ export async function pollHqSlackIntake(
       note('joined a card')
       continue
     }
-    let decidedAt: number | null = null
-    if (mark && !kept) {
-      burstDecisions ??= deps.burstDecisions?.() ?? new Map()
-      decidedAt =
-        burstDecisions.get(key) ?? (raised.has(key) ? null : (deps.aiDoneAt?.(draft) ?? null))
-      const firstSeen = () => deps.markFirstSeen?.(draft) ?? null
-      if (decidedAt !== null && hqMarkBefore(key, decidedAt, deps.sightings, firstSeen)) {
-        hqRouterNoteOnce(
-          deps.sightings ?? deps,
-          key,
-          'already decided with its burst',
-          deps.noteMark
-        )
-        continue
-      }
+    const decidedAt = mark && !kept ? decisionOn(key, draft) : null
+    if (decidedBefore(key, draft, decidedAt)) {
+      const why = 'already decided with its burst'
+      hqRouterNoteOnce(deps.sightings ?? deps, key, why, deps.noteMark)
+      continue
     }
     // Why the open row: a 👾 put again on a decided burst has a card of its own by now, which stays up.
     if (holders.length > 0 && decidedAt === null && !seen?.has(key)) {

@@ -35,8 +35,9 @@ export function hqBurstDecisions(rows: readonly DecidedRow[]): Map<string, numbe
   return decided
 }
 
-/** Whether a 👾 is known to be from before `decidedAt`. Unknown is false: a lost ask is worse than an
- *  extra card. `firstSeen`: when a pass first recorded the mark, for one whose Slack push never came. */
+/** Whether a mark is known to be from before `decidedAt`. Unknown is false: a lost ask is worse than an
+ *  extra card. `sightings`: absent for a 🆕, whose time they do not hold. `firstSeen`: when a pass first
+ *  recorded this kind of mark, for one whose Slack push never came. */
 export function hqMarkBefore(
   key: string,
   decidedAt: number,
@@ -47,5 +48,10 @@ export function hqMarkBefore(
   if (after !== null && after > decidedAt) {
     return false
   }
-  return sightings?.exact(key) === true || (firstSeen() ?? Infinity) <= decidedAt
+  if (sightings?.exact(key)) {
+    return true
+  }
+  const seen = firstSeen()
+  // Why not before `after`: that record is of an earlier 👾, taken off since.
+  return seen !== null && seen <= decidedAt && (after === null || seen > after)
 }
