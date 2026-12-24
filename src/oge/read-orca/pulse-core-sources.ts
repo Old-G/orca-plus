@@ -58,7 +58,7 @@ const NOT_MAIL = "NOT LIKE 'gmail%'"
 
 const HOLDS_WORK = ['chat', 'message', 'wait', 'approval', 'evidence']
 
-/** The first OGE made up `plan:<key>` ids, and a rollback brings it back: hand all they hold to the real id. */
+/** The first OGE made up `plan:<key>` ids: hand all they hold to the real one. */
 function adoptWork(tx: OgeTx, madeUp: string, id: string, fields: OgeFields): void {
   const told = tx.all(
     "SELECT * FROM event WHERE entity = 'work' AND entity_id = ? AND kind <> 'work.added' ORDER BY seq",

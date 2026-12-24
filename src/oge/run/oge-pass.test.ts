@@ -191,7 +191,9 @@ test('a made-up work id gives all it holds to the real one', async () => {
   const store = new OgeStore(':memory:')
   const pass = () => runPass({ store, pulseDb, runsDir, parts: [] })
   await pass()
-  store.db.exec(`INSERT INTO work (id, key) VALUES ('plan:${key}', '${key}');
+  const madeUp = `INSERT INTO work (id, key) VALUES ('plan:${key}', '${key}')`
+  expect(() => store.db.exec(madeUp)).toThrow('waits for its id')
+  store.db.exec(`DROP TRIGGER work_id_is_from_orca; ${madeUp};
     UPDATE chat SET work_id = 'plan:${key}';
     INSERT INTO link VALUES ('chat', 's1', 'belongs_to', 'work', 'plan:${key}', 'part', 1)`)
   store.transaction('reader', (tx) => {
