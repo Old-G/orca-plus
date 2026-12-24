@@ -25,8 +25,8 @@ Run by hand: `node scripts/oge/build.mjs /tmp/oge.mjs`, then `node /tmp/oge.mjs 
 with `OGE_HOME`, `OGE_PULSE_DB`, `OGE_RUNS_DIR` set. Tests: `src/oge/**/*.test.ts`.
 
 Install or update on the Mac: `scripts/oge/install.sh` (always from `origin/oge`), back: `install.sh rollback`.
-The installed process runs in a macOS sandbox (`oge.sb`): nothing goes out, one local port listens (g8), no
-writes outside its folder.
+The installed process runs in a macOS sandbox (`oge.sb`): nothing goes out, no port listens unless
+`config.json` has one (g8), no writes outside its folder.
 
 ## Works (g2): whose work is it, and who carries it on now
 
@@ -107,12 +107,13 @@ writes outside its folder.
   a third room carry it too (`mixed`), the plan's decisions, other rows and other chats' waits are counted as `hidden`.
   A row belongs to the chat that holds it now; for ~20 s after an edit of such a plan its rows are `hidden` too.
   "Not yours" and "no such work" are one answer.
-- **MCP:** `http://127.0.0.1:<port>/mcp`, tools `work_get` and `work_note`, the same text as the command. The port is in
-  `config.json`; none there → nothing listens; a taken port is named in `down` of `oge health`. A client's key is
-  `oge key --chat <id>`: it names the chat, and the room comes from the base at each call. It guards against mistakes
-  and web pages, not against a program of the same user, who can read the files anyway. Anything with an `Origin` or a
-  foreign `Host` gets 403. A client cannot tell who answers on the port: if OGE is down and another program took it,
-  that program gets the key. Then remove `serve.secret` and hand out new keys.
-- **Claude:** `{"type": "http", "url": …, "headers": {"Authorization": "Bearer ${OGE_KEY}"}}`.
-  **Codex:** `mcp_servers.oge.url` and `mcp_servers.oge.bearer_token_env_var = "OGE_KEY"`.
-- **`oge verify g8`** asks the command and the running MCP about every work for a chat of every room: `SAME n/n`.
+- **MCP is off.** Only a line `"port": <n>` in `config.json` and a new install open `http://127.0.0.1:<n>/mcp`; without it
+  nothing listens, the sandbox forbids it, and `off` in `oge health` says so. A taken port is named in `down`. Tools
+  `work_get` and `work_note` give the same text as the command.
+- **Its key** is `oge key --chat <id>`, sent as `Authorization: Bearer <key>`: it names the chat, and the room comes from
+  the base at each call. It guards against mistakes and web pages (an `Origin` or a foreign `Host` gets 403), not
+  against a program of the same user, who can read the files anyway.
+- **Do not connect chats to the port.** A client cannot tell who answers there: if OGE is down and another program took
+  the port, that program gets the key. Chats are to get MCP over stdio, with no port and no key.
+- **`oge verify g8`** asks the command and MCP, on a listener of its own, about every work for a chat of every
+  room: `SAME n/n`.

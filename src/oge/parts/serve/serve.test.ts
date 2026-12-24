@@ -1,9 +1,11 @@
 import { mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
-import { createServer, request, type Server } from 'node:http'
-import type { AddressInfo } from 'node:net'
+import { request } from 'node:http'
+import { Server, type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import type { OgeService } from '../../kernel/part'
+import { readOgeConfig } from '../../run/oge-config'
 import { runPass } from '../../run/oge-pass'
 import { OgeStore } from '../../store/oge-store'
 import { worksPart } from '../works/part'
@@ -184,21 +186,33 @@ test('a plan edited after the last look shows no rows to a room that shares it',
   expect(ask('W1', 'in-acme')!.step!.open).toEqual([])
 })
 
-test('verify gives no key to a stranger on the port', async () => {
+test('nobody listens without a port in the config', async () => {
   await workIn(['acme'])
-  const got: unknown[] = []
-  const stranger = createServer((request, response) => {
-    got.push(request.headers.authorization)
-    response.writeHead(401, { 'x-oge-proof': 'x' }).end()
-  })
-  await new Promise<void>((resolve) => stranger.listen(0, '127.0.0.1', () => resolve()))
-  const { port } = stranger.address() as AddressInfo
-  const verify = (at: number) =>
-    verifyServe({ pulseDb: '', runsDir: '', args: [], home: dir, port: at, tx: store.as('test') })
-  await expect(verify(port)).rejects.toThrow('it is not OGE')
-  expect(got).toEqual([undefined])
-  await new Promise((resolve) => stranger.close(resolve))
-  await withServer(async (own) => expect((await verify(own))[0]).toBe('SAME 1/1'))
+  const file = join(dir, 'config.json')
+  const listen = vi.spyOn(Server.prototype, 'listen')
+  const start = (saved: object) => {
+    writeFileSync(file, JSON.stringify({ pulseDb: 'x', runsDir: 'x', ...saved }))
+    return startServing(readOgeConfig({ OGE_HOME: dir, OGE_PORT: '47813' }))
+  }
+  try {
+    expect(start({})).toEqual({ off: 'the port is off: no port in config.json' })
+    expect(listen).not.toHaveBeenCalled()
+    expect(ask('W1', 'in-acme')?.work).toBe('W1')
+    // `verify` brings its own listener and takes it away.
+    const lines = await verifyServe({
+      pulseDb: '',
+      runsDir: '',
+      args: [],
+      home: dir,
+      tx: store.as('test')
+    })
+    expect(lines[0]).toBe('SAME 1/1')
+    expect(lines).toContain('GUARD ok=200 no_key=401 origin=403 host=403')
+    expect(listen).toHaveBeenCalledTimes(1)
+    expect((listen.mock.contexts[0] as Server).listening).toBe(false)
+  } finally {
+    listen.mockRestore()
+  }
 })
 
 test('the room is the one on record for the asking chat', async () => {
@@ -288,18 +302,10 @@ function send(
 }
 
 async function withServer(run: (port: number) => Promise<void>): Promise<void> {
-  // Why twice: the server must know its own port to check the Host header.
-  const probe = createWorkServer(dir, 0)
-  const listen = (server: Server, port: number): Promise<number> =>
-    new Promise((resolve) =>
-      server.listen(port, '127.0.0.1', () => resolve((server.address() as AddressInfo).port))
-    )
-  const port = await listen(probe, 0)
-  await new Promise((resolve) => probe.close(resolve))
-  const server = createWorkServer(dir, port)
-  await listen(server, port)
+  const server = createWorkServer(dir)
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()))
   try {
-    await run(port)
+    await run((server.address() as AddressInfo).port)
   } finally {
     server.closeAllConnections()
     await new Promise((resolve) => server.close(resolve))
@@ -394,7 +400,7 @@ test('MCP gives the very text of the command, for the chat of its key', async ()
 test('a taken port is a problem on record, not a crash', async () => {
   await withServer(async (port) => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    const service = startServing({ home: dir, port })!
+    const service = startServing({ home: dir, port }) as OgeService
     try {
       await vi.waitFor(() => expect(service.problem()).toContain('EADDRINUSE'))
     } finally {
@@ -402,5 +408,4 @@ test('a taken port is a problem on record, not a crash', async () => {
       vi.restoreAllMocks()
     }
   })
-  expect(startServing({ home: dir })).toBeNull()
 })

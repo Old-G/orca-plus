@@ -30,25 +30,20 @@ stop() {
   return 1
 }
 
-# Where MCP answers on this Mac. Kept in config.json, so that the clients' configs stay right.
-keep_port() {
-  "$node" -e 'const fs = require("fs"); const [file, port] = process.argv.slice(1); const c = JSON.parse(fs.readFileSync(file, "utf8")); if (!c.port) { fs.writeFileSync(file, JSON.stringify({ ...c, port: Number(port) }, null, 2) + "\n", { mode: 0o600 }) }' \
-    "$home/config.json" "${OGE_PORT:-47813}"
-}
-
 # The kernel holds the promise, not the code: OGE writes only its own folder and reaches no network.
-# One port listens for programs of this Mac; nothing goes out.
+# No port either, unless the owner wrote one into config.json: then that one listens on this Mac.
 # The -shm file of the live base is how SQLite registers a reader; without it a WAL base cannot be read.
 write_sandbox() {
-  local pulse port
-  port=$("$node" -p 'Number(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).port)' "$home/config.json")
+  local pulse port listen=
+  port=$("$node" -p 'const p = Number(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).port); Number.isInteger(p) && p > 0 && p < 65536 ? p : ""' "$home/config.json")
+  [ -z "$port" ] || listen="(allow network-bind (local ip \"localhost:$port\"))
+(allow network-inbound (local ip \"localhost:$port\"))"
   pulse=$("$node" -p 'require("fs").realpathSync(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).pulseDb)' "$home/config.json")
   cat > "$home/oge.sb" <<SB
 (version 1)
 (allow default)
 (deny network*)
-(allow network-bind (local ip "localhost:$port"))
-(allow network-inbound (local ip "localhost:$port"))
+$listen
 (deny file-write*)
 (allow file-write* (subpath "$home") (literal "/dev/null") (literal "$pulse-shm"))
 SB
@@ -77,7 +72,6 @@ PLIST
 }
 
 start() {
-  keep_port
   write_sandbox
   write_plist
   launchctl bootstrap "$domain" "$plist"

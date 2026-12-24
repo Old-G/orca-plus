@@ -42,7 +42,7 @@ test('a part without a service lives as before', async () => {
   const health = await healthAfter([
     { row: 'g2', name: 'plain', onEvents: (events) => void (seen += events.length) }
   ])
-  expect(health).toMatchObject({ down: {}, passes: 2, stopped: 'STOP file' })
+  expect(health).toMatchObject({ down: {}, off: {}, passes: 2, stopped: 'STOP file' })
   expect(health.last).toMatchObject({ errors: {}, complete: true })
   expect(seen).toBeGreaterThan(0)
 })
@@ -72,10 +72,11 @@ test('a service that fails is named in health and stops nobody else', async () =
     },
     service('busy', 'the port is taken'),
     service('well', null),
-    { row: 'g8', name: 'off', start: () => null },
+    { row: 'g8', name: 'off', start: () => ({ off: 'not wanted' }) },
     { row: 'g2', name: 'plain', onEvents: (events) => void (seen += events.length) }
   ])
   expect(health.down).toEqual({ broken: 'no secret', busy: 'the port is taken' })
+  expect(health.off).toEqual({ off: 'not wanted' })
   expect(health).toMatchObject({ passes: 2, last: { errors: {}, complete: true } })
   expect(seen).toBeGreaterThan(0)
   expect(stopped).toEqual(['busy', 'well'])

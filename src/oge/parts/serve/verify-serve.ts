@@ -1,8 +1,9 @@
-import { randomBytes } from 'node:crypto'
 import { request } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import type { OgeVerifyContext } from '../../kernel/part'
 import type { OgeTx } from '../../store/oge-tx'
-import { chatKey, serverProof, serveSecret } from './chat-key'
+import { chatKey, serveSecret } from './chat-key'
+import { createWorkServer } from './mcp-server'
 import { answerWork, openToRead, type AnswerForm } from './work-answer'
 import { planWorks } from './work-context'
 import { MAX_NOTE_TOKENS, tokensAtMost } from './work-note'
@@ -10,7 +11,7 @@ import { EVERY_ROOM, viewWork } from './work-room'
 
 const TOOL: Record<AnswerForm, string> = { context: 'work_get', note: 'work_note' }
 
-type Reply = { status: number; body: string; proof: unknown }
+type Reply = { status: number; body: string }
 
 function post(port: number, headers: Record<string, string>, body: unknown): Promise<Reply> {
   return new Promise((resolve, reject) => {
@@ -29,7 +30,6 @@ function post(port: number, headers: Record<string, string>, body: unknown): Pro
         response.on('end', () =>
           resolve({
             status: response.statusCode ?? 0,
-            proof: response.headers['x-oge-proof'],
             body: Buffer.concat(chunks).toString('utf8')
           })
         )
@@ -57,18 +57,29 @@ const askersOf = (tx: OgeTx): { room: string; chat: string }[] =>
     )
     .map((row) => ({ room: String(row.room), chat: String(row.chat) }))
 
-/** `SAME n/n`: every work, from every room, in both forms, asked of the command and of the running MCP. */
-export async function verifyServe({ tx, home, port }: OgeVerifyContext): Promise<string[]> {
-  if (!home || !port) {
-    throw new Error('oge: no port in config.json, MCP is off')
+/**
+ * `SAME n/n`: every work, from every room, in both forms, asked of the command and of MCP. The listener is its own,
+ * on a free port, and is gone when the answer is there: the running OGE may well have its port off.
+ */
+export async function verifyServe({ tx, home }: OgeVerifyContext): Promise<string[]> {
+  if (!home) {
+    throw new Error('oge: no folder to read')
   }
+  const server = createWorkServer(home)
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject).listen(0, '127.0.0.1', resolve)
+  })
+  try {
+    return await compare(tx, home, (server.address() as AddressInfo).port)
+  } finally {
+    server.closeAllConnections()
+    await new Promise((resolve) => server.close(resolve))
+  }
+}
+
+async function compare(tx: OgeTx, home: string, port: number): Promise<string[]> {
   const secret = serveSecret(home)
-  const nonce = randomBytes(16).toString('hex')
   const ping = { jsonrpc: '2.0', id: 1, method: 'ping' }
-  // Why before any key leaves: with OGE down another program may be listening here.
-  if ((await post(port, { 'x-oge-nonce': nonce }, ping)).proof !== serverProof(secret, nonce)) {
-    throw new Error(`oge: it is not OGE that answers on ${port}`)
-  }
   const askers = askersOf(tx)
   if (askers.length === 0) {
     throw new Error('oge: no chat has a room on record, nobody to ask for')

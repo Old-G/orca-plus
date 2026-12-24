@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { OgeHostContext, OgeService } from '../../kernel/part'
-import { chatOfKey, serverProof, serveSecret } from './chat-key'
+import { chatOfKey, serveSecret } from './chat-key'
 import { replyTo } from './mcp-messages'
 import { answerWork, openToRead } from './work-answer'
 
@@ -8,7 +8,8 @@ const MAX_BODY = 64 * 1024
 const RETRY_MS = 30_000
 
 /** Why this request gets no answer; null when it may go on. A web page fails on every one of the first three. */
-function refusal(request: IncomingMessage, port: number): number | null {
+function refusal(request: IncomingMessage): number | null {
+  const port = request.socket.localPort
   const { host, origin, 'content-type': type } = request.headers
   if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) {
     return 403 // a page whose name was pointed at 127.0.0.1
@@ -41,8 +42,7 @@ async function readBody(request: IncomingMessage): Promise<string | null> {
 async function handle(
   request: IncomingMessage,
   response: ServerResponse,
-  home: string,
-  port: number
+  home: string
 ): Promise<void> {
   const end = (status: number, body?: unknown): void => {
     response.writeHead(status, {
@@ -52,17 +52,13 @@ async function handle(
     })
     response.end(body ? JSON.stringify(body) : undefined)
   }
-  const refused = refusal(request, port)
+  const refused = refusal(request)
   if (refused) {
     return end(refused)
   }
   const key = /^Bearer (\S+)$/.exec(request.headers.authorization ?? '')?.[1]
   const chat = key ? chatOfKey(serveSecret(home), key) : null
   if (!chat) {
-    const nonce = request.headers['x-oge-nonce']
-    if (typeof nonce === 'string') {
-      response.setHeader('x-oge-proof', serverProof(serveSecret(home), nonce))
-    }
     return end(401)
   }
   const body = await readBody(request)
@@ -86,9 +82,9 @@ async function handle(
   return end(reply ? 200 : 202, reply ?? undefined)
 }
 
-export function createWorkServer(home: string, port: number): Server {
+export function createWorkServer(home: string): Server {
   const server = createServer({ requestTimeout: 10_000 }, (request, response) => {
-    handle(request, response, home, port).catch((error: unknown) => {
+    handle(request, response, home).catch((error: unknown) => {
       // The reason stays in OGE's log: it may name files.
       console.error(`oge serve: ${error instanceof Error ? error.message : String(error)}`)
       if (response.headersSent) {
@@ -102,13 +98,13 @@ export function createWorkServer(home: string, port: number): Server {
   return server
 }
 
-/** Listens on this Mac only. A taken port never stops OGE: `oge health` names it, and it is tried again. */
-export function startServing({ home, port }: OgeHostContext): OgeService | null {
+/** Listens on this Mac only, and only when config.json has a port. A taken port never stops OGE: `oge health` names it, and it is tried again. */
+export function startServing({ home, port }: OgeHostContext): OgeService | { off: string } {
   if (!port) {
-    return null
+    return { off: 'the port is off: no port in config.json' }
   }
   serveSecret(home)
-  const server = createWorkServer(home, port)
+  const server = createWorkServer(home)
   let retry: NodeJS.Timeout | undefined
   let said = ''
   const listen = (): void => {
