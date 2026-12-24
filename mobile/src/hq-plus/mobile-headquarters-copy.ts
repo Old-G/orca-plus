@@ -1,97 +1,74 @@
-import type { HeadquartersCard, HeadquartersSection } from '../../../src/shared/hq-headquarters'
-import {
-  overviewAge,
-  overviewLine,
-  overviewStatus,
-  type OverviewAskReason,
-  type OverviewFilter
-} from '../../../src/shared/hq-overview'
+// Custom build (phone-hq): the phone's words for the shared Headquarters views, the same as the Mac's.
+import type { HeadquartersWords } from '../../../src/shared/hq-plus-views/headquarters-copy'
 import type { Translate } from '../i18n/mobile-i18n'
 
-export function statusName(t: Translate, status: OverviewFilter) {
-  switch (status) {
-    case 'all':
-      return t('headquarters.all', 'All')
-    case 'needs':
-      return t('headquarters.needs', 'Needs you')
-    case 'stopped':
-      return t('headquarters.stopped', 'Chat ended')
-    case 'waiting':
-      return t('headquarters.waiting', 'Waiting')
-    case 'going':
-      return t('headquarters.going', 'In progress')
-    case 'unled':
-      return t('headquarters.unled', 'No lead')
-    case 'reminder':
-      return t('headquarters.reminder', 'Reminder')
-    case 'quiet':
-      return t('headquarters.quiet', 'Quiet')
+export function headquartersWords(t: Translate, locale: string): HeadquartersWords {
+  return {
+    locale,
+    statuses: {
+      all: t('headquarters.all', 'All'),
+      needs: t('headquarters.needs', 'Needs you'),
+      stopped: t('headquarters.stopped', 'Chat ended'),
+      waiting: t('headquarters.waiting', 'Waiting'),
+      going: t('headquarters.going', 'In progress'),
+      unled: t('headquarters.unled', 'No lead'),
+      reminder: t('headquarters.reminder', 'Reminder'),
+      quiet: t('headquarters.quiet', 'Quiet')
+    },
+    sections: {
+      Feed: t('headquarters.overview', 'Overview'),
+      Decisions: t('headquarters.decisions', 'Decisions'),
+      Goals: t('headquarters.goals', 'Goals'),
+      Projects: t('headquarters.projects', 'Projects'),
+      Agents: t('headquarters.agents', 'Agents')
+    },
+    quiet: {
+      Reported: t('headquarters.reported', 'Reported'),
+      Verified: t('headquarters.verified', 'Verified'),
+      Declined: t('headquarters.declined', 'Declined'),
+      'Plan closed': t('headquarters.planClosed', 'Plan closed'),
+      'Chat finished': t('headquarters.chatFinished', 'Chat finished'),
+      Inactive: t('headquarters.inactive', 'Inactive'),
+      'Open chat': t('headquarters.openChat', 'Open chat'),
+      'Chat closed': t('headquarters.chatClosed', 'Chat closed')
+    },
+    reasons: {
+      answer: t('headquarters.answer', 'Unread answer'),
+      changed: t('headquarters.changed', 'Changed since your decision'),
+      chat: t('headquarters.chat', 'Chat waits for your reply')
+    },
+    now: t('headquarters.now', 'now'),
+    minutes: (n) => t('headquarters.minutes', '{{n}}m', { n }),
+    hours: (n) => t('headquarters.hours', '{{n}}h', { n }),
+    days: (n) => t('headquarters.days', '{{n}}d', { n }),
+    chatStopped: t('headquarters.chatStopped', 'Chat stopped'),
+    projectLead: t('headquarters.projectLead', 'Project lead'),
+    reviewLead: t('headquarters.reviewLead', 'Review the lead chat'),
+    reviewChat: t('headquarters.reviewChat', 'Review the chat'),
+    reviewChanges: t('headquarters.reviewChanges', 'Review changes since the last decision'),
+    checkEvidence: t('headquarters.checkResult', 'Check the reported evidence'),
+    confirmLead: t('headquarters.confirmLead', 'Confirm the work and its lead in HQ'),
+    updates: (provider, n) =>
+      t('headquarters.threadUpdates', '{{provider}} · {{n}} thread updates', {
+        provider,
+        n
+      }),
+    waitingOn: t('headquarters.waitingOn', 'Waiting on'),
+    draft: t('headquarters.draft', 'Draft'),
+    progress: (steps) =>
+      t('headquarters.progress', '{{finished}} of {{total}} steps closed', steps),
+    total: (n) => t('headquarters.worksTotal', '{{n}} total', { n }),
+    noProject: t('headquarters.noProject', 'No project'),
+    filters: t('headquarters.filters', 'Filter by status'),
+    asks: t('headquarters.askTitle', 'Needs a decision'),
+    allAsks: t('headquarters.all', 'All'),
+    noMatch: t('headquarters.noMatches', 'No matching work.'),
+    noDecisions: t('headquarters.noDecisions', 'No open decisions.'),
+    empty: t('headquarters.empty', 'No work here yet.'),
+    reset: t('headquarters.showAll', 'Show all work'),
+    retry: t('headquarters.retry', 'Retry'),
+    search: t('headquarters.searchLabel', 'Search work'),
+    searchPlaceholder: t('headquarters.search', 'Find work or project'),
+    clearSearch: t('headquarters.clear', 'Clear search')
   }
-}
-
-/** A finished report says so instead of «Quiet». */
-export function workStatusName(t: Translate, card: HeadquartersCard) {
-  const status = overviewStatus(card)
-  return status === 'quiet' && card.result?.phase === 'reported'
-    ? t('headquarters.reported', 'Reported')
-    : statusName(t, status)
-}
-
-export function sectionName(t: Translate, section: HeadquartersSection) {
-  switch (section) {
-    case 'Feed':
-      return t('headquarters.overview', 'Overview')
-    case 'Decisions':
-      return t('headquarters.decisions', 'Decisions')
-    case 'Goals':
-      return t('headquarters.goals', 'Goals')
-    case 'Projects':
-      return t('headquarters.projects', 'Projects')
-    case 'Agents':
-      return t('headquarters.agents', 'Agents')
-  }
-}
-
-export function reasonName(t: Translate, reason: OverviewAskReason) {
-  switch (reason) {
-    case 'decision':
-      return t('headquarters.decision', 'Decision needed')
-    case 'answer':
-      return t('headquarters.answer', 'Unread answer')
-    case 'changed':
-      return t('headquarters.changed', 'Changed since your decision')
-    case 'chat':
-      return t('headquarters.chat', 'Chat waiting for your reply')
-  }
-}
-
-export function shortAge(t: Translate, locale: string, at: number, now: number) {
-  const age = overviewAge(at, now, locale)
-  if (age === 'now') {
-    return t('headquarters.now', 'now')
-  }
-  const value = age.slice(0, -1)
-  if (/^\d+m$/.test(age)) {
-    return t('headquarters.minutes', '{{value}}m', { value })
-  }
-  if (/^\d+h$/.test(age)) {
-    return t('headquarters.hours', '{{value}}h', { value })
-  }
-  if (/^\d+d$/.test(age)) {
-    return t('headquarters.days', '{{value}}d', { value })
-  }
-  return age
-}
-
-export function phoneWorkLine(t: Translate, card: HeadquartersCard, title: string) {
-  if (card.result?.stale) {
-    return t('headquarters.reviewChanges', 'Review changes since the last decision')
-  }
-  if (card.result?.phase === 'reported') {
-    return t('headquarters.checkResult', 'Check the reported evidence')
-  }
-  if (card.review && !card.next && !card.goal) {
-    return t('headquarters.confirmLead', 'Confirm the work and its lead in HQ')
-  }
-  return overviewLine(card, title)
 }
