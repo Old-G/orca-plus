@@ -3,6 +3,7 @@
 import { sameHqIntakeContent } from '../../shared/hq-intake-content'
 import { isIncomingReview } from '../../shared/hq-incoming-review'
 import { HQ_INTAKE_KIND, quotable, readHqIntake, type HqIntake } from '../../shared/hq-slack-intake'
+import { hqIsExternalChannel } from '../../shared/hq-intake-external'
 import { hqDmParts } from '../../shared/hq-dm-burst-parts'
 import type { OgeCardEngine } from '../../shared/oge-answer'
 import type { PulseInboxItem } from '../../shared/pulse-types'
@@ -90,7 +91,15 @@ export function withEveryLine(prompt: string, card: HqIntake, rows: readonly Sho
   }
   const whole = prompt.includes(quotable(card.text))
   // Why not looked up by its words in the thread: an equal answer there may be another message.
-  const missing = rows.filter(({ intake }) => !whole || intake.threadTs !== rows[0].intake.threadTs)
+  const named = new Set(prompt.split(/[\s()<>]+/))
+  const missing = rows.filter(
+    ({ intake }) =>
+      !whole ||
+      // Why by the link: a comment has no thread its chat could read the others from.
+      (hqIsExternalChannel(intake.channel)
+        ? !named.has(messageRef(intake))
+        : intake.threadTs !== rows[0].intake.threadTs)
+  )
   if (missing.length === 0) {
     return prompt
   }

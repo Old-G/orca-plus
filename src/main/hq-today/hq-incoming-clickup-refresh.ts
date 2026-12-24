@@ -65,6 +65,7 @@ export async function refreshClickUpScout(input: IncomingInput): Promise<Incomin
     const scout = hqExternalIntake({
       link,
       author: message.author.username,
+      authorId: message.author.id,
       text: message.body.slice(0, TEXT_MAX),
       label: null,
       at: message.editedAt ?? message.createdAt,

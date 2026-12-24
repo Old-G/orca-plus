@@ -103,10 +103,14 @@ describe('«✓ went to <chat>» for an item Orca+ passed on', () => {
 
   it('an MR comment gets a GitLab card', async () => {
     const b = board()
-    await hqExternalSentCard(b.deps, source({ link: GITLAB, label: '!12 timeout' }), 's1', {
-      via: 'forward'
+    const note = source({ link: GITLAB, label: '!12 timeout', authorId: 'ann' })
+    await hqExternalSentCard(b.deps, note, 's1', { via: 'forward' })
+    expect(b.card()).toMatchObject({
+      channel: 'gitlab',
+      ts: 'note:77',
+      source: '!12 timeout',
+      authorId: 'ann'
     })
-    expect(b.card()).toMatchObject({ channel: 'gitlab', ts: 'note:77', source: '!12 timeout' })
     expect(b.asked[0]).toContain('GitLab comments')
   })
 
