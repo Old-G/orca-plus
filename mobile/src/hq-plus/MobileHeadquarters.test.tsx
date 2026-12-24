@@ -87,7 +87,7 @@ const screen = (
     initialWorkId: link,
     onOpen: () => {},
     onRefresh,
-    onFeed: () => {},
+    onBoard: () => {},
     onSearch: () => {}
   })
 const words = (node: ReactTestInstance | string): string =>

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { linkedOverviewWork } from './mobile-headquarters-overview-model'
 
-export type HqpLayout = 'feed' | 'map' | 'headquarters' | 'board' | 'work'
+export type HqpLayout = 'headquarters' | 'board'
 
 // A work link opens Board in All. Only carry its marker into the room that still owns it.
 export function useHeadquartersLink(initialWorkId: string | null) {

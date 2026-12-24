@@ -191,7 +191,7 @@ const screen = (data: HqFeedResult | null, focusCard?: string) =>
     },
     onOpen: () => {},
     onRefresh,
-    onFeed: () => {},
+    onBoard: () => {},
     onSearch: () => {}
   })
 let tree: ReactTestRenderer
