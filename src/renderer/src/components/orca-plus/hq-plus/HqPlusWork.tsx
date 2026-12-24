@@ -6,25 +6,27 @@ import { useState } from 'react'
 import { translate } from '@/i18n/i18n'
 import { Input } from '@/components/ui/input'
 import { boardSections, type BoardProject } from './hq-plus-board-projects'
-import { hqPlusRunCount, plural } from './hq-plus-board-model'
+import { hqPlusDraftCount, hqPlusLooseCount, hqPlusRunCount, plural } from './hq-plus-board-model'
 import type { HqLiveSession } from '../../../../../shared/hq-sessions'
 import type { HqChatItem } from '../hq/hq-chat-list'
 import { useHqChatTitle } from '../hq/HqChatAvatar'
-import type { HqPlusTreeRow } from './hq-plus-chat-tree'
 import type { HqPlusWorkModel, HqPlusWorkRun } from './hq-plus-work-view'
 import { useHqPlusChatChip } from './use-hq-plus-chat-chip'
 import type { HqPlusOtherWait } from './HqPlusSideQueues'
 import type { HqPlusTile } from './HqPlusChatRow'
 import type { HqPlusChatCloser } from './HqPlusCloseChat'
 import { HqPlusRunHeader } from './HqPlusRunHeader'
+import { hqPlusBoardFoldStore } from './hq-plus-board-folds'
 import {
-  readHqPlusBoardFolds,
-  saveHqPlusBoardFold,
-  type HqPlusBoardFold
-} from './hq-plus-board-folds'
+  HqPlusBoardPin,
+  HqPlusLooseCard,
+  HqPlusOtherProjects,
+  HqPlusProjectCard
+} from '../../../../../shared/hq-plus-views/HqPlusBoardCards'
+import { useHqPlusRunFold } from '../../../../../shared/hq-plus-views/hq-plus-run-fold'
 import { HqPlusClosedToday } from './HqPlusClosedToday'
 import { WorkRow } from './HqPlusWorkRow'
-import { boardUrgency, lastReportOf } from './hq-plus-row-text'
+import { boardUrgency, hqPlusRowFolds, lastReportOf } from './hq-plus-row-text'
 export { lastReportOf }
 
 export type HqPlusWorkActions = {
@@ -62,12 +64,6 @@ export type HqPlusWorkActions = {
 
 const TASK = /\b[A-Z][A-Z0-9]+-\d+\b/
 
-/** Custom build (hq-plus-draft-status): the group's counts stay by the real state; drafts get their own. */
-function draftsIn(rows: readonly HqPlusTreeRow[], actions: HqPlusWorkActions): string | null {
-  const count = rows.filter((row) => actions.draftOf?.(row.item)?.trim()).length
-  return count > 0 ? plural(count, 'draft', 'drafts') : null
-}
-
 export function NeedCard({
   item,
   actions
@@ -103,37 +99,17 @@ function Run({
   actions: HqPlusWorkActions
   board: boolean
 }): React.JSX.Element {
-  // Owner 21.12: open by default; only his own fold closes it, kept per lead across refreshes.
-  const [fold, setFold] = useState<HqPlusBoardFold | null>(
-    () => readHqPlusBoardFolds()[run.key] ?? null
-  )
-  const expanded = fold === null
   const { counts } = run
-  const foldable = (row: HqPlusTreeRow) =>
-    board &&
-    !!run.hub &&
-    (row.depth > 0 || row.earlier) &&
-    row.item.group !== 'needs' &&
-    row.item.key !== actions.picked &&
-    !boardUrgency(row.item) &&
-    !actions.isWaiting?.(row.item) &&
-    !actions.waitOf(row.item) &&
-    !actions.ownerWaitOf?.(row.item) &&
-    !actions.draftOf?.(row.item)?.trim()
-  const canFold = run.rows.some(foldable)
-  const rows = expanded || !canFold ? run.rows : run.rows.filter((row) => !foldable(row))
-  const known = new Set(fold?.keys)
-  // New = opened after the fold; a chat that already existed and only joined the lead later is not.
-  const fresh = fold
-    ? run.rows.filter(
-        (row) => foldable(row) && !known.has(row.item.key) && row.item.placedAt > fold.at
-      ).length
-    : 0
-  const toggle = (): void => {
-    const next = expanded ? { at: Date.now(), keys: run.rows.map((row) => row.item.key) } : null
-    saveHqPlusBoardFold(run.key, next)
-    setFold(next)
-  }
+  const { hidden, fold } = useHqPlusRunFold({
+    run: run.key,
+    rows: run.rows.map((row) => ({
+      key: row.item.key,
+      foldable: board && hqPlusRowFolds(run, row, actions),
+      placedAt: row.item.placedAt
+    })),
+    clock: Date.now,
+    store: hqPlusBoardFoldStore
+  })
   const summary = actions.launch
     ? hqPlusRunCount(run)
     : [
@@ -141,7 +117,7 @@ function Run({
         plural(counts.projects, 'project', 'projects'),
         counts.working > 0 ? `${counts.working} working` : null,
         counts.needsYou > 0 ? `${counts.needsYou} needs you` : null,
-        draftsIn(run.rows, actions)
+        hqPlusDraftCount(run.rows, actions)
       ]
         .filter(Boolean)
         .join(' · ')
@@ -151,10 +127,19 @@ function Run({
         run={run}
         actions={actions}
         board={board}
-        expanded={expanded}
         summary={summary}
-        fresh={fresh}
-        onToggle={canFold ? toggle : undefined}
+        fold={
+          fold && {
+            expanded: fold.expanded,
+            fresh:
+              fold.fresh > 0
+                ? translate('auto.hqPlus.board.freshWorkers', '+{{count}} new', {
+                    count: fold.fresh
+                  })
+                : null,
+            onToggle: fold.toggle
+          }
+        }
       />
       <div className="hqw-table">
         {!board || !actions.launch ? (
@@ -167,15 +152,17 @@ function Run({
             <span className="hqw-age">{translate('auto.hqPlus.work.col.age', 'Age')}</span>
           </div>
         ) : null}
-        {rows.map((row) => (
-          <WorkRow
-            key={row.item.key}
-            row={row}
-            actions={actions}
-            board={board}
-            lead={board && run.hub === row.item}
-          />
-        ))}
+        {run.rows
+          .filter((row) => !hidden.has(row.item.key))
+          .map((row) => (
+            <WorkRow
+              key={row.item.key}
+              row={row}
+              actions={actions}
+              board={board}
+              lead={board && run.hub === row.item}
+            />
+          ))}
       </div>
     </section>
   )
@@ -214,38 +201,24 @@ export function HqPlusWork({
   const card = (project: BoardProject): React.JSX.Element => {
     const leads = project.runs.flatMap(({ hub }) => (hub ? [hub] : []))
     const target = leads.length === 1 ? leads[0] : null
-    const heading = (
-      <>
-        <span className="hqw-slug">
-          {project.slug === project.name
-            ? translate('auto.hqPlus.work.col.project', 'Project')
-            : project.slug}
-        </span>
-        <strong>{project.name}</strong>
-      </>
-    )
     return (
-      <section
+      <HqPlusProjectCard
         key={project.repoId}
-        className="hqw-run hqw-project"
-        data-active={active.includes(project)}
-      >
-        <header className="hqw-project-h">
-          {target ? (
-            <button type="button" className="hqw-identity" onClick={() => actions.onOpen(target)}>
-              {heading}
-            </button>
-          ) : (
-            <div className="hqw-identity">{heading}</div>
-          )}
-          {!project.ledFromHq && !leads.some((lead) => lead.repoId === project.repoId)
+        name={project.name}
+        slug={project.slug}
+        projectWord={translate('auto.hqPlus.work.col.project', 'Project')}
+        active={active.includes(project)}
+        onOpen={target ? () => actions.onOpen(target) : undefined}
+        actions={
+          !project.ledFromHq && !leads.some((lead) => lead.repoId === project.repoId)
             ? actions.launch?.(project.repoId)
-            : null}
-        </header>
+            : null
+        }
+      >
         {project.runs.map((run) => (
           <Run key={run.key} run={run} actions={actions} board />
         ))}
-      </section>
+      </HqPlusProjectCard>
     )
   }
   return (
@@ -255,28 +228,31 @@ export function HqPlusWork({
     >
       {/* Router sticky (owner 27.11): «+ Chat» and «👾 Router» stay on top while the tree scrolls under them. */}
       {newChat || pinned || projects ? (
-        <div className="hqw-pin">
-          {newChat || projects ? (
-            <div className="hqw-bar">
-              {projects ? (
-                <Input
-                  type="search"
-                  density="compact"
-                  className="hqw-search"
-                  aria-label={translate('auto.hqPlus.board.search', 'Find a project or lead')}
-                  placeholder={translate('auto.hqPlus.board.search', 'Find a project or lead')}
-                  value={query}
-                  onChange={(event) => {
-                    setQuery(event.target.value)
-                    setShowOther(false)
-                  }}
-                />
-              ) : null}
-              {newChat}
-            </div>
-          ) : null}
+        <HqPlusBoardPin
+          bar={
+            newChat || projects ? (
+              <>
+                {projects ? (
+                  <Input
+                    type="search"
+                    density="compact"
+                    className="hqw-search"
+                    aria-label={translate('auto.hqPlus.board.search', 'Find a project or lead')}
+                    placeholder={translate('auto.hqPlus.board.search', 'Find a project or lead')}
+                    value={query}
+                    onChange={(event) => {
+                      setQuery(event.target.value)
+                      setShowOther(false)
+                    }}
+                  />
+                ) : null}
+                {newChat}
+              </>
+            ) : null
+          }
+        >
           {pinned}
-        </div>
+        </HqPlusBoardPin>
       ) : null}
       {!board && model.needsYou.length > 0 ? (
         <section className="hqw-needs">
@@ -304,28 +280,15 @@ export function HqPlusWork({
         ? active.map(card)
         : model.runs.map((run) => <Run key={run.key} run={run} actions={actions} board={board} />)}
       {board ? (
-        <section className="hqw-run hqw-loose">
-          <header className="hqw-run-h">
-            <span className="hqw-rk">{translate('auto.hqPlus.board.noLead', 'NO LEAD')}</span>
-            <span className="hqw-rs">
-              {[
-                plural(loose.length, 'chat', 'chats'),
-                loose.some((row) => row.item.group === 'working')
-                  ? `${loose.filter((row) => row.item.group === 'working').length} working`
-                  : null,
-                draftsIn(loose, actions)
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-            </span>
-            {personalChat}
-          </header>
-          <div className="hqw-table">
-            {loose.map((row) => (
-              <WorkRow key={row.item.key} row={row} actions={actions} board />
-            ))}
-          </div>
-        </section>
+        <HqPlusLooseCard
+          label={translate('auto.hqPlus.board.noLead', 'NO LEAD')}
+          summary={hqPlusLooseCount(loose, actions)}
+          actions={personalChat}
+        >
+          {loose.map((row) => (
+            <WorkRow key={row.item.key} row={row} actions={actions} board />
+          ))}
+        </HqPlusLooseCard>
       ) : null}
       {projects && !active.length && needle ? (
         <p className="hqp-empty hqp-quiet">
@@ -334,17 +297,11 @@ export function HqPlusWork({
       ) : null}
       {!needle && other.length > 0 ? (
         <>
-          <button
-            type="button"
-            className="hqp-idle-h hqw-closed-h"
-            aria-expanded={showOther}
-            onClick={() => setShowOther(!showOther)}
-          >
-            <span className="hqp-caret" data-open={showOther} aria-hidden="true">
-              ▸
-            </span>
-            {translate('auto.hqPlus.board.otherProjects', 'Other projects')} · {other.length}
-          </button>
+          <HqPlusOtherProjects
+            label={`${translate('auto.hqPlus.board.otherProjects', 'Other projects')} · ${other.length}`}
+            expanded={showOther}
+            onToggle={() => setShowOther(!showOther)}
+          />
           {showOther ? other.map(card) : null}
         </>
       ) : null}

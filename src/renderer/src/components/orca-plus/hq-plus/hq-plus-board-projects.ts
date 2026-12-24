@@ -169,6 +169,24 @@ function projectFromHeading(
   return matches.size === 1 ? [...matches][0] : undefined
 }
 
+/** What the search knows a lead by. */
+export function hqPlusRunNames(
+  { hub }: Pick<HqPlusWorkRun, 'hub'>,
+  actions: Pick<HqPlusWorkActions, 'leadLabelOf' | 'planTitleOf' | 'nameOf'>
+): string[] {
+  if (!hub) {
+    return []
+  }
+  return [
+    actions.leadLabelOf?.(hub),
+    actions.planTitleOf?.(hub),
+    hub.card?.conversationName,
+    ...(hub.kind === 'chat'
+      ? [hub.tab.customLabel, hub.tab.label, actions.nameOf(hub.tab.entityId)]
+      : [])
+  ].filter((name): name is string => !!name)
+}
+
 export function boardSections(
   projects: readonly BoardProject[],
   needle: string,
@@ -178,23 +196,9 @@ export function boardSections(
   const shown = projects.filter(
     ({ name, slug, runs, folded }) =>
       !needle ||
-      [
-        name,
-        slug,
-        ...(folded ?? []),
-        ...runs.flatMap(({ hub }) =>
-          hub
-            ? [
-                actions.leadLabelOf?.(hub),
-                actions.planTitleOf?.(hub),
-                hub.card?.conversationName,
-                ...(hub.kind === 'chat'
-                  ? [hub.tab.customLabel, hub.tab.label, actions.nameOf(hub.tab.entityId)]
-                  : [])
-              ]
-            : []
-        )
-      ].some((text) => text?.toLowerCase().includes(needle))
+      [name, slug, ...(folded ?? []), ...runs.flatMap((run) => hqPlusRunNames(run, actions))].some(
+        (text) => text.toLowerCase().includes(needle)
+      )
   )
   if (needle) {
     return { active: shown, other: [] }

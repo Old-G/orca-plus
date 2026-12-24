@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 
 import { cleanup, fireEvent, render } from '@testing-library/react'
-import { afterEach, expect, it, vi } from 'vitest'
-import type { HqBoardProject, HqBoardRow } from '../../../../../shared/hq-board-wire'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { HqBoardProject, HqBoardRoom, HqBoardRow } from '../../../../../shared/hq-board-wire'
 import { hqBoardSearch, HqBoardWireSchema } from '../../../../../shared/hq-board-wire'
 import { hqPlusShortAge } from '../../../../../shared/hq-plus-short-age'
 import type { HqChatItem } from '../hq/hq-chat-list'
@@ -65,7 +65,72 @@ const actionsOf = (readers: HqPlusBoardReaders): HqPlusWorkActions => ({
   launch: () => null
 })
 
+beforeEach(() => localStorage.clear())
 afterEach(cleanup)
+
+const translate = (_key: string, text: string, values?: Record<string, unknown>): string =>
+  text.replace(/\{\{(\w+)\}\}/g, (_all, name: string) => String(values?.[name]))
+
+/** The sample with every state a row can wear, on the Mac and as the phone gets it. */
+function bothBoards(change: (items: HqChatItem[]) => HqChatItem[] = (items) => items) {
+  const { facts, summaries, ...sample } = hqPlusBoardSample(NOW)
+  const replies = new Map(sample.replies).set('support-lead', 'BLOCKED: the staging key is gone')
+  replies.forEach((reply, id) => reads.replies.set(id, reply))
+  summaries.forEach((summary, id) => reads.summaries.set(id, summary))
+  const items = facts.items.map((item) =>
+    item.key === 'support-lead' ? ({ ...item, group: 'done' } as HqChatItem) : item
+  )
+  const { model, projects, readers } = hqPlusBoardOf({ ...facts, items: change(items) })
+  const wire = HqBoardWireSchema.parse({
+    computedAt: NOW,
+    rooms: [
+      hqPlusBoardWireRoom({
+        room: 'acme',
+        model,
+        projects,
+        readers,
+        reads: {
+          titleOf: (item) => (item.kind === 'chat' ? item.tab.label : ''),
+          replyOf: (item) => replies.get(item.key) ?? null,
+          summaryOf: (item) => summaries.get(item.key)
+        },
+        now: NOW
+      })
+    ]
+  })
+  const actions = actionsOf(readers)
+  return {
+    room: wire.rooms[0],
+    actions,
+    mac: <HqPlusWork board model={model} projects={projects} actions={actions} />
+  }
+}
+
+const phoneOf = (board: HqBoardRoom, onOpen = vi.fn(), searched = false) => (
+  <MobileBoardRows
+    board={board}
+    dark
+    searched={searched}
+    now={NOW}
+    computedAt={NOW}
+    t={translate}
+    onOpen={onOpen}
+  />
+)
+
+const markup = (block: Element | null): string => {
+  const copy = block!.cloneNode(true) as Element
+  // The Mac's + and × buttons; the phone's are still to come.
+  copy.querySelectorAll('.hqw-acts').forEach((buttons) => buttons.remove())
+  // A draft's tooltip quotes the draft: it stays on the Mac.
+  copy.querySelectorAll('.hqp-badge').forEach((badge) => badge.removeAttribute('title'))
+  // The Mac's field carries its Tailwind classes, which the phone page does not have.
+  copy.querySelectorAll('input').forEach((field) => field.replaceWith(field.placeholder))
+  return copy.innerHTML
+}
+
+const names = (root: Element, selector: string): (string | null)[] =>
+  [...root.querySelectorAll(selector)].map((element) => element.textContent)
 
 it('the phone board shows the same projects, leads and rows as the Mac board', () => {
   const { facts, replies, summaries } = hqPlusBoardSample(NOW)
@@ -132,84 +197,132 @@ it('the phone board shows the same projects, leads and rows as the Mac board', (
 })
 
 it('the phone board row uses the same markup as the Mac', () => {
-  const { facts, summaries, ...sample } = hqPlusBoardSample(NOW)
-  const blocked = { ...facts.items.find(({ key }) => key === 'support-lead')!, group: 'done' }
-  const replies = new Map(sample.replies).set('support-lead', 'BLOCKED: the staging key is gone')
-  replies.forEach((reply, id) => reads.replies.set(id, reply))
-  summaries.forEach((summary, id) => reads.summaries.set(id, summary))
-  const { model, projects, readers } = hqPlusBoardOf({
-    ...facts,
-    items: facts.items.map((item) => (item.key === blocked.key ? (blocked as HqChatItem) : item))
-  })
-  const markup = (block: Element | null) => {
-    const copy = block!.cloneNode(true) as Element
-    // The Mac's + and × buttons; the phone's are still to come.
-    copy.querySelectorAll('.hqw-acts').forEach((buttons) => buttons.remove())
-    // A draft's tooltip quotes the draft: it stays on the Mac.
-    copy.querySelectorAll('.hqp-badge').forEach((badge) => badge.removeAttribute('title'))
-    return copy.innerHTML
-  }
-  const blocksOf = (root: Element) =>
-    [...root.querySelectorAll('.hqw-team .hqw-table, .hqw-loose .hqw-table')].map(markup)
-
-  const mac = render(
-    <HqPlusWork board model={model} projects={projects} actions={actionsOf(readers)} />
-  ).container
-  fireEvent.click(mac.querySelector('.hqw-closed-h')!)
-
-  const wire = HqBoardWireSchema.parse({
-    computedAt: NOW,
-    rooms: [
-      hqPlusBoardWireRoom({
-        room: 'acme',
-        model,
-        projects,
-        readers,
-        reads: {
-          titleOf: (item) => (item.kind === 'chat' ? item.tab.label : ''),
-          replyOf: (item) => replies.get(item.key) ?? null,
-          summaryOf: (item) => summaries.get(item.key)
-        },
-        now: NOW
-      })
-    ]
-  })
-  const [room] = wire.rooms
-  const translate = (_key: string, text: string, values?: Record<string, unknown>): string =>
-    text.replace(/\{\{(\w+)\}\}/g, (_all, name: string) => String(values?.[name]))
-  const rowsOf = (rows: HqBoardRow[], block: 'hqw-team' | 'hqw-loose', key: string) => (
-    <MobileBoardRows
-      key={key}
-      rows={rows}
-      block={block}
-      dark
-      now={NOW}
-      t={translate}
-      onOpen={vi.fn()}
-    />
-  )
-  const phone = render(
-    <>
-      {[...room.active, ...room.other].flatMap(({ runs }) =>
-        runs.map((run) => rowsOf(run.rows, 'hqw-team', run.key))
-      )}
-      {rowsOf(room.loose, 'hqw-loose', 'loose')}
-    </>
-  ).container
-
-  expect(blocksOf(phone).toSorted()).toEqual(blocksOf(mac).toSorted())
+  const { room, mac } = bothBoards()
+  const phone = render(phoneOf(room)).container
+  const rowsOf = (root: Element) => [...root.querySelectorAll('.hqw-table')].map(markup)
+  expect(rowsOf(phone)).toEqual(rowsOf(render(mac).container))
   // The states a row can wear are all in what was compared.
   for (const mark of ['data-lead', 'data-you', 'data-live', 'data-urgent', 'hqp-pc-kids']) {
     expect(phone.innerHTML).toContain(mark)
   }
   expect(phone.querySelector('details.hqw-wait')).not.toBeNull()
+})
 
-  // A Mac from before sends none of the new fields: its rows are still drawn.
-  const older = room.active[0].runs[0].rows.map(
-    ({ children: _children, you: _you, live: _live, urgent: _urgent, ...row }) => row
+it('the phone project card uses the same markup as the Mac', () => {
+  const { room, mac, actions } = bothBoards()
+  const onOpen = vi.fn()
+  const phone = render(phoneOf(room, onOpen)).container
+  const desk = render(mac).container
+  for (const root of [phone, desk]) {
+    fireEvent.click(root.querySelector('.hqw-closed-h')!)
+  }
+  // The whole Board, not only the cards: the search, the chats without a lead, Other projects.
+  expect(markup(phone.querySelector('.hqw'))).toBe(markup(desk.querySelector('.hqw')))
+  expect(names(phone, '.hqw-project strong')).toEqual([
+    'Acme Store',
+    'Billing',
+    'Help desk',
+    'Notes',
+    'Lab'
+  ])
+  // The card's name and the lead's title both open the lead, as on the Mac.
+  for (const [root, open] of [
+    [phone, onOpen],
+    [desk, actions.onOpen]
+  ] as const) {
+    fireEvent.click(root.querySelector('button.hqw-identity')!)
+    fireEvent.click(root.querySelector('.hqw-run-open')!)
+    expect(vi.mocked(open).mock.calls.map(([{ key }]) => key)).toEqual(['store-lead', 'store-lead'])
+  }
+
+  // A Mac from before sends none of the new fields: its board is still drawn, and nothing folds.
+  const oldRow = ({
+    children: _children,
+    you: _you,
+    live: _live,
+    urgent: _urgent,
+    foldable: _foldable,
+    placedAt: _placedAt,
+    ...row
+  }: HqBoardRow) => row
+  const oldProject = ({ runs, ...project }: HqBoardProject) => ({
+    ...project,
+    runs: runs.map(({ names: _names, ...run }) => ({ ...run, rows: run.rows.map(oldRow) }))
+  })
+  const { looseCount: _looseCount, ...rest } = room
+  const old = HqBoardWireSchema.parse({
+    computedAt: NOW,
+    rooms: [
+      {
+        ...rest,
+        active: room.active.map(oldProject),
+        other: room.other.map(oldProject),
+        loose: room.loose.map(oldRow)
+      }
+    ]
+  }).rooms[0]
+  const older = render(phoneOf(old)).container
+  expect(older.querySelectorAll('.hqw-row')).toHaveLength(phone.querySelectorAll('.hqw-row').length)
+  expect(older.querySelector('button.hqw-rs')).toBeNull()
+})
+
+it('the phone lead header folds its chats like the Mac', () => {
+  const before = bothBoards((items) => items.filter(({ key }) => key !== 'store-w1'))
+  const phone = render(phoneOf(before.room))
+  const desk = render(before.mac)
+  const roots = [phone.container, desk.container]
+  const team = (root: Element) => root.querySelector('.hqw-team')!
+  const toggle = () =>
+    roots.forEach((root) => fireEvent.click(team(root).querySelector('button.hqw-rs')!))
+  const same = () => expect(markup(team(phone.container))).toBe(markup(team(desk.container)))
+  const shown = () => names(team(phone.container), '.hqw-tt')
+  const [lead, receipt, load] = ['Checkout without extra steps', 'Receipt wording', 'Load test']
+  expect(shown().toSorted()).toEqual([lead, load, receipt])
+
+  toggle()
+  same()
+  expect(team(phone.container).querySelector('.hqw-rs')?.getAttribute('aria-expanded')).toBe(
+    'false'
   )
-  const old = render(rowsOf(older, 'hqw-team', 'old')).container
-  expect(old.querySelectorAll('.hqw-row')).toHaveLength(4)
+  // The lead and the chat that waits for Ann never hide.
+  expect(shown()).toEqual([lead, receipt])
+
+  // A worker opened after the fold is counted, not hidden unseen.
+  const after = bothBoards((items) =>
+    items.map((item) =>
+      item.key === 'store-w1' ? { ...item, placedAt: Date.now() + 60_000 } : item
+    )
+  )
+  phone.rerender(phoneOf(after.room))
+  desk.rerender(after.mac)
+  same()
+  expect(team(phone.container).querySelector('.hqw-fresh')?.textContent).toBe('+1 new')
+  expect(shown()).toEqual([lead, receipt])
+
+  toggle()
+  same()
+  expect(shown()).toHaveLength(4)
+})
+
+it('the phone board search finds a project or a lead', () => {
+  const { room, mac } = bothBoards()
+  const phone = render(phoneOf(room)).container
+  const desk = render(mac).container
+  const search = (words: string): string[] => {
+    const found = [phone, desk].map((root) => {
+      fireEvent.change(root.querySelector('.hqw-search')!, { target: { value: words } })
+      return markup(root.querySelector('.hqw'))
+    })
+    expect(found[0], words).toBe(found[1])
+    return names(phone, '.hqw-project strong').map(String)
+  }
+  expect(search('LAB')).toEqual(['Lab'])
+  const lead = room.active[1].runs[0].names!.find((name) => name !== room.active[1].name)!
+  expect(search(lead.toUpperCase())).toEqual(['Billing'])
+  expect(phone.querySelector('.hqw-closed-h')).toBeNull()
+  expect(search('nowhere')).toEqual([])
+  expect(phone.textContent).toContain('no such project')
+  expect(search('')).toEqual(['Acme Store', 'Billing', 'Help desk'])
 })
 
 it('a project with any open chat is never under other projects', () => {

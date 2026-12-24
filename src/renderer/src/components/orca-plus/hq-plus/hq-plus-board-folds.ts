@@ -1,11 +1,14 @@
 // Custom build (board-workers-open, owner 21.12): a lead's «N workers» on the Board is open by default;
 // only the owner folds it. A fold is kept per lead with when it happened and the chats it held, so a
 // worker opened after the fold is counted as new instead of hiding unseen.
+import type {
+  HqPlusBoardFold,
+  HqPlusFoldStore
+} from '../../../../../shared/hq-plus-views/hq-plus-run-fold'
+
 const KEY = 'orca-plus.hq-plus-board-folds'
 const MAX_FOLDS = 100
 
-/** When the owner folded a lead and the chat keys under it then. */
-export type HqPlusBoardFold = { at: number; keys: string[] }
 export type HqPlusBoardFolds = Record<string, HqPlusBoardFold>
 
 export function parseHqPlusBoardFolds(raw: unknown): HqPlusBoardFolds {
@@ -38,4 +41,9 @@ export function saveHqPlusBoardFold(run: string, fold: HqPlusBoardFold | null): 
   } catch {
     // Storage full or off: the fold still holds until the Board remounts.
   }
+}
+
+export const hqPlusBoardFoldStore: HqPlusFoldStore = {
+  read: (run) => readHqPlusBoardFolds()[run] ?? null,
+  save: saveHqPlusBoardFold
 }

@@ -96,12 +96,11 @@ describe('Router sticky (owner 27.11): «+ Chat» and «👾 Router» stay on to
   })
 
   it('the pinned header is sticky, and on a phone the board screen itself does not scroll', () => {
-    const router = readFileSync(join(__dirname, 'hq-plus-router.css'), 'utf8')
-    expect(router).toMatch(/\.hqw-pin\s*\{[^}]*position: sticky;[^}]*top: 0;/)
     const board = readFileSync(
       join(__dirname, '../../../../../shared/hq-plus-views/hq-plus-board.css'),
       'utf8'
     )
+    expect(board).toMatch(/\.hqw-pin\s*\{[^}]*position: sticky;[^}]*top: 0;/)
     expect(board).toMatch(
       /\.hq-plus:has\(> \.hqp-body\[data-board='true'\]\)\s*\{[^}]*overflow: clip;/
     )
