@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import type { HqSession } from '../../../shared/hq-journal'
 import type { PulseCore } from './pulse-core'
 import { successorsOf } from './pulse-chat-chain'
+import { boundRoom } from './pulse-headquarters-address'
 import { getSession } from './pulse-sessions'
 import { getWaiting } from './pulse-waitings'
 import { handedOverTo } from './pulse-router-succession'
@@ -38,6 +39,22 @@ function checkpointText(raw: unknown): string {
     : ''
 }
 
+/** The message was seen with other words after the ones the waiting keeps: those are out of date. */
+export function answerEdited(core: PulseCore, id: string, ts: string): boolean {
+  const observed = core.db
+    .prepare(
+      'SELECT digest FROM hq_answers WHERE question=? AND message=? ORDER BY rowid DESC LIMIT 1'
+    )
+    .get(id, ts)
+  return (
+    !!observed &&
+    observed.digest !==
+      createHash('sha256')
+        .update(getWaiting(core, id)?.reply ?? '')
+        .digest('hex')
+  )
+}
+
 // Automatic delivery requires a unique, continuous chain in the question's original room.
 /** `closed`: the owner's own press may pass an answer whose question was closed before he decided. */
 export function answerTarget(
@@ -62,18 +79,7 @@ export function answerTarget(
   if (!start || !start.workspace) {
     return null
   }
-  const observed = core.db
-    .prepare(
-      'SELECT digest FROM hq_answers WHERE question=? AND message=? ORDER BY rowid DESC LIMIT 1'
-    )
-    .get(id, ts)
-  if (
-    observed &&
-    observed.digest !==
-      createHash('sha256')
-        .update(waiting.reply ?? '')
-        .digest('hex')
-  ) {
+  if (answerEdited(core, id, ts)) {
     return null
   }
   const bound = core.db
@@ -82,10 +88,15 @@ export function answerTarget(
     LEFT JOIN works p ON p.key=w.plan_key LEFT JOIN hq_work_roles r ON r.work_id=w.work_id AND r.room=w.room AND r.original=w.lead
     WHERE q.question=?`)
     .get(id)
-  // Questions recorded before the session was indexed have no proof of a transferable scope.
-  if (!bound?.room) {
+  const room = boundRoom(bound?.room, start.workspace)
+  const workMoved =
+    !!bound?.checkpoint &&
+    (bound.work_room !== start.workspace || bound.gone_at != null || !bound.state)
+  // Questions recorded before the asker was indexed or placed have no proof of a transferable scope.
+  if (!room) {
     if (
       (bound && bound.asker !== asker) ||
+      (bound?.room && (bound.ambiguous || workMoved || (bound.lead === asker && bound.assigned))) ||
       (waiting.worktreeId && waiting.worktreeId !== start.worktreeId) ||
       successorsOf(core, asker).length ||
       handedOverTo(core, asker)
@@ -100,13 +111,10 @@ export function answerTarget(
       sameSessionOnly: true
     }
   }
-  if (bound && (bound.ambiguous || !bound.asker || bound.room !== start.workspace)) {
+  if (bound && (bound.ambiguous || !bound.asker || room !== start.workspace)) {
     return null
   }
-  if (
-    bound?.checkpoint &&
-    (bound.work_room !== start.workspace || bound.gone_at != null || !bound.state)
-  ) {
+  if (workMoved) {
     return null
   }
   const origin = typeof bound?.asker === 'string' ? bound.asker : asker
