@@ -65,7 +65,11 @@ export function useHqPlusPhoneMap(input: {
       const name = chat.title || chat.projectName
       const finish = closing.begin(chat)
       void sessionTabClose
-        .request(client, { worktree: `id:${chat.worktreeId}`, tabId, reason: 'user' })
+        .request(
+          client,
+          { worktree: `id:${chat.worktreeId}`, tabId, reason: 'user' },
+          { failWhenDisconnected: true }
+        )
         .then((raw) => {
           const reply = sessionTabClose.interpret(raw)
           const accepted = reply.accepted && !reply.value.refused
