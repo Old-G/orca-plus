@@ -177,7 +177,10 @@ const fields = (label: string) =>
   tree.root.findAll((item) => item.type === 'textarea' && item.props['aria-label'] === label)
 const type = (label: string, value: string) =>
   act(async () => fields(label)[0].props.onChange({ target: { value } }))
-const later = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms))
+const later = (ms: number) =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(ms)
+  })
 const replies = () => sent.flatMap((call) => (call.kind === 'decide' ? [call.reply] : []))
 const looks = () => sent.filter((call) => call.kind === 'preview').length
 const decided = (next: (nth: number) => unknown) => {

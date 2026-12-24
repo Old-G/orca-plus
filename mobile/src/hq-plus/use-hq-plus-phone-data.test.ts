@@ -109,7 +109,10 @@ async function phone(first: HqChatWireItem[]) {
     })
     return null
   }
-  const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+  const pass = (ms: number) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms)
+    })
   await act(async () => {
     renderer = create(createElement(Probe))
   })
