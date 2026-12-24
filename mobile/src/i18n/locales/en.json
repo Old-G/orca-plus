@@ -10438,6 +10438,21 @@
     "summary": "Summary",
     "newAnswer": "New",
     "lastAnswer": "Last answer",
-    "fullUnread": "The chat could not be read just now, so this may not be all of it."
+    "fullUnread": "The chat could not be read just now, so this may not be all of it.",
+    "openChat": "chat ›",
+    "approve": "Approve",
+    "activity": "Activity",
+    "notes": "Notes",
+    "feed": "Feed",
+    "nothingToApprove": "Nothing to approve",
+    "nothingWaits": "Nothing waits ✓",
+    "activityEmpty": "nothing yet"
+  },
+  "hq": {
+    "chat": {
+      "back": "Back to HQ+",
+      "closed": "This chat is closed",
+      "closedMessage": "It is no longer open on the computer."
+    }
   }
 }

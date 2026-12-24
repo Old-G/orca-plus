@@ -22,8 +22,9 @@ import type { RpcClient } from '../transport/rpc/rpc-client-contract'
 import { MobileBoardInbox, useBoardInbox } from './MobileBoardInbox'
 import { HeadquartersCards, useHeadquartersCards } from './MobileHeadquartersCards'
 import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
-import { BoardOutbox, MobileWorkReview } from './MobileBoardReview'
+import { MobileWorkReview } from './MobileBoardReview'
 import { MobileBoard } from './MobileBoard'
+import { MobileBoardBlocks, type MobileBoardColumnInput } from './MobileBoardBlocks'
 import { BoardChats } from './MobileBoardChats'
 import { headquartersStyles as styles } from './mobile-headquarters-overview-styles'
 import { hqpStyles } from './hq-plus-phone-theme'
@@ -45,6 +46,7 @@ export function MobileHeadquarters({
   board = false,
   failed = false,
   inboxContext,
+  column,
   focusCard,
   client = null,
   hostId,
@@ -69,6 +71,8 @@ export function MobileHeadquarters({
   board?: boolean
   failed?: boolean
   inboxContext?: HqpFeedContext
+  /** The Board's column over its projects. */
+  column?: MobileBoardColumnInput
   focusCard?: string
   client?: RpcClient | null
   hostId?: string | null
@@ -94,7 +98,6 @@ export function MobileHeadquarters({
   const t = useMobileTranslation()
   const locale = useMobileUiLocale()
   const palette = useOverviewPalette()
-  const [inbox, setInbox] = useState(false)
   const incoming = useBoardInbox(feed, board ? search : null)
   const [selection, setSelection] = useState<HeadquartersSelection | null>(
     initialWorkId ? { workId: initialWorkId, lead: null } : null
@@ -106,7 +109,6 @@ export function MobileHeadquarters({
   useEffect(() => {
     if (board && focusCard) {
       setSelection(null)
-      setInbox(true)
     }
   }, [board, focusCard])
   const snapshot = useMemo(() => readHeadquarters(feed?.headquarters), [feed])
@@ -178,41 +180,22 @@ export function MobileHeadquarters({
   })
   if (board && !workId) {
     return (
-      <View style={styles.feed}>
-        {inboxContext ? (
-          <View style={styles.bar}>
-            {[false, true].map((shown) => (
-              <Pressable
-                key={String(shown)}
-                accessibilityRole="button"
-                accessibilityState={{ selected: inbox === shown }}
-                style={[styles.action, inbox === shown && styles.active]}
-                onPress={() => setInbox(shown)}
-              >
-                <Text style={hqpStyles.buttonLabel}>
-                  {shown ? `Inbox · ${incoming.length}` : 'Board'}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-        ) : null}
-        {inbox && inboxContext ? (
-          <MobileBoardInbox rows={incoming} focus={focusCard} ctx={inboxContext} />
-        ) : (
-          <MobileBoard
-            wire={wire}
-            room={room}
-            search={search}
-            chats={allChats}
-            now={now}
-            loading={wireLoading}
-            header={<BoardOutbox room={room} client={client} onChanged={onRefresh} />}
-            onOpen={onOpen}
-            onNotice={onNotice}
-            onRefresh={onRefresh}
-          />
-        )}
-      </View>
+      <MobileBoard
+        wire={wire}
+        room={room}
+        search={search}
+        chats={allChats}
+        now={now}
+        loading={wireLoading}
+        header={
+          column ? (
+            <MobileBoardBlocks {...column} open={incoming} focus={focusCard ?? null} room={room} />
+          ) : undefined
+        }
+        onOpen={onOpen}
+        onNotice={onNotice}
+        onRefresh={onRefresh}
+      />
     )
   }
   if (!board && (failed || !feed || !snapshot || snapshot.room !== room || wireLoading)) {
