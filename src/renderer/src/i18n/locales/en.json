@@ -3877,7 +3877,7 @@
       "engineOld": "Old",
       "engineOldTip": "The cards as the old router groups and addresses them",
       "engineOge": "OGE",
-      "engineOgeTip": "The cards as OGE groups and addresses them",
+      "engineOgeTip": "The cards with the chat OGE names",
       "engineUnsaved": "The choice was not saved and may not last after a restart: {{error}}",
       "whyNoFile": "Shown the old way: OGE is off or its answers are turned off",
       "whyStale": "Shown the old way: OGE stopped, its last answer is over 2 minutes old",
