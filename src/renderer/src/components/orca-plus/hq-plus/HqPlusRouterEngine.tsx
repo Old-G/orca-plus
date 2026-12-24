@@ -93,7 +93,7 @@ export function HqPlusOgeWhy(): React.JSX.Element | null {
     broken: t('auto.hqIncoming.whyBroken', 'Shown the old way: OGE’s answer cannot be read')
   }
   return (
-    <p className="hqr-why" role="status">
+    <p className="hqr-engine-why" role="status">
       {lines[why]}
     </p>
   )
