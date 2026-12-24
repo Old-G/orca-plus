@@ -102,24 +102,29 @@ export async function hqPassMarkedAnswers(
   answers: readonly HqIntakeAnswer[],
   windowMs: number,
   /** `full`: the regular read (all reaction pages it reads, even when Slack caps them), not a quick one
-   *  — the first one starts the record. `complete`: it reached the owner's oldest reaction. `at`: when it
-   *  began. `marked`: every mark it saw, when `drafts` leaves some out. */
-  read: { full: boolean; complete: boolean; at: number; marked?: readonly HqIntakeDraft[] } = {
-    full: false,
-    complete: false,
-    at: 0
-  }
+   *  — the first one starts the record. `toEnd`: it reached the owner's oldest reaction. `at`: when it
+   *  began. `marked`: every mark it saw, when `drafts` leaves some out; `held`: keys of 👾 with no draft yet. */
+  read: {
+    full: boolean
+    toEnd: boolean
+    at: number
+    marked?: readonly HqIntakeDraft[]
+    held?: readonly string[]
+  } = { full: false, toEnd: false, at: 0 }
 ): Promise<Set<string>> {
   const toRoute = new Set<string>()
   const marks = deps.answerMarks
   const started = marks?.started() ?? false
   // Why (Codex P2 05.12): the timing is the 👾's — a 🆕-only message is no sighting of one.
   deps.sightings?.observe(
-    (read.marked ?? drafts)
-      .filter((draft) => !draft.newMark || draft.intakeMark)
-      .map((draft) => hqIntakeKey(draft)),
+    [
+      ...(read.marked ?? drafts)
+        .filter((draft) => !draft.newMark || draft.intakeMark)
+        .map((draft) => hqIntakeKey(draft)),
+      ...(read.held ?? [])
+    ],
     read.at,
-    read.complete
+    read.toEnd
   )
   for (const draft of drafts) {
     const answer = hqAnswerOfMessage(draft, answers)
@@ -213,11 +218,11 @@ export async function hqPassMarkedAnswers(
 }
 
 /** Fix 05.12 (Codex P1): when a 👾 was made. Exact from Slack's push; else a lower bound — a mark the last
- *  complete read lacked was made after that read began. Any other read (quick, cut short, capped) proves no
+ *  read to the end lacked was made after that read began. Any other read (quick, cut short, capped) proves no
  *  absence: the next one may go deeper, and a reaction taken off lifts older marks into its reach (24.12:
  *  51 decided cards came back). Null when neither tells: such a 👾 counts as old. */
 export type HqMarkSightings = {
-  observe: (keys: readonly string[], at: number, complete: boolean) => void
+  observe: (keys: readonly string[], at: number, toEnd: boolean) => void
   pushed: (key: string, at: number | null) => void
   madeAfter: (key: string) => number | null
   /** True when `madeAfter` is Slack's own reaction time, not a bound. */
@@ -237,13 +242,13 @@ export function hqMarkSightings(): HqMarkSightings {
   // 👾 then stays settled, as before this fix.
   const doubted = new Set<string>()
   return {
-    observe: (keys, at, complete) => {
+    observe: (keys, at, toEnd) => {
       for (const key of keys) {
         if (!after.has(key)) {
           after.set(key, previous && !previous.keys.has(key) ? previous.at : null)
         }
       }
-      if (complete) {
+      if (toEnd) {
         previous = { at, keys: new Set(keys) }
       }
     },
