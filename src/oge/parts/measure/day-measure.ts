@@ -59,7 +59,7 @@ export function dayLine(name: string, rows: readonly Measured[]): string {
     `DAY set=${name} rows=${rows.length}`,
     `lost=${count(({ lost }) => lost !== null)} mixed=${count(({ mixed }) => mixed)}`,
     `folded=${count(({ folded }) => folded)}/${count(({ row }) => row.need === 'repeat')}`,
-    `quiet=${noise.filter(({ raised }) => !raised).length}/${noise.length}`,
+    `quiet=${noise.filter(({ raisedAtOnce }) => !raisedAtOnce).length}/${noise.length}`,
     `found=${count(({ found }) => found)}/${count(({ row }) => row.right !== '')}`,
     `false=${count(({ wrongChat }) => wrongChat)}`
   ].join(' ')

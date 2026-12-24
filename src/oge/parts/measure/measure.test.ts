@@ -136,6 +136,37 @@ test('a label speaks for the unlabelled rest of its card, and GitLab is counted'
   ])
 })
 
+test('each label answers for its own words on a card of several', async () => {
+  const said = [
+    'thanks!',
+    'Separately, can you check the invoice?',
+    'Hi',
+    'Separately, send the export'
+  ]
+  for (const [first, minute] of [
+    [0, 0],
+    [2, 30]
+  ] as const) {
+    const texts = said.slice(first, first + 2)
+    const dmParts = texts.map((text, i) => ({
+      ts: ts(minute + i),
+      at: day.start + (minute + i) * MINUTE,
+      length: text.length
+    }))
+    card(minute, texts.join('\n'), { dmParts })
+  }
+  freeze('2026-12-24-day')
+  // The first card has a label for each part; on the second one label holds a greeting and an ask of another talk.
+  label([
+    [0, 'no', 'NOISE', '-', 'thanks'],
+    [1, 'yes', 'REQUEST', '-', 'invoice'],
+    [30, 'yes', 'REQUEST', '-', 'export']
+  ])
+  expect(await measure('live')).toEqual([
+    'DAY set=live rows=3 lost=0 mixed=0 folded=0/0 quiet=1/1 found=0/0 false=0'
+  ])
+})
+
 test('a labelled live day reads its own frozen copy', async () => {
   freeze('2026-12-24')
   card(0, 'please send the export for Acme')

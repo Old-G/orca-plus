@@ -29,8 +29,8 @@ export type Replayed = {
   /** Its own words are shown as something new; the same for any message of its card. */
   ownRaised: boolean
   raised: boolean
-  /** The same when it came, before the next labelled message of its card. A label speaks for the parts after
-   *  it that have none of their own: «Hi» and the ask are one row. */
+  /** Its own words came up as something new when they came. A label speaks for the parts after it that have
+   *  none of their own, on whatever talk they landed: «Hi» and the ask are one row. */
   raisedAtOnce: boolean
   /** What the rule took it for when it came, with those parts. */
   kind: TalkLineKind | null
@@ -129,8 +129,9 @@ function comeIn(tx: OgeTx, row: OgeRow, asked: ReadonlyMap<string, Replayed>): v
   const last = parts.findLastIndex((line) => asked.has(`${line.channel}:${line.ts}`))
   const latest = asked.get(`${parts[last]?.channel}:${parts[last]?.ts}`)
   if (latest) {
-    latest.raisedAtOnce ||= loud && readTalk(tx, latest.talk!)?.unread === true
-    const kinds = parts.slice(last).map((line) => line.kind as TalkLineKind)
+    const covered = parts.slice(last)
+    latest.raisedAtOnce ||= covered.some((line) => line.kind !== 'quiet' && line.done_at === null)
+    const kinds = covered.map((line) => line.kind as TalkLineKind)
     latest.kind = kinds.includes('ask') ? 'ask' : (latest.kind ?? kinds[0]!)
   }
 }

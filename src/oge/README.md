@@ -156,7 +156,8 @@ chat woken just before the copy, with no report yet, still counts as closed. Tak
   rows under another theme. **`false`** = OGE named a chat where the label says `none` or another one; `unknown` is neither.
 - **Theme:** the column `theme`; without it (`base`, `seen`) the `topic` of the row that starts the series, so there it is
   weaker: `base` has no REQUEST label and no `repeat_of` either.
-- **A label speaks for the rest of its card** that has no label: «Hi» and the ask after it are one row.
+- **A label speaks for the rest of its card** that has no label: «Hi» and the ask after it are one row,
+  also when they land on two talks. **`quiet`** asks the same of noise; g9 looks at the whole card, so its number may be lower.
 - **`OUTSIDE`** = rows from GitLab or ClickUp. OGE takes no such card, so a request among them is counted as lost.
 
 ## A work in one answer (g8)
