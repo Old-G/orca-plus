@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   runHqBellActionOnDesktop,
+  runHqReportDecisionsOnDesktop,
   runHqRequestOnDesktop,
-  setHqDesktopSender
+  setHqDesktopSender,
+  settleHqReportDecisions
 } from './hq-request-on-desktop'
 
 afterEach(() => setHqDesktopSender(null))
@@ -24,5 +26,32 @@ describe('a phone request run on the Mac', () => {
     })
     setHqDesktopSender(() => false)
     expect(runHqRequestOnDesktop('C1:1', 'answer').ok).toBe(false)
+  })
+
+  it("tells a report's decisions sent only when the window says so", async () => {
+    vi.useFakeTimers()
+    try {
+      const ids: string[] = []
+      setHqDesktopSender((_channel, payload) => {
+        ids.push(String(Reflect.get(Object(payload), 'id')))
+        return true
+      })
+      const refused = runHqReportDecisionsOnDesktop('updates/x.md', '1 yes')
+      const taken = runHqReportDecisionsOnDesktop('updates/y.md', '2 yes')
+      settleHqReportDecisions(ids[1], null)
+      settleHqReportDecisions(ids[0], 'no room')
+      expect(await taken).toEqual({ ok: true })
+      expect(await refused).toEqual({ ok: false, error: 'no room' })
+      const silent = runHqReportDecisionsOnDesktop('updates/z.md', '3 yes')
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(await silent).toEqual({
+        ok: false,
+        error: expect.stringMatching(/^Unconfirmed/)
+      })
+      setHqDesktopSender(null)
+      expect((await runHqReportDecisionsOnDesktop('updates/x.md', '1 yes')).ok).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

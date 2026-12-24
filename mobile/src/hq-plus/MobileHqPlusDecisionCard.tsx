@@ -20,7 +20,7 @@ import { useHeldReply } from './hqp-card-settling'
 import { useHqpCardPress } from './use-hqp-card-press'
 import { hqpActingCard, hqpReportPath } from './mobile-hq-plus-card-model'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
-import type { HqPlusOffered } from '../../../src/shared/hq-plus-card-offer'
+import { HQ_PLUS_TO_CHAT, type HqPlusOffered } from '../../../src/shared/hq-plus-card-offer'
 import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
 import { HqpTile } from './mobile-hq-plus-parts'
 
@@ -44,13 +44,16 @@ export function MobileHqPlusDecisionCard({
   const acting = hqpActingCard(card)
   const t = useMobileTranslation()
   const { text, type, clear } = useHeldReply(hold)
-  const chat = ctx.chatOf(card.sessionId)
+  // Why the part's: «To chat» opens the chat of what is answered here, as the Mac's does.
+  const chat = ctx.chatOf(acting.sessionId)
   const { client } = ctx
   const { busy, error, run } = useHqpCardPress(hold, () => {
     clear()
     setExpanded(false)
     ctx.onChanged()
   })
+  // Why no hold: opening a chat decides nothing, so the card stays.
+  const opening = useHqpCardPress(undefined, () => {})
   const act = (id: string, action: (rpc: RpcClient) => Promise<HqPlusPhoneResult>): void =>
     run(id, () => (client ? action(client) : Promise.resolve(NO_MAC)))
   const reply = (id: string, words: string): void =>
@@ -68,7 +71,13 @@ export function MobileHqPlusDecisionCard({
   const press = ({ id, act: what, value }: HqPlusOffered): void => {
     switch (what) {
       case 'to-chat':
-        return openChat()
+        return chat
+          ? openChat()
+          : opening.run(id, () =>
+              client
+                ? runHqPlusPhoneBellAction(client, acting, HQ_PLUS_TO_CHAT)
+                : Promise.resolve(NO_MAC)
+            )
       case 'open-link':
         return ctx.openLink(value)
       case 'open-report':
@@ -110,9 +119,10 @@ export function MobileHqPlusDecisionCard({
           onReply={answer}
           text={text}
           onText={type}
-          busy={busy}
+          busy={busy ?? opening.busy}
           error={
             error ??
+            opening.error ??
             hold?.reason ??
             (card.undelivered ? `Not delivered: ${card.undelivered}` : null)
           }

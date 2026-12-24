@@ -312,7 +312,8 @@ export function sendReportDecisionsFromPhone(
       client,
       hqReportDecisions,
       { path, text: text.trim() },
-      NOW_OR_NEVER
+      // Why longer than the Mac's own wait: it answers once the chat has started, or says why not.
+      { ...NOW_OR_NEVER, timeoutMs: 90_000 }
     )
     return reply.ok ? OK : { ok: false, message: reply.error }
   })
