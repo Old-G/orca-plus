@@ -180,23 +180,21 @@ describe('Work rows with a draft', () => {
     draftOfSession: (sessionId) => (sessionId === 'closed-1' ? 'reply tomorrow' : null)
   }
 
-  for (const board of [false, true]) {
-    it(`shows «draft» in place of the state, the real one kept${board ? ' (board)' : ''}`, () => {
-      const { container } = render(<HqPlusWork model={model} actions={actions} board={board} />)
-      const statusOf = (index: number) =>
-        container.querySelectorAll('button.hqw-tr')[index]?.querySelector('.hqp-badge')
-      expect(statusOf(1)?.textContent).toBe('working')
-      expect(statusOf(2)?.textContent).toBe('draft')
-      expect(statusOf(2)?.getAttribute('data-tone')).toBe('draft')
-      expect(statusOf(2)?.getAttribute('title')).toBe('draft · was working\nask about the logs')
-      // A blank input is no draft.
-      expect(statusOf(3)?.textContent).toBe('waits on you')
-      // The group's counts stay by the real state; the drafts are counted apart.
-      expect(container.querySelector('.hqw-rs')?.textContent).toBe(
-        '4 chats · 1 project · 2 working · 1 needs you · 1 draft'
-      )
-    })
-  }
+  it('shows «draft» in place of the state, the real one kept', () => {
+    const { container } = render(<HqPlusWork model={model} actions={actions} />)
+    const statusOf = (index: number) =>
+      container.querySelectorAll('button.hqw-tr')[index]?.querySelector('.hqp-badge')
+    expect(statusOf(1)?.textContent).toBe('working')
+    expect(statusOf(2)?.textContent).toBe('draft')
+    expect(statusOf(2)?.getAttribute('data-tone')).toBe('draft')
+    expect(statusOf(2)?.getAttribute('title')).toBe('draft · was working\nask about the logs')
+    // A blank input is no draft.
+    expect(statusOf(3)?.textContent).toBe('waits on you')
+    // The group's counts stay by the real state; the drafts are counted apart.
+    expect(container.querySelector('.hqw-rs')?.textContent).toBe(
+      '4 chats · 1 project · 2 working · 1 needs you · 1 draft'
+    )
+  })
 
   it('a closed chat keeps its draft', () => {
     const { container } = render(<HqPlusWork model={model} actions={actions} />)

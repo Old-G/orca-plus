@@ -1,6 +1,5 @@
 // Custom build (board-on-phone, owner 22.12): what a board row says, worked out once — the Mac's row draws
 // it and the publisher sends it to the phone.
-import { translate } from '@/i18n/i18n'
 import { hqBoardRowText, type HqBoardRowText } from '../../../../../shared/hq-board-row-text'
 import { reportUrgency } from '../../../../../shared/hq-report-urgency'
 import type { LeadSummary } from '../../../../../shared/agent-session/requests/lead-summary-pin'
