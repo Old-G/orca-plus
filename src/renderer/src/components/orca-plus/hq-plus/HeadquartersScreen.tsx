@@ -18,7 +18,6 @@ import { useHqChatList, useHqProjectColor } from '../hq/use-hq-chat-list'
 import { hqChatLeadRoleByName, type HqChatItem } from '../hq/hq-chat-list'
 import { hqChatPicked } from '../hq/hq-chat-ask'
 import { acknowledgeHqChat, setShownHqChat } from '../hq/hq-chat-actions'
-import { onHqReportRequested } from '../hq/hq-report-target'
 import { findHqWorktreeId } from '../hq/hq-today-actions'
 import { OrcaPlusThemeMenu } from '../theme/OrcaPlusThemeMenu'
 import { PulseBellButton } from '../pulse-bell/PulseBellButton'
@@ -139,8 +138,7 @@ export function HeadquartersScreen({
     cards,
     ready: snapshot?.room === room,
     reload: data.reload,
-    setDetails,
-    showBoard
+    setDetails
   })
   const byKey = direct ? chats.find((item) => item.key === direct) : null
   const selected = direct
@@ -186,7 +184,6 @@ export function HeadquartersScreen({
     )
     acknowledgeHqChat(item)
   }
-  useEffect(() => onHqReportRequested(showBoard), [])
   useEffect(() => {
     setShownHqChat(chat ?? null)
     return () => setShownHqChat(null)

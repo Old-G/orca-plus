@@ -3,6 +3,7 @@
 import type { TopLevelView } from '../../../../../shared/ui-chrome/ui-chrome-types'
 import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 import { useAppStore } from '@/store'
+import { hqPlusLayout, revealBoard, setHqPlusLayout } from '../hq-plus/hq-plus-layout'
 
 // Why: below this width the sidebar would leave HQ a sliver; on a phone it gives way to HQ.
 const NARROW_WEB_QUERY = '(max-width: 767px)'
@@ -13,6 +14,13 @@ const tabListeners = new Set<(tab: string) => void>()
 
 /** Opens HQ; with `tab`, on that tab — the open screen switches, a new one starts there. */
 export function openHqScreen(tab?: string): void {
+  if (tab === 'today') {
+    // Why: what waits today has blocks of its own only on the Board.
+    revealBoard(['approve', 'asks', 'feed'])
+  } else if (tab && tab !== 'chats' && hqPlusLayout() === 'headquarters') {
+    // Why here: Headquarters has a place for chats only, and may not be mounted to say so.
+    setHqPlusLayout('board')
+  }
   if (tab) {
     requestedTab = tab
     for (const listener of tabListeners) {
