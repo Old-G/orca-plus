@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { HqPlusPhoneResult } from './hq-plus-phone-actions'
-import type { HqpCardHold } from './hqp-card-settling'
+import type { HqpCardHold } from './hqp-card-hold'
 
 /** One press at a time on one card: what is on its way, and why the last press did not go through. */
 export function useHqpCardPress(hold: HqpCardHold | undefined, onTaken: () => void) {
