@@ -40,7 +40,11 @@ const SAME_PRESS_MS = 60 * 1000
 /** Every message on the card, by its own address: Orca+ joins a burst into one card. */
 function messagesOn(kind: string, card: Json, replyParts: string[]): MessageKey[] {
   if (kind === 'slack-request') {
-    // The scout's card: only a name and a link, which may lead to ClickUp.
+    // The scout's card: only a name and a link. The same comment may also have a card of its own.
+    const comment = /^clickup:[^:]+:([^:]+)$/.exec(text(card.id) ?? '')?.[1]
+    if (comment) {
+      return keys('clickup', [`comment:${comment}`])
+    }
     const slack = parseSlackMessageRef(text(card.link))
     return slack ? keys(slack.channel, [slack.ts]) : keys('scout', [text(card.id)])
   }
@@ -113,9 +117,9 @@ export function readCard(row: OgeRow): SeenOnCard[] {
   const passOf = (ref: Json): Json | undefined => passes.find((one) => one.ts === ref.replyTs)
   /** The waiting holds only its latest answer; an earlier one is in the event of its passing on. */
   const partsOf = (ref: Json): string[] => {
-    const parts = passOf(ref)?.parts
+    const said = passOf(ref)?.parts ?? ref.replyParts
     const now = row.reply_ts === ref.replyTs ? (text(row.reply_parts)?.split(',') ?? []) : []
-    return Array.isArray(parts) ? parts.filter((one) => text(one) !== null).map(String) : now
+    return Array.isArray(said) ? said.filter((one) => text(one) !== null).map(String) : now
   }
 
   const passed = (ref: Json): CardAct | null => {

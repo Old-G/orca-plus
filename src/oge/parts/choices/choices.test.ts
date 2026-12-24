@@ -331,10 +331,13 @@ test('every message of an answer is kept, also after the next answer took its pl
   close('a', 'skipped', 5)
   pulse.db.prepare(setAnswer).run(ts(9), [ts(8), ts(9)].join(','))
   card('b', [9], { waitingId: 'w1', replyTs: ts(9), replyLink: link })
+  // Its event is pruned already: only the card itself still names both.
+  const own = { waitingId: 'w1', replyTs: ts(6), replyLink: link, replyParts: [ts(5), ts(6)] }
+  card('c', [6], own)
   await look()
   expect([2, 3].map((minute) => choice(minute)?.act)).toEqual(['skipped', 'skipped'])
   expect(tx.all('SELECT ts FROM choices_message').map((row) => row.ts)).toEqual(
-    [2, 3, 8, 9].map(ts)
+    [2, 3, 5, 6, 8, 9].map(ts)
   )
 })
 
@@ -353,10 +356,21 @@ test('an answer he approved on the board is his choice', async () => {
 })
 
 test('a card of the scout is incoming too', async () => {
-  card('s', [1])
-  const ref = { id: 'clickup-change:7', kind: 'fyi', link: 'https://app.clickup.com/t/7' }
-  pulse.db.prepare("UPDATE inbox SET kind = 'slack-request', ref_id = ?").run(JSON.stringify(ref))
+  const scout = (id: string, name: string): void => {
+    card(id, [1])
+    const ref = JSON.stringify({ id: name, kind: 'fyi', link: 'https://app.clickup.com/t/7' })
+    pulse.db
+      .prepare("UPDATE inbox SET kind = 'slack-request', ref_id = ? WHERE id = ?")
+      .run(ref, id)
+  }
+  scout('s', 'clickup-change:7')
+  scout('q', 'clickup:task7:55') // the same comment as on the next card
+  card('c', [1], { channel: 'clickup', ts: 'comment:55', dmParts: undefined })
   close('s', 'skipped', 2)
   await look()
   expect(firstChoice(tx, { channel: 'scout', ts: 'clickup-change:7' })?.act).toBe('skipped')
+  expect(tx.all('SELECT ts FROM choices_message ORDER BY ts').map((row) => row.ts)).toEqual([
+    'clickup-change:7',
+    'comment:55'
+  ])
 })
