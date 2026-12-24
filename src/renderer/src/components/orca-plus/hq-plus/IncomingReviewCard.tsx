@@ -17,11 +17,13 @@ import {
   incomingDraft,
   type IncomingRequest
 } from './incoming-review'
+import { HqCardToChatButton } from './HqCardToChatButton'
 import { IncomingDecision } from './IncomingDecision'
 import {
   IncomingEvidence,
   IncomingOriginal,
   IncomingRecipient,
+  IncomingSentText,
   IncomingSiblings,
   humanText
 } from './IncomingContext'
@@ -203,17 +205,7 @@ function LocalCard({ item, ctx, request }: Props & { request: IncomingRequest })
                   }}
                 />
               )}
-              {pending && !!Object.keys(view.edits).length && (
-                <details className="text-xs">
-                  <summary className="cursor-pointer">
-                    {t('auto.hqIncoming.body', 'Text for the agent')}
-                  </summary>
-                  <p className="mt-1 select-text whitespace-pre-wrap">{draft.body}</p>
-                  {draft.note && (
-                    <p className="mt-1 select-text whitespace-pre-wrap">{draft.note}</p>
-                  )}
-                </details>
-              )}
+              {pending && !!Object.keys(view.edits).length && <IncomingSentText draft={draft} />}
               {!preview && !editable && !outcome && !blocked && draft.note && (
                 <p>
                   <span className="text-muted-foreground">
@@ -267,9 +259,9 @@ function LocalCard({ item, ctx, request }: Props & { request: IncomingRequest })
             <blockquote className="select-text whitespace-pre-wrap">{item.body}</blockquote>
           ))}
         {status && (!collapsed || outcome === 'accepted' || outcome === 'skipped') && (
-          <div role="status" className="space-y-1 text-xs">
-            <p className="font-medium">{humanText(view.reason) || labels[status]}</p>
-          </div>
+          <p role="status" className="text-xs font-medium">
+            {humanText(view.reason) || labels[status]}
+          </p>
         )}
         {!collapsed && !preview && (
           <>
@@ -305,6 +297,7 @@ function LocalCard({ item, ctx, request }: Props & { request: IncomingRequest })
               </p>
             )}
             <div className="flex flex-wrap items-center justify-end gap-1">
+              {!outcome && <HqCardToChatButton item={item} size="sm" />}
               {pending || (failed && !outcome) ? (
                 <Button
                   type="button"

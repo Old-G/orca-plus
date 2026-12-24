@@ -26,6 +26,8 @@ import {
   type HqPlusRouterCard
 } from './hq-plus-router'
 import { noteHqPlusTakeHint } from './hq-plus-take-hint'
+import { useHqPlusCardChat } from './use-hq-plus-card-chat'
+import { hqPlusChatCardOfItem } from './hq-plus-chat-card'
 import { HqPlusBadges } from './HqPlusBadge'
 import {
   HqPlusRouterArrow,
@@ -110,7 +112,8 @@ export function HqPlusRouterCardView({
   const [busy, setBusy] = useState(false)
   const cardId = hqInboxCardId(item.id)
   const { errors } = useHqCardSettling()
-  const failure = errors.get(cardId) ?? null
+  const cardChat = useHqPlusCardChat(() => hqPlusChatCardOfItem(item))
+  const failure = errors.get(cardId) ?? cardChat.error
   const target = hqPlusRouterSendsTo(intake)
   const sure = sureOf(intake)
   const sendTo = async (
@@ -281,6 +284,20 @@ export function HqPlusRouterCardView({
             onClick={() => run(skip)}
           >
             {translate('auto.hqIntake.skip', 'Skip')}
+          </button>
+          <button
+            type="button"
+            className="hqp-opt"
+            data-ghost="true"
+            disabled={cardChat.pending}
+            aria-busy={cardChat.pending}
+            title={translate(
+              'auto.hqPlus.cardChat.hint',
+              'Opens this card’s chat, or starts one about it; decides nothing'
+            )}
+            onClick={cardChat.open}
+          >
+            {translate('auto.hqPlus.toChat', 'To chat')}
           </button>
         </div>
       )}

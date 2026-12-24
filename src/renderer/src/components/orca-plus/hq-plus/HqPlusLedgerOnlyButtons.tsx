@@ -13,6 +13,8 @@ import type { HqPlusChatRef } from './HqPlusChatName'
 import type { HqPlusLogContext } from './HqPlusLog'
 import { hqPlusCall } from './use-hq-plus-data'
 import { noteHqPlusTakeHint } from './hq-plus-take-hint'
+import { useHqPlusCardChat } from './use-hq-plus-card-chat'
+import { hqPlusChatCardOf } from './hq-plus-chat-card'
 import { sendHqRoutePrompt } from '../pulse-bell/hq-route-send'
 
 /** Custom build (hq-ledger-sources): an MR or a mail thread no other card stands for — open it where
@@ -29,6 +31,7 @@ export function HqPlusLedgerOnlyButtons({
   ctx: HqPlusLogContext
 }): React.JSX.Element {
   const { busy, pending, error, run } = useHqPlusRun(ctx.onChanged)
+  const cardChat = useHqPlusCardChat(() => hqPlusChatCardOf(card))
   const key = card.conversation?.key ?? ''
   const yours = card.conversation?.ledgerState === 'you'
   // Custom build (hq-ledger-cutover, owner 03.11): a Slack talk goes to a project or chat from its
@@ -48,7 +51,7 @@ export function HqPlusLedgerOnlyButtons({
     ...(toChat
       ? [
           {
-            id: 'to-chat',
+            id: 'send-to-chat',
             label: translate('auto.hqPlus.conv.toChat', 'Send to chat'),
             hint: translate(
               'auto.hqPlus.conv.toChatHint',
@@ -57,7 +60,7 @@ export function HqPlusLedgerOnlyButtons({
             ),
             main: true,
             disabled: busy,
-            pending: pending === 'to-chat',
+            pending: pending === 'send-to-chat',
             onClick: () =>
               run(async () => {
                 // Why from the main side: the card holds only the newest few; each one sent is
@@ -99,7 +102,7 @@ export function HqPlusLedgerOnlyButtons({
                   }
                 })
                 return done.ok ? { ok: true as const } : done
-              }, 'to-chat')
+              }, 'send-to-chat')
           }
         ]
       : []),
@@ -166,12 +169,24 @@ export function HqPlusLedgerOnlyButtons({
             ),
           'done'
         )
+    },
+    {
+      id: 'to-chat',
+      label: translate('auto.hqPlus.toChat', 'To chat'),
+      hint: translate(
+        'auto.hqPlus.cardChat.hint',
+        'Opens this card’s chat, or starts one about it; decides nothing'
+      ),
+      ghost: true,
+      disabled: cardChat.pending,
+      pending: cardChat.pending,
+      onClick: ctx.openChat(card.sessionId, null, { toChat: true }) ?? cardChat.open
     }
   ]
   return (
     <>
       <HqPlusCardButtons buttons={buttons} />
-      {error ? <p className="hqp-error">{error}</p> : null}
+      {(error ?? cardChat.error) ? <p className="hqp-error">{error ?? cardChat.error}</p> : null}
     </>
   )
 }

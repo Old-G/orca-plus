@@ -937,7 +937,7 @@ export function HqPlusScreen({
   const openChat = (
     sessionId: string | null,
     draft?: string | null,
-    { afterTake = false }: { afterTake?: boolean } = {}
+    { afterTake = false, toChat = false }: { afterTake?: boolean; toChat?: boolean } = {}
   ): (() => void) | null => {
     const listed = hqPlusChatOfSession(chatItems, sessionId)
     const behind = tab === 'session' && chatKey === listed?.key && !chatFolded
@@ -959,7 +959,8 @@ export function HqPlusScreen({
       }
     }
     const live = liveOf(sessionId)
-    if (layout === 'board' && sessionId) {
+    // Why not «To chat»'s: the card finds a chat too old for the list itself, or starts one.
+    if (layout === 'board' && sessionId && (live?.worktreeId || !toChat)) {
       return () => void openExactBoardChat({ sessionId, worktreeId: live?.worktreeId ?? null })
     }
     if (!live?.worktreeId) {

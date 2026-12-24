@@ -28,6 +28,7 @@ import {
   settleHqCard,
   useHqCardSettleError
 } from '../hq-plus/hq-card-settling'
+import { HqCardToChatButton } from '../hq-plus/HqCardToChatButton'
 import { HqRouteForm } from './HqRouteForm'
 import { hqRouteTargetFor } from './hq-intake-toasts'
 import { NOT_SENT } from './hq-route-delivery'
@@ -113,10 +114,12 @@ function OpenSourceButton({ link }: { link: string }): React.JSX.Element {
 
 function HqWaitingReplyToast({
   targets,
+  item,
   onLater,
   onRefused
 }: {
   targets: Target[]
+  item: PulseInboxItem | null
   onLater: () => void
   /** The chat did not take the answer, or has not said so yet: the popup is due again. */
   onRefused: () => void
@@ -250,6 +253,7 @@ function HqWaitingReplyToast({
       />
       {failure ? <p className="text-xs text-destructive">{failure}</p> : null}
       <div className="flex flex-wrap justify-end gap-1">
+        {item ? <HqCardToChatButton item={item} /> : null}
         <Button
           type="button"
           size="xs"
@@ -358,7 +362,14 @@ export function syncHqWaitingReplyToasts(
     }
     const id = popups.id(answer)
     showMeasuredCustomToast(
-      () => <HqWaitingReplyToast targets={targets} onLater={onLater} onRefused={onRefused} />,
+      () => (
+        <HqWaitingReplyToast
+          targets={targets}
+          item={items.find((row) => row.id === targets[0]?.itemId) ?? null}
+          onLater={onLater}
+          onRefused={onRefused}
+        />
+      ),
       {
         id,
         duration: Number.POSITIVE_INFINITY,

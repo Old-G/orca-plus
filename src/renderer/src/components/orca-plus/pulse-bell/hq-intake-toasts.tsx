@@ -19,6 +19,7 @@ import { Button } from '@/components/ui/button'
 import { translate } from '@/i18n/i18n'
 import { formatShortTimeAgo } from '../../../../../shared/time-format/short-time-ago'
 import { useAppStore } from '@/store'
+import { HqCardToChatButton } from '../hq-plus/HqCardToChatButton'
 import {
   hqInboxCardId,
   dropDoubleClick,
@@ -294,6 +295,7 @@ function HqIntakeCard({
       />
       {failure ? <p className="text-xs text-destructive">{failure}</p> : null}
       <div className="flex flex-wrap justify-end gap-1">
+        <HqCardToChatButton item={item} />
         <Button type="button" size="xs" variant="ghost" onClick={() => run(skip)}>
           {translate('auto.hqIntake.skip', 'Skip')}
         </Button>
