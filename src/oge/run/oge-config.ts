@@ -10,9 +10,13 @@ export type OgeConfig = {
   port?: number
 }
 
+export function ogeHome(env: NodeJS.ProcessEnv = process.env): string {
+  return env.OGE_HOME ?? join(homedir(), 'Library', 'Application Support', 'og-plus')
+}
+
 /** `config.json` in OGE's folder (written by the installer); an `OGE_*` variable wins, for trials. */
 export function readOgeConfig(env: NodeJS.ProcessEnv = process.env): OgeConfig {
-  const home = env.OGE_HOME ?? join(homedir(), 'Library', 'Application Support', 'og-plus')
+  const home = ogeHome(env)
   const file = join(home, 'config.json')
   const saved = existsSync(file)
     ? (JSON.parse(readFileSync(file, 'utf8')) as Partial<OgeConfig>)

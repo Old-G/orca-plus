@@ -31,6 +31,16 @@ The installed process runs in a macOS sandbox (`scripts/oge/oge.sb`): nothing go
 `oge health`: `ok` is false and `broken` names a source or part that failed five looks in a row; `reading` says
 the live base still comes in, and only that decides an install.
 
+## When it stops
+
+- **By hand** (`oge stop`, the `STOP` file, a signal): final and silent. Only taking the file away and starting it brings OGE back.
+- **By itself** (`run/oge-life.ts`): swap over 12 GB, own memory over 200 MB, an error (the base, the disk, a broken
+  `config.json`), a process cut off. It rests with its base closed and looks once a minute; swap must fall to 10 GB, and each new
+  fall within an hour doubles the wait, up to an hour. A new version does not wait.
+- **The owner hears twice:** one macOS notice that it is down, one that it is back (after five full looks). `life.json`
+  remembers what was said across restarts; `oge health` shows it as `life`.
+- `"maxSwapMb"` in `config.json` moves the swap limit without a restart; OGE comes back at 5/6 of it. For trials only.
+
 ## Works (g2): whose work is it, and who carries it on now
 
 - **Work id** = `work.id` = Orca+'s `hq_work.work_id`; it survives a renamed plan. `chat.work_id`, `wait.work_id`,
