@@ -419,7 +419,8 @@ export const HQ_HANDLERS: Record<string, CommandHandler> = {
     }
     const result = await client.call<HqSessionsResult>('hq.sessions', {
       ...caller(),
-      run: flags.get('run') === true
+      run: flags.get('run') === true,
+      plan: true
     })
     const filtered = hasHqSessionsFilter(filter)
     printResult(
