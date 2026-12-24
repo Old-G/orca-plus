@@ -109,7 +109,7 @@ function both(
     room: null,
     title: head,
     body: text,
-    target: null,
+    target: '#acme-hub',
     thread: null,
     editable: canEdit,
     expires: NOW + 180_000,
