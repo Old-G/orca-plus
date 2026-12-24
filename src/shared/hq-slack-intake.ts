@@ -439,7 +439,7 @@ function readAiVia(value: string | null): { aiVia?: HqIntakeAiVia } {
 const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f]/g
 
 /** Someone else's text with nothing left that could close the quote around it. */
-function quotable(value: string): string {
+export function quotable(value: string): string {
   return value.replace(CONTROL, '').replace(/"{3,}/g, '″')
 }
 

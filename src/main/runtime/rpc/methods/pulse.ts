@@ -286,7 +286,7 @@ export const PULSE_METHODS = [
       ) {
         throw new Error('The request changed. Refresh the card before closing it.')
       }
-      return runtime.pulseMarkInboxDone(params.id, params.action)
+      return runtime.pulseMarkSeenInboxDone(params.id, params.action, params.confirmedRef)
     }
   })
 ]

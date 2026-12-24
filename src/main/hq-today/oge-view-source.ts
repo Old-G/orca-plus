@@ -10,10 +10,16 @@ type EngineSettings = Pick<CustomBuildSettings, 'hqRouterEngine'>
 
 let settings: () => EngineSettings = () => ({})
 let last: OgeFile = { ok: false, why: 'no-file' }
+let source: string | undefined
 
 /** Null: the old router. */
 export function ogeAnswerNow(now = Date.now()): OgeAnswer | null {
   return settings().hqRouterEngine === 'oge' ? ogeAnswerAt(last, now) : null
+}
+
+/** What OGE says now, also while the old router draws the cards: only to compare the two. */
+export async function ogeAnswerForLog(): Promise<OgeAnswer> {
+  return ogeAnswerNow() ?? ogeAnswerAt(await readOgeFile(source), Date.now())
 }
 
 export type OgeViewWatch = { check(): Promise<void>; stop(): void }
@@ -25,6 +31,7 @@ export function watchOgeView(
   file?: string
 ): OgeViewWatch {
   settings = read
+  source = file
   let shown = JSON.stringify(ogeAnswerNow())
   let timer: ReturnType<typeof setTimeout> | undefined
   let stopped = false
