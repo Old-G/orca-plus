@@ -638,3 +638,41 @@ it.each([
   expect(some(first).map(actionOf)).toEqual(first.map(() => 'sent'))
   expect(some(left).map(actionOf)).toEqual(left.map(() => null))
 })
+
+it('a GitLab line whose fold is still being sent does not go to a second chat', async () => {
+  const ids = [comment(1, 'gitlab'), comment(2, 'gitlab')]
+  await oge(ids)
+  capture.worktree = 'repo::/repo'
+  const card = await shown()
+  const single = db.getInboxItem(ids[1])!
+  let second: Promise<unknown> | undefined
+  capture.checkpoint = (phase) => {
+    if (phase === 'launch') {
+      second = send(single, 'c2')
+    }
+  }
+  try {
+    await call('hqIntake:prepareStart', 'repo::/repo', promptOf(card), chosenOf(card))
+  } finally {
+    capture.checkpoint = () => {}
+  }
+  expect(await second).toMatchObject({ ok: false, intakeStatus: 'pending' })
+  expect(capture.sessions).toEqual(['new'])
+})
+
+it('a line the owner cut from the waiting draft stays open and goes on its own', async () => {
+  const ids = [comment(1, 'gitlab'), comment(2, 'gitlab')]
+  await oge(ids)
+  capture.sent = null
+  capture.settlement = 'pending'
+  expect(await send(await shown())).toMatchObject({ intakeStatus: 'pending' })
+  capture.settlement = 'accepted'
+  capture.drainedText = 'only the first'
+  try {
+    expect(await send(db.getInboxItem(ids[1])!, 'c2')).toEqual({ ok: true })
+  } finally {
+    capture.drainedText = null
+  }
+  expect(capture.sessions.at(-1)).toBe('c2')
+  expect(ids.map(actionOf)).toEqual([null, null])
+})

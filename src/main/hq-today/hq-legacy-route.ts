@@ -18,7 +18,7 @@ import { isRepoOnCatalogHost } from '../../shared/execution-host/execution-host'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import type { Store } from '../persistence/loading-store/store'
 import { waitingReplyDelivery } from '../orca-plus/waiting-replies/deliver-waiting-reply'
-import { legacyChatOpen, pendingLegacyStart } from './hq-legacy-turn'
+import { holdingRows, legacyChatOpen, pendingLegacyStart } from './hq-legacy-turn'
 import {
   deliverLegacyRoute,
   settleEarlierTurn,
@@ -27,7 +27,7 @@ import {
 } from './hq-legacy-send'
 import { holdRequest, holdWaiting, protectIncoming, legacyGeneration } from './hq-incoming-hold'
 
-export { deliverLegacyRoute, settleSharedTurns, type LegacyCheck }
+export { deliverLegacyRoute, holdingRows, settleSharedTurns, type LegacyCheck }
 import { incomingSnapshot } from '../orca-plus/pulse/pulse-incoming-reviews'
 import { launchHqBackgroundChat, limitHqChatToAuto } from './hq-background-chat'
 import { closeUnusedRouterChat } from './hq-router-unused-chat'
