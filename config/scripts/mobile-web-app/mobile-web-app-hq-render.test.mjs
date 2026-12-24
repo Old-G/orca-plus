@@ -245,10 +245,14 @@ const waitForText = (page, text) =>
     polling: 250
   })
 
+/** The Board has blocks named as the modes are. */
+const pickMode = (page, name) =>
+  page.getByRole('group', { name: 'Layout' }).getByRole('button', { name, exact: true }).click()
+
 /** HQ+ opens on the Board; the feed is one tap away. */
 async function openFeed(line = null) {
   const opened = await openHq()
-  await opened.page.getByRole('button', { name: 'Feed', exact: true }).click()
+  await pickMode(opened.page, 'Feed')
   await waitForText(opened.page, 'review outgoing action')
   if (line) {
     // A project card's lines are folded until tapped.
@@ -307,7 +311,7 @@ describeRender('HQ+ on the phone in a real browser', () => {
     const { page, errors } = await openHq(HOST_ROUTE, SHELL_HOST.name.toLowerCase())
     await page.getByRole('button', { name: 'HQ+' }).click()
     await waitForText(page, BOARD_READY)
-    await page.getByRole('button', { name: 'Feed', exact: true }).click()
+    await pickMode(page, 'Feed')
     await waitForText(page, 'review outgoing action')
     expect(await page.evaluate(() => location.pathname)).toBe(HQ_ROUTE)
     expect(errors).toEqual([])
@@ -396,6 +400,76 @@ describeRender('HQ+ on the phone in a real browser', () => {
     await page.close()
   }, 60_000)
 
+  it('opens a picked card in its folded Board block, each held message once', async () => {
+    const { page, errors } = await openHq(HQ_ROUTE, 'the invoice for ann', {
+      ...REPLIES,
+      'hq.boardReview': {
+        kind: 'list',
+        items: [
+          { draftId: 'd1', room: null, title: 'Slack · #general' },
+          { draftId: 'd2', room: null, title: 'The invoice for Ann' }
+        ]
+      }
+    })
+    const block = (id) => page.locator(`[data-fold="${id}"]`)
+    const review = block('approve').getByRole('button', { name: 'Review outgoing action' })
+    expect(await review.count()).toBe(2)
+    expect(await block('approve').locator('.hqb-fold-h').innerText()).toMatch(/2$/)
+    const head = block('asks').locator('.hqb-fold-h')
+    await head.click()
+    const option = block('asks').getByRole('button', { name: '(a) Monthly' })
+    expect(await option.isVisible()).toBe(false)
+    await page.getByRole('button', { name: 'Menu: waiting on you, chats, views' }).click()
+    await page.getByRole('button', { name: 'Which plan goes first?' }).click()
+    await option.waitFor()
+    expect(await head.getAttribute('aria-expanded')).toBe('true')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+    await shot(page, '-board')
+    expect(errors).toEqual([])
+    await page.close()
+  }, 60_000)
+
+  it('shows the day on the Board, and keeps what was typed for a held message when its card goes', async () => {
+    const day = REPLIES['hq.feed']
+    const title = 'Ann: the export runs nightly now → chat (acme-app)'
+    const routed = entry({ id: 'e-out', at: NOW - 60_000, kind: 'router.outcome', title })
+    const { page, errors } = await openHq(HQ_ROUTE, 'the export runs nightly now', {
+      ...REPLIES,
+      // The Board's own read holds only what is open.
+      'hq.feed#headquarters': day,
+      'hq.feed': { ...day, entries: [...day.entries, routed] },
+      'hq.boardReview': { kind: 'list', items: [{ draftId: 'd1', room: null, title: 'Held d1' }] },
+      'hq.boardReview#preview': {
+        kind: 'preview',
+        preview: {
+          draftId: 'd1',
+          token: 'a'.repeat(64),
+          expires: NOW + 600_000,
+          title: 'Slack',
+          target: '#general',
+          thread: null,
+          room: null,
+          work: null,
+          body: 'Ann, the billing page ships today.',
+          editable: true
+        }
+      }
+    })
+    const block = page.locator('[data-fold="approve"]')
+    const write = async () => {
+      await block.getByRole('button', { name: 'Review outgoing action' }).click()
+      await block.getByRole('button', { name: 'Request changes' }).click()
+      return block.getByPlaceholder('What should the agent change?')
+    }
+    await (await write()).fill('Say Monday')
+    await page.getByRole('button', { name: 'Search the feed' }).click()
+    await page.getByRole('textbox', { name: 'Search the feed' }).fill('no such card')
+    await waitForText(page, 'held d1')
+    expect(await (await write()).inputValue()).toBe('Say Monday')
+    expect(errors).toEqual([])
+    await page.close()
+  }, 60_000)
+
   it('asks where a link opens: Orca browser, Safari or copied', async () => {
     const { page } = await openFeed(ANSWER)
     await page.getByRole('link', { name: 'Slack ↗' }).click()
@@ -426,7 +500,7 @@ describeRender('HQ+ on the phone in a real browser', () => {
 
   it('shows the Map: room → tiles → project → its card, × on a working chat asks', async () => {
     const { page, errors } = await openFeed()
-    await page.getByRole('button', { name: 'Map', exact: true }).click()
+    await pickMode(page, 'Map')
     await page.getByRole('button', { name: 'Acme', exact: true }).click()
     await page.waitForFunction(() => /acme · from outside/i.test(document.body.innerText))
     const map = page.getByTestId('hq-plus-map')

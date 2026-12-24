@@ -19,7 +19,8 @@ vi.mock('./hq-plus-phone-feed', () => ({
   hqPlusPhoneChatSession: (chat: { key: string }) => chat.key
 }))
 vi.mock('./MobileBoardInbox', () => ({ MobileBoardInbox: () => null, useBoardInbox: () => [] }))
-vi.mock('./MobileBoardReview', () => ({ BoardOutbox: () => null, MobileWorkReview: () => null }))
+vi.mock('./MobileBoardReview', () => ({ MobileWorkReview: () => null }))
+vi.mock('./MobileBoardBlocks', () => ({ MobileBoardBlocks: () => null }))
 vi.mock('./MobileBoard', () => ({ MobileBoard: () => null }))
 vi.mock('./MobileBoardChats', () => ({ BoardChats: () => null }))
 vi.mock('./MobileHeadquartersNotice', () => ({ MobileHeadquartersNotice: () => null }))

@@ -8,6 +8,7 @@ import { REPO_COLORS } from '../../../../../shared/repository/appearance/repo-ba
 import type { HqSpace } from '../../../../../shared/hq-spaces'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { translate } from '@/i18n/i18n'
+import { HqPlusRoomTab, hqPlusRoomStyle } from '../../../../../shared/hq-plus-views/HqPlusTopBar'
 import { reloadHqSpaces } from '../hq/use-hq-spaces'
 import { HqSpaceKeysDialog } from '../hq/HqSpaceKeysDialog'
 
@@ -24,12 +25,6 @@ async function callRoom(method: RoomCall, params: Record<string, string>): Promi
   } catch (error) {
     return error instanceof Error ? error.message : String(error)
   }
-}
-
-function roomStyle(
-  color: string | null
-): (React.CSSProperties & Record<'--hqp-room', string>) | undefined {
-  return color ? { '--hqp-room': color } : undefined
 }
 
 function Swatches({
@@ -56,7 +51,7 @@ function Swatches({
           role="radio"
           aria-checked={value === color}
           aria-label={color}
-          style={roomStyle(color)}
+          style={hqPlusRoomStyle(color)}
           onClick={() => onPick(color)}
         />
       ))}
@@ -193,38 +188,23 @@ export function HqPlusRooms({
   const [editing, setEditing] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const [keysOpen, setKeysOpen] = useState(false)
-  const count = (slug: string | null): React.ReactNode => {
-    const n = countOf(slug)
-    return n ? <em>{n}</em> : null
-  }
   return (
     <div className="hqp-rooms" role="group" aria-label={translate('auto.hqPlus.rooms', 'Rooms')}>
-      <button
-        type="button"
-        className="hqp-room"
-        aria-pressed={active === null}
-        onClick={() => onPick(null)}
-      >
-        <i aria-hidden="true" />
-        {allLabel}
-        {count(null)}
-      </button>
+      <HqPlusRoomTab
+        name={allLabel}
+        count={countOf(null)}
+        active={active === null}
+        onPick={() => onPick(null)}
+      />
       {spaces.map((space) => (
-        <span key={space.slug} className="hqp-room-wrap" style={roomStyle(space.color)}>
-          <button
-            type="button"
-            className="hqp-room"
-            aria-pressed={active === space.slug}
-            onClick={() => onPick(space.slug)}
-            onContextMenu={(event) => {
-              event.preventDefault()
-              setEditing(space.slug)
-            }}
-          >
-            <i aria-hidden="true" />
-            {space.name}
-            {count(space.slug)}
-          </button>
+        <span key={space.slug} className="hqp-room-wrap" style={hqPlusRoomStyle(space.color)}>
+          <HqPlusRoomTab
+            name={space.name}
+            count={countOf(space.slug)}
+            active={active === space.slug}
+            onPick={() => onPick(space.slug)}
+            onEdit={() => setEditing(space.slug)}
+          />
           {active === space.slug || editing === space.slug ? (
             <Popover
               open={editing === space.slug}

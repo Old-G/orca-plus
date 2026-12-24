@@ -29,7 +29,7 @@ import { HqpCardSettling, useHqpCardSettling } from './hqp-card-settling'
 import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
 import type { HqpView } from './mobile-hq-plus-views-model'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
-import { useHeadquartersLink } from './MobileHqPlusLayoutSwitch'
+import { useHeadquartersLink } from './use-headquarters-link'
 import { MobileHeadquarters } from './MobileHeadquarters'
 import { MobileHqPlusComposer } from './MobileHqPlusComposer'
 import { MobileHqPlusGround } from './MobileHqPlusGround'
@@ -79,9 +79,10 @@ export function MobileHqPlusScreen() {
   const [hqPath, setHqPath] = useState<string | null>(null)
   const touch = useRef<{ x: number; y: number } | null>(null)
   // Why: the project cards show whom we wait for, so the waits on people are read with the feed.
-  const workView = layout === 'headquarters' || layout === 'board'
+  const onBoard = layout === 'board'
+  const workView = layout === 'headquarters' || onBoard
   const scope = linkWork && workView ? null : room
-  const data = useHqPlusPhoneData(client, workView ? scope : undefined, workView)
+  const data = useHqPlusPhoneData(client, workView ? scope : undefined, workView, onBoard)
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), TICK_MS)
@@ -106,10 +107,7 @@ export function MobileHqPlusScreen() {
     return () => clearTimeout(timer)
   }, [notice])
   useEffect(() => {
-    if (!flash) {
-      return
-    }
-    const timer = setTimeout(() => setFlash(null), 1600)
+    const timer = flash ? setTimeout(() => setFlash(null), 1600) : undefined
     return () => clearTimeout(timer)
   }, [flash])
 
@@ -131,6 +129,7 @@ export function MobileHqPlusScreen() {
     weWait,
     projectInput,
     projects,
+    column,
     deferred,
     colorByProject
   } = useMobileProjectFeed(data, activeRoom, filter, search, now)
@@ -276,6 +275,7 @@ export function MobileHqPlusScreen() {
             board={layout === 'board'}
             failed={layout === 'headquarters' && !!data.error && !data.feed}
             inboxContext={layout === 'board' ? ctx : headquartersCtx}
+            column={{ ...column, ctx: projectCtx }}
             focusCard={flash?.id}
             client={client}
             hostId={hostId}

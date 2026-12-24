@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { hqPlusMatchesSearch } from '../../../src/shared/hq-plus-feed-filter'
 import { hqPlusDayStart, type HqPlusCard } from '../../../src/shared/hq-plus-log'
 import {
@@ -7,6 +7,7 @@ import {
 } from '../../../src/shared/hq-plus-project-cards'
 import { HQ_DEFERRED_KIND } from '../../../src/shared/hq-morning-briefing'
 import { hqPlusPhoneFeed, hqPlusPhoneRoomOf } from './hq-plus-phone-feed'
+import { hqpWordsByDraft } from './hqp-card-settling'
 import type { HqpWeWait } from './MobileHqPlusDrawer'
 import { hqPlusPhoneProjectInput } from './hq-plus-phone-projects'
 import type { HqPlusPhoneData } from './use-hq-plus-phone-data'
@@ -19,6 +20,8 @@ export function useMobileProjectFeed(
   now: number
 ) {
   const spaces = data.spaces
+  // Why: the Board's own read has neither the router's lines nor what was sent today.
+  const read = data.day ?? data.feed
   const names = useMemo(
     () => new Map((data.pulse?.people ?? []).map((person) => [person.id, person.name])),
     [data.pulse]
@@ -26,7 +29,7 @@ export function useMobileProjectFeed(
   const feed = useMemo(
     () =>
       hqPlusPhoneFeed({
-        feed: data.feed,
+        feed: read,
         spaces,
         chats: data.chats,
         room: activeRoom,
@@ -36,7 +39,7 @@ export function useMobileProjectFeed(
         personName: (id) => names.get(id) ?? null,
         now
       }),
-    [data.feed, spaces, data.chats, activeRoom, names, now]
+    [read, spaces, data.chats, activeRoom, names, now]
   )
   const roomOfProject = useCallback(
     (project: string | null) => (project ? hqPlusPhoneRoomOf(spaces, { project }) : null),
@@ -71,7 +74,7 @@ export function useMobileProjectFeed(
   const projectInput = useMemo(
     () =>
       hqPlusPhoneProjectInput({
-        feed: data.feed,
+        feed: read,
         spaces,
         room: activeRoom,
         shown: feed.shown,
@@ -79,13 +82,13 @@ export function useMobileProjectFeed(
         chats: roomChats,
         since: hqPlusDayStart(now)
       }),
-    [data.feed, spaces, activeRoom, feed.shown, weWait, roomChats, now]
+    [read, spaces, activeRoom, feed.shown, weWait, roomChats, now]
   )
-  const projects = useMemo(
-    () =>
+  const feedOf = useCallback(
+    (chip: HqPlusProjectFilter) =>
       hqPlusProjectFeed({
         ...projectInput,
-        filter,
+        filter: chip,
         search: search?.trim()
           ? {
               query: search,
@@ -93,8 +96,20 @@ export function useMobileProjectFeed(
             }
           : null
       }),
-    [projectInput, filter, search, names]
+    [projectInput, search, names]
   )
+  const projects = useMemo(() => feedOf(filter), [feedOf, filter])
+  // Why its own: the Board's blocks do not follow the Feed's chip.
+  const dock = useMemo(
+    () => (filter === 'all' ? projects : feedOf('all')),
+    [projects, feedOf, filter]
+  )
+  const openAt = data.feed?.now
+  const day = useMemo(
+    () => (data.day && openAt !== undefined ? { feed: data.day, openAt } : null),
+    [data.day, openAt]
+  )
+  const [wordsOf] = useState(hqpWordsByDraft)
   const deferred = useMemo(
     () =>
       feed.all.filter(
@@ -124,6 +139,12 @@ export function useMobileProjectFeed(
     weWait,
     projectInput,
     projects,
+    column: {
+      dock,
+      day,
+      wordsOf,
+      activity: data.day ? feed.all : data.dayFailed ? 'failed' : 'loading'
+    } as const,
     deferred,
     colorByProject
   }

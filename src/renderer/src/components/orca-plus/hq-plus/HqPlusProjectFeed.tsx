@@ -12,14 +12,17 @@ import { HqPlusProjectCard } from './HqPlusProjectCard'
 import type { HqPlusProjectCardContext } from './HqPlusProjectParts'
 import { observeHqPlusNewRows } from './use-hq-plus-new-marks'
 import { HqPlusInbox } from './HqPlusInbox'
-import { hqPlusInboxQueue } from './hq-plus-inbox'
+import { hqPlusInboxQueue } from '../../../../../shared/hq-plus-inbox'
+import {
+  HqPlusFeedTabs,
+  type HqPlusFeedTab
+} from '../../../../../shared/hq-plus-views/HqPlusBoardColumn'
 import { hqPlusPointerOver } from './hq-plus-pointer-hold'
 
-type FeedTab = 'inbox' | 'projects'
 const TAB_KEY = 'orca-plus.hq-plus-feed-tab'
 
 // Why storage may fail: a private profile or blocked storage still opens on Inbox.
-function readTab(): FeedTab {
+function readTab(): HqPlusFeedTab {
   try {
     return localStorage.getItem(TAB_KEY) === 'projects' ? 'projects' : 'inbox'
   } catch {
@@ -27,7 +30,7 @@ function readTab(): FeedTab {
   }
 }
 
-function saveTab(tab: FeedTab): void {
+function saveTab(tab: HqPlusFeedTab): void {
   try {
     localStorage.setItem(TAB_KEY, tab)
   } catch {
@@ -62,8 +65,8 @@ export function HqPlusProjectFeed({
 }): React.JSX.Element {
   // Custom build (hq-plus-inbox, owner 02.11: variant B): Inbox — one queue of what to do next — and
   // Projects — the project cards, each its head line until opened.
-  const [tab, setTabState] = useState<FeedTab>(readTab)
-  const setTab = (next: FeedTab): void => {
+  const [tab, setTabState] = useState<HqPlusFeedTab>(readTab)
+  const setTab = (next: HqPlusFeedTab): void => {
     setTabState(next)
     saveTab(next)
   }
@@ -163,25 +166,11 @@ export function HqPlusProjectFeed({
     return queue.approve.length + queue.asks.length + queue.moves.length + queue.fyi.length
   })()
   const tabs = (
-    <div className="hqpi-tabs" role="tablist" aria-label="Feed">
-      <button
-        type="button"
-        role="tab"
-        aria-selected={tab === 'inbox'}
-        onClick={() => setTab('inbox')}
-      >
-        Inbox <span className="hqpc-n">{inboxCount}</span>
-      </button>
-      <button
-        type="button"
-        role="tab"
-        aria-selected={tab === 'projects'}
-        onClick={() => setTab('projects')}
-      >
-        Projects{' '}
-        <span className="hqpc-n">{feed.cards.filter((card) => !card.unsorted).length}</span>
-      </button>
-    </div>
+    <HqPlusFeedTabs
+      tab={tab}
+      counts={{ inbox: inboxCount, projects: feed.cards.filter((card) => !card.unsorted).length }}
+      onTab={setTab}
+    />
   )
   if (tab === 'inbox') {
     return (
