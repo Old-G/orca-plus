@@ -7,6 +7,7 @@ import { hqPlusLook } from '../../../../../shared/hq-plus-kinds'
 import {
   HQ_INTAKE_KIND,
   hqIntakeBellItem,
+  readHqIntake,
   type HqIntake
 } from '../../../../../shared/hq-slack-intake'
 import {
@@ -16,7 +17,7 @@ import {
 import { ogeHintKey, type OgeHint } from '../../../../../shared/oge-hint'
 import type { PulseInboxItem } from '../../../../../shared/pulse-types'
 import { HqPlusCardView } from './HqPlusCard'
-import { HqPlusOgeChats } from './HqPlusOgeHint'
+import { HqPlusOgeChats, HqPlusOgeHint } from './HqPlusOgeHint'
 import { IncomingBrief, incomingBrief } from './IncomingBrief'
 import { HqPlusRouterAnswerView } from './HqPlusRouterAnswer'
 import { HqPlusRouterCardView } from './HqPlusRouterCard'
@@ -195,4 +196,83 @@ it('a done card and another kind ask for nothing', () => {
   expect(ogeHintKey({ ...asked, doneAt: AT })).toBeNull()
   expect(ogeHintKey({ ...asked, kind: 'hq-remind' })).toBeNull()
   expect(ogeHintKey(null)).toBeNull()
+})
+
+const routed = (route: boolean): string | null =>
+  hqIntakeBellItem({
+    ...intake,
+    ...(route
+      ? {
+          route: {
+            target: 'c-old',
+            targetTitle: 'Old address',
+            repoId: null,
+            project: null,
+            level: 'worker',
+            how: 'model',
+            why: 'the old router',
+            auto: false,
+            alternatives: [],
+            confidence: 0.9,
+            model: null
+          }
+        }
+      : {})
+  }).refId ?? null
+const drawn = (
+  trust: OgeHint['trust'] | null,
+  over: { chat?: string; route?: boolean } = {}
+): PulseInboxItem => ({
+  ...asked,
+  refId: routed(over.route ?? true),
+  engine: {
+    kind: 'oge',
+    members: [
+      { id: 'card-1', refId: null },
+      { id: 'card-2', refId: null }
+    ],
+    chat: over.chat ?? null,
+    trust,
+    needs: 'unsure'
+  }
+})
+async function lineOf(shown: PulseInboxItem): Promise<string | null | undefined> {
+  const { container } = render(
+    <HqPlusOgeChats value={(id) => (id === 'c1' ? { item: null, name: 'Labels' } : null)}>
+      <HqPlusOgeHint item={shown} />
+    </HqPlusOgeChats>
+  )
+  await nextRead()
+  const line = container.querySelector('.hqp-oge')?.textContent
+  cleanup()
+  return line
+}
+
+it('a card OGE has not answered says so', async () => {
+  expect(await lineOf(drawn(null))).toBe('OGE has not answered yet')
+  // Not in OGE's list (pasted text, a mail, a person's answer), or the old router draws it.
+  expect(await lineOf(asked)).toBeUndefined()
+  expect(await lineOf(answered)).toBeUndefined()
+  // The answer came for another line of the folded card.
+  expect(await lineOf(drawn('exact', { chat: 'c1' }))).toBe('OGE would suggest: Labels')
+})
+
+it('a card OGE cannot place keeps the old address and says so', async () => {
+  gives({ 'card-1': { trust: 'sort', chat: null, name: null } })
+  const card = drawn('sort')
+  expect(await lineOf(card)).toBe('OGE does not know, the address is the old router’s')
+  render(
+    <HqPlusRouterCardView
+      card={{ item: card, intake: readHqIntake(card.refId)! }}
+      now={AT}
+      onTake={() => {}}
+    />
+  )
+  expect(document.body.textContent).toContain('Old address')
+  cleanup()
+  expect(await lineOf(drawn('sort', { route: false }))).toBe(
+    'OGE does not know, the choice is yours'
+  )
+  // Its first line is unknown to OGE, the address came with the second.
+  expect(await lineOf(drawn('exact', { chat: 'c1' }))).toBe('OGE would suggest: Labels')
 })

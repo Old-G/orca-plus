@@ -10,7 +10,7 @@ import type { PulseInboxItem } from '../../shared/pulse-types'
 import type { RouterEngineEntry } from '../orca-plus/pulse/pulse-router-engine-log'
 import { protectIncoming } from './hq-incoming-hold'
 import { hqRouterLogKey } from './hq-intake-close-route'
-import { ogeAnswerForLog, ogeAnswerNow } from './oge-view-source'
+import { ogeAnswerForLog, ogeAnswerNow, ogeViewWasOn } from './oge-view-source'
 
 const KEPT = 300
 
@@ -68,10 +68,10 @@ export const messageIds = (card: Pick<HqIntake, 'ts' | 'more'>): string[] => [
 
 const said = (card: HqIntake): string => JSON.stringify([messageIds(card), card.text])
 
-/** With OGE's view: the row no longer says what the card pressed did — it grew, or a restart forgot the fold. */
+/** Once OGE's view was on: the row no longer says what the card pressed did — it grew, or a restart forgot the fold. */
 export function rowMovedOn(item: PulseInboxItem | null, refId: string | null | undefined): boolean {
   const row = readHqIntake(item?.refId ?? null)
-  if (!item || !row || !refId || !ogeAnswerNow()) {
+  if (!item || !row || !refId || !ogeViewWasOn()) {
     return false
   }
   const drawn = shownCard(item.id, refId)?.members.find(({ id }) => id === item.id)

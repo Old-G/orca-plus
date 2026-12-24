@@ -14,6 +14,7 @@ import { hqPlusRouterCards, type HqPlusRouterEntry } from './hq-plus-router'
 import './hq-plus-router.css'
 import { HqPlusRouterCardView } from './HqPlusRouterCard'
 import { HqPlusRouterAnswerView } from './HqPlusRouterAnswer'
+import { HqPlusOgeWhy, HqPlusRouterEngine } from './HqPlusRouterEngine'
 import { HqPlusRouterMode, useHqRouterSide } from './HqPlusRouterMode'
 
 /** The router's open cards, kept fresh with the bell. */
@@ -157,7 +158,11 @@ export function HqPlusRouter({
                 { count: cards.length }
               )}
         </span>
-        <HqPlusRouterMode />
+        <div className="hqr-modes">
+          <HqPlusRouterEngine />
+          <HqPlusRouterMode />
+        </div>
+        <HqPlusOgeWhy />
       </header>
       <div className="hqr-list">
         {pending > 0 ? (

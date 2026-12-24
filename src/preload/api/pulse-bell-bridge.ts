@@ -37,6 +37,7 @@ export const pulseBellApi = {
       confirmedRef ?? null
     ),
   setRouterMode: (mode) => ipcRenderer.invoke('hqRouter:setMode', mode),
+  setRouterEngine: (engine) => ipcRenderer.invoke('hqRouter:setEngine', engine),
   routeLink: (url) => ipcRenderer.invoke('hqRouter:routeLink', url),
   routeText: (text) => ipcRenderer.invoke('hqRouter:routeText', text),
   onChanged: (callback) => {
