@@ -19,7 +19,11 @@ function publish(next: MobileVoicePrompt | null): void {
 
 async function voicePromptsOn(client: RpcClient): Promise<boolean> {
   try {
-    return (await runRpcOperation(client, hqSettingsRead)).hqVoicePromptsEnabled === true
+    // Why: the dictated words are on no screen while this waits.
+    const settings = await runRpcOperation(client, hqSettingsRead, undefined, {
+      failWhenDisconnected: true
+    })
+    return settings.hqVoicePromptsEnabled === true
   } catch {
     return false
   }

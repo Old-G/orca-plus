@@ -8,7 +8,8 @@ import { MobileMarkdown } from '../components/markdown/MobileMarkdown'
 import { spacing } from '../theme/mobile-theme'
 import { runRpcOperation } from '../transport/rpc/rpc-operation'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
-import { hqReportDecisions, hqReportsRead, hqWikiPageRead } from './hq-messenger-operations'
+import { sendReportDecisionsFromPhone } from '../hq-plus/hq-plus-phone-actions'
+import { hqReportsRead, hqWikiPageRead } from './hq-messenger-operations'
 import { HqActionButton, hqAgo, hqStylesSheet } from './mobile-hq-parts'
 import { errorText, useMobileHqPoll } from './use-mobile-hq-poll'
 import { ALL_HQ_SPACES, mobileHqShowsReport, type MobileHqSpaceFilter } from './mobile-hq-spaces'
@@ -51,14 +52,13 @@ function Report({ client, report }: { client: RpcClient; report: HqReport }) {
   const send = (): void => {
     setBusy(true)
     setNotice(null)
-    void runRpcOperation(client, hqReportDecisions, { path: report.path, text: text.trim() })
-      .then((reply) => {
-        setNotice(reply.ok ? 'Sent — an HQ chat on your Mac carries it out.' : reply.error)
-        if (reply.ok) {
+    void sendReportDecisionsFromPhone(client, report.path, text)
+      .then((result) => {
+        setNotice(result.ok ? 'Sent — an HQ chat on your Mac carries it out.' : result.message)
+        if (result.ok) {
           setText('')
         }
       })
-      .catch((failure: unknown) => setNotice(errorText(failure)))
       .finally(() => setBusy(false))
   }
   return (
@@ -107,7 +107,8 @@ export function MobileHqReportsPage({
   onOpen: (path: string) => void
 }) {
   const hqStyles = useThemedStyles(hqStylesSheet)
-  const { state } = useMobileHqPoll(client, readReports)
+  // Why: a failed reread must not take away the open report and what is typed on it.
+  const { state } = useMobileHqPoll(client, readReports, true)
   if (state.status === 'loading') {
     return <Text style={hqStyles.meta}>Loading…</Text>
   }

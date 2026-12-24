@@ -8,6 +8,7 @@ import type { HqFeedResult } from '../../../src/shared/hq-plus-screen'
 import type { PulseInboxItem } from '../../../src/shared/pulse-types'
 import type { ConnectionState } from '../transport/connection/connection-state'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
+import { markRpcDeliveryUnknown } from '../transport/rpc/rpc-delivery-ambiguity'
 import type { SendRequestOptions } from '../transport/rpc/unvalidated-rpc-request-port'
 
 const { NOW, stub } = vi.hoisted(() => ({
@@ -359,6 +360,23 @@ it('a page that has not heard of the lost link gets the same refusal from the sh
   expect((await field()).props.value).toBe('The left one')
   expect(words()).toContain(OFFLINE)
   expect(words()).not.toContain('chat.send')
+})
+
+it('an answer whose fate is unknown says so in words and stays typed', async () => {
+  await show(read({ entries: [question] }))
+  await type('The left one')
+  const before = answer
+  answer = (call) => {
+    if (call.method === 'chat.send') {
+      throw markRpcDeliveryUnknown(new Error('Connection closed'))
+    }
+    return before(call)
+  }
+  await press('Send')
+  expect((await field()).props.value).toBe('The left one')
+  expect(words()).toContain('Unconfirmed: no answer from your Mac.')
+  expect(words()).not.toContain('Connection closed')
+  expect(words()).not.toContain(OFFLINE)
 })
 
 it('an answer the chat has taken is not called unsent when the link drops before its done mark', async () => {

@@ -2,12 +2,20 @@
 // desktop's HQ+ uses — `chat.send` into the card's thread, the bell's done mark, a wait closed as
 // `orca pulse wait` does, a bell button pressed in the Mac's window. Approvals are refused by the Mac.
 import { HQ_PLUS_REPLY_ACTION, type HqPlusCard } from '../../../src/shared/hq-plus-log'
-import { hqBellActionOnDesktop, hqWaitingClose } from '../hq/hq-operations'
+import { hqReportDecisions } from '../hq/hq-messenger-operations'
+import {
+  hqBellActionOnDesktop,
+  hqVoiceIdea,
+  hqVoiceTask,
+  hqWaitingClose
+} from '../hq/hq-operations'
 import { errorText } from '../hq/use-mobile-hq-poll'
 import { isHostNotConnectedError } from '../query/host-query-errors'
+import { isLogicalClientCutoverError } from '../transport/connection/logical-client-cutover-error'
+import { isRpcDeliveryUnknown } from '../transport/rpc/rpc-delivery-ambiguity'
 import { runRpcOperation } from '../transport/rpc/rpc-operation'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
-import { HQP_OFFLINE } from './hqp-card-settling'
+import { HQP_OFFLINE, HQP_UNCONFIRMED } from './hqp-card-settling'
 import {
   hqPlusAskHq,
   hqPlusChatSend,
@@ -28,14 +36,19 @@ const JOB_REPLY_TIMEOUT_MS = 300_000
 // Why: a press made without a link must not reach anyone when the link returns.
 const NOW_OR_NEVER = { failWhenDisconnected: true }
 
+/** What a failed press says; the two may never be mixed up, or the owner sends the words twice. */
+function pressFailure(error: unknown): string {
+  if (isRpcDeliveryUnknown(error) || isLogicalClientCutoverError(error)) {
+    return HQP_UNCONFIRMED
+  }
+  return isHostNotConnectedError(error) ? HQP_OFFLINE : errorText(error)
+}
+
 async function attempt(run: () => Promise<HqPlusPhoneResult>): Promise<HqPlusPhoneResult> {
   try {
     return await run()
   } catch (error) {
-    return {
-      ok: false,
-      message: isHostNotConnectedError(error) ? HQP_OFFLINE : errorText(error)
-    }
+    return { ok: false, message: pressFailure(error) }
   }
 }
 
@@ -217,6 +230,37 @@ export function askHqFromPhone(client: RpcClient, text: string): Promise<HqPlusP
   }
   return attempt(async () => {
     const reply = await runRpcOperation(client, hqPlusAskHq, { text: words }, NOW_OR_NEVER)
+    return reply.ok ? OK : { ok: false, message: reply.error }
+  })
+}
+
+/** The voice prompt's «Save to HQ ideas» and «Create in ClickUp». */
+export function fileVoicePromptFromPhone(
+  client: RpcClient,
+  kind: 'idea' | 'task',
+  text: string
+): Promise<HqPlusPhoneResult> {
+  return attempt(async () => {
+    const reply = await (kind === 'idea'
+      ? runRpcOperation(client, hqVoiceIdea, { text }, NOW_OR_NEVER)
+      : runRpcOperation(client, hqVoiceTask, { text }, NOW_OR_NEVER))
+    return reply.ok ? OK : { ok: false, message: reply.error }
+  })
+}
+
+/** The owner's decisions on a report start an HQ chat in the Mac's window. */
+export function sendReportDecisionsFromPhone(
+  client: RpcClient,
+  path: string,
+  text: string
+): Promise<HqPlusPhoneResult> {
+  return attempt(async () => {
+    const reply = await runRpcOperation(
+      client,
+      hqReportDecisions,
+      { path, text: text.trim() },
+      NOW_OR_NEVER
+    )
     return reply.ok ? OK : { ok: false, message: reply.error }
   })
 }

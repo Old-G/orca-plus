@@ -15,9 +15,9 @@ vi.mock('../components/bottom-drawer/BottomDrawer', () => ({
   BottomDrawer: ({ visible, children }: { visible: boolean; children: ReactNode }) =>
     visible ? children : null
 }))
-vi.mock('../transport/rpc/rpc-operation', () => ({
-  runRpcOperation: run,
-  defineRpcOperation: (definition: { name: string }) => definition
+vi.mock('../transport/rpc/rpc-operation', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  runRpcOperation: run
 }))
 
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
@@ -94,12 +94,18 @@ describe('MobileVoicePromptSheet', () => {
     expect(run).not.toHaveBeenCalledWith(
       client,
       expect.objectContaining({ name: 'hq.voice-task' }),
+      expect.anything(),
       expect.anything()
     )
     await press(renderer, 'Create in ClickUp')
-    expect(run).toHaveBeenCalledWith(client, expect.objectContaining({ name: 'hq.voice-task' }), {
-      text: '[clickup] готово'
-    })
+    expect(run).toHaveBeenCalledWith(
+      client,
+      expect.objectContaining({ name: 'hq.voice-task' }),
+      {
+        text: '[clickup] готово'
+      },
+      expect.anything()
+    )
     expect(showToast).toHaveBeenCalledWith('Task created in ClickUp')
     expect(insert).not.toHaveBeenCalled()
   })
