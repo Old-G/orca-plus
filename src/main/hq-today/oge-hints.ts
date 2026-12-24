@@ -3,7 +3,7 @@
 import { open } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import type { OgeHint, OgeHints } from '../../shared/oge-hint'
+import type { OgeAnswer, OgeHint, OgeHints, OgeNeeds, OgeTalk } from '../../shared/oge-answer'
 
 const MAX_BYTES = 256 * 1024
 /** OGE writes it every 12 s. */
@@ -27,14 +27,18 @@ function isHint(value: unknown): value is OgeHint {
   )
 }
 
-export async function readOgeHints(file = ogeHintsFile(), now = Date.now()): Promise<OgeHints> {
+type Saved = { ok: true; saved: Record<string, unknown> & { at: number; hints: OgeHints } }
+type Unread = { ok: false; why: 'no-file' | 'broken' }
+
+async function readSaved(file: string): Promise<Saved | Unread> {
+  const broken: Unread = { ok: false, why: 'broken' }
   try {
     const handle = await open(file, 'r')
     let text: string
     try {
       const { size } = await handle.stat()
       if (size > MAX_BYTES) {
-        return {}
+        return broken
       }
       text = await handle.readFile('utf8')
     } finally {
@@ -45,15 +49,61 @@ export async function readOgeHints(file = ogeHintsFile(), now = Date.now()): Pro
       !isRecord(saved) ||
       saved.v !== 1 ||
       typeof saved.at !== 'number' ||
-      Math.abs(now - saved.at) > MAX_AGE_MS ||
       !isRecord(saved.hints)
     ) {
-      return {}
+      return broken
     }
-    return Object.fromEntries(
+    const hints = Object.fromEntries(
       Object.entries(saved.hints).filter((entry): entry is [string, OgeHint] => isHint(entry[1]))
     )
-  } catch {
-    return {}
+    return { ok: true, saved: { ...saved, at: saved.at, hints } }
+  } catch (error) {
+    return isRecord(error) && error.code === 'ENOENT' ? { ok: false, why: 'no-file' } : broken
   }
+}
+
+const isOld = (at: number, now: number): boolean => Math.abs(now - at) > MAX_AGE_MS
+
+export async function readOgeHints(file = ogeHintsFile(), now = Date.now()): Promise<OgeHints> {
+  const read = await readSaved(file)
+  return read.ok && !isOld(read.saved.at, now) ? read.saved.hints : {}
+}
+
+/** The file as read; its age is judged when it is used. `goodAt`: OGE's last pass over the inbox. */
+export type OgeFile =
+  | (Extract<OgeAnswer, { ok: true }> & { at: number; goodAt: number })
+  | Extract<OgeAnswer, { ok: false }>
+
+const needsOf = (value: unknown): OgeNeeds =>
+  value === 'work' || value === 'talk' ? value : 'unsure'
+
+const talkOf = (value: unknown): OgeTalk[] =>
+  isRecord(value) &&
+  typeof value.id === 'string' &&
+  Array.isArray(value.cards) &&
+  value.cards.every((card) => typeof card === 'string')
+    ? [{ id: value.id, cards: value.cards, needs: needsOf(value.needs) }]
+    : []
+
+export async function readOgeFile(file = ogeHintsFile()): Promise<OgeFile> {
+  const read = await readSaved(file)
+  if (!read.ok) {
+    return read
+  }
+  const { at, goodAt, hints, talks } = read.saved
+  return Array.isArray(talks) && typeof goodAt === 'number'
+    ? { ok: true, at, goodAt, hints, talks: talks.flatMap(talkOf) }
+    : { ok: false, why: 'old-format' }
+}
+
+export function ogeAnswerAt(file: OgeFile, now: number): OgeAnswer {
+  if (!file.ok) {
+    return file
+  }
+  if (isOld(file.at, now)) {
+    return { ok: false, why: 'stale' }
+  }
+  return isOld(file.goodAt, now)
+    ? { ok: false, why: 'not-reading' }
+    : { ok: true, hints: file.hints, talks: file.talks }
 }
