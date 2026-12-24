@@ -3,6 +3,7 @@ import type { OgePart } from '../kernel/part'
 import { addressPart } from './address/part'
 import { choicesPart } from './choices/part'
 import { dispatchPart } from './dispatch/part'
+import { measurePart } from './measure/part'
 import { proofPart } from './proof/part'
 import { sendingPart } from './sending/part'
 import { servePart } from './serve/part'
@@ -20,5 +21,6 @@ export const OGE_PARTS: readonly OgePart[] = [
   servePart,
   shadowPart,
   // After works, talks and address: it copies what they answered.
-  choicesPart
+  choicesPart,
+  measurePart
 ]
