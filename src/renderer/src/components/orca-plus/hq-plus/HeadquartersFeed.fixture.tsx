@@ -1,6 +1,8 @@
 import { defineFixture } from '../../../component-fixtures/component-fixture'
 import type { HeadquartersCard } from '../../../../../shared/hq-headquarters'
 import { HeadquartersFeed } from './HeadquartersFeed'
+import { Button } from '@/components/ui/button'
+import { HeadquartersWorkBar } from '../../../../../shared/hq-plus-views/HeadquartersCheckpoint'
 import { WorkCheckpoint } from './HeadquartersCheckpoint'
 import '../../../../../shared/hq-plus-views/hq-plus.css'
 import '../../../../../shared/hq-plus-views/hq-plus-paper.css'
@@ -384,6 +386,29 @@ export const stopped = defineFixture({
       />
       <div className="w-1/2 border-l">
         <WorkCheckpoint card={ended} />
+      </div>
+    </div>
+  )
+})
+
+/** An open work in the Mac's narrow window: what the phone's page is held against. */
+export const workPage = defineFixture({
+  width: 390,
+  render: () => (
+    <div className="hq-plus" style={{ display: 'block', height: 'auto' }}>
+      <div className="bg-background text-foreground">
+        <HeadquartersWorkBar title={card.title}>
+          <Button variant="ghost" size="sm">
+            Close
+          </Button>
+        </HeadquartersWorkBar>
+        <WorkCheckpoint
+          card={{
+            ...card,
+            stopped: { text: 'Every ticket matches the till.', at: card.at, closed: true },
+            decisions: [{ id: 'date', source: 'Plan', title: 'Keep the opening date?' }]
+          }}
+        />
       </div>
     </div>
   )
