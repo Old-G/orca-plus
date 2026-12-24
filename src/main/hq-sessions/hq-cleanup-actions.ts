@@ -75,6 +75,7 @@ export async function hqCleanupActions(
     onRow: deps.planRowChats(),
     doneRow: (await deps.doneRowChats?.().catch(() => null)) ?? null,
     launch: (sessionId) => launchOf(sessionId),
+    leadOf: deps.reportLeadOf,
     hasReport: (sessionId, since = 0) => (journal.lastReport(sessionId)?.at ?? -1) >= since,
     reportStatus: hqCleanupReportStatus(deps, journal, live),
     // Why (hq-smart-close): without a reader nothing is held back by last words, as before.

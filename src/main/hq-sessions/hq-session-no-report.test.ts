@@ -107,6 +107,7 @@ describe('the sweep closes a chat without a report to its Lead (C5)', () => {
   let doneRows: Set<string>
   let onSync: () => void
   let currentLead: string | null
+  let sendFails: boolean
   let service: HqSessionsService
 
   beforeEach(() => {
@@ -117,6 +118,7 @@ describe('the sweep closes a chat without a report to its Lead (C5)', () => {
     doneRows = new Set()
     onSync = () => {}
     currentLead = 'claude_lead'
+    sendFails = false
     db.noteSessions([
       {
         sessionId: 'claude_lead',
@@ -147,6 +149,9 @@ describe('the sweep closes a chat without a report to its Lead (C5)', () => {
       },
       live: async () => live,
       send: async (_caller, message) => {
+        if (sendFails) {
+          throw new Error('not taken')
+        }
         sent.push(message)
         return { ok: true } as never
       },
@@ -171,6 +176,7 @@ describe('the sweep closes a chat without a report to its Lead (C5)', () => {
         sessionId === 'rowdone' ? 'T6: проверка типов 0 ошибок' : null,
       launchOf: () => ({ by: 'claude_lead', at: T0 - 5 * HOUR }),
       reportLeadOf: (sessionId) => db.chats.reportParent(sessionId)?.sessionId ?? currentLead,
+      leadSuccessorOf: (sessionId) => db.chats.supervisorSuccessor(sessionId),
       coldChatHandoff: () => false,
       contextTokens: async () => 10_000,
       sync: async () => onSync(),
@@ -364,6 +370,120 @@ describe('the sweep closes a chat without a report to its Lead (C5)', () => {
     expect(sent.map((message) => message.address)).toEqual(['acme-api/lead-2'])
   })
 
+  const seen = (
+    sessionId: string,
+    address: string,
+    over: Partial<Parameters<PulseDb['noteSessions']>[0][number]> = {}
+  ) => ({
+    sessionId,
+    address,
+    agent: 'claude',
+    worktreeId: 'r-api::/w/api',
+    workspace: 'acme',
+    project: 'acme-api',
+    state: 'done' as const,
+    contextPct: null,
+    parentSessionId: null,
+    taskRef: null,
+    at: T0 - 6 * MIN,
+    ...over
+  })
+
+  it.each([
+    ['new_lead', true],
+    // The Lead that got the DONE handed over before the sweep looked.
+    ['claude_lead', true],
+    ['peer', false]
+  ])("a DONE sent to the new Lead settles the chat's report (%s)", async (to, settles) => {
+    currentLead = null
+    db.noteSessions([
+      seen('later', 'acme-api/later'),
+      seen('new_lead', 'acme-api/lead-2'),
+      seen('peer', 'acme-api/peer')
+    ])
+    db.chats.link({
+      sessionId: 'later',
+      parentSessionId: 'claude_lead',
+      via: 'launch',
+      at: T0 - 5 * HOUR
+    })
+    // The whole work went over; this chat has no move of its own, so its launcher is still the old Lead.
+    db.chats.recordHandover({
+      fromLead: 'acme-api/lead',
+      toLead: 'acme-api/lead-2',
+      toSessionId: 'new_lead',
+      at: T0 - HOUR
+    })
+    db.recordJournal([
+      journal({ sessionId: 'later', body: 'Done: WAITING FOR LEAD · choose', at: T0 - 8 * MIN }),
+      journal({
+        sessionId: to,
+        dedupeKey: 'chat-send:later:a',
+        source: 'chat-send',
+        kind: HQ_JOURNAL_KIND.chatMessage,
+        title: 'From acme-api/later: DONE',
+        body: 'DONE · released',
+        at: T0 - 6 * MIN
+      }),
+      journal({
+        sessionId: 'later',
+        source: 'chat-finished',
+        body: 'Verified',
+        at: T0 - 5 * MIN
+      })
+    ])
+    live = [chat('later')]
+    await service.sweep({ run: true })
+    expect(closed).toEqual(settles ? ['later'] : [])
+  })
+
+  describe('no current Lead', () => {
+    const notes = () =>
+      db
+        .listJournal({ sessionId: 'rowdone', kind: HQ_JOURNAL_KIND.sessionPlan })
+        .map((row) => row.title)
+
+    beforeEach(() => {
+      currentLead = null
+      doneRows = new Set(['rowdone'])
+      db.noteSessions([seen('rowdone', 'acme-api/rowdone')])
+      db.recordJournal([journal({ sessionId: 'rowdone' })])
+      live = [chat('rowdone')]
+    })
+
+    it('a finished chat with no current Lead tells its open launcher', async () => {
+      await service.sweep({ run: true })
+      expect(closed).toEqual(['rowdone'])
+      expect(sent.map((message) => message.address)).toEqual(['acme-api/lead'])
+      expect(notes()).toEqual([])
+    })
+
+    it.each([
+      ['closed', { state: 'closed' as const }],
+      ['in another room', { workspace: 'other-room' }],
+      ['the chat before it', { address: 'acme-api/rowdone' }]
+    ])('a launcher that is %s is not told, the journal keeps the line', async (_name, over) => {
+      const lead = db.getSession('claude_lead')
+      if (!lead) {
+        throw new Error('missing lead')
+      }
+      db.noteSessions([{ ...lead, ...over, at: T0 }])
+      await service.sweep({ run: true })
+      expect(closed).toEqual(['rowdone'])
+      expect(sent).toEqual([])
+      expect(notes()).toEqual([
+        expect.stringContaining('T6 закончен без отчёта: проверка типов 0 ошибок')
+      ])
+    })
+
+    it('a line that could not be sent stays in the journal', async () => {
+      sendFails = true
+      await service.sweep({ run: true })
+      expect(closed).toEqual(['rowdone'])
+      expect(notes()).toHaveLength(1)
+    })
+  })
+
   it('keeps a closed Lead in History when a DONE worker left no report', async () => {
     doneRows = new Set(['rowdone'])
     const lead = db.getSession('claude_lead')
@@ -375,6 +495,9 @@ describe('the sweep closes a chat without a report to its Lead (C5)', () => {
     await service.sweep({ run: true })
     expect(closed).toEqual(['rowdone'])
     expect(sent).toEqual([])
+    expect(
+      db.listJournal({ sessionId: 'rowdone', kind: HQ_JOURNAL_KIND.sessionPlan })
+    ).toHaveLength(1)
   })
 
   it('a DONE row whose last turn never reached the journal closes too', async () => {

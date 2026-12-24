@@ -153,12 +153,15 @@ function laterChatOf(
     )
 }
 
-/** Custom build (hq-smart-close, 07.12): a chat with live chats it launched coordinates them, role or not —
+/** Custom build (hq-smart-close, 07.12): a chat with live chats it launched coordinates them, role or not;
+ *  after a Lead change the new Lead does —
  *  a successor on its own thread and a Lead it handed its plan to («was: <it>» in the plan) are not its team.
  *  The sweep asks it, and the close asks it again on a fresh snapshot (Codex 07.12, r2). */
 export function hqCoordinators(
   sessions: readonly HqLiveSession[],
   launch: (sessionId: string) => HqChatLaunchRef | null,
+  /** Its Lead now; a chat with none known counts for its launcher. */
+  leadOf: ((sessionId: string) => string | null) | undefined,
   planLeads: readonly HqPlanLeadRef[] | null | undefined,
   liveOf: HqLiveSessionOf | undefined,
   threadExists: ((address: string) => boolean) | undefined
@@ -168,13 +171,14 @@ export function hqCoordinators(
   /** Each coordinator and one of its open chats, for the log. */
   const coordinators = new Map<string, string>()
   for (const child of sessions) {
-    const by = launch(child.sessionId)?.by
+    const launcher =
+      child.tabOpen && child.state !== 'closed' ? launch(child.sessionId)?.by : undefined
+    // Why the Lead (T39): a replaced Lead stayed open for chats that report to the new one.
+    const by = launcher && (leadOf?.(child.sessionId) ?? launcher)
     const parent = by ? byId.get(by) : undefined
     if (
       by &&
       by !== child.sessionId &&
-      child.tabOpen &&
-      child.state !== 'closed' &&
       !(
         child.role === 'lead' &&
         parent &&
@@ -202,6 +206,8 @@ export type HqCleanupInput = {
   doneRow?: ReadonlySet<string> | null
   /** Who launched the chat with `orca agent launch`, and when; null for a chat the owner opened. */
   launch: (sessionId: string) => HqChatLaunchRef | null
+  /** Its Lead now; null, or absent, when not known. */
+  leadOf?: (sessionId: string) => string | null
   /** The chat has a report in the journal. */
   hasReport: (sessionId: string, since?: number) => boolean
   /**
@@ -522,6 +528,7 @@ export function decideHqChatCleanup(input: HqCleanupInput): HqCleanupAction[] {
   const coordinators = hqCoordinators(
     input.sessions,
     input.launch,
+    input.leadOf,
     input.planLeads,
     input.liveSessionOf,
     input.threadExists
