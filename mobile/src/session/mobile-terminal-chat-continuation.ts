@@ -39,6 +39,7 @@ export type MobileTerminalChatContinuationScope = Pick<
   | 'feedback'
   | 'tabReconciliation'
   | 'closeActions'
+  | 'showInHqChat'
 >
 
 const PROBE_TIMEOUT_MS = 5_000
@@ -192,6 +193,7 @@ export async function continueMobileTerminalInChat(
           sessionId: result.sessionId
         }
       )
+      scope.showInHqChat?.(result.sessionId)
       void scope.tabReconciliation.fetchSessionTabs()
     } else if (result.kind === 'unknown') {
       report(copy.unconfirmed())

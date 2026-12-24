@@ -8,6 +8,8 @@ import {
 import { useOptionalHostProtocolGates } from '../components/host-connection/host-protocol-gates-context'
 import { rpcClientForExecutionHost } from '../worktree/execution-hosts/execution-host-scoped-rpc-client'
 import { workspaceRouteHref } from '../navigation/workspace-execution-host'
+import { hqChatQuery } from '../navigation/hq-chat-route'
+import { chatPaneKey } from '../../../src/shared/agent-session/view/structured-agent-session-projection'
 import { hqPlusPhoneChatSession } from './hq-plus-phone-feed'
 import type { HeadquartersCard } from '../../../src/shared/hq-headquarters'
 import {
@@ -75,7 +77,10 @@ export function ReopenBoardChat({
         result.target.worktreeId === worktreeId
       ) {
         onNavigate(
-          workspaceRouteHref(mobileStructuredSessionHref(hostId, result.target), executionHost)
+          workspaceRouteHref(
+            `${mobileStructuredSessionHref(hostId, result.target)}&${hqChatQuery(chatPaneKey(sessionId))}`,
+            executionHost
+          )
         )
       } else {
         setError('The original chat is unavailable on this host.')

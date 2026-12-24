@@ -5,6 +5,7 @@ const WORKTREE_ID = 'repo-1::/tmp/orca-mobile-repro/orca/worktrees/manta-1'
 const LEAF = 'f47ac10b-58cc-4372-a567-0e02b2c3d479'
 const CHAT_PANE = `chat-tab-1:${LEAF}`
 const CHAT_TEXT = 'why is my deploy failing?'
+const STRUCTURED_TEXT = 'The deploy waits for one missing variable.'
 const NEIGHBOUR = 'neighbour-tab'
 const AGENT_SESSION_ID = 'acme-chat'
 const AGENT_PANE = chatPaneKey(AGENT_SESSION_ID)
@@ -62,14 +63,63 @@ const chatTab = () =>
     }
   })
 
-const agentTab = () => ({
+const continuableTab = () =>
+  terminalTab('chat-tab-1', 'Deploy check', false, {
+    launchAgent: 'pi',
+    agentStatus: { ...chatTab().agentStatus, agentType: 'pi' }
+  })
+
+const agentTab = (sessionId = AGENT_SESSION_ID) => ({
   type: 'agent-session',
   id: 'slot-1',
   title: 'Deploy check',
-  sessionId: AGENT_SESSION_ID,
+  sessionId,
   agent: 'claude',
   isActive: false
 })
+
+const CONTINUING_MAC = {
+  runtimeId: 'mock-runtime',
+  protocolVersion: 3,
+  minCompatibleMobileVersion: 2,
+  capabilities: [
+    'session-tabs.continue-terminal-in-chat.v1',
+    'agent-session.structured.resume-history.v1'
+  ],
+  graphStatus: 'ready',
+  windowCount: 1,
+  tabCount: 2,
+  terminalCount: 2
+}
+
+function transcript(sessionId) {
+  const cursor = { epoch: 'hq-chat-open', sequence: 1 }
+  const text = { type: 'text', text: STRUCTURED_TEXT }
+  return {
+    type: 'snapshot',
+    sessionId,
+    fence: 1,
+    page: {
+      sessionId,
+      epoch: cursor.epoch,
+      direction: 'before',
+      items: [
+        {
+          itemId: 'item-1',
+          revision: 1,
+          sequence: 1,
+          observedAt: Date.now(),
+          body: { kind: 'message', role: 'assistant', state: 'completed', blocks: [text] }
+        }
+      ],
+      removedItemIds: [],
+      submissions: [],
+      window: { oldest: cursor, newest: cursor, nextCursor: cursor },
+      hasOlder: false,
+      hasNewer: false
+    }
+  }
+}
 
 function tabsResult(tabs) {
   const ids = tabs.map((tab) => tab.parentTabId ?? tab.id)
@@ -86,11 +136,19 @@ function tabsResult(tabs) {
 }
 
 /** HQ+ and one workspace: the Mac shows the neighbour, the chat is open beside it unless `closed`. */
-const repliesWith =
-  ({ closed = false, structured = false } = {}) =>
-  (frame) => {
-    const chat = structured ? agentTab() : chatTab()
-    const tabs = [terminalTab('neighbour', NEIGHBOUR, true), ...(closed ? [] : [chat])]
+const repliesWith = ({
+  closed = false,
+  structured = false,
+  lostOpens = 0,
+  continues = false
+} = {}) => {
+  // `lostOpens`: the Mac lists the chat only once the page asks again. `continues`: a chat replaces the terminal.
+  let listed = !closed && lostOpens === 0
+  let continuedAs = null
+  return (frame) => {
+    const terminal = continues ? continuableTab() : chatTab()
+    const chat = structured || continuedAs ? agentTab(continuedAs ?? undefined) : terminal
+    const tabs = [terminalTab('neighbour', NEIGHBOUR, true), ...(listed ? [chat] : [])]
     switch (frame.method) {
       case 'mobileWeb.bundle.manifest':
         return {}
@@ -137,12 +195,59 @@ const repliesWith =
           { type: 'snapshot', ...tabsResult(tabs) },
           { type: 'updated', ...tabsResult(tabs) }
         ]
+      case 'orchestration.partyLocation':
+        lostOpens -= 1
+        // An answer the page cannot read proves nothing about the chat, as a dropped link does.
+        return lostOpens >= 0
+          ? 'lost'
+          : { location: { kind: 'chat', sessionId: AGENT_SESSION_ID, worktreeId: WORKTREE_ID } }
+      case 'agentSession.reveal':
+        listed = true
+        return {
+          ok: true,
+          sessionId: AGENT_SESSION_ID,
+          workspaceId: WORKTREE_ID,
+          agent: 'claude',
+          readable: true
+        }
+      case 'agentSession.subscribe':
+        return [transcript(frame.params.sessionId)]
+      case 'status.get':
+        return continues ? CONTINUING_MAC : undefined
+      case 'terminal.inspectProcess':
+        return {
+          process: {
+            foregroundProcess: 'pi',
+            hasChildProcesses: true,
+            childProcessEvidence: 'children'
+          }
+        }
+      case 'terminal.wait':
+        return {}
+      case 'agentSession.createSupport':
+        return { supported: true }
+      case 'agentSession.create':
+        continuedAs = frame.params.envelope.sessionId
+        listed = true
+        return { ok: true, value: { sessionId: continuedAs } }
       case 'session.tabs.close':
+        listed = false
         return { closed: true, retirementConfirmed: true }
       default:
         return undefined
     }
   }
+}
+
+// A chat's options, commands and workers, which this mock Mac does not offer.
+const STRUCTURED_CHAT_PROBES = [
+  'agentSession.commands',
+  'agentSession.hold',
+  'agentSession.modelCatalog',
+  'agentSession.options',
+  'agentSession.release',
+  'orchestration.workerDockRead'
+]
 
 const HQ_ROUTE = '/h/mock-host/hq'
 const header = (page) => page.getByTestId('mobile-hq-chat-header')
@@ -184,6 +289,24 @@ const shared = {
   initialStorage: { 'orca:defaultSessionView': 'chat' },
   mockOptions: { nativeChat: { enabled: true, chatAgent: 'omp' } }
 }
+
+const structuredChat = (id, options) => ({
+  ...shared,
+  id,
+  routes: ['/h/[hostId]/hq', '/h/[hostId]/session/[worktreeId]'],
+  allowedUnknownMethods: STRUCTURED_CHAT_PROBES,
+  replies: repliesWith({ structured: true, ...options }),
+  async run({ page, shot }) {
+    await watchForNeighbour(page)
+    await openFromDrawer(page)
+    await page.getByText(STRUCTURED_TEXT).waitFor()
+    await header(page).getByText('Deploy check').waitFor()
+    await shot('structured')
+    await assertNeighbourNeverShown(page)
+    await header(page).getByRole('button', { name: 'Back to HQ+' }).click()
+    await assertAtHq(page)
+  }
+})
 
 export const HQ_CHAT_OPEN_SCENARIOS = [
   {
@@ -242,16 +365,22 @@ export const HQ_CHAT_OPEN_SCENARIOS = [
       await assertAtHq(page)
     }
   },
+  structuredChat('hq-chat-structured'),
+  // The first open is lost: the page asks again instead of waiting forever or calling the chat closed.
+  structuredChat('hq-chat-reopened', { lostOpens: 1 }),
   {
     ...shared,
-    id: 'hq-chat-structured',
+    id: 'hq-chat-continued',
     routes: ['/h/[hostId]/hq', '/h/[hostId]/session/[worktreeId]'],
-    replies: repliesWith({ structured: true }),
+    allowedUnknownMethods: STRUCTURED_CHAT_PROBES,
+    replies: repliesWith({ continues: true }),
     async run({ page, shot }) {
       await watchForNeighbour(page)
       await openFromDrawer(page)
-      await header(page).getByText('Deploy check').waitFor()
-      await shot('structured')
+      await header(page).getByRole('button', { name: 'More session actions' }).click()
+      await page.getByText('Continue in chat', { exact: true }).click()
+      await page.getByText(STRUCTURED_TEXT).waitFor()
+      await shot('continued')
       await assertNeighbourNeverShown(page)
       await header(page).getByRole('button', { name: 'Back to HQ+' }).click()
       await assertAtHq(page)

@@ -10,10 +10,19 @@ export const HQ_CHAT_GONE_AFTER_MS = 2_000
 
 export type HqChatView = 'loading' | 'chat' | 'gone'
 
+/** `dropped`: the ask ended without the Mac's answer, so nothing says the chat is closed. */
+export type HqChatAsk = 'asking' | 'answered' | 'dropped'
+
 export type HqChatFocus = {
   view: HqChatView
-  /** Closes `tab` through `close`; once the chat itself is closed, leaves for HQ+. */
-  closeTab: (tab: MobileSessionTab, close: () => Promise<boolean>) => Promise<boolean>
+  /** Closes `tab` through `close`; once the chat itself is closed, `leaves` goes back to HQ+. */
+  closeTab: (
+    tab: MobileSessionTab,
+    close: () => Promise<boolean>,
+    leaves: boolean
+  ) => Promise<boolean>
+  /** Asks for the chat again. */
+  retry: () => void
 }
 
 export function useHqChatFocus(args: {
@@ -24,11 +33,13 @@ export function useHqChatFocus(args: {
   tabsLoaded: boolean
   connected: boolean
   worktreeMissing: boolean
-  /** A structured chat the list lacks is still being asked for. */
-  opening: boolean
+  /** How opening the chat on the Mac stands. */
+  ask: HqChatAsk
+  /** Shows the listed tab, or asks the Mac for a chat its list lacks. */
+  reopen: (tab: MobileSessionTab | null) => void
   leave: () => void
 }): HqChatFocus | null {
-  const { paneKey, sessionTabs, activeSessionTabId, leave } = args
+  const { paneKey, sessionTabs, activeSessionTabId, ask, reopen, leave } = args
   const [pinned, setPinned] = useState<{ paneKey: string; tabId: string; shown: boolean } | null>(
     null
   )
@@ -53,10 +64,12 @@ export function useHqChatFocus(args: {
     }
   }
 
+  const settled =
+    paneKey !== null && !closing && args.tabsLoaded && args.connected && ask !== 'asking'
   const missing =
     paneKey !== null &&
     !closing &&
-    (args.worktreeMissing || (tabId === null && args.tabsLoaded && args.connected && !args.opening))
+    (args.worktreeMissing || (settled && tabId === null && ask === 'answered'))
   useEffect(() => {
     if (!missing) {
       setMissed(false)
@@ -66,33 +79,57 @@ export function useHqChatFocus(args: {
     return () => clearTimeout(timer)
   }, [missing])
 
-  const latest = useRef({ tabId, leave })
+  const retry = () => reopen(sessionTabs.find((tab) => tab.id === tabId) ?? null)
+  const latest = useRef({ tabId, leave, retry })
   useEffect(() => {
-    latest.current = { tabId, leave }
+    latest.current = { tabId, leave, retry }
   })
+  // An open lost to a dropped link, or a linked chat closed on the Mac, leaves another tab active.
+  const stranded =
+    settled && !shown && !args.worktreeMissing && (tabId !== null || ask === 'dropped')
+  const retried = useRef(false)
+  useEffect(() => {
+    if (shown || !args.connected) {
+      retried.current = false
+    }
+  }, [shown, args.connected])
+  useEffect(() => {
+    if (!stranded || retried.current) {
+      return
+    }
+    const timer = setTimeout(() => {
+      retried.current = true
+      latest.current.retry()
+    }, HQ_CHAT_GONE_AFTER_MS)
+    return () => clearTimeout(timer)
+  }, [stranded])
   if (paneKey === null) {
     return null
   }
   return {
     view:
       closing === 'closed' || (missing && missed) ? 'gone' : shown && !closing ? 'chat' : 'loading',
-    closeTab: async (tab, close) => {
+    retry,
+    closeTab: async (tab, close, leaves) => {
       if (tab.id !== latest.current.tabId) {
         return close()
       }
       // Closing moves to a neighbour before the host answers; that neighbour is never this screen's chat.
       setClosing('asked')
       const closed = await close()
-      setClosing(closed ? 'closed' : null)
-      if (closed) {
+      setClosing(closed && leaves ? 'closed' : null)
+      if (closed && leaves) {
         latest.current.leave()
+      } else if (closed) {
+        // Stop following the active tab: it is the neighbour the close landed on.
+        setPinned(null)
       }
       return closed
     }
   }
 }
 
-/** Whether the list can lack this pane while the host still has its chat. */
-export function hqChatOpensBySession(paneKey: string | null): boolean {
-  return paneKey !== null && structuredSessionIdFromNotificationPane(paneKey) !== null
+/** The structured chat a pane names; the Mac may hold it while the tab list lacks it. */
+export function hqChatSessionId(paneKey: string | null): string | null {
+  return paneKey === null ? null : structuredSessionIdFromNotificationPane(paneKey)
 }
