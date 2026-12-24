@@ -7,7 +7,6 @@ import { formatRelativeTime } from '@/components/activity/threads/activity-threa
 import type { HqChatItem } from '../hq/hq-chat-list'
 import { useHqChatTitle } from '../hq/HqChatAvatar'
 import { useHqPlusChatChip } from './use-hq-plus-chat-chip'
-import { tileStyle } from './HqPlusSideProjects'
 import { HqPlusCloseChat, type HqPlusChatCloser } from './HqPlusCloseChat'
 import type { HqPlusOtherWait } from './HqPlusSideQueues'
 import { HqPlusRoleTag, hqPlusRoleTitle } from './HqPlusRoleTag'
@@ -15,6 +14,12 @@ import type { HqChatRole } from '../../../../../shared/hq-chat-role'
 import { HqPlusRowRevealContext, hqPlusRevealOnMount } from './hq-plus-row-reveal'
 
 export type HqPlusTile = { letters: string; color: string | null }
+
+function tileStyle(
+  color: string | null
+): (React.CSSProperties & Record<'--hqp-room', string>) | undefined {
+  return color ? { '--hqp-room': color } : undefined
+}
 
 /**
  * Custom build (hq-plus-chat-waits): one line under the chat's name says what it waits for — the owner

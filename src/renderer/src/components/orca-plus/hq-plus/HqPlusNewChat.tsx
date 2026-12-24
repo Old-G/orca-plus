@@ -9,7 +9,7 @@ import { useAppStore } from '@/store'
 import { isImeOwnedKeyboardEvent } from '@/lib/text-input/ime/ime-composition-keyboard-event'
 import type { HqChatItem } from '../hq/hq-chat-list'
 import { HqPlusProjectChatList } from './HqPlusProjectChatList'
-import type { HqPlusTile } from './HqPlusSide'
+import type { HqPlusTile } from './HqPlusChatRow'
 
 type Pick = { repoId: string; name: string; worktreeId: string }
 
