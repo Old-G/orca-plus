@@ -10,6 +10,7 @@ import {
   fileOwnershipWorktreeRead,
   type MobileFileOwnershipRpcSender
 } from './mobile-file-ownership-operations'
+import { sendingNow } from '../../transport/rpc/phone-send-policy'
 import { taskRuntimeStatusRead } from '../../tasks/screen-state/mobile-task-runtime-operations'
 
 const FILE_MUTATION_TIMEOUT_MS = 15_000
@@ -53,9 +54,10 @@ export function buildMobileFileMutationOwnership(
 }
 
 export async function captureMobileFileMutationOwnership(
-  client: MobileFileOwnershipRpcSender,
+  connection: MobileFileOwnershipRpcSender,
   worktree: string
 ): Promise<MobileFileMutationOwnership> {
+  const client = sendingNow(connection)
   const statusReply = await taskRuntimeStatusRead.request(client, undefined, {
     timeoutMs: FILE_MUTATION_TIMEOUT_MS
   })

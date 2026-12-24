@@ -52,6 +52,7 @@ const READS: Record<string, string> = {
   'bots.tidyUp': 'get',
   'bots.tools': 'context details list problems signInStatus',
   'bots.tools.signIn': 'wait',
+  'bots.upNext': 'unseen',
   browser: 'profileList screencast',
   'browser.screencast': 'unsubscribe',
   'connector.slackMirror': 'status',
@@ -120,6 +121,10 @@ const READS: Record<string, string> = {
 
 /** Call sites that wait on purpose although their method refuses offline. */
 const CALLS_THAT_WAIT: Record<string, string> = {
+  'host-screen/workspace-actions/hand-to-bot-operations.ts':
+    'puts a workspace back when its bot was never told',
+  'session/native-chat/agent-session/mobile-structured-create-delivery.ts':
+    'asks again with the same id whether a chat was made',
   'session/native-chat/transcript/bot-cards/use-mobile-bot-offer-answer.ts':
     'reopens a card whose answer never left',
   'source-control/review/review-notes/use-mobile-session-diff-comments.ts':
@@ -173,12 +178,29 @@ function phoneMethods(phone: Source[]): string[] {
       }
     }
   }
+  // Methods grouped in one constant object, which may borrow from another: `METHODS.begin`.
+  const groups = new Map<string, string>()
+  for (const text of [...importedShared(phone), ...phone.map((source) => source.text)]) {
+    for (const match of text.matchAll(/const ([A-Z][A-Z0-9_]+)\s*=\s*\{([^{}]*)\}/g)) {
+      groups.set(match[1]!, match[2]!)
+    }
+  }
+  const member = (group: string, key: string): string | undefined => {
+    const value = groups.get(group)?.match(new RegExp(`\\b${key}:\\s*([^,\\s]+)`))?.[1]
+    const [, from, borrowed] = value?.match(/^([A-Z][A-Z0-9_]+)\.(\w+)$/) ?? []
+    return from && borrowed ? member(from, borrowed) : value?.replace(/['"]/g, '')
+  }
   const used = new Set<string>()
   for (const { text } of phone) {
     for (const match of text.matchAll(literal)) {
       if (known.has(match[1]!)) {
         used.add(match[1]!)
       }
+    }
+    for (const [, name, key] of text.matchAll(/\bmethod: ([A-Z][A-Z0-9_]+)(?:\.(\w+))?/g)) {
+      const method = key ? member(name!, key) : constants.get(name!)
+      // An unread name must not pass as covered.
+      used.add(method && known.has(method) ? method : `unresolved: ${name}.${key ?? ''}`)
     }
     for (const [name] of text.matchAll(/\b[A-Z][A-Z0-9_]{5,}\b/g)) {
       const method = constants.get(name)

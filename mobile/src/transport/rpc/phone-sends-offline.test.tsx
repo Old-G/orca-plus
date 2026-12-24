@@ -37,6 +37,10 @@ import {
   MobileBotCardSendContext
 } from '../../session/native-chat/transcript/bot-cards/mobile-bot-card-host'
 import { useMobileBotOfferAnswer } from '../../session/native-chat/transcript/bot-cards/use-mobile-bot-offer-answer'
+import { useHostWorktreePin } from '../../host-screen/workspace-actions/use-host-worktree-pin'
+import { useMobileFilePreviewSave } from '../../files/preview/use-mobile-file-preview-save'
+import { captureMobileFileMutationOwnership } from '../../files/mutation-ownership/mobile-file-mutation-ownership'
+import { forkMobileStructuredAgentSession } from '../../session/native-chat/agent-session/mobile-structured-agent-session-launch'
 import { createOfflineRpcClient } from '../../test-support/offline-rpc-client'
 import { SEND_OFFLINE } from './phone-send-policy'
 
@@ -235,4 +239,94 @@ it('Continue after a usage limit says why without a link and does not continue t
   expect(send).not.toHaveBeenCalled()
   act(() => limit()!.continueNow())
   expect(send).toHaveBeenCalledOnce()
+})
+
+it('a pin tapped without a link says why and draws nothing', async () => {
+  const { client, sent, reconnect } = createOfflineRpcClient()
+  const setActionError = vi.fn()
+  const draw = vi.fn()
+  const row = { worktreeId: 'wt-1', isPinned: false }
+  const pin = await mount(() =>
+    useHostWorktreePin({
+      client,
+      clientForRow: () => client,
+      hostId: 'host-1',
+      state: {
+        pinnedIds: new Set(),
+        worktrees: [row],
+        setActionError,
+        setLastKnownWorktrees: draw,
+        setPinnedIds: draw,
+        setServerWorkspaces: draw,
+        setWorktrees: draw
+      } as never
+    })
+  )
+  act(() => pin()(row as never))
+  reconnect()
+  await settle()
+  expect(setActionError).toHaveBeenCalledExactlyOnceWith(SEND_OFFLINE)
+  expect(draw).not.toHaveBeenCalled()
+  expect(sent).toEqual([])
+})
+
+it('an overwrite asked for without a link never reads, then writes, once it returns', async () => {
+  const link = createOfflineRpcClient((method) =>
+    method === 'files.writeIfUnchanged'
+      ? { ok: false, diskConflict: 'changed' }
+      : { content: 'changed on the computer', truncated: false, byteLength: 23 }
+  )
+  link.reconnect()
+  const target = {
+    client: link.client,
+    source: { source: 'worktree', worktreeId: 'wt-1', relativePath: 'a.md' } as never,
+    canWrite: true,
+    onSourceRefreshed: vi.fn(),
+    onSaved: vi.fn()
+  }
+  const file = await mount(() => useMobileFilePreviewSave(target))
+  act(() => file().acceptLoaded('old'))
+  act(() => file().setDraftContent('mine'))
+  await act(async () => file().save('save'))
+  await settle()
+  expect(file().conflict).toBe('changed')
+  const before = link.sent.length
+
+  link.drop()
+  act(() => void file().save('overwrite'))
+  await settle()
+  link.reconnect()
+  await settle()
+  expect(link.sent.slice(before)).toEqual([])
+  expect(file()).toMatchObject({ saveError: SEND_OFFLINE, saving: false, draftContent: 'mine' })
+})
+
+it('a new note or folder is refused at its first read', async () => {
+  const { client, sent, reconnect } = createOfflineRpcClient()
+  const owned = captureMobileFileMutationOwnership(client, 'id:wt-1').catch(
+    (error: Error) => error.message
+  )
+  reconnect()
+  expect(await owned).toBe(SEND_OFFLINE)
+  expect(sent).toEqual([])
+})
+
+const fork = (client: Parameters<typeof forkMobileStructuredAgentSession>[0]) =>
+  forkMobileStructuredAgentSession(client, 'wt-1', 'claude', { sessionId: 'chat-1' } as never)
+
+it('a chat never asked for says so; one whose answer was lost never says nothing was sent', async () => {
+  const down = createOfflineRpcClient()
+  expect(await fork(down.client)).toEqual({ kind: 'failed', message: SEND_OFFLINE })
+  expect(down.sent).toEqual([])
+
+  const lost = createOfflineRpcClient()
+  lost.reconnect()
+  const outcome = fork(lost.client)
+  await settle()
+  lost.drop()
+  await vi.advanceTimersByTimeAsync(30_000)
+  const result = await outcome
+  expect(result.kind).toBe('unknown')
+  expect(result).not.toMatchObject({ message: SEND_OFFLINE })
+  expect(lost.sent).toHaveLength(1)
 })

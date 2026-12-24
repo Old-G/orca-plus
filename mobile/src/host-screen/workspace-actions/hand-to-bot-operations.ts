@@ -167,7 +167,12 @@ export function handWorkspaceToBot(args: {
         throw refusal
       }
       worktreeParentWrite.interpret(
-        await worktreeParentWrite.request(client, { worktree, ...before, ifParentWorkspace: home })
+        await worktreeParentWrite.request(
+          client,
+          { worktree, ...before, ifParentWorkspace: home },
+          // Waits for the link, or the workspace stays under a bot that was never told.
+          { failWhenDisconnected: false }
+        )
       )
     }
   })
