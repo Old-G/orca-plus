@@ -29,7 +29,7 @@ CREATE TABLE lead_handovers (from_lead TEXT PRIMARY KEY, to_lead TEXT, to_sessio
 CREATE TABLE chat_lead_moves (chat TEXT, from_lead TEXT, to_lead TEXT, session_id TEXT, to_session_id TEXT,
   at INTEGER, PRIMARY KEY (chat, from_lead));
 CREATE TABLE journal (id TEXT PRIMARY KEY, at INTEGER, kind TEXT, session_id TEXT, ref_kind TEXT, ref_id TEXT,
-  dedupe_key TEXT, source TEXT);
+  dedupe_key TEXT, source TEXT, body TEXT, links TEXT NOT NULL DEFAULT '[]');
 CREATE TABLE router_bindings (channel TEXT, ts TEXT, thread_ts TEXT, task TEXT, chat TEXT, source TEXT, at INTEGER,
   PRIMARY KEY (channel, ts));`)
   }
@@ -124,6 +124,10 @@ CREATE TABLE router_bindings (channel TEXT, ts TEXT, thread_ts TEXT, task TEXT, 
       created_at: at,
       decision_id: decision ?? null
     })
+  }
+
+  report(chat: string, body: string, at: number): void {
+    this.insert('journal', { id: `r${at}`, at, kind: 'chat.report', session_id: chat, body })
   }
 
   /** The event is kept for 60 days; the binding, one per thread, for good. */

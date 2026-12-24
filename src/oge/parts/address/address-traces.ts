@@ -1,10 +1,11 @@
 import { hqRouterRefs } from '../../../shared/hq-router-refs'
 import type { OgeRow, OgeTx } from '../../store/oge-tx'
 import { talkOfMessage } from '../talks/talk-store'
+import { mrsLinked } from '../works/work-sources'
 import { threadKeyOf } from '../works/work-threads'
 
 /** By what a chat was found. All are records but `name`, a guess. */
-export type TraceKind = 'thread' | 'link' | 'task' | 'mr' | 'sent' | 'name'
+export type TraceKind = 'thread' | 'link' | 'task' | 'mr' | 'sent' | 'channel' | 'name'
 
 export type Trace = {
   kind: TraceKind
@@ -100,13 +101,11 @@ function naming(tx: OgeTx, kind: 'task' | 'mr', name: string, end: RegExp): Name
     .filter(({ text }) => end.test(text))
 }
 
-const MR_LINK = /([\w.-]+(?:\/[\w.-]+)+?)\/(?:-\/)?(?:merge_requests|pull)\/(\d+)/g
-
 /** The repositories whose MR of this number the text links to; a bare «!77» names none. */
 const reposOf = (text: string, mr: string): string[] =>
-  Array.from(text.matchAll(MR_LINK))
-    .filter(([, , number]) => number === mr)
-    .map(([, repo]) => repo!)
+  mrsLinked(text)
+    .filter((one) => one.mr === mr)
+    .map(({ repo }) => repo)
 
 /** One number is another MR in every repository: each is a subject of its own. */
 function byRepo(named: readonly Named[], mr: string, asked: readonly string[]): Trace[][] {
@@ -142,6 +141,18 @@ export function aboutNamed(tx: OgeTx, text: string): Trace[][] {
   ]
 }
 
+/** Who linked first in a report to each MR the text names; a bare number may be an MR of several repositories. */
+export function makersOfMrs(tx: OgeTx, text: string, before: number): Trace[] {
+  const { mrs } = hqRouterRefs(text)
+  return (mrs.length > MAX_NAMED ? [] : mrs).flatMap((mr) => {
+    const asked = reposOf(text, mr)
+    return tx
+      .all('SELECT * FROM works_mr WHERE mr = ? AND at < ? ORDER BY at, repo', mr, before)
+      .filter(({ repo }) => asked.length === 0 || asked.includes(String(repo)))
+      .map((row) => toTrace({ ...row, meant: null, work_id: null, via: 'report' }, 'mr'))
+  })
+}
+
 /** What our chats lately sent in this DM before the message; a choice in another thread of it is no word of ours. In a channel each top-level message is a place of its own. */
 export function sentHere(tx: OgeTx, { key, at }: Question): Trace[] {
   const channel = channelOf(key)
@@ -158,6 +169,23 @@ export function sentHere(tx: OgeTx, { key, at }: Question): Trace[] {
       at
     )
     .map((row) => toTrace(row, 'sent'))
+}
+
+/** What our chats wrote in any thread of this channel; a DM is no channel of one work. */
+export function inChannel(tx: OgeTx, { key, at }: Question): Trace[] {
+  const channel = channelOf(key)
+  if (!channel || channel.startsWith('D')) {
+    return []
+  }
+  return tx
+    .all(
+      `SELECT t.*, f.chat AS meant FROM works_trace t LEFT JOIN works_for f ON f.record = t.record
+       WHERE t.thread >= ?1 AND t.thread < ?2 AND t.at < ?3 ORDER BY t.at DESC, t.record, t.via`,
+      `slack:${channel}:`,
+      `slack:${channel};`,
+      at
+    )
+    .map((row) => toTrace(row, 'channel'))
 }
 
 /** Every room whose chats were in this channel: that is whose channel it is. */

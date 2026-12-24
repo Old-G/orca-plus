@@ -92,6 +92,12 @@ function addMove(row: OgeRow, tx: OgeTx): void {
   )
 }
 
+const MR_LINK = /([\w.-]+(?:\/[\w.-]+)+?)\/(?:-\/)?(?:merge_requests|pull)\/(\d+)/g
+
+/** Every MR the text links to; a bare «!77» names no repository. */
+export const mrsLinked = (text: string): { repo: string; mr: string }[] =>
+  Array.from(text.matchAll(MR_LINK), ([, repo, mr]) => ({ repo: repo!, mr: mr! }))
+
 /** The records a chat's work follows from. Rows Orca+ later deletes stay here: they are history. */
 export const WORK_SOURCES: readonly PulseSource[] = [
   {
@@ -247,6 +253,27 @@ export const WORK_SOURCES: readonly PulseSource[] = [
     where: "json_extract(d.context, '$.workId') IS NOT NULL",
     changedSince: 't.created_at >= :since OR t.sent_at >= :since',
     apply: (row, tx) => writtenFor(tx, 'wait', String(row.id), text(row.task))
+  },
+  {
+    name: 'works_mr',
+    from: 'journal t',
+    columns: "t.id, t.session_id, t.at, COALESCE(t.body, '') || ' ' || t.links AS said",
+    where: `t.kind = 'chat.report' AND t.session_id IS NOT NULL AND (instr(t.body, '/merge_requests/') > 0
+      OR instr(t.body, '/pull/') > 0 OR instr(t.links, '/merge_requests/') > 0 OR instr(t.links, '/pull/') > 0)`,
+    changedSince: 't.at >= :since',
+    apply: (row, tx) => {
+      for (const { repo, mr } of mrsLinked(String(row.said))) {
+        tx.all(
+          `INSERT INTO works_mr VALUES (?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET
+             chat = excluded.chat, record = excluded.record, at = excluded.at WHERE excluded.at < at`,
+          repo,
+          mr,
+          String(row.session_id),
+          String(row.id),
+          Number(row.at)
+        )
+      }
+    }
   },
   {
     name: 'works_decision',

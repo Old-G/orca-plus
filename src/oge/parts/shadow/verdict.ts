@@ -11,18 +11,18 @@ export type Landed = 'right' | 'team' | 'other' | 'new' | 'nobody' | 'undecided'
 /** Against what the owner chose; null when there is no record of a choice. */
 export type Agrees = 'same' | 'team' | 'no' | null
 
-/** As in g4's replay: one leads the other, one goes on with the other's talk, or both led one work. */
-export function sameTeam(tx: OgeTx, named: string, right: string): boolean {
+/** One led the other at that moment, one goes on with the other's talk, or both led one work. */
+export function sameTeam(tx: OgeTx, named: string, right: string, at: number | null): boolean {
   const works = tx.all('SELECT work_id FROM works_lead WHERE chat = ?', named)
   return (
-    leadOfChat(tx, named) === right ||
-    leadOfChat(tx, right) === named ||
+    leadOfChat(tx, named, at) === right ||
+    leadOfChat(tx, right, at) === named ||
     chainOf(tx, named).includes(right) ||
     works.some((row) => leadsOfWork(tx, String(row.work_id)).some(({ chat }) => chat === right))
   )
 }
 
-function landedAt(tx: OgeTx, chat: string, right: string): Landed {
+function landedAt(tx: OgeTx, chat: string, right: string, at: number | null): Landed {
   if (!right) {
     return 'other'
   }
@@ -30,21 +30,21 @@ function landedAt(tx: OgeTx, chat: string, right: string): Landed {
     return 'right'
   }
   const full = tx.all('SELECT id FROM chat WHERE id >= ? AND id < ?', right, `${right}g`)[0]?.id
-  return full && sameTeam(tx, chat, String(full)) ? 'team' : 'other'
+  return full && sameTeam(tx, chat, String(full), at) ? 'team' : 'other'
 }
 
-export function orcaLanded(tx: OgeTx, { said }: OrcaRecord, right: string): Landed {
+export function orcaLanded(tx: OgeTx, { said, at }: OrcaRecord, right: string): Landed {
   if (said === null) {
     return 'undecided'
   }
-  return said === 'new' ? 'new' : landedAt(tx, said, right)
+  return said === 'new' ? 'new' : landedAt(tx, said, right, at)
 }
 
 export const ogeLanded = (
   tx: OgeTx,
-  address: Pick<Address, 'chat'> | null,
+  address: Pick<Address, 'chat' | 'at'> | null,
   right: string
-): Landed => (address?.chat ? landedAt(tx, address.chat, right) : 'nobody')
+): Landed => (address?.chat ? landedAt(tx, address.chat, right, address.at) : 'nobody')
 
 /** Did he open a chat for it? Then the one he chose began after the card was decided on. */
 export function openedNew(tx: OgeTx, { at, owner }: OrcaRecord): boolean {
@@ -64,5 +64,5 @@ export function agreesWithOwner(tx: OgeTx, named: string | null, orca: OrcaRecor
   if (named === null) {
     return 'no'
   }
-  return named === chosen ? 'same' : sameTeam(tx, named, chosen) ? 'team' : 'no'
+  return named === chosen ? 'same' : sameTeam(tx, named, chosen, orca.at) ? 'team' : 'no'
 }
