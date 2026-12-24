@@ -181,7 +181,9 @@ it('a failed reread of the reports keeps the open one and what was typed on it',
   await openReport()
   await type('Decisions on this report', '1 yes, 2 no')
   loseReplyOf('hqProjects.reports')
-  await act(async () => vi.advanceTimersByTimeAsync(30_000))
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(30_000)
+  })
   expect(field('Decisions on this report').props.value).toBe('1 yes, 2 no')
 })
 
