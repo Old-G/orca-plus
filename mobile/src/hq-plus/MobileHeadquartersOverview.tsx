@@ -1,6 +1,6 @@
 // Custom build (phone-hq): the Mac's Headquarters in the phone's own scroller, with the cards no work holds.
 import { useCallback, useRef, type ReactNode } from 'react'
-import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native'
+import { RefreshControl, ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { HeadquartersCard } from '../../../src/shared/hq-headquarters'
 import type { HqPlusCard } from '../../../src/shared/hq-plus-log'
@@ -46,7 +46,7 @@ export function MobileHeadquartersOverview({
   const palette = useOverviewPalette()
   const shared = useHeadquartersLook()
   const insets = useSafeAreaInsets()
-  const list = useRef<ScrollView>(null)
+  const list = useRef<ScrollViewInstance>(null)
   const onTop = useCallback(() => list.current?.scrollTo({ y: 0, animated: false }), [])
   const query = search ?? ''
   const wanted = query.trim().toLowerCase()
