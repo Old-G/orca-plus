@@ -8,6 +8,7 @@ import { runLoop } from '../../run/oge-loop'
 import { runPass } from '../../run/oge-pass'
 import { OgeStore } from '../../store/oge-store'
 import { addLine } from '../talks/talk-store'
+import { INBOX_CARDS } from '../talks/inbox-cards'
 import { talksPart } from '../talks/part'
 import { worksPart } from '../works/part'
 import { WorksFixture } from '../works/works-fixture'
@@ -102,6 +103,29 @@ test('the file holds the first answers of open cards, whatever happens to the ch
   expect(hints['card-1']).toMatchObject({ trust: 'exact', chat: 'a' })
   expect(hints['card-2']).toMatchObject({ trust: 'hint', chat: 'a' })
   expect(Object.keys(hints)).toHaveLength(2)
+})
+
+test('a comment on an MR names its chat, or only the work of a chat that is closed', async () => {
+  const mr = (iid: number): string => `https://gitlab.com/acme/shop/-/merge_requests/${iid}`
+  live.chat('maker')
+  live.chat('gone', { closed: true })
+  live.report('maker', `opened ${mr(7)}`, live.start)
+  live.report('gone', `opened ${mr(8)}`, live.start + 1)
+  await look()
+  for (const iid of [7, 8]) {
+    const at = Date.now() + 1
+    const card = { channel: 'gitlab', ts: `note:${iid}`, author: 'Ann', at, text: 'any news?' }
+    const ref_id = JSON.stringify({ ...card, permalink: `${mr(iid)}#note_${iid}` })
+    const row = { id: `card-${iid}`, kind: 'hq-intake', created_at: at, done_at: null, ref_id }
+    INBOX_CARDS.apply(row, store.as('test'))
+  }
+  await look()
+  const { hints, talks } = cardHints(dir, 5, 4)
+  expect(hints).toEqual({
+    'card-7': { trust: 'hint', chat: 'maker', name: 'acme/maker' },
+    'card-8': { trust: 'sort', chat: null, name: null, work: 'acme/gone' }
+  })
+  expect(talks.map(({ cards }) => cards)).toEqual([['card-7'], ['card-8']])
 })
 
 test('nobody known is an answer too, and the earliest answer speaks for a card', async () => {
