@@ -12,19 +12,25 @@ export function getHqOwnerWords(): HqOwnerWordsService | null {
   return provided
 }
 
-let decideDraft: HqOwnerWordsDeps['decide'] | null = null
+type DraftDecisions = Pick<HqOwnerWordsDeps, 'decide' | 'undecided'>
+let drafts: DraftDecisions | null = null
 
-/** The Approve gate keeps the drafts; it hands over how one is decided. */
-export function provideHqOwnerWordsDecide(decide: HqOwnerWordsDeps['decide']): void {
-  decideDraft = decide
+/** The Approve gate keeps the drafts; it hands over how one is decided and whether it still waits. */
+export function provideHqOwnerWordsDrafts(decisions: DraftDecisions): void {
+  drafts = decisions
 }
 
-export function decideHqOwnerWordsDraft(
-  draftId: string,
-  outcome: HqOwnerDecision
-): 'done' | 'dropped' {
-  if (!decideDraft) {
+function draftDecisions(): DraftDecisions {
+  if (!drafts) {
     throw new Error('This Orca cannot decide the request.')
   }
-  return decideDraft(draftId, outcome)
+  return drafts
 }
+
+export const decideHqOwnerWordsDraft = (
+  draftId: string,
+  outcome: HqOwnerDecision
+): 'done' | 'dropped' => draftDecisions().decide(draftId, outcome)
+
+export const undecidedHqOwnerWordsDraft = (draftId: string): boolean =>
+  draftDecisions().undecided(draftId)
