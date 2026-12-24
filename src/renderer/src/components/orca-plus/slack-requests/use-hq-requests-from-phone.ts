@@ -10,7 +10,7 @@ import { HQ_REPORT_FOLDERS } from '../../../../../shared/hq-reports'
 import { useAppStore } from '@/store'
 import { askHq, startHqReportDecisions } from '../hq/hq-ask-chat'
 import { findHqWorktreeId } from '../hq/hq-today-actions'
-import { openHqRouteChat } from '../pulse-bell/hq-route-send'
+import { openHqRouteChat } from '../pulse-bell/hq-route-reopen'
 
 const warn = (error: unknown): void =>
   console.warn('[hq-mobile] request from the phone failed:', error)

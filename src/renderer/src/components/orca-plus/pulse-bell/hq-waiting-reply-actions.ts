@@ -10,8 +10,10 @@ import { structuredAgentSessionTabId } from '../../../../../shared/agent-session
 import { useAppStore } from '@/store'
 import { startHqChatWithPrompt } from '../hq/hq-ask-chat'
 import { translate } from '@/i18n/i18n'
-import { openHqRouteChat, sendWithReopen } from './hq-route-send'
+import { hqCardsWatched } from '../hq-plus/hq-card-settling'
+import { openHqRouteChat, sendWithReopen } from './hq-route-reopen'
 import {
+  hqReplyDelivering,
   legacyReplyAvailable,
   sayHqReplyDelivering,
   sendHqWaitingReplyTo,
@@ -41,11 +43,12 @@ function worktreeOfSession(sessionId: string): string | null {
 
 /** Custom build (hq-request-ledger, 19.7): the chain's live end is closed — the owner picks between
  *  reopening it and a new chat of the project that gets the answer with its question. */
-function offerClosedChat(ref: HqWaitingReplyRef, liveSessionId: string, prompt: string): void {
-  const worktreeId = worktreeOfSession(liveSessionId) ?? ref.worktreeId
-  if (!worktreeId) {
-    return
-  }
+function offerClosedChat(
+  ref: HqWaitingReplyRef,
+  chat: { worktreeId: string; sessionId: string },
+  prompt: string
+): void {
+  const { worktreeId } = chat
   toast(
     translate('auto.hqWaitingReply.closed', 'The chat that waits for {{name}} is closed', {
       name: ref.author
@@ -63,7 +66,7 @@ function offerClosedChat(ref: HqWaitingReplyRef, liveSessionId: string, prompt: 
           void withHqWaitingReplyReserved(ref, null, () =>
             // Why (T6): the owner's own click — the reopened chat is shown.
             sendWithReopen(
-              { worktreeId, sessionId: liveSessionId },
+              chat,
               () => window.api.pulseBell.passWaitingReply(ref.waitingId, ref.replyTs),
               { show: true, available: () => legacyReplyAvailable(ref) }
             )
@@ -118,7 +121,61 @@ function offerClosedChat(ref: HqWaitingReplyRef, liveSessionId: string, prompt: 
   )
 }
 
-function reportPassed(ref: HqWaitingReplyRef, result: HqWaitingReplyPassResult): boolean {
+type PassFailure = Extract<HqWaitingReplyPassResult, { ok: false }>
+
+/** Where the owner pressed Pass. `say` puts the reason on the card itself; `otherChats`: the card has its
+ *  own «New chat in …» and «Other chat…», so a closed chat is brought back without asking. */
+export type HqReplyPlace = { say: (reason: string) => void; otherChats?: boolean }
+
+function failureText(failure: PassFailure, otherChats: boolean): string {
+  if (failure.reason === 'gone') {
+    return translate(
+      'auto.hqWaitingReply.gone',
+      'This answer was already handled or has changed. Press «Open chat» to check.'
+    )
+  }
+  if (failure.reason === 'chat-closed') {
+    return otherChats
+      ? translate(
+          'auto.hqWaitingReply.closedOther',
+          'The chat is closed and could not be opened. Press «Other chat…» to send the answer elsewhere.'
+        )
+      : translate(
+          'auto.hqWaitingReply.closedOpen',
+          'The chat is closed and did not take the answer. Press «Open chat», then «Pass to chat».'
+        )
+  }
+  if (failure.noTarget) {
+    return otherChats
+      ? translate(
+          'auto.hqWaitingReply.noTargetOther',
+          'It is not clear which chat should get this answer now. Press «Other chat…» to pick one.'
+        )
+      : translate(
+          'auto.hqWaitingReply.noTargetOpen',
+          'It is not clear which chat should get this answer now. Press «Open chat» to check.'
+        )
+  }
+  // Why no other chat here: this one may have the answer already, and another would be a second copy.
+  return translate(
+    'auto.hqWaitingReply.unconfirmed',
+    'It is not confirmed that the chat got the answer. Press «Open chat» and check before sending again.'
+  )
+}
+
+/** One line in one place: on the card while HQ+ is on screen, else a toast. */
+function sayFailure(reason: string, place?: HqReplyPlace): void {
+  place?.say(reason)
+  if (!place || !hqCardsWatched()) {
+    toast.error(reason)
+  }
+}
+
+function reportPassed(
+  ref: HqWaitingReplyRef,
+  result: HqWaitingReplyPassResult,
+  place?: HqReplyPlace
+): boolean {
   if (result.ok) {
     toast.success(
       translate('auto.hqWaitingReply.passed', '{{name}}’s answer went to the chat', {
@@ -128,55 +185,75 @@ function reportPassed(ref: HqWaitingReplyRef, result: HqWaitingReplyPassResult):
     )
     return true
   }
-  toast.error(
-    result.reason === 'gone'
-      ? translate('auto.hqWaitingReply.gone', 'This answer was already handled')
-      : translate(
-          'auto.hqWaitingReply.notTaken',
-          'The chat could not take the answer — open it and press Pass to chat again'
-        )
-  )
+  sayFailure(failureText(result, place?.otherChats === true), place)
   return false
 }
 
 /** True once the chat took the answer. */
-export function passHqWaitingReply(ref: HqWaitingReplyRef): Promise<boolean> {
+export async function passHqWaitingReply(
+  ref: HqWaitingReplyRef,
+  place?: HqReplyPlace
+): Promise<boolean> {
   // Why (Codex 03.12 r2): a new chat may still take this answer; Pass now would send it twice.
-  return withHqWaitingReplyReserved(ref, false, () => passReserved(ref))
+  const passed = await withHqWaitingReplyReserved(ref, null, () =>
+    passReserved(ref, place).catch((error: unknown) => {
+      if (!place) {
+        throw error
+      }
+      console.error('[hq-waiting-replies] pass failed:', error)
+      return reportPassed(ref, { ok: false, reason: 'no-chat' }, place)
+    })
+  )
+  if (passed === null) {
+    place?.say(hqReplyDelivering())
+  }
+  return passed === true
 }
 
-async function passReserved(ref: HqWaitingReplyRef): Promise<boolean> {
-  const first = await window.api.pulseBell.passWaitingReply(ref.waitingId, ref.replyTs)
-  if (!first.ok && first.reason === 'chat-closed' && first.liveSessionId && first.prompt) {
-    offerClosedChat(ref, first.liveSessionId, first.prompt)
+async function passReserved(ref: HqWaitingReplyRef, place?: HqReplyPlace): Promise<boolean> {
+  const send = () => window.api.pulseBell.passWaitingReply(ref.waitingId, ref.replyTs)
+  const first = await send()
+  if (first.ok || first.reason !== 'chat-closed') {
+    return reportPassed(ref, first, place)
+  }
+  const { liveSessionId, prompt } = first
+  const sessionId = liveSessionId ?? ref.sessionId
+  const worktreeId =
+    (sessionId ? worktreeOfSession(sessionId) : null) ?? first.liveWorktreeId ?? ref.worktreeId
+  const chat = sessionId && worktreeId ? { worktreeId, sessionId } : null
+  if (!place?.otherChats && liveSessionId && prompt && chat) {
+    offerClosedChat(ref, chat, prompt)
+    place?.say(
+      translate(
+        'auto.hqWaitingReply.closedChoose',
+        'The chat is closed. Press «Reopen» or «New chat» in the pop-up.'
+      )
+    )
     return false
   }
-  // Why: a closed chat the Mac names no live end of is brought back as before.
-  const result =
-    !first.ok && first.reason === 'chat-closed'
-      ? await sendWithReopen(
-          chatRef(ref),
-          () => window.api.pulseBell.passWaitingReply(ref.waitingId, ref.replyTs),
-          { available: () => legacyReplyAvailable(ref) }
-        )
-      : first
-  return reportPassed(ref, result)
+  const silent = place !== undefined
+  const result = await sendWithReopen(chat, send, {
+    silent,
+    available: () => legacyReplyAvailable(ref, silent)
+  })
+  return reportPassed(ref, result, place)
 }
 
 /** False when Pass or Close did not go through (HQ+ brings back a card it closed on the click). */
 export async function runHqWaitingReplyAction(
   ref: HqWaitingReplyRef,
-  actionId: string
+  actionId: string,
+  place?: HqReplyPlace
 ): Promise<boolean> {
   if (actionId === HQ_WAITING_REPLY_ACTION.close && !(await legacyReplyAvailable(ref))) {
     return false
   }
   if (actionId === HQ_WAITING_REPLY_ACTION.deliver) {
-    return passHqWaitingReply(ref)
+    return passHqWaitingReply(ref, place)
   } else if (actionId === HQ_WAITING_REPLY_ACTION.open) {
     await openHqWaitingReplyChat(ref)
   } else if (actionId === HQ_WAITING_REPLY_ACTION.skip) {
-    return skipHqWaitingReply(ref)
+    return skipHqWaitingReply(ref, place?.say)
   } else if (actionId === HQ_WAITING_REPLY_ACTION.close) {
     const closed = await withHqWaitingReplyReserved(ref, null, () => closeReserved(ref))
     if (closed === null) {

@@ -117,7 +117,12 @@ export async function closeFinishedPulseBellItemsForHqChat(
 /** Runs the button, then closes the item unless its producer closes it on its own. Custom build
  *  (hq-plus-instant): false when Pass, Close or a reminder's start did not go through, so HQ+ brings
  *  back a card it closed on the click. */
-export async function runPulseBellAction(item: PulseInboxItem, actionId: string): Promise<boolean> {
+export async function runPulseBellAction(
+  item: PulseInboxItem,
+  actionId: string,
+  /** Puts the reason a person's answer was not passed on the card that asks, instead of a toast. */
+  say?: (reason: string) => void
+): Promise<boolean> {
   if (isIncomingReview(item)) {
     openHqScreen('approve')
     return false
@@ -139,7 +144,7 @@ export async function runPulseBellAction(item: PulseInboxItem, actionId: string)
   const waitingReply =
     item.kind === HQ_WAITING_REPLY_KIND ? readHqWaitingReplyRef(item.refId) : null
   if (waitingReply) {
-    const went = await runHqWaitingReplyAction(waitingReply, actionId)
+    const went = await runHqWaitingReplyAction(waitingReply, actionId, say && { say })
     await window.api.pulseBell.markRead([item.id])
     return went
   }

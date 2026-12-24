@@ -859,17 +859,17 @@ export function HqPlusCardView({
               }, action.id)
             } else if (INSTANT_BELL_ACTIONS.has(action.id)) {
               settle(
-                async () =>
+                async () => {
+                  let message = translate(
+                    'auto.hqPlus.notThrough',
+                    'It did not go through — the card is back.'
+                  )
                   // Why (Codex 14.11): a Pass that could not deliver brings the card back.
-                  (await runPulseBellAction(item, action.id))
-                    ? { ok: true }
-                    : {
-                        ok: false,
-                        message: translate(
-                          'auto.hqPlus.notThrough',
-                          'It did not go through — the card is back.'
-                        )
-                      },
+                  const went = await runPulseBellAction(item, action.id, (reason) => {
+                    message = reason
+                  })
+                  return went ? { ok: true } : { ok: false, message }
+                },
                 action.id,
                 action.id === HQ_WAITING_REPLY_ACTION.deliver ? HQ_CARD_SENDING : action.id
               )
