@@ -5,7 +5,7 @@
 import { useMemo } from 'react'
 import { translate } from '@/i18n/i18n'
 import type { HqPlusLogItem } from '../../../../../shared/hq-plus-log'
-import { hqPlusActivityRows, type HqPlusActivityRow } from './hq-plus-activity'
+import { hqPlusActivityRows, type HqPlusActivityRow } from '../../../../../shared/hq-plus-activity'
 import { hqPlusRevealInChat } from './hq-plus-reveal'
 
 function timeOf(at: number): string {

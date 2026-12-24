@@ -18,7 +18,7 @@ import {
   hqPlusInboxQueue,
   type HqPlusInboxPart,
   type HqPlusInboxRow
-} from './hq-plus-inbox'
+} from '../../../../../shared/hq-plus-inbox'
 import { hqPlusMoveWhenPointerAway } from './hq-plus-pointer-hold'
 import { hqPlusCenterInside, hqPlusScrollToEnd } from './hq-plus-scroll-inside'
 
