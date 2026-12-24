@@ -266,7 +266,8 @@ export const PULSE_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: PulseInboxItemRef,
-    handler: async (params, { runtime }) => runtime.pulseMarkInboxRead(params.id)
+    handler: async (params, { runtime }) =>
+      runtime.pulseMarkInboxRead(params.id, params.confirmedRef)
   }),
   defineMethod({
     name: 'pulse.markInboxDone',

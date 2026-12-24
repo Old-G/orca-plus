@@ -357,9 +357,9 @@ export class RuntimePulseCommands {
     return this.db().getInboxItem(id)
   }
 
-  /** A folded card is read with every row it was last shown with; one that came later stays unread. */
-  pulseMarkInboxRead(id: string): PulseInboxItem {
-    for (const member of shownCard(id)?.members ?? []) {
+  /** `refId` of a folded card: every row it showed is read; one that came later stays unread. */
+  pulseMarkInboxRead(id: string, refId?: string | null): PulseInboxItem {
+    for (const member of shownCard(id, refId)?.members ?? []) {
       if (member.id !== id && rowsAsShown([member], (row) => this.db().getInboxItem(row), true)) {
         this.db().markInboxRead(member.id)
       }

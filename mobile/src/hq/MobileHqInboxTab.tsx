@@ -52,7 +52,10 @@ function InboxCard({
     }
   }
   const markRead = (): void => {
-    void runRpcOperation(client, hqInboxMarkRead, { id: item.id })
+    void runRpcOperation(client, hqInboxMarkRead, {
+      id: item.id,
+      ...(item.refId ? { confirmedRef: item.refId } : {})
+    })
       .then(() => onChanged(null))
       .catch((failure: unknown) => setError(errorText(failure)))
   }

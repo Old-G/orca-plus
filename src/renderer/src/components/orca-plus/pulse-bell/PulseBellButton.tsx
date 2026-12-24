@@ -134,7 +134,10 @@ export function PulseBellButton(): React.JSX.Element | null {
   const onOpenChange = (next: boolean): void => {
     setOpen(next)
     if (next && unread.length > 0) {
-      void window.api.pulseBell.markRead(unread.map((item) => item.id))
+      void window.api.pulseBell.markRead(
+        unread.map((item) => item.id),
+        unread.map((item) => item.refId)
+      )
     }
   }
   return (

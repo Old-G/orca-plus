@@ -18,34 +18,26 @@ export type ShownRow = { id: string; refId: string | null; intake: HqIntake }
 type ReadItem = (id: string) => PulseInboxItem | null
 
 const byRef = new Map<string, ShownCard>()
-const latest = new Map<string, ShownCard>()
-
-function keep(map: Map<string, ShownCard>, key: string, card: ShownCard): void {
-  map.delete(key)
-  map.set(key, card)
-  if (map.size > KEPT) {
-    map.delete(map.keys().next().value!)
-  }
-}
 
 /** Every read the owner's screens draw from passes here; the push count does not: nobody sees its rows. */
 export function rememberShown(rows: readonly PulseInboxItem[]): void {
   for (const { id, kind, refId, engine } of rows) {
     const key = `${id}\0${refId}`
     if (engine) {
-      const card = { ...engine, refId, route: readHqIntake(refId)?.route?.target ?? null }
-      keep(byRef, key, card)
-      keep(latest, id, card)
+      byRef.delete(key)
+      byRef.set(key, { ...engine, refId, route: readHqIntake(refId)?.route?.target ?? null })
+      if (byRef.size > KEPT) {
+        byRef.delete(byRef.keys().next().value!)
+      }
     } else if (kind === HQ_INTAKE_KIND) {
       byRef.delete(key)
-      latest.delete(id)
     }
   }
 }
 
-/** Without `refId`: the card as last shown. Null: the row itself, as the old router draws it. */
-export function shownCard(id: string, refId?: string | null): ShownCard | null {
-  return (refId ? byRef.get(`${id}\0${refId}`) : latest.get(id)) ?? null
+/** `refId`: of the card the owner pressed; a screen may be older than the last read. Null: the row itself. */
+export function shownCard(id: string, refId: string | null | undefined): ShownCard | null {
+  return byRef.get(`${id}\0${refId}`) ?? null
 }
 
 /** The rows the card stood for; null when any of them is closed, on review or says something else now. */

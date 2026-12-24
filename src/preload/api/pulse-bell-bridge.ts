@@ -12,8 +12,9 @@ export const pulseBellApi = {
     ipcRenderer.invoke('pulseBell:boardGrant', id, pairedAt, allow),
   reviewWork: (input) => ipcRenderer.invoke('pulseBell:reviewWork', input),
   list: () => ipcRenderer.invoke('pulseBell:list'),
-  markRead: (ids) => ipcRenderer.invoke('pulseBell:markRead', ids),
-  markDone: (id, action) => ipcRenderer.invoke('pulseBell:markDone', id, action),
+  markRead: (ids, refs) => ipcRenderer.invoke('pulseBell:markRead', ids, refs),
+  markDone: (id, action, confirmedRef) =>
+    ipcRenderer.invoke('pulseBell:markDone', id, action, confirmedRef),
   syncKind: (kind, items) => ipcRenderer.invoke('pulseBell:syncKind', kind, items),
   passWaitingReply: (waitingId, replyTs, expectedSessionId) =>
     ipcRenderer.invoke('hqWaitingReply:pass', waitingId, replyTs, expectedSessionId),
