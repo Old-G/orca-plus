@@ -15,7 +15,7 @@ function isEnoent(error: unknown): boolean {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT'
 }
 
-// Include content-hash buildId so live dev rebuilds cannot reuse verdicts for previous bytes.
+// Include content-hash buildId so live dev rebuilds cannot reuse verdicts for previous bytes, and the root: two installs of one build are two sets of files.
 const verdicts = new Map<string, Promise<boolean>>()
 
 /** Tests own the process, so they own the cache; nothing in the app may call this. */
@@ -29,7 +29,7 @@ export function verifyMobileWebBundleAsset(
   buildId: string,
   asset: MobileWebBundleAsset
 ): Promise<boolean> {
-  const key = `${buildId} ${asset.path}`
+  const key = `${root} ${buildId} ${asset.path}`
   const cached = verdicts.get(key)
   if (cached) {
     return cached
@@ -49,28 +49,35 @@ export function verifyMobileWebBundleAsset(
 }
 
 async function hashAsset(root: string, asset: MobileWebBundleAsset): Promise<boolean> {
-  let handle
   try {
-    handle = await open(join(root, asset.path), 'r')
+    return (await hashBundleFile(join(root, asset.path))) === asset.sha256
   } catch (error) {
     if (isEnoent(error) && asset.brotliByteLength !== undefined) {
-      return hashBrotliAsset(root, asset)
+      return (await hashBrotliAsset(root, asset)) === asset.sha256
     }
     throw error
   }
+}
+
+export async function hashBundleFile(path: string): Promise<string> {
+  const handle = await open(path, 'r')
   try {
     const hash = createHash('sha256')
     // Stream assets (up to 10 MiB) to bound main-process memory.
     for await (const block of handle.createReadStream({ autoClose: false })) {
       hash.update(block)
     }
-    return hash.digest('hex') === asset.sha256
+    return hash.digest('hex')
   } finally {
     await handle.close()
   }
 }
 
-async function hashBrotliAsset(root: string, asset: MobileWebBundleAsset): Promise<boolean> {
+/** Hash of the raw bytes the asset's brotli copy unpacks to. */
+export async function hashBrotliAsset(
+  root: string,
+  asset: Pick<MobileWebBundleAsset, 'path'>
+): Promise<string> {
   const handle = await open(join(root, mobileWebBundleBrotliPath(asset.path)), 'r')
   try {
     const hash = createHash('sha256')
@@ -78,7 +85,7 @@ async function hashBrotliAsset(root: string, asset: MobileWebBundleAsset): Promi
     for await (const block of inflated) {
       hash.update(block)
     }
-    return hash.digest('hex') === asset.sha256
+    return hash.digest('hex')
   } finally {
     await handle.close()
   }
