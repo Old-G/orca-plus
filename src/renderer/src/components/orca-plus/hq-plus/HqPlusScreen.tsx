@@ -76,7 +76,7 @@ import type { HqPlusTile } from './HqPlusChatRow'
 import { HqPlusNewChat, useHqPlusNewChatTargets } from './HqPlusNewChat'
 import { HqPlusHqChatButton } from './HqPlusHqChatButton'
 import { HqPlusActivityLog } from './HqPlusActivityLog'
-import type { HqPlusOtherWait, HqPlusQueueActions } from './HqPlusSideQueues'
+import type { HqPlusOtherWait, HqPlusQueueActions } from './hq-plus-queue-types'
 import type { HqPlusChatCloser } from './HqPlusCloseChat'
 import { HqPlusChatStarting } from './HqPlusChatStarting'
 import { HqPlusChatBar, HqPlusChatSession } from './HqPlusChatSession'
@@ -133,7 +133,7 @@ import { HqPlusThreadComposer } from './HqPlusThreadComposer'
 import { HqPlusFeedSearch } from './HqPlusFeedSearch'
 import { useHqPlusNewMarks } from './use-hq-plus-new-marks'
 import { useHqPlusFeedKeys } from './use-hq-plus-feed-keys'
-import { readHqPlusProjectFilter, saveHqPlusProjectFilter } from './HqPlusFeedBar'
+import { readHqPlusProjectFilter, saveHqPlusProjectFilter } from './hq-plus-project-filter-store'
 import { closeHqPlusChat, useHqPlusOpenChats } from './hq-plus-close-chat'
 import {
   markHqCardSettling,
@@ -1076,12 +1076,10 @@ export function HqPlusScreen({
     setNotNowVersion((version) => version + 1)
   }
   const queue: HqPlusQueueActions = {
-    hqPath,
     hqWorktreeId,
     now,
     onJump: jump,
     openChat,
-    onNotNow: (card) => putOff(hqPlusNotNowKey(card)),
     onChanged: data.reload,
     openLink
   }
