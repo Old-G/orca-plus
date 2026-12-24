@@ -73,13 +73,17 @@ test('a line naming another task starts its own card', () => {
 
 test('two threads of one DM stay two cards', () => {
   const one = say(0, 'the refund list', { root: -5000 })
-  const two = say(20, 'the welcome letter', { root: -9000 })
+  const two = say(120, 'the welcome letter', { root: -9000 })
   expect(two).not.toBe(one)
-  expect(say(40, 'page two', { root: -5000 })).toBe(one)
+  expect(say(130, 'page two', { root: -5000 })).toBe(one)
+  // Within a minute it is one breath, whatever thread it fell into; the thread itself is kept half an hour.
+  expect(say(150, 'and page three', { root: -7000 })).toBe(one)
+  expect(say(120 + 29 * 60, 'signed', { root: -9000 })).toBe(two)
+  expect(say(120 + 60 * 60, 'sent', { root: -9000 })).not.toBe(two)
   // A thread opened under a line of the talk is the same talk, and so is what follows in it.
-  const top = say(60, 'the bot is silent')
-  expect(say(80, 'since noon', { root: 60 })).toBe(top)
-  expect(say(100, 'and here too', { root: 60 })).toBe(top)
+  const top = say(9000, 'the bot is silent')
+  expect(say(9020, 'since noon', { root: 9000 })).toBe(top)
+  expect(say(9040, 'and here too', { root: 9000 })).toBe(top)
   // In a channel each top-level message is a thread of its own, and authors never share a card.
   const post = say(0, 'the plan', { channel: 'C0ACME' })
   expect(say(10, 'the budget', { channel: 'C0ACME' })).not.toBe(post)
@@ -102,6 +106,45 @@ test('a request inside a series is never lost', () => {
   // A late line of the same minutes finds its place by the time it was written.
   expect(say(30, 'can you share the guide')).toBe(id)
   expect(card(id).items.map((item) => item.kind)).toEqual(['said', 'said', 'ask', 'ask', 'quiet'])
+})
+
+test('a request under another heading is never hidden', () => {
+  const plan = say(0, 'the refund letter for Acme is ready')
+  expect(say(40, 'the second paragraph is new')).toBe(plan)
+  // Another matter with no «separately» and no other task: the ask and what follows it leave the old card.
+  const board = say(200, 'сделай на дашборде фильтр по складам')
+  expect(board).not.toBe(plan)
+  expect(say(230, 'и чтобы цвета были')).toBe(board)
+  expect(say(400, 'the refund letter goes to Acme tomorrow')).toBe(plan)
+  // A remark with a subject of its own is one too; an ask that says «by the way» needs no pause.
+  const news = say(700, 'вчера приехали коробки возле склада, половина мокрая, водитель уехал')
+  expect([plan, board]).not.toContain(news)
+  expect(say(710, 'а кстати что с Анной')).not.toBe(news)
+  // Deep in a thread an ask with nothing in common is on its own; one that answers first is not.
+  const thread = say(20_000, 'the welcome letter', { root: 15_000 })
+  expect(say(20_600, 'who signs?', { root: 15_000 })).toBe(thread)
+  expect(say(21_600, 'great, when do we start?', { root: 15_000 })).toBe(thread)
+  expect(say(22_700, 'are you at lunch?', { root: 15_000 })).not.toBe(thread)
+  // «Hi» has no subject: the ask after it is the same card.
+  const hi = say(40_000, 'привет')
+  expect(say(40_120, 'check the warehouse report please')).toBe(hi)
+})
+
+test('a request inside a talk is taken for one in the words people use', () => {
+  const kind = (second: number, text: string) => {
+    const id = say(second, text)
+    return card(id).items.find((item) => item.text === text)?.kind
+  }
+  const asked = [
+    'по этому таск на Анну',
+    'давай ещё пингуй его',
+    'получается сейчас будет тихий режим',
+    'файл не открывается',
+    'хорошо было бы каждый день'
+  ]
+  asked.forEach((text, i) => expect([text, kind(i * 5000, text)]).toEqual([text, 'ask']))
+  const plain = ['давай))', 'получается так', 'завтра фиолетовая', 'вытаскивали весь день']
+  plain.forEach((text, i) => expect([text, kind(100_000 + i * 5000, text)]).toEqual([text, 'said']))
 })
 
 test('only courtesy is noise; a yes is shown unless our last line closed the talk', () => {
