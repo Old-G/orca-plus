@@ -103,7 +103,7 @@ test('a notice that did not go out is said again', async () => {
     tell: async () => ++tries === 3,
     minuteMs: 5
   })
-  await until(() => typeof readLife(home).down?.told === 'number')
+  await until(() => tries === 3)
   await pause()
   expect(tries).toBe(3)
   stopByHand()
@@ -181,4 +181,66 @@ test('a full disk does not make it repeat itself, a broken life.json does not ke
   expect(await running).toBe(0)
   expect(runs).toBe(4)
   expect(said).toEqual(['OGE stopped', 'OGE is back'])
+})
+
+test('a signal during a notice is still a stop by hand', async () => {
+  const signalled = async (title: string): Promise<boolean> => {
+    process.emit('SIGTERM', 'SIGTERM')
+    return tell(title)
+  }
+  const options = { usage, tell: signalled, minuteMs: 5 }
+  rssMb = 201
+  expect(await keepRunning(home, 'test', real, options)).toBe(0)
+  rssMb = 50
+  let passes = 0
+  const code = await keepRunning(
+    home,
+    'test',
+    (onLook) =>
+      real((health) => {
+        passes = health.passes
+        return onLook(health)
+      }),
+    options
+  )
+  expect(code).toBe(0)
+  expect(said).toEqual(['OGE stopped', 'OGE is back'])
+  expect(passes).toBe(5)
+})
+
+test('it is back only after five full looks in a row', async () => {
+  let runs = 0
+  const looks = [...'nyyyynyyyyy'].map((look) => look === 'y')
+  const toldAfter: number[] = []
+  await start(async (onLook) => {
+    if (++runs === 1) {
+      throw new Error('boom')
+    }
+    for (const [index, complete] of looks.entries()) {
+      const last = { rows: 0, plans: 0, events: 0, errors: {}, complete }
+      await onLook({ passes: index + 1, last } as Parameters<typeof onLook>[0])
+      if (said.includes('OGE is back')) {
+        toldAfter.push(index + 1)
+      }
+    }
+    return 'SIGTERM'
+  })
+  expect(toldAfter).toEqual([looks.length])
+})
+
+test('a process that dies while it speaks does not say it again', async () => {
+  swapMb = 12_289
+  let written: unknown
+  const running = keepRunning(home, 'test', real, {
+    usage,
+    tell: async () => {
+      written = readLife(home).down?.told
+      return true
+    },
+    minuteMs: 5
+  })
+  await until(() => written !== undefined)
+  stopByHand()
+  await running
+  expect(typeof written).toBe('number')
 })

@@ -143,6 +143,9 @@ export async function runLoop(
         return stopped
       }
       await options.onLook?.(health)
+      if (signal) {
+        continue
+      }
       const from = performance.now()
       last = await runPass({ ...config, store, parts, pageRows: options.pageRows })
       passMs = Math.round(performance.now() - from)

@@ -57,16 +57,17 @@ export async function keepRunning(
   const { usage = readUsage, tell = showNotice, minuteMs = MINUTE_MS } = options
   mkdirSync(home, { recursive: true, mode: 0o700 })
   let life = readLife(home)
-  // Why the answer: on a full disk the file stays old, and only this process remembers what was said.
-  const save = (next: OgeLife): boolean => {
+  // On a full disk the file stays old, and only this process remembers what was said.
+  let inFile = true
+  const save = (next: OgeLife): void => {
     life = next
     try {
       writeFileSync(`${lifeFile(home)}.tmp`, JSON.stringify(life), { mode: 0o600 })
       renameSync(`${lifeFile(home)}.tmp`, lifeFile(home))
-      return true
+      inFile = true
     } catch (error) {
+      inFile = false
       console.error(`oge life: ${error instanceof Error ? error.message : String(error)}`)
-      return false
     }
   }
   const log = (line: string): void => console.log(`${new Date().toISOString()} oge ${line}`)
@@ -86,7 +87,7 @@ export async function keepRunning(
     return 0
   }
 
-  const fall = (kind: OgeDown['kind'], why: string): boolean => {
+  const fall = (kind: OgeDown['kind'], why: string): void => {
     const now = Date.now()
     const { down } = life
     const again = down && (down.backAt === null || now - down.backAt < 60 * minuteMs)
@@ -96,10 +97,21 @@ export async function keepRunning(
       kind === 'cut' && falls === 1 ? 0 : Math.min(minuteMs * 2 ** (falls - 1), LONGEST_WAIT_MS)
     const open = down?.backAt === null ? down : { since: now, told: null, backAt: null }
     log(`down: ${why}`)
-    return save({
+    save({
       running: false,
       down: { ...open, kind, why, falls, notBefore: now + waitMs, version }
     })
+  }
+
+  /** Written down before it is said: a process that dies in between must not say it again. */
+  const sayOnce = async (said: OgeDown, title: string, body: string): Promise<void> => {
+    const { down } = life
+    save({ ...life, down: said })
+    if (await tell(title, body)) {
+      log(`told: ${title}`)
+    } else {
+      save({ ...life, down })
+    }
   }
 
   /** Says once that OGE is down. */
@@ -110,10 +122,8 @@ export async function keepRunning(
     }
     const when = down.kind === 'swap' ? 'when swap is down' : 'soon'
     const why = down.why.charAt(0).toUpperCase() + down.why.slice(1, 200)
-    if (await tell('OGE stopped', `${why}. It starts again by itself ${when}.`)) {
-      save({ ...life, down: { ...down, told: Date.now() } })
-      log('told: it is down')
-    }
+    const body = `${why}. It starts again by itself ${when}.`
+    await sayOnce({ ...down, told: Date.now() }, 'OGE stopped', body)
   }
 
   const mayStart = async (down: OgeDown): Promise<boolean> => {
@@ -145,16 +155,14 @@ export async function keepRunning(
     }
   }
 
+  /** Looks in a row that read everything. */
+  let full = 0
   const onLook = async (health: OgeHealth): Promise<void> => {
+    full = health.passes > 0 && health.last.complete ? full + 1 : 0
     const { down } = life
-    const steady = health.passes > 0 && health.passes % STEADY_LOOKS === 0 && health.last.complete
-    if (!down || down.backAt !== null || !steady) {
-      return
-    }
-    const now = Date.now()
-    if (await tell('OGE is back', `It was down from ${clock(down.since)}: ${down.why}.`)) {
-      save({ ...life, down: { ...down, backAt: now } })
-      log('told: it is back')
+    if (down?.backAt === null && full > 0 && full % STEADY_LOOKS === 0) {
+      const body = `It was down from ${clock(down.since)}: ${down.why}.`
+      await sayOnce({ ...down, backAt: Date.now() }, 'OGE is back', body)
     }
   }
 
@@ -183,10 +191,17 @@ export async function keepRunning(
       if (hand || kind === null) {
         return leave(hand ?? why)
       }
-      const saved = fall(kind, why)
-      if (kind === 'memory' && saved) {
+      fall(kind, why)
+      if (kind === 'memory') {
         await tellDown()
-        return START_ME_AGAIN
+        const late = byHand()
+        if (late) {
+          return leave(late)
+        }
+        // Why asked: a fresh process knows only the file, and would say it all again.
+        if (inFile) {
+          return START_ME_AGAIN
+        }
       }
     }
   } finally {
