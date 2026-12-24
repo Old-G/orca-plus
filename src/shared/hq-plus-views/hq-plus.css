@@ -3845,3 +3845,25 @@ button.hqp-chat-name[data-opens='true']:hover {
   opacity: 0.5;
   cursor: default;
 }
+/* The switch of layouts in the top line. */
+.hq-plus .hqm-seg {
+  display: flex;
+  border: 1px solid var(--hqp-line);
+  border-radius: 9px;
+  overflow: hidden;
+  background: rgba(4, 12, 18, 0.6);
+}
+.hq-plus .hqm-seg button {
+  border: 0;
+  background: none;
+  padding: 4px 13px;
+  font-size: 13px;
+  color: var(--hqp-mute);
+}
+.hq-plus .hqm-seg button[aria-pressed='true'] {
+  background: var(--hqp-soft-2);
+  color: var(--hqp-fg);
+}
+.hq-plus .hqm-layout {
+  margin-left: 6px;
+}

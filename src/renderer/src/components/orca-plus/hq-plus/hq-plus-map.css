@@ -1,27 +1,6 @@
 /* Custom build (hq-plus-map): HQ+'s Map layout — the same ice-blue HUD as the current layout, with the
    map on a dotted field, the feed by tabs and a dock on the right (a sheet over the map, a column in
    the feed). Scoped to .hqm. */
-.hq-plus .hqm-seg {
-  display: flex;
-  border: 1px solid var(--hqp-line);
-  border-radius: 9px;
-  overflow: hidden;
-  background: rgba(4, 12, 18, 0.6);
-}
-.hq-plus .hqm-seg button {
-  border: 0;
-  background: none;
-  padding: 4px 13px;
-  font-size: 13px;
-  color: var(--hqp-mute);
-}
-.hq-plus .hqm-seg button[aria-pressed='true'] {
-  background: var(--hqp-soft-2);
-  color: var(--hqp-fg);
-}
-.hq-plus .hqm-layout {
-  margin-left: 6px;
-}
 .hqm-you {
   border: 1px solid color-mix(in srgb, var(--hqp-amber) 40%, transparent);
   border-radius: 999px;

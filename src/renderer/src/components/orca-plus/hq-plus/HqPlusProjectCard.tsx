@@ -17,6 +17,7 @@ import { HqPlusChatName } from './HqPlusChatName'
 import { HqPlusLogCards } from './HqPlusLog'
 import { HqPlusNewChatMenu } from './HqPlusNewChatMenu'
 import { ChatRow, Fold, Lines, Person, type HqPlusProjectCardContext } from './HqPlusProjectParts'
+import '../../../../../shared/hq-plus-views/hq-plus-feed.css'
 import './hq-plus-project-cards.css'
 
 /** Custom build (hq-card-v2): more chats than this fold under «+N more». */

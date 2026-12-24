@@ -5,16 +5,12 @@
 import { useMemo } from 'react'
 import { translate } from '@/i18n/i18n'
 import type { HqPlusLogItem } from '../../../../../shared/hq-plus-log'
-import { hqPlusActivityRows, type HqPlusActivityRow } from '../../../../../shared/hq-plus-activity'
+import { hqPlusActivityRows, hqPlusActivityText } from '../../../../../shared/hq-plus-activity'
+import { HqPlusActivityList } from '../../../../../shared/hq-plus-views/HqPlusBoardColumn'
 import { hqPlusRevealInChat } from './hq-plus-reveal'
 
 function timeOf(at: number): string {
   return new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
-}
-
-function textOf(row: HqPlusActivityRow): string {
-  const project = row.project?.trim()
-  return project && !row.text.includes(`(${project})`) ? `${row.text} (${project})` : row.text
 }
 
 export function HqPlusActivityLog({
@@ -37,44 +33,25 @@ export function HqPlusActivityLog({
     )
   }
   return (
-    <ol
-      className="hqb-activity-list scrollbar-sleek"
-      aria-label={translate('auto.hqPlus.activity.label', 'Activity')}
-    >
-      {rows.map((row) => {
+    <HqPlusActivityList
+      label={translate('auto.hqPlus.activity.label', 'Activity')}
+      lines={rows.map((row) => {
         const chat = openChat(row.sessionId)
         const router = !chat && row.mark === '👾' && !row.sessionId ? (openRouter ?? null) : null
-        const text = textOf(row)
-        const go = chat
+        const open = chat
           ? (): void => {
               chat()
               hqPlusRevealInChat(row.reveal ?? row.text, row.reveal !== null)
             }
           : router
-        return (
-          <li key={row.id}>
-            <button
-              type="button"
-              className="hqb-activity-row"
-              title={text}
-              data-open={go ? 'true' : undefined}
-              disabled={!go}
-              onClick={() => go?.()}
-            >
-              <span className="mk" aria-hidden="true">
-                {row.mark}
-              </span>
-              <span className="tm">{timeOf(row.at)}</span>
-              <span className="tx">{text}</span>
-              {go ? (
-                <span className="go" aria-hidden="true">
-                  {chat ? 'chat ›' : 'router ›'}
-                </span>
-              ) : null}
-            </button>
-          </li>
-        )
+        return {
+          id: row.id,
+          mark: row.mark,
+          time: timeOf(row.at),
+          text: hqPlusActivityText(row),
+          go: open && { word: chat ? 'chat ›' : 'router ›', open }
+        }
       })}
-    </ol>
+    />
   )
 }
