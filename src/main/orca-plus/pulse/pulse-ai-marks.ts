@@ -98,14 +98,18 @@ export function releaseAiTaken(
     )
 }
 
-/** The chat that has this message now — the newest live row; null when none. */
-export function aiMarkOf(core: PulseCore, channel: string, ts: string): AiMark | null {
-  const row = core.db
+function liveRow(core: PulseCore, channel: string, ts: string): Row | undefined {
+  return core.db
     .prepare(
       'SELECT channel, ts, chat, via, at, done_at FROM slack_ai_marks WHERE channel = ? AND ts = ? ' +
         'AND off_at IS NULL ORDER BY at DESC LIMIT 1'
     )
     .get(channel, ts) as Row | undefined
+}
+
+/** The chat that has this message now — the newest live row; null when none. */
+export function aiMarkOf(core: PulseCore, channel: string, ts: string): AiMark | null {
+  const row = liveRow(core, channel, ts)
   return row ? toMark(core, row) : null
 }
 
@@ -199,6 +203,8 @@ export function aiMarksApi(core: () => PulseCore) {
     aiReleased: (input: Parameters<typeof releaseAiTaken>[1]): void =>
       releaseAiTaken(core(), input),
     aiMarkOf: (channel: string, ts: string): AiMark | null => aiMarkOf(core(), channel, ts),
+    /** Whether a chat has it, without walking to the chat that carries the work now: asked per 👾 a pass. */
+    aiHasMessage: (channel: string, ts: string): boolean => !!liveRow(core(), channel, ts),
     aiMarksToFinish: (since: number): AiMark[] => aiMarksToFinish(core(), since),
     aiFinished: (input: Parameters<typeof finishAiMark>[1]): void => finishAiMark(core(), input),
     aiIsOwnSend: (channel: string, ts: string): boolean => aiIsOwnSend(core(), channel, ts),
