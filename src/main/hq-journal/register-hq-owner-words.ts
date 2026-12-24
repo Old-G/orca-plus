@@ -13,7 +13,8 @@ import {
 import { chatFolderGone } from '../orca-plus/waiting-replies/chat-folder-gone'
 import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { mintAgentSessionOperationId } from '../runtime/orchestration/mailbox/structured-pointer/structured-pointer-operation-id'
-import { createHqOwnerWords, decideHqOwnerWordsDraft, provideHqOwnerWords } from './hq-owner-words'
+import { createHqOwnerWords } from './hq-owner-words'
+import { decideHqOwnerWordsDraft, provideHqOwnerWords } from './hq-owner-words-registry'
 import type { hqThreadPulse } from './hq-thread-pulse'
 
 // Why this sender: permission-turn-state withdraws only what `hq-chat-send` sent.

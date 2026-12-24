@@ -130,3 +130,13 @@ export function hqOwnerWordsChatName(entry: HqJournalEntry): string {
   const line = entry.title.replace(/^(Approve|Permission):\s*/, '')
   return line.length > NAME_MAX ? `${line.slice(0, NAME_MAX - 1).trimEnd()}…` : line
 }
+
+export class NotDelivered extends Error {
+  /** `unsure`: the chat may have the words, so only the same operation id is safe to send again. */
+  constructor(
+    message: string,
+    readonly unsure = false
+  ) {
+    super(message)
+  }
+}

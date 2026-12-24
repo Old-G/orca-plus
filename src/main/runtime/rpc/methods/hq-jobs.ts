@@ -4,7 +4,7 @@ import { defineMethod } from '../core'
 import { HqJobParams, HqJobReplyParams } from '../../../../shared/rpc-contract/hq-journal-params'
 import { getHqJournalService } from '../../../hq-journal/hq-journal-service'
 import { hqPlaceOf } from '../../../hq-journal/hq-journal-rooms'
-import { getHqOwnerWords } from '../../../hq-journal/hq-owner-words'
+import { getHqOwnerWords } from '../../../hq-journal/hq-owner-words-registry'
 import { hqJobAddress, hqJobRow } from '../../../hq-journal/hq-journal-jobs'
 import { HQ_JOURNAL_ALL_ROOMS } from '../../../../shared/hq-journal'
 
