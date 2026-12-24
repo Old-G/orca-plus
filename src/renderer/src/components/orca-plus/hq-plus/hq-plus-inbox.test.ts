@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { HqPlusProjectFeed } from '../../../../../shared/hq-plus-project-cards'
-import { hqPlusInboxQueue } from './hq-plus-inbox'
+import { hqPlusInboxQueue } from '../../../../../shared/hq-plus-inbox'
 
 type Card = HqPlusProjectFeed['cards'][number]
 

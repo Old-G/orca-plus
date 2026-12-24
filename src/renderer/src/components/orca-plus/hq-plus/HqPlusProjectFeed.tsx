@@ -12,7 +12,7 @@ import { HqPlusProjectCard } from './HqPlusProjectCard'
 import type { HqPlusProjectCardContext } from './HqPlusProjectParts'
 import { observeHqPlusNewRows } from './use-hq-plus-new-marks'
 import { HqPlusInbox } from './HqPlusInbox'
-import { hqPlusInboxQueue } from './hq-plus-inbox'
+import { hqPlusInboxQueue } from '../../../../../shared/hq-plus-inbox'
 import { hqPlusPointerOver } from './hq-plus-pointer-hold'
 
 type FeedTab = 'inbox' | 'projects'

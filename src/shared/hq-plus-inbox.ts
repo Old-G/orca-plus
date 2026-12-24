@@ -4,12 +4,12 @@
 import type {
   HqPlusProjectFeed,
   HqPlusProjectPerson
-} from '../../../../../shared/hq-plus-project-cards'
-import type { HqPlusProjectToday } from '../../../../../shared/hq-plus-project-today'
+} from './hq-plus-project-cards'
+import type { HqPlusProjectToday } from './hq-plus-project-today'
 import type {
   HqPlusProjectChat,
   HqPlusProjectLine
-} from '../../../../../shared/hq-plus-project-lines'
+} from './hq-plus-project-lines'
 
 type Placed<T> = { slug: string; unsorted: boolean } & T
 
