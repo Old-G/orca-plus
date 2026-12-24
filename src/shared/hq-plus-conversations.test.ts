@@ -7,7 +7,6 @@ import { hqPlusWithSettled, type HqPlusSettled } from './hq-plus-settled'
 import { hqPlusLedgerOnly } from './hq-plus-ledger-cards'
 import { hqPlusTranscript, type HqFeedLedger } from './hq-feed-ledger'
 import { hqPlusIsFyi, hqPlusLook, hqPlusNeedsOwner } from './hq-plus-kinds'
-import { hqPlusInFeedFilter } from './hq-plus-feed-filter'
 import { hqPlusMapFeedPlace, hqPlusMapModel, hqPlusMapSourceOf } from './hq-plus-map'
 import { HQ_PLUS_ANY_ROOM, type HqPlusCard, type HqPlusLogItem } from './hq-plus-log'
 
@@ -178,7 +177,7 @@ describe('hqPlusFeedLog', () => {
     expect(hqPlusNeedsOwner(conversation)).toBe(true)
     // «We wait» shows the answer to our question, now its own card.
     const answer = items.find((item) => item.kind === 'card' && item.type === 'reply')
-    expect(answer && hqPlusInFeedFilter(answer, 'waits')).toBe(true)
+    expect(answer).toBeDefined()
     expect(hqPlusLook(conversation).badges.map((b) => b.label)).toEqual(['YOUR MOVE', 'SLACK'])
     // The waiting rows of the thread are in the card, not beside it.
     expect(items.some((item) => item.id === waitingRow.id || item.id === routed.id)).toBe(false)
@@ -263,7 +262,6 @@ describe('conversations no card stands for (hq-ledger-sources)', () => {
     expect(hqPlusLedgerOnly(card)).toBe(true)
     expect(hqPlusNeedsOwner(card)).toBe(true)
     expect(hqPlusLook(card).badges.map((b) => b.label)).toEqual(['YOUR MOVE', 'GITLAB'])
-    expect(hqPlusInFeedFilter(card, 'move')).toBe(true)
     expect(hqPlusMapFeedPlace(card)).toBe('you')
     expect(hqPlusMapSourceOf(card)).toBe('gitlab')
   })
@@ -281,7 +279,6 @@ describe('conversations no card stands for (hq-ledger-sources)', () => {
     expect(hqPlusIsFyi(card)).toBe(true)
     expect(hqPlusNeedsOwner(card)).toBe(false)
     expect(hqPlusLook(card).badges.map((b) => b.label)).toEqual(['GMAIL'])
-    expect(hqPlusInFeedFilter(card, 'inbox')).toBe(true)
     expect(hqPlusMapFeedPlace(card)).toBe('fyi')
     const map = hqPlusMapModel({ projects: [], items, waits: [], chats: [] })
     expect(map.sources).toEqual([{ source: 'gmail', count: 1 }])

@@ -1,37 +1,8 @@
-// Custom build (hq-plus-ui-v4): the chips above HQ+'s feed — everything, only what waits on the owner,
-// only the chats, only what came in (Slack / ClickUp / mail requests and reports). Background lines
-// show in «All» only.
-// Custom build (hq-plus-cards): «We wait for» — what people owe, by project, with any answer in place;
-// it replaced the left column's blocks (owner, 28.10).
+// HQ+'s feed: the filter its keys ask for, whether a row shows in a room, and ⌘F over its words.
 import type { HqPlusLogItem } from './hq-plus-log'
-import { hqPlusLook, hqPlusNeedsOwner } from './hq-plus-kinds'
 
-export const HQ_PLUS_FEED_FILTERS = ['all', 'move', 'waits', 'chats', 'inbox'] as const
-export type HqPlusFeedFilter = (typeof HQ_PLUS_FEED_FILTERS)[number]
-
-export function hqPlusInFeedFilter(item: HqPlusLogItem, filter: HqPlusFeedFilter): boolean {
-  switch (filter) {
-    case 'all':
-      return true
-    case 'move':
-      return hqPlusNeedsOwner(item)
-    case 'waits':
-      return (
-        item.kind === 'card' &&
-        (item.type === 'reply' ||
-          // Custom build (hq-ledger-feed): a conversation holding a person's answer.
-          (item.conversation?.parts.some((part) => part.type === 'reply') ?? false))
-      )
-    case 'chats': {
-      const kind = hqPlusLook(item).kind
-      return kind === 'chat' || kind === 'me'
-    }
-    case 'inbox': {
-      const kind = hqPlusLook(item).kind
-      return kind === 'inbox' || kind === 'report'
-    }
-  }
-}
+/** What a feed key asks for; the Board turns it into its project filter. */
+export type HqPlusFeedFilter = 'all' | 'move' | 'waits' | 'chats' | 'inbox'
 
 /** Whether a row shows in the room the owner picked (null: every room). Custom build
  *  (hq-plus-room-approve, owner 12.11): a held Approve shows in every room — its call names a chat's
@@ -40,10 +11,6 @@ export function hqPlusInRoom(item: HqPlusLogItem, room: string | null): boolean 
   return (
     !room || item.room === room || (item.kind === 'card' && item.type === 'approve' && item.open)
   )
-}
-
-export function isHqPlusFeedFilter(value: unknown): value is HqPlusFeedFilter {
-  return HQ_PLUS_FEED_FILTERS.some((filter) => filter === value)
 }
 
 /** Custom build (hq-plus-ui-v4): ⌘F over the feed — its words, project, thread and the person it names. */
