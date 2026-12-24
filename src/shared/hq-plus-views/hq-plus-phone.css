@@ -120,8 +120,7 @@ html .hq-plus.hqp-phone-rows::before {
   border-color: var(--hqp-ice);
 }
 
-/* Work: the Mac's six columns as three lines — the chat and its status, the whole report, the project with the
-   request and the age — as a finger has no hover to read a cut line by. */
+/* A finger has no hover to read a cut line by. */
 .hqp-phone-rows .hqw-closed-row {
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 4px 10px;
