@@ -7,53 +7,6 @@ import { HqPlusProjectChip, HqPlusStatusChip, type HqPlusRowChip } from './HqPlu
 /** A day closes 80+ chats; the rest wait behind «Show all». */
 export const HQ_PLUS_CLOSED_FIRST = 20
 
-export function HqPlusNeeds({
-  label,
-  children
-}: {
-  label: string
-  children: ReactNode
-}): JSX.Element {
-  return (
-    <section className="hqw-needs">
-      <div className="hqw-needs-h">{label}</div>
-      <div className="hqw-needs-list">{children}</div>
-    </section>
-  )
-}
-
-export function HqPlusNeedCard({
-  project,
-  color,
-  task,
-  text,
-  openWord,
-  picked,
-  onOpen
-}: {
-  project: string
-  color: string | null
-  task: string
-  text: string
-  openWord: string
-  picked?: boolean
-  onOpen: () => void
-}): JSX.Element {
-  return (
-    <div className="hqw-need" aria-current={picked ? 'true' : undefined}>
-      <span className="hqw-need-m">
-        <span style={{ color: color ?? undefined }}>{project}</span>
-        {' · '}
-        {task}
-      </span>
-      <span className="hqw-need-t">{text}</span>
-      <button type="button" className="hqw-open" onClick={onOpen}>
-        {openWord}
-      </button>
-    </div>
-  )
-}
-
 export type HqPlusWorkHeadWords = Record<
   'chat' | 'project' | 'status' | 'last' | 'mr' | 'age',
   string
