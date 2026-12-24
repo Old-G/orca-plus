@@ -159,9 +159,9 @@ export function orcaDecision(row: OgeRow): OrcaDecision | null {
   const card = object(row.ref_id)
   if (row.kind === 'hq-waiting-reply') {
     const asker = text(card.sessionId)
-    return asker && { at: Number(row.created_at), target: asker, how: 'asked' }
+    return asker === null ? null : { at: Number(row.created_at), target: asker, how: 'asked' }
   }
   const route = object(row.route)
   const target = text(route.target)
-  return target && { at: Number(route.at), target, how: String(route.how) }
+  return target === null ? null : { at: Number(route.at), target, how: String(route.how) }
 }
