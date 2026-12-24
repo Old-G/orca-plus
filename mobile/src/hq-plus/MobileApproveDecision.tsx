@@ -138,7 +138,8 @@ export function MobileApproveDecision({
   hint: string | null
   goAhead?: HqpGoAhead
   press?: HqpApprovePress
-  onSend: (reply: HqpApproveReply, note: string) => void
+  /** `note` comes with an answer to a go-ahead request only. */
+  onSend: (reply: HqpApproveReply, note?: string) => void
   onOpenChat: (() => void) | null
   onOpenLink: (url: string) => void
 }) {
@@ -218,21 +219,23 @@ export function MobileApproveDecision({
     }
     return edited === undefined ? words.card.approve : words.card.sendEdited
   }
+  const note = draft.note ?? ''
+  const answer = (reply: HqpApproveReply): void =>
+    goAhead ? onSend(reply, note.trim()) : onSend(reply)
   const send = (pressed: Press): void => {
     const reply = preview && sentOf(pressed, picked, preview)
     if (reply && !busy) {
       touch()
-      onSend(reply, note.trim())
+      answer(reply)
     }
   }
-  const note = draft.note ?? ''
   const off = busy || !preview
   const tell = (): void => {
     if (off || !note.trim()) {
       return
     }
     if (!goAhead) {
-      onSend({ action: 'revise', note: note.trim() }, '')
+      onSend({ action: 'revise', note: note.trim() })
       return
     }
     void goAhead.tell?.send(note.trim()).then((told) => {
@@ -342,7 +345,7 @@ export function MobileApproveDecision({
           }
           if (outcome === 'rejected') {
             touch()
-            onSend({ action: 'reject' }, note.trim())
+            answer({ action: 'reject' })
             return
           }
           // The first press after a change only says it was seen; the confirmation shows it by itself.

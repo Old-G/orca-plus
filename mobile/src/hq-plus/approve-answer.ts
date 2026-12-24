@@ -60,7 +60,8 @@ export function answerGoAhead(
     decide: ({ token, expires }) => ({ kind: 'answer', draftId, token, expires, reply }),
     seen: ({ token: _token, expires: _expires, ...all }) => JSON.stringify(all),
     ...(carried ? { timeoutMs: NEW_CHAT_TIMEOUT_MS } : {}),
-    failed: carried ? pressFailure : () => words.unconfirmed
+    // Why the Mac's own words: only they tell a refusal from an answer still on its way.
+    failed: pressFailure
   })
 }
 
