@@ -1,0 +1,7 @@
+;; The kernel holds the promise, not the code: OGE writes only its own folder and reaches no network.
+;; The -shm file of the live base is how SQLite registers a reader; without it a WAL base cannot be read.
+(version 1)
+(allow default)
+(deny network*)
+(deny file-write*)
+(allow file-write* (subpath (param "OGE")) (literal "/dev/null") (literal (param "PULSE_SHM")))

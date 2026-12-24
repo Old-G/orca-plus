@@ -4,7 +4,7 @@ import type { OgePart } from '../kernel/part'
 import { OGE_PARTS } from '../parts'
 import { OgeStore } from '../store/oge-store'
 import { dropForeignEnv, readOgeConfig, type OgeConfig } from './oge-config'
-import { PASS_EVERY_MS, runLoop, type OgeHealth } from './oge-loop'
+import { judgeHealth, runLoop, type OgeHealth } from './oge-loop'
 import { verifyCore } from './verify-core'
 
 declare const __OGE_VERSION__: string
@@ -26,17 +26,9 @@ function health(config: OgeConfig): number {
   const store = openStore(config)
   try {
     const state = store.as('cli').state<OgeHealth>('health')
-    const ageMs = state?.goodAt ? Date.now() - state.goodAt : Infinity
-    // Why ten: a busy base or a loaded Mac may spoil a few looks in a row.
-    const ok = state !== null && !state.stopped && ageMs < PASS_EVERY_MS * 10
-    console.log(
-      JSON.stringify(
-        { ok, goodSecAgo: Number.isFinite(ageMs) ? Math.round(ageMs / 1000) : null, ...state },
-        null,
-        2
-      )
-    )
-    return ok ? 0 : 1
+    const verdict = judgeHealth(state, Date.now())
+    console.log(JSON.stringify({ ...verdict, ...state }, null, 2))
+    return verdict.ok ? 0 : 1
   } finally {
     store.close()
   }
