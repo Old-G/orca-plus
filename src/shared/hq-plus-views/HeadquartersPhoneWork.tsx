@@ -1,8 +1,12 @@
 // Custom build (phone-hq): an open work on the phone page — the Mac's narrow page over the overview.
-import { useEffect, useRef, type JSX, type ReactNode } from 'react'
+import { useEffect, useRef, type ComponentProps, type JSX, type ReactNode } from 'react'
 import type { HeadquartersCard } from '../hq-headquarters'
 import { headquartersTime } from './headquarters-copy'
-import { HeadquartersWorkBar, type HeadquartersWorkWords } from './HeadquartersCheckpoint'
+import {
+  HeadquartersCheckpoint,
+  HeadquartersWorkBar,
+  type HeadquartersWorkWords
+} from './HeadquartersCheckpoint'
 import { HeadquartersPhoneButton } from './HeadquartersPhone'
 
 export type HeadquartersFactWords = {
@@ -62,6 +66,17 @@ export function HeadquartersPhoneWork({
           )
         )}
       </div>
+    </div>
+  )
+}
+
+/** The page turns selection off; an answer read here can still be copied, a button is not. */
+export function HeadquartersPhoneCheckpoint(
+  props: ComponentProps<typeof HeadquartersCheckpoint>
+): JSX.Element {
+  return (
+    <div className="select-text [&_.hqp-phone-own]:select-none">
+      <HeadquartersCheckpoint {...props} />
     </div>
   )
 }
