@@ -12,6 +12,7 @@ const sendChoice = z
     moveTo: z.enum(['clickup', 'slack']).optional()
   })
   .strict()
+const note = z.string().trim().min(1).max(1000)
 const reply = z.discriminatedUnion('action', [
   z
     .object({
@@ -33,7 +34,13 @@ const reply = z.discriminatedUnion('action', [
       choice: sendChoice.optional()
     })
     .strict(),
-  z.object({ action: z.literal('revise'), note: z.string().trim().min(1).max(1000) }).strict()
+  z.object({ action: z.literal('revise'), note }).strict()
+])
+const askReply = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('approve'), note: note.optional() }).strict(),
+  z.object({ action: z.literal('reject'), note: note.optional() }).strict(),
+  z.object({ action: z.literal('again') }).strict(),
+  z.object({ action: z.literal('drop') }).strict()
 ])
 export const HqBoardReviewParams = z.discriminatedUnion('kind', [
   z
@@ -49,9 +56,27 @@ export const HqBoardReviewParams = z.discriminatedUnion('kind', [
       expires: z.number().int(),
       reply
     })
+    .strict(),
+  // Custom build (agent-permission): what a chat asks the owner itself, not a held call.
+  z.object({ kind: z.literal('ask'), draftId }).strict(),
+  z
+    .object({
+      kind: z.literal('answer'),
+      draftId,
+      token: z.string().length(64),
+      expires: z.number().int(),
+      reply: askReply
+    })
     .strict()
 ])
 const task = z.object({ id: z.string(), url: z.string().nullable(), name: z.string().nullable() })
+/** `again`: decided, but the asking chat did not take the answer. `chat`: a chat asked and hears it. */
+const boardAsk = z.object({
+  kind: z.enum(['request', 'again', 'draft']),
+  chat: z.boolean(),
+  /** What `again` repeats. */
+  given: z.enum(['approved', 'rejected']).optional()
+})
 export const boardPreview = z.object({
   draftId,
   room,
@@ -91,7 +116,8 @@ export const boardPreview = z.object({
     })
     .nullable()
     .optional(),
-  always: z.object({ targetName: z.string() }).nullable().optional()
+  always: z.object({ targetName: z.string() }).nullable().optional(),
+  ask: boardAsk.optional()
 })
 export const boardResult = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('denied') }),
@@ -106,4 +132,5 @@ export const boardResult = z.discriminatedUnion('kind', [
 ])
 export type BoardRequest = z.infer<typeof HqBoardReviewParams>
 export type BoardResult = z.infer<typeof boardResult>
+export type BoardAsk = z.infer<typeof boardAsk>
 export type BoardPreview = z.infer<typeof boardPreview>
