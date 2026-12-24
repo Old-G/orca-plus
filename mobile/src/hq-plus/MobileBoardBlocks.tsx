@@ -5,8 +5,8 @@ import type { HqPlusCard, HqPlusLogItem } from '../../../src/shared/hq-plus-log'
 import type { HqPlusProjectFeed } from '../../../src/shared/hq-plus-project-cards'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { useMobileColorScheme } from '../theme/use-mobile-color-scheme'
-import { hqpColumnHeld, hqpLeaving, hqpPhoneColumn, type HqpDayRead } from './hq-plus-phone-column'
-import type { HqpDraftWords } from './hqp-card-settling'
+import { hqpColumnHeld, hqpPhoneColumn, type HqpDayRead } from './hq-plus-phone-column'
+import { useHqpCardSettling } from './hqp-card-settling'
 import { MobileBoardColumn } from './MobileBoardColumn'
 import { BoardOutboxItem, useBoardOutbox } from './MobileBoardReview'
 import { MobileHqPlusCard } from './MobileHqPlusCard'
@@ -21,8 +21,6 @@ export type MobileBoardColumnInput = {
   day: HqpDayRead | null
   /** Open cards already answered here, which no block shows. */
   leaving: readonly HqPlusCard[]
-  /** Kept by the screen: this column goes with every failed read. */
-  wordsOf: (draftId: string) => HqpDraftWords
   ctx: HqpProjectContext
 }
 
@@ -30,8 +28,6 @@ export function MobileBoardBlocks({
   dock,
   activity,
   day,
-  leaving,
-  wordsOf,
   ctx: screen,
   open,
   focus,
@@ -44,18 +40,20 @@ export function MobileBoardBlocks({
 }) {
   const t = useMobileTranslation()
   const dark = useMobileColorScheme() === 'dark'
-  const { client, onChanged, chatOf, openChat } = screen.feed
+  const { client, onChanged, chatOf, openChat, settling } = screen.feed
+  const moves = useHqpCardSettling(settling)
   const outbox = useBoardOutbox({ client, room, onChanged })
   const { said, changed } = outbox
-  const items = useMemo(() => {
-    const { drafts } = hqpLeaving(leaving)
-    return outbox.items.filter((item) => !drafts.has(item.draftId))
-  }, [outbox.items, leaving])
+  const items = useMemo(
+    () => outbox.items.filter((item) => !settling?.heldHidden(item.draftId)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- moves: a message left or came back
+    [outbox.items, settling, moves]
+  )
   const listed = useMemo(() => new Set(items.map((item) => item.draftId)), [items])
   // Why: a message decided on its card must leave the held list too, or it comes back as a second card.
   const ctx: HqpProjectContext = {
     ...screen,
-    feed: { ...screen.feed, onChanged: changed, outbox: { listed, wordsOf } }
+    feed: { ...screen.feed, onChanged: changed, outbox: { listed } }
   }
   const column = useMemo(() => hqpPhoneColumn({ dock, open, day }), [dock, open, day])
   const held = hqpColumnHeld(column, items, listed)
@@ -84,15 +82,7 @@ export function MobileBoardBlocks({
       outgoing={{
         count: held.length,
         said,
-        list: held.map((item) => (
-          <BoardOutboxItem
-            key={item.draftId}
-            item={item}
-            words={wordsOf(item.draftId)}
-            client={client}
-            onChanged={changed}
-          />
-        ))
+        list: held.map((item) => <BoardOutboxItem key={item.draftId} item={item} ctx={ctx.feed} />)
       }}
       focus={focus}
       t={t}

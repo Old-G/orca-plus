@@ -75,7 +75,6 @@ import { MobileHqPlusCard } from './MobileHqPlusCard'
 import { MobileHqPlusScreen } from './MobileHqPlusScreen'
 
 const OFFLINE = 'Not sent: no connection to your Mac.'
-const REVIEW = 'Review outgoing action'
 const entry = (over: Partial<HqJournalEntry> & { id: string; kind: string }): HqJournalEntry => ({
   at: NOW,
   workspace: 'acme',
@@ -199,18 +198,24 @@ const show = (feed: HqFeedResult) =>
   })
 const words = (node: ReactTestInstance | string = tree.root): string =>
   typeof node === 'string' ? node : node.children.map(words).join(' ')
+const drawn = (label: string) =>
+  tree.root.findAll(
+    (node) => node.type === 'button' && (node.props['aria-label'] ?? words(node).trim()) === label
+  )
 const found = (type: string, label: string) =>
   tree.root.findAll((node) => String(node.type) === type && node.props.accessibilityLabel === label)
 /** The first copy: the Board may show one card in its column and in its project. */
 const press = (label: string, times = 1) =>
   act(async () => {
     // An idle copy first: a closed one may stand beside it.
-    const button = found('Pressable', label).find((node) => !node.props.disabled)
+    const button = [...found('Pressable', label), ...drawn(label)].find(
+      (node) => !node.props.disabled
+    )
     if (!button) {
       throw new Error(`no button: ${label}`)
     }
     for (let n = 0; n < times; n++) {
-      button.props.onPress()
+      ;(button.props.onPress ?? button.props.onClick)()
     }
   })
 /** Unfolds the question's row unless its card is drawn already. */
@@ -233,10 +238,7 @@ const type = async (text: string, label?: string) => {
 }
 const layout = (next: string) =>
   act(async () => tree.root.find((n) => String(n.type) === 'Header').props.onLayout(next))
-const review = async (choice: string) => {
-  await press(REVIEW)
-  await press(choice)
-}
+const editor = () => tree.root.findAll((node) => node.props['aria-label'] === 'Text to send')[0]
 
 beforeEach(async () => {
   vi.useFakeTimers({ now: NOW, toFake: ['Date'] })
@@ -278,14 +280,13 @@ beforeEach(async () => {
 
 it('an approval pressed on the Board without a link is refused, not sent when the link returns', async () => {
   await show(read({ entries: [approval.entry], inbox: [approval.bell] }))
-  await review('Approve')
   drop()
-  await press('Confirm approval', 2)
+  await press('Approve', 2)
   expect(words()).toContain('Reply to Ann')
   await back()
   expect(decisions()).toEqual([])
   expect(words()).toContain(OFFLINE)
-  await press('Confirm approval', 2)
+  await press('Approve', 2)
   expect(decisions()).toEqual([{ action: 'approve' }])
 })
 
@@ -295,9 +296,8 @@ it('an approval from the project panel on the Map is refused the same way', asyn
   await act(async () =>
     tree.root.find((n) => String(n.type) === 'Map').props.onProject('all', 'store')
   )
-  await review('Approve')
   drop()
-  await press('Confirm approval')
+  await press('Approve')
   await back()
   expect(decisions()).toEqual([])
   expect(words()).toContain(OFFLINE)
@@ -305,31 +305,34 @@ it('an approval from the project panel on the Map is refused the same way', asyn
 
 it('an edited text and a rejection outlive a press without a link', async () => {
   await show(read({ entries: [approval.entry], inbox: [approval.bell] }))
-  await review('Edit')
-  const typed = () => tree.root.findAll((n) => String(n.type) === 'TextInput')[0]
-  await act(async () => typed().props.onChangeText('Hello Ann, tomorrow'))
+  await press('Edit')
+  await act(async () => editor().props.onChange({ target: { value: 'Hello Ann, tomorrow' } }))
   drop()
-  await press('Approve edited text')
-  expect(typed().props.value).toBe('Hello Ann, tomorrow')
+  await press('Send edited')
+  expect(editor().props.value).toBe('Hello Ann, tomorrow')
   expect(words()).toContain(OFFLINE)
-  await press('Back')
-  await press('Reject')
-  await press('Confirm rejection')
   await back()
   expect(decisions()).toEqual([])
-  await press('Back')
-  await press('Edit')
-  expect(typed().props.value).toBe('Hello Ann, tomorrow')
-  await press('Approve edited text')
+  await press('Send edited')
   expect(decisions()).toEqual([{ action: 'edit', text: 'Hello Ann, tomorrow' }])
+})
+
+it('a rejection pressed without a link is refused, not sent later', async () => {
+  await show(read({ entries: [approval.entry], inbox: [approval.bell] }))
+  drop()
+  await press('Reject', 2)
+  await back()
+  expect(decisions()).toEqual([])
+  expect(words()).toContain(OFFLINE)
+  await press('Reject', 2)
+  expect(decisions()).toEqual([{ action: 'reject' }])
 })
 
 it('a held message with no card of its own is refused without a link too', async () => {
   held = [{ draftId: 'd9', room: null, title: 'Post to the store channel' }]
   await show(read({}))
-  await review('Approve')
   drop()
-  await press('Confirm approval', 2)
+  await press('Approve', 2)
   await back()
   expect(decisions()).toEqual([])
   expect(words()).toContain(OFFLINE)
@@ -431,9 +434,9 @@ it('an answer the chat has taken is not offered again when its done mark fails',
 })
 
 it('a review asked for without a link opens once the link is back', async () => {
-  await show(read({ entries: [approval.entry], inbox: [approval.bell] }))
   drop()
-  await press(REVIEW)
+  await show(read({ entries: [approval.entry], inbox: [approval.bell] }))
+  expect(words()).not.toContain('Hello Ann')
   await back()
   expect(words()).toContain('Hello Ann')
 })
@@ -465,15 +468,13 @@ it('a decided card leaves the Board at once and comes back only when refused', a
   const before = answer
   answer = (call) =>
     call.params?.kind === 'decide' ? new Promise((resolve) => replies.push(resolve)) : before(call)
-  await review('Approve')
-  await press('Confirm approval', 2)
+  await press('Approve', 2)
   // Neither as its card nor as a held message the Mac still lists.
   expect(words()).not.toContain('Reply to Ann')
-  await act(async () => replies[0]({ kind: 'changed' }))
+  await act(async () => replies[0]({ kind: 'changed', why: 'mac-only' }))
   expect(words()).toContain('Reply to Ann')
-  expect(words()).toContain('This review expired or changed.')
-  await review('Approve')
-  await press('Confirm approval')
+  expect(words()).toContain('Open it on the Mac.')
+  await press('Approve')
   await act(async () => replies[1]({ kind: 'saved' }))
   await show(open())
   expect(words()).not.toContain('Reply to Ann')

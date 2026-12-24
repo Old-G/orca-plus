@@ -1,10 +1,10 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo } from 'react'
 import { hqPlusMatchesSearch } from '../../../src/shared/hq-plus-feed-filter'
 import { hqPlusDayStart, type HqPlusCard } from '../../../src/shared/hq-plus-log'
 import { hqPlusProjectFeed } from '../../../src/shared/hq-plus-project-cards'
 import { HQ_DEFERRED_KIND } from '../../../src/shared/hq-morning-briefing'
 import { hqPlusPhoneFeed, hqPlusPhoneRoomOf } from './hq-plus-phone-feed'
-import { hqpWordsByDraft, useHqpCardSettling, type HqpCardSettling } from './hqp-card-settling'
+import { useHqpCardSettling, type HqpCardSettling } from './hqp-card-settling'
 import type { HqpWeWait } from './MobileHqPlusDrawer'
 import { hqPlusPhoneProjectInput } from './hq-plus-phone-projects'
 import type { HqPlusPhoneData } from './use-hq-plus-phone-data'
@@ -99,7 +99,6 @@ export function useMobileProjectFeed(
     () => (data.day && openAt !== undefined ? { feed: data.day, openAt } : null),
     [data.day, openAt]
   )
-  const [wordsOf] = useState(hqpWordsByDraft)
   const deferred = useMemo(
     () =>
       feed.all.filter(
@@ -132,7 +131,6 @@ export function useMobileProjectFeed(
       dock: projects,
       day,
       leaving: feed.leaving,
-      wordsOf,
       activity: data.day ? feed.all : data.dayFailed ? 'failed' : 'loading'
     } as const,
     deferred,
