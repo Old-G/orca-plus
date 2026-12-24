@@ -8,7 +8,7 @@ import type { HqPlusProjectFeed as Feed } from '../../../../../shared/hq-plus-pr
 import { onBoardApproval } from './hq-plus-layout'
 import { IncomingModeControl } from './IncomingModeControl'
 import { HqPlusInbox } from './HqPlusInbox'
-import { hqPlusInboxPartCounts, type HqPlusInboxPart } from './hq-plus-inbox'
+import { hqPlusInboxPartCounts, type HqPlusInboxPart } from '../../../../../shared/hq-plus-inbox'
 import type { HqPlusProjectCardContext } from './HqPlusProjectParts'
 import { observeHqPlusNewRows } from './use-hq-plus-new-marks'
 

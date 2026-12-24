@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { HQ_JOURNAL_KIND } from '../../../../../shared/hq-journal'
 import type { HqPlusLogItem } from '../../../../../shared/hq-plus-log'
 import { HqPlusActivityLog } from './HqPlusActivityLog'
-import { hqPlusActivityRows } from './hq-plus-activity'
+import { hqPlusActivityRows } from '../../../../../shared/hq-plus-activity'
 
 afterEach(cleanup)
 
