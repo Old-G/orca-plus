@@ -415,25 +415,29 @@ refuse_dropped_commits() {
     --found "ship stopped ($(git -C "$repo" rev-parse --short "$ship_head")): the installed build ${since:0:11} has $n commits this HEAD lacks — merge its branch in, or --drop-shipped on the owner's word" >/dev/null || true
   return 1
 }
-# Custom build (orca-plus-screen): a screen change shipped without a restart lives in the profile and is
-# ignored by a new main, so a HEAD without its commit would quietly take it off the owner's screen.
+# Custom build (orca-plus-screen): a screen or phone page change shipped without a restart lives in the profile
+# and is ignored by a new main, so a HEAD without its commit would quietly take it off the owner's screen or phone.
 refuse_dropped_screen() {
-  local screen
-  screen=$(python3 -c 'import json, re, sys
+  refuse_dropped_overlay current.json rendererCommit "screen change" &&
+    refuse_dropped_overlay phone.json pageCommit "phone page"
+}
+refuse_dropped_overlay() {
+  local shown what="$3"
+  shown=$(python3 -c 'import json, re, sys
 try:
     pointer = json.load(open(sys.argv[1]))
-    commit = pointer["rendererCommit"] if pointer["mainCommit"] == sys.argv[2] else ""
+    commit = pointer[sys.argv[3]] if pointer["mainCommit"] == sys.argv[2] else ""
 except FileNotFoundError:
     commit = ""
 print(commit if re.fullmatch(r"([0-9a-f]{40})?", commit) else "unreadable")' \
-    "$profile/renderer-overlay/current.json" "$(installed_bundle_commit)" 2>/dev/null) || screen=unreadable
-  [ -n "$screen" ] || return 0
-  git -C "$repo" merge-base --is-ancestor "$screen" "$ship_head" 2>/dev/null && return 0
+    "$profile/renderer-overlay/$1" "$(installed_bundle_commit)" "$2" 2>/dev/null) || shown=unreadable
+  [ -n "$shown" ] || return 0
+  git -C "$repo" merge-base --is-ancestor "$shown" "$ship_head" 2>/dev/null && return 0
   if [ "$drop_shipped" = 1 ]; then
-    step "WARNING — this build drops the screen change $screen; --drop-shipped given"
+    step "WARNING — this build drops the $what $shown; --drop-shipped given"
     return 0
   fi
-  step "STOPPED — Orca+ shows the screen change $screen, which this HEAD lacks. Merge it first, or --drop-shipped on the owner's word"
+  step "STOPPED — Orca+ shows the $what $shown, which this HEAD lacks. Merge it first, or --drop-shipped on the owner's word"
   [ "$dry" = 1 ]
 }
 # Why: detached, the caller already passed this check; exit 4 = stopped for dropped commits.
