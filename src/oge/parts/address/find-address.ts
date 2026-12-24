@@ -6,6 +6,8 @@ import {
   liveChatOfWork,
   type LiveChat
 } from '../works/live-chat'
+import { chainOf } from '../works/work-chain'
+import { isOwnWork } from '../works/work-of-chat'
 import {
   aboutNamed,
   inLinked,
@@ -46,22 +48,34 @@ const worksOf = (tx: OgeTx, trace: Trace): string[] => [
   String(tx.all('SELECT work_id FROM works_chat WHERE chat = ?', trace.chat)[0]?.work_id ?? '')
 ]
 
-/** Who wrote here goes first; the chat it wrote for is next, by what that one handed on. */
+/** The chat it was written for is the writer's own conversation or its lead: Orca+ files a send so by itself. */
+function ofOneLine(tx: OgeTx, { chat, writtenFor }: Trace): boolean {
+  const lead = leadOfChat(tx, chat)
+  return (
+    !writtenFor ||
+    chainOf(tx, chat).includes(writtenFor) ||
+    (lead !== null && chainOf(tx, lead).includes(writtenFor))
+  )
+}
+
+/** Who wrote here goes first; the chat it wrote for is next, by what that one handed on.
+ *  Not sure: the record is for one work or chat, and the chat named by it is now of another. */
 function foundBy(tx: OgeTx, trace: Trace): Found | null {
   const [meant, own] = worksOf(tx, trace)
-  // Why unsure: the record is for one work and stands in the name of a chat of another.
-  const sure = !trace.writtenFor || meant === own
+  const oneWork = meant === own || (!trace.writtenFor && isOwnWork(meant!))
   if (isOpenChat(tx.get('chat', trace.chat))) {
     return {
-      trace: { ...trace, work: own || meant! },
+      trace,
       live: { chat: trace.chat, via: 'same' },
-      sure
+      sure: oneWork && ofOneLine(tx, trace)
     }
   }
-  const live =
-    (trace.writtenFor && liveChatOfWork(tx, workOf(trace), { chat: trace.writtenFor })) ||
-    liveChatOfWork(tx, workOf(trace), { chat: trace.chat })
-  return live && { trace, live, sure }
+  const chosen = trace.writtenFor && liveChatOfWork(tx, workOf(trace), { chat: trace.writtenFor })
+  if (chosen) {
+    return { trace, live: chosen, sure: oneWork }
+  }
+  const live = liveChatOfWork(tx, workOf(trace), { chat: trace.chat })
+  return live && { trace, live, sure: oneWork && ofOneLine(tx, trace) }
 }
 
 /** The newest trace whose work still has a live chat. */
