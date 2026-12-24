@@ -1,7 +1,10 @@
-import { readFile } from 'node:fs/promises'
+import { readFile, readdir } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import * as esbuild from 'esbuild'
+import { compile } from 'tailwindcss'
+import { readMobileIosMinimum } from './mobile-web-ios-minimum.mjs'
 
 const projectDir = fileURLToPath(new URL('../../../..', import.meta.url))
 const viewsDir = join(projectDir, 'src/shared/hq-plus-views')
@@ -21,6 +24,7 @@ export const HQ_PLUS_STYLE_FILES = [
 
 const HQ_PLUS_STYLES_PLUGIN_NAME = 'orca-hq-plus-styles'
 const HQ_PLUS_STYLES_MODULE = /hq-plus[\\/]hq-plus-mac-styles\.ts$/
+const { resolve } = createRequire(import.meta.url)
 const FONT_PLACEHOLDER = 'hq-plus-geist.woff2'
 
 function taken(css, pattern, what) {
@@ -58,14 +62,55 @@ export function hqPlusAppText(mainCss) {
   }
 }
 
+/** The shared Headquarters views: the Mac's markup in Tailwind classes. */
+export async function headquartersViewSources() {
+  const files = (await readdir(viewsDir)).filter((file) => /^Headquarters\w*\.tsx$/.test(file))
+  return Promise.all(files.map((file) => readFile(join(viewsDir, file), 'utf8')))
+}
+
+/** The Tailwind the Mac's build makes from the shared Headquarters views, for those words only. */
+export async function headquartersUtilities(mainCss, sources) {
+  const themes = mainCss.match(/^@theme(?: inline)? \{[\s\S]*?^\}/gm) ?? []
+  if (themes.length < 2) {
+    throw new Error(`${HQ_PLUS_STYLES_PLUGIN_NAME}: main.css no longer has its @theme blocks`)
+  }
+  const [dark] = taken(mainCss, /^@custom-variant dark .*;$/m, 'the dark variant')
+  const [radius] = taken(mainCss, /\n {2}--radius:[^;]+;/, '--radius')
+  const tailwind = await compile(
+    [
+      '@layer theme, base, components, utilities;',
+      "@import 'tailwindcss/theme.css' layer(theme);",
+      "@import 'tailwindcss/utilities.css' layer(utilities);",
+      ...themes,
+      dark
+    ].join('\n'),
+    {
+      loadStylesheet: async (id, base) => {
+        const path = resolve(id)
+        return { path, base, content: await readFile(path, 'utf8') }
+      }
+    }
+  )
+  const words = new Set(sources.flatMap((source) => source.split(/[\s'"`{}<>=;,]+/)))
+  // Why a target: Tailwind writes nested rules, which the oldest iOS of the page cannot read.
+  const { code } = await esbuild.transform(tailwind.build([...words].filter(Boolean)), {
+    loader: 'css',
+    target: `ios${readMobileIosMinimum()}`
+  })
+  return `${code}\n.hqp-phone-hq {${radius}\n}\n`
+}
+
 export async function readHqPlusStyles() {
-  const [mainCss, ...views] = await Promise.all(
+  const [mainFile, ...views] = await Promise.all(
     [join(assetsDir, 'main.css'), ...HQ_PLUS_STYLE_FILES.map((file) => join(viewsDir, file))].map(
       (file) => readFile(file, 'utf8')
     )
   )
-  const app = hqPlusAppText(mainCss.replace(/\r\n/g, '\n'))
-  const { code } = await esbuild.transform([app.css, ...views].join('\n'), {
+  const mainCss = mainFile.replace(/\r\n/g, '\n')
+  const app = hqPlusAppText(mainCss)
+  // First: its @layer line sets the order that the phone file's own @layer base falls into.
+  const utilities = await headquartersUtilities(mainCss, await headquartersViewSources())
+  const { code } = await esbuild.transform([utilities, app.css, ...views].join('\n'), {
     loader: 'css',
     minify: true,
     legalComments: 'none'
