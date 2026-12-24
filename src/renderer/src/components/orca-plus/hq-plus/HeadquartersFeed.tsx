@@ -1,10 +1,26 @@
 // Custom build (headquarters)
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Bot, CircleHelp, FolderKanban, Inbox, Layers, Target, X } from 'lucide-react'
+import {
+  Activity,
+  Bell,
+  Bot,
+  ChevronDown,
+  ChevronRight,
+  CircleCheck,
+  CircleDashed,
+  CircleHelp,
+  CircleStop,
+  Clock3,
+  FolderKanban,
+  Inbox,
+  Layers,
+  Target,
+  UserX,
+  X
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { translate } from '@/i18n/i18n'
-import { cn } from '@/lib/class-names'
 import { useSidebarResize } from '@/hooks/useSidebarResize'
 import {
   HQ_SECTIONS,
@@ -17,32 +33,37 @@ import {
   overviewFilter,
   type OverviewFilter
 } from '../../../../../shared/hq-overview'
-import { updateTime } from './headquarters-overview-copy'
-import { OverviewFilters } from './HeadquartersOverviewParts'
-import { HeadquartersProjects } from './HeadquartersProjects'
+import { useNow } from '@/lib/window-activity/use-now'
+import {
+  HeadquartersFilters,
+  type HeadquartersIcons
+} from '../../../../../shared/hq-plus-views/HeadquartersFilters'
+import { HeadquartersProjects } from '../../../../../shared/hq-plus-views/HeadquartersOverview'
+import {
+  HeadquartersEmpty,
+  HeadquartersHeading,
+  HeadquartersSections
+} from '../../../../../shared/hq-plus-views/HeadquartersSections'
+import { headquartersWords, updateTime } from './headquarters-overview-copy'
 import { HQ_PLUS_PANEL, readHqPlusPanelWidth, saveHqPlusPanelWidth } from './hq-plus-panel-widths'
 
-const icons = {
+const icons: HeadquartersIcons = {
   Feed: Inbox,
   Decisions: CircleHelp,
   Goals: Target,
   Projects: FolderKanban,
-  Agents: Bot
-}
-
-function sectionLabel(section: HeadquartersSection) {
-  switch (section) {
-    case 'Decisions':
-      return translate('auto.headquartersOverview.decisions', 'Decisions')
-    case 'Goals':
-      return translate('auto.headquartersOverview.goals', 'Goals')
-    case 'Projects':
-      return translate('auto.headquartersOverview.projects', 'Projects')
-    case 'Agents':
-      return translate('auto.headquartersOverview.agents', 'Agents')
-    default:
-      return translate('auto.headquartersOverview.overview', 'Overview')
-  }
+  Agents: Bot,
+  needs: CircleHelp,
+  stopped: CircleStop,
+  waiting: Clock3,
+  going: Activity,
+  unled: UserX,
+  reminder: Bell,
+  quiet: CircleDashed,
+  done: CircleCheck,
+  overview: Layers,
+  opened: ChevronDown,
+  folded: ChevronRight
 }
 
 export function useHeadquartersFocus(open: boolean) {
@@ -143,26 +164,20 @@ export function HeadquartersFeed({
     setFilter(value)
     list.current?.scrollTo(0, 0)
   }
-  const controls = groups.map(({ name, rows }) => {
-    const Icon = icons[name]
-    return (
-      <Button
-        key={name}
-        size="sm"
-        variant="ghost-inset"
-        aria-pressed={name === section}
-        data-current={name === section}
-        className={cn('justify-start', name === section && 'bg-accent text-accent-foreground')}
-        onClick={() => setSection(name)}
-      >
-        <Icon aria-hidden="true" />
-        {sectionLabel(name)}
-        {!notice && (
-          <span className="ml-auto text-xs text-muted-foreground tabular-nums">{rows.length}</span>
-        )}
-      </Button>
-    )
-  })
+  const words = headquartersWords()
+  const works = notice ? [] : shown
+  const now = useNow(60_000, works.length > 0)
+  const controls = (
+    <HeadquartersSections
+      groups={groups}
+      section={section}
+      counted={!notice}
+      words={words}
+      icons={icons}
+      Button={Button}
+      onPick={setSection}
+    />
+  )
   return (
     <>
       <div
@@ -248,10 +263,7 @@ export function HeadquartersFeed({
               {translate('auto.headquartersOverview.menu', 'Menu')}
             </Button>
           )}
-          <h2 className="flex items-center gap-2 text-lg font-semibold tracking-tight">
-            <Layers aria-hidden="true" className="size-5 text-teal-700 dark:text-teal-300" />
-            {sectionLabel(section)}
-          </h2>
+          <HeadquartersHeading section={section} words={words} icons={icons} />
           <div className="relative ml-auto max-w-sm min-w-0 flex-[1_1_10rem]">
             <Input
               className="h-8 pr-8"
@@ -277,51 +289,45 @@ export function HeadquartersFeed({
             )}
           </div>
         </div>
-        {!notice && <OverviewFilters counts={counts} value={filter} onChange={filterBy} />}
+        {!notice && (
+          <HeadquartersFilters
+            words={words}
+            icons={icons}
+            counts={counts}
+            value={filter}
+            onChange={filterBy}
+          />
+        )}
         <div
           key={section}
           ref={list}
           className="scrollbar-sleek min-h-0 flex-1 overflow-y-auto px-4 pb-4"
         >
           {notice || !shown.length ? (
-            <p
-              role="status"
-              className="flex flex-wrap items-center gap-2 p-3 text-sm wrap-anywhere text-muted-foreground"
-            >
-              {notice ||
-                (narrowed
-                  ? translate('auto.headquartersOverview.noMatch', 'No matching work.')
-                  : section === 'Decisions'
-                    ? translate('auto.headquartersOverview.noDecisions', 'No open decisions.')
-                    : translate('auto.headquartersOverview.empty', 'No work here yet.'))}{' '}
-              {!notice && narrowed && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    search('')
-                    filterBy('all')
-                  }}
-                >
-                  {translate('auto.headquartersOverview.reset', 'Show all work')}
-                </Button>
-              )}
-              {retry && (
-                <Button variant="outline" onClick={retry}>
-                  {translate('auto.headquartersOverview.retry', 'Retry')}
-                </Button>
-              )}
-            </p>
+            <HeadquartersEmpty
+              notice={notice}
+              narrowed={narrowed}
+              section={section}
+              words={words}
+              Button={Button}
+              onReset={() => {
+                search('')
+                filterBy('all')
+              }}
+              retry={retry}
+            />
           ) : null}
           <HeadquartersProjects
-            cards={notice ? [] : shown}
+            cards={works}
             asks={section === 'Feed' && filter === 'all' && !notice ? matched : null}
             onAllAsks={() => filterBy('needs')}
             section={section}
             current={current}
             drafts={drafts}
             onPick={onPick}
-            updateTime={updateTime}
+            now={now}
+            words={words}
+            icons={icons}
           />
         </div>
       </main>

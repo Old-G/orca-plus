@@ -2,7 +2,6 @@
 // screen. On top, the tree's chats that wait on the owner; below, one block per lead (a chat that
 // started others) with its chats in tree order; at the bottom, every chat closed or active today that is now closed.
 // Built from the same tree as «By work», so its links are the recorded facts, never names.
-import { hqStripRoleLabel } from '../../../../../shared/hq-chat-role'
 import type { HqChatLinksResult } from '../../../../../shared/hq-chat-links'
 import {
   hqClosedActiveSince,
@@ -251,20 +250,6 @@ export function hqPlusLooseRows(
     .map((item) => ({ item, depth: 0, children: 0, earlier: false, startedBy: null }))
 }
 
-/** The first line of a reply, without its markdown marks; null when it has no words. */
-export function hqPlusFirstLine(text: string | null | undefined): string | null {
-  for (const raw of (text ?? '').split('\n')) {
-    const line = raw
-      .replace(/^\s*(?:#{1,6}\s+|[-*+]\s+|>\s*|\d+[.)]\s+)/, '')
-      .replace(/\*\*|__|`/g, '')
-      .trim()
-    if (line) {
-      return line
-    }
-  }
-  return null
-}
-
 /** The merge request a reply names — `!41`, a GitLab `merge_requests/41` or a GitHub `pull/41` link. */
 export function hqPlusMrOf(text: string | null | undefined): string | null {
   if (!text) {
@@ -276,18 +261,4 @@ export function hqPlusMrOf(text: string | null | undefined): string | null {
   }
   const bang = /(?:^|[\s(«"'[])!(\d+)\b/.exec(text)
   return bang ? `!${bang[1]}` : null
-}
-
-/** Generated tab labels may flatten the launch brief into its first line. */
-export function hqPlusWorkTopic(title: string): string {
-  const first = hqStripRoleLabel(
-    (hqPlusFirstLine(title) ?? '').replace(/^(?:\[Image #\d+\]\s*)+/i, '')
-  )
-    .trim()
-    .replace(/^T\d+[a-z\d]*\s*[·:|]\s*/i, '')
-  const topic = first.split(
-    /(?:[.!?]\s+|\s+(?=(?:От лида|From the lead|Продолжи по|Continue from|\p{Lu}\p{Ll}+ прямо поручил)(?:\s|$)))/u,
-    1
-  )[0]
-  return topic.trim() || first || title
 }

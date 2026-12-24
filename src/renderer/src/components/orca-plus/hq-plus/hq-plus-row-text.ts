@@ -8,12 +8,8 @@ import type { HqChatItem } from '../hq/hq-chat-list'
 import type { HqPlusChatChip, HqPlusChatState } from './hq-plus-chat-state'
 import { hqPlusDraftChip } from './hq-plus-draft-chip'
 import type { HqPlusTreeRow } from './hq-plus-chat-tree'
-import {
-  hqPlusFirstLine,
-  hqPlusMrOf,
-  hqPlusWorkTopic,
-  type HqPlusWorkRun
-} from './hq-plus-work-view'
+import { hqPlusMrOf, type HqPlusWorkRun } from './hq-plus-work-view'
+import { hqPlusFirstLine, hqPlusWorkTopic } from '../../../../../shared/hq-work-topic'
 import type { HqPlusWorkActions } from './HqPlusWork'
 
 export function lastReportOf(item: HqChatItem, reply: string | null): string | null {

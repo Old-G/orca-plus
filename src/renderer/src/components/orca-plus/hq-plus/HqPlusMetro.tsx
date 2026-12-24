@@ -8,7 +8,8 @@ import { translate } from '@/i18n/i18n'
 import type { HqChatItem } from '../hq/hq-chat-list'
 import { useHqChatTitle } from '../hq/HqChatAvatar'
 import type { HqPlusTreeRow } from './hq-plus-chat-tree'
-import { hqPlusWorkTopic, type HqPlusWorkModel, type HqPlusWorkRun } from './hq-plus-work-view'
+import { hqPlusWorkTopic } from '../../../../../shared/hq-work-topic'
+import type { HqPlusWorkModel, HqPlusWorkRun } from './hq-plus-work-view'
 import { NeedCard, type HqPlusWorkActions } from './HqPlusWork'
 import {
   HQ_PLUS_METRO_STAGES,

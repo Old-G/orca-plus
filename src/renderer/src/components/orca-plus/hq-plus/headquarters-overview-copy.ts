@@ -1,133 +1,92 @@
-// Custom build (headquarters)
+// Custom build (headquarters): the Mac's words for the shared Headquarters views.
 import { getIntlLocale, translate } from '@/i18n/i18n'
-import { leadSummaryText } from '../../../../../shared/agent-session/requests/lead-summary-pin'
-import { ownerNeed, workStatus, type HeadquartersCard } from '../../../../../shared/hq-headquarters'
-import { overviewAge, overviewLine, overviewStatus } from '../../../../../shared/hq-overview'
+import {
+  headquartersTime,
+  type HeadquartersWords
+} from '../../../../../shared/hq-plus-views/headquarters-copy'
 
 export function updateTime(at: number) {
-  return new Date(at).toLocaleString(getIntlLocale(), {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit'
-  })
+  return headquartersTime(at, getIntlLocale())
 }
 
-export function ageLabel(at: number, now: number) {
-  const age = overviewAge(at, now, getIntlLocale())
-  if (age === 'now') {
-    return translate('auto.headquartersOverview.now', 'now')
-  }
-  const unit = /^(\d+)([mhd])$/.exec(age)
-  if (!unit) {
-    return age
-  }
-  const n = unit[1]
-  switch (unit[2]) {
-    case 'm':
-      return translate('auto.headquartersOverview.minutes', '{{n}}m', { n })
-    case 'h':
-      return translate('auto.headquartersOverview.hours', '{{n}}h', { n })
-    default:
-      return translate('auto.headquartersOverview.days', '{{n}}d', { n })
-  }
-}
-
-export function quietLabel(card: HeadquartersCard) {
-  const label = workStatus(card)
-  switch (label) {
-    case 'Reported':
-      return translate('auto.headquartersOverview.reportedDone', 'Reported')
-    case 'Verified':
-      return translate('auto.headquartersOverview.verified', 'Verified')
-    case 'Declined':
-      return translate('auto.headquartersOverview.declined', 'Declined')
-    case 'Plan closed':
-      return translate('auto.headquartersOverview.planClosed', 'Plan closed')
-    case 'Chat finished':
-      return translate('auto.headquartersOverview.chatFinished', 'Chat finished')
-    case 'Inactive':
-      return translate('auto.headquartersOverview.inactive', 'Inactive')
-    case 'Open chat':
-      return translate('auto.headquartersOverview.openChat', 'Open chat')
-    case 'Chat closed':
-      return translate('auto.headquartersOverview.chatClosed', 'Chat closed')
-    default:
-      return label
-  }
-}
-
-export function nextLabel(card: HeadquartersCard) {
-  if (card.origin === 'Chat' && !card.plan && card.workId === `chat:${card.lead}`) {
-    if (card.next === 'Project lead') {
-      return translate('auto.headquartersOverview.projectLead', 'Project lead')
-    }
-    if (card.next === 'Open chat') {
-      return translate('auto.headquartersOverview.openChat', 'Open chat')
-    }
-  }
-  return card.next
-}
-
-export function decisionTitle(
-  card: HeadquartersCard,
-  decision: HeadquartersCard['decisions'][number]
-) {
-  if (decision.source === 'Chat') {
-    return card.plan && decision.id === card.lead
-      ? translate('auto.headquartersOverview.reviewLead', 'Review the lead chat')
-      : translate('auto.headquartersOverview.reviewChat', 'Review the chat')
-  }
-  return decision.title
-}
-
-export function stoppedLabel(stopped: NonNullable<HeadquartersCard['stopped']>) {
-  if (stopped.closed) {
-    return translate('auto.headquartersOverview.chatClosed', 'Chat closed')
-  }
-  return translate('auto.headquartersOverview.chatStopped', 'Chat stopped')
-}
-
-// Only localize generated prompts. A person's message can match the English fallback verbatim.
-export function summaryLine(card: HeadquartersCard, title: string) {
-  const line = overviewLine(card, title)
-  const status = overviewStatus(card)
-  if (status === 'stopped' && card.stopped) {
-    return leadSummaryText(card.stopped.text)
-  }
-  if (!line || status === 'waiting' || status === 'unled') {
-    return line
-  }
-  if (card.result?.stale) {
-    return translate(
+/** Read while drawing: the language can change under an open screen. */
+export function headquartersWords(): HeadquartersWords {
+  return {
+    locale: getIntlLocale(),
+    statuses: {
+      all: translate('auto.headquartersOverview.all', 'All'),
+      needs: translate('auto.headquartersOverview.needs', 'Needs you'),
+      stopped: translate('auto.headquartersOverview.stopped', 'Chat ended'),
+      waiting: translate('auto.headquartersOverview.waiting', 'Waiting'),
+      going: translate('auto.headquartersOverview.going', 'In progress'),
+      unled: translate('auto.headquartersOverview.unled', 'No lead'),
+      reminder: translate('auto.headquartersOverview.reminder', 'Reminder'),
+      quiet: translate('auto.headquartersOverview.quiet', 'Quiet')
+    },
+    sections: {
+      Feed: translate('auto.headquartersOverview.overview', 'Overview'),
+      Decisions: translate('auto.headquartersOverview.decisions', 'Decisions'),
+      Goals: translate('auto.headquartersOverview.goals', 'Goals'),
+      Projects: translate('auto.headquartersOverview.projects', 'Projects'),
+      Agents: translate('auto.headquartersOverview.agents', 'Agents')
+    },
+    quiet: {
+      Reported: translate('auto.headquartersOverview.reportedDone', 'Reported'),
+      Verified: translate('auto.headquartersOverview.verified', 'Verified'),
+      Declined: translate('auto.headquartersOverview.declined', 'Declined'),
+      'Plan closed': translate('auto.headquartersOverview.planClosed', 'Plan closed'),
+      'Chat finished': translate('auto.headquartersOverview.chatFinished', 'Chat finished'),
+      Inactive: translate('auto.headquartersOverview.inactive', 'Inactive'),
+      'Open chat': translate('auto.headquartersOverview.openChat', 'Open chat'),
+      'Chat closed': translate('auto.headquartersOverview.chatClosed', 'Chat closed')
+    },
+    reasons: {
+      answer: translate('auto.headquartersOverview.askAnswer', 'Unread answer'),
+      changed: translate('auto.headquartersOverview.askChanged', 'Changed since your decision'),
+      chat: translate('auto.headquartersOverview.askChat', 'Chat waits for your reply')
+    },
+    now: translate('auto.headquartersOverview.now', 'now'),
+    minutes: (n) => translate('auto.headquartersOverview.minutes', '{{n}}m', { n }),
+    hours: (n) => translate('auto.headquartersOverview.hours', '{{n}}h', { n }),
+    days: (n) => translate('auto.headquartersOverview.days', '{{n}}d', { n }),
+    chatStopped: translate('auto.headquartersOverview.chatStopped', 'Chat stopped'),
+    projectLead: translate('auto.headquartersOverview.projectLead', 'Project lead'),
+    reviewLead: translate('auto.headquartersOverview.reviewLead', 'Review the lead chat'),
+    reviewChat: translate('auto.headquartersOverview.reviewChat', 'Review the chat'),
+    reviewChanges: translate(
       'auto.headquartersOverview.reviewChanges',
       'Review changes since the last decision'
-    )
+    ),
+    checkEvidence: translate(
+      'auto.headquartersOverview.checkEvidence',
+      'Check the reported evidence'
+    ),
+    confirmLead: translate(
+      'auto.headquartersOverview.confirmLead',
+      'Confirm the work and its lead in HQ'
+    ),
+    updates: (provider, n) =>
+      translate('auto.headquartersOverview.updates', '{{provider}} · {{n}} thread updates', {
+        provider,
+        n
+      }),
+    waitingOn: translate('auto.headquartersOverview.waitingOn', 'Waiting on'),
+    draft: translate('auto.headquartersOverview.draft', 'Draft'),
+    progress: (steps) =>
+      translate(
+        'auto.headquartersOverview.progress',
+        '{{finished}} of {{total}} steps closed',
+        steps
+      ),
+    total: (n) => translate('auto.headquartersOverview.total', '{{n}} total', { n }),
+    noProject: translate('auto.headquartersOverview.noProject', 'No project'),
+    filters: translate('auto.headquartersOverview.filters', 'Filter by status'),
+    asks: translate('auto.headquartersOverview.asks', 'Needs a decision'),
+    allAsks: translate('auto.headquartersOverview.allAsks', 'All'),
+    noMatch: translate('auto.headquartersOverview.noMatch', 'No matching work.'),
+    noDecisions: translate('auto.headquartersOverview.noDecisions', 'No open decisions.'),
+    empty: translate('auto.headquartersOverview.empty', 'No work here yet.'),
+    reset: translate('auto.headquartersOverview.reset', 'Show all work'),
+    retry: translate('auto.headquartersOverview.retry', 'Retry')
   }
-  if (card.result?.phase === 'reported') {
-    return translate('auto.headquartersOverview.checkEvidence', 'Check the reported evidence')
-  }
-  if (card.review && ownerNeed(card) !== 'now') {
-    return translate('auto.headquartersOverview.confirmLead', 'Confirm the work and its lead in HQ')
-  }
-  if (card.decisions.length) {
-    return decisionTitle(card, card.decisions[0])
-  }
-  if (card.questions.some((question) => question.pending)) {
-    return line
-  }
-  const recent = card.sources?.find(
-    (source) => source.last && source.last >= (card.result?.at ?? 0)
-  )
-  if (recent) {
-    return translate('auto.headquartersOverview.updates', '{{provider}} · {{n}} thread updates', {
-      provider: recent.provider,
-      n: recent.count
-    })
-  }
-  if (card.next && line === card.next) {
-    const next = nextLabel(card)
-    return status === 'quiet' && next === quietLabel(card) ? '' : next
-  }
-  return line
 }

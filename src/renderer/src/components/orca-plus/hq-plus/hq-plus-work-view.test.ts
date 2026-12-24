@@ -7,11 +7,11 @@ import type { HqChatItem } from '../hq/hq-chat-list'
 import { hqPlusChatTree } from './hq-plus-chat-tree'
 import {
   HQ_PLUS_WORK_CLOSED_HEADING,
-  hqPlusFirstLine,
   hqPlusMrOf,
   hqPlusStableRunOrder,
   hqPlusWorkView
 } from './hq-plus-work-view'
+import { hqPlusFirstLine } from '../../../../../shared/hq-work-topic'
 
 const chat = (
   sessionId: string,
