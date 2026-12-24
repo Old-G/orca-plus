@@ -4,7 +4,9 @@ import {
   legacyChoice,
   legacyFold,
   primaryLegacySender,
-  startLegacyRoute
+  settleSharedTurns,
+  startLegacyRoute,
+  type LegacyCheck
 } from './hq-legacy-route'
 import { hqRouterOff } from '../../shared/hq-router-mode'
 import { sameHqIntakeContent } from '../../shared/hq-intake-content'
@@ -52,6 +54,7 @@ import {
   rowsAsShown,
   shownCard,
   withEveryLine,
+  withEveryLink,
   type ShownCard,
   type ShownRow
 } from './oge-actions'
@@ -666,9 +669,13 @@ export function registerHqSlackIntake(
     }
     return result
   }
-  /** Why not over `text`: the owner had the whole of it before him and edited it. */
-  const everyLine = (prompt: string, chosen: HqIntakeSelection, card: HqIntake): string =>
-    chosen.text === undefined ? withEveryLine(prompt, card, chosenRows(chosen) ?? []) : prompt
+  /** Why only links over `text`: the owner had the whole of it before him and edited it. */
+  const everyLine = (prompt: string, chosen: HqIntakeSelection, card: HqIntake): string => {
+    const rows = chosenRows(chosen) ?? []
+    return chosen.text === undefined
+      ? withEveryLine(prompt, card, rows)
+      : withEveryLink(prompt, rows)
+  }
   /** A folded GitLab card: it has no room or receipt of its own, so it goes the way a single one does. */
   const foldedLegacy = (chosen: HqIntakeSelection, starting = false) =>
     legacyFold(runtime, chosen, shownCard(chosen.id, chosen.refId)?.members ?? [], starting)
@@ -676,6 +683,23 @@ export function registerHqSlackIntake(
     const card = readHqIntake(chosen.refId)
     return card && finishSend(action, chosen, card, { admitted: card, sessionId }, { scope: '' })
   }
+  /** A GitLab line still waiting in a chat under an earlier fold: it settles there before this card goes. */
+  const sharedTurn = async (check: LegacyCheck) => {
+    const earlier = await settleSharedTurns(check)
+    if (earlier?.state === 'accepted') {
+      // That chat has only the lines it was sent: they close, and the card comes back without them.
+      for (const row of earlier.rows) {
+        if (rowsAsShown([row], readItem)) {
+          await closeOne(row.id, 'sent', 'Sent to the selected chat', earlier.sessionId, row.refId)
+        }
+      }
+    }
+    return earlier && { ...earlier, pending: earlier.state === 'pending' }
+  }
+  const notSent = ({ pending, sessionId }: { pending: boolean; sessionId: string }) =>
+    pending
+      ? { ok: false, reason: 'no-chat', intakeStatus: 'pending', waitingFor: sessionId }
+      : { ok: false, reason: 'gone' }
   /** The address the card suggested, not a chat the owner picked: his own pick may be in any room. */
   const suggested = (chosen: HqIntakeSelection, sessionId: string): boolean =>
     chosen.note === undefined && shownCard(chosen.id, chosen.refId)?.route === sessionId
@@ -715,6 +739,10 @@ export function registerHqSlackIntake(
           return { status: 'pending' }
         }
         const trusted = primaryLegacySender(event, picked)
+        const earlier = await sharedTurn(trusted)
+        if (earlier) {
+          return earlier.pending ? { status: 'pending', waitingFor: earlier.sessionId } : null
+        }
         return startLegacyRoute(runtime, store, worktreeId, prompt, trusted)
       }
       const card = currentCard(chosen)
@@ -728,6 +756,10 @@ export function registerHqSlackIntake(
         }
         const trusted = primaryLegacySender(event, fold)
         const whole = everyLine(prompt, chosen, card)
+        const earlier = await sharedTurn(trusted)
+        if (earlier) {
+          return earlier.pending ? { status: 'pending', waitingFor: earlier.sessionId } : null
+        }
         const started = await startLegacyRoute(runtime, store, worktreeId, whole, trusted)
         if (started && 'sessionId' in started && started.sessionId) {
           await legacyTaken('start', chosen, started.sessionId)
@@ -831,6 +863,10 @@ export function registerHqSlackIntake(
           return { ok: false, reason: 'no-chat', intakeStatus: 'pending' }
         }
         const trusted = primaryLegacySender(event, picked)
+        const earlier = await sharedTurn(trusted)
+        if (earlier) {
+          return notSent(earlier)
+        }
         return deliverLegacyRoute(sessionId, text(prompt), trusted)
       }
       const selected = chosen ? currentCard(chosen) : null
@@ -844,6 +880,10 @@ export function registerHqSlackIntake(
         }
         const trusted = primaryLegacySender(event, fold)
         const whole = everyLine(text(prompt), chosen, selected)
+        const earlier = await sharedTurn(trusted)
+        if (earlier) {
+          return notSent(earlier)
+        }
         const given = await deliverLegacyRoute(sessionId, whole, trusted)
         if (given.ok) {
           const to = 'deliveredTo' in given ? given.deliveredTo : undefined

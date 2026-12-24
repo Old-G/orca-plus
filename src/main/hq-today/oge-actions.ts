@@ -91,7 +91,7 @@ export function withEveryLine(prompt: string, card: HqIntake, rows: readonly Sho
   }
   const whole = prompt.includes(quotable(card.text))
   // Why not looked up by its words in the thread: an equal answer there may be another message.
-  const named = new Set(prompt.split(/[\s()<>]+/))
+  const named = namedIn(prompt)
   const missing = rows.filter(
     ({ intake }) =>
       !whole ||
@@ -103,15 +103,32 @@ export function withEveryLine(prompt: string, card: HqIntake, rows: readonly Sho
   if (missing.length === 0) {
     return prompt
   }
-  const lines = prompt.split('\n')
-  const added = quotable(
-    [
-      'The messages of this request, whole:',
-      ...missing
-        .flatMap(({ intake }) => hqDmParts(intake))
-        .flatMap((part) => [`${part.author}: ${part.text}`, `(${messageRef(part)})`])
-    ].join('\n')
+  return quoteInto(prompt, [
+    'The messages of this request, whole:',
+    ...missing
+      .flatMap(({ intake }) => hqDmParts(intake))
+      .flatMap((part) => [`${part.author}: ${part.text}`, `(${messageRef(part)})`])
+  ])
+}
+
+/** The owner edited the words, so they stay his; the comments that close with them are still named. */
+export function withEveryLink(prompt: string, rows: readonly ShownRow[]): string {
+  const named = namedIn(prompt)
+  const links = rows.flatMap(({ intake }) =>
+    hqIsExternalChannel(intake.channel) && !named.has(messageRef(intake))
+      ? [`(${messageRef(intake)})`]
+      : []
   )
+  return rows.length < 2 || links.length === 0
+    ? prompt
+    : quoteInto(prompt, ['The comments of this request:', ...links])
+}
+
+const namedIn = (prompt: string): Set<string> => new Set(prompt.split(/[\s()<>]+/))
+
+function quoteInto(prompt: string, said: string[]): string {
+  const lines = prompt.split('\n')
+  const added = quotable(said.join('\n'))
   // Inside the quote: it is someone else's text, and the source lines are read up to the last quote.
   const end = lines.lastIndexOf('"""')
   return end === -1
