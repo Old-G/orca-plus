@@ -268,7 +268,7 @@ test('the cards of the services are asked about as they came, with nothing later
 })
 
 test('the cards line counts every dm card of the day', async () => {
-  const noon = new Date(2026, 11, 20, 12).getTime()
+  const noon = new Date(2026, 11, 24, 12).getTime()
   const slackTs = (minute: number): string => `${noon / 1000 + minute * 60}.000100`
   /** Ann writes at `said`, the card comes up at `made`; `done` is the press, `column` what the row says. */
   const comes = (
@@ -285,7 +285,7 @@ test('the cards line counts every dm card of the day', async () => {
         id,
         'hq-intake',
         JSON.stringify({ ...body, at: time(said), ...more }),
-        id,
+        `hq-intake:${DM}:${body.ts}`,
         time(made),
         time(column)
       )
@@ -293,7 +293,9 @@ test('the cards line counts every dm card of the day', async () => {
       day.db.prepare("INSERT INTO events VALUES (?, 'inbox.done', 'inbox', ?)").run(time(done), id)
     }
   }
-  comes('labelled', [0, 0, 5, 5000], 'please send the export')
+  // The one label is on a message of another week, marked again today.
+  comes('labelled', [-9 * 24 * 60, 100, 101], 'please send the export')
+  comes('first', [0, 0, 5, 5000], 'the plan for May')
   comes('same talk', [2, 2, 30], 'the file is in the folder')
   // It joins by the time it was written, not by the time it came up.
   comes('late', [4, 60, 61], 'it is the one from May')
@@ -305,10 +307,10 @@ test('the cards line counts every dm card of the day', async () => {
   freeze('2026-12-24-day')
   writeFileSync(
     join(dir, RUNS, 'live-2412.tsv'),
-    `${HEAD}\nhq-intake:${DM}:${slackTs(0)}\t2026-12-20\tyes\tx\tnone\tREQUEST\t-\texport`
+    `${HEAD}\nhq-intake:${DM}:${slackTs(-9 * 24 * 60)}\t2026-12-24\tyes\tx\tnone\tREQUEST\t-\texport`
   )
   expect(await verify('live')).toEqual([
     'DAY set=live rows=1 lost=0 mixed=0 folded=0/0 quiet=0/0 found=0/0 false=0 chats=0/0',
-    'CARDS set=live dm=5 days=1 now=5.0 perDay=3.0 perDayByCard=4.0'
+    'CARDS set=live dm=6 days=1 now=6.0 perDay=4.0 perDayByCard=5.0'
   ])
 })

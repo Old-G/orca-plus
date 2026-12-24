@@ -11,6 +11,8 @@ type DaySet = {
   name: 'base' | 'seen' | 'fresh' | 'live'
   labels: LabelledSet
   files: readonly string[]
+  /** The days it was labelled on. Not read off the messages: a card raised on one may carry a line of weeks ago. */
+  days: readonly string[]
   /** A copy taken later, next to `frozenDir`: that one was taken before this day began. */
   copy?: string
 }
@@ -19,11 +21,28 @@ export const DAY_SETS: readonly DaySet[] = [
   {
     name: 'base',
     labels: 'base',
-    files: [join(ROUTER, 'base-21.tsv'), join(ROUTER, 'base-22-23.tsv')]
+    files: [join(ROUTER, 'base-21.tsv'), join(ROUTER, 'base-22-23.tsv')],
+    days: ['2026-12-21', '2026-12-22', '2026-12-23']
   },
-  { name: 'seen', labels: 'unseen', files: [join(BACKEND, 'unseen.tsv')] },
-  { name: 'fresh', labels: 'fresh', files: [join(BACKEND, 'fresh-1617.tsv')] },
-  { name: 'live', labels: 'live', files: [join(BACKEND, 'live-2412.tsv')], copy: '2026-12-24-day' }
+  {
+    name: 'seen',
+    labels: 'unseen',
+    files: [join(BACKEND, 'unseen.tsv')],
+    days: ['2026-12-18', '2026-12-19']
+  },
+  {
+    name: 'fresh',
+    labels: 'fresh',
+    files: [join(BACKEND, 'fresh-1617.tsv')],
+    days: ['2026-12-16', '2026-12-17']
+  },
+  {
+    name: 'live',
+    labels: 'live',
+    files: [join(BACKEND, 'live-2412.tsv')],
+    days: ['2026-12-24'],
+    copy: '2026-12-24-day'
+  }
 ]
 
 /** The file that is not there yet, or null. */
