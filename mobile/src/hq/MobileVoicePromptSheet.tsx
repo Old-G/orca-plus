@@ -141,6 +141,12 @@ function PromptBody({
             prompt.insert(text)
           }}
         />
+        {shown?.status === 'error' ? (
+          <HqActionButton
+            label="Try again"
+            onPress={() => setTexts((current) => ({ ...current, [mode]: undefined }))}
+          />
+        ) : null}
         {mode === 'clickup' ? (
           <HqActionButton
             label={saving ? 'Creating…' : 'Create in ClickUp'}
