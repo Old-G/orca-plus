@@ -91,7 +91,8 @@ export async function headquartersUtilities(mainCss, sources) {
       }
     }
   )
-  const words = new Set(sources.flatMap((source) => source.split(/[\s'"`{}<>=;,]+/)))
+  // Only by quotes and spaces: a class may hold a comma or an equals sign, as in grid-cols-[auto_minmax(0,1fr)].
+  const words = new Set(sources.flatMap((source) => source.split(/[\s'"`]+/)))
   // Why a target: Tailwind writes nested rules, which the oldest iOS of the page cannot read.
   const { code } = await esbuild.transform(tailwind.build([...words].filter(Boolean)), {
     loader: 'css',
