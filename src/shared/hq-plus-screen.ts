@@ -2,11 +2,32 @@
 // fields as `orca hq report` writes them.
 import type { HeadquartersSnapshot } from './hq-headquarters'
 import type { HqFeedLedger } from './hq-feed-ledger'
-import type { HqJournalActivity, HqJournalEntry, HqSession } from './hq-journal'
+import {
+  HQ_JOURNAL_KIND,
+  type HqJournalActivity,
+  type HqJournalEntry,
+  type HqSession
+} from './hq-journal'
 import type { PulseInboxItem } from './pulse-types'
 
 export const HQ_FEED_DEFAULT_LIMIT = 500
 export const HQ_PLUS_FEED_WINDOW_MS = 7 * 24 * 60 * 60_000
+const ACTIVITY_SLOTS = 14
+
+/** How finely the window's activity is read: half a day. */
+export function hqPlusActivitySlotMs(): number {
+  return HQ_PLUS_FEED_WINDOW_MS / ACTIVITY_SLOTS
+}
+
+/** The rows that mean an agent worked on a project. */
+export const HQ_PLUS_WORK_KINDS: ReadonlySet<string> = new Set([
+  HQ_JOURNAL_KIND.chatReport,
+  HQ_JOURNAL_KIND.chatMessage,
+  HQ_JOURNAL_KIND.sessionOpen,
+  HQ_JOURNAL_KIND.sessionContinue,
+  HQ_JOURNAL_KIND.sessionHandoff,
+  HQ_JOURNAL_KIND.sessionPlan
+])
 
 export type HqFeedResult = {
   headquarters?: HeadquartersSnapshot

@@ -10,7 +10,7 @@ import { hqDeferredReasonLabel, revealHqDeferredCard } from '../hq/HqDeferredStr
 import type { HqDeferredSession } from '../hq/hq-deferred-sessions'
 import { sendHqAgentMessage, type HqActionResult } from '../hq/hq-today-actions'
 import { useHqDeferredSessions } from '../hq/use-hq-deferred-sessions'
-import type { HqPlusTile } from './HqPlusSide'
+import type { HqPlusTile } from './HqPlusChatRow'
 
 export function useHqPlusDeferred(): ReturnType<typeof useHqDeferredSessions> {
   return useHqDeferredSessions(useLiveDashboardSnapshot({ includeOpenChats: true }).cards)

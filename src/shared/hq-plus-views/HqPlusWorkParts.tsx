@@ -1,7 +1,7 @@
 // Custom build (hq-plus-views): what Work draws beside the rows it shares with the Board — «Needs you», the
 // table's heads, the day's closed chats — as plain markup. The Mac and the phone page draw this same file:
 // data, words and handlers come in, nothing is read here.
-import type { JSX, ReactNode } from 'react'
+import type { JSX } from 'react'
 import { HqPlusProjectChip, HqPlusStatusChip, type HqPlusRowChip } from './HqPlusBoardRow'
 
 /** A day closes 80+ chats; the rest wait behind «Show all». */

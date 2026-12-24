@@ -68,27 +68,6 @@ export function isHqScreenStats(value: unknown): value is HqPlusScreenStats {
   )
 }
 
-export type HqPlusUpcoming = { at: number; name: string }
-
-/** Enabled automations whose next run is still today, soonest first. */
-export function readUpcomingAutomations(value: unknown, now: number): HqPlusUpcoming[] {
-  const list = hqResultField(value, 'automations')
-  const end = new Date(now)
-  end.setHours(24, 0, 0, 0)
-  return (Array.isArray(list) ? list : [])
-    .flatMap((row: unknown) =>
-      isRecord(row) &&
-      row.enabled === true &&
-      typeof row.nextRunAt === 'number' &&
-      typeof row.name === 'string' &&
-      row.nextRunAt >= now &&
-      row.nextRunAt < end.getTime()
-        ? [{ at: row.nextRunAt, name: row.name }]
-        : []
-    )
-    .sort((a, b) => a.at - b.at)
-}
-
 export function isPulseWaitings(value: unknown): value is PulseWaiting[] {
   return (
     Array.isArray(value) &&
