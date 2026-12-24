@@ -4,10 +4,7 @@ import type { PulseInboxItem } from './pulse-types'
 import { HQ_INTAKE_KIND } from './hq-slack-intake'
 import { HQ_WAITING_REPLY_KIND } from './hq-waiting-reply-bell'
 
-/** `exact`: a record names the chat; `hint`: a guess; `sort`: OGE knows nobody. */
-export type OgeHint = { trust: 'exact' | 'hint' | 'sort'; chat: string | null; name: string | null }
-/** By the card's inbox id. */
-export type OgeHints = Record<string, OgeHint>
+export type { OgeHint, OgeHints } from './oge-answer'
 
 /** The card's id when OGE may have an answer for it: an open one with a person's message. */
 export function ogeHintKey(

@@ -1,6 +1,7 @@
 // Custom build (pulse): the records behind Orca+'s headquarters view — who waits on whom, what was decided,
 // what an agent wants to send, and what the bell shows. Shared by main, RPC and the renderer;
 // fields added later must stay optional (docs/reference/remote-wire-compatibility.md).
+import type { OgeCardEngine } from './oge-answer'
 import type { OutgoingDraftCall } from './outgoing-approval/outgoing-action'
 import type { OutgoingSentContext } from './outgoing-approval/outgoing-sent-context'
 
@@ -227,6 +228,8 @@ export type PulseInboxItem = {
   readAt: number | null
   doneAt: number | null
   doneAction: string | null
+  /** Custom build (oge-view): only on a card drawn by OGE's answer, never saved. */
+  engine?: OgeCardEngine
 }
 
 export type PulseInboxInput = {

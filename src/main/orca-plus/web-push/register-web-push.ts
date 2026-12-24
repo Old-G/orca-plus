@@ -47,7 +47,7 @@ export function registerWebPush(
     // Unknown presence counts as away, like the native phone app's pushes.
     isOwnerAtMac: () => readDesktopAwayState(powerMonitor) === false,
     isQuietHour: () => isOrcaPlusQuietHour(orcaPlusQuietHours(readSettings()), new Date()),
-    openBellCount: () => runtime.pulseListInbox(false).length,
+    openBellCount: () => runtime.pulseListSeenInbox().length,
     now: Date.now
   })
   setWebPushService(service)
