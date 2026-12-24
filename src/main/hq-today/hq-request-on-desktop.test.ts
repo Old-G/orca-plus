@@ -43,7 +43,7 @@ describe('a phone request run on the Mac', () => {
       expect(await taken).toEqual({ ok: true })
       expect(await refused).toEqual({ ok: false, error: 'no room' })
       const silent = runHqReportDecisionsOnDesktop('updates/z.md', '3 yes')
-      await vi.advanceTimersByTimeAsync(60_000)
+      await vi.advanceTimersByTimeAsync(150_000)
       expect(await silent).toEqual({
         ok: false,
         error: expect.stringMatching(/^Unconfirmed/)

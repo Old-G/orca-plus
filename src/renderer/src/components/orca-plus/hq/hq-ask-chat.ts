@@ -253,18 +253,21 @@ export async function startHqStatusUpdate(worktreeId: string): Promise<HqActionR
   return started.ok ? { ok: true } : started
 }
 
-/** Custom build (hq-reports): a fresh HQ chat that carries out the owner's decisions on a report. */
+/** Custom build (hq-reports): a fresh HQ chat that carries out the owner's decisions on a report;
+ *  `delivered` settles once it is known whether the chat took them. */
 export async function startHqReportDecisions(
   worktreeId: string,
   report: Pick<HqReport, 'path' | 'folder'>,
   text: string
-): Promise<HqActionResult> {
+): Promise<
+  { ok: true; delivered: Promise<boolean> | null } | Extract<HqActionResult, { ok: false }>
+> {
   const started = await startHqChatWithPrompt(
     worktreeId,
     hqReportDecisionsPrompt(report, text),
     hqReportChatName(report.path)
   )
-  return started.ok ? { ok: true } : started
+  return started.ok ? { ok: true, delivered: started.delivered } : started
 }
 
 /** A chat's name from what the owner wrote: its first words, short enough for the chat list. */
