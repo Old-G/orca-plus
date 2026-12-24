@@ -179,7 +179,7 @@ test('a file a command only names is part of its text', async () => {
 
 test("the owner's own wording is what leaves", async () => {
   const asked = await door.ask(slack('r1'))
-  expect(await yes(idOf(asked), 'Better words')).toMatchObject({ state: 'sent' })
+  expect(await yes(idOf(asked), 'Better words')).toMatchObject({ state: 'sent', edited: true })
   expect(sender.letters[0]?.toolInput).toEqual({ channel_id: 'C1', text: 'Better words' })
   expect(await door.ask(slack('r1'))).toMatchObject({ state: 'sent' })
   expect(sender.letters).toHaveLength(1)
@@ -208,6 +208,21 @@ test("the owner's wording is held once too while its send is unknown", async () 
 
   door.settle(idOf(first), 'failed', 'owner')
   expect(await yes(idOf(second))).toMatchObject({ state: 'sent' })
+})
+
+test('a chat that joined a send never hears «sent» about words that did not leave', async () => {
+  const first = await door.ask(slack('r1', 'A'))
+  sender.mood = 'breaks after'
+  await yes(idOf(first), 'B')
+  const joined = { ...slack('r2', 'B'), asker: 's2' }
+  expect(await door.ask(joined)).toMatchObject({ state: 'unknown', id: idOf(first) })
+  door.settle(idOf(first), 'sent', 'owner')
+
+  expect(await door.ask(joined)).toMatchObject({ state: 'sent' })
+  expect(await door.ask({ ...slack('r2', 'A'), asker: 's2' })).toMatchObject({ state: 'stopped' })
+  // The chat whose words were changed is told so.
+  expect(await door.ask(slack('r1', 'A'))).toMatchObject({ state: 'sent', edited: true })
+  expect(sender.letters).toHaveLength(1)
 })
 
 test('a pipe instead of a file stops the send and does not hold OGE', async () => {

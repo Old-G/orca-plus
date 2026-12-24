@@ -30,7 +30,7 @@ CREATE UNIQUE INDEX sending_open ON sending_request(asked_hash)
   WHERE state IN ('card', 'approved', 'sending', 'unknown');
 CREATE UNIQUE INDEX sending_leaving ON sending_request(hash) WHERE state IN ('approved', 'sending', 'unknown');
 CREATE INDEX sending_by_state ON sending_request(state);
-CREATE TABLE sending_ask (key TEXT PRIMARY KEY, request_id TEXT NOT NULL);`
+CREATE TABLE sending_ask (key TEXT PRIMARY KEY, request_id TEXT NOT NULL, hash TEXT NOT NULL);`
   }
 ]
 
@@ -136,14 +136,19 @@ export class SendBook {
       .map((row) => String(row.id))
   }
 
+  /** Whether this ask was made for this very content: its request may have begun with other words. */
+  askedFor(key: string, hash: string): boolean {
+    return this.tx.all('SELECT 1 FROM sending_ask WHERE key = ? AND hash = ?', key, hash).length > 0
+  }
+
   /** From now on this ask means that request. Returns how many asks still mean the one it left. */
-  point(key: string, id: string): number {
+  point(key: string, id: string, hash: string): number {
     const before = this.asked(key)?.id
     this.tx.db
       .prepare(
-        'INSERT INTO sending_ask VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET request_id = excluded.request_id'
+        'INSERT INTO sending_ask VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET request_id = excluded.request_id, hash = excluded.hash'
       )
-      .run(key, id)
+      .run(key, id, hash)
     return before ? this.askers(before) : 0
   }
 
@@ -153,8 +158,10 @@ export class SendBook {
     )
   }
 
-  moveAsks(from: string, to: string): void {
-    this.tx.db.prepare('UPDATE sending_ask SET request_id = ? WHERE request_id = ?').run(to, from)
+  moveAsks(from: string, to: string, hash: string): void {
+    this.tx.db
+      .prepare('UPDATE sending_ask SET request_id = ?, hash = ? WHERE request_id = ?')
+      .run(to, hash, from)
   }
 
   add({ asker, call, verdict, files, hash }: NewSend): string {

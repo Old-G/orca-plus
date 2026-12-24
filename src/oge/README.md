@@ -50,7 +50,7 @@ The installed process runs in a macOS sandbox (`oge.sb`): no network, no writes 
   `shown` is the `hash` of the card he saw. Never hand these to a chat.
 - **Answers:** `pass` a read, do it yourself · `stopped` nothing was sent by this call · `card` waits for a yes ·
   `sent` · `rejected` · `replaced` a newer text took its place · `failed` nothing left · `unknown` it may have left:
-  never repeated, only `settle` closes it.
+  never repeated, only `settle` closes it. `edited`: the words are the owner's, not the chat's.
 - **What the yes covers:** the text, the addressee and the bytes of every file attached or named in the call. A folder, a pipe,
   a glob or a `$VARIABLE` in a command is not opened: a real sender must refuse those.
 - **Which rules:** Orca+'s own (`src/shared/outgoing-approval`), with its default switches.

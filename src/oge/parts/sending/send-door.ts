@@ -9,7 +9,8 @@ export type SendAnswer =
   | { state: 'pass' }
   /** Nothing was sent by this call. */
   | { state: 'stopped'; reason: string }
-  | { state: SendState; id: string; reason: string | null }
+  /** `edited`: the words are the owner's, not the ones first asked for. */
+  | { state: SendState; id: string; reason: string | null; edited: boolean }
 
 export type OwnerAnswer = {
   outcome: 'approved' | 'rejected'
@@ -72,7 +73,7 @@ export class SendDoor {
       const hash = hashSend(call, files)
       const id = this.write((book) => {
         const before = book.asked(key)
-        if (before && [before.askedHash, before.hash].includes(hash)) {
+        if (before && (before.hash === hash || book.askedFor(key, hash))) {
           return before.id
         }
         if (before && ['sending', 'sent', 'unknown'].includes(before.state)) {
@@ -81,7 +82,7 @@ export class SendDoor {
         const next =
           book.open(hash)?.id ?? book.add({ asker: ask.asker, call, verdict, files, hash })
         // Why the count: another chat may still wait for the earlier text.
-        if (book.point(key, next) === 0 && before) {
+        if (book.point(key, next, hash) === 0 && before) {
           book.move(before.id, ['card', 'approved'], 'replaced', { reason: 'the request changed' })
         }
         return next
@@ -167,7 +168,11 @@ export class SendDoor {
 
   private answer(id: string): SendAnswer {
     const record = this.book.get(id)
-    return record ? { state: record.state, id, reason: record.reason } : stopped('no such request')
+    if (!record) {
+      return stopped('no such request')
+    }
+    const { state, reason, hash, askedHash } = record
+    return { state, id, reason, edited: hash !== askedHash }
   }
 
   private async deliver(id: string): Promise<SendAnswer> {
@@ -210,7 +215,12 @@ export class SendDoor {
     await Promise.race([finished, late])
     clearTimeout(timer)
     // Why no throw from here on: the caller would read it as «not sent».
-    const lost = { state: 'unknown', id, reason: 'the result could not be written down' } as const
+    const lost: SendAnswer = {
+      state: 'unknown',
+      id,
+      reason: 'the result could not be written down',
+      edited: record.hash !== record.askedHash
+    }
     try {
       const answer = this.answer(id)
       return answer.state === 'sending' ? lost : answer
@@ -241,7 +251,7 @@ export class SendDoor {
           files,
           hash
         })
-      book.moveAsks(record.id, next)
+      book.moveAsks(record.id, next, hash)
       return next
     })
   }
