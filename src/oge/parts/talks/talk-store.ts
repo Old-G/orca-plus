@@ -118,6 +118,11 @@ export const lineMessageId = (line: Omit<IncomingLine, 'card' | 'cardAt' | 'done
     ? `slack:${line.channel}#${line.summary}`
     : `slack:${line.channel}:${line.root ?? line.ts}#${line.ts}`
 
+function personOf(tx: OgeTx, slackId: string | null): string | null {
+  const person = tx.all('SELECT id FROM person WHERE slack_user_id = ?', slackId)[0]
+  return person ? String(person.id) : null
+}
+
 /** Puts one incoming line on its card. The same line again changes only what is new about it. */
 export function addLine(tx: OgeTx, line: IncomingLine): string {
   const messageId = lineMessageId(line)
@@ -127,14 +132,13 @@ export function addLine(tx: OgeTx, line: IncomingLine): string {
     return String(known.talk_id)
   }
   if (!tx.get('message', messageId)) {
-    const person = tx.all('SELECT id FROM person WHERE slack_user_id = ?', line.authorId)[0]
     tx.put('message', messageId, {
       direction: 'in',
       channel: 'slack',
       conversation_key: `slack:${line.channel}:${line.root ?? line.ts}`,
       thread_ref: line.root ?? line.ts,
       author_ref: line.authorId,
-      person_id: person ? String(person.id) : null,
+      person_id: personOf(tx, line.authorId),
       body: line.text,
       url: line.url,
       external_id: line.summary ? null : line.ts,
@@ -174,20 +178,38 @@ function updateLine(tx: OgeTx, known: OgeRow, line: IncomingLine): void {
   if (line.cardAt < knownAt || (line.cardAt === knownAt && line.card < String(known.card))) {
     return
   }
+  const messageId = String(known.message_id)
+  // A summary is its own record: the newest answer brings its own author, place and link.
+  const moved =
+    line.summary !== null &&
+    tx.put('message', messageId, {
+      conversation_key: `slack:${line.channel}:${line.root ?? line.ts}`,
+      thread_ref: line.root ?? line.ts,
+      author_ref: line.authorId,
+      person_id: personOf(tx, line.authorId),
+      body: line.text,
+      url: line.url,
+      at: line.at
+    })
   const said = line.text !== known.text || line.attached !== known.attached
   const done = line.doneAt !== known.done_at
-  if (!said && !done && line.cardAt === knownAt && line.card === known.card) {
+  const from =
+    line.url !== known.url || line.author !== known.author || line.authorName !== known.author_name
+  if (!said && !done && !moved && !from && line.cardAt === knownAt && line.card === known.card) {
     return
   }
   const kind = said ? kindOf(tx, line) : String(known.kind)
-  const messageId = String(known.message_id)
   tx.db
     .prepare(
-      `UPDATE talks_line SET ts = ?, text = ?, attached = ?, kind = ?, at = ?, card = ?,
-       card_at = ?, done_at = ? WHERE message_id = ?`
+      `UPDATE talks_line SET ts = ?, root = ?, author = ?, author_name = ?, url = ?, text = ?, attached = ?,
+       kind = ?, at = ?, card = ?, card_at = ?, done_at = ? WHERE message_id = ?`
     )
     .run(
       line.ts,
+      line.root,
+      line.author,
+      line.authorName,
+      line.url,
       line.text,
       line.attached,
       kind,
@@ -197,10 +219,10 @@ function updateLine(tx: OgeTx, known: OgeRow, line: IncomingLine): void {
       line.doneAt,
       messageId
     )
-  if (said) {
-    tx.put('message', messageId, { body: line.text, at: line.at })
+  if (said && line.summary === null) {
+    tx.put('message', messageId, { body: line.text })
   }
-  if (said || done) {
+  if (said || done || moved || from) {
     tx.event('talk.changed', 'talk', String(known.talk_id), { messageId, kind, done: line.doneAt })
   }
 }

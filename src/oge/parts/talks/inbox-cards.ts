@@ -9,6 +9,7 @@ const size = (value: unknown): number => (Array.isArray(value) ? value.length : 
 const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null
 
 const SLACK_CHANNEL = /^[CDG][A-Z0-9]+$/
+const SLACK_USER = /^[UW][A-Z0-9]{6,}$/
 
 type Line = Omit<IncomingLine, 'card' | 'cardAt' | 'doneAt'>
 
@@ -25,16 +26,17 @@ function intakeLines(card: Json): Line[] | null {
   }
   const threadTs = text(card.threadTs)
   const parts = Array.isArray(card.dmParts) ? card.dmParts.filter(isObject) : []
-  // A whole conversation under its newest author, or a burst whose messages cannot be told apart.
-  const conversation = text(card.conversationId) !== null
-  const joined = conversation || (!parts.length && size(card.more) > 0)
+  // A whole conversation under its newest author, an answer passed on under its newest message, or a
+  // burst whose messages cannot be told apart.
+  const several = text(card.conversationId) !== null || card.aiVia === 'answer'
+  const joined = several || (!parts.length && size(card.more) > 0)
   const authorId = text(card.authorSlackId)
   const common = {
     channel,
     summary: joined ? `card:${ts}` : null,
     answer: false,
     author: authorId ?? text(card.author) ?? '',
-    authorId: conversation ? null : authorId,
+    authorId: several ? null : authorId,
     authorName: text(card.author)
   }
   const line = (part: Json, partTs: string, at: number, body: string): Line => ({
@@ -72,14 +74,32 @@ function replyLines(card: Json, row: OgeRow, tx: OgeTx): Line[] | null {
     return null
   }
   const line = { summary: `wait:${row.id}`, answer: true, ts, at: Math.round(Number(ts) * 1000) }
+  const name = text(card.author) ?? ''
+  // The waiting knows who answered, as long as this is still its answer.
+  const answeredBy = row.reply_ts === ts ? text(row.reply_author_id) : null
+  const slackId = answeredBy && SLACK_USER.test(answeredBy) ? answeredBy : null
+  const others = [...reply.matchAll(/^(\p{Lu}[\p{L}\p{M} .'-]{1,40}): /gmu)].some(
+    (hit) => hit[1] !== name
+  )
+  // Several messages come as one text, each under the author's name.
+  const words = `\n${reply}`.replaceAll(`\n${name}: `, '\n').slice(1)
   // Without a link of its own it is where the question was asked.
-  const url = text(card.replyLink) ?? text(card.link)
+  const url = text(card.replyLink) ?? text(card.link) ?? text(card.questionLink)
   if (!url) {
-    // Why no words: with no place known it may be a letter, and letters are not copied.
-    const author = String(card.waitingId ?? row.id)
-    const nobody = { author, authorId: null, authorName: null }
+    // Why no words without a Slack author: it may be a letter, and letters are not copied.
+    const waiting = String(card.waitingId ?? row.id)
     return [
-      { ...line, ...nobody, channel: `wait-${author}`, root: null, text: '', attached: 0, url }
+      {
+        ...line,
+        channel: `wait-${waiting}`,
+        root: null,
+        author: slackId ?? waiting,
+        authorId: others ? null : slackId,
+        authorName: slackId ? name : null,
+        text: slackId ? words : '',
+        attached: 0,
+        url
+      }
     ]
   }
   const thread = parseSlackThreadRef(url)
@@ -90,7 +110,6 @@ function replyLines(card: Json, row: OgeRow, tx: OgeTx): Line[] | null {
   // Why: under a plain DM link the answer is as likely the next line of the talk as a thread.
   const top = !url.includes('thread_ts=') && channel.startsWith('D')
   const root = top || !thread || thread.threadTs === ts ? null : thread.threadTs
-  const name = text(card.author) ?? ''
   const known =
     tx.all(
       `SELECT author AS id, author_name FROM talks_line
@@ -98,10 +117,8 @@ function replyLines(card: Json, row: OgeRow, tx: OgeTx): Line[] | null {
       channel,
       name
     )[0] ?? tx.all('SELECT slack_user_id AS id FROM person WHERE name = ?', name)[0]
-  const authorId = text(known?.id)
-  // Several messages come as one text, each under the author's name.
-  const words = `\n${reply}`.replaceAll(`\n${name}: `, '\n').slice(1)
-  const who = { author: authorId ?? name, authorId, authorName: name }
+  const authorId = slackId ?? text(known?.id)
+  const who = { author: authorId ?? name, authorId: others ? null : authorId, authorName: name }
   return [{ ...line, ...who, channel, root, text: words, attached: 0, url }]
 }
 
@@ -125,9 +142,11 @@ export function cardLines(row: OgeRow, tx: OgeTx): IncomingLine[] | null {
 /** Slack messages of people as Orca+ carded them: since 02.12 its ledger holds only our own lines. */
 export const INBOX_CARDS: PulseSource = {
   name: 'inbox_cards',
-  from: 'inbox t',
+  // Why CASE: in a plain AND one broken row may be parsed first, and that stops the whole read.
+  from: `inbox t LEFT JOIN waitings w ON w.id = CASE WHEN t.kind = 'hq-waiting-reply'
+    AND json_valid(t.ref_id) THEN json_extract(t.ref_id, '$.waitingId') END`,
   // Why the newest row: a card raised again is a second row under the same key, and only it is current.
-  columns: `t.id, t.kind, t.ref_id, t.created_at, (SELECT l.done_at FROM inbox l
+  columns: `t.id, t.kind, t.ref_id, t.created_at, w.reply_ts, w.reply_author_id, (SELECT l.done_at FROM inbox l
     WHERE l.dedupe_key = t.dedupe_key ORDER BY l.created_at DESC LIMIT 1) AS done_at`,
   where: "t.kind IN ('hq-intake', 'hq-waiting-reply')",
   changedSince: 't.created_at >= :since OR t.done_at >= :since OR t.done_at IS NULL',

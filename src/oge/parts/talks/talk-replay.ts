@@ -68,10 +68,10 @@ type Arrival = IncomingLine & { seenAt: number; cards: Set<BaseRow> }
 /** Every line of the cards the base rows came on, in the order Orca+ saw them. */
 function arrivals(pulse: DatabaseSync, store: OgeStore, rows: readonly BaseRow[]): Arrival[] {
   const exact = pulse.prepare(
-    `SELECT ${INBOX_CARDS.columns} FROM inbox t WHERE t.dedupe_key = ? ORDER BY t.created_at`
+    `SELECT ${INBOX_CARDS.columns} FROM ${INBOX_CARDS.from} WHERE t.dedupe_key = ? ORDER BY t.created_at`
   )
   const inside = pulse.prepare(
-    `SELECT ${INBOX_CARDS.columns} FROM inbox t WHERE ${INBOX_CARDS.where}
+    `SELECT ${INBOX_CARDS.columns} FROM ${INBOX_CARDS.from} WHERE ${INBOX_CARDS.where}
      AND instr(t.ref_id, ?) > 0 ORDER BY t.created_at`
   )
   const found = new Map<string, Arrival>()

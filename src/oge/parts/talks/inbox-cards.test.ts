@@ -18,7 +18,7 @@ function openBases() {
   pulse.exec(`CREATE TABLE inbox (id TEXT PRIMARY KEY, kind TEXT, ref_id TEXT, dedupe_key TEXT,
     created_at INTEGER, done_at INTEGER);
     CREATE TABLE waitings (id TEXT PRIMARY KEY, direction TEXT, status TEXT, source_ref TEXT,
-    sent_ts TEXT, created_at INTEGER, resolved_at INTEGER)`)
+    sent_ts TEXT, created_at INTEGER, resolved_at INTEGER, reply_ts TEXT, reply_author_id TEXT)`)
   return { store, pulse, insert: pulse.prepare('INSERT INTO inbox VALUES (?, ?, ?, ?, ?, ?)') }
 }
 
@@ -162,7 +162,7 @@ test('an ok to a line an open waiting asked with is an answer', async () => {
     at
   })
   pulse
-    .prepare('INSERT INTO waitings VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .prepare('INSERT INTO waitings VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL)')
     .run('w', 'on-them', 'open', `slack:${DM}:${ts(0)}`, null, at, at + 20_000)
   const ok = (second: number) =>
     JSON.stringify({ channel: DM, ts: ts(second), at: at + second * 1000, text: 'ok' })
@@ -176,6 +176,56 @@ test('an ok to a line an open waiting asked with is an answer', async () => {
       .all('SELECT kind FROM talks_line ORDER BY at')
       .map((row) => row.kind)
   ).toEqual(['said', 'quiet'])
+  pulse.close()
+  store.close()
+})
+
+test('an answer keeps its words by the question link or a Slack author, and names its newest one', async () => {
+  const { store, pulse, insert } = openBases()
+  const tx = store.as('test')
+  const look = (now: number) => readSource(pulse, store, INBOX_CARDS, { now: () => now })
+  const answer = (waitingId: string, extra: object) =>
+    JSON.stringify({
+      waitingId,
+      author: 'Ann',
+      reply: 'Ann: ok',
+      replyTs: ts(60),
+      link: null,
+      ...extra
+    })
+  const wait = pulse.prepare(
+    "INSERT INTO waitings VALUES (?, 'on-them', 'open', NULL, NULL, 0, NULL, ?, ?)"
+  )
+  wait.run('dm', ts(60), 'UANN0001')
+  wait.run('mail', ts(60), 'ann@example.com')
+  insert.run('a', 'hq-waiting-reply', answer('q', { questionLink: link }), 'a', at, null)
+  insert.run('b', 'hq-waiting-reply', answer('dm', {}), 'b', at, null)
+  insert.run('c', 'hq-waiting-reply', answer('mail', {}), 'c', at, null)
+  // The same answer passed to a chat: all its words under its newest message.
+  const passed = { channel: DM, ts: ts(60), at, text: 'one\ntwo', author: 'Ann', aiVia: 'answer' }
+  insert.run('d', 'hq-intake', JSON.stringify(passed), 'd', at, null)
+  await look(at + 1000)
+  expect(tx.get('message', `slack:${DM}#wait:a`)).toMatchObject({ body: 'ok', url: link })
+  expect(tx.get('message', 'slack:wait-dm#wait:b')).toMatchObject({
+    body: 'ok',
+    author_ref: 'UANN0001'
+  })
+  expect(tx.get('message', 'slack:wait-mail#wait:c')).toMatchObject({ body: '', author_ref: null })
+  expect(tx.get('message', `slack:${DM}#card:${ts(60)}`)).toMatchObject({ external_id: null })
+
+  // Bob's correction takes the place of Ann's reaction, even in the same words.
+  wait.run('q', ts(90), 'UBOB0001')
+  const next = link.replace(String(T0 + 60), String(T0 + 90))
+  const bob = { author: 'Bob', reply: 'Bob: ok', replyTs: ts(90), replyLink: next }
+  pulse
+    .prepare("UPDATE inbox SET ref_id = ?, created_at = ? WHERE id = 'a'")
+    .run(answer('q', bob), at + 5000)
+  await look(at + 6000)
+  expect(tx.get('message', `slack:${DM}#wait:a`)).toMatchObject({
+    url: next,
+    author_ref: 'UBOB0001'
+  })
+  expect(talkOfMessage(tx, `slack:${DM}#wait:a`)?.items.at(-1)?.url).toBe(next)
   pulse.close()
   store.close()
 })
