@@ -27,7 +27,7 @@ function outcomeOf(line: string, row: string, rows: ReadonlySet<string>): boolea
     return bare[1] === 'PASS'
   }
   // A quoted command must not lend its words: `grep '^PASS' log` is not a result.
-  const text = line.replace(/`([^`]*)`/g, (whole, code: string) =>
+  const text = line.replace(/`([^`]*)`/g, (_whole, code: string) =>
     OUTPUT.test(code) && code.length < 25
       ? code
       : /check|bash |python|&&|run:/.test(code)
@@ -53,7 +53,7 @@ function outcomeOf(line: string, row: string, rows: ReadonlySet<string>): boolea
       .split(/;|\.\s/)
       .at(-1)!
     const owner = (sentence.match(ROW_NAMES) ?? []).findLast((name) => rows.has(name))
-    const isNamedAfter = (said.slice(0, 14).match(ROW_NAMES) ?? []).includes(row)
+    const isNamedAfter = said.slice(0, 14).match(ROW_NAMES)?.includes(row) ?? false
     if (owner !== undefined && owner !== row && !isNamedAfter) {
       continue
     }
