@@ -53,17 +53,24 @@ async function advance(ms: number): Promise<void> {
 const onDisk = async (): Promise<HqLeadHeld[]> =>
   parseHqLeadHeld(await readFile(join(dir, HQ_LEAD_BATCH_FILE), 'utf8').catch(() => '[]'))
 
-/** The file is written in the background, by real disk time. */
-async function expectOnDisk(prompts: number): Promise<HqLeadHeld[]> {
-  for (let tries = 0; tries < 200; tries += 1) {
-    const held = await onDisk()
-    if (held.flatMap((item) => item.prompts).length === prompts) {
-      return held
+/** The folder check and the queue file take real disk time, which the fake clock does not move. */
+async function eventually<T>(read: () => Promise<T> | T, done: (value: T) => boolean): Promise<T> {
+  for (let tries = 0; tries < 300; tries += 1) {
+    const value = await read()
+    if (done(value)) {
+      return value
     }
     await new Promise((resolve) => realSetTimeout(resolve, 10))
   }
-  throw new Error(`The queue file never held ${prompts} messages.`)
+  throw new Error(`Still ${JSON.stringify(await read())}`)
 }
+
+const expectOnDisk = (prompts: number): Promise<HqLeadHeld[]> =>
+  eventually(onDisk, (held) => held.flatMap((item) => item.prompts).length === prompts)
+
+/** The queue tried, failed and holds the messages for its next try. */
+const expectTried = (tries: number): Promise<HqLeadHeld[]> =>
+  eventually(onDisk, (held) => held.length === 1 && held[0].tries === tries)
 
 const textsTo = (sessionId: string) =>
   sent.filter((item) => item.sessionId === sessionId).map((item) => item.text)
@@ -239,6 +246,7 @@ it('a queued message to a chat whose folder is gone goes back to its sender once
   const beforeCrash = await expectOnDisk(3)
   gone.add(LEAD)
   await advance(10_000)
+  await expectOnDisk(0)
 
   expect(textsTo(LEAD)).toEqual([])
   expect(textsTo('w1')).toHaveLength(1)
@@ -256,6 +264,7 @@ it('a queued message to a chat whose folder is gone goes back to its sender once
   await writeFile(join(dir, HQ_LEAD_BATCH_FILE), JSON.stringify(beforeCrash))
   await startOrca()
   await advance(HOUR)
+  await expectOnDisk(0)
   expect(sent).toHaveLength(2)
   expect(notDelivered()).toHaveLength(3)
   await expectOnDisk(0)
@@ -279,6 +288,7 @@ it('a message whose sender is closed, gone too or unknown stays in the journal a
   )
   await startOrca()
   await advance(HOUR)
+  await expectOnDisk(0)
   expect(sent).toEqual([])
   const rows = notDelivered()
   expect(rows.map((row) => row.status)).toEqual(rows.map(() => 'dropped'))
@@ -294,11 +304,12 @@ it('a folder that is only out of reach keeps the message in the queue', async ()
   await expectOnDisk(1)
   // The drive is unplugged: Orca still lists the worktree, and the chat's tab is open.
   unplugged.add(LEAD)
-  await advance(HQ_LEAD_BATCH_WINDOW_MS)
+  await advance(10_000)
+  await expectTried(1)
   expect(sent).toEqual([])
-  await expectOnDisk(1)
   unplugged.clear()
   await advance(HQ_LEAD_BATCH_WINDOW_MS)
+  await expectOnDisk(0)
   expect(textsTo(LEAD)).toHaveLength(1)
   expect(textsTo('w1')).toEqual([])
   expect(notDelivered()).toEqual([])
@@ -310,17 +321,48 @@ it('a sender that cannot take a turn just now gets its message back later, the o
   gone.add(LEAD)
   refusing.add('w1')
   await advance(10_000)
+  const [left] = await expectTried(1)
   expect(textsTo('w2')).toHaveLength(1)
-  await expectOnDisk(2)
+  expect(left.senders).toEqual(['w1'])
   refusing.clear()
   await advance(HQ_LEAD_BATCH_WINDOW_MS)
+  await expectOnDisk(0)
   expect(textsTo('w1')).toHaveLength(1)
   expect(textsTo('w2')).toHaveLength(1)
-  expect(notDelivered().map((row) => row.title)).toEqual([
-    expect.stringContaining('returned to acme-api/'),
-    expect.stringContaining('returned to acme-api/')
-  ])
+  expect(notDelivered()).toHaveLength(2)
+})
+
+it('a message already given back goes neither to a later successor nor to the owner', async () => {
+  await report('w2', `DONE · two ${'x'.repeat(5_000)}`)
+  await report('w1', 'DONE · one')
+  gone.add(LEAD)
+  refusing.add('w1')
+  await advance(10_000)
+  await expectTried(1)
+  note('lead-2', LEAD_ADDRESS, LEAD)
+  tabs.add('lead-2')
+  await advance(HQ_LEAD_BATCH_WINDOW_MS)
   await expectOnDisk(0)
+  expect(textsTo('lead-2')).toHaveLength(1)
+  expect(textsTo('lead-2')[0]).toContain('DONE · one')
+  expect(textsTo('lead-2')[0]).not.toContain('DONE · two')
+})
+
+it('a sender that never takes its message back leaves it on the owner card', async () => {
+  await report('w2', `DONE · two ${'x'.repeat(5_000)}`)
+  await report('w1', 'DONE · one')
+  gone.add(LEAD)
+  refusing.add('w1')
+  await advance(10_000)
+  await expectTried(1)
+  await advance(HQ_LEAD_BATCH_WINDOW_MS)
+  await expectTried(2)
+  await advance(HQ_LEAD_BATCH_WINDOW_MS)
+  await expectOnDisk(0)
+  const cards = db.listJournal({ status: 'open', source: 'lead-batch' })
+  expect(cards).toHaveLength(1)
+  expect(cards[0].body).toContain('DONE · one')
+  expect(cards[0].body).not.toContain('DONE · two')
 })
 
 it('the journal keeps the whole text of a long message nobody could be given back', async () => {
@@ -329,6 +371,7 @@ it('the journal keeps the whole text of a long message nobody could be given bac
   gone.add(LEAD)
   tabs.delete('w1')
   await advance(10_000)
+  await expectOnDisk(0)
   const bodies = notDelivered().map((row) => row.body ?? '')
   expect(bodies.some((body) => body.includes('DONE · start'))).toBe(true)
   expect(bodies.some((body) => body.includes('the end'))).toBe(true)
@@ -340,6 +383,7 @@ it('a chat that continues the gone one takes its queue; nothing goes back', asyn
   tabs.add('lead-2')
   gone.add(LEAD)
   await advance(10_000)
+  await expectOnDisk(0)
   expect(textsTo('lead-2')).toHaveLength(1)
   expect(textsTo('w1')).toEqual([])
   expect(notDelivered()).toEqual([])
@@ -353,6 +397,7 @@ it('a message sent once the folder is gone is refused, and what was held before 
     expect(isHqNotDelivered(error)).toBe(true)
   }
   await advance(10_000)
+  await expectOnDisk(0)
   expect(textsTo('w1')).toHaveLength(1)
   expect(textsTo('w2')).toEqual([])
   expect(textsTo(LEAD)).toEqual([])
@@ -363,9 +408,10 @@ it('a queue that could not be handed back is kept, and its sender still hears on
   gone.add(LEAD)
   failWrites = true
   await advance(10_000)
-  await expectOnDisk(1)
+  await expectTried(1)
   failWrites = false
   await advance(HQ_LEAD_BATCH_WINDOW_MS)
+  await expectOnDisk(0)
   expect(textsTo('w1')).toHaveLength(1)
   expect(notDelivered()).toHaveLength(1)
   await expectOnDisk(0)

@@ -34,12 +34,16 @@ export function guardedNativeDelivery(
     },
     deliver: async (sessionId, prompt, operationId, validate) => {
       const host = getStructuredAgentSessionHost()
-      const fence = host?.deps.store.getRecord(sessionId)?.lease.runtimeFence
-      if (!host || !fence || !host.isSessionTabVisible(sessionId)) {
+      // Custom build (T38): the host would take the turn and fail its start; nothing reads that later.
+      if (
+        !host ||
+        chatFolderGone(host, sessionId) ||
+        !(await chatFolderReachable(host, sessionId))
+      ) {
         return false
       }
-      // Custom build (T38): the host would take the turn and fail its start; nothing reads that later.
-      if (chatFolderGone(host, sessionId) || !(await chatFolderReachable(host, sessionId))) {
+      const fence = host.deps.store.getRecord(sessionId)?.lease.runtimeFence
+      if (!fence || !host.isSessionTabVisible(sessionId)) {
         return false
       }
       const check = () => {

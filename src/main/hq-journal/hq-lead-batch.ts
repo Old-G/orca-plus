@@ -54,8 +54,8 @@ export type HqLeadBatchDeps = {
   /** Delivers the joined prompt, bringing a closed chat back; false keeps the batch held;
    *  `folder-gone` when the Lead can never start again and no chat continues it (T38). */
   flush: (held: HqLeadHeld, prompt: string) => Promise<boolean | 'folder-gone'>
-  /** Custom build (T38): hands the messages back to their senders; a throw keeps the batch held. */
-  giveBack?: (held: HqLeadHeld) => Promise<void>
+  /** Custom build (T38): hands the messages back to their senders; returns those to try again. */
+  giveBack?: (held: HqLeadHeld) => Promise<HqLeadHeld | null>
   /** Custom build (T38): the chat's folder was removed from Orca, so nothing may be held for it. */
   folderGone?: (sessionId: string) => boolean
   /** The Lead took nothing for HQ_LEAD_BATCH_MAX_TRIES windows: tell the owner, the batch goes. */
@@ -155,30 +155,27 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
     }
     held.delete(address)
     inFlight.add(batch)
-    const prompt = hqLeadBatchPrompt(batch.prompts, batch.since)
-    const delivered = await deps
-      .flush(batch, prompt)
-      .then(async (result) => {
-        if (result !== 'folder-gone') {
-          return result
-        }
-        await deps.giveBack?.(batch)
-        deps.log(`batch for ${address} handed back: the chat's folder is gone`)
-        return deps.giveBack !== undefined
-      })
-      .catch((error: unknown) => {
-        deps.log(`batch for ${address} failed: ${String(error)}`)
-        return false
-      })
+    let left: HqLeadHeld | null = batch
+    try {
+      const result = await deps.flush(batch, hqLeadBatchPrompt(batch.prompts, batch.since))
+      if (result === 'folder-gone') {
+        deps.log(`the folder of the chat on ${address} is gone; its batch goes back`)
+        left = deps.giveBack ? await deps.giveBack(batch) : batch
+      } else if (result) {
+        left = null
+      }
+    } catch (error) {
+      deps.log(`batch for ${address} failed: ${String(error)}`)
+    }
     inFlight.delete(batch)
-    if (delivered) {
+    if (!left) {
       save()
       return
     }
     const tries = batch.tries + 1
     if (tries >= HQ_LEAD_BATCH_MAX_TRIES) {
       try {
-        deps.giveUp({ ...batch, tries }, prompt)
+        deps.giveUp({ ...left, tries }, hqLeadBatchPrompt(left.prompts, left.since))
         deps.log(`batch for ${address} not taken ${tries} times; handed to the owner`)
         save()
         return
@@ -188,7 +185,7 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
       }
     }
     deps.log(`batch for ${address} not taken; tries again in ${windowMs / 60_000} min`)
-    restore({ ...batch, tries, dueAt: deps.now() + windowMs })
+    restore({ ...left, tries, dueAt: deps.now() + windowMs })
   }
 
   const restore = (batch: HqLeadHeld): void => {
