@@ -7,6 +7,13 @@ import { hqLoopAsk } from './hq-open-loop-text'
 export const HQ_DM_OWNER_TALK_MS = 10 * 60_000
 const WAIT_MAX_MS = 2 * HQ_DM_OWNER_TALK_MS
 
+// Why verb forms, not a list of verbs: «will you…», «отправишь…?», «отправим…?» ask for a deed whatever the
+// verb, and «спрошу», «I’ll check» promise one. A wrong hit costs a card; a miss loses the message.
+const ASKS_DEED =
+  /(?<!\p{L})(?:\p{L}{2,}(?:[еёи]шь(?:ся)?|[еёи]те(?:сь)?|[еёи]м(?:ся)?)|(?:will|would|could|can|shall|should|may) (?:you|we|i)|(?:are|were) (?:you|we) (?:going|able|planning) to|(?:do|did|have) (?:you|we))(?!\p{L})/iu
+const PROMISES =
+  /(?<!\p{L})(?:\p{L}{2,}[ую](?:сь)?|(?:i|we)(?:['’]ll| will| shall)|let me|(?:going|need|have) to|gonna|later|позже|потом)(?!\p{L})/iu
+
 /** A request, or something to look at: his words alone do not finish it. */
 function asks(burst: readonly HqDmBurstDraft[]): boolean {
   const text = burst.map((line) => line.text).join('\n')
@@ -16,6 +23,7 @@ function asks(burst: readonly HqDmBurstDraft[]): boolean {
     // «I need to know whether…» asks for more than a word back.
     (hqDmQuestion(text) && !/[?？]/u.test(text)) ||
     ACTION_CUE.test(text.toLowerCase()) ||
+    ASKS_DEED.test(text) ||
     hqLoopAsk(text.replace(/[?？]/gu, ' ')) !== null
   )
 }
@@ -27,6 +35,7 @@ function answers(reply: string, asked: string): boolean {
   return (
     /\p{L}/u.test(said) &&
     !hqDmQuestion(reply) &&
+    !PROMISES.test(reply) &&
     !hqDmMayClose(reply) &&
     !hqDmOnlyThanks(reply) &&
     !hqDmRefConflict(asked, reply)
@@ -81,5 +90,9 @@ export function hqDmOwnerTalk(
   }
   const said = burst.map((line) => line.text).join('\n')
   const question = hqDmQuestion(said) && !asks(burst)
-  return question && replies.some((line) => answers(line.text, said)) ? 'answered' : 'spoke'
+  // Why not after an edit: his answer may be to the words before it.
+  const edited = burst.some((line) => line.ownerSpoke)
+  return question && !edited && replies.some((line) => answers(line.text, said))
+    ? 'answered'
+    : 'spoke'
 }

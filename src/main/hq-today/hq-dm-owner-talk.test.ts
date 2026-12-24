@@ -138,6 +138,17 @@ describe('a DM the owner is answering himself', () => {
     ['вот новый макет', '\n[file]'],
     ['ты на созвоне?', '\n[file]'],
     ['ты на созвоне?', 'спасибо'],
+    // A deed asked for as a question: «yes» is a promise, not the deed.
+    ['Отправишь счёт сегодня?', 'да'],
+    ['Счёт сегодня отправим?', 'да'],
+    ['Will you send the invoice today?', 'Yes'],
+    ['Are you going to pay it?', 'yes'],
+    // A promise to find out is not the answer.
+    ['Где договор?', 'спрошу у Боба'],
+    ['Когда релиз?', 'завтра скажу'],
+    ['Когда релиз?', 'разберусь'],
+    ['Where is the contract?', 'I’ll check with Bob'],
+    ['Where is the contract?', 'Let me ask Bob'],
     ['DEV-42 готова?', 'DEV-43 готова'],
     ['вот новый макет', 'а какой из них?']
   ])('«%s» — «%s» is not the end of it', async (asked, reply) => {
@@ -151,6 +162,18 @@ describe('a DM the owner is answering himself', () => {
         ]
       )
     ).toEqual([asked])
+  })
+
+  it.each([
+    ['когда релиз?', 'в четверг'],
+    ['где договор?', 'у Боба'],
+    ['Is staging ready?', 'Yes']
+  ])('«%s» — «%s» settles it', async (asked, reply) => {
+    const owner: Line[] = [
+      [-30, 'привет'],
+      [40, reply]
+    ]
+    expect(await texts(11 * MIN, [ann(0, asked)], owner)).toEqual([])
   })
 
   it('a file keeps the card whatever he says', async () => {
@@ -273,6 +296,23 @@ describe('the wait across a restart', () => {
     // An edit after his answer is news.
     const edited = [ann(0, 'ты на созвоне? посмотри договор')]
     expect(await texts(61 * MIN, edited, [], open())).toHaveLength(1)
+  })
+
+  it('a question edited after his answer gets a card, though his lines are still there', async () => {
+    const owner: Line[] = [
+      [-30, 'привет'],
+      [20, 'да']
+    ]
+    const before = [ann(0, 'staging готов?')]
+    const after = [ann(0, 'production готов?')]
+    // Edited while the answer still waits, with a poll in between; then after it was closed.
+    await poll(MIN, before, owner, open())
+    await poll(2 * MIN, after, owner, open())
+    expect(await texts(11 * MIN, after, owner, open())).toEqual(['production готов?'])
+    rmSync(dir, { recursive: true, force: true })
+    dir = mkdtempSync(join(tmpdir(), 'hq-owner-talk-'))
+    expect(await texts(11 * MIN, before, owner, open())).toEqual([])
+    expect(await texts(12 * MIN, after, owner, open())).toEqual(['production готов?'])
   })
 
   it('an account changed in the middle of a poll gets no card and no saved message', async () => {
