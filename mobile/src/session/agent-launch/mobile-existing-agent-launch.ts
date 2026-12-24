@@ -26,6 +26,7 @@ import {
   reservedAgentLaunchFields,
   type MobileAgentLaunchReservation
 } from './mobile-agent-launch-reservation'
+import { SEND_OFFLINE, isSendRefusedOffline } from '../../transport/rpc/phone-send-policy'
 
 // Why: the host waits up to 60s for a terminal agent to become ready before pasting the prompt,
 // so a prompted launch must outlive that wait or the phone reports a launch that is still running.
@@ -114,8 +115,11 @@ export async function launchAgentInExistingWorkspace(args: {
         ),
       { kind: 'durable' }
     )
-  } catch {
-    return { kind: 'unknown', message: agentLaunchUnconfirmedMessage() }
+  } catch (error) {
+    // Refused before it left: no agent started, so trying again is safe.
+    return isSendRefusedOffline(error)
+      ? { kind: 'failed', message: SEND_OFFLINE }
+      : { kind: 'unknown', message: agentLaunchUnconfirmedMessage() }
   }
   const { response, replayed } = sent
   if (!response.ok) {

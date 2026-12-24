@@ -30,7 +30,7 @@ import { recomputeOn } from '../../../hooks/recompute-on'
 // Why: a queued request must not wait untimed for a reconnect and stall the notes behind it.
 const NOTES_REQUEST_OPTIONS: SendRequestOptions = { failWhenDisconnected: true }
 // Why: delivered notes must still clear after a reconnect, or they could be sent again.
-const DELIVERED_CLEANUP_REQUEST_OPTIONS: SendRequestOptions = {}
+const DELIVERED_CLEANUP_REQUEST_OPTIONS: SendRequestOptions = { failWhenDisconnected: false }
 
 export function useMobileSessionDiffComments(
   scope: Pick<MobileSessionGroups, 'route' | 'connection' | 'tabState' | 'diffNotes' | 'feedback'>

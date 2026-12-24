@@ -6,7 +6,6 @@ import type {
   GoogleSetupCard,
   GoogleSetupRun
 } from '../../../../../../src/shared/google/google-setup-run'
-import { errorMessage } from '../../../../../../src/shared/errors/error-message'
 import { MobileConnectorLogo } from '../../../../bots/connectors/MobileConnectorSourceIcon'
 import { spacing } from '../../../../theme/mobile-theme'
 import { themedStyleSheet, useThemedStyles } from '../../../../theme/themed-styles'
@@ -14,6 +13,7 @@ import type { RpcClient } from '../../../../transport/rpc/rpc-client-contract'
 import { CHAT_CARD_INSET, chatCardLabelType } from '../kit/mobile-native-chat-card-layout'
 import { NOTIFICATION_MARK } from '../kit/MobileNativeChatNotificationRow'
 import { answerMobileGoogleSetup } from './mobile-google-setup-store'
+import { sendFailureText } from '../../../../transport/rpc/phone-send-policy'
 
 /** What a setup card acts on: the chat's host, the bot, and its run as last read. */
 export type MobileGoogleSetupScope = {
@@ -43,7 +43,7 @@ export function useMobileGoogleSetupAnswer(scope: MobileGoogleSetupScope): {
       await work()
       return true
     } catch (caught) {
-      setError(errorMessage(caught))
+      setError(sendFailureText(caught))
       return false
     } finally {
       setBusy(false)

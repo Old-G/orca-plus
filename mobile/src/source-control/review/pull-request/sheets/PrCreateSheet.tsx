@@ -48,6 +48,7 @@ import {
   useDurableDraftField
 } from '../../../../drafts/durable-draft-fields'
 import { useWorkspaceExecutionHost } from '../../../../navigation/workspace-execution-host'
+import { SEND_OFFLINE, canSendNow } from '../../../../transport/rpc/phone-send-policy'
 
 // The provider rides along so a kept draft reopens without asking the host again.
 type Fields = { title: string; body: string; base: string; draft: boolean; provider: string }
@@ -205,6 +206,12 @@ export function PrCreateSheet({ tab }: { tab: MobilePrTab }) {
   const createInFlightRef = useRef(false)
   const create = async () => {
     if (!client || !gitBranch || !fields || creating || createInFlightRef.current) {
+      return
+    }
+    // Creating reads git first, and that read would wait for the link.
+    if (!canSendNow(client)) {
+      triggerError()
+      setMessage({ text: SEND_OFFLINE, error: true })
       return
     }
     createInFlightRef.current = true

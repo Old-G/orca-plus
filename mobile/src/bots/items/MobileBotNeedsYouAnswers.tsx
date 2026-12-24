@@ -60,6 +60,7 @@ import {
   useWaitingChatRequest,
   type WaitingChatRequest
 } from './waiting-chat-current-request'
+import { SEND_OFFLINE, canSendNow } from '../../transport/rpc/phone-send-policy'
 
 type AskProps = RowAnswers & { client: RpcClient | null; onOpen: () => void }
 type ItemProps = Omit<AskProps, 'title'> & { item: BotItem; hostName: string }
@@ -155,7 +156,8 @@ export function ItemAskAnswers({ item, hostName, client, disabled, answer, onOpe
   const send =
     (text: string, reply: number): NeedsYouSend =>
     async () => {
-      if (!client) {
+      // The read below would wait for the link and let the answer out later.
+      if (!client || !canSendNow(client)) {
         return t('bots.items.write.offline', '{{host}} is offline.', { host: hostName })
       }
       // Verify the item is still open on the same ask before posting, including on hosts released
@@ -246,6 +248,9 @@ export function ChatAskAnswers({
     quiet,
     onPress: () =>
       answer(sent(t, label), async () => {
+        if (client && !canSendNow(client)) {
+          return SEND_OFFLINE
+        }
         const now = client
           ? await readWaitingChatRequest(client, sessionId).result.catch(() => null)
           : null

@@ -8,7 +8,6 @@ import {
   BOT_OFFER_DISMISS_ANSWER,
   type BotOfferAnswer
 } from '../../../../../../src/shared/bots/requests/bot-offer-answers'
-import { errorMessage } from '../../../../../../src/shared/errors/error-message'
 import { botUpdate } from '../../../../bots/core/bot-sheet-operations'
 import { publishHostBot, useHostBotById } from '../../../../bots/core/host-bot-store'
 import { useMobileTranslation } from '../../../../i18n/use-mobile-translation'
@@ -20,6 +19,7 @@ import {
   useMobileBotCardHost
 } from './mobile-bot-card-host'
 import { botOfferAnswerSend } from './mobile-bot-card-operations'
+import { sendFailureText } from '../../../../transport/rpc/phone-send-policy'
 
 export type MobileBotOfferAnswer = {
   /** The bot is read, so its answers are known; until then the card's actions wait. */
@@ -59,13 +59,25 @@ export function useMobileBotOfferAnswer(botId: string, cardId: string): MobileBo
           ).sent
       : null
     void answerBotOffer(update, {
-      update: async (offerAnswer) =>
-        publishHostBot(
-          host.hostKey,
-          botUpdate.interpret(await botUpdate.request(client, { botId, updates: { offerAnswer } }))
-            .bot,
-          queryClient
-        ),
+      update: async (offerAnswer) => {
+        const releases = 'release' in offerAnswer
+        const saved = botUpdate
+          .request(
+            client,
+            { botId, updates: { offerAnswer } },
+            // Reopening a card whose answer never left waits for the link, or it reads answered for good.
+            releases ? { failWhenDisconnected: false } : undefined
+          )
+          .then((reply) =>
+            publishHostBot(host.hostKey, botUpdate.interpret(reply).bot, queryClient)
+          )
+        if (releases) {
+          // Not awaited: the reason shows now, not once the link is back.
+          void saved.catch(() => {})
+          return
+        }
+        await saved
+      },
       send: async () => (await mobileBotOfferTell(card, cardAnswer, text)) === true,
       deliveryUnknown: isRpcDeliveryUnknown
     })
@@ -74,7 +86,7 @@ export function useMobileBotOfferAnswer(botId: string, cardId: string): MobileBo
           setError(t('chat.botCards.offer.notSent', "Couldn't send that to the bot. Try again."))
         }
       })
-      .catch((caught: unknown) => setError(errorMessage(caught)))
+      .catch((caught: unknown) => setError(sendFailureText(caught)))
   }
   return {
     ready: bot !== null && host?.client != null,

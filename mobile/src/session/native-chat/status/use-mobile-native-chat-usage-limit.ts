@@ -26,6 +26,7 @@ import type {
   MobileStructuredAgentSessionArgs,
   StructuredMobileSession
 } from '../agent-session/mobile-structured-agent-session-contract'
+import { SEND_OFFLINE, canSendNow } from '../../../transport/rpc/phone-send-policy'
 
 /** The usage-limit row the person can act on: the latest cut while nothing is running or sending. */
 export type MobileNativeChatUsageLimit = {
@@ -58,7 +59,8 @@ export function useMobileNativeChatUsageLimit(
   chat: Pick<
     MobileStructuredAgentSessionArgs,
     'client' | 'sessionId' | 'enabled' | 'connected' | 'hostSupport'
-  >,
+  > &
+    Partial<Pick<MobileStructuredAgentSessionArgs, 'onSendError'>>,
   journal: {
     items: readonly AgentJournalRenderItem[]
     submissions: readonly AgentJournalCardSubmission[]
@@ -68,7 +70,7 @@ export function useMobileNativeChatUsageLimit(
   /** Busy: working or sending, when the cut is not the chat's last word. */
   turn: { busy: boolean; send: StructuredMobileSession['sendWithOutcome'] }
 ): MobileNativeChatUsageLimit | null {
-  const { client, sessionId, hostSupport } = chat
+  const { client, sessionId, hostSupport, onSendError } = chat
   const live = chat.enabled && chat.connected
   const { items, submissions, latestTurn } = journal
   // While the chat works or sends no cut is actionable, so skip the transcript scan per chunk.
@@ -219,6 +221,11 @@ export function useMobileNativeChatUsageLimit(
     if (turnItemId === null) {
       return
     }
+    // Sent as a chat message, which would wait for the link and continue the chat later.
+    if (client && !canSendNow(client)) {
+      onSendError?.(SEND_OFFLINE)
+      return
+    }
     // A host that knows the cut refuses it once the chat has moved on; older hosts take a plain message.
     void send(
       NATIVE_CHAT_USAGE_LIMIT_CONTINUE_MESSAGE,
@@ -228,7 +235,7 @@ export function useMobileNativeChatUsageLimit(
       undefined,
       continuationCapable ? { usageLimitContinuationOfTurnItemId: turnItemId } : {}
     )
-  }, [send, turnItemId, continuationCapable])
+  }, [send, turnItemId, continuationCapable, client, onSendError])
   const agyAccounts = useMemo(
     () =>
       client && sessionId && hostSupport?.phoneProviderAccountSwitch === true

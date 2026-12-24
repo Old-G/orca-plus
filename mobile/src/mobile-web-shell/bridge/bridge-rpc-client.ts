@@ -55,6 +55,7 @@ import { isBridgeNativeMethod } from './native-capabilities/bridge-native-verbs'
 import { routeParamClearFrame } from './page-lifecycle/bridge-route-update'
 import { BRIDGE_PROTOCOL_VERSION, BRIDGE_RPC_ENVELOPE_GRANT } from './protocol/bridge-frame-fields'
 import type { BridgeClientMessage } from './protocol/bridge-envelope'
+import { refusingOfflineSends } from '../../transport/rpc/phone-send-policy'
 
 const BRIDGE_ID_CHARS = 22
 
@@ -281,7 +282,10 @@ export function createBridgeRpcClient(options: BridgeRpcClientOptions): BridgeRp
   const unsubscribeFromMessages = options.onMessage(receive)
   handshake.start()
 
-  const replyInParts = createBridgeReplyInParts(sendRequest, () => snapshot().state === 'connected')
+  const replyInParts = createBridgeReplyInParts(
+    refusingOfflineSends(sendRequest),
+    () => snapshot().state === 'connected'
+  )
   cache.onStateChange(replyInParts.connectionChanged)
 
   return {

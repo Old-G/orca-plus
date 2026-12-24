@@ -10,6 +10,7 @@ import type {
   BrowserStreamedPagePromptKind
 } from '../../../../src/shared/browser/prompts/browser-page-prompt'
 import { browserPagePromptAnswer } from './mobile-browser-command-operations'
+import { SEND_OFFLINE, isSendRefusedOffline } from '../../transport/rpc/phone-send-policy'
 
 export type MobileBrowserPagePromptRequest = BrowserPagePromptRequest<BrowserStreamedPagePromptKind>
 
@@ -133,6 +134,7 @@ export function useMobileBrowserPagePrompts(args: {
         open === current ? { ...current, pending: true, error: undefined } : open
       )
       let answered = false
+      let unsent = false
       try {
         const reply = browserPagePromptAnswer.interpret(
           await browserPagePromptAnswer.request(
@@ -142,20 +144,22 @@ export function useMobileBrowserPagePrompts(args: {
           )
         )
         answered = reply.result === 'answered'
-      } catch {
-        answered = false
+      } catch (error) {
+        unsent = isSendRefusedOffline(error)
       }
       // A refused decline would trap the pane under the card; the host times it out anyway.
-      if (!answered && value !== null && value !== 'block' && value !== 'deny') {
+      if (unsent || (!answered && value !== null && value !== 'block' && value !== 'deny')) {
         setPrompt((open) =>
           open?.request.requestId === request.requestId
             ? {
                 ...open,
                 pending: false,
-                error: translate(
-                  'browser.pagePrompt.answerFailed',
-                  'That answer did not reach the page.'
-                )
+                error: unsent
+                  ? SEND_OFFLINE
+                  : translate(
+                      'browser.pagePrompt.answerFailed',
+                      'That answer did not reach the page.'
+                    )
               }
             : open
         )

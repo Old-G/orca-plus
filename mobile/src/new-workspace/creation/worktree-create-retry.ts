@@ -40,6 +40,7 @@ import {
   sendReplayingAmbiguousDelivery,
   type AmbiguousDeliveryReplay
 } from './replay-on-ambiguous-delivery'
+import { SEND_OFFLINE, canSendNow } from '../../transport/rpc/phone-send-policy'
 
 /** The create's error when the workspace's host can't take a branch choice: a code, which the form shows as the update notice. */
 export const BRANCH_CHOICE_NEEDS_NEWER_HOST = 'branch_choice_needs_newer_host'
@@ -83,6 +84,10 @@ export async function createWorktreeWithNameRetry(
   args: CreateWorktreeWithNameRetryArgs
 ): Promise<WorktreeCreateResult> {
   const { client, baseName, buildParams } = args
+  // The status wait below would otherwise carry this create past the lost link.
+  if (!canSendNow(client)) {
+    return { error: SEND_OFFLINE }
+  }
   // Wait for status before create or slow networks could silently disable safe replay.
   const worktreeCreateIdempotency = await args.worktreeCreateIdempotency
   // Fix the launch route before creating so collision retries cannot change methods.
