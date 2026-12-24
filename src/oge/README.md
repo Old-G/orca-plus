@@ -41,3 +41,18 @@ The installed process runs in a macOS sandbox (`oge.sb`): no network, no writes 
 - **Decisions:** `replacedBy(tx, approvalId)` (`work-decisions.ts`); the link is `approval replaces approval`.
 - Links used: `belongs_to`, `continues`, `handed_to`, `replaces`. A chat's room is `works_origin.room`, a work's
   is `works_plan.room`.
+
+## Dispatch (g6): who works, who waits, who is asked
+
+- **The window contract** is `host/window.ts`: twelve commands and nothing else. `host/fake-window.ts` is the only
+  window in this build, and `Dispatcher` refuses any other. A new app = one new `ChatWindow`; the chats go on there
+  by their session ids.
+- **`DispatchDesk`** is for chats and their owner: `add`, `tell`, `report`, `ask`, `note`, `check`, `questions`,
+  `reply`. It only writes down. **`Dispatcher.tick()`** acts: reads the window's list, then stops, sends, starts, sleeps.
+- **An attempt** (`<task>#<n>`) is one chat at a task and its name in the window. Whatever comes from an older one is
+  `late`; a second final report is a `repeat`; `unread` = letters came that the chat has not seen.
+- **Limits:** 8 chats of the whole window work at once; 3 failed starts in a row stop the task; the 3rd failure in a
+  row of one check leaves a note, the 5th gives the task to a fresh chat with the note and the diff, the next 5th
+  is a question. A lead is never replaced. A worker starts no chats.
+- **Silence** is checked three times and then asked about; only the window's word `exited` lets another chat start.
+- **On the live base** `oge verify g6` prints `WOULD …`: it reads and does nothing.
