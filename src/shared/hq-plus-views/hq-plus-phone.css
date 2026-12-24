@@ -11,19 +11,19 @@
     padding: 0;
     border: 0 solid;
   }
-  :where(.hqp-phone-rows) :where(button, input) {
+  :where(.hqp-phone-rows) :where(button, input, textarea) {
     border-radius: 0;
     background: transparent;
     letter-spacing: inherit;
   }
-  :where(.hqp-phone-hq) :where(*, ::before, ::after) {
+  :where(.hqp-phone-hq, .hqp-phone-approve) :where(*, ::before, ::after) {
     border-color: var(--border);
   }
   :where(.hqp-phone-hq) :where(h2, h3) {
     font-size: inherit;
     font-weight: inherit;
   }
-  :where(.hqp-phone-hq) :where(svg) {
+  :where(.hqp-phone-hq, .hqp-phone-approve) :where(svg) {
     display: block;
     vertical-align: middle;
   }
@@ -32,8 +32,9 @@
     color: var(--muted-foreground);
   }
 }
-/* Headquarters is drawn in the app's tokens; on the phone they are HQ+'s own colours. */
-.hqp-phone-hq {
+/* Headquarters and the Approve card are drawn in the app's tokens; on the phone they are HQ+'s own colours. */
+.hqp-phone-hq,
+.hqp-phone-approve {
   --background: var(--hqp-bg);
   --foreground: var(--hqp-fg);
   --accent: var(--hqp-soft-2);
@@ -43,6 +44,11 @@
   --border: var(--hqp-line);
   --input: var(--hqp-line-2);
   --ring: var(--hqp-ice);
+  --primary: var(--hqp-ice);
+  --primary-foreground: var(--hqp-ice-ink);
+  --secondary: color-mix(in srgb, var(--hqp-fg) 12%, var(--hqp-card));
+  --secondary-foreground: var(--hqp-fg);
+  --destructive: var(--hqp-red);
 }
 .hqp-phone-rows {
   -webkit-text-size-adjust: 100%;
@@ -252,4 +258,32 @@ html .hq-plus.hqp-phone-rows.hqp-phone-hq {
 /* The phone's own cards bring their text whole; HQ+'s spacing is not theirs. */
 .hqp-phone-own {
   letter-spacing: normal;
+}
+
+/* The Approve card: 44px to hit, 16px to type. */
+.hqp-phone-approve button:not([role='checkbox']) {
+  min-width: 44px;
+  min-height: 44px;
+}
+.hqp-phone-approve [data-slot='button'] {
+  padding-inline: 12px;
+  font-size: 14px;
+}
+.hqp-phone-approve [data-approval-always] {
+  min-height: 44px;
+  align-items: center;
+}
+.hqp-phone-approve [data-approval-source] button {
+  display: grid;
+  place-items: center;
+  margin: -12px;
+}
+.hqp-phone-approve textarea,
+.hqp-phone-approve .hqp-reply textarea {
+  font-size: 16px;
+}
+.hqp-phone-approve .hqp-reply textarea {
+  field-sizing: content;
+  min-height: 32px;
+  max-height: 8lh;
 }
