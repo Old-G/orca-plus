@@ -2,6 +2,7 @@
 import type { OgePart } from '../kernel/part'
 import { addressPart } from './address/part'
 import { dispatchPart } from './dispatch/part'
+import { measurePart } from './measure/part'
 import { proofPart } from './proof/part'
 import { sendingPart } from './sending/part'
 import { servePart } from './serve/part'
@@ -17,5 +18,6 @@ export const OGE_PARTS: readonly OgePart[] = [
   dispatchPart,
   proofPart,
   servePart,
-  shadowPart
+  shadowPart,
+  measurePart
 ]

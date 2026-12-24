@@ -8,6 +8,7 @@ import { findAddress, type Address } from '../address/find-address'
 import { PulseMoment } from '../address/pulse-moment'
 import { INBOX_CARDS, WAITING_ASKS } from '../talks/inbox-cards'
 import { talksPart } from '../talks/part'
+import type { TalkLineKind } from '../talks/talk-rule'
 import { readTalk } from '../talks/talk-store'
 import { worksPart } from '../works/part'
 import type { Labelled } from './labelled'
@@ -28,6 +29,13 @@ export type Replayed = {
   /** Its own words are shown as something new; the same for any message of its card. */
   ownRaised: boolean
   raised: boolean
+  /** Its own words came up as something new when they came. A label speaks for the parts after it that have
+   *  none of their own, on whatever talk they landed: «Hi» and the ask are one row. */
+  raisedAtOnce: boolean
+  /** What the rule took it for when it came, with those parts. */
+  kind: TalkLineKind | null
+  /** The line that speaks for the label: its first ask, else the message itself. */
+  spoke: { ts: string; talk: string } | null
   /** Words of its card that are on no line of the talk. */
   cut: boolean
   address: Address | null
@@ -119,7 +127,36 @@ function comeIn(tx: OgeTx, row: OgeRow, asked: ReadonlyMap<string, Replayed>): v
       one.cut = isCut(tx, talk, row)
     }
   }
+  const parts = lines.toSorted((a, b) => Number(a.ts) - Number(b.ts))
+  const last = parts.findLastIndex((line) => asked.has(`${line.channel}:${line.ts}`))
+  const latest = asked.get(`${parts[last]?.channel}:${parts[last]?.ts}`)
+  if (latest) {
+    const covered = parts.slice(last)
+    latest.raisedAtOnce ||= covered.some((line) => line.kind !== 'quiet' && line.done_at === null)
+    const ask = latest.kind === 'ask' ? undefined : covered.find((line) => line.kind === 'ask')
+    const speaks = ask ?? (latest.spoke ? null : covered[0]!)
+    if (speaks) {
+      latest.kind = speaks.kind as TalkLineKind
+      latest.spoke = { ts: String(speaks.ts), talk: String(speaks.talk_id) }
+    }
+  }
 }
+
+/** A message nothing is known about yet. */
+export const notCome = (row: Labelled, orca: OrcaRecord): Replayed => ({
+  row,
+  orca,
+  card: null,
+  talk: null,
+  text: '',
+  ownRaised: false,
+  raised: false,
+  raisedAtOnce: false,
+  kind: null,
+  spoke: null,
+  cut: false,
+  address: null
+})
 
 /** Every Slack card of the labelled days through the real parts, in the order Orca+ got them; each labelled
  *  message is asked about at the moment Orca+ decided on it, with nothing later in sight. */
@@ -132,17 +169,7 @@ export async function replayFlow(
   const past = new PulseMoment(pulseDb, led)
   const store = new OgeStore(':memory:', [worksPart, talksPart])
   try {
-    const replayed = rows.map((row): Replayed => ({
-      row,
-      orca: orcaRecord(pulse, row.channel, row.ts),
-      card: null,
-      talk: null,
-      text: '',
-      ownRaised: false,
-      raised: false,
-      cut: false,
-      address: null
-    }))
+    const replayed = rows.map((row) => notCome(row, orcaRecord(pulse, row.channel, row.ts)))
     const asked = new Map(replayed.map((one) => [`${one.row.channel}:${one.row.ts}`, one]))
     const times = replayed.map(({ orca, row }) => orca.at ?? Number(row.ts) * 1000)
     const cards = cardsBetween(pulse, Math.min(...times) - DAY_MS, Math.max(...times) + DAY_MS)
