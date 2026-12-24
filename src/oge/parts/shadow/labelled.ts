@@ -1,0 +1,90 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+const FILES = [
+  { set: 'base', path: ['2026-12-23-router-pereborka', 'base-21.tsv'] },
+  { set: 'base', path: ['2026-12-23-router-pereborka', 'base-22-23.tsv'] },
+  { set: 'unseen', path: ['2026-12-24-og-backend', 'unseen.tsv'] }
+] as const
+
+/** What the message called for, by the label a person can check: not by who got it right. */
+export type Need = 'repeat' | 'live-chat' | 'new-chat' | 'noise' | 'unclear'
+
+export type Labelled = {
+  set: 'base' | 'unseen'
+  /** False only for the rows no earlier replay of the router had. The days of `base` set the thresholds. */
+  seen: boolean
+  name: string
+  channel: string
+  ts: string
+  author: string
+  place: string
+  label: string
+  need: Need
+  request: boolean
+  topic: string
+  /** The first characters of the id of the chat it belonged to; empty when there was none or nobody knows. */
+  right: string
+  /** The row that starts its series; itself when it is no repeat. */
+  head: Labelled
+}
+
+function needOf(label: string, rightChat: string, work: string): Need {
+  if (label === 'BURST_DUP') {
+    return 'repeat'
+  }
+  if (label.startsWith('NOISE')) {
+    return 'noise'
+  }
+  if (label !== 'UNCLEAR' && /^[0-9a-f]{8}/.test(rightChat)) {
+    return 'live-chat'
+  }
+  return label !== 'UNCLEAR' && rightChat.startsWith('none') && work === 'yes'
+    ? 'new-chat'
+    : 'unclear'
+}
+
+export function parseLabelled(set: Labelled['set'], text: string): Labelled[] {
+  const [head, ...lines] = text.trim().split('\n')
+  const names = head!.split('\t')
+  const rows = lines.map((line, i) => {
+    const cells = line.split('\t')
+    const cell = (name: string): string => cells[names.indexOf(name)] ?? ''
+    const [channel = '', ts = ''] = cell('key').split(':').slice(-2)
+    const place = cell('place').replace(/[ /]/, '-')
+    const row = {
+      set,
+      seen: cell('seen') !== 'no',
+      name: `${cell('time').slice(0, 10)}#${i + 1}`,
+      channel,
+      ts,
+      author: cell('author'),
+      place,
+      label: cell('label'),
+      need: needOf(cell('label'), cell('right_chat'), cell('work')),
+      request: cell('work') === 'yes',
+      topic: cell('topic'),
+      right: /^[0-9a-f]{8}[0-9a-f-]*/.exec(cell('right_chat'))?.[0] ?? ''
+    } as Labelled
+    row.head = row
+    return { row, repeats: Number(cell('repeat_of')) || 0 }
+  })
+  for (const { row, repeats } of rows) {
+    if (row.need !== 'repeat') {
+      continue
+    }
+    // Why the nearest one before it: the older files say «a repeat» and not of what.
+    const before = rows
+      .map((one) => one.row)
+      .filter(
+        (one) =>
+          one.need !== 'repeat' && one.channel === row.channel && Number(one.ts) < Number(row.ts)
+      )
+      .sort((a, b) => Number(b.ts) - Number(a.ts))
+    row.head = rows[repeats - 1]?.row ?? before[0] ?? row
+  }
+  return rows.map(({ row }) => row)
+}
+
+export const readLabelledSets = (runsDir: string): Labelled[] =>
+  FILES.flatMap(({ set, path }) => parseLabelled(set, readFileSync(join(runsDir, ...path), 'utf8')))
