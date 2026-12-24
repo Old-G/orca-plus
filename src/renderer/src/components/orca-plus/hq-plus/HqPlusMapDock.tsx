@@ -14,7 +14,7 @@ import { HqPlusMapChatName } from './HqPlusMapLeaf'
 import { HqPlusProjectCard } from './HqPlusProjectCard'
 import type { HqPlusProjectCardContext } from './HqPlusProjectParts'
 import type { HqPlusLogContext } from './HqPlusLog'
-import type { HqPlusOtherWait, HqPlusQueueActions } from './HqPlusSideQueues'
+import type { HqPlusOtherWait, HqPlusQueueActions } from './hq-plus-queue-types'
 
 export type HqPlusMapDockPick =
   | { kind: 'project'; slug: string }

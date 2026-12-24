@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import { HqPlusWaitsView } from './HqPlusWaitsView'
-import type { HqPlusOtherWait, HqPlusQueueActions } from './HqPlusSideQueues'
+import type { HqPlusOtherWait, HqPlusQueueActions } from './hq-plus-queue-types'
 import type { HqPlusLogContext } from './HqPlusLog'
 
 vi.mock('./HqPlusWeWaitCard', () => ({

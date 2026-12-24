@@ -18,7 +18,7 @@ import { HqPlusChatName } from './HqPlusChatName'
 import { HqPlusCloseChat, type HqPlusChatCloser } from './HqPlusCloseChat'
 import { HqPlusProjectChip } from './HqPlusConversationCard'
 import { HqPlusWeWaitCard } from './HqPlusWeWaitCard'
-import type { HqPlusOtherWait, HqPlusQueueActions } from './HqPlusSideQueues'
+import type { HqPlusOtherWait, HqPlusQueueActions } from './hq-plus-queue-types'
 
 export type HqPlusProjectCardContext = {
   log: HqPlusLogContext

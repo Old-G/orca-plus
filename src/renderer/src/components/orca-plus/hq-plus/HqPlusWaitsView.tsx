@@ -3,7 +3,7 @@
 import { translate } from '@/i18n/i18n'
 import { HqPlusLog, type HqPlusLogContext } from './HqPlusLog'
 import { HqPlusWeWaitCard } from './HqPlusWeWaitCard'
-import type { HqPlusOtherWait, HqPlusQueueActions } from './HqPlusSideQueues'
+import type { HqPlusOtherWait, HqPlusQueueActions } from './hq-plus-queue-types'
 
 export function HqPlusWaitsView({
   waits,
