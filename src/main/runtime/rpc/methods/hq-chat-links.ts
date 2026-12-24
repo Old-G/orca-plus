@@ -82,7 +82,8 @@ export const HQ_CHAT_LINK_METHODS = [
     share: 'not-shared',
     params: HqLiveChatParams,
     handler: async ({ key, sessionId }, { runtime }) => ({
-      sessionId: runtime.pulseRouter().liveChatForCard({ key, sessionId })
+      sessionId: runtime.pulseRouter().liveChatForCard({ key, sessionId }),
+      open: sessionId ? runtime.pulseRouter().chatsToOpen(sessionId) : []
     })
   }),
   // Custom build (hq-handoff-auto, owner 24.11): one handoff, one new chat.

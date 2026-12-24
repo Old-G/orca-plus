@@ -143,7 +143,14 @@ describe('hqIntakeSentClose (router v3 T9: «Close» on a card the router sent b
   it("«Close» reads the router's record: a refusal never closes to the chat that refused (Codex 04.12)", () => {
     const stale = intake({ sent: { chat: 'chat-ann', title: 'Ann retro', at: 2 } })
     const refused = [{ chat: 'chat-ann', at: 2, refusedAt: 4, reason: 'не моё' }]
-    expect(() => hqIntakeCloseAction('ok', 'chat-ann', stale, refused)).toThrow(/stays open/)
+    // Given back while the owner looked at «Delivered»: not hidden from him.
+    expect(() => hqIntakeCloseAction('ok', 'chat-ann', stale, refused, 5_000)).toThrow(/given this/)
+    // T8: no longer news — the card closes, and to no chat.
+    expect(hqIntakeCloseAction('ok', 'chat-ann', stale, refused, 600_000)).toEqual({
+      action: 'skipped',
+      chat: '',
+      resolution: 'Closed · no chat has it'
+    })
     const moved = [...refused, { chat: 'chat-bob', at: 5, refusedAt: null, reason: null }]
     expect(hqIntakeCloseAction('ok', 'chat-ann', stale, moved)).toMatchObject({
       action: 'sent',
@@ -152,8 +159,11 @@ describe('hqIntakeSentClose (router v3 T9: «Close» on a card the router sent b
     })
   })
 
-  it('«Close» on a card no chat has any more leaves it open', () => {
-    expect(() => hqIntakeCloseAction('ok', 'chat-ann', intake())).toThrow(/stays open/)
+  it('«Close» on a card no chat has any more closes it as skipped (T8)', () => {
+    expect(hqIntakeCloseAction('ok', 'chat-ann', intake())).toMatchObject({
+      action: 'skipped',
+      chat: ''
+    })
   })
 
   it('another chat tells the chat that had it to ignore it', async () => {
