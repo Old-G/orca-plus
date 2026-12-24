@@ -76,7 +76,6 @@ plist() {
   <dict>
     <key>Minute</key><integer>$MINUTE</integer>
   </dict>
-  <key>ProcessType</key><string>Background</string>
   <key>LowPriorityIO</key><true/>
   <key>Nice</key><integer>10</integer>
   <key>StandardOutPath</key><string>$log</string>
