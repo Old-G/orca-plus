@@ -1,6 +1,6 @@
 // Custom build (hq-router T4): one «👾 Router» card — where a message goes, why, and its Send.
 import { hqPlusExternalSource, hqPlusSourceLabel } from './hq-plus-source-label'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 import {
   hqIntakeHasNoSlackMessage,
@@ -75,6 +75,9 @@ function sureOf(intake: HqIntake): { label: string; tone: 'sure' | 'mid' | 'low'
   }
 }
 
+/** How long a close waits for a delivery check that is already running. */
+const CHECK_WAIT_MS = 10_000
+
 /** Main's own words, without Electron's «Error invoking remote method …» around them. */
 function hqPlusIpcReason(error: unknown): string {
   return String(error).replace(
@@ -120,6 +123,7 @@ export function HqPlusRouterCardView({
   const route = intake.route ?? null
   const [busy, setBusy] = useState(false)
   const [closing, setClosing] = useState(false)
+  const checking = useRef<Promise<boolean> | null>(null)
   const [closeError, setCloseError] = useState<{ refId: string | null; why: string } | null>(null)
   const cardId = hqInboxCardId(item.id)
   const { errors } = useHqCardSettling()
@@ -191,20 +195,35 @@ export function HqPlusRouterCardView({
   const send = (): void =>
     target ? sendBehind(target, route?.targetTitle ?? target, route?.worktreeId) : pick()
   // T8: apart from `busy`, so nothing the card waits for — a chat, a delivery check — locks its close.
-  // A Skip recalls no send: what a chat takes meanwhile stays with it, as for a Skip before the check.
+  // Why the wait: a check that finds the message delivered closes the card as sent, which a Skip would hide.
   const closeCard: HqPlusRouterClose = (action, resolution, sessionId) => {
+    const work = async (): Promise<void> => {
+      const found =
+        checking.current &&
+        (await Promise.race([
+          checking.current,
+          new Promise<false>((done) => setTimeout(done, CHECK_WAIT_MS, false))
+        ]))
+      if (!found) {
+        await close(item.id, action, resolution, sessionId, item.refId)
+      }
+    }
     setClosing(true)
     setCloseError(null)
-    void close(item.id, action, resolution, sessionId, item.refId)
+    void work()
       .catch((error: unknown) => setCloseError({ refId: item.refId, why: hqPlusIpcReason(error) }))
       .finally(() => setClosing(false))
   }
   const check = (): void =>
     run(async () => {
-      const result = await checkHqRouteDelivery({ id: item.id, refId: item.refId })
-      if (result.sent) {
-        await close(item.id, 'sent', hqSentNote(result, ''), result.sessionId, item.refId)
-      }
+      const work = checkHqRouteDelivery({ id: item.id, refId: item.refId }).then(async (result) => {
+        if (result.sent) {
+          await close(item.id, 'sent', hqSentNote(result, ''), result.sessionId, item.refId)
+        }
+        return result.sent
+      })
+      checking.current = work.catch(() => false)
+      await work.finally(() => (checking.current = null))
     })
   const when = intake.at ? formatShortTimeAgo(intake.at, now) : null
   // Router v2 T5: the router already sent it (the middle zone) — the card is its «Wrong chat».

@@ -159,6 +159,32 @@ it('a sent card its chat gave back says so, and the next Close skips it', async 
   expect(closeIntake.mock.calls.map((call) => call[1])).toEqual(['ok', 'skipped'])
 })
 
+describe('Skip while a delivery check runs', () => {
+  afterEach(() => void vi.useRealTimers())
+
+  it('leaves a delivered message closed as sent', async () => {
+    let answer = (_: unknown): void => {}
+    sendToChat.mockReturnValueOnce(new Promise((done) => (answer = done)) as never)
+    show({ deliveryPending: true })
+    press('Check status')
+    press('Skip')
+    answer({ ok: true, deliveredTo: 'chat-ann' })
+    await vi.waitFor(() => expect(closeIntake).toHaveBeenCalled())
+    await new Promise((done) => setTimeout(done, 20))
+    expect(closeIntake.mock.calls.map((call) => call[1])).toEqual(['sent'])
+  })
+
+  it('still closes when the check never answers', async () => {
+    vi.useFakeTimers()
+    sendToChat.mockReturnValueOnce(new Promise(() => {}))
+    show({ deliveryPending: true })
+    press('Check status')
+    press('Skip')
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(closeIntake.mock.calls.map((call) => call[1])).toEqual(['skipped'])
+  })
+})
+
 it('a taken card whose chat is gone closes and says why', async () => {
   openChat.mockResolvedValue('none')
   show({ taken })
