@@ -462,14 +462,14 @@ function bothWorks(room = 'acme') {
       replyOf: (item) => reads.replies.get(item.key) ?? null,
       summaryOf: () => undefined
     },
-    colorOfProject: facts.colorFor,
+    colorOfProject: (project) => project && facts.colorFor(project),
     draftOfSession,
     now: NOW
   })
   const actions: HqPlusWorkActions = {
     ...actionsOf(readers),
     launch: undefined,
-    colorOfProject: facts.colorFor,
+    colorOfProject: (project) => project && facts.colorFor(project),
     draftOfSession
   }
   return {

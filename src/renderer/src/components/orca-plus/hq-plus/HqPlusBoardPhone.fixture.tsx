@@ -93,7 +93,7 @@ const workView = (width: number) =>
               picked: null,
               onOpen: () => {},
               onOpenClosed: () => {},
-              colorOfProject: facts.colorFor,
+              colorOfProject: (project) => project && facts.colorFor(project),
               draftOfSession: (id) => (id === 'closed-1' ? 'Please add' : null)
             }}
           />
