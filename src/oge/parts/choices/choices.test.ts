@@ -374,3 +374,18 @@ test('a card of the scout is incoming too', async () => {
     'comment:55'
   ])
 })
+
+test('skipping a second card of a message and sending the first is the choice of the chat', async () => {
+  for (const minute of [1, 2]) {
+    card(`copy${minute}`, [minute])
+    card(`card${minute}`, [minute])
+    close(`copy${minute}`, 'skipped', 5)
+  }
+  mark(1, CHAT, 'owner', 5.1)
+  close('card1', 'sent', 5.1)
+  mark(2, CHAT, 'owner', 9) // he came back to it later: the skip was his first word
+  close('card2', 'sent', 9)
+  await look()
+  expect(choice(1)).toMatchObject({ act: 'chat', chat: CHAT })
+  expect(choice(2)).toMatchObject({ act: 'skipped' })
+})
