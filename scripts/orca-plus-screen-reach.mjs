@@ -34,11 +34,16 @@ const SUFFIXES = ['', ...EXTENSIONS, '.css', '/index.ts', '/index.tsx', '/index.
 
 // A quoted path is an edge whoever reads it: import, import type, require, new URL, ?asset, fs.
 const PATHS =
-  /['"`]((?:\.{1,2}\/|@\/|@renderer\/|[^'"`\n]*\bsrc\/(?:shared|renderer)\/)[^'"`\n]*|[\w.@-]+\.\w{2,5})['"`]/g
+  /['"`]((?:\.{1,2}\/|@\/|@renderer\/|[^'"`\n]*\bsrc\/(?:shared|renderer)\/)[^'"`\n]*|[\w.@/-]+\.\w{2,5})['"`]/g
 const JOINED = /['"]src['"]((?:\s*,\s*['"][\w.@-]+['"])+)/g
 
-function pathsIn(text) {
-  const found = [...text.matchAll(PATHS)].map((match) => match[1].replace(/\?.*$/, ''))
+/** The parser sees every import; the expressions see what is no import. */
+function pathsIn(text, ts) {
+  const imported = ts.preProcessFile(text, true, true).importedFiles.map((file) => file.fileName)
+  const quoted = [...text.matchAll(PATHS)].map((match) => match[1])
+  const found = [...imported.filter((path) => /^(\.|@\/|@renderer\/)/.test(path)), ...quoted].map(
+    (path) => path.replace(/\?.*$/, '')
+  )
   for (const [, rest] of text.matchAll(JOINED)) {
     found.push(['src', ...[...rest.matchAll(/['"]([^'"]+)['"]/g)].map((part) => part[1])].join('/'))
   }
@@ -61,7 +66,9 @@ function treeOf(repo, commit) {
 }
 
 /** Reads the paths named in `blobs` into `known`, so the second commit costs only what differs. */
-function readPaths(repo, blobs, known) {
+async function readPaths(repo, blobs, known) {
+  // Here and not above: the checkout may have no node_modules until they are borrowed.
+  const { default: ts } = await import('typescript-api')
   const wanted = [...new Set(blobs)].filter((blob) => !known.has(blob))
   const out = git(repo, ['cat-file', '--batch'], { input: wanted.join('\n') })
   let at = 0
@@ -71,7 +78,7 @@ function readPaths(repo, blobs, known) {
     if (!Number.isInteger(size)) {
       throw new Error(`git has no ${blob}`)
     }
-    known.set(blob, pathsIn(out.toString('utf8', end + 1, end + 1 + size)))
+    known.set(blob, pathsIn(out.toString('utf8', end + 1, end + 1 + size), ts))
     at = end + 1 + size + 1
   }
 }
@@ -90,10 +97,13 @@ function namedFiles(tree) {
     }
   }
   return (from, path) => {
-    if (!path.includes('/')) {
-      return [path, path.replace(/js(x?)$/, 'ts$1')].flatMap((name) => byName.get(name) ?? [])
-    }
     const alias = /^@(renderer)?\//.exec(path)?.[0]
+    if (!path.startsWith('.') && !alias && !/\bsrc\/(shared|renderer)\//.test(path)) {
+      // The end of a path joined to a folder nobody here can tell.
+      return [path, path.replace(/js(x?)$/, 'ts$1')].flatMap((end) =>
+        (byName.get(posix.basename(end)) ?? []).filter((file) => file.endsWith(`/${end}`))
+      )
+    }
     const base = path.startsWith('.')
       ? posix.join(posix.dirname(from), path)
       : alias
@@ -182,7 +192,7 @@ async function takersOf(repo, installed, files) {
     const readers = [...tree.keys()].filter(
       (file) => /\.([cm]?[jt]sx?|css|html)$/.test(file) && !isTest(file)
     )
-    readPaths(
+    await readPaths(
       repo,
       readers.map((file) => tree.get(file)),
       known
@@ -252,6 +262,8 @@ export const whoTakes = (...args) =>
   )
 
 const CHECK = '.github/workflows/branch-check.yml'
+// A day has about two pages of checks.
+const RUN_PAGES = 10
 
 function askGitHub(path) {
   try {
@@ -267,7 +279,6 @@ export function requireGreenTypes(repo, ask = askGitHub) {
   const slug = /github\.com[/:](.+?)(\.git)?$/.exec(
     git(repo, ['remote', 'get-url', 'origin']).toString().trim()
   )?.[1]
-  const { workflow_runs: runs = [] } = ask(`repos/${slug}/actions/runs?event=push&per_page=100`)
   const sameContent = ({ name, head_sha: sha }) => {
     if (name !== 'Branch check') {
       return false
@@ -282,11 +293,20 @@ export function requireGreenTypes(repo, ask = askGitHub) {
       return false
     }
   }
-  const states = runs.filter(sameContent).map(({ id }) => {
-    const { jobs = [] } = ask(`repos/${slug}/actions/runs/${id}/jobs`)
-    const types = jobs.find((job) => job.name === 'types')
-    return types?.conclusion ?? types?.status ?? 'unknown'
-  })
+  const states = []
+  for (let page = 1; page <= RUN_PAGES && !states.includes('success'); page++) {
+    const { workflow_runs: runs = [] } = ask(
+      `repos/${slug}/actions/workflows/${posix.basename(CHECK)}/runs?event=push&per_page=100&page=${page}`
+    )
+    for (const { id } of runs.filter(sameContent)) {
+      const { jobs = [] } = ask(`repos/${slug}/actions/runs/${id}/jobs`)
+      const types = jobs.find((job) => job.name === 'types')
+      states.push(types?.conclusion ?? types?.status ?? 'unknown')
+    }
+    if (runs.length < 100) {
+      break
+    }
+  }
   if (!states.includes('success')) {
     stop(
       states.length > 0
