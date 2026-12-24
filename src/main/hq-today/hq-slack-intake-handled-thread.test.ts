@@ -60,6 +60,8 @@ describe('a reply in a thread already handled', () => {
     const { cards, notes } = read(reply('Спасибо, понял', 'Готово'), HANDLED)
     expect(cards).toEqual([])
     expect(notes).toEqual(['no card: closing words, no open question before them'])
+    // Another log has not heard it: what was noted belongs to the log, not to the process.
+    expect(read(reply('Спасибо, понял', 'Готово'), HANDLED).notes).toEqual(notes)
   })
 
   it.each([

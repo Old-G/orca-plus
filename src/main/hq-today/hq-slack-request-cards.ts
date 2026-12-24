@@ -79,7 +79,7 @@ export function hqReadRequests(
   const observedAt = deps.now()
   const marked = new Set(marks.map((draft) => hqIntakeKey(draft)))
   const say = (draft: HqIntakeDraft, outcome: string): void =>
-    hqRouterNoteOnce(hqReadRequests, hqIntakeKey(draft), outcome, deps.noteMark)
+    hqRouterNoteOnce(deps.noteMark ?? deps, hqIntakeKey(draft), outcome, deps.noteMark)
   const seen = new Map(
     requests.map(({ voiceNote: _note, ...draft }) => [hqIntakeKey(draft), draft])
   )
