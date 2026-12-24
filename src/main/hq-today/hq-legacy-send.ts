@@ -7,7 +7,9 @@ import {
 import {
   closedLegacyTurn,
   legacyChatOpen,
+  legacyOperation,
   legacyTurn,
+  legacyTurnSaid,
   pendingLegacyStart,
   type LegacyRows
 } from './hq-legacy-turn'
@@ -59,8 +61,21 @@ export async function settleEarlierTurn(current: LegacyCheck) {
 
 /** Settles what the same lines still wait on under another fold; null when this card is free to go. */
 export async function settleSharedTurns(current: LegacyCheck) {
-  for (const { key, sessionId, rows } of pendingLegacyStart.sharing(current.key, current.rows)) {
+  for (const { key, start, rows } of pendingLegacyStart.sharing(current.key, current.rows)) {
+    const { sessionId, prompt } = start
+    const operation = legacyOperation(sessionId, prompt)
+    const open = legacyChatOpen(sessionId)
     const state = await settleEarlierTurn(Object.assign(() => current(), { key }))
+    // A closed chat's turn was already compared; an open one may have run words the owner changed.
+    const said =
+      state === 'accepted' && open ? await legacyTurnSaid(sessionId, prompt, operation) : state
+    if (said === 'unknown') {
+      pendingLegacyStart.set(key, start)
+      return { state: 'pending' as const, sessionId, rows }
+    }
+    if (said === 'dropped') {
+      continue
+    }
     if (state === 'accepted' || state === 'pending' || state === 'gone') {
       return { state, sessionId, rows }
     }

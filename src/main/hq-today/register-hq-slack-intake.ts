@@ -1,6 +1,7 @@
 import { isIncomingReview } from '../../shared/hq-incoming-review'
 import {
   deliverLegacyRoute,
+  holdingRows,
   legacyChoice,
   legacyFold,
   primaryLegacySender,
@@ -696,7 +697,10 @@ export function registerHqSlackIntake(
     }
     return earlier && { ...earlier, pending: earlier.state === 'pending' }
   }
-  const notSent = ({ pending, sessionId }: { pending: boolean; sessionId: string }) =>
+  type Waiting = { pending: boolean; sessionId?: string }
+  const notStarted = ({ pending, sessionId }: Waiting) =>
+    pending ? { status: 'pending', waitingFor: sessionId } : null
+  const notSent = ({ pending, sessionId }: Waiting) =>
     pending
       ? { ok: false, reason: 'no-chat', intakeStatus: 'pending', waitingFor: sessionId }
       : { ok: false, reason: 'gone' }
@@ -739,11 +743,13 @@ export function registerHqSlackIntake(
           return { status: 'pending' }
         }
         const trusted = primaryLegacySender(event, picked)
-        const earlier = await sharedTurn(trusted)
-        if (earlier) {
-          return earlier.pending ? { status: 'pending', waitingFor: earlier.sessionId } : null
-        }
-        return startLegacyRoute(runtime, store, worktreeId, prompt, trusted)
+        const started = await holdingRows(trusted.rows, async () => {
+          const earlier = await sharedTurn(trusted)
+          return earlier
+            ? { result: notStarted(earlier) }
+            : { result: await startLegacyRoute(runtime, store, worktreeId, prompt, trusted) }
+        })
+        return started ? started.result : { status: 'pending' }
       }
       const card = currentCard(chosen)
       if (!card) {
@@ -756,15 +762,18 @@ export function registerHqSlackIntake(
         }
         const trusted = primaryLegacySender(event, fold)
         const whole = everyLine(prompt, chosen, card)
-        const earlier = await sharedTurn(trusted)
-        if (earlier) {
-          return earlier.pending ? { status: 'pending', waitingFor: earlier.sessionId } : null
-        }
-        const started = await startLegacyRoute(runtime, store, worktreeId, whole, trusted)
-        if (started && 'sessionId' in started && started.sessionId) {
-          await legacyTaken('start', chosen, started.sessionId)
-        }
-        return started
+        const given = await holdingRows(trusted.rows, async () => {
+          const earlier = await sharedTurn(trusted)
+          if (earlier) {
+            return { result: notStarted(earlier) }
+          }
+          const started = await startLegacyRoute(runtime, store, worktreeId, whole, trusted)
+          if (started && 'sessionId' in started && started.sessionId) {
+            await legacyTaken('start', chosen, started.sessionId)
+          }
+          return { result: started }
+        })
+        return given ? given.result : { status: 'pending' }
       }
       if (!guardedIntake(card)) {
         return { prompt }
@@ -863,11 +872,11 @@ export function registerHqSlackIntake(
           return { ok: false, reason: 'no-chat', intakeStatus: 'pending' }
         }
         const trusted = primaryLegacySender(event, picked)
-        const earlier = await sharedTurn(trusted)
-        if (earlier) {
-          return notSent(earlier)
-        }
-        return deliverLegacyRoute(sessionId, text(prompt), trusted)
+        const given = await holdingRows(trusted.rows, async () => {
+          const earlier = await sharedTurn(trusted)
+          return earlier ? notSent(earlier) : deliverLegacyRoute(sessionId, text(prompt), trusted)
+        })
+        return given ?? notSent({ pending: true })
       }
       const selected = chosen ? currentCard(chosen) : null
       if (chosen && !selected) {
@@ -880,16 +889,19 @@ export function registerHqSlackIntake(
         }
         const trusted = primaryLegacySender(event, fold)
         const whole = everyLine(text(prompt), chosen, selected)
-        const earlier = await sharedTurn(trusted)
-        if (earlier) {
-          return notSent(earlier)
-        }
-        const given = await deliverLegacyRoute(sessionId, whole, trusted)
-        if (given.ok) {
-          const to = 'deliveredTo' in given ? given.deliveredTo : undefined
-          await legacyTaken('send', chosen, to ?? sessionId)
-        }
-        return given
+        const given = await holdingRows(trusted.rows, async () => {
+          const earlier = await sharedTurn(trusted)
+          if (earlier) {
+            return notSent(earlier)
+          }
+          const sent = await deliverLegacyRoute(sessionId, whole, trusted)
+          if (sent.ok) {
+            const to = 'deliveredTo' in sent ? sent.deliveredTo : undefined
+            await legacyTaken('send', chosen, to ?? sessionId)
+          }
+          return sent
+        })
+        return given ?? notSent({ pending: true })
       }
       const earlier =
         chosen && selected ? await earlierDelivery(chosen, selected, 'send') : undefined
