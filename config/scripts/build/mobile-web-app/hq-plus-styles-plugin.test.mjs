@@ -86,6 +86,11 @@ it("every class of the shared Headquarters views is in the phone's stylesheet", 
   }
   expect([...words].filter((word) => !known(word))).toEqual([])
 
+  // The Mac's own build sees them too: Tailwind reads src/renderer alone unless main.css names the folder.
+  expect(await read('src/renderer/src/assets/main.css')).toMatch(
+    /^@source '\.\.\/\.\.\/\.\.\/shared\/hq-plus-views\/\*\*\/\*\.tsx';$/m
+  )
+
   // The reset is in Tailwind's own layer: outside of it, it would beat every one of these classes.
   expect(css).toMatch(/@layer theme,\s*base,\s*components,\s*utilities/)
   expect(css.split(':where(.hqp-phone-rows),')).toHaveLength(2)
