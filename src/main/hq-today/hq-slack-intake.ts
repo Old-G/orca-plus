@@ -57,6 +57,7 @@ import type {
 } from '../orca-plus/pulse/pulse-router-thread-state'
 import { hqRouterCloseDone, hqRouterDoneSaved, hqRouterTakenCard } from './hq-router-card-state'
 import { hqRouterNoteOnce } from './hq-router-quiet-note'
+import { hqMarkBefore } from './hq-intake-decided-burst'
 
 // Why: a mark older than this is an old reaction found on the first run, not a new request.
 export const HQ_INTAKE_WINDOW_MS = 7 * 24 * 60 * 60_000
@@ -181,6 +182,12 @@ export type HqSlackIntakeDeps = {
   /** Fix 05.12: what became of each 👾 on an answer — settled by a pass, or routed (passed before it). */
   answerMarks?: HqAnswerMarks
   sightings?: HqMarkSightings
+  /** Router T8b: when the owner decided the card each folded message is in (hqBurstDecisions). */
+  burstDecisions?: () => ReadonlyMap<string, number>
+  /** Router T8b: when the chat that has this message finished it. */
+  aiDoneAt?: (draft: HqIntakeDraft) => number | null
+  /** Router T8b: when a pass first saw the 👾 on this message (the chat event log). */
+  markFirstSeen?: (draft: HqIntakeDraft) => number | null
   taken?: HqRouterTaken // router v3 T1: the 🤖 on a message a chat took by itself (auto, passed answer)
   seriesMs?: () => number // router v3 T1: one person's marks in a thread or DM this close (ms) are one
   /** Router v3 T2: the chat that already has a 👾'd message (null when none) — its card is «Already in work». */
@@ -369,7 +376,8 @@ export async function pollHqSlackIntake(
   const cards = new Map<string, HqIntake>()
   // Why byHand: a card that waits for the owner's press does not leave with its age.
   const inWindow = (key: string, card: HqIntake): boolean =>
-    (!!card.byHand && !handled.has(key)) || deps.now() - card.at <= HQ_INTAKE_WINDOW_MS
+    (!!card.byHand && !handled.has(key)) ||
+    deps.now() - (card.lastAt ?? card.at) <= HQ_INTAKE_WINDOW_MS
   // Why: a mention has no mark to take away, so its card stays until the owner handles it — unless
   // it turned out to be the answer to a waiting, which has its own card.
   for (const [key, payload] of raised) {
@@ -535,6 +543,7 @@ export async function pollHqSlackIntake(
       }
     }
   }
+  let burstDecisions: ReadonlyMap<string, number> | undefined
   for (const draft of drafts) {
     const key = hqIntakeKey(draft)
     const mark = draft.via !== 'mention'
@@ -589,7 +598,33 @@ export async function pollHqSlackIntake(
       note(kept.route ? 'card up, routed' : 'card up')
       continue
     }
-    if (!kept && [...cards.values()].some((card) => card.more?.includes(draft.ts))) {
+    const holders = kept
+      ? []
+      : [...cards.entries()].flatMap(([cardKey, card]) =>
+          card.more?.includes(draft.ts) ? [cardKey] : []
+        )
+    if (holders.some((cardKey) => !handled.has(cardKey))) {
+      note('joined a card')
+      continue
+    }
+    let decidedAt: number | null = null
+    if (mark && !kept) {
+      burstDecisions ??= deps.burstDecisions?.() ?? new Map()
+      decidedAt =
+        burstDecisions.get(key) ?? (raised.has(key) ? null : (deps.aiDoneAt?.(draft) ?? null))
+      const firstSeen = () => deps.markFirstSeen?.(draft) ?? null
+      if (decidedAt !== null && hqMarkBefore(key, decidedAt, deps.sightings, firstSeen)) {
+        hqRouterNoteOnce(
+          deps.sightings ?? deps,
+          key,
+          'already decided with its burst',
+          deps.noteMark
+        )
+        continue
+      }
+    }
+    // Why the open row: a 👾 put again on a decided burst has a card of its own by now, which stays up.
+    if (holders.length > 0 && decidedAt === null && !seen?.has(key)) {
       note('joined a card')
       continue
     }
