@@ -50,7 +50,12 @@ function viewOf(
     return {
       title: words.againTitle,
       only: { label: words.again, outcome: 'approved' },
-      said: words.againSaid,
+      said:
+        ask.given === 'approved'
+          ? words.againApproved
+          : ask.given === 'rejected'
+            ? words.againRejected
+            : words.againSaid,
       tell: { hint: words.againHint, to: words.againTo, send }
     }
   }
@@ -98,7 +103,7 @@ export function MobileGoAheadReview({
   const ask = preview?.ask ?? askOfCard(card)
   const title = preview?.title ?? card.title.replace(/^(Approve|Permission):\s*/, '')
 
-  const send = (pressed: HqpApproveReply, note: string): void => {
+  const send = (pressed: HqpApproveReply, note = ''): void => {
     if (!client || !preview || telling.current || !hold.begin()) {
       return
     }

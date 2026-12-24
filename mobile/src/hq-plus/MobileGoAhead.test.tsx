@@ -20,7 +20,7 @@ import { MobileHqPlusCard } from './MobileHqPlusCard'
 
 const NOW = 1_800_000_000_000
 type Call = Record<string, unknown> & { kind?: string }
-type Ask = { kind: 'request' | 'again' | 'draft'; chat: boolean }
+type Ask = { kind: 'request' | 'again' | 'draft'; chat: boolean; given?: 'approved' | 'rejected' }
 
 const entry = (id: string, source: string, sessionId: string | null = 'chat-a') => ({
   id,
@@ -117,8 +117,7 @@ const buttons = () =>
 const press = (label: string, times = 1) =>
   act(async () => {
     const found = root().find(
-      (node) =>
-        node.type === 'button' && (node.props['aria-label'] ?? words(node).trim()) === label
+      (node) => node.type === 'button' && (node.props['aria-label'] ?? words(node).trim()) === label
     )
     expect(found.props.disabled, label).not.toBe(true)
     for (let n = 0; n < times; n++) {
@@ -159,9 +158,10 @@ it('a go-ahead request can be approved from the phone once, and Send again comes
   expect(settling.hidden(REQUEST)).toBe(true)
 
   expect(settling.hidden(AGAIN)).toBe(false)
-  preview = look({ kind: 'again', chat: true }, { token: '2'.repeat(64) })
+  preview = look({ kind: 'again', chat: true, given: 'rejected' }, { token: '2'.repeat(64) })
   await draw(AGAIN)
   expect(buttons()).toEqual(['Send again', 'To chat', 'Tell agent'])
+  expect(words()).toContain('your answer once more: rejected')
   expect(note().props.value).toBe('')
   await press('Send again', 2)
   expect(answers().slice(1)).toEqual([{ action: 'again' }])

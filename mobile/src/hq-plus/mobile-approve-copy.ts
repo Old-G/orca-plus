@@ -29,6 +29,8 @@ export type MobileApproveWords = {
     | 'againTitle'
     | 'again'
     | 'againSaid'
+    | 'againApproved'
+    | 'againRejected'
     | 'againHint'
     | 'againTo'
     | 'draftTitle'
@@ -106,6 +108,14 @@ export function mobileApproveWords(t: Translate, locale: string): MobileApproveW
       againTitle: t('approveCard.againTitle', 'The chat did not take your answer'),
       again: t('approveCard.again', 'Send again'),
       againSaid: t('approveCard.againSaid', 'The asking chat gets the answer you already gave'),
+      againApproved: t(
+        'approveCard.againApproved',
+        'The asking chat gets your answer once more: approved'
+      ),
+      againRejected: t(
+        'approveCard.againRejected',
+        'The asking chat gets your answer once more: rejected'
+      ),
       againHint: t('approveCard.againHint', 'Note for the agent…'),
       againTo: t('approveCard.againTo', 'asking chat'),
       draftTitle: t('approveCard.draftTitle', "An agent's draft"),
