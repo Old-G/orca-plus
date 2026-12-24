@@ -69,7 +69,11 @@ const answered: HqWaitingReplyRef = {
   link: SLACK
 }
 
-const report = { ask: 'Which price goes on the page?', options: ['The old one', 'The new one'] }
+const report = {
+  ask: 'Which price goes on the page?',
+  options: ['The old one', 'The new one'],
+  waitingOn: null
+}
 
 /** Every card that waits for the owner, but a held message: that one has a card of its own. */
 export const feedCards = {
