@@ -254,6 +254,18 @@ export function registerOutgoingApproval(
     pending: () => gate.pendingCards(),
     context: decideDeps.context,
     work: works.planOf,
+    options: (draft) =>
+      outgoingApprovalOptions(draft, decideDeps.context(draft.id) ?? {}, decideDeps),
+    name: async (id) => {
+      const draft = gate.pendingCards().find((held) => held.id === id)
+      // Why a raised card only: naming a newer call here would skip its moved-text and rule checks.
+      const raised = runtime
+        .pulseListInbox(false, { kind: OUTGOING_APPROVAL_BELL_KIND })
+        .some((card) => card.refId === id)
+      if (draft && raised) {
+        await contextOf(draft)
+      }
+    },
     decide: (id, outcome, body, choice, phone) => decide(id, outcome, body, choice, null, phone),
     review: (cmd) => runtime.pulseReviewWork(cmd)
   })
