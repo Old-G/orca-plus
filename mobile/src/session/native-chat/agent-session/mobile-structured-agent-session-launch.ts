@@ -26,13 +26,12 @@ import type { StructuredAgentCreateSupportReply } from '../../../../../src/share
 import { TUI_AGENT_DISPLAY_NAMES } from '../../../../../src/shared/agent-launch/catalog/tui-agent-display-names'
 import { hasRuntimeRpcErrorCode } from '../../../../../src/shared/remote-runtime/rpc/runtime-rpc-error-code'
 import type { RpcClient } from '../../../transport/rpc/rpc-client-contract'
-import {
-  structuredAgentSessionCreate,
-  structuredAgentSupportProbe
-} from './mobile-structured-create-operations'
+import { structuredAgentSupportProbe } from './mobile-structured-create-operations'
 import { randomV4Uuid } from '../../../platform/random-v4-uuid'
 import { createOrcaSessionId } from '../../../../../src/shared/agent-session/identity/orca-session-address'
 import { rememberMobileCreatedStructuredSession } from './mobile-created-structured-sessions'
+import { SEND_OFFLINE } from '../../../transport/rpc/phone-send-policy'
+import { sendStructuredCreate } from './mobile-structured-create-delivery'
 
 // Partial: the reply is read before it is checked.
 type StructuredCreateSupport = Partial<StructuredAgentCreateSupportReply>
@@ -246,26 +245,14 @@ async function requestStructuredAgentSessionCreate(
   const { forkFrom, resumeFrom } = source
   const params = createParamsFor(agent, worktree, source, tabPlacement)
   rememberMobileCreatedStructuredSession(params.envelope.sessionId, worktree)
-  let response
-  let priorCreateOutcomeUnknown = false
-  try {
-    response = await structuredAgentSessionCreate.request(client, params, {
-      timeoutMs: 15_000,
-      budgetSpansConnect: true
-    })
-  } catch {
-    priorCreateOutcomeUnknown = true
-    // Replay the durable envelope once so a lost acknowledgement cannot create a sibling.
-    try {
-      response = await structuredAgentSessionCreate.request(client, params, {
-        timeoutMs: 15_000,
-        budgetSpansConnect: true
-      })
-    } catch (retryError) {
-      // A second transport error cannot disprove the first attempt committed.
-      return unknownCreateResult(agent, retryError)
-    }
+  const sent = await sendStructuredCreate(client, params)
+  if (sent.kind === 'unsent') {
+    return { kind: 'failed', message: SEND_OFFLINE }
   }
+  if (sent.kind === 'lost') {
+    return unknownCreateResult(agent, sent.error)
+  }
+  const { response, replayed: priorCreateOutcomeUnknown } = sent
 
   // Inspect malformed replies as unconfirmed rather than classifying them as refusals.
   if (!response || typeof response !== 'object' || typeof response.ok !== 'boolean') {

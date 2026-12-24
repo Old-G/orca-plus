@@ -15,6 +15,7 @@ import {
   slackMirrorStatusRead,
   type MobileSlackMirrorLink
 } from './mobile-slack-mirror-operations'
+import { sendFailureText } from '../../../transport/rpc/phone-send-policy'
 
 export type MobileSlackMirror = {
   botName: string
@@ -22,6 +23,8 @@ export type MobileSlackMirror = {
   setOn: (on: boolean) => Promise<void>
   post: (itemId: string, action: 'retry' | 'dismiss' | 'delete') => Promise<void>
   status: () => Promise<SlackMirrorStatus | null>
+  /** Why the last action did not go through; a null item is the switch. */
+  failure: { itemId: string | null; text: string } | null
   /** Opens the chat's Slack sheet, which the session screen draws. */
   openSheet: () => void
 }
@@ -41,8 +44,10 @@ export function useMobileSlackMirror(
 ): MobileSlackMirror | null {
   const [link, setLink] = useState<MobileSlackMirrorLink | null>(null)
   const readRef = useRef<() => void>(() => {})
+  const [failure, setFailure] = useState<MobileSlackMirror['failure']>(null)
   const folderId = bot?.folderWorkspaceId ?? null
   const botId = bot?.id ?? null
+  useEffect(() => setFailure(null), [sessionId])
   useEffect(() => {
     if (!client || !folderId || !botId || !sessionId || connState !== 'connected') {
       setLink(null)
@@ -89,18 +94,24 @@ export function useMobileSlackMirror(
     if (!client || !link || !sessionId) {
       return null
     }
-    const after = (sent: Promise<unknown>) =>
-      sent.then(
+    const after = (itemId: string | null, sent: Promise<unknown>) => {
+      setFailure(null)
+      return sent.then(
         () => readRef.current(),
-        () => readRef.current()
+        (error: unknown) => {
+          setFailure({ itemId, text: sendFailureText(error) })
+          readRef.current()
+        }
       )
+    }
     return {
       botName,
       link,
       openSheet,
-      setOn: (on) => after(slackMirrorSet.request(client, { sessionId, on })),
+      failure,
+      setOn: (on) => after(null, slackMirrorSet.request(client, { sessionId, on })),
       post: (itemId, action) =>
-        after(slackMirrorPost.request(client, { sessionId, itemId, action })),
+        after(itemId, slackMirrorPost.request(client, { sessionId, itemId, action })),
       status: async () => {
         try {
           const reply = await slackMirrorStatusRead.request(client, { sessionId })
@@ -110,5 +121,5 @@ export function useMobileSlackMirror(
         }
       }
     }
-  }, [client, link, sessionId, botName, openSheet])
+  }, [client, link, sessionId, botName, openSheet, failure])
 }

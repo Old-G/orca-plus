@@ -3,13 +3,13 @@
 import { useState, type ReactNode } from 'react'
 import { Text, View } from 'react-native'
 import type { ComposioSetupCardRef } from '../../../../../../src/shared/composio/composio-setup-card'
-import { errorMessage } from '../../../../../../src/shared/errors/error-message'
 import type { Translate } from '../../../../i18n/mobile-i18n'
 import { spacing, typography } from '../../../../theme/mobile-theme'
 import { themedStyleSheet, useThemedStyles } from '../../../../theme/themed-styles'
 import type { RpcClient } from '../../../../transport/rpc/rpc-client-contract'
 import { scaledType } from '../messages/mobile-native-chat-message-styles'
 import type { MobileComposio } from './mobile-composio-store'
+import { sendFailureText } from '../../../../transport/rpc/phone-send-policy'
 
 /** What a Composio card acts on: the chat's host, the bot, and its Composio as last read. */
 export type MobileComposioScope = {
@@ -50,7 +50,7 @@ export function useComposioCall(): {
       await work()
       return true
     } catch (caught) {
-      setError(errorMessage(caught))
+      setError(sendFailureText(caught))
       return false
     } finally {
       setBusy(false)
