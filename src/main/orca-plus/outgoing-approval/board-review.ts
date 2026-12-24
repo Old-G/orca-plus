@@ -5,9 +5,13 @@ import type { PulseDb } from '../pulse/pulse-db'
 import type { PulseDraft, PulseApprovalOutcome } from '../../../shared/pulse-types'
 import {
   outgoingApprovalHead,
+  outgoingSlackPlace,
   type OutgoingApprovalContext
 } from '../../../shared/outgoing-approval/outgoing-approval-bell'
-import type { OutgoingApprovalChoice } from '../../../shared/outgoing-approval/outgoing-approval-options'
+import type {
+  OutgoingApprovalChoice,
+  OutgoingApprovalOptions
+} from '../../../shared/outgoing-approval/outgoing-approval-options'
 import {
   readInputString,
   MAX_OUTGOING_BODY_LENGTH
@@ -26,6 +30,9 @@ type BoardHost = {
   pending: () => PulseDraft[]
   context: (id: string) => OutgoingApprovalContext | undefined
   work: (draft: PulseDraft) => OutgoingWorkPlan | null
+  options: (draft: PulseDraft) => OutgoingApprovalOptions
+  /** Names a raised card nobody has named since the app started. */
+  name: (id: string) => Promise<void>
   decide: (
     id: string,
     outcome: PulseApprovalOutcome,
@@ -43,6 +50,36 @@ export function bindBoardHost(value: BoardHost) {
 
 const key = randomBytes(32)
 const ttl = 3 * 60_000
+
+/** Whether the card just shown offers all of this; `always` goes with a plain Approve only. */
+function isOffered(choice: OutgoingApprovalChoice, offer: OutgoingApprovalOptions): boolean {
+  const { threadTs, workId, moveTo, always } = choice
+  return (
+    (threadTs === undefined || offer.threads.some((thread) => thread.ts === threadTs)) &&
+    (workId === undefined || !!offer.work?.choices.some((work) => work.id === workId)) &&
+    (moveTo === undefined || offer.move?.to === moveTo) &&
+    (!always || (!!offer.always && threadTs === undefined && moveTo === undefined))
+  )
+}
+
+/** Names are read for a preview alone and only for a phone that may see it; a decision never waits. */
+export async function answerBoardPhone(
+  ctx: PhoneContext,
+  request: BoardRequest,
+  service = host
+): Promise<BoardResult> {
+  if (
+    service &&
+    request.kind === 'preview' &&
+    !service.context(request.draftId) &&
+    reviewFromPhone(ctx, request, service).kind === 'preview'
+  ) {
+    await service
+      .name(request.draftId)
+      .catch((error: unknown) => console.warn('[outgoing-approval] phone naming failed:', error))
+  }
+  return reviewFromPhone(ctx, request, service)
+}
 
 export function reviewFromPhone(
   ctx: PhoneContext,
@@ -87,18 +124,20 @@ export function reviewFromPhone(
     }
   }
   const d = drafts.find((d) => d.id === request.draftId)
+  if (!d?.call || d.status !== 'pending') {
+    return { kind: 'changed' }
+  }
   if (
-    !d?.call ||
-    d.status !== 'pending' ||
     !d.body.trim() ||
     d.body.length >= MAX_OUTGOING_BODY_LENGTH ||
     (d.call.editField !== null && readInputString(d.call.toolInput, d.call.editField) !== d.body)
   ) {
-    return { kind: 'changed' }
+    return { kind: 'changed', why: 'mac-only' }
   }
   const now = Date.now()
   const expires = request.kind === 'preview' ? now + ttl : request.expires
   const plan = service.work(d)
+  const offer = service.options(d)
   const fields = {
     draftId: d.id,
     room: roomOf(d),
@@ -108,9 +147,15 @@ export function reviewFromPhone(
     thread: readInputString(d.call.toolInput, 'thread_ts'),
     editable: !!d.call.editField,
     expires,
-    work: plan?.choices.find((c) => c.id === plan.current)?.title ?? null
+    work: plan?.choices.find((c) => c.id === plan.current)?.title ?? null,
+    place: outgoingSlackPlace(d, service.context(d.id)),
+    source: offer.source ?? null,
+    move: offer.move,
+    threads: offer.threads,
+    workOptions: offer.work ?? null,
+    always: offer.always ?? null
   }
-  // Bind the undisclosed tool arguments as well as the text and destination shown to this phone.
+  // Bind the undisclosed tool arguments as well as the text, destination and choices shown to this phone.
   const token = createHmac('sha256', key)
     .update(JSON.stringify([device, grant, d, fields, plan?.current]))
     .digest('hex')
@@ -135,11 +180,15 @@ export function reviewFromPhone(
       proof
     )
   } else {
+    const choice = reply.choice ?? {}
+    if (!isOffered(choice, offer)) {
+      return { kind: 'changed' }
+    }
     service.decide(
       d.id,
       reply.action === 'edit' ? 'edited' : 'approved',
       reply.action === 'edit' ? reply.text : undefined,
-      { workId: plan?.current },
+      { ...choice, workId: choice.workId ?? plan?.current },
       proof
     )
   }
