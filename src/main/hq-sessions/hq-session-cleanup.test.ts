@@ -706,6 +706,7 @@ describe('the sweep and the send (A5, L3)', () => {
   let delivered: { sessionId: string; prompt: string }[]
   let service: HqSessionsService
   let launchOf: (sessionId: string) => { by: string; at: number } | null
+  let reportLeadOf: (sessionId: string) => string | null
   let planGate: Promise<void>
   let plans: HqPlanLeadRef[]
   let reportsHeld: boolean | null
@@ -722,6 +723,7 @@ describe('the sweep and the send (A5, L3)', () => {
     lastReplies = null
     launched = []
     delivered = []
+    reportLeadOf = () => null
     launchOf = (sessionId) =>
       sessionId === 'mine' ? null : { by: 'claude_lead', at: T0 - 5 * HOUR }
     planGate = Promise.resolve()
@@ -776,6 +778,7 @@ describe('the sweep and the send (A5, L3)', () => {
       planRowChats: () => new Set(['row', 'finished']),
       doneRowChats: async () => new Set(['finished']),
       launchOf: (sessionId) => launchOf(sessionId),
+      reportLeadOf: (sessionId) => reportLeadOf(sessionId),
       threadExists: (address) => address === 'acme-api/w-export',
       coldChatHandoff: () => coldOn,
       contextTokens: async () => 150_000,
@@ -960,6 +963,21 @@ describe('the sweep and the send (A5, L3)', () => {
     await service.sweep({ run: true })
     expect(closed).toEqual([])
     expect(logged.some((line) => line.includes('coordinates: it launched acme-api/kid'))).toBe(true)
+  })
+
+  // T39: a replaced Lead stayed open for chats that report to the new one, which could close under them.
+  it('an open chat holds its current Lead, not the replaced one that launched it', async () => {
+    db.recordJournal([report('old', T0 - 3 * HOUR), report('new', T0 - 3 * HOUR)])
+    live = [
+      chat('old', { role: null, address: 'chat/old' }),
+      chat('new', { role: null, address: 'chat/new' }),
+      chat('kid', { address: 'acme-api/kid', state: 'working', midTurn: true })
+    ]
+    reply = { text: 'DONE · готово.', at: T0 - 3 * HOUR }
+    launchOf = (id) => ({ by: id === 'kid' ? 'old' : 'claude_lead', at: T0 - 5 * HOUR })
+    reportLeadOf = (id) => (id === 'kid' ? 'new' : null)
+    await service.sweep({ run: true })
+    expect(closed).toEqual(['old'])
   })
 
   // The first chat of a long chain leaves the list after a week; its thread stays in the journal.
