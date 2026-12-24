@@ -1,21 +1,25 @@
 // Custom build (HX T2c, owner 10.12): «Always for this (30 days)» on an approval card — ticked with
 // Approve, the same action to the same addressee goes on without a card. Shown only when main names the
 // addressee (a name, not an id) and the call is a plain message; Edit, a move or Reject never keep it.
-import type { OutgoingApprovalOptions } from '../../../../../shared/outgoing-approval/outgoing-approval-options'
-import { Checkbox } from '@/components/ui/checkbox'
-import { translate } from '@/i18n/i18n'
+import type { JSX } from 'react'
+import type { OutgoingApprovalOptions } from '../outgoing-approval/outgoing-approval-options'
+import type { HqPlusApproveControls, HqPlusApproveWords } from './hq-plus-approve-controls'
 
-export function OutgoingApprovalAlways({
+export function HqPlusApproveAlways({
   always,
   checked,
   busy,
+  words,
+  Checkbox,
   onChange
 }: {
   always: OutgoingApprovalOptions['always']
   checked: boolean
   busy: boolean
+  words: HqPlusApproveWords
+  Checkbox: HqPlusApproveControls['Checkbox']
   onChange: (next: boolean) => void
-}): React.JSX.Element | null {
+}): JSX.Element | null {
   if (!always) {
     return null
   }
@@ -29,14 +33,10 @@ export function OutgoingApprovalAlways({
         disabled={busy}
         onCheckedChange={(next) => onChange(next === true)}
         className="mt-px"
-        aria-label={translate('auto.outgoingApproval.always', 'Always for this (30 days)')}
+        aria-label={words.always}
       />
       <span className="min-w-0 break-words [overflow-wrap:anywhere]">
-        {translate(
-          'auto.outgoingApproval.alwaysTo',
-          'Always for this (30 days) · {{name}} — Approve sends the next ones without a card',
-          { name: always.targetName }
-        )}
+        {words.alwaysTo(always.targetName)}
       </span>
     </label>
   )
