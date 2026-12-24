@@ -267,7 +267,7 @@ export function registerHqSlackIntake(
       ...(deps.sendFirst
         ? {
             aiHas: (draft: HqIntakeDraft) =>
-              !!runtime.pulseRouter().aiMarkOf(draft.channel, draft.ts)
+              runtime.pulseRouter().aiHasMessage(draft.channel, draft.ts)
           }
         : {})
     }
