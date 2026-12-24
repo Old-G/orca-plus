@@ -81,7 +81,7 @@ test('a busy base only delays: Orca+ holds its own', async () => {
   await held.freed
   expect((await world.look()).errors).toEqual({})
   expect(firstAddress(world.tx, journey.message)?.chat).toBe(journey.session)
-  await journey.run()
+  await journey.run(2)
   await expectClosed(journey)
 }, 20_000)
 
