@@ -222,7 +222,7 @@ export function MobileBoardRows({
             <BoardRow key={row.key} row={row} now={now} t={t} onOpen={() => onOpen(row)} />
           ))}
         </HqPlusLooseCard>
-        {!active.length && (searched || query.trim()) ? (
+        {!active.length && (query.trim() || (searched && !loose.length)) ? (
           <p className="hqp-empty hqp-quiet">{t('board.noMatch', 'no such project')}</p>
         ) : null}
         {other.length > 0 ? (
