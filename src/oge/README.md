@@ -15,6 +15,8 @@ A separate program next to Orca+: every 12 s it reads the live base and the plan
 5. Own tables: `migrations`, named `<name>_…`, versions from 1. Write them through `tx.db`.
 6. Need another Orca+ table? Add a `PulseSource` to `sources`; copy the shape from `read-orca/pulse-core-sources.ts`.
 7. `verify(context)` returns the lines of `oge verify g<N>`; replays may open `context.pulseDb` with `openPulse`.
+   `commands` adds `oge <name> …`. `start(context)` runs something beside the looks and says its `problem()`: a
+   service that fails is named in `down` of `oge health` and stops nobody else.
 8. `work.id` is always Orca+'s `hq_work.work_id`: it survives a rename of the plan, `work.key` does not.
    A plan Orca+ has not taken in yet is no work here. `work_id` is empty until g2 fills it: the reader never writes it. `message.author_ref` is the raw author id.
    Letters are not copied at all, and command cards (`operation = 'other'`) have no text.
