@@ -378,12 +378,15 @@ export function installShellDouble({
       if (frame.type === 'request') {
         globalThis.__orcaRenderCheckRequests.push({ method: frame.method, params: frame.params })
       }
-      if (frame.type === 'request' && replies && Object.hasOwn(replies, frame.method)) {
+      // A method that answers several questions may have a reply for each: `hq.feed#headquarters`.
+      const asked = `${frame.method}#${frame.params?.headquarters ? 'headquarters' : frame.params?.kind}`
+      const key = replies && Object.hasOwn(replies, asked) ? asked : frame.method
+      if (frame.type === 'request' && replies && Object.hasOwn(replies, key)) {
         answer({
           v: version,
           type: 'reply',
           id: frame.id,
-          payload: { id: frame.id, ok: true, result: replies[frame.method] }
+          payload: { id: frame.id, ok: true, result: replies[key] }
         })
         return
       }

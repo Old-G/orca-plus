@@ -24,10 +24,16 @@ const cardOf = (id: string, over: Partial<HqPlusCard> = {}): HqPlusCard => ({
   ...over
 })
 
+// A background bell: it waits for nobody.
+const news = cardOf('news', {
+  type: 'bell',
+  inbox: { id: 'bell-news', kind: 'claude-chat-limit', refId: null } as never
+})
+
 const phoneOf = (open: readonly HqPlusCard[] = [], focus: string | null = null) => (
   <MobileBoardColumn
     dark
-    column={hqpPhoneColumn({ dock: feed, open, fyi: new Set(['news']) })}
+    column={hqpPhoneColumn({ dock: feed, open })}
     activity={hqPlusActivityRows(activity).map((row) => ({
       id: row.id,
       mark: row.mark,
@@ -98,12 +104,14 @@ it('every open card of the old phone Inbox stands in one block, once', () => {
         }
       ]
     },
-    open: ['part', 'approve-1', 'late-approve', 'late-note', 'news', 'late-ask'].map((id) =>
-      cardOf(id, {
-        type: id.endsWith('approve') ? 'approve' : id === 'late-note' ? 'wait' : 'reply'
-      })
-    ),
-    fyi: new Set(['news'])
+    open: [
+      ...['part', 'approve-1', 'late-approve', 'late-note', 'late-ask'].map((id) =>
+        cardOf(id, {
+          type: id.endsWith('approve') ? 'approve' : id === 'late-note' ? 'wait' : 'reply'
+        })
+      ),
+      news
+    ]
   })
   const ids = (block: 'approve' | 'asks' | 'notes' | 'feed') =>
     column[block].map(hqpColumnRowId).toSorted()
@@ -124,14 +132,19 @@ it('every open card of the old phone Inbox stands in one block, once', () => {
     throw new Error('an approval stands first')
   }
   const held = [{ draftId: 'draft-1' }, { draftId: 'draft-2' }]
-  const beside = (kind: string) => {
-    const inbox = { id: 'bell-1', kind, refId: 'draft-1' } as never
-    const card = { ...row.line.card, inbox }
+  const beside = (over: object) => {
+    const card = { ...row.line.card, inbox: null, entry: null, ...over } as HqPlusCard
     const approve = [{ ...row, line: { ...row.line, card } }]
-    return hqpColumnHeld({ ...column, approve }, held).map((item) => item.draftId)
+    return hqpColumnHeld({ ...column, approve }, held, new Set(['draft-1'])).map(
+      (item) => item.draftId
+    )
   }
-  expect(beside('outgoing-approval')).toEqual(['draft-2'])
-  expect(beside('something-else')).toEqual(['draft-1', 'draft-2'])
+  const bell = (kind: string) => ({ inbox: { id: 'bell-1', kind, refId: 'draft-1' } })
+  expect(beside(bell('outgoing-approval'))).toEqual(['draft-2'])
+  expect(beside(bell('something-else'))).toEqual(['draft-1', 'draft-2'])
+  // An agent's own draft has no bell: its card decides what the Mac lists for this phone.
+  expect(beside({ entry: { refKind: 'draft', refId: 'draft-1' } })).toEqual(['draft-2'])
+  expect(beside({ entry: { refKind: 'draft', refId: 'draft-9' } })).toEqual(['draft-1', 'draft-2'])
 })
 
 it('a notification opens its card inside the phone board column', () => {
@@ -151,12 +164,12 @@ it('a notification opens its card inside the phone board column', () => {
   // The screen forgets the card in a moment; one that arrives after that still opens.
   rerender(phoneOf([], 'news'))
   rerender(phoneOf())
-  rerender(phoneOf([cardOf('news')]))
+  rerender(phoneOf([news]))
   expect(row('news')?.dataset.shown).toBe('true')
   expect(scrolled).toHaveBeenLastCalledWith('hqp-news', false)
   // The owner's own fold after it stands.
   fireEvent.click(head())
-  rerender(phoneOf([cardOf('news')]))
+  rerender(phoneOf([news]))
   expect(head().getAttribute('aria-expanded')).toBe('false')
 })
 

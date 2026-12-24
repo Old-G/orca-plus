@@ -79,9 +79,10 @@ export function MobileHqPlusScreen() {
   const [hqPath, setHqPath] = useState<string | null>(null)
   const touch = useRef<{ x: number; y: number } | null>(null)
   // Why: the project cards show whom we wait for, so the waits on people are read with the feed.
-  const workView = layout === 'headquarters' || layout === 'board'
+  const onBoard = layout === 'board'
+  const workView = layout === 'headquarters' || onBoard
   const scope = linkWork && workView ? null : room
-  const data = useHqPlusPhoneData(client, workView ? scope : undefined, workView)
+  const data = useHqPlusPhoneData(client, workView ? scope : undefined, workView, onBoard)
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), TICK_MS)

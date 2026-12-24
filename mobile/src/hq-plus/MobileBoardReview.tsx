@@ -1,7 +1,8 @@
 import type { HqPlusCard } from '../../../src/shared/hq-plus-log'
 import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
-import type { HqpCardHold } from './hqp-card-settling'
-import { useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { hqpCardDraft } from './hq-plus-phone-column'
+import type { HqpCardHold, HqpDraftWords } from './hqp-card-settling'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Text, TextInput, View, StyleSheet } from 'react-native'
 import type { HeadquartersCard } from '../../../src/shared/hq-headquarters'
 import type {
@@ -168,8 +169,9 @@ const confirm: Record<Choice, string> = {
 export function MobileOutgoingReview({
   draftId,
   hold,
+  words = hold,
   ...props
-}: Props & { draftId: string; hold?: HqpCardHold }) {
+}: Props & { draftId: string; hold?: HqpCardHold; words?: HqpDraftWords }) {
   const [preview, setPreview] = useState<BoardPreview | null>(null)
   const [choice, setChoice] = useState<Choice | null>(null)
   const [edit, setEdit] = useState<string | null>(null)
@@ -183,10 +185,16 @@ export function MobileOutgoingReview({
     setNote('')
   }, [])
   useLayoutEffect(close, [close, draftId, props.client])
+  useEffect(() => {
+    if (saved) {
+      words?.forget()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [saved])
   function show(next: BoardPreview) {
     setPreview(next)
     // Why: an edit of a text the agent has changed since would send the old words.
-    const kept = hold?.draft()
+    const kept = words?.draft()
     setEdit(kept?.body === next.body ? (kept.edit ?? null) : null)
     setNote(kept?.note ?? '')
     hold?.read()
@@ -194,10 +202,10 @@ export function MobileOutgoingReview({
   function type(value: string) {
     if (choice === 'edit') {
       setEdit(value)
-      hold?.keep({ body: preview?.body, edit: value })
+      words?.keep({ body: preview?.body, edit: value })
     } else {
       setNote(value)
-      hold?.keep({ note: value })
+      words?.keep({ note: value })
     }
   }
   function decide() {
@@ -290,7 +298,7 @@ export function MobileOutgoingReview({
               label="Close review"
               disabled={disabled}
               onPress={() => {
-                hold?.forget()
+                words?.forget()
                 close()
               }}
             />
@@ -331,7 +339,10 @@ export function useBoardOutbox({ client, room, onChanged }: Props & { room: stri
 export function BoardOutboxItem({
   item,
   ...props
-}: Props & { item: Extract<BoardResult, { kind: 'list' }>['items'][number] }) {
+}: Props & {
+  words: HqpDraftWords
+  item: Extract<BoardResult, { kind: 'list' }>['items'][number]
+}) {
   return (
     <View style={s.card}>
       <Text style={s.body}>{item.title}</Text>
@@ -362,13 +373,15 @@ const s = StyleSheet.create({
 })
 
 export function ReviewCard({ card, ctx }: { card: HqPlusCard; ctx: HqpFeedContext }) {
-  return card.inbox?.kind === 'outgoing-approval' && card.inbox.refId ? (
+  const draftId = hqpCardDraft(card, ctx.outbox?.listed)
+  return draftId ? (
     <MobileOutgoingReview
-      key={card.inbox.refId}
-      draftId={card.inbox.refId}
+      key={draftId}
+      draftId={draftId}
       client={ctx.client}
       onChanged={ctx.onChanged}
       hold={ctx.settling?.of(card, ctx.client)}
+      words={ctx.outbox?.wordsOf(draftId)}
     />
   ) : (
     <Text style={hqpStyles.hint}>Open this draft on the Mac.</Text>

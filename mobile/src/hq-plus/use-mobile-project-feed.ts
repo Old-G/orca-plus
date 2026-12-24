@@ -2,7 +2,6 @@ import { useCallback, useMemo } from 'react'
 import { hqPlusMatchesSearch } from '../../../src/shared/hq-plus-feed-filter'
 import { hqPlusDayStart, type HqPlusCard } from '../../../src/shared/hq-plus-log'
 import {
-  hqPlusProjectCards,
   hqPlusProjectFeed,
   type HqPlusProjectFilter
 } from '../../../src/shared/hq-plus-project-cards'
@@ -20,6 +19,8 @@ export function useMobileProjectFeed(
   now: number
 ) {
   const spaces = data.spaces
+  // Why: the Board's own read has neither the router's lines nor what was sent today.
+  const read = data.day ?? data.feed
   const names = useMemo(
     () => new Map((data.pulse?.people ?? []).map((person) => [person.id, person.name])),
     [data.pulse]
@@ -27,7 +28,7 @@ export function useMobileProjectFeed(
   const feed = useMemo(
     () =>
       hqPlusPhoneFeed({
-        feed: data.feed,
+        feed: read,
         spaces,
         chats: data.chats,
         room: activeRoom,
@@ -37,7 +38,7 @@ export function useMobileProjectFeed(
         personName: (id) => names.get(id) ?? null,
         now
       }),
-    [data.feed, spaces, data.chats, activeRoom, names, now]
+    [read, spaces, data.chats, activeRoom, names, now]
   )
   const roomOfProject = useCallback(
     (project: string | null) => (project ? hqPlusPhoneRoomOf(spaces, { project }) : null),
@@ -72,7 +73,7 @@ export function useMobileProjectFeed(
   const projectInput = useMemo(
     () =>
       hqPlusPhoneProjectInput({
-        feed: data.feed,
+        feed: read,
         spaces,
         room: activeRoom,
         shown: feed.shown,
@@ -80,7 +81,7 @@ export function useMobileProjectFeed(
         chats: roomChats,
         since: hqPlusDayStart(now)
       }),
-    [data.feed, spaces, activeRoom, feed.shown, weWait, roomChats, now]
+    [read, spaces, activeRoom, feed.shown, weWait, roomChats, now]
   )
   const feedOf = useCallback(
     (chip: HqPlusProjectFilter) =>
@@ -101,11 +102,6 @@ export function useMobileProjectFeed(
   const dock = useMemo(
     () => (filter === 'all' ? projects : feedOf('all')),
     [projects, feedOf, filter]
-  )
-  const fyi = useMemo(
-    () =>
-      new Set(hqPlusProjectCards(projectInput).flatMap((card) => card.fyi.map((line) => line.id))),
-    [projectInput]
   )
   const deferred = useMemo(
     () =>
@@ -136,7 +132,10 @@ export function useMobileProjectFeed(
     weWait,
     projectInput,
     projects,
-    column: { dock, fyi, activity: feed.all },
+    column: {
+      dock,
+      activity: data.day ? feed.all : data.dayFailed ? 'failed' : 'loading'
+    } as const,
     deferred,
     colorByProject
   }
