@@ -16,7 +16,7 @@ export type HeadquartersIcon = ComponentType<{ className?: string; 'aria-hidden'
 
 /** Every sign the overview draws; each side brings its own icon set. */
 export type HeadquartersIcons = Record<
-  OverviewStatus | HeadquartersSection | 'done' | 'overview' | 'opened' | 'folded',
+  OverviewStatus | HeadquartersSection | 'done' | 'overview' | 'opened' | 'folded' | 'clear',
   HeadquartersIcon
 >
 

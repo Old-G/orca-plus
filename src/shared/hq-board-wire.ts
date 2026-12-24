@@ -126,9 +126,14 @@ export const HqBoardRoomSchema = z.object({
 })
 export type HqBoardRoom = z.infer<typeof HqBoardRoomSchema>
 
+export const HQ_BOARD_DRAFTS = 500
+
 export const HqBoardWireSchema = z.object({
   computedAt: z.number(),
-  rooms: z.array(HqBoardRoomSchema).max(50)
+  rooms: z.array(HqBoardRoomSchema).max(50),
+  /** Custom build (phone-hq): the chats whose field holds an unsent text, by session and never the text;
+   *  absent from older Macs. */
+  drafts: z.array(text(400)).max(HQ_BOARD_DRAFTS).optional().catch(undefined)
 })
 export type HqBoardWire = z.infer<typeof HqBoardWireSchema>
 

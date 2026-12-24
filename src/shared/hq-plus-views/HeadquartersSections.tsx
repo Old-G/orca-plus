@@ -1,19 +1,36 @@
 // Custom build (hq-plus-views): Headquarters' sections with their numbers, its heading, and what stands in for
-// an empty list. The button is each side's own.
-import type { ComponentType, JSX, MouseEventHandler, ReactNode } from 'react'
+// an empty list. The button and the search field are each side's own.
+import type {
+  ChangeEventHandler,
+  ComponentType,
+  JSX,
+  KeyboardEventHandler,
+  MouseEventHandler,
+  ReactNode
+} from 'react'
 import type { HeadquartersSection } from '../hq-headquarters'
 import type { HeadquartersIcons } from './HeadquartersFilters'
 import type { HeadquartersWords } from './headquarters-copy'
 import { hqPlusClasses } from './hq-plus-look'
 
 export type HeadquartersButton = ComponentType<{
-  size?: 'sm'
-  variant: 'ghost-inset' | 'outline'
+  size?: 'sm' | 'icon-xs'
+  variant: 'ghost-inset' | 'outline' | 'ghost'
+  'aria-label'?: string
   'aria-pressed'?: boolean
   'data-current'?: boolean
   className?: string
   onClick: MouseEventHandler<HTMLButtonElement>
   children: ReactNode
+}>
+
+export type HeadquartersInput = ComponentType<{
+  className?: string
+  'aria-label': string
+  value: string
+  placeholder: string
+  onChange: ChangeEventHandler<HTMLInputElement>
+  onKeyDown: KeyboardEventHandler<HTMLInputElement>
 }>
 
 export function HeadquartersSections({
@@ -79,6 +96,56 @@ export function HeadquartersHeading({
       <icons.overview aria-hidden="true" className="size-5 text-teal-700 dark:text-teal-300" />
       {words.sections[section]}
     </h2>
+  )
+}
+
+/** The section's name beside the search. */
+export function HeadquartersBar({
+  section,
+  query,
+  words,
+  icons,
+  Button,
+  Input,
+  onQuery,
+  children
+}: {
+  section: HeadquartersSection
+  query: string
+  words: HeadquartersWords
+  icons: HeadquartersIcons
+  Button: HeadquartersButton
+  Input: HeadquartersInput
+  onQuery: (query: string) => void
+  /** Before the heading: the Mac's Menu. */
+  children?: ReactNode
+}): JSX.Element {
+  return (
+    <div className="flex flex-wrap items-center gap-2 px-4 pt-4 pb-3">
+      {children}
+      <HeadquartersHeading section={section} words={words} icons={icons} />
+      <div className="relative ml-auto max-w-sm min-w-0 flex-[1_1_10rem]">
+        <Input
+          className="h-8 pr-8"
+          aria-label={words.search}
+          value={query}
+          placeholder={words.searchPlaceholder}
+          onChange={(e) => onQuery(e.target.value)}
+          onKeyDown={(e) => e.key === 'Escape' && onQuery('')}
+        />
+        {query && (
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className="absolute top-1 right-1"
+            aria-label={words.clearSearch}
+            onClick={() => onQuery('')}
+          >
+            <icons.clear />
+          </Button>
+        )}
+      </div>
+    </div>
   )
 }
 
