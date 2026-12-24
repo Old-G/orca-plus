@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import type { HqJournalEntry } from './hq-journal'
 import type { PulseInboxItem } from './pulse-types'
 import { handoffBellItem, readHandoffBellOfferId } from './pulse-bell'
-import { hqPlusGraph, hqPlusGraphMembers, hqPlusLanes } from './hq-plus-river-graph'
 import {
   hqPlusAsksOwner,
   hqPlusChoices,
@@ -458,110 +457,6 @@ describe('hqPlusLog', () => {
     expect(hqPlusAsksOwner('Done. Which one: A or B?')).toBe(true)
     expect(hqPlusAsksOwner('Is it fine? I checked, it is. Shipped.')).toBe(false)
     expect(hqPlusAsksOwner('Two ideas.\n\nWhich to apply? (numbers / none)')).toBe(true)
-  })
-})
-
-describe('hqPlusLanes', () => {
-  it('draws work as merged segments and the oldest wait to now', () => {
-    const lanes = hqPlusLanes(
-      [
-        { project: 'kite', workspace: 'acme', at: NOW - HOUR, sessionId: null },
-        { project: 'kite', workspace: 'acme', at: NOW - 2 * HOUR, sessionId: null },
-        { project: 'mill', workspace: 'acme', at: NOW - 6 * 24 * HOUR, sessionId: null }
-      ],
-      [
-        {
-          personId: 'p1',
-          personName: 'Ann',
-          project: 'kite',
-          title: 'keys',
-          createdAt: NOW - 3 * 24 * HOUR,
-          direction: 'on-them'
-        }
-      ],
-      NOW
-    )
-    expect(lanes[0]).toMatchObject({
-      project: 'kite',
-      note: { kind: 'wait', person: 'Ann', days: 3, long: true }
-    })
-    expect(lanes[0].work).toHaveLength(1)
-    expect(lanes[1]).toMatchObject({ project: 'mill', note: { kind: 'quiet', days: 6 } })
-  })
-})
-
-describe('hqPlusGraph', () => {
-  it('links people to the projects they hold up and projects to what they lean on', () => {
-    const graph = hqPlusGraph({
-      waits: [
-        {
-          personId: 'p1',
-          personName: 'Ann',
-          project: 'kite',
-          title: 't',
-          createdAt: NOW - 3 * 24 * HOUR,
-          direction: 'on-them'
-        },
-        {
-          personId: 'p2',
-          personName: 'Bob',
-          project: null,
-          title: 't',
-          createdAt: NOW - HOUR,
-          direction: 'on-me'
-        }
-      ],
-      pages: [
-        { slug: 'kite', room: 'acme', relations: ['api', 'mill'] },
-        { slug: 'mill', room: 'acme', relations: [] }
-      ],
-      active: new Set(['mill']),
-      now: NOW
-    })
-    expect(graph.projects.map((node) => node.id)).toEqual(['kite', 'mill'])
-    expect(graph.systems.map((node) => node.id)).toEqual(['api'])
-    expect(graph.edges).toEqual(
-      expect.arrayContaining([
-        { from: 'p1', to: 'kite', kind: 'wait-long' },
-        { from: 'kite', to: 'mill', kind: 'relation' },
-        { from: 'kite', to: 'api', kind: 'relation' },
-        { from: 'owner', to: 'p2', kind: 'owe' }
-      ])
-    )
-    expect(graph.people.map((node) => node.id)).toEqual(['p1', 'p2', 'owner'])
-  })
-
-  it('draws people into their projects by dossier, without waits', () => {
-    const graph = hqPlusGraph({
-      waits: [],
-      pages: [{ slug: 'kite', room: 'acme', relations: [] }],
-      active: new Set(),
-      now: NOW,
-      members: hqPlusGraphMembers([
-        { key: '1', name: 'Ann', pulsePersonId: 'p1', projects: [{ slug: 'kite' }] },
-        { key: '2', name: 'Bob', pulsePersonId: null, projects: [] }
-      ])
-    })
-    expect(graph.people.map((person) => person.label)).toEqual(['Ann'])
-    expect(graph.projects.map((project) => project.id)).toEqual(['kite'])
-    expect(graph.edges).toEqual([{ from: 'p1', to: 'kite', kind: 'member' }])
-  })
-
-  it('keeps a one-way relation whatever the slug order, and draws a mutual one once', () => {
-    const graph = hqPlusGraph({
-      waits: [],
-      pages: [
-        { slug: 'zeta', room: 'acme', relations: ['alpha', 'mill'] },
-        { slug: 'alpha', room: 'acme', relations: [] },
-        { slug: 'mill', room: 'acme', relations: ['zeta'] }
-      ],
-      active: new Set(['zeta', 'alpha', 'mill']),
-      now: NOW
-    })
-    expect(graph.edges.filter((edge) => edge.kind === 'relation')).toEqual([
-      { from: 'zeta', to: 'alpha', kind: 'relation' },
-      { from: 'zeta', to: 'mill', kind: 'relation' }
-    ])
   })
 })
 

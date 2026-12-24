@@ -1,6 +1,5 @@
 // Custom build (hq-plus-ui): what the HQ+ screen reads — the week's journal with its chats and the bell's
-// decisions, the open waits and people, the dispatcher's view of the chats, the day's numbers and the
-// automations still to run today — each reread on a pulse write that may change it, all on a timer.
+// decisions, the open waits and people, the dispatcher's view of the chats, the day's numbers — each reread on a pulse write that may change it, all on a timer.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { HqSessionsResult } from '../../../../../shared/hq-sessions'
 import { useHqBoardTree } from './use-hq-board-tree'
@@ -27,9 +26,7 @@ import {
   isHqFeed,
   isHqScreenStats,
   isPulsePeople,
-  isPulseWaitings,
-  readUpcomingAutomations,
-  type HqPlusUpcoming
+  isPulseWaitings
 } from '../../../../../shared/hq-plus-rpc-readers'
 
 const RELOAD_MS = 20_000
@@ -42,7 +39,6 @@ export type HqPlusData = {
   people: PulsePerson[]
   sessions: HqSessionsResult | null
   stats: HqPlusScreenStats | null
-  upcoming: HqPlusUpcoming[]
   /** Custom build (hq-plus-chat-tree): which chat started which, for «By work». */
   chatLinks: HqChatLinksResult | null
   error: string | null
@@ -68,7 +64,6 @@ export function useHqPlusData(
   const [waits, setWaits] = useState<PulseWaiting[]>([])
   const [people, setPeople] = useState<PulsePerson[]>([])
   const [stats, setStats] = useState<HqPlusScreenStats | null>(null)
-  const [upcoming, setUpcoming] = useState<HqPlusUpcoming[]>([])
   const [error, setError] = useState<string | null>(null)
   const alive = useRef(enabled)
   const seen = useRef(new Map<string, string>())
@@ -128,7 +123,7 @@ export function useHqPlusData(
         reads.has(read) && (headquartersRoom === undefined || read === 'feed') ? run() : skip
       const now = Date.now()
       const since = now - HQ_PLUS_FEED_WINDOW_MS
-      // Tree navigation does not depend on the feed, contacts, or automation list.
+      // Tree navigation does not depend on the feed or contacts.
       const links = when('chatLinks', () =>
         call('hq.chatLinks', { leadTitleRoom: requestedTitleRoom })
       )
@@ -154,77 +149,54 @@ export function useHqPlusData(
         when('people', () => call('pulse.listPeople')),
         live,
         when('stats', () => call('hq.screenStats', {})),
-        when('upcoming', () => call('automation.list', {})),
         links
       ])
-        .then(
-          ([
-            nextFeed,
-            nextWaits,
-            nextPeople,
-            nextSessions,
-            nextStats,
-            nextAutomations,
-            nextLinks
-          ]) => {
-            if (!alive.current) {
-              return
-            }
-            // Why: a read that failed is asked again with the next write of any kind, as before P1c.
-            ;[
-              nextFeed,
-              nextWaits,
-              nextPeople,
-              nextSessions,
-              nextStats,
-              nextAutomations,
-              nextLinks
-            ].forEach((settled, index) => {
+        .then(([nextFeed, nextWaits, nextPeople, nextSessions, nextStats, nextLinks]) => {
+          if (!alive.current) {
+            return
+          }
+          // Why: a read that failed is asked again with the next write of any kind, as before P1c.
+          ;[nextFeed, nextWaits, nextPeople, nextSessions, nextStats, nextLinks].forEach(
+            (settled, index) => {
               if (settled.status === 'rejected') {
                 failed.current.add(ALL_READS[index])
               }
-            })
-            const changed = (key: string, value: unknown, skipField?: string): boolean =>
-              value !== SKIPPED && !hqPlusSameAs(seen, key, value, skipField)
-            if (nextFeed.status === 'fulfilled') {
-              const read = nextFeed.value as HqPlusFeedRead | typeof SKIPPED
-              if (read !== SKIPPED && read.kind === 'delta') {
-                // Why: an unchanged feed is the same copy; setting it again would redraw nothing anyway.
-                if (read.copy !== feedCopy.current) {
-                  feedCopy.current = read.copy
-                  setFeed(isHqFeed(read.copy.result) ? read.copy.result : null)
-                }
-              } else if (read !== SKIPPED && changed('feed', read.value, 'now')) {
-                feedCopy.current = null
-                setFeed(isHqFeed(read.value) ? read.value : null)
+            }
+          )
+          const changed = (key: string, value: unknown, skipField?: string): boolean =>
+            value !== SKIPPED && !hqPlusSameAs(seen, key, value, skipField)
+          if (nextFeed.status === 'fulfilled') {
+            const read = nextFeed.value as HqPlusFeedRead | typeof SKIPPED
+            if (read !== SKIPPED && read.kind === 'delta') {
+              // Why: an unchanged feed is the same copy; setting it again would redraw nothing anyway.
+              if (read.copy !== feedCopy.current) {
+                feedCopy.current = read.copy
+                setFeed(isHqFeed(read.copy.result) ? read.copy.result : null)
               }
-              setError(null)
-            } else {
-              setError(
-                String(nextFeed.reason instanceof Error ? nextFeed.reason.message : nextFeed.reason)
-              )
+            } else if (read !== SKIPPED && changed('feed', read.value, 'now')) {
+              feedCopy.current = null
+              setFeed(isHqFeed(read.value) ? read.value : null)
             }
-            if (nextWaits.status === 'fulfilled' && changed('waits', nextWaits.value)) {
-              setWaits(isPulseWaitings(nextWaits.value) ? nextWaits.value : [])
-            }
-            if (nextPeople.status === 'fulfilled' && changed('people', nextPeople.value)) {
-              setPeople(isPulsePeople(nextPeople.value) ? nextPeople.value : [])
-            }
-            if (
-              nextStats.status === 'fulfilled' &&
-              isHqScreenStats(nextStats.value) &&
-              changed('stats', nextStats.value)
-            ) {
-              setStats(nextStats.value)
-            }
-            if (nextAutomations.status === 'fulfilled' && nextAutomations.value !== SKIPPED) {
-              const upcomingNext = readUpcomingAutomations(nextAutomations.value, Date.now())
-              if (changed('upcoming', upcomingNext)) {
-                setUpcoming(upcomingNext)
-              }
-            }
+            setError(null)
+          } else {
+            setError(
+              String(nextFeed.reason instanceof Error ? nextFeed.reason.message : nextFeed.reason)
+            )
           }
-        )
+          if (nextWaits.status === 'fulfilled' && changed('waits', nextWaits.value)) {
+            setWaits(isPulseWaitings(nextWaits.value) ? nextWaits.value : [])
+          }
+          if (nextPeople.status === 'fulfilled' && changed('people', nextPeople.value)) {
+            setPeople(isPulsePeople(nextPeople.value) ? nextPeople.value : [])
+          }
+          if (
+            nextStats.status === 'fulfilled' &&
+            isHqScreenStats(nextStats.value) &&
+            changed('stats', nextStats.value)
+          ) {
+            setStats(nextStats.value)
+          }
+        })
         .finally(() => {
           running.current = false
           // Why: what was asked for during the read runs once after it.
@@ -302,7 +274,6 @@ export function useHqPlusData(
     people,
     sessions,
     stats,
-    upcoming,
     chatLinks,
     error,
     reload

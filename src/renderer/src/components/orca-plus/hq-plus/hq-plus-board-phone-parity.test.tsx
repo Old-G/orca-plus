@@ -109,7 +109,7 @@ function bothBoards(
   return {
     room: wire.rooms[0],
     actions,
-    mac: <HqPlusWork board model={model} projects={projects} actions={actions} />
+    mac: <HqPlusWork model={model} projects={projects} actions={actions} />
   }
 }
 
@@ -145,7 +145,7 @@ it('the phone board shows the same projects, leads and rows as the Mac board', (
   summaries.forEach((summary, id) => reads.summaries.set(id, summary))
   const { model, projects, readers } = hqPlusBoardOf(facts)
   const { container } = render(
-    <HqPlusWork board model={model} projects={projects} actions={actionsOf(readers)} />
+    <HqPlusWork model={model} projects={projects} actions={actionsOf(readers)} />
   )
   fireEvent.click(container.querySelector('.hqw-closed-h')!)
   const mac = (active: boolean) =>

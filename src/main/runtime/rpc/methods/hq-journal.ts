@@ -30,8 +30,12 @@ import { HqBoardReviewParams } from '../../../../shared/rpc-contract/hq-board-pa
 import { reviewFromPhone } from '../../../orca-plus/outgoing-approval/board-review'
 import { HQ_CHAT_OPENED_METHOD, HQ_FEED_METHOD, HQ_STOPPED_SEEN_METHOD } from './hq-feed-method'
 import { HQ_SECRET_PUT_METHOD } from './hq-secret-put-method'
-import { HQ_PLUS_FEED_WINDOW_MS, type HqPlusScreenStats } from '../../../../shared/hq-plus-screen'
-import { HQ_PLUS_WORK_KINDS, hqPlusLaneSlotMs } from '../../../../shared/hq-plus-river-graph'
+import {
+  HQ_PLUS_FEED_WINDOW_MS,
+  HQ_PLUS_WORK_KINDS,
+  hqPlusActivitySlotMs,
+  type HqPlusScreenStats
+} from '../../../../shared/hq-plus-screen'
 import { getHqBoard } from '../../../hq-journal/hq-board'
 import { hqChatSendSourceCard } from '../../../hq-today/hq-agent-source-card'
 import { getHqThreads, type HqThreads } from '../../../hq-journal/hq-journal-threads'
@@ -428,7 +432,7 @@ export const HQ_JOURNAL_METHODS = [
         journalDay: runtime.pulseCountJournal(now - DAY_MS),
         activity: runtime.pulseJournalActivity({
           since,
-          slotMs: hqPlusLaneSlotMs(),
+          slotMs: hqPlusActivitySlotMs(),
           kinds: [...HQ_PLUS_WORK_KINDS]
         })
       }
