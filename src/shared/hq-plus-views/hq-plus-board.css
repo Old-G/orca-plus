@@ -626,3 +626,122 @@ button.hqw-identity:hover strong {
   overflow-wrap: anywhere;
   color: var(--hqp-fg);
 }
+
+/* Custom build (owner-asks, F1): «Your questions» over the tree — one line per chat he wrote in. */
+.hqa {
+  flex: none;
+  container: board-asks / inline-size;
+}
+.hqa-h {
+  display: flex;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 8px 12px;
+}
+.hqa-sum {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--hqp-mute);
+}
+.hqa-h .hqp-pill {
+  flex: none;
+}
+.hqa-key {
+  margin-left: 6px;
+  font-family: var(--hqp-mono);
+  font-size: 11px;
+  opacity: 0.7;
+}
+.hqa-row {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto auto 34px;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-top: 1px solid var(--hqp-soft-2);
+  background: none;
+  text-align: left;
+  font-size: 13px;
+  color: var(--hqp-fg);
+}
+.hqa-row:hover {
+  background: var(--hqp-soft);
+}
+.hqa-row:focus-visible {
+  outline: 2px solid var(--hqp-ice);
+  outline-offset: -2px;
+}
+.hqa-row[aria-current='true'] {
+  background: var(--hqp-soft-2);
+}
+.hqa-text {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+.hqa-name,
+.hqa-q {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hqa-name {
+  flex: 0 1 auto;
+  max-width: 55%;
+}
+.hqa-row[data-answer] .hqa-name {
+  font-weight: 600;
+}
+.hqa-q {
+  flex: 1 1 0;
+  font-size: 12px;
+  color: var(--hqp-mute);
+}
+.hqa-row[data-read] {
+  opacity: 0.55;
+}
+.hqa-fold {
+  width: 100%;
+  border-radius: 0;
+}
+@container board-asks (max-width: 500px) {
+  .hqa-h {
+    flex-wrap: wrap;
+  }
+  .hqa-h .hqw-rk {
+    flex: 1;
+  }
+  .hqa-sum {
+    flex: 1 0 100%;
+    order: 1;
+  }
+  .hqa-text {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+  }
+  .hqa-name {
+    max-width: none;
+  }
+  .hqa-q {
+    flex: none;
+  }
+  .hqa-key {
+    display: none;
+  }
+}
+/* The outline he turns on and off in the strip's header; the chat open on the right keeps its own frame. */
+.hqw-board[data-ask-ring] .hqa-row[data-answer],
+.hqw-board[data-ask-ring] .hqw-tr[data-answer]:not([aria-current='true']) {
+  outline: 2px solid var(--hqp-green);
+  outline-offset: -2px;
+  border-radius: 8px;
+}
