@@ -451,7 +451,12 @@ export async function pollHqSlackIntake(
     ),
     answers,
     HQ_INTAKE_WINDOW_MS,
-    { full: !opts.quick, at: readAt }
+    {
+      full: !opts.quick,
+      complete: read.marked.complete,
+      at: readAt,
+      marked: read.marked.drafts
+    }
   )
   // Why (T7, owner 26.11): one message is one card — REPLY first, then a 👾 route, then a mention.
   const markedKeys = new Set(read.marked.drafts.map((draft) => hqIntakeKey(draft)))
@@ -858,13 +863,21 @@ export async function pollHqSlackIntake(
   }
   for (const draft of read.marked.drafts) {
     const key = hqIntakeKey(draft)
-    const after = draft.byHand ? (deps.sightings?.madeAfter(key) ?? null) : null
     if (
-      after !== null &&
-      handled.has(key) &&
-      !reviewing.has(key) &&
-      (unpassed.has(draft.ts) || !answersWaiting(draft, answers, { loose: false }))
+      !deps.sightings ||
+      !draft.byHand ||
+      !handled.has(key) ||
+      reviewing.has(key) ||
+      (!unpassed.has(draft.ts) && answersWaiting(draft, answers, { loose: false }))
     ) {
+      continue
+    }
+    const after = deps.sightings.madeAfter(key)
+    if (after === null) {
+      // Why: a 👾 put again while Slack's push was down ends here too; the log is its only trace.
+      const why = 'decided card stays closed: no push told when the 👾 was put'
+      hqRouterNoteOnce(deps.sightings, key, why, deps.noteMark)
+    } else {
       deps.reopen?.(key, after, deps.inWork?.(draft) ?? null)
     }
   }
