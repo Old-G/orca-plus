@@ -51,6 +51,8 @@ export type HqOwnerWordsDeps = {
   withdraw: (sessionId: string, operationId: string) => Promise<boolean>
   /** Decides the request's draft if it still waits; how it stands then: `dropped` is rejected. */
   decide: (draftId: string, outcome: HqOwnerDecision) => 'done' | 'dropped'
+  /** Whether the request's draft still waits: its card closes only on a later sync. */
+  undecided: (draftId: string) => boolean
   name: (sessionId: string) => string | null
   newOperationId: () => string
   now: () => number

@@ -297,6 +297,9 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
       if (entry.status !== 'open') {
         throw new Error('This card is already answered.')
       }
+      if (decision && entry.refId && !deps.undecided(entry.refId)) {
+        throw new Error('This request was already decided; nothing was sent.')
+      }
       const attempt = plan(entry, words, decision, chat)
       const doubtful = attemptsOf(entry.id).some(
         (row) => readAttempt(row)?.operationId === attempt.operationId
