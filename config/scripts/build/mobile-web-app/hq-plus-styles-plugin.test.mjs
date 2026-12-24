@@ -1,12 +1,8 @@
-import { readFile } from 'node:fs/promises'
+import { readFile, readdir } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript-api'
 import { expect, it } from 'vitest'
-import {
-  HQ_PLUS_STYLE_FILES,
-  headquartersViewSources,
-  readHqPlusStyles
-} from './hq-plus-styles-plugin.mjs'
+import { HQ_PLUS_STYLE_FILES, readHqPlusStyles } from './hq-plus-styles-plugin.mjs'
 
 const read = (path) =>
   readFile(fileURLToPath(new URL(`../../../../${path}`, import.meta.url)), 'utf8')
@@ -70,15 +66,20 @@ function classWords(source, known) {
   return words
 }
 
-it("every class of the shared Headquarters views is in the phone's stylesheet", async () => {
-  const [{ css }, sources, scrollbars] = await Promise.all([
-    readHqPlusStyles(),
-    headquartersViewSources(),
-    // The page's own styles carry this one for every screen.
-    read('src/shared/styles/scrollbar-sleek.css')
-  ])
-  const sheet = `${css}\n${scrollbars}`.replace(/\\(.)/g, '$1')
-  const known = (word) => {
+/** Read here, not asked of the build: a view its list forgets is what these tests look for. */
+async function viewsNamed(pattern) {
+  const files = (await readdir(new URL('../../../../src/shared/hq-plus-views/', import.meta.url)))
+    .filter((file) => pattern.test(file))
+    .sort()
+  return Promise.all(files.map((file) => read(`src/shared/hq-plus-views/${file}`)))
+}
+
+/** The page's own styles carry this one for every screen. */
+const pageScrollbars = () => read('src/shared/styles/scrollbar-sleek.css')
+
+function knownIn(styles) {
+  const sheet = styles.replace(/\\(.)/g, '$1')
+  return (word) => {
     for (let at = sheet.indexOf(`.${word}`); at !== -1; at = sheet.indexOf(`.${word}`, at + 1)) {
       if (!/[\w-]/.test(sheet[at + word.length + 1] ?? '')) {
         return true
@@ -86,6 +87,15 @@ it("every class of the shared Headquarters views is in the phone's stylesheet", 
     }
     return false
   }
+}
+
+it("every class of the shared Headquarters views is in the phone's stylesheet", async () => {
+  const [{ css }, sources, scrollbars] = await Promise.all([
+    readHqPlusStyles(),
+    viewsNamed(/^Headquarters\w*\.tsx$/),
+    pageScrollbars()
+  ])
+  const known = knownIn(`${css}\n${scrollbars}`)
   expect(() => classWords('<i className={`gap-${n}`} />', known)).toThrow('in pieces')
   expect(() => classWords('const tone = `rounded-full bg-${hue}-800`', known)).toThrow('in pieces')
   expect(() => classWords('const tone = `bg-${hue}-800`', known)).toThrow('in pieces')
@@ -104,4 +114,19 @@ it("every class of the shared Headquarters views is in the phone's stylesheet", 
   expect(css).toMatch(/@layer theme,\s*base,\s*components,\s*utilities/)
   expect(css.split(':where(.hqp-phone-rows),')).toHaveLength(2)
   expect(css).toContain('@layer base{:where(.hqp-phone-rows),')
+})
+
+it("every class of the shared approve card is in the phone's stylesheet", async () => {
+  const [{ css }, sources, scrollbars] = await Promise.all([
+    readHqPlusStyles(),
+    viewsNamed(/^HqPlusApprove\w*\.tsx$/),
+    pageScrollbars()
+  ])
+  const known = knownIn(`${css}\n${scrollbars}`)
+  const words = new Set(sources.flatMap((source) => [...classWords(source, known)]))
+  // One from each part, so a part that is moved or renamed is not skipped in silence.
+  for (const word of ['max-h-[40vh]', 'mt-px', 'opacity-70', 'max-w-48']) {
+    expect(words).toContain(word)
+  }
+  expect([...words].filter((word) => !known(word))).toEqual([])
 })
