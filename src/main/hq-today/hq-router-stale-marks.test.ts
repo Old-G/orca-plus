@@ -49,6 +49,8 @@ let marked: string[]
 let inWork: Mock<(draft: { ts: string }) => HqIntakeTaken | null>
 /** The one of them that is a voice message, and its words once heard. */
 let voice: { ts: string; words?: string } | null
+/** The messages of them that have a 🆕 too. */
+let newMarked: string[]
 
 beforeEach(() => {
   now = SAID + 1_000
@@ -58,6 +60,7 @@ beforeEach(() => {
   sent = []
   marked = [FRESH, ...OLD]
   voice = null
+  newMarked = []
   inWork = vi.fn(() => null)
   setSlackVoiceBook(() => ({
     textOf: () => voice?.words,
@@ -83,7 +86,7 @@ afterEach(() => {
 
 const openKeys = () => db.listInbox({ kind: HQ_INTAKE_KIND }).map((item) => item.dedupeKey)
 
-function decidedCard(ts: string): void {
+function decidedCard(ts: string, action = 'skipped'): void {
   db.addInboxItem({
     ...hqIntakeBellItem({
       channel: 'DANN001',
@@ -105,7 +108,7 @@ function decidedCard(ts: string): void {
     kind: HQ_INTAKE_KIND
   })
   const card = db.listInbox({ kind: HQ_INTAKE_KIND }).find((item) => item.dedupeKey === keyOf(ts))
-  db.markInboxDone(card!.id, 'skipped')
+  db.markInboxDone(card!.id, action)
 }
 
 const passDeps = (): HqWaitingReplyPassDeps => ({
@@ -141,7 +144,10 @@ function slackLists(read: Read): void {
       user: 'UANN',
       text: ts === voice?.ts ? '' : 'Can you check the label?',
       ...(ts === voice?.ts ? { files: [{ id: 'F1', subtype: 'slack_audio' }] } : {}),
-      reactions: [{ name: 'space_invader', users: ['UOWNER'] }]
+      reactions: ['space_invader', ...(newMarked.includes(ts) ? ['new'] : [])].map((name) => ({
+        name,
+        users: ['UOWNER']
+      }))
     }
   }))
   let page = 0
@@ -172,7 +178,8 @@ async function poll(read: Read): Promise<void> {
   const rows = () => db.listInbox({ includeDone: true, kind: HQ_INTAKE_KIND })
   const waitings = db.listWaitings({}).filter((waiting) => waiting.replyTs)
   await pollHqSlackIntake({
-    read: (run) => run(createSlackIntakeApi('xoxp-test', 'UOWNER', async () => 'Ann')),
+    read: (run) =>
+      run(createSlackIntakeApi('xoxp-test', 'UOWNER', async () => 'Ann', undefined, 'new')),
     skipMentions: () => true,
     raised: () => new Map(rows().map((row) => [row.dedupeKey ?? '', row.refId])),
     open: () =>
@@ -181,8 +188,10 @@ async function poll(read: Read): Promise<void> {
       ),
     burstDecisions: () => hqBurstDecisions(rows()),
     aiDoneAt: (draft) => db.router.aiDoneAt(draft.channel, draft.ts),
-    markFirstSeen: (draft) => db.router.markFirstSeen(draft.channel, draft.ts),
-    markSeen: (draft) => db.router.markSeen(hqIntakeKey(draft), now, 'intake', draft.threadTs),
+    markFirstSeen: (draft) =>
+      db.router.markFirstSeen(draft.channel, draft.ts, draft.newMark ? 'new' : 'intake'),
+    markSeen: (draft) =>
+      db.router.markSeen(hqIntakeKey(draft), now, draft.newMark ? 'new' : 'intake', draft.threadTs),
     handled: () => hqIntakeOwnerHandled(rows()),
     guess: async () => ({ repoId: null, project: null, summary: '' }),
     sync: (kind, items) => void db.syncInboxKind(kind, items),
@@ -417,4 +426,45 @@ it('a mark first seen after the decision, its time unknown, brings a card', () =
   expect(hqMarkBefore('k', 100, none, () => null)).toBe(false)
   expect(hqMarkBefore('k', 100, none, () => 101)).toBe(false)
   expect(hqMarkBefore('k', 100, none, () => 99)).toBe(true)
+})
+
+it('a folded message whose own card the bell closed stays decided past its week', async () => {
+  decidedCard(TAIL, 'gone')
+  await burstAtWeekEdge()
+  await poll('complete')
+  expect(openKeys()).toEqual([])
+  now = Number(TAIL) * 1000 + WEEK + 60_000
+  await poll('complete')
+  expect(openKeys()).toEqual([])
+})
+
+it('a first mark on a message its chat already finished brings a card', async () => {
+  marked = []
+  await poll('complete')
+  const at = { channel: 'DANN001', ts: TAIL, chat: 'chat-1' }
+  db.router.aiTaken({ ...at, via: 'reply', at: now })
+  db.router.aiFinished({ ...at, at: now + 1_000 })
+  marked = [TAIL]
+  await poll('complete')
+  await poll('complete')
+  expect(openKeys()).toEqual([keyOf(TAIL)])
+})
+
+it('a 👾 taken off and put again on a decided burst brings a card without a push', async () => {
+  await burstAtWeekEdge()
+  now -= 2 * 24 * 60 * 60_000
+  marked = [HEAD]
+  await poll('complete')
+  marked = [TAIL, HEAD]
+  await poll('complete')
+  await poll('complete')
+  expect(openKeys()).toEqual([keyOf(TAIL)])
+})
+
+it('a 🆕 put on a decided burst brings a card', async () => {
+  await burstAtWeekEdge()
+  newMarked = [TAIL]
+  await poll('complete')
+  await poll('complete')
+  expect(openKeys()).toEqual([keyOf(TAIL)])
 })

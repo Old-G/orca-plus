@@ -491,7 +491,10 @@ export function registerHqSlackIntake(
         ...runtime.pulseListInbox(false, { kind: HQ_INTAKE_KIND })
       ]),
     aiDoneAt: (draft) => runtime.pulseRouter().aiDoneAt(draft.channel, draft.ts),
-    markFirstSeen: (draft) => runtime.pulseRouter().markFirstSeen(draft.channel, draft.ts),
+    markFirstSeen: (draft) =>
+      runtime
+        .pulseRouter()
+        .markFirstSeen(draft.channel, draft.ts, draft.newMark ? 'new' : 'intake'),
     // Why: a failing poll used to leave cards stale with no word anywhere the owner looks (26.10).
     onError: reportError,
     searchFailed: () =>
