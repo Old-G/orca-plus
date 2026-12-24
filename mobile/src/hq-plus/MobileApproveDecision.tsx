@@ -34,6 +34,8 @@ export type HqpApprovePress = 'one' | 'confirm'
 export const HQP_APPROVE_PRESS: HqpApprovePress = 'confirm'
 
 const NOTE_MAX = 1000
+/** The confirmation may come up under the finger: the second tap of a double tap is not an answer. */
+const CONFIRM_AFTER_MS = 500
 
 export type HqpApproveReply = Extract<BoardRequest, { kind: 'decide' }>['reply']
 type Sent = Extract<HqpApproveReply, { action: 'approve' | 'edit' }>
@@ -76,6 +78,10 @@ function sentOf(
   { threadTs, workId }: HqPlusApprovePicked,
   preview: BoardPreview
 ): Sent | null {
+  // The field is still open and empty; the Mac refuses such a text.
+  if (edited !== undefined && !edited.trim()) {
+    return null
+  }
   if (extra.moveTo && preview.move?.to !== extra.moveTo) {
     return null
   }
@@ -128,9 +134,9 @@ export function MobileApproveDecision({
   onOpenLink: (url: string) => void
 }) {
   const [draft, setDraft] = useState<HqpDraft>(hold.draft)
-  const [ask, setAsk] = useState<(Press & { key: string; sent: string; label: string }) | null>(
-    null
-  )
+  const [ask, setAsk] = useState<
+    (Press & { key: string; sent: string; label: string; at: number }) | null
+  >(null)
   const [seen, setSeen] = useState<string | null>(null)
 
   const place = preview?.place === undefined ? held.place : preview.place
@@ -155,7 +161,10 @@ export function MobileApproveDecision({
     ask && preview && ask.key === key && JSON.stringify(sentOf(ask, picked, preview)) === ask.sent
       ? ask
       : null
-  const changed = (seen !== null && seen !== key) || (ask !== null && !asking)
+  // Without its thread the message would go to the whole channel: the owner has to see that first.
+  const pickGone =
+    !!preview && ((!!draft.threadTs && !picked.threadTs) || (!!draft.workId && !picked.workId))
+  const changed = pickGone || (seen !== null && seen !== key) || (ask !== null && !asking)
 
   const touch = (): void => {
     setAsk(null)
@@ -250,7 +259,11 @@ export function MobileApproveDecision({
               yes={words.confirm(asking.label)}
               back={words.back}
               disabled={busy}
-              onYes={() => send(asking)}
+              onYes={() => {
+                if (Date.now() - asking.at >= CONFIRM_AFTER_MS) {
+                  send(asking)
+                }
+              }}
               onBack={touch}
             />
           ) : null
@@ -274,6 +287,10 @@ export function MobileApproveDecision({
             onSend({ action: 'reject' })
             return
           }
+          if (pickGone) {
+            keep({ threadTs: picked.threadTs, workId: picked.workId })
+            return
+          }
           const pressed: Press = { edited: outcome === 'edited' ? edited : undefined, extra }
           const reply = sentOf(pressed, picked, preview)
           if (press === 'one' || !reply) {
@@ -281,7 +298,13 @@ export function MobileApproveDecision({
             return
           }
           touch()
-          setAsk({ ...pressed, key, sent: JSON.stringify(reply), label: labelOf(pressed) })
+          setAsk({
+            ...pressed,
+            key,
+            sent: JSON.stringify(reply),
+            label: labelOf(pressed),
+            at: Date.now()
+          })
         }}
       />
     </HqPlusApprovePhoneCard>

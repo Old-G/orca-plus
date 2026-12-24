@@ -77,10 +77,7 @@ export class HqpCardSettling {
 
   private set(ask: Ask, state: State): void {
     for (const key of ask.keys) {
-      this.states.set(
-        key,
-        state.kind === 'done' && key === ask.id ? { ...state, talk: ask.talk } : state
-      )
+      this.states.set(key, state)
     }
     this.version++
     this.listeners.forEach((listener) => listener())
@@ -94,7 +91,8 @@ export class HqpCardSettling {
         const reopened =
           !ask.approve &&
           ((ask.createdAt ?? 0) > (state.createdAt ?? Infinity) ||
-            (key === ask.id && ask.talk !== state.talk))
+            // Under a key two kinds of card share, only two talks can be told apart.
+            (ask.talk !== state.talk && (key === ask.id || (!!ask.talk && !!state.talk))))
         return now < state.until && !reopened
       }
       return state?.kind === 'sending'
@@ -151,7 +149,7 @@ export class HqpCardSettling {
         this.drafts.delete(ask.words)
         // Why: an approval is decided once; no later read can make it open again.
         const until = ask.approve ? Infinity : Date.now() + DONE_HOLD_MS
-        this.set(ask, { kind: 'done', until, createdAt: ask.createdAt })
+        this.set(ask, { kind: 'done', until, createdAt: ask.createdAt, talk: ask.talk })
       },
       keep: (draft) => {
         this.drafts.set(ask.words, { ...this.drafts.get(ask.words), ...draft })
