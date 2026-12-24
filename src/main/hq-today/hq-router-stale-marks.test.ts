@@ -16,6 +16,7 @@ import { createSlackIntakeApi } from '../slack/slack-reader-api'
 import { setSlackVoiceBook } from '../slack/slack-voice-book'
 import { hqPassableWaitings, type HqHeldAnswersSource } from './hq-held-answers'
 import { hqMarkSightings, type HqAnswerMarkState } from './hq-intake-answers'
+import { hqDecidedMarks } from './hq-intake-decided'
 import { reopenHqIntakes } from './hq-intake-reopen'
 import { passHqMarkedAnswer } from './hq-router-answer-by-hand'
 import { bindHqRouterMode } from './hq-router-mode'
@@ -175,6 +176,10 @@ async function poll(read: Read): Promise<void> {
     skipMentions: () => true,
     raised: () => new Map(rows().map((row) => [row.dedupeKey ?? '', row.refId])),
     handled: () => hqIntakeOwnerHandled(rows()),
+    open: () =>
+      new Map(rows().flatMap((r) => (r.doneAt === null ? [[r.dedupeKey!, r.refId]] : []))),
+    decided: () => hqDecidedMarks(rows(), (channel, ts) => db.router.aiMarkTimes(channel, ts)),
+    markSeen: (draft) => db.router.markSeen(hqIntakeKey(draft), now, 'intake', draft.threadTs),
     guess: async () => ({ repoId: null, project: null, summary: '' }),
     sync: (kind, items) => void db.syncInboxKind(kind, items),
     sightings,
@@ -305,4 +310,72 @@ it('a router pass with many decided cards does not hold the main process', async
   expect(inWork.mock.calls.map(([draft]) => draft.ts)).toEqual([many[7]])
   const back = db.listInbox({ kind: HQ_INTAKE_KIND }).find((i) => i.dedupeKey === keyOf(many[7]))
   expect(readHqIntake(back?.refId ?? null)?.taken).toEqual(taken)
+})
+
+const WEEK = 7 * 24 * 60 * 60_000
+const HEAD = '1792183900.000000'
+const TAIL = '1792183960.000000'
+
+/** A card holding two marked messages, closed by the owner while both were days old. */
+async function decidedBurst(action = 'skipped'): Promise<void> {
+  marked = [HEAD, TAIL]
+  await poll('complete')
+  const rows = db.listInbox({ kind: HQ_INTAKE_KIND })
+  const head = rows.find((row) => row.dedupeKey === keyOf(HEAD))!
+  const card = readHqIntake(head.refId)!
+  db.setInboxCard(head.id, {
+    title: head.title,
+    body: head.body,
+    refId: JSON.stringify({ ...card, more: [TAIL], lastAt: Number(TAIL) * 1000 })
+  })
+  rows.filter((row) => row !== head).forEach((row) => db.markInboxDone(row.id, 'gone'))
+  await poll('complete')
+  expect(openKeys()).toEqual([keyOf(HEAD)])
+  db.markInboxDone(head.id, action)
+}
+const atWeekEdge = () => void (now = Number(HEAD) * 1000 + WEEK + 5_000)
+
+it('the second message of a decided burst raises no card at the week edge', async () => {
+  await decidedBurst()
+  atWeekEdge()
+  sightings = hqMarkSightings()
+  for (const read of ['complete', 'complete'] as const) {
+    await poll(read)
+    expect(openKeys()).toEqual([])
+  }
+})
+
+it('a live mark on a decided burst still brings a card', async () => {
+  await decidedBurst()
+  sightings.pushed(keyOf(TAIL), now + 1_000)
+  await poll('complete')
+  expect(openKeys()).toEqual([keyOf(TAIL)])
+  // The card stays while it waits, a restart included, and its own closing is a decision too.
+  sightings = hqMarkSightings()
+  await poll('complete')
+  expect(openKeys()).toEqual([keyOf(TAIL)])
+  db.markInboxDone(db.listInbox({ kind: HQ_INTAKE_KIND })[0].id, 'skipped')
+  await poll('complete')
+  atWeekEdge()
+  await poll('complete')
+  expect(openKeys()).toEqual([])
+})
+
+it('a burst the bell closed by itself decides nothing', async () => {
+  await decidedBurst('gone')
+  await poll('complete')
+  expect(openKeys()).not.toEqual([])
+})
+
+it('a finished message raises no card for its old mark, and does for the first one after', async () => {
+  const [before, after] = OLD
+  const mark = (ts: string) => db.router.markSeen(keyOf(ts), now, 'intake', null)
+  mark(before)
+  for (const ts of [before, after]) {
+    db.router.aiTaken({ channel: 'DANN001', ts, chat: 'chat-1', via: 'answer', at: now })
+    db.router.aiFinished({ channel: 'DANN001', ts, chat: 'chat-1', at: now + 1_000 })
+  }
+  marked = [before, after]
+  await poll('complete')
+  expect(openKeys()).toEqual([keyOf(after)])
 })

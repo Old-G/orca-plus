@@ -196,6 +196,24 @@ export function aiOwnerMarked(core: PulseCore, channel: string, ts: string): boo
   }
 }
 
+/** When a pass first saw the owner's 👾 on the message, and when the chat that has it finished. */
+export function aiMarkTimes(
+  core: PulseCore,
+  channel: string,
+  ts: string
+): { seenAt: number | null; doneAt: number | null } {
+  try {
+    const seen = core.db
+      .prepare(
+        "SELECT MIN(at) AS at FROM chat_events WHERE kind = 'mark' AND channel = ? AND ts = ?"
+      )
+      .get(channel, ts) as { at: number | null } | undefined
+    return { seenAt: seen?.at ?? null, doneAt: liveRow(core, channel, ts)?.done_at ?? null }
+  } catch {
+    return { seenAt: null, doneAt: null }
+  }
+}
+
 /** The pulse router's part for these (pulse-router.ts). */
 export function aiMarksApi(core: () => PulseCore) {
   return {
@@ -208,6 +226,7 @@ export function aiMarksApi(core: () => PulseCore) {
     aiMarksToFinish: (since: number): AiMark[] => aiMarksToFinish(core(), since),
     aiFinished: (input: Parameters<typeof finishAiMark>[1]): void => finishAiMark(core(), input),
     aiIsOwnSend: (channel: string, ts: string): boolean => aiIsOwnSend(core(), channel, ts),
+    aiMarkTimes: (channel: string, ts: string) => aiMarkTimes(core(), channel, ts),
     aiOwnerMarked: (channel: string, ts: string): boolean => aiOwnerMarked(core(), channel, ts)
   }
 }

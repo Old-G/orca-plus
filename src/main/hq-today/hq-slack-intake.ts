@@ -28,6 +28,7 @@ import {
 } from '../../shared/hq-slack-intake'
 import type { HqIntakeTaken } from '../../shared/hq-router-send-first'
 import type { HqIntakeReopen } from './hq-intake-reopen'
+import { hqDecidedState, type HqDecidedMark } from './hq-intake-decided'
 import type { PulseBellInput } from '../../shared/pulse-bell'
 import { INBOX_GONE_ACTION } from '../orca-plus/pulse/pulse-inbox'
 import type { HqIntakeDraft, HqIntakeGuess } from './hq-slack-intake-suggest'
@@ -181,6 +182,8 @@ export type HqSlackIntakeDeps = {
   /** Fix 05.12: what became of each 👾 on an answer — settled by a pass, or routed (passed before it). */
   answerMarks?: HqAnswerMarks
   sightings?: HqMarkSightings
+  /** T8: what was decided on a message with no handled card of its own; made once a pass. */
+  decided?: () => (draft: HqIntakeDraft) => HqDecidedMark
   taken?: HqRouterTaken // router v3 T1: the 🤖 on a message a chat took by itself (auto, passed answer)
   seriesMs?: () => number // router v3 T1: one person's marks in a thread or DM this close (ms) are one
   /** Router v3 T2: the chat that already has a 👾'd message (null when none) — its card is «Already in work». */
@@ -368,8 +371,10 @@ export async function pollHqSlackIntake(
   const seriesMs = deps.route ? (deps.seriesMs?.() ?? HQ_ROUTER_SERIES_MINUTES * 60_000) : 0
   const cards = new Map<string, HqIntake>()
   // Why byHand: a card that waits for the owner's press does not leave with its age.
+  // Why lastAt: a burst is as old as its newest message, or its tail outlives its head and comes up alone.
   const inWindow = (key: string, card: HqIntake): boolean =>
-    (!!card.byHand && !handled.has(key)) || deps.now() - card.at <= HQ_INTAKE_WINDOW_MS
+    (!!card.byHand && !handled.has(key)) ||
+    deps.now() - (card.lastAt ?? card.at) <= HQ_INTAKE_WINDOW_MS
   // Why: a mention has no mark to take away, so its card stays until the owner handles it — unless
   // it turned out to be the answer to a waiting, which has its own card.
   for (const [key, payload] of raised) {
@@ -535,6 +540,7 @@ export async function pollHqSlackIntake(
       }
     }
   }
+  const decidedOf = deps.decided?.()
   for (const draft of drafts) {
     const key = hqIntakeKey(draft)
     const mark = draft.via !== 'mention'
@@ -543,9 +549,20 @@ export async function pollHqSlackIntake(
         deps.noteMark?.(key, outcome)
       }
     }
+    const decided =
+      decidedOf && mark && !draft.newMark && !handled.has(key) && !seen?.has(key)
+        ? hqDecidedState(decidedOf(draft), deps.sightings?.madeAfter(key) ?? null)
+        : 'open'
+    // Why: a closed card holds its tail, except one the owner's new 👾 took out of it.
+    const joined = [...cards].some(
+      ([cardKey, card]) =>
+        card.channel === draft.channel &&
+        card.more?.includes(draft.ts) &&
+        (!handled.has(cardKey) || (decided !== 'again' && !seen?.has(key)))
+    )
     const waits = readHqIntake(raised.get(key) ?? null)
     if (deps.now() - draft.at > HQ_INTAKE_WINDOW_MS) {
-      if (waits && inWindow(key, waits)) {
+      if (waits && !joined && decided !== 'old' && inWindow(key, waits)) {
         cards.set(key, waits)
       }
       note('older than a week')
@@ -589,8 +606,12 @@ export async function pollHqSlackIntake(
       note(kept.route ? 'card up, routed' : 'card up')
       continue
     }
-    if (!kept && [...cards.values()].some((card) => card.more?.includes(draft.ts))) {
+    if (!kept && joined) {
       note('joined a card')
+      continue
+    }
+    if (decided === 'old') {
+      hqRouterNoteOnce(deps.sightings ?? deps, key, 'decided before → no card', deps.noteMark)
       continue
     }
     // Why: a follow-up joins the card still waiting; once handled, it is news of its own.

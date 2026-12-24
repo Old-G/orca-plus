@@ -99,6 +99,7 @@ import { hqSweepDraftOf, startHqRouterSweep } from './hq-router-sweep'
 import { hqRouterTakenOf } from './hq-router-card-state-deps'
 import { hqIntakeMessages, hqRouterSeriesMs } from './hq-router-taken'
 import { hqAiAlreadyLine, hqAiMarks } from './hq-ai-marks'
+import { hqDecidedMarks } from './hq-intake-decided'
 import { reopenHqIntakes } from './hq-intake-reopen'
 import { hqNoteRaisedKeys, hqNotesInConversations, startHqNoteCards } from './hq-note-cards'
 import { HQ_SLACK_REQUEST_BELL_KIND } from '../../shared/hq-slack-request-bell'
@@ -480,6 +481,15 @@ export function registerHqSlackIntake(
       start: () => runtime.pulseRouter().startAnswerMarks(Date.now())
     },
     sightings,
+    // Why doneSince: a card raised long ago may have taken this week's message before it closed.
+    decided: () =>
+      hqDecidedMarks(
+        runtime.pulseListInbox(true, {
+          kind: HQ_INTAKE_KIND,
+          doneSince: Date.now() - RAISED_LOOKBACK_MS
+        }),
+        (channel, ts) => runtime.pulseRouter().aiMarkTimes(channel, ts)
+      ),
     // Why: a failing poll used to leave cards stale with no word anywhere the owner looks (26.10).
     onError: reportError,
     searchFailed: () =>
