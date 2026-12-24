@@ -153,8 +153,16 @@ test('two records that lead to two chats are no exact address', async () => {
   live.sent('4.1', '4.2', 'b', live.start + MINUTE)
   moveThread('3.1', 'D1')
   moveThread('4.1', 'D1')
+  live.sent('1700000000.000003', '5.2', 'a', live.start)
+  live.sent('6.1', '6.2', 'a', live.start)
+  live.sent('7.1', '7.2', 'b', live.start)
+  moveThread('6.1', 'D6', 'DEV-10001 is done')
+  moveThread('7.1', 'D7', 'DEV-10002 is done')
   await look()
   const link = 'https://acme.slack.com/archives/C1/p1700000000000001'
+  const both = `${link} https://acme.slack.com/archives/C1/p1700000000000003`
+  expect(asked('C1:9.9', both)).toMatchObject({ trust: 'hint', trace: 'link' })
+  expect(asked('C1:9.9', 'DEV-10001 and DEV-10002')).toMatchObject({ trust: 'hint', trace: 'task' })
   expect(asked('C1:1.1', link)).toMatchObject({ trust: 'hint', chat: 'a' })
   expect(asked('D1:9.9')).toMatchObject({ trust: 'hint', chat: 'b', trace: 'sent' })
 })
@@ -164,8 +172,26 @@ test('a send approved for another work names that work only as a hint', async ()
   live.chat('lead2', { role: 'lead' })
   live.chat('writer', { closed: true })
   live.approved('d1', '1.1', '1.2', 'writer', 'lead2', live.start)
+  live.chat('open-writer')
+  live.approved('d2', '2.1', '2.2', 'open-writer', 'lead2', live.start)
   await look()
   expect(asked('C1:1.1')).toMatchObject({ trust: 'hint', chat: 'lead2' })
+  const own = { chat: 'open-writer', work: 'chat:open-writer' }
+  expect(asked('C1:2.1')).toMatchObject({ trust: 'hint', ...own })
+})
+
+test('a DM is explained by one chat and by what it sent before the message', async () => {
+  live.plan('W1', 'one', null, ['a', 'b'])
+  live.chat('a')
+  live.chat('b')
+  live.sent('3.1', '3.2', 'a', live.start)
+  live.sent('4.1', '4.2', 'b', live.start + 2 * MINUTE)
+  moveThread('3.1', 'D1')
+  moveThread('4.1', 'D1')
+  await look()
+  const early = findAddress(tx, asks('D1:9.9', 'ok?', live.start + MINUTE, 'early'))
+  expect(early).toMatchObject({ trust: 'exact', chat: 'a' })
+  expect(asked('D1:9.9')).toMatchObject({ trust: 'hint', chat: 'b', work: 'W1' })
 })
 
 test('an answer names the trace it was found by', async () => {
