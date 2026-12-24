@@ -46,9 +46,9 @@ import { ogeAnswerNow } from '../hq-today/oge-view-source'
 import {
   logEngineAction,
   rememberShown,
+  rowMovedOn,
   rowsAsShown,
-  shownCard,
-  shownMoreThanRow
+  shownCard
 } from '../hq-today/oge-actions'
 import { HQ_INTAKE_KIND } from '../../shared/hq-slack-intake'
 import { withHqAliases } from '../hq-today/hq-people-aliases'
@@ -364,6 +364,10 @@ export class RuntimePulseCommands {
         this.db().markInboxRead(member.id)
       }
     }
+    const item = this.db().getInboxItem(id)
+    if (item && rowMovedOn(item, refId)) {
+      return item
+    }
     return this.db().markInboxRead(id)
   }
 
@@ -399,7 +403,7 @@ export class RuntimePulseCommands {
     const item = read(id)
     const shown = shownCard(id, refId)
     const folded = shown && shown.members.length > 1 ? shown.members : null
-    if (folded ? !rowsAsShown(folded, read) : !shown && shownMoreThanRow(item, refId ?? null)) {
+    if (rowMovedOn(item, refId) || (folded && !rowsAsShown(folded, read))) {
       throw new Error('The request changed. Refresh the card before closing it.')
     }
     for (const member of folded ?? []) {
