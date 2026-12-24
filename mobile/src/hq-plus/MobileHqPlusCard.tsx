@@ -20,6 +20,7 @@ import {
 } from './hq-plus-phone-actions'
 import { hqp, hqpStyles } from './hq-plus-phone-theme'
 import { useHeldReply } from './hqp-card-settling'
+import { useHqpCardPress } from './use-hqp-card-press'
 import {
   HQP_OPEN_CHAT_ACTIONS,
   hqpChoices,
@@ -55,8 +56,6 @@ export function MobileHqPlusCard({
 }) {
   const look = hqPlusLook(card)
   const [expanded, setExpanded] = useState(false)
-  const [busy, setBusy] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
   // Why open: a closed card leaves nothing behind, and its Undo must work at once.
   const hold = card.open ? ctx.settling?.of(card, ctx.client) : undefined
   const { text, type, clear } = useHeldReply(hold)
@@ -66,29 +65,11 @@ export function MobileHqPlusCard({
   const note = hqpNoteOf(card, report?.folder ?? null)
   const client = ctx.client
 
-  const run = (key: string, action: () => Promise<HqPlusPhoneResult>): void => {
-    if (busy) {
-      return
-    }
-    if (hold && !hold.begin()) {
-      setError(null)
-      return
-    }
-    setBusy(key)
-    setError(null)
-    void action()
-      .then((result) => {
-        hold?.end(result.ok ? null : result.message)
-        if (result.ok) {
-          clear()
-          setExpanded(false)
-          ctx.onChanged()
-        } else {
-          setError(result.message)
-        }
-      })
-      .finally(() => setBusy(null))
-  }
+  const { busy, error, run } = useHqpCardPress(hold, () => {
+    clear()
+    setExpanded(false)
+    ctx.onChanged()
+  })
 
   const head = (
     <HqpHead>

@@ -181,12 +181,7 @@ export function closeHqPlusPhoneWait(
     return Promise.resolve(OK)
   }
   return attempt(async () => {
-    await runRpcOperation(
-      client,
-      hqWaitingClose,
-      { id, status, resolution: 'HQ+' },
-      NOW_OR_NEVER
-    )
+    await runRpcOperation(client, hqWaitingClose, { id, status, resolution: 'HQ+' }, NOW_OR_NEVER)
     return OK
   })
 }
@@ -202,7 +197,12 @@ export function runHqPlusPhoneBellAction(
     return Promise.resolve(OK)
   }
   return attempt(async () => {
-    const reply = await runRpcOperation(client, hqBellActionOnDesktop, { itemId: item.id, actionId }, NOW_OR_NEVER)
+    const reply = await runRpcOperation(
+      client,
+      hqBellActionOnDesktop,
+      { itemId: item.id, actionId },
+      NOW_OR_NEVER
+    )
     return reply.ok ? OK : { ok: false, message: reply.error }
   })
 }
