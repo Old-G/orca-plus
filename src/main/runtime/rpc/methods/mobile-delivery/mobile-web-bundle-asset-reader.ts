@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto'
 import { open, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { pipeline } from 'node:stream'
 import { promisify } from 'node:util'
 import { brotliDecompress, createBrotliDecompress } from 'node:zlib'
 import { readFileHandleBytes } from '../../../../filesystem/local-file-io/local-regular-file-read'
@@ -104,9 +103,7 @@ export async function hashBrotliAsset(
   const handle = await open(join(root, mobileWebBundleBrotliPath(asset.path)), 'r')
   try {
     const hash = createHash('sha256')
-    const inflated = createBrotliDecompress()
-    // Unlike pipe(), pipeline hands a failed read to the loop below; the callback only marks the error handled.
-    pipeline(handle.createReadStream({ autoClose: false }), inflated, () => {})
+    const inflated = handle.createReadStream({ autoClose: false }).pipe(createBrotliDecompress())
     for await (const block of inflated) {
       hash.update(block)
     }
