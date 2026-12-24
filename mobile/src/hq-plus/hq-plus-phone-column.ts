@@ -1,7 +1,9 @@
 // Custom build (hq-plus-views): what each block of the phone's Board column holds — the Mac's own split of
 // the project feed, plus every open card the old phone Inbox showed and that split leaves out.
+import { hqCardedNoteIds } from '../../../src/shared/hq-note-cards'
 import { hqPlusNeedsOwner } from '../../../src/shared/hq-plus-kinds'
 import type { HqPlusCard } from '../../../src/shared/hq-plus-log'
+import type { HqFeedResult } from '../../../src/shared/hq-plus-screen'
 import type { HqPlusProjectFeed } from '../../../src/shared/hq-plus-project-cards'
 import { hqPlusProjectLine } from '../../../src/shared/hq-plus-project-lines'
 import {
@@ -34,11 +36,34 @@ function idsOf(card: HqPlusCard | null): string[] {
     : []
 }
 
+/** The day's read, and when the Mac answered the read the open cards come from. */
+export type HqpDayRead = { feed: HqFeedResult; openAt: number }
+
+/** What the day's read knows better: a card decided since, or a note its own card stands for. */
+function hqpSettledSince(
+  day: HqpDayRead | null | undefined,
+  shown: ReadonlySet<string>
+): (card: HqPlusCard) => boolean {
+  if (!day) {
+    return () => false
+  }
+  const notes = hqCardedNoteIds(day.feed.inbox.filter((item) => shown.has(item.id)))
+  const newer = day.feed.now >= day.openAt
+  const bells = new Set(day.feed.inbox.flatMap((item) => (item.doneAt ? [item.id] : [])))
+  const entries = new Set(
+    day.feed.entries.flatMap((entry) => (entry.status === 'open' ? [] : [entry.id]))
+  )
+  return (card) =>
+    (card.type === 'wait' && !!card.entry?.refId && notes.has(card.entry.refId)) ||
+    (newer && (card.inbox ? bells.has(card.inbox.id) : !!card.entry && entries.has(card.entry.id)))
+}
+
 export function hqpPhoneColumn(input: {
   /** Built with the «All» filter, as on the Mac. */
   dock: HqPlusProjectFeed
   /** Every open card of the room, newest first. */
   open: readonly HqPlusCard[]
+  day?: HqpDayRead | null
 }): HqpPhoneColumn {
   const queue = hqPlusInboxQueue(input.dock)
   const shown = new Set(queue.stream.flatMap((row) => idsOf(hqpColumnCard(row))))
@@ -52,8 +77,9 @@ export function hqpPhoneColumn(input: {
     notes: part('notes'),
     feed: []
   }
+  const settled = hqpSettledSince(input.day, shown)
   for (const card of input.open) {
-    if (shown.has(card.id) || (card.inbox && shown.has(card.inbox.id))) {
+    if (shown.has(card.id) || (card.inbox && shown.has(card.inbox.id)) || settled(card)) {
       continue
     }
     const line = hqPlusProjectLine(card)

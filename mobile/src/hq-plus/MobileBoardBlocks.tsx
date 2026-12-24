@@ -1,12 +1,12 @@
 // Custom build (hq-plus-views): the phone's own cards inside the Mac's Board column (MobileBoardColumn).
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { hqPlusActivityRows, hqPlusActivityText } from '../../../src/shared/hq-plus-activity'
 import type { HqPlusCard, HqPlusLogItem } from '../../../src/shared/hq-plus-log'
 import type { HqPlusProjectFeed } from '../../../src/shared/hq-plus-project-cards'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { useMobileColorScheme } from '../theme/use-mobile-color-scheme'
-import { hqpColumnHeld, hqpPhoneColumn } from './hq-plus-phone-column'
-import { hqpWordsByDraft } from './hqp-card-settling'
+import { hqpColumnHeld, hqpPhoneColumn, type HqpDayRead } from './hq-plus-phone-column'
+import type { HqpDraftWords } from './hqp-card-settling'
 import { MobileBoardColumn } from './MobileBoardColumn'
 import { BoardOutboxItem, useBoardOutbox } from './MobileBoardReview'
 import { MobileHqPlusCard } from './MobileHqPlusCard'
@@ -18,12 +18,17 @@ export type MobileBoardColumnInput = {
   dock: HqPlusProjectFeed
   /** The day's rows, or why there are none to show. */
   activity: readonly HqPlusLogItem[] | 'loading' | 'failed'
+  day: HqpDayRead | null
+  /** Kept by the screen: this column goes with every failed read. */
+  wordsOf: (draftId: string) => HqpDraftWords
   ctx: HqpProjectContext
 }
 
 export function MobileBoardBlocks({
   dock,
   activity,
+  day,
+  wordsOf,
   ctx: screen,
   open,
   focus,
@@ -39,13 +44,12 @@ export function MobileBoardBlocks({
   const { client, onChanged, chatOf, openChat } = screen.feed
   const { items, said, changed } = useBoardOutbox({ client, room, onChanged })
   const listed = useMemo(() => new Set(items.map((item) => item.draftId)), [items])
-  const [wordsOf] = useState(hqpWordsByDraft)
   // Why: a message decided on its card must leave the held list too, or it comes back as a second card.
   const ctx: HqpProjectContext = {
     ...screen,
     feed: { ...screen.feed, onChanged: changed, outbox: { listed, wordsOf } }
   }
-  const column = useMemo(() => hqpPhoneColumn({ dock, open }), [dock, open])
+  const column = useMemo(() => hqpPhoneColumn({ dock, open, day }), [dock, open, day])
   const held = hqpColumnHeld(column, items, listed)
   const linesOf = (rows: readonly HqPlusLogItem[]) =>
     hqPlusActivityRows(rows).map((row) => {
