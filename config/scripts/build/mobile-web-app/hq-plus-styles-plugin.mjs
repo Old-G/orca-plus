@@ -106,7 +106,7 @@ export async function headquartersUtilities(mainCss, sources) {
     loader: 'css',
     target: `ios${readMobileIosMinimum()}`
   })
-  return `${code}\n.hqp-phone-hq {${radius}\n}\n`
+  return `${code}\n.hqp-phone-hq,\n.hqp-phone-approve {${radius}\n}\n`
 }
 
 export async function readHqPlusStyles() {

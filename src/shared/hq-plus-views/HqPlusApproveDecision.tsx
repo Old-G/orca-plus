@@ -43,6 +43,7 @@ export function HqPlusApproveDecision({
   Textarea,
   Checkbox,
   toChat,
+  confirm,
   onEdit,
   onThread,
   onWork,
@@ -56,7 +57,8 @@ export function HqPlusApproveDecision({
   head: string
   text: string
   unread: boolean
-  at: number
+  /** Null when nobody said when it was held. */
+  at: number | null
   canEdit: boolean
   /** Custom build (hq-spaces): the message is about to leave through another workspace's messenger. */
   wrongChannel: { space: string; channel: string } | null
@@ -70,6 +72,8 @@ export function HqPlusApproveDecision({
   words: HqPlusApproveWords
   /** The side's own way to the asking chat; it decides nothing. */
   toChat: ReactNode
+  /** The phone's second press, right under the row it asks about. */
+  confirm?: ReactNode
   onEdit: (text: string | null) => void
   onThread: (ts: string | null) => void
   onWork: (id: string | null) => void
@@ -115,7 +119,9 @@ export function HqPlusApproveDecision({
             {head}
           </p>
         </div>
-        <span className="shrink-0 text-[11px] text-muted-foreground">{words.ago(at)}</span>
+        {at === null ? null : (
+          <span className="shrink-0 text-[11px] text-muted-foreground">{words.ago(at)}</span>
+        )}
       </div>
       {wrongChannel ? (
         <p
@@ -210,6 +216,7 @@ export function HqPlusApproveDecision({
           </>
         )}
       </div>
+      {confirm}
       {error ? <p className="text-xs text-destructive">{error}</p> : null}
       {/* Why off, not hidden, in a picked thread (HX T11): main keeps no rule for it, and a vanished
           row would move Approve under the pointer. */}

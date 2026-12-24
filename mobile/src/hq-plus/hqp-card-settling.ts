@@ -16,11 +16,62 @@ type State =
   | { kind: 'done'; until: number; createdAt?: number; talk?: string }
   | { kind: 'refused'; reason: string }
 
-export type HqpDraft = { body?: string; edit?: string; note?: string; reply?: string }
+/** What was typed and picked on a card; `body` is the text it was typed for. */
+export type HqpDraft = {
+  body?: string
+  edit?: string | null
+  note?: string
+  reply?: string
+  threadTs?: string | null
+  workId?: string | null
+  always?: boolean
+}
 
 /** What a folded conversation asks now: another part or a newer message is another ask. */
 function talkOf(card: HqPlusCard): string | undefined {
   return card.type === 'conversation' ? `${card.inbox?.id}:${card.at}` : undefined
+}
+
+/** One thing the owner decides, under every id a read may list it by. */
+type Ask = {
+  keys: string[]
+  /** Its own place among them; a talk folds several asks, so its place alone says which one it was. */
+  id: string
+  words: string
+  approve: boolean
+  createdAt?: number
+  talk?: string
+  /** A talk with other open parts stays in sight when one of them is decided elsewhere. */
+  stays: boolean
+}
+
+function heldAsk(draftId: string): Ask {
+  const key = `draft:${draftId}`
+  return { keys: [key], id: key, words: key, approve: true, stays: false }
+}
+
+function askOf(card: HqPlusCard): Ask {
+  const approve = card.type === 'approve'
+  const draftId = !approve
+    ? null
+    : card.inbox?.kind === 'outgoing-approval'
+      ? card.inbox.refId
+      : card.entry?.refKind === 'draft'
+        ? card.entry.refId
+        : null
+  const held = draftId ? heldAsk(draftId).keys : []
+  const own = hqPlusNotNowKey(card)
+  // Why card.id: between two reads the journal row may stand alone, its bell item already done.
+  const keys = [own, card.id, ...(card.inbox ? [`inbox:${card.inbox.id}`] : []), ...held]
+  return {
+    keys: [...new Set(keys)],
+    id: card.id,
+    words: held[0] ?? own,
+    approve,
+    createdAt: card.inbox?.createdAt,
+    talk: talkOf(card),
+    stays: (card.conversation?.parts.length ?? 0) > 1
+  }
 }
 
 export class HqpCardSettling {
@@ -36,98 +87,89 @@ export class HqpCardSettling {
 
   readonly snapshot = (): number => this.version
 
-  private set(card: HqPlusCard, state: State | null): void {
-    for (const key of [hqPlusNotNowKey(card), card.id]) {
-      if (state) {
-        this.states.set(key, state)
-      } else {
-        this.states.delete(key)
-      }
+  private set(ask: Ask, state: State): void {
+    for (const key of ask.keys) {
+      this.states.set(
+        key,
+        state.kind === 'done' && key === ask.id ? { ...state, talk: ask.talk } : state
+      )
     }
     this.version++
     this.listeners.forEach((listener) => listener())
   }
 
+  private taken(ask: Ask, keys: readonly string[], now = Date.now()): boolean {
+    return keys.some((key) => {
+      const state = this.states.get(key)
+      if (state?.kind === 'done') {
+        // Why: a card opened again keeps its id and gets a new time.
+        const reopened =
+          !ask.approve &&
+          ((ask.createdAt ?? 0) > (state.createdAt ?? Infinity) ||
+            (key === ask.id && ask.talk !== state.talk))
+        return now < state.until && !reopened
+      }
+      return state?.kind === 'sending'
+    })
+  }
+
   hidden(card: HqPlusCard, now = Date.now()): boolean {
-    // Why card.id: between two reads the journal row may stand alone, its bell item already done.
-    const state = this.states.get(hqPlusNotNowKey(card)) ?? this.states.get(card.id)
-    if (state?.kind === 'done') {
-      // Why: a card opened again keeps its id and gets a new time.
-      const reopened =
-        card.type !== 'approve' &&
-        ((card.inbox?.createdAt ?? 0) > (state.createdAt ?? Infinity) ||
-          talkOf(card) !== state.talk)
-      return now < state.until && !reopened
-    }
-    return state?.kind === 'sending'
+    const ask = askOf(card)
+    return this.taken(ask, ask.stays ? [ask.id] : ask.keys, now)
+  }
+
+  /** A held message the Mac lists without a card. */
+  heldHidden(draftId: string): boolean {
+    const ask = heldAsk(draftId)
+    return this.taken(ask, ask.keys)
   }
 
   /** One card's own handle; every press of any of its buttons goes through `begin`. */
   of(card: HqPlusCard, client: RpcClient | null): HqpCardHold {
-    const key = hqPlusNotNowKey(card)
-    const state = this.states.get(key)
+    return this.hold(askOf(card), client)
+  }
+
+  ofHeld(draftId: string, client: RpcClient | null): HqpCardHold {
+    return this.hold(heldAsk(draftId), client)
+  }
+
+  private hold(ask: Ask, client: RpcClient | null): HqpCardHold {
+    const refused = ask.keys
+      .map((key) => this.states.get(key))
+      .find((state) => state?.kind === 'refused')
     return {
-      reason: state?.kind === 'refused' ? state.reason : null,
-      draft: () => this.drafts.get(key) ?? {},
+      reason: refused?.kind === 'refused' ? refused.reason : null,
+      draft: () => this.drafts.get(ask.words) ?? {},
       begin: () => {
-        if (this.hidden(card)) {
+        if (this.taken(ask, ask.keys)) {
           return false
         }
         // Why: a request made without a link waits for one unseen, its card already gone.
         if (client && client.getState() !== 'connected') {
-          this.set(card, { kind: 'refused', reason: HQP_OFFLINE })
+          this.set(ask, { kind: 'refused', reason: HQP_OFFLINE })
           return false
         }
-        this.set(card, { kind: 'sending' })
+        this.set(ask, { kind: 'sending' })
         return true
       },
       end: (reason) => {
-        if (this.states.get(key)?.kind !== 'sending') {
+        if (this.states.get(ask.id)?.kind !== 'sending') {
           return
         }
         if (reason !== null) {
-          this.set(card, { kind: 'refused', reason })
+          this.set(ask, { kind: 'refused', reason })
           return
         }
-        this.drafts.delete(key)
+        this.drafts.delete(ask.words)
         // Why: an approval is decided once; no later read can make it open again.
-        const until = card.type === 'approve' ? Infinity : Date.now() + DONE_HOLD_MS
-        this.set(card, {
-          kind: 'done',
-          until,
-          createdAt: card.inbox?.createdAt,
-          talk: talkOf(card)
-        })
+        const until = ask.approve ? Infinity : Date.now() + DONE_HOLD_MS
+        this.set(ask, { kind: 'done', until, createdAt: ask.createdAt })
       },
       keep: (draft) => {
-        this.drafts.set(key, { ...this.drafts.get(key), ...draft })
-      },
-      read: () => {
-        if (this.states.get(key)?.kind === 'refused') {
-          this.set(card, null)
-        }
-      },
-      forget: () => {
-        this.drafts.delete(key)
+        this.drafts.set(ask.words, { ...this.drafts.get(ask.words), ...draft })
       }
     }
   }
-}
-
-export type HqpDraftWords = Pick<HqpCardHold, 'draft' | 'keep' | 'forget'>
-
-/** Typed text by held message: its line and its card take each other's place between two reads. */
-export function hqpWordsByDraft(): (draftId: string) => HqpDraftWords {
-  const drafts = new Map<string, HqpDraft>()
-  return (draftId) => ({
-    draft: () => drafts.get(draftId) ?? {},
-    keep: (draft) => {
-      drafts.set(draftId, { ...drafts.get(draftId), ...draft })
-    },
-    forget: () => {
-      drafts.delete(draftId)
-    }
-  })
 }
 
 export type HqpCardHold = {
@@ -139,9 +181,6 @@ export type HqpCardHold = {
   /** Null when it went through. */
   end: (reason: string | null) => void
   keep: (draft: HqpDraft) => void
-  /** The reason gave way to a fresh look at the card. */
-  read: () => void
-  forget: () => void
 }
 
 const never = (): (() => void) => () => {}
