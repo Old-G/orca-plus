@@ -24,8 +24,9 @@ export type PulseBellApi = {
   boardGrant?: (id: string, pairedAt: number, allow?: boolean) => Promise<boolean>
   reviewWork?: (input: ReviewCommand) => Promise<boolean>
   list: () => Promise<PulseInboxItem[]>
-  markRead: (ids: string[]) => Promise<void>
-  markDone: (id: string, action?: string) => Promise<void>
+  /** `refs`, `confirmedRef` (oge-actions): of the cards on screen; a folded one acts on the rows it showed. */
+  markRead: (ids: string[], refs?: (string | null)[]) => Promise<void>
+  markDone: (id: string, action?: string, confirmedRef?: string | null) => Promise<void>
   /** Only for the kinds the renderer owns (RENDERER_SYNCED_PULSE_BELL_KINDS). */
   syncKind: (kind: string, items: PulseBellInput[]) => Promise<void>
   /** Custom build (p1c-feed-delta): `change` — what the writes touched; absent from an older host. */

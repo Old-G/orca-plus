@@ -52,6 +52,6 @@ export async function markHqPlusDone(
       }
     }
   }
-  await bell.markDone(card.inbox.id, action)
+  await bell.markDone(card.inbox.id, action, card.inbox.refId)
   return OK
 }

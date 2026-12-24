@@ -59,7 +59,8 @@ export const HqInboxItemSchema = z.object({
   actions: z.array(z.object({ id: z.string(), label: z.string() })),
   createdAt: z.number(),
   readAt: z.number().nullable(),
-  doneAt: z.number().nullable()
+  doneAt: z.number().nullable(),
+  refId: z.string().nullish()
 })
 
 export type HqInboxItem = z.infer<typeof HqInboxItemSchema>
