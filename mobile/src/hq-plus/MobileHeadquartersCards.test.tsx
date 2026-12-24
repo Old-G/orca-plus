@@ -42,6 +42,7 @@ vi.mock('lucide-react-native', () => ({
   Search: 'Icon',
   X: 'Icon'
 }))
+vi.mock('./MobileBoardBlocks', () => ({ MobileBoardBlocks: () => null }))
 vi.mock('./MobileHeadquartersStatusSign', () => ({ StatusSign: () => null }))
 vi.mock('./hq-overview-phone-theme', () => ({
   useOverviewPalette: () => ({
