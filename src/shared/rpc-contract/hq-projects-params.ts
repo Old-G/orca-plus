@@ -86,6 +86,12 @@ export const HqReportDecisionsParams = z.object({
   text: z.string().trim().min(1).max(8000)
 })
 
+/** The window's word back on them: why they did not reach a chat, or null. */
+export const HqReportDecisionsRan = z.object({
+  id: z.string().min(1).max(100),
+  error: z.string().max(2000).nullable()
+})
+
 // Custom build (hq-plus-phone): a question for the Ask HQ chat, written on the phone.
 export const HqAskOnDesktopParams = z.object({
   text: z.string().trim().min(1).max(8000)

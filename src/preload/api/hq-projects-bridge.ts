@@ -56,8 +56,13 @@ export const hqProjectsApi = {
     return () => ipcRenderer.removeListener('hqProjects:askHq', handler)
   },
   onRunReportDecisions: (listener) => {
-    const handler = (_event: unknown, request: { path: string; text: string }): void =>
-      listener(request)
+    const handler = (
+      _event: unknown,
+      { id, path, text }: { id: string; path: string; text: string }
+    ): void =>
+      void listener({ path, text })
+        .catch((error: unknown) => String(error))
+        .then((error) => ipcRenderer.invoke('hqProjects:ranReportDecisions', { id, error }))
     ipcRenderer.on('hqProjects:runReportDecisions', handler)
     return () => ipcRenderer.removeListener('hqProjects:runReportDecisions', handler)
   }

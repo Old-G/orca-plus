@@ -101,13 +101,18 @@ export const hqpCanReply = (card: HqPlusCard): boolean =>
 
 /** The chat opens here when the phone lists it, else in the Mac's window when its bell item can. */
 function toChatOf(card: HqPlusCard, chat: boolean, t: HqPlusTranslate): HqPlusOffered[] {
-  const onMac = card.inbox?.actions.find((action) => HQ_PLUS_OPEN_CHAT_ACTIONS.has(action.id))
+  const onMac = card.inbox?.actions.some((action) => HQ_PLUS_OPEN_CHAT_ACTIONS.has(action.id))
   const button = { id: 'to-chat', label: t('auto.hqPlus.toChat', 'To chat'), ghost: true }
-  return chat
-    ? [{ ...button, act: 'to-chat', value: '' }]
-    : onMac
-      ? [{ ...button, act: 'bell', value: onMac.id, hint: 'Opens the chat on the Mac' }]
-      : []
+  return chat || onMac
+    ? [
+        {
+          ...button,
+          act: 'to-chat',
+          value: '',
+          hint: chat ? undefined : 'Opens the chat on the Mac'
+        }
+      ]
+    : []
 }
 
 /** The buttons a card shows on the phone: the Mac's, then where it came from and its chat. */
