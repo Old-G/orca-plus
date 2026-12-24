@@ -141,7 +141,8 @@ export function legacyFold(
   const checks = members.map(({ id, refId }) => legacyChoice(runtime, { id, refId }, starting))
   return Object.assign(() => checks.every((check) => check?.() === true), {
     key: `${chosen.id}\0${chosen.refId}`,
-    rows: members
+    rows: members,
+    took: { rows: members }
   })
 }
 

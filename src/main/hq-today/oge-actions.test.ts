@@ -708,23 +708,6 @@ it('a GitLab line whose fold is still being sent does not go to a second chat', 
   expect(capture.sessions).toEqual(['new'])
 })
 
-it('a line the owner cut from the waiting draft stays open and goes on its own', async () => {
-  const ids = [comment(1, 'gitlab'), comment(2, 'gitlab')]
-  await oge(ids)
-  capture.sent = null
-  capture.settlement = 'pending'
-  expect(await send(await shown())).toMatchObject({ intakeStatus: 'pending' })
-  capture.settlement = 'accepted'
-  capture.drainedText = 'only the first'
-  try {
-    expect(await send(db.getInboxItem(ids[1])!, 'c2')).toEqual({ ok: true })
-  } finally {
-    capture.drainedText = null
-  }
-  expect(capture.sessions.at(-1)).toBe('c2')
-  expect(ids.map(actionOf)).toEqual([null, null])
-})
-
 it("OGE's chat that closed after the card was shown gets nothing, the owner's own pick does", async () => {
   await oge([add(1)])
   const card = await shown()
@@ -741,4 +724,122 @@ it('a closed chat the old router named itself still takes the card', async () =>
   closeChat()
   expect(await send(await shown())).toMatchObject({ ok: true })
   expect(capture.sessions).toEqual(['c1'])
+})
+
+const slackRows = () => [
+  add(1, { text: 'please rotate the staging key today' }),
+  add(2, { text: 'and send Acme the new invoice please' })
+]
+const slackKept = 'please rotate the staging key today'
+
+it.each([
+  ['Slack', slackRows, () => slackKept],
+  ['ClickUp', () => [comment(1, 'clickup'), comment(2, 'clickup')], () => linkOf(1, 'clickup')],
+  ['GitLab', () => [comment(1, 'gitlab'), comment(2, 'gitlab')], () => linkOf(1, 'gitlab')]
+])(
+  'a line cut from the queued draft stays open, the one it carried closes: %s',
+  async (_, rows, kept) => {
+    const ids = rows()
+    await oge(ids)
+    const card = await shown()
+    capture.sent = null
+    capture.settlement = 'pending'
+    expect(await send(card)).toMatchObject({ intakeStatus: 'pending' })
+    capture.settlement = 'accepted'
+    capture.drainedText = kept()
+    const checks: Partial<HqIntakeSelection> = card.refId!.includes('gitlab') ? {} : { check: true }
+    try {
+      expect(await send(card, 'c1', checks)).toMatchObject({ ok: true })
+      await close(card, 'sent', 'c1')
+      expect(ids.map(actionOf)).toEqual(['sent', null])
+      capture.drainedText = null
+      capture.sent = 'accepted'
+      const left = (await commands.pulseReadInbox(false)).find((item) => item.id === ids[1])!
+      expect(await send(left, 'c2')).toMatchObject({ ok: true })
+    } finally {
+      capture.drainedText = null
+    }
+    expect(capture.sessions.at(-1)).toBe('c2')
+  }
+)
+
+it.each(['gitlab', 'clickup'] as const)(
+  'a draft whose words cannot be read closes nothing and is asked about again: %s',
+  async (channel) => {
+    const ids = [comment(1, channel), comment(2, channel)]
+    await oge(ids)
+    const card = await shown()
+    capture.sent = null
+    capture.settlement = 'pending'
+    await send(card)
+    capture.settlement = 'accepted'
+    capture.unreadable = true
+    const again = () => send(card, 'c1', channel === 'gitlab' ? {} : { check: true })
+    try {
+      expect(await again()).toMatchObject({ ok: false, intakeStatus: 'pending' })
+      expect(ids.map(actionOf)).toEqual([null, null])
+    } finally {
+      capture.unreadable = false
+    }
+    expect(await again()).toMatchObject({ ok: true })
+    expect(ids.map(actionOf)).toEqual(['sent', 'sent'])
+    expect(new Set(capture.operations.slice(-2)).size).toBe(channel === 'gitlab' ? 1 : 2)
+  }
+)
+
+it('a line cut from a draft stays open also when it is pressed alone after the switch to Old', async () => {
+  const ids = slackRows()
+  await oge(ids)
+  capture.sent = null
+  capture.settlement = 'pending'
+  await send(await shown())
+  capture.settlement = 'accepted'
+  capture.drainedText = slackKept
+  engine = 'orca'
+  await watch.check()
+  const row = (n: number) => db.getInboxItem(ids[n])!
+  try {
+    expect(await send(row(1), 'c1', { check: true })).toMatchObject({ intakeStatus: 'rejected' })
+    expect(await send(row(0), 'c1', { check: true })).toMatchObject({ ok: true })
+  } finally {
+    capture.drainedText = null
+  }
+  expect(ids.map(actionOf)).toEqual(['sent', null])
+})
+
+it.each([
+  ['the chat got it: not sent again', `look at ${linkOf(2, 'gitlab')}`, false, [null, 'sent']],
+  ['the owner cut it: goes on its own', 'only my words', true, [null, null]]
+])('a GitLab line of an edited draft pressed alone, %s', async (_, drained, goes, actions) => {
+  const ids = [comment(1, 'gitlab'), comment(2, 'gitlab')]
+  await oge(ids)
+  capture.sent = null
+  capture.settlement = 'pending'
+  expect(await send(await shown())).toMatchObject({ intakeStatus: 'pending' })
+  capture.settlement = 'accepted'
+  capture.drainedText = drained
+  try {
+    expect(await send(db.getInboxItem(ids[1])!, 'c2')).toMatchObject({ ok: goes })
+  } finally {
+    capture.drainedText = null
+  }
+  expect(capture.sessions.includes('c2')).toBe(goes)
+  expect(ids.map(actionOf)).toEqual(actions)
+})
+
+it('one request handled alone after the switch to Old leaves the other in Notes', async () => {
+  for (const first of [0, 1]) {
+    engine = 'oge'
+    const ids = [add(1 + first * 10), add(2 + first * 10)]
+    await oge(ids)
+    await later(await shown())
+    engine = 'orca'
+    await watch.check()
+    const notes = () => db.listWaitings({ status: 'open' })
+    expect(notes()).toHaveLength(1)
+    await close(db.getInboxItem(ids[first])!, 'skipped')
+    expect(notes()).toHaveLength(1)
+    await close(db.getInboxItem(ids[1 - first])!, 'skipped')
+    expect(notes()).toEqual([])
+  }
 })

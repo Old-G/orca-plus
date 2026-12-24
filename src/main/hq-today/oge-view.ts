@@ -199,7 +199,11 @@ function drawn(
   if (pile.length === 1 && !route) {
     return item
   }
-  const { title, body, refId } = hqIntakeBellItem(route ? { ...intake, route } : intake)
+  const card = route ? { ...intake, route } : intake
+  const { title, body: short, refId } = hqIntakeBellItem(card)
+  // Why whole: Skip and Done close every row of the pile, so each must be there to read.
+  const body =
+    pile.length > 1 ? `${hqIntakeBellItem({ ...card, text: '' }).body ?? ''}${intake.text}` : short
   const readAt = pile.every((card) => card.item.readAt !== null) ? head.readAt : null
   return { ...item, title, body: body ?? null, refId: refId ?? null, readAt }
 }

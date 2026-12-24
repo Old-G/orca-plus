@@ -60,7 +60,12 @@ export const HqInboxItemSchema = z.object({
   createdAt: z.number(),
   readAt: z.number().nullable(),
   doneAt: z.number().nullable(),
-  refId: z.string().nullish()
+  refId: z.string().nullish(),
+  /** A card OGE's view folded: how many requests one press answers. */
+  engine: z
+    .object({ members: z.array(z.unknown()) })
+    .optional()
+    .catch(undefined)
 })
 
 export type HqInboxItem = z.infer<typeof HqInboxItemSchema>

@@ -158,7 +158,10 @@ export function MobileHqPlusCard({
             <Text style={s.text}>Learned: {card.report.learned}</Text>
           ) : null}
           {!card.report && card.body && card.body !== hqpQuestionOf(card) ? (
-            <Text style={card.type === 'reply' ? s.said : s.text} numberOfLines={8}>
+            <Text
+              style={card.type === 'reply' ? s.said : s.text}
+              numberOfLines={(card.inbox?.engine?.members.length ?? 0) > 1 ? undefined : 8}
+            >
               {card.body}
             </Text>
           ) : null}

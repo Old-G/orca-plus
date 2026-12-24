@@ -91,6 +91,13 @@ const refsOf = (intake: HqIntake): string[] =>
     ...(part.more ?? []).map((ts) => messageRef({ channel: part.channel, ts, permalink: null }))
   ])
 
+/** The line holds this request, also one that has grown since. */
+function keeps({ detail }: PulseWaiting, intake: HqIntake): boolean {
+  const named = new Set((detail ?? '').split(/[\s()<>]+/))
+  const [first = ''] = intake.text.split('\n')
+  return refsOf(intake).some((ref) => named.has(ref)) && !!detail?.includes(first)
+}
+
 /** Later on a card OGE folded: one line with every row's words; what came after it, a line of its own. */
 export function keepFoldedInNotes(
   deps: HqIntakeActionDeps,
@@ -158,9 +165,22 @@ export function closeHqIntake(
     }
     return
   }
-  // Why a loop (oge-actions): a row of a folded card that grew after Later has a line for each time.
-  for (let note = intake && savedNote(deps, intake); note; note = savedNote(deps, intake!)) {
-    deps.closeWaiting(note.id, outcome.resolution)
+  if (intake) {
+    // Why (oge-actions): one line may keep several requests; it closes with the last of them still open.
+    const others = deps.openItems().flatMap((item) => {
+      const other =
+        item.id !== itemId && item.kind === HQ_INTAKE_KIND ? readHqIntake(item.refId) : null
+      return other && !hqIntakeIsNote(other) ? [other] : []
+    })
+    for (const note of deps.openWaitings()) {
+      if (
+        note.source === HQ_INTAKE_NOTE_SOURCE &&
+        (note.sourceRef === noteRef(intake) || keeps(note, intake)) &&
+        !others.some((other) => keeps(note, other))
+      ) {
+        deps.closeWaiting(note.id, outcome.resolution)
+      }
+    }
   }
   deps.markDone(itemId, outcome.action)
 }
