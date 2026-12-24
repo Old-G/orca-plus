@@ -5,7 +5,7 @@ import type { HqPlusCard, HqPlusLogItem } from '../../../src/shared/hq-plus-log'
 import type { HqPlusProjectFeed } from '../../../src/shared/hq-plus-project-cards'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { useMobileColorScheme } from '../theme/use-mobile-color-scheme'
-import { hqpColumnHeld, hqpPhoneColumn, type HqpDayRead } from './hq-plus-phone-column'
+import { hqpColumnHeld, hqpLeaving, hqpPhoneColumn, type HqpDayRead } from './hq-plus-phone-column'
 import type { HqpDraftWords } from './hqp-card-settling'
 import { MobileBoardColumn } from './MobileBoardColumn'
 import { BoardOutboxItem, useBoardOutbox } from './MobileBoardReview'
@@ -19,6 +19,8 @@ export type MobileBoardColumnInput = {
   /** The day's rows, or why there are none to show. */
   activity: readonly HqPlusLogItem[] | 'loading' | 'failed'
   day: HqpDayRead | null
+  /** Open cards already answered here, which no block shows. */
+  leaving: readonly HqPlusCard[]
   /** Kept by the screen: this column goes with every failed read. */
   wordsOf: (draftId: string) => HqpDraftWords
   ctx: HqpProjectContext
@@ -28,6 +30,7 @@ export function MobileBoardBlocks({
   dock,
   activity,
   day,
+  leaving,
   wordsOf,
   ctx: screen,
   open,
@@ -42,7 +45,12 @@ export function MobileBoardBlocks({
   const t = useMobileTranslation()
   const dark = useMobileColorScheme() === 'dark'
   const { client, onChanged, chatOf, openChat } = screen.feed
-  const { items, said, changed } = useBoardOutbox({ client, room, onChanged })
+  const outbox = useBoardOutbox({ client, room, onChanged })
+  const { said, changed } = outbox
+  const items = useMemo(() => {
+    const { drafts } = hqpLeaving(leaving)
+    return outbox.items.filter((item) => !drafts.has(item.draftId))
+  }, [outbox.items, leaving])
   const listed = useMemo(() => new Set(items.map((item) => item.draftId)), [items])
   // Why: a message decided on its card must leave the held list too, or it comes back as a second card.
   const ctx: HqpProjectContext = {

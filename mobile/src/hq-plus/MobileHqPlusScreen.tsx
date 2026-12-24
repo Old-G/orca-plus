@@ -19,7 +19,7 @@ import { hqPlusPhoneChatOf, hqPlusPhoneRoomOf, strictRoomChats } from './hq-plus
 import { useHqpMacPaletteRead } from './hq-plus-mac-palette-choice'
 import { hqPlusSettingsRead } from './hq-plus-phone-operations'
 import { hqpScreenStyles as styles } from './hq-plus-phone-theme'
-import { HqpCardSettling, useHqpCardSettling } from './hqp-card-settling'
+import { HqpCardSettling } from './hqp-card-settling'
 import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
 import type { HqpView } from './mobile-hq-plus-views-model'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
@@ -118,6 +118,7 @@ export function MobileHqPlusScreen() {
   const roomName =
     spaces.find((space) => space.slug === activeRoom)?.name ??
     (layout === 'headquarters' ? t('headquarters.all', 'All') : 'All')
+  const [settling] = useState(() => new HqpCardSettling())
   const {
     names,
     feed,
@@ -128,7 +129,7 @@ export function MobileHqPlusScreen() {
     column,
     deferred,
     colorByProject
-  } = useMobileProjectFeed(data, activeRoom, search, now)
+  } = useMobileProjectFeed(data, activeRoom, search, now, settling)
   const openChat = useCallback(
     (chat: HqChatWireItem) => {
       const href = hostId ? hqChatSessionHref(hostId, chat) : null
@@ -170,13 +171,11 @@ export function MobileHqPlusScreen() {
         setReport(path)
         setView('reports')
       },
-      onChanged: data.reload
+      onChanged: data.reload,
+      settling
     }),
-    [client, hqPath, data.chats, data.reload, colorByProject, openChat]
+    [client, hqPath, data.chats, data.reload, colorByProject, openChat, settling]
   )
-  const [settling] = useState(() => new HqpCardSettling())
-  useHqpCardSettling(settling)
-  const headquartersCtx = useMemo(() => ({ ...ctx, settling }), [ctx, settling])
   const projectCtx: HqpProjectContext = {
     feed: ctx,
     now,
@@ -256,7 +255,7 @@ export function MobileHqPlusScreen() {
             key={JSON.stringify([hostId, scope, linkWork, layout])}
             board={layout === 'board'}
             failed={layout === 'headquarters' && !!data.error && !data.feed}
-            inboxContext={layout === 'board' ? ctx : headquartersCtx}
+            inboxContext={ctx}
             column={{ ...column, ctx: projectCtx }}
             focusCard={flash?.id}
             client={client}
@@ -291,11 +290,7 @@ export function MobileHqPlusScreen() {
         <MobileHqPlusDrawer
           open={drawer}
           roomName={roomName}
-          waiting={
-            layout === 'headquarters'
-              ? feed.waiting.filter((card) => !settling.hidden(card))
-              : feed.waiting
-          }
+          waiting={feed.waiting}
           weWait={weWait}
           chats={roomChats}
           now={now}

@@ -15,7 +15,7 @@ export type HqpFeedContext = {
   openLink: (url: string) => void
   openReport: (path: string) => void
   onChanged: () => void
-  /** Set on the HQ view, where a decided card leaves before the Mac answers. */
+  /** One for the whole screen: a decided card leaves every view before the Mac answers. */
   settling?: HqpCardSettling
   /** Set on the Board: the held messages the Mac lists for this phone, and what was typed for each. */
   outbox?: { listed: ReadonlySet<string>; wordsOf: (draftId: string) => HqpDraftWords }
