@@ -284,6 +284,29 @@ describe('shipping into the running Orca+', () => {
     expect(before.every(({ dir: folder }) => existsSync(join(place.root, folder)))).toBe(true)
   })
 
+  it('says so when Orca+ refuses the screen before as well', async () => {
+    commit(SCREEN_FILE)
+    await ship(place, builds)
+    commit(SCREEN_FILE)
+    answers.screen = ['blank', 'slow']
+    await expect(ship(place, builds)).rejects.toThrow(
+      'the screen before was refused too (slow), the packaged one is in use'
+    )
+  })
+
+  it('keeps what a revert goes back to when the new page cannot be copied', async () => {
+    for (let shipped = 0; shipped < 2; shipped += 1) {
+      commit(PAGE_FILE)
+      await ship(place, builds)
+    }
+    const files = ['phone.json', 'phone-previous.json']
+    const before = files.map(inProfile)
+    commit(PAGE_FILE)
+    vi.spyOn(Date, 'now').mockReturnValue('no/such')
+    await expect(ship(place, builds)).rejects.toThrow('ENOENT')
+    expect(files.map(inProfile)).toEqual(before)
+  })
+
   it('says at once that the packaged screen is back when Orca+ drops the first one', async () => {
     commit(SCREEN_FILE)
     answers.screen = ['blank']
@@ -347,6 +370,16 @@ describe('shipping into the running Orca+', () => {
     expect(readdirSync(place.root).filter((name) => name !== 'phone-status.json')).toEqual([])
   })
 
+  it("leaves someone's own link to the main checkout in place", () => {
+    const lent = join(dir, 'lent')
+    git('worktree', 'add', '-q', '--detach', lent)
+    mkdirSync(join(place.repo, 'node_modules'))
+    symlinkSync(join(place.repo, 'node_modules'), join(lent, 'node_modules'))
+    borrowModules(lent, ['node_modules'])
+    giveBackModules()
+    expect(existsSync(join(lent, 'node_modules'))).toBe(true)
+  })
+
   it('gives the borrowed node_modules back when it is killed', async () => {
     const lent = join(dir, 'lent')
     git('worktree', 'add', '-q', '--detach', lent)
@@ -375,8 +408,6 @@ describe('shipping into the running Orca+', () => {
     expect(existsSync(join(lent, 'node_modules'))).toBe(false)
 
     mkdirSync(join(place.repo, 'mobile/node_modules'), { recursive: true })
-    // Left behind by a run killed halfway.
-    symlinkSync(join(place.repo, 'node_modules'), join(lent, 'node_modules'))
     borrowModules(lent, folders)
     expect(folders.every((folder) => lstatSync(join(lent, folder)).isSymbolicLink())).toBe(true)
     giveBackModules()
