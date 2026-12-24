@@ -16,6 +16,7 @@ import { isRpcDeliveryUnknown } from '../rpc/rpc-delivery-ambiguity'
 import { LogicalClientCutoverError } from './logical-client-cutover-error'
 import { LogicalClientSuspendedError } from './logical-client-suspended-error'
 import { attachLogicalSubscription } from '../rpc/rpc-client-terminal-subscription'
+import { refusingOfflineSends } from '../rpc/phone-send-policy'
 
 export type MobileConnectionPath = 'lan' | 'tailscale' | 'relay'
 
@@ -74,7 +75,7 @@ export function createStableLogicalRpcClient(
   bindActiveState(initialSession, generation)
 
   const logical: StableLogicalRpcClient = {
-    sendRequest(method, params, options) {
+    sendRequest: refusingOfflineSends((method, params, options) => {
       if (closed) {
         return Promise.reject(new Error('Client closed'))
       }
@@ -107,7 +108,7 @@ export function createStableLogicalRpcClient(
             }
           )
       })
-    },
+    }),
 
     subscribe(method, params, listener, options) {
       if (closed) {

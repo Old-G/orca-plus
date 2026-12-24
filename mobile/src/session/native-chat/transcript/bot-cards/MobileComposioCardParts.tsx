@@ -4,7 +4,6 @@ import { useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { ChevronRight } from 'lucide-react-native'
 import type { ComposioSetupCardRef } from '../../../../../../src/shared/composio/composio-setup-card'
-import { errorMessage } from '../../../../../../src/shared/errors/error-message'
 import { pressedStyle, spacing } from '../../../../theme/mobile-theme'
 import { themedStyleSheet, useThemedStyles } from '../../../../theme/themed-styles'
 import { useMobileColors } from '../../../../theme/use-mobile-color-scheme'
@@ -12,6 +11,7 @@ import type { RpcClient } from '../../../../transport/rpc/rpc-client-contract'
 import { CHAT_CARD_INSET, chatCardTextType } from '../kit/mobile-native-chat-card-layout'
 import { TRANSCRIPT_CHEVRON_SIZE } from '../messages/mobile-native-chat-message-styles'
 import type { MobileComposio } from './mobile-composio-store'
+import { sendFailureText } from '../../../../transport/rpc/phone-send-policy'
 
 /** What a Composio card acts on: the chat's host, the bot, and its Composio as last read. */
 export type MobileComposioScope = {
@@ -39,7 +39,7 @@ export function useComposioCall(): {
       await work()
       return true
     } catch (caught) {
-      setError(errorMessage(caught))
+      setError(sendFailureText(caught))
       return false
     } finally {
       setBusy(false)

@@ -19,7 +19,7 @@ import {
   readBotChangeScope,
   botChangeConcerns
 } from '../../../../../../src/shared/bots/core/bot-change-scope'
-import { errorMessage } from '../../../../../../src/shared/errors/error-message'
+import { sendFailureText } from '../../../../transport/rpc/phone-send-policy'
 
 export type MobilePairedServerDecision = z.infer<typeof PairedServerAskDecideParams>['decision']
 
@@ -127,7 +127,7 @@ export function useMobilePairedServerAsks({
         )
         return true
       } catch (error) {
-        onAnswerError(errorMessage(error))
+        onAnswerError(sendFailureText(error))
         return false
       }
     },

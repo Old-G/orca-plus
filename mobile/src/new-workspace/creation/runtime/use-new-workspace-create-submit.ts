@@ -49,6 +49,7 @@ import {
 import { isRpcDeliveryUnknown } from '../../../transport/rpc/rpc-delivery-ambiguity'
 import type { NewWorktreeDrawerView } from '../modal/use-new-worktree-drawer-navigation'
 import { suggestCreatureNameForPaths as getSuggestedCreatureName } from '../../../../../src/shared/worktree/naming/worktree-name-suggestion'
+import { assertCanSendNow } from '../../../transport/rpc/phone-send-policy'
 
 type Composer = ReturnType<typeof useMobileComposerSource>
 
@@ -110,14 +111,13 @@ export function useNewWorkspaceCreateSubmit(args: {
   })
 
   async function create(options: CreateOptions = {}): Promise<void> {
-    const { client, selectedRepo } = args
+    const { client, selectedRepo, folderLaunch: folder } = args
     if (!client || !selectedRepo || createInFlightRef.current) {
       return
     }
     createInFlightRef.current = true
     setCreating(true)
     args.setError('')
-    const folder = args.folderLaunch
     // Admitted for the repo actually picked, before anything is sent; the folder screen owns it until it settles.
     const admission = folder
       ? getRepoExecutionHostId(selectedRepo) === folder.executionHostId
@@ -136,6 +136,8 @@ export function useNewWorkspaceCreateSubmit(args: {
       args.setError(uncertain ? createCopy.uncertainCreateMessage(folder !== undefined) : message)
     }
     try {
+      // The reads below would wait for the link and let the create out later.
+      assertCanSendNow(client)
       if (admission === null) {
         args.setError(createCopy.folderCreateBusyMessage())
         return
@@ -229,8 +231,6 @@ export function useNewWorkspaceCreateSubmit(args: {
       if (!(await saveStartupPolicy(client, setupRepo, args.setupWait, args.setError))) {
         return
       }
-      const createdWithAgentId =
-        args.selectedAgent.id !== '__blank__' ? args.selectedAgent.id : undefined
       const common = {
         client,
         setupDecision,
@@ -260,7 +260,8 @@ export function useNewWorkspaceCreateSubmit(args: {
             repoId: selectedRepo.id,
             baseName,
             nameWasGenerated: !trimmedName,
-            createdWithAgentId,
+            createdWithAgentId:
+              args.selectedAgent.id !== '__blank__' ? args.selectedAgent.id : undefined,
             comment: args.note.trim() || undefined
           })
       if ('error' in result) {

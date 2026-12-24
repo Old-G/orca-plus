@@ -7,6 +7,7 @@ import { callAgentSession } from './mobile-structured-agent-session-rpc'
 import type { MobileStructuredAgentSessionArgs } from './mobile-structured-agent-session-contract'
 import type { AgentSessionAwaitedQuestion } from '../../../../../src/shared/agent-session/agent-session-wire'
 import { subscribeToNothing } from '../../../../../src/shared/collections/subscribe-to-nothing'
+import { sendFailureText } from '../../../transport/rpc/phone-send-policy'
 
 export type MobileStructuredAsyncQuestionSkip = {
   skippedThrough: string | undefined
@@ -22,13 +23,14 @@ export function useMobileStructuredAsyncQuestions(
   chat: Pick<
     MobileStructuredAgentSessionArgs,
     'client' | 'sessionId' | 'enabled' | 'hostSupport' | 'agent'
-  >,
+  > &
+    Partial<Pick<MobileStructuredAgentSessionArgs, 'onSendError'>>,
   epoch: string | null
 ): {
   asyncQuestionSourceScope: string
   asyncQuestionSkip: MobileStructuredAsyncQuestionSkip | null
 } {
-  const { client, sessionId, hostSupport, agent } = chat
+  const { client, sessionId, hostSupport, agent, onSendError } = chat
   // The feed keeps its summaries while the phone reconnects, so a saved Skip still holds then.
   const feed =
     chat.enabled &&
@@ -58,9 +60,14 @@ export function useMobileStructuredAsyncQuestions(
   const save = useCallback(
     (itemId: string) =>
       client && sessionId
-        ? callAgentSession(client, 'agentSession.skipAsyncQuestions', { sessionId, itemId })
+        ? callAgentSession(client, 'agentSession.skipAsyncQuestions', { sessionId, itemId }).catch(
+            (error: unknown) => {
+              onSendError?.(sendFailureText(error))
+              throw error
+            }
+          )
         : Promise.reject(new Error('agent_session_unavailable')),
-    [client, sessionId]
+    [client, sessionId, onSendError]
   )
   const relayed = useRouteRelaysCapability(AGENT_SESSION_SKIP_ASYNC_QUESTIONS_RUNTIME_CAPABILITY)
   const asyncQuestionSkip = useMemo(

@@ -38,6 +38,7 @@ import {
   resolveComposerHostedItemBase,
   type ComposerHostedBase
 } from '../../new-workspace/source-selection/composer-source-base-resolve'
+import { assertCanSendNow } from '../../transport/rpc/phone-send-policy'
 
 export function useMobileTasksWorkspaceCreateActions(
   model: WorkspaceCreationModel & WorkspaceSshActions
@@ -101,6 +102,8 @@ export function useMobileTasksWorkspaceCreateActions(
         }
         // A setup question can outlive the repo list, so its answer goes to the repo it named or nowhere.
         const request = { ...asked, repoIdOverride: targetRepo.id }
+        // The reads below would wait for the link and let the create out later.
+        assertCanSendNow(client)
         await ensureWorkspaceSshReady(targetRepo)
         const readSetup = () => resolveCreateSetupDecision(targetRepo, setupOverride)
         const setupRead = readSetup()

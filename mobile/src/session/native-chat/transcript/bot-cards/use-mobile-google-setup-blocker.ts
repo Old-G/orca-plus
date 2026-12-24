@@ -10,6 +10,7 @@ import { intlLocaleFor } from '../../../../i18n/ui-intl-locale'
 import { useMobileTranslation, useMobileUiLocale } from '../../../../i18n/use-mobile-translation'
 import { useClipboardWriter } from '../../../../platform/clipboard/clipboard'
 import type { RpcClient } from '../../../../transport/rpc/rpc-client-contract'
+import { assertCanSendNow } from '../../../../transport/rpc/phone-send-policy'
 import type { MobileNativeChatCardProblem } from '../kit/MobileNativeChatCard'
 import type { MobileNativeChatCardAction } from '../kit/MobileNativeChatCardButton'
 import { googleStatusRead } from './mobile-bot-card-operations'
@@ -89,6 +90,7 @@ export function useMobileGoogleSetupBlocker(
     if (action.id === 'check-again') {
       // Asks Google again; once it answers, the bot hears and runs done again.
       return call(async (live) => {
+        assertCanSendNow(live)
         googleStatusRead.interpret(await googleStatusRead.request(live, { check: true }))
         await answerMobileGoogleSetup(live, hostKey, botId, 'step', ['resume'], scope.run.id)
       })

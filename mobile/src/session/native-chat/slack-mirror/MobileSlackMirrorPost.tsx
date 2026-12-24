@@ -203,10 +203,13 @@ export const slackMirrorPostMarked = (message: NativeChatMessage) =>
 function MobileSlackMirrorPostLineBody({
   line,
   fontScale,
+  failure,
   onOpenQuiet
 }: {
   line: PostLine
   fontScale: number
+  /** Why the last retry or dismiss itself did not go through. */
+  failure: string | null
   onOpenQuiet: (reason: string | undefined) => void
 }): React.JSX.Element {
   const styles = useThemedStyles(stylesSheet)
@@ -222,13 +225,13 @@ function MobileSlackMirrorPostLineBody({
         hitSlop={8}
         style={({ pressed }) => pressed && pressedStyle}
       >
-        <Text style={caption}>{say(line.copy)}</Text>
+        <Text style={caption}>{failure ?? say(line.copy)}</Text>
       </Pressable>
     )
   }
   return (
     <Text style={[caption, line.kind === 'failed' && styles.failed]}>
-      {say(line.kind === 'failed' ? FAILED_TITLE : line.copy)}
+      {line.kind === 'failed' ? (failure ?? say(FAILED_TITLE)) : say(line.copy)}
     </Text>
   )
 }
@@ -241,8 +244,10 @@ export function MobileSlackMirrorPostLine({
   message: NativeChatMessage
   fontScale: number
 }): React.JSX.Element | null {
+  const styles = useThemedStyles(stylesSheet)
   const mirror = useMobileSlackMirrorContext()
   const line = mirror ? slackMirrorPostLine(mirror.link.mirrorPosts?.[message.id]) : null
+  const failure = mirror?.failure?.itemId === message.id ? mirror.failure.text : null
   const quietFailure = line?.copy.key === FAILED_EMPTY_KEY ? line : null
   const [sheet, setSheet] = useState<FailureSheet | null>(null)
   // Closed once the failure goes, so a later one doesn't open by itself.
@@ -250,7 +255,7 @@ export function MobileSlackMirrorPostLine({
     setSheet({ ...sheet, open: false })
   }
   if (!line && !sheet) {
-    return null
+    return failure ? <Text style={[styles.caption, styles.alone]}>{failure}</Text> : null
   }
   return (
     <>
@@ -258,6 +263,7 @@ export function MobileSlackMirrorPostLine({
         <MobileSlackMirrorPostLineBody
           line={line}
           fontScale={fontScale}
+          failure={failure}
           onOpenQuiet={(reason) => setSheet({ reason, open: true })}
         />
       ) : null}
@@ -303,5 +309,6 @@ const stylesSheet = themedStyleSheet((colors) => ({
     marginTop: spacing.xs,
     color: colors.textMuted
   },
+  alone: { color: colors.statusRed },
   failed: { marginRight: BANG_INSET, color: colors.statusRed, fontWeight: '500' }
 }))
