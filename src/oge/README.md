@@ -154,6 +154,7 @@ chat woken just before the copy, with no report yet, still counts as closed. Tak
 - **`lost`** = a request (`work=yes`) that raised no card when it came, or lies in a talk whose first labelled row is of
   another theme, or is labelled REQUEST, does not open its talk and was not taken for an `ask`. **`mixed`** = the other
   rows under another theme. **`false`** = OGE named a chat where the label says `none` or another one; `unknown` is neither.
+  **`found`** counts every row with a right chat, repeats too; **`chats`** leaves the repeats out, as g9 does.
 - **Theme:** the column `theme`; without it (`base`, `seen`) the `topic` of the row that starts the series, so there it is
   weaker: `base` has no REQUEST label and no `repeat_of` either.
 - **A label speaks for the rest of its card** that has no label: «Hi» and the ask after it are one row,

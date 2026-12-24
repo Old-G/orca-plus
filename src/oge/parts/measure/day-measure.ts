@@ -58,6 +58,7 @@ export function measureDay(talks: OgeTx, known: OgeTx, replayed: readonly Replay
 
 export function dayLine(name: string, rows: readonly Measured[]): string {
   const count = (test: (one: Measured) => boolean): number => rows.filter(test).length
+  const chats = rows.filter(({ row }) => row.need === 'live-chat')
   const noise = rows.filter(({ row }) => row.need === 'noise')
   return [
     `DAY set=${name} rows=${rows.length}`,
@@ -65,7 +66,9 @@ export function dayLine(name: string, rows: readonly Measured[]): string {
     `folded=${count(({ folded }) => folded)}/${count(({ row }) => row.need === 'repeat')}`,
     `quiet=${noise.filter(({ raisedAtOnce }) => !raisedAtOnce).length}/${noise.length}`,
     `found=${count(({ found }) => found)}/${count(({ row }) => row.right !== '')}`,
-    `false=${count(({ wrongChat }) => wrongChat)}`
+    `false=${count(({ wrongChat }) => wrongChat)}`,
+    // As g9 counts it: a repeat is not one more chat to find.
+    `chats=${chats.filter(({ found }) => found).length}/${chats.length}`
   ].join(' ')
 }
 

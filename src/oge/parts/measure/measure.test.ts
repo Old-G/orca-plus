@@ -105,7 +105,9 @@ test('a request under another heading counts as lost', async () => {
   ])
   const [line, rows] = await measure('live', 'json')
   // #3 lies under the export, #5 is of its theme but was not taken for a request; #4 is only misplaced.
-  expect(line).toBe('DAY set=live rows=5 lost=2 mixed=1 folded=1/2 quiet=0/0 found=0/0 false=0')
+  expect(line).toBe(
+    'DAY set=live rows=5 lost=2 mixed=1 folded=1/2 quiet=0/0 found=0/0 false=0 chats=0/0'
+  )
   expect(JSON.parse(rows!)).toEqual({
     set: 'live',
     lost: [
@@ -131,7 +133,7 @@ test('a label speaks for the unlabelled rest of its card, and GitLab is counted'
     '\nhq-intake:gitlab:note:4500000001\t2026-12-24\tyes\tx\tnone\tREQUEST\t-\treview'
   )
   expect(await measure('live')).toEqual([
-    'DAY set=live rows=2 lost=1 mixed=0 folded=0/0 quiet=0/0 found=0/0 false=0',
+    'DAY set=live rows=2 lost=1 mixed=0 folded=0/0 quiet=0/0 found=0/0 false=0 chats=0/0',
     'OUTSIDE set=live rows=1 lost=1: not from Slack'
   ])
 })
@@ -163,7 +165,7 @@ test('each label answers for its own words on a card of several', async () => {
     [30, 'yes', 'REQUEST', '-', 'export']
   ])
   expect(await measure('live')).toEqual([
-    'DAY set=live rows=3 lost=0 mixed=0 folded=0/0 quiet=1/1 found=0/0 false=0'
+    'DAY set=live rows=3 lost=0 mixed=0 folded=0/0 quiet=1/1 found=0/0 false=0 chats=0/0'
   ])
 })
 
@@ -202,7 +204,7 @@ test('a labelled live day reads its own frozen copy', async () => {
   freeze('2026-12-24-day')
   label([[0, 'yes', 'REQUEST', '-', 'export']])
   expect(await measure('live')).toEqual([
-    'DAY set=live rows=1 lost=0 mixed=0 folded=0/0 quiet=0/0 found=0/0 false=0'
+    'DAY set=live rows=1 lost=0 mixed=0 folded=0/0 quiet=0/0 found=0/0 false=0 chats=0/0'
   ])
   rmSync(join(dir, '2026-12-24-day'), { recursive: true })
   await expect(measure('live')).rejects.toThrow('no frozen copy')
