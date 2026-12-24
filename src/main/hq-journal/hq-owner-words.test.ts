@@ -247,6 +247,21 @@ it('a job card stays open when its words reached nobody', async () => {
   expect(cardOf(card.id)?.undelivered).toBeUndefined()
 })
 
+it('a note whose phone lost its permission while the chat was opening goes nowhere', async () => {
+  const request = askPermission()
+  let allowed = true
+  const words = service({
+    prepare: async () => {
+      allowed = false
+    }
+  })
+  const press = { entryId: request.id, text: 'at night', outcome: 'approved' as const }
+  await expect(words.answer({ ...press, holds: () => allowed })).rejects.toThrow('permission')
+  expect([sent, decided]).toEqual([[], []])
+  expect(cardOf(request.id)?.open).toBe(true)
+  expect(words.deciding('draft-1')).toBe(false)
+})
+
 it('a request no chat made is decided only once a chat has the note', async () => {
   const request = askPermission()
   const press = { entryId: request.id, text: 'After six', outcome: 'approved' as const }
