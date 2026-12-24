@@ -102,6 +102,13 @@ export function MobileHqPlusScreen() {
   }, [flash])
 
   const spaces = data.spaces
+  // Why: the Board has no fallback of its own; a room the Mac removed would open it empty.
+  const roomGone = !!room && spaces.length > 0 && !spaces.some((space) => space.slug === room)
+  useEffect(() => {
+    if (roomGone) {
+      setRoom(null)
+    }
+  }, [roomGone])
   // Why: a room the Mac removed falls back to All instead of an empty feed.
   const activeRoom = workView
     ? scope

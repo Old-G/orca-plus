@@ -2007,7 +2007,6 @@ export function HqPlusScreen({
             closeBrowser()
           }}
           onYourMove={() => {
-            changeFeedFilter('move')
             setHqPlusLayout('board')
           }}
           projectCard={(slug) => hqPlusProjectCardOf(projectInput, slug)}
