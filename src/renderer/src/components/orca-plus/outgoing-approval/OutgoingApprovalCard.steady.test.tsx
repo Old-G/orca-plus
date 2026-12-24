@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { PulseInboxItem } from '../../../../../shared/pulse-types'
 import { OutgoingApprovalDecision, OutgoingApprovalToast } from './OutgoingApprovalCard'
-import { STEADY_SETTLE_MS } from './use-steady-click'
+import { STEADY_SETTLE_MS } from '../../../../../shared/hq-plus-views/use-steady-click'
 
 vi.mock('../hq/use-hq-spaces', () => ({
   useHqSpaces: () => ({ spaces: [], stripeOf: () => null }),
