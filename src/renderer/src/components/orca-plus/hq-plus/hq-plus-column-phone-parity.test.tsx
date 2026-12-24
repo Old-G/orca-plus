@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { HqPlusCard } from '../../../../../shared/hq-plus-log'
 import { hqPlusActivityRows, hqPlusActivityText } from '../../../../../shared/hq-plus-activity'
+import { HQ_INTAKE_KIND, HQ_NOTE_CARD_KEY_PREFIX } from '../../../../../shared/hq-slack-intake'
 import { MobileBoardColumn } from '../../../../../../mobile/src/hq-plus/MobileBoardColumn'
 import { MobileHqPlusTop } from '../../../../../../mobile/src/hq-plus/MobileHqPlusTop'
 import {
@@ -145,6 +146,41 @@ it('every open card of the old phone Inbox stands in one block, once', () => {
   // An agent's own draft has no bell: its card decides what the Mac lists for this phone.
   expect(beside({ entry: { refKind: 'draft', refId: 'draft-1' } })).toEqual(['draft-2'])
   expect(beside({ entry: { refKind: 'draft', refId: 'draft-9' } })).toEqual(['draft-1', 'draft-2'])
+})
+
+it('a card the day read knows as decided, or as another card, does not come back from the open read', () => {
+  const bell = (id: string, over: object = {}) => ({ id, kind: 'hq-waiting-reply', ...over })
+  const open = [
+    cardOf('answered', { type: 'reply', entry: null, inbox: bell('answered') as never }),
+    cardOf('skipped', { inbox: null, entry: { id: 'skipped' } as never }),
+    cardOf('waits', { type: 'reply', entry: null, inbox: bell('waits') as never }),
+    cardOf('note', { type: 'wait', inbox: null, entry: { id: 'note', refId: 'w1' } as never })
+  ]
+  const noteCard = bell('reply-1', {
+    kind: HQ_INTAKE_KIND,
+    dedupeKey: `${HQ_NOTE_CARD_KEY_PREFIX}w1`
+  })
+  const day = {
+    now: 10,
+    entries: [{ id: 'skipped', status: 'done' }],
+    inbox: [bell('answered', { doneAt: 9 }), noteCard]
+  } as never
+  const left = (openAt: number, inbox?: never[]) => {
+    const column = hqpPhoneColumn({
+      dock: feed,
+      open,
+      day: { feed: inbox ? { ...(day as object), inbox } : day, openAt } as never
+    })
+    const ids = open.map((card) => card.id)
+    return [...column.asks, ...column.notes, ...column.feed]
+      .map(hqpColumnRowId)
+      .filter((id) => ids.includes(id))
+      .toSorted()
+  }
+  expect(left(5)).toEqual(['waits'])
+  // An older day read decides nothing; the note's own card still stands for it.
+  expect(left(20)).toEqual(['answered', 'skipped', 'waits'])
+  expect(left(20, [])).toEqual(['answered', 'note', 'skipped', 'waits'])
 })
 
 it('a notification opens its card inside the phone board column', () => {
