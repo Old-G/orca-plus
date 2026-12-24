@@ -17,7 +17,12 @@ export type OgeVerifyContext = {
 export type OgeHostContext = { home: string; port?: number }
 
 /** `problem`: why it does not work right now, for `oge health`; null when it does. */
-export type OgeService = { stop: () => void; problem: () => string | null }
+export type OgeService = {
+  stop: () => void
+  problem: () => string | null
+  /** Right after each look; `goodAt`: the last one that read everything, null until there is one. */
+  looked?: (goodAt: number | null) => void
+}
 
 /** One row of the plan. Everything it owns lives in its folder under `src/oge/parts`. */
 export type OgePart = {
