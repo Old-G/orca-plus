@@ -52,9 +52,17 @@ test('one list of what waits for the owner', async () => {
     const ask = live.db.prepare(
       'INSERT INTO journal (id, at, kind, session_id, title, needs, status) VALUES (?, ?, ?, ?, ?, ?, ?)'
     )
-    ask.run('q1', at, 'chat.report', 'b', 'Which of the 2 pages?', 'owner:decide', 'open')
-    ask.run('q2', at + 1, 'chat.report', 'b', 'Which of the 3 pages?', 'owner:decide', 'open')
-    ask.run('q3', at + 2, 'chat.report', 'a', 'Send DEV-1?', 'owner:reply', 'open')
+    ask.run('q1', at, 'chat.report', 'b', 'Check 2 held messages for Ann', 'owner:decide', 'open')
+    ask.run(
+      'q2',
+      at + 1,
+      'chat.report',
+      'b',
+      'Check 3 held messages for Ann',
+      'owner:decide',
+      'open'
+    )
+    ask.run('q3', at + 2, 'chat.report', 'a', 'Roll back DEV-1?', 'owner:reply', 'open')
     ask.run('echo', at, 'approve.request', 'a', 'A card', 'owner:approve', 'open')
     ask.run('news', at, 'chat.report', 'a', 'Done', 'none', 'open')
     ask.run('old', at, 'chat.report', 'a', 'Answered', 'owner:decide', 'done')
@@ -66,18 +74,25 @@ test('one list of what waits for the owner', async () => {
     wait.run('w1', 'on-me', 'p1', null, 'Pay the bill', 'open', at)
     wait.run('w2', 'on-them', 'p3', null, 'Bob signs in', 'open', at + 1)
     wait.run('w3', 'on-them', 'p1', null, 'Ann answers', 'open', at)
+    wait.run('w5', 'on-me', 'p1', 'a', 'Pay invoice 123', 'open', at + 2)
+    wait.run('w6', 'on-me', 'p1', 'a', 'Pay invoice 124', 'open', at + 3)
+    wait.run('w7', 'on-me', 'p1', 'a', 'Roll back  DEV-1?', 'open', at + 4)
     wait.run('w4', 'on-me', 'p1', null, 'Paid', 'done', at)
 
     expect(await look()).toEqual([
       'drafts/card1',
       'drafts/card2',
       'journal/q1',
+      'journal/q3',
       'waitings/w1',
-      'waitings/w2'
+      'waitings/w2',
+      'waitings/w5',
+      'waitings/w6'
     ])
-    const [first, , question] = ownerWaits(store.as('test'))
-    expect(first).toMatchObject({ kind: 'card', work: 'W1', also: ['journal/q3'] })
-    expect(question).toMatchObject({ also: ['journal/q2'] })
+    const [first, , held, rollback] = ownerWaits(store.as('test'))
+    expect(first).toMatchObject({ kind: 'card', work: 'W1', also: [] })
+    expect(held).toMatchObject({ also: ['journal/q2'] })
+    expect(rollback).toMatchObject({ also: ['waitings/w7'] })
 
     // An answer takes the question off at the next pass, though its time stays old.
     live.db.exec("UPDATE journal SET status = 'done' WHERE id IN ('q1', 'q2')")

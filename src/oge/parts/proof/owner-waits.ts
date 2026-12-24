@@ -42,24 +42,21 @@ export const QUESTION_SOURCE: PulseSource = {
   }
 }
 
-const NAMED = /\b[A-Z]{2,}-\d+\b|(?<![\p{L}\p{N}])[!#]\d+\b/gu
-const namesOf = (title: string): Set<string> => new Set(title.match(NAMED) ?? [])
-/** Numbers move while the ask stays: «2 held messages», «3 held messages». */
+/** Why only this number: Orca+ asks it anew as the count grows; any other number may name another thing. */
 const wordsOf = (title: string): string =>
-  title.toLowerCase().replace(/\d+/g, '0').replace(/\s+/g, ' ').trim()
+  title
+    .toLowerCase()
+    .replace(/\b\d+ held messages\b/, 'held messages')
+    .replace(/\s+/g, ' ')
+    .trim()
 
-/** The same chat asks for the same thing. Two records of one kind need the same words: two cards that
- *  name one task are two yeses. */
-function asksTheSame(a: OwnerWait, b: OwnerWait): boolean {
-  if (a.chat === null || a.chat !== b.chat) {
-    return false
-  }
-  if (wordsOf(a.title) === wordsOf(b.title)) {
-    return a.kind !== 'card' || b.kind !== 'card'
-  }
-  const names = namesOf(b.title)
-  return a.kind !== b.kind && [...namesOf(a.title)].some((name) => names.has(name))
-}
+/** The same chat asks in the same words. Alike is not enough: a repeat costs a glance, a hidden ask is lost.
+ *  Two cards are two yeses even then. */
+const asksTheSame = (a: OwnerWait, b: OwnerWait): boolean =>
+  a.chat !== null &&
+  a.chat === b.chat &&
+  (a.kind !== 'card' || b.kind !== 'card') &&
+  wordsOf(a.title) === wordsOf(b.title)
 
 const LETTERS: Record<string, string> = Object.fromEntries(
   [
