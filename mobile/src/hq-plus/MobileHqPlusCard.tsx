@@ -19,6 +19,7 @@ import {
   runHqPlusPhoneBellAction
 } from './hq-plus-phone-actions'
 import { hqp, hqpStyles } from './hq-plus-phone-theme'
+import { hqpCardDraft } from './hq-plus-phone-column'
 import { useHeldReply } from './hqp-card-settling'
 import { useHqpCardPress } from './use-hqp-card-press'
 import {
@@ -64,6 +65,8 @@ export function MobileHqPlusCard({
   const source = hqpSourceLink(card)
   const note = hqpNoteOf(card, report?.folder ?? null)
   const client = ctx.client
+  const draftId =
+    card.open && card.type === 'approve' ? hqpCardDraft(card, ctx.outbox?.listed) : null
 
   const { busy, error, run } = useHqpCardPress(hold, () => {
     clear()
@@ -135,11 +138,15 @@ export function MobileHqPlusCard({
       {head}
       {chatName}
       {card.type === 'approve' ? (
-        <>
-          <Text style={hqpStyles.hint}>{card.title.replace(/^Approve:\s*/, '')}</Text>
-          {card.body ? <Text style={s.said}>{card.body}</Text> : null}
-          {card.open ? <ReviewCard card={card} ctx={ctx} /> : null}
-        </>
+        draftId ? (
+          <ReviewCard card={card} draftId={draftId} ctx={ctx} />
+        ) : (
+          <>
+            <Text style={hqpStyles.hint}>{card.title.replace(/^Approve:\s*/, '')}</Text>
+            {card.body ? <Text style={s.said}>{card.body}</Text> : null}
+            {card.open ? <Text style={hqpStyles.hint}>Open this draft on the Mac.</Text> : null}
+          </>
+        )
       ) : card.type === 'report' ? (
         <Text style={s.text} numberOfLines={4}>
           {card.body ?? card.title}

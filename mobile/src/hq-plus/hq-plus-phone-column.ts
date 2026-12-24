@@ -100,17 +100,11 @@ export function hqpPhoneColumn(input: {
   return column
 }
 
-/** What goes with the cards whose answer is on its way: the same asks read as single cards, and their held messages. */
+/** What goes with the cards whose answer is on its way: the same asks read as single cards. */
 export function hqpLeaving(cards: readonly HqPlusCard[]) {
   const ids = new Set(cards.flatMap(idsOf))
   return {
-    has: (card: HqPlusCard) => ids.has(card.id) || (!!card.inbox && ids.has(card.inbox.id)),
-    drafts: new Set(
-      cards.flatMap((card) => [
-        card.inbox?.kind === 'outgoing-approval' ? card.inbox.refId : null,
-        card.entry?.refKind === 'draft' ? card.entry.refId : null
-      ])
-    )
+    has: (card: HqPlusCard) => ids.has(card.id) || (!!card.inbox && ids.has(card.inbox.id))
   }
 }
 
