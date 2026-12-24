@@ -5,7 +5,9 @@ import { afterEach, expect, it, vi } from 'vitest'
 import type { HqPlusCard } from '../../../../../shared/hq-plus-log'
 import { hqPlusActivityRows, hqPlusActivityText } from '../../../../../shared/hq-plus-activity'
 import { MobileBoardColumn } from '../../../../../../mobile/src/hq-plus/MobileBoardColumn'
+import { MobileHqPlusTop } from '../../../../../../mobile/src/hq-plus/MobileHqPlusTop'
 import {
+  hqpColumnHeld,
   hqpColumnRowId,
   hqpPhoneColumn
 } from '../../../../../../mobile/src/hq-plus/hq-plus-phone-column'
@@ -116,6 +118,15 @@ it('every open card of the old phone Inbox stands in one block, once', () => {
     notes: ['late-note'],
     feed: ['news']
   })
+  // A held message with its card in the block is that card.
+  const [row] = column.approve
+  if (row.type === 'ask') {
+    throw new Error('an approval stands first')
+  }
+  const inbox = { id: 'bell-1', refId: 'draft-1' } as never
+  column.approve[0] = { ...row, line: { ...row.line, card: { ...row.line.card, inbox } } }
+  const held = [{ draftId: 'draft-1' }, { draftId: 'draft-2' }]
+  expect(hqpColumnHeld(column, held)).toEqual([{ draftId: 'draft-2' }])
 })
 
 it('a notification opens its card inside the phone board column', () => {
@@ -142,4 +153,54 @@ it('a notification opens its card inside the phone board column', () => {
   fireEvent.click(head())
   rerender(phoneOf([cardOf('news')]))
   expect(head().getAttribute('aria-expanded')).toBe('false')
+})
+
+it('the phone HQ+ header uses the same markup as the Mac', () => {
+  const onRoom = vi.fn()
+  const onMode = vi.fn()
+  const button = { label: 'Menu', icon: null, onPress: () => {} }
+  const mac = render(macNarrow.render()).container
+  const phone = render(
+    <MobileHqPlusTop
+      dark
+      menu={button}
+      waiting={2}
+      rooms={[
+        { slug: null, name: 'All', color: null, count: 3 },
+        { slug: 'personal', name: 'Personal', color: '#22c55e', count: 0 },
+        { slug: 'acme', name: 'Acme', color: '#3b82f6', count: 3 }
+      ]}
+      room={null}
+      onRoom={onRoom}
+      newRoom={{ label: 'New room', onPress: () => {} }}
+      modes={[
+        { id: 'headquarters', label: 'Headquarters' },
+        { id: 'feed', label: 'Feed' },
+        { id: 'board', label: 'Board' },
+        { id: 'map', label: 'Map' }
+      ]}
+      mode="board"
+      onMode={onMode}
+      words={{ rooms: 'Rooms', layout: 'Layout' }}
+      tools={[button]}
+    />
+  ).container
+  // The room's name without its count is the phone's own; tips are the Mac's.
+  const plain = (root: Element, selector: string): string[] =>
+    all(root, selector).map((html) => html.replace(/ (aria-label|title)="[^"]*"/, ''))
+  expect(all(phone, '.hqp-brand')).toEqual(all(mac, '.hqp-brand'))
+  const rooms = '.hqp-room:not(.hqp-room-add)'
+  expect(plain(phone, rooms)).toHaveLength(3)
+  expect(plain(phone, rooms)).toEqual(plain(mac, rooms))
+  const onMac = plain(mac, '.hqm-layout button')
+  const modes = plain(phone, '.hqm-layout button')
+  expect(modes).toHaveLength(4)
+  // The Mac's order, without the modes the phone lacks.
+  expect(onMac.filter((html) => modes.includes(html))).toEqual(modes)
+  const parts = (root: Element): string[] =>
+    [...root.querySelector('.hqp-top')!.children].map((part) => part.className)
+  expect(parts(phone)).toEqual(['hqp-icon', ...parts(mac)])
+  fireEvent.click(phone.querySelectorAll(rooms)[2])
+  fireEvent.click(phone.querySelectorAll('.hqm-layout button')[3])
+  expect([onRoom.mock.calls, onMode.mock.calls]).toEqual([[['acme']], [['map']]])
 })

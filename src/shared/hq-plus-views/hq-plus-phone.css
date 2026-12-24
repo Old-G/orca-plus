@@ -143,8 +143,7 @@ html .hq-plus.hqp-phone-rows::before {
 .hqp-phone-top .hqp-rooms::-webkit-scrollbar {
   display: none;
 }
-.hqp-phone-top .hqp-room-wrap,
-.hqp-phone-top .hqp-room-add {
+.hqp-phone-top .hqp-rooms > * {
   flex: none;
 }
 .hqp-phone-top .hqp-meter {
