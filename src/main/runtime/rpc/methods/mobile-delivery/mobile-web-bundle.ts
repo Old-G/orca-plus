@@ -178,7 +178,8 @@ async function readVerifiedWindow<T>(
   }
   try {
     abortIfDisconnected(ctx)
-    if (!(await verifyMobileWebBundleAsset(bundle.root, bundle.manifest.buildId, asset))) {
+    const { root, manifest } = bundle
+    if (!(await verifyMobileWebBundleAsset(root, manifest.buildId, asset, source.path))) {
       throw bundleError('mobile_web_bundle_asset_changed')
     }
     abortIfDisconnected(ctx)
@@ -254,7 +255,7 @@ export const MOBILE_WEB_BUNDLE_METHODS = [
     share: 'not-shared',
     params: MobileWebBundleRangeParamsSchema,
     handler: (params, ctx): Promise<MobileWebBundleBrotliRangeResult> =>
-      // The raw asset's hash still gates every window of its copy.
+      // Every window is gated by the copy unpacking to the raw asset's hash.
       readVerifiedWindow(ctx, params, MOBILE_WEB_BUNDLE_CHUNK_BYTES, rawWindowReply, brotliCopyOf)
   }),
   defineMethod({

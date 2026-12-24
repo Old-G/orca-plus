@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  MOBILE_WEB_BUNDLE_BROTLI_RANGE_METHOD,
   MOBILE_WEB_BUNDLE_CHUNK_BYTES,
   MOBILE_WEB_BUNDLE_CHUNK_METHOD
 } from '../../../../../shared/mobile-web-bundle/bundle-rpc-contract'
@@ -108,9 +109,14 @@ describe('a phone page shipped into the profile', () => {
     return (await loadBundledMobileWebBundle())?.manifest.buildId
   }
 
-  async function readChunk(buildId: string, path: string, offset = 0): Promise<string> {
+  async function readChunk(
+    buildId: string,
+    path: string,
+    offset = 0,
+    method = MOBILE_WEB_BUNDLE_CHUNK_METHOD as string
+  ): Promise<string> {
     const params = { buildId, path, offset }
-    const request = { id: 'r', authToken: 't', method: MOBILE_WEB_BUNDLE_CHUNK_METHOD, params }
+    const request = { id: 'r', authToken: 't', method, params }
     const reply = await mobileWebBundleDispatcher().dispatch(request)
     return reply.ok ? 'served' : reply.error.message
   }
@@ -165,6 +171,33 @@ describe('a phone page shipped into the profile', () => {
     expect(await readChunk(page.buildId, 'index.html')).toBe('mobile_web_bundle_asset_changed')
     await vi.waitFor(async () => expect(await servedBuild()).toBe(packaged.buildId))
   })
+
+  it.each([
+    ['a file', false, MOBILE_WEB_BUNDLE_CHUNK_METHOD],
+    ['a brotli copy next to its file', false, MOBILE_WEB_BUNDLE_BROTLI_RANGE_METHOD],
+    ['a brotli copy shipped alone', true, MOBILE_WEB_BUNDLE_BROTLI_RANGE_METHOD]
+  ])(
+    'returns to the packaged page when %s already read changes at the same length',
+    async (_name, copyOnly, method) => {
+      const bytes = mobileWebBundleFiller(4096, 9)
+      const path = `assets/${sha256Hex(bytes)}.js`
+      const page = writePage('phone-1', 2, {}, [
+        { path, bytes, contentType: 'text/javascript', brotli: true }
+      ])
+      if (copyOnly) {
+        rmSync(join(page.root, path))
+      }
+      await point('phone-1')
+      expect(await readChunk(page.buildId, path, 0, method)).toBe('served')
+      const served =
+        method === MOBILE_WEB_BUNDLE_CHUNK_METHOD
+          ? join(page.root, path)
+          : join(page.root, `${path}.br`)
+      writeFileSync(served, Buffer.alloc(readFileSync(served).byteLength, 7))
+      expect(await readChunk(page.buildId, path, 0, method)).toBe('mobile_web_bundle_asset_changed')
+      await vi.waitFor(async () => expect(await servedBuild()).toBe(packaged.buildId))
+    }
+  )
 
   it('does not trust a page file because the packaged one with the same build id was good', async () => {
     expect(await readChunk(packaged.buildId, 'index.html')).toBe('served')
