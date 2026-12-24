@@ -264,6 +264,7 @@ export function MobileHqPlusScreen() {
             onNavigate={(href) => router.push(href)}
             feed={data.feed}
             room={scope}
+            spaces={spaces}
             chats={strictRoomChats(roomChats, spaces, scope)}
             allChats={data.chats}
             wire={data.board}

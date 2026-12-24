@@ -22,7 +22,8 @@ const words: HeadquartersWords = {
   ...Object.fromEntries(
     [
       'now chatStopped projectLead reviewLead reviewChat reviewChanges checkEvidence confirmLead',
-      'waitingOn draft noProject filters asks allAsks noMatch noDecisions empty reset retry'
+      'waitingOn draft noProject filters asks allAsks noMatch noDecisions empty reset retry',
+      'search searchPlaceholder clearSearch'
     ]
       .join(' ')
       .split(' ')

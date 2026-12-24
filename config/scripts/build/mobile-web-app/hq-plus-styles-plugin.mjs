@@ -92,7 +92,13 @@ export async function headquartersUtilities(mainCss, sources) {
     }
   )
   // Only by quotes and spaces: a class may hold a comma or an equals sign, as in grid-cols-[auto_minmax(0,1fr)].
-  const words = new Set(sources.flatMap((source) => source.split(/[\s'"`]+/)))
+  // Also by spaces alone: `[&_svg:not([class*='size-'])]:size-4` holds quotes of its own.
+  const words = new Set(
+    sources.flatMap((source) => [
+      ...source.split(/[\s'"`]+/),
+      ...source.split(/\s+/).map((word) => word.replace(/^['"`]+|['"`,]+$/g, ''))
+    ])
+  )
   // Why a target: Tailwind writes nested rules, which the oldest iOS of the page cannot read.
   const { code } = await esbuild.transform(tailwind.build([...words].filter(Boolean)), {
     loader: 'css',

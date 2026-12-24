@@ -6,7 +6,11 @@ import { chatSessionRuntime } from '@/components/native-chat/session/status/use-
 import { readStructuredChatName } from '@/runtime/native-chat/naming/structured-conversation-name'
 import { getStructuredAgentSessionStatusFeed } from '@/runtime/native-chat/status/structured-agent-session-status-feed'
 import { useAppStore } from '@/store'
-import { HQ_BOARD_BEAT_MS, type HqBoardRoom } from '../../../../../shared/hq-board-wire'
+import {
+  HQ_BOARD_BEAT_MS,
+  HQ_BOARD_DRAFTS,
+  type HqBoardRoom
+} from '../../../../../shared/hq-board-wire'
 import { hqPlusDayStart } from '../../../../../shared/hq-plus-log'
 import { hqPlusTileFamilies } from '../../../../../shared/hq-plus-tile'
 import { readPulseBellChange } from '../../../../../shared/pulse-bell-change'
@@ -23,7 +27,7 @@ import { hqPlusBoardOf } from './hq-plus-board-model'
 import { hqPlusRoomOfProject, hqPlusRoomOfRepo } from './hq-plus-board-rooms'
 import { hqPlusBoardWireRoom } from './hq-plus-board-wire-build'
 import { hqPlusReadsFor } from './hq-plus-data-reads'
-import { useHqPlusDraftChats } from './use-hq-plus-drafts'
+import { useHqPlusDraftChats, useHqPlusSessionDrafts } from './use-hq-plus-drafts'
 
 const PUBLISH_GAP_MS = 5_000
 const HOST_GAP_MS = 60_000
@@ -52,6 +56,7 @@ function Publisher(): null {
   const { spaces } = useHqSpaces()
   const pages = useHqProjectPages(HQ_BOARD_BEAT_MS)
   const drafts = useHqPlusDraftChats(items)
+  const sessionDrafts = useHqPlusSessionDrafts()
   const colorFor = useHqProjectColor()
   const repos = useAppStore((state) => state.repos)
   const generatedTitles = useAppStore((state) => state.settings?.tabAutoGenerateTitle === true)
@@ -104,10 +109,13 @@ function Publisher(): null {
     })
   }, [items, spaces, pages, drafts, colorFor, repos, generatedTitles, hqWorktreeId])
 
-  const latest = useRef({ build, items, rooms: spaces })
+  // Why joined: typing on in a field already named here sends nothing.
+  const draftIds = [...sessionDrafts.keys()].sort().slice(0, HQ_BOARD_DRAFTS).join('\n')
+
+  const latest = useRef({ build, items, rooms: spaces, draftIds })
   useLayoutEffect(() => {
-    latest.current = { build, items, rooms: spaces }
-  }, [build, items, spaces])
+    latest.current = { build, items, rooms: spaces, draftIds }
+  }, [build, items, spaces, draftIds])
 
   const schedule = useRef<() => void>(() => undefined)
   useEffect(() => {
@@ -122,12 +130,14 @@ function Publisher(): null {
         await texts.current.refresh(latest.current.items)
         const rooms = live ? latest.current.build() : []
         const now = Date.now()
-        const body = JSON.stringify(rooms)
+        const ids = latest.current.draftIds
+        const drafts = ids ? ids.split('\n') : []
+        const body = JSON.stringify([rooms, drafts])
         if (
           rooms.length &&
           (body !== sent.current.body || now - sent.current.at >= HQ_BOARD_BEAT_MS)
         ) {
-          await window.api.hqProjects.publishBoard?.({ computedAt: now, rooms })
+          await window.api.hqProjects.publishBoard?.({ computedAt: now, rooms, drafts })
           sent.current = { body, at: now }
         }
       } catch (error) {
@@ -161,7 +171,7 @@ function Publisher(): null {
       }
     }
   }, [])
-  useEffect(() => schedule.current(), [build])
+  useEffect(() => schedule.current(), [build, draftIds])
 
   const roomKey = useMemo(() => spaces.map((space) => space.slug).join('\n'), [spaces])
   useEffect(() => {

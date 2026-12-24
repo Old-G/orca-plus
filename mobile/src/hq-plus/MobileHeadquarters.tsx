@@ -16,6 +16,7 @@ import {
 import { withOpenChats } from '../../../src/shared/hq-headquarters-chats'
 import type { HqBoardWire } from '../../../src/shared/hq-board-wire'
 import type { HqChatWireItem } from '../../../src/shared/hq-chat-wire'
+import { hqSpaceOf, type HqSpace } from '../../../src/shared/hq-spaces'
 import type { HqFeedResult } from '../../../src/shared/hq-plus-screen'
 import { hqPlusPhoneChatSession } from './hq-plus-phone-feed'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
@@ -36,6 +37,8 @@ import { useOverviewPalette } from './hq-overview-phone-theme'
 import { MobileHeadquartersDetail } from './MobileHeadquartersDetail'
 import { MobileHeadquartersOverview } from './MobileHeadquartersOverview'
 
+const NO_SPACES: HqSpace[] = []
+
 // Under an open work the overview keeps its layout and scroll, out of reach of touch and focus.
 const covered = {
   pointerEvents: 'none',
@@ -53,6 +56,7 @@ export function MobileHeadquarters({
   onNavigate,
   feed,
   room,
+  spaces = NO_SPACES,
   chats,
   allChats = chats,
   wire = null,
@@ -79,6 +83,7 @@ export function MobileHeadquarters({
   onNavigate?: (href: string) => void
   feed: HqFeedResult | null
   room: string | null
+  spaces?: readonly HqSpace[]
   chats: HqChatWireItem[]
   /** The Board's rows open any of these, whatever room the chat is in. */
   allChats?: HqChatWireItem[]
@@ -123,6 +128,11 @@ export function MobileHeadquarters({
                 ? [
                     {
                       session,
+                      slug: chat.slug,
+                      room: hqSpaceOf(spaces, {
+                        repoId: chat.repoId,
+                        project: chat.projectName
+                      })?.slug,
                       connectors: chat.connectors,
                       title: chat.title || chat.projectName,
                       project: chat.projectName,
@@ -136,8 +146,9 @@ export function MobileHeadquarters({
             })
           )
         : [],
-    [snapshot, chats, room]
+    [snapshot, chats, room, spaces]
   )
+  const drafts = useMemo(() => new Set(wire?.drafts), [wire?.drafts])
   const selected = selectedCard(cards, selection, room, (lead) =>
     chats.some((chat) => chat.group === 'working' && hqPlusPhoneChatSession(chat) === lead)
   )
@@ -201,7 +212,15 @@ export function MobileHeadquarters({
   if (!board && (failed || !feed || !snapshot || snapshot.room !== room || wireLoading)) {
     // Why wireLoading: with no chats read yet, every open question would show as a Reminder.
     const mode = failed ? 'error' : feed && !snapshot ? 'unsupported' : 'loading'
-    return <MobileHeadquartersNotice mode={mode} onPress={failed ? onRefresh : onBoard} />
+    return (
+      <MobileHeadquartersNotice
+        mode={mode}
+        search={search}
+        now={now}
+        onSearch={onSearch}
+        onPress={failed ? onRefresh : onBoard}
+      />
+    )
   }
   if (!feed || (snapshot && snapshot.room !== room)) {
     return <Text style={styles.message}>Loading work…</Text>
@@ -343,6 +362,7 @@ export function MobileHeadquarters({
             search={search}
             now={now}
             recentWorkId={recent}
+            drafts={drafts}
             onSearch={onSearch}
             onOpen={(id) => {
               setRecent(id)

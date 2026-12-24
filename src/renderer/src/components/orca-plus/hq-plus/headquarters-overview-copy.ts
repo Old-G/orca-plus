@@ -87,6 +87,12 @@ export function headquartersWords(): HeadquartersWords {
     noDecisions: translate('auto.headquartersOverview.noDecisions', 'No open decisions.'),
     empty: translate('auto.headquartersOverview.empty', 'No work here yet.'),
     reset: translate('auto.headquartersOverview.reset', 'Show all work'),
-    retry: translate('auto.headquartersOverview.retry', 'Retry')
+    retry: translate('auto.headquartersOverview.retry', 'Retry'),
+    search: translate('auto.headquartersOverview.search', 'Search work'),
+    searchPlaceholder: translate(
+      'auto.headquartersOverview.searchPlaceholder',
+      'Find work or project'
+    ),
+    clearSearch: translate('auto.headquartersOverview.clearSearch', 'Clear search')
   }
 }
