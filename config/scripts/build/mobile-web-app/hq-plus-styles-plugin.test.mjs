@@ -8,10 +8,12 @@ const read = (path) =>
 const tight = (css) => css.replace(/\s+/g, '').replace(/\b0\./g, '.')
 
 it('the phone HQ+ background comes from the Mac stylesheet', async () => {
-  const [{ css, fontFile }, mac, phone, screen] = await Promise.all([
+  const [{ css, fontFile }, mac, phone, ...importers] = await Promise.all([
     readHqPlusStyles(),
     read('src/shared/hq-plus-views/hq-plus.css'),
     read('src/shared/hq-plus-views/hq-plus-phone.css'),
+    // The screen imports the cards, and so their file, before its own styles.
+    read('src/renderer/src/components/orca-plus/hq-plus/HqPlusProjectCard.tsx'),
     read('src/renderer/src/components/orca-plus/hq-plus/HqPlusScreen.tsx')
   ])
   const spots = mac.match(/\n\.hq-plus::before \{[^}]*?background:([^;]+);/)?.[1] ?? ''
@@ -24,6 +26,8 @@ it('the phone HQ+ background comes from the Mac stylesheet', async () => {
     /#[\da-f]{3,8}\b|rgba?\(|hsla?\(|gradient|color-mix|--hqp-[\w-]+\s*:|font-family/i
   )
   // The cascade is the Mac's: the same files in the same order.
-  const imported = [...screen.matchAll(/hq-plus-views\/([\w-]+\.css)'/g)].map(([, file]) => file)
+  const imported = [...importers.join('').matchAll(/hq-plus-views\/([\w-]+\.css)'/g)].map(
+    ([, file]) => file
+  )
   expect(HQ_PLUS_STYLE_FILES).toEqual([...imported, 'hq-plus-phone.css'])
 })

@@ -7,7 +7,7 @@ const projectDir = fileURLToPath(new URL('../../../..', import.meta.url))
 const viewsDir = join(projectDir, 'src/shared/hq-plus-views')
 const assetsDir = join(projectDir, 'src/renderer/src/assets')
 
-/** The Mac's files in the Mac's order (HqPlusScreen.tsx), then what only a phone needs. */
+/** The Mac's files in the Mac's order (HqPlusProjectCard.tsx, HqPlusScreen.tsx), then what only a phone needs. */
 export const HQ_PLUS_STYLE_FILES = [
   'hq-plus-feed.css',
   'hq-plus.css',

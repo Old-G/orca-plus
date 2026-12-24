@@ -75,6 +75,15 @@ export function hqpPhoneColumn(input: {
   return column
 }
 
+/** Held messages the block has no card for: a draft with its card there is that card. */
+export function hqpColumnHeld<Item extends { draftId: string }>(
+  column: HqpPhoneColumn,
+  items: readonly Item[]
+): Item[] {
+  const drafts = new Set(column.approve.map((row) => hqpColumnCard(row)?.inbox?.refId))
+  return items.filter((item) => !drafts.has(item.draftId))
+}
+
 /** Where a card stands: its block and the row that shows it, for a notification that opens it. */
 export function hqpColumnFind(
   column: HqpPhoneColumn,
