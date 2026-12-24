@@ -47,6 +47,7 @@ import { MobileAutomationRowFrame, mobileAutomationWordingTime } from './MobileA
 import { useMobileMessageTime } from './messages/use-mobile-message-time'
 import { useMobileColors } from '../../../theme/use-mobile-color-scheme'
 import { useThemedStyles } from '../../../theme/themed-styles'
+import { linkFailureText } from '../../../transport/rpc/phone-send-policy'
 
 /** An automation's row wording, in English: a run's as saved when it ran, or the automation's own. */
 export function useMobileAutomationRowWording(
@@ -336,11 +337,13 @@ function MobileAutomationSendAgain({
             botRunSendAgain.interpret(reply)
             setSending('sent')
           })
-          .catch(() => {
+          .catch((error: unknown) => {
             triggerError()
             setSending('idle')
             // As the desktop: the host's refusals are codes, not sentences for the owner.
-            onError(t('bots.errors.generic', 'Something went wrong. Try again.'))
+            onError(
+              linkFailureText(error) ?? t('bots.errors.generic', 'Something went wrong. Try again.')
+            )
           })
       }}
     />
