@@ -7,7 +7,18 @@ import { appendChatEvent } from './pulse-chat-events'
 import type { PulseCore } from './pulse-core'
 import { routerAnchorResolve, type HqAnchorLookup } from './pulse-router-anchor'
 
-export type HqAnchorHint = HqAnchorResolution & { at: number }
+export type HqAnchorHint = HqAnchorResolution & {
+  at: number
+  /** When the owner chose a chat for this thread; only a fresh hint reads it. */
+  chosenAt?: number
+}
+
+function ownerChoiceAt(core: PulseCore, lookup: HqAnchorLookup): { chosenAt?: number } {
+  const row = core.db
+    .prepare("SELECT at FROM router_bindings WHERE channel = ? AND ts = ? AND source = 'choice'")
+    .get(lookup.channel, `choice:${lookup.threadTs}`)
+  return row ? { chosenAt: Number(row.at) } : {}
+}
 
 const dedupeOf = (channel: string, ts: string): string => `anchor_hint:${channel}:${ts}`
 
@@ -50,7 +61,7 @@ export function freshAnchorHint(
   at: number
 ): HqAnchorHint | null {
   try {
-    return { ...routerAnchorResolve(core, lookup), at }
+    return { ...routerAnchorResolve(core, lookup), at, ...ownerChoiceAt(core, lookup) }
   } catch (error) {
     console.warn('[router-anchor] fresh resolve failed', lookup.channel, lookup.ts, error)
     return null

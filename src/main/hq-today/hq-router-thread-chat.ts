@@ -9,14 +9,14 @@ import {
 } from '../hq-journal/hq-lead-plan-line'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { routerRepo, scopedSession, type HqRouterScope } from './hq-router-scope'
-import { hqChatSession, hqThreadRoute } from './hq-router-hq-chat'
+import { cardBinding, hqChatSession, hqThreadRoute } from './hq-router-hq-chat'
 import { hqRouterMaySend } from './hq-router-mode'
 import { hqTriageCandidate } from './hq-router-triage'
 import type { HqIntakeDraft } from './hq-slack-intake-suggest'
 
 type Card = Pick<
   HqIntakeDraft,
-  'channel' | 'ts' | 'threadTs' | 'venue' | 'authorSlackId' | 'at' | 'notMine' | 'newMark'
+  'channel' | 'ts' | 'threadTs' | 'venue' | 'authorSlackId' | 'at' | 'notMine' | 'newMark' | 'links'
 >
 
 /** The open chat of this room or of HQ our last message in the card's thread leads to. Why only a thread:
@@ -47,6 +47,16 @@ export function threadChat(
   ) {
     return null
   }
+  // Why: a chat the owner chose after that message took the thread over; the older writer is not offered.
+  const binding = cardBinding(runtime, card)
+  if (
+    hint.chosenAt !== undefined &&
+    hint.chosenAt > hint.anchor.at &&
+    binding?.source === 'choice' &&
+    binding.chat !== hint.target
+  ) {
+    return null
+  }
   const session = runtime.pulseGetSession(hint.target)
   const inRoom =
     !!session &&
@@ -68,9 +78,10 @@ export async function withThreadChat(
     return route
   }
   // Why: in Auto an HQ chat takes this card without the owner; offering a chat would add a press for him.
+  const asked = { ...draft, project: null, repoId: null, summary: '' }
   if (
     hqRouterMaySend(draft) &&
-    hqTriageCandidate({ ...draft, route: { ...route, scope: scope.key } })
+    hqTriageCandidate({ ...asked, route: { ...route, scope: scope.key } })
   ) {
     return route
   }

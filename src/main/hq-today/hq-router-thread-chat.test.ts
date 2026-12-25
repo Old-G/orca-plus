@@ -166,3 +166,24 @@ it('keeps a rule that sends the place to a new HQ chat above the thread', async 
   const { route } = wire('_all', 'HQ')
   expect(await route(card, { mark: true })).toMatchObject({ target: 'new', hqTarget: true })
 })
+
+it.each([
+  ['after the writer', 10_000, 'new'],
+  ['before the writer', 50_000, 'writer']
+])('a chat the owner chose %s decides whether the writer is offered', async (_, ago, target) => {
+  inMode('manual')
+  const { route, admit } = wire('_all', 'HQ')
+  c.db.exec(
+    `INSERT INTO sessions(session_id,address,workspace,project,state,opened_at,last_activity_at)
+     VALUES ('chosen','acme/chosen','_all','HQ','working',1,${now})`
+  )
+  c.db
+    .prepare(
+      `INSERT INTO router_bindings(channel,ts,thread_ts,task,chat,source,at)
+       VALUES ('D100',?,?,'chosen','chosen','choice',?)`
+    )
+    .run(`choice:${root}`, root, now - ago)
+  const shown = (await route(card, { mark: true }))!
+  expect(shown.target).toBe(target)
+  expect(!!(await admit({ ...card, route: shown }, 'manual'))).toBe(target === 'writer')
+})
