@@ -147,8 +147,14 @@ it('does nothing on a card the Mac answered between the first read and the lock'
   feed.entries = [draft]
   const open = { ok: true, result: feed }
   const answered = { ok: true, result: { ...feed, entries: [{ ...draft, status: 'done' }] } }
-  readFeed.mockResolvedValueOnce(open).mockResolvedValueOnce(answered)
+  const onMac = vi.fn(async () => ({ ok: true }) as const)
+  readFeed.mockResolvedValueOnce(open).mockImplementationOnce(async () => {
+    expect(await answerHqCardOnce('j-draft', onMac)).toMatchObject({ ok: false })
+    return answered
+  })
   expect(await press('j-draft', send)).toMatch(/already closed/)
+  expect(readFeed).toHaveBeenCalledTimes(2)
+  expect(onMac).not.toHaveBeenCalled()
   expect(mocks.start).not.toHaveBeenCalled()
   expect(settleAgentDraft).not.toHaveBeenCalled()
 })
