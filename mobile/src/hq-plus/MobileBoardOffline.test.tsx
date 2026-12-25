@@ -13,7 +13,13 @@ import type { SendRequestOptions } from '../transport/rpc/unvalidated-rpc-reques
 
 const { NOW, stub } = vi.hoisted(() => ({
   NOW: 1_800_000_000_000,
-  stub: { hostId: 'mac', data: null as unknown, client: null as unknown }
+  stub: {
+    hostId: 'mac',
+    workId: undefined as string | undefined,
+    spaces: [] as unknown[],
+    data: null as unknown,
+    client: null as unknown
+  }
 }))
 
 vi.mock('react-native', () => ({
@@ -31,7 +37,9 @@ vi.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 })
 }))
 vi.mock('lucide-react-native', () => new Proxy({}, { get: () => 'Icon', has: () => true }))
-vi.mock('expo-router', () => ({ useLocalSearchParams: () => ({ hostId: stub.hostId }) }))
+vi.mock('expo-router', () => ({
+  useLocalSearchParams: () => ({ hostId: stub.hostId, workId: stub.workId })
+}))
 vi.mock('../navigation/route-handoff', () => ({ useRouteHandoff: () => ({ push: () => {} }) }))
 vi.mock('../transport/connection/host-client-hooks', () => ({
   useHostClient: () => ({ client: stub.client })
@@ -185,7 +193,7 @@ const show = (feed: HqFeedResult) =>
       feed,
       day: feed,
       dayFailed: false,
-      spaces: [],
+      spaces: stub.spaces,
       chats: [],
       board: null,
       chatsLoading: false,
@@ -287,6 +295,42 @@ beforeEach(async () => {
   }
   tree = undefined as unknown as ReactTestRenderer
   stub.client = client
+})
+
+it('a card picked under a work link opens the room it is in', async () => {
+  vi.stubGlobal('document', {
+    getElementById: () => null,
+    addEventListener: () => {},
+    removeEventListener: () => {}
+  })
+  stub.spaces = ['acme', 'beta'].map((slug) => ({ slug, name: slug, projects: [], repoIds: [] }))
+  const header = () => tree.root.find((n) => String(n.type) === 'Header').props
+  const drawer = () => tree.root.find((n) => String(n.type) === 'Drawer').props
+  const lost = { ...question, id: 'e-lost', workspace: '_unassigned', sessionId: 'chat-b' }
+  const feed = read({ entries: [question, lost] })
+  const rooms: unknown[] = []
+  for (const [id, chosen] of [
+    ['e-q', 'beta'],
+    ['e-q', 'acme'],
+    ['e-lost', 'beta']
+  ]) {
+    await show(feed)
+    await act(async () => header().onRoom(chosen))
+    act(() => tree.unmount())
+    tree = undefined as unknown as ReactTestRenderer
+    stub.workId = '11111111-1111-4111-8111-111111111111'
+    await show(feed)
+    expect(drawer().waiting.map((card: HqPlusCard) => card.id)).toContain(id)
+    await act(async () => drawer().onPickCard(id))
+    rooms.push(header().room)
+    stub.workId = undefined
+  }
+  await act(async () => header().onRoom(null))
+  act(() => tree.unmount())
+  tree = undefined as unknown as ReactTestRenderer
+  stub.spaces = []
+  vi.unstubAllGlobals()
+  expect(rooms).toEqual(['acme', 'acme', null])
 })
 
 it('an approval pressed on the Board without a link is refused, not sent when the link returns', async () => {

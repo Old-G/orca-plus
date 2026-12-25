@@ -24,7 +24,10 @@ import {
 import { launchClaudeHandoffOffer } from '@/app-shell/use-claude-handoff-offers'
 import { switchClaudeAccountTo } from '@/app-shell/use-claude-limit-guard'
 import { translate } from '@/i18n/i18n'
+import type { HqCardTarget } from '../hq/hq-card-request'
+import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 import { openHqScreen } from '../hq/hq-view'
+import { hqPlusHasRouterPage } from '../hq-plus/hq-plus-router'
 import { requestHqReport } from '../hq/hq-report-target'
 import { HQ_REPORT_BELL_KIND, HQ_REPORT_OPEN_ACTION } from '../../../../../shared/hq-reports'
 import { HQ_PROMISE_DUE_KIND, HQ_PROMISE_OPEN_ACTION } from '../../../../../shared/hq-promises'
@@ -50,6 +53,8 @@ import { openPane, paneRefTabId } from './pulse-bell-pane'
 
 export { openPane }
 
+const cardOf = (item: PulseInboxItem): HqCardTarget => ({ inbox: (row) => row.id === item.id })
+
 /** Custom build (hq-reports): HQ's Reports page on this report. */
 function openHqReport(path: string): void {
   requestHqReport(path)
@@ -59,7 +64,7 @@ function openHqReport(path: string): void {
 /** Where a bell item leads, without answering it; a tap on its phone push opens the same place. */
 export function openPulseBellItemTarget(item: PulseInboxItem): boolean {
   if (isIncomingReview(item)) {
-    openHqScreen('approve')
+    openHqScreen('approve', cardOf(item))
     return true
   }
   if (item.kind === PULSE_BELL_KIND.agentWaiting || item.kind === PULSE_BELL_KIND.agentFinished) {
@@ -77,13 +82,17 @@ export function openPulseBellItemTarget(item: PulseInboxItem): boolean {
     openHqScreen(HQ_DEFERRED_TAB)
     return true
   }
-  if (item.kind === HQ_SLACK_REQUEST_BELL_KIND || item.kind === HQ_SLACK_DIGEST_KIND) {
+  if (item.kind === HQ_SLACK_REQUEST_BELL_KIND) {
+    openHqScreen('today', cardOf(item))
+    return true
+  }
+  if (item.kind === HQ_SLACK_DIGEST_KIND) {
     openHqScreen('today')
     return true
   }
   // Custom build (hq-promises): a promise due soon leads to Notes, where it sits under «on me».
   if (item.kind === HQ_PROMISE_DUE_KIND || item.kind === HQ_REMIND_KIND) {
-    openHqScreen('waiting')
+    openHqScreen('waiting', item.refId ? { noteId: item.refId } : undefined)
     return true
   }
   if (item.kind === HQ_REPORT_BELL_KIND && item.refId) {
@@ -95,8 +104,16 @@ export function openPulseBellItemTarget(item: PulseInboxItem): boolean {
   }
   const waitingReply =
     item.kind === HQ_WAITING_REPLY_KIND ? readHqWaitingReplyRef(item.refId) : null
-  if (waitingReply?.sessionId) {
+  if (waitingReply?.sessionId && waitingReply.worktreeId) {
     void openHqWaitingReplyChat(waitingReply)
+    return true
+  }
+  // Why: an answer left to the owner has its card on the Router page where there is one.
+  if (
+    waitingReply &&
+    !(waitingReply.byHand && hqPlusHasRouterPage('board', isWebClientLocation()))
+  ) {
+    openHqScreen('today', cardOf(item))
     return true
   }
   return false
@@ -128,7 +145,7 @@ export async function runPulseBellAction(
   place?: HqReplyPlace
 ): Promise<boolean> {
   if (isIncomingReview(item)) {
-    openHqScreen('approve')
+    openHqScreen('approve', cardOf(item))
     return false
   }
   const slackRequest =
@@ -189,7 +206,7 @@ export async function runPulseBellAction(
     openHqScreen(HQ_DEFERRED_TAB)
   }
   if (item.kind === HQ_PROMISE_DUE_KIND && actionId === HQ_PROMISE_OPEN_ACTION) {
-    openHqScreen('waiting')
+    openHqScreen('waiting', item.refId ? { noteId: item.refId } : undefined)
   }
   if (item.kind === HQ_REPORT_BELL_KIND && actionId === HQ_REPORT_OPEN_ACTION && item.refId) {
     openHqReport(item.refId)

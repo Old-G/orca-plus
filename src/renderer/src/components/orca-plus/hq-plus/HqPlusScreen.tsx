@@ -26,7 +26,9 @@ import {
   hqPlusWithLiveChats
 } from '../../../../../shared/hq-plus-fold'
 import {
+  hqPlusBellIdsOf,
   hqPlusInRoom,
+  hqPlusRoomToShow,
   hqPlusMatchesSearch,
   type HqPlusFeedFilter
 } from '../../../../../shared/hq-plus-feed-filter'
@@ -58,6 +60,7 @@ import { HqNotesTab } from '../hq/HqNotesTab'
 import { rememberedHqChat, rememberedHqChatByAsk } from '../hq/hq-chat-open'
 import { clampSidebarResizeWidth, useSidebarResize } from '@/hooks/useSidebarResize'
 import { useHqChatList, useHqProjectColor } from '../hq/use-hq-chat-list'
+import { requestHqCard, useRequestedHqCard } from '../hq/hq-card-request'
 import { isHqBoardRequest, onHqTabRequested, takeRequestedHqTab } from '../hq/hq-view'
 import { onHqReportRequested, takeRequestedHqReport } from '../hq/hq-report-target'
 import { PulseBellButton } from '../pulse-bell/PulseBellButton'
@@ -147,7 +150,16 @@ import {
   hqPlusLiveChats,
   hqPlusTerminalTabMates
 } from './hq-plus-chats'
-import { hqPlusLayout, setHqPlusLayout, type HqPlusMode } from './hq-plus-layout'
+import {
+  dropBoardReveals,
+  hqPlusLayout,
+  onBoardRevealRequested,
+  revealBoard,
+  setHqPlusLayout,
+  type HqPlusMode
+} from './hq-plus-layout'
+import { hqPlusInboxInPart, hqPlusInboxQueue } from '../../../../../shared/hq-plus-inbox'
+import { hqSpaceOf } from '../../../../../shared/hq-spaces'
 import { HqPlusMapLayout } from './HqPlusMapLayout'
 import { saveHqPlusMapView } from './hq-plus-map-view'
 import { HqPlusLayoutSwitch } from './HqPlusLayoutSwitch'
@@ -504,15 +516,7 @@ export function HqPlusScreen({
   )
   // Why: what has no room (HQ's own rows, a bell item of an unknown project) shows in All only — a
   // held Approve excepted.
-  const roomItems = useMemo(
-    () =>
-      all.filter(
-        (item) =>
-          hqPlusInRoom(item, room) ||
-          (item.kind === 'card' && item.room === HQ_PLUS_ANY_ROOM && isIncomingReview(item.inbox))
-      ),
-    [all, room]
-  )
+  const roomItems = useMemo(() => all.filter((item) => hqPlusInRoom(item, room)), [all, room])
   // Why: what HQ+ has on screen is seen; the quiet count on its tab is for what came while away.
   useEffect(() => {
     const unreadIds = new Map(
@@ -978,6 +982,9 @@ export function HqPlusScreen({
       const fyi = projectFeed.cards.some((card) => card.fyi.some((line) => line.id === id))
       changeFeedFilter(fyi ? 'fyi' : 'all')
     }
+    flashFeedItem(id)
+  }
+  const flashFeedItem = (id: string): void => {
     setTimeout(() => {
       const target = document.getElementById(`hqp-${id}`)
       const log = target?.closest('.hqp-log')
@@ -995,6 +1002,67 @@ export function HqPlusScreen({
       setTimeout(() => setFlashId(null), FLASH_MS)
     }, 40)
   }
+  const requestedCard = useRequestedHqCard()
+  const [reveals, setReveals] = useState(0)
+  useEffect(() => onBoardRevealRequested(() => setReveals((count) => count + 1)), [])
+  // Why after a read: until then the blocks a request names are still to come.
+  useEffect(() => {
+    if (feedRead && layout === 'board' && scope === null) {
+      dropBoardReveals()
+    }
+  }, [reveals, feedRead, layout, scope])
+  const { afterRead } = data
+  const [searched, setSearched] = useState<typeof requestedCard>(null)
+  useEffect(
+    () => (requestedCard ? afterRead(() => setSearched(requestedCard)) : undefined),
+    [requestedCard, afterRead]
+  )
+  useEffect(() => {
+    if (!requestedCard || !feedRead) {
+      return
+    }
+    const byNote = 'noteId' in requestedCard
+    const askedIds = new Set(
+      byNote ? [] : (data.feed?.inbox ?? []).filter(requestedCard.inbox).map((row) => row.id)
+    )
+    const asked = (item: HqPlusLogItem): item is HqPlusCard =>
+      item.kind === 'card' && hqPlusBellIdsOf(item).some((id) => askedIds.has(id))
+    const card = all.find((item) => asked(item) && item.open) ?? all.find(asked)
+    const note = byNote ? data.waits.find((wait) => wait.id === requestedCard.noteId) : undefined
+    const found = card
+      ? { room: card.room, shown: hqPlusInRoom(card, room) }
+      : note
+        ? {
+            room: hqSpaceOf(spaces.spaces, { project: note.project })?.slug ?? null,
+            shown: spaces.shows({ project: note.project })
+          }
+        : null
+    // Why: the feed at hand may be older than the card; only a read begun after the ask proves it gone.
+    if (!found && searched !== requestedCard) {
+      return
+    }
+    const next = hqPlusRoomToShow(room, found, spaces.spaces)
+    if (next !== room) {
+      spaces.setActive(next)
+      return
+    }
+    if (found) {
+      requestHqCard(null)
+    }
+    // Why the row's own id: a held message leaves its conversation for a row of its own.
+    const row = dockFeed
+      ? hqPlusInboxQueue(dockFeed).stream.find((entry) => 'line' in entry && asked(entry.line.card))
+      : undefined
+    if (row && 'line' in row) {
+      const part = (['approve', 'asks', 'notes'] as const).find((id) => hqPlusInboxInPart(row, id))
+      revealBoard(part ? [part] : [])
+      setSelectedId(row.line.id)
+      flashFeedItem(row.line.id)
+    } else if (card && !dockFeed) {
+      goToFeedItem(card.id, card)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requestedCard, searched, feedRead, all, data.feed, data.waits, dockFeed, room, spaces])
   const jump = (card: HqPlusCard): void => {
     // Why: the card may be hidden by a thread filter; scroll once the whole log is back.
     setScope(null)
@@ -1602,6 +1670,7 @@ export function HqPlusScreen({
       allLabel={translate('auto.hqPlus.overview', 'All')}
       countOf={(slug) => waitingCount(openByRoom, slug)}
       onPick={(slug) => {
+        requestHqCard(null)
         spaces.setActive(slug)
         if (slug !== null) {
           setScope(null)
