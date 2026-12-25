@@ -1,5 +1,7 @@
-// Custom build (hq-one-case): the router's own models behind «is it the same matter».
+// Custom build (hq-one-case): the router's own models behind «is it the same matter» and «does it answer us».
 import {
+  hqAnswerJevBody,
+  hqAnswersNone,
   hqCaseFallbackAnswer,
   hqCaseJevAnswer,
   hqCaseJevBody,
@@ -8,6 +10,7 @@ import {
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import type { HqCaseModel } from './hq-one-case-pass'
+import type { HqAnswersNone } from './hq-waiting-let-go'
 import { HQ_ROUTER_JEV_TIMEOUT_MS } from '../../shared/hq-router'
 import { HQ_ROUTER_FALLBACK_MODEL, hqRouterJevCall } from './hq-router'
 import { withTimeout } from './hq-router-wait'
@@ -54,4 +57,9 @@ export function hqCaseModel(store: Store, runtime: OrcaRuntimeService): HqCaseMo
     )
     return said?.ok ? hqCaseFallbackAnswer(said.text, ask) : null
   }
+}
+
+export function hqAnswersNoneModel(store: Store): HqAnswersNone {
+  return async (questions, said, before) =>
+    hqAnswersNone(await askJev(store, hqAnswerJevBody(questions, said, before)))
 }
