@@ -23,9 +23,9 @@ const joined = (at: number, text: string, extra: Partial<HqDmBurstDraft> = {}) =
 
 const first = line(100, 'Почему в отчёте пусто у Боба?')
 const ask = 'Можешь ещё проверить вторую колонку?'
-const chat = 'это новый сотрудник'
+const chat = 'спасибо большое'
 
-it('only a request that joined since is news, once, in its own words', () => {
+it('only what joined since is news, once, in its own words', () => {
   const asked = hqJoinDm([first, joined(200, ask)])
   const mixed = hqJoinDm([first, joined(150, chat), joined(200, ask)])
   expect(hqCaseNews(first, asked)).toBe(ask)
@@ -38,7 +38,7 @@ it('only a request that joined since is news, once, in its own words', () => {
   expect(hqCaseNews(null, asked)).toBeNull()
 })
 
-it('talk edited into a request is news, and a file alone is named by its link', () => {
+it('thanks edited into a request are news, and a file alone is named by its link', () => {
   const talk = hqJoinDm([first, joined(200, chat)])
   expect(hqCaseNews(talk, hqJoinDm([first, joined(200, ask)]))).toBe(ask)
   const file = joined(300, '', { files: ['https://example.com/a.png'] })
@@ -47,7 +47,7 @@ it('talk edited into a request is news, and a file alone is named by its link', 
   )
 })
 
-it('the card is dated by its last joined request, not by talk or its own lines', () => {
+it('the card is dated by its last joined line, not by thanks or its own lines', () => {
   expect(hqCaseAskedAt(first)).toBeNull()
   expect(hqCaseAskedAt(hqJoinDm([first, joined(200, chat)]))).toBeNull()
   expect(
@@ -88,19 +88,15 @@ it.each([
   'и старое пока не отключай',
   'возвращай плз',
   'Need the invoice by Friday',
-  'Call Bob about the invoice'
+  'Call Bob about the invoice',
+  'это новый сотрудник',
+  'сделаю сегодня',
+  '?',
+  '🆘'
 ])('«%s» raises the card it joins', (text) => {
   expect(hqCaseNews(first, hqJoinDm([first, joined(200, text)]))).toBe(text)
 })
 
-it.each([
-  'это новый сотрудник',
-  'он лежит в общей папке',
-  'спасибо, всё готово',
-  'таких писем двадцать в день',
-  'такой случай уже был',
-  'он читает договор',
-  'сделаю сегодня'
-])('«%s» leaves the card quiet', (text) => {
+it.each(['спасибо', 'ок', 'Ок, спасибо!', '👍', ''])('«%s» leaves the card quiet', (text) => {
   expect(hqCaseAsks(line(200, text))).toBe(false)
 })

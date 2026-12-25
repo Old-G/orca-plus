@@ -1,6 +1,6 @@
-// Custom build (hq-one-case): a request that joined an open card is news to the owner. What of a card's
-// new words raises it again, and when the last such request came.
-import { ACTION_CUE } from './hq-dm-noise'
+// Custom build (hq-one-case): a line that joined an open card is news to the owner. What of a card's
+// new words raises it again, and when the last such line came.
+import { ACTION_CUE, EMOJI_SAYS, hqIsDmNoise } from './hq-dm-noise'
 import { hqDmParts, type HqDmBurstDraft } from './hq-dm-burst-parts'
 import { hqDmQuestion, hqDmRequest } from './hq-dm-burst-topic'
 import { hqLoopAsk } from './hq-open-loop-text'
@@ -24,38 +24,17 @@ export function asksOrBrings(draft: Pick<HqDmBurstDraft, 'text' | 'links' | 'fil
   )
 }
 
-const word = (body: string): RegExp =>
-  new RegExp(`(?<![\\p{L}\\p{N}])(?:${body})(?![\\p{L}\\p{N}])`, 'iu')
-
-/** Requests said without a question or a word of the rules above: a need, a wait, an order, a fault. */
-const ASK_FORMS = [
-  // A need or a wait: «Нужен ещё доступ», «Жду смету до пятницы».
-  "нуж(?:ен|на|но|ны)|надо|необходим[аоы]?|требу[ею]тся|понадобит?ся|хочу|хотим|хоте(?:л|ла|ли|лось)\\s+бы|просьба|прошу|просим|жду|жд[её]м|ожида(?:ю|ем)|не\\s+забудь(?:те)?|need(?:s|ed)?|want|must|waiting\\s+for|don['’]?t\\s+forget|remind",
-  'давай(?:те)?|плиз|плз|пожалуйста|pls|please|нельзя',
-  // «Запускай», «присылай», «не отключай»; no noun of a chat ends so.
-  '\\p{L}{2,}(?:[ыи]вай|щай|ючай|[клнр]ай|[нл]яй)',
-  // An order to several, or politely to one: «пришлите», «созвонитесь».
-  '\\p{L}{2,}(?:айте|яйте|уйте|ейте|ойте|ите|ьте)(?:сь)?',
-  // An order to one: a closed list, since no ending tells it from other words.
-  '(?:по|со|пере|на|вы|до|об|с|за|от|под|при|про|раз|из|у|в|о)?(?:звони(?:сь)?|делай|пиши|правь|смотри|гляди|считай|читай|шли|дай|веди|неси|бери|ложи|грузи|кажи|меняй|мени|ключи|строй|пусти|верь|верни|бери(?:сь)?|думай|мести|ставь|крой|чисти|говори|двинь|проси|дели|пусти|работай|тяни|ходи|йди|лей|мотай|кати|тверди)',
-  'создай|узнай|спроси|уточни|сообщи|помоги|реши|сравни|оплати|закажи|купи|займись|разберись|обсуди|добавь|удали|убери|отмени|назначь|подготовь|организуй|согласуй|задеплой|влей|почини|исправь|проверь|скачай|пройдись|глянь|скинь|кинь|вышли|пришли|отправь|ответь|напомни|найди|оформи|обнови|запланируй|опубликуй|протестируй|посоветуй|учти|имей\\s+в\\s+виду',
-  '(?:call|create|add|change|remove|delete|make|finish|write|tell|ask|move|set|open|close|look|find|prepare|remember)\\s+(?:me|him|her|them|the|a|an|it|this|that|to|up|\\p{Lu}\\p{L}+)',
-  // A fault: «Ещё не работает оплата».
-  'не\\s+(?:работа|открыва|груз|загружа|приход|приш[её]?л|отправля|запуска|сохраня|отобража|показыва|видн|вид(?:ит|но|ят)|могу|можем|получа|уда[её]тся|удалось|обновля|проход|счита)\\p{L}*',
-  "слома(?:н|л)\\p{L}*|ошибк[аиу]|ошибок|пропал[аои]?|завис(?:ла|ло|ли)?|слетел[аои]?|упал[аои]?|broken|(?:doesn|isn|can|won)['’]?t|not\\s+working|fails?|failed|error|crash(?:ed|es)?"
-].map(word)
-
-/** Whether the line is worth raising its card for. Wider than `asksOrBrings`, which also decides where a
- *  line may join: a needless raise costs a glance, a request joined in silence is lost. */
+/** Whether the line raises the card it joins: any line but thanks, «ok» and the like. Why not only what
+ *  reads as a request: no list of words knows them all, and a request joined in silence is lost. */
 export function hqCaseAsks(draft: Pick<HqDmBurstDraft, 'text' | 'links' | 'files'>): boolean {
-  return asksOrBrings(draft) || ASK_FORMS.some((form) => form.test(draft.text))
+  return asksOrBrings(draft) || EMOJI_SAYS.test(draft.text) || !hqIsDmNoise(draft.text)
 }
 
 const joinedAsks = (card: HqDmBurstDraft) =>
   hqDmParts(card).filter((part) => part.joined && hqCaseAsks(part))
 
-/** The requests that joined the card since `before`, in their own words; null when none did. A request
- *  whose words were edited is not new; talk edited into a request is. */
+/** What joined the card since `before`, in its own words; null when nothing but thanks did. A line whose
+ *  words were edited is not new; an «ok» edited into more is. */
 export function hqCaseNews(before: HqDmBurstDraft | null, now: HqDmBurstDraft): string | null {
   if (!before) {
     return null
@@ -70,7 +49,7 @@ export function hqCaseNews(before: HqDmBurstDraft | null, now: HqDmBurstDraft): 
   return news.length > 0 ? words.join('\n') : null
 }
 
-/** When the last request that joined the card was written; null when none did. */
+/** When the last line that raised the card was written; null when none did. */
 export function hqCaseAskedAt(card: HqDmBurstDraft): number | null {
   const asks = joinedAsks(card)
   return asks.length > 0 ? Math.max(...asks.map((part) => part.at)) : null
