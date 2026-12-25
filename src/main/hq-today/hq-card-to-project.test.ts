@@ -474,6 +474,20 @@ it('a picked lead that moved on is not replaced by the only one left', async () 
   expect(open()).toEqual([id])
 })
 
+it('a picked lead that moves on while the card is being sent gets nothing', async () => {
+  lead('lead-1')
+  lead('lead-2')
+  const id = add(1)
+  capture.checkpoint = (phase) => {
+    if (phase === 'beforeRun') {
+      session('lead-2', 'store')
+    }
+  }
+  expect(await mac(itemOf(id), { lead: 'lead-2' })).toMatchObject({ reason: 'not-lead' })
+  expect(capture.committed).toEqual([])
+  expect(open()).toEqual([id])
+})
+
 it('leads found by a press on one project are named as its own to a press on another', async () => {
   lead('lead-1')
   lead('lead-2')
