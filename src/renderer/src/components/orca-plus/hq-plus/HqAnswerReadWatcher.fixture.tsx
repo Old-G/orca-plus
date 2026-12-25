@@ -8,7 +8,6 @@ const ASKS = ['on-screen', 'scrolled-off', 'covered', 'long', 'long-to-the-end']
     askId: id,
     sessionId: 'chat',
     askedAt: Date.now() - 60_000,
-    text: id,
     state: 'answered',
     answeredAt: Date.now() - 30_000,
     itemId: `${id}-question`,

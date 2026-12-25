@@ -156,9 +156,15 @@ it('reads nothing while the outline is off, and is as he left it after a restart
   let seen = open()
   const listed = async (now: number) => (await service.list(seen, now)).map((row) => row.askId)
   expect([seen.shown(), await listed(T), reads]).toEqual([true, ['after'], 1])
+  expect(await service.unreadChats(seen, T + 1)).toEqual(new Set(['chat']))
   seen.show(false, T + 3)
   seen = open()
   expect([seen.shown(), await listed(T + 9_000), reads]).toEqual([false, [], 1])
+  // Off, the cleanup is as it was: also right after a restart, before any read.
+  expect(await service.unreadChats(seen, T + 9_000)).toEqual(new Set())
+  expect(await new HqOwnerAsks(async () => ({ chats: [], gone: [] })).unreadChats(seen)).toEqual(
+    new Set()
+  )
   seen.show(true, T + 10_000)
   expect([seen.shown(), await listed(T + 10_001), reads]).toEqual([true, ['after'], 2])
 })
