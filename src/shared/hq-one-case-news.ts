@@ -4,6 +4,7 @@ import { ACTION_CUE, EMOJI_SAYS, hqIsDmNoise } from './hq-dm-noise'
 import { hqDmParts, type HqDmBurstDraft } from './hq-dm-burst-parts'
 import { hqDmQuestion, hqDmRequest } from './hq-dm-burst-topic'
 import { hqLoopAsk } from './hq-open-loop-text'
+import { hqCutVoice } from './hq-voice-message'
 
 /** «What do you mean?» with at least eight words of the person's own after it. Why a closed list: any
  *  other short question may be the request itself. */
@@ -27,7 +28,8 @@ export function asksOrBrings(draft: Pick<HqDmBurstDraft, 'text' | 'links' | 'fil
 /** Whether the line raises the card it joins: any line but thanks, «ok» and the like. Why not only what
  *  reads as a request: no list of words knows them all, and a request joined in silence is lost. */
 export function hqCaseAsks(draft: Pick<HqDmBurstDraft, 'text' | 'links' | 'files'>): boolean {
-  return asksOrBrings(draft) || EMOJI_SAYS.test(draft.text) || !hqIsDmNoise(draft.text)
+  const { text } = draft
+  return asksOrBrings(draft) || EMOJI_SAYS.test(text) || hqCutVoice(text) || !hqIsDmNoise(text)
 }
 
 const joinedAsks = (card: HqDmBurstDraft) =>
