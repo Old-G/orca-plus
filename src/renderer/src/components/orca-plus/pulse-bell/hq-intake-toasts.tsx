@@ -33,8 +33,7 @@ import {
   useHqCardSettleError
 } from '../hq-plus/hq-card-settling'
 import { HqPlusProjectSend } from '../hq-plus/HqPlusProjectSend'
-import { hqPlusRouterChatWorktree } from '../hq-plus/hq-plus-router'
-import { sendHqPlusCardToProject } from '../hq-plus/hq-plus-project-send'
+import { hqPlusLeadTarget, sendHqPlusCardToProject } from '../hq-plus/hq-plus-project-send'
 import { useHqPlusProjectOffers } from '../hq-plus/use-hq-plus-project-offers'
 import { useScrollToAsked } from './use-scroll-to-asked'
 import { HqRouteForm } from './HqRouteForm'
@@ -177,10 +176,14 @@ function HqIntakeCard({
     }
     run((say) => sendTo(target, say))
   }
-  const sendTo = async (target: HqRouteTarget, say: (reason: string) => void): Promise<boolean> => {
+  const sendTo = async (
+    target: HqRouteTarget,
+    say: (reason: string) => void,
+    projectName = repoName(repoId)
+  ): Promise<boolean> => {
     const result = await sendHqRoutePromptTo(
       target,
-      hqIntakePrompt(intake, { projectName: repoName(repoId), note }),
+      hqIntakePrompt(intake, { projectName, note }),
       { id: item.id, refId: item.refId, note },
       undefined,
       say
@@ -304,27 +307,22 @@ function HqIntakeCard({
         </div>
       ) : null}
       <HqPlusProjectSend
-        itemId={item.id}
+        item={item}
         offers={offers}
         popup={{ portal }}
         onProject={(project) =>
           run(async (say) => {
-            const sent = await sendHqPlusCardToProject(project, {
-              id: item.id,
-              refId: item.refId,
-              note
-            })
+            const chosen = { id: item.id, refId: item.refId, note }
+            const sent = await sendHqPlusCardToProject(project, chosen)
             if (!sent.ok) {
               say(sent.message)
             }
             return sent.ok
           })
         }
-        onLead={({ sessionId, name }) => {
-          const tabs = useAppStore.getState().unifiedTabsByWorktree
-          const worktreeId = hqPlusRouterChatWorktree(tabs, sessionId, null)
-          run((say) => sendTo({ kind: 'chat', chat: { sessionId, worktreeId, title: name } }, say))
-        }}
+        onLead={(lead, project) =>
+          run(async (say) => sendTo(hqPlusLeadTarget(lead, say), say, project.name))
+        }
       />
       <HqRouteForm
         repoId={repoId}

@@ -3,9 +3,10 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HQ_INCOMING_REVIEW_ACTION } from '../../../../../shared/hq-incoming-review'
-import type {
-  HqProjectLeadState,
-  HqSendToProjectResult
+import {
+  HQ_WORDS_NOT_SENT,
+  type HqProjectLeadState,
+  type HqSendToProjectResult
 } from '../../../../../shared/hq-send-to-project'
 import {
   HQ_INTAKE_KIND,
@@ -26,8 +27,10 @@ const toasts = vi.hoisted(() => ({
 }))
 vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), toasts) }))
 
+import { hqInboxCardId, isHqCardSettling } from './hq-card-settling'
 import { HqPlusRouterCardView } from './HqPlusRouterCard'
 import { showHqIntakeCard } from '../pulse-bell/hq-intake-toasts'
+import { useAppStore } from '@/store'
 
 const AT = 1_800_000_000_000
 const project = (slug: string) => ({ slug, name: slug.toUpperCase(), repoId: slug, share: 0.5 })
@@ -87,7 +90,7 @@ const itemOf = (intake: HqIntake, over: Partial<PulseInboxItem> = {}): PulseInbo
 const sendIntakeToProject =
   vi.fn<(slug: string, chosen: HqIntakeSelection) => Promise<HqSendToProjectResult>>()
 const projectLeadStates = vi.fn<(slugs: readonly string[]) => Promise<HqProjectLeadState[]>>()
-const sendToChat = vi.fn(async (_chat: string) => ({ ok: true as const }))
+const sendToChat = vi.fn(async (_chat: string, _prompt: string) => ({ ok: true as const }))
 const closeIntake = vi.fn(async () => undefined)
 let pulseBell: Record<string, unknown>
 
@@ -122,6 +125,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  useAppStore.setState({ unifiedTabsByWorktree: {} })
   vi.useRealTimers()
 })
 
@@ -134,15 +138,33 @@ const show = async (extra: Partial<HqIntake> = {}, over?: Partial<PulseInboxItem
   )
   await flush()
 }
-const showPopup = async (extra: Partial<HqIntake> = {}) => {
-  showHqIntakeCard(itemOf({ ...base, ...extra } as HqIntake))
+const drawPopup = async () => {
   const draw = toasts.custom.mock.calls.at(-1)![0] as () => React.JSX.Element
   render(draw())
   await flush()
 }
+const showPopup = async (extra: Partial<HqIntake> = {}, over?: Partial<PulseInboxItem>) => {
+  showHqIntakeCard(itemOf({ ...base, ...extra } as HqIntake, over))
+  await drawPopup()
+}
+const writeNote = (value: string): void =>
+  void fireEvent.change(screen.getByLabelText('Note for the chat'), { target: { value } })
 const button = (name: string | RegExp) => screen.queryByRole('button', { name })
 const press = (name: string): void => void fireEvent.click(screen.getByRole('button', { name }))
 const taken = { project: 'acme', sessionId: 'lead-1', started: false }
+const severalLeads: HqSendToProjectResult = {
+  state: 'refused',
+  reason: 'several-leads',
+  error: 'Several leads.',
+  leads: [
+    { sessionId: 'lead-a', name: 'acme/lead-a' },
+    { sessionId: 'lead-b', name: 'acme/lead-b' }
+  ]
+}
+const withRepo = {
+  repoId: 'acme',
+  route: { ...base.route!, repoId: 'acme' }
+} as Partial<HqIntake>
 const waiting: HqSendToProjectResult = { state: 'waiting', project: 'acme', note: 'On its way.' }
 
 describe.each([
@@ -150,7 +172,7 @@ describe.each([
   ['the popup', showPopup]
 ])('projects on %s', (_name, open) => {
   it('offers its projects and no chat hints; «Other chat» or the chat form stays', async () => {
-    await open()
+    await open(withRepo)
     expect(button('→ ACME')).toBeTruthy()
     expect(button('→ STORE')).toBeTruthy()
     expect(button('→ DOCS')).toBeTruthy()
@@ -197,25 +219,94 @@ describe.each([
   })
 
   it('several leads: picking one is an ordinary send to that chat', async () => {
-    sendIntakeToProject.mockResolvedValue({
-      state: 'refused',
-      reason: 'several-leads',
-      error: 'Several leads.',
-      leads: [
-        { sessionId: 'lead-a', name: 'acme/lead-a' },
-        { sessionId: 'lead-b', name: 'acme/lead-b' }
-      ]
-    })
+    sendIntakeToProject.mockResolvedValue(severalLeads)
     await open()
     press('→ STORE')
     await flush()
     cleanup()
     await open()
     expect(screen.getByText('Several leads.')).toBeTruthy()
+    expect(screen.getByText(/Open leads of «STORE»/)).toBeTruthy()
     press('acme/lead-b')
     await flush()
     expect(sendToChat.mock.calls.map(([chat]) => chat)).toEqual(['lead-b'])
+    expect(sendToChat.mock.calls[0]![1]).toContain('(project STORE)')
     expect(sendIntakeToProject).toHaveBeenCalledTimes(1)
+  })
+
+  it('the leads of a card that says something new since are not offered', async () => {
+    sendIntakeToProject.mockResolvedValue(severalLeads)
+    await open()
+    press('→ STORE')
+    await flush()
+    cleanup()
+    await open({ text: 'Another request' })
+    expect(button('→ STORE')).toBeTruthy()
+    expect(button('acme/lead-b')).toBeNull()
+  })
+
+  it('a card that says something new since is sent, not checked', async () => {
+    sendIntakeToProject.mockRejectedValueOnce(new Error('gone'))
+    sendIntakeToProject.mockResolvedValue({ state: 'sent', ...taken })
+    await open()
+    press('→ ACME')
+    await flush()
+    cleanup()
+    await open({ text: 'Another request' })
+    press('→ ACME')
+    await flush()
+    expect(sendIntakeToProject.mock.calls.map(([, { check }]) => check)).toEqual([
+      undefined,
+      undefined
+    ])
+  })
+
+  it('a refusal says why and leaves every way on open', async () => {
+    sendIntakeToProject.mockResolvedValue({
+      state: 'refused',
+      reason: 'no-project',
+      error: 'No page.'
+    })
+    await open()
+    press('→ ACME')
+    await flush()
+    cleanup()
+    await open()
+    expect(screen.getByText('No page.')).toBeTruthy()
+    expect(
+      open === show ? button('Other chat…') : screen.getByLabelText('Note for the chat')
+    ).toBeTruthy()
+    press('→ STORE')
+    await flush()
+    expect(sendIntakeToProject.mock.calls.map(([slug]) => slug)).toEqual(['acme', 'store'])
+  })
+
+  it('a sent card is off with a word of where it went; main has closed it', async () => {
+    sendIntakeToProject.mockResolvedValue({
+      state: 'sent',
+      ...taken,
+      notice: 'The note did not go.'
+    })
+    await open()
+    press('→ ACME')
+    await flush()
+    expect(isHqCardSettling(hqInboxCardId(id))).toBe(true)
+    expect(toasts.success).toHaveBeenCalledWith('Sent to the lead of «ACME»')
+    expect(toasts.warning).toHaveBeenCalledWith('The note did not go.', expect.anything())
+    expect(closeIntake).not.toHaveBeenCalled()
+  })
+
+  it('a card a chat has or that is on its way has no project buttons', async () => {
+    const chat = { chat: 'chat-1', title: 'One', at: AT }
+    for (const extra of [
+      { sent: chat },
+      { taken: { ...chat, report: null } },
+      { deliveryPending: true }
+    ]) {
+      await open(extra as unknown as Partial<HqIntake>)
+      expect(button('→ ACME')).toBeNull()
+      cleanup()
+    }
   })
 
   it('a part that did not go brings the card back and says so', async () => {
@@ -232,6 +323,78 @@ describe.each([
     expect(screen.getByText('A part did not go.')).toBeTruthy()
     expect(closeIntake).not.toHaveBeenCalled()
   })
+})
+
+it('without projects the card keeps its main Send and a new chat in its project', async () => {
+  await show({ ...withRepo, route: { ...withRepo.route!, projects: undefined } })
+  expect(button('Send')?.getAttribute('data-main')).toBe('true')
+  expect(button('New chat in Acme')).toBeTruthy()
+})
+
+describe('the popup', () => {
+  it('a refused one pops again with its note', async () => {
+    pulseBell.list = async () => [itemOf(base)]
+    sendIntakeToProject.mockResolvedValue({
+      state: 'partial',
+      ...taken,
+      note: 'A part did not go.'
+    })
+    await showPopup()
+    writeNote('Today')
+    press('→ ACME')
+    await flush()
+    cleanup()
+    expect(toasts.custom).toHaveBeenCalledTimes(2)
+    await drawPopup()
+    expect(screen.getByText('A part did not go.')).toBeTruthy()
+    expect(screen.getByLabelText<HTMLInputElement>('Note for the chat').value).toBe('Today')
+  })
+
+  it('a lead shown in two workspaces is refused aloud', async () => {
+    const tab = { contentType: 'agent-session', entityId: 'lead-b' }
+    useAppStore.setState({ unifiedTabsByWorktree: { one: [tab], two: [tab] } } as never)
+    sendIntakeToProject.mockResolvedValue(severalLeads)
+    await showPopup()
+    press('→ STORE')
+    await flush()
+    cleanup()
+    await showPopup()
+    press('acme/lead-b')
+    await flush()
+    cleanup()
+    await showPopup()
+    expect(screen.getByText(/Several workspaces show this chat/)).toBeTruthy()
+    expect(sendToChat).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['Tomorrow', 1],
+    ['Today', 0]
+  ])(
+    'after a lost answer to «Today», the note «%s» is reported unsent %i times',
+    async (note, times) => {
+      sendIntakeToProject.mockRejectedValueOnce(new Error('gone'))
+      sendIntakeToProject.mockResolvedValueOnce(waiting)
+      sendIntakeToProject.mockResolvedValue({ state: 'sent', ...taken })
+      await showPopup()
+      writeNote('Today')
+      press('→ ACME')
+      await flush()
+      cleanup()
+      await showPopup()
+      writeNote(note)
+      press('→ ACME')
+      await flush(5_000)
+      expect(sendIntakeToProject.mock.calls.map(([, { check }]) => check)).toEqual([
+        undefined,
+        true,
+        true
+      ])
+      expect(toasts.warning.mock.calls.map(([said]) => said)).toEqual(
+        Array.from({ length: times }, () => HQ_WORDS_NOT_SENT)
+      )
+    }
+  )
 })
 
 describe('the hint', () => {
@@ -328,15 +491,8 @@ describe('the send', () => {
   })
 })
 
-it('a card a chat has, one on its way, or one under review has no project buttons', async () => {
-  await show({ sent: { chat: 'chat-1', title: 'One', at: AT } } as unknown as Partial<HqIntake>)
-  expect(button('→ ACME')).toBeNull()
-  cleanup()
-  await show({ taken: { chat: 'chat-1', title: 'One', at: AT, report: null } } as Partial<HqIntake>)
-  expect(button('→ ACME')).toBeNull()
-  cleanup()
+it('a card on its way offers its check; one under review has no project buttons', async () => {
   await show({ deliveryPending: true })
-  expect(button('→ ACME')).toBeNull()
   expect(button('Check status')).toBeTruthy()
   cleanup()
   await show({}, { actions: [{ id: HQ_INCOMING_REVIEW_ACTION, label: 'Review' }] } as never)
