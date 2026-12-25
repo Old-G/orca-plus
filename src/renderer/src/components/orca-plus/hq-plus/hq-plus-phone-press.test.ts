@@ -33,7 +33,7 @@ let feed: {
   now: number
   ledger: unknown
 }
-let markdown = ''
+const readFeed = vi.fn<() => Promise<unknown>>()
 
 const conversation = (key: string) => ({
   id: `c-${key}`,
@@ -96,11 +96,10 @@ beforeEach(() => {
     now: Date.now(),
     ledger: { conversations: [], waitingPlaces: {} }
   }
-  markdown = '# Updates\n\n## Decide\n\n| 1 | Update Acme | yes |\n| 2 | Update Beta | yes |\n'
+  readFeed.mockReset().mockImplementation(async () => ({ ok: true, result: feed }))
   vi.stubGlobal('api', {
     ...window.api,
-    runtime: { call: vi.fn(async () => ({ ok: true, result: feed })) },
-    hqProjects: { wikiPage: async () => ({ ok: true, markdown }) },
+    runtime: { call: readFeed },
     outgoingApproval: { settleAgentDraft },
     pulseBell: { markDone, list: async () => [] }
   })
@@ -144,29 +143,23 @@ it('a card the Mac is answering takes no press', async () => {
   await onMac
 })
 
-it('accepts the numbers the phone showed, and nothing once the report is written again', async () => {
-  feed.inbox = [bell('r1', REPORT)]
-  const accept = { act: 'accept', proposals: [1, 2] } as const
-  expect(await press('inbox:r1', { ...accept, proposals: [...accept.proposals] })).toBeNull()
-  expect(mocks.start).toHaveBeenCalledExactlyOnceWith(
-    'wt-hq',
-    expect.objectContaining({ path: REPORT }),
-    '1 да, 2 да'
-  )
-  expect(markDone).toHaveBeenCalledWith('r1', 'accept', REPORT)
-  markdown += '| 3 | Update Gamma | yes |\n'
-  expect(await press('inbox:r1', { act: 'accept', proposals: [1, 2] })).toMatch(/changed/)
-  expect(await press('inbox:r1', { act: 'fix-now' })).toMatch(/changed/)
-  expect(mocks.start).toHaveBeenCalledTimes(1)
-  expect(mocks.fix).not.toHaveBeenCalled()
+it('does nothing on a card the Mac answered between the first read and the lock', async () => {
+  feed.entries = [draft]
+  const open = { ok: true, result: feed }
+  const answered = { ok: true, result: { ...feed, entries: [{ ...draft, status: 'done' }] } }
+  readFeed.mockResolvedValueOnce(open).mockResolvedValueOnce(answered)
+  expect(await press('j-draft', send)).toMatch(/already closed/)
+  expect(mocks.start).not.toHaveBeenCalled()
+  expect(settleAgentDraft).not.toHaveBeenCalled()
 })
 
 it('Fix now runs on a Codex report only and says what is left', async () => {
   feed.inbox = [bell('r2', CODEX)]
   mocks.fix.mockResolvedValueOnce({ ok: false, message: '1 opened, 1 waits' })
   expect(await press('inbox:r2', { act: 'fix-now' })).toBe('1 opened, 1 waits')
-  expect(await press('inbox:r2', { act: 'accept', proposals: [1] })).toMatch(/changed/)
-  expect(mocks.start).not.toHaveBeenCalled()
+  feed.inbox = [bell('r1', REPORT)]
+  expect(await press('inbox:r1', { act: 'fix-now' })).toMatch(/changed/)
+  expect(mocks.fix).toHaveBeenCalledTimes(1)
 })
 
 it('an incoming request held for review stays on the Mac', async () => {
