@@ -298,7 +298,26 @@ it('a reply the lead got with the thread closes with the card, one said after it
   })
   await mac(itemOf(later))
   expect(open()).toHaveLength(1)
-  expect(readHqIntake(itemOf(open()[0]).refId)?.ts).toBe('1800000006.000100')
+  expect(readHqIntake(itemOf(open()[0]).refId)).toMatchObject({
+    ts: '1800000006.000100',
+    text: 'message'
+  })
+})
+
+it('a reply edited after the thread was read, or with a file, stays open', async () => {
+  lead('lead-1')
+  const over = { channel: 'C1', venue: 'channel' as const, directRequest: undefined }
+  for (const [n, text, files] of [
+    [1, 'message 2, but not today', []],
+    [11, 'message 12', ['totals.csv']]
+  ] as const) {
+    slack.thread = [said(n, `message ${n}`), said(n + 1, `message ${n + 1}`)]
+    const id = add(n, { ...over, threadTs: ROOT })
+    growOnce('committed', () => grow(id, n + 1, text, [...files]))
+    await mac(itemOf(id))
+    expect(openTexts()).toEqual([text])
+    await close(itemOf(open()[0]), 'skipped')
+  }
 })
 
 it('a reply the edited words left out stays open though the thread had been read', async () => {
@@ -367,7 +386,7 @@ it('a ledger card with a new reply is sent though its lead had the root', async 
 
 it('a ledger card is sent again only for a line its lead has no receipt of', async () => {
   lead('lead-1')
-  const [root, last] = ['1800000001.000100', '1800000009.000100']
+  const [root, middle, last] = [1, 5, 9].map((n) => `${1_800_000_000 + n}.000100`)
   const over = {
     channel: 'C1',
     venue: 'channel' as const,
@@ -378,11 +397,16 @@ it('a ledger card is sent again only for a line its lead has no receipt of', asy
   }
   commands.pulseRouter().recordSend(`slack:C1:${root}`, 'lead-1', 1)
   commands.pulseRouter().recordSend(`slack:C1:${last}`, 'lead-1', 2)
-  await mac(itemOf(add(1, { ...over, text: 'Ann: the root\nAnn: the reply' })))
-  expect(capture.committed).toEqual([])
-  expect(open()).toEqual([])
-  await mac(itemOf(add(1, { ...over, text: 'Ann: the root\nBob: between\nAnn: the reply' })))
+  // The root is a bot's line the card does not show.
+  await mac(
+    itemOf(add(1, { ...over, text: 'Bob: between\nAnn: the reply', saidTs: [middle, last] }))
+  )
   expect(capture.committed).toHaveLength(1)
+  commands.pulseRouter().recordSend(`slack:C1:${middle}`, 'lead-1', 3)
+  const text = 'Ann: the root\nBob: between\nAnn: the reply'
+  await mac(itemOf(add(1, { ...over, text, saidTs: [root, middle, last] })))
+  expect(capture.committed).toHaveLength(1)
+  expect(open()).toEqual([])
 })
 
 it('a note added while the card waits in the chat is not claimed as sent, then or once it lands', async () => {

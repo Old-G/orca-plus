@@ -13,7 +13,8 @@ export type HqIntakeThread = {
   links: string[]
 }
 
-export type HqThreadLine = { ts: string; line: string }
+/** `line` as the thread shows it, `words` without the name. */
+export type HqThreadLine = { ts: string; line: string; words: string }
 
 const MAX_LINES = 40
 const LINE_MAX = 800
@@ -28,7 +29,7 @@ export async function hqIntakeThreadOf(
   /** Told each message whose words stay whole in the lines, oldest first. */
   kept?: (messages: HqThreadLine[]) => void
 ): Promise<HqIntakeThread> {
-  const lines: { ts: string; said: string; own: boolean; cut: boolean }[] = []
+  const lines: { ts: string; words: string; said: string; own: boolean; cut: boolean }[] = []
   const links = new Set<string>()
   for (const message of messages) {
     const typed = message.text.trim()
@@ -50,6 +51,7 @@ export async function hqIntakeThreadOf(
     const cut = typed !== '' && !mine && said.length > LINE_MAX
     lines.push({
       ts: message.ts,
+      words: said,
       said: `${who}: ${cut ? `${said.slice(0, LINE_MAX - 1)}…` : said}`,
       own: mine,
       cut
@@ -58,7 +60,11 @@ export async function hqIntakeThreadOf(
   // Why the root stays: it is the request; the middle of a long talk is what goes.
   const from = lines.length > MAX_LINES ? lines.length - (MAX_LINES - 1) : 0
   const stay = (at: number) => at === 0 || at >= from || lines[at].own
-  kept?.(lines.flatMap(({ ts, said, cut }, at) => (stay(at) && !cut ? [{ ts, line: said }] : [])))
+  kept?.(
+    lines.flatMap(({ ts, words, said, cut }, at) =>
+      stay(at) && !cut ? [{ ts, line: said, words }] : []
+    )
+  )
   const shown = lines.flatMap((line, at) => {
     const stays = stay(at)
     const gap = !stays && (at === 1 || lines[at - 1].own)
