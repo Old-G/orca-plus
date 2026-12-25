@@ -73,7 +73,7 @@ vi.mock('./hq-router-guard', async (original) => ({
         }
 }))
 
-let dir: string
+export let dir: string
 let file: string
 export let db: PulseDb
 export let commands: RuntimePulseCommands
@@ -210,7 +210,7 @@ beforeEach(async () => {
   }) as unknown as OrcaRuntimeService
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: settings and one repo are all they read of the store.
   const store = {
-    getSettings: () => ({ hqPath: '/hq' }),
+    getSettings: () => ({ hqPath: dir }),
     getRepo: () => repo,
     getWorkspaceSession: () => ({ unifiedTabs: tabs })
   } as unknown as Store
@@ -230,6 +230,7 @@ afterEach(async () => {
   bindIncomingHold(undefined)
   capture.sent = null
   capture.launchFails = false
+  capture.hostTabs.clear()
   capture.launched.length = 0
   capture.checkpoint = () => {}
   Object.assign(repo, { path: '/repo', connectionId: null })
