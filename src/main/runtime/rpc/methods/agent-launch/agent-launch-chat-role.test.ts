@@ -1,12 +1,18 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { HqChatRole } from '../../../../../shared/hq-chat-role'
 import { HQ_CHAT_ROLE_SESSION_OPTION } from '../../../../../shared/hq-chat-role'
+import { HQ_INTAKE_CHAT_SESSION_OPTION } from '../../../../../shared/hq-intake-light'
 import { createKeepingChatRole } from './agent-launch-chat-role'
 
 function store(initial: Record<string, HqChatRole> = {}) {
   const roles = new Map(Object.entries(initial))
+  const intake = new Set<string>()
   return {
     roles,
+    intake,
+    markIntake: (sessionId: string) => void intake.add(sessionId),
+    clearIntake: (sessionId: string) => void intake.delete(sessionId),
+    isIntake: (sessionId: string) => intake.has(sessionId),
     setRole: vi.fn((input: { sessionId: string; role: HqChatRole; at: number }) => {
       roles.set(input.sessionId, input.role)
     }),
@@ -18,6 +24,53 @@ function store(initial: Record<string, HqChatRole> = {}) {
 }
 
 const asLead = { [HQ_CHAT_ROLE_SESSION_OPTION]: 'lead' }
+
+describe('the light-start mark of an incoming chat (hq-intake-light)', () => {
+  const marked = { [HQ_INTAKE_CHAT_SESSION_OPTION]: '1' }
+
+  it('is kept before the process starts and only for a launch that asked for it', async () => {
+    const pulse = store()
+    const seen: boolean[] = []
+    const create = (id: string) => async () => {
+      seen.push(pulse.isIntake(id))
+      return { ok: true as const }
+    }
+    await createKeepingChatRole(() => pulse, 's-in', marked, create('s-in'))
+    await createKeepingChatRole(() => pulse, 's-own', undefined, create('s-own'))
+    await createKeepingChatRole(() => pulse, 's-lead', asLead, create('s-lead'))
+    expect(seen).toEqual([true, false, false])
+    expect([...pulse.intake]).toEqual(['s-in'])
+    expect(pulse.roles.has('s-in')).toBe(false)
+  })
+
+  it('goes with a refused or failed launch, but not from a chat that had it', async () => {
+    const pulse = store()
+    pulse.markIntake('s-old')
+    await createKeepingChatRole(
+      () => pulse,
+      's-no',
+      marked,
+      async () => ({ ok: false })
+    )
+    await createKeepingChatRole(
+      () => pulse,
+      's-old',
+      marked,
+      async () => ({ ok: false })
+    )
+    await expect(
+      createKeepingChatRole(
+        () => pulse,
+        's-err',
+        marked,
+        async () => {
+          throw new Error('spawn')
+        }
+      )
+    ).rejects.toThrow('spawn')
+    expect([...pulse.intake]).toEqual(['s-old'])
+  })
+})
 
 describe('createKeepingChatRole (hq-chat-roles, Codex 15.11)', () => {
   it('keeps the role before the process starts', async () => {

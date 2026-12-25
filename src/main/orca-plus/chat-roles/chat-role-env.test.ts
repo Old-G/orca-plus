@@ -22,7 +22,9 @@ describe('ORCA_CHAT_ROLE in a native chat process (hq-chat-roles)', () => {
 describe('the role lookup of a host (hq-chat-roles, Codex 18.11)', () => {
   it('reads the role from the runtime it is bound to, on a headless host too', () => {
     const roles: Record<string, 'lead' | 'worker'> = { l1: 'lead' }
-    bindChatRoleLookupToRuntime({ pulseChats: () => ({ roleOf: (id) => roles[id] ?? null }) })
+    bindChatRoleLookupToRuntime({
+      pulseChats: () => ({ roleOf: (id) => roles[id] ?? null, isIntake: () => false })
+    })
     expect(chatRoleChildEnv('l1')).toEqual({ ORCA_CHAT_ROLE: 'lead' })
     expect(chatRoleChildEnv('w9')).toEqual({})
   })
