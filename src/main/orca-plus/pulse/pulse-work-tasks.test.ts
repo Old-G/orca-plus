@@ -39,6 +39,8 @@ const CLOSED = [
   '| C2 | 4 |'
 ].join('\n')
 
+const MOVED = '| D1 | Scout first | web | aaaaaaaa | DONE | 5 | x |\n'
+
 const cleanups: (() => void)[] = []
 afterEach(() => cleanups.splice(0).forEach((run) => run()))
 
@@ -59,11 +61,11 @@ function setup() {
   setTaskLock(core, { plan: KEY, row: 'T2', sessionId: LOCKED, at: 1 })
   return { core, tick: () => (now += 1000) }
 }
-const file = (text: string, closedText?: string) => ({
+const file = (text: string, ...closedTexts: string[]) => ({
   key: KEY,
   path: `/runs/${KEY}.md`,
   text,
-  closedText,
+  closedTexts,
   mtime: 1_800_000_000_000
 })
 
@@ -79,6 +81,24 @@ describe('work card tasks (P1)', () => {
       ['1', 'Old numbering', 'web', SECOND, false],
       ['T3', 'Shared address', 'unknown-repo', null, true]
     ])
+  })
+
+  it('leads an open row to the chat that goes on with it, a finished one to the chat that did it', () => {
+    const { core } = setup()
+    const chatOf = (id: string) =>
+      pulseWorks(() => core)
+        .get(KEY)
+        ?.tasks.find((task) => task.id === id)?.sessionId
+    core.db
+      .prepare('UPDATE sessions SET parent_session_id = ? WHERE session_id = ?')
+      .run(SECOND, LOCKED)
+    syncWorks(core, [file(PLAN, MOVED)])
+    expect([chatOf('D1'), chatOf('1'), chatOf('T3')]).toEqual([FIRST, LOCKED, LOCKED])
+    core.db
+      .prepare('UPDATE sessions SET parent_session_id = ? WHERE session_id = ?')
+      .run(FIRST, SECOND)
+    syncWorks(core, [file(PLAN, MOVED)])
+    expect([chatOf('D1'), chatOf('1')]).toEqual([FIRST, LOCKED])
   })
 
   it('leaves the rows that close chats and move the work state as they were', () => {
@@ -113,10 +133,11 @@ describe('work card tasks (P1)', () => {
     writeFileSync(join(dir, 'other.md'), '# Notes')
     mkdirSync(join(dir, KEY))
     writeFileSync(join(dir, KEY, 'itogi.md'), CLOSED)
+    writeFileSync(join(dir, KEY, 'decisions.md'), MOVED)
     const files = await readHqWorkPlans(dir)
-    expect(Object.fromEntries(files.map((f) => [f.key, f.closedText]))).toEqual({
-      [KEY]: CLOSED,
-      other: undefined
+    expect(Object.fromEntries(files.map((f) => [f.key, f.closedTexts]))).toEqual({
+      [KEY]: [MOVED, CLOSED],
+      other: ['', '']
     })
   })
 })
