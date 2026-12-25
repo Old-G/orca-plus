@@ -118,6 +118,8 @@ export type HqIntake = {
   conversationId?: string
   /** Its newest message's ts. */
   lastTs?: string
+  /** Every message its text shows, oldest first. */
+  saidTs?: string[]
   /** Custom build (hq-intake-thread): `text` is the whole thread, read when «To work» opened. */
   wholeThread?: boolean
   /** Custom build (hq-ledger-draft): what the person wants, in a line, for the newest message. */
@@ -427,6 +429,7 @@ export function readHqIntake(refId: string | null): HqIntake | null {
       : {}),
     ...(text(raw, 'conversationId') ? { conversationId: text(raw, 'conversationId') ?? '' } : {}),
     ...(text(raw, 'lastTs') ? { lastTs: text(raw, 'lastTs') ?? '' } : {}),
+    ...(strings(raw, 'saidTs').length > 0 ? { saidTs: strings(raw, 'saidTs') } : {}),
     ...(text(raw, 'ask') ? { ask: text(raw, 'ask') ?? '' } : {}),
     ...(route ? { route } : {}),
     ...(Reflect.get(raw, 'newMark') === true ? { newMark: true } : {}),

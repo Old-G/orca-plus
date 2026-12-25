@@ -71,6 +71,7 @@ export function hqIntakeOfConversation(
     lastAt: newest.at,
     conversationId: row.id,
     lastTs: newest.ts,
+    saidTs: row.messages.map((message) => message.ts),
     repoId: null,
     project: row.project,
     summary: row.title,

@@ -1309,9 +1309,11 @@ export function registerHqSlackIntake(
       const rows = chosenRows(one)?.map(({ intake }) => intake) ?? [card]
       // Why every message: a line folded into a card after the router's send may not have gone with it.
       return rows.every((row) => {
-        const ids = [...new Set([...messageIds(row), ...(row.lastTs ? [row.lastTs] : [])])]
-        // Why: a ledger card names its root and newest reply; no receipt can tell of a line between them.
-        if (row.conversationId && row.text.split('\n').length > ids.length) {
+        // Why: its root may be a line it does not show; a card from before `saidTs` cannot name its lines.
+        const ids = row.conversationId
+          ? (row.saidTs ?? (row.lastTs === row.ts ? [row.ts] : []))
+          : messageIds(row)
+        if (!ids.length) {
           return false
         }
         const sends = ids.map((ts) => router.sends(hqRouterLogKey({ channel: row.channel, ts })))
