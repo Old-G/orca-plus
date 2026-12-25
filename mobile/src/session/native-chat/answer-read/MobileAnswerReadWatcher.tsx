@@ -81,11 +81,12 @@ export function MobileAnswerReadWatcher({
       const looking = at !== null && !away && !document.hidden
       answers.look(
         looking
-          ? (ask) =>
+          ? (ask, wroteOn) =>
               phoneHasOutcome(
                 ask,
                 drawn.current.messages,
-                (id) => drawn.current.detail?.state(id) === 'available'
+                // Why his next message lifts it: he went on from the answer, and reads the chat from its end.
+                (id) => !wroteOn && /available|partial/.test(drawn.current.detail?.state(id) ?? '')
               )
                 ? hqAnswerReadAfter(ask, sightOf(at, ask, drawn.current))
                 : null
