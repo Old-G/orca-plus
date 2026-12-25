@@ -147,6 +147,9 @@ export function hqReadRequests(
     if (card.dmParts || !card.more?.length) {
       for (const part of hqDmParts(card)) {
         const id = hqIntakeKey(part)
+        if (part.joined) {
+          shown.add(id)
+        }
         const current = seen.get(id)
         if (current && part.dmSeenAt !== undefined) {
           seen.set(id, { ...current, dmSeenAt: part.dmSeenAt })
@@ -230,6 +233,7 @@ export function hqReadRequests(
     )
     const fresh = (at: number): boolean => at > observedAt - TALK_KEPT_MS
     const next: HqDmTalkState = {
+      ...(talk.talked ? { talked: talk.talked } : {}),
       held: [
         ...resting,
         // Why until its card is up: a poll that fails after this line would lose the message.
@@ -260,7 +264,11 @@ export function hqReadRequests(
   for (const draft of drafts) {
     absorbed.delete(hqIntakeKey(draft))
   }
-  return { mentioned: drafts, absorbed, prior }
+  const talks = new Map(
+    requests.flatMap((draft) => (draft.talk ? [[draft.channel, draft.talk] as const] : []))
+  )
+  const waiting = folded.waiting.map(({ burst }) => hqJoinDm(burst))
+  return { mentioned: drafts, absorbed, prior, talks, waiting }
 }
 
 // Only insert new cards. A partial snapshot cannot safely replace the rest of the inbox.

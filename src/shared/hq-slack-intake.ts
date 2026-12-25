@@ -53,6 +53,10 @@ export type HqDmPart = {
   links: string[]
   files: string[]
   permalink: string | null
+  /** Its thread, when a line of another place joined the card (hq-one-case). */
+  threadTs?: string | null
+  /** Joined by meaning, not by the minutes between the lines: only the owner sends such a card. */
+  joined?: true
 }
 
 export type HqIntakeSelection = {
@@ -345,7 +349,9 @@ function readDmParts(raw: object, ts: string): { dmParts?: HqDmPart[] } {
       length: part.length,
       links: strings(part, 'links'),
       files: strings(part, 'files'),
-      permalink: text(part, 'permalink')
+      permalink: text(part, 'permalink'),
+      ...('threadTs' in part ? { threadTs: text(part, 'threadTs') } : {}),
+      ...(Reflect.get(part, 'joined') === true ? { joined: true as const } : {})
     })
     i += more.length + 1
   }

@@ -170,7 +170,11 @@ export async function prepareDirectRequests(
       continue
     }
     const pending = waitings.some((waiting) => hqMayAnswerDm(card, waiting))
-    const heldForOwner = pending || arrivedInsideHandledBurst(card, prior, handled)
+    const heldForOwner =
+      pending ||
+      // Why (hq-one-case): lines joined by meaning are the owner's to send, as the strictest of them.
+      !!card.dmParts?.some((part) => part.joined) ||
+      arrivedInsideHandledBurst(card, prior, handled)
     const review = heldForOwner || hqDmNeedsReview(card)
     if (heldForOwner || hqDmNeedsReview(card, true)) {
       manual.add(key)

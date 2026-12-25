@@ -22,6 +22,8 @@ export type HqDmBurstDraft = Pick<
 > & {
   /** The owner's own messages seen in this DM, with their thread root (null: top level); not drafts. */
   permalink?: string | null
+  /** This line joined a card by meaning (hq-one-case). */
+  joined?: true
   ownerReplies?: HqDmOwnerReply[]
   /** Both sides of this DM as the reader saw it, to tell an answer from closing words; never saved. */
   talk?: readonly HqDmTalkLine[]
@@ -74,7 +76,7 @@ export function hqDmParts<T extends HqDmBurstDraft>(card: T): T[] {
 }
 
 export function hqJoinDm<T extends HqDmBurstDraft>(burst: T[]): T {
-  const { ownerReplies: _owner, talk: _talk, ...head } = burst[0]
+  const { ownerReplies: _owner, talk: _talk, joined: _joined, ...head } = burst[0]
   if (burst.length === 1) {
     return head as unknown as T
   }
@@ -85,16 +87,20 @@ export function hqJoinDm<T extends HqDmBurstDraft>(burst: T[]): T {
     files: [...new Set(burst.flatMap((draft) => draft.files))],
     ...(burst.some((draft) => draft.ownerSpoke) ? { ownerSpoke: true } : {}),
     more: [...new Set(burst.flatMap((draft) => [draft.ts, ...(draft.more ?? [])]))].slice(1),
-    dmParts: burst.map(({ ts, at, dmSeenAt, text, links, files, permalink, more }) => ({
-      ts,
-      at,
-      dmSeenAt,
-      length: text.length,
-      links,
-      files,
-      permalink: permalink ?? null,
-      ...(more?.length ? { more } : {})
-    })),
+    dmParts: burst.map(
+      ({ ts, at, dmSeenAt, text, links, files, permalink, more, threadTs, joined }) => ({
+        ts,
+        at,
+        dmSeenAt,
+        length: text.length,
+        links,
+        files,
+        permalink: permalink ?? null,
+        ...((threadTs ?? null) !== (head.threadTs ?? null) ? { threadTs: threadTs ?? null } : {}),
+        ...(joined ? { joined } : {}),
+        ...(more?.length ? { more } : {})
+      })
+    ),
     lastAt: Math.max(...burst.map((draft) => draft.lastAt ?? draft.at))
   } as unknown as T
 }

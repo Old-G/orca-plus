@@ -7,6 +7,8 @@ export type HqDmTalkState = {
   held: { until: number; card: HqIntake }[]
   /** Message key → the version he answered: an edit after that is news. */
   answered: Record<string, { at: number; version: string }>
+  /** Remarks of his own conversation, left without a card (hq-one-case); the same rule for an edit. */
+  talked?: Record<string, { at: number; version: string }>
 }
 
 export type HqDmTalkStore = {
@@ -14,19 +16,31 @@ export type HqDmTalkStore = {
   write: (state: HqDmTalkState) => void
 }
 
+type Versions = Record<string, { at: number; version: string }>
+
+function versions(raw: unknown): Versions {
+  return Object.fromEntries(
+    Object.entries(raw ?? {}).filter(
+      (entry): entry is [string, { at: number; version: string }] =>
+        typeof entry[1]?.at === 'number' && typeof entry[1]?.version === 'string'
+    )
+  )
+}
+
 function parse(raw: string): HqDmTalkState {
-  const saved = JSON.parse(raw) as { held?: unknown; answered?: unknown } | null
+  const saved = JSON.parse(raw) as { held?: unknown; answered?: unknown; talked?: unknown } | null
   const held = (Array.isArray(saved?.held) ? saved.held : []).flatMap(
     (row: { until?: unknown; card?: unknown } | null) => {
       const card = readHqIntake(JSON.stringify(row?.card ?? null))
       return card && typeof row?.until === 'number' ? [{ until: row.until, card }] : []
     }
   )
-  const answered = Object.entries(saved?.answered ?? {}).filter(
-    (entry): entry is [string, { at: number; version: string }] =>
-      typeof entry[1]?.at === 'number' && typeof entry[1]?.version === 'string'
-  )
-  return { held, answered: Object.fromEntries(answered) }
+  const talked = versions(saved?.talked)
+  return {
+    held,
+    answered: versions(saved?.answered),
+    ...(Object.keys(talked).length ? { talked } : {})
+  }
 }
 
 function hqDmTalkFile(path: string): HqDmTalkStore {
