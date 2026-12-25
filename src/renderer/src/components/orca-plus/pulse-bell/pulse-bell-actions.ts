@@ -18,7 +18,6 @@ import {
 } from '../../../../../shared/hq-morning-briefing'
 import type { PulseInboxItem } from '../../../../../shared/pulse-types'
 import {
-  HQ_SLACK_REQUEST_ACTION,
   HQ_SLACK_REQUEST_BELL_KIND,
   readHqSlackRequestRef
 } from '../../../../../shared/hq-slack-request-bell'
@@ -138,8 +137,7 @@ export async function runPulseBellAction(
     const went = await runHqSlackRequestAction(slackRequest.id, actionId)
     // Why: the item closes once HQ records the decision; Edit is not one, and a failure keeps it.
     await window.api.pulseBell.markRead([item.id])
-    // Why not Review: it starts a chat and decides nothing, so its false is no refusal.
-    return went || actionId === HQ_SLACK_REQUEST_ACTION.review
+    return went
   }
   // Custom build (hq-slack-intake): the bell's «To work» brings the card back; it closes on a decision.
   if (item.kind === HQ_INTAKE_KIND) {
@@ -245,7 +243,11 @@ export async function runPulseBellAction(
     actionId === PULSE_BELL_ACTION.switchAccount &&
     item.refId
   ) {
-    await switchClaudeAccountTo(item.refId)
+    const failure = await switchClaudeAccountTo(item.refId)
+    if (failure) {
+      place?.say(failure)
+      return false
+    }
   }
   await window.api.pulseBell.markDone(item.id, actionId)
   return true

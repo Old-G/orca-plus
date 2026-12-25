@@ -87,6 +87,11 @@ export async function runPhonePress({
   key: string
   press: HqDesktopPress
 }): Promise<string | null> {
+  if (press.kind === 'card') {
+    // Why loaded here: only a press needs the cards' code, and this hook starts with the app.
+    const { runPhoneCardPress } = await import('../hq-plus/hq-plus-phone-press')
+    return runPhoneCardPress(press)
+  }
   const result = await answerHqCardOnce(key, async () => {
     const error =
       press.kind === 'bell'

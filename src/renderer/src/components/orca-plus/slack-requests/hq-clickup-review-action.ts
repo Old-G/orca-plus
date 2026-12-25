@@ -18,11 +18,12 @@ export function openHqClickUpReviewChat(chat: Pick<ReviewChat, 'worktreeId' | 't
 }
 
 /** Starts (or finds) the chat; the card stays until its draft is sent or skipped. */
-export async function reviewHqClickUpRequest(id: string): Promise<void> {
+/** True once the review chat is started. */
+export async function reviewHqClickUpRequest(id: string): Promise<boolean> {
   const start = window.api.hqProjects.startClickUpReview
   if (!start) {
     toast.error(translate('auto.hq.clickup.reviewOnMac', 'Start this on your Mac.'))
-    return
+    return false
   }
   const result = await start({ id }).catch((error: unknown) => ({
     ok: false as const,
@@ -30,7 +31,7 @@ export async function reviewHqClickUpRequest(id: string): Promise<void> {
   }))
   if (!result.ok) {
     toast.error(result.error)
-    return
+    return false
   }
   toast.success(
     translate(
@@ -46,4 +47,5 @@ export async function reviewHqClickUpRequest(id: string): Promise<void> {
         }
       : undefined
   )
+  return true
 }

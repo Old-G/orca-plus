@@ -64,8 +64,9 @@ async function autoSwitchAccount(
   )
 }
 
-/** Custom build (pulse-bell): the bell's "Switch account" runs the same switch as the card. */
-export async function switchClaudeAccountTo(accountId: string): Promise<void> {
+/** Custom build (pulse-bell): the bell's "Switch account" runs the same switch as the card.
+ *  Resolves with why it did not switch, or null. */
+export async function switchClaudeAccountTo(accountId: string): Promise<string | null> {
   const { settings, fetchSettings, recordFeatureInteraction } = useAppStore.getState()
   try {
     await selectClaudeProviderAccount(defaultScopeHost(settings), {
@@ -75,10 +76,13 @@ export async function switchClaudeAccountTo(accountId: string): Promise<void> {
     })
     recordFeatureInteraction('claude-account-switching')
     await fetchSettings()
+    return null
   } catch (error) {
+    const why = error instanceof Error ? error.message : String(error)
     toast.error(translate('auto.claudeLimit.switchFailed', 'Could not switch the Claude account'), {
-      description: error instanceof Error ? error.message : String(error)
+      description: why
     })
+    return why
   }
 }
 

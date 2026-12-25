@@ -1,6 +1,5 @@
 // Custom build (hq-plus-phone): what HQ+ on the phone needs of the Mac beyond the desktop's own
 // reads — «Write to HQ» goes to the Ask HQ chat in the Orca+ window, where that chat lives.
-import { assertOwnerPress } from '../callers/rpc-caller-owner'
 import { defineMethod } from '../core'
 import {
   HqAskOnDesktopParams,
@@ -17,12 +16,9 @@ export const HQ_PLUS_PHONE_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: HqAskOnDesktopParams,
-    handler: async (params, context) => {
-      assertOwnerPress(context)
-      return runHqAskOnDesktop(params.text)
-    }
+    handler: async (params) => runHqAskOnDesktop(params.text)
   }),
-  // Custom build (hq-phone-press): Send via HQ, To chat and Fix now, as on the Mac's card.
+  // Custom build (hq-phone-press): Send via HQ, To chat, Fix now and Accept, as on the Mac's card.
   defineMethod({
     name: 'hqProjects.pressCardOnDesktop',
     callers: { phone: 'paired-desktop', teammate: 'refused' },
@@ -31,18 +27,21 @@ export const HQ_PLUS_PHONE_METHODS = [
     share: 'not-shared',
     params: HqPressCardParams,
     handler: async (params, context) => {
-      assertOwnerPress(context)
+      if (params.press === 'accept') {
+        return runHqCardPressOnDesktop(params.card, { act: 'accept', proposals: params.proposals })
+      }
       if (params.press !== 'send') {
         return runHqCardPressOnDesktop(params.card, { act: params.press })
       }
       const { draftId, card } = params
       const admitted = admitPhoneSend(context, params)
       return admitted.ok
-        ? runHqCardPressOnDesktop(
-            card,
-            { act: 'send', draftId, title: admitted.title, body: admitted.body },
-            admitted.phone
-          )
+        ? runHqCardPressOnDesktop(card, {
+            act: 'send',
+            draftId,
+            title: admitted.title,
+            body: admitted.body
+          })
         : admitted
     }
   })
