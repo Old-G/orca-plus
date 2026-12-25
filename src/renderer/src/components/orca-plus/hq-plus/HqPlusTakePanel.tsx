@@ -220,17 +220,7 @@ export function HqPlusTakePanel({
       }
       const intake = draft ? null : readHqIntake(item.refId)
       const prompt = intake
-        ? hqIntakePrompt(
-            request.thread
-              ? {
-                  ...intake,
-                  text,
-                  wholeThread: true,
-                  links: [...new Set([...intake.links, ...request.thread.links])]
-                }
-              : { ...intake, text },
-            { projectName, note }
-          )
+        ? hqIntakePrompt({ ...(request.thread ?? intake), text }, { projectName, note })
         : hqRequestTakePrompt(
             {
               source: draft?.source === 'clickup' ? 'ClickUp' : 'Slack',
