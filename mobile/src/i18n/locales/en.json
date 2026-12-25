@@ -963,6 +963,24 @@
       "hint": "Double-tap to go back"
     }
   },
+  "projectSend": {
+    "checkAgain": "Check again",
+    "checking": "Checking whether {{name}} got the message…",
+    "leadNew": "Starts a new lead chat",
+    "leadOpen": "Its lead is open",
+    "leadOpenNamed": "Its lead is open: {{title}}",
+    "leadOpening": "Its lead is opening",
+    "listFailed": "The list of projects could not be read. Try again.",
+    "openChat": "Open «{{title}}»",
+    "opening": "{{name}} is opening. Checking that it got the message…",
+    "other": "other…",
+    "partial": "Sent to {{name}} in part",
+    "pending": "This message is already on its way to a chat; no answer yet.",
+    "reading": "Loading…",
+    "sending": "Sending to {{name}}…",
+    "sent": "Sent to {{name}}",
+    "severalLeads": "Open leads: {{names}}. «To work» opens the card on the Mac, where you pick one."
+  },
   "headquarters": {
     "agents": "Agents",
     "all": "All",
