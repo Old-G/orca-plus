@@ -657,7 +657,11 @@ export function registerHqSlackIntake(
       const whole = messageIds(intake).every((ts) => got.has(ts))
       if (shown.members.length > 1 && whole && rowsAsShown([{ id, refId }], readItem)) {
         await closeOne(id, 'sent', 'Sent to the selected chat', chat, refId).catch(
-          (error: unknown) => console.warn('[oge-actions] a sent row stays open:', error)
+          (error: unknown) => {
+            // Why: left open it is a card of its own, and this chat already has its words.
+            deliveries.note(id, intake, chat)
+            console.warn('[oge-actions] a sent row stays open:', error)
+          }
         )
       }
     }
@@ -1122,7 +1126,13 @@ export function registerHqSlackIntake(
   })
   /** Cards whose chat is being told to drop them: each wait ends when that chat takes the turn. */
   const withdrawing = new Set<string>()
-  const closeOne = async (
+  /** Why the record goes last: a close that failed leaves the card, and its chat still has the message. */
+  const closeOne = async (...args: Parameters<typeof closeRow>) => {
+    const closed = await closeRow(...args)
+    deliveries.forget(text(args[0]))
+    return closed
+  }
+  const closeRow = async (
     itemId: unknown,
     asked: unknown,
     said: unknown,
@@ -1143,7 +1153,6 @@ export function registerHqSlackIntake(
     ) {
       throw new Error(CARD_CHANGED)
     }
-    deliveries.forget(text(itemId))
     if (asked === 'sent' && item?.doneAt != null && readIntake?.directRequest) {
       return
     }
