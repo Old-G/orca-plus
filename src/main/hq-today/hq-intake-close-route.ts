@@ -2,7 +2,11 @@ import { ledgerVersion } from '../../shared/hq-ledger-version'
 // Custom build (hq-router T4, owner 26.11): what «Send» on a To work / Router card leaves behind — the
 // thread stays with the chosen chat (the conversation and the router's binding) and the router's log
 // gets the owner's choice. Pasted text has no Slack thread; its choice is only logged.
-import { hqIntakeHasNoSlackMessage, type HqIntake } from '../../shared/hq-slack-intake'
+import {
+  hqIntakeHasNoSlackMessage,
+  readHqIntake,
+  type HqIntake
+} from '../../shared/hq-slack-intake'
 import { hqRouterCancelPrompt, hqRouterIgnorePrompt } from '../../shared/hq-router-send-first'
 import type { HqRouterSend } from './hq-router-send-first'
 
@@ -21,30 +25,19 @@ export function sameIntakeUpdate(current: HqIntake | null, sent: HqIntake | null
   return !!current && !!sent && ledgerVersion(current) === ledgerVersion(sent)
 }
 
-/** The row with only the words its chat got, once a poll has added messages after them; null when it added none. */
-export function sentBeforeGrowth(live: HqIntake | null, sent: HqIntake | null): HqIntake | null {
-  if (!live || !sent || live.conversationId || live.channel !== sent.channel) {
-    return null
-  }
-  const had = new Set([sent.ts, ...(sent.more ?? [])])
-  const now = [live.ts, ...(live.more ?? [])]
-  if (now.every((ts) => had.has(ts)) || !now.some((ts) => had.has(ts))) {
-    return null
-  }
-  const { ts, at, more, lastAt, text, links, files, permalink, dmParts } = sent
-  return {
-    ...live,
-    ts,
-    at,
-    more,
-    lastAt,
-    text,
-    links,
-    files,
-    permalink,
-    dmParts,
-    deliveryPending: undefined
-  }
+const words = (card: HqIntake | null): string =>
+  JSON.stringify(card && [card.ts, card.more ?? [], card.lastTs, card.text, card.links, card.files])
+
+/** An open row that no longer says what its chat was sent: it stays open whole, a repeat is better than a loss. */
+export function changedSinceSent(
+  item: { doneAt: number | null; refId: string | null } | null | undefined,
+  sentRef: string | null
+): boolean {
+  return (
+    item?.doneAt === null &&
+    !!sentRef &&
+    words(readHqIntake(item.refId)) !== words(readHqIntake(sentRef))
+  )
 }
 
 /** The router log's key for a card: the marked message. */
