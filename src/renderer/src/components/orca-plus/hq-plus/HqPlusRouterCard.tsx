@@ -250,6 +250,11 @@ export function HqPlusRouterCardView({
           </button>
         ) : null}
       </div>
+      {intake.ownerTasks?.length ? (
+        <p className="hqr-q" data-pile>
+          {intake.summary}
+        </p>
+      ) : null}
       <p className="hqr-q" data-pile={hqIntakeShownWhole(item) || undefined}>
         {intake.text}
       </p>

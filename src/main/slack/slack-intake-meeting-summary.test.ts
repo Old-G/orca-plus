@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { readSlackRequests, type SlackSearchState } from './slack-intake-search'
+import { plainSlackText } from './slack-plain-text'
 import { slackRequest } from './slack-request'
 
 vi.mock('./slack-request', async (original) => ({
@@ -41,18 +42,20 @@ async function read(answers: Record<string, Rows>, state?: Partial<SlackSearchSt
   })
 }
 
-it('raises one card for a summary with a task of the owner, his line first', async () => {
+it('raises one card for a summary with a task of the owner and leaves its text as posted', async () => {
   const drafts = await read({ Энн: [post(SUMMARY)], Ann: [post(SUMMARY)] })
   expect(drafts).toHaveLength(1)
   expect(drafts[0]).toMatchObject({ channel: 'C1', via: 'mention', directRequest: true })
-  expect(drafts[0].text).toContain('Your tasks:\n• Энн — отчёт\n')
+  expect(drafts[0].ownerTasks).toEqual(['Энн — отчёт'])
+  expect(drafts[0].text).toBe(plainSlackText(SUMMARY))
 })
 
 it('raises one card when the same summary also @mentions him', async () => {
   const row = post(`${SUMMARY}\n<@UOWNER>`)
   const drafts = await read({ '<@UOWNER>': [row], 'with:<@UOWNER>': [row], Энн: [row] })
   expect(drafts).toHaveLength(1)
-  expect(drafts[0].text).toContain('Your tasks:\n• Энн — отчёт\n')
+  expect(drafts[0].ownerTasks).toEqual(['Энн — отчёт'])
+  expect(drafts[0].text).toBe(plainSlackText(row.text))
 })
 
 it('raises nothing without his line, from him, from a bot, answered by him, or older than the window', async () => {
@@ -99,4 +102,18 @@ it('leaves DMs to the direct searches', async () => {
   const drafts = await read({ Энн: [post(SUMMARY, { channel: { id: 'D1' } })] }, state)
   expect(drafts).toEqual([])
   expect(state.talk.size).toBe(0)
+})
+
+it('waits when the threads he answers in could not be read', async () => {
+  const drafts = await read({ 'with:<@UOWNER>': new Error('down'), Энн: [post(SUMMARY)] })
+  expect(drafts).toEqual([])
+})
+
+it('looks for his name less often than for mentions', async () => {
+  const windows = new Map()
+  await read({}, { windows })
+  await read({}, { windows })
+  const asked = vi.mocked(slackRequest).mock.calls.map(([, , params]) => params?.query)
+  expect(asked.filter((query) => query === 'Энн')).toHaveLength(1)
+  expect(asked.filter((query) => query === '<@UOWNER>')).toHaveLength(2)
 })

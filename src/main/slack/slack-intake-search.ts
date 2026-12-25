@@ -11,11 +11,7 @@ import { asSlackRecord, slackRequest } from './slack-request'
 import { slackFooterBlockText } from './slack-footer-block'
 import { HQ_CRUMB_MARK } from '../../shared/hq-router-crumb'
 import { slackTextLinks, slackVenue } from './slack-intake-links'
-import {
-  hqOwnerNameSearches,
-  hqOwnerSummaryTasks,
-  hqSummaryCardText
-} from '../../shared/hq-meeting-summary'
+import { hqOwnerNameSearches, hqOwnerSummaryTasks } from '../../shared/hq-meeting-summary'
 import { slackVoiceBook } from './slack-voice-book'
 import { askVoiceWords, slackMessageVoice } from './slack-voice-message'
 
@@ -60,6 +56,13 @@ export type SlackSearchState = {
   talk?: Map<string, Map<string, HqDmTalkLine>>
   /** Our chats sent this message of the owner's. */
   ours?: (message: { channel: string; ts: string; at: number; text: string }) => boolean
+}
+
+// Why: summaries can wait, and Slack's search limit is shared with mentions and DMs.
+const NAME_SEARCH_EVERY_MS = 2 * 60_000
+
+function nameSearchDue(window: { since: number; page: number } | undefined): boolean {
+  return !window || window.page > 1 || Date.now() - window.since >= NAME_SEARCH_EVERY_MS + 60_000
 }
 
 const TALK_LINES = 60
@@ -137,7 +140,9 @@ export async function readSlackRequests({
   const pages = await Promise.allSettled(
     queries.map((query) => searchPages(token, query, since, state))
   )
-  const nameQueries = direct ? hqOwnerNameSearches(ownerNames) : []
+  const nameQueries = direct
+    ? hqOwnerNameSearches(ownerNames).filter((query) => nameSearchDue(state?.windows.get(query)))
+    : []
   // Why its own `partial`: a failed name search must not mark the owner's direct requests as unread.
   const quiet = state && { ...state, partial: () => {} }
   const namePages = await Promise.allSettled(
@@ -167,6 +172,8 @@ export async function readSlackRequests({
   // Why without a floor: the words of a voice message can come after the search has moved on.
   const late = slackVoiceBook()?.late() ?? []
   matches.push(...late.map((entry) => ({ entry, floor: 0, late: true as const })))
+  // Why: with the owner's threads unread, a summary they already answered looks new.
+  const repliesRead = pages[0].status === 'fulfilled'
   const answered = new Set<string>()
   for (const { entry } of matches) {
     const match = asSlackRecord(entry)
@@ -233,7 +240,7 @@ export async function readSlackRequests({
     }
     const tasks =
       direct && !channel.startsWith('D')
-        ? hqOwnerSummaryTasks(raw, [...ownerNames, `<@${owner}>`])
+        ? hqOwnerSummaryTasks(plainSlackText(raw), [...ownerNames, `<@${owner}>`])
         : []
     if (direct) {
       if (channel.startsWith('D')) {
@@ -242,7 +249,10 @@ export async function readSlackRequests({
         }
       } else if (
         !/^[CG][A-Z0-9]+$/.test(channel) ||
-        !(mentionsOwner(raw, owner) || (tasks.length && !answered.has(`${channel}:${ts}`)))
+        !(
+          mentionsOwner(raw, owner) ||
+          (tasks.length && repliesRead && !answered.has(`${channel}:${ts}`))
+        )
       ) {
         continue
       }
@@ -261,7 +271,6 @@ export async function readSlackRequests({
       continue
     }
     const { voiceOnly, spoken, files, note } = slackMessageVoice(match)
-    const said = tasks.length ? hqSummaryCardText(raw, tasks) : raw
     drafts.push({
       channel,
       ts,
@@ -270,7 +279,8 @@ export async function readSlackRequests({
       author: await name(user),
       authorSlackId: user,
       venue: slackVenue(channel),
-      text: voiceOnly ? (spoken ?? '') : plainSlackText(said).slice(0, HQ_INTAKE_TEXT_MAX),
+      text: voiceOnly ? (spoken ?? '') : plainSlackText(raw).slice(0, HQ_INTAKE_TEXT_MAX),
+      ...(tasks.length ? { ownerTasks: tasks } : {}),
       links: slackTextLinks(raw),
       files,
       ...(note ? { voiceNote: note } : {}),
