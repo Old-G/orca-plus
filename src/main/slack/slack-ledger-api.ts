@@ -1,7 +1,6 @@
 // Custom build (hq-request-ledger): the Slack read the request ledger makes with the owner's token —
 // one search over his DMs and the threads he takes part in.
 import type { HqSlackLedgerMessage, HqSlackLedgerReadApi } from '../hq-today/hq-slack-ledger-reader'
-import { hqOwnerNameSearches, hqOwnerSummaryTasks } from '../../shared/hq-meeting-summary'
 import { plainSlackText } from './slack-plain-text'
 import { withSlackFooterBlock } from './slack-footer-block'
 import { asSlackRecord, isSlackAuthError, SlackApiError, slackRequest } from './slack-request'
@@ -56,8 +55,7 @@ export function createSlackLedgerApi(
   token: string,
   owner: string,
   name: (userId: string) => Promise<string>,
-  isBot: (userId: string) => Promise<boolean>,
-  ownerNames: readonly string[] = []
+  isBot: (userId: string) => Promise<boolean>
 ): HqSlackLedgerReadApi {
   return {
     owner,
@@ -66,8 +64,7 @@ export function createSlackLedgerApi(
       // Why both: `with:` holds DMs and threads, but a channel post that @mentions the owner (a
       // meeting's summary with his part) is in neither until someone answers in its thread.
       const found = new Map<string, HqSlackLedgerMessage>()
-      const named = hqOwnerNameSearches(ownerNames)
-      for (const query of [`with:<@${owner}>`, `<@${owner}>`, ...named]) {
+      for (const query of [`with:<@${owner}>`, `<@${owner}>`]) {
         let messages: HqSlackLedgerMessage[] = []
         try {
           messages = await search(query, since)
@@ -82,10 +79,6 @@ export function createSlackLedgerApi(
           console.warn(`[hq-slack-ledger] search «${query}» failed:`, error)
         }
         for (const message of messages) {
-          // Why: a name alone is often talk about the owner; only a summary with their task is to them.
-          if (named.includes(query) && (message.dm || !message.ownerTasks)) {
-            continue
-          }
           found.set(`${message.channel}:${message.ts}`, message)
         }
       }
@@ -152,10 +145,6 @@ export function createSlackLedgerApi(
     }
   }
 
-  function summaryTasks(raw: string): { ownerTasks?: true } {
-    return hqOwnerSummaryTasks(raw, ownerNames).length ? { ownerTasks: true } : {}
-  }
-
   /** A message's text as the ledger shows it: plain, with its footer block and any forward. */
   function ledgerText(entry: Record<string, unknown>): string {
     return withShared(
@@ -183,7 +172,6 @@ export function createSlackLedgerApi(
       user,
       text: ledgerText(entry),
       rawText: raw,
-      ...summaryTasks(raw),
       permalink: null,
       dm,
       bot:
@@ -234,7 +222,6 @@ export function createSlackLedgerApi(
           user,
           text: withShared(withSlackFooterBlock(plainSlackText(raw), match), match),
           rawText: raw,
-          ...summaryTasks(raw),
           permalink,
           dm: channel.is_im === true || channel.is_mpim === true || id.startsWith('D'),
           bot:

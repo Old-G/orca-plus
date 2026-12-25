@@ -2,7 +2,6 @@
 // owner's token, the people Orca+ knows, HQ's project list and the small model.
 import { captureSlackProjection } from './hq-incoming-projection'
 import { incomingSlackAccount } from './hq-incoming-source-account'
-import { hqOwnerNames } from './hq-owner-names'
 import { getSlackReaderMetadata } from '../slack/slack-reader-token-store'
 import { hqLedgerReads } from '../../shared/hq-feed-mode'
 import { readFileSync } from 'node:fs'
@@ -172,13 +171,7 @@ export function registerHqSlackLedger(
             const name = async (userId: string) =>
               people().find((person) => person.slackUserId === userId)?.name ??
               (await base.userName(userId))
-            const api = createSlackLedgerApi(
-              token,
-              owner,
-              name,
-              (userId) => base.isBot(userId),
-              hqOwnerNames(owner, store.getSettings().notifications?.ownerNames, people())
-            )
+            const api = createSlackLedgerApi(token, owner, name, (userId) => base.isBot(userId))
             return run({
               ...api,
               captureIncoming: (signal, conversation) => {
