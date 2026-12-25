@@ -332,6 +332,22 @@ it('checks end: the card is let go, and only «Check again» asks', async () => 
   expect(sent().at(-1)!.params.check).toBe(true)
 })
 
+it('checks end by time, however slow each answer is', async () => {
+  send = () => new Promise((resolve) => setTimeout(() => resolve(WAITING), 12_000))
+  const tree = await draw()
+  await press(tree, '→ Acme store')
+  await wait(12_000)
+  for (let n = 0; n < 50; n++) {
+    await wait(4_000)
+  }
+  expect(button(tree, 'Done').props.disabled).toBe(false)
+  const asked = sent().length
+  for (let n = 0; n < 10; n++) {
+    await wait(4_000)
+  }
+  expect(sent()).toHaveLength(asked)
+})
+
 it('a failed check leaves the message where it was', async () => {
   const answers: unknown[] = [WAITING, refusal('runtime_error', 'HQ+ is still starting')]
   send = () => answers.shift() ?? WAITING
@@ -382,6 +398,36 @@ it('a refusal says why and leaves every way open', async () => {
   expect(said(tree)).toContain('It belongs to another room.')
   expect(labels(tree)).toEqual(['→ Acme store', '→ Docs', 'other…', 'To work', 'Done', 'To chat'])
   expect(button(tree, 'To work').props.disabled).toBe(false)
+})
+
+it.each([
+  ['a refusal', { state: 'refused', reason: 'gone', error: 'It has changed.' }, 'It has changed.'],
+  ['a partial', { state: 'partial', ...TAKEN, note: 'A part did not go.' }, 'A part did not go.']
+])('%s is told over a line that joined meanwhile, until the card closes', async (_, reply, why) => {
+  send = () => reply
+  const tree = await draw()
+  await press(tree, '→ Acme store')
+  const joined = cardOf({ text: 'And the title too' }, { createdAt: NOW + 1 })
+  await redraw(tree, joined)
+  expect(said(tree)).toContain(why)
+  expect(labels(tree)).toContain('→ Acme store')
+  await redraw(tree, { ...joined, open: false })
+  await redraw(tree, cardOf({ text: 'New words' }, { createdAt: NOW + 2 }))
+  expect(said(tree)).not.toContain(why)
+})
+
+it('after a refusal here, a send made on the Mac can still be asked about', async () => {
+  send = () => ({ state: 'refused', reason: 'unverified', error: 'Not now.' })
+  const tree = await draw()
+  await press(tree, '→ Docs')
+  await redraw(tree, cardOf({ text: 'And the title too', deliveryPending: true }))
+  expect(labels(tree)).not.toContain('→ Docs')
+  send = () => ({ state: 'waiting', project: 'acme-store', note: 'It is on its way.' })
+  await press(tree, 'Check again')
+  expect(sent().map(({ params }) => params.check)).toEqual([undefined, true])
+  // Nobody has named the project yet.
+  expect(said(tree)).toContain('already on its way to a chat')
+  expect(said(tree)).not.toContain('Checking whether')
 })
 
 const LEADS = [

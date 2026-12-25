@@ -45,6 +45,9 @@ function hintOf(
   }
 }
 
+const onItsWay = (t: HqPlusTranslate): string =>
+  t('projectSend.pending', 'This message is already on its way to a chat; no answer yet.')
+
 function statusOf(
   send: HqpProjectSend,
   name: string,
@@ -54,6 +57,9 @@ function statusOf(
     case 'sending':
       return { notes: [t('projectSend.sending', 'Sending to {{name}}…', { name })] }
     case 'checking':
+      if (send.unnamed) {
+        return { notes: [onItsWay(t), send.note] }
+      }
       return {
         notes: [
           send.chat
@@ -90,7 +96,7 @@ export function MobileHqPlusProjectSend({
   chatTitle: (sessionId: string) => string | null
   onOpenChat: (sessionId: string) => void
 }) {
-  const { projects, send, free, unasked } = part
+  const { projects, send, free, unasked, pending } = part
   const [others, setOthers] = useState<string[] | 'reading' | 'failed' | null>(null)
   const offered = projects.slice(0, SHOWN)
   const nameOf = (slug: string): string =>
@@ -118,7 +124,6 @@ export function MobileHqPlusProjectSend({
   const [first] = offered
   const hint = first && free ? hintOf(part.stateOf(first.slug), chatTitle, t) : null
   const said = send ? statusOf(send, nameOf(send.to ?? send.slug), t) : null
-  const pending = unasked && !send
   const chat = send && 'chat' in send ? send.chat : undefined
   const title = chat ? chatTitle(chat) : null
   const after: HqPlusCardButton[] = [
@@ -146,9 +151,7 @@ export function MobileHqPlusProjectSend({
   const notes = [
     ...(said?.notes ?? []),
     send?.notice,
-    pending
-      ? t('projectSend.pending', 'This message is already on its way to a chat; no answer yet.')
-      : null,
+    pending ? onItsWay(t) : null,
     others === 'failed'
       ? t('projectSend.listFailed', 'The list of projects could not be read. Try again.')
       : null
