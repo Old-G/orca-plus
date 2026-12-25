@@ -14,8 +14,11 @@ export function hqpCardSaid(
   standing: string | null,
   toChat: { error: string | null; note: string | null }
 ): { error: string | null; hint: string | null } {
+  const decision = refused ?? standing
+  // Why named: «Try again» about the chat must not read as advice to send again.
+  const chat = toChat.error && decision ? `To chat: ${toChat.error}` : toChat.error
   return {
-    error: refused || toChat.error ? both(refused ?? standing, toChat.error) : null,
+    error: refused || chat ? both(decision, chat ?? toChat.note) : null,
     hint: both(standing, toChat.note)
   }
 }

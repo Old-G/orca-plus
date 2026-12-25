@@ -123,7 +123,7 @@ export function MobileHqPlusDecisionCard({
                 hold?.reason ??
                 (card.undelivered ? `Not delivered: ${card.undelivered}` : null),
               null,
-              toChat
+              { error: toChat.error, note: null }
             ).error
           }
           expanded={expanded}
