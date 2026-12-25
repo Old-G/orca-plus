@@ -86,17 +86,34 @@ it('asks an older Mac without the method once and stays quiet', async () => {
 
 it('counts an answer only once the phone holds it, or shows what came after it', () => {
   const has = (id: string, timestamp: number) =>
-    phoneHasOutcome(answer, [{ id, timestamp, role: 'assistant' }], () => false)
+    phoneHasOutcome(answer, [{ id, timestamp }], () => false)
   expect(has('question', 1_000)).toBe(false)
   expect(has('answer', 2_000)).toBe(true)
   expect(has('later', 3_000)).toBe(true)
 })
 
-it('keeps an answer cut short unread until it is shown in full or he wrote on', () => {
-  const held = { id: 'answer', timestamp: 2_000, role: 'assistant' as const }
-  const cut = (id: string) => id === 'answer'
-  expect(phoneHasOutcome(answer, [held], cut)).toBe(false)
-  expect(phoneHasOutcome(answer, [held], () => false)).toBe(true)
-  const next = { id: 'next', timestamp: 3_000, role: 'user' as const }
-  expect(phoneHasOutcome(answer, [held, next], cut)).toBe(true)
+it('keeps an answer cut short unread until it is shown in full', () => {
+  const held = [{ id: 'answer', timestamp: 2_000 }]
+  expect(phoneHasOutcome(answer, held, (id) => id === 'answer')).toBe(false)
+  expect(phoneHasOutcome(answer, held, () => false)).toBe(true)
+})
+
+it('says he wrote on only after his own later message', async () => {
+  const wroteOn = async (asks: HqOwnerAskSeen[]) => {
+    const phone = createOfflineRpcClient(() => ({ shown: true, asks }))
+    phone.reconnect()
+    const chat = createMobileAnswerRead({ client: phone.client, sessionId: 'chat' })
+    const said: [string, boolean][] = []
+    for (const second of [1, 2]) {
+      chat.look((ask, later) => (said.push([ask.askId, later]), null), second * 1_000)
+      await settle()
+    }
+    return said
+  }
+  const next = { ...answer, askId: 'next', askedAt: 3_000, answeredAt: 4_000, answerItemId: 'b' }
+  expect(await wroteOn([answer])).toEqual([['ask', false]])
+  expect(await wroteOn([answer, next])).toEqual([
+    ['ask', true],
+    ['next', false]
+  ])
 })
