@@ -6,7 +6,6 @@ import { useAppStore } from '@/store'
 import { formatOptionalPrimaryShortcutLabel } from '@/lib/keyboard/useShortcutLabel'
 import type { HqOwnerAskSeen } from '../../../../../shared/hq-owner-asks'
 import {
-  hqAskReadTarget,
   hqAskRowReady,
   hqNextAnswer,
   type HqAskRow,
@@ -125,9 +124,9 @@ export function HqPlusAsks({
   const [showRead, setShowRead] = useState(false)
   const open = (row: HqAskRow): void => {
     last.current = row
-    // Why: a message that never reached the chat has nothing there to look at; its line has said it all.
-    if (hqAskRowReady(row) && hqAskReadTarget(row.ask) === null) {
-      void noteHqAsksSeen(row.sessionId, [row.ask.askId])
+    // Why: a refused message is not in the chat, so the watcher never sees it; its line has said it all.
+    if (row.state === 'notSent') {
+      void noteHqAsksSeen(row.sessionId, [row.ask])
     }
     asks.open(row.ask)
   }
