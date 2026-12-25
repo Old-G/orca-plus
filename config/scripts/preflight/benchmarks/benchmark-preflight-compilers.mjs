@@ -191,6 +191,34 @@ if (!parityOnly) {
     save()
   }
 }
+// Why shards: one native process holds about 16 GB of types for tsconfig.node, so the 16 GB Windows
+// runner pages past the timeout. Each shard is a fresh process, and together they cover every file.
+const NATIVE_PROBE_SHARDS = 8
+const shardScript = fileURLToPath(new URL('./native-diagnostics-shard.mjs', import.meta.url))
+async function shardedNativeProbe(config) {
+  const errors = new Set()
+  let checked = 0
+  let durationMs = 0
+  for (let shard = 0; shard < NATIVE_PROBE_SHARDS; shard += 1) {
+    const result = await command(
+      process.execPath,
+      [shardScript, config, String(shard), String(NATIVE_PROBE_SHARDS)],
+      `probe-${path.basename(config)}-native-${shard}`,
+      30 * 60_000
+    )
+    if (result.code !== 0) {
+      throw new Error(`Native shard ${shard} failed: ${JSON.stringify(result)}`)
+    }
+    const { start, end, total, errors: found } = JSON.parse(result.stdout)
+    if (start !== checked || (shard === NATIVE_PROBE_SHARDS - 1 && end !== total)) {
+      throw new Error(`Native shard ${shard} left files unchecked: ${start}-${end} of ${total}`)
+    }
+    checked = end
+    durationMs += result.durationMs
+    found.forEach((line) => errors.add(line))
+  }
+  return { code: errors.size ? 1 : 0, stdout: [...errors].join('\n'), stderr: '', durationMs }
+}
 const probeRoots = new Map([
   [nodeProject, 'src/main'],
   ['config/tsconfig.tc.web.json', 'src/renderer/src'],
@@ -217,15 +245,11 @@ for (const { config } of parityProjects) {
       { flag: 'wx' }
     )
     for (const arm of ['native', 'bun']) {
-      // Each tsgo checker retains its own types. Even one can page on a 16 GiB Windows runner.
-      const nativeNode = arm === 'native' && config === nodeProject
-      const [program, args] = invocation(config, arm, nativeNode ? ['--checkers', '1'] : [])
-      const result = await command(
-        program,
-        args,
-        `probe-${path.basename(config)}-${arm}`,
-        nativeNode ? 30 * 60_000 : undefined
-      )
+      const [program, args] = invocation(config, arm)
+      const result =
+        arm === 'native' && config === nodeProject
+          ? await shardedNativeProbe(config)
+          : await command(program, args, `probe-${path.basename(config)}-${arm}`)
       report.parity.push({ config, arm, ...result })
       save()
       if (result.timedOut) {
