@@ -6,7 +6,6 @@ import { hqPlusRowName, hqPlusRowText } from './hq-plus-row-text'
 import { useHqPlusChatChip } from './use-hq-plus-chat-chip'
 import { useHqPlusLeadSummary } from './use-hq-plus-last-reply'
 import { hqPlusRowChip } from './hq-plus-draft-chip'
-import { useHqAnswerReady } from './hq-owner-asks-store'
 import { HqPlusRowActions } from './HqPlusRowActions'
 import type { HqPlusWorkActions } from './HqPlusWork'
 import { HqPlusBoardRow } from '../../../../../shared/hq-plus-views/HqPlusBoardRow'
@@ -25,10 +24,10 @@ export function WorkRow({
   const { item } = row
   const title = useHqChatTitle(item)
   const { chip: real, live, reply, waitingFor } = useHqPlusChatChip(item, actions.now, true)
-  const session =
-    item.kind === 'chat' && item.tab?.contentType === 'agent-session' ? item.tab.entityId : null
-  const leadSession = lead ? session : null
-  const answer = useHqAnswerReady(session)
+  const leadSession =
+    lead && item.kind === 'chat' && item.tab.contentType === 'agent-session'
+      ? item.tab.entityId
+      : null
   const leadSummary = useHqPlusLeadSummary(leadSession)
   const { draft, urgency, chip, under, mr } = hqPlusRowText({
     item,
@@ -53,7 +52,6 @@ export function WorkRow({
         you: item.group === 'needs',
         live,
         picked: actions.picked === item.key,
-        answer,
         onOpen: () => actions.onOpen(item),
         name: hqPlusRowName(item, title, actions),
         tile: actions.tileOf(item),

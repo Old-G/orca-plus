@@ -23,7 +23,6 @@ type Attempt = {
 }
 type Found = JournalOwnerAsk & { turnId: string | null; cut: boolean; fingerprint: string | null }
 
-const TEXT_MAX = 200
 /** Why: a card's id starts with the millisecond it was written at. */
 const cardAskedAt = (messageId: string): number => Number(/^\d{13}/.exec(messageId)?.[0] ?? 0)
 
@@ -31,22 +30,12 @@ const byOwner = (body: string): string => `(json_extract(payload_json,'${body}.t
   OR (json_extract(payload_json,'${body}.typedBy.by')='device'
     AND json_extract(payload_json,'${body}.typedBy.own') IS NOT 0))`
 
-function textOf(blocks: unknown): string {
-  const list: unknown = typeof blocks === 'string' ? JSON.parse(blocks) : []
-  const texts = Array.isArray(list)
-    ? list.map((block: { text?: unknown }) => (typeof block?.text === 'string' ? block.text : ''))
-    : []
-  return texts.join(' ').replace(/\s+/g, ' ').trim().slice(0, TEXT_MAX)
-}
-
 function chatReader(db: Database.Database) {
   const scope = 'session_id=? AND epoch=?'
-  const cards =
-    db.prepare(`SELECT message_id,state,json_extract(payload_json,'$.body.blocks') AS blocks,
+  const cards = db.prepare(`SELECT message_id,state,
       json_extract(payload_json,'$.consumedAs') AS consumed_as FROM journal_queue_cards
     WHERE ${scope} AND ${byOwner('$.body')}`)
-  const messages = db.prepare(`SELECT item_id,json_extract(payload_json,'$.observedAt') AS at,
-      json_extract(payload_json,'$.body.blocks') AS blocks
+  const messages = db.prepare(`SELECT item_id,json_extract(payload_json,'$.observedAt') AS at
     FROM journal_items INDEXED BY journal_items_user_message
     WHERE ${scope} AND hidden=0 AND kind='message' AND message_role='user'
       AND (${byOwner('$.body')} OR item_id=?)
@@ -108,7 +97,7 @@ function chatReader(db: Database.Database) {
           }
         : null
     const found = (
-      ask: Pick<HqOwnerAsk, 'askId' | 'askedAt' | 'text'>,
+      ask: Pick<HqOwnerAsk, 'askId' | 'askedAt'>,
       itemId: string | null,
       sent: Attempt | null,
       queued: boolean
@@ -171,7 +160,7 @@ function chatReader(db: Database.Database) {
       const itemId = sent?.itemId ?? (dispatched ? `orca:${sentAs}` : null)
       asks.push(
         found(
-          { askId, askedAt: cardAskedAt(askId), text: textOf(row.blocks) },
+          { askId, askedAt: cardAskedAt(askId) },
           itemId,
           sent && { ...sent, rejected: sent.rejected || !dispatched },
           row.state === 'waiting'
@@ -183,7 +172,7 @@ function chatReader(db: Database.Database) {
       if (!ofCards.has(itemId)) {
         asks.push(
           found(
-            { askId: itemId, askedAt: Number(row.at), text: textOf(row.blocks) },
+            { askId: itemId, askedAt: Number(row.at) },
             itemId,
             attemptOf(attemptOfItem.get(sessionId, epoch, itemId)),
             false

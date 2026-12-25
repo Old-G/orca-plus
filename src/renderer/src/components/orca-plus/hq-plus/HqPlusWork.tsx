@@ -21,8 +21,6 @@ import {
 import { useHqPlusRunFold } from '../../../../../shared/hq-plus-views/hq-plus-run-fold'
 import { HqPlusWorkHeads } from '../../../../../shared/hq-plus-views/HqPlusWorkParts'
 import { hqPlusLooseCount, hqPlusRunCount, hqPlusRunSummary } from './hq-plus-work-text'
-import { HqPlusAsks, type HqPlusAskActions } from './HqPlusAsks'
-import { useHqAskRing } from './hq-ask-ring'
 import { HqPlusClosedToday } from './HqPlusClosedToday'
 import { WorkRow } from './HqPlusWorkRow'
 import { boardUrgency, hqPlusRowFolds } from './hq-plus-row-text'
@@ -126,15 +124,12 @@ export function HqPlusWork({
   newChat,
   pinned,
   projects,
-  personalChat,
-  asks
+  personalChat
 }: {
   /** Custom build (hq-router T4): rows pinned above the tree — «👾 Router». */
   pinned?: React.ReactNode
   projects?: readonly BoardProject[]
   personalChat?: React.ReactNode
-  /** Custom build (owner-asks): «Your questions» over the tree. */
-  asks?: HqPlusAskActions
   model: HqPlusWorkModel
   actions: HqPlusWorkActions
   /** Custom build (hq-plus-work-view, owner 07.11): «+ Chat» — a new chat in any project. */
@@ -150,7 +145,6 @@ export function HqPlusWork({
     (item) => !!boardUrgency(item)
   )
   const loose = model.loose ?? []
-  const ring = useHqAskRing()
   const card = (project: BoardProject): React.JSX.Element => {
     const leads = project.runs.flatMap(({ hub }) => (hub ? [hub] : []))
     const target = leads.length === 1 ? leads[0] : null
@@ -175,11 +169,7 @@ export function HqPlusWork({
     )
   }
   return (
-    <div
-      className="hqw hqw-board"
-      aria-label={translate('auto.hqPlus.work.label', 'Work')}
-      data-ask-ring={ring || undefined}
-    >
+    <div className="hqw hqw-board" aria-label={translate('auto.hqPlus.work.label', 'Work')}>
       {/* Router sticky (owner 27.11): «+ Chat» and «👾 Router» stay on top while the tree scrolls under them. */}
       {newChat || pinned || projects ? (
         <HqPlusBoardPin
@@ -208,7 +198,6 @@ export function HqPlusWork({
           {pinned}
         </HqPlusBoardPin>
       ) : null}
-      {asks && !needle ? <HqPlusAsks asks={asks} actions={actions} /> : null}
       {projects
         ? active.map(card)
         : model.runs.map((run) => <Run key={run.key} run={run} actions={actions} />)}

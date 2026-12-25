@@ -24,7 +24,7 @@ type Read = (
   known: readonly (readonly [string, string])[],
   opened: readonly string[]
 ) => Promise<JournalOwnerAsksRead>
-type Seen = Pick<PulseDb['ownerAsksSeen'], 'startedAt' | 'list' | 'openedChats'>
+type Seen = Pick<PulseDb['ownerAsksSeen'], 'shown' | 'startedAt' | 'list' | 'openedChats'>
 
 export class HqOwnerAsks {
   private readonly chats = new Map<string, { version: string; asks: JournalOwnerAsk[] }>()
@@ -34,6 +34,9 @@ export class HqOwnerAsks {
   constructor(private readonly read: Read) {}
 
   async list(seen: Seen, now = Date.now()): Promise<HqOwnerAskSeen[]> {
+    if (!seen.shown()) {
+      return []
+    }
     if (now - this.readAt >= FRESH_MS) {
       this.reading ??= this.refresh(seen, now).finally(() => {
         this.reading = null
@@ -65,6 +68,9 @@ export class HqOwnerAsks {
   /** The chats the cleanup leaves open: an answer to a message of the last day he has not read; null before the
    *  first read, which takes seconds on a large journal and is not waited for. */
   async unreadChats(seen: Seen, now = Date.now()): Promise<ReadonlySet<string> | null> {
+    if (!seen.shown()) {
+      return new Set()
+    }
     // Why the last known ones: a journal busy for a moment must not close an unread answer.
     const reading = this.list(seen, now).catch(() => this.known(seen, now))
     if (this.readAt === -Infinity) {
