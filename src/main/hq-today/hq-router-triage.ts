@@ -99,6 +99,7 @@ export function hqTriageRequest(draft: HqIntakeDraft, uncertain = false): boolea
     draft.text,
     draft.permalink,
     draft.source,
+    ...(draft.ownerTasks ?? []),
     ...draft.links,
     ...draft.files
   ].join('\n')

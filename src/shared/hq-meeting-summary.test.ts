@@ -46,7 +46,13 @@ describe('hqOwnerSummaryTasks', () => {
     expect(tasks(text)).toEqual(['ann smith - the export'])
   })
 
-  it.each(['*Решения:*', '💡 Решения', ':bulb: Решения'])('stops at the heading %s', (heading) => {
+  it.each([
+    '*Решения:*',
+    '💡 Решения',
+    ':bulb: Решения',
+    'Решения: берём X',
+    'Обсуждение — кратко'
+  ])('stops at the heading %s', (heading) => {
     expect(tasks(`Итоги\nЗадачи на неделю\n• Боб — тесты\n${heading}\n• Энн — согласна`)).toEqual(
       []
     )
