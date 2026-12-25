@@ -2,9 +2,15 @@
 // Main remembers what it showed, so the window and the phone need not name the rows and cannot invent them.
 import { sameHqIntakeContent } from '../../shared/hq-intake-content'
 import { isIncomingReview } from '../../shared/hq-incoming-review'
-import { HQ_INTAKE_KIND, quotable, readHqIntake, type HqIntake } from '../../shared/hq-slack-intake'
+import {
+  HQ_INTAKE_KIND,
+  HQ_THREAD_QUOTE_HEAD,
+  quotable,
+  readHqIntake,
+  type HqIntake
+} from '../../shared/hq-slack-intake'
 import { hqIsExternalChannel } from '../../shared/hq-intake-external'
-import { hqDmParts, hqHasJoined } from '../../shared/hq-dm-burst-parts'
+import { hqDmParts, hqHasJoined, hqThreadMessageIds } from '../../shared/hq-dm-burst-parts'
 import type { OgeCardEngine } from '../../shared/oge-answer'
 import type { PulseInboxItem } from '../../shared/pulse-types'
 import type { RouterEngineEntry } from '../orca-plus/pulse/pulse-router-engine-log'
@@ -89,14 +95,14 @@ export function rowUnnamed(item: PulseInboxItem | null, refId: string | null | u
 export const messageRef = (part: Pick<HqIntake, 'permalink' | 'channel' | 'ts'>): string =>
   part.permalink ?? `slack:${part.channel}:${part.ts}`
 
-/** The page may put the head's thread, cut to its last lines, in place of the card's words: then every row
- *  is named whole. */
+/** The page may put the head's thread, cut to its last lines, in place of the card's words: then every
+ *  row is named whole, but for the messages that thread has as they read now. */
 export function withEveryLine(prompt: string, card: HqIntake, rows: readonly ShownRow[]): string {
   const whole = prompt.includes(quotable(card.text))
   if (rows.length < 2) {
-    // Why (hq-one-case): a line that joined from another place is not in the thread of the first.
+    // Why (hq-one-case): a line from another place is not in the thread of the first.
     const away = hqDmParts(card).filter(
-      (part) => part.joined && (part.threadTs ?? null) !== (card.threadTs ?? null)
+      (part) => (part.threadTs ?? null) !== (card.threadTs ?? null)
     )
     return whole || !away.length ? prompt : quoteInto(prompt, wholeLines(away))
   }
@@ -110,10 +116,16 @@ export function withEveryLine(prompt: string, card: HqIntake, rows: readonly Sho
         ? !named.has(messageRef(intake))
         : intake.threadTs !== rows[0].intake.threadTs)
   )
-  if (missing.length === 0) {
-    return prompt
-  }
-  return quoteInto(prompt, wholeLines(missing.flatMap(({ intake }) => hqDmParts(intake))))
+  // Why: the thread is read only with all of these in it, uncut; the saved copy may be a corrected one.
+  const read = new Set(
+    card.threadTs && prompt.split('\n').includes(HQ_THREAD_QUOTE_HEAD)
+      ? hqThreadMessageIds(card)
+      : []
+  )
+  const parts = missing
+    .flatMap(({ intake }) => hqDmParts(intake))
+    .filter((part) => !messageIds(part).every((ts) => read.has(ts)))
+  return parts.length ? quoteInto(prompt, wholeLines(parts)) : prompt
 }
 
 const wholeLines = (parts: readonly HqIntake[]): string[] => [
