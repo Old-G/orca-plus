@@ -49,13 +49,26 @@ export function hqOwnerTasksField(tasks: string[], text: string): { ownerTasks?:
   return tasks.length ? field : {}
 }
 
-/** The tasks that go with a text: none once the owner edited the words they were read from. */
-export function hqTasksToSend(card: { text: string; ownerTasks?: string[] }): string[] {
+type TasksCard = { text: string; ownerTasks?: string[]; wholeThread?: boolean }
+
+/**
+ * The tasks that go with a text: none once the owner edited the words they were read from. A thread is
+ * read anew at the send and has the message uncut, so only the tasks it still gives go with it.
+ */
+export function hqTasksToSend(card: TasksCard): string[] {
   const flat = (words: string): string => words.replace(/\s+/g, ' ').trim()
   const from: unknown = Reflect.get(card, TASKS_FROM)
-  return typeof from === 'string' && !flat(card.text).includes(flat(from))
-    ? []
-    : (card.ownerTasks ?? [])
+  if (typeof from === 'string' && !flat(card.text).includes(flat(from))) {
+    return []
+  }
+  const tasks = card.ownerTasks ?? []
+  const said = card.wholeThread ? flat(hqBareLine(card.text)) : null
+  return said === null ? tasks : tasks.filter((task) => said.includes(flat(hqBareLine(task))))
+}
+
+/** All the words a chat gets from the card: a task past the text's cut names tickets too. */
+export function hqWordsToSend(card: TasksCard): string {
+  return [card.text, ...hqTasksToSend(card)].join('\n')
 }
 
 export function hqFoldedName(name: string): string {

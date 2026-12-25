@@ -254,6 +254,21 @@ it('long notes with five tasks are not addressed to the chat of one of them', as
   expect(route.how).not.toBe('ref')
 })
 
+it('a ticket only the owner’s tasks name counts for the chat (S28)', () => {
+  const work = (ownerTasks: string[]) =>
+    hqRouterWork(
+      draft({ text: 'Meeting notes: DEV-101', ownerTasks }),
+      { watchedLead: null, placeProject: null } as HqRouterScope,
+      [],
+      [chat('one', { taskRef: 'DEV-101' })],
+      pages,
+      () => [],
+      []
+    )
+  expect(work([])?.target).toBe('one')
+  expect(work(['Ann - finish DEV-102'])).toMatchObject({ target: 'new', askFirst: true })
+})
+
 describe('the project journal', () => {
   let core: PulseCore
   afterEach(() => core.close())

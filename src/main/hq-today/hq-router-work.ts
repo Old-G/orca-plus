@@ -3,6 +3,7 @@ import { HQ_JOURNAL_ALL_ROOMS } from '../../shared/hq-journal'
 import { hqSessionClosed } from '../../shared/hq-sessions'
 import { hqPlanRowDone } from '../../shared/hq-plan-rows'
 import { parseHqWorkPlan } from '../../shared/hq-work-plan'
+import { hqWordsToSend } from '../../shared/hq-meeting-summary'
 import type { HqProjectPage } from '../../shared/hq-project-pages'
 import {
   HQ_ROUTER_FRESH_LEAD_MS,
@@ -39,12 +40,12 @@ export function hqRouterReview(why: string, choices: readonly HqRouterChat[] = [
   }
 }
 
-type Request = Pick<HqIntakeDraft, 'text' | 'links'>
+type Request = Pick<HqIntakeDraft, 'text' | 'links' | 'ownerTasks'>
 export function taskProjects(
   draft: Request,
   waitings: RouterWaitings
 ): { tasks: string[]; projects: string[] } {
-  const tasks = hqRouterRefs([draft.text, ...draft.links].join('\n')).tasks
+  const tasks = hqRouterRefs([hqWordsToSend(draft), ...draft.links].join('\n')).tasks
   const projects = [
     ...new Set(
       waitings
@@ -180,8 +181,8 @@ export function hqRouterWork(
     }
     if (
       assigned.length !== 1 ||
-      hqRouterRefs(draft.text).mrs.length > 0 ||
-      hqRouterRefs(draft.text).branches.length > 0 ||
+      hqRouterRefs(hqWordsToSend(draft)).mrs.length > 0 ||
+      hqRouterRefs(hqWordsToSend(draft)).branches.length > 0 ||
       conflict(assigned[0].sessionId) ||
       (scope.placeProject && assigned[0].project?.toLowerCase() !== scope.placeProject)
     ) {

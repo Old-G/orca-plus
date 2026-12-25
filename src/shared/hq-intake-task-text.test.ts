@@ -37,8 +37,14 @@ describe('the owner’s tasks in a forward', () => {
     expect(prompt(card()).split(TASK)).toHaveLength(3)
     const cut = card({ text: 'x'.repeat(4000) })
     expect(prompt(cut)).toContain(TASK)
-    const thread = `Bob: ${cut.text} and the rest\nAnn: ok`
-    expect(prompt({ ...cut, text: thread, wholeThread: true })).toContain(TASK)
+    const thread = `Bob: ${cut.text} • *Ann* - send the export\nAnn: ok`
+    expect(prompt({ ...cut, text: thread, wholeThread: true })).toContain(`\n${TASK}\n`)
+  })
+
+  it('stay behind when the thread read at the send no longer gives them', () => {
+    const cut = card({ text: 'x'.repeat(4000) })
+    const thread = `Bob: ${cut.text} • Bob - send the export\nAnn: ok`
+    expect(prompt({ ...cut, text: thread, wholeThread: true })).not.toContain(TASK)
   })
 
   it.each([

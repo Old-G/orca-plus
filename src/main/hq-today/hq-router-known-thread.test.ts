@@ -377,6 +377,9 @@ it('the chat a closed choice replaced does not take the thread back', async () =
   expect((await routed(d, said())).target).toBe('new')
   // What the router may pick now, the check before the send lets through.
   expect(routerTargetAllowed(d.w.runtime, scope, said(), 'other', new Map())).toBe(true)
+  // A ticket only the owner's tasks name, past the text's cut, is checked like one in the text (S28).
+  const recap = { ...said(), ownerTasks: ['Ann - finish DEV-77'] }
+  expect(routerTargetAllowed(d.w.runtime, scope, recap, 'other', new Map())).toBe(false)
 })
 
 it.each<[string, string, 'closed' | 'working', string]>([
