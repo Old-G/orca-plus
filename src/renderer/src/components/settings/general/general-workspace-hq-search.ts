@@ -7,6 +7,7 @@ import {
 } from './general-setting-anchors'
 import { translate } from '@/i18n/i18n'
 import { hqOpenLoopsSettingText } from './HqOpenLoopsSetting'
+import { HQ_INTAKE_START_KEYWORDS, hqIntakeStartSettingText } from './HqIntakeStartSetting'
 import { agentMcpProfileSettingText } from './AgentMcpProfileSetting'
 import { claudeNetworkAutoContinueSettingText } from './ClaudeNetworkAutoContinueSetting'
 
@@ -61,6 +62,11 @@ export function getGeneralWorkspaceHqSearchDescriptors(): GeneralSearchDescripto
     generalSetting(GENERAL_SETTING_ANCHORS.folder, {
       ...agentMcpProfileSettingText(),
       keywords: ['mcp', 'lean', 'worker', 'review', 'tools', 'context', 'limits', 'tokens']
+    }),
+    // Custom build (hq-intake-light)
+    generalSetting(GENERAL_SETTING_ANCHORS.folder, {
+      ...hqIntakeStartSettingText(),
+      keywords: HQ_INTAKE_START_KEYWORDS
     }),
     // Custom build (hq-request-ledger)
     generalSetting(GENERAL_SETTING_ANCHORS.folder, {

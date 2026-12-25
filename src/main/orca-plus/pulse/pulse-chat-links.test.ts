@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { HqChatRole } from '../../../shared/hq-chat-role'
 import { PulseDb } from './pulse-db'
@@ -27,6 +30,28 @@ describe('chat pins', () => {
     expect(d.chats.roleOf('c1')).toBeNull()
     d.chats.unpin('c1')
     expect(d.chats.isPinned('c1')).toBe(false)
+  })
+})
+
+describe('light-start marks (hq-intake-light)', () => {
+  it('outlive a restart, and a cleared one does not come back', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'pulse-intake-'))
+    try {
+      const path = join(folder, 'pulse.db')
+      const before = new PulseDb(path)
+      before.chats.markIntake('c1', 1)
+      before.chats.markIntake('c2', 1)
+      before.chats.clearIntake('c2')
+      before.close()
+      const after = new PulseDb(path)
+      open.push(after)
+      expect(['c1', 'c2', 'c3'].map((id) => after.chats.isIntake(id))).toEqual([true, false, false])
+      expect(after.chats.roleOf('c1')).toBeNull()
+      after.close()
+      open.pop()
+    } finally {
+      rmSync(folder, { recursive: true, force: true })
+    }
   })
 })
 

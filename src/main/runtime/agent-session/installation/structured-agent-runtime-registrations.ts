@@ -174,8 +174,8 @@ function createClaudeAdapter(
             ? { promptSuggestions: deps.nativeChatPromptSuggestions }
             : {}),
           ...optionalBackgroundCompaction(deps.nativeChatBackgroundCompaction),
-          // Custom build (hq-plus-room-mcp): a chat starts without the MCP servers its HQ room hides.
-          // Custom build (lean-mcp): and, on the owner's lean profile, those a worker or review chat skips.
+          ...(deps.intakeLight ? { intakeLight: deps.intakeLight } : {}),
+          // Custom build: without the MCP servers its HQ room hides and those the lean profile skips.
           resolveDeniedTools: async (chat) => [
             ...new Set([
               ...(await hqRoomDeniedTools(getHqJournalService(), chat)),

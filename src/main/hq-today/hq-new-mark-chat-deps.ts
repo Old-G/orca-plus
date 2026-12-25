@@ -5,6 +5,7 @@ import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import type { HqIntake } from '../../shared/hq-slack-intake'
 import { canLaunchIntake, intakeTurn } from './hq-intake-turn'
 import { launchHqBackgroundChat, openHqChatWithFullAccess } from './hq-background-chat'
+import { hqIntakeLaunchMark } from './hq-intake-light-launch'
 import { hqIntakeCloseRoute } from './hq-intake-close-route'
 import type { HqNewMarkChatDeps } from './hq-new-mark-chat'
 
@@ -42,7 +43,13 @@ export function newMarkChatDeps(
     },
     launch: async (worktreeId) =>
       canLaunchIntake(runtime, intake)
-        ? launchHqBackgroundChat(runtime, { kind: 'existing', worktreeId })
+        ? launchHqBackgroundChat(
+            runtime,
+            { kind: 'existing', worktreeId },
+            {
+              intakeMark: hqIntakeLaunchMark(store, worktreeId)
+            }
+          )
         : { ok: false as const, error: 'An earlier delivery is still awaiting confirmation.' },
     limit: (sessionId) => openHqChatWithFullAccess(sessionId, 'hq-router', { runtime, store }),
     deliver: async (sessionId, prompt, validate) => {

@@ -29,6 +29,7 @@ import { holdRequest, holdWaiting, protectIncoming, legacyGeneration } from './h
 
 export { deliverLegacyRoute, holdingRows, settleSharedTurns, type LegacyCheck }
 import { incomingSnapshot } from '../orca-plus/pulse/pulse-incoming-reviews'
+import { hqIntakeLaunchMark } from './hq-intake-light-launch'
 import { launchHqBackgroundChat, limitHqChatToAuto } from './hq-background-chat'
 import { closeUnusedRouterChat } from './hq-router-unused-chat'
 import { nativeStamp } from './hq-incoming-scope'
@@ -235,7 +236,11 @@ export async function startLegacyRoute(
     : await launchHqBackgroundChat(
         runtime,
         { kind: 'existing', worktreeId },
-        { role: 'worker', ...(take ? { take } : {}) }
+        {
+          role: 'worker',
+          ...(take ? { take } : {}),
+          intakeMark: hqIntakeLaunchMark(store, worktreeId)
+        }
       )
   if (!start.ok) {
     return rejected
