@@ -189,6 +189,9 @@ export async function sendToProject(
   if ('pending' in placed) {
     return waiting(placed.sessionId)
   }
+  if ('held' in placed) {
+    return hqSendToProjectStop('lead-permission')
+  }
   if ('refused' in placed) {
     const already = cards.takenBy(chosen, card)
     if (already) {
