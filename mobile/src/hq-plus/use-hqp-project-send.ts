@@ -140,7 +140,11 @@ export function useHqpProjectSend(
   const able = !!states && states !== 'old' && !known.some(({ reason }) => reason === 'unsupported')
   // Why the exact card: an answer to an older press says nothing of a send made elsewhere since.
   const answered =
-    send?.kind === 'sending' || send?.kind === 'checking' || send?.card.refId === ref?.refId
+    send?.kind === 'sending' ||
+    send?.kind === 'checking' ||
+    send?.card.refId === ref?.refId ||
+    // Why: a check must not put «no record» over what is known to have gone in part.
+    (send?.kind === 'partial' && !free)
   const pending = !!offer?.pending && !(send && answered)
   const part: HqpProjectPart | null =
     ref && ((offer && able) || send)
@@ -153,7 +157,7 @@ export function useHqpProjectSend(
           stateOf: (slug) => known.find((state) => state.slug === slug),
           press: (slug) => {
             // Why asked now: another button of this card may be on its way since the last draw.
-            if (client && !settling.hidden(whole) && !settling.hidden(acting)) {
+            if (client && !settling.begun(whole)) {
               void sends.press(client, pressOf(slug, ref)).then(onChanged)
             }
           },
