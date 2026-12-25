@@ -17,7 +17,7 @@ export const HQ_PLUS_PHONE_METHODS = [
     params: HqAskOnDesktopParams,
     handler: async (params) => runHqAskOnDesktop(params.text)
   }),
-  // Custom build (hq-phone-press): Send via HQ, To chat, Fix now and Accept, as on the Mac's card.
+  // Custom build (hq-phone-press): Send via HQ, To chat and Fix now, as on the Mac's card.
   defineMethod({
     name: 'hqProjects.pressCardOnDesktop',
 
@@ -25,9 +25,6 @@ export const HQ_PLUS_PHONE_METHODS = [
     share: 'not-shared',
     params: HqPressCardParams,
     handler: async (params, context) => {
-      if (params.press === 'accept') {
-        return runHqCardPressOnDesktop(params.card, { act: 'accept', proposals: params.proposals })
-      }
       if (params.press !== 'send') {
         return runHqCardPressOnDesktop(params.card, { act: params.press })
       }
