@@ -18,7 +18,6 @@ import { WEB_PUSH_METHODS } from './web-push'
 import { HQ_CLICKUP_REVIEW_METHODS } from './hq-clickup-review'
 import { HQ_JOURNAL_METHODS } from './hq-journal'
 import { HQ_PLUS_PHONE_METHODS } from './hq-plus-phone'
-import { HQ_CARD_TO_PROJECT_METHODS } from './hq-card-to-project'
 import { HQ_JOB_METHODS } from './hq-jobs'
 import { HQ_PEOPLE_METHODS } from './hq-people'
 import { HQ_LEDGER_METHODS } from './hq-ledger'
@@ -46,7 +45,6 @@ export const EAGER_SERVICE_RPC_METHODS = [
   ...HQ_CLICKUP_REVIEW_METHODS,
   ...HQ_JOURNAL_METHODS,
   ...HQ_PLUS_PHONE_METHODS,
-  ...HQ_CARD_TO_PROJECT_METHODS,
   ...HQ_JOB_METHODS,
   ...HQ_PEOPLE_METHODS,
   ...HQ_LEDGER_METHODS,

@@ -8,8 +8,6 @@ describe('mobile RPC method routing — HQ+ on the phone (custom build)', () => 
     'hq.stoppedSeen',
     'hq.ownerAsks',
     'hq.askSeen',
-    'hq.sendCardToProject',
-    'hq.projectLeadStates',
     'chat.send',
     'pulse.markInboxDone',
     'hqProjects.askHqOnDesktop',

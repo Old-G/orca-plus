@@ -6,10 +6,10 @@ import {
   HQ_SENT_IN_PART,
   HQ_WORDS_NOT_SENT,
   hqSendToProjectStop,
+  type HqProjectLeadState,
   type HqSendToProjectResult
 } from '../../shared/hq-send-to-project'
 import { readHqIntake, type HqIntake } from '../../shared/hq-slack-intake'
-import type { HqCardToProject } from './hq-card-to-project-registry'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { projectLeadStates } from './hq-project-lead-states'
@@ -18,6 +18,11 @@ import { isSelection, sendToProject, type SendToProjectCard } from './hq-send-to
 /** Well under the phone's 30 s: opening a lead may take longer, and silence would read as a failure. */
 const ANSWER_MS = 12_000
 const KEPT_MS = 15 * 60_000
+
+export type HqCardToProject = {
+  send: (slug: unknown, chosen: unknown) => Promise<HqSendToProjectResult>
+  states: (slugs: unknown, chosen: unknown) => Promise<HqProjectLeadState[]>
+}
 
 type Chosen = Parameters<typeof sendToProject>[4]
 type Refused = Extract<HqSendToProjectResult, { state: 'refused' }>
