@@ -9,6 +9,8 @@ import { HQ_ROUTER_JEV_MODEL } from './hq-router'
 
 /** Joining needs more than a coin's toss; leaving a message without a card needs near certainty. */
 export const HQ_CASE_JOIN_MIN = 0.6
+/** A line that asks something of its own: joined to a wrong card it could be closed unread. */
+export const HQ_CASE_ASK_JOIN_MIN = 0.9
 export const HQ_CASE_TALK_MIN = 0.95
 /** Rather talk than work, yet not surely: such a line joins the person's open card, where it is seen. */
 export const HQ_CASE_ASIDE_MIN = 0.6
@@ -68,23 +70,38 @@ const cut = (text: string, max: number): string =>
 /** A question of three words at most, with at least eight words of the person's own after it. */
 const ECHO = /^\s*(?:[\p{L}-]+\s+){0,2}[\p{L}-]+\?(?=(?:\s+\S+){8})/u
 
-/** Whether the words may be the owner's own conversation: he writes there by hand, and nothing in them
- *  asks, names a ticket or brings a link or a file. */
-export function hqCaseMayBeTalk(
-  draft: HqDmBurstDraft,
-  talk: readonly HqDmTalkLine[] | undefined
-): boolean {
+/** Whether the message asks, names a ticket or brings a link or a file. */
+function asksOrBrings(draft: HqDmBurstDraft): boolean {
   // Why: «в плане? …» and then an explanation is a word of the talk; the question is answered on the spot.
   const text = draft.text.replace(ECHO, '')
-  if (
-    draft.files.length ||
-    draft.links.length ||
+  return (
+    draft.files.length > 0 ||
+    draft.links.length > 0 ||
     /[?？]|https?:|\b[A-Z][A-Z0-9]+-\d+\b|\d{6,}/u.test(text) ||
     hqDmQuestion(text) ||
     hqDmRequest(text) ||
     ACTION_CUE.test(text.toLowerCase()) ||
     hqLoopAsk(text) !== null
-  ) {
+  )
+}
+
+/** Whether a message may join the one the model named. A request joins only in its own place and on a
+ *  sure answer: people use another thread for another matter. */
+function mayJoin(draft: HqDmBurstDraft, to: HqDmBurstDraft | undefined, share: number): boolean {
+  return asksOrBrings(draft)
+    ? !!to && (to.threadTs ?? null) === (draft.threadTs ?? null) && share >= HQ_CASE_ASK_JOIN_MIN
+    : share >= HQ_CASE_JOIN_MIN
+}
+
+const draftOf = (ask: HqCaseAsk, id: string): HqDmBurstDraft | undefined =>
+  [...ask.cards, ...ask.fresh].find((one) => one.id === id)?.draft
+
+/** Whether the words may be the owner's own conversation: he writes there by hand and nothing is asked. */
+export function hqCaseMayBeTalk(
+  draft: HqDmBurstDraft,
+  talk: readonly HqDmTalkLine[] | undefined
+): boolean {
+  if (asksOrBrings(draft)) {
     return false
   }
   const root = draft.threadTs ?? null
@@ -197,7 +214,7 @@ export function hqCaseJevAnswer(response: unknown, ask: HqCaseAsk): Map<string, 
       return
     }
     said.set(id, {
-      same: known && same.share >= HQ_CASE_JOIN_MIN ? same.choice : null,
+      same: known && mayJoin(draft, draftOf(ask, same.choice), same.share) ? same.choice : null,
       talk: chat >= HQ_CASE_TALK_MIN,
       ...(chat >= HQ_CASE_ASIDE_MIN && chat < HQ_CASE_TALK_MIN ? { aside: true as const } : {})
     })
@@ -227,10 +244,11 @@ export function hqCaseFallbackAnswer(text: string, ask: HqCaseAsk): Map<string, 
   } catch {
     return said
   }
-  ask.fresh.forEach(({ id }, index) => {
+  ask.fresh.forEach(({ id, draft }, index) => {
     const choice = raw && typeof raw === 'object' ? Reflect.get(raw, id) : null
     if (typeof choice === 'string' && choice in choices(ask, index)) {
-      said.set(id, { same: choice === 'new' ? null : choice, talk: false })
+      const joins = choice !== 'new' && mayJoin(draft, draftOf(ask, choice), HQ_CASE_JOIN_MIN)
+      said.set(id, { same: joins ? choice : null, talk: false })
     }
   })
   return said
