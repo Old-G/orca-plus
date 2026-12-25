@@ -92,11 +92,16 @@ it.each([
   'это новый сотрудник',
   'сделаю сегодня',
   '?',
-  '🆘'
+  '🆘',
+  // Slack gave only the start of a voice message.
+  'Привет…\n:voice_message:'
 ])('«%s» raises the card it joins', (text) => {
   expect(hqCaseNews(first, hqJoinDm([first, joined(200, text)]))).toBe(text)
 })
 
-it.each(['спасибо', 'ок', 'Ок, спасибо!', '👍', ''])('«%s» leaves the card quiet', (text) => {
-  expect(hqCaseAsks(line(200, text))).toBe(false)
-})
+it.each(['спасибо', 'ок', 'Ок, спасибо!', '👍', '', 'Спасибо\n:voice_message:'])(
+  '«%s» leaves the card quiet',
+  (text) => {
+    expect(hqCaseAsks(line(200, text))).toBe(false)
+  }
+)
