@@ -790,7 +790,13 @@ export async function pollHqSlackIntake(
       manual && routed ? { ...routed, auto: false, sendFirst: false, manual: true } : routed
     let card: HqIntake
     const promoted =
-      known?.directRequest && upgrade && route ? { ...draft, ...(await deps.guess(draft)) } : null
+      known?.directRequest && upgrade && route
+        ? {
+            ...draft,
+            ...(known.ownerTasks ? { ownerTasks: known.ownerTasks } : {}),
+            ...(await deps.guess(draft))
+          }
+        : null
     if (draft.newMark && route?.how === 'new-mark') {
       // Why (owner 28.11): the model's only job for 🆕 is the project — the card's guess (none → HQ).
       const guess = promoted ?? known ?? (await deps.guess(draft))
