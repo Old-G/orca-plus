@@ -86,10 +86,14 @@ export const messageRef = (part: Pick<HqIntake, 'permalink' | 'channel' | 'ts'>)
 /** The page may put the head's thread, cut to its last lines, in place of the card's words: then every row
  *  is named whole. */
 export function withEveryLine(prompt: string, card: HqIntake, rows: readonly ShownRow[]): string {
-  if (rows.length < 2) {
-    return prompt
-  }
   const whole = prompt.includes(quotable(card.text))
+  if (rows.length < 2) {
+    // Why (hq-one-case): a line that joined from another place is not in the thread of the first.
+    const away = hqDmParts(card).filter(
+      (part) => part.joined && (part.threadTs ?? null) !== (card.threadTs ?? null)
+    )
+    return whole || !away.length ? prompt : quoteInto(prompt, wholeLines(away))
+  }
   // Why not looked up by its words in the thread: an equal answer there may be another message.
   const named = namedIn(prompt)
   const missing = rows.filter(
@@ -103,13 +107,13 @@ export function withEveryLine(prompt: string, card: HqIntake, rows: readonly Sho
   if (missing.length === 0) {
     return prompt
   }
-  return quoteInto(prompt, [
-    'The messages of this request, whole:',
-    ...missing
-      .flatMap(({ intake }) => hqDmParts(intake))
-      .flatMap((part) => [`${part.author}: ${part.text}`, `(${messageRef(part)})`])
-  ])
+  return quoteInto(prompt, wholeLines(missing.flatMap(({ intake }) => hqDmParts(intake))))
 }
+
+const wholeLines = (parts: readonly HqIntake[]): string[] => [
+  'The messages of this request, whole:',
+  ...parts.flatMap((part) => [`${part.author}: ${part.text}`, `(${messageRef(part)})`])
+]
 
 /** The owner edited the words, so they stay his; the comments that close with them are still named. */
 export function withEveryLink(prompt: string, rows: readonly ShownRow[]): string {
