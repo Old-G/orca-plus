@@ -576,6 +576,11 @@ export class RuntimePulseCommands {
     return this.db().workStages
   }
 
+  /** Reads the plans in HQ/runs now, as the mirror does on its timer. */
+  async pulseSyncPlans(runsDir: string): Promise<void> {
+    await this.db().works.syncFromRuns(runsDir)
+  }
+
   /** Router v4 T2: the append-only chat event log. */
   pulseChatEvents(): PulseDb['chatEvents'] {
     return this.db().chatEvents

@@ -8,12 +8,16 @@ import { PulseCore } from '../orca-plus/pulse/pulse-core'
 import { chatRoleOf, setChatRole } from '../orca-plus/pulse/pulse-chat-links'
 import { liveSessionOf } from '../orca-plus/pulse/pulse-chat-chain'
 import { setTaskLock, taskLockOf, taskRowsOf } from '../orca-plus/pulse/pulse-task-locks'
+import { linkChat } from '../orca-plus/pulse/pulse-chat-links'
+import { pulseWorks } from '../orca-plus/pulse/pulse-works'
 import { pulseWorkStages } from '../orca-plus/pulse/pulse-work-stages'
 import { createHqWorkStageRecorder } from './hq-work-stage-record'
 
 const PLAN = '2026-12-26-refunds'
 const A = '11111111-1111-4111-8111-111111111111'
 const B = '22222222-2222-4222-8222-222222222222'
+const PLAN_TEXT =
+  '# Refunds\n\nLead chat: chat/lead-refunds\n\n| # | Task | Status |\n|---|---|---|\n| T1 | refund | идёт |\n'
 const PROOF = 'https://github.com/acme/api/pull/9 is live'
 
 const cleanups: (() => Promise<void> | void)[] = []
@@ -27,14 +31,12 @@ async function setup() {
   const hq = await mkdtemp(join(tmpdir(), 'hq-stages-'))
   cleanups.push(() => rm(hq, { recursive: true, force: true }))
   await mkdir(join(hq, 'runs', PLAN), { recursive: true })
-  await writeFile(
-    join(hq, 'runs', `${PLAN}.md`),
-    '| # | Task | Status |\n|---|---|---|\n| T1 | refund | идёт |\n'
-  )
+  await writeFile(join(hq, 'runs', `${PLAN}.md`), PLAN_TEXT)
   await writeFile(join(hq, 'runs', PLAN, 'report.md'), '# Report\n')
   const core = new PulseCore(':memory:')
   cleanups.push(() => core.close())
   const stages = pulseWorkStages(() => core)
+  const works = pulseWorks(() => core)
   let at = 1000
   const recorder = createHqWorkStageRecorder({
     enabled: () => true,
@@ -45,7 +47,12 @@ async function setup() {
     liveSessionOf: (id) => liveSessionOf(core, id),
     roleOf: (id) => chatRoleOf(core, id),
     leadsOpenPlan: stages.leadsOpenPlan,
-    currentName: stages.currentName,
+    startedByChat: stages.startedByChat,
+    meetPlan: async (plan) => {
+      if (!stages.knowsPlan(plan)) {
+        await works.syncFromRuns(join(hq, 'runs'))
+      }
+    },
     append: stages.append,
     // Why backwards: the last record is the last written, whatever the clock says.
     now: () => (at -= 1)
@@ -171,47 +178,28 @@ it('a Lead names the row, and a row or plan that is not there is refused', async
   expect(t.stages.states()).toMatchObject([{ work: PLAN, task: 'T1' }])
 })
 
-it('a renamed plan keeps the history of its rows, whichever name the chat still uses', async () => {
+it('a renamed plan keeps the history of its rows; a new plan under the old name starts its own', async () => {
   const t = await setup()
+  const file = (name: string): string => join(t.hq, 'runs', `${name}.md`)
   const renamed = '2026-12-26-refunds-v2'
   setTaskLock(t.core, { plan: PLAN, row: 'T1', sessionId: A, at: 1 })
-  // Before Orca+ has read the plan there is no lasting id yet.
+  // Neither the first record nor the rename waits for the background read of the plans.
   await t.write('plan', { ask: B })
-  t.core.db
-    .prepare(
-      "INSERT INTO hq_work (work_id, plan_key, checkpoint, revision) VALUES ('w-1', ?, '', 1)"
-    )
-    .run(PLAN)
-  await t.write('doing')
-  await rename(join(t.hq, 'runs', `${PLAN}.md`), join(t.hq, 'runs', `${renamed}.md`))
+  await rename(file(PLAN), file(renamed))
   await expect(t.write('checking')).rejects.toThrow('if it was renamed')
-  // The Lead is faster than the plan sync, then the sync catches up.
   await t.write('checking', { task: `${renamed}:T1` })
-  t.core.db.prepare('UPDATE hq_work SET plan_key = ?').run(renamed)
-  await t.write('works', { evidence: PROOF })
-  expect((await t.write('works', { evidence: PROOF, task: `${renamed}:T1` })).status).toBe(
-    'duplicate'
-  )
+  await writeFile(file(PLAN), PLAN_TEXT)
+  await t.write('doing', { task: `${PLAN}:T1` })
   expect(t.stages.states()).toMatchObject([
-    {
-      work: renamed,
-      task: 'T1',
-      ask: B,
-      stages: [{ stage: 'plan' }, { stage: 'doing' }, { stage: 'checking' }, { stage: 'works' }]
-    }
+    { work: PLAN, task: 'T1', ask: null, stages: [{ stage: 'doing' }] },
+    { work: renamed, task: 'T1', ask: B, stages: [{ stage: 'plan' }, { stage: 'checking' }] }
   ])
-  // Another plan that takes the old name starts its own history.
-  t.core.db
-    .prepare(
-      "INSERT INTO hq_work (work_id, plan_key, checkpoint, revision) VALUES ('w-2', ?, '', 1)"
-    )
-    .run(PLAN)
-  expect(t.stages.states().find((state) => state.work === renamed)?.current.stage).toBe('works')
 })
 
-it('a worker that holds no row must name it, or say it is on no plan', async () => {
+it('a chat another chat started without a row must name it, or say it is on no plan', async () => {
   const t = await setup()
-  setChatRole(t.core, { sessionId: A, role: 'worker', at: 1 })
+  // No role is stored for a brief launched with `--task none`; the link to its parent is.
+  linkChat(t.core, { sessionId: A, parentSessionId: B, via: 'launch', at: 1 })
   await expect(t.write('works', { evidence: PROOF })).rejects.toThrow('holds no plan row')
   expect(t.count()).toBe(0)
   await t.write('doing', { task: `${PLAN}:T1` })
