@@ -7,7 +7,7 @@ import {
   hqSaidItCanClose,
   hqSaysCanClose
 } from './hq-session-cleanup'
-import { hqUnseenByOwner } from './hq-owner-unseen'
+import { hqOwnerHolds } from './hq-owner-unseen'
 import { carryOutHqCleanup } from './hq-session-cleanup-close'
 import { readOwnerReplies } from './hq-owner-replies'
 import { hqReportStatus } from './hq-report-status'
@@ -60,13 +60,13 @@ export async function hqCleanupActions(
     return null
   })
   const rows = deps.planRowChats()
-  const unseen = await hqUnseenByOwner(
+  const ownerHolds = await hqOwnerHolds(
     deps,
     live.flatMap((session) => {
       const { sessionId } = session
       const reply = said.get(sessionId)
       const his = session.role !== 'lead' && !rows?.has(sessionId) && !launchOf(sessionId)
-      return his && reply && hqSaidItCanClose(session, reply) ? [{ sessionId, at: reply.at }] : []
+      return his && reply && hqSaidItCanClose(session, reply) ? [{ sessionId, ...reply }] : []
     })
   )
   return decideHqChatCleanup({
@@ -80,7 +80,7 @@ export async function hqCleanupActions(
     reportStatus: hqCleanupReportStatus(deps, journal, live),
     // Why (hq-smart-close): without a reader nothing is held back by last words, as before.
     lastSaid: deps.lastReply ? (sessionId) => said.get(sessionId) : undefined,
-    unseen,
+    ...ownerHolds,
     planLeads,
     reportsHeld: deps.reportsHeld,
     liveSessionOf: deps.liveSessionOf ? onceEach(deps.liveSessionOf) : undefined,

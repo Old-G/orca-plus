@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { createHqShownChats } from './hq-shown-chats'
 
 describe('chats a window shows (chat-kept-while-shown)', () => {
@@ -138,5 +141,25 @@ describe('chats a window shows (chat-kept-while-shown)', () => {
     chats.report('window:1', ['structured-agent-session-claude_d'])
     expect(chats.has('claude_d')).toBe(true)
     expect(chats.has('claude_w39')).toBe(false)
+  })
+
+  it('keeps when a chat was read across a restart of the app', () => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 25, 10, 0) })
+    const dir = mkdtempSync(join(tmpdir(), 'hq-seen-'))
+    const file = join(dir, 'seen.json')
+    try {
+      const before = createHqShownChats()
+      before.keep(file)
+      before.report('window:1', ['structured-agent-session-claude_a'])
+      vi.advanceTimersByTime(10_000)
+      before.report('window:1', [])
+      const after = createHqShownChats()
+      after.keep(file)
+      expect(before.seenAt('claude_a')).toBe(Date.now() - 3_000)
+      expect(after.seenAt('claude_a')).toBe(Date.now() - 3_000)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+      vi.useRealTimers()
+    }
   })
 })

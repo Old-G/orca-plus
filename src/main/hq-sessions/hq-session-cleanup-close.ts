@@ -17,10 +17,11 @@ import {
   hqSaysCanClose,
   notClosableWhy,
   TOO_FRESH_WHY,
-  UNSEEN_WHY
+  UNSEEN_WHY,
+  READING_WHY
 } from './hq-session-cleanup'
 import { hqCloseCheck, hqRecordClose } from './hq-session-close'
-import { hqUnseenByOwner } from './hq-owner-unseen'
+import { hqOwnerHolds } from './hq-owner-unseen'
 import type { HqSessionJournal, HqSessionsDeps } from './hq-session-journal'
 import { hqCleanupReportStatus, tellLeadNoReport } from './hq-session-no-report'
 
@@ -108,9 +109,9 @@ export async function carryOutHqCleanup(
       )
     : undefined
   // Custom build (T23): the reply read just now may be newer than the one the sweep checked.
-  const unseen =
+  const ownerHolds =
     action.reason === 'owner' && !action.reported && words
-      ? await hqUnseenByOwner(deps, [{ sessionId: action.sessionId, at: words.at }])
+      ? await hqOwnerHolds(deps, [{ sessionId: action.sessionId, ...words }])
       : null
   // Why (Codex 07.12): a plan may name the chat as its Lead since the sweep read the plans. Read before the
   // live state, so a turn that starts meanwhile is seen there.
@@ -162,8 +163,12 @@ export async function carryOutHqCleanup(
       stay('its last reply no longer says it can close')
       return
     }
-    if (unseen?.has(action.sessionId) && now?.role !== 'lead') {
+    if (ownerHolds?.unseen.has(action.sessionId) && now?.role !== 'lead') {
       stay(UNSEEN_WHY)
+      return
+    }
+    if (ownerHolds?.reading.has(action.sessionId) && now?.role !== 'lead') {
+      stay(READING_WHY)
       return
     }
   } else if (deps.lastReply && !freedByNext) {
