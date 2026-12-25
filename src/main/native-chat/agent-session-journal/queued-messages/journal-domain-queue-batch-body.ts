@@ -103,7 +103,11 @@ export function combinedQueueBody(
   const typedBy =
     (oneSender ? sender : undefined) ??
     cards.find(typedOnAnotherDevice)?.body.typedBy ??
-    cards.find(({ body }) => body.typedBy?.by === 'agent')?.body.typedBy
+    cards.find(({ body }) => body.typedBy?.by === 'agent')?.body.typedBy ??
+    // Custom build (owner-asks): only when every card is the owner's own.
+    (cards.every(({ body }) => body.typedBy && body.typedBy.by !== 'agent')
+      ? { by: 'host' as const }
+      : undefined)
   const normalizedTypedBy =
     typedBy?.by === 'device'
       ? {

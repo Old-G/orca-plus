@@ -5,6 +5,8 @@ import { join } from 'node:path'
 import { PulseCore } from '../orca-plus/pulse/pulse-core'
 import { pulseOwnerAsksSeen } from '../orca-plus/pulse/pulse-owner-asks-seen'
 import type { JournalOwnerAsk } from '../native-chat/agent-session-journal/journal-owner-asks'
+import { hqOwnerAskOutcome } from '../../shared/hq-owner-asks'
+import { pulseChatEvents } from '../orca-plus/pulse/pulse-chat-events'
 import { HqOwnerAsks } from './hq-owner-asks'
 
 const T = 1_798_000_000_000
@@ -44,8 +46,8 @@ it('remembers what he read across a restart, and starts with nothing from before
   const read = async () => ({ chats: [{ sessionId: 'chat', version: '1', asks }], gone: [] })
   let seen = open()
   expect(seen.startedAt(T)).toBe(T)
-  seen.note('chat', ['read'], T + 10)
-  seen.note('chat', ['read'], T + 99)
+  seen.note('chat', [{ askId: 'read', outcome: 'answered:read' }], T + 10)
+  seen.note('chat', [{ askId: 'read', outcome: 'answered:read' }], T + 99)
 
   seen = open()
   const list = await new HqOwnerAsks(read).list(seen, T + 100)
@@ -55,8 +57,44 @@ it('remembers what he read across a restart, and starts with nothing from before
     ['waits', null]
   ])
   expect([...(await new HqOwnerAsks(read).unreadChats(seen, T + 100))]).toEqual(['chat'])
-  seen.note('chat', ['unread'], T + 101)
+  seen.note('chat', [{ askId: 'unread', outcome: 'answered:unread' }], T + 101)
   expect((await new HqOwnerAsks(read).unreadChats(seen, T + 102)).size).toBe(0)
+})
+
+it('shows the answer to a refused message he sent again, though he had seen the refusal', async () => {
+  let now: JournalOwnerAsk = ask('card', T + 1, 'notSent')
+  const service = new HqOwnerAsks(async () => ({
+    chats: [{ sessionId: 'chat', version: now.state, asks: [now] }],
+    gone: []
+  }))
+  const seen = open()
+  seen.startedAt(T)
+  const look = async (at: number) => [
+    (await service.list(seen, at))[0]!.seenAt,
+    (await service.unreadChats(seen, at))!.size
+  ]
+  expect(await look(T + 10)).toEqual([null, 0])
+  seen.note(
+    'chat',
+    [{ askId: 'card', outcome: hqOwnerAskOutcome({ ...now, state: 'notSent' }) }],
+    T + 11
+  )
+  expect(await look(T + 20)).toEqual([T + 11, 0])
+  now = { ...now, state: 'answered', itemId: 'retry', answerItemId: 'words' }
+  expect(await look(T + 5_000)).toEqual([null, 1])
+})
+
+it('asks the journal for the chats he opened himself', async () => {
+  const seen = open()
+  const events = pulseChatEvents(() => core!)
+  events.opened('his', true, T + 1)
+  events.opened('night-run', false, T + 1)
+  let asked: readonly string[] = []
+  await new HqOwnerAsks(async (_since, _known, opened) => {
+    asked = opened
+    return { chats: [], gone: [] }
+  }).list(seen, T + 2)
+  expect(asked).toEqual(['his'])
 })
 
 it('drops a message once its window is over and gives up on one no turn took', async () => {

@@ -41,19 +41,14 @@ function item(itemId: string, columns: Record<string, unknown>, payload: unknown
   ).run(...(Object.values(row) as string[]))
 }
 
-/** The records carry no words; the tests name them by theirs. */
-const texts = new Map<string, string>()
-const textOf = (ask: JournalOwnerAsk) => texts.get(ask.askId.replace(/^orca:/, ''))
-
 function message(id: number, text: string, typedBy?: unknown): void {
-  texts.set(String(T + id), text)
   const body = { kind: 'message', role: 'user', blocks: [{ type: 'text', text }], typedBy }
   item(`orca:${T + id}`, { kind: 'message', message_role: 'user' }, { observedAt: T + id, body })
 }
 
 function sent(
   id: number,
-  facts: { provider?: string; steer?: string; state?: string; card?: string } = {}
+  facts: { provider?: string; steer?: string; state?: string; print?: string } = {}
 ): void {
   db.prepare(`INSERT INTO journal_submission_attempts(session_id,epoch,message_id,attempt_sequence,
       attempt_index,current,item_id,ordinal,submitted_at,fingerprint,dispatch_state,steer_turn_item_id,payload_json)
@@ -62,10 +57,10 @@ function sent(
     `orca:${T + id}`,
     id,
     T + id,
-    'the same words',
+    facts.print ?? String(id),
     facts.state ?? 'accepted',
     facts.steer ?? null,
-    JSON.stringify({ providerItemId: facts.provider ?? null, queuedMessageId: facts.card })
+    JSON.stringify({ providerItemId: facts.provider ?? null })
   )
 }
 
@@ -88,7 +83,6 @@ function turn(
 }
 
 function card(id: number, text: string, state: string, consumedAs?: number): void {
-  texts.set(String(T + id), text)
   db.prepare(`INSERT INTO journal_queue_cards(session_id,epoch,message_id,revision,state,position,payload_json)
     VALUES('chat','e',?,1,?,?,?)`).run(
     String(T + id),
@@ -102,7 +96,7 @@ function card(id: number, text: string, state: string, consumedAs?: number): voi
 }
 
 const asks = (): JournalOwnerAsk[] => readOwnerAsks(db, T, [], []).chats[0]!.asks
-const brief = () => asks().map((ask) => [textOf(ask), ask.state, ask.answerItemId])
+const brief = () => asks().map((ask) => [ask.text, ask.state, ask.answerItemId])
 
 it("answers a message with the turn it started, not with the turn an agent's message started", () => {
   message(1, 'first', HIS)
@@ -138,53 +132,51 @@ it('keeps one record per message when the queue sends several as one', () => {
   expect(asks().map((ask) => ask.askId)).toEqual([1, 2, 4].map((id) => String(T + id)))
 })
 
-it('says a refused card was not sent, once, and only until it is sent again', () => {
-  card(1, 'go', 'returned')
+it('says a refused message was not sent, once, and only until it is sent again', () => {
+  card(1, 'go', 'returned', 2)
   message(1, 'go', HIS)
-  sent(1, { state: 'rejected' })
+  sent(1, { state: 'rejected', print: 'go' })
   message(2, 'go', HIS)
-  sent(2, { state: 'rejected', card: String(T + 1) })
+  sent(2, { state: 'rejected', print: 'go' })
   expect(brief()).toEqual([['go', 'notSent', null]])
 
-  db.prepare('DELETE FROM journal_queue_cards').run()
-  card(1, 'go', 'dispatched', 3)
-  message(3, 'go')
-  sent(3, { provider: 'p3', card: String(T + 1) })
+  message(3, 'go', HIS)
+  sent(3, { provider: 'p3', print: 'go' })
   turn('his', 'p3', T + 9)
   expect(brief()).toEqual([['go', 'answered', 'his-words']])
 })
 
-it('counts messages sent together and refused once each, not once more as one', () => {
-  card(1, 'one', 'returned')
-  card(2, 'two', 'returned')
-  message(3, 'one two', HIS)
-  sent(3, { state: 'rejected', card: `queue-batch:${T + 3}` })
-  expect(brief()).toEqual([
-    ['one', 'notSent', null],
-    ['two', 'notSent', null]
-  ])
-})
-
-it('keeps a refused message when he writes the same words again', () => {
-  message(1, 'go', HIS)
-  sent(1, { state: 'rejected' })
-  message(2, 'go', HIS)
-  sent(2, { provider: 'p2' })
+it('keeps a refused message when a later one only looks the same in short', () => {
+  message(1, '', HIS)
+  sent(1, { state: 'rejected', print: 'picture one' })
+  message(2, '', HIS)
+  sent(2, { provider: 'p2', print: 'picture two' })
   turn('his', 'p2', T + 9)
   expect(brief()).toEqual([
-    ['go', 'notSent', null],
-    ['go', 'answered', 'his-words']
+    ['', 'notSent', null],
+    ['', 'answered', 'his-words']
   ])
 })
 
-it.each([
-  ['broke off by itself', null],
-  ['was stopped by him', 'cancellation'],
-  ['gave way to his next message', 'superseded']
-])('leaves a message stopped when its turn %s', (_how, outcome) => {
+it('answers a message he cut short with the answer to his next one', () => {
+  message(1, 'wrong', HIS)
+  sent(1, { provider: 'p1' })
+  turn('cut', 'p1', T + 5, 'interrupted', 'cancellation')
+  expect(brief()).toEqual([['wrong', 'stopped', 'cut-words']])
+
+  message(6, 'right', HIS)
+  sent(6, { provider: 'p6' })
+  turn('his', 'p6', T + 9)
+  expect(brief()).toEqual([
+    ['wrong', 'answered', 'his-words'],
+    ['right', 'answered', 'his-words']
+  ])
+})
+
+it('leaves a message stopped when its turn broke off by itself', () => {
   message(1, 'one thing', HIS)
   sent(1, { provider: 'p1' })
-  turn('broke', 'p1', T + 5, 'interrupted', outcome)
+  turn('broke', 'p1', T + 5, 'interrupted')
   message(6, 'another', HIS)
   sent(6, { provider: 'p6' })
   turn('his', 'p6', T + 9)
@@ -204,7 +196,7 @@ it('takes the unsigned message a chat was opened with only when he opened it', (
 
   const known = before.chats.map((chat) => [chat.sessionId, chat.version] as const)
   const asks = readOwnerAsks(db, T, known, ['chat']).chats[0]!.asks
-  expect(asks.map((ask) => [textOf(ask), ask.state, ask.answerItemId])).toEqual([
+  expect(asks.map((ask) => [ask.text, ask.state, ask.answerItemId])).toEqual([
     ['opening', 'answered', 'first-words']
   ])
 })
@@ -229,7 +221,7 @@ it('leaves out a teammate, and a chat that has not moved since it was read', () 
   message(1, 'mine', { by: 'device', own: true })
   message(2, 'theirs', { by: 'device', own: false })
   const first = readOwnerAsks(db, T, [['deleted', 'v']], [])
-  expect(first.chats.flatMap((chat) => chat.asks.map((ask) => textOf(ask)))).toEqual(['mine'])
+  expect(first.chats.flatMap((chat) => chat.asks.map((ask) => ask.text))).toEqual(['mine'])
   expect(first.gone).toEqual(['deleted'])
 
   const known = first.chats.map((chat) => [chat.sessionId, chat.version] as const)

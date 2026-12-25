@@ -17,10 +17,16 @@ export type HqOwnerAsk = {
   answerItemId: string | null
 }
 
+/** `seenAt`: when he had this very outcome in front of him. */
 export type HqOwnerAskSeen = HqOwnerAsk & { seenAt: number | null }
 
 /** Four days: an answer to a question of Friday is still there on Monday. */
 export const HQ_OWNER_ASKS_WINDOW_MS = 4 * 24 * 60 * 60_000
+
+/** What became of the message, as one name: what he saw of a refused send is not the answer to its retry. */
+export const hqOwnerAskOutcome = (
+  ask: Pick<HqOwnerAsk, 'state' | 'answerItemId' | 'itemId'>
+): string => `${ask.state}:${ask.answerItemId ?? ask.itemId ?? ''}`
 
 /** An answer, or word that there will be none, he has not had in front of him. */
 export const hqOwnerAskUnread = (ask: HqOwnerAskSeen): boolean =>
