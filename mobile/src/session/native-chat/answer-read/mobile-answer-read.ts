@@ -21,18 +21,12 @@ const READ_TIMEOUT_MS = 15_000
 /** The phone lags, or holds a long answer cut short: it is read only once its end is there too. */
 export function phoneHasOutcome(
   ask: HqOwnerAskSeen,
-  messages: readonly Pick<NativeChatMessage, 'id' | 'timestamp' | 'role'>[],
+  messages: readonly Pick<NativeChatMessage, 'id' | 'timestamp'>[],
   cutShort: (messageId: string) => boolean
 ): boolean {
   const itemId = ask.answerItemId ?? ask.itemId
-  const at = messages.findIndex((message) => message.id === itemId)
-  if (itemId === null || at !== -1) {
-    // Why his next message lifts it: he went on from the answer, and reads the chat from its end.
-    return (
-      ask.answerItemId === null ||
-      !cutShort(ask.answerItemId) ||
-      messages.slice(at + 1).some((message) => message.role === 'user')
-    )
+  if (itemId === null || messages.some((message) => message.id === itemId)) {
+    return ask.answerItemId === null || !cutShort(ask.answerItemId)
   }
   // Not loaded because it is older than all that is: he sees what came after it.
   const oldest = messages.find((message) => message.timestamp !== null)?.timestamp ?? null
@@ -49,7 +43,10 @@ export function createMobileAnswerRead({
   /** The chat got a message, or its agent started or stopped. */
   chatChanged: () => void
   /** `readAfter` is null while the owner cannot be looking: a dark screen, the app in the background. */
-  look: (readAfter: ((ask: HqOwnerAskSeen) => number | null) | null, now: number) => void
+  look: (
+    readAfter: ((ask: HqOwnerAskSeen, wroteOn: boolean) => number | null) | null,
+    now: number
+  ) => void
 } {
   let asks: HqOwnerAskSeen[] = []
   let unavailable = false
@@ -126,7 +123,9 @@ export function createMobileAnswerRead({
         }
         void ask(now)
       }
-      reader(asks.filter(hqOwnerAskUnread), readAfter, now)
+      const wroteOn = ({ answeredAt }: HqOwnerAskSeen): boolean =>
+        answeredAt !== null && asks.some((one) => one.askedAt > answeredAt)
+      reader(asks.filter(hqOwnerAskUnread), (one) => readAfter(one, wroteOn(one)), now)
     }
   }
 }
