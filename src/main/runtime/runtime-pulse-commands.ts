@@ -41,6 +41,16 @@ import type {
   PulseWaitingStatus
 } from '../../shared/pulse-types'
 import { findPersonByName } from '../../shared/hq-pulse-snapshot'
+import { ogeView } from '../hq-today/oge-view'
+import { ogeAnswerNow } from '../hq-today/oge-view-source'
+import {
+  logEngineAction,
+  rememberShown,
+  rowMovedOn,
+  rowsAsShown,
+  shownCard
+} from '../hq-today/oge-actions'
+import { HQ_INTAKE_KIND } from '../../shared/hq-slack-intake'
 import { withHqAliases } from '../hq-today/hq-people-aliases'
 import { getAppEnvironment } from '../../shared/app-lifecycle/app-environment'
 import type { HqFeedItem, HqFeedQuery } from '../../shared/hq-feed'
@@ -112,7 +122,7 @@ export class RuntimePulseCommands {
     return this.reads
   }
 
-  /** listInbox off main; same rows as `pulseListInbox`. */
+  /** listInbox off main, as the owner sees the cards (oge-view); `pulseListInbox` gives the rows. */
   async pulseReadInbox(
     includeDone?: boolean,
     filter: Omit<ListInboxOptions, 'includeDone'> = {}
@@ -121,7 +131,35 @@ export class RuntimePulseCommands {
     const worker = this.readWorker()
     // Why: the worker reads a file main has opened (schema, WAL); open it first.
     this.db()
-    return worker ? worker.listInbox(options) : this.db().listInbox(options)
+    const rows = await (worker ? worker.listInbox(options) : this.db().listInbox(options))
+    const seen = this.seen(rows, includeDone === true || Object.keys(filter).length > 0)
+    rememberShown(seen)
+    return seen
+  }
+
+  /** Custom build (oge-view): the open cards as the owner sees them, for the push count. */
+  pulseListSeenInbox(): PulseInboxItem[] {
+    return this.seen(this.db().listInbox(), false)
+  }
+
+  /** Custom build (oge-view): one item by id; a folded card is the card it is folded into. */
+  pulseGetSeenInboxItem(id: string): PulseInboxItem | null {
+    const item = this.db().getInboxItem(id)
+    if (!item) {
+      return null
+    }
+    const seen = this.seen([item], true)
+    rememberShown(seen)
+    return seen[0]
+  }
+
+  private seen(rows: PulseInboxItem[], narrowed: boolean): PulseInboxItem[] {
+    const answer = ogeAnswerNow()
+    if (!answer?.ok || !rows.some((row) => row.kind === HQ_INTAKE_KIND && row.doneAt === null)) {
+      return rows
+    }
+    const open = narrowed ? this.db().listInbox({ kind: HQ_INTAKE_KIND }) : rows
+    return ogeView(rows, answer, open, (chat) => this.pulseChats().isOpen(chat)).rows
   }
 
   /** listDrafts off main; same rows as `pulseListDrafts`. */
@@ -319,7 +357,17 @@ export class RuntimePulseCommands {
     return this.db().getInboxItem(id)
   }
 
-  pulseMarkInboxRead(id: string): PulseInboxItem {
+  /** `refId` of a folded card: every row it showed is read; one that came later stays unread. */
+  pulseMarkInboxRead(id: string, refId?: string | null): PulseInboxItem {
+    for (const member of shownCard(id, refId)?.members ?? []) {
+      if (member.id !== id && rowsAsShown([member], (row) => this.db().getInboxItem(row), true)) {
+        this.db().markInboxRead(member.id)
+      }
+    }
+    const item = this.db().getInboxItem(id)
+    if (item && rowMovedOn(item, refId)) {
+      return item
+    }
     return this.db().markInboxRead(id)
   }
 
@@ -346,6 +394,33 @@ export class RuntimePulseCommands {
 
   pulseMarkInboxDone(id: string, action?: string): PulseInboxItem {
     return this.db().markInboxDone(id, action)
+  }
+
+  /** Custom build (oge-actions): the owner's «Done» on a card, for every row he saw in it, or for none. */
+  pulseMarkSeenInboxDone(id: string, action?: string, refId?: string | null): PulseInboxItem {
+    const db = this.db()
+    const read = (row: string) => db.getInboxItem(row)
+    const item = read(id)
+    const shown = shownCard(id, refId)
+    const folded = shown && shown.members.length > 1 ? shown.members : null
+    if (rowMovedOn(item, refId) || (folded && !rowsAsShown(folded, read))) {
+      throw new Error('The request changed. Refresh the card before closing it.')
+    }
+    for (const member of folded ?? []) {
+      if (member.id !== id) {
+        db.markInboxDone(member.id, action)
+      }
+    }
+    const done = db.markInboxDone(id, action)
+    if (item?.kind === HQ_INTAKE_KIND && item.doneAt === null) {
+      logEngineAction((entry) => this.pulseRouter().logEngine(entry), {
+        item,
+        shown,
+        action: action === 'skipped' ? 'skip' : 'done',
+        chosen: null
+      })
+    }
+    return done
   }
 
   /** Custom build (hq-request-ledger): the chat that continues `sessionId` after handoffs. */

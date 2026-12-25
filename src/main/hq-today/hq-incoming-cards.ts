@@ -33,6 +33,7 @@ export function reviewExternalSignal(
   const card = hqExternalIntake({
     link: signal.link,
     author: signal.author ?? 'Unknown',
+    authorId: signal.authorId,
     text: signal.text,
     label: signal.title,
     at: signal.at,
@@ -60,7 +61,13 @@ export function reviewExternalSignal(
       return true
     }
     if (gitLab || prior.text !== card.text || prior.author !== card.author) {
-      const update = hqIntakeBellItem(prior.byHand ? { ...card, byHand: true } : card)
+      const { authorId, ...said } = card
+      const update = hqIntakeBellItem({
+        ...said,
+        // Why: a card from before the id was kept stays as it was saved.
+        ...(prior.authorId && authorId ? { authorId } : {}),
+        ...(prior.byHand ? { byHand: true as const } : {})
+      })
       const change = {
         title: update.title,
         body: update.body ?? null,

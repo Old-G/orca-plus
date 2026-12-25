@@ -297,6 +297,9 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
       if (entry.status !== 'open') {
         throw new Error('This card is already answered.')
       }
+      if (decision && entry.refId && !deps.undecided(entry.refId)) {
+        throw new Error('This request was already decided; nothing was sent.')
+      }
       const attempt = plan(entry, words, decision, chat)
       const doubtful = attemptsOf(entry.id).some(
         (row) => readAttempt(row)?.operationId === attempt.operationId
@@ -305,6 +308,13 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
       // Why before the launch: a quit while the chat starts must not lose his words.
       pulse.record([attemptRow(sending, 'open'), ...failuresClosed(entry.id)])
       return start(sending, TRIES)
+    },
+    deciding(draftId) {
+      // Why the saved rows: words the last run left are his decision too, before the start takes them up.
+      return pulse.list({ source: HQ_OWNER_WORDS_SOURCE, status: 'open' }).some((row) => {
+        const attempt = readAttempt(row)
+        return !!attempt?.outcome && pulse.getEntry(attempt.card)?.refId === draftId
+      })
     },
     resume() {
       pulse.list({ source: HQ_OWNER_WORDS_SOURCE, status: 'open' }).forEach(takeUp)

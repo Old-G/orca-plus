@@ -77,6 +77,18 @@ describe('hqPlusRouterCards', () => {
     expect(cards.map((card) => card.item.id)).toEqual(['pasted', 'link', 'marked'])
   })
 
+  it('keeps the place OGE gave a card a later message joined', () => {
+    const engine = { kind: 'oge', members: [], chat: null, trust: null, needs: 'unsure' } as const
+    const cards = hqPlusRouterCards([
+      item('grown', intake({ route: route('S1') }), {
+        createdAt: 1,
+        engine: { ...engine, members: [], lastAt: 9 }
+      }),
+      item('new', intake({ route: route('S1') }), { createdAt: 5 })
+    ])
+    expect(cards.map((card) => card.item.id)).toEqual(['grown', 'new'])
+  })
+
   it('leaves out a mention the router never saw, a done card and other kinds', () => {
     expect(
       hqPlusRouterCards([
