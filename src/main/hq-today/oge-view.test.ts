@@ -124,7 +124,7 @@ it('a folded card keeps the head, and carries every message whole', () => {
   const seen = ogeView(rows, says([{ ...talk('a', 'i1', 'i3', 'i4'), needs: 'work' }])).rows
   expect(ids(seen)).toEqual(['i1', 'i2'])
   expect(seen[0]).toMatchObject({
-    createdAt: T0 + 1000,
+    createdAt: T0 + 4000,
     readAt: null,
     dedupeKey: card(1).dedupeKey
   })
@@ -231,7 +231,8 @@ it('a joined line lifts the folded card to the top', () => {
   expect(ids(ogeView(before, answer).rows)).toEqual(['i3', 'i2', 'i1', 'i5'])
   const joinedRow = ogeView([card(4), ...before], answer).rows
   expect(ids(joinedRow)).toEqual(['i1', 'i3', 'i2', 'i5'])
-  expect(joinedRow[0].createdAt).toBe(card(1).createdAt)
+  // The time of its newest card, so the popup comes back for it.
+  expect(joinedRow[0].createdAt).toBe(card(4).createdAt)
   // The collector writes a reply into the open row itself: the row's own time stays.
   const grown = card(2, { channel: 'D2', more: ['1800000009.000100'], lastAt: T0 + 9000 })
   expect(ids(ogeView([other, grown, card(1), quiet], answer).rows)).toEqual([
