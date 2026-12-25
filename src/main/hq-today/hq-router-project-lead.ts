@@ -73,7 +73,7 @@ export function placeWithProjectLead({
       return { refused: 'secret' as const }
     }
     const pick = () => {
-      const picked = owner?.lead && (heir ?? owner.lead)
+      const picked = owner?.lead
       if (!picked) {
         return leads.find()
       }
@@ -112,8 +112,9 @@ export function placeWithProjectLead({
       }
     }
     // Why (22.12): the lead changed before anything was sent, so its recorded successor takes it, once.
+    // Never for a chat the owner picked by name: his words are for that one.
     const successor = (stop: unknown) => {
-      const next = !heir && chosen ? runtime.pulseRouter().liveChat(chosen) : chosen
+      const next = !heir && !owner?.lead && chosen ? runtime.pulseRouter().liveChat(chosen) : chosen
       return stop instanceof HqRouterStopError && stop.stop === 'changed' && next !== chosen
         ? next
         : undefined
