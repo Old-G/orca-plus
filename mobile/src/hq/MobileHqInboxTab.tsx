@@ -2,6 +2,7 @@
 // owner — with each item's own buttons, pressed in the Mac's window. Approvals stay on the Mac.
 import { useState } from 'react'
 import { Text, View } from 'react-native'
+import { hqIntakeShownWhole } from '../../../src/shared/hq-intake-content'
 import { readHqInbox, type HqInboxItem } from '../../../src/shared/hq-requests-reply'
 import {
   OUTGOING_APPROVAL_BELL_KIND,
@@ -72,7 +73,7 @@ function InboxCard({
       {preview ? (
         <Text
           style={hqStyles.meta}
-          numberOfLines={(item.engine?.members.length ?? 0) > 1 ? undefined : 3}
+          numberOfLines={hqIntakeShownWhole(item) ? undefined : 3}
         >
           {preview}
         </Text>

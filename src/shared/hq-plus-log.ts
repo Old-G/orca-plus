@@ -9,6 +9,7 @@ import {
 } from './hq-journal'
 import type { PulseInboxItem } from './pulse-types'
 import { slackTsAt } from './hq-plus-stamp'
+import { hqCaseAskedAt } from './hq-one-case-news'
 import { HQ_INTAKE_KIND, readHqIntake } from './hq-slack-intake'
 import { hqCardedNoteIds } from './hq-note-cards'
 import {
@@ -734,7 +735,10 @@ export function hqPlusSentAt(item: PulseInboxItem): number | null {
   if (item.kind === HQ_INTAKE_KIND) {
     const intake = readHqIntake(item.refId)
     // Why only OGE's: the old view keeps a card where its first message was said.
-    return (item.engine && intake?.lastAt) || slackTsAt(intake?.lastTs ?? intake?.ts)
+    const said = (item.engine && intake?.lastAt) || slackTsAt(intake?.lastTs ?? intake?.ts)
+    // A request that joined it later lifts it in either view.
+    const asked = intake && hqCaseAskedAt(intake)
+    return asked ? Math.max(said ?? 0, asked) : said
   }
   return null
 }
