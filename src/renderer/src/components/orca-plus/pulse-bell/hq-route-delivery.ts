@@ -100,16 +100,15 @@ export function intakeFailure(
 export async function untilTaken<T>(
   name: string,
   ask: (check: boolean) => Promise<T>,
-  pending: (result: T) => boolean
+  pending: (result: T) => boolean,
+  saying = translate('auto.hqRoute.delivering', 'Delivering to «{{name}}»', { name })
 ): Promise<{ result: T; waited: boolean }> {
   let result = await ask(false)
   if (!pending(result)) {
     return { result, waited: false }
   }
   const until = Date.now() + DELIVERY_WAIT_MS
-  const id = toast.loading(
-    translate('auto.hqRoute.delivering', 'Delivering to «{{name}}»', { name })
-  )
+  const id = toast.loading(saying)
   try {
     while (pending(result) && Date.now() < until) {
       await new Promise((resolve) => setTimeout(resolve, DELIVERY_STEP_MS))

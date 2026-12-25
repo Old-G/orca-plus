@@ -44,10 +44,13 @@ export function HqPlusRouterWhy({ intake }: { intake: HqIntake }): React.JSX.Ele
 export function HqPlusRouterSend({
   intake,
   busy,
+  second = false,
   onSend
 }: {
   intake: HqIntake
   busy: boolean
+  /** The card's main button is a project; this one sends to the chat the card names. */
+  second?: boolean
   onSend: () => void
 }): React.JSX.Element {
   const t = useTranslate()
@@ -56,13 +59,15 @@ export function HqPlusRouterSend({
       type="button"
       className="hqp-opt"
       // Why not main while it waits: it goes by itself.
-      data-main={intake.deliveryPending || intake.noChat?.wait ? undefined : 'true'}
+      data-main={second || intake.deliveryPending || intake.noChat?.wait ? undefined : 'true'}
       disabled={busy}
       onClick={onSend}
     >
       {intake.deliveryPending
         ? t('auto.hqIncoming.status', 'Check status')
-        : t('auto.hqPlus.router.send', 'Send')}
+        : second
+          ? t('auto.hqIntake.send', 'Send to chat')
+          : t('auto.hqPlus.router.send', 'Send')}
     </button>
   )
 }
