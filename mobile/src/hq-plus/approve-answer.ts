@@ -5,6 +5,7 @@ import type { RpcClient } from '../transport/rpc/rpc-client-contract'
 import { runRpcOperation } from '../transport/rpc/rpc-operation'
 import { boardReview } from './hq-plus-phone-operations'
 import { NEW_CHAT_TIMEOUT_MS, pressFailure } from './hq-plus-phone-actions'
+import { pressHqPlusPhoneCard } from './hq-plus-phone-press'
 import { HQP_OFFLINE } from './hqp-card-settling'
 import type { MobileApproveWords } from './mobile-approve-copy'
 import type { HqpApproveReply } from './MobileApproveDecision'
@@ -45,6 +46,42 @@ export function answerHeldMessage(
   })
 }
 
+const asShown = ({ token: _token, expires: _expires, ...all }: BoardPreview): string =>
+  JSON.stringify(all)
+
+// The Mac's words for a refusal before anything was done (admitBoardSend).
+const SEND_NOT_ALLOWED = 'Turn on «Allow Board approvals» for this phone on the Mac first.'
+const SEND_PASS_OVER = 'This card changed. Nothing was sent — open it again.'
+
+/** Custom build (hq-phone-press): «Send via HQ» on an agent's own draft. */
+export async function sendDraftViaHq(
+  client: RpcClient,
+  card: string,
+  shown: BoardPreview,
+  words: MobileApproveWords
+): Promise<string | null> {
+  const { draftId } = shown
+  const press = ({ token, expires }: BoardPreview) =>
+    pressHqPlusPhoneCard(client, { press: 'send', card, draftId, token, expires })
+  let result = await press(shown)
+  // Why: a pass wears out while the phone sleeps; the same text may go with a new one.
+  if (!result.ok && result.message === SEND_PASS_OVER) {
+    const fresh = await runRpcOperation(
+      client,
+      boardReview,
+      { kind: 'ask', draftId },
+      { failWhenDisconnected: true }
+    ).catch(() => null)
+    if (fresh?.kind === 'preview' && asShown(fresh.preview) === asShown(shown)) {
+      result = await press(fresh.preview)
+    }
+  }
+  if (result.ok) {
+    return null
+  }
+  return result.message === SEND_NOT_ALLOWED ? words.denied : result.message
+}
+
 /** Custom build (agent-permission): the same for a chat's go-ahead request. */
 export function answerGoAhead(
   client: RpcClient,
@@ -58,7 +95,7 @@ export function answerGoAhead(
   return answer(client, shown, words, {
     look: { kind: 'ask', draftId },
     decide: ({ token, expires }) => ({ kind: 'answer', draftId, token, expires, reply }),
-    seen: ({ token: _token, expires: _expires, ...all }) => JSON.stringify(all),
+    seen: asShown,
     ...(carried ? { timeoutMs: NEW_CHAT_TIMEOUT_MS } : {}),
     // Why the Mac's own words: only they tell a refusal from an answer still on its way.
     failed: pressFailure

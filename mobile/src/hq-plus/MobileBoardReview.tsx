@@ -185,6 +185,7 @@ export function BoardOutboxItem({
           canEdit: false
         }}
         holdOf={(settling) => settling.ofHeld(item.draftId, ctx.client)}
+        cardId={null}
         sessionId={null}
         ctx={ctx}
       />
@@ -234,6 +235,7 @@ export function ReviewCard({
         canEdit: !!inbox?.actions.some((action) => action.id === OUTGOING_APPROVAL_ACTION.edit)
       }}
       holdOf={(settling) => settling.of(card, ctx.client)}
+      cardId={card.id}
       sessionId={card.sessionId}
       ctx={ctx}
     />

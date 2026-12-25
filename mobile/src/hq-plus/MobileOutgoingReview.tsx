@@ -5,6 +5,7 @@ import { answerHeldMessage } from './approve-answer'
 import { useDeniedToldOnce } from './approve-denied-once'
 import type { HqpCardHold } from './hqp-card-hold'
 import { HqpCardSettling, useHqpCardSettling } from './hqp-card-settling'
+import { useHqpCardChat } from './use-hqp-card-chat'
 import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
 import {
   MobileApproveDecision,
@@ -18,12 +19,15 @@ export function MobileOutgoingReview({
   draftId,
   held,
   holdOf,
+  cardId,
   sessionId,
   ctx
 }: {
   draftId: string
   held: HqpHeldMessage
   holdOf: (settling: HqpCardSettling) => HqpCardHold
+  /** Null for a held message with no card in the feed. */
+  cardId: string | null
   sessionId: string | null
   ctx: HqpFeedContext
 }) {
@@ -37,7 +41,7 @@ export function MobileOutgoingReview({
   const { preview, stop, failed, box } = useApprovePreview(client, draftId)
   const listed = useDeniedToldOnce(stop === 'denied')
   const told = listed || !!ctx.outbox
-  const chat = ctx.chatOf(sessionId)
+  const toChat = useHqpCardChat(ctx, cardId, sessionId)
 
   const send = (reply: HqpApproveReply): void => {
     if (!client || !preview || !hold.begin()) {
@@ -65,10 +69,10 @@ export function MobileOutgoingReview({
       dark={dark}
       box={box}
       busy={!client || settling.heldHidden(draftId)}
-      error={over ?? refused}
-      hint={failed ? words.failed : deniedHere}
+      error={over ?? toChat.error ?? refused}
+      hint={toChat.note ?? (failed ? words.failed : deniedHere)}
       onSend={send}
-      onOpenChat={chat ? () => ctx.openChat(chat) : null}
+      onOpenChat={toChat.open}
       onOpenLink={ctx.openLink}
     />
   )
