@@ -4,6 +4,7 @@ import type { PulseDraftInput } from '../../../shared/pulse-types'
 import { permissionJournal } from '../../hq-journal/hq-journal-permission'
 import { PulseDb } from '../pulse/pulse-db'
 import { NativeTurnRejectedError } from '../waiting-replies/deliver-waiting-reply'
+import { phoneSendHolds, settlePhoneSend } from './board-ask'
 import { admitPhoneSend, answerBoardPhone } from './board-review'
 import { runHqCardPressOnDesktop, setHqDesktopSender } from '../../hq-today/hq-request-on-desktop'
 import { OutgoingApprovalGate } from './outgoing-approval-gate'
@@ -249,9 +250,20 @@ describe("a chat's go-ahead request answered from the phone", () => {
     await expect(press(shown, { action: 'approve', note: 'at night' })).rejects.toThrow(
       'Not delivered'
     )
-    expect(words).toHaveBeenCalledWith({ entryId, text: 'at night', outcome: 'approved' })
+    expect(words).toHaveBeenCalledWith({
+      entryId,
+      text: 'at night',
+      outcome: 'approved',
+      holds: expect.any(Function)
+    })
+    const { holds } = words.mock.calls[0][0]
+    expect(holds()).toBe(true)
+    db.boardGrant('phone', 1, false)
+    expect(holds()).toBe(false)
+    db.boardGrant('phone', 1, true)
+    expect(holds()).toBe(false)
     expect(db.getDraft(id)?.status).toBe('pending')
-    expect(await press(shown, { action: 'reject' })).toBe('saved')
+    expect(await press(await look(id), { action: 'reject' })).toBe('saved')
     expect(words).toHaveBeenCalledTimes(1)
     expect(db.getDraft(id)?.status).toBe('rejected')
     expect(sends).toEqual([])
@@ -289,7 +301,7 @@ describe("a chat's go-ahead request answered from the phone", () => {
     const shown = await look(id)
     const send = (over: object = {}, ctx = phone()) =>
       admitPhoneSend(ctx, { ...shown, ...over }, service)
-    expect(send()).toEqual({ ok: true, title: 'message → #acme', body: shown.body })
+    expect(send()).toMatchObject({ ok: true, title: 'message → #acme', body: shown.body })
     const changed = { ok: false, error: expect.stringMatching(/Nothing was sent/) }
     expect(send({ token: '0'.repeat(64) })).toEqual(changed)
     expect(send({ expires: shown.expires + 1 })).toEqual(changed)
@@ -322,6 +334,51 @@ describe("a chat's go-ahead request answered from the phone", () => {
       expect((await sending).ok).toBe(false)
       expect(await press(shown, { action: 'drop' })).toBe('saved')
     } finally {
+      vi.useRealTimers()
+      setHqDesktopSender(null)
+    }
+  })
+
+  it('«Send via HQ» is held to the permission it was pressed with until the draft is settled', async () => {
+    setHqDesktopSender(() => true)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const pressed = async () => {
+      const id = add({ kind: 'message', target: '#acme', source: 'agent', title: null })
+      const admitted = admitPhoneSend(phone(), await look(id), service)
+      if (!admitted.ok) {
+        throw new Error(admitted.error)
+      }
+      const { title, body } = admitted
+      void runHqCardPressOnDesktop(
+        `journal:${id}`,
+        { act: 'send', draftId: id, title, body },
+        admitted.phone
+      )
+      return id
+    }
+    try {
+      const sent = await pressed()
+      expect(phoneSendHolds(db, sent)).toBe(true)
+      settlePhoneSend(db, sent)
+      expect(db.getDraft(sent)?.status).toBe('approved')
+      expect(db.decidedOnPhone(sent)).toBe(true)
+
+      const stale = await pressed()
+      db.boardGrant('phone', 1, false)
+      expect(phoneSendHolds(db, stale)).toBe(false)
+      expect(() => settlePhoneSend(db, stale)).toThrow('Feed approval changed')
+      // Permission given anew is another one.
+      db.boardGrant('phone', 1, true)
+      expect(phoneSendHolds(db, stale)).toBe(false)
+
+      const idle = add({ kind: 'message', target: '#acme', source: 'agent', title: null })
+      expect(phoneSendHolds(db, idle)).toBe(false)
+      expect(() => settlePhoneSend(db, idle)).toThrow()
+      for (const id of [stale, idle]) {
+        expect(db.getDraft(id)?.status).toBe('pending')
+      }
+    } finally {
+      await vi.advanceTimersByTimeAsync(5_000)
       vi.useRealTimers()
       setHqDesktopSender(null)
     }

@@ -24,7 +24,8 @@ import { runPhoneCardPress } from './hq-plus-phone-press'
 
 const REPORT = 'updates/upstream-1.md'
 const CODEX = 'updates/codex-review-1.md'
-const settleAgentDraft = vi.fn(async () => {})
+const settlePhoneSend = vi.fn(async () => {})
+const phoneSendHolds = vi.fn<() => Promise<boolean>>()
 const markDone = vi.fn(async () => {})
 let feed: {
   entries: unknown[]
@@ -88,6 +89,7 @@ const send = { act: 'send', draftId: 'draft-1', title: 'message → #acme', body
 
 beforeEach(() => {
   vi.clearAllMocks()
+  phoneSendHolds.mockReset().mockResolvedValue(true)
   mocks.start.mockResolvedValue({ ok: true, delivered: Promise.resolve(true) })
   feed = {
     entries: [],
@@ -100,7 +102,7 @@ beforeEach(() => {
   vi.stubGlobal('api', {
     ...window.api,
     runtime: { call: readFeed },
-    outgoingApproval: { settleAgentDraft },
+    outgoingApproval: { settlePhoneSend, phoneSendHolds },
     pulseBell: { markDone, list: async () => [] }
   })
 })
@@ -127,7 +129,16 @@ it('sends the text main checked, for that draft only', async () => {
     expect.stringMatching(/Куда: #acme[\s\S]*Hello$/),
     expect.any(String)
   )
-  expect(settleAgentDraft).toHaveBeenCalledExactlyOnceWith('draft-1', 'approved')
+  expect(settlePhoneSend).toHaveBeenCalledExactlyOnceWith('draft-1')
+})
+
+it('sends nothing once the phone lost its permission while the card was read', async () => {
+  feed.entries = [draft]
+  phoneSendHolds.mockResolvedValue(false)
+  expect(await press('j-draft', send)).toMatch(/Nothing was done/)
+  expect(readFeed).toHaveBeenCalledTimes(2)
+  expect(mocks.start).not.toHaveBeenCalled()
+  expect(settlePhoneSend).not.toHaveBeenCalled()
 })
 
 it('a card the Mac is answering takes no press', async () => {
@@ -156,7 +167,7 @@ it('does nothing on a card the Mac answered between the first read and the lock'
   expect(readFeed).toHaveBeenCalledTimes(2)
   expect(onMac).not.toHaveBeenCalled()
   expect(mocks.start).not.toHaveBeenCalled()
-  expect(settleAgentDraft).not.toHaveBeenCalled()
+  expect(settlePhoneSend).not.toHaveBeenCalled()
 })
 
 it('Fix now runs on a Codex report only and says what is left', async () => {
