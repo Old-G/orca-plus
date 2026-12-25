@@ -17,7 +17,13 @@ import { checkpointPlan } from './pulse-headquarters-address'
 import { workChats } from './pulse-work-chats'
 import { readHqWorkPlans, retireGoneWorks } from './pulse-works-files'
 import { findOwnerQuote } from './pulse-works-goal-find'
-import { workTasks, workTaskSources, type WorkTaskSources } from './pulse-work-tasks'
+import {
+  parseCard,
+  withoutTasks,
+  workTasks,
+  workTaskSources,
+  type WorkTaskSources
+} from './pulse-work-tasks'
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000
 // Why a floor: «1 а» or «да» is in half the owner's messages — a match would prove nothing.
@@ -301,17 +307,6 @@ export function syncWorks(
     keys: cards.map((card) => card.key),
     withoutWork: withoutWork(core, claimed)
   }
-}
-
-function parseCard(row: Record<string, unknown>): PulseWorkCard {
-  // Why a plain parse: the card is only ever written by syncWorks above from a typed PulseWorkCard.
-  const card: PulseWorkCard = JSON.parse(String(row.card))
-  // Why: the card of a plan gone before the build that added `tasks` is never rewritten.
-  return { ...card, tasks: card.tasks ?? [] }
-}
-
-function withoutTasks(card: PulseWorkCard): string {
-  return JSON.stringify({ ...card, tasks: undefined })
 }
 
 export function pulseWorks(core: () => PulseCore) {
