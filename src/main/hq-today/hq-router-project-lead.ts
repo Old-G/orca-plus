@@ -22,6 +22,9 @@ import {
 type Taken = Extract<Awaited<ReturnType<typeof intakeTurn>>, { state: 'accepted' }>
 type Placed = HqRouterStarted | HqRouterPending | HqRouterRefused | { held: HeldLead }
 
+/** Leads opened here whose first turn was not taken: such a chat may stay open without its instructions. */
+const unbriefed = new Set<string>()
+
 export function placeWithProjectLead({
   runtime,
   store,
@@ -42,7 +45,12 @@ export function placeWithProjectLead({
   /** Runs before the next message for this project is looked at. */
   bind: (taken: Taken, launched: boolean) => void
   /** The owner pressed this project: his own words go, in Manual too, whatever mode the lead is in. */
-  owner?: { prompt: string; carried: Parameters<typeof intakeTurn>[1]['carried'] }
+  owner?: {
+    prompt: string
+    carried: Parameters<typeof intakeTurn>[1]['carried']
+    /** The router gave this lead the whole card already: nothing is sent. */
+    has: (chat: string) => boolean
+  }
   /** Throws once the message, its project or the workspace is no longer what was decided on. */
   requireCurrent: () => void
 }): Promise<Placed> {
@@ -64,9 +72,13 @@ export function placeWithProjectLead({
     }
     let lead = leads.find()
     // An open lead has its role already; the owner's press brings it the message alone.
-    const instruction = owner && lead ? forward : asLead
+    const instruction = owner && lead && !unbriefed.has(lead.sessionId) ? forward : asLead
     if (heir && lead?.sessionId !== heir) {
       return { refused: 'changed' as const }
+    }
+    if (lead && owner?.has(lead.sessionId)) {
+      requireCurrent()
+      return { sessionId: lead.sessionId, title: `Lead · ${project.name}`, project }
     }
     if (!owner && lead && !canReceiveProjectIntake(lead.sessionId)) {
       const stop = projectLeadStop(lead.sessionId)
@@ -106,6 +118,7 @@ export function placeWithProjectLead({
           lead?.sessionId ??
           (async () => {
             lead = await leads.launch()
+            unbriefed.add(lead.sessionId)
             return lead
           })
       })
@@ -123,6 +136,7 @@ export function placeWithProjectLead({
       }
       return hqRouterUnsettled(result, launched, project)
     }
+    unbriefed.delete(result.sessionId)
     bind(result, launched && !result.recovered)
     return { sessionId: result.sessionId, title: `Lead · ${project.name}`, project }
   }
