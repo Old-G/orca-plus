@@ -56,6 +56,7 @@ async function afterCardLeft(
   }
   const now = await cards.earlier({ ...chosen, check: true }, card)
   if (now?.state === 'accepted' && now.sessionId) {
+    await cards.close(chosen, card, now.sessionId)
     return taken(now.sessionId, false)
   }
   if (now?.state === 'pending') {
