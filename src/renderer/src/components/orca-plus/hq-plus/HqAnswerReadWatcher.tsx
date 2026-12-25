@@ -50,8 +50,11 @@ function readAfter(ask: HqOwnerAskSeen): number | null {
       continue
     }
     // Why the chat's end too: half of the answers have later turns under them, and he reads from the end.
+    // An older page's bottom is not the chat's end.
     const atEnd =
-      onScreen && scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <= AT_END_PX
+      onScreen &&
+      !chat.hasAttribute('data-native-chat-older-page') &&
+      scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <= AT_END_PX
     if (atEnd || messageEndInSight(chat, ask.answerItemId)) {
       return READ_AFTER_MS
     }
