@@ -1,7 +1,8 @@
 // Custom build (P1 26.12): a plan row with the project it is in and the chat that does it.
 import { hqPlanRowDone } from '../../../shared/hq-plan-rows'
-import { hqPlanTasks } from '../../../shared/hq-plan-tasks'
+import { hqPlanTasks, type HqPlanTask } from '../../../shared/hq-plan-tasks'
 import { hqChatRefs, type PulseWorkCard, type PulseWorkTask } from '../../../shared/hq-work-plan'
+import { liveSessionOf } from './pulse-chat-chain'
 import type { PulseCore } from './pulse-core'
 import { optionalText, text } from './pulse-row-fields'
 import { taskLocks } from './pulse-task-locks'
@@ -59,28 +60,40 @@ export function workTaskSources(core: PulseCore): WorkTaskSources {
   return sources
 }
 
-function chatOf(plan: string, id: string, cell: string, sources: WorkTaskSources): string | null {
+/** One chat for these ids, or none: an id prefix or an address can be shared, and a guess opens a wrong chat. */
+function oneChat(core: PulseCore, ids: readonly string[], done: boolean): string | null {
+  // Why: a finished row keeps the chat that did it; its successor may be on another row by now.
+  if (ids.length === 1 && done) {
+    return ids[0]
+  }
+  const live = new Set(ids.map((id) => liveSessionOf(core, id)))
+  return live.size === 1 ? [...live][0] : null
+}
+
+function chatOf(
+  core: PulseCore,
+  plan: string,
+  row: HqPlanTask,
+  sources: WorkTaskSources
+): string | null {
   const { locks, projectOf, idsByPrefix, idsByAddress } = sources
+  const done = hqPlanRowDone(row.status)
   // Why the first word: a plan may write «T1 (DEV-1)» where the launch locked «T1».
-  const held = locks.get(lockKey(plan, id)) ?? locks.get(lockKey(plan, id.split(/\s/)[0]))
+  const held = locks.get(lockKey(plan, row.id)) ?? locks.get(lockKey(plan, row.id.split(/\s/)[0]))
   if (held) {
-    return held
+    return oneChat(core, [held], done)
   }
-  const refs = hqChatRefs(cell)
-  for (const ref of refs.sessionRefs) {
-    if (ref.length > 8 || projectOf.has(ref)) {
-      return ref
-    }
-    const ids = idsByPrefix.get(ref)
-    if (ids?.length === 1) {
-      return ids[0]
-    }
-  }
-  for (const address of refs.addresses) {
-    const ids = idsByAddress.get(address)
-    // Why only one: an address is reused by later chats, and a guess would open the wrong one.
-    if (ids?.length === 1) {
-      return ids[0]
+  const refs = hqChatRefs(row.chat)
+  const candidates = [
+    ...refs.sessionRefs.map((ref) =>
+      ref.length > 8 || projectOf.has(ref) ? [ref] : (idsByPrefix.get(ref) ?? [])
+    ),
+    ...refs.addresses.map((address) => idsByAddress.get(address) ?? [])
+  ]
+  for (const ids of candidates) {
+    const chat = oneChat(core, ids, done)
+    if (chat) {
+      return chat
     }
   }
   return null
@@ -97,11 +110,12 @@ function projectOf(cell: string, chat: string | null, sources: WorkTaskSources):
 }
 
 export function workTasks(
-  file: { key: string; text: string; closedText?: string },
+  core: PulseCore,
+  file: { key: string; text: string; closedTexts?: string[] },
   sources: WorkTaskSources
 ): PulseWorkTask[] {
-  return hqPlanTasks(file.text, file.closedText).map((row) => {
-    const sessionId = chatOf(file.key, row.id, row.chat, sources)
+  return hqPlanTasks(file.text, file.closedTexts).map((row) => {
+    const sessionId = chatOf(core, file.key, row, sources)
     return {
       id: row.id,
       task: row.task.slice(0, TASK_CLIP),

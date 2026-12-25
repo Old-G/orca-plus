@@ -81,9 +81,9 @@ function tasksIn(text: string, planColumns: Columns | null) {
   return { tasks, columns }
 }
 
-/** The plan's rows, the closed ones moved to `runs/<plan>/itogi.md` first. A row in both is the plan's. */
-export function hqPlanTasks(planText: string, closedText = ''): HqPlanTask[] {
+/** The plan's rows after the closed ones moved out of it (`closedTexts`). A row in several is the last one's. */
+export function hqPlanTasks(planText: string, closedTexts: readonly string[] = []): HqPlanTask[] {
   const plan = tasksIn(planText, null)
-  const closed = tasksIn(closedText, plan.columns)
-  return [...new Map([...closed.tasks, ...plan.tasks].map((task) => [task.id, task])).values()]
+  const closed = closedTexts.flatMap((text) => tasksIn(text, plan.columns).tasks)
+  return [...new Map([...closed, ...plan.tasks].map((task) => [task.id, task])).values()]
 }
