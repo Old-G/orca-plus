@@ -12,6 +12,7 @@ import {
 import { readLeadStates, type HqpLeadState } from './hq-card-to-project-calls'
 import { HqpCardSettling } from './hqp-card-settling'
 import {
+  CHECK_EVERY_MS,
   hqpChecksOver,
   hqpProjectSendLocks,
   hqpProjectSendsOf,
@@ -21,8 +22,6 @@ import {
   type HqpProjectSend
 } from './hqp-project-sends'
 import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
-
-const CHECK_EVERY_MS = 4_000
 
 type Offer = {
   projects: HqRouteProject[]
@@ -60,6 +59,8 @@ export type HqpProjectPart = {
   free: boolean
   /** A send with no answer yet that this page asks about no more, or never did. */
   unasked: boolean
+  /** The Mac says the card is on its way by a send this page has no answer about. */
+  pending: boolean
   stateOf: (slug: string) => HqpLeadState | undefined
   press: (slug: string) => void
   check: () => void
@@ -112,6 +113,13 @@ export function useHqpProjectSend(
     // Why a refusal too: what stood in the way changes the hint.
   }, [shown, client, id, refId, slugs, refused])
 
+  const closedId = acting.open ? undefined : acting.inbox?.id
+  useEffect(() => {
+    if (closedId) {
+      sends.forget(closedId)
+    }
+  }, [closedId, sends])
+
   const checking = raw?.kind === 'checking' && !raw.asking && !hqpChecksOver(raw) ? raw : null
   useEffect(() => {
     if (!checking || !client) {
@@ -130,26 +138,30 @@ export function useHqpProjectSend(
   const known = Array.isArray(states) ? states : []
   // Why nothing before the first answer: an old Mac has no such button, and none may flash there.
   const able = !!states && states !== 'old' && !known.some(({ reason }) => reason === 'unsupported')
-  const pending = !!offer?.pending && !send
+  // Why the exact card: an answer to an older press says nothing of a send made elsewhere since.
+  const answered =
+    send?.kind === 'sending' || send?.kind === 'checking' || send?.card.refId === ref?.refId
+  const pending = !!offer?.pending && !(send && answered)
   const part: HqpProjectPart | null =
     ref && ((offer && able) || send)
       ? {
           projects: (able && offer?.projects) || [],
           send,
           free: free && !pending,
+          pending,
           unasked: pending || (!!send && hqpChecksOver(send)),
           stateOf: (slug) => known.find((state) => state.slug === slug),
           press: (slug) => {
             // Why asked now: another button of this card may be on its way since the last draw.
-            if (client && !settling.hidden(whole)) {
+            if (client && !settling.hidden(whole) && !settling.hidden(acting)) {
               void sends.press(client, pressOf(slug, ref)).then(onChanged)
             }
           },
           check: () => {
-            const slug = send?.slug ?? offer?.projects[0]?.slug
+            const slug = offer?.projects[0]?.slug ?? send?.slug
             if (client && slug) {
               void sends
-                .check(client, pressOf(slug, ref))
+                .check(client, { ...pressOf(slug, ref), unnamed: true })
                 .then((answered) => answered && onChanged())
             }
           }
