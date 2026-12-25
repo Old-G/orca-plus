@@ -1,12 +1,13 @@
 // @vitest-environment happy-dom
 
-import { act, cleanup, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { HqPlusCard } from '../../../../../shared/hq-plus-log'
 import { hqPlusLook } from '../../../../../shared/hq-plus-kinds'
 import {
   HQ_INTAKE_KIND,
   hqIntakeBellItem,
+  readHqIntake,
   type HqIntake
 } from '../../../../../shared/hq-slack-intake'
 import {
@@ -15,8 +16,9 @@ import {
 } from '../../../../../shared/hq-waiting-reply-bell'
 import { ogeHintKey, type OgeHint } from '../../../../../shared/oge-hint'
 import type { PulseInboxItem } from '../../../../../shared/pulse-types'
+import { useAppStore } from '@/store'
 import { HqPlusCardView } from './HqPlusCard'
-import { HqPlusOgeChats } from './HqPlusOgeHint'
+import { HqPlusOgeChats, HqPlusOgeHint } from './HqPlusOgeHint'
 import { IncomingBrief, incomingBrief } from './IncomingBrief'
 import { HqPlusRouterAnswerView } from './HqPlusRouterAnswer'
 import { HqPlusRouterCardView } from './HqPlusRouterCard'
@@ -195,4 +197,155 @@ it('a done card and another kind ask for nothing', () => {
   expect(ogeHintKey({ ...asked, doneAt: AT })).toBeNull()
   expect(ogeHintKey({ ...asked, kind: 'hq-remind' })).toBeNull()
   expect(ogeHintKey(null)).toBeNull()
+})
+
+const routed = (route: boolean): string | null =>
+  hqIntakeBellItem({
+    ...intake,
+    ...(route
+      ? {
+          route: {
+            target: 'c-old',
+            targetTitle: 'Old address',
+            repoId: null,
+            project: null,
+            level: 'worker',
+            how: 'model',
+            why: 'the old router',
+            auto: false,
+            alternatives: [],
+            confidence: 0.9,
+            model: null
+          }
+        }
+      : {})
+  }).refId ?? null
+const drawn = (
+  trust: OgeHint['trust'] | null,
+  over: { chat?: string; route?: boolean } = {}
+): PulseInboxItem => ({
+  ...asked,
+  refId: routed(over.route ?? true),
+  engine: {
+    kind: 'oge',
+    members: [
+      { id: 'card-1', refId: null },
+      { id: 'card-2', refId: null }
+    ],
+    chat: over.chat ?? null,
+    trust,
+    needs: 'unsure'
+  }
+})
+async function lineOf(shown: PulseInboxItem): Promise<string | null | undefined> {
+  const { container } = render(
+    <HqPlusOgeChats value={(id) => (id === 'c1' ? { item: null, name: 'Labels' } : null)}>
+      <HqPlusOgeHint item={shown} />
+    </HqPlusOgeChats>
+  )
+  await nextRead()
+  const line = container.querySelector('.hqp-oge')?.textContent
+  cleanup()
+  return line
+}
+
+it('a card OGE has not answered says so', async () => {
+  expect(await lineOf(drawn(null))).toBe('OGE has not answered yet')
+  // Not in OGE's list (pasted text, a mail, a person's answer), or the old router draws it.
+  expect(await lineOf(asked)).toBeUndefined()
+  expect(await lineOf(answered)).toBeUndefined()
+  // The answer came for another line of the folded card.
+  expect(await lineOf(drawn('exact', { chat: 'c1' }))).toBe('OGE would suggest: Labels')
+})
+
+it('a card OGE cannot place keeps the old address and says so', async () => {
+  gives({ 'card-1': { trust: 'sort', chat: null, name: null } })
+  const card = drawn('sort')
+  expect(await lineOf(card)).toBe('OGE does not know, the address is the old router’s')
+  render(
+    <HqPlusRouterCardView
+      card={{ item: card, intake: readHqIntake(card.refId)! }}
+      now={AT}
+      onTake={() => {}}
+    />
+  )
+  expect(document.body.textContent).toContain('Old address')
+  cleanup()
+  expect(await lineOf(drawn('sort', { route: false }))).toBe(
+    'OGE does not know, the choice is yours'
+  )
+  // Its first line is unknown to OGE, the address came with the second.
+  expect(await lineOf(drawn('exact', { chat: 'c1' }))).toBe('OGE would suggest: Labels')
+})
+
+const closedWork = (over: Partial<HqIntake>, route: boolean): PulseInboxItem => {
+  const card = drawn('exact', { chat: 'c1', route })
+  const said = { ...readHqIntake(card.refId)!, ...over }
+  return {
+    ...card,
+    refId: hqIntakeBellItem(said).refId ?? null,
+    engine: { ...card.engine!, work: 'Label printing', closed: true }
+  }
+}
+const showCard = (card: PulseInboxItem): string[] => {
+  render(
+    <HqPlusRouterCardView
+      card={{ item: card, intake: readHqIntake(card.refId)! }}
+      now={AT}
+      onTake={() => {}}
+    />
+  )
+  return screen.getAllByRole('button').map((button) => button.textContent ?? '')
+}
+
+it('a card whose chat closed names its work and offers a new chat', async () => {
+  const inStore = { repoId: 'r1', project: 'Store' }
+  const cases = [
+    [inStore, false, ['New chat in Store', 'HQ dispatcher', 'Pick a chat']],
+    [{}, false, ['HQ dispatcher', 'Pick a chat']],
+    [inStore, true, ['Send', 'New chat in Store', 'Other chat…']],
+    [{}, true, ['Send', 'HQ dispatcher', 'Other chat…']]
+  ] as const
+  for (const [over, route, buttons] of cases) {
+    const card = closedWork(over, route)
+    expect(await lineOf(card)).toBe('Work «Label printing», its chat is closed')
+    expect(showCard(card).slice(0, buttons.length)).toEqual(buttons)
+    cleanup()
+  }
+  // The chat is closed and OGE knows no work: said so, nothing more is offered.
+  const { work: _work, ...engine } = closedWork(inStore, true).engine!
+  const unknown = { ...closedWork(inStore, true), engine }
+  expect(await lineOf(unknown)).toBe('OGE names Labels, but that chat is closed')
+  // The old view: OGE's file names the work, the card is not drawn by it.
+  gives({ 'card-1': { trust: 'exact', chat: 'c1', name: null, work: 'Label printing' } })
+  expect(await lineOf(asked)).toBe('OGE would suggest: Labels')
+})
+
+it('nothing starts until the owner presses', async () => {
+  const start = vi.fn(async () => ({ sessionId: 'new-1' }))
+  const close = vi.fn(async () => undefined)
+  Reflect.set(window, 'api', {
+    runtime: { call },
+    pulseBell: { prepareIntakeStart: start, closeIntake: close }
+  })
+  const before = useAppStore.getState().worktreesByRepo
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the button reads only these fields.
+  const store = [{ id: 'w1', isMainWorktree: true }] as unknown as (typeof before)[string]
+  useAppStore.setState({ worktreesByRepo: { r1: store } })
+  try {
+    showCard(closedWork({ repoId: 'r1', project: 'Store' }, false))
+    await nextRead()
+    await nextRead()
+    expect(start).not.toHaveBeenCalled()
+    const button = screen.getByRole('button', { name: 'New chat in Store' })
+    await act(async () => {
+      fireEvent.click(button)
+      fireEvent.click(button)
+    })
+    expect(start).toHaveBeenCalledTimes(1)
+    expect(start).toHaveBeenCalledWith('w1', expect.any(String), expect.any(Object))
+    expect(close).toHaveBeenCalledTimes(1)
+  } finally {
+    useAppStore.setState({ worktreesByRepo: before })
+  }
 })

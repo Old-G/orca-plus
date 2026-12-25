@@ -98,6 +98,8 @@ export type CustomBuildSettings = ClaudeSubscriptionSettings &
     hqRouter?: 'off' | 'trial'
     /** Custom build (hq-router mode): Auto or Manual (`pause` acts as Manual); unset = the old switches decide. */
     hqRouterMode?: 'auto' | 'manual' | 'pause'
+    /** Custom build (oge-view): whose grouping and address the incoming cards show; default `orca`. */
+    hqRouterEngine?: 'orca' | 'oge'
     /** When that mode was picked, ms. */
     hqRouterModeAt?: number
     /** Custom build (hq-router): the 👾 marks already there when the trial first ran; never routed.

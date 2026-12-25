@@ -4,13 +4,25 @@ import {
   deliverWaitingReply,
   submitNativeTurn
 } from '../orca-plus/waiting-replies/deliver-waiting-reply'
-import { closedLegacyTurn, legacyChatOpen, legacyTurn, pendingLegacyStart } from './hq-legacy-turn'
+import {
+  closedLegacyTurn,
+  keepLegacyOperation,
+  legacyChatOpen,
+  legacyOperation,
+  legacyTurn,
+  pendingLegacyStart,
+  type LegacyRows
+} from './hq-legacy-turn'
 import { legacyGeneration } from './hq-incoming-hold'
+import { rowsTaken } from './hq-taken-words'
 
 export type LegacyCheck = (() => boolean) & {
   waiting?: PulseWaiting
   scoutTake?: boolean
   key?: string
+  rows?: LegacyRows
+  /** A folded card only: the lines the chat really got, once it took the turn. */
+  took?: { rows: LegacyRows }
 }
 
 const gone = { ok: false, reason: 'gone' } as const
@@ -26,6 +38,7 @@ export async function settleEarlierTurn(current: LegacyCheck) {
     return 'none' as const
   }
   // Why: a replay would reopen a chat the owner closed; its receipt alone says where the turn stands.
+  const operation = legacyOperation(earlier.sessionId, earlier.prompt)
   const result = legacyChatOpen(earlier.sessionId)
     ? await sendLegacyTurn(earlier.sessionId, earlier.prompt, current)
     : current()
@@ -39,6 +52,15 @@ export async function settleEarlierTurn(current: LegacyCheck) {
     const settled = await closedLegacyTurn(earlier.sessionId, earlier.prompt)
     if (settled === 'accepted' || settled === 'dropped') {
       pendingLegacyStart.set(current.key, null)
+      // An edited turn reads as dropped: what it still carried is taken all the same.
+      const rows =
+        settled === 'dropped' && current.took && current.rows
+          ? await rowsTaken(current.rows, earlier.sessionId, operation)
+          : null
+      if (rows?.length && current.took) {
+        current.took.rows = rows
+        return 'accepted' as const
+      }
       return settled
     }
   }
@@ -48,6 +70,33 @@ export async function settleEarlierTurn(current: LegacyCheck) {
   }
   pendingLegacyStart.set(current.key, null)
   return result.ok ? ('accepted' as const) : ('dropped' as const)
+}
+
+/** Settles what the same lines still wait on under another fold; null when this card is free to go. */
+export async function settleSharedTurns(current: LegacyCheck) {
+  for (const { key, start, rows } of pendingLegacyStart.sharing(current.key, current.rows)) {
+    const { sessionId, prompt } = start
+    const operation = legacyOperation(sessionId, prompt)
+    const open = legacyChatOpen(sessionId)
+    const state = await settleEarlierTurn(Object.assign(() => current(), { key }))
+    if (state === 'pending' || state === 'gone') {
+      return { state, sessionId, rows }
+    }
+    // The owner may have edited the waiting draft: only the lines it still carried are taken. A closed
+    // chat's «accepted» was already compared with the whole text, and its edited turn reads as dropped.
+    const took = state === 'accepted' && !open ? rows : await rowsTaken(rows, sessionId, operation)
+    if (!took && state === 'accepted') {
+      if (operation) {
+        keepLegacyOperation(sessionId, prompt, operation)
+      }
+      pendingLegacyStart.set(key, start)
+      return { state: 'pending' as const, sessionId, rows }
+    }
+    if (took?.length) {
+      return { state: 'accepted' as const, sessionId, rows: took }
+    }
+  }
+  return null
 }
 
 export async function deliverLegacyRoute(
@@ -85,7 +134,8 @@ export async function deliverLegacyRoute(
           worktreeId: chat?.worktreeId ?? kept?.worktreeId,
           tabId: chat?.tabId ?? kept?.tabId,
           sessionId,
-          prompt
+          prompt,
+          rows: current.rows
         }
       : null
   )
@@ -153,6 +203,17 @@ async function sendLegacyTurn(sessionId: string, prompt: string, current: Legacy
     const state = await turn.settle(outcome)
     // A turn the provider refused was not delivered; one still queued or pending is not taken either.
     // Both keep the card open, and a retry of the pending one replays its operation id.
+    if (state === 'accepted' && current.took && current.rows) {
+      const rows = await rowsTaken(current.rows, sessionId, turn.operationId)
+      if (!rows) {
+        keepLegacyOperation(sessionId, prompt, turn.operationId)
+        return pendingIn(sessionId)
+      }
+      current.took.rows = rows
+      if (rows.length === 0) {
+        return { ok: false, reason: 'no-chat', intakeStatus: 'rejected' } as const
+      }
+    }
     if (state === 'accepted') {
       return { ok: true } as const
     }

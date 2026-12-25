@@ -733,7 +733,8 @@ export function hqPlusSentAt(item: PulseInboxItem): number | null {
   }
   if (item.kind === HQ_INTAKE_KIND) {
     const intake = readHqIntake(item.refId)
-    return slackTsAt(intake?.lastTs ?? intake?.ts)
+    // Why only OGE's: the old view keeps a card where its first message was said.
+    return (item.engine && intake?.lastAt) || slackTsAt(intake?.lastTs ?? intake?.ts)
   }
   return null
 }

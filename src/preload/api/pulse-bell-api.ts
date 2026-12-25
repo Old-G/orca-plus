@@ -24,8 +24,9 @@ export type PulseBellApi = {
   boardGrant?: (id: string, pairedAt: number, allow?: boolean) => Promise<boolean>
   reviewWork?: (input: ReviewCommand) => Promise<boolean>
   list: () => Promise<PulseInboxItem[]>
-  markRead: (ids: string[]) => Promise<void>
-  markDone: (id: string, action?: string) => Promise<void>
+  /** `refs`, `confirmedRef` (oge-actions): of the cards on screen; a folded one acts on the rows it showed. */
+  markRead: (ids: string[], refs?: (string | null)[]) => Promise<void>
+  markDone: (id: string, action?: string, confirmedRef?: string | null) => Promise<void>
   /** Only for the kinds the renderer owns (RENDERER_SYNCED_PULSE_BELL_KINDS). */
   syncKind: (kind: string, items: PulseBellInput[]) => Promise<void>
   /** Custom build (p1c-feed-delta): `change` — what the writes touched; absent from an older host. */
@@ -79,7 +80,8 @@ export type PulseBellApi = {
   keepIntakeInNotes: (
     itemId: string,
     project: string | null,
-    note: string
+    note: string,
+    confirmedRef?: string | null
   ) => Promise<{ ok: true } | { ok: false; error: string }>
   closeIntake: (
     itemId: string,
@@ -96,6 +98,8 @@ export type PulseBellApi = {
   routeLink: (url: string) => Promise<{ ok: true; existing?: true } | { ok: false; error: string }>
   /** Whether the router sends by itself; rejects when it could not be saved. */
   setRouterMode: (mode: 'auto' | 'manual') => Promise<void>
+  /** Whose grouping and address the incoming cards show; rejects when it could not be saved. */
+  setRouterEngine: (engine: 'orca' | 'oge') => Promise<void>
   /** Custom build (hq-router T4): text pasted into «👾 Router» becomes one routed card. */
   routeText: (text: string) => Promise<{ ok: true } | { ok: false; error: string }>
 }

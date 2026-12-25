@@ -1,5 +1,9 @@
 import { hqOwnClickUpCommentOf } from '../../hq-today/hq-own-message-deps'
-import { registerHqRouterMode } from '../../hq-today/register-hq-router-mode'
+import {
+  registerHqRouterEngine,
+  registerHqRouterMode
+} from '../../hq-today/register-hq-router-mode'
+import { watchOgeView } from '../../hq-today/oge-view-source'
 import { bindScoutReader } from '../../hq-today/hq-incoming-slack-refresh'
 import { registerIncomingReview } from '../../hq-today/hq-incoming-service'
 import { holdWaiting } from '../../hq-today/hq-incoming-hold'
@@ -254,6 +258,14 @@ export function registerPulseBell(
   })
   // Before any reader starts: they and every send ask it.
   registerHqRouterMode(store)
+  // Custom build (oge-view): OGE's answer changes the cards without a write to the inbox.
+  const ogeWatch = watchOgeView(
+    () => store.getSettings(),
+    () => broadcastChanged({ entities: ['inbox'] }),
+    undefined,
+    (chat) => runtime.pulseChats().isOpen(chat)
+  )
+  registerHqRouterEngine(store, ogeWatch)
   // Custom build (hq-mail-intake): GitLab and ClickUp emails join the requests and close waitings.
   registerHqMailIntake(store, runtime)
   // Custom build (keychain-lockout, T6): a start the Keychain refused says so, not an hourly line.
@@ -520,16 +532,21 @@ export function registerPulseBell(
   )
   ipcMain.handle('pulseBell:reviewWork', (_event, input: unknown) => runtime.pulseReviewWork(input))
   ipcMain.handle('pulseBell:list', (): Promise<PulseInboxItem[]> => runtime.pulseReadInbox(false))
-  ipcMain.handle('pulseBell:markRead', (_event, ids: unknown) => {
-    for (const id of Array.isArray(ids) ? ids : []) {
+  ipcMain.handle('pulseBell:markRead', (_event, ids: unknown, refs: unknown) => {
+    for (const [at, id] of (Array.isArray(ids) ? ids : []).entries()) {
       if (typeof id === 'string') {
-        runtime.pulseMarkInboxRead(id)
+        const ref: unknown = Array.isArray(refs) ? refs[at] : null
+        runtime.pulseMarkInboxRead(id, typeof ref === 'string' ? ref : null)
       }
     }
   })
-  ipcMain.handle('pulseBell:markDone', (_event, id: unknown, action: unknown) => {
+  ipcMain.handle('pulseBell:markDone', (_event, id: unknown, action: unknown, ref: unknown) => {
     if (typeof id === 'string') {
-      runtime.pulseMarkInboxDone(id, typeof action === 'string' ? action : undefined)
+      runtime.pulseMarkSeenInboxDone(
+        id,
+        typeof action === 'string' ? action : undefined,
+        typeof ref === 'string' ? ref : null
+      )
     }
   })
   ipcMain.handle('pulseBell:syncKind', (_event, kind: unknown, items: unknown) => {

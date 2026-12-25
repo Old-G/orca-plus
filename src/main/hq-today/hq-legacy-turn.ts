@@ -191,12 +191,53 @@ export async function closedLegacyTurn(sessionId: string, prompt: string) {
   return 'dropped' as const
 }
 
-type PendingStart = { worktreeId?: string; sessionId: string; tabId?: string; prompt: string }
+/** The inbox rows a legacy send answers: one, or every line of a card OGE's view folded. */
+export type LegacyRows = readonly { id: string; refId: string | null }[]
+/** Two cards that hold one line, at least one of them a fold: a single card keeps its own replay. */
+const share = (a: LegacyRows, b: LegacyRows): boolean =>
+  (a.length > 1 || b.length > 1) && a.some(({ id }) => b.some((row) => row.id === id))
+const sending = new Set<LegacyRows>()
+
+/** Holds a card's lines from the press to the answer; null while another press still sends one of them. */
+export async function holdingRows<T>(rows: LegacyRows = [], run: () => Promise<T>) {
+  if ([...sending].some((other) => share(other, rows))) {
+    return null
+  }
+  const held = [...rows]
+  sending.add(held)
+  try {
+    return await run()
+  } finally {
+    sending.delete(held)
+  }
+}
+
+export const legacyOperation = (sessionId: string, prompt: string) =>
+  pendingOperations.get(`${sessionId}\0${prompt}`)
+
+/** The next press asks about the same turn again, not with a new one. */
+export const keepLegacyOperation = (sessionId: string, prompt: string, operation: string) =>
+  void pendingOperations.set(`${sessionId}\0${prompt}`, operation)
+
+type PendingStart = {
+  worktreeId?: string
+  sessionId: string
+  tabId?: string
+  prompt: string
+  rows?: LegacyRows
+}
 const pendingStarts = new Map<string, PendingStart>()
 
 /** The new chat of a legacy start whose first turn is still pending, by the card it answers. */
 export const pendingLegacyStart = {
   get: (key?: string) => (key ? pendingStarts.get(key) : undefined),
+  /** Pending turns of other cards that share a line with this one: a fold that grew or fell apart. */
+  sharing: (key: string | undefined, rows: LegacyRows = []) =>
+    [...pendingStarts].flatMap(([other, start]) =>
+      other !== key && start.rows && share(start.rows, rows)
+        ? [{ key: other, start, rows: start.rows }]
+        : []
+    ),
   set(key: string | undefined, start: PendingStart | null) {
     if (!key) {
       return

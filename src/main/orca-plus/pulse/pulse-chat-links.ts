@@ -28,6 +28,7 @@ import {
   type HqLeadMoveInput
 } from './pulse-chat-lead-moves'
 import { appendChatEvent } from './pulse-chat-events'
+import { chatOpen } from './pulse-router-succession'
 import type { PulseCore } from './pulse-core'
 import {
   setTaskLock,
@@ -336,6 +337,7 @@ export function pulseChats(core: () => PulseCore) {
     coordinators: (sessions: readonly string[]) => chatCoordinators(core(), sessions),
     deliverySession: (id: string) => uniqueContinuation(core(), id),
     liveSessionOf: (sessionId: string): string => liveSessionOf(core(), sessionId),
+    isOpen: (sessionId: string): boolean | null => chatOpen(core(), sessionId),
     link: (input: Parameters<typeof linkChat>[1]): boolean => linkChat(core(), input),
     list: (
       leadTitleRoom?: string | null,

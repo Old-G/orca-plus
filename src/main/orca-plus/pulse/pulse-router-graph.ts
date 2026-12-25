@@ -13,6 +13,7 @@ import { ROUTER_SENDS_TABLE } from './pulse-router-sends'
 import { appendChatEvent } from './pulse-chat-events'
 import { routeChatEvents } from './pulse-chat-events-writers'
 import { ROUTER_ANSWER_MARKS_TABLE } from './pulse-router-answer-marks'
+import { ROUTER_ENGINE_LOG_TABLE } from './pulse-router-engine-log'
 
 /** Why outside the versioned steps: added tables need no version bump (as chat_roles). */
 export const ROUTER_TABLES = `
@@ -49,7 +50,7 @@ CREATE TABLE IF NOT EXISTS router_card_routes (
   route TEXT,
   tries INTEGER NOT NULL DEFAULT 1
 );
-`.concat(ROUTER_SENDS_TABLE, ROUTER_ANSWER_MARKS_TABLE)
+`.concat(ROUTER_SENDS_TABLE, ROUTER_ANSWER_MARKS_TABLE, ROUTER_ENGINE_LOG_TABLE)
 
 /** T0 (router v2): columns a router_log made before outcomes lacks; CREATE IF NOT EXISTS adds none. */
 const ROUTER_LOG_OUTCOME_COLUMNS = [

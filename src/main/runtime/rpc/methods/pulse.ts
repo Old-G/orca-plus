@@ -251,7 +251,7 @@ export const PULSE_METHODS = [
     params: PulseListInboxParams,
     handler: async (params, { runtime }) => {
       if (params?.id !== undefined) {
-        const item = runtime.pulseGetInboxItem(params.id)
+        const item = runtime.pulseGetSeenInboxItem(params.id)
         return item ? [item] : []
       }
       return runtime.pulseReadInbox(params?.includeDone, {
@@ -266,7 +266,8 @@ export const PULSE_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: PulseInboxItemRef,
-    handler: async (params, { runtime }) => runtime.pulseMarkInboxRead(params.id)
+    handler: async (params, { runtime }) =>
+      runtime.pulseMarkInboxRead(params.id, params.confirmedRef)
   }),
   defineMethod({
     name: 'pulse.markInboxDone',
@@ -286,7 +287,7 @@ export const PULSE_METHODS = [
       ) {
         throw new Error('The request changed. Refresh the card before closing it.')
       }
-      return runtime.pulseMarkInboxDone(params.id, params.action)
+      return runtime.pulseMarkSeenInboxDone(params.id, params.action, params.confirmedRef)
     }
   })
 ]
