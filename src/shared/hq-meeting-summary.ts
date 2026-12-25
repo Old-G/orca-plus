@@ -11,11 +11,64 @@ const ASSIGNEES = /^(.{1,120}?)(?:\s*[—–]|\s+-\s|:)/u
 const BETWEEN = /\s*[,/+&]\s*|\s+(?:и|and)\s+/iu
 export const HQ_PERSON = /^(?:\p{Lu}[\p{L}'’.-]*(?: \p{Lu}[\p{L}'’.-]*)?|я|мы|i|me|we|<@[^>]+>)$/u
 
+/** For matching only: it drops characters a task may need. */
 export function hqBareLine(line: string): string {
   return line
     .replace(HQ_BULLET, '')
     .replace(/[*_~`]|:[a-z0-9_+-]+:|\p{Extended_Pictographic}\uFE0F?/giu, '')
     .trim()
+}
+
+// A pair counts only around whole words: customer_prod, *.ts and 2*3*4 are not formatting.
+const MARKED = ['*', '_', '~'].map(
+  (mark) =>
+    new RegExp(
+      `(?<![^\\s([{"'«—–*_~]|[${mark}])[${mark}](?=[^\\s${mark}])([^${mark}]*[^\\s${mark}])[${mark}](?![^\\s)\\]}"'»—–.,;:!?*_~]|[${mark}])`,
+      'gu'
+    )
+)
+
+/** A task's own words: only its bullet and Slack's paired formatting go; code keeps what is inside. */
+function taskWords(line: string): string {
+  return line
+    .replace(HQ_BULLET, '')
+    .split(/`([^`]+)`/u)
+    .map((part, at) =>
+      at % 2 ? part : MARKED.reduce((said, mark) => said.replace(mark, '$1'), part)
+    )
+    .join('')
+    .trim()
+}
+
+/** The words a card's tasks were read from; a symbol, so a copy of the card keeps it and its row does not. */
+const TASKS_FROM = Symbol('ownerTasksFrom')
+
+/** A saved card's tasks, tied to its text as saved. */
+export function hqOwnerTasksField(tasks: string[], text: string): { ownerTasks?: string[] } {
+  const field = { ownerTasks: tasks, [TASKS_FROM]: text }
+  return tasks.length ? field : {}
+}
+
+type TasksCard = { text: string; ownerTasks?: string[]; wholeThread?: boolean }
+
+/**
+ * The tasks that go with a text: none once the owner edited the words they were read from. A thread is
+ * read anew at the send and has the message uncut, so only the tasks it still gives go with it.
+ */
+export function hqTasksToSend(card: TasksCard): string[] {
+  const flat = (words: string): string => words.replace(/\s+/g, ' ').trim()
+  const from: unknown = Reflect.get(card, TASKS_FROM)
+  if (typeof from === 'string' && !flat(card.text).includes(flat(from))) {
+    return []
+  }
+  const tasks = card.ownerTasks ?? []
+  const said = card.wholeThread ? flat(hqBareLine(card.text)) : null
+  return said === null ? tasks : tasks.filter((task) => said.includes(flat(hqBareLine(task))))
+}
+
+/** All the words a chat gets from the card: a task past the text's cut names tickets too. */
+export function hqWordsToSend(card: TasksCard): string {
+  return [card.text, ...hqTasksToSend(card)].join('\n')
 }
 
 export function hqFoldedName(name: string): string {
@@ -93,7 +146,7 @@ export function hqOwnerSummaryTasks(text: string, ownerNames: readonly string[])
       )
     })
     .slice(0, TASKS_KEPT)
-    .map((line) => hqBareLine(line).slice(0, TASK_MAX))
+    .map((line) => taskWords(line).slice(0, TASK_MAX))
 }
 
 /** Every form the owner is named by: the ones they set, and their profile's full and first name. */
