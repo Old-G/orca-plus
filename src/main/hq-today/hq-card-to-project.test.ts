@@ -69,7 +69,7 @@ const phone = (item: PulseInboxItem, over: Over = {}, slug = 'exporter') =>
 const states = (item: PulseInboxItem, slugs = ['exporter']) =>
   call('hqIntake:projectLeadStates', slugs, chosenOf(item))
 const itemOf = (id: string) => db.getInboxItem(id)!
-const session = (sessionId: string) =>
+const session = (sessionId: string, project = 'exporter') =>
   db.noteSessions([
     {
       sessionId,
@@ -77,7 +77,7 @@ const session = (sessionId: string) =>
       agent: 'claude',
       worktreeId: TREE,
       workspace: 'work',
-      project: 'exporter',
+      project,
       contextPct: null,
       parentSessionId: null,
       taskRef: null,
@@ -174,6 +174,64 @@ it('words added while the card is on its way are not claimed as sent', async () 
     notice: expect.stringContaining('did not go')
   })
   expect(capture.sessions).toEqual(['new'])
+})
+
+it('a note added while the card waits in the chat is not claimed as sent, then or once it lands', async () => {
+  lead('lead-1')
+  capture.sent = null
+  capture.settlement = 'pending'
+  const item = itemOf(add(1, { venue: 'channel', directRequest: undefined }))
+  const notice = expect.stringContaining('did not go')
+  expect(await mac(item, { note: 'first' })).not.toHaveProperty('notice')
+  expect(await mac(item, { note: 'first' })).not.toHaveProperty('notice')
+  expect(await phone(item, { note: 'second' })).toMatchObject({ state: 'waiting', notice })
+  capture.settlement = 'accepted'
+  expect(await mac(item, { note: 'second' })).toMatchObject({ state: 'sent', notice })
+  expect(await mac(item, { note: 'second' })).toMatchObject({ state: 'sent', notice })
+  expect(await mac(item, { note: 'first' })).not.toHaveProperty('notice')
+  expect(capture.committed).toHaveLength(1)
+})
+
+it('a second lead opened meanwhile does not hide the chat that has the card', async () => {
+  lead('lead-1')
+  capture.sent = null
+  capture.settlement = 'pending'
+  const item = itemOf(add(1, { venue: 'channel', directRequest: undefined }))
+  await mac(item)
+  lead('lead-2')
+  expect(await mac(item)).toMatchObject({ state: 'waiting', waitingFor: 'lead-1' })
+  capture.settlement = 'accepted'
+  expect(await phone(item, {}, 'nowhere')).toMatchObject({ state: 'sent', sessionId: 'lead-1' })
+  expect(capture.committed).toHaveLength(1)
+})
+
+it('a card already waiting in a chat of another project is answered with that project', async () => {
+  session('chat-x', 'store')
+  capture.sent = null
+  capture.settlement = 'pending'
+  const item = itemOf(add(1, { venue: 'channel', directRequest: undefined }))
+  await send(item, 'chat-x')
+  const logged = vi.spyOn(commands.pulseRouter(), 'logProjectChoice')
+  lead('lead-1')
+  expect(await mac(item)).toMatchObject({ state: 'waiting', project: 'store' })
+  capture.settlement = 'accepted'
+  expect(await mac(item)).toMatchObject({ project: 'store', sessionId: 'chat-x' })
+  expect(logged).not.toHaveBeenCalled()
+})
+
+it('a check whose card fails to close at once still says the chat has it', async () => {
+  lead('lead-1')
+  capture.sent = null
+  capture.settlement = 'pending'
+  const item = itemOf(add(1))
+  await mac(item)
+  capture.settlement = 'accepted'
+  const closing = vi.spyOn(db.intake, 'finishDirectSend').mockImplementation(() => {
+    throw new Error('database is busy')
+  })
+  expect(await mac(item, { check: true })).toMatchObject({ state: 'sent', sessionId: 'lead-1' })
+  expect(open()).toEqual([])
+  closing.mockRestore()
 })
 
 it('a press that meets a running check still sends', async () => {

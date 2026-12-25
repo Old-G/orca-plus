@@ -679,7 +679,10 @@ export function registerHqSlackIntake(
     const result = await checkOwnerDelivery(runtime, card, undefined, settleRouter, carried())
     unmarkReturned(card, result?.state)
     if (result?.state === 'accepted') {
-      await finishSend(action, chosen, card, result, { scope: result.scope })
+      // Why caught: the chat has the message, and a throw would read as a send that failed.
+      await finishSend(action, chosen, card, result, { scope: result.scope }).catch(
+        (error: unknown) => console.warn('[hq-router] a card its chat has was not closed:', error)
+      )
     }
     return result
   }
