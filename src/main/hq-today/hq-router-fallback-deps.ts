@@ -186,7 +186,7 @@ export function hqRouterNoChatDeps(
           admission,
           project,
           review,
-          bind,
+          bind: ({ sessionId }) => bind(sessionId),
           requireCurrent: () =>
             requireCurrent(
               () =>
