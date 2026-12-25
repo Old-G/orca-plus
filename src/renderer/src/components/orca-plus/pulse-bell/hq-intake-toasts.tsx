@@ -32,6 +32,7 @@ import {
   settleHqCard,
   useHqCardSettleError
 } from '../hq-plus/hq-card-settling'
+import { useScrollToAsked } from './use-scroll-to-asked'
 import { HqRouteForm } from './HqRouteForm'
 import { hqSentNote } from './hq-route-delivery'
 import { sendHqRoutePromptTo, type HqRouteTarget } from './hq-route-send'
@@ -106,6 +107,7 @@ function HqIntakeCard({
   // Why a state: the card is drawn when it pops or a new request lifts it, so its age is read then.
   const [shownAt] = useState(() => Date.now())
   const saidAt = hqCaseAskedAt(intake) ?? intake.at
+  const textRef = useScrollToAsked(item.refId)
   const close = (): void => {
     if (memory.shown.delete(item.id)) {
       popups.dismiss(item.id)
@@ -248,6 +250,7 @@ function HqIntakeCard({
       </div>
       {intake.summary ? <p className="text-xs font-medium">{intake.summary}</p> : null}
       <p
+        ref={textRef}
         className={cn(
           'text-xs whitespace-pre-line text-muted-foreground',
           // Why: Skip closes every request of a folded card, so none may be cut off.

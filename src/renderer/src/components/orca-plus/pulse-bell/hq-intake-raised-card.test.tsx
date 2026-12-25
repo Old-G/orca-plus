@@ -50,7 +50,11 @@ const line = (n: number, text: string, joined?: true): HqIntake & { joined?: tru
   summary: '',
   ...(joined ? { joined } : {})
 })
-const first = line(0, 'Can you check the label?\nIt is on the list\nof the store\nfor May')
+// Longer than a row's short body, so a cut one would lose what joined it.
+const first = line(
+  0,
+  `${'The box is blue. '.repeat(20)}Can you check the label?\nIt is on the list\nof the store\nfor May`
+)
 const raisedIntake = hqJoinDm([first, line(50, 'Please also send the box to the store?', true)])
 
 function row(id: string, intake: HqIntake, over: Partial<PulseInboxItem> = {}): PulseInboxItem {
@@ -59,7 +63,7 @@ function row(id: string, intake: HqIntake, over: Partial<PulseInboxItem> = {}): 
     id,
     kind: HQ_INTAKE_KIND,
     title: bell.title,
-    body: intake.text,
+    body: bell.body ?? null,
     urgency: 'urgent',
     refKind: bell.refKind ?? null,
     refId: bell.refId ?? null,
@@ -169,4 +173,17 @@ it('a card lifted on screen keeps the note he is typing', async () => {
   rerender(draw())
   expect(screen.getByText(/send the box to the store/)).toBeTruthy()
   expect(screen.getByLabelText<HTMLInputElement>('note').value).toBe('half a tho')
+})
+
+it('the scroll box of a card on screen goes to the request that just came', () => {
+  const height = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(900)
+  sync([row('a', first)])
+  const draw = (): React.JSX.Element =>
+    (mocks.custom.mock.calls.at(-1)![0] as (id: string) => React.JSX.Element)('a')
+  const { rerender } = render(draw())
+  expect(screen.getByText(/check the label/).scrollTop).toBe(0)
+  sync([raised('a')])
+  rerender(draw())
+  expect(screen.getByText(/send the box to the store/).scrollTop).toBe(900)
+  height.mockRestore()
 })
