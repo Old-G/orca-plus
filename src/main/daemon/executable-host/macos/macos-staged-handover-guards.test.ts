@@ -164,7 +164,8 @@ describe('macOS staged handover guards', () => {
       const socketDir = dirname(staged.stagingSocket)
       await mkdir(dirname(socketDir), { recursive: true, mode: 0o700 })
       await rm(socketDir, { recursive: true, force: true })
-      await writeFile(socketDir, '')
+      // Private mode, so only the not-a-directory check can refuse it.
+      await writeFile(socketDir, '', { mode: 0o600 })
       try {
         await expect(staged.ensureStagingSocketDir()).rejects.toThrow(
           'is not a private directory owned by this user'
