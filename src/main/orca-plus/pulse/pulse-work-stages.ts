@@ -69,30 +69,18 @@ function toRecord(row: SqliteRow): HqWorkStageRecord {
 
 const SAID = ['stage', 'by', 'sessionId', 'evidence', 'partial', 'report', 'ask', 'note'] as const
 
-/** The plan's lasting id: it survives a rename of the plan file (hq_work). Null for a chat without a plan. */
-function workIdOf(core: PulseCore, work: string): string | null {
-  const row =
-    core.db.prepare('SELECT work_id FROM hq_work WHERE plan_key = ?').get(work) ??
-    core.db
-      .prepare(
-        'SELECT work_id FROM work_stages WHERE work = ? AND work_id IS NOT NULL ORDER BY id DESC LIMIT 1'
-      )
-      .get(work)
+/** The plan's lasting id: hq_work keeps it through a rename of the plan file. */
+function workIdOf(core: PulseCore, plan: string): string | null {
+  const row = core.db.prepare('SELECT work_id FROM hq_work WHERE plan_key = ?').get(plan)
   return row ? text(row, 'work_id') : null
-}
-
-/** What the plan is called now; a name nobody recorded stays as it is. */
-function currentWorkName(core: PulseCore, work: string): string {
-  const id = workIdOf(core, work)
-  const row = id && core.db.prepare('SELECT plan_key FROM hq_work WHERE work_id = ?').get(id)
-  return row ? text(row, 'plan_key') : work
 }
 
 /** Appends one record; the task's last record said again adds nothing. */
 export function appendWorkStage(core: PulseCore, entry: WorkStageEntry): WorkStageAppended {
   return core.transaction(() => {
-    const work = currentWorkName(core, entry.work)
-    const last = workStageStates(core, entry.task).find((state) => state.work === work)?.current
+    const last = workStageStates(core, entry.task).find(
+      (state) => state.work === entry.work
+    )?.current
     if (last && SAID.every((field) => last[field] === entry[field])) {
       return { status: 'duplicate', record: last }
     }
@@ -108,8 +96,8 @@ export function appendWorkStage(core: PulseCore, entry: WorkStageEntry): WorkSta
           'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
       )
       .run(
-        work,
-        workIdOf(core, work),
+        entry.work,
+        workIdOf(core, entry.work),
         entry.task,
         entry.stage,
         entry.sessionId,
@@ -121,7 +109,7 @@ export function appendWorkStage(core: PulseCore, entry: WorkStageEntry): WorkSta
         entry.ask,
         entry.note
       )
-    return { status: 'written', record: { ...entry, work, id: Number(added.lastInsertRowid) } }
+    return { status: 'written', record: { ...entry, id: Number(added.lastInsertRowid) } }
   })
 }
 
@@ -133,20 +121,14 @@ export function workStageStates(core: PulseCore, task?: string): HqWorkStageStat
         `SELECT * FROM work_stages WHERE id IN (SELECT MAX(id) FROM work_stages WHERE ${where} ${task === undefined ? '' : 'AND task = ?'} GROUP BY ${group}) ORDER BY id`
       )
       .all(...(task === undefined ? [] : [task]))
-  const names = new Map<string, string>()
-  // Why by the row's own id first: a new plan may take the name another plan had before its rename.
-  const workOf = (row: SqliteRow): string => {
-    const id = optionalText(row, 'work_id')
-    const name = text(row, 'work')
-    const key = id ?? `name:${name}`
-    let found = names.get(key)
-    if (found === undefined) {
-      const plan = id && core.db.prepare('SELECT plan_key FROM hq_work WHERE work_id = ?').get(id)
-      found = plan ? text(plan, 'plan_key') : currentWorkName(core, name)
-      names.set(key, found)
-    }
-    return found
-  }
+  const names = new Map(
+    core.db
+      .prepare('SELECT work_id, plan_key FROM hq_work')
+      .all()
+      .map((row) => [text(row, 'work_id'), text(row, 'plan_key')])
+  )
+  const workOf = (row: SqliteRow): string =>
+    names.get(optionalText(row, 'work_id') ?? '') ?? text(row, 'work')
   const keyOf = (row: SqliteRow): string => `${workOf(row)}\u0000${text(row, 'task')}`
   const named = (field: 'report' | 'ask'): Map<string, string | null> =>
     new Map(
@@ -196,7 +178,12 @@ export function pulseWorkStages(core: () => PulseCore) {
   return {
     append: (entry: WorkStageEntry): WorkStageAppended => appendWorkStage(core(), entry),
     states: (): HqWorkStageState[] => workStageStates(core()),
-    currentName: (work: string): string => currentWorkName(core(), work),
+    knowsPlan: (plan: string): boolean => workIdOf(core(), plan) !== null,
+    /** Launched by another chat; a chat that only got a message from one (`send`) is not. */
+    startedByChat: (sessionId: string): boolean =>
+      !!core()
+        .db.prepare("SELECT 1 AS one FROM chat_links WHERE session_id = ? AND via = 'launch'")
+        .get(sessionId),
     /** The chat and the chats it continued, back to the first. */
     chainOf: (sessionId: string): string[] => chainBack(core(), sessionId),
     leadsOpenPlan: (sessionId: string): boolean => leadsOpenPlan(core(), sessionId)
