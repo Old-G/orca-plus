@@ -21,7 +21,7 @@ const T0 = 1792600100
 const MIN = 60
 const HEAD = 'Посмотри договор с Acme'
 const ASK = 'Можешь ещё проверить смету?'
-const TALK = 'он лежит в общей папке'
+const TALK = 'спасибо большое'
 const tsOf = (at: number) => `${T0 + at}.000100`
 const keyOf = (at: number) => hqIntakeKey({ channel: 'D0ANN01', ts: tsOf(at) })
 
@@ -150,16 +150,26 @@ it('a joined request raises its card once: the same row, unread, moved to now', 
   expect(db.listInbox()[0].readAt).not.toBeNull()
 })
 
-it('a joined remark leaves the card as read as it was', async () => {
-  const { chat, first } = await readCard()
+it('thanks leave the card as it was', async () => {
+  const { chat } = await readCard()
   const before = db.listInbox()[0]
   chat.ann(20 * MIN, TALK)
   await chat.poll(22 * MIN)
   const [row] = db.listInbox()
-  expect(readHqIntake(row.refId)?.more).toEqual([tsOf(20 * MIN)])
-  expect(row).toMatchObject({ id: first.id, readAt: before.readAt, createdAt: before.createdAt })
+  expect(row).toEqual(before)
   expect(raises()).toBe(0)
 })
+
+it.each(['Нужен ещё доступ к CRM', 'это новый сотрудник'])(
+  '«%s» raises the card too',
+  async (text) => {
+    const { chat, first } = await readCard()
+    chat.ann(20 * MIN, text)
+    await chat.poll(21 * MIN)
+    expect(db.listInbox()).toMatchObject([{ id: first.id, readAt: null }])
+    expect(raises()).toBe(1)
+  }
+)
 
 it('a row changed during the poll is raised by the next one', async () => {
   const { chat, first } = await readCard()
