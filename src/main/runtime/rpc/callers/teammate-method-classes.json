@@ -1046,6 +1046,7 @@
     "hq.secretPut",
     "hq.sessions",
     "hq.settle",
+    "hq.showAsks",
     "hq.skipOwner",
     "hq.step",
     "hq.stoppedSeen",
