@@ -19,7 +19,6 @@ import {
   parseHqReplyRelevance,
   startHqSlackWaitingReplies
 } from './hq-slack-waiting-replies'
-import { hqAnswersNoneModel } from './hq-one-case-model'
 import { generateHqText } from './hq-task-questions'
 import { startHqWaitingReplyRelay } from './hq-waiting-reply-relay'
 import {
@@ -31,7 +30,6 @@ import { routerScopeReader } from './hq-router-source'
 import { hqWaitingReviews } from './hq-waiting-review'
 import { registerHqSlackIntake } from './register-hq-slack-intake'
 import { hqForwardingRecordReply } from './register-hq-reply-forward'
-import { hqDmRequestsOn } from '../../shared/hq-dm-requests-on'
 import { hqFeedMechanical } from '../../shared/hq-feed-mode'
 import { hqWaitingAgreeReactions } from '../../shared/hq-waiting-replies'
 import { passHqMarkedAnswer } from './hq-router-answer-by-hand'
@@ -105,7 +103,6 @@ export function registerHqWaitingReplies(store: Store, runtime: OrcaRuntimeServi
   })
 
   const cache = createSlackReaderCache()
-  const answersNone = hqAnswersNoneModel(store)
   startHqSlackWaitingReplies({
     reviews: (since) =>
       hqWaitingReviews(
@@ -127,7 +124,6 @@ export function registerHqWaitingReplies(store: Store, runtime: OrcaRuntimeServi
       ),
     recordReply,
     ...hqReplyJudges(store, runtime),
-    answersNone: () => (hqDmRequestsOn(store.getSettings()) ? answersNone : undefined),
     mechanical: () => hqFeedMechanical(store.getSettings()),
     agreeReactions: () => hqWaitingAgreeReactions(store.getSettings()),
     // Why three days: a closed question keeps the answer it took while that answer is fresh.

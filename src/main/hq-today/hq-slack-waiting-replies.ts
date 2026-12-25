@@ -9,7 +9,6 @@ import { withIncomingOrigin, incomingOrigin } from './hq-incoming-origin'
 /* eslint-disable max-lines -- Why: one reader over DMs, threads and the model pick; split when it next grows */
 import { clickUpQuestionRef } from '../../shared/hq-clickup-waiting-source'
 import { hqAskedAt } from '../../shared/hq-waiting-intent'
-import type { HqAnswersNone } from './hq-one-case-model'
 import { matchSlackAnswers } from './hq-slack-waiting-intent'
 import type { HqWaitingReviews } from './hq-waiting-review'
 import { hqReaderInterval } from './hq-reader-interval'
@@ -97,9 +96,6 @@ export type HqSlackWaitingDeps = {
   listTaken?: () => PulseWaiting[]
   /** When answers started keeping all their Slack messages (replyParts); tests move it. */
   replyPartsSince?: number
-  /** Whether a DM message surely answers none of these questions (hq-one-case); then it is an ordinary
-   *  request. Absent: DM requests get no card, so nothing may be let go. */
-  answersNone?: () => HqAnswersNone | undefined
   /** Mechanical replies are matched to a verified source before forwarding, without a model. */
   mechanical?: () => boolean
   /** Custom build (hq-waiting-reactions, 08.12): emoji names that, put by the person asked on the
