@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 
-import { cleanup, render } from '@testing-library/react'
+import { cleanup, render, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { translate } from '@/i18n/i18n'
 import type { HqPlusCard } from '../../../../../shared/hq-plus-log'
+import { summarizeHqPlusReport } from '../../../../../shared/hq-plus-screen'
 import { MobileHqPlusCardView } from '../../../../../../mobile/src/hq-plus/MobileHqPlusCardView'
 import { feedCards, macFeedCard } from './HqPlusFeedCards.fixture'
 
@@ -11,13 +12,11 @@ import { feedCards, macFeedCard } from './HqPlusFeedCards.fixture'
 const MAC_ONLY: Partial<Record<keyof typeof feedCards, readonly string[]>> = {
   // Opens the project and chat picker beside the feed.
   answer: ['Send to…'],
-  // Starts the fixing chats in the window.
-  codex: ['Fix now', 'To chat'],
-  // «Not now» lives in the window until tomorrow; with no chat, a new one about the card starts there.
-  request: ['Not now', 'To chat'],
-  job: ['To chat'],
-  report: ['To chat']
+  // «Not now» lives in the window until tomorrow.
+  request: ['Not now']
 }
+const REPORT = '# Day\n\n## Decide\n\n| № | What |\n|---|---|\n| 1 | one |\n| 3 | three |\n'
+const REPORT_PATH = feedCards.report.inbox?.refId ?? ''
 
 const phoneCard = (card: HqPlusCard, expanded = true) => (
   <MobileHqPlusCardView
@@ -36,6 +35,9 @@ const phoneCard = (card: HqPlusCard, expanded = true) => (
     error={null}
     expanded={expanded}
     onExpand={() => {}}
+    proposals={
+      card === feedCards.report ? summarizeHqPlusReport(REPORT, REPORT_PATH).proposals : undefined
+    }
   />
 )
 
@@ -56,7 +58,9 @@ beforeEach(() => {
     runtime: { call: vi.fn(async () => ({ ok: false, error: { message: 'none' } })) },
     pulseBell: {},
     hqProjects: {
-      wikiPage: vi.fn(async () => ({ ok: false, error: 'none' })),
+      wikiPage: vi.fn(async (path: string) =>
+        path === REPORT_PATH ? { ok: true, markdown: REPORT } : { ok: false, error: 'none' }
+      ),
       slackDrafts: vi.fn(async () => ({ ok: false })),
       list: vi.fn(async () => ({ ok: true, pages: [] }))
     }
@@ -67,10 +71,13 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-it('every open card offers the same buttons on the phone and on the Mac', () => {
+it('every open card offers the same buttons on the phone and on the Mac', async () => {
+  const read = render(macFeedCard(feedCards.report))
+  await waitFor(() => expect(read.container.textContent).toContain('Accept 1, 3'))
   const seen = Object.entries(feedCards).map(([name, card]) => {
     const macOnly = Object.entries(MAC_ONLY).find(([kind]) => kind === name)?.[1] ?? []
-    const mac = offered(render(macFeedCard(card)).container)
+    const drawn = name === 'report' ? read : render(macFeedCard(card))
+    const mac = offered(drawn.container)
     expect(mac, name).toEqual(expect.arrayContaining([...macOnly]))
     return {
       name,
