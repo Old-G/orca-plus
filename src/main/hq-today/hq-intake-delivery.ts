@@ -42,7 +42,8 @@ export async function checkOwnerDelivery(
     runtime: OrcaRuntimeService,
     request: Parameters<typeof runIntakeTurn>[1]
   ) => ReturnType<typeof runIntakeTurn> = intakeTurn,
-  settleRouter?: (operation: string) => Promise<'accepted' | 'rejected' | null>
+  settleRouter?: (operation: string) => Promise<'accepted' | 'rejected' | null>,
+  carried?: Parameters<typeof runIntakeTurn>[1]['carried']
 ) {
   const prior = runtime.pulseIntake().turns.lookup(card)
   if (!prior) {
@@ -64,6 +65,7 @@ export async function checkOwnerDelivery(
     owner: true,
     target: prior.chat,
     prompt: '',
+    ...(carried ? { carried } : {}),
     // Why: the record can go between the two reads, and an unrecorded turn would be submitted anew.
     validate: () => {
       throw new Error('A delivery check submits nothing.')

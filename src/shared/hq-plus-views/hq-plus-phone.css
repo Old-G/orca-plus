@@ -279,11 +279,29 @@ html .hq-plus.hqp-phone-rows.hqp-phone-hq {
   margin: -12px;
 }
 .hqp-phone-approve textarea,
-.hqp-phone-approve .hqp-reply textarea {
+.hqp-phone-rows .hqp-reply textarea {
   font-size: 16px;
 }
-.hqp-phone-approve .hqp-reply textarea {
+.hqp-phone-rows .hqp-reply textarea {
   field-sizing: content;
   min-height: 32px;
   max-height: 8lh;
+}
+
+/* A feed card: 44px to hit; the row it stands in keeps the distance to the next one. */
+.hqp-phone-card .hqp-card {
+  margin-top: 0;
+}
+.hqp-phone-card .hqp-card[data-flash='true'][data-open='true'] {
+  box-shadow: var(--hqp-flash);
+}
+.hqp-phone-card button {
+  min-width: 44px;
+  min-height: 44px;
+}
+.hqp-phone-card .hqp-opt {
+  border-radius: 22px;
+}
+.hqp-phone-card :is(.hqp-q, .hqp-text, .hqp-said, .hqp-rep) {
+  overflow-wrap: anywhere;
 }

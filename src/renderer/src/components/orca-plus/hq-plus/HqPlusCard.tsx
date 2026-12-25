@@ -7,12 +7,9 @@ import { useRef, useState } from 'react'
 import {
   HQ_PLUS_DONE_HANDED_OFF,
   HQ_PLUS_DONE_IN_CHAT,
-  HQ_PLUS_QUESTION_LINE,
-  hqPlusChoices,
   type HqPlusCard as Card,
   type HqPlusDone
 } from '../../../../../shared/hq-plus-log'
-import { HQ_JOB_UNDO } from '../../../../../shared/hq-journal'
 import { readPulseBellPaneRef } from '../../../../../shared/pulse-bell'
 import {
   HQ_PERMISSION_JOURNAL_SOURCE,
@@ -25,11 +22,7 @@ import { runPulseBellAction } from '../pulse-bell/pulse-bell-actions'
 import { useHqPlusCardChat } from './use-hq-plus-card-chat'
 import { hqPlusChatCardOf } from './hq-plus-chat-card'
 import { useHqPlusClickUpReply } from './use-hq-plus-clickup-reply'
-import {
-  PULSE_BELL_ACTION,
-  PULSE_BELL_KIND,
-  readHandoffBellOfferId
-} from '../../../../../shared/pulse-bell'
+import { PULSE_BELL_ACTION, readHandoffBellOfferId } from '../../../../../shared/pulse-bell'
 import { launchClaudeHandoffOffer } from '@/app-shell/use-claude-handoff-offers'
 import type { PulseInboxItem } from '../../../../../shared/pulse-types'
 import {
@@ -55,15 +48,27 @@ import {
 import { toast } from 'sonner'
 import { HqPlusReportCard } from './HqPlusReportBody'
 import type { HqPlusLook } from '../../../../../shared/hq-plus-kinds'
-import { readHqSlackRequestRef } from '../../../../../shared/hq-slack-request-bell'
+import {
+  HQ_PLUS_HANDOFF_KEEP,
+  HQ_PLUS_OPEN_CHAT_ACTIONS,
+  hqPlusOffers,
+  type HqPlusOffered
+} from '../../../../../shared/hq-plus-card-offer'
+import {
+  hqPlusAnswerOf,
+  hqPlusCardWords,
+  hqPlusNoteOf,
+  hqPlusQuestionOf,
+  hqPlusReplyBox,
+  hqPlusSourceUrl
+} from '../../../../../shared/hq-plus-card-words'
+import { HqPlusCardBody, HqPlusSaidText } from '../../../../../shared/hq-plus-views/HqPlusCardBody'
 import { HqPlusText } from './HqPlusText'
 import { HqPlusBrainLink } from './HqPlusBrainLink'
 import { hqPlusSettleKey } from '../../../../../shared/hq-plus-settled'
-import { hqPlusSaid } from '../../../../../shared/hq-plus-said'
 import { HqPlusComposer } from './HqPlusComposer'
 import { HQ_FIX_NOW_DONE_PREFIX } from '../../../../../shared/hq-fix-now'
 import { useHqPlusDraftLink } from './use-hq-plus-draft-link'
-import { hqPlusSourceLabel } from './hq-plus-source-label'
 import type { HqPlusLinkClick } from './hq-plus-link-open'
 import type { HqPlusChatRef } from './HqPlusChatName'
 import { HqPlusOgeHint } from './HqPlusOgeHint'
@@ -76,10 +81,7 @@ import {
   useHqPlusRun,
   type HqPlusCardButton
 } from './HqPlusCardShell'
-import {
-  HQ_WAITING_REPLY_ACTION,
-  readHqWaitingReplyRef
-} from '../../../../../shared/hq-waiting-reply-bell'
+import { HQ_WAITING_REPLY_ACTION } from '../../../../../shared/hq-waiting-reply-bell'
 
 /** Custom build (hq-plus-instant): the words of an answer on its way, for a card that comes back. */
 const replyDrafts = heldHqDrafts<string>()
@@ -109,16 +111,6 @@ const DONE_ACTION: Record<string, [string, string]> = {
   'router-sent': ['auto.hqPlus.done.routerSent', 'the chat took it'],
   skipped: ['auto.hqPlus.done.skipped', 'skipped'],
   [HQ_CARD_SENDING]: ['auto.hqPlus.done.sending', '… sending']
-}
-
-const BELL_LABEL: Record<string, string> = {
-  'slack-request': 'Slack request',
-  'hq-intake': 'to work, from Slack',
-  'claude-chat-limit': 'Claude limit',
-  'claude-auth-stop': 'Claude sign-in',
-  'claude-connector-gap': 'Claude connectors',
-  'keychain-lockout': 'Keychain',
-  handoff: 'handoff ready'
 }
 
 function clock(at: number | null): string {
@@ -180,155 +172,8 @@ export function hqPlusCardDoneLabel(card: Card): string | null {
   return hqPlusSendingLabel(card) ?? (card.done ? hqPlusDoneLabel(card.done) : null)
 }
 
-/** The question a turn ends on, else its title. */
-function questionOf(card: Card): string {
-  // Custom build (hq-plus-cards): a person's answer reads as who answered what.
-  const answer = card.type === 'reply' ? readHqWaitingReplyRef(card.inbox?.refId ?? null) : null
-  if (answer) {
-    return hqPlusSaid(answer.reply, answer.author).text || answer.question
-  }
-  if (card.report?.ask) {
-    return card.report.ask
-  }
-  if (card.job && card.report?.learned) {
-    return card.report.learned
-  }
-  const lines = (card.body ?? '').split('\n').map((line) => line.replace(/\*\*/g, '').trim())
-  const asked = lines.toReversed().find((line) => HQ_PLUS_QUESTION_LINE.test(line))
-  return asked ?? card.title
-}
-
-// Custom build (hq-plus-ui-v2): a request offers the mockup's set — To work, Reply — and «Not now» below.
-const INBOX_ACTION_LABEL: Readonly<Record<string, string>> = {
-  'slack-do': 'To work',
-  'intake-open': 'To work',
-  'slack-answer': 'Reply',
-  'slack-review': 'Investigate'
-}
-
-function inboxSourceUrl(refId: string | null): string | null {
-  // Why (T20): skips the throw a plain-id ref costs on every render.
-  if (!refId?.trimStart().startsWith('{')) {
-    return null
-  }
-  let parsed: unknown = null
-  try {
-    parsed = refId ? JSON.parse(refId) : null
-  } catch {
-    return null
-  }
-  if (!parsed || typeof parsed !== 'object') {
-    return null
-  }
-  const raw: unknown = Reflect.get(parsed, 'link') ?? Reflect.get(parsed, 'permalink')
-  return typeof raw === 'string' ? raw : null
-}
-
-/**
- * Custom build (hq-plus-ui-v5): the Slack thread, ClickUp task or mail a card came from — an inbox
- * item's own link, its scout draft's message, else the first link its journal row keeps.
- */
-function hqPlusSourceLink(
-  card: Card,
-  draftUrl: string | null
-): { url: string; label: string } | null {
-  const raw =
-    inboxSourceUrl(card.inbox?.refId ?? null) ?? draftUrl ?? card.entry?.links[0]?.url ?? null
-  if (!raw || !raw.startsWith('https://')) {
-    return null
-  }
-  return { url: raw, label: hqPlusSourceLabel(raw) }
-}
-
-/** HQ+'s own button on a person's answer: the project and chat picker on the right. */
-const REPLY_ROUTE = 'reply-route'
-
-const TO_WORK_ACTIONS: ReadonlySet<string> = new Set(['slack-do', 'intake-open', REPLY_ROUTE])
-
-type CardAction = { id: string; label: string; hint?: string }
-
-/**
- * Custom build (hq-plus-cards): what a person wrote, as reading text — its paragraphs, lists and bold
- * kept, in the body size; a long message folds to a few lines with «Show all».
- */
-function HqPlusSaidText({ text }: { text: string }): React.JSX.Element {
-  const [all, setAll] = useState(false)
-  const paragraphs = text.split(/\n\s*\n/).filter((part) => part.trim())
-  const long = text.length > 600 || text.split('\n').length > 9
-  return (
-    <>
-      <div className="hqp-said" data-folded={long && !all ? 'true' : undefined}>
-        {paragraphs.map((part, index) => (
-          <p key={index}>
-            <HqPlusText text={part} />
-          </p>
-        ))}
-      </div>
-      {long ? (
-        <button type="button" className="hqp-said-more" onClick={() => setAll(!all)}>
-          {all
-            ? translate('auto.hqPlus.said.less', 'Show less')
-            : translate('auto.hqPlus.said.all', 'Show all')}
-        </button>
-      ) : null}
-    </>
-  )
-}
-
-/** Custom build (hq-plus-links): a person's answer says what each button does with it. */
-function replyActions(card: Card, actions: readonly CardAction[]): CardAction[] {
-  const author = readHqWaitingReplyRef(card.inbox?.refId ?? null)?.author ?? ''
-  // Custom build (hq-plus-cards): HQ+ alone offers «Close waiting», before Skip; the classic bell keeps its set.
-  const skip = actions.findIndex((action) => action.id === HQ_WAITING_REPLY_ACTION.skip)
-  // Custom build (hq-plus-cards): «Send to…» picks the project and chat, as «To work» does.
-  const route = { id: REPLY_ROUTE, label: translate('auto.hqPlus.reply.route', 'Send to…') }
-  const close = {
-    id: HQ_WAITING_REPLY_ACTION.close,
-    label: translate('auto.hqPlus.reply.close', 'Close waiting')
-  }
-  // Custom build (hq-card-to-chat): «To chat» opens the asking chat, so HQ+ shows no «Open» beside it.
-  const withClose =
-    skip === -1
-      ? [...actions, route, close]
-      : [...actions.slice(0, skip), route, close, ...actions.slice(skip)]
-  return withClose.flatMap((action) => {
-    switch (action.id) {
-      case HQ_WAITING_REPLY_ACTION.deliver:
-        return {
-          id: action.id,
-          label: translate('auto.hqPlus.reply.deliver', 'Send answer to chat'),
-          hint: translate(
-            'auto.hqPlus.reply.deliverHint',
-            'Sends {{author}}’s answer to the chat that asked, and the chat carries on with it',
-            { author }
-          )
-        }
-      case HQ_WAITING_REPLY_ACTION.open:
-        return []
-      case HQ_WAITING_REPLY_ACTION.close:
-        return {
-          ...action,
-          hint: translate(
-            'auto.hqPlus.reply.closeHint',
-            'The answer is enough: the waiting closes and the chat is not told'
-          )
-        }
-      case HQ_WAITING_REPLY_ACTION.skip:
-        return {
-          ...action,
-          hint: translate('auto.hqPlus.reply.skipHint', 'Closes the answer; the chat never gets it')
-        }
-      default:
-        return action
-    }
-  })
-}
-
-/** Buttons that only show something: the card stays open where it was. */
-const OPEN_CHAT_ACTIONS: ReadonlySet<string> = new Set([
-  HQ_WAITING_REPLY_ACTION.open,
-  PULSE_BELL_ACTION.open
-])
+/** They open the project and chat picker on the right. */
+const TO_WORK_ACTIONS: ReadonlySet<string> = new Set(['slack-do', 'intake-open', 'reply-route'])
 
 /** Custom build (hq-plus-instant): bell answers that only close the card — Dismiss, Skip, Close, Pass
  *  to chat (its delivery may take a while: a closed chat is reopened first). A start, an account
@@ -340,105 +185,21 @@ const INSTANT_BELL_ACTIONS: ReadonlySet<string> = new Set([
   HQ_WAITING_REPLY_ACTION.deliver
 ])
 
-/** Custom build (claude-handoff-launch): HQ+'s own choice on a handoff — the old chat closes or stays. */
-const HANDOFF_KEEP = 'handoff-keep'
+const textLine = (text: string, maxLines?: number): React.JSX.Element => (
+  <HqPlusText text={text} maxLines={maxLines} />
+)
 
-function handoffActions(actions: readonly CardAction[]): CardAction[] {
-  return actions.flatMap((action) =>
-    action.id === PULSE_BELL_ACTION.launch
-      ? [
-          {
-            id: action.id,
-            label: translate('auto.hqPlus.handoff.closeOld', 'New session, close this chat'),
-            hint: translate(
-              'auto.hqPlus.handoff.closeOldHint',
-              'Starts the new session and closes the old chat, as its × does; History keeps it'
-            )
-          },
-          {
-            id: HANDOFF_KEEP,
-            label: translate('auto.hqPlus.handoff.keepOld', 'New session, keep this chat')
-          }
-        ]
-      : [action]
-  )
-}
+const saidMore = (): { more: string; less: string } => ({
+  more: translate('auto.hqPlus.said.all', 'Show all'),
+  less: translate('auto.hqPlus.said.less', 'Show less')
+})
 
-function inboxActions(card: Card, look: HqPlusLook): CardAction[] {
-  const actions = card.inbox?.actions ?? []
-  if (card.type === 'reply') {
-    return replyActions(card, actions)
-  }
-  if (card.inbox?.kind === PULSE_BELL_KIND.handoff) {
-    return handoffActions(actions)
-  }
-  if (look.kind !== 'inbox') {
-    return actions
-  }
-  const picked = actions.flatMap((action) => {
-    const label = INBOX_ACTION_LABEL[action.id]
-    return label
-      ? [{ id: action.id, label: translate(`auto.hqPlus.inbox.${action.id}`, label) }]
-      : []
-  })
-  return picked.length > 0 ? picked : actions
-}
-
-/** A word beside the badges: which report, what the person wants from the owner. */
-function noteOf(card: Card): string | null {
-  if (card.type === 'report') {
-    return hqPlusReportOf(card)?.folder ?? null
-  }
-  if (card.type !== 'bell') {
-    return null
-  }
-  const ask = readHqSlackRequestRef(card.inbox?.refId ?? null)?.kind
-  if (ask === 'answer') {
-    return translate('auto.hqPlus.ask.answer', 'wants your answer')
-  }
-  if (ask === 'do') {
-    return translate('auto.hqPlus.ask.do', 'asks you to do it')
-  }
-  return BELL_LABEL[card.inbox?.kind ?? ''] ?? null
-}
-
-/**
- * Custom build (hq-plus-cards): what a person's answer answers — the owner's own words when the reader
- * found them, else the waiting — under the answer itself, so the card reads without opening Slack.
- */
-function HqPlusReplyContext({
-  card,
-  answer,
-  files,
-  onFiles
-}: {
-  card: Card
-  answer: NonNullable<ReturnType<typeof readHqWaitingReplyRef>>
-  files: number
-  onFiles: (() => void) | null
-}): React.JSX.Element {
-  // Why: the routing rule's note, when it left the answer for the owner, is the body's third line.
-  const why = (card.body ?? '').split('\n')[2]?.trim() || null
-  const asked = answer.asked ? hqPlusSaid(answer.asked).text : ''
-  return (
-    <>
-      {files > 0 && onFiles ? (
-        <button type="button" className="hqp-files" onClick={onFiles}>
-          {translate('auto.hqPlus.files', '{{count}} file(s) ↗', { count: files })}
-        </button>
-      ) : null}
-      <p className="hqp-said-ctx">
-        <span className="who">
-          {asked
-            ? translate('auto.hqPlus.convo.youAsked', 'You asked')
-            : translate('auto.hqPlus.convo.waiting', 'Waiting')}
-        </span>
-        <HqPlusText text={asked || answer.question} maxLines={2} />
-      </p>
-      {why ? <p className="hqp-convo-why">{why}</p> : null}
-    </>
-  )
-}
+/** «1», «2» beside an answer: the key that presses it. */
+const withKey = (label: string, index: number): React.JSX.Element => (
+  <>
+    {label} <kbd>{index + 1}</kbd>
+  </>
+)
 
 export function HqPlusCardView({
   card,
@@ -524,7 +285,7 @@ export function HqPlusCardView({
       setText('')
       // Why: opening the chat on the right decides nothing, so the card stays open where it was
       // (owner 09.11: the card folded and the feed jumped on «Open chat»).
-      if (!key || !OPEN_CHAT_ACTIONS.has(key)) {
+      if (!key || !HQ_PLUS_OPEN_CHAT_ACTIONS.has(key)) {
         setExpanded(false)
       }
       onChanged()
@@ -555,14 +316,11 @@ export function HqPlusCardView({
   // Custom build (hq-plus-clickup-reply): Reply on a ClickUp comment opens its reply box here.
   const clickUpReply = useHqPlusClickUpReply(() => run(async () => ({ ok: true })))
   const open = card.open
-  const reportPath = card.type === 'report' ? (hqPlusReportOf(card)?.path ?? null) : null
-  const note = noteOf(card)
+  const report = card.type === 'report' ? hqPlusReportOf(card) : null
+  const reportPath = report?.path ?? null
+  const note = hqPlusNoteOf(card, report?.folder ?? null, translate)
   const draftUrl = useHqPlusDraftLink(card.inbox?.refId ?? null)
-  const sourceLink = hqPlusSourceLink(card, draftUrl)
-  const actions =
-    open && (card.type === 'reply' || card.type === 'bell') && card.inbox
-      ? inboxActions(card, look)
-      : []
+  const sourceUrl = hqPlusSourceUrl(card, draftUrl)
   const foldedRequest = open && look.kind === 'inbox' && !expanded && !bare
   // Custom build (hq-card-to-chat): every open card has «To chat» in its row.
   const rowOpensChat = open && !foldedRequest
@@ -570,8 +328,8 @@ export function HqPlusCardView({
     open &&
     (card.type === 'wait' || ((card.type === 'reply' || card.type === 'bell') && !!card.inbox))
   // Why: a folded card's conversation names its source once, in its own head.
-  const sourceButton = sourceLink && !bare ? [hqPlusSourceButton(sourceLink.url, onOpenLink)] : []
-  const answerOf = card.type === 'reply' ? readHqWaitingReplyRef(card.inbox?.refId ?? null) : null
+  const sourceButton = sourceUrl && !bare ? [hqPlusSourceButton(sourceUrl, onOpenLink)] : []
+  const answerOf = hqPlusAnswerOf(card)
   // Custom build (hq-plus-cards): the chat's name opens it, so no separate «Open» stands beside it.
   const chatOpens = Boolean(onOpenChat && chat && (chat.item || chat.name))
   const head = (
@@ -621,8 +379,8 @@ export function HqPlusCardView({
         <>
           {/* Custom build (hq-plus-side-blocks): where the card came from — beside Done when the card
               has that row, else top-right on the head's line. */}
-          {sourceLink && !sourceInActions ? (
-            <HqPlusCardSource url={sourceLink.url} onOpen={onOpenLink} />
+          {sourceUrl && !sourceInActions ? (
+            <HqPlusCardSource url={sourceUrl} onOpen={onOpenLink} />
           ) : null}
           {onOpenChat && !rowOpensChat && !chatOpens ? (
             <button type="button" className="hqp-pill" onClick={onOpenChat}>
@@ -648,7 +406,11 @@ export function HqPlusCardView({
         head={head}
         folded={
           <>
-            <HqPlusCardFold line={questionOf(card)} done={null} onOpen={() => setExpanded(true)} />
+            <HqPlusCardFold
+              line={hqPlusQuestionOf(card)}
+              done={null}
+              onOpen={() => setExpanded(true)}
+            />
             <HqPlusOgeHint item={card.inbox} />
           </>
         }
@@ -664,7 +426,9 @@ export function HqPlusCardView({
         folded={
           <>
             <HqPlusCardFold
-              line={card.type === 'move' || card.type === 'reply' ? questionOf(card) : card.title}
+              line={
+                card.type === 'move' || card.type === 'reply' ? hqPlusQuestionOf(card) : card.title
+              }
               done={hqPlusCardDoneLabel(card)}
               onOpen={() => setExpanded(true)}
             />
@@ -710,6 +474,7 @@ export function HqPlusCardView({
     return (
       <HqPlusReportCard
         card={card}
+        look={look}
         attributes={{ ...kind, 'data-open': open ? 'true' : undefined }}
         head={head}
         done={card.done ? hqPlusDoneLabel(card.done) : null}
@@ -727,8 +492,6 @@ export function HqPlusCardView({
     )
   }
 
-  const replyRef = card.type === 'reply' ? readHqWaitingReplyRef(card.inbox?.refId ?? null) : null
-  const choices = card.report?.options.length ? card.report.options : hqPlusChoices(card.body)
   const sendWords = (write: () => Promise<HqPlusResult>, key: string): void => {
     settle(
       async () => {
@@ -760,145 +523,94 @@ export function HqPlusCardView({
       (card.inbox && readPulseBellPaneRef(card.inbox.refId))
     )
 
-  const decisions = ((): HqPlusCardButton[] => {
-    if (open && card.type === 'move') {
-      const item = card.inbox
-      return [
-        ...choices.map((choice, index) => ({
-          id: choice,
-          label: (
-            <>
-              {choice} <kbd>{index + 1}</kbd>
-            </>
-          ),
-          main: index === 0,
-          disabled: busy || !canReply,
-          onClick: () => reply(choice)
-        })),
-        ...(item
-          ? [
-              {
-                id: 'got-it',
-                label: translate('auto.hqPlus.gotIt', 'Got it'),
-                ghost: true,
-                disabled: busy,
-                onClick: () => settle(() => markHqPlusDone(card, 'seen'), 'got-it', 'seen')
-              }
-            ]
-          : card.entry?.status === 'open'
-            ? [
-                {
-                  id: 'skip',
-                  label: translate('auto.hqPlus.skip', 'Skip'),
-                  ghost: true,
-                  disabled: busy,
-                  onClick: () => settle(() => skipHqPlusOwner(card), 'skip', 'skipped')
-                }
-              ]
-            : [])
-      ]
-    }
-    if (!open && !card.done && card.job && card.report?.learned) {
-      return [
-        {
-          id: 'undo',
-          label: translate('auto.hqPlus.job.undo', 'Undo'),
-          hint: translate(
-            'auto.hqPlus.job.undoHint',
-            'The job reads this on its next run and takes the rule back'
-          ),
-          ghost: true,
-          disabled: busy,
-          onClick: () => reply(HQ_JOB_UNDO)
-        }
-      ]
-    }
-    if (open && card.type === 'wait') {
-      return [
-        {
-          id: 'wait-done',
-          label: translate('auto.hqPlus.waitDone', 'Done'),
-          main: true,
-          disabled: busy,
-          onClick: () => settle(() => closeHqPlusWait(card, 'resolved'), 'wait-done', 'done')
-        },
-        {
-          id: 'wait-drop',
-          label: translate('auto.hqPlus.waitDrop', 'Not needed'),
-          disabled: busy,
-          onClick: () => settle(() => closeHqPlusWait(card, 'cancelled'), 'wait-drop', 'skipped')
-        },
-        ...sourceButton
-      ]
-    }
-    if (open && (card.type === 'reply' || card.type === 'bell') && card.inbox) {
-      const item = card.inbox
-      return [
-        ...actions.map((action, index) => ({
-          id: action.id,
-          label:
-            pending === action.id &&
-            (action.id === PULSE_BELL_ACTION.launch || action.id === HANDOFF_KEEP)
-              ? translate('auto.hqPlus.starting', 'Starting…')
-              : action.label,
-          hint: action.hint,
-          main: index === 0,
-          pending: pending === action.id,
-          disabled: busy,
-          onClick: () => {
-            const offerId =
-              action.id === HANDOFF_KEEP ? readHandoffBellOfferId(item.refId ?? null) : null
-            if (onToWork && TO_WORK_ACTIONS.has(action.id)) {
-              onToWork(item)
-            } else if (clickUpReply.start(item, action.id)) {
-              // The reply box opened in the card; Send there decides it.
-            } else if (offerId) {
-              run(async () => {
-                await launchClaudeHandoffOffer(offerId, true)
-                return { ok: true }
-              }, action.id)
-            } else if (INSTANT_BELL_ACTIONS.has(action.id)) {
-              settle(
-                async () => {
-                  let message = translate(
-                    'auto.hqPlus.notThrough',
-                    'It did not go through — the card is back.'
-                  )
-                  // Why (Codex 14.11): a Pass that could not deliver brings the card back.
-                  const went = await runPulseBellAction(item, action.id, {
-                    say: (reason) => {
-                      message = reason
-                    },
-                    buttons: {
-                      open: translate('auto.hqPlus.toChat', 'To chat'),
-                      other: translate('auto.hqPlus.reply.route', 'Send to…')
-                    }
-                  })
-                  return went ? { ok: true } : { ok: false, message }
-                },
-                action.id,
-                action.id === HQ_WAITING_REPLY_ACTION.deliver ? HQ_CARD_SENDING : action.id
-              )
-            } else {
-              run(async () => {
-                await runPulseBellAction(item, action.id)
-                return { ok: true }
-              }, action.id)
+  const pressBell = (item: PulseInboxItem, id: string): void => {
+    const offerId = id === HQ_PLUS_HANDOFF_KEEP ? readHandoffBellOfferId(item.refId ?? null) : null
+    if (onToWork && TO_WORK_ACTIONS.has(id)) {
+      onToWork(item)
+    } else if (clickUpReply.start(item, id)) {
+      // The reply box opened in the card; Send there decides it.
+    } else if (offerId) {
+      run(async () => {
+        await launchClaudeHandoffOffer(offerId, true)
+        return { ok: true }
+      }, id)
+    } else if (INSTANT_BELL_ACTIONS.has(id)) {
+      settle(
+        async () => {
+          let message = translate(
+            'auto.hqPlus.notThrough',
+            'It did not go through — the card is back.'
+          )
+          // Why (Codex 14.11): a Pass that could not deliver brings the card back.
+          const went = await runPulseBellAction(item, id, {
+            say: (reason) => {
+              message = reason
+            },
+            buttons: {
+              open: translate('auto.hqPlus.toChat', 'To chat'),
+              other: translate('auto.hqPlus.reply.route', 'Send to…')
             }
-          }
-        })),
-        // Custom build (hq-plus-side-blocks): handled outside HQ+ already — Done closes the request.
-        ...(look.kind === 'inbox'
-          ? [
-              {
-                id: 'queue-done',
-                label: translate('auto.hqPlus.queue.done', 'Done'),
-                disabled: busy,
-                onClick: () => settle(() => markHqPlusDone(card, 'done'), 'queue-done', 'done')
-              }
-            ]
-          : []),
-        ...(look.kind === 'inbox' && onNotNow
+          })
+          return went ? { ok: true } : { ok: false, message }
+        },
+        id,
+        id === HQ_WAITING_REPLY_ACTION.deliver ? HQ_CARD_SENDING : id
+      )
+    } else {
+      run(async () => {
+        await runPulseBellAction(item, id)
+        return { ok: true }
+      }, id)
+    }
+  }
+  const press = ({ id, act, value }: HqPlusOffered): void => {
+    switch (act) {
+      case 'reply':
+        return reply(value)
+      case 'done':
+        return settle(() => markHqPlusDone(card, value), id, value)
+      case 'skip':
+        return settle(() => skipHqPlusOwner(card), id, 'skipped')
+      case 'wait': {
+        const status = value === 'resolved' ? 'resolved' : 'cancelled'
+        return settle(
+          () => closeHqPlusWait(card, status),
+          id,
+          status === 'resolved' ? 'done' : 'skipped'
+        )
+      }
+      case 'bell':
+      case 'route':
+        return card.inbox ? pressBell(card.inbox, id) : undefined
+      // Why nothing: a report's own card and the row beside these buttons carry the rest.
+      default:
+        return undefined
+    }
+  }
+  const starts = (id: string): boolean =>
+    pending === id && (id === PULSE_BELL_ACTION.launch || id === HQ_PLUS_HANDOFF_KEEP)
+
+  const decisions = ((): HqPlusCardButton[] => {
+    if (card.type !== 'approve') {
+      const inRow = open && look.kind === 'inbox' && Boolean(card.inbox) && onNotNow
+      return [
+        ...hqPlusOffers(card, look, { canReply, reportPath, t: translate }).map(
+          (offered, index) => ({
+            id: offered.id,
+            label: starts(offered.id)
+              ? translate('auto.hqPlus.starting', 'Starting…')
+              : open && offered.act === 'reply'
+                ? withKey(offered.label, index)
+                : offered.label,
+            hint: offered.hint,
+            main: offered.main,
+            ghost: offered.ghost,
+            pending: offered.act === 'bell' && pending === offered.id,
+            disabled: busy || offered.off,
+            onClick: () => press(offered)
+          })
+        ),
+        ...(inRow && (card.type === 'reply' || card.type === 'bell')
           ? [
               {
                 id: 'not-now',
@@ -908,7 +620,7 @@ export function HqPlusCardView({
               }
             ]
           : []),
-        ...sourceButton
+        ...(sourceInActions ? sourceButton : [])
       ]
     }
     if (open && resend) {
@@ -924,7 +636,7 @@ export function HqPlusCardView({
           disabled: busy,
           onClick: () =>
             settle(
-              () => answerHqPlusPermission(card, 'again', '', hqPath),
+              () => answerHqPlusPermission(card, 'again', text, hqPath),
               'permission-again',
               HQ_CARD_SENDING
             )
@@ -1007,6 +719,7 @@ export function HqPlusCardView({
   const heldCall = open && !bare && card.type === 'approve' && Boolean(card.inbox)
   const buttons = open && !heldCall ? [...decisions, toChat] : decisions
 
+  const box = hqPlusReplyBox(card, translate)
   const composer =
     open && permission ? (
       <HqPlusComposer
@@ -1062,20 +775,12 @@ export function HqPlusCardView({
     ) : open && canReply ? (
       <HqPlusComposer
         id={`hqp-r-${card.id}`}
-        label={
-          card.job
-            ? translate('auto.hqPlus.job.replyLabel', 'Answer this job')
-            : translate('auto.hqPlus.replyLabel', 'Answer this chat')
-        }
+        label={box.label}
         value={text}
         busy={busy}
-        placeholder={translate('auto.hqPlus.replyHint', 'Answer, or add to a button…')}
-        to={
-          card.job
-            ? translate('auto.hqPlus.job.replyTo', 'a chat that will do it')
-            : (card.address ?? card.project)
-        }
-        sendLabel={translate('auto.hqPlus.send', 'Send')}
+        placeholder={box.placeholder}
+        to={box.to}
+        sendLabel={box.send}
         onChange={setText}
         onSubmit={() => reply(text)}
       />
@@ -1126,7 +831,7 @@ export function HqPlusCardView({
             <p className="hqp-q">
               <HqPlusText text={card.title} />
             </p>
-            {card.body ? <HqPlusSaidText text={card.body} /> : null}
+            {card.body ? <HqPlusSaidText text={card.body} line={textLine} {...saidMore()} /> : null}
             {resend ? (
               <p className="hqp-note">
                 {translate(
@@ -1139,56 +844,12 @@ export function HqPlusCardView({
         ) : null
       ) : (
         <>
-          {card.type === 'approve' ? null : card.type === 'reply' ? (
-            <HqPlusSaidText text={questionOf(card)} />
-          ) : (
-            <p className="hqp-q">
-              <HqPlusText text={questionOf(card)} />
-            </p>
-          )}
-          {card.report?.done || card.report?.next || card.report?.found ? (
-            <dl className="hqp-rep">
-              {card.report.found ? (
-                <>
-                  <dt>{translate('auto.hqPlus.found', 'found')}</dt>
-                  <dd>{card.report.found}</dd>
-                </>
-              ) : null}
-              {card.report.done ? (
-                <>
-                  <dt>
-                    {card.job
-                      ? translate('auto.hqPlus.did', 'did')
-                      : translate('auto.hqPlus.done', 'done')}
-                  </dt>
-                  <dd>{card.report.done}</dd>
-                </>
-              ) : null}
-              {card.report.next ? (
-                <>
-                  <dt>{translate('auto.hqPlus.next', 'next')}</dt>
-                  <dd>{card.report.next}</dd>
-                </>
-              ) : null}
-              {card.report.learned && card.report.ask ? (
-                <>
-                  <dt>{translate('auto.hqPlus.learned', 'learned')}</dt>
-                  <dd>{card.report.learned}</dd>
-                </>
-              ) : null}
-            </dl>
-          ) : card.type === 'reply' && replyRef ? (
-            <HqPlusReplyContext
-              card={card}
-              answer={replyRef}
-              files={hqPlusSaid(replyRef.reply, replyRef.author).files}
-              onFiles={sourceLink ? () => onOpenLink(sourceLink.url) : null}
-            />
-          ) : card.body && card.type !== 'approve' ? (
-            <p className="hqp-text">
-              <HqPlusText text={card.body} />
-            </p>
-          ) : null}
+          <HqPlusCardBody
+            words={hqPlusCardWords(card, translate)}
+            line={textLine}
+            onFiles={sourceUrl ? () => onOpenLink(sourceUrl) : null}
+            {...saidMore()}
+          />
           {card.type === 'approve' && open && card.inbox ? (
             <div className="hqp-approve-host">
               {/* Custom build (hq-plus-approve-to-chat): the head is hidden in «waiting on you», so

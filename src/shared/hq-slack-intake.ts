@@ -73,6 +73,8 @@ export type HqIntake = {
   threadTs: string | null
   author: string
   authorSlackId: string | null
+  /** The author's id in ClickUp, mail or GitLab (there the username); absent on older cards. */
+  authorId?: string
   venue: HqIntakeVenue
   text: string
   links: string[]
@@ -382,6 +384,7 @@ export function readHqIntake(refId: string | null): HqIntake | null {
     threadTs: text(raw, 'threadTs'),
     author: text(raw, 'author') ?? 'Someone',
     authorSlackId: text(raw, 'authorSlackId'),
+    ...(text(raw, 'authorId') ? { authorId: text(raw, 'authorId') ?? '' } : {}),
     venue: venue === 'dm' || venue === 'group' ? venue : 'channel',
     text: text(raw, 'text') ?? '',
     links: strings(raw, 'links'),
@@ -439,7 +442,7 @@ function readAiVia(value: string | null): { aiVia?: HqIntakeAiVia } {
 const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f]/g
 
 /** Someone else's text with nothing left that could close the quote around it. */
-function quotable(value: string): string {
+export function quotable(value: string): string {
   return value.replace(CONTROL, '').replace(/"{3,}/g, '″')
 }
 

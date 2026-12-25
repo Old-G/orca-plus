@@ -254,6 +254,7 @@ export function registerOutgoingApproval(
   const restored = heldIds(() => gate.pending())
   bindBoardHost({
     db: pulseDb,
+    ...registerPermissionAnswer(pulseDb),
     pending: () => gate.pendingCards(),
     context: decideDeps.context,
     work: works.planOf,
@@ -322,8 +323,6 @@ export function registerOutgoingApproval(
     }
     settleAgentDraft(pulseDb(), id, outcome)
   })
-
-  registerPermissionAnswer(pulseDb)
 
   ipcMain.handle(
     'outgoingApproval:decide',

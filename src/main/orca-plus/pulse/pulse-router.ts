@@ -40,6 +40,7 @@ import {
 import type { PulseCore } from './pulse-core'
 import { routerSendsApi } from './pulse-router-sends'
 import { routerAnswerMarksApi } from './pulse-router-answer-marks'
+import { routerEngineLogApi } from './pulse-router-engine-log'
 import { leadOfChat } from './pulse-chat-supervision'
 import { answerEdited, answerTarget } from './pulse-reply-target'
 import {
@@ -342,6 +343,8 @@ export function pulseRouter(core: () => PulseCore) {
     ourSend: (message: OwnSendLookup): boolean => ourSend(core(), message),
     // Fix 05.12: each 👾 on an answer — settled by a pass, or routed (the answer went before it).
     ...routerAnswerMarksApi(core),
+    // Custom build (oge-actions): who had decided, the old router or OGE, at each of the owner's actions.
+    ...routerEngineLogApi(core),
     stats: (since: number) => routerStats(core(), since),
     // R5a: the feed lines and thanks of router feedback.
     closedCards: (since: number) => routerClosedCards(core(), since),

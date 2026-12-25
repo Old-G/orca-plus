@@ -1,0 +1,284 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { boardResult, HqBoardReviewParams } from '../../../shared/rpc-contract/hq-board-params'
+import type { PulseDraftInput } from '../../../shared/pulse-types'
+import { permissionJournal } from '../../hq-journal/hq-journal-permission'
+import { PulseDb } from '../pulse/pulse-db'
+import { NativeTurnRejectedError } from '../waiting-replies/deliver-waiting-reply'
+import { answerBoardPhone } from './board-review'
+import { OutgoingApprovalGate } from './outgoing-approval-gate'
+import { createPermissionCourier, type PermissionCourier } from './outgoing-permission-delivery'
+import { NO_OUTGOING_APPROVAL_OPTIONS } from '../../../shared/outgoing-approval/outgoing-approval-options'
+
+vi.mock('../../native-chat/agent-session-wire/host/structured-agent-session-registry', () => ({
+  getStructuredAgentSessionHost: () => null
+}))
+
+type Service = NonNullable<Parameters<typeof answerBoardPhone>[2]>
+const REQUEST: PulseDraftInput = {
+  kind: 'other',
+  title: 'Restart the shop',
+  body: 'docker compose restart web',
+  target: 'chat-a',
+  source: 'permission'
+}
+const place = () => ({ room: 'acme', project: 'store', hq: false, firm: true })
+
+let db: PulseDb
+let gate: OutgoingApprovalGate
+let mac: PermissionCourier
+let service: Service
+let sends: string[]
+let refused: boolean
+/** Holds a send open until it settles. */
+let busy: Promise<void> | null
+let words: ReturnType<typeof vi.fn>
+/** The request whose decision is on its way with a note. */
+let deciding: string | null
+
+beforeEach(() => {
+  db = new PulseDb(':memory:')
+  gate = new OutgoingApprovalGate({ db: () => db, holdMs: 10 })
+  sends = []
+  refused = false
+  busy = null
+  deciding = null
+  words = vi.fn(async () => undefined)
+  mac = createPermissionCourier({
+    pulse: () => db,
+    send: async (_session, text) => {
+      sends.push(text)
+      await busy
+      if (refused) {
+        throw new NativeTurnRejectedError('rejected')
+      }
+    },
+    state: async () => 'rejected',
+    withdraw: async () => true,
+    deciding: (id) => id === deciding,
+    wait: async () => undefined
+  })
+  service = {
+    db: () => db,
+    pending: () => gate.pendingCards(),
+    context: () => undefined,
+    work: () => null,
+    options: () => NO_OUTGOING_APPROVAL_OPTIONS,
+    name: async () => {},
+    review: () => false,
+    decide: () => {
+      throw new Error('a request is not a held message')
+    },
+    answer: mac.answer,
+    words
+  } as Service
+  db.boardGrant('phone', 1, true)
+  db.boardGrant('tablet', 1, true)
+})
+afterEach(() => db.close())
+
+const phone = (deviceId = 'phone', over: Record<string, unknown> = {}) =>
+  ({
+    clientKind: 'mobile',
+    callerScope: { kind: 'mobile' },
+    pairedDeviceId: deviceId,
+    deviceSelf: { currentBoardPhone: () => ({ deviceId, pairedAt: 1, revision: 1 }) },
+    ...over
+  }) as Parameters<typeof answerBoardPhone>[0]
+const add = (over: Partial<PulseDraftInput> = {}) => db.addDraft({ ...REQUEST, ...over }).record.id
+const call = async (request: unknown, ctx = phone()) =>
+  boardResult.parse(await answerBoardPhone(ctx, HqBoardReviewParams.parse(request), service))
+const look = async (draftId: string, ctx = phone()) => {
+  const shown = await call({ kind: 'ask', draftId }, ctx)
+  if (shown.kind !== 'preview') {
+    throw new Error(`not shown: ${shown.kind}`)
+  }
+  return shown.preview
+}
+type Shown = Awaited<ReturnType<typeof look>>
+const press = async ({ draftId, token, expires }: Shown, reply: unknown, ctx = phone()) =>
+  (await call({ kind: 'answer', draftId, token, expires, reply }, ctx)).kind
+const decisions = (id: string) => db.listDecisions({ draftId: id })
+const delivery = (id: string) => decisions(id)[0]?.sentContext?.permissionDelivery
+const journal = (id: string) => {
+  const draft = db.getDraft(id)
+  if (!draft) {
+    throw new Error('no draft')
+  }
+  db.recordJournal(permissionJournal(draft, place, decisions(id)[0] ?? null))
+}
+
+describe("a chat's go-ahead request answered from the phone", () => {
+  it('is decided once: the chat hears the owner, and nobody decides it again', async () => {
+    const id = add()
+    const shown = await look(id)
+    expect(shown).toMatchObject({
+      title: 'Restart the shop',
+      body: 'docker compose restart web',
+      ask: { kind: 'request', chat: true }
+    })
+    const second = await look(id, phone('tablet'))
+    expect(await press(shown, { action: 'approve', note: 'only the web one' })).toBe('saved')
+    expect(await press(shown, { action: 'approve' })).toBe('changed')
+    expect(await press(second, { action: 'reject' }, phone('tablet'))).toBe('changed')
+    expect(() => mac.answer(id, 'rejected', 'no')).toThrow(/already decided/)
+    await vi.waitFor(() => expect(delivery(id)).toBe('delivered'))
+    expect(sends).toEqual([
+      "Approved by owner\nRequest: Restart the shop\nOwner's note: only the web one"
+    ])
+    expect(decisions(id).map((row) => row.outcome)).toEqual(['approved'])
+    expect(db.decidedOnPhone(id)).toBe(true)
+    expect(await call({ kind: 'ask', draftId: id })).toEqual({ kind: 'changed' })
+  })
+
+  it('decided on the Mac first, the phone changes nothing', async () => {
+    const id = add()
+    const shown = await look(id)
+    mac.answer(id, 'rejected', 'no')
+    expect(await press(shown, { action: 'approve' })).toBe('changed')
+    expect(decisions(id).map((row) => row.outcome)).toEqual(['rejected'])
+    expect(sends).toEqual(['no'])
+  })
+
+  it('Send again repeats the saved answer once per refusal', async () => {
+    const id = add()
+    refused = true
+    let free = (): void => undefined
+    busy = new Promise((resolve) => {
+      free = resolve
+    })
+    expect(await press(await look(id), { action: 'reject', note: 'at night' })).toBe('saved')
+    expect(await call({ kind: 'ask', draftId: id })).toEqual({ kind: 'changed' })
+    free()
+    await vi.waitFor(() => expect(delivery(id)).toBe('failed'))
+
+    const again = await look(id)
+    expect(again.ask).toEqual({ kind: 'again', chat: true, given: 'rejected' })
+    expect(await press(again, { action: 'approve' })).toBe('changed')
+    expect(await press(again, { action: 'again' })).toBe('saved')
+    expect(await press(again, { action: 'again' })).toBe('changed')
+    await vi.waitFor(() => expect(delivery(id)).toBe('failed'))
+    // The pass of the first refusal is not one for the second.
+    expect(await press(again, { action: 'again' })).toBe('changed')
+
+    refused = false
+    const stale = await look(id)
+    mac.answer(id, 'again', '')
+    expect(await press(stale, { action: 'again' })).toBe('changed')
+    await vi.waitFor(() => expect(delivery(id)).toBe('delivered'))
+    expect(sends).toEqual(Array(3).fill('Rejected by owner: at night\nRequest: Restart the shop'))
+    expect(decisions(id)).toHaveLength(1)
+    expect(await call({ kind: 'ask', draftId: id })).toEqual({ kind: 'changed' })
+  })
+
+  it('without the switch, revoked, or not the owner’s own phone: nothing is shown or decided', async () => {
+    const id = add()
+    const shown = await look(id)
+    const strangers = [
+      phone('other'),
+      phone('phone', { pairedDeviceParentId: 'x' }),
+      phone('phone', { callerScope: { kind: 'mobile', delegated: true } }),
+      phone('phone', { clientKind: 'desktop' })
+    ]
+    for (const ctx of strangers) {
+      expect(await call({ kind: 'ask', draftId: id }, ctx)).toEqual({ kind: 'denied' })
+      expect(await press(shown, { action: 'approve' }, ctx)).toBe('denied')
+    }
+    expect(await press(shown, { action: 'approve' }, phone('tablet'))).toBe('changed')
+    db.boardGrant('phone', 1, false)
+    expect(await press(shown, { action: 'approve' })).toBe('denied')
+    db.boardGrant('phone', 1, true)
+    expect(await press(shown, { action: 'approve' })).toBe('changed')
+    expect(db.getDraft(id)?.status).toBe('pending')
+    expect(sends).toEqual([])
+  })
+
+  it('a pass is for one request, one kind of answer and three minutes', async () => {
+    const id = add()
+    const shown = await look(id)
+    expect(await press({ ...shown, draftId: add({ title: 'Other' }) }, { action: 'approve' })).toBe(
+      'changed'
+    )
+    expect(await press(shown, { action: 'again' })).toBe('changed')
+    expect(await press(shown, { action: 'drop' })).toBe('changed')
+    expect(await press({ ...shown, expires: shown.expires + 1 }, { action: 'approve' })).toBe(
+      'changed'
+    )
+    vi.useFakeTimers({ now: shown.expires, toFake: ['Date'] })
+    try {
+      expect(await press(shown, { action: 'approve' })).toBe('changed')
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(db.getDraft(id)?.status).toBe('pending')
+  })
+
+  it('a held message is not reachable as a request', async () => {
+    const held = gate.submit({
+      agent: 'claude',
+      paneKey: null,
+      agentSessionId: 'chat-a',
+      hook: {
+        session_id: 's1',
+        cwd: '/p/acme',
+        hook_event_name: 'PreToolUse',
+        tool_name: 'mcp__claude_ai_Slack__slack_send_message',
+        tool_use_id: 'one',
+        tool_input: { channel_id: 'C0AAAAAAAAA', message: 'Ready.' }
+      }
+    })
+    if (held.state !== 'pending') {
+      throw new Error('not held')
+    }
+    expect(await call({ kind: 'ask', draftId: held.id })).toEqual({
+      kind: 'changed',
+      why: 'mac-only'
+    })
+    const pass = { ...(await look(add())), draftId: held.id }
+    expect(await press(pass, { action: 'approve' })).toBe('changed')
+    expect(gate.pending()).toHaveLength(1)
+  })
+
+  it('a request no chat made: a note goes to a chat first, a plain answer is only saved', async () => {
+    const id = add({ target: null })
+    journal(id)
+    const entryId = db.listJournal({ kind: 'approve.request' })[0]?.id
+    const shown = await look(id)
+    expect(shown.ask).toEqual({ kind: 'request', chat: false })
+    words.mockRejectedValueOnce(new Error('Not delivered: The chat refused the message.'))
+    await expect(press(shown, { action: 'approve', note: 'at night' })).rejects.toThrow(
+      'Not delivered'
+    )
+    expect(words).toHaveBeenCalledWith({ entryId, text: 'at night', outcome: 'approved' })
+    expect(db.getDraft(id)?.status).toBe('pending')
+    expect(await press(shown, { action: 'reject' })).toBe('saved')
+    expect(words).toHaveBeenCalledTimes(1)
+    expect(db.getDraft(id)?.status).toBe('rejected')
+    expect(sends).toEqual([])
+  })
+
+  it('while a decision travels with its note, neither the phone nor the Mac takes another', async () => {
+    const id = add({ target: null })
+    const shown = await look(id)
+    deciding = id
+    await expect(press(shown, { action: 'reject' })).rejects.toThrow('still on its way')
+    expect(() => mac.answer(id, 'rejected', '')).toThrow('still on its way')
+    expect(db.getDraft(id)?.status).toBe('pending')
+  })
+
+  it('a note with no card to carry it is refused, not lost', async () => {
+    const id = add({ target: null })
+    await expect(press(await look(id), { action: 'approve', note: 'at night' })).rejects.toThrow()
+    expect(db.getDraft(id)?.status).toBe('pending')
+  })
+
+  it("an agent's own draft can only be dropped", async () => {
+    const id = add({ kind: 'message', target: '#acme', source: 'agent', title: null })
+    const shown = await look(id)
+    expect(shown).toMatchObject({ title: 'message → #acme', ask: { kind: 'draft', chat: false } })
+    expect(await press(shown, { action: 'approve' })).toBe('changed')
+    expect(await press(shown, { action: 'drop' })).toBe('saved')
+    expect(await press(shown, { action: 'drop' })).toBe('changed')
+    expect(decisions(id).map((row) => row.outcome)).toEqual(['rejected'])
+    expect(sends).toEqual([])
+  })
+})

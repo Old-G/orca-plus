@@ -52,7 +52,10 @@ function InboxCard({
     }
   }
   const markRead = (): void => {
-    void runRpcOperation(client, hqInboxMarkRead, { id: item.id })
+    void runRpcOperation(client, hqInboxMarkRead, {
+      id: item.id,
+      ...(item.refId ? { confirmedRef: item.refId } : {})
+    })
       .then(() => onChanged(null))
       .catch((failure: unknown) => setError(errorText(failure)))
   }
@@ -67,7 +70,10 @@ function InboxCard({
       </View>
       {parsed?.place ? <Text style={hqStyles.label}>{parsed.place}</Text> : null}
       {preview ? (
-        <Text style={hqStyles.meta} numberOfLines={3}>
+        <Text
+          style={hqStyles.meta}
+          numberOfLines={(item.engine?.members.length ?? 0) > 1 ? undefined : 3}
+        >
           {preview}
         </Text>
       ) : null}

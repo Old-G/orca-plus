@@ -14,6 +14,7 @@ import { hqPlusRouterCards, type HqPlusRouterEntry } from './hq-plus-router'
 import './hq-plus-router.css'
 import { HqPlusRouterCardView } from './HqPlusRouterCard'
 import { HqPlusRouterAnswerView } from './HqPlusRouterAnswer'
+import { HqPlusOgeWhy, HqPlusRouterEngine } from './HqPlusRouterEngine'
 import { HqPlusRouterMode, useHqRouterSide } from './HqPlusRouterMode'
 
 /** The router's open cards, kept fresh with the bell. */
@@ -112,10 +113,16 @@ export function HqPlusRouter({
   const cards = useHqPlusRouterCards()
   const byHand = useHqRouterSide() === 'manual'
   // Why here too: these cards are not in the feed, which is what marks its own as seen.
-  const unread = cards.flatMap(({ item }) => (item.readAt === null ? [item.id] : [])).join('\n')
+  const unread = JSON.stringify(
+    cards.flatMap(({ item }) => (item.readAt === null ? [[item.id, item.refId]] : []))
+  )
   useEffect(() => {
-    if (unread && !isWebClientLocation()) {
-      void window.api.pulseBell.markRead(unread.split('\n'))
+    const seen: [string, string | null][] = JSON.parse(unread)
+    if (seen.length > 0 && !isWebClientLocation()) {
+      void window.api.pulseBell.markRead(
+        seen.map(([id]) => id),
+        seen.map(([, refId]) => refId)
+      )
     }
   }, [unread])
   const [text, setText] = useState('')
@@ -151,7 +158,11 @@ export function HqPlusRouter({
                 { count: cards.length }
               )}
         </span>
-        <HqPlusRouterMode />
+        <div className="hqr-modes">
+          <HqPlusRouterEngine />
+          <HqPlusRouterMode />
+        </div>
+        <HqPlusOgeWhy />
       </header>
       <div className="hqr-list">
         {pending > 0 ? (

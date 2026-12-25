@@ -19,12 +19,22 @@ afterEach(() => rm(dir, { recursive: true, force: true }))
 it('gives what OGE wrote, and only entries it understands', async () => {
   const sort = { trust: 'sort', chat: null, name: null }
   const guess = { trust: 'hint', chat: 'c2', name: null }
+  const closed = { ...EXACT, work: 'Labels' }
   await save({
     v: 1,
     at: NOW - 12_000,
-    hints: { a: EXACT, b: guess, c: sort, d: { ...EXACT, chat: null }, e: { trust: 'sure' }, f: 1 }
+    hints: {
+      a: EXACT,
+      b: guess,
+      c: sort,
+      d: { ...EXACT, chat: null },
+      e: { trust: 'sure' },
+      f: 1,
+      g: closed,
+      h: { ...EXACT, work: 1 }
+    }
   })
-  expect(await readOgeHints(file, NOW)).toEqual({ a: EXACT, b: guess, c: sort })
+  expect(await readOgeHints(file, NOW)).toEqual({ a: EXACT, b: guess, c: sort, g: closed })
 })
 
 it('gives nothing when OGE is off, stopped, half-way through or of another shape', async () => {
