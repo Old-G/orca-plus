@@ -95,16 +95,17 @@ export function hqAskRowsHeld(shown: readonly HqAskRow[], next: readonly HqAskRo
 }
 
 /** Every message of the chat the same answer stands for. */
-export function hqAsksReadTogether(asks: readonly HqOwnerAskSeen[], ask: HqOwnerAskSeen): string[] {
+export function hqAsksReadTogether(
+  asks: readonly HqOwnerAskSeen[],
+  ask: HqOwnerAskSeen
+): HqOwnerAskSeen[] {
   const target = hqAskReadTarget(ask)
-  return asks
-    .filter(
-      (other) =>
-        other.sessionId === ask.sessionId &&
-        hqOwnerAskUnread(other) &&
-        hqAskReadTarget(other) === target
-    )
-    .map((other) => other.askId)
+  return asks.filter(
+    (other) =>
+      other.sessionId === ask.sessionId &&
+      hqOwnerAskUnread(other) &&
+      hqAskReadTarget(other) === target
+  )
 }
 
 /** The message whose sight counts as reading the answer: its words, or his own when it ended without any. */

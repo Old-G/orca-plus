@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, expect, it } from 'vitest'
+import type { AgentJournalTypedBy } from '../../../shared/agent-session/journal/agent-journal-typed-by'
 import Database from '../../sqlite/sync-database'
 import { migrateJournalDomainSchema } from './journal-domain-schema'
+import { combinedQueueBody } from './journal-domain-queue-batch-body'
 import { readOwnerAsks, type JournalOwnerAsk } from './journal-owner-asks'
 
 const T = 1_798_000_000_000
@@ -44,14 +46,18 @@ function message(id: number, text: string, typedBy?: unknown): void {
   item(`orca:${T + id}`, { kind: 'message', message_role: 'user' }, { observedAt: T + id, body })
 }
 
-function sent(id: number, facts: { provider?: string; steer?: string; state?: string } = {}): void {
+function sent(
+  id: number,
+  facts: { provider?: string; steer?: string; state?: string; print?: string } = {}
+): void {
   db.prepare(`INSERT INTO journal_submission_attempts(session_id,epoch,message_id,attempt_sequence,
       attempt_index,current,item_id,ordinal,submitted_at,fingerprint,dispatch_state,steer_turn_item_id,payload_json)
-    VALUES('chat','e',?,1,0,1,?,?,?,'f',?,?,?)`).run(
+    VALUES('chat','e',?,1,0,1,?,?,?,?,?,?,?)`).run(
     String(T + id),
     `orca:${T + id}`,
     id,
     T + id,
+    facts.print ?? String(id),
     facts.state ?? 'accepted',
     facts.steer ?? null,
     JSON.stringify({ providerItemId: facts.provider ?? null })
@@ -62,9 +68,9 @@ function turn(
   id: string,
   userItemId: string,
   completedAt: number | null,
-  state = 'completed'
+  state = 'completed',
+  outcome: string | null = state === 'completed' ? 'success' : null
 ): void {
-  const outcome = state === 'completed' ? 'success' : null
   const body = { kind: 'turn', state, outcome, userItemId, completedAt }
   item(id, { kind: 'turn', turn_marker: 1 }, { body })
   if (completedAt !== null) {
@@ -89,7 +95,7 @@ function card(id: number, text: string, state: string, consumedAs?: number): voi
   )
 }
 
-const asks = (): JournalOwnerAsk[] => readOwnerAsks(db, T, []).chats[0]!.asks
+const asks = (): JournalOwnerAsk[] => readOwnerAsks(db, T, [], []).chats[0]!.asks
 const brief = () => asks().map((ask) => [ask.text, ask.state, ask.answerItemId])
 
 it("answers a message with the turn it started, not with the turn an agent's message started", () => {
@@ -129,21 +135,33 @@ it('keeps one record per message when the queue sends several as one', () => {
 it('says a refused message was not sent, once, and only until it is sent again', () => {
   card(1, 'go', 'returned', 2)
   message(1, 'go', HIS)
-  sent(1, { state: 'rejected' })
+  sent(1, { state: 'rejected', print: 'go' })
   message(2, 'go', HIS)
-  sent(2, { state: 'rejected' })
+  sent(2, { state: 'rejected', print: 'go' })
   expect(brief()).toEqual([['go', 'notSent', null]])
 
   message(3, 'go', HIS)
-  sent(3, { provider: 'p3' })
+  sent(3, { provider: 'p3', print: 'go' })
   turn('his', 'p3', T + 9)
   expect(brief()).toEqual([['go', 'answered', 'his-words']])
+})
+
+it('keeps a refused message when a later one only looks the same in short', () => {
+  message(1, '', HIS)
+  sent(1, { state: 'rejected', print: 'picture one' })
+  message(2, '', HIS)
+  sent(2, { provider: 'p2', print: 'picture two' })
+  turn('his', 'p2', T + 9)
+  expect(brief()).toEqual([
+    ['', 'notSent', null],
+    ['', 'answered', 'his-words']
+  ])
 })
 
 it('answers a message he cut short with the answer to his next one', () => {
   message(1, 'wrong', HIS)
   sent(1, { provider: 'p1' })
-  turn('cut', 'p1', T + 5, 'interrupted')
+  turn('cut', 'p1', T + 5, 'interrupted', 'cancellation')
   expect(brief()).toEqual([['wrong', 'stopped', 'cut-words']])
 
   message(6, 'right', HIS)
@@ -155,15 +173,59 @@ it('answers a message he cut short with the answer to his next one', () => {
   ])
 })
 
+it('leaves a message stopped when its turn broke off by itself', () => {
+  message(1, 'one thing', HIS)
+  sent(1, { provider: 'p1' })
+  turn('broke', 'p1', T + 5, 'interrupted')
+  message(6, 'another', HIS)
+  sent(6, { provider: 'p6' })
+  turn('his', 'p6', T + 9)
+  expect(brief()).toEqual([
+    ['one thing', 'stopped', 'broke-words'],
+    ['another', 'answered', 'his-words']
+  ])
+})
+
+it('takes the unsigned message a chat was opened with only when he opened it', () => {
+  message(1, 'opening')
+  sent(1, { provider: 'p1' })
+  turn('first', 'p1', T + 5)
+  message(6, 'unsigned later')
+  const before = readOwnerAsks(db, T, [], [])
+  expect(before.chats[0]!.asks).toEqual([])
+
+  const known = before.chats.map((chat) => [chat.sessionId, chat.version] as const)
+  const asks = readOwnerAsks(db, T, known, ['chat']).chats[0]!.asks
+  expect(asks.map((ask) => [ask.text, ask.state, ask.answerItemId])).toEqual([
+    ['opening', 'answered', 'first-words']
+  ])
+})
+
+it('signs messages sent together as his only when each of them is', () => {
+  const body = (typedBy?: AgentJournalTypedBy) => ({
+    body: {
+      kind: 'message' as const,
+      role: 'user' as const,
+      blocks: [{ type: 'text' as const, text: 'x' }],
+      ...(typedBy ? { typedBy } : {})
+    }
+  })
+  const his = body({ by: 'host' })
+  const hisPhone = body({ by: 'device', deviceId: 'phone', own: true })
+  expect(combinedQueueBody([his, hisPhone]).typedBy).toEqual({ by: 'host' })
+  expect(combinedQueueBody([his, body()]).typedBy).toBeUndefined()
+  expect(combinedQueueBody([his, body({ by: 'agent' })]).typedBy).toEqual({ by: 'agent' })
+})
+
 it('leaves out a teammate, and a chat that has not moved since it was read', () => {
   message(1, 'mine', { by: 'device', own: true })
   message(2, 'theirs', { by: 'device', own: false })
-  const first = readOwnerAsks(db, T, [['deleted', 'v']])
+  const first = readOwnerAsks(db, T, [['deleted', 'v']], [])
   expect(first.chats.flatMap((chat) => chat.asks.map((ask) => ask.text))).toEqual(['mine'])
   expect(first.gone).toEqual(['deleted'])
 
   const known = first.chats.map((chat) => [chat.sessionId, chat.version] as const)
-  expect(readOwnerAsks(db, T, known).chats).toEqual([])
+  expect(readOwnerAsks(db, T, known, []).chats).toEqual([])
   db.prepare('UPDATE journal_chat_state SET last_sequence=2').run()
-  expect(readOwnerAsks(db, T, known).chats).toHaveLength(1)
+  expect(readOwnerAsks(db, T, known, []).chats).toHaveLength(1)
 })

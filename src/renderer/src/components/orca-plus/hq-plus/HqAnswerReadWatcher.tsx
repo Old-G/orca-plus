@@ -8,25 +8,25 @@ import { hqOwnerAsksNow, noteHqAsksSeen, subscribeHqOwnerAsks } from './hq-owner
 
 const LOOK_MS = 1_000
 const READ_AFTER_MS = 3_000
-/** Less than a line of text in sight is not reading. */
-const MIN_SEEN_PX = 16
+/** Half a line of text: the last line itself, not the space under it. */
+const LAST_LINE_PX = 10
 
-/** The message itself is what a reader sees there: not scrolled away, folded, or under another panel. */
-export function messageInSight(itemId: string, doc: Document = document): boolean {
-  const view = doc.defaultView
+/** The end of the message is what a reader sees there: not still below, scrolled away, folded, or under
+ *  another panel. Why the end: a long answer's first lines on screen are not the answer read. */
+export function messageEndInSight(itemId: string, doc: Document = document): boolean {
   return [
     ...doc.querySelectorAll<HTMLElement>(`[data-native-chat-message-id="${CSS.escape(itemId)}"]`)
   ].some((row) => {
-    const box = row.getBoundingClientRect()
-    const top = Math.max(box.top, 0)
-    const bottom = Math.min(box.bottom, view?.innerHeight ?? 0)
-    const x = (Math.max(box.left, 0) + Math.min(box.right, view?.innerWidth ?? 0)) / 2
-    if (bottom - top < Math.min(MIN_SEEN_PX, box.height) || box.height === 0) {
+    // The words without the row's own buttons under them.
+    const words = [...row.querySelectorAll<HTMLElement>('[data-native-chat-find-entry]')].at(-1)
+    const box = (words ?? row).getBoundingClientRect()
+    if (box.height === 0) {
       return false
     }
-    // Why three points: a long answer may have only its end in the chat's own scroller.
-    return [top + 8, (top + bottom) / 2, bottom - 8].some((y) => {
-      const hit = doc.elementFromPoint(x, Math.min(Math.max(y, top), bottom - 1))
+    const y = box.bottom - Math.min(LAST_LINE_PX, box.height / 2)
+    // Why three points: a floating button may cover one of them.
+    return [0.1, 0.5, 0.9].some((part) => {
+      const hit = doc.elementFromPoint(box.left + box.width * part, y)
       return hit !== null && row.contains(hit)
     })
   })
@@ -49,7 +49,7 @@ export function HqAnswerReadWatcher(): null {
       for (const ask of unread) {
         const key = keyOf(ask)
         const target = hqAskReadTarget(ask)
-        if (!target || seen.has(key) || sending.has(key) || !messageInSight(target)) {
+        if (!target || seen.has(key) || sending.has(key) || !messageEndInSight(target)) {
           continue
         }
         seen.add(key)

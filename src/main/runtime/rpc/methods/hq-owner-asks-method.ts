@@ -21,8 +21,8 @@ export const HQ_OWNER_ASKS_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: HqAskSeenParams,
-    handler: async ({ sessionId, askIds }, { runtime }) => {
-      runtime.pulseOwnerAsksSeen().note(sessionId, askIds, Date.now())
+    handler: async ({ sessionId, asks }, { runtime }) => {
+      runtime.pulseOwnerAsksSeen().note(sessionId, asks, Date.now())
       return { ok: true as const }
     }
   })
