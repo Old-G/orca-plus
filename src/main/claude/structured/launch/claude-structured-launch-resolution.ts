@@ -309,7 +309,7 @@ export function claudeStructuredLaunchPart(
     const intakeLight =
       denied !== null &&
       (deps.intakeLight?.(record.sessionId) ?? false) &&
-      !operatorSettingsKept(record.sessionId, prefixArgs, extraArgs)
+      !operatorSettingsKept(record.sessionId, sources.configuredProgram, prefixArgs, extraArgs)
     const disallowedTools = [
       ...new Set([...(denied ?? []), ...(intakeLight ? HQ_INTAKE_LIGHT_DENIED_TOOLS : [])])
     ]
@@ -388,17 +388,22 @@ export function claudeStructuredLaunchPart(
   }
 }
 
-/** Claude reads only the last `--settings`, so a light chat's would drop the operator's own rules. */
+/** Claude reads only the last `--settings`, so a light chat's would drop the operator's own rules. A
+ *  configured command may be a wrapper that adds its own unseen, so any such command counts. */
 function operatorSettingsKept(
   sessionId: string,
+  configuredProgram: string | undefined,
   prefixArgs: readonly string[],
   extraArgs: Readonly<Record<string, unknown>>
 ): boolean {
   const own =
+    !!configuredProgram ||
     Object.hasOwn(extraArgs, 'settings') ||
     prefixArgs.some((arg) => arg === '--settings' || arg.startsWith('--settings='))
   if (own) {
-    console.warn(`[hq-intake-light] Claude has its own --settings; chat ${sessionId} starts full`)
+    console.warn(
+      `[hq-intake-light] Claude has its own command or --settings; chat ${sessionId} starts full`
+    )
   }
   return own
 }

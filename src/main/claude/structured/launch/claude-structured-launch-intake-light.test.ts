@@ -27,6 +27,7 @@ async function launch(input: {
   marked?: boolean
   denied?: () => Promise<readonly string[]>
   prefixArgs?: string[]
+  configuredProgram?: string
   launchArgs?: string[]
 }) {
   bindIntakeChatLookup((id) => id === 's1' && (input.marked ?? true))
@@ -56,7 +57,8 @@ async function launch(input: {
     resolveWorkspacePath: async (id) => `/repos/${id}`,
     resolveCommand: () => ({
       command: '/usr/local/bin/claude',
-      prefixArgs: input.prefixArgs ?? []
+      prefixArgs: input.prefixArgs ?? [],
+      ...(input.configuredProgram ? { configuredProgram: input.configuredProgram } : {})
     }),
     resolveAuthPolicy: () => ({ account: 'system' }),
     hasTranscript: async () => true,
@@ -98,13 +100,14 @@ describe('claude launch — light start of an incoming chat (custom build)', () 
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const full = { tools: ['mcp__acme_crm'], settings: undefined }
     for (const own of [
+      { configuredProgram: 'acme-claude' },
       { prefixArgs: ['--settings', '/etc/acme/rules.json'] },
       { prefixArgs: ['--settings=/etc/acme/rules.json'] },
       { launchArgs: ['--settings', '/etc/acme/rules.json'] }
     ]) {
       expect(await launch({ start: 'light', ...own })).toEqual(full)
     }
-    expect(warn).toHaveBeenCalledTimes(3)
+    expect(warn).toHaveBeenCalledTimes(4)
   })
 
   it('starts full when the mark cannot be read', async () => {
