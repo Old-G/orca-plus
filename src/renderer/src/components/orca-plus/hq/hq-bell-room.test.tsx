@@ -4,6 +4,14 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PulseInboxItem } from '../../../../../shared/pulse-types'
 
+const toastError = vi.hoisted(() => vi.fn())
+vi.mock('sonner', async (original) => {
+  const { toast } = await original<{ toast: object }>()
+  return {
+    ...(await original<object>()),
+    toast: Object.assign(() => {}, toast, { error: toastError })
+  }
+})
 vi.mock('./use-hq-web-settings', () => ({ useHqWebSettings: () => {} }))
 const ROOMS = vi.hoisted(() => [
   { slug: 'room-a', name: 'A', projects: ['acme-api'], repoIds: [], color: null },
@@ -88,6 +96,9 @@ import { useAppStore } from '@/store'
 import { saveHqPlusViewState } from '../hq-plus/hq-plus-view-state'
 import { setHqPlusLayout } from '../hq-plus/hq-plus-layout'
 import { openPulseBellItemTarget, runPulseBellAction } from '../pulse-bell/pulse-bell-actions'
+import { sendHqRoutePromptTo } from '../pulse-bell/hq-route-send'
+import { legacyReplyAvailable } from '../pulse-bell/hq-waiting-reply-reservation'
+import { scoutHandoff } from '../slack-requests/hq-legacy-scout'
 import { editHqSlackRequest } from '../slack-requests/hq-slack-request-actions'
 import { openHqScreen } from './hq-view'
 import HqScreen from './HqScreen'
@@ -118,6 +129,23 @@ const request = (id: string, project: string): PulseInboxItem => ({
   id,
   createdAt: Date.now()
 })
+const answerRef = (project: string) => ({
+  waitingId: 'wait-1',
+  sessionId: null,
+  worktreeId: null,
+  project,
+  question: 'The old price or the new one?',
+  askedAt: 1,
+  author: 'Ann',
+  replyTs: '1799999000.000100',
+  reply: 'The new one',
+  link: null
+})
+const answer = (id: string, project: string): PulseInboxItem => ({
+  ...item('hq-waiting-reply', JSON.stringify(answerRef(project))),
+  id,
+  createdAt: Date.now()
+})
 const note = (id: string, project: string) => ({
   id,
   project,
@@ -132,6 +160,11 @@ const nothing = new Proxy(
       String(method).startsWith('on') ? () => () => {} : () => Promise.resolve(null)
   }
 )
+
+const bell = new Proxy(nothing, {
+  get: (target, method) =>
+    method === 'list' ? () => Promise.resolve([]) : Reflect.get(target, method)
+})
 
 function read(inbox: PulseInboxItem[], waits: unknown[] = []): void {
   DATA.current = { feed: { entries: [], inbox, waits: [], decisions: [] }, waits }
@@ -154,7 +187,12 @@ beforeAll(async () => {
 beforeEach(() => {
   Object.defineProperty(window, 'api', {
     configurable: true,
-    value: new Proxy({}, { get: () => nothing })
+    value: new Proxy(
+      {},
+      {
+        get: (_, name) => (name === 'pulseBell' ? bell : nothing)
+      }
+    )
   })
   localStorage.clear()
   setHqPlusLayout('board')
@@ -209,12 +247,41 @@ describe('a card asked for from another room', () => {
     }, 30_000)
   }
 
-  it('a reminder opens the room its note is in', async () => {
-    read([], [note('note-1', 'beta-app')])
-    render(<HqScreen />)
-    await ask(() => openPulseBellItemTarget(item('hq-remind', 'note-1')))
-    await waitFor(() => expect(room()).toBe('room-b'))
-  }, 30_000)
+  for (const kind of ['hq-remind', 'hq-promise-due']) {
+    it(`${kind} opens the room its note is in`, async () => {
+      read([], [note('note-1', 'beta-app')])
+      render(<HqScreen />)
+      await ask(() => openPulseBellItemTarget(item(kind, 'note-1')))
+      await waitFor(() => expect(room()).toBe('room-b'))
+    }, 30_000)
+  }
+
+  const replied = answer('replied', 'beta-app')
+  const toasts: Record<string, [PulseInboxItem, () => Promise<unknown>]> = {
+    'a send that was refused': [
+      held,
+      () =>
+        sendHqRoutePromptTo(
+          { kind: 'chat', chat: { sessionId: 'gone' } } as never,
+          'go',
+          { id: 'held', refId: held.refId ?? '' },
+          async () => false
+        )
+    ],
+    'an answer that changed': [replied, () => legacyReplyAvailable(answerRef('beta-app'))],
+    'a Slack request that changed': [slack, () => scoutHandoff('req-slack')]
+  }
+  for (const [name, [target, refuse]] of Object.entries(toasts)) {
+    it(`Open on the toast of ${name} opens its room`, async () => {
+      toastError.mockClear()
+      read([target])
+      render(<HqScreen />)
+      await ask(refuse)
+      expect(toastError).toHaveBeenCalledTimes(1)
+      await ask(() => toastError.mock.calls[0]?.[1].action.onClick())
+      await waitFor(() => expect([room(), onView(target.id)]).toEqual(['room-b', true]))
+    }, 30_000)
+  }
 
   it('stays in the room when the card already shows there', async () => {
     const here = review('here', 'acme-api')

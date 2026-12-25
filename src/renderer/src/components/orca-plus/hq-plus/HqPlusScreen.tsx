@@ -1056,10 +1056,6 @@ export function HqPlusScreen({
   const jump = (card: HqPlusCard): void => {
     // Why: the card may be hidden by a thread filter; scroll once the whole log is back.
     setScope(null)
-    if (!hqPlusInRoom(card, room)) {
-      requestHqCard({ inbox: (row) => row.id === card.inbox?.id })
-      return
-    }
     // Custom build (hq-plus-picked-chat): the card stays marked, so the owner sees which one it is.
     setSelectedId(card.id)
     goToFeedItem(card.id, card)
