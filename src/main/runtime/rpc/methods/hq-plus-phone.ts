@@ -31,12 +31,11 @@ export const HQ_PLUS_PHONE_METHODS = [
       const { draftId, card } = params
       const admitted = admitPhoneSend(context, params)
       return admitted.ok
-        ? runHqCardPressOnDesktop(card, {
-            act: 'send',
-            draftId,
-            title: admitted.title,
-            body: admitted.body
-          })
+        ? runHqCardPressOnDesktop(
+            card,
+            { act: 'send', draftId, title: admitted.title, body: admitted.body },
+            admitted.phone
+          )
         : admitted
     }
   })

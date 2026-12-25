@@ -53,7 +53,11 @@ async function pressCard(card: HqPlusCard, press: HqDesktopCardAct): Promise<HqP
   if (press.act === 'send') {
     const { draftId, title, body } = press
     const own = card.type === 'approve' && !card.inbox && card.entry?.refId === draftId
-    return own ? sendHqPlusAgentDraft({ ...card, title, body }, hqWorktreeId) : changed()
+    const { phoneSendHolds, settlePhoneSend } = window.api.outgoingApproval
+    // Why asked here: the owner may have revoked the phone while the card was read.
+    return own && (await phoneSendHolds(draftId))
+      ? sendHqPlusAgentDraft({ ...card, title, body }, hqWorktreeId, settlePhoneSend)
+      : changed()
   }
   const path = hqPlusReportOf(card)?.path
   return path && isHqCodexReview(path)
