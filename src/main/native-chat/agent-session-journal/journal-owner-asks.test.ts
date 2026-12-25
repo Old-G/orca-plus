@@ -41,7 +41,12 @@ function item(itemId: string, columns: Record<string, unknown>, payload: unknown
   ).run(...(Object.values(row) as string[]))
 }
 
+/** The records carry no words; the tests name them by theirs. */
+const texts = new Map<string, string>()
+const textOf = (ask: JournalOwnerAsk) => texts.get(ask.askId.replace(/^orca:/, ''))
+
 function message(id: number, text: string, typedBy?: unknown): void {
+  texts.set(String(T + id), text)
   const body = { kind: 'message', role: 'user', blocks: [{ type: 'text', text }], typedBy }
   item(`orca:${T + id}`, { kind: 'message', message_role: 'user' }, { observedAt: T + id, body })
 }
@@ -83,6 +88,7 @@ function turn(
 }
 
 function card(id: number, text: string, state: string, consumedAs?: number): void {
+  texts.set(String(T + id), text)
   db.prepare(`INSERT INTO journal_queue_cards(session_id,epoch,message_id,revision,state,position,payload_json)
     VALUES('chat','e',?,1,?,?,?)`).run(
     String(T + id),
@@ -96,7 +102,7 @@ function card(id: number, text: string, state: string, consumedAs?: number): voi
 }
 
 const asks = (): JournalOwnerAsk[] => readOwnerAsks(db, T, [], []).chats[0]!.asks
-const brief = () => asks().map((ask) => [ask.text, ask.state, ask.answerItemId])
+const brief = () => asks().map((ask) => [textOf(ask), ask.state, ask.answerItemId])
 
 it("answers a message with the turn it started, not with the turn an agent's message started", () => {
   message(1, 'first', HIS)
@@ -196,7 +202,7 @@ it('takes the unsigned message a chat was opened with only when he opened it', (
 
   const known = before.chats.map((chat) => [chat.sessionId, chat.version] as const)
   const asks = readOwnerAsks(db, T, known, ['chat']).chats[0]!.asks
-  expect(asks.map((ask) => [ask.text, ask.state, ask.answerItemId])).toEqual([
+  expect(asks.map((ask) => [textOf(ask), ask.state, ask.answerItemId])).toEqual([
     ['opening', 'answered', 'first-words']
   ])
 })
@@ -221,7 +227,7 @@ it('leaves out a teammate, and a chat that has not moved since it was read', () 
   message(1, 'mine', { by: 'device', own: true })
   message(2, 'theirs', { by: 'device', own: false })
   const first = readOwnerAsks(db, T, [['deleted', 'v']], [])
-  expect(first.chats.flatMap((chat) => chat.asks.map((ask) => ask.text))).toEqual(['mine'])
+  expect(first.chats.flatMap((chat) => chat.asks.map((ask) => textOf(ask)))).toEqual(['mine'])
   expect(first.gone).toEqual(['deleted'])
 
   const known = first.chats.map((chat) => [chat.sessionId, chat.version] as const)

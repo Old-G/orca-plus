@@ -204,6 +204,8 @@ export const HqAskSeenParams = z.object({
     .min(1)
     .max(100)
 })
+// Custom build (owner-asks, F2): the outline of chats he asked in, on or off; the cleanup follows it.
+export const HqShowAsksParams = z.object({ shown: z.boolean() })
 
 // Custom build (T23): who started a chat created with its prompt — the owner, or the router / a night run.
 export const HqChatOpenedParams = z.object({

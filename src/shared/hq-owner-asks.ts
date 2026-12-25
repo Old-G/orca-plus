@@ -8,7 +8,6 @@ export type HqOwnerAsk = {
   askId: string
   sessionId: string
   askedAt: number
-  text: string
   state: HqOwnerAskState
   answeredAt: number | null
   /** The message in the chat's history; null while it waits in the queue. */
