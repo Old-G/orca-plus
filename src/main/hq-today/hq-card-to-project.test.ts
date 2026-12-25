@@ -254,6 +254,25 @@ it('a card that did not close after its chat took it is «partial», and the nex
   expect(open()).toEqual([])
 })
 
+it('a folded line that did not close is not sent again when it is pressed on its own', async () => {
+  lead('lead-1')
+  const [first, second] = [1, 2].map((n) => add(n, { venue: 'channel', directRequest: undefined }))
+  await oge([first, second])
+  const markDone = commands.pulseMarkInboxDone.bind(commands)
+  const closing = vi.spyOn(commands, 'pulseMarkInboxDone').mockImplementation((id, action) => {
+    if (id === second) {
+      throw new Error('database is busy')
+    }
+    return markDone(id, action)
+  })
+  expect(await mac(await shown())).toMatchObject({ state: 'partial', sessionId: 'lead-1' })
+  expect(open()).toEqual([second])
+  closing.mockRestore()
+  expect(await mac(itemOf(second))).toMatchObject({ state: 'sent', sessionId: 'lead-1' })
+  expect(capture.sessions).toEqual(['lead-1'])
+  expect(open()).toEqual([])
+})
+
 it('the owner reaches a lead outside Auto mode', async () => {
   capture.mode = 'plan'
   lead('lead-1')
