@@ -46,7 +46,8 @@ describe('hqIntakeThreadOf', () => {
       links: [
         'https://app.clickup.com/t/31632516/DEV-18635',
         'https://gitlab.com/acme/shop/-/merge_requests/7'
-      ]
+      ],
+      read: []
     })
   })
 
@@ -89,6 +90,24 @@ describe('hqIntakeThreadOf', () => {
       `Ann: ${words} :voice_message:`,
       'Ann: Thanks'
     ])
+  })
+
+  it('says which messages of the card it holds, and keeps their lines as typed', async () => {
+    const thread = await hqIntakeThreadOf(
+      [
+        line('1.0', 'U_ANN', 'deploy:\n  image: a\nBob: not Bob'),
+        line('1.1', 'U_ANN', ' '),
+        line('1.2', 'U_ANN', 'two\nlines')
+      ],
+      'U_OWNER',
+      async () => 'Ann',
+      ['1.0', '1.1']
+    )
+    expect(thread).toEqual({
+      lines: ['Ann: deploy:\n    image: a\n  Bob: not Bob', 'Ann: two lines'],
+      links: [],
+      read: ['1.0']
+    })
   })
 
   // Codex 25.12: a later voice line pushed the request itself out of the excerpt.
