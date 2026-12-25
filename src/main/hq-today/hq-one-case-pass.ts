@@ -131,7 +131,13 @@ export async function hqOneCardPerCase(
   }
   for (const draft of [...input.mentioned, ...input.waiting]) {
     const key = hqIntakeKey(draft)
-    if (!hqIsDirectDm(draft) || !draft.authorSlackId || open.has(key)) {
+    if (
+      !hqIsDirectDm(draft) ||
+      !draft.authorSlackId ||
+      open.has(key) ||
+      // Why: a line under his 👾 leaves the card it had joined.
+      input.marked.has(key)
+    ) {
       continue
     }
     const at = home.get(key)
