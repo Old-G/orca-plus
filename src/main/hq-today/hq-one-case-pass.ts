@@ -1,16 +1,14 @@
 // Custom build (hq-one-case): the second look at a person's DM messages before their card is up. A message
 // about a matter already waiting joins that card; a remark of the owner's own conversation gets none.
-import { hqDmParts, hqJoinDm, type HqDmTalkLine } from '../../shared/hq-dm-burst-parts'
+import { hqDmParts, type HqDmTalkLine } from '../../shared/hq-dm-burst-parts'
 import { hqIsDirectDm } from '../../shared/hq-dm-burst'
 import type { HqCaseAsk, HqCaseVerdict } from '../../shared/hq-one-case'
 import { hqCaseLineAbove, hqCaseMayBeTalk } from '../../shared/hq-one-case'
-import {
-  HQ_INTAKE_TEXT_MAX,
-  hqIntakeKey,
-  readHqIntake,
-  type HqIntake
-} from '../../shared/hq-slack-intake'
+import { hqIntakeKey, type HqIntake } from '../../shared/hq-slack-intake'
+import { hqCaseCardsUp, hqCaseJoined } from './hq-one-case-card'
 import type { HqDmTalkStore } from './hq-dm-owner-talk-store'
+import { holdIntake } from './hq-incoming-hold'
+import { answersWaiting } from './hq-intake-answers'
 import { hqRouterNoteOnce } from './hq-router-quiet-note'
 import type { HqSlackIntakeDeps } from './hq-slack-intake'
 import { hqDirectVersion, type hqReadRequests } from './hq-slack-request-cards'
@@ -31,6 +29,12 @@ export type HqCaseInput = {
   talks: ReadonlyMap<string, readonly HqDmTalkLine[]>
   /** Messages under the owner's 👾: each goes its own way, so no line joins one. */
   marked: ReadonlySet<string>
+  /** False when his 👾 were not read: what joined stays, and nothing new joins or is hidden. */
+  marksRead: boolean
+  /** A card older than this (ms) is not written on any more. */
+  since: number
+  /** Why the poll leaves a card as it is or takes it down: a chat has it, or it answers a waiting. */
+  settled: (card: HqIntake) => boolean
 }
 
 export type HqCaseDeps = {
@@ -41,55 +45,6 @@ export type HqCaseDeps = {
 }
 
 const lane = (draft: HqIntakeDraft): string => `${draft.channel}|${draft.authorSlackId}`
-
-/** The person's cards that can still take a line: up, sent nowhere, not being sent. */
-function openCards({
-  raised,
-  handled,
-  absorbed,
-  mentioned,
-  marked
-}: HqCaseInput): Map<string, HqIntake> {
-  const now = new Set(mentioned.map((draft) => hqIntakeKey(draft)))
-  const open = new Map<string, HqIntake>()
-  for (const [key, payload] of raised) {
-    const card = readHqIntake(payload)
-    if (
-      card &&
-      hqIsDirectDm(card) &&
-      card.authorSlackId &&
-      !card.pasted &&
-      !card.aiVia &&
-      !card.sent &&
-      !card.taken &&
-      !card.deliveryPending &&
-      !card.waitingReview &&
-      card.noChat?.stop !== 'rejected' &&
-      !handled.has(key) &&
-      !marked.has(key) &&
-      // Why: read in this pass and left out — the owner answered it, so the card is about to close.
-      (!absorbed.has(key) || now.has(key))
-    ) {
-      open.set(key, card)
-    }
-  }
-  return open
-}
-
-function joinedDraft(head: HqIntakeDraft, lines: readonly HqIntakeDraft[]): HqIntakeDraft | null {
-  const added = lines
-    .toSorted((a, b) => a.at - b.at)
-    .flatMap((line) => hqDmParts(line).map((part) => ({ ...part, joined: true as const })))
-  const all = [...hqDmParts(head), ...added]
-  if (all.reduce((size, part) => size + part.text.length + 1, -1) > HQ_INTAKE_TEXT_MAX) {
-    return null
-  }
-  return {
-    ...hqJoinDm(all),
-    // Why the strictest of them: joining must not let a line go where it could not go alone.
-    ...([head, ...lines].some((line) => line.noStart) ? { noStart: true as const } : {})
-  }
-}
 
 /** What the model said of a message, until its words change: nothing is asked about twice, but for one held
  *  for the owner's own answer, which is asked about again once the wait is over. */
@@ -104,12 +59,12 @@ export async function hqOneCardPerCase(
   deps: HqCaseDeps,
   memory: Map<string, Verdict>
 ): Promise<HqIntakeDraft[]> {
-  const open = openCards(input)
-  const home = new Map<string, string>()
-  for (const [key, card] of open) {
-    for (const part of card.dmParts ?? []) {
+  const { up, open } = hqCaseCardsUp(input)
+  const home = new Map<string, { to: string; text: string; old: boolean }>()
+  for (const [key, card] of up) {
+    for (const part of hqDmParts(card)) {
       if (part.joined) {
-        home.set(hqIntakeKey({ channel: card.channel, ts: part.ts }), key)
+        home.set(hqIntakeKey(part), { to: key, text: part.text, old: card.at < input.since })
       }
     }
   }
@@ -134,15 +89,16 @@ export async function hqOneCardPerCase(
     if (
       !hqIsDirectDm(draft) ||
       !draft.authorSlackId ||
-      open.has(key) ||
+      up.has(key) ||
       // Why: a line under his 👾 leaves the card it had joined.
       input.marked.has(key)
     ) {
       continue
     }
     const at = home.get(key)
-    if (at) {
-      join(at, draft)
+    // Why its words: a card past its time is not written on, so an edit would be seen nowhere.
+    if (at && (!at.old || at.text === draft.text)) {
+      join(at.to, draft)
       gone.add(key)
       continue
     }
@@ -160,6 +116,9 @@ export async function hqOneCardPerCase(
       if (known.talk) {
         hide(key, draft)
       }
+      continue
+    }
+    if (!input.marksRead || holdIntake(draft)) {
       continue
     }
     asking.set(lane(draft), [...(asking.get(lane(draft)) ?? []), draft])
@@ -243,8 +202,8 @@ export async function hqOneCardPerCase(
   const drafts = input.mentioned.filter((draft) => !gone.has(hqIntakeKey(draft)))
   for (const [key, lines] of joins) {
     const at = drafts.findIndex((draft) => hqIntakeKey(draft) === key)
-    const head = at === -1 ? open.get(key) : drafts[at]
-    const whole = head && joinedDraft(head, lines)
+    const head = at === -1 ? up.get(key) : drafts[at]
+    const whole = head && hqCaseJoined(head, lines)
     if (!whole) {
       // Why shown apart: no card may cut a person's words.
       drafts.push(...lines)
@@ -294,10 +253,15 @@ const memories = new WeakMap<HqDmTalkStore, Map<string, Verdict>>()
 
 /** The poll's own call: with no model or no store the cards stay as the fold made them. */
 export async function hqOnePerCase(
-  deps: Pick<HqSlackIntakeDeps, 'sameCase' | 'raised' | 'handled' | 'noteMark' | 'now'>,
+  deps: Pick<
+    HqSlackIntakeDeps,
+    'sameCase' | 'raised' | 'handled' | 'noteMark' | 'now' | 'aiHas' | 'answers'
+  >,
   read: Pick<ReturnType<typeof hqReadRequests>, 'mentioned' | 'absorbed' | 'talks' | 'waiting'>,
-  marks: readonly HqIntakeDraft[],
-  store: HqDmTalkStore | undefined
+  /** Null when they were not read. */
+  marks: readonly HqIntakeDraft[] | null,
+  store: HqDmTalkStore | undefined,
+  since: number
 ): Promise<HqIntakeDraft[]> {
   const { sameCase: model } = deps
   if (!model || !store) {
@@ -305,12 +269,16 @@ export async function hqOnePerCase(
   }
   const memory = memories.get(store) ?? hqCaseMemory()
   memories.set(store, memory)
+  const answers = deps.answers?.() ?? []
   return hqOneCardPerCase(
     {
       ...read,
       raised: deps.raised(),
       handled: deps.handled?.() ?? new Set(),
-      marked: new Set(marks.map((draft) => hqIntakeKey(draft)))
+      marked: new Set((marks ?? []).map((draft) => hqIntakeKey(draft))),
+      marksRead: marks !== null,
+      since,
+      settled: (card) => !!deps.aiHas?.(card) || answersWaiting(card, answers, { loose: false })
     },
     {
       model,

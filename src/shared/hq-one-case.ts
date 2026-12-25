@@ -52,8 +52,7 @@ export function hqCaseLineAbove(
   return above &&
     !above.mine &&
     draft.at - above.at <= HQ_CASE_REST_MS &&
-    !hqDmQuestion(draft.text) &&
-    !hqDmRequest(draft.text) &&
+    !asksOrBrings(draft) &&
     !hqDmSeparate(draft.text) &&
     !hqDmRefConflict(above.text, draft.text)
     ? above
@@ -67,8 +66,9 @@ const ends = (text: string): string =>
 const cut = (text: string, max: number): string =>
   text.length > max ? `${text.slice(0, max)}…` : text
 
-/** A question of three words at most, with at least eight words of the person's own after it. */
-const ECHO = /^\s*(?:[\p{L}-]+\s+){0,2}[\p{L}-]+\?(?=(?:\s+\S+){8})/u
+/** «What do you mean?» with at least eight words of the person's own after it. Why a closed list: any
+ *  other short question may be the request itself. */
+const ECHO = /^\s*в\s+(?:плане|смысле)\?(?=(?:\s+\S+){8})/iu
 
 /** Whether the message asks, names a ticket or brings a link or a file. */
 function asksOrBrings(draft: HqDmBurstDraft): boolean {
