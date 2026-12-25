@@ -31,5 +31,17 @@ export async function startHqRemind(waitingId: string): Promise<HqActionResult> 
     hqRemindPrompt(waiting, person, Date.now()),
     translate('auto.hq.remind.chatName', 'Remind {{name}}', { name: person ?? '…' })
   )
-  return started.ok ? { ok: true } : started
+  if (!started.ok) {
+    return started
+  }
+  // Why: a chat that opened without the text reminds no one, and the line must stay for another try.
+  return (await started.delivered) === true
+    ? { ok: true }
+    : {
+        ok: false,
+        message: translate(
+          'auto.hqPlus.chatNotConfirmed',
+          'The new chat has not confirmed it got the text. Check it before you send again.'
+        )
+      }
 }
