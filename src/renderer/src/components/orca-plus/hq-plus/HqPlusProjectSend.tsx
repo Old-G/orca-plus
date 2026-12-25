@@ -9,7 +9,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { translate } from '@/i18n/i18n'
 import { useAppStore } from '@/store'
-import type { HqOpenLead, HqProjectLeadState } from '../../../../../shared/hq-send-to-project'
+import type { HqProjectLeadState } from '../../../../../shared/hq-send-to-project'
 import type { PulseInboxItem } from '../../../../../shared/pulse-types'
 import { hqPlusSeveralLeads, type HqPlusProjectPick } from './hq-plus-project-send'
 import type { HqPlusProjectOffers } from './use-hq-plus-project-offers'
@@ -68,17 +68,15 @@ export function HqPlusProjectSend({
   offers: { projects, states, refresh },
   busy = false,
   popup,
-  onProject,
-  onLead
+  onProject
 }: {
   item: PulseInboxItem
   offers: HqPlusProjectOffers
   busy?: boolean
   /** Set on the bell's popup: its look, and the layer its list opens in. */
   popup?: { portal: HTMLElement | null }
-  onProject: (project: HqPlusProjectPick) => void
-  /** With several open leads the owner picks one: an ordinary send to that chat. */
-  onLead: (lead: HqOpenLead, project: HqPlusProjectPick) => void
+  /** `lead`: the chat picked among several open leads; main sends only while it leads the project. */
+  onProject: (project: HqPlusProjectPick, lead?: string) => void
 }): React.JSX.Element | null {
   const [all, setAll] = useState<HqPlusProjectPick[] | string | null>(null)
   const [first] = projects
@@ -150,7 +148,11 @@ export function HqPlusProjectSend({
             })}
           </span>
           {several.leads.map((lead) => (
-            <Choice key={lead.sessionId} {...look} onClick={() => onLead(lead, several.project)}>
+            <Choice
+              key={lead.sessionId}
+              {...look}
+              onClick={() => onProject(several.project, lead.sessionId)}
+            >
               {lead.name}
             </Choice>
           ))}

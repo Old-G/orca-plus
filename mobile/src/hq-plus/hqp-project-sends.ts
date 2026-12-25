@@ -171,8 +171,8 @@ export class HqpProjectSends {
       case 'unknown':
         return this.set(card.id, { ...base, kind: 'checking', asking: false, askedMs })
       case 'refused': {
-        const { error, chat, leads } = outcome
-        return this.set(card.id, { ...base, kind: 'refused', error, chat, leads })
+        const { error, chat, leads, project: to } = outcome
+        return this.set(card.id, { ...base, kind: 'refused', to, error, chat, leads })
       }
       case 'offline':
         return this.set(card.id, { ...base, kind: 'refused', error: HQP_OFFLINE })

@@ -11,14 +11,27 @@ import type { HqpProjectPart } from './use-hqp-project-send'
 
 const SHOWN = 3
 
-function leadsLine(leads: HqpLeadState['leads'], t: HqPlusTranslate): string | null {
-  return leads?.length
+/** `project`: named when they lead another one than was pressed. */
+function leadsLine(
+  leads: HqpLeadState['leads'],
+  t: HqPlusTranslate,
+  project?: string
+): string | null {
+  if (!leads?.length) {
+    return null
+  }
+  const names = leads.map(({ name }) => name).join(', ')
+  return project
     ? t(
+        'projectSend.severalLeadsOf',
+        'Open leads of {{project}}: {{names}}. «To work» opens the card on the Mac, where you pick one.',
+        { project, names }
+      )
+    : t(
         'projectSend.severalLeads',
         'Open leads: {{names}}. «To work» opens the card on the Mac, where you pick one.',
-        { names: leads.map(({ name }) => name).join(', ') }
+        { names }
       )
-    : null
 }
 
 /** What a press on the first project would do now. */
@@ -53,6 +66,7 @@ function statusOf(
   name: string,
   t: HqPlusTranslate
 ): { error?: string | null; notes: (string | null | undefined)[] } {
+  const elsewhere = !!send.to && send.to.toLowerCase() !== send.slug.toLowerCase()
   switch (send.kind) {
     case 'sending':
       return { notes: [t('projectSend.sending', 'Sending to {{name}}…', { name })] }
@@ -75,7 +89,7 @@ function statusOf(
     case 'partial':
       return { notes: [t('projectSend.partial', 'Sent to {{name}} in part', { name }), send.note] }
     case 'refused':
-      return { error: send.error, notes: [leadsLine(send.leads, t)] }
+      return { error: send.error, notes: [leadsLine(send.leads, t, elsewhere ? name : undefined)] }
   }
 }
 
