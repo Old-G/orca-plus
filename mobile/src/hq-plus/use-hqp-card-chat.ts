@@ -5,6 +5,21 @@ import { pressHqPlusPhoneCard } from './hq-plus-phone-press'
 import { HqpCardSettling, useHqpCardSettling } from './hqp-card-settling'
 import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
 
+const both = (...lines: (string | null)[]): string | null =>
+  lines.filter(Boolean).join(' · ') || null
+
+/** What a card says under its buttons: «To chat» adds to why the card is held or refused, never covers it. */
+export function hqpCardSaid(
+  refused: string | null,
+  standing: string | null,
+  toChat: { error: string | null; note: string | null }
+): { error: string | null; hint: string | null } {
+  return {
+    error: refused || toChat.error ? both(refused ?? standing, toChat.error) : null,
+    hint: both(standing, toChat.note)
+  }
+}
+
 export function useHqpCardChat(
   ctx: HqpFeedContext,
   /** The card's id in the feed; null for what has no card, which only a listed chat can serve. */
