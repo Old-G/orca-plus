@@ -28,7 +28,10 @@ type Refusal = {
   leads?: HqOpenLead[]
 }
 
-type Taken = { project: string; sessionId: string; started: boolean; tabId?: string }
+type Taken = Notice & { project: string; sessionId: string; started: boolean; tabId?: string }
+
+/** `notice`: this press brought other words than the one it joined, and they did not go. */
+type Notice = { notice?: string }
 
 /** `project` is the page slug the message went to: a press that joined an earlier one gets that one's. */
 export type HqSendToProjectResult =
@@ -37,7 +40,7 @@ export type HqSendToProjectResult =
   /** The chat has the message, but the card is still open in Feed. */
   | ({ state: 'partial'; note: string } & Taken)
   /** Not a refusal: ask again with `check`, which sends nothing. `waitingFor`: the chat it waits for. */
-  | { state: 'waiting'; project: string; waitingFor?: string; note: string }
+  | ({ state: 'waiting'; project: string; waitingFor?: string; note: string } & Notice)
   /** The card stays as it was; `chat`: the one the router gave it to. */
   | ({ state: 'refused'; chat?: string } & Refusal)
 
@@ -53,6 +56,8 @@ export const HQ_PROJECT_LEAD_STATES_MAX = 8
 
 export const HQ_SENT_IN_PART =
   'The project lead has the message. The card stays open: a part of it did not go or it has changed since.'
+export const HQ_WORDS_NOT_SENT =
+  'The card was already on its way: the note or text of this press did not go. Write it to the chat.'
 export const HQ_SEND_ON_ITS_WAY =
   'The message is on its way to the project lead. It is not sent twice.'
 

@@ -60,7 +60,7 @@ export type SendToProjectCard = {
   thread: (card: HqIntake) => Promise<HqIntake>
   /** The rows the card stands for, by id: asked before the send, while the card is as he pressed it. */
   rows: (chosen: HqIntakeSelection) => string[]
-  isOpen: (id: string) => boolean
+  rowState: (id: string) => 'open' | 'sent' | 'closed'
 }
 
 /** A lead whose tab is still opening gets this long; nothing has been sent by then. */
@@ -172,7 +172,7 @@ export async function sendToProject(
       started,
       ...(chat.tabId ? { tabId: chat.tabId } : {})
     }
-    return rows.some(cards.isOpen)
+    return rows.some((id) => cards.rowState(id) === 'open')
       ? { state: 'partial' as const, ...result, note: HQ_SENT_IN_PART }
       : { state: 'sent' as const, ...result }
   }
