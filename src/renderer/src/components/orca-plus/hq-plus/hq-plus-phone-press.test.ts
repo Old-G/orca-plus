@@ -153,7 +153,7 @@ it('accepts the numbers the phone showed, and nothing once the report is written
     expect.objectContaining({ path: REPORT }),
     '1 да, 2 да'
   )
-  expect(markDone).toHaveBeenCalledWith('r1', 'accept')
+  expect(markDone).toHaveBeenCalledWith('r1', 'accept', REPORT)
   markdown += '| 3 | Update Gamma | yes |\n'
   expect(await press('inbox:r1', { act: 'accept', proposals: [1, 2] })).toMatch(/changed/)
   expect(await press('inbox:r1', { act: 'fix-now' })).toMatch(/changed/)
