@@ -1,8 +1,9 @@
 // Custom build (oge-actions): who had decided when the owner acted on an incoming card — the old router or
 // OGE. The week's comparison of the two; router_log, which teaches the auto gate, is not touched.
 import type { PulseCore } from './pulse-core'
+import { ROUTER_PROJECTS_TABLE, routerProjectsApi } from './pulse-router-projects'
 
-/** Part of ROUTER_TABLES (created on every open, no version bump). */
+/** Part of ROUTER_TABLES (created on every open, no version bump), with the project journal beside it. */
 export const ROUTER_ENGINE_LOG_TABLE = `
 CREATE TABLE IF NOT EXISTS router_engine_log (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -17,7 +18,7 @@ CREATE TABLE IF NOT EXISTS router_engine_log (
   action TEXT NOT NULL,
   chosen TEXT
 );
-`
+`.concat(ROUTER_PROJECTS_TABLE)
 
 export type RouterEngineEntry = {
   key: string
@@ -35,6 +36,7 @@ export type RouterEngineEntry = {
 
 export function routerEngineLogApi(core: () => PulseCore) {
   return {
+    ...routerProjectsApi(core),
     logEngine: (entry: RouterEngineEntry): void =>
       void core()
         .db.prepare(
