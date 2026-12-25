@@ -19,9 +19,9 @@ export type HqPlusProjectPick = { slug: string; name: string }
 type Card = Pick<HqIntakeSelection, 'id' | 'refId'>
 export type HqPlusProjectLeads = { project: HqPlusProjectPick; leads: readonly HqOpenLead[] }
 
-/** Sends with no final answer, with the owner's words that went (null: not his): the next press only
- *  asks where the send stands. */
-const unanswered = new Map<string, string | null>()
+/** Sends with no final answer, their project and the owner's words that went (null: not his): the next
+ *  press only asks where the send stands. */
+const unanswered = new Map<string, { project: HqPlusProjectPick; words: string | null }>()
 /** The chats offered after a project turned out to have several leads; kept while the card is redrawn. */
 const severalLeads = new Map<string, HqPlusProjectLeads>()
 
@@ -54,15 +54,19 @@ export function hqPlusLeadTarget(
   }
 }
 
+const wentElsewhere = (result: { project: string }, project: HqPlusProjectPick): boolean =>
+  result.project.toLowerCase() !== project.slug.toLowerCase()
+
+const sentBefore = (name: string): string =>
+  translate('auto.hqPlus.project.sentBefore', 'It had already gone to «{{name}}»', { name })
+
 function sayWhereItWent(
   result: Extract<HqSendToProjectResult, { state: 'sent' }>,
   project: HqPlusProjectPick
 ): void {
   toast.success(
-    result.project.toLowerCase() !== project.slug.toLowerCase()
-      ? translate('auto.hqPlus.project.sentBefore', 'It had already gone to «{{name}}»', {
-          name: result.project
-        })
+    wentElsewhere(result, project)
+      ? sentBefore(result.project)
       : result.started
         ? translate('auto.hqPlus.project.started', '«{{name}}»: a new lead has the message', {
             name: project.name
@@ -83,7 +87,7 @@ export async function sendHqPlusCardToProject(
   const words = wordsOf(chosen)
   const earlier = unanswered.get(key)
   // Why here: main says nothing of the words of a press that only checks.
-  const wordsStay = earlier !== undefined && words !== NO_WORDS && words !== earlier
+  const wordsStay = earlier !== undefined && words !== NO_WORDS && words !== earlier.words
   let notice = ''
   const refused = (why: string): HqPlusResult => ({
     ok: false,
@@ -108,7 +112,7 @@ export async function sendHqPlusCardToProject(
     return result
   }
   const keepUnanswered = (): void =>
-    void unanswered.set(key, earlier !== undefined ? earlier : notice ? null : words)
+    void unanswered.set(key, earlier ?? { project, words: notice ? null : words })
   let result: HqSendToProjectResult
   try {
     result = (
@@ -128,7 +132,7 @@ export async function sendHqPlusCardToProject(
     return refused(
       translate(
         'auto.hqPlus.project.noAnswer',
-        'No answer from the project. Press it again to check; nothing is sent twice.'
+        'No answer from the project: its lead may already have the message. Press again to check; if the card has changed since, that sends it anew.'
       )
     )
   }
@@ -142,10 +146,13 @@ export async function sendHqPlusCardToProject(
     return { ok: true }
   }
   if (result.state === 'partial') {
-    return refused(result.note)
+    return refused(
+      wentElsewhere(result, project) ? `${sentBefore(result.project)}. ${result.note}` : result.note
+    )
   }
   if (result.leads?.length) {
-    severalLeads.set(key, { project, leads: result.leads })
+    // Why: a check answers for the press before it, which may have named another project.
+    severalLeads.set(key, { project: earlier?.project ?? project, leads: result.leads })
   }
   return refused(result.error)
 }
