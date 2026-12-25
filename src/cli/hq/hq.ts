@@ -15,6 +15,8 @@ import {
   type HqTaskProgressResult
 } from '../../shared/hq-task-progress'
 import { formatHqTaskEvent } from '../hq-task-event-format'
+import type { HqWorkStageResult } from '../../shared/hq-work-stage'
+import { formatHqWorkStage } from '../hq-work-stage-format'
 import type { HqLadderReport } from '../../shared/hq-ladder'
 import type { HqDispatchResult, HqSessionsResult } from '../../shared/hq-sessions'
 import type { HqLeadReassignResult } from '../../shared/hq-chat-links'
@@ -34,6 +36,7 @@ import { formatHqRouteExplain, type HqRouteExplainResult } from '../../shared/hq
 import {
   getOptionalPositiveIntegerFlag,
   getOptionalStringFlag,
+  getOptionalStringFlagAllowingEmpty,
   getRepeatedStringFlag,
   getRequiredStringFlag
 } from '../arguments/flags'
@@ -91,6 +94,9 @@ function safeShipRange(since?: string, target?: string): ShipRange {
     return { ok: false, reason: error instanceof Error ? error.message : String(error) }
   }
 }
+
+// Custom build (hq-work-stages): what only `task-event stage` takes.
+const STAGE_FLAGS = ['stage', 'task', 'evidence', 'partial', 'report', 'ask'] as const
 
 export const HQ_HANDLERS: Record<string, CommandHandler> = {
   'hq events': async ({ flags, client, json }) => {
@@ -287,8 +293,32 @@ export const HQ_HANDLERS: Record<string, CommandHandler> = {
   // Custom build (hq-task-progress, C7)
   'hq task-event': async ({ flags, client, json }) => {
     const event = getRequiredStringFlag(flags, 'event')
+    if (event === 'stage') {
+      if (flags.has('link')) {
+        throw new Error('--link is for opened, merged and shipped; a stage takes --evidence.')
+      }
+      const text = (name: string): string | undefined =>
+        getOptionalStringFlagAllowingEmpty(flags, name)
+      const recorded = await client.call<HqWorkStageResult>('hq.taskEvent', {
+        ...caller(),
+        event,
+        stage: getRequiredStringFlag(flags, 'stage'),
+        task: text('task'),
+        evidence: text('evidence'),
+        partial: text('partial'),
+        report: text('report'),
+        ask: text('ask'),
+        note: getOptionalStringFlag(flags, 'note')
+      })
+      printResult(recorded, json, formatHqWorkStage)
+      return
+    }
     if (!(HQ_TASK_EVENTS as readonly string[]).includes(event)) {
-      throw new Error(`Use ${HQ_TASK_EVENTS.join(', ')}, got "${event}"`)
+      throw new Error(`Use ${HQ_TASK_EVENTS.join(', ')} or stage, got "${event}"`)
+    }
+    const stageOnly = STAGE_FLAGS.find((name) => flags.has(name))
+    if (stageOnly) {
+      throw new Error(`"${stageOnly}" goes with \`task-event stage\`, not with ${event}.`)
     }
     const result = await client.call<HqTaskProgressResult>('hq.taskEvent', {
       ...caller(),

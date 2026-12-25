@@ -24,18 +24,11 @@ import {
   HqThreadParams,
   HqWhereParams,
   HqWhoamiParams,
-  HqWorkStagesParams,
   HqWorkspaceAddParams
 } from '../../../../shared/rpc-contract/hq-journal-params'
 import { HqBoardReviewParams } from '../../../../shared/rpc-contract/hq-board-params'
 import { answerBoardPhone } from '../../../orca-plus/outgoing-approval/board-review'
-import {
-  HQ_CHAT_OPENED_METHOD,
-  HQ_CLOSED_DID_METHOD,
-  HQ_FEED_METHOD,
-  HQ_STOPPED_SEEN_METHOD
-} from './hq-feed-method'
-import { stoppedLinesOf, withStatusLines } from '../../../hq-today/hq-status-lines'
+import { HQ_CHAT_OPENED_METHOD, HQ_FEED_METHOD, HQ_STOPPED_SEEN_METHOD } from './hq-feed-method'
 import { HQ_SECRET_PUT_METHOD } from './hq-secret-put-method'
 import {
   HQ_PLUS_FEED_WINDOW_MS,
@@ -51,7 +44,6 @@ import { getHqRouting } from '../../../hq-routing/hq-routing'
 import { getHqMergeSlots } from '../../../hq-routing/hq-merge-slot'
 import { getHqTaskProgress } from '../../../hq-journal/hq-task-progress'
 import { getHqWorkStages } from '../../../hq-journal/hq-work-stage-record'
-import { readHqProgressFacts, readHqProgressSince } from '../../../hq-journal/hq-progress-facts'
 import { getHqLadderReport } from '../../../hq-routing/hq-ladder-report'
 
 const LADDER_DEFAULT_MS = 30 * 24 * 60 * 60_000
@@ -341,16 +333,15 @@ export const HQ_JOURNAL_METHODS = [
         : progress.record({ callerSessionId, event, link, note })
     }
   }),
-  // Custom build (hq-work-stages): what the owner's Progress screen is drawn from.
+  // Custom build (hq-work-stages): the owner's screen reads the last stage of every task.
   defineMethod({
     name: 'hq.workStages',
     callers: { phone: 'paired-desktop', teammate: 'refused' },
 
     permission: 'workspace',
     share: 'not-shared',
-    params: HqWorkStagesParams,
-    handler: ({ since }, { runtime }) =>
-      since ? readHqProgressSince(runtime, since) : readHqProgressFacts(runtime)
+    params: null,
+    handler: async (_params, { runtime }) => ({ tasks: runtime.pulseWorkStages().states() })
   }),
   defineMethod({
     name: 'hq.settle',
@@ -432,7 +423,6 @@ export const HQ_JOURNAL_METHODS = [
   // Custom build (hq-plus-ui): the owner's screen — every room's rows with their threads' chats;
   // not an agent's read, so nothing is journaled for it.
   HQ_FEED_METHOD,
-  HQ_CLOSED_DID_METHOD,
   HQ_STOPPED_SEEN_METHOD,
   HQ_CHAT_OPENED_METHOD,
   defineMethod({
@@ -504,22 +494,7 @@ export const HQ_JOURNAL_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: HqSessionsParams,
-    handler: async (params, { runtime }) => {
-      const result = await sessions().sweep({
-        run: params.run === true,
-        plan: params.plan === true
-      })
-      if (params.run === true) {
-        return result
-      }
-      // Custom build (hq-status-line): the Board's rows say when a silent chat waits or missed its check.
-      return stoppedLinesOf(runtime, null, 'board').then(
-        (lines) => withStatusLines(result, lines),
-        (error: unknown) => {
-          console.warn('[hq-status-line] the lines could not be read:', error)
-          return result
-        }
-      )
-    }
+    handler: async (params) =>
+      sessions().sweep({ run: params.run === true, plan: params.plan === true })
   })
 ]

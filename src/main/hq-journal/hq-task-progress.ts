@@ -38,8 +38,8 @@ const LABEL: Record<HqTaskEvent, string> = {
 
 const HEADING = '## Ход'
 // Same shapes as hq-task-lock reads from a brief; a value from the table is checked again before it is a path.
-const SAFE_PLAN = /^[0-9]{4}-[0-9]{2}-[0-9]{2}-[A-Za-z0-9._-]{1,120}$/
-const SAFE_ROW = /^[A-Z][A-Za-z0-9]{0,23}$/
+export const HQ_SAFE_PLAN = /^[0-9]{4}-[0-9]{2}-[0-9]{2}-[A-Za-z0-9._-]{1,120}$/
+export const HQ_SAFE_ROW = /^[A-Z][A-Za-z0-9]{0,23}$/
 
 function clock(at: number): string {
   const date = new Date(at)
@@ -130,7 +130,7 @@ export function createHqTaskProgress(deps: HqTaskProgressDeps): HqTaskProgress {
       const line = hqTaskProgressLine(event, deps.now(), link, note)
       const rows: HqTaskProgressRow[] = []
       for (const key of keys) {
-        if (!SAFE_PLAN.test(key.plan) || !SAFE_ROW.test(key.row)) {
+        if (!HQ_SAFE_PLAN.test(key.plan) || !HQ_SAFE_ROW.test(key.row)) {
           rows.push({ ...key, status: 'skipped', line })
           continue
         }
