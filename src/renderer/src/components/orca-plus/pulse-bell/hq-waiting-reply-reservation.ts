@@ -95,7 +95,9 @@ async function legacySelection(
     return { id: current.id, refId: current.refId }
   }
   if (!silent) {
-    suggestBoardReview()
+    suggestBoardReview({
+      inbox: (row) => readHqWaitingReplyRef(row.refId)?.waitingId === ref.waitingId
+    })
   }
   return false
 }

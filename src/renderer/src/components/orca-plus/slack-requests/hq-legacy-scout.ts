@@ -4,6 +4,7 @@ import {
   readHqSlackRequestRef
 } from '../../../../../shared/hq-slack-request-bell'
 import { isIncomingReview } from '../../../../../shared/hq-incoming-review'
+import type { HqCardTarget } from '../hq/hq-card-request'
 import { suggestBoardReview } from '../pulse-bell/hq-route-send'
 
 async function selectedRequest(id: string) {
@@ -26,6 +27,10 @@ export async function scoutHandoff(id: string, take = false) {
     return undefined
   }
   const original = await selectedRequest(id)
+  const card: HqCardTarget = {
+    inbox: (row) =>
+      original ? row.id === original.id : readHqSlackRequestRef(row.refId)?.id === id
+  }
   let createdTaskId: string | undefined
   const current = async () => {
     const mode = await bell.incomingReview?.({ type: 'mode' }).catch(() => null)
@@ -39,7 +44,7 @@ export async function scoutHandoff(id: string, take = false) {
     return live?.id === original.id && live.refId === original.refId
   }
   if (!original || !original.refId || !(await current())) {
-    suggestBoardReview()
+    suggestBoardReview(card)
     return false
   }
   const selection = {
@@ -63,7 +68,7 @@ export async function scoutHandoff(id: string, take = false) {
           })
           .catch(() => null))
       if (!result || !('sessionId' in result)) {
-        suggestBoardReview()
+        suggestBoardReview(card)
         return false
       }
       return true
