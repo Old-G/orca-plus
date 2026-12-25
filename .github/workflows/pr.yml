@@ -825,34 +825,13 @@ jobs:
     if: needs.code_paths.outputs.mobile_web_app == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 180
-    env:
-      MOBILE_WEB_SOURCES: |
-        /mobile/
-        /src/shared/
-
     steps:
       - name: Checkout
         uses: actions/checkout@v6
         with:
           persist-credentials: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            ${{ env.ORCA_INSTALL_PATHS }}
-            /.github/
-            ${{ github.event.repository.private && env.MOBILE_WEB_SOURCES || '' }}
 
-      # The root install only reads the mobile lockfile. Private checkouts need credentials up front.
-      - name: Fetch mobile and shared sources
-        id: mobile-sources
-        if: ${{ !github.event.repository.private }}
-        background: true
-        env:
-          GIT_HTTP_LOW_SPEED_LIMIT: '1000'
-          GIT_HTTP_LOW_SPEED_TIME: '30'
-        run: |
-          git sparse-checkout add --stdin <<< "$MOBILE_WEB_SOURCES" ||
-            git sparse-checkout add --stdin <<< "$MOBILE_WEB_SOURCES"
-
+      # Custom build: a full checkout, so upstream's background fetch of the mobile sources is not needed.
       - *ci_apt_indexes
 
       # Why no native-runtime: the page builder is plain Node; nothing in this job loads node-pty.
@@ -883,7 +862,6 @@ jobs:
         background: true
         run: pnpm run build:packages
 
-      - wait: mobile-sources
 
       # The entry lives in mobile/ so one React resolves; without this every RN import is nothing.
       - uses: ./.github/actions/install-mobile-dependencies
