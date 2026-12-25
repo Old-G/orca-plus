@@ -25,6 +25,7 @@ export const capture = {
   },
   folder: 'local',
   launched: [] as unknown[],
+  launchFails: false,
   limited: [] as string[],
   committed: [] as string[],
   operations: [] as string[],
@@ -42,6 +43,9 @@ export const backgroundChatMock = {
   launchHqBackgroundChat: async (_runtime: unknown, target: unknown, options: unknown) => {
     capture.launched.push({ target, options })
     capture.checkpoint('launch')
+    if (capture.launchFails) {
+      return { ok: false, error: 'offline' }
+    }
     return { ok: true, worktreeId: capture.worktree, sessionId: 'new', tabId: 'tab' }
   },
   limitHqChatToAuto: async (session: string) => {

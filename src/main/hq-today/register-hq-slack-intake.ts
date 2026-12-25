@@ -73,6 +73,7 @@ import { projectReceiptPass } from './hq-project-receipts'
 import { hqRouterNote } from './hq-router-note'
 import { startHqSlackVoice } from './hq-slack-voice'
 import { routerRepo } from './hq-router-scope'
+import { sendToProject } from './hq-send-to-project'
 import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { getSlackReaderMetadata } from '../slack/slack-reader-token-store'
 import type { SlackSearchState } from '../slack/slack-intake-search'
@@ -1248,6 +1249,35 @@ export function registerHqSlackIntake(
       resolution: text(resolution) || 'Handled'
     })
   }
+  ipcMain.handle('hqIntake:sendToProject', (_event, slug: unknown, chosen: unknown) =>
+    sendToProject(
+      runtime,
+      store,
+      {
+        current: currentCard,
+        legacy: (one) => !!legacyChoice(runtime, one) || !!foldedLegacy(one),
+        takenBy: (one, card) => deliveries.takenBy(one.id, card),
+        earlier: (one, card) => earlierDelivery(one, card, 'send'),
+        others: otherAdmissions,
+        everyLine,
+        carried,
+        finish: finishSend,
+        close: async (one, card, chat) => {
+          const whole = deliveries.takenBy(one.id, card) === chat
+          // Why: no window close follows this send, so nothing is left for it to skip.
+          sentLogged.delete(one.id)
+          if (whole && readItem(one.id)?.doneAt === null) {
+            await closeOne(one.id, 'sent', 'Sent to the project lead', chat, one.refId).catch(
+              (error: unknown) => console.warn('[hq-router] a sent card stays open:', error)
+            )
+          }
+        },
+        returned: (card) => unmarkReturned(card, 'rejected')
+      },
+      slug,
+      chosen
+    )
+  )
   ipcMain.handle(
     'hqIntake:close',
     async (
