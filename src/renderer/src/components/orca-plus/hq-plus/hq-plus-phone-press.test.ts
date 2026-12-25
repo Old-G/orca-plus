@@ -25,7 +25,7 @@ import { runPhoneCardPress } from './hq-plus-phone-press'
 const REPORT = 'updates/upstream-1.md'
 const CODEX = 'updates/codex-review-1.md'
 const settlePhoneSend = vi.fn(async () => {})
-const phoneSendHolds = vi.fn<() => Promise<boolean>>()
+const takePhoneSend = vi.fn<() => Promise<boolean>>()
 const markDone = vi.fn(async () => {})
 let feed: {
   entries: unknown[]
@@ -89,7 +89,7 @@ const send = { act: 'send', draftId: 'draft-1', title: 'message → #acme', body
 
 beforeEach(() => {
   vi.clearAllMocks()
-  phoneSendHolds.mockReset().mockResolvedValue(true)
+  takePhoneSend.mockReset().mockResolvedValue(true)
   mocks.start.mockResolvedValue({ ok: true, delivered: Promise.resolve(true) })
   feed = {
     entries: [],
@@ -102,7 +102,7 @@ beforeEach(() => {
   vi.stubGlobal('api', {
     ...window.api,
     runtime: { call: readFeed },
-    outgoingApproval: { settlePhoneSend, phoneSendHolds },
+    outgoingApproval: { settlePhoneSend, takePhoneSend },
     pulseBell: { markDone, list: async () => [] }
   })
 })
@@ -134,7 +134,7 @@ it('sends the text main checked, for that draft only', async () => {
 
 it('sends nothing once the phone lost its permission while the card was read', async () => {
   feed.entries = [draft]
-  phoneSendHolds.mockResolvedValue(false)
+  takePhoneSend.mockResolvedValue(false)
   expect(await press('j-draft', send)).toMatch(/Nothing was done/)
   expect(readFeed).toHaveBeenCalledTimes(2)
   expect(mocks.start).not.toHaveBeenCalled()
