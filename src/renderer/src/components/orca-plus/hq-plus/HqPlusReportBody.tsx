@@ -13,10 +13,17 @@ import {
   type HqPlusOffered
 } from '../../../../../shared/hq-plus-card-offer'
 import { hqPlusReplyBox } from '../../../../../shared/hq-plus-card-words'
+import { hqPlusSettleKey } from '../../../../../shared/hq-plus-settled'
 import { summarizeHqPlusReport } from '../../../../../shared/hq-plus-screen'
 import { translate } from '@/i18n/i18n'
 import { useHqWikiPage } from '../hq/use-hq-wiki-page'
-import { hqPlusReportOf, markHqPlusDone, sendHqPlusReport } from './hq-plus-actions'
+import {
+  hqPlusReportOf,
+  markHqPlusDone,
+  sendHqPlusReport,
+  type HqPlusResult
+} from './hq-plus-actions'
+import { answerHqCardOnce } from './hq-card-settling'
 import { runHqPlusCodexFix } from './hq-plus-codex-fix'
 
 export function HqPlusReportCard({
@@ -53,6 +60,8 @@ export function HqPlusReportCard({
     setText('')
     onDone()
   })
+  const answer = (action: () => Promise<HqPlusResult>, key?: string): void =>
+    run(() => answerHqCardOnce(hqPlusSettleKey(card), action), key)
   const report = hqPlusReportOf(card)
   const page = useHqWikiPage(report?.path ?? null)
   const summary =
@@ -69,7 +78,7 @@ export function HqPlusReportCard({
             }),
             disabled: busy || !hqWorktreeId,
             onClick: () =>
-              run(() =>
+              answer(() =>
                 sendHqPlusReport(
                   card,
                   proposals.map((number) => `${number} да`).join(', '),
@@ -84,9 +93,9 @@ export function HqPlusReportCard({
     if (act === 'open-report') {
       onOpenReport(value)
     } else if (act === 'codex-fix') {
-      run(() => runHqPlusCodexFix(card, hqPath), id)
+      answer(() => runHqPlusCodexFix(card, hqPath), id)
     } else {
-      run(() => markHqPlusDone(card, value))
+      answer(() => markHqPlusDone(card, value))
     }
   }
   const offered = hqPlusOffers(card, look, {
@@ -132,7 +141,9 @@ export function HqPlusReportCard({
             to={box.to}
             sendLabel={box.send}
             onChange={setText}
-            onSubmit={() => run(() => sendHqPlusReport(card, text.trim(), hqWorktreeId, 'review'))}
+            onSubmit={() =>
+              answer(() => sendHqPlusReport(card, text.trim(), hqWorktreeId, 'review'))
+            }
           />
         ) : null
       }
