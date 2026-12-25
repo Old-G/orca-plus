@@ -16,7 +16,7 @@ import {
   tabs
 } from './oge-actions.test-fixture'
 import type { HqProjectSelection } from '../../shared/hq-send-to-project'
-import { readHqIntake } from '../../shared/hq-slack-intake'
+import { hqIntakeBellItem, readHqIntake } from '../../shared/hq-slack-intake'
 import { hqThreadMessageIds } from '../../shared/hq-dm-burst-parts'
 import type { PulseInboxItem } from '../../shared/pulse-types'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
@@ -187,6 +187,148 @@ it('words added while the card is on its way are not claimed as sent', async () 
     notice: expect.stringContaining('did not go')
   })
   expect(capture.sessions).toEqual(['new'])
+})
+
+/** As a poll folds the next message of a thread into a card already up. */
+const grow = (id: string, n: number, text = `message ${n}`, files: string[] = []) => {
+  const card = readHqIntake(itemOf(id).refId)!
+  const next = hqIntakeBellItem({
+    ...card,
+    text: `${card.text}\n${text}`,
+    files: [...card.files, ...files],
+    more: [...(card.more ?? []), `${1_800_000_000 + n}.000100`]
+  })
+  commands.pulseSetInboxCard(id, {
+    title: next.title,
+    body: next.body ?? null,
+    refId: next.refId ?? null
+  })
+}
+const growOnce = (phase: string, run: () => void) => {
+  const before = capture.checkpoint
+  capture.checkpoint = (now) => {
+    before(now)
+    if (now === phase) {
+      capture.checkpoint = before
+      run()
+    }
+  }
+}
+const channelCard = (n: number) =>
+  add(n, { channel: 'C1', venue: 'channel', directRequest: undefined })
+
+/** The one open card, whole, whatever its chat has already got of it. */
+const expectWhole = (id: string, text: string, files: string[] = []) => {
+  expect(open()).toEqual([id])
+  expect(readHqIntake(itemOf(id).refId)).toMatchObject({ text, files })
+}
+
+it('a card its chat got whole closes, from the project send and from the window', async () => {
+  lead('lead-1')
+  const id = channelCard(1)
+  expect(await mac(itemOf(id))).toMatchObject({ state: 'sent' })
+  const other = channelCard(2)
+  await send(itemOf(other))
+  await close(itemOf(other), 'sent', 'c1')
+  expect([actionOf(id), actionOf(other)]).toEqual(['sent', 'sent'])
+})
+
+it.each([
+  ['a line', 'message 2', []],
+  ['a file without words', '', ['totals.csv']]
+])('%s that joins the card while its chat takes it keeps it open whole', async (_, text, files) => {
+  lead('lead-1')
+  const id = channelCard(1)
+  growOnce('committed', () => grow(id, 2, text, files))
+  expect(await mac(itemOf(id))).toMatchObject({ state: 'partial', sessionId: 'lead-1' })
+  expectWhole(id, `message 1\n${text}`, files)
+  expect(await mac(itemOf(id))).toMatchObject({ state: 'sent' })
+  expect(capture.committed).toHaveLength(2)
+  expect(open()).toEqual([])
+})
+
+it('a message edited while its chat takes the card keeps it open with the new words', async () => {
+  lead('lead-1')
+  const id = channelCard(1)
+  growOnce('committed', () => {
+    const next = hqIntakeBellItem({ ...readHqIntake(itemOf(id).refId)!, text: 'not today' })
+    commands.pulseSetInboxCard(id, {
+      title: next.title,
+      body: next.body ?? null,
+      refId: next.refId ?? null
+    })
+  })
+  expect(await mac(itemOf(id))).toMatchObject({ state: 'partial' })
+  expectWhole(id, 'not today')
+})
+
+it('replies that join the card stay on it, also one its lead read in the thread', async () => {
+  lead('lead-1')
+  slack.thread = [1, 2].map((n) => ({
+    ts: `${1_800_000_000 + n}.000100`,
+    user: null,
+    text: `message ${n}`,
+    bot: true
+  }))
+  const id = add(1, { channel: 'C1', venue: 'channel', directRequest: undefined, threadTs: ROOT })
+  growOnce('committed', () => {
+    grow(id, 2)
+    grow(id, 3)
+  })
+  expect(await mac(itemOf(id))).toMatchObject({ state: 'partial' })
+  expectWhole(id, 'message 1\nmessage 2\nmessage 3')
+})
+
+it('a line that joins the card after the ordinary Send keeps it open when the window closes it', async () => {
+  const id = channelCard(1)
+  const item = itemOf(id)
+  await send(item)
+  grow(id, 2)
+  await close(item, 'sent', 'c1')
+  expectWhole(id, 'message 1\nmessage 2')
+})
+
+it('a line that joined while the send waited keeps the card open once the chat has it', async () => {
+  lead('lead-1')
+  capture.sent = null
+  capture.settlement = 'pending'
+  const id = channelCard(1)
+  const item = itemOf(id)
+  growOnce('committed', () => grow(id, 2))
+  expect(await mac(item)).toMatchObject({ state: 'waiting' })
+  capture.settlement = 'accepted'
+  expect(await mac(item, { check: true })).toMatchObject({ state: 'partial', sessionId: 'lead-1' })
+  expectWhole(id, 'message 1\nmessage 2')
+})
+
+it('a line that joins one card of a pile while the pile is sent keeps that card open', async () => {
+  lead('lead-1')
+  const [first, second] = [channelCard(1), channelCard(2)]
+  await oge([first, second])
+  const pile = await shown()
+  growOnce('committed', () => grow(second, 3))
+  await mac(pile)
+  expect(actionOf(first)).toBe('sent')
+  expectWhole(second, 'message 2\nmessage 3')
+})
+
+it('a ledger card with replies is sent though its lead had the root and the newest one', async () => {
+  lead('lead-1')
+  const [root, last] = ['1800000001.000100', '1800000009.000100']
+  const over = {
+    channel: 'C1',
+    venue: 'channel' as const,
+    directRequest: undefined,
+    conversationId: 'talk',
+    threadTs: root
+  }
+  commands.pulseRouter().recordSend(`slack:C1:${root}`, 'lead-1', 1)
+  commands.pulseRouter().recordSend(`slack:C1:${last}`, 'lead-1', 2)
+  await mac(itemOf(add(1, { ...over, lastTs: root })))
+  expect(capture.committed).toEqual([])
+  const next = add(1, { ...over, lastTs: last, text: 'Bob: between\nAnn: the reply' })
+  expect(await mac(itemOf(next))).toMatchObject({ state: 'sent', sessionId: 'lead-1' })
+  expect(capture.committed[0]).toContain('Bob: between')
 })
 
 it('a note added while the card waits in the chat is not claimed as sent, then or once it lands', async () => {

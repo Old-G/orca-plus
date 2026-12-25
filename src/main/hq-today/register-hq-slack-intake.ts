@@ -119,6 +119,7 @@ import { hqRouterIntakeDeps, registerHqRouterLink } from './register-hq-router'
 import {
   closeHqExternalIntake,
   hqIntakeCloseAction,
+  changedSinceSent,
   sameIntakeUpdate,
   hqIntakeCloseRoute,
   hqIntakeFollowUpsLeft,
@@ -1151,8 +1152,9 @@ export function registerHqSlackIntake(
     }
     const readIntake = item ? readHqIntake(item.refId) : null
     if (
-      (asked === 'sent' || asked === 'ok' || asked === 'skipped') &&
-      !sameIntakeUpdate(readIntake, readHqIntake(text(confirmedRef)))
+      (asked === 'sent' && changedSinceSent(item, text(confirmedRef))) ||
+      ((asked === 'sent' || asked === 'ok' || asked === 'skipped') &&
+        !sameIntakeUpdate(readIntake, readHqIntake(text(confirmedRef))))
     ) {
       throw new Error(CARD_CHANGED)
     }
@@ -1274,6 +1276,10 @@ export function registerHqSlackIntake(
       const rows = chosenRows(one)?.map(({ intake }) => intake) ?? [card]
       // Why every message: a line folded into a card after the router's send may not have gone with it.
       return rows.every((row) => {
+        // Why: such a card names only its root and newest line; receipts cannot tell of the rest.
+        if (row.conversationId && row.lastTs !== row.ts) {
+          return false
+        }
         const ids = messageIds(row)
         const sends = ids.map((ts) => router.sends(hqRouterLogKey({ channel: row.channel, ts })))
         // A card from before that record names its chat itself.
@@ -1335,6 +1341,10 @@ export function registerHqSlackIntake(
       const shown = shownCard(id, text(confirmedRef))
       const logged = asked === 'sent' && sentLogged.delete(id)
       const seen = text(confirmedRef)
+      // Why: the send is done; what joined the row since stays open with it.
+      if (logged && changedSinceSent(item, seen)) {
+        return
+      }
       if (asked !== 'cancelled' && (rowMovedOn(item, seen) || rowUnnamed(item, seen))) {
         // Why: the send is done and closed what its chat got; what joined the row since stays open.
         if (logged) {
