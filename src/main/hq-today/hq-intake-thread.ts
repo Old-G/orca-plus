@@ -2,7 +2,8 @@
 // whole — the request in its root, the owner's own lines, a bot's reply with the task it opened — and
 // every link said there. A card used to carry the person's last five lines and the newest reply's
 // link; the chat got «I'm only glad)» and no ClickUp task.
-import { hqThreadMessageIds } from '../../shared/hq-dm-burst-parts'
+import { hqDmParts, hqThreadMessageIds } from '../../shared/hq-dm-burst-parts'
+import { hqOwnerTasksField } from '../../shared/hq-meeting-summary'
 import { hqIntakeHasNoSlackMessage, type HqIntake } from '../../shared/hq-slack-intake'
 import type { HqSlackLedgerMessage } from './hq-slack-ledger-reader'
 
@@ -11,6 +12,8 @@ export type HqIntakeThread = {
   lines: string[]
   /** Every link said in the thread, first seen first. */
   links: string[]
+  /** The card's own messages that were read but gave no words (a file, a voice not heard). */
+  silent?: string[]
 }
 
 const MAX_LINES = 40
@@ -26,10 +29,14 @@ export async function hqIntakeThreadOf(
 ): Promise<HqIntakeThread> {
   const lines: { said: string; own: boolean }[] = []
   const links = new Set<string>()
+  const silent: string[] = []
   for (const message of messages) {
     const typed = message.text.trim()
     const said = (typed || (message.voice ?? '')).replace(/\s+/g, ' ').trim()
     if (!said) {
+      if (own.includes(message.ts)) {
+        silent.push(message.ts)
+      }
       continue
     }
     for (const url of said.match(URL) ?? []) {
@@ -53,17 +60,21 @@ export async function hqIntakeThreadOf(
     const gap = !stays && (at === 1 || lines[at - 1].own)
     return stays ? [line.said] : gap ? ['…'] : []
   })
-  return { lines: kept, links: [...links] }
+  return { lines: kept, links: [...links], ...(silent.length ? { silent } : {}) }
 }
 
 /** Slack answers in about a second; past this the card's own words go. */
 const THREAD_WAIT_MS = 8000
 
-const flat = (words: string) => words.replace(/\s+/g, ' ').trim()
-
-/** Why: a thread keeps its last lines, each cut; the message he pressed must reach the chat whole. */
-const withOwnWords = (thread: string, own: string): string =>
-  flat(thread).includes(flat(own)) ? thread : `${thread}\n\nThe message itself, whole:\n${own}`
+/** Why only these: Slack's words are the current ones, the saved words of a message it gave may be corrected since. */
+function wordsNotRead(card: HqIntake, silent: readonly string[]): string[] {
+  return hqDmParts(card).flatMap((part) => {
+    const read =
+      (part.threadTs ?? null) === (card.threadTs ?? null) &&
+      [part.ts, ...(part.more ?? [])].some((ts) => !silent.includes(ts))
+    return read || !part.text.trim() ? [] : [part.text]
+  })
+}
 
 /** The card as a chat gets it: its thread whole, or its own words when Slack cannot be read. */
 export async function withWholeThread(
@@ -86,12 +97,19 @@ export async function withWholeThread(
     late
   ])
   clearTimeout(timer)
-  return thread?.lines.length
-    ? {
-        ...card,
-        text: withOwnWords(thread.lines.join('\n'), card.text),
-        wholeThread: true,
-        links: [...new Set([...card.links, ...thread.links])]
-      }
-    : card
+  if (!thread?.lines.length) {
+    return card
+  }
+  const rest = wordsNotRead(card, thread.silent ?? [])
+  const text = [
+    thread.lines.join('\n'),
+    ...(rest.length ? [`Also in this request:\n${rest.join('\n')}`] : [])
+  ].join('\n\n')
+  return {
+    ...card,
+    ...hqOwnerTasksField(card.ownerTasks ?? [], text),
+    text,
+    wholeThread: true,
+    links: [...new Set([...card.links, ...thread.links])]
+  }
 }
