@@ -75,6 +75,13 @@ export function hqDmParts<T extends HqDmBurstDraft>(card: T): (T & { joined?: tr
   })
 }
 
+/** The card's own messages in the thread it is shown with. */
+export function hqThreadMessageIds(card: HqIntake): string[] {
+  return hqDmParts(card).flatMap((part) =>
+    part.threadTs === card.threadTs ? [part.ts, ...(part.more ?? [])] : []
+  )
+}
+
 /** Whether a line joined the card by meaning (hq-one-case): it may stand past any cut of the text. */
 export function hqHasJoined(card: Pick<HqIntake, 'dmParts'>): boolean {
   return card.dmParts?.some((part) => part.joined) ?? false

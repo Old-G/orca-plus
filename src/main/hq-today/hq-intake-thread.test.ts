@@ -90,4 +90,15 @@ describe('hqIntakeThreadOf', () => {
       'Ann: Thanks'
     ])
   })
+
+  // Codex 25.12: a later voice line pushed the request itself out of the excerpt.
+  it('a long thread keeps the lines of the card, whole, wherever they stand', async () => {
+    const asked = `Fix the price ${'x'.repeat(900)}`
+    const messages = Array.from({ length: 50 }, (_, index) =>
+      line(`1.${index}`, 'U_BOB', index === 5 ? asked : `m${index}`)
+    )
+    const { lines } = await hqIntakeThreadOf(messages, 'U_OWNER', async () => 'Bob', ['1.5'])
+    expect(lines.slice(0, 5)).toEqual(['Bob: m0', '…', `Bob: ${asked}`, '…', 'Bob: m11'])
+    expect(lines.at(-1)).toBe('Bob: m49')
+  })
 })
