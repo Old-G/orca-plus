@@ -165,7 +165,7 @@ export class HqpCardSettling {
 
 const byHost = new Map<string, HqpCardSettling>()
 
-/** One per Mac while the app runs: what was sent before the screen was left must not be sent again after. */
+/** One per Mac while the page lives: what was sent before the screen was left must not be sent again after. */
 export function hqpCardSettlingOf(hostId: string | null | undefined): HqpCardSettling {
   const key = hostId ?? ''
   const settling = byHost.get(key) ?? new HqpCardSettling()
