@@ -295,6 +295,10 @@ export function syncInboxKind(
         if (isIncomingReview(item) && hasIncomingAttempt(core, item.id)) {
           continue
         }
+        if (same.raise) {
+          refreshInTransaction(core, item, { ...same, kind })
+          continue
+        }
         const changed = {
           title: same.title,
           body: same.body ?? null,
