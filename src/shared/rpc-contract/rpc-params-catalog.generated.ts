@@ -2349,6 +2349,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'hq.where': HqWhereParams,
   'hq.who': HqWhoParams,
   'hq.whoami': HqWhoamiParams,
+  'hq.workStages': null,
   'hq.workspaceAdd': HqWorkspaceAddParams,
   'hqProjects.answerSlackDraft': HqSlackDraftRefParams,
   'hqProjects.askHqOnDesktop': HqAskOnDesktopParams,

@@ -103,9 +103,16 @@ export const HqMergeSlotParams = z.object({
 // Custom build (hq-task-progress, C7): a chat's work event for the «Ход» of its plan row.
 export const HqTaskEventParams = z.object({
   ...CallerFields,
-  event: z.enum(['opened', 'merged', 'shipped']),
+  event: z.enum(['opened', 'merged', 'shipped', 'stage']),
   link: OptionalString,
-  note: OptionalString
+  note: OptionalString,
+  /** Custom build (hq-work-stages): for `stage`. Why plain strings: an empty --partial must be refused, not dropped. */
+  stage: z.string().max(200).optional(),
+  task: z.string().max(400).optional(),
+  evidence: z.string().max(20_000).optional(),
+  partial: z.string().max(20_000).optional(),
+  report: z.string().max(4000).optional(),
+  ask: z.string().max(1000).optional()
 })
 
 // Custom build (secret-put, C6): `orca secret put` — a name and a project, never a value.
