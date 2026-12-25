@@ -101,6 +101,25 @@ describe('work card tasks (P1)', () => {
     expect([chatOf('D1'), chatOf('1')]).toEqual([FIRST, LOCKED])
   })
 
+  it('takes only closed rows from the archives, and the plan over an archive', () => {
+    const { core } = setup()
+    const replaced = [
+      '| D1 | Old scope | web | — | waits for a go | 5 | x |',
+      '| D2 | Closed before | web | — | DONE | 5 | x |',
+      '| 1 | Old numbering | web | — | DONE | 5 | x |'
+    ].join('\n')
+    const later = '| D2 | Closed before | web | — | идёт | 5 | x |'
+    syncWorks(core, [file(PLAN, replaced, later)])
+    const tasks = pulseWorks(() => core).get(KEY)?.tasks
+    expect(tasks?.map((t) => [t.id, t.done])).toEqual([
+      ['D2', true],
+      ['1', false],
+      ['T1 (DEV-1)', true],
+      ['T2', true],
+      ['T3', true]
+    ])
+  })
+
   it('leaves the rows that close chats and move the work state as they were', () => {
     const { core } = setup()
     expect(hqPlanRows(PLAN).map((row) => row.id)).toEqual(['T2', 'T3'])
