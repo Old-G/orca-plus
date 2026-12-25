@@ -10,6 +10,8 @@ import {
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { routerRepo, scopedSession, type HqRouterScope } from './hq-router-scope'
 import { hqChatSession, hqThreadRoute } from './hq-router-hq-chat'
+import { hqRouterMaySend } from './hq-router-mode'
+import { hqTriageCandidate } from './hq-router-triage'
 import type { HqIntakeDraft } from './hq-slack-intake-suggest'
 
 type Card = Pick<
@@ -59,10 +61,17 @@ export async function withThreadChat(
   runtime: OrcaRuntimeService,
   hqPath: string,
   scope: HqRouterScope,
-  draft: Card,
+  draft: HqIntakeDraft,
   route: HqRoute
 ): Promise<HqRoute> {
   if (route.target !== 'new' || route.how !== 'none' || !route.manual || !route.askFirst) {
+    return route
+  }
+  // Why: in Auto an HQ chat takes this card without the owner; offering a chat would add a press for him.
+  if (
+    hqRouterMaySend(draft) &&
+    hqTriageCandidate({ ...draft, route: { ...route, scope: scope.key } })
+  ) {
     return route
   }
   const chat = threadChat(runtime, scope, draft)

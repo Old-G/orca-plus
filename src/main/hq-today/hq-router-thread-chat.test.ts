@@ -110,25 +110,43 @@ function wire(workspace: string, project: string) {
 
 const review = { target: 'new', how: 'none', manual: true, askFirst: true }
 
-it.each(['auto', 'manual'] as const)(
-  'offers the chat that wrote last in the thread and leaves the card to the owner in %s mode',
-  async (mode) => {
-    bindHqRouterMode(() => ({ hqRouterMode: mode, hqRouterModeAt: 0 }))
-    const { route, routeAllowed, admit } = wire('_all', 'HQ')
-    const offered = (await route(card, { mark: true }))!
-    expect(offered).toMatchObject({ target: 'writer', manual: true, askFirst: true, auto: false })
-    expect(offered.sendFirst).toBeFalsy()
-    const routed = { ...card, route: offered }
-    expect(hqTriageCandidate(routed)).toBe(false)
-    expect(await routeAllowed(routed)).toBe(true)
-    expect(await admit(routed, 'send')).toBeNull()
-    expect(await admit(routed, 'manual')).not.toBeNull()
-    c.db.exec("UPDATE sessions SET state='closed', closed_at=2 WHERE session_id='writer'")
-    expect(await admit(routed, 'manual')).toBeNull()
-  }
-)
+const inMode = (mode: 'auto' | 'manual') =>
+  bindHqRouterMode(() => ({ hqRouterMode: mode, hqRouterModeAt: 0 }))
+
+it('in Manual offers the chat that wrote last in the thread, for the owner to send', async () => {
+  inMode('manual')
+  const { route, routeAllowed, admit } = wire('_all', 'HQ')
+  const offered = (await route(card, { mark: true }))!
+  expect(offered).toMatchObject({ target: 'writer', manual: true, askFirst: true, auto: false })
+  expect(offered.sendFirst).toBeFalsy()
+  const routed = { ...card, route: offered }
+  expect(hqTriageCandidate(routed)).toBe(false)
+  expect(await routeAllowed(routed)).toBe(true)
+  expect(await admit(routed, 'send')).toBeNull()
+  expect(await admit(routed, 'manual')).not.toBeNull()
+  c.db.exec("UPDATE sessions SET state='closed', closed_at=2 WHERE session_id='writer'")
+  expect(await admit(routed, 'manual')).toBeNull()
+})
+
+it('in Auto leaves a card an HQ chat takes by itself as it was', async () => {
+  inMode('auto')
+  const { route } = wire('_all', 'HQ')
+  const kept = (await route(card, { mark: true }))!
+  expect(kept).toMatchObject(review)
+  expect(hqTriageCandidate({ ...card, route: kept })).toBe(true)
+})
+
+it('in Auto offers the chat on a card that waits for the owner anyway', async () => {
+  inMode('auto')
+  const { route } = wire('_all', 'HQ')
+  const waiting = { ...card, pasted: true } as never
+  const offered = (await route(waiting, { mark: true }))!
+  expect(offered).toMatchObject({ target: 'writer', manual: true, askFirst: true, auto: false })
+  expect(offered.sendFirst).toBeFalsy()
+})
 
 it('never names a chat of another room', async () => {
+  inMode('manual')
   const { route } = wire('private', 'p')
   const kept = (await route(card, { mark: true }))!
   expect(kept).toMatchObject(review)
@@ -136,12 +154,14 @@ it('never names a chat of another room', async () => {
 })
 
 it('does not offer the chat again after it said the message is not its work', async () => {
+  inMode('manual')
   const { route } = wire('_all', 'HQ')
   const refused = { ...card, notMine: [{ chat: 'writer', why: 'no', at: now }] } as never
   expect(await route(refused, { mark: true })).toMatchObject(review)
 })
 
 it('keeps a rule that sends the place to a new HQ chat above the thread', async () => {
+  inMode('manual')
   c.db.prepare("INSERT INTO ledger_rules(place,project,at) VALUES ('dm:U100','HQ',1)").run()
   const { route } = wire('_all', 'HQ')
   expect(await route(card, { mark: true })).toMatchObject({ target: 'new', hqTarget: true })
