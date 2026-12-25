@@ -8,7 +8,8 @@ import { hqRouterNote } from '../hq-today/hq-router-note'
 import { hqRouterTakenDeps } from '../hq-today/hq-router-taken-deps'
 import { startProjectLead } from '../hq-today/hq-project-launch'
 import { registerHqChatRolesIpc, withCoordinators } from './hq-chat-roles-ipc'
-import { BrowserWindow, ipcMain } from 'electron'
+import { app, BrowserWindow, ipcMain } from 'electron'
+import { join } from 'node:path'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import type { HqJournalService } from '../hq-journal/hq-journal-service'
@@ -106,6 +107,7 @@ export function registerHqSessions(
   const cleanupMode = () =>
     store.getSettings().hqDispatcherCleanup ?? HQ_DISPATCHER_CLEANUP_DEFAULT_MODE
   const shownReporters = new Set<number>()
+  hqShownChats.keep(join(app.getPath('userData'), 'hq-chats-seen.json'))
   // Custom build (chat-kept-while-shown): each window says which chats it shows now.
   ipcMain.handle('hqProjects:shownChats', (event, tabIds: unknown): void => {
     const sender = event.sender
