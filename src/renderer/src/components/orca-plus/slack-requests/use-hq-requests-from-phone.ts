@@ -13,7 +13,12 @@ import {
   HQ_WAITING_REPLY_ACTION,
   HQ_WAITING_REPLY_KIND
 } from '../../../../../shared/hq-waiting-reply-bell'
-import { PULSE_BELL_KIND, readHandoffBellOfferId } from '../../../../../shared/pulse-bell'
+import {
+  PULSE_BELL_ACTION,
+  PULSE_BELL_KIND,
+  readHandoffBellOfferId
+} from '../../../../../shared/pulse-bell'
+import type { HqDesktopPress } from '../../../../../shared/rpc-contract/hq-projects-params'
 import { launchClaudeHandoffOffer } from '@/app-shell/use-claude-handoff-offers'
 import { openPulseBellItemTarget, runPulseBellAction } from '../pulse-bell/pulse-bell-actions'
 import { runHqSlackRequestAction } from './hq-slack-request-actions'
@@ -22,33 +27,74 @@ import { translate } from '@/i18n/i18n'
 import { useAppStore } from '@/store'
 import { askHq, startHqReportDecisions } from '../hq/hq-ask-chat'
 import { findHqWorktreeId } from '../hq/hq-today-actions'
+import { answerHqCardOnce } from '../hq-plus/hq-card-settling'
 import { openHqRouteChat } from '../pulse-bell/hq-route-reopen'
 
 const warn = (error: unknown): void =>
   console.warn('[hq-mobile] request from the phone failed:', error)
 
-export async function runBellAction(itemId: string, actionId: string): Promise<void> {
+/** Time for the phone to hear the restart was taken: the app that answers it goes down with it. */
+const RELAUNCH_DELAY_MS = 1_500
+
+/** Resolves with why the press did not go through, or null. */
+export async function runBellAction(itemId: string, actionId: string): Promise<string | null> {
   const item = (await window.api.pulseBell.list()).find((entry) => entry.id === itemId)
-  // Why: approvals stay on the Mac; the Mac's RPC refuses them too, this is the second lock.
-  if (!item || item.kind === OUTGOING_APPROVAL_BELL_KIND) {
-    return
+  if (!item) {
+    return translate('auto.hqPhonePress.gone', 'This card is already closed.')
   }
+  // Why: approvals stay on the Mac; the Mac's RPC refuses them too, this is the second lock.
+  if (item.kind === OUTGOING_APPROVAL_BELL_KIND) {
+    return translate('auto.hqPhonePress.approve', 'Approve this on your Mac.')
+  }
+  const noButton = translate('auto.hqPhonePress.noButton', 'This card has no such button now.')
   if (actionId === HQ_PLUS_TO_CHAT) {
-    if (item.actions.some((action) => HQ_PLUS_OPEN_CHAT_ACTIONS.has(action.id))) {
-      openPulseBellItemTarget(item)
-    }
-    return
+    const opens = item.actions.some((action) => HQ_PLUS_OPEN_CHAT_ACTIONS.has(action.id))
+    return opens && openPulseBellItemTarget(item)
+      ? null
+      : translate('auto.hqPhonePress.noChat', 'This card has no chat to open on the Mac.')
   }
   // Why these two: HQ+ offers them itself, so no bell item lists them.
   if (actionId === HQ_PLUS_HANDOFF_KEEP) {
     const offerId =
       item.kind === PULSE_BELL_KIND.handoff ? readHandoffBellOfferId(item.refId) : null
-    return offerId ? launchClaudeHandoffOffer(offerId, true) : undefined
+    return offerId ? launchClaudeHandoffOffer(offerId, true) : noButton
   }
   const closes = actionId === HQ_WAITING_REPLY_ACTION.close && item.kind === HQ_WAITING_REPLY_KIND
-  if (closes || item.actions.some((action) => action.id === actionId)) {
-    await runPulseBellAction(item, actionId)
+  if (!closes && !item.actions.some((action) => action.id === actionId)) {
+    return noButton
   }
+  if (item.kind === PULSE_BELL_KIND.keychainLockout && actionId === PULSE_BELL_ACTION.restart) {
+    setTimeout(() => void runPulseBellAction(item, actionId).catch(warn), RELAUNCH_DELAY_MS)
+    return null
+  }
+  let reason = translate(
+    'auto.hqPhonePress.notThrough',
+    'It did not go through. Look at this card on the Mac.'
+  )
+  const went = await runPulseBellAction(item, actionId, {
+    say: (why) => {
+      reason = why
+    }
+  })
+  return went ? null : reason
+}
+
+/** Custom build (hq-phone-press): one press the phone made, under the same lock as the card here. */
+export async function runPhonePress({
+  key,
+  press
+}: {
+  key: string
+  press: HqDesktopPress
+}): Promise<string | null> {
+  const result = await answerHqCardOnce(key, async () => {
+    const error =
+      press.kind === 'bell'
+        ? await runBellAction(press.itemId, press.actionId)
+        : await runReportDecisions(press.path, press.text)
+    return error === null ? { ok: true } : { ok: false, message: error }
+  })
+  return result.ok ? null : result.message
 }
 
 /** Custom build (hq-reports): decisions sent from the phone's Reports page start their HQ chat here;
@@ -105,12 +151,19 @@ export function useHqRequestsFromPhone(): void {
       const actionId = action === 'do' ? HQ_SLACK_REQUEST_ACTION.do : HQ_SLACK_REQUEST_ACTION.answer
       void runHqSlackRequestAction(id, actionId).catch(warn)
     })
-    const offBell = window.api.hqProjects.onRunBellAction?.(({ itemId, actionId }) => {
-      void runBellAction(itemId, actionId).catch(warn)
-    })
-    const offReport = window.api.hqProjects.onRunReportDecisions?.(({ path, text }) =>
-      runReportDecisions(path, text)
-    )
+    const { onPress } = window.api.hqProjects
+    const offPress = onPress?.(runPhonePress)
+    // Why: this screen may run in an app installed before `onPress`, which still sends these.
+    const offBell = onPress
+      ? undefined
+      : window.api.hqProjects.onRunBellAction?.(({ itemId, actionId }) => {
+          void runBellAction(itemId, actionId).catch(warn)
+        })
+    const offReport = onPress
+      ? undefined
+      : window.api.hqProjects.onRunReportDecisions?.(({ path, text }) =>
+          runReportDecisions(path, text)
+        )
     const offAsk = window.api.hqProjects.onAskHq?.(({ text }) => {
       void askHqFromPhone(text).catch(warn)
     })
@@ -122,6 +175,7 @@ export function useHqRequestsFromPhone(): void {
     })
     return () => {
       offRequest?.()
+      offPress?.()
       offBell?.()
       offReport?.()
       offAsk?.()
