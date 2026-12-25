@@ -5,8 +5,9 @@ import type { RpcClient } from '../transport/rpc/rpc-client-contract'
 import { sendCardToProject, type HqpSendOutcome } from './hq-card-to-project-calls'
 import { HQP_OFFLINE, type HqpCardSettling } from './hqp-card-settling'
 
-/** About three minutes of checks; then the card is let go and only the owner's own press asks again. */
-const CHECKS_MAX = 45
+export const CHECK_EVERY_MS = 4_000
+/** Then the card is let go and only the owner's own press asks again. By time: a check may take 30 s. */
+const ASKING_MAX_MS = 180_000
 
 /** The card as it was pressed: a check asks about this very text, whatever the card says since. */
 export type HqpPressedCard = { id: string; refId: string; createdAt: number }
@@ -14,6 +15,8 @@ export type HqpPressedCard = { id: string; refId: string; createdAt: number }
 export type HqpProjectPress = {
   /** The project he pressed. */
   slug: string
+  /** Sent from elsewhere: `slug` only fills the question, and is not to be named. */
+  unnamed?: boolean
   card: HqpPressedCard
   /** Takes the card off this phone's screens. */
   leave: () => void
@@ -25,7 +28,7 @@ export type HqpProjectSend = HqpProjectPress & {
   notice?: string
 } & (
     | { kind: 'sending' }
-    | { kind: 'checking'; asking: boolean; checks: number; note?: string; chat?: string }
+    | { kind: 'checking'; asking: boolean; askedMs: number; note?: string; chat?: string }
     /** Kept only for its notice: a card sent whole just leaves. */
     | { kind: 'sent'; chat: string }
     | { kind: 'partial'; note: string; chat: string }
@@ -38,7 +41,7 @@ export type HqpProjectSend = HqpProjectPress & {
   )
 
 export function hqpChecksOver(send: HqpProjectSend): boolean {
-  return send.kind === 'checking' && send.checks >= CHECKS_MAX
+  return send.kind === 'checking' && send.askedMs >= ASKING_MAX_MS
 }
 
 /** Nothing else may decide the card: a chat may be taking it right now. */
@@ -65,12 +68,8 @@ export function hqpSendOnCard(
   if (!card || !send) {
     return { send: undefined, free: true }
   }
-  // Why: a refusal is about the words he pressed; the rest is about the card until it is opened anew.
-  const about =
-    send.kind === 'sending' ||
-    send.kind === 'checking' ||
-    (send.card.createdAt === card.createdAt &&
-      (send.kind !== 'refused' || sameHqIntakeContent(send.card.refId, card.refId)))
+  // Why kept over a changed card: a line that joined meanwhile must not take away why it did not go.
+  const about = send.kind !== 'sent' || send.card.createdAt === card.createdAt
   return { send: about ? send : undefined, free: mayPress(send, card) }
 }
 
@@ -95,6 +94,14 @@ export class HqpProjectSends {
     this.listeners.forEach((listener) => listener())
   }
 
+  /** The card was decided another way: what became of an earlier press is told no more. */
+  forget(cardId: string): void {
+    const send = this.sends.get(cardId)
+    if (send && send.kind !== 'sending' && send.kind !== 'checking') {
+      this.set(cardId, null)
+    }
+  }
+
   async press(client: RpcClient, press: HqpProjectPress): Promise<void> {
     const { slug, card } = press
     if (!mayPress(this.sends.get(card.id), card)) {
@@ -110,25 +117,30 @@ export class HqpProjectSends {
    */
   async check(client: RpcClient, press: HqpProjectPress): Promise<boolean> {
     const before = this.sends.get(press.card.id)
-    if (before && (before.kind !== 'checking' || before.asking)) {
+    if (before?.kind === 'sending' || (before?.kind === 'checking' && before.asking)) {
       return false
     }
-    const checking = before ?? { ...press, kind: 'checking' as const, asking: false, checks: 0 }
+    const checking =
+      before?.kind === 'checking'
+        ? before
+        : { ...press, kind: 'checking' as const, asking: false, askedMs: 0 }
+    const from = Date.now()
     this.set(checking.card.id, { ...checking, asking: true })
     const outcome = await sendCardToProject(client, checking.slug, checking.card, true)
+    const askedMs = checking.askedMs + CHECK_EVERY_MS + Date.now() - from
     if (outcome.state === 'offline') {
       // Why not counted: without a link nothing was asked.
       this.set(checking.card.id, { ...checking, asking: false })
     } else if (outcome.state === 'failed' || outcome.state === 'unknown') {
       // Why not a refusal: only the check failed, the message is still where it was.
-      this.set(checking.card.id, { ...checking, asking: false, checks: checking.checks + 1 })
+      this.set(checking.card.id, { ...checking, asking: false, askedMs })
     } else {
-      this.settle(checking, outcome, checking.checks + 1)
+      this.settle(checking, outcome, askedMs)
     }
     return this.sends.get(checking.card.id)?.kind !== 'checking'
   }
 
-  private settle(press: HqpProjectPress, outcome: HqpSendOutcome, checks = 0): void {
+  private settle(press: HqpProjectPress, outcome: HqpSendOutcome, askedMs = 0): void {
     const { slug, card, leave } = press
     const base = { slug, card, leave }
     switch (outcome.state) {
@@ -143,11 +155,13 @@ export class HqpProjectSends {
       }
       case 'waiting': {
         const { project: to, waitingFor: chat, note, notice } = outcome
-        const asked = { kind: 'checking' as const, asking: false, checks }
-        return this.set(card.id, { ...base, ...asked, to, chat, note, notice })
+        const asked = { kind: 'checking' as const, asking: false, askedMs }
+        // Why by the chat: without one the Mac only repeats the project it was asked about.
+        const unnamed = !chat && press.unnamed
+        return this.set(card.id, { ...base, ...asked, unnamed, to, chat, note, notice })
       }
       case 'unknown':
-        return this.set(card.id, { ...base, kind: 'checking', asking: false, checks })
+        return this.set(card.id, { ...base, kind: 'checking', asking: false, askedMs })
       case 'refused': {
         const { error, chat, leads } = outcome
         return this.set(card.id, { ...base, kind: 'refused', error, chat, leads })
