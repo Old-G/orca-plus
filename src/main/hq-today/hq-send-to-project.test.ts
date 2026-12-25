@@ -66,7 +66,8 @@ it('an open lead gets every folded line and the note, and the card closes', asyn
   const ids = [add(1), add(2, { threadTs: '1700000000.000100' }), add(3)]
   await oge(ids)
   expect(await project(await shown(), { note: 'start with the second one' })).toEqual({
-    ok: true,
+    state: 'sent',
+    project: 'exporter',
     sessionId: 'lead-1',
     started: false
   })
@@ -94,8 +95,8 @@ it('the words the owner edited go instead of the message', async () => {
 it('a project without a lead gets one chat for two cards in a row, before its tab is saved', async () => {
   const [first, second] = [add(1), add(2)]
   const [one, two] = await Promise.all([project(itemOf(first)), project(itemOf(second))])
-  expect(one).toMatchObject({ ok: true, sessionId: 'new', started: true, tabId: 'tab' })
-  expect(two).toMatchObject({ ok: true, sessionId: 'new', started: false })
+  expect(one).toMatchObject({ state: 'sent', sessionId: 'new', started: true, tabId: 'tab' })
+  expect(two).toMatchObject({ state: 'sent', sessionId: 'new', started: false })
   expect(capture.launched).toMatchObject([{ options: { role: 'lead' } }])
   expect(capture.sessions).toEqual(['new', 'new'])
   expect(capture.committed[0]).toContain('You are the lead for project "exporter"')
@@ -120,16 +121,15 @@ it('an unconfirmed send is asked about, never repeated, and closes the card once
   capture.settlement = 'pending'
   const id = add(1)
   expect(await project(itemOf(id))).toMatchObject({
-    ok: false,
-    reason: 'pending',
-    canCheck: true,
+    state: 'waiting',
+    project: 'exporter',
     waitingFor: 'lead-1'
   })
   expect(open()).toEqual([id])
-  expect(await project(itemOf(id))).toMatchObject({ ok: false, reason: 'pending' })
+  expect(await project(itemOf(id))).toMatchObject({ state: 'waiting' })
   capture.settlement = 'accepted'
   expect(await project(itemOf(id), { check: true })).toMatchObject({
-    ok: true,
+    state: 'sent',
     sessionId: 'lead-1'
   })
   expect(capture.sessions).toEqual(['lead-1'])
@@ -149,7 +149,11 @@ it.each([
     set()
     const id = add(1, over)
     const result = await project(itemOf(id), {}, slug)
-    expect(result).toMatchObject({ ok: false, reason, error: expect.stringMatching(/\w+.*\.$/) })
+    expect(result).toMatchObject({
+      state: 'refused',
+      reason,
+      error: expect.stringMatching(/\w+.*\.$/)
+    })
     expect(capture.launched).toEqual([])
     expect(capture.committed).toEqual([])
     expect(open()).toEqual([id])
@@ -159,11 +163,15 @@ it.each([
 it('a chat that did not open leaves the card, and the next press sends it', async () => {
   capture.launchFails = true
   const id = add(1)
-  expect(await project(itemOf(id))).toMatchObject({ ok: false, reason: 'launch' })
+  expect(await project(itemOf(id))).toMatchObject({ state: 'refused', reason: 'launch' })
   expect(open()).toEqual([id])
   expect(capture.committed).toEqual([])
   capture.launchFails = false
-  expect(await project(itemOf(id))).toMatchObject({ ok: true, sessionId: 'new', started: true })
+  expect(await project(itemOf(id))).toMatchObject({
+    state: 'sent',
+    sessionId: 'new',
+    started: true
+  })
   expect(capture.committed[0]).toContain('message 1')
   expect(open()).toEqual([])
 })
@@ -172,7 +180,7 @@ it('two open leads are not guessed between', async () => {
   lead('lead-1')
   lead('lead-2')
   const id = add(1)
-  expect(await project(itemOf(id))).toMatchObject({ ok: false, reason: 'several-leads' })
+  expect(await project(itemOf(id))).toMatchObject({ state: 'refused', reason: 'several-leads' })
   expect(capture.committed).toEqual([])
   expect(open()).toEqual([id])
 })
@@ -184,7 +192,12 @@ it('a card the router already gave this lead is closed, not sent again', async (
   lead('lead-1')
   routerSent(1, 'lead-1')
   const id = add(1)
-  expect(await project(itemOf(id))).toEqual({ ok: true, sessionId: 'lead-1', started: false })
+  expect(await project(itemOf(id))).toEqual({
+    state: 'sent',
+    project: 'exporter',
+    sessionId: 'lead-1',
+    started: false
+  })
   expect(capture.committed).toEqual([])
   expect(actionOf(id)).toBe('sent')
 })
@@ -204,10 +217,10 @@ it('the lead still gets the lines the router did not give it, and any note of th
 it('a new lead that did not take its first message gets its instructions with the next one', async () => {
   capture.sent = 'rejected'
   const id = add(1)
-  expect(await project(itemOf(id))).toMatchObject({ ok: false, reason: 'rejected' })
+  expect(await project(itemOf(id))).toMatchObject({ state: 'refused', reason: 'rejected' })
   expect(open()).toEqual([id])
   capture.sent = 'accepted'
-  expect(await project(itemOf(id))).toMatchObject({ ok: true, sessionId: 'new' })
+  expect(await project(itemOf(id))).toMatchObject({ state: 'sent', sessionId: 'new' })
   expect(capture.launched).toHaveLength(1)
   expect(capture.committed).toHaveLength(2)
   expect(capture.committed[1]).toContain('You are the lead for project "exporter"')
@@ -218,6 +231,6 @@ it('a lead that said the card is not its own gets it when the owner presses its 
   routerSent(1, 'lead-1')
   commands.pulseRouter().recordRefusal(`slack:D1:${1_800_000_001}.000100`, 'lead-1', 2, 'not mine')
   const id = add(1, { sent: { chat: 'lead-1', title: 'Lead', at: 1 } })
-  expect(await project(itemOf(id))).toMatchObject({ ok: true, sessionId: 'lead-1' })
+  expect(await project(itemOf(id))).toMatchObject({ state: 'sent', sessionId: 'lead-1' })
   expect(capture.committed[0]).toContain('message 1')
 })

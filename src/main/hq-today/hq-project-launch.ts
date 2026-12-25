@@ -21,6 +21,7 @@ import {
   teamReport,
   withProjectLead
 } from './hq-project-lead'
+import { mainLead } from './hq-main-lead'
 import { projectLeadPlans, type LedProject } from './hq-project-lead-plans'
 import { closeUnusedRouterChat } from './hq-router-unused-chat'
 import { routerRepo } from './hq-router-scope'
@@ -160,9 +161,12 @@ export async function projectChats(runtime: OrcaRuntimeService, store: Store, ta
     // Why its own first: a part's lead stands in only while nobody leads the whole project.
     return [...(leads.size ? leads : partLeads).values()]
   }
-  const find = (parent?: string): Chat | null => {
-    const [chat, ...others] = candidates(parent)
-    if (others.length || (chat && !parent && isGuess(chat.sessionId))) {
+  /** `ownerPress`: of several leads the one the others report to; the router's own send never picks. */
+  const find = (parent?: string, ownerPress = false): Chat | null => {
+    const all = candidates(parent)
+    const main = ownerPress ? mainLead(runtime, all) : null
+    const chat = main ?? all[0]
+    if ((all.length > 1 && !main) || (chat && !parent && isGuess(chat.sessionId))) {
       throw new HqRouterStopError('several-leads', 'Choose one of the open project leads.')
     }
     return chat ?? null

@@ -231,6 +231,8 @@ afterEach(async () => {
   bindIncomingHold(undefined)
   capture.sent = null
   capture.launchFails = false
+  capture.launchGate = null
+  capture.mode = 'auto'
   capture.hostTabs.clear()
   capture.launched.length = 0
   capture.checkpoint = () => {}

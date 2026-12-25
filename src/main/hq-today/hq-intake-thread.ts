@@ -2,6 +2,7 @@
 // whole — the request in its root, the owner's own lines, a bot's reply with the task it opened — and
 // every link said there. A card used to carry the person's last five lines and the newest reply's
 // link; the chat got «I'm only glad)» and no ClickUp task.
+import { hqIntakeHasNoSlackMessage, type HqIntake } from '../../shared/hq-slack-intake'
 import type { HqSlackLedgerMessage } from './hq-slack-ledger-reader'
 
 export type HqIntakeThread = {
@@ -41,4 +42,31 @@ export async function hqIntakeThreadOf(
   // Why the root stays: it is the request; the middle of a long talk is what goes.
   const kept = lines.length > MAX_LINES ? [lines[0], '…', ...lines.slice(-(MAX_LINES - 1))] : lines
   return { lines: kept, links: [...links] }
+}
+
+/** Slack answers in about a second; past this the card's own words go. */
+const THREAD_WAIT_MS = 8000
+
+/** The card as a chat gets it: its thread whole, or its own words when Slack cannot be read. */
+export async function withWholeThread(
+  card: HqIntake,
+  read: (channel: string, threadTs: string) => Promise<HqIntakeThread | null>
+): Promise<HqIntake> {
+  if (card.conversationId || !card.threadTs || hqIntakeHasNoSlackMessage(card)) {
+    return card
+  }
+  let timer: NodeJS.Timeout | undefined
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), THREAD_WAIT_MS)
+  })
+  const thread = await Promise.race([read(card.channel, card.threadTs).catch(() => null), late])
+  clearTimeout(timer)
+  return thread?.lines.length
+    ? {
+        ...card,
+        text: thread.lines.join('\n'),
+        wholeThread: true,
+        links: [...new Set([...card.links, ...thread.links])]
+      }
+    : card
 }
