@@ -10946,8 +10946,9 @@
     "unreadTitle": "Ждёт вашего решения",
     "unreadSaid": "Чтобы решить, откройте на Mac.",
     "draftTitle": "Черновик агента",
+    "sendViaHq": "Отправить через HQ",
     "drop": "Не нужно",
-    "draftSaid": "Чтобы отправить, нажмите «Send via HQ» на Mac."
+    "draftSaid": "Отправит чат HQ; сообщение ещё подождёт вашего Approve"
   },
   "hq": {
     "chat": {

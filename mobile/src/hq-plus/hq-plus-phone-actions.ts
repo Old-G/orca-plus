@@ -33,6 +33,8 @@ export type HqPlusPhoneResult = { ok: true } | { ok: false; message: string }
 
 const OK: HqPlusPhoneResult = { ok: true }
 const REPLY_KEEP = 300
+// Why longer than the Mac's own wait (155 s): it answers once the chat has started, or says why not.
+export const DESKTOP_PRESS_TIMEOUT_MS = 180_000
 // Why: the Mac answers once a chat has the words, and a new chat takes minutes to start.
 export const NEW_CHAT_TIMEOUT_MS = 300_000
 // Why: a press made without a link must not reach anyone when the link returns.
@@ -312,8 +314,7 @@ export function sendReportDecisionsFromPhone(
       client,
       hqReportDecisions,
       { path, text: text.trim() },
-      // Why longer than the Mac's own wait: it answers once the chat has started, or says why not.
-      { ...NOW_OR_NEVER, timeoutMs: 180_000 }
+      { ...NOW_OR_NEVER, timeoutMs: DESKTOP_PRESS_TIMEOUT_MS }
     )
     return reply.ok ? OK : { ok: false, message: reply.error }
   })

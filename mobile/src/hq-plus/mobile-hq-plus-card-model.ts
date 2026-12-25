@@ -82,8 +82,8 @@ export function hqpReportPath(card: HqPlusCard): { path: string; folder: string 
     : null
 }
 
-/** What only the Mac's window can do: its chat picker and the chats that fix a Codex review. */
-const MAC_ONLY: ReadonlySet<HqPlusOffered['act']> = new Set(['route', 'codex-fix'])
+/** What only the Mac's window can do: its project and chat picker. */
+const MAC_ONLY: ReadonlySet<HqPlusOffered['act']> = new Set(['route'])
 
 /** The card the owner answers: in a conversation, the part that most wants them. */
 export function hqpActingCard(card: HqPlusCard): HqPlusCard {
@@ -99,20 +99,16 @@ export function hqpActingCard(card: HqPlusCard): HqPlusCard {
 export const hqpCanReply = (card: HqPlusCard): boolean =>
   card.open && card.type === 'move' && Boolean(card.job || card.address || card.sessionId)
 
-/** The chat opens here when the phone lists it, else in the Mac's window when its bell item can. */
-function toChatOf(card: HqPlusCard, chat: boolean, t: HqPlusTranslate): HqPlusOffered[] {
-  const onMac = card.inbox?.actions.some((action) => HQ_PLUS_OPEN_CHAT_ACTIONS.has(action.id))
-  const button = { id: 'to-chat', label: t('auto.hqPlus.toChat', 'To chat'), ghost: true }
-  return chat || onMac
-    ? [
-        {
-          ...button,
-          act: 'to-chat',
-          value: '',
-          hint: chat ? undefined : 'Opens the chat on the Mac'
-        }
-      ]
-    : []
+/** The chat opens here when the phone lists it, else in the Mac's window, which starts one if there is none. */
+function toChatOf(chat: boolean, t: HqPlusTranslate): HqPlusOffered {
+  return {
+    id: 'to-chat',
+    act: 'to-chat',
+    value: '',
+    label: t('auto.hqPlus.toChat', 'To chat'),
+    hint: chat ? undefined : 'Opens the chat on the Mac',
+    ghost: true
+  }
 }
 
 /** Custom build (phone-report-accept): every proposal accepted, in the words the Mac's button sends. */
@@ -160,8 +156,8 @@ export function hqpCardButtons(
             }
           ]
         : []),
-      ...toChatOf(card, chat, t),
-      { id: 'done', act: 'conversation-done', value: '', label: 'Done', ghost: true }
+      { id: 'done', act: 'conversation-done', value: '', label: 'Done', ghost: true },
+      toChatOf(chat, t)
     ]
   }
   const source = hqPlusSourceUrl(card)
@@ -194,6 +190,6 @@ export function hqpCardButtons(
           }
         ]
       : []),
-    ...(card.open ? toChatOf(card, chat, t) : [])
+    ...(card.open ? [toChatOf(chat, t)] : [])
   ]
 }

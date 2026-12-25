@@ -8,7 +8,7 @@ import {
 } from '../../../src/shared/pulse-permission'
 import type { BoardAsk } from '../../../src/shared/rpc-contract/hq-board-params'
 import { useMobileColorScheme } from '../theme/use-mobile-color-scheme'
-import { answerGoAhead, type HqpGoAheadReply } from './approve-answer'
+import { answerGoAhead, sendDraftViaHq, type HqpGoAheadReply } from './approve-answer'
 import { useDeniedToldOnce } from './approve-denied-once'
 import { tellHqPlusPhoneAsker } from './hq-plus-phone-actions'
 import { HqpCardSettling, useHqpCardSettling } from './hqp-card-settling'
@@ -19,6 +19,7 @@ import {
   type HqpApproveReply,
   type HqpGoAhead
 } from './MobileApproveDecision'
+import { useHqpCardChat } from './use-hqp-card-chat'
 import { useApprovePreview } from './use-approve-preview'
 import { useMobileApproveWords } from './use-mobile-approve-words'
 
@@ -43,7 +44,9 @@ function viewOf(
     // Why: until the Mac says so, the feed's row may be a held message, whose Approve is another card's.
     return {
       title: read ? words.draftTitle : words.unreadTitle,
-      only: { label: words.drop, outcome: 'rejected' },
+      ...(read
+        ? { only: { label: words.sendViaHq, outcome: 'approved' as const }, drop: words.drop }
+        : { only: { label: words.drop, outcome: 'rejected' as const } }),
       said: read ? words.draftSaid : words.unreadSaid,
       tell: null
     }
@@ -96,7 +99,7 @@ export function MobileGoAheadReview({
   const hold = settling.of(card, client)
   const { preview, stop, failed, box } = useApprovePreview(client, draftId, 'ask')
   const listed = useDeniedToldOnce(stop === 'denied')
-  const chat = ctx.chatOf(card.sessionId)
+  const toChat = useHqpCardChat(ctx, card.id, card.sessionId)
   const telling = useRef(false)
   const [told, setTold] = useState<{ busy: boolean; error: string | null }>({
     busy: false,
@@ -119,7 +122,11 @@ export function MobileGoAheadReview({
       return
     }
     // Why: the card is gone from the screen by the time the Mac answers.
-    void answerGoAhead(client, preview, replyOf(ask, pressed, note), words).then((reason) => {
+    const answered =
+      ask.kind === 'draft' && pressed.action !== 'reject'
+        ? sendDraftViaHq(client, card.id, preview, words)
+        : answerGoAhead(client, preview, replyOf(ask, pressed, note), words)
+    void answered.then((reason) => {
       hold.end(reason)
       ctx.onChanged()
     })
@@ -168,11 +175,11 @@ export function MobileGoAheadReview({
       dark={dark}
       box={box}
       busy={!client || told.busy || settling.hidden(card)}
-      error={over ?? told.error ?? refused}
-      hint={failed ? words.failed : deniedHere}
+      error={over ?? told.error ?? toChat.error ?? refused}
+      hint={toChat.note ?? (failed ? words.failed : deniedHere)}
       goAhead={viewOf(ask, preview !== null, words, tell)}
       onSend={send}
-      onOpenChat={chat ? () => ctx.openChat(chat) : null}
+      onOpenChat={toChat.open}
       onOpenLink={ctx.openLink}
     />
   )

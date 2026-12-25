@@ -10526,8 +10526,9 @@
     "unreadTitle": "Waits for your decision",
     "unreadSaid": "Open it on the Mac to decide.",
     "draftTitle": "An agent's draft",
+    "sendViaHq": "Send via HQ",
     "drop": "Not needed",
-    "draftSaid": "To send it, press «Send via HQ» on the Mac."
+    "draftSaid": "An HQ chat sends it; the message still waits for your Approve"
   },
   "hq": {
     "chat": {
