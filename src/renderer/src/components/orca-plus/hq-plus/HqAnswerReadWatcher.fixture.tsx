@@ -11,6 +11,7 @@ type Case = {
   below: number
   atEnd?: boolean
   covered?: boolean
+  olderPage?: boolean
 }
 
 const CASES: Case[] = [
@@ -18,6 +19,7 @@ const CASES: Case[] = [
   { id: 'long-no-end', height: 300, below: 300 },
   { id: 'covered', height: 30, below: 300, covered: true },
   { id: 'later-turns-at-end', height: 30, below: 300, atEnd: true },
+  { id: 'older-page-end', height: 30, below: 300, atEnd: true, olderPage: true },
   { id: 'stopped', state: 'stopped', height: 300, below: 300 },
   { id: 'waiting', state: 'waiting', height: 30, below: 0 }
 ]
@@ -38,9 +40,13 @@ const ASKS = CASES.map(
 let told: (ids: string[]) => void = () => {}
 const noted: string[] = []
 
-function Chat({ id, height, below, atEnd, covered }: Case): React.JSX.Element {
+function Chat({ id, height, below, atEnd, covered, olderPage }: Case): React.JSX.Element {
   return (
-    <div data-native-chat-of={id} style={{ position: 'relative' }}>
+    <div
+      data-native-chat-of={id}
+      data-native-chat-older-page={olderPage ? '' : undefined}
+      style={{ position: 'relative' }}
+    >
       <div
         data-native-chat-scroll
         style={{ height: 60, overflow: 'auto', border: '1px solid' }}
@@ -78,7 +84,7 @@ function Chats(): React.JSX.Element {
   )
 }
 
-/** Read: end-in-sight, later-turns-at-end, stopped. Unread: long-no-end, covered, waiting. */
+/** Read: end-in-sight, later-turns-at-end, stopped. Unread: long-no-end, covered, older-page-end, waiting. */
 export const sight = defineFixture({
   width: 420,
   setup: () => {
