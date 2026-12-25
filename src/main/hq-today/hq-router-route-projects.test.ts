@@ -140,6 +140,44 @@ describe('the projects of a route', () => {
     expect(jev).not.toHaveBeenCalled()
   })
 
+  it('puts the rule of the place over a guessed chat, and offers none for a thread of an HQ chat', async () => {
+    const jev = jevSays('1', { '1': 1 })
+    const known = hqRouterProjectDeps(
+      draft(),
+      { placeProject: 'support', watchedLead: null, focus: undefined },
+      all
+    )
+    const asking = chat('a', { waitsOnAuthor: ['Which export of hotjar?'] })
+    const route = await routeHqIntake(
+      draft({ text: 'The hotjar export, please' }),
+      deps({ jev, projects: known, chats: () => [asking] })
+    )
+    expect(route).toMatchObject({ how: 'question', target: 'a' })
+    expect(slugs(route)).toEqual(['support'])
+    const hq = deps({
+      jev,
+      projects: known,
+      chats: () => [chat('hq', { project: 'HQ', repoId: null })],
+      binding: () => ({ chat: 'hq', source: 'choice' })
+    })
+    const bound = await routeHqIntake(draft({ threadTs: '1.1' }), hq)
+    expect(bound).toMatchObject({ how: 'thread', target: 'hq' })
+    expect(bound.projects).toBeUndefined()
+    expect(jev).not.toHaveBeenCalled()
+  })
+
+  it('reads a review’s thread and asks the model on one clock', async () => {
+    const jev = jevSays('1', { '1': 1 })
+    const slow = () => new Promise<string[]>((resolve) => setTimeout(resolve, 200, ['a', 'b']))
+    const read = { projects: { known: [], all }, jev, timeoutMs: 20 }
+    const review = hqRouterReview('Check')
+    expect(await reviewWithProjects(draft(), review, read, slow)).toEqual(review)
+    expect(jev).not.toHaveBeenCalled()
+    const quick = await reviewWithProjects(draft(), review, read, async () => ['one', 'hotjar two'])
+    expect(slugs(quick)).toEqual(['brain'])
+    expect(JSON.stringify(jev.mock.calls[0][0])).toContain('hotjar two')
+  })
+
   it('reads the one task of a short message, not of a long one or of two', () => {
     const scope = {
       placeProject: null,

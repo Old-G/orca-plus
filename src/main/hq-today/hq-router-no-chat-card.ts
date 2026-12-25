@@ -31,10 +31,12 @@ export function placedIn(card: HqIntake, project: HqRouterStarted['project']): H
     return card
   }
   const { repoId, name } = project
+  const offered = card.route.projects?.filter((entry) => entry.repoId === repoId)
+  const projects = offered?.length ? offered : undefined
   return {
     ...card,
     repoId,
     project: name,
-    route: { ...card.route, repoId, project: name, why: 'Verified project lead' }
+    route: { ...card.route, repoId, project: name, projects, why: 'Verified project lead' }
   }
 }
