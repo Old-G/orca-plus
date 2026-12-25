@@ -176,7 +176,8 @@ export function createSlackIntakeApi(
   /** The second mark's emoji name (🆕, owner 28.11); null = off. */
   newEmoji: string | null = null,
   direct?: (user: string, channel: string, root: string | null, at: number) => boolean,
-  state?: SlackSearchState
+  state?: SlackSearchState,
+  ownerNames: readonly string[] = []
 ): HqIntakeReadApi {
   return {
     marked: async (opts) => {
@@ -262,6 +263,7 @@ export function createSlackIntakeApi(
       }
       return { drafts, complete: !cursor && !waiting, held, toEnd: !cursor }
     },
-    mentioned: (since) => readSlackRequests({ token, owner, name, isBot, since, direct, state })
+    mentioned: (since) =>
+      readSlackRequests({ token, owner, name, isBot, since, direct, state, ownerNames })
   }
 }
