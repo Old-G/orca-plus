@@ -60,8 +60,11 @@ describe('MobileHqPlusCard — a report', () => {
 
   it('can be marked read from the phone, as on the Mac, besides opening it', async () => {
     const card = reportCard()
-    // Why: the phone actions are mocked; only the client's identity reaches them.
-    const client: RpcClient = Object.create(null)
+    // Why: the phone actions are mocked; only the report's file is asked for, and never comes.
+    const client: RpcClient = Object.assign(Object.create(null), {
+      onStateChange: () => () => {},
+      sendRequest: () => new Promise(() => {})
+    })
     const onChanged = vi.fn()
     act(() => {
       renderer = create(

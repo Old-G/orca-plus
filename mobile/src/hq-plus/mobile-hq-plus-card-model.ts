@@ -115,12 +115,30 @@ function toChatOf(card: HqPlusCard, chat: boolean, t: HqPlusTranslate): HqPlusOf
     : []
 }
 
+/** Custom build (phone-report-accept): every proposal accepted, in the words the Mac's button sends. */
+function acceptOf(proposals: readonly number[], t: HqPlusTranslate): HqPlusOffered[] {
+  return proposals.length > 0
+    ? [
+        {
+          id: 'accept',
+          act: 'reply',
+          value: proposals.map((number) => `${number} да`).join(', '),
+          label: t('auto.hqPlus.report.accept', 'Accept {{numbers}}', {
+            numbers: proposals.join(', ')
+          })
+        }
+      ]
+    : []
+}
+
 /** The buttons a card shows on the phone: the Mac's, then where it came from and its chat. */
 export function hqpCardButtons(
   card: HqPlusCard,
   look: HqPlusLook,
   chat: boolean,
-  t: HqPlusTranslate
+  t: HqPlusTranslate,
+  /** A report's, read from its file. */
+  proposals: readonly number[] = []
 ): HqPlusOffered[] {
   // Custom build (hq-ledger-sources): an MR or a mail thread no other card stands for.
   if (hqPlusLedgerOnly(card)) {
@@ -147,20 +165,24 @@ export function hqpCardButtons(
     ]
   }
   const source = hqPlusSourceUrl(card)
+  const offered = hqPlusOffers(card, look, {
+    canReply: hqpCanReply(card),
+    reportPath: hqpReportPath(card)?.path ?? null,
+    t
+  }).flatMap((button): HqPlusOffered[] =>
+    MAC_ONLY.has(button.act)
+      ? []
+      : [
+          chat && button.act === 'bell' && HQ_PLUS_OPEN_CHAT_ACTIONS.has(button.value)
+            ? { ...button, act: 'to-chat' }
+            : button
+        ]
+  )
+  const accept = card.open && card.type === 'report' ? acceptOf(proposals, t) : []
   return [
-    ...hqPlusOffers(card, look, {
-      canReply: hqpCanReply(card),
-      reportPath: hqpReportPath(card)?.path ?? null,
-      t
-    }).flatMap((button): HqPlusOffered[] =>
-      MAC_ONLY.has(button.act)
-        ? []
-        : [
-            chat && button.act === 'bell' && HQ_PLUS_OPEN_CHAT_ACTIONS.has(button.value)
-              ? { ...button, act: 'to-chat' }
-              : button
-          ]
-    ),
+    ...offered.filter(({ act }) => act !== 'open-report'),
+    ...accept,
+    ...offered.filter(({ act }) => act === 'open-report'),
     ...(source
       ? [
           {

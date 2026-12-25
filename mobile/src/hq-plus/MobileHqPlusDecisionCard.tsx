@@ -16,8 +16,9 @@ import {
   skipHqPlusPhoneOwner,
   type HqPlusPhoneResult
 } from './hq-plus-phone-actions'
-import { useHeldReply } from './hqp-card-settling'
+import { useHeldReply, useHqpCardSettling } from './hqp-card-settling'
 import { useHqpCardPress } from './use-hqp-card-press'
+import { useHqpReportProposals } from './use-hqp-report-proposals'
 import { hqpActingCard, hqpReportPath } from './mobile-hq-plus-card-model'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { HQ_PLUS_TO_CHAT, type HqPlusOffered } from '../../../src/shared/hq-plus-card-offer'
@@ -38,6 +39,8 @@ export function MobileHqPlusDecisionCard({
   bare: boolean
 }) {
   const [expanded, setExpanded] = useState(bare && card.open)
+  // Why here too: a press refused at once changes only the hold, and its reason must show.
+  useHqpCardSettling(ctx.settling)
   // Why open: a closed card leaves nothing behind, and its Undo must work at once.
   const hold = card.open ? ctx.settling?.of(card, ctx.client) : undefined
   // Why: in a conversation the owner answers one part, while the hold keeps the whole card off.
@@ -58,11 +61,12 @@ export function MobileHqPlusDecisionCard({
     run(id, () => (client ? action(client) : Promise.resolve(NO_MAC)))
   const reply = (id: string, words: string): void =>
     act(id, (rpc) => replyOnHqPlusPhoneCard(rpc, acting, words, ctx.hqPath))
-  const report = hqpReportPath(card)
-  const answer = (words: string): void =>
-    report && card.type === 'report'
-      ? act('reply', (rpc) => sendReportDecisionsFromPhone(rpc, report.path, words))
-      : reply('reply', words)
+  const report = card.type === 'report' ? hqpReportPath(card) : null
+  const proposals = useHqpReportProposals(client, card.open && report ? report.path : null)
+  const answer = (id: string, words: string): void =>
+    report
+      ? act(id, (rpc) => sendReportDecisionsFromPhone(rpc, report.path, words))
+      : reply(id, words)
   const openChat = (): void => {
     if (chat) {
       ctx.openChat(chat)
@@ -83,7 +87,7 @@ export function MobileHqPlusDecisionCard({
       case 'open-report':
         return ctx.openReport(value)
       case 'reply':
-        return reply(id, value)
+        return answer(id, value)
       case 'done':
         return act(id, (rpc) => markHqPlusPhoneDone(rpc, acting, value))
       case 'skip':
@@ -116,7 +120,7 @@ export function MobileHqPlusDecisionCard({
           onOpenChat={openChat}
           onOpenLink={ctx.openLink}
           onPress={press}
-          onReply={answer}
+          onReply={(words) => answer('reply', words)}
           text={text}
           onText={type}
           busy={busy ?? opening.busy}
@@ -128,6 +132,7 @@ export function MobileHqPlusDecisionCard({
           }
           expanded={expanded}
           onExpand={setExpanded}
+          proposals={proposals}
         />
       </View>
     </View>
