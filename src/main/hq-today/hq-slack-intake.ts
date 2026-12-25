@@ -5,6 +5,7 @@ import { holdIntake } from './hq-incoming-hold'
 // already sent on or skipped never comes back. Custom build (hq-slack-mentions): messages that @mention
 // him are raised the same way and stay until he handles them.
 /* eslint-disable max-lines -- Why: router v3 T1 (🤖, series) and T2 («Already in work», self-closing sent card) add to a file at the limit; split the poll loop when it next grows */
+import { hqOnePerCase, type HqCaseModel } from './hq-one-case-pass'
 import type { HqDmTalkStore } from './hq-dm-owner-talk-store'
 import { hqTriageCandidate } from './hq-router-triage'
 import { prepareDirectRequests } from './hq-slack-request-follow-up'
@@ -137,6 +138,8 @@ export type HqSlackIntakeDeps = {
   wakeDmAt?: (at: number) => void
   /** DM messages waiting while the owner talks there himself; kept across a restart. */
   ownerTalk?: (account: string) => HqDmTalkStore
+  /** The second look at a person's new DM messages (hq-one-case): which matter each belongs to. */
+  sameCase?: HqCaseModel
   /** The Slack account whose messages a poll reads now. */
   slackAccount?: () => string
   addDirect?: (card: HqIntake) => void
@@ -341,13 +344,19 @@ export async function pollHqSlackIntake(
     if (requests.status === 'rejected') {
       deps.searchFailed?.()
     }
+    const talkStore =
+      skipped || requests.status === 'rejected' ? undefined : deps.ownerTalk?.(account)
     const folded = hqReadRequests(
       deps,
       requests.status === 'fulfilled' ? requests.value : [],
       marks.status === 'fulfilled' ? marks.value.drafts : [],
-      skipped || requests.status === 'rejected' ? undefined : deps.ownerTalk?.(account)
+      talkStore
     )
-    const { mentioned } = folded
+    const mentioned = await hqOnePerCase(deps, folded, talkStore)
+    // Why: what was read with one account must not show up under the next, also after the model's turn.
+    if ((deps.slackAccount?.() ?? '') !== account) {
+      return null
+    }
     if (marks.status === 'rejected') {
       if (local && mentioned.length) {
         saveUnmarkedRequests(deps, mentioned, readAt - HQ_INTAKE_WINDOW_MS)
