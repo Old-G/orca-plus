@@ -6,13 +6,14 @@ import {
   chosenOf,
   commands,
   db,
+  dir,
   oge,
   open,
   repo,
   shown,
   tabs
 } from './oge-actions.test-fixture'
-import type { HqIntakeSelection } from '../../shared/hq-slack-intake'
+import type { HqIntake, HqIntakeSelection } from '../../shared/hq-slack-intake'
 import type { PulseInboxItem } from '../../shared/pulse-types'
 import { capture } from './hq-legacy-route-host.test-fixture'
 
@@ -129,17 +130,22 @@ it('an unconfirmed send is asked about, never repeated, and closes the card once
 
 it.each([
   ['remote', () => (repo.connectionId = 'ssh-1'), 'exporter'],
-  ['hq', () => (repo.path = '/hq'), 'exporter'],
-  ['no-project', () => {}, 'nowhere']
-])('refuses %s with a sentence and leaves the card', async (reason, set, slug) => {
-  set()
-  const id = add(1)
-  const result = await project(itemOf(id), {}, slug)
-  expect(result).toMatchObject({ ok: false, reason, error: expect.stringMatching(/\w+.*\.$/) })
-  expect(capture.launched).toEqual([])
-  expect(capture.committed).toEqual([])
-  expect(open()).toEqual([id])
-})
+  ['hq', () => (repo.path = dir), 'exporter'],
+  ['no-project', () => {}, 'nowhere'],
+  ['other-room', () => {}, 'exporter', { threadTs: '1600000000.000100' }]
+])(
+  'refuses %s with a sentence and leaves the card',
+  async (reason, set, slug, over?: Partial<HqIntake>) => {
+    lead('lead-1')
+    set()
+    const id = add(1, over)
+    const result = await project(itemOf(id), {}, slug)
+    expect(result).toMatchObject({ ok: false, reason, error: expect.stringMatching(/\w+.*\.$/) })
+    expect(capture.launched).toEqual([])
+    expect(capture.committed).toEqual([])
+    expect(open()).toEqual([id])
+  }
+)
 
 it('a chat that did not open leaves the card, and the next press sends it', async () => {
   capture.launchFails = true
