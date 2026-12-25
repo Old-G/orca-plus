@@ -496,6 +496,7 @@ function staleOf(
     quiet < HQ_CLEANUP_STALE_MS ||
     coordinators.has(session.sessionId) ||
     input.reportStatus?.(session.sessionId) === 'waiting' ||
+    input.reading?.has(session.sessionId) ||
     !input.lastSaid
   ) {
     return null
