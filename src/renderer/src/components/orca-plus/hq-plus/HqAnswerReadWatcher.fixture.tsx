@@ -1,17 +1,36 @@
 import { useEffect, useState } from 'react'
 import { defineFixture } from '../../../component-fixtures/component-fixture'
-import type { HqOwnerAskSeen } from '../../../../../shared/hq-owner-asks'
+import type { HqOwnerAskSeen, HqOwnerAskState } from '../../../../../shared/hq-owner-asks'
 import { HqAnswerReadWatcher } from './HqAnswerReadWatcher'
 
-const ASKS = ['on-screen', 'scrolled-off', 'covered', 'long', 'long-to-the-end'].map(
-  (id): HqOwnerAskSeen => ({
+type Case = {
+  id: string
+  state?: HqOwnerAskState
+  /** The answer's own height and what stands under it, in a chat 60px high. */
+  height: number
+  below: number
+  atEnd?: boolean
+  covered?: boolean
+}
+
+const CASES: Case[] = [
+  { id: 'end-in-sight', height: 30, below: 300 },
+  { id: 'long-no-end', height: 300, below: 300 },
+  { id: 'covered', height: 30, below: 300, covered: true },
+  { id: 'later-turns-at-end', height: 30, below: 300, atEnd: true },
+  { id: 'stopped', state: 'stopped', height: 300, below: 300 },
+  { id: 'waiting', state: 'waiting', height: 30, below: 0 }
+]
+
+const ASKS = CASES.map(
+  ({ id, state = 'answered' }): HqOwnerAskSeen => ({
     askId: id,
-    sessionId: 'chat',
+    sessionId: id,
     askedAt: Date.now() - 60_000,
-    state: 'answered',
-    answeredAt: Date.now() - 30_000,
+    state,
+    answeredAt: state === 'waiting' ? null : Date.now() - 30_000,
     itemId: `${id}-question`,
-    answerItemId: id,
+    answerItemId: state === 'answered' ? `${id}-answer` : null,
     seenAt: null
   })
 )
@@ -19,43 +38,47 @@ const ASKS = ['on-screen', 'scrolled-off', 'covered', 'long', 'long-to-the-end']
 let told: (ids: string[]) => void = () => {}
 const noted: string[] = []
 
-function Chat(): React.JSX.Element {
-  const [read, setRead] = useState<string[]>([])
-  useEffect(() => {
-    told = setRead
-  }, [])
-  const row = (id: string, height = 40): React.JSX.Element => (
-    <p data-native-chat-message-id={id} style={{ height }}>
-      {id}: {read.includes(id) ? 'READ' : 'unread'}
-    </p>
-  )
+function Chat({ id, height, below, atEnd, covered }: Case): React.JSX.Element {
   return (
-    <div>
-      <HqAnswerReadWatcher />
-      <div style={{ height: 90, overflow: 'auto', border: '1px solid' }}>
-        {row('on-screen')}
-        <div style={{ height: 200 }} />
-        {row('scrolled-off')}
-      </div>
-      <div style={{ position: 'relative' }}>
-        {row('covered')}
-        <div style={{ position: 'absolute', inset: 0, background: 'rgb(128 128 128 / 40%)' }} />
-      </div>
-      <div style={{ height: 60, overflow: 'auto' }}>{row('long', 300)}</div>
+    <div data-native-chat-of={id} style={{ position: 'relative' }}>
       <div
-        style={{ height: 60, overflow: 'auto' }}
+        data-native-chat-scroll
+        style={{ height: 60, overflow: 'auto', border: '1px solid' }}
         ref={(box) => {
-          box?.scrollTo(0, 300)
+          box?.scrollTo(0, atEnd ? box.scrollHeight : 0)
         }}
       >
-        {row('long-to-the-end', 300)}
+        <p data-native-chat-message-id={`${id}-answer`} style={{ height, margin: 0 }}>
+          the answer
+        </p>
+        <div style={{ height: below }} />
       </div>
-      <output>read: {read.join(', ')}</output>
+      {covered ? (
+        <div style={{ position: 'absolute', inset: 0, background: 'rgb(128 128 128 / 40%)' }} />
+      ) : null}
     </div>
   )
 }
 
-/** Only an answer whose end is in sight is noted, and only after three seconds. */
+function Chats(): React.JSX.Element {
+  const [read, setRead] = useState<string[]>([])
+  useEffect(() => {
+    told = setRead
+  }, [])
+  return (
+    <div>
+      <HqAnswerReadWatcher />
+      {CASES.map((one) => (
+        <section key={one.id}>
+          {one.id}: {read.includes(one.id) ? 'READ' : 'unread'}
+          <Chat {...one} />
+        </section>
+      ))}
+    </div>
+  )
+}
+
+/** Read: end-in-sight, later-turns-at-end, stopped. Unread: long-no-end, covered, waiting. */
 export const sight = defineFixture({
   width: 420,
   setup: () => {
@@ -75,6 +98,7 @@ export const sight = defineFixture({
         return {
           ok: true,
           result: {
+            shown: true,
             asks: ASKS.map((ask) => ({
               ...ask,
               seenAt: noted.includes(ask.askId) ? Date.now() : null
@@ -84,7 +108,7 @@ export const sight = defineFixture({
       }
     })
   },
-  render: () => <Chat />,
+  render: () => <Chats />,
   interact: async () => {
     await new Promise((resolve) => setTimeout(resolve, 5_500))
   }
