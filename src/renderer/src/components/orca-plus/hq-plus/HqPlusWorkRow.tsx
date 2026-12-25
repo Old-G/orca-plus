@@ -6,6 +6,7 @@ import { hqPlusRowName, hqPlusRowText } from './hq-plus-row-text'
 import { useHqPlusChatChip } from './use-hq-plus-chat-chip'
 import { useHqPlusLeadSummary } from './use-hq-plus-last-reply'
 import { hqPlusRowChip } from './hq-plus-draft-chip'
+import { useHqChatOutline } from './hq-owner-asks-store'
 import { HqPlusRowActions } from './HqPlusRowActions'
 import type { HqPlusWorkActions } from './HqPlusWork'
 import { HqPlusBoardRow } from '../../../../../shared/hq-plus-views/HqPlusBoardRow'
@@ -24,10 +25,10 @@ export function WorkRow({
   const { item } = row
   const title = useHqChatTitle(item)
   const { chip: real, live, reply, waitingFor } = useHqPlusChatChip(item, actions.now, true)
-  const leadSession =
-    lead && item.kind === 'chat' && item.tab.contentType === 'agent-session'
-      ? item.tab.entityId
-      : null
+  const session =
+    item.kind === 'chat' && item.tab?.contentType === 'agent-session' ? item.tab.entityId : null
+  const leadSession = lead ? session : null
+  const outline = useHqChatOutline(session)
   const leadSummary = useHqPlusLeadSummary(leadSession)
   const { draft, urgency, chip, under, mr } = hqPlusRowText({
     item,
@@ -60,6 +61,7 @@ export function WorkRow({
         last: '',
         age: item.sortAt ? hqPlusShortAge(item.sortAt, actions.now) : ''
       }}
+      outline={outline}
       actions={
         <HqPlusRowActions
           item={item}

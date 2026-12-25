@@ -124,7 +124,7 @@ it('persists a single held answer across a mode change and restart, including al
   expect(() => db.closeWaiting(waiting.id, 'resolved')).toThrow()
   expect(db.markWaitingReplyDelivered(waiting.id, ts)).toBeNull()
   setHqDesktopSender(() => true)
-  expect(runHqBellActionOnDesktop(card.id, 'reply-deliver').ok).toBe(false)
+  expect((await runHqBellActionOnDesktop(card.id, 'reply-deliver')).ok).toBe(false)
   let sends = 0
   const pass = await passHqWaitingReply(
     {

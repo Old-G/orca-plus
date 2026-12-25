@@ -40,6 +40,7 @@ import {
 } from '../../../hq-context/hq-room-edit'
 import { listHqSpaceKeys, setHqSpaceKey } from '../../../hq-today/hq-space-keys'
 import { OUTGOING_APPROVAL_BELL_KIND } from '../../../../shared/outgoing-approval/outgoing-approval-bell'
+import { HQ_REPORT_BELL_KIND } from '../../../../shared/hq-reports'
 import {
   runHqBellActionOnDesktop,
   runHqReportDecisionsOnDesktop,
@@ -240,7 +241,17 @@ export const HQ_PROJECTS_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: HqReportDecisionsParams,
-    handler: async (params) => runHqReportDecisionsOnDesktop(params.path, params.text)
+    handler: async (params, { runtime }) => {
+      // Why: the same lock as the report's card, whichever of the two is pressed first.
+      const item = runtime
+        .pulseListInbox(false, { kind: HQ_REPORT_BELL_KIND })
+        .find((entry) => entry.refId === params.path)
+      return runHqReportDecisionsOnDesktop(
+        params.path,
+        params.text,
+        item ? `inbox:${item.id}` : undefined
+      )
+    }
   }),
   defineMethod({
     name: 'hqProjects.projectDiagram',
