@@ -1066,6 +1066,10 @@
       "activeFilters_other": "Workspace options ({{count}} filters active)"
     }
   },
+  "hqProgress": {
+    "chatsWithoutTask_one": "{{count}} more chat without a task",
+    "chatsWithoutTask_other": "{{count}} more chats without a task"
+  },
   "mcpServers": {
     "appliesBusy_one": "Applies to new sessions · {{count}} busy session",
     "appliesBusy_other": "Applies to new sessions · {{count}} busy sessions",

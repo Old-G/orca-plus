@@ -1350,6 +1350,10 @@
         "description": "Pick what your dictation becomes, edit it, and insert it where the cursor was. Nothing is sent from here."
       }
     },
+    "hqProgress": {
+      "chatsWithoutTask_one": "{{count}} more chat without a task",
+      "chatsWithoutTask_other": "{{count}} more chats without a task"
+    },
     "lib": {
       "browser": {
         "cookie": {
