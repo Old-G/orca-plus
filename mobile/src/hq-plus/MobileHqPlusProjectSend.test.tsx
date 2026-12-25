@@ -416,6 +416,46 @@ it.each([
   expect(said(tree)).not.toContain(why)
 })
 
+it('an old answer is not told on a card opened anew', async () => {
+  send = () => ({ state: 'refused', reason: 'gone', error: 'It has changed.' })
+  await press(await draw(), '→ Acme store')
+  await wait(3_600_000)
+  const anew = cardOf({ text: 'New words' }, { createdAt: NOW + 3_600_000 })
+  expect(said(await draw(anew))).not.toContain('It has changed.')
+})
+
+it('what went in part is not asked about again while the card still says it is on its way', async () => {
+  send = () => ({ state: 'partial', ...TAKEN, note: 'A part did not go.' })
+  const tree = await draw()
+  await press(tree, '→ Acme store')
+  await redraw(tree, cardOf({ deliveryPending: true }))
+  expect(said(tree)).toContain('A part did not go.')
+  expect(labels(tree)).not.toContain('Check again')
+  expect(labels(tree).filter((label) => label.startsWith('→'))).toEqual([])
+})
+
+it('a talk back with a new message may be pressed though its part was just decided', () => {
+  const talk = (at: number) =>
+    ({
+      ...CARD,
+      id: 'conversation:1',
+      type: 'conversation',
+      at,
+      conversation: { parts: [CARD, cardOf({}, { id: 'b2' })] }
+    }) as unknown as HqPlusCard
+  const hold = settling.of(talk(NOW), client)
+  expect(hold.begin()).toBe(true)
+  expect(settling.begun(talk(NOW))).toBe(true)
+  // The same message on its own card is the same decision.
+  expect(settling.begun(CARD)).toBe(true)
+  hold.end(null)
+  expect(settling.begun(talk(NOW + 1))).toBe(false)
+
+  settling = new HqpCardSettling()
+  settling.of(CARD, client).begin()
+  expect(settling.begun(talk(NOW))).toBe(true)
+})
+
 it('after a refusal here, a send made on the Mac can still be asked about', async () => {
   send = () => ({ state: 'refused', reason: 'unverified', error: 'Not now.' })
   const tree = await draw()

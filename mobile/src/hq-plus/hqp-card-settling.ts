@@ -139,6 +139,12 @@ export class HqpCardSettling {
     return this.taken(ask, ask.stays ? [ask.id] : ask.keys, now)
   }
 
+  /** Whether a press on this card would be refused: the rule of `begin`, without beginning. */
+  begun(card: HqPlusCard): boolean {
+    const ask = askOf(card)
+    return this.taken(ask, ask.keys)
+  }
+
   /** A held message the Mac lists without a card. */
   heldHidden(draftId: string): boolean {
     const ask = heldAsk(draftId)
