@@ -10,6 +10,7 @@ import { withIncomingOrigin, incomingOrigin } from './hq-incoming-origin'
 import { clickUpQuestionRef } from '../../shared/hq-clickup-waiting-source'
 import { hqAskedAt } from '../../shared/hq-waiting-intent'
 import { matchSlackAnswers } from './hq-slack-waiting-intent'
+import type { HqLetGo } from './hq-waiting-let-go'
 import type { HqWaitingReviews } from './hq-waiting-review'
 import { hqReaderInterval } from './hq-reader-interval'
 import { HQ_GITLAB_AUTHOR_ID } from '../../shared/hq-mr-watch'
@@ -96,6 +97,9 @@ export type HqSlackWaitingDeps = {
   listTaken?: () => PulseWaiting[]
   /** When answers started keeping all their Slack messages (replyParts); tests move it. */
   replyPartsSince?: number
+  /** Custom build (hq-waiting-by-meaning): lets go of DM messages that answer no question. Absent: DM
+   *  requests get no card, so nothing may be let go. */
+  letGo?: () => HqLetGo | undefined
   /** Mechanical replies are matched to a verified source before forwarding, without a model. */
   mechanical?: () => boolean
   /** Custom build (hq-waiting-reactions, 08.12): emoji names that, put by the person asked on the
@@ -366,7 +370,7 @@ async function readPass(
             taken.watch.waiting,
             taken.ownerInPlace,
             ownerCut,
-            taken.messages[0]?.ts ?? null
+            taken.messages.find(({ ts }) => !taken.earlier?.has(ts))?.ts ?? null
           )
           if (cut) {
             taken.messages = taken.messages.filter((message) => !newer(message.ts, cut))
@@ -440,6 +444,8 @@ export type Gathered = {
   /** Custom build (hq-plus-cards): the owner's message that opened the thread — what was asked. */
   asked?: string | null
   sourceQuestionTs?: string
+  /** Remarks from before the answer that go with it: the owner's word after them does not end it. */
+  earlier?: ReadonlySet<string>
 }
 
 type Describe = (list: readonly SlackReadMessage[]) => Promise<string>
