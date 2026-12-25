@@ -91,6 +91,18 @@ export function parseHqWorkPlan(key: string, text: string): HqWorkPlan | null {
 
 export type PulseWorkState = 'going' | 'waiting' | 'done'
 
+/** A plan row for the Progress screen. Unlike `rows` it has every row of the plan, the moved ones too. */
+export type PulseWorkTask = {
+  id: string
+  task: string
+  /** The name Orca knows the project by, else the plan's own word; null when neither says. */
+  project: string | null
+  /** The chat that took the row last; null when the plan and the launches name none. */
+  sessionId: string | null
+  status: string
+  done: boolean
+}
+
 /** One work as the pulse card shows it (works.card). Read-only: built, never acted on. */
 export type PulseWorkCard = {
   key: string
@@ -107,4 +119,5 @@ export type PulseWorkCard = {
   decided: string[]
   saidTo: { to: string; text: string; at: number; link: string | null }[]
   ownerDid: { what: string; at: number | null }[]
+  tasks: PulseWorkTask[]
 }

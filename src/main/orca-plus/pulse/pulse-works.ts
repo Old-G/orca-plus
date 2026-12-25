@@ -17,6 +17,7 @@ import { checkpointPlan } from './pulse-headquarters-address'
 import { workChats } from './pulse-work-chats'
 import { readHqWorkPlans, retireGoneWorks } from './pulse-works-files'
 import { findOwnerQuote } from './pulse-works-goal-find'
+import { workTasks, workTaskSources, type WorkTaskSources } from './pulse-work-tasks'
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000
 // Why a floor: «1 а» or «да» is in half the owner's messages — a match would prove nothing.
@@ -27,6 +28,8 @@ export type HqWorkPlanFile = {
   key: string
   path: string
   text: string
+  /** The closed rows moved out of the plan; only `tasks` read them. */
+  closedText?: string
   mtime: number
   fileId?: string | null
 }
@@ -190,7 +193,8 @@ export function buildWorkCard(
   core: PulseCore,
   file: HqWorkPlanFile,
   plan: HqWorkPlan,
-  options: PulseWorksOptions = {}
+  options: PulseWorksOptions = {},
+  sources: WorkTaskSources = workTaskSources(core)
 ): PulseWorkCard {
   const chats = workChats(core, plan)
   const waitings = waitingsOf(core, chats)
@@ -216,7 +220,8 @@ export function buildWorkCard(
     waitingOn: waitings.open,
     decided: plan.decisions,
     saidTo: [...waitings.said, ...ledgerSaid(core, chats)].sort((a, b) => a.at - b.at),
-    ownerDid: [...ownerDecisions, ...waitings.approvals]
+    ownerDid: [...ownerDecisions, ...waitings.approvals],
+    tasks: workTasks(file, sources)
   }
 }
 
@@ -244,16 +249,17 @@ export function syncWorks(
   files: readonly HqWorkPlanFile[],
   options: PulseWorksOptions = {}
 ): PulseWorksSyncResult {
+  const sources = workTaskSources(core)
   const plans = files.flatMap((file) => {
     const plan = parseHqWorkPlan(file.key, file.text)
-    return plan ? [{ plan, file, card: buildWorkCard(core, file, plan, options) }] : []
+    return plan ? [{ plan, file, card: buildWorkCard(core, file, plan, options, sources) }] : []
   })
   const cards = plans.map((p) => p.card)
   const claimed = new Set(cards.flatMap((card) => card.chats))
   let written = 0
   core.transaction(() => {
     const now = core.clock.now()
-    const current = core.db.prepare('SELECT card, gone_at FROM works WHERE key = ?')
+    const current = core.db.prepare('SELECT card, updated_at, gone_at FROM works WHERE key = ?')
     // Why gone_at = NULL: a plan that comes back (renamed back, restored) is live again.
     const upsert = core.db.prepare(
       'INSERT INTO works (key, title, plan_path, goal_text, goal_source, state, state_why, card, ' +
@@ -271,6 +277,9 @@ export function syncWorks(
       if (stored && stored.card === json && stored.gone_at === null) {
         continue
       }
+      // Why: Headquarters sorts by updated_at; a row's chat or project is no news there.
+      const onlyTasksChanged =
+        stored && stored.gone_at === null && withoutTasks(parseCard(stored)) === withoutTasks(card)
       upsert.run(
         card.key,
         card.title,
@@ -281,7 +290,7 @@ export function syncWorks(
         card.stateWhy,
         json,
         now,
-        now
+        onlyTasksChanged ? integer(stored, 'updated_at') : now
       )
       written++
     }
@@ -297,7 +306,12 @@ export function syncWorks(
 function parseCard(row: Record<string, unknown>): PulseWorkCard {
   // Why a plain parse: the card is only ever written by syncWorks above from a typed PulseWorkCard.
   const card: PulseWorkCard = JSON.parse(String(row.card))
-  return card
+  // Why: the card of a plan gone before the build that added `tasks` is never rewritten.
+  return { ...card, tasks: card.tasks ?? [] }
+}
+
+function withoutTasks(card: PulseWorkCard): string {
+  return JSON.stringify({ ...card, tasks: undefined })
 }
 
 export function pulseWorks(core: () => PulseCore) {
