@@ -1,7 +1,8 @@
 // Custom build (hq-plus-ui-v5): what «To work» reads of a request, and what the owner typed on it.
+import { hqCardFromThread } from '../../../../../shared/hq-card-from-thread'
 import { hqThreadMessageIds } from '../../../../../shared/hq-dm-burst-parts'
 import { isIncomingReview } from '../../../../../shared/hq-incoming-review'
-import { HQ_INTAKE_KIND, readHqIntake } from '../../../../../shared/hq-slack-intake'
+import { HQ_INTAKE_KIND, readHqIntake, type HqIntake } from '../../../../../shared/hq-slack-intake'
 import { readHqSlackRequestRef } from '../../../../../shared/hq-slack-request-bell'
 import type { HqSlackScoutDraft } from '../../../../../shared/hq-slack-scout'
 import type { PulseInboxItem } from '../../../../../shared/pulse-types'
@@ -25,8 +26,8 @@ export type HqPlusTakeRequest = {
   reply?: HqWaitingReplyRef
   /** The chat picked at first: the one that asked, for an answer. */
   chat?: string
-  /** Custom build (hq-intake-thread): a Slack thread read whole — `text` holds it; its links go along. */
-  thread?: { links: string[] }
+  /** Custom build (hq-intake-thread): a Slack thread read whole — `text` holds it, the rest goes along. */
+  thread?: HqIntake
 }
 
 /** Custom build (hq-plus-instant): the panel closes on the click; what he chose and typed waits here
@@ -75,13 +76,14 @@ export async function loadHqPlusTakeRequest(
             .intakeThread(intake.channel, intake.threadTs, hqThreadMessageIds(intake))
             .catch(() => null)
         : null
+    const card = hqCardFromThread(intake, whole)
     return {
       title: item.title,
       author: intake.author,
-      text: whole?.lines.length ? whole.lines.join('\n') : intake.text,
+      text: card.text,
       repoId: intake.repoId,
       draft: null,
-      ...(whole?.lines.length ? { thread: { links: whole.links } } : {})
+      ...(card === intake ? {} : { thread: card })
     }
   }
   const ref = readHqSlackRequestRef(item.refId)

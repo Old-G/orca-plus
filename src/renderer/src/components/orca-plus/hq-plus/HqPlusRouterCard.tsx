@@ -10,6 +10,7 @@ import {
   hqIntakeVenueLabel,
   type HqIntake
 } from '../../../../../shared/hq-slack-intake'
+import { hqCardFromThread } from '../../../../../shared/hq-card-from-thread'
 import { hqThreadMessageIds } from '../../../../../shared/hq-dm-burst-parts'
 import { hqIntakeShownWhole } from '../../../../../shared/hq-intake-content'
 import { hqCaseAskedAt } from '../../../../../shared/hq-one-case-news'
@@ -100,18 +101,7 @@ async function promptFor(intake: HqIntake, projectName: string | null): Promise<
           .intakeThread(intake.channel, intake.threadTs, hqThreadMessageIds(intake))
           .catch(() => null)
       : null
-  const whole = thread && thread.lines.length > 0 ? thread : null
-  return hqIntakePrompt(
-    whole
-      ? {
-          ...intake,
-          text: whole.lines.join('\n'),
-          wholeThread: true,
-          links: [...new Set([...intake.links, ...whole.links])]
-        }
-      : intake,
-    { projectName, note: '' }
-  )
+  return hqIntakePrompt(hqCardFromThread(intake, thread), { projectName, note: '' })
 }
 
 /** One Router card: «→ chat» and why before anything is sent; the feed shows the same card with its badges. */

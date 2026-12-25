@@ -1112,8 +1112,8 @@ export function registerHqSlackIntake(
         (await names.userName(userId))
       const api = createSlackLedgerApi(token, owner, name, (userId) => names.isBot(userId))
       const messages = (await api.thread?.(where, root, where.startsWith('D'))) ?? []
-      // Why null: a page without the card's own message must not stand in for its words.
-      return own.every((id) => messages.some(({ ts }) => ts === id))
+      // Why null: a page without any of the card's own messages must not stand in for its words.
+      return !own.length || own.some((id) => messages.some(({ ts }) => ts === id))
         ? hqIntakeThreadOf(messages, owner, name, own)
         : null
     }).catch((error: unknown) => {
