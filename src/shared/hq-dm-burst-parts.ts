@@ -62,7 +62,7 @@ export function hqDmReadyAt(card: HqDmBurstDraft): number {
   return Math.min(Math.max(...seen) + HQ_DM_QUIET_MS, Math.min(...seen) + HQ_DM_WAIT_MAX_MS)
 }
 
-export function hqDmParts<T extends HqDmBurstDraft>(card: T): T[] {
+export function hqDmParts<T extends HqDmBurstDraft>(card: T): (T & { joined?: true })[] {
   if (!card.dmParts) {
     return [card]
   }
@@ -71,7 +71,7 @@ export function hqDmParts<T extends HqDmBurstDraft>(card: T): T[] {
   return dmParts.map(({ length, ...part }) => {
     const text = card.text.slice(start, start + length)
     start += length + 1
-    return { ...rest, ...part, text } as unknown as T
+    return { ...rest, ...part, text } as unknown as T & { joined?: true }
   })
 }
 
