@@ -299,7 +299,7 @@ describe("a chat's go-ahead request answered from the phone", () => {
     expect(admitPhoneSend(phone(), await look(add()), service)).toEqual(changed)
     expect(send({}, phone('stranger'))).toEqual({
       ok: false,
-      error: expect.stringMatching(/Allow Board approvals/)
+      error: expect.stringMatching(/Allow Feed approvals/)
     })
     vi.useFakeTimers({ now: shown.expires + 1 })
     try {

@@ -63,7 +63,7 @@ function PulseBellRow({
     ? [
         {
           id: HQ_INCOMING_REVIEW_ACTION,
-          label: translate('auto.hqIncoming.open', 'Review in Board → Approve')
+          label: translate('auto.hqIncoming.open', 'Review in Feed → Approve')
         }
       ]
     : item.actions.length > 0

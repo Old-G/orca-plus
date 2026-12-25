@@ -142,7 +142,7 @@ function BoardAccess({ device }: { device: PairedMobileDevice }) {
   return (
     <div className="mt-1 space-y-1 text-xs">
       <Button size="sm" variant="outline" disabled={allowed === null} onClick={() => void toggle()}>
-        {allowed ? 'Revoke Board approvals' : 'Allow Board approvals'}
+        {allowed ? 'Revoke Feed approvals' : 'Allow Feed approvals'}
       </Button>
       <p className="text-muted-foreground">
         {failed

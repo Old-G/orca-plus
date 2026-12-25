@@ -312,7 +312,7 @@ export async function createHqSlackScoutTask(
     }
   }
   if (holdRequest(draft.id)) {
-    return { ok: false, error: 'Review this request in Board Approve first.' }
+    return { ok: false, error: 'Review this request in Feed Approve first.' }
   }
   const created = await deps.createTask({
     listId: target.listId,
