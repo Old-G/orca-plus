@@ -21,6 +21,8 @@ import { useHeldReply, useHqpCardSettling } from './hqp-card-settling'
 import { hqpCardSaid, useHqpCardChat } from './use-hqp-card-chat'
 import { useHqpCardPress } from './use-hqp-card-press'
 import { useHqpReportProposals } from './use-hqp-report-proposals'
+import { hqpHasProjectSend, useHqpProjectSend } from './use-hqp-project-send'
+import { MobileHqPlusProjectSend } from './MobileHqPlusProjectSend'
 import { hqpActingCard, hqpReportPath } from './mobile-hq-plus-card-model'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import type { HqPlusOffered } from '../../../src/shared/hq-plus-card-offer'
@@ -40,13 +42,21 @@ export function MobileHqPlusDecisionCard({
   ctx: HqpFeedContext
   bare: boolean
 }) {
-  const [expanded, setExpanded] = useState(bare && card.open)
   // Why here too: a press refused at once changes only the hold, and its reason must show.
   useHqpCardSettling(ctx.settling)
   // Why open: a closed card leaves nothing behind, and its Undo must work at once.
   const hold = card.open ? ctx.settling?.of(card, ctx.client) : undefined
   // Why: in a conversation the owner answers one part, while the hold keeps the whole card off.
   const acting = hqpActingCard(card)
+  const [expanded, setExpanded] = useState(
+    card.open && (bare || hqpHasProjectSend(ctx.settling, acting))
+  )
+  const project = useHqpProjectSend(
+    ctx,
+    card,
+    acting,
+    card.open && (expanded || card.type === 'conversation')
+  )
   const t = useMobileTranslation()
   const { text, type, clear } = useHeldReply(hold)
   // Why the part's: «To chat» opens the chat of what is answered here, as the Mac's does.
@@ -57,8 +67,11 @@ export function MobileHqPlusDecisionCard({
     setExpanded(false)
     ctx.onChanged()
   })
-  const act = (id: string, action: (rpc: RpcClient) => Promise<HqPlusPhoneResult>): void =>
-    run(id, () => (client ? action(client) : Promise.resolve(NO_MAC)))
+  const act = (id: string, action: (rpc: RpcClient) => Promise<HqPlusPhoneResult>): void => {
+    if (!project.locked()) {
+      run(id, () => (client ? action(client) : Promise.resolve(NO_MAC)))
+    }
+  }
   const reply = (id: string, words: string): void =>
     act(id, (rpc) => replyOnHqPlusPhoneCard(rpc, acting, words, ctx.hqPath))
   const report = card.type === 'report' ? hqpReportPath(card) : null
@@ -114,7 +127,7 @@ export function MobileHqPlusDecisionCard({
           onReply={(words) => answer('reply', words)}
           text={text}
           onText={type}
-          busy={busy}
+          busy={busy ?? (project.busy ? 'project' : null)}
           chatBusy={toChat.busy}
           said={toChat.note}
           error={
@@ -129,6 +142,23 @@ export function MobileHqPlusDecisionCard({
           expanded={expanded}
           onExpand={setExpanded}
           proposals={proposals}
+          projects={
+            project.part ? (
+              <MobileHqPlusProjectSend
+                part={project.part}
+                client={client}
+                t={t}
+                busy={busy !== null}
+                chatTitle={(sessionId) => ctx.chatOf(sessionId)?.title ?? null}
+                onOpenChat={(sessionId) => {
+                  const chat = ctx.chatOf(sessionId)
+                  if (chat) {
+                    ctx.openChat(chat)
+                  }
+                }}
+              />
+            ) : null
+          }
         />
       </View>
     </View>
