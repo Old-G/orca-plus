@@ -334,6 +334,7 @@ export function NativeChatMessageList({
           className="relative flex min-h-0 flex-1 flex-col bg-chat-pane"
           // Custom build (owner-asks): whose transcript this is, for the watcher of read answers.
           data-native-chat-of={scope.inSheet ? undefined : session.sessionId}
+          data-native-chat-older-page={session.returnToLive ? '' : undefined}
         >
           {scope.header}
           <NativeChatTranscriptViewport
