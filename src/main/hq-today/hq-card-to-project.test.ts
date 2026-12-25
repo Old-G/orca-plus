@@ -301,6 +301,9 @@ it.each([
 ])('a %s message edited while its chat takes the card stays open as edited', async (_, card) => {
   lead('lead-1')
   const id = card(1)
+  await call('hqIntake:later', id, null, '')
+  const notes = () => db.listWaitings({ status: 'open' })
+  expect(notes()).toHaveLength(1)
   growOnce('committed', () => {
     const next = hqIntakeBellItem({ ...readHqIntake(itemOf(id).refId)!, text: 'not today' })
     commands.pulseSetInboxCard(id, {
@@ -311,9 +314,11 @@ it.each([
   })
   expect(await mac(itemOf(id))).toMatchObject({ state: 'partial' })
   expectWhole(id, 'not today')
+  expect(notes()).toHaveLength(1)
   expect(await mac(itemOf(id))).toMatchObject({ state: 'sent' })
   expect(capture.committed[1]).toContain('not today')
   expect(open()).toEqual([])
+  expect(notes()).toEqual([])
 })
 
 it('replies that join the card stay on it, also one its lead read in the thread', async () => {
