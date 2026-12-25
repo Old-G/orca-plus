@@ -97,6 +97,14 @@ function readText(path: string): string | null {
   }
 }
 
+export function hqRouterSavedKey(store: Store): string | null {
+  return hqRouterKey(
+    process.env,
+    hqRouterKeyFilePath(store.getSettings().hqRouterKeyFile),
+    readText
+  )
+}
+
 /** Router v4 T3b (owner 08.12 «давай А»): the anchor resolver's chat and «why here» for a 👾, logged as a
  *  hint beside the route; it never changes the route, and a failure only warns. */
 const anchorLookup = (draft: HqIntakeDraft) => ({

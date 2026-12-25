@@ -68,10 +68,10 @@ export const messageIds = (card: Pick<HqIntake, 'ts' | 'more'>): string[] => [
 
 const said = (card: HqIntake): string => JSON.stringify([messageIds(card), card.text])
 
-/** Once OGE's view was on: the row no longer says what the card pressed did — it grew, or a restart forgot the fold. */
+/** Once OGE's view was on, or for a card lines join by meaning (hq-one-case): the row no longer says what the card pressed did — it grew, or a restart forgot the fold. */
 export function rowMovedOn(item: PulseInboxItem | null, refId: string | null | undefined): boolean {
   const row = readHqIntake(item?.refId ?? null)
-  if (!item || !row || !refId || !ogeViewWasOn()) {
+  if (!item || !row || !refId || (!ogeViewWasOn() && !row.dmParts?.some((part) => part.joined))) {
     return false
   }
   const drawn = shownCard(item.id, refId)?.members.find(({ id }) => id === item.id)
