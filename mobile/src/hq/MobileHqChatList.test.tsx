@@ -21,7 +21,7 @@ import type { RpcClient } from '../transport/rpc/rpc-client-contract'
 import { MobileHqChatList, hqChatSessionHref } from './MobileHqChatList'
 
 // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: runRpcOperation is mocked; the client is never used.
-const client = {} as RpcClient
+const client = { onStateChange: () => () => {} } as unknown as RpcClient
 
 const chat = (over: Partial<HqChatWireItem>): HqChatWireItem => ({
   key: 'k1',

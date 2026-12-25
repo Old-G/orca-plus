@@ -34,6 +34,7 @@ let queued: (() => void)[] = []
 let linked: boolean
 let answer: (method: string) => unknown
 const stub = {
+  onStateChange: () => () => {},
   getState: () => (linked ? 'connected' : 'reconnecting'),
   sendRequest: async (method: string, params: Call['params'], options?: SendRequestOptions) => {
     if (!linked) {

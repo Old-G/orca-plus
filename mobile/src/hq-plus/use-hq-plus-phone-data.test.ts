@@ -89,7 +89,7 @@ async function phone(first: HqChatWireItem[]) {
     )
   }
   // SAFETY: the hooks reach the Mac through sendRequest alone.
-  const client = { sendRequest } as unknown as RpcClient
+  const client = { sendRequest, onStateChange: () => () => {} } as unknown as RpcClient
   let data!: HqPlusPhoneData
   let map!: HqPlusPhoneMap
   function Probe(): null {

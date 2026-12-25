@@ -74,6 +74,7 @@ let link: 'connected' | 'reconnecting'
 let calls: { method: string; params: Call; options: unknown }[]
 const client = {
   getState: () => link,
+  onStateChange: () => () => {},
   sendRequest: async (method: string, params: Call, options: unknown) => {
     calls.push({ method, params, options })
     return params.kind === 'ask'

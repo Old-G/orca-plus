@@ -159,6 +159,7 @@ let answer: (call: Call) => unknown
 let link: ConnectionState = 'connected'
 const client = {
   getState: () => link,
+  onStateChange: () => () => {},
   sendRequest: async (method: string, params: Record<string, unknown>) => {
     calls.push({ method, params })
     return { id: '1', ok: true, result: await answer({ method, params }) }

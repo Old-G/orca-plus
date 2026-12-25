@@ -18,7 +18,7 @@ export function errorText(error: unknown): string {
 export function useMobileHqPoll<T>(
   client: RpcClient | null,
   /** Must keep one identity across renders (module scope or useCallback), or every render reloads. */
-  read: (client: RpcClient) => Promise<{ value: T } | { error: string }>,
+  read: (client: RpcClient, signal: AbortSignal) => Promise<{ value: T } | { error: string }>,
   /** A failed reread leaves the last value on the page. */
   keepLast = false
 ): { state: MobileHqPoll<T>; refresh: () => void } {
@@ -27,7 +27,8 @@ export function useMobileHqPoll<T>(
     read: typeof read
     state: MobileHqPoll<T>
   } | null>(null)
-  const sequence = useRef(0)
+  const latest = useRef(new AbortController())
+  const failed = useRef(false)
   const state: MobileHqPoll<T> =
     result && result.client === client && result.read === read
       ? result.state
@@ -36,9 +37,12 @@ export function useMobileHqPoll<T>(
     if (!client) {
       return
     }
-    const request = ++sequence.current
+    latest.current.abort()
+    const request = new AbortController()
+    latest.current = request
     const setState = (value: MobileHqPoll<T>) => {
-      if (sequence.current === request) {
+      if (!request.signal.aborted) {
+        failed.current = value.status === 'error'
         setResult((last) =>
           keepLast &&
           value.status === 'error' &&
@@ -50,7 +54,7 @@ export function useMobileHqPoll<T>(
         )
       }
     }
-    void read(client)
+    void read(client, request.signal)
       .then((result) =>
         setState(
           'error' in result
@@ -61,12 +65,20 @@ export function useMobileHqPoll<T>(
       .catch((error: unknown) => setState({ status: 'error', message: errorText(error) }))
   }, [client, read, keepLast])
   useEffect(() => {
+    failed.current = false
     refresh()
     const timer = setInterval(refresh, REFRESH_MS)
+    // Why: a link lost in sleep fails the read, and the page must not keep that error once it is back.
+    const stop = client?.onStateChange((state) => {
+      if (state === 'connected' && failed.current) {
+        refresh()
+      }
+    })
     return () => {
-      sequence.current++
+      latest.current.abort()
       clearInterval(timer)
+      stop?.()
     }
-  }, [refresh])
+  }, [client, refresh])
   return { state, refresh }
 }
