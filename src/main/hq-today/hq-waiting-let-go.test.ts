@@ -187,6 +187,7 @@ function chat(none: HqAnswersNone | null = async (_questions, said) => said === 
     setModel: (next: HqAnswersNone) => void (model = next),
     setCase: (next: HqCaseModel) => void (sameCase = next),
     stopIntake: () => void (intakeOn = false),
+    startIntake: () => void (intakeOn = true),
     /** What a restart leaves: the file and the database. */
     restart: () => void (store = hqLetGoFile(file)),
     run: async (at: number) => {
@@ -352,6 +353,33 @@ it('a remark still without a card is not lost when the answer comes after it', a
   await ann.run(5 * MIN)
   expect(ann.reply(id)).toContain(ANSWER)
   expect(ann.reply(id)).toContain(REMARK)
+})
+
+it('a remark before the answers to two questions goes to neither chat and stays on its card', async () => {
+  const ann = chat()
+  const [first, second] = [ann.ask('Где выгрузка?'), ann.ask('Доступ для Acme выдан?', -50 * MIN)]
+  ann.stopIntake()
+  ann.says(MIN, REMARK)
+  ann.says(1.5 * MIN, ANSWER, stamp(-60 * MIN))
+  ann.says(1.7 * MIN, 'Доступ выдан вчера', stamp(-50 * MIN))
+  await ann.run(4 * MIN)
+  expect([first, second].map(ann.reply)).toEqual([`Ann: ${ANSWER}`, 'Ann: Доступ выдан вчера'])
+  ann.startIntake()
+  await ann.run(5 * MIN)
+  expect(ann.cards()).toEqual([REMARK])
+  expect([first, second].map(ann.reply)).toEqual([`Ann: ${ANSWER}`, 'Ann: Доступ выдан вчера'])
+})
+
+it('a remark in the thread of one of two answers goes with that answer alone', async () => {
+  const ann = chat()
+  const [first, second] = [ann.ask('Где выгрузка?'), ann.ask('Доступ для Acme выдан?', -50 * MIN)]
+  ann.stopIntake()
+  ann.says(MIN, REMARK, stamp(-60 * MIN))
+  ann.says(2.5 * MIN, ANSWER, stamp(-60 * MIN))
+  ann.says(2.7 * MIN, 'Доступ выдан вчера', stamp(-50 * MIN))
+  await ann.run(5 * MIN)
+  expect(ann.reply(first)).toContain(REMARK)
+  expect(ann.reply(second)).toBe('Ann: Доступ выдан вчера')
 })
 
 it('a 👾 on a message let go gives its card', async () => {

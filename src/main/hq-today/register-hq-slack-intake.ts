@@ -120,6 +120,7 @@ import {
   closeHqExternalIntake,
   hqIntakeCloseAction,
   sameIntakeUpdate,
+  sentBeforeGrowth,
   hqIntakeCloseRoute,
   hqIntakeFollowUpsLeft,
   hqIntakeSentCancel,
@@ -617,6 +618,14 @@ export function registerHqSlackIntake(
       })
     }
   }
+  /** An open row that took messages after the owner pressed it. */
+  const grewSince = (id: string, refId: string | null | undefined): boolean => {
+    const item = readItem(id)
+    return (
+      item?.doneAt === null &&
+      !!sentBeforeGrowth(readHqIntake(item.refId), readHqIntake(refId ?? null))
+    )
+  }
   /** A chat took the card: every row whose words it got closes, a row it did not get stays. */
   const finishSend = async (
     action: 'send' | 'start',
@@ -648,7 +657,11 @@ export function registerHqSlackIntake(
       }
       finishDirect(id, hqJoinDm(parts), chat, admission)
       const whole = messageIds(intake).every((ts) => got.has(ts))
-      if (shown.members.length > 1 && whole && rowsAsShown([{ id, refId }], readItem)) {
+      if (
+        shown.members.length > 1 &&
+        whole &&
+        (rowsAsShown([{ id, refId }], readItem) || grewSince(id, refId))
+      ) {
         await closeOne(id, 'sent', 'Sent to the selected chat', chat, refId).catch(
           (error: unknown) => {
             // Why: left open it is a card of its own, and this chat already has its words.
@@ -1149,7 +1162,12 @@ export function registerHqSlackIntake(
     if (asked === 'skipped' ? isIncomingReview(item) : protectIncoming(item)) {
       throw new Error('Review this incoming request in Feed.')
     }
-    const readIntake = item ? readHqIntake(item.refId) : null
+    const liveIntake = item ? readHqIntake(item.refId) : null
+    const sentPart =
+      asked === 'sent' && item?.doneAt === null
+        ? sentBeforeGrowth(liveIntake, readHqIntake(text(confirmedRef)))
+        : null
+    const readIntake = sentPart ?? liveIntake
     if (
       (asked === 'sent' || asked === 'ok' || asked === 'skipped') &&
       !sameIntakeUpdate(readIntake, readHqIntake(text(confirmedRef)))
@@ -1255,7 +1273,14 @@ export function registerHqSlackIntake(
     if (action !== 'sent' && key) {
       runtime.pulseNoteAttributionSkip(key)
     }
-    return closeHqIntake(deps, text(itemId), {
+    // Why: a message that joined after the send never reached the chat, so it stays open on its own card.
+    const closeWith = sentPart
+      ? {
+          ...deps,
+          markDone: () => void runtime.pulseIntake().finishDirectSend(text(itemId), sentPart)
+        }
+      : deps
+    return closeHqIntake(closeWith, text(itemId), {
       action: action === 'sent' ? 'sent' : 'skipped',
       resolution: text(resolution) || 'Handled'
     })
@@ -1274,6 +1299,10 @@ export function registerHqSlackIntake(
       const rows = chosenRows(one)?.map(({ intake }) => intake) ?? [card]
       // Why every message: a line folded into a card after the router's send may not have gone with it.
       return rows.every((row) => {
+        // Why: a ledger card keeps its thread's root as `ts`; a receipt of the root says nothing of a newer reply.
+        if (row.conversationId && row.lastTs && row.lastTs !== row.ts) {
+          return false
+        }
         const ids = messageIds(row)
         const sends = ids.map((ts) => router.sends(hqRouterLogKey({ channel: row.channel, ts })))
         // A card from before that record names its chat itself.
@@ -1336,8 +1365,11 @@ export function registerHqSlackIntake(
       const logged = asked === 'sent' && sentLogged.delete(id)
       const seen = text(confirmedRef)
       if (asked !== 'cancelled' && (rowMovedOn(item, seen) || rowUnnamed(item, seen))) {
-        // Why: the send is done and closed what its chat got; what joined the row since stays open.
+        // Why: the send is done; its chat's words close here, and what joined the row since stays open.
         if (logged) {
+          if (grewSince(id, seen)) {
+            await closeOne(id, 'sent', said, sessionId, seen)
+          }
           return
         }
         throw new Error(CARD_CHANGED)

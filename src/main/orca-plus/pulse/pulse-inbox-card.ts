@@ -10,6 +10,7 @@ import {
   readHqIntake,
   type HqIntake
 } from '../../../shared/hq-slack-intake'
+import { slackMessageUrl } from '../../slack/slack-intake-links'
 import type { PulseCore } from './pulse-core'
 import {
   getInboxItem,
@@ -106,7 +107,46 @@ export function setInboxCard(
   })
 }
 
-function remainingMessages(latest: HqIntake, sent: ReadonlySet<string>): HqIntake | null {
+/** What a poll added below the words a chat got: such a card keeps no bounds, only its text grows at the end. */
+function addedBelow(latest: HqIntake, admitted: HqIntake, ids: string[]): HqIntake | null {
+  const text = latest.text.startsWith(`${admitted.text}\n`)
+    ? latest.text.slice(admitted.text.length + 1)
+    : ''
+  if (latest.directRequest || latest.dmParts || !text.trim()) {
+    return null
+  }
+  const [ts, ...more] = ids
+  const link = latest.permalink
+  return {
+    ...latest,
+    ts,
+    at: Math.round(Number(ts) * 1000),
+    more: more.length ? more : undefined,
+    text,
+    links: latest.links.filter((one) => !admitted.links.includes(one)),
+    files: latest.files.filter((one) => !admitted.files.includes(one)),
+    permalink:
+      link && URL.canParse(link)
+        ? slackMessageUrl(new URL(link).origin, latest.channel, ts, latest.threadTs)
+        : null,
+    summary: text.replace(/\s+/g, ' ').slice(0, 200),
+    route: undefined,
+    sent: undefined,
+    taken: undefined,
+    noChat: undefined,
+    notMine: undefined,
+    ask: undefined,
+    deliveryPending: undefined
+  }
+}
+
+function remainingMessages(latest: HqIntake, admitted: HqIntake): HqIntake | null {
+  const sent = new Set([admitted.ts, ...(admitted.more ?? [])])
+  const unsent = [latest.ts, ...(latest.more ?? [])].filter((ts) => !sent.has(ts))
+  const added = unsent.length ? addedBelow(latest, admitted, unsent) : null
+  if (added) {
+    return added
+  }
   const parts = hqDmParts(latest).flatMap((part): HqIntake[] => {
     const all = [part.ts, ...(part.more ?? [])]
     const ids = all.filter((ts) => !sent.has(ts))
@@ -170,7 +210,7 @@ export function finishDirectSend(core: PulseCore, id: string, admitted: HqIntake
       ) {
         continue
       }
-      const pending = remainingMessages(live, sent)
+      const pending = remainingMessages(live, admitted)
       if (pending) {
         remaining.push(pending)
       }

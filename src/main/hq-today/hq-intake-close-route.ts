@@ -21,6 +21,32 @@ export function sameIntakeUpdate(current: HqIntake | null, sent: HqIntake | null
   return !!current && !!sent && ledgerVersion(current) === ledgerVersion(sent)
 }
 
+/** The row with only the words its chat got, once a poll has added messages after them; null when it added none. */
+export function sentBeforeGrowth(live: HqIntake | null, sent: HqIntake | null): HqIntake | null {
+  if (!live || !sent || live.conversationId || live.channel !== sent.channel) {
+    return null
+  }
+  const had = new Set([sent.ts, ...(sent.more ?? [])])
+  const now = [live.ts, ...(live.more ?? [])]
+  if (now.every((ts) => had.has(ts)) || !now.some((ts) => had.has(ts))) {
+    return null
+  }
+  const { ts, at, more, lastAt, text, links, files, permalink, dmParts } = sent
+  return {
+    ...live,
+    ts,
+    at,
+    more,
+    lastAt,
+    text,
+    links,
+    files,
+    permalink,
+    dmParts,
+    deliveryPending: undefined
+  }
+}
+
 /** The router log's key for a card: the marked message. */
 export function hqRouterLogKey(message: { channel: string; ts: string }): string {
   return `slack:${message.channel}:${message.ts}`

@@ -15,7 +15,9 @@ import {
   shown,
   tabs
 } from './oge-actions.test-fixture'
-import { readHqIntake, type HqIntakeSelection } from '../../shared/hq-slack-intake'
+import type { HqProjectSelection } from '../../shared/hq-send-to-project'
+import { hqIntakeBellItem, readHqIntake } from '../../shared/hq-slack-intake'
+import { hqThreadMessageIds } from '../../shared/hq-dm-burst-parts'
 import type { PulseInboxItem } from '../../shared/pulse-types'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import type { RpcCallerIdentity } from '../runtime/rpc/callers/rpc-caller-identity'
@@ -25,7 +27,7 @@ import { provideHqCardToProject } from './hq-card-to-project-registry'
 import { capture } from './hq-legacy-route-host.test-fixture'
 
 const slack = vi.hoisted(() => ({
-  thread: null as null | { user: string | null; text: string; bot: boolean }[],
+  thread: null as null | { ts?: string; user: string | null; text: string; bot: boolean }[],
   reads: 0
 }))
 vi.mock('../slack/slack-reader', () => ({
@@ -50,7 +52,7 @@ vi.mock('../hq-project-pages/hq-project-pages', () => ({
 const TREE = 'repo::/repo'
 const ROOT = '1700000000.000100'
 const phoneCaller: RpcCallerIdentity = { kind: 'paired-device', deviceId: 'phone' }
-type Over = Partial<HqIntakeSelection>
+type Over = Partial<HqProjectSelection>
 
 const mac = (item: PulseInboxItem, over: Over = {}, slug = 'exporter') =>
   call('hqIntake:sendToProject', slug, { ...chosenOf(item), ...over })
@@ -68,6 +70,9 @@ const phone = (item: PulseInboxItem, over: Over = {}, slug = 'exporter') =>
   rpc('hq.sendCardToProject', { slug, ...chosenOf(item), ...over })
 const states = (item: PulseInboxItem, slugs = ['exporter']) =>
   call('hqIntake:projectLeadStates', slugs, chosenOf(item))
+/** The card's own messages as Slack gives them in its thread. */
+const ownLines = (item: PulseInboxItem, text = 'message 1') =>
+  hqThreadMessageIds(readHqIntake(item.refId)!).map((ts) => ({ ts, user: null, text, bot: true }))
 const itemOf = (id: string) => db.getInboxItem(id)!
 const session = (sessionId: string, project = 'exporter') =>
   db.noteSessions([
@@ -126,7 +131,9 @@ it('the lead gets the whole thread, the folded line from outside it and the note
     { user: null, text: 'task made https://acme.test/t/1', bot: true }
   ]
   await oge([add(1, { threadTs: ROOT }), add(2)])
-  await mac(await shown(), { note: 'start today' })
+  const fold = await shown()
+  slack.thread.push(...ownLines(fold))
+  await mac(fold, { note: 'start today' })
   const [prompt] = capture.committed
   for (const words of [
     'You: can the export run nightly?',
@@ -153,13 +160,19 @@ it('without Slack the card goes with its own words, and edited words go instead 
 it('the pressed message reaches the lead whole when the thread is cut', async () => {
   lead('lead-1')
   const long = `${'word '.repeat(300)}and the last word`
-  slack.thread = [
-    { user: 'OWNER', text: 'the root', bot: false },
-    { user: null, text: long, bot: true }
-  ]
-  await mac(itemOf(add(1, { threadTs: ROOT, text: long })))
+  const item = itemOf(add(1, { threadTs: ROOT, text: long }))
+  slack.thread = [{ user: 'OWNER', text: 'the root', bot: false }, ...ownLines(item, long)]
+  await mac(item)
   expect(capture.committed[0]).toContain('You: the root')
   expect(capture.committed[0]).toContain('and the last word')
+})
+
+it('a thread read without the pressed message does not stand in for its words', async () => {
+  lead('lead-1')
+  slack.thread = [{ user: 'OWNER', text: 'only the root', bot: false }]
+  await mac(itemOf(add(1, { threadTs: ROOT })))
+  expect(capture.committed[0]).toContain('message 1')
+  expect(capture.committed[0]).not.toContain('only the root')
 })
 
 it('words added while the card is on its way are not claimed as sent', async () => {
@@ -174,6 +187,148 @@ it('words added while the card is on its way are not claimed as sent', async () 
     notice: expect.stringContaining('did not go')
   })
   expect(capture.sessions).toEqual(['new'])
+})
+
+/** As a poll folds the next message of a thread into a card already up. */
+const grow = (id: string, n: number, text = `message ${n}`, files: string[] = []) => {
+  const card = readHqIntake(itemOf(id).refId)!
+  const next = hqIntakeBellItem({
+    ...card,
+    text: `${card.text}\n${text}`,
+    files: [...card.files, ...files],
+    more: [...(card.more ?? []), `${1_800_000_000 + n}.000100`]
+  })
+  commands.pulseSetInboxCard(id, {
+    title: next.title,
+    body: next.body ?? null,
+    refId: next.refId ?? null
+  })
+}
+const growOnce = (phase: string, run: () => void) => {
+  const before = capture.checkpoint
+  capture.checkpoint = (now) => {
+    before(now)
+    if (now === phase) {
+      capture.checkpoint = before
+      run()
+    }
+  }
+}
+const channelCard = (n: number) =>
+  add(n, { channel: 'C1', venue: 'channel', directRequest: undefined })
+
+/** The one open card, whole, whatever its chat has already got of it. */
+const expectWhole = (id: string, text: string, files: string[] = []) => {
+  expect(open()).toEqual([id])
+  expect(readHqIntake(itemOf(id).refId)).toMatchObject({ text, files })
+}
+
+it('a card its chat got whole closes, from the project send and from the window', async () => {
+  lead('lead-1')
+  const id = channelCard(1)
+  expect(await mac(itemOf(id))).toMatchObject({ state: 'sent' })
+  const other = channelCard(2)
+  await send(itemOf(other))
+  await close(itemOf(other), 'sent', 'c1')
+  expect([actionOf(id), actionOf(other)]).toEqual(['sent', 'sent'])
+})
+
+it.each([
+  ['a line', 'message 2', []],
+  ['a file without words', '', ['totals.csv']]
+])('%s that joins the card while its chat takes it keeps it open whole', async (_, text, files) => {
+  lead('lead-1')
+  const id = channelCard(1)
+  growOnce('committed', () => grow(id, 2, text, files))
+  expect(await mac(itemOf(id))).toMatchObject({ state: 'partial', sessionId: 'lead-1' })
+  expectWhole(id, `message 1\n${text}`, files)
+  expect(await mac(itemOf(id))).toMatchObject({ state: 'sent' })
+  expect(capture.committed).toHaveLength(2)
+  expect(open()).toEqual([])
+})
+
+it('a message edited while its chat takes the card keeps it open with the new words', async () => {
+  lead('lead-1')
+  const id = channelCard(1)
+  growOnce('committed', () => {
+    const next = hqIntakeBellItem({ ...readHqIntake(itemOf(id).refId)!, text: 'not today' })
+    commands.pulseSetInboxCard(id, {
+      title: next.title,
+      body: next.body ?? null,
+      refId: next.refId ?? null
+    })
+  })
+  expect(await mac(itemOf(id))).toMatchObject({ state: 'partial' })
+  expectWhole(id, 'not today')
+})
+
+it('replies that join the card stay on it, also one its lead read in the thread', async () => {
+  lead('lead-1')
+  slack.thread = [1, 2].map((n) => ({
+    ts: `${1_800_000_000 + n}.000100`,
+    user: null,
+    text: `message ${n}`,
+    bot: true
+  }))
+  const id = add(1, { channel: 'C1', venue: 'channel', directRequest: undefined, threadTs: ROOT })
+  growOnce('committed', () => {
+    grow(id, 2)
+    grow(id, 3)
+  })
+  expect(await mac(itemOf(id))).toMatchObject({ state: 'partial' })
+  expectWhole(id, 'message 1\nmessage 2\nmessage 3')
+})
+
+it('a line that joins the card after the ordinary Send keeps it open when the window closes it', async () => {
+  const id = channelCard(1)
+  const item = itemOf(id)
+  await send(item)
+  grow(id, 2)
+  await close(item, 'sent', 'c1')
+  expectWhole(id, 'message 1\nmessage 2')
+})
+
+it('a line that joined while the send waited keeps the card open once the chat has it', async () => {
+  lead('lead-1')
+  capture.sent = null
+  capture.settlement = 'pending'
+  const id = channelCard(1)
+  const item = itemOf(id)
+  growOnce('committed', () => grow(id, 2))
+  expect(await mac(item)).toMatchObject({ state: 'waiting' })
+  capture.settlement = 'accepted'
+  expect(await mac(item, { check: true })).toMatchObject({ state: 'partial', sessionId: 'lead-1' })
+  expectWhole(id, 'message 1\nmessage 2')
+})
+
+it('a line that joins one card of a pile while the pile is sent keeps that card open', async () => {
+  lead('lead-1')
+  const [first, second] = [channelCard(1), channelCard(2)]
+  await oge([first, second])
+  const pile = await shown()
+  growOnce('committed', () => grow(second, 3))
+  await mac(pile)
+  expect(actionOf(first)).toBe('sent')
+  expectWhole(second, 'message 2\nmessage 3')
+})
+
+it('a ledger card with replies is sent though its lead had the root and the newest one', async () => {
+  lead('lead-1')
+  const [root, last] = ['1800000001.000100', '1800000009.000100']
+  const over = {
+    channel: 'C1',
+    venue: 'channel' as const,
+    directRequest: undefined,
+    conversationId: 'talk',
+    threadTs: root
+  }
+  commands.pulseRouter().recordSend(`slack:C1:${root}`, 'lead-1', 1)
+  commands.pulseRouter().recordSend(`slack:C1:${last}`, 'lead-1', 2)
+  await mac(itemOf(add(1, { ...over, lastTs: root })))
+  expect(capture.committed).toEqual([])
+  const next = add(1, { ...over, lastTs: last, text: 'Bob: between\nAnn: the reply' })
+  expect(await mac(itemOf(next))).toMatchObject({ state: 'sent', sessionId: 'lead-1' })
+  expect(capture.committed[0]).toContain('Bob: between')
 })
 
 it('a note added while the card waits in the chat is not claimed as sent, then or once it lands', async () => {
@@ -397,6 +552,114 @@ it('between two open leads the owner is asked: the refusal and the hint list bot
   expect(await mac(itemOf(id))).toMatchObject({ state: 'refused', ...refusal })
   expect(capture.committed).toEqual([])
   expect(open()).toEqual([id])
+})
+
+const twoLeads = [
+  { sessionId: 'lead-1', name: 'Lead · lead-1' },
+  { sessionId: 'lead-2', name: 'Lead · lead-2' }
+]
+
+it('the lead the owner picked gets the card with the note, and the card closes', async () => {
+  lead('lead-1')
+  lead('lead-2')
+  const id = add(1)
+  expect(await mac(itemOf(id))).toMatchObject({ project: 'exporter', leads: twoLeads })
+  expect(await mac(itemOf(id), { lead: 'lead-2', note: 'today please' })).toEqual({
+    state: 'sent',
+    project: 'exporter',
+    sessionId: 'lead-2',
+    started: false
+  })
+  expect(capture.sessions).toEqual(['lead-2'])
+  expect(capture.committed[0]).toContain('message 1')
+  expect(capture.committed[0]).toContain('today please')
+  expect(open()).toEqual([])
+})
+
+it.each(['another project', 'a closed tab', 'a chat that never led it'])(
+  'a picked chat that does not lead the project now gets nothing: %s',
+  async (how) => {
+    lead('lead-1')
+    lead('lead-2')
+    lead('lead-3')
+    session('chat-x')
+    const id = add(1)
+    await mac(itemOf(id))
+    if (how === 'another project') {
+      session('lead-3', 'store')
+    } else {
+      tabs[TREE] = tabs[TREE]!.filter(({ entityId }) => entityId !== 'lead-3')
+    }
+    const picked = how === 'a chat that never led it' ? 'chat-x' : 'lead-3'
+    expect(await mac(itemOf(id), { lead: picked })).toMatchObject({
+      state: 'refused',
+      reason: 'not-lead',
+      project: 'exporter',
+      leads: twoLeads
+    })
+    expect(capture.committed).toEqual([])
+    expect(capture.launched).toEqual([])
+    expect(open()).toEqual([id])
+  }
+)
+
+it('a picked lead that moved on is not replaced by the only one left', async () => {
+  lead('lead-1')
+  lead('lead-2')
+  session('lead-2', 'store')
+  const id = add(1)
+  expect(await mac(itemOf(id), { lead: 'lead-2' })).toMatchObject({
+    reason: 'not-lead',
+    leads: [twoLeads[0]]
+  })
+  expect(capture.committed).toEqual([])
+  expect(open()).toEqual([id])
+})
+
+it('a picked lead that moves on while the card is being sent gets nothing', async () => {
+  lead('lead-1')
+  lead('lead-2')
+  const id = add(1)
+  capture.checkpoint = (phase) => {
+    if (phase === 'beforeRun') {
+      session('lead-2', 'store')
+    }
+  }
+  expect(await mac(itemOf(id), { lead: 'lead-2' })).toMatchObject({ reason: 'not-lead' })
+  expect(capture.committed).toEqual([])
+  expect(open()).toEqual([id])
+})
+
+it('a picked lead that hands over mid-send is not replaced by its successor', async () => {
+  lead('lead-1')
+  lead('lead-2')
+  const id = add(1)
+  const router = commands.pulseRouter()
+  const live = router.liveChat.bind(router)
+  let handedOver = false
+  vi.spyOn(router, 'liveChat').mockImplementation((chat) =>
+    handedOver && chat === 'lead-2' ? 'lead-1' : live(chat)
+  )
+  const routers = vi.spyOn(commands, 'pulseRouter').mockReturnValue(router)
+  capture.checkpoint = (phase) => {
+    handedOver ||= phase === 'beforeRun'
+  }
+  expect(await mac(itemOf(id), { lead: 'lead-2', note: 'only you' })).toMatchObject({
+    reason: 'not-lead',
+    leads: [twoLeads[0]]
+  })
+  routers.mockRestore()
+  expect(capture.committed).toEqual([])
+  expect(open()).toEqual([id])
+})
+
+it('leads found by a press on one project are named as its own to a press on another', async () => {
+  lead('lead-1')
+  lead('lead-2')
+  const item = itemOf(add(1))
+  const [one, two] = await Promise.all([mac(item), phone(item, {}, 'store')])
+  expect(one).toMatchObject({ reason: 'several-leads', project: 'exporter', leads: twoLeads })
+  expect(two).toEqual(one)
 })
 
 it('the hint gives the reason the send would, and opens nothing', async () => {

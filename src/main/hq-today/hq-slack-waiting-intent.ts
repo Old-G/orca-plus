@@ -22,6 +22,15 @@ type Part = HqReplyPart & {
   threadTs: string | null
 }
 
+/** The one answered question a remark belongs to: the only one that saw it, or the only one of its thread. */
+function answerOf({ candidates }: Part, answered: ReadonlySet<string>): string | null {
+  const saw = candidates.filter(
+    ({ waiting, place }) => place !== 'elsewhere' && answered.has(waiting.id)
+  )
+  const near = saw.length > 1 ? saw.filter(({ place }) => place === 'thread') : saw
+  return near.length === 1 ? near[0].waiting.id : null
+}
+
 /** Read a message once, regardless of the number of open questions that saw it. */
 export async function matchSlackAnswers(
   deps: HqSlackWaitingDeps,
@@ -91,6 +100,7 @@ export async function matchSlackAnswers(
   const letGo = deps.letGo?.()
   const pass = letGo && hqLetGoPass(letGo, [...entries.values()], deps.now())
   const later: Part[] = []
+  const answered: { id: string; before: number }[] = []
   for (const batch of hqReplyGroups([...entries.values()])) {
     // A review just opened on an existing card can hold parts of another batch in this poll.
     const group = batch.filter(
@@ -157,9 +167,17 @@ export async function matchSlackAnswers(
       }
       continue
     }
-    // Why the earlier ones too: past this answer they are never read again, and they have no card yet.
-    for (const part of [...later, ...group]) {
+    for (const part of group) {
       keep(decision.waiting.id, part.message.ts)
+    }
+    answered.push({ id: decision.waiting.id, before: later.length })
+  }
+  // Why: past the answer after it a remark is never read again, and it has no card yet, so it goes with that
+  // answer. After answers to several questions it goes with none: a chat would get words not said to it.
+  for (const [index, part] of later.entries()) {
+    const own = answerOf(part, new Set(answered.flatMap((a) => (index < a.before ? [a.id] : []))))
+    if (own) {
+      keep(own, part.message.ts)
     }
   }
   return gathered.flatMap((found) => {
