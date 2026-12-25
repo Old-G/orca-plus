@@ -348,7 +348,7 @@ it.each([
   await draw(card)
   await press('To chat')
   expect(words()).toContain('Unconfirmed: no answer from your Mac.')
-  expect(words()).toContain('That workspace is not open in Orca')
+  expect(words()).toContain('To chat: That workspace is not open in Orca')
 })
 
 it.each([
