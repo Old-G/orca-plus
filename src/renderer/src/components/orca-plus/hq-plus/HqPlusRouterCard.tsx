@@ -44,6 +44,9 @@ import {
 } from './HqPlusRouterSent'
 import { HqPlusRouterNoTarget } from './HqPlusRouterNoChat'
 import { HqPlusOgeHint } from './HqPlusOgeHint'
+import { HqPlusProjectSend } from './HqPlusProjectSend'
+import { sendHqPlusCardToProject } from './hq-plus-project-send'
+import { useHqPlusProjectOffers } from './use-hq-plus-project-offers'
 import './hq-plus-router.css'
 
 function sourceOf(card: HqPlusRouterCard): string {
@@ -137,6 +140,8 @@ export function HqPlusRouterCardView({
   const closeRefused = closeError?.refId === item.refId ? closeError.why : null
   const failure = closeRefused ?? errors.get(cardId) ?? cardChat.error
   const target = hqPlusRouterSendsTo(intake)
+  const offers = useHqPlusProjectOffers(item, intake)
+  const toProject = offers.projects.length > 0
   const sure = sureOf(intake)
   const sendTo = async (
     sessionId: string,
@@ -275,6 +280,17 @@ export function HqPlusRouterCardView({
       <HqPlusRouterWhy intake={intake} />
       <HqPlusOgeHint item={item} />
       <HqPlusRouterNotMine intake={intake} />
+      <HqPlusProjectSend
+        itemId={item.id}
+        offers={offers}
+        busy={busy || closing}
+        onProject={(project) =>
+          settleHqCard(cardId, () =>
+            sendHqPlusCardToProject(project, { id: item.id, refId: item.refId })
+          )
+        }
+        onLead={(lead) => sendBehind(lead.sessionId, lead.name, null)}
+      />
       {taken ? (
         <HqPlusRouterTakenActions
           card={card}
@@ -301,8 +317,13 @@ export function HqPlusRouterCardView({
       ) : (
         <div className="hqr-acts">
           {target || pending ? (
-            <HqPlusRouterSend intake={intake} busy={busy} onSend={pending ? check : send} />
-          ) : (
+            <HqPlusRouterSend
+              intake={intake}
+              busy={busy}
+              second={toProject}
+              onSend={pending ? check : send}
+            />
+          ) : toProject ? null : (
             <HqPlusRouterNoTarget
               card={card}
               busy={busy}
@@ -311,7 +332,7 @@ export function HqPlusRouterCardView({
               prompt={promptFor}
             />
           )}
-          {(pending ? [] : hqPlusRouterOthers(intake)).map((other) => (
+          {(pending || toProject ? [] : hqPlusRouterOthers(intake)).map((other) => (
             <button
               key={other.sessionId}
               type="button"
@@ -323,7 +344,7 @@ export function HqPlusRouterCardView({
               {other.title.slice(0, 40)}
             </button>
           ))}
-          {target && !pending ? (
+          {target && !pending && !toProject ? (
             <HqPlusRouterNoTarget
               card={card}
               busy={busy}
@@ -333,7 +354,7 @@ export function HqPlusRouterCardView({
               beside
             />
           ) : null}
-          {target && !pending ? (
+          {(target || toProject) && !pending ? (
             <button type="button" className="hqp-opt" disabled={busy} onClick={pick}>
               {translate('auto.hqPlus.router.other', 'Other chat…')}
             </button>
