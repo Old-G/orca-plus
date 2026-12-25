@@ -28,6 +28,7 @@ import {
   hqIntakeAlreadyWith,
   hqIntakeMessages,
   hqIntakeSameSeries,
+  hqRouterFollowSeries,
   hqRouterSeriesMs,
   hqRouterTakenMarker,
   hqRouterTakenMarkName,
@@ -457,6 +458,29 @@ describe('router v3 T1: review fixes', () => {
     ).toBeNull()
     const own = hqIntakePrompt(sentCard, { projectName: null, note })
     expect(hqIntakeAlreadyWith(own, 'a', [sentCard], (k) => routerSendsOf(c, k))).toBe(sentCard)
+  })
+
+  it.each([
+    ['the owner’s tasks', { ownerTasks: ['Ann — the export'] }],
+    ['the DM before it', { route: route({ dmContext: ['Me: earlier'] }) }]
+  ])(
+    'a «From:» line in a message sent with %s still names the sent card (S28)',
+    async (_, extra) => {
+      const c = core()
+      const text = 'Meeting notes\nFrom: Bob\nAction items:\n• Ann — the export'
+      const sentCard = await sendFirstCard(card({ text }), wired(c).deps)
+      const prompt = hqIntakePrompt({ ...sentCard, ...extra }, { projectName: null, note: '' })
+      expect(hqIntakeAlreadyWith(prompt, 'a', [sentCard], (k) => routerSendsOf(c, k))).toBe(
+        sentCard
+      )
+    }
+  )
+
+  it('the next message of a series goes without the tasks of the one before it (S28)', async () => {
+    const { deps, sent } = wired(core())
+    const head = await sendFirstCard(card({ ownerTasks: ['Ann — the export'] }), deps)
+    expect(await hqRouterFollowSeries(head, dm('1796000100.000100', NOW), deps)).toBe(true)
+    expect(sent.map((one) => one.card.ownerTasks)).toEqual([['Ann — the export'], undefined])
   })
 
   it('a prompt with no «From:» source names no card, whatever its note quotes (Codex 03.12 r3)', async () => {

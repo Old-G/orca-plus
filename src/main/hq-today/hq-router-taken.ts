@@ -233,7 +233,14 @@ export async function hqRouterFollowSeries(
   }
   const ready = await Promise.resolve(deps.candidate(chat)).catch(() => false)
   const at = deps.now()
-  const { more: _more, lastAt: _lastAt, sent: _sent, notMine: _notMine, ...rest } = card
+  const {
+    more: _more,
+    lastAt: _lastAt,
+    sent: _sent,
+    notMine: _notMine,
+    ownerTasks: _tasks,
+    ...rest
+  } = card
   const went =
     ready &&
     (await deps
