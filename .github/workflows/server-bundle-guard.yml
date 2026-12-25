@@ -6,11 +6,13 @@ on:
     types: [opened, reopened, synchronize, ready_for_review]
     paths:
       - 'src/**'
+      - 'cloud/packages/**'
       - 'config/**'
       - 'mobile/**'
       - '.github/**'
       - 'package.json'
       - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
   workflow_dispatch:
 
 permissions:
