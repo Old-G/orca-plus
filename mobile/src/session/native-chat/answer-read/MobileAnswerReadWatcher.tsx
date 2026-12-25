@@ -53,9 +53,10 @@ export function MobileAnswerReadWatcher({
   const client = source?.client
   const sessionId = source?.sessionId
   const place = useRef<HTMLSpanElement>(null)
-  const drawn = useRef<Chat>(chat)
+  const now = { ...chat, detail: source?.messageDetail }
+  const drawn = useRef(now)
   useLayoutEffect(() => {
-    drawn.current = chat
+    drawn.current = now
   })
   const answers = useMemo(
     () => (client && sessionId ? createMobileAnswerRead({ client, sessionId }) : null),
@@ -81,7 +82,11 @@ export function MobileAnswerReadWatcher({
       answers.look(
         looking
           ? (ask) =>
-              phoneHasOutcome(ask, drawn.current.messages)
+              phoneHasOutcome(
+                ask,
+                drawn.current.messages,
+                (id) => drawn.current.detail?.state(id) === 'available'
+              )
                 ? hqAnswerReadAfter(ask, sightOf(at, ask, drawn.current))
                 : null
           : null,

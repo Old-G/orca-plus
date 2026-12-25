@@ -18,14 +18,21 @@ const ASK_AGAIN_MS = 5_000
 const ASK_TO_CONFIRM_MS = 3_000
 const READ_TIMEOUT_MS = 15_000
 
-/** The phone lags: an answer the Mac already has is read only once the phone holds it too. */
+/** The phone lags, or holds a long answer cut short: it is read only once its end is there too. */
 export function phoneHasOutcome(
   ask: HqOwnerAskSeen,
-  messages: readonly Pick<NativeChatMessage, 'id' | 'timestamp'>[]
+  messages: readonly Pick<NativeChatMessage, 'id' | 'timestamp' | 'role'>[],
+  cutShort: (messageId: string) => boolean
 ): boolean {
   const itemId = ask.answerItemId ?? ask.itemId
-  if (itemId === null || messages.some((message) => message.id === itemId)) {
-    return true
+  const at = messages.findIndex((message) => message.id === itemId)
+  if (itemId === null || at !== -1) {
+    // Why his next message lifts it: he went on from the answer, and reads the chat from its end.
+    return (
+      ask.answerItemId === null ||
+      !cutShort(ask.answerItemId) ||
+      messages.slice(at + 1).some((message) => message.role === 'user')
+    )
   }
   // Not loaded because it is older than all that is: he sees what came after it.
   const oldest = messages.find((message) => message.timestamp !== null)?.timestamp ?? null
