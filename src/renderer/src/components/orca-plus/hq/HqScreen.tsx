@@ -5,6 +5,7 @@ import { useAppStore } from '@/store'
 import { Button } from '@/components/ui/button'
 import { useHqWebSettings } from './use-hq-web-settings'
 import { useHqSpaces } from './use-hq-spaces'
+import { useRequestedHqCard } from './hq-card-request'
 import { useHqPlusLayout } from '../hq-plus/hq-plus-layout'
 import { useHqPlusData } from '../hq-plus/use-hq-plus-data'
 
@@ -58,6 +59,15 @@ function HqLayouts() {
       window.clearTimeout(preload)
     }
   }, [layout, loaded])
+  // Why: a removed room mounts no Board, so nothing else could take the owner to the card.
+  const roomGone = room !== null && !spaces.active && spaces.spaces.length > 0
+  const leaveRoom = useRequestedHqCard() !== null && roomGone
+  const { setActive } = spaces
+  useEffect(() => {
+    if (leaveRoom) {
+      setActive(null)
+    }
+  }, [leaveRoom, setActive])
   const Selected = loaded ?? Classic
   const pending = layout === 'board' ? <BoardPending /> : null
   return (

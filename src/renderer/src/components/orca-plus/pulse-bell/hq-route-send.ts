@@ -9,6 +9,7 @@ import { translate } from '@/i18n/i18n'
 import { useAppStore } from '@/store'
 import type { HqRouteChat } from './hq-route-targets'
 import { hqChatKey } from '../hq/hq-chat-list'
+import type { HqCardTarget } from '../hq/hq-card-request'
 import { openHqScreen } from '../hq/hq-view'
 import { openHqChat } from '../hq/hq-chat-open'
 import { openHqRouteChat, sendWithReopen } from './hq-route-reopen'
@@ -35,12 +36,12 @@ export type HqSendResult =
       waitingFor?: string
     }
 
-export function suggestBoardReview() {
+export function suggestBoardReview(card?: HqCardTarget) {
   toast.error(translate('auto.hqIncoming.open', 'Review in Feed → Approve'), {
     action: {
       label: translate('auto.hqRoute.open', 'Open'),
       onClick: () => {
-        openHqScreen('approve')
+        openHqScreen('approve', card)
       }
     }
   })
@@ -99,7 +100,7 @@ async function deliver(
       return changedWhileDelivering(say)
     }
     if (available) {
-      suggestBoardReview()
+      suggestBoardReview(chosen && { inbox: (row) => row.id === chosen.id })
       say?.(translate('auto.hqIncoming.open', 'Review in Feed → Approve'))
       return { sent: false, sessionId: null }
     }
