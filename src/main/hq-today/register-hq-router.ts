@@ -50,6 +50,7 @@ import { hqRouterContext, choiceOutranksAnchor, scopedAnchor } from './hq-router
 import { readHqRouterScope } from './hq-router-source'
 import { scopedPage, type HqRouterScope } from './hq-router-scope'
 import { hqRouterReview, taskProjects } from './hq-router-work'
+import { withThreadChat } from './hq-router-thread-chat'
 import {
   cardBinding,
   guessedHqChat,
@@ -406,7 +407,7 @@ export function hqRouterIntakeDeps(
     )
     const chosen = choiceOutranksAnchor(draft, binding, initial)
     if (initial && !scoped && !chosen) {
-      return { ...review(), scope: scope.key }
+      return withThreadChat(runtime, hqPath, scope, draft, { ...review(), scope: scope.key })
     }
     // Why: a guess stands in for the closed chat the anchor names; an anchor to other work still conflicts.
     const closed = hqGuess ? binding?.chat : null
@@ -453,9 +454,15 @@ export function hqRouterIntakeDeps(
       crumbs: settings.hqRouterCrumbs !== false,
       now: Date.now
     })
-    const done = hint
-      ? await dispatchByAnchor(runtime, store, draft, hint, routed, freshChats, threadText)
-      : routed
+    const done = await withThreadChat(
+      runtime,
+      hqPath,
+      scope,
+      draft,
+      hint
+        ? await dispatchByAnchor(runtime, store, draft, hint, routed, freshChats, threadText)
+        : routed
+    )
     if (!(await current())) {
       return review()
     }

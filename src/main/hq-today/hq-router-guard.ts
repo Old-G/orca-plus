@@ -27,6 +27,7 @@ import {
 } from './hq-router-scope'
 import { readHqRouterScope } from './hq-router-source'
 import { hqProjectLeads, taskProjects } from './hq-router-work'
+import { threadChat } from './hq-router-thread-chat'
 import { bindingAllows, hqTargetAllowed, hqThreadTargetAllowed } from './hq-router-hq-chat'
 
 export { manualRouterPrompt } from './hq-router-manual-prompt'
@@ -66,6 +67,10 @@ export function routerTargetAllowed(
       (session.workspace === scope.room && saved.project && saved.project !== session.project))
   ) {
     return false
+  }
+  // Why: the card offers this chat for «Send», so the checks behind it must accept it too.
+  if (manual && threadChat(runtime, scope, card)?.sessionId === target) {
+    return true
   }
   const { tasks, projects } = taskProjects(
     card,
