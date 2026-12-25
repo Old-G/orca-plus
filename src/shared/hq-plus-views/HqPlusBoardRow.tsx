@@ -137,17 +137,21 @@ export type HqPlusRowWait = { label: string; text: string; folds: boolean }
 export function HqPlusBoardRow({
   row,
   actions,
-  wait
+  wait,
+  outline
 }: {
   row: HqPlusRowProps & { tile: HqPlusRowTile }
   /** The + and × buttons: beside the row, as a button cannot hold them. */
   actions?: ReactNode
   wait: HqPlusRowWait | null
+  /** Custom build (owner-asks): his question here waits, or its answer is unread. */
+  outline?: 'answer' | 'waiting' | null
 }): JSX.Element {
   return (
     <>
       <div
         className="hqw-row"
+        data-ask={outline ?? undefined}
         style={row.tile.color ? ({ '--hqp-room': row.tile.color } as CSSProperties) : undefined}
       >
         <HqPlusRow {...row} />

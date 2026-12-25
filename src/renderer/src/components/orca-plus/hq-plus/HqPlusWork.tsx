@@ -21,6 +21,7 @@ import {
 import { useHqPlusRunFold } from '../../../../../shared/hq-plus-views/hq-plus-run-fold'
 import { HqPlusWorkHeads } from '../../../../../shared/hq-plus-views/HqPlusWorkParts'
 import { hqPlusLooseCount, hqPlusRunCount, hqPlusRunSummary } from './hq-plus-work-text'
+import { HqPlusOutlineSwitch } from './HqPlusOutlineSwitch'
 import { HqPlusClosedToday } from './HqPlusClosedToday'
 import { WorkRow } from './HqPlusWorkRow'
 import { boardUrgency, hqPlusRowFolds } from './hq-plus-row-text'
@@ -190,6 +191,7 @@ export function HqPlusWork({
                     }}
                   />
                 ) : null}
+                <HqPlusOutlineSwitch />
                 {newChat}
               </>
             ) : null
