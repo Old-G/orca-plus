@@ -24,8 +24,35 @@ export function asksOrBrings(draft: Pick<HqDmBurstDraft, 'text' | 'links' | 'fil
   )
 }
 
+const word = (body: string): RegExp =>
+  new RegExp(`(?<![\\p{L}\\p{N}])(?:${body})(?![\\p{L}\\p{N}])`, 'iu')
+
+/** Requests said without a question or a word of the rules above: a need, a wait, an order, a fault. */
+const ASK_FORMS = [
+  // A need or a wait: «Нужен ещё доступ», «Жду смету до пятницы».
+  "нуж(?:ен|на|но|ны)|надо|необходим[аоы]?|требу[ею]тся|понадобит?ся|хочу|хотим|хоте(?:л|ла|ли|лось)\\s+бы|просьба|прошу|просим|жду|жд[её]м|ожида(?:ю|ем)|не\\s+забудь(?:те)?|need(?:s|ed)?|want|must|waiting\\s+for|don['’]?t\\s+forget|remind",
+  'давай(?:те)?|плиз|плз|пожалуйста|pls|please|нельзя',
+  // «Запускай», «присылай», «не отключай»; no noun of a chat ends so.
+  '\\p{L}{2,}(?:[ыи]вай|щай|ючай|[клнр]ай|[нл]яй)',
+  // An order to several, or politely to one: «пришлите», «созвонитесь».
+  '\\p{L}{2,}(?:айте|яйте|уйте|ейте|ойте|ите|ьте)(?:сь)?',
+  // An order to one: a closed list, since no ending tells it from other words.
+  '(?:по|со|пере|на|вы|до|об|с|за|от|под|при|про|раз|из|у|в|о)?(?:звони(?:сь)?|делай|пиши|правь|смотри|гляди|считай|читай|шли|дай|веди|неси|бери|ложи|грузи|кажи|меняй|мени|ключи|строй|пусти|верь|верни|бери(?:сь)?|думай|мести|ставь|крой|чисти|говори|двинь|проси|дели|пусти|работай|тяни|ходи|йди|лей|мотай|кати|тверди)',
+  'создай|узнай|спроси|уточни|сообщи|помоги|реши|сравни|оплати|закажи|купи|займись|разберись|обсуди|добавь|удали|убери|отмени|назначь|подготовь|организуй|согласуй|задеплой|влей|почини|исправь|проверь|скачай|пройдись|глянь|скинь|кинь|вышли|пришли|отправь|ответь|напомни|найди|оформи|обнови|запланируй|опубликуй|протестируй|посоветуй|учти|имей\\s+в\\s+виду',
+  '(?:call|create|add|change|remove|delete|make|finish|write|tell|ask|move|set|open|close|look|find|prepare|remember)\\s+(?:me|him|her|them|the|a|an|it|this|that|to|up|\\p{Lu}\\p{L}+)',
+  // A fault: «Ещё не работает оплата».
+  'не\\s+(?:работа|открыва|груз|загружа|приход|приш[её]?л|отправля|запуска|сохраня|отобража|показыва|видн|вид(?:ит|но|ят)|могу|можем|получа|уда[её]тся|удалось|обновля|проход|счита)\\p{L}*',
+  "слома(?:н|л)\\p{L}*|ошибк[аиу]|ошибок|пропал[аои]?|завис(?:ла|ло|ли)?|слетел[аои]?|упал[аои]?|broken|(?:doesn|isn|can|won)['’]?t|not\\s+working|fails?|failed|error|crash(?:ed|es)?"
+].map(word)
+
+/** Whether the line is worth raising its card for. Wider than `asksOrBrings`, which also decides where a
+ *  line may join: a needless raise costs a glance, a request joined in silence is lost. */
+export function hqCaseAsks(draft: Pick<HqDmBurstDraft, 'text' | 'links' | 'files'>): boolean {
+  return asksOrBrings(draft) || ASK_FORMS.some((form) => form.test(draft.text))
+}
+
 const joinedAsks = (card: HqDmBurstDraft) =>
-  hqDmParts(card).filter((part) => part.joined && asksOrBrings(part))
+  hqDmParts(card).filter((part) => part.joined && hqCaseAsks(part))
 
 /** The requests that joined the card since `before`, in their own words; null when none did. A request
  *  whose words were edited is not new; talk edited into a request is. */
@@ -35,7 +62,7 @@ export function hqCaseNews(before: HqDmBurstDraft | null, now: HqDmBurstDraft): 
   }
   const known = new Set(
     hqDmParts(before)
-      .filter(asksOrBrings)
+      .filter(hqCaseAsks)
       .flatMap((part) => [part.ts, ...(part.more ?? [])])
   )
   const news = joinedAsks(now).filter((part) => !known.has(part.ts))
