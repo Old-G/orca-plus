@@ -19,9 +19,9 @@ type Attempt = {
   providerItemId: unknown
   steerItemId: unknown
   rejected: boolean
-  fingerprint: string
+  /** The card it was sent from, or `queue-batch:…` for several sent as one. */
+  cardId: string | null
 }
-type Found = JournalOwnerAsk & { turnId: string | null; cut: boolean; fingerprint: string | null }
 
 /** Why: a card's id starts with the millisecond it was written at. */
 const cardAskedAt = (messageId: string): number => Number(/^\d{13}/.exec(messageId)?.[0] ?? 0)
@@ -47,7 +47,8 @@ function chatReader(db: Database.Database) {
     WHERE ${scope} AND hidden=0 AND kind='message' AND message_role='user'
     ORDER BY sequence,sequence_index,ordinal LIMIT 1`)
   const attempt = (by: 'message_id' | 'item_id') =>
-    db.prepare(`SELECT item_id,provider_item_id,steer_turn_item_id,dispatch_state,fingerprint
+    db.prepare(`SELECT item_id,provider_item_id,steer_turn_item_id,dispatch_state,
+        json_extract(payload_json,'$.queuedMessageId') AS card_id
       FROM journal_submission_attempts WHERE ${scope} AND ${by}=? AND current=1`)
   const attemptOfMessage = attempt('message_id')
   const attemptOfItem = attempt('item_id')
@@ -93,7 +94,7 @@ function chatReader(db: Database.Database) {
             providerItemId: row.provider_item_id,
             steerItemId: row.steer_turn_item_id,
             rejected: row.dispatch_state === 'rejected',
-            fingerprint: String(row.fingerprint)
+            cardId: row.card_id === null ? null : String(row.card_id)
           }
         : null
     const found = (
@@ -101,7 +102,7 @@ function chatReader(db: Database.Database) {
       itemId: string | null,
       sent: Attempt | null,
       queued: boolean
-    ): Found => {
+    ): JournalOwnerAsk => {
       const turn = itemId
         ? (turnOfMessage.get(String(sent?.providerItemId)) ??
           turnOfMessage.get(itemId) ??
@@ -131,17 +132,11 @@ function chatReader(db: Database.Database) {
         itemId,
         state: state(),
         answeredAt: ended,
-        answerItemId: words ? String(words.item_id) : null,
-        turnId: turn?.itemId ?? null,
-        // Why the outcome: a turn that broke off by itself says nothing of his next message.
-        cut:
-          turn?.state === 'interrupted' &&
-          (turn.outcome === 'cancellation' || turn.outcome === 'superseded'),
-        fingerprint: sent?.fingerprint ?? null
+        answerItemId: words ? String(words.item_id) : null
       }
     }
 
-    const asks: Found[] = []
+    const asks: JournalOwnerAsk[] = []
     const ofCards = new Set<string>()
     for (const row of cardRows) {
       const askId = String(row.message_id)
@@ -169,47 +164,19 @@ function chatReader(db: Database.Database) {
     }
     for (const row of messageRows) {
       const itemId = String(row.item_id)
-      if (!ofCards.has(itemId)) {
-        asks.push(
-          found(
-            { askId: itemId, askedAt: Number(row.at) },
-            itemId,
-            attemptOf(attemptOfItem.get(sessionId, epoch, itemId)),
-            false
-          )
-        )
+      const sent = attemptOf(attemptOfItem.get(sessionId, epoch, itemId))
+      // Why the batch: refused, it gave every card back, and those say it each for itself.
+      const onCard =
+        ofCards.has(itemId) ||
+        (sent?.cardId != null &&
+          (ofCards.has(`orca:${sent.cardId}`) ||
+            (sent.rejected && sent.cardId.startsWith('queue-batch:'))))
+      if (!onCard) {
+        asks.push(found({ askId: itemId, askedAt: Number(row.at) }, itemId, sent, false))
       }
     }
-    return settle(asks.sort((a, b) => a.askedAt - b.askedAt))
+    return asks.sort((a, b) => a.askedAt - b.askedAt)
   }
-}
-
-/** A turn he stopped to write again is answered with his next message; a refused one he sent again, the same
- *  in full, is not «not sent». */
-function settle(asks: Found[]): JournalOwnerAsk[] {
-  const kept: Found[] = []
-  for (const ask of asks.toReversed()) {
-    const next = kept.at(-1)
-    if (
-      ask.state === 'notSent' &&
-      ask.fingerprint !== null &&
-      kept.some((later) => later.fingerprint === ask.fingerprint)
-    ) {
-      continue
-    }
-    const goesOn = ask.cut && next && next.state !== 'notSent' && next.turnId !== ask.turnId
-    kept.push(
-      goesOn
-        ? {
-            ...ask,
-            state: next.state,
-            answeredAt: next.answeredAt,
-            answerItemId: next.answerItemId
-          }
-        : ask
-    )
-  }
-  return kept.toReversed().map(({ turnId: _turnId, cut: _cut, fingerprint: _print, ...ask }) => ask)
 }
 
 /** The owner's messages since `since`, only in chats whose history moved past the version in `known`.
