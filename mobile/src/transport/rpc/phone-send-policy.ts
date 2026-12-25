@@ -113,7 +113,7 @@ export const PHONE_SENDS_THAT_MAY_WAIT: ReadonlyMap<string, string> = new Map([
     agentActivity: 'setRead',
     'bots.items.owner': 'opened',
     'bots.upNext': 'seen',
-    hq: 'stoppedSeen',
+    hq: 'askSeen stoppedSeen',
     hqProjects: 'markPinnedSeen',
     pulse: 'markInboxRead'
   }),
