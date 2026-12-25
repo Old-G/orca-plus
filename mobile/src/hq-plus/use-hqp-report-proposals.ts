@@ -15,7 +15,7 @@ export function useHqpReportProposals(
   path: string | null
 ): readonly number[] {
   const read = useCallback(
-    async (rpc: RpcClient) => {
+    async (rpc: RpcClient): Promise<{ value: readonly number[] } | { error: string }> => {
       if (!path) {
         return { value: NONE }
       }

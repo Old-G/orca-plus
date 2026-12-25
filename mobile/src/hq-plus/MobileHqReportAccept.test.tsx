@@ -208,12 +208,16 @@ it('pressed without a link sends nothing, then or later', async () => {
 it('follows the file: new numbers are the ones sent, and an unread file takes the button away', async () => {
   await show()
   page = () => ({ ok: true, markdown: rows(2) })
-  await act(async () => vi.advanceTimersByTimeAsync(30_000))
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(30_000)
+  })
   expect(labels()).toContain('Accept 2')
   await pressAccept()
   expect(decisions()).toEqual([{ path: DAILY, text: '2 да' }])
   page = () => ({ ok: false, error: 'No such page' })
-  await act(async () => vi.advanceTimersByTimeAsync(30_000))
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(30_000)
+  })
   expect(accept()).toBeUndefined()
 })
 
