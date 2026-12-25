@@ -317,6 +317,30 @@ describe('the close follows the turn, not the two-minute sweep (T2)', () => {
     expect(closed).toEqual(['long'])
   })
 
+  it('a two-day-old long answer he has just read is not closed as stale', async () => {
+    his.add('old')
+    turnEnds('old', LONG)
+    await vi.advanceTimersByTimeAsync(49 * 60 * MIN)
+    reads('old')
+    await vi.advanceTimersByTimeAsync(40 * MIN)
+    await service.sweep({ run: true })
+    expect(closed).toEqual([])
+  })
+
+  it('a look that lands between the sweep’s decision and the close keeps the chat', async () => {
+    his.add('long')
+    turnEnds('long', LONG)
+    let looks = 0
+    vi.spyOn(seen, 'get').mockImplementation(() =>
+      looks++ === 0 ? Date.now() + MIN - 2 * 60 * MIN : Date.now()
+    )
+    live = live.map((session) => ({ ...session, lastActivityAt: T0 - 3 * 60 * MIN }))
+    replies.long = { text: LONG, at: T0 - 3 * 60 * MIN }
+    await service.sweep({ run: true })
+    expect(closed).toEqual([])
+    expect(why.get('long')).toMatch(/^reading: /)
+  })
+
   it('an automation run that says it can close still closes at once', async () => {
     his.add('mine')
     turnEnds('mine', CAN_CLOSE)
