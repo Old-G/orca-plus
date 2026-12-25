@@ -26,6 +26,10 @@ import {
   type ClaudeEnvDeps
 } from './claude-structured-child-env'
 import { claudeArtifactSettingsForRole, withClaudeArtifactChoice } from './claude-artifact-env'
+import {
+  HQ_INTAKE_LIGHT_DENIED_TOOLS,
+  HQ_INTAKE_LIGHT_SETTINGS
+} from '../../../../shared/hq-intake-light'
 import { chatRoleOfSession } from '../../../orca-plus/chat-roles/chat-role-env'
 import { CLAUDE_DEFAULT_SETTING_SOURCES, claudeDiscoveryOptions } from './claude-discovery-options'
 import { claudeInChromeDefaultArgs } from '../../configuration/claude-in-chrome-default'
@@ -98,6 +102,8 @@ export type ClaudeStructuredLaunchPartDeps = {
   }) => Promise<boolean>
   /** Custom build (hq-plus-room-mcp): tool rules the chat's room hides (`mcp__<server>`). */
   resolveDeniedTools?: (input: { sessionId: string; cwd: string }) => Promise<readonly string[]>
+  /** Custom build (hq-intake-light): the chat starts without HQ_INTAKE_LIGHT_DENIED_TOOLS and Artifact. */
+  intakeLight?: (sessionId: string) => boolean
 }
 
 // Custom build (hq-plus-room-mcp): a room's list only narrows a chat's tools, so a slow or failed
@@ -107,18 +113,28 @@ const DENIED_TOOLS_TIMEOUT_MS = 2_000
 async function readDeniedTools(
   resolve: ClaudeStructuredLaunchPartDeps['resolveDeniedTools'],
   input: { sessionId: string; cwd: string }
-): Promise<string[]> {
+): Promise<string[] | null> {
   if (!resolve) {
     return []
   }
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
-    const timeout = new Promise<readonly string[]>((done) => {
-      timer = setTimeout(() => done([]), DENIED_TOOLS_TIMEOUT_MS)
+    const timeout = new Promise<null>((done) => {
+      timer = setTimeout(() => done(null), DENIED_TOOLS_TIMEOUT_MS)
     })
-    return [...(await Promise.race([resolve(input), timeout]))]
-  } catch {
-    return []
+    const denied = await Promise.race([resolve(input), timeout])
+    if (!denied) {
+      console.warn(
+        `[claude-launch] hidden tools not read in ${DENIED_TOOLS_TIMEOUT_MS} ms; chat ${input.sessionId} starts full`
+      )
+    }
+    return denied && [...denied]
+  } catch (error) {
+    console.warn(
+      `[claude-launch] hidden tools not read; chat ${input.sessionId} starts full`,
+      error
+    )
+    return null
   } finally {
     clearTimeout(timer)
   }
@@ -281,7 +297,12 @@ export function claudeStructuredLaunchPart(
     const launchEnv = { ...baseEnv, ...claudeConfigDirEnvPatch(launchHome, { env: baseEnv }) }
     const chromeArgs = await claudeInChromeDefaultArgs(launchEnv, [...prefixArgs, ...launchArgs])
     const resumesTranscript = resumedWithoutRouter ?? (await resumes(launchHome))
-    const disallowedTools = await deniedTools
+    const denied = await deniedTools
+    // Custom build (hq-intake-light): all of it or none, so a list that was not read means a full chat.
+    const intakeLight = denied !== null && (deps.intakeLight?.(record.sessionId) ?? false)
+    const disallowedTools = [
+      ...new Set([...(denied ?? []), ...(intakeLight ? HQ_INTAKE_LIGHT_DENIED_TOOLS : [])])
+    ]
     const extraArgs = {
       ...discovery.extraArgs,
       ...CLAUDE_STRUCTURED_BASE_OPTIONS.extraArgs,
@@ -291,7 +312,9 @@ export function claudeStructuredLaunchPart(
     }
     // Custom build (context-diet T1): no Artifact tool for worker, review and sub-lead chats. An agent
     // argument that already carries --settings stays intact, as for Fast mode.
-    const artifactSettings = claudeArtifactSettingsForRole(chatRoleOfSession(record.sessionId))
+    const launchSettings = intakeLight
+      ? HQ_INTAKE_LIGHT_SETTINGS
+      : claudeArtifactSettingsForRole(chatRoleOfSession(record.sessionId))
     if (fork?.throughEntryId && !resumesTranscript) {
       // Fork sources must pass the same account-history check as resumes.
       await claudeLaunchResumesTranscript({
@@ -326,8 +349,8 @@ export function claudeStructuredLaunchPart(
           ...(await claudeBotSessionOptions(basis, linked, delivered, flags)),
           ...(promptSuggestions ? { promptSuggestions } : {}),
           ...(disallowedTools.length ? { disallowedTools } : {}),
-          ...(artifactSettings && !Object.hasOwn(extraArgs, 'settings')
-            ? { settings: artifactSettings }
+          ...(launchSettings && !Object.hasOwn(extraArgs, 'settings')
+            ? { settings: launchSettings }
             : {}),
           extraArgs,
           // Claude owns where a resumed conversation continues; the stored leaf is Orca's bookkeeping.

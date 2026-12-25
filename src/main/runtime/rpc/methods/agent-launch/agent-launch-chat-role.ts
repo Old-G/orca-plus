@@ -6,8 +6,9 @@ import {
   isHqChatRole,
   type HqChatRole
 } from '../../../../../shared/hq-chat-role'
+import { createKeepingIntakeMark, type IntakeMarkStore } from './agent-launch-intake-mark'
 
-type ChatRoleStore = {
+type ChatRoleStore = IntakeMarkStore & {
   setRole: (input: { sessionId: string; role: HqChatRole; at: number }) => void
   roleOf: (sessionId: string) => HqChatRole | null
   clearRole: (sessionId: string) => void
@@ -28,9 +29,10 @@ export async function createKeepingChatRole<T extends { ok: boolean }>(
   pulse: () => ChatRoleStore,
   sessionId: string,
   options: Readonly<Record<string, unknown>> | undefined,
-  create: () => Promise<T>,
+  start: () => Promise<T>,
   brief = ''
 ): Promise<T> {
+  const create = (): Promise<T> => createKeepingIntakeMark(pulse, sessionId, options, start)
   const asked = options?.[HQ_CHAT_ROLE_SESSION_OPTION]
   const role = isHqChatRole(asked) ? asked : hqChatLeadRoleFromBrief(brief)
   if (!role) {

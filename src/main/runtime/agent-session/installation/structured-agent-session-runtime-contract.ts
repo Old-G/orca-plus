@@ -82,6 +82,8 @@ export type StructuredAgentSessionRuntimeDeps = StructuredAgentSessionTransportO
   }
   /** Custom build (lean-mcp): MCP tool rules the owner's lean profile hides from a chat of this role. */
   leanMcpDenied?: (role: HqChatRole | null) => string[]
+  /** Custom build (hq-intake-light): this chat starts light, read at each Claude process start. */
+  intakeLight?: (sessionId: string) => boolean
   /** This host's opt-in to Codex chats sharing capped app-servers, read when a chat starts one. */
   sharedCodexServers?: () => boolean
   /** This desktop's current Codex selection is the real System Default, read without side effects. */

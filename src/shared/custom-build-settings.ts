@@ -164,4 +164,7 @@ export type CustomBuildSettings = ClaudeSubscriptionSettings &
     /** Custom build (lean-mcp): servers a lean chat hides, as their tools are named (`claude_ai_Gmail`);
      *  unset or empty = the built-in list (agent-lean-mcp.ts). */
     agentLeanMcpDeny?: string[]
+    /** Custom build (hq-intake-light): `light` — chats opened in HQ for an incoming message start without
+     *  the tools in hq-intake-light.ts; unset = `full`, every tool as before. */
+    hqIntakeStart?: 'full' | 'light'
   }
