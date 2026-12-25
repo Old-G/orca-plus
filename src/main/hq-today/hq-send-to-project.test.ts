@@ -132,7 +132,8 @@ it.each([
   ['remote', () => (repo.connectionId = 'ssh-1'), 'exporter'],
   ['hq', () => (repo.path = dir), 'exporter'],
   ['no-project', () => {}, 'nowhere'],
-  ['unverified', () => {}, 'exporter', { threadTs: '1600000000.000100' }]
+  ['unverified', () => {}, 'exporter', { threadTs: '1600000000.000100' }],
+  ['other-room', () => {}, 'exporter', { threadTs: '1500000000.000100' }]
 ])(
   'refuses %s with a sentence and leaves the card',
   async (reason, set, slug, over?: Partial<HqIntake>) => {
@@ -193,15 +194,22 @@ it('the lead still gets the lines the router did not give it, and any note of th
 })
 
 it('a new lead that did not take its first message gets its instructions with the next one', async () => {
-  capture.sent = null
-  capture.settlement = 'rejected'
+  capture.sent = 'rejected'
   const id = add(1)
-  expect(await project(itemOf(id))).toMatchObject({ ok: false })
+  expect(await project(itemOf(id))).toMatchObject({ ok: false, reason: 'rejected' })
   expect(open()).toEqual([id])
   capture.sent = 'accepted'
-  capture.settlement = 'accepted'
   expect(await project(itemOf(id))).toMatchObject({ ok: true, sessionId: 'new' })
   expect(capture.launched).toHaveLength(1)
   expect(capture.committed).toHaveLength(2)
   expect(capture.committed[1]).toContain('You are the lead for project "exporter"')
+})
+
+it('a lead that said the card is not its own gets it when the owner presses its project', async () => {
+  lead('lead-1')
+  routerSent(1, 'lead-1')
+  commands.pulseRouter().recordRefusal(`slack:D1:${1_800_000_001}.000100`, 'lead-1', 2, 'not mine')
+  const id = add(1, { sent: { chat: 'lead-1', title: 'Lead', at: 1 } })
+  expect(await project(itemOf(id))).toMatchObject({ ok: true, sessionId: 'lead-1' })
+  expect(capture.committed[0]).toContain('message 1')
 })
