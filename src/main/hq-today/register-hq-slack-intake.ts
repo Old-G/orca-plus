@@ -73,6 +73,7 @@ import { hqRouterNote } from './hq-router-note'
 import { startHqSlackVoice } from './hq-slack-voice'
 import { routerRepo } from './hq-router-scope'
 import { cardToProjectActions } from './hq-card-to-project'
+import { provideHqCardToProject } from './hq-card-to-project-registry'
 import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { getSlackReaderMetadata } from '../slack/slack-reader-token-store'
 import { hqSlackAccount } from './hq-waiting-message-card'
@@ -1300,6 +1301,7 @@ export function registerHqSlackIntake(
       return item?.doneAt === null ? 'open' : item?.doneAction === 'sent' ? 'sent' : 'closed'
     }
   })
+  provideHqCardToProject(cardToProject)
   ipcMain.handle('hqIntake:sendToProject', (_event, slug: unknown, chosen: unknown) =>
     cardToProject.send(slug, chosen)
   )

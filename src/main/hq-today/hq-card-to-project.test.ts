@@ -15,8 +15,13 @@ import {
   shown,
   tabs
 } from './oge-actions.test-fixture'
-import type { HqIntakeSelection } from '../../shared/hq-slack-intake'
+import { readHqIntake, type HqIntakeSelection } from '../../shared/hq-slack-intake'
 import type { PulseInboxItem } from '../../shared/pulse-types'
+import type { OrcaRuntimeService } from '../runtime/orca-runtime'
+import type { RpcCallerIdentity } from '../runtime/rpc/callers/rpc-caller-identity'
+import { RpcDispatcher } from '../runtime/rpc/dispatcher'
+import { HQ_CARD_TO_PROJECT_METHODS } from '../runtime/rpc/methods/hq-card-to-project'
+import { provideHqCardToProject } from './hq-card-to-project-registry'
 import { capture } from './hq-legacy-route-host.test-fixture'
 
 const slack = vi.hoisted(() => ({
@@ -44,10 +49,23 @@ vi.mock('../hq-project-pages/hq-project-pages', () => ({
 
 const TREE = 'repo::/repo'
 const ROOT = '1700000000.000100'
+const phoneCaller: RpcCallerIdentity = { kind: 'paired-device', deviceId: 'phone' }
 type Over = Partial<HqIntakeSelection>
 
 const mac = (item: PulseInboxItem, over: Over = {}, slug = 'exporter') =>
   call('hqIntake:sendToProject', slug, { ...chosenOf(item), ...over })
+const rpc = async (method: string, params: unknown, caller: RpcCallerIdentity = phoneCaller) => {
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the pulse commands are all these handlers read of the runtime.
+  const runtime = commands as unknown as OrcaRuntimeService
+  const dispatcher = new RpcDispatcher({ runtime, methods: HQ_CARD_TO_PROJECT_METHODS })
+  const response = await dispatcher.dispatch({ id: '1', authToken: '', method, params }, { caller })
+  if (!response.ok) {
+    throw new Error(response.error.message)
+  }
+  return response.result
+}
+const phone = (item: PulseInboxItem, over: Over = {}, slug = 'exporter') =>
+  rpc('hq.sendCardToProject', { slug, ...chosenOf(item), ...over })
 const states = (item: PulseInboxItem, slugs = ['exporter']) =>
   call('hqIntake:projectLeadStates', slugs, chosenOf(item))
 const itemOf = (id: string) => db.getInboxItem(id)!
@@ -98,6 +116,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   vi.useRealTimers()
+  provideHqCardToProject(null)
 })
 
 it('the lead gets the whole thread, the folded line from outside it and the note', async () => {
@@ -171,18 +190,18 @@ it('a check after another device settled the send and closed the card names the 
   capture.sent = null
   capture.settlement = 'pending'
   const item = itemOf(add(1, { venue: 'channel', directRequest: undefined }))
-  expect(await mac(item)).toMatchObject({ state: 'waiting', waitingFor: 'lead-1' })
+  expect(await phone(item)).toMatchObject({ state: 'waiting', waitingFor: 'lead-1' })
   capture.settlement = 'accepted'
   await send(item, 'lead-1', { check: true })
   await close(item, 'sent', 'lead-1')
   expect(open()).toEqual([])
-  expect(await mac(item, { check: true })).toMatchObject({ state: 'sent', sessionId: 'lead-1' })
+  expect(await phone(item, { check: true })).toMatchObject({ state: 'sent', sessionId: 'lead-1' })
   expect(capture.sessions).toEqual(['lead-1'])
 })
 
-it('two presses at once, for two projects, open one chat, send once and get one answer', async () => {
+it('the Mac and the phone at once open one chat, send once and get one answer', async () => {
   const item = itemOf(add(1))
-  const [one, two] = await Promise.all([mac(item), mac(item, {}, 'store')])
+  const [one, two] = await Promise.all([mac(item), phone(item, {}, 'store')])
   expect(one).toMatchObject({ state: 'sent', project: 'exporter', sessionId: 'new', started: true })
   expect(two).toEqual(one)
   expect(capture.launched).toHaveLength(1)
@@ -192,9 +211,9 @@ it('two presses at once, for two projects, open one chat, send once and get one 
 it('a press repeated after the link was lost gets the first answer and sends nothing', async () => {
   lead('lead-1')
   const item = itemOf(add(1))
-  const first = await mac(item)
+  const first = await phone(item)
   expect(first).toMatchObject({ state: 'sent', sessionId: 'lead-1' })
-  expect(await mac(item)).toEqual(first)
+  expect(await phone(item)).toEqual(first)
   expect(await mac(item, { check: true })).toEqual(first)
   expect(capture.sessions).toEqual(['lead-1'])
 })
@@ -203,11 +222,11 @@ it('a lead that opens slowly is waited for, not refused, and a check brings the 
   const release = gate()
   holdTimers()
   const id = add(1)
-  const answer = mac(itemOf(id))
+  const answer = phone(itemOf(id))
   await vi.advanceTimersByTimeAsync(12_000)
   expect(await answer).toMatchObject({ state: 'waiting', project: 'exporter' })
   const again = mac(itemOf(id))
-  const check = mac(itemOf(id), { check: true })
+  const check = phone(itemOf(id), { check: true })
   release()
   await vi.advanceTimersByTimeAsync(1)
   expect(await check).toMatchObject({ state: 'sent', sessionId: 'new' })
@@ -222,22 +241,22 @@ it('a launch that failed in the background says why on a check, and the next pre
   capture.launchFails = true
   holdTimers()
   const item = itemOf(add(1))
-  const answer = mac(item)
+  const answer = phone(item)
   await vi.advanceTimersByTimeAsync(12_000)
   expect(await answer).toMatchObject({ state: 'waiting' })
   release()
   await vi.advanceTimersByTimeAsync(1)
-  expect(await mac(item, { check: true })).toMatchObject({ state: 'refused', reason: 'launch' })
+  expect(await phone(item, { check: true })).toMatchObject({ state: 'refused', reason: 'launch' })
   expect(capture.launched).toHaveLength(1)
   capture.launchFails = false
-  expect(await mac(item)).toMatchObject({ state: 'sent', sessionId: 'new' })
+  expect(await phone(item)).toMatchObject({ state: 'sent', sessionId: 'new' })
   expect(capture.sessions).toEqual(['new'])
 })
 
 it('a check of a card with no send on record sends nothing', async () => {
   lead('lead-1')
   const id = add(1)
-  expect(await mac(itemOf(id), { check: true })).toMatchObject({
+  expect(await phone(itemOf(id), { check: true })).toMatchObject({
     state: 'refused',
     reason: 'no-record'
   })
@@ -290,11 +309,11 @@ it('a folded line that did not close is not sent again when it is pressed on its
   })
   const fold = await shown()
   expect(await mac(fold)).toMatchObject({ state: 'partial', sessionId: 'lead-1' })
-  expect(await mac(fold)).toMatchObject({ state: 'partial', sessionId: 'lead-1' })
+  expect(await phone(fold)).toMatchObject({ state: 'partial', sessionId: 'lead-1' })
   expect(open()).toEqual([second])
   closing.mockRestore()
   expect(await mac(itemOf(second))).toMatchObject({ state: 'sent', sessionId: 'lead-1' })
-  expect(await mac(fold, { check: true })).toMatchObject({ state: 'sent', sessionId: 'lead-1' })
+  expect(await phone(fold, { check: true })).toMatchObject({ state: 'sent', sessionId: 'lead-1' })
   expect(capture.sessions).toEqual(['lead-1'])
   expect(open()).toEqual([])
 })
@@ -302,7 +321,7 @@ it('a folded line that did not close is not sent again when it is pressed on its
 it('the owner reaches a lead outside Auto mode', async () => {
   capture.mode = 'plan'
   lead('lead-1')
-  expect(await mac(itemOf(add(1)))).toMatchObject({ state: 'sent', sessionId: 'lead-1' })
+  expect(await phone(itemOf(add(1)))).toMatchObject({ state: 'sent', sessionId: 'lead-1' })
 })
 
 it('between two open leads the owner is asked: the refusal and the hint list both', async () => {
@@ -324,7 +343,9 @@ it('between two open leads the owner is asked: the refusal and the hint list bot
 
 it('the hint gives the reason the send would, and opens nothing', async () => {
   const item = itemOf(add(1))
-  expect(await states(item, ['exporter', 'exporter'])).toEqual([{ slug: 'exporter', state: 'new' }])
+  expect(
+    await rpc('hq.projectLeadStates', { slugs: ['exporter', 'exporter'], ...chosenOf(item) })
+  ).toEqual([{ slug: 'exporter', state: 'new' }])
   const reason = async (id: string, slug = 'exporter') => {
     const [hint] = Object.values(Object(await states(itemOf(id), [slug])))
     const sent = await mac(itemOf(id), {}, slug)
@@ -339,4 +360,26 @@ it('the hint gives the reason the send would, and opens nothing', async () => {
   expect(await reason(item.id)).toBe('remote')
   expect(capture.launched).toEqual([])
   expect(capture.committed).toEqual([])
+})
+
+it.each<RpcCallerIdentity>([
+  { kind: 'local-cli' },
+  { kind: 'paired-device', deviceId: 'phone', agent: true }
+])('an agent cannot press for the owner: %o', async (caller) => {
+  lead('lead-1')
+  const chosen = chosenOf(itemOf(add(1)))
+  await expect(
+    rpc('hq.sendCardToProject', { slug: 'exporter', ...chosen }, caller)
+  ).rejects.toThrow('Only the owner')
+  await expect(
+    rpc('hq.projectLeadStates', { slugs: ['exporter'], ...chosen }, caller)
+  ).rejects.toThrow('Only the owner')
+  expect(capture.committed).toEqual([])
+})
+
+it('says so while HQ+ is still starting', async () => {
+  const item = itemOf(add(1))
+  expect(readHqIntake(item.refId)).not.toBeNull()
+  provideHqCardToProject(null)
+  await expect(phone(item)).rejects.toThrow('nothing was sent')
 })
