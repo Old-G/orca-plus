@@ -14,6 +14,7 @@ import type {
   BoardRequest,
   BoardResult
 } from '../../../shared/rpc-contract/hq-board-params'
+import { isHqDraftSending } from '../../hq-today/hq-request-on-desktop'
 import type { PhoneDecision } from '../pulse/pulse-decisions'
 import type { PulseDb } from '../pulse/pulse-db'
 import {
@@ -43,6 +44,7 @@ export type BoardAskHost = {
 
 export type BoardAskRequest = Extract<BoardRequest, { kind: 'ask' | 'answer' }>
 const CHANGED = { kind: 'changed' } as const
+const MAC_ONLY = { kind: 'changed', why: 'mac-only' } as const
 
 function askOf(draft: PulseDraft, last: PulseDecision | null): BoardAsk | null {
   const chat = pulsePermissionAuthor(draft) !== null
@@ -54,47 +56,83 @@ function askOf(draft: PulseDraft, last: PulseDecision | null): BoardAsk | null {
     : null
 }
 
+/** What the card shows this phone now, and the pass that binds an answer to exactly that. */
+function readAsk(ctx: PhoneContext, draftId: string, expires: number, open: () => PulseDb) {
+  const phone = admitBoardPhone(ctx, open)
+  if (!phone) {
+    return { refused: { kind: 'denied' } as const }
+  }
+  const { db } = phone
+  const draft = db.getDraft(draftId)
+  if (!draft) {
+    return { refused: CHANGED }
+  }
+  if (draft.call) {
+    return { refused: draft.status === 'pending' ? MAC_ONLY : CHANGED }
+  }
+  const last = db.listDecisions({ kind: 'approval', draftId: draft.id, limit: 1 })[0] ?? null
+  const ask = askOf(draft, last)
+  if (!ask) {
+    return { refused: CHANGED }
+  }
+  if (!draft.body.trim() || draft.body.length >= MAX_OUTGOING_BODY_LENGTH) {
+    return { refused: MAC_ONLY }
+  }
+  const shown = {
+    draftId: draft.id,
+    room: null,
+    title: pulseDraftTitle(draft),
+    body: draft.body,
+    target: '',
+    thread: null,
+    editable: false,
+    expires,
+    work: null,
+    ask
+  }
+  // Why the decision too: every Send again, here or on the Mac, changes it, so a pass repeats nothing.
+  return { phone, draft, shown, token: boardPass(phone, [draft, last, shown]) }
+}
+
+/** Custom build (hq-phone-press): the text a phone may have «Send via HQ» hand on — the one it was
+ *  shown, by the same switch and pass as «Not needed». */
+export function admitBoardSend(
+  ctx: PhoneContext,
+  request: { draftId: string; token: string; expires: number },
+  open: () => PulseDb
+): { ok: true; title: string; body: string } | { ok: false; error: string } {
+  const read = readAsk(ctx, request.draftId, request.expires, open)
+  if (read.refused?.kind === 'denied') {
+    return { ok: false, error: 'Turn on «Allow Board approvals» for this phone on the Mac first.' }
+  }
+  if (
+    read.refused ||
+    read.shown.ask.kind !== 'draft' ||
+    !boardPassHolds(read.token, request, Date.now())
+  ) {
+    return { ok: false, error: 'This card changed. Nothing was sent — open it again.' }
+  }
+  return { ok: true, title: read.shown.title, body: read.draft.body }
+}
+
 export async function answerBoardAsk(
   ctx: PhoneContext,
   request: BoardAskRequest,
   service: BoardAskHost
 ): Promise<BoardResult> {
-  const phone = admitBoardPhone(ctx, service.db)
-  if (!phone) {
-    return { kind: 'denied' }
-  }
-  const { db, device, grant } = phone
-  const draft = db.getDraft(request.draftId)
-  if (!draft) {
-    return CHANGED
-  }
-  if (draft.call) {
-    return draft.status === 'pending' ? { kind: 'changed', why: 'mac-only' } : CHANGED
-  }
-  const last = db.listDecisions({ kind: 'approval', draftId: draft.id, limit: 1 })[0] ?? null
-  const ask = askOf(draft, last)
-  if (!ask) {
-    return CHANGED
-  }
-  if (!draft.body.trim() || draft.body.length >= MAX_OUTGOING_BODY_LENGTH) {
-    return { kind: 'changed', why: 'mac-only' }
-  }
   const now = Date.now()
-  const title = pulseDraftTitle(draft)
-  const shown = {
-    draftId: draft.id,
-    room: null,
-    title,
-    body: draft.body,
-    target: '',
-    thread: null,
-    editable: false,
-    expires: request.kind === 'ask' ? now + BOARD_PASS_MS : request.expires,
-    work: null,
-    ask
+  const read = readAsk(
+    ctx,
+    request.draftId,
+    request.kind === 'ask' ? now + BOARD_PASS_MS : request.expires,
+    service.db
+  )
+  if (read.refused) {
+    return read.refused
   }
-  // Why the decision too: every Send again, here or on the Mac, changes it, so a pass repeats nothing.
-  const token = boardPass(phone, [draft, last, shown])
+  const { draft, shown, token } = read
+  const { db, device, grant } = read.phone
+  const { ask, title } = shown
   if (request.kind === 'ask') {
     return { kind: 'preview', preview: { ...shown, token } }
   }
@@ -110,6 +148,10 @@ export async function answerBoardAsk(
     return { kind: 'saved' }
   }
   if (ask.kind === 'draft' && reply.action === 'drop') {
+    // Why: an HQ chat is being handed this text; dropped now, it would go out all the same.
+    if (isHqDraftSending(draft.id)) {
+      return CHANGED
+    }
     service.answer(draft.id, 'rejected', '', proof)
     return { kind: 'saved' }
   }
