@@ -156,7 +156,9 @@ export async function sendToProject(
   store: Store,
   cards: SendToProjectCard,
   slug: string,
-  chosen: HqIntakeSelection
+  chosen: HqIntakeSelection,
+  /** Told once this very press gave a chat its words; an answer without it is about an earlier send. */
+  submitted: () => void
 ): Promise<HqSendToProjectResult> {
   const card = cards.current(chosen)
   const stop = cardStop(cards, chosen, card)
@@ -176,9 +178,11 @@ export async function sendToProject(
       ? { state: 'partial' as const, ...result, note: HQ_SENT_IN_PART }
       : { state: 'sent' as const, ...result }
   }
-  const waiting = (chat?: string): HqSendToProjectResult => ({
+  /** An earlier send may have gone to a chat of another project than the one pressed now. */
+  const projectOf = (chat?: string) => (chat && runtime.pulseGetSession(chat)?.project) || slug
+  const waiting = (chat?: string, project = projectOf(chat)): HqSendToProjectResult => ({
     state: 'waiting',
-    project: slug,
+    project,
     ...(chat ? { waitingFor: chat } : {}),
     note: HQ_SEND_ON_ITS_WAY
   })
@@ -186,7 +190,7 @@ export async function sendToProject(
   if (earlier !== undefined) {
     if (earlier?.state === 'accepted' && earlier.sessionId) {
       await cards.close(chosen, card, earlier.sessionId)
-      return taken({ sessionId: earlier.sessionId }, false)
+      return taken({ sessionId: earlier.sessionId }, false, projectOf(earlier.sessionId))
     }
     if (earlier?.state === 'routed') {
       return {
@@ -250,6 +254,10 @@ export async function sendToProject(
     placed = await place()
   }
   if ('pending' in placed) {
+    if (placed.submitted) {
+      submitted()
+      return waiting(placed.sessionId, project.slug)
+    }
     return waiting(placed.sessionId)
   }
   if ('held' in placed) {
@@ -258,7 +266,7 @@ export async function sendToProject(
   if ('refused' in placed) {
     const already = cards.takenBy(chosen, card)
     if (already) {
-      return taken({ sessionId: already }, false)
+      return taken({ sessionId: already }, false, projectOf(already))
     }
     if (placed.refused === 'rejected') {
       cards.returned(card)
@@ -269,8 +277,14 @@ export async function sendToProject(
       : refused
   }
   // Why nothing below may throw: the chat has the message, and a refusal would have him send it again.
+  const recovered = !!took?.chat.recovered
+  if (took && !recovered) {
+    submitted()
+  }
   try {
-    runtime.pulseRouter().logProjectChoice(hqRouterLogKey(card), project.slug, Date.now())
+    if (!recovered) {
+      runtime.pulseRouter().logProjectChoice(hqRouterLogKey(card), project.slug, Date.now())
+    }
   } catch (error) {
     console.warn('[hq-router] the chosen project was not logged:', error)
   }
@@ -285,7 +299,7 @@ export async function sendToProject(
   } catch (error) {
     console.warn('[hq-router] a card its lead has was not closed:', error)
   }
-  return taken(chat, started, project.slug)
+  return taken(chat, started, recovered ? projectOf(chat.sessionId) : project.slug)
 }
 
 const isOpening = (placed: Awaited<ReturnType<typeof placeWithProjectLead>>): boolean =>

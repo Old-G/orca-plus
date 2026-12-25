@@ -30,9 +30,9 @@ export async function projectLeadStates(
     (slug): slug is string => typeof slug === 'string' && !!slug
   )
   const stateOf = async (slug: string): Promise<HqProjectLeadState> => {
-    const blocked = (reason: HqSendToProjectStop): HqProjectLeadState => ({
+    const blocked = (reason: HqSendToProjectStop) => ({
       slug,
-      state: 'blocked',
+      state: 'blocked' as const,
       ...hqSendRefusal(reason)
     })
     try {
