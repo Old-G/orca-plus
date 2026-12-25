@@ -17,10 +17,15 @@ const STOPS = {
 
 export type HqSendToProjectStop = keyof typeof STOPS | HqRouterStop
 
+/** `name`: the chat's thread address, else its short id. */
+export type HqOpenLead = { sessionId: string; name: string }
+
 type Refusal = {
   reason: HqSendToProjectStop
   /** One sentence for the owner. */
   error: string
+  /** With `several-leads`: the chats he may send the card to instead, as to any chat. */
+  leads?: HqOpenLead[]
 }
 
 type Taken = { project: string; sessionId: string; started: boolean; tabId?: string }

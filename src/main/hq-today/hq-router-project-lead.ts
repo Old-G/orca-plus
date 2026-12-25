@@ -70,8 +70,7 @@ export function placeWithProjectLead({
     if (!owner && redactSecretLike(asLead) !== asLead) {
       return { refused: 'secret' as const }
     }
-    const pick = () => leads.find(undefined, !!owner)
-    let lead = pick()
+    let lead = leads.find()
     // An open lead has its role already; the owner's press brings it the message alone.
     const instruction = owner && lead && !unbriefed.has(lead.sessionId) ? forward : asLead
     if (heir && lead?.sessionId !== heir) {
@@ -94,7 +93,7 @@ export function placeWithProjectLead({
       requireCurrent()
       if (
         (!owner && lead && !canReceiveProjectIntake(lead.sessionId)) ||
-        pick()?.sessionId !== lead?.sessionId
+        leads.find()?.sessionId !== lead?.sessionId
       ) {
         throw new HqRouterStopError('changed')
       }
