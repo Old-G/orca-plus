@@ -8,6 +8,8 @@ import { HQP_OFFLINE, type HqpCardSettling } from './hqp-card-settling'
 export const CHECK_EVERY_MS = 4_000
 /** Then the card is let go and only the owner's own press asks again. By time: a check may take 30 s. */
 const ASKING_MAX_MS = 180_000
+/** How long an answer outlives a change of its card: a line that joined, not a card opened anew. */
+const TOLD_OVER_CHANGE_MS = 600_000
 
 /** The card as it was pressed: a check asks about this very text, whatever the card says since. */
 export type HqpPressedCard = { id: string; refId: string; createdAt: number }
@@ -26,6 +28,8 @@ export type HqpProjectSend = HqpProjectPress & {
   /** The project that has the message, when the Mac named another one. */
   to?: string
   notice?: string
+  /** When the Mac answered. */
+  at?: number
 } & (
     | { kind: 'sending' }
     | { kind: 'checking'; asking: boolean; askedMs: number; note?: string; chat?: string }
@@ -69,7 +73,11 @@ export function hqpSendOnCard(
     return { send: undefined, free: true }
   }
   // Why kept over a changed card: a line that joined meanwhile must not take away why it did not go.
-  const about = send.kind !== 'sent' || send.card.createdAt === card.createdAt
+  const about =
+    send.kind === 'sending' ||
+    send.kind === 'checking' ||
+    send.card.createdAt === card.createdAt ||
+    (send.kind !== 'sent' && Date.now() - (send.at ?? 0) < TOLD_OVER_CHANGE_MS)
   return { send: about ? send : undefined, free: mayPress(send, card) }
 }
 
@@ -142,7 +150,7 @@ export class HqpProjectSends {
 
   private settle(press: HqpProjectPress, outcome: HqpSendOutcome, askedMs = 0): void {
     const { slug, card, leave } = press
-    const base = { slug, card, leave }
+    const base = { slug, card, leave, at: Date.now() }
     switch (outcome.state) {
       case 'sent': {
         const { project: to, sessionId: chat, notice } = outcome
