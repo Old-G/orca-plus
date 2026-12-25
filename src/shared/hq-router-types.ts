@@ -2,6 +2,7 @@
 // hq-router.ts (router v4 T5, max-lines). hq-router.ts re-exports them; import from either.
 import type { HqRouterAutoClass } from './hq-router-auto'
 import type { HqRouterCrumb } from './hq-router-crumb'
+import type { HqRouteProject, HqRouterProject } from './hq-router-projects'
 import type { HqRouterChat } from './hq-router'
 
 /**
@@ -37,6 +38,8 @@ export type HqRouterInput = {
   topics?: readonly HqRouterTopic[]
   /** The author's DM with the owner over the last 24 h, oldest first, as «Name: text» — the model's context. */
   dmContext?: readonly string[]
+  /** The room's projects, when the model is to name one in the same request. */
+  projects?: readonly HqRouterProject[]
   now: number
 }
 
@@ -89,6 +92,8 @@ export type HqRoute = {
   anchor?: { target: string | null; why: string }
   /** Why (DM burst, owner 18.12): the author's DM over the last day, as the router read it — every forward of the card carries it as context. */
   dmContext?: string[]
+  /** Up to three projects the message may belong to, best first: an offer on the card, never a send. */
+  projects?: HqRouteProject[]
   /** The model's share for its pick, when a model chose. */
   confidence: number | null
   /** Which model answered, when one did. */

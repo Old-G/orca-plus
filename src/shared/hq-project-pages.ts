@@ -19,6 +19,8 @@ export type HqProjectPage = {
   /** Custom build (hq-intake-decide, owner 03.11): the start of the page's «Кратко» — what the project
    *  is for, so a guess can tell a support request from an API one. */
   summary?: string | null
+  /** The longer start of the same section, when it says more than `summary`: the router's project question. */
+  about?: string
 }
 
 /** `pages` is empty when no HQ folder is set. */

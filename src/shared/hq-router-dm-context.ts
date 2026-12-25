@@ -10,7 +10,9 @@ export function hqRouterDmContextText(input: Pick<HqRouterInput, 'dmContext'>): 
 }
 
 /** What the Decisions API reads about the message: the text, where from, who, and the DM before it. */
-export function hqRouterJevState(input: HqRouterInput): Record<string, string> {
+export function hqRouterJevState(
+  input: Pick<HqRouterInput, 'text' | 'venue' | 'author' | 'dmContext'>
+): Record<string, string> {
   const context = hqRouterDmContextText(input)
   return {
     incoming: input.text.slice(0, 3_500),

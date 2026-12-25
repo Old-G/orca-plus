@@ -263,7 +263,8 @@ export function hqRouteBySignals(input: HqRouterInput): HqRoute | null {
       ...(autoClass ? {} : { askFirst: true })
     })
   }
-  if (hits.length > 0) {
+  // Why one task only (25.12): the notes of a call name five, and one of their chats would take them all.
+  if (hits.length > 0 && hqRouterRefs(input.text).tasks.length < 2) {
     // Why the worker over its Lead: the chat started for the task is the one doing it; an open one first.
     const { chat, ref, via } = hits[0]
     const viaAddress = via === 'address'

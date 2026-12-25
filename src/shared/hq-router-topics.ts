@@ -13,6 +13,7 @@ import {
 } from './hq-router'
 import { hqRouterCandidateLine } from './hq-router-model'
 import { hqRouterDmContextLines, hqRouterJevState } from './hq-router-dm-context'
+import { hqRouterProjectQuestion } from './hq-router-projects'
 
 /**
  * Router v2 T2 (owner 28.11): the rules when the author has several open topics — the model picks one of
@@ -49,7 +50,10 @@ export function hqRouterTopicBody(
   return {
     model,
     state: hqRouterJevState(input),
-    questions: { target: { type: 'choice', instructions: HQ_ROUTER_RULES_TOPICS, criteria } }
+    questions: {
+      target: { type: 'choice', instructions: HQ_ROUTER_RULES_TOPICS, criteria },
+      ...hqRouterProjectQuestion(input.projects)
+    }
   }
 }
 
