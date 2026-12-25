@@ -13,7 +13,7 @@ import type { SendRequestOptions } from '../transport/rpc/unvalidated-rpc-reques
 
 const { NOW, stub } = vi.hoisted(() => ({
   NOW: 1_800_000_000_000,
-  stub: { data: null as unknown, client: null as unknown }
+  stub: { hostId: 'mac', data: null as unknown, client: null as unknown }
 }))
 
 vi.mock('react-native', () => ({
@@ -31,7 +31,7 @@ vi.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 })
 }))
 vi.mock('lucide-react-native', () => new Proxy({}, { get: () => 'Icon', has: () => true }))
-vi.mock('expo-router', () => ({ useLocalSearchParams: () => ({ hostId: 'mac' }) }))
+vi.mock('expo-router', () => ({ useLocalSearchParams: () => ({ hostId: stub.hostId }) }))
 vi.mock('../navigation/route-handoff', () => ({ useRouteHandoff: () => ({ push: () => {} }) }))
 vi.mock('../transport/connection/host-client-hooks', () => ({
   useHostClient: () => ({ client: stub.client })
@@ -248,8 +248,11 @@ const layout = (next: string) =>
   act(async () => tree.root.find((n) => String(n.type) === 'Header').props.onLayout(next))
 const editor = () => tree.root.findAll((node) => node.props['aria-label'] === 'Text to send')[0]
 
+let hosts = 0
 beforeEach(async () => {
   vi.useFakeTimers({ now: NOW, toFake: ['Date'] })
+  // Why a new one: what a Mac was already sent outlives the screen.
+  stub.hostId = `mac-${++hosts}`
   sent.length = 0
   queued = []
   link = 'connected'
@@ -613,4 +616,47 @@ it('Undo on a job card works at once after its answer, and is refused without a 
   expect(undone()).toEqual([HQ_JOB_UNDO])
   tree.unmount()
   tree = undefined as unknown as ReactTestRenderer
+})
+
+it('a report accepted before Back is not accepted again after it, and its refusal still shows', async () => {
+  const usual = answer
+  let refuse = (_error: string): void => {}
+  answer = (call) =>
+    call.method === 'hqProjects.wikiPage'
+      ? { ok: true, markdown: '## Decide\n\n| 1 | a rule |\n| 2 | a card |\n' }
+      : call.method === 'hqProjects.reportDecisionsOnDesktop'
+        ? new Promise((resolve) => {
+            refuse = (error) => resolve({ ok: false, error })
+          })
+        : usual(call)
+  const feed = read({
+    inbox: [bell({ id: 'i-rp', kind: 'hq-report', title: 'New report', refId: 'daily/1.md' })]
+  })
+  const unfold = () =>
+    act(async () => {
+      const row = tree.root
+        .findAll((node) => String(node.type) === 'Pressable')
+        .find((node) => words(node).includes('New report'))
+      row?.props.onPress()
+    })
+  const accepted = () =>
+    sent.filter((call) => call.method === 'hqProjects.reportDecisionsOnDesktop').length
+  await show(feed)
+  await unfold()
+  await press('Accept 1, 2')
+  await act(async () => tree.unmount())
+  tree = undefined as unknown as ReactTestRenderer
+  await show(feed)
+  await unfold()
+  for (const button of drawn('Accept 1, 2')) {
+    await act(async () => button.props.onClick({ detail: 1 }))
+  }
+  expect(accepted()).toBe(1)
+  await act(async () => refuse('no open window'))
+  if (!drawn('Accept 1, 2').length) {
+    await unfold()
+  }
+  expect(words()).toContain('no open window')
+  await press('Accept 1, 2')
+  expect(accepted()).toBe(2)
 })

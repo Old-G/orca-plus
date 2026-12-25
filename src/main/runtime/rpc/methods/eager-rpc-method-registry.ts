@@ -12,6 +12,7 @@ import { PULSE_METHODS } from './pulse'
 import { HQ_PROJECTS_METHODS } from './hq-projects'
 import { HQ_SHOWN_CHATS_METHODS } from './hq-shown-chats-method'
 import { HQ_OGE_HINTS_METHODS } from './hq-oge-hints-method'
+import { HQ_OWNER_ASKS_METHODS } from './hq-owner-asks-method'
 import { WEB_PUSH_METHODS } from './web-push'
 import { HQ_CLICKUP_REVIEW_METHODS } from './hq-clickup-review'
 import { HQ_JOURNAL_METHODS } from './hq-journal'
@@ -38,6 +39,7 @@ export const EAGER_SERVICE_RPC_METHODS = [
   ...HQ_PROJECTS_METHODS,
   ...HQ_SHOWN_CHATS_METHODS,
   ...HQ_OGE_HINTS_METHODS,
+  ...HQ_OWNER_ASKS_METHODS,
   ...WEB_PUSH_METHODS,
   ...HQ_CLICKUP_REVIEW_METHODS,
   ...HQ_JOURNAL_METHODS,

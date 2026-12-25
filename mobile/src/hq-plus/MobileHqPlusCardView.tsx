@@ -48,7 +48,8 @@ export function MobileHqPlusCardView({
   busy,
   error,
   expanded,
-  onExpand
+  onExpand,
+  proposals
 }: {
   card: HqPlusCard
   t: HqPlusTranslate
@@ -69,6 +70,8 @@ export function MobileHqPlusCardView({
   error: string | null
   expanded: boolean
   onExpand: (open: boolean) => void
+  /** The proposals a report waits on, once its file is read. */
+  proposals?: readonly number[]
 }) {
   const look = hqPlusLook(card)
   const acting = hqpActingCard(card)
@@ -159,7 +162,7 @@ export function MobileHqPlusCardView({
       />
     )
   }
-  const buttons = hqpCardButtons(acting, actingLook, chat !== null, t)
+  const buttons = hqpCardButtons(acting, actingLook, chat !== null, t, proposals)
   // Why: a phone has no tooltip, so what the first answer does stands under the row.
   const hint = buttons.find((button) => button.main && button.act === 'bell')?.hint
   const box =
