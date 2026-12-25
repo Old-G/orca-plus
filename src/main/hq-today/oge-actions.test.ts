@@ -207,7 +207,8 @@ it('equal words in two threads reach the chat and the note as two messages', asy
     { projectName: null, note: '' }
   )
   await call('hqIntake:sendToSession', 'c1', thread, chosenOf(card))
-  expect(capture.committed[0].match(/yes, ship it/g)).toHaveLength(3)
+  // One as the thread gives it, one from the thread nobody read.
+  expect(capture.committed[0].match(/yes, ship it/g)).toHaveLength(2)
   expect(capture.committed[0]).toContain('/D1/p1800000002000100')
 })
 
