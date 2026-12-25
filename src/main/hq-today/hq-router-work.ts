@@ -159,7 +159,11 @@ export function hqRouterWork(
   if (tasks.length > 1 || projects.length > 1 || (scope.watchedLead && !watch)) {
     return hqRouterReview(
       `Check the work for ${refs || 'this thread'} before choosing a chat`,
-      assigned
+      // Why all of them (25.12): the notes of a call name five tasks; the chat of one is not their address.
+      assigned.filter((c) => {
+        const own = hqRouterRefs(c.taskRef ?? '').tasks
+        return tasks.every((task) => own.includes(task))
+      })
     )
   }
   const project = projects[0]

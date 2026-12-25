@@ -49,6 +49,14 @@ import { observeRouter } from './hq-router-observe'
 import { hqRouterContext, choiceOutranksAnchor, scopedAnchor } from './hq-router-context'
 import { readHqRouterScope } from './hq-router-source'
 import { scopedPage, type HqRouterScope } from './hq-router-scope'
+import { readBoardLabels } from './hq-board-labels'
+import {
+  hqRouterProjectDeps,
+  hqRouterProjectList,
+  noteRouteProjects,
+  reviewWithProjects,
+  withProjects
+} from './hq-router-route-projects'
 import { hqRouterReview, taskProjects } from './hq-router-work'
 import {
   cardBinding,
@@ -72,7 +80,8 @@ import {
   hqRouterKey,
   hqRouterMarkLine,
   hqRouterTextDraft,
-  routeHqIntake
+  routeHqIntake,
+  type HqRouterDeps
 } from './hq-router'
 import { HQ_INTAKE_SETTLED_ACTION, type HqSlackIntakeDeps } from './hq-slack-intake'
 import {
@@ -310,7 +319,7 @@ export function hqRouterIntakeDeps(
     return {}
   }
   const path = () => store.getSettings().hqPath
-  const route = async (
+  const pick = async (
     draft: HqIntakeDraft,
     opts?: { mark?: boolean; manual?: boolean }
   ): Promise<HqRoute | null> => {
@@ -368,13 +377,21 @@ export function hqRouterIntakeDeps(
     const pages = draft.newMark
       ? []
       : (await listHqProjectPages(hqPath)).filter((page) => scopedPage(scope, page))
+    const projects = hqRouterProjectDeps(
+      draft,
+      scope,
+      hqRouterProjectList(pages, await readBoardLabels(hqPath, scope.room))
+    )
     const binding = draft.newMark ? null : cardBinding(runtime, draft)
     const hqGuess = guessedHqChat(runtime, scope, binding)
     const hqBound = hqChatOfBinding(runtime, scope, binding) ?? hqGuess
     if (!draft.newMark && !scope.focus.tasks.length) {
       const named = hqIntakeNamedProject(draft, pages)?.slug.toLowerCase()
       if (!hqBound && scope.placeProject && named && scope.placeProject !== named) {
-        return { ...review(), scope: scope.key }
+        return {
+          ...withProjects(review(), projects, [scope.placeProject, named]),
+          scope: scope.key
+        }
       }
       const project = scope.placeProject ?? named
       if (project) {
@@ -382,7 +399,8 @@ export function hqRouterIntakeDeps(
       }
     }
     const key =
-      draft.newMark || scope.focus.tasks.length || scope.watchedLead
+      // Why also for a named task: its chat never comes from a model, its project may.
+      draft.newMark || scope.watchedLead
         ? null
         : hqRouterKey(process.env, hqRouterKeyFilePath(settings.hqRouterKeyFile), readText)
     const current = async () =>
@@ -413,14 +431,20 @@ export function hqRouterIntakeDeps(
         (!!hqBound && runtime.pulseGetSession(id)?.workspace === HQ_JOURNAL_ALL_ROOMS)
     )
     const chosen = choiceOutranksAnchor(draft, binding, initial)
+    const jevCall = key ? hqRouterJevCall(key) : null
+    const jev: HqRouterDeps['jev'] = jevCall
+      ? async (body, signal) => ((await current()) ? jevCall(body, signal) : null)
+      : null
     if (initial && !scoped && !chosen) {
-      return { ...review(), scope: scope.key }
+      const asked = await reviewWithProjects(draft, review(), { projects, jev }, () =>
+        draft.threadTs ? readHqThread(cache, draft.channel, draft.threadTs) : null
+      )
+      return (await current()) ? { ...asked, scope: scope.key } : review()
     }
     // Why: a guess stands in for the closed chat the anchor names; an anchor to other work still conflicts.
     const closed = hqGuess ? binding?.chat : null
     const hint = chosen || (scoped?.ok && scoped.target === closed) ? null : scoped
     let threadText: string[] = []
-    const jev = key ? hqRouterJevCall(key) : null
     const observe = observeRouter()
     const routed = await routeHqIntake(draft, {
       ...hqRouterContext(
@@ -440,7 +464,8 @@ export function hqRouterIntakeDeps(
         threadText = read ?? []
         return read
       },
-      jev: jev ? async (body, signal) => ((await current()) ? jev(body, signal) : null) : null,
+      jev,
+      projects,
       fallback: async (prompt) => {
         return (await current())
           ? generateHqText(
@@ -461,9 +486,10 @@ export function hqRouterIntakeDeps(
       crumbs: settings.hqRouterCrumbs !== false,
       now: Date.now
     })
-    const done = hint
+    const sent = hint
       ? await dispatchByAnchor(runtime, store, draft, hint, routed, freshChats, threadText)
       : routed
+    const done = sent === routed ? routed : withProjects(sent, projects, [sent.project])
     if (!(await current())) {
       return review()
     }
@@ -498,6 +524,10 @@ export function hqRouterIntakeDeps(
     void observe?.record(hqRouterLogKey(draft), at, routed, decision)
     return decision
   }
+  const route: typeof pick = async (draft, opts) =>
+    noteRouteProjects(await pick(draft, opts), (offered) =>
+      runtime.pulseRouter().logProjects(hqRouterLogKey(draft), offered, Date.now())
+    )
   const taken = hqRouterTakenDeps(() => store.getSettings())
   return {
     route,

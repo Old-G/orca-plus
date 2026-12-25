@@ -3,7 +3,6 @@
 // small Claude model when Jev has not answered in 3 s. Only a bound thread is sent by itself.
 import {
   HQ_ROUTER_JEV_MODEL,
-  HQ_ROUTER_JEV_TIMEOUT_MS,
   HQ_ROUTER_JEV_URL,
   hqRouteBySignals,
   hqRouterTopicVeto,
@@ -29,11 +28,7 @@ import {
   hqRouterTopicPrompt
 } from '../../shared/hq-router-topics'
 import { parseHqCrumbs, type HqCrumbFooter, type HqRouterCrumb } from '../../shared/hq-router-crumb'
-import {
-  HQ_INTAKE_TEXT_MAX,
-  HQ_NOTE_CHANNEL,
-  HQ_ROUTER_TEXT_CHANNEL
-} from '../../shared/hq-slack-intake'
+import { HQ_INTAKE_TEXT_MAX, HQ_ROUTER_TEXT_CHANNEL } from '../../shared/hq-slack-intake'
 import { hqRouterLinkedMessage } from '../../shared/hq-router-refs'
 import { hqTriageGuess } from './hq-router-triage'
 import { hqLoopQuestion } from '../../shared/hq-open-loop-text'
@@ -41,12 +36,17 @@ import { hqRouterPasteAuthor } from '../../shared/hq-router-paste'
 import type { HqRouterCrumbLookup } from '../orca-plus/pulse/pulse-router'
 import type { HqIntakeDraft } from './hq-slack-intake-suggest'
 import type { observeRouter } from './hq-router-observe'
-import { hqRouterDmLines, withTimeout } from './hq-router-wait'
+import { hqRouterDmLines } from './hq-router-wait'
+import {
+  askChatAndProjects,
+  hqRouterMessage,
+  withRouteProjects,
+  type HqRouterProjectDeps,
+  type HqRouterRead
+} from './hq-router-route-projects'
 
 export { hqRouterLinkedMessage }
 export const HQ_ROUTER_FALLBACK_MODEL = 'haiku'
-
-const venue = { dm: 'Slack DM', group: 'Slack group DM', channel: 'Slack channel' }
 
 export type HqRouterDeps = {
   observe?: ReturnType<typeof observeRouter>
@@ -79,6 +79,8 @@ export type HqRouterDeps = {
   /** POSTs the Decisions API body; null when no key is set. */
   jev: ((body: Record<string, unknown>, signal: AbortSignal) => Promise<unknown>) | null
   fallback: (prompt: string) => Promise<{ ok: true; text: string } | { ok: false; error: string }>
+  /** The room's projects for the offer on the card; absent: none is offered. */
+  projects?: HqRouterProjectDeps
   /** Off: no crumb step (the owner's call on T1's measurement). */
   crumbs?: boolean
   timeoutMs?: number
@@ -87,8 +89,11 @@ export type HqRouterDeps = {
 
 /** The route for one message. Never throws: with nothing to go on, the card asks the owner. */
 export async function routeHqIntake(draft: HqIntakeDraft, deps: HqRouterDeps): Promise<HqRoute> {
-  const read: { lines?: string[]; veto?: boolean } = {}
-  const routed = await routeHqIntakeRead(draft, deps, read)
+  const read: HqRouterRead = {}
+  const found = await routeHqIntakeRead(draft, deps, read)
+  const routed = await withRouteProjects(draft, found, read, deps, () =>
+    hqRouterDmLines(draft, deps.dmContext, deps.now(), deps.timeoutMs)
+  )
   const route = read.veto ? { ...routed, topicVeto: true } : routed
   if (!draft.newMark && hqLoopQuestion(draft.text) === 'own' && !hqTriageGuess(route)) {
     return { ...route, askFirst: true, manual: true, auto: false, autoClass: null }
@@ -101,7 +106,7 @@ export async function routeHqIntake(draft: HqIntakeDraft, deps: HqRouterDeps): P
 async function routeHqIntakeRead(
   draft: HqIntakeDraft,
   deps: HqRouterDeps,
-  read: { lines?: string[]; veto?: boolean }
+  read: HqRouterRead
 ): Promise<HqRoute> {
   // Why first (owner 28.11): 🆕 is the owner's word that this is new work — no thread, crumb or chat is
   // read, so nothing can pull it into an old chat; the project comes from the card's guess.
@@ -143,6 +148,8 @@ async function routeHqIntakeRead(
           })
   const boundChat =
     (binding?.source === 'choice' ? binding.chat : null) ?? deps.boundChat(conversationKey)
+  const message = hqRouterMessage(draft, thread)
+  read.message = message
   const work = deps.work?.(
     [boundChat, crumb?.chat ?? crumb?.lead, binding?.chat].filter((id): id is string => !!id),
     thread ?? []
@@ -161,14 +168,7 @@ async function routeHqIntakeRead(
   deps.observe?.candidates(chats)
   const { channel, authorSlackId: slackUserId } = draft
   const input: HqRouterInput = {
-    text: thread && thread.length > 1 ? thread.join('\n').slice(-3_500) : draft.text,
-    author: draft.author,
-    venue:
-      draft.channel === HQ_ROUTER_TEXT_CHANNEL
-        ? 'text the owner pasted'
-        : draft.channel === HQ_NOTE_CHANNEL
-          ? 'a line from the owner’s Notes'
-          : venue[draft.venue],
+    ...message,
     crumb,
     boundChat,
     boundByChoice: binding?.source === 'choice',
@@ -193,7 +193,7 @@ async function routeHqIntakeRead(
   const short = hqRouterShortlist(input)
   const topics = hqRouterOpenTopics(input)
   if (topics.length > 1) {
-    const byTopic = await routeByTopics(input, topics, short, deps)
+    const byTopic = await routeByTopics(input, topics, short, deps, read)
     if (byTopic) {
       return byTopic
     }
@@ -204,9 +204,8 @@ async function routeHqIntakeRead(
   }
   const jev = deps.jev
   if (jev) {
-    const response = await withTimeout(
-      (signal) => jev(hqRouterJevBody(input, short), signal),
-      deps.timeoutMs ?? HQ_ROUTER_JEV_TIMEOUT_MS
+    const response = await askChatAndProjects(jev, read, deps, (projects) =>
+      hqRouterJevBody({ ...input, projects }, short)
     )
     const answer = response ? hqRouterJevAnswer(response, short) : null
     if (answer) {
@@ -228,15 +227,15 @@ async function routeByTopics(
   input: HqRouterInput,
   topics: ReturnType<typeof hqRouterOpenTopics>,
   short: readonly HqRouterChat[],
-  deps: HqRouterDeps
+  deps: HqRouterDeps,
+  read: HqRouterRead
 ): Promise<HqRoute | null> {
   const chats = topics.map((hit) => hit.chat)
   deps.observe?.shortlist(chats)
   const jev = deps.jev
   if (jev) {
-    const response = await withTimeout(
-      (signal) => jev(hqRouterTopicBody(input, topics), signal),
-      deps.timeoutMs ?? HQ_ROUTER_JEV_TIMEOUT_MS
+    const response = await askChatAndProjects(jev, read, deps, (projects) =>
+      hqRouterTopicBody({ ...input, projects }, topics)
     )
     const answer = response ? hqRouterJevAnswer(response, chats) : null
     if (answer) {
