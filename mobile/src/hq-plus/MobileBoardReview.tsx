@@ -15,6 +15,7 @@ import { isHostNotConnectedError } from '../query/host-query-errors'
 import { runRpcOperation } from '../transport/rpc/rpc-operation'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
 import { useMobileHqPoll } from '../hq/use-mobile-hq-poll'
+import { readBoard } from './board-read'
 import { boardReview } from './hq-plus-phone-operations'
 import { hqp, hqpStyles } from './hq-plus-phone-theme'
 import { HqpButton, HqpButtons } from './mobile-hq-plus-parts'
@@ -139,8 +140,8 @@ export function MobileWorkReview({ card, ...props }: Props & { card: Headquarter
 /** Held messages of the room, as the Mac lists them for this phone. */
 export function useBoardOutbox({ client, room, onChanged }: Props & { room: string | null }) {
   const read = useCallback(
-    async (rpc: RpcClient) => ({
-      value: await runRpcOperation(rpc, boardReview, { kind: 'list', room })
+    async (rpc: RpcClient, signal: AbortSignal) => ({
+      value: await readBoard(rpc, { kind: 'list', room }, signal)
     }),
     [room]
   )

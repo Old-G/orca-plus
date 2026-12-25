@@ -69,7 +69,7 @@ const sendRequest = vi.fn(async (_method: string, _params?: unknown) => ({
   ok: true,
   result: { ok: true }
 }))
-const client = { sendRequest } as unknown as RpcClient
+const client = { sendRequest, onStateChange: () => () => {} } as unknown as RpcClient
 const onRefresh = vi.fn()
 const screen = (
   cards: HeadquartersCard[],

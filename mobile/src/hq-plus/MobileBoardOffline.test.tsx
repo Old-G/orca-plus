@@ -140,6 +140,7 @@ type Call = { method: string; params: Record<string, unknown>; options?: SendReq
 /** What reached the Mac. */
 const sent: Call[] = []
 let queued: (() => void)[] = []
+const watchers = new Set<(state: ConnectionState) => void>()
 let link: ConnectionState
 /** What the page still believes of the link; the shell may know better. */
 let believed: ConnectionState | null
@@ -147,6 +148,10 @@ let held: { draftId: string; room: null; title: string }[]
 let answer: (call: Call) => unknown
 const client = {
   getState: () => believed ?? link,
+  onStateChange: (watcher: (state: ConnectionState) => void) => {
+    watchers.add(watcher)
+    return () => watchers.delete(watcher)
+  },
   sendRequest: async (method: string, params: Call['params'], options?: SendRequestOptions) => {
     if (link !== 'connected') {
       if (options?.failWhenDisconnected) {
@@ -165,6 +170,7 @@ const drop = () => {
 const back = () =>
   act(async () => {
     link = 'connected'
+    watchers.forEach((watcher) => watcher(link))
     queued.splice(0).forEach((go) => go())
   })
 const decisions = () =>
