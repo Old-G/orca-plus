@@ -196,6 +196,9 @@ export const HqStoppedSeenParams = z.object({
   sessionId: requiredString('A chat is required')
 })
 
+// Custom build (owner-asks, F3): one chat's messages, for the phone that has it open; without it, all of them.
+export const HqOwnerAsksParams = z.object({ sessionId: z.string().min(1).optional() })
+
 // Custom build (owner-asks, F1): these outcomes of his messages stood in front of the owner.
 export const HqAskSeenParams = z.object({
   sessionId: requiredString('A chat is required'),

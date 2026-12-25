@@ -6,6 +6,8 @@ describe('mobile RPC method routing — HQ+ on the phone (custom build)', () => 
   it.each([
     'hq.feed',
     'hq.stoppedSeen',
+    'hq.ownerAsks',
+    'hq.askSeen',
     'chat.send',
     'pulse.markInboxDone',
     'hqProjects.askHqOnDesktop',
