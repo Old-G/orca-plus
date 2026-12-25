@@ -86,8 +86,13 @@ export const HqReportDecisionsParams = z.object({
   text: z.string().trim().min(1).max(8000)
 })
 
-/** The window's word back on them: why they did not reach a chat, or null. */
-export const HqReportDecisionsRan = z.object({
+/** Custom build (hq-phone-press): a phone's press as the Mac's main window gets it. */
+export type HqDesktopPress =
+  | { kind: 'bell'; itemId: string; actionId: string }
+  | { kind: 'report'; path: string; text: string }
+
+/** The window's word on a press it took: why it did not go through, or null. */
+export const HqDesktopPressRan = z.object({
   id: z.string().min(1).max(100),
   error: z.string().max(2000).nullable()
 })

@@ -18,6 +18,7 @@ import {
 } from '../../../../../shared/hq-morning-briefing'
 import type { PulseInboxItem } from '../../../../../shared/pulse-types'
 import {
+  HQ_SLACK_REQUEST_ACTION,
   HQ_SLACK_REQUEST_BELL_KIND,
   readHqSlackRequestRef
 } from '../../../../../shared/hq-slack-request-bell'
@@ -119,8 +120,8 @@ export async function closeFinishedPulseBellItemsForHqChat(
 }
 
 /** Runs the button, then closes the item unless its producer closes it on its own. Custom build
- *  (hq-plus-instant): false when Pass, Close or a reminder's start did not go through, so HQ+ brings
- *  back a card it closed on the click. */
+ *  (hq-plus-instant): false when the action did not go through, so HQ+ brings back a card it closed on
+ *  the click and the phone is told. */
 export async function runPulseBellAction(
   item: PulseInboxItem,
   actionId: string,
@@ -134,10 +135,11 @@ export async function runPulseBellAction(
   const slackRequest =
     item.kind === HQ_SLACK_REQUEST_BELL_KIND ? readHqSlackRequestRef(item.refId) : null
   if (slackRequest) {
-    await runHqSlackRequestAction(slackRequest.id, actionId)
+    const went = await runHqSlackRequestAction(slackRequest.id, actionId)
     // Why: the item closes once HQ records the decision; Edit is not one, and a failure keeps it.
     await window.api.pulseBell.markRead([item.id])
-    return true
+    // Why not Review: it starts a chat and decides nothing, so its false is no refusal.
+    return went || actionId === HQ_SLACK_REQUEST_ACTION.review
   }
   // Custom build (hq-slack-intake): the bell's «To work» brings the card back; it closes on a decision.
   if (item.kind === HQ_INTAKE_KIND) {
@@ -156,8 +158,11 @@ export async function runPulseBellAction(
     item.kind === PULSE_BELL_KIND.handoff ? readHandoffBellOfferId(item.refId) : null
   if (handoffOfferId) {
     if (actionId === PULSE_BELL_ACTION.launch) {
-      await launchClaudeHandoffOffer(handoffOfferId)
-      return true
+      const failure = await launchClaudeHandoffOffer(handoffOfferId)
+      if (failure) {
+        place?.say(failure)
+      }
+      return !failure
     }
     if (actionId === PULSE_BELL_ACTION.dismiss) {
       await window.api.claudeHandoff.dismiss(handoffOfferId)
@@ -196,6 +201,7 @@ export async function runPulseBellAction(
     const started = await startHqRemind(item.refId)
     if (!started.ok) {
       toast.error(started.message)
+      place?.say(started.message)
       return false
     }
   }
@@ -221,8 +227,9 @@ export async function runPulseBellAction(
         translate('auto.pulseBell.chatLimit.moveFailed', 'The chat could not continue there'),
         { description: moved.reason }
       )
+      place?.say(moved.reason)
       // Why: the stop stays recorded, so the item stays for another try.
-      return true
+      return false
     }
   }
   if (item.kind === PULSE_BELL_KIND.claudeAuthStop && actionId === PULSE_BELL_ACTION.continue) {

@@ -1,3 +1,4 @@
+import type { HqDesktopPress } from '../../shared/rpc-contract/hq-projects-params'
 import type { HqChatRole } from '../../shared/hq-chat-role'
 import type {
   HqProjectDiagramResult,
@@ -102,6 +103,12 @@ export type HqProjectsApi = {
   onRunRequest?: (
     listener: (request: { id: string; action: 'do' | 'answer' }) => void
   ) => () => void
+  /** Custom build (hq-phone-press): a press the phone made, taken by this window before it runs.
+   *  Resolves with why it did not go through, or null; `key` is the card's settle key. */
+  onPress?: (
+    listener: (request: { key: string; press: HqDesktopPress }) => Promise<string | null>
+  ) => () => void
+  /** The way before `onPress`: only a window newer than its installed app still hears it. */
   onRunBellAction?: (
     listener: (request: { itemId: string; actionId: string }) => void
   ) => () => void
@@ -110,7 +117,7 @@ export type HqProjectsApi = {
     path: string
     text: string
   }) => Promise<{ ok: true } | { ok: false; error: string }>
-  /** Custom build (hq-reports): decisions on a report dictated on the phone, for an HQ chat here. */
+  /** The way before `onPress`, as `onRunBellAction`. */
   onRunReportDecisions?: (
     /** Why they did not reach a chat, or null once they did; the phone is told. */
     listener: (request: { path: string; text: string }) => Promise<string | null>

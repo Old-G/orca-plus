@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { beforeEach, expect, it, vi } from 'vitest'
-import { runBellAction, runReportDecisions } from './use-hq-requests-from-phone'
+import { answerHqCardOnce } from '../hq-plus/hq-card-settling'
+import { runBellAction, runPhonePress, runReportDecisions } from './use-hq-requests-from-phone'
 
-const run = vi.hoisted(() => vi.fn(async () => true))
-const launch = vi.hoisted(() => vi.fn(async () => {}))
+const run = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => true))
+const launch = vi.hoisted(() => vi.fn(async (): Promise<string | null> => null))
 const show = vi.hoisted(() => vi.fn(() => true))
 const start = vi.hoisted(() => vi.fn())
 const done = vi.fn()
@@ -24,6 +25,7 @@ const items = [
   { id: 'limit', kind: 'claude-chat-limit', refId: null, actions: [{ id: 'switch' }] },
   { id: 'asked', kind: 'agent-finished', refId: 'pane', actions: [{ id: 'open' }] },
   { id: 'report', kind: 'hq-report', refId: REPORT, actions: [] },
+  { id: 'keys', kind: 'keychain-lockout', refId: null, actions: [{ id: 'restart' }] },
   { id: 'held', kind: 'outgoing-approval', refId: 'd1', actions: [{ id: 'approve' }] }
 ]
 
@@ -37,21 +39,22 @@ beforeEach(() => {
 })
 
 it('closes a waiting from the phone, and runs nothing a card of that kind does not offer', async () => {
-  await runBellAction('answer', 'reply-close')
-  expect(run).toHaveBeenCalledExactlyOnceWith(items[0], 'reply-close')
+  expect(await runBellAction('answer', 'reply-close')).toBeNull()
+  expect(run).toHaveBeenCalledExactlyOnceWith(items[0], 'reply-close', expect.anything())
   run.mockClear()
-  await runBellAction('limit', 'reply-close')
-  await runBellAction('limit', 'handoff-keep')
-  await runBellAction('answer', 'approve')
-  await runBellAction('held', 'approve')
+  expect(await runBellAction('limit', 'reply-close')).toMatch(/no such button/)
+  expect(await runBellAction('limit', 'handoff-keep')).toMatch(/no such button/)
+  expect(await runBellAction('answer', 'approve')).toMatch(/no such button/)
+  expect(await runBellAction('held', 'approve')).toMatch(/on your Mac/)
+  expect(await runBellAction('gone', 'open')).toMatch(/already closed/)
   expect(run).not.toHaveBeenCalled()
   expect(launch).not.toHaveBeenCalled()
 })
 
 it('«To chat» from the phone opens the chat and leaves the question open', async () => {
-  await runBellAction('asked', 'to-chat')
+  expect(await runBellAction('asked', 'to-chat')).toBeNull()
   expect(show).toHaveBeenCalledExactlyOnceWith(items.find((item) => item.id === 'asked'))
-  await runBellAction('limit', 'to-chat')
+  expect(await runBellAction('limit', 'to-chat')).toMatch(/no chat/)
   await runBellAction('held', 'to-chat')
   expect(show).toHaveBeenCalledTimes(1)
   expect(run).not.toHaveBeenCalled()
@@ -73,4 +76,40 @@ it('a report closes only once its chat has the decisions, and a refusal is told'
   // The words are with the chat: told as a failure, they would be sent twice.
   done.mockRejectedValue(new Error('gone'))
   expect(await runReportDecisions(REPORT, '1 yes')).toBeNull()
+})
+
+const bell = (itemId: string, actionId: string) =>
+  runPhonePress({ key: `inbox:${itemId}`, press: { kind: 'bell', itemId, actionId } })
+
+it('a press that did not go through says why, and one the Mac is answering runs nothing', async () => {
+  run.mockResolvedValueOnce(false)
+  expect(await bell('limit', 'switch')).toMatch(/did not go through/)
+  run.mockImplementationOnce(async (_item, _action, place) => {
+    Object(place).say('no room')
+    return false
+  })
+  expect(await bell('limit', 'switch')).toBe('no room')
+  run.mockClear()
+  let finish = (): void => {}
+  const onMac = answerHqCardOnce(
+    'inbox:limit',
+    () => new Promise((resolve) => (finish = () => resolve({ ok: true })))
+  )
+  expect(await bell('limit', 'switch')).toMatch(/already/)
+  expect(run).not.toHaveBeenCalled()
+  finish()
+  await onMac
+  expect(await bell('limit', 'switch')).toBeNull()
+})
+
+it('a restart is told to the phone before the app goes down', async () => {
+  vi.useFakeTimers()
+  try {
+    expect(await bell('keys', 'restart')).toBeNull()
+    expect(run).not.toHaveBeenCalled()
+    await vi.runAllTimersAsync()
+    expect(run).toHaveBeenCalledOnce()
+  } finally {
+    vi.useRealTimers()
+  }
 })
