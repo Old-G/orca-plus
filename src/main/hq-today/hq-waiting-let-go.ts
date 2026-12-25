@@ -133,7 +133,7 @@ export function hqLetGoPass(deps: HqLetGo, all: readonly HqLetGoPart[], now: num
     deps.store.write(rows)
   }
 
-  const saysNone = async (group: readonly HqLetGoPart[], text: string): Promise<boolean> => {
+  const saysNone = async (group: readonly HqLetGoPart[], text: string): Promise<boolean | null> => {
     const { channel, author, at, candidates } = group[0]
     const ids = candidates.map(({ waiting }) => waiting.id).toSorted()
     const key = JSON.stringify([channel, group.map(({ message }) => message.ts), hash(text), ids])
@@ -159,7 +159,7 @@ export function hqLetGoPass(deps: HqLetGo, all: readonly HqLetGoPart[], now: num
     if (none !== null) {
       deps.store.verdicts.set(key, none)
     }
-    return none === true
+    return none
   }
 
   return {
@@ -167,7 +167,7 @@ export function hqLetGoPass(deps: HqLetGo, all: readonly HqLetGoPart[], now: num
       const row = deps.store.read()[keyOf(part)]
       return row?.text === hash(part.text) && asksOf(part).every((id) => row.waitings.includes(id))
     },
-    /** A question of the person's own: what they add right after goes with it. */
+    /** A question of the person's own: with a silent model, what they add right after goes with it. */
     asked: (group: readonly HqLetGoPart[]): void => {
       lastQuestion.set(`${group[0].place}|${group[0].author}`, (group.at(-1) ?? group[0]).at)
     },
@@ -187,11 +187,11 @@ export function hqLetGoPass(deps: HqLetGo, all: readonly HqLetGoPart[], now: num
       }
       const lane = `${place}|${author}`
       const rest = !tie && at - (lastQuestion.get(lane) ?? -Infinity) <= HQ_CASE_REST_MS
+      if (!((await saysNone(group, text)) ?? rest)) {
+        return 'take'
+      }
       if (rest) {
         lastQuestion.set(lane, (group.at(-1) ?? group[0]).at)
-      }
-      if (!rest && !(await saysNone(group, text))) {
-        return 'take'
       }
       if (card !== 'shown') {
         return 'later'

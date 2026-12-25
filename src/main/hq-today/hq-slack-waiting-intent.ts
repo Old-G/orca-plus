@@ -90,6 +90,7 @@ export async function matchSlackAnswers(
   }
   const letGo = deps.letGo?.()
   const pass = letGo && hqLetGoPass(letGo, [...entries.values()], deps.now())
+  const later: Part[] = []
   for (const batch of hqReplyGroups([...entries.values()])) {
     // A review just opened on an existing card can hold parts of another batch in this poll.
     const group = batch.filter(
@@ -107,7 +108,9 @@ export async function matchSlackAnswers(
       }
       continue
     }
-    if (pass && (await pass.judge(group, text)) !== 'take') {
+    const verdict = pass ? await pass.judge(group, text) : 'take'
+    if (verdict !== 'take') {
+      later.push(...(verdict === 'later' ? group : []))
       continue
     }
     if (decision.kind === 'ambiguous') {
@@ -154,7 +157,8 @@ export async function matchSlackAnswers(
       }
       continue
     }
-    for (const part of group) {
+    // Why the earlier ones too: past this answer they are never read again, and they have no card yet.
+    for (const part of [...later, ...group]) {
       keep(decision.waiting.id, part.message.ts)
     }
   }
