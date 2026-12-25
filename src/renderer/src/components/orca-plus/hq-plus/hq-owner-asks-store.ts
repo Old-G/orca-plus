@@ -1,7 +1,11 @@
 // Custom build (owner-asks, F1 25.12): the owner's messages and their answers, read once for the whole
 // window: «Your questions», the tree's outline and the watcher that tells when an answer was read.
 import { useSyncExternalStore } from 'react'
-import { hqOwnerAskUnread, type HqOwnerAskSeen } from '../../../../../shared/hq-owner-asks'
+import {
+  hqOwnerAskOutcome,
+  hqOwnerAskUnread,
+  type HqOwnerAskSeen
+} from '../../../../../shared/hq-owner-asks'
 
 const EVERY_MS = 5_000
 const NONE: readonly HqOwnerAskSeen[] = []
@@ -66,11 +70,15 @@ export function useHqAnswerReady(sessionId: string | null): boolean {
 }
 
 /** True once the host has it on disk; until then the answer stays unread. */
-export async function noteHqAsksSeen(sessionId: string, askIds: string[]): Promise<boolean> {
+export async function noteHqAsksSeen(
+  sessionId: string,
+  seen: readonly HqOwnerAskSeen[]
+): Promise<boolean> {
+  const outcomes = seen.map((ask) => ({ askId: ask.askId, outcome: hqOwnerAskOutcome(ask) }))
   try {
     const response = await window.api.runtime.call({
       method: 'hq.askSeen',
-      params: { sessionId, askIds }
+      params: { sessionId, asks: outcomes }
     })
     if (!response.ok) {
       return false
@@ -83,7 +91,10 @@ export async function noteHqAsksSeen(sessionId: string, askIds: string[]): Promi
   const at = Date.now()
   show(
     asks.map((ask) =>
-      ask.sessionId === sessionId && askIds.includes(ask.askId) ? { ...ask, seenAt: at } : ask
+      ask.sessionId === sessionId &&
+      outcomes.some((o) => o.askId === ask.askId && o.outcome === hqOwnerAskOutcome(ask))
+        ? { ...ask, seenAt: at }
+        : ask
     )
   )
   return true

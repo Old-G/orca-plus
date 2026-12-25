@@ -14,8 +14,14 @@ export type JournalOwnerAsksRead = {
 
 type Row = Record<string, unknown>
 type Turn = { itemId: string; state: string; outcome: string | null; completedAt: number | null }
-type Attempt = { itemId: string; providerItemId: unknown; steerItemId: unknown; rejected: boolean }
-type Found = JournalOwnerAsk & { turnId: string | null; cut: boolean }
+type Attempt = {
+  itemId: string
+  providerItemId: unknown
+  steerItemId: unknown
+  rejected: boolean
+  fingerprint: string
+}
+type Found = JournalOwnerAsk & { turnId: string | null; cut: boolean; fingerprint: string | null }
 
 const TEXT_MAX = 200
 /** Why: a card's id starts with the millisecond it was written at. */
@@ -42,10 +48,17 @@ function chatReader(db: Database.Database) {
   const messages = db.prepare(`SELECT item_id,json_extract(payload_json,'$.observedAt') AS at,
       json_extract(payload_json,'$.body.blocks') AS blocks
     FROM journal_items INDEXED BY journal_items_user_message
-    WHERE ${scope} AND hidden=0 AND kind='message' AND message_role='user' AND ${byOwner('$.body')}
+    WHERE ${scope} AND hidden=0 AND kind='message' AND message_role='user'
+      AND (${byOwner('$.body')} OR item_id=?)
     ORDER BY ordinal`)
+  // A chat created with its message has no typist on it; the caller knows from the window whose it is.
+  const opening =
+    db.prepare(`SELECT item_id,json_extract(payload_json,'$.body.typedBy.by') AS by_whom
+    FROM journal_items INDEXED BY journal_items_user_message
+    WHERE ${scope} AND hidden=0 AND kind='message' AND message_role='user'
+    ORDER BY sequence,sequence_index,ordinal LIMIT 1`)
   const attempt = (by: 'message_id' | 'item_id') =>
-    db.prepare(`SELECT item_id,provider_item_id,steer_turn_item_id,dispatch_state
+    db.prepare(`SELECT item_id,provider_item_id,steer_turn_item_id,dispatch_state,fingerprint
       FROM journal_submission_attempts WHERE ${scope} AND ${by}=? AND current=1`)
   const attemptOfMessage = attempt('message_id')
   const attemptOfItem = attempt('item_id')
@@ -58,11 +71,14 @@ function chatReader(db: Database.Database) {
       AND hidden=0 AND root=1 AND message_role='assistant' AND command_entry=0 AND assistant_prose=1
     ORDER BY sequence DESC,sequence_index DESC,ordinal DESC LIMIT 1`)
 
-  return (sessionId: string, epoch: string, since: number): JournalOwnerAsk[] => {
+  return (sessionId: string, epoch: string, since: number, opened: boolean): JournalOwnerAsk[] => {
     const cardRows = cards
       .all(sessionId, epoch)
       .filter((row) => cardAskedAt(String(row.message_id)) >= since)
-    const messageRows = messages.all(sessionId, epoch).filter((row) => Number(row.at) >= since)
+    const first = opened ? opening.get(sessionId, epoch) : undefined
+    const messageRows = messages
+      .all(sessionId, epoch, first && first.by_whom === null ? String(first.item_id) : null)
+      .filter((row) => Number(row.at) >= since)
     if (cardRows.length === 0 && messageRows.length === 0) {
       return []
     }
@@ -87,7 +103,8 @@ function chatReader(db: Database.Database) {
             itemId: String(row.item_id),
             providerItemId: row.provider_item_id,
             steerItemId: row.steer_turn_item_id,
-            rejected: row.dispatch_state === 'rejected'
+            rejected: row.dispatch_state === 'rejected',
+            fingerprint: String(row.fingerprint)
           }
         : null
     const found = (
@@ -127,7 +144,11 @@ function chatReader(db: Database.Database) {
         answeredAt: ended,
         answerItemId: words ? String(words.item_id) : null,
         turnId: turn?.itemId ?? null,
-        cut: turn?.state === 'interrupted'
+        // Why the outcome: a turn that broke off by itself says nothing of his next message.
+        cut:
+          turn?.state === 'interrupted' &&
+          (turn.outcome === 'cancellation' || turn.outcome === 'superseded'),
+        fingerprint: sent?.fingerprint ?? null
       }
     }
 
@@ -174,12 +195,17 @@ function chatReader(db: Database.Database) {
   }
 }
 
-/** A turn he stopped to write again is answered with his next message; one he sent again is not «not sent». */
+/** A turn he stopped to write again is answered with his next message; a refused one he sent again, the same
+ *  in full, is not «not sent». */
 function settle(asks: Found[]): JournalOwnerAsk[] {
   const kept: Found[] = []
   for (const ask of asks.toReversed()) {
     const next = kept.at(-1)
-    if (ask.state === 'notSent' && kept.some((later) => later.text === ask.text)) {
+    if (
+      ask.state === 'notSent' &&
+      ask.fingerprint !== null &&
+      kept.some((later) => later.fingerprint === ask.fingerprint)
+    ) {
       continue
     }
     const goesOn = ask.cut && next && next.state !== 'notSent' && next.turnId !== ask.turnId
@@ -194,15 +220,18 @@ function settle(asks: Found[]): JournalOwnerAsk[] {
         : ask
     )
   }
-  return kept.toReversed().map(({ turnId: _turnId, cut: _cut, ...ask }) => ask)
+  return kept.toReversed().map(({ turnId: _turnId, cut: _cut, fingerprint: _print, ...ask }) => ask)
 }
 
-/** The owner's messages since `since`, only in chats whose history moved past the version in `known`. */
+/** The owner's messages since `since`, only in chats whose history moved past the version in `known`.
+ *  `opened`: the chats he started with a message, which is his though unsigned. */
 export function readOwnerAsks(
   db: Database.Database,
   since: number,
-  known: readonly (readonly [sessionId: string, version: string])[]
+  known: readonly (readonly [sessionId: string, version: string])[],
+  opened: readonly string[]
 ): JournalOwnerAsksRead {
+  const his = new Set(opened)
   const versions = new Map(known)
   const read = chatReader(db)
   const chats: JournalOwnerAsksRead['chats'] = []
@@ -213,9 +242,10 @@ export function readOwnerAsks(
   for (const row of rows) {
     const sessionId = String(row.session_id)
     const epoch = String(row.epoch)
-    const version = `${epoch}:${String(row.version)}`
+    // Why in the version: the window says whose chat it is a moment after the chat is made.
+    const version = `${epoch}:${String(row.version)}${his.has(sessionId) ? ':his' : ''}`
     if (versions.get(sessionId) !== version) {
-      chats.push({ sessionId, version, asks: read(sessionId, epoch, since) })
+      chats.push({ sessionId, version, asks: read(sessionId, epoch, since, his.has(sessionId)) })
     }
   }
   const exists = db.prepare('SELECT 1 FROM journal_chat_state WHERE session_id=?')
