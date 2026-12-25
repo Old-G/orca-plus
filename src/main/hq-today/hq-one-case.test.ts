@@ -1,0 +1,418 @@
+import { expect, it } from 'vitest'
+import type { HqDmTalkLine } from '../../shared/hq-dm-burst'
+import {
+  hqCaseFallbackAnswer,
+  hqCaseJevAnswer,
+  type HqCaseAsk,
+  type HqCaseVerdict
+} from '../../shared/hq-one-case'
+import type { PulseInboxItem } from '../../shared/pulse-types'
+import {
+  hqIntakeBellItem,
+  hqIntakeKey,
+  readHqIntake,
+  type HqIntake
+} from '../../shared/hq-slack-intake'
+import type { HqDmTalkState, HqDmTalkStore } from './hq-dm-owner-talk-store'
+import type { HqCaseModel } from './hq-one-case-pass'
+import { pollHqSlackIntake } from './hq-slack-intake'
+import type { HqIntakeDraft } from './hq-slack-intake-suggest'
+import { rowMovedOn } from './oge-actions'
+import { ogeView } from './oge-view'
+
+const T0 = 1792600100
+const MIN = 60
+const tsOf = (at: number) => `${T0 + at}.000100`
+type Row = { refId: string; done?: true }
+
+/** Ann's DM over a while: rows live between polls as in the inbox, a line with `mine` is the owner's own. */
+function dm(model?: HqCaseModel) {
+  const rows = new Map<string, Row>()
+  const said: HqIntakeDraft[] = []
+  const owner: HqDmTalkLine[] = []
+  const marks = new Set<string>()
+  const notes: string[] = []
+  let state: HqDmTalkState = { held: [], answered: {} }
+  let store: HqDmTalkStore = { read: () => state, write: (next) => void (state = next) }
+  let asked = 0
+  const ann = (at: number, text: string, extra: Partial<HqIntakeDraft> = {}) => {
+    const old = said.findIndex((one) => one.ts === tsOf(at))
+    said.splice(old === -1 ? said.length : old, old === -1 ? 0 : 1, {
+      channel: 'D0ANN01',
+      ts: tsOf(at),
+      threadTs: null,
+      author: 'Ann',
+      authorSlackId: 'UANN',
+      venue: 'dm',
+      directRequest: true,
+      via: 'mention',
+      text,
+      links: [],
+      files: [],
+      permalink: null,
+      at: (T0 + at) * 1000,
+      ...extra
+    })
+  }
+  const poll = async (at: number) => {
+    const now = (T0 + at) * 1000
+    const sent = said.filter((one) => one.at <= now)
+    const talk = [
+      ...owner,
+      ...sent.map(({ ts, at: when, threadTs, text }) => ({
+        ts,
+        at: when,
+        root: threadTs,
+        mine: false,
+        text
+      }))
+    ].filter((line) => line.at <= now)
+    await pollHqSlackIntake({
+      read: async (run) =>
+        run({
+          marked: async () => ({
+            drafts: sent
+              .filter(({ ts }) => marks.has(ts))
+              .map(({ directRequest: _direct, via: _via, ...one }) => one),
+            complete: true
+          }),
+          mentioned: async () => sent.map((one) => ({ ...one, talk }))
+        }),
+      raised: () => new Map([...rows].map(([key, { refId }]) => [key, refId])),
+      handled: () => new Set([...rows].filter(([, row]) => row.done).map(([key]) => key)),
+      guess: async () => ({ repoId: null, project: null, summary: '' }),
+      localRequests: () => true,
+      slackAccount: () => 'a',
+      ownerTalk: () => store,
+      ...(model
+        ? {
+            sameCase: async (ask: HqCaseAsk) => {
+              asked += 1
+              return model(ask)
+            }
+          }
+        : {}),
+      // The thread of `tsOf(-500)` is one the owner closed himself.
+      threadState: ({ threadTs }) => ({
+        handled: threadTs === tsOf(-500),
+        waiting: false,
+        ours: []
+      }),
+      noteMark: (_key, outcome) => void notes.push(outcome),
+      sync: (_kind, items) => {
+        const want = new Map(items.map((item) => [item.dedupeKey ?? '', item]))
+        for (const [key, row] of rows) {
+          if (!row.done && !want.has(key)) {
+            rows.delete(key)
+          }
+        }
+        for (const [key, item] of want) {
+          const row = rows.get(key)
+          if (!row || (!row.done && item.replaces)) {
+            rows.set(key, { refId: item.refId ?? '' })
+          }
+        }
+      },
+      now: () => now
+    })
+  }
+  const open = (): HqIntake[] =>
+    [...rows.values()].filter((row) => !row.done).flatMap((row) => readHqIntake(row.refId) ?? [])
+  return {
+    ann,
+    me: (at: number, text: string) =>
+      void owner.push({
+        ts: tsOf(at),
+        at: (T0 + at) * 1000,
+        root: null,
+        mine: true,
+        hand: true,
+        text
+      }),
+    mark: (at: number) => void marks.add(tsOf(at)),
+    skip: (at: number) => {
+      rows.get(hqIntakeKey({ channel: 'D0ANN01', ts: tsOf(at) }))!.done = true
+    },
+    /** What a restart leaves: the file, not the memory of what the model said. */
+    restart: () => {
+      store = { ...store }
+    },
+    poll,
+    open,
+    texts: () => open().map((card) => card.text.split('\n')),
+    notes,
+    asked: () => asked
+  }
+}
+
+/** The model of a test: `text → the text it belongs with`, or «talk». */
+const says =
+  (about: Record<string, string>): HqCaseModel =>
+  async ({ cards, fresh }) =>
+    new Map<string, HqCaseVerdict>(
+      fresh.map(({ id, draft }) => {
+        const to = about[draft.text]
+        const home = [...cards, ...fresh].find((one) => to && one.draft.text.includes(to))
+        return [id, { same: home?.id ?? null, talk: to === 'talk' }]
+      })
+    )
+
+it('a day of one person is a card per matter, and every request is seen in full', async () => {
+  const day: [number, string][] = [
+    [0, 'Почему в отчёте пусто у Боба?'],
+    [15 * MIN, 'это новый сотрудник, его добавили вчера'],
+    [30 * MIN, 'остальные колонки считаются, кроме этой'],
+    [60 * MIN, 'Можешь проверить, отвечает ли бот на смс?'],
+    [75 * MIN, 'таких писем двадцать в день'],
+    [90 * MIN, 'в январе придёт ещё один, говорить ли тебе о новых?'],
+    [120 * MIN, 'Сколько писем закрылось за ноябрь?'],
+    [135 * MIN, 'это нужно для премий']
+  ]
+  const about = {
+    [day[1][1]]: 'отчёте',
+    [day[2][1]]: 'отчёте',
+    [day[4][1]]: 'смс',
+    [day[5][1]]: 'отчёте',
+    [day[7][1]]: 'ноябрь'
+  }
+  const cardsWith = async (model?: HqCaseModel) => {
+    const chat = dm(model)
+    day.forEach(([at, text]) => chat.ann(at, text))
+    for (const [at] of day) {
+      await chat.poll(at + 1)
+      await chat.poll(at + 5 * MIN)
+    }
+    return chat
+  }
+  expect((await cardsWith()).open().length).toBeGreaterThan(5)
+  const chat = await cardsWith(says(about))
+  const line = (...rows: number[]) => rows.map((row) => day[row][1])
+  expect(chat.texts()).toEqual([line(0, 1, 2, 5), line(3, 4), line(6, 7)])
+  // A question per new message, not per poll.
+  expect(chat.asked()).toBeLessThanOrEqual(day.length)
+})
+
+it('24.12: a task asked for under another line is seen, and a new question has a card of its own', async () => {
+  const chat = dm(says({ 'создай задачу на Боба': 'репозитории' }))
+  chat.ann(0, 'Боб добавил все репозитории в проверку')
+  await chat.poll(5 * MIN)
+  chat.ann(6 * MIN, 'создай задачу на Боба')
+  await chat.poll(7 * MIN)
+  chat.ann(12 * MIN, 'а что за программа для диктовки у тебя?')
+  await chat.poll(13 * MIN)
+  expect(chat.texts()).toEqual([
+    ['Боб добавил все репозитории в проверку', 'создай задачу на Боба'],
+    ['а что за программа для диктовки у тебя?']
+  ])
+})
+
+const remark = async (model: HqCaseModel) => {
+  const chat = dm(model)
+  chat.me(-30, 'смотри какой закат')
+  chat.ann(0, 'красиво получилось')
+  await chat.poll(1)
+  await chat.poll(20 * MIN)
+  return chat
+}
+const TALK = says({ 'красиво получилось': 'talk' })
+
+it('a remark has no card, a restart does not raise it, new words in it do', async () => {
+  const chat = await remark(TALK)
+  expect(chat.open()).toEqual([])
+  expect(chat.notes.join()).toContain('no card: a remark')
+  chat.restart()
+  const before = chat.asked()
+  await chat.poll(21 * MIN)
+  expect(chat.open()).toEqual([])
+  expect(chat.asked()).toBe(before)
+  chat.ann(0, 'красиво получилось, пришли мне файл')
+  await chat.poll(22 * MIN)
+  expect(chat.texts()).toEqual([['красиво получилось, пришли мне файл']])
+})
+
+it.each<[string, HqCaseModel]>([
+  ['no answer', async () => null],
+  ['an answer about none of them', async () => new Map()],
+  [
+    'an error',
+    async () => {
+      throw new Error('timeout')
+    }
+  ]
+])('%s of the model shows the message', async (_, model) => {
+  expect((await remark(model)).texts()).toEqual([['красиво получилось']])
+})
+
+it('a 👾 on a remark left without a card gives it one', async () => {
+  const chat = await remark(TALK)
+  chat.mark(0)
+  await chat.poll(21 * MIN)
+  expect(chat.texts()).toEqual([['красиво получилось']])
+})
+
+const joinedCard = async (extra: Partial<HqIntakeDraft> = {}, text = 'нужен до пятницы') => {
+  const chat = dm(says({ [text]: 'договор' }))
+  chat.ann(0, 'Посмотри договор с Acme')
+  await chat.poll(1)
+  chat.ann(20 * MIN, text, extra)
+  await chat.poll(21 * MIN)
+  return chat
+}
+
+it.each([
+  ['the line that joined', 20 * MIN],
+  ['the first line of the card', 0]
+])('a 👾 on %s loses no line', async (_, at) => {
+  const chat = await joinedCard()
+  expect(chat.texts()).toHaveLength(1)
+  chat.mark(at)
+  for (const now of [22, 23, 40]) {
+    await chat.poll(now * MIN)
+    expect(chat.texts().toSorted()).toEqual([['Посмотри договор с Acme'], ['нужен до пятницы']])
+  }
+})
+
+it('nothing joins a card under a 👾', async () => {
+  const chat = dm(says({ 'нужен до пятницы': 'договор' }))
+  chat.ann(0, 'Посмотри договор с Acme')
+  chat.mark(0)
+  await chat.poll(1)
+  chat.ann(20 * MIN, 'нужен до пятницы')
+  await chat.poll(21 * MIN)
+  expect(chat.texts()).toEqual([['Посмотри договор с Acme'], ['нужен до пятницы']])
+})
+
+it('a card closed while the model is asked leaves the new line a card of its own', async () => {
+  const chat = dm(async (ask) => {
+    if (ask.cards.length) {
+      chat.skip(0)
+    }
+    return says({ 'нужен до пятницы': 'договор' })(ask)
+  })
+  chat.ann(0, 'Посмотри договор с Acme')
+  await chat.poll(1)
+  chat.ann(20 * MIN, 'нужен до пятницы')
+  await chat.poll(21 * MIN)
+  await chat.poll(22 * MIN)
+  expect(chat.texts()).toEqual([['нужен до пятницы']])
+})
+
+it('a closed card takes its joined lines along, and the next line starts a new one', async () => {
+  const chat = await joinedCard()
+  chat.skip(0)
+  chat.ann(50 * MIN, 'Как дела с отпуском Боба?')
+  await chat.poll(51 * MIN)
+  expect(chat.texts()).toEqual([['Как дела с отпуском Боба?']])
+})
+
+it('a line too long for the card is shown apart, not cut', async () => {
+  const long = 'а'.repeat(3990)
+  const chat = await joinedCard({}, long)
+  expect(chat.texts()).toEqual([['Посмотри договор с Acme'], [long]])
+})
+
+it('a line of another thread keeps its place, and only the owner sends the card', async () => {
+  const chat = await joinedCard({ threadTs: tsOf(-500) })
+  const [card] = chat.open()
+  expect(card).toMatchObject({ noStart: true, more: [tsOf(20 * MIN)] })
+  expect(card.dmParts).toMatchObject([
+    { ts: tsOf(0) },
+    { ts: tsOf(20 * MIN), threadTs: tsOf(-500), joined: true }
+  ])
+  expect(card.dmParts?.[0]).not.toHaveProperty('joined')
+})
+
+const itemOf = (card: HqIntake): PulseInboxItem => {
+  const bell = hqIntakeBellItem(card)
+  return {
+    id: 'i1',
+    kind: bell.kind,
+    title: bell.title,
+    body: bell.body ?? null,
+    urgency: 'urgent',
+    refKind: bell.refKind ?? null,
+    refId: bell.refId ?? null,
+    actions: bell.actions ?? [],
+    dedupeKey: bell.dedupeKey ?? null,
+    createdAt: card.at,
+    readAt: null,
+    doneAt: null,
+    doneAction: null
+  }
+}
+
+it('the old router and OGE draw the joined card as the same one row, every line in it', async () => {
+  const row = itemOf((await joinedCard()).open()[0])
+  const talks = [{ id: 'a', cards: ['i1'], needs: 'unsure' as const }]
+  for (const answer of [null, { ok: true as const, talks, hints: {} }]) {
+    const { rows } = ogeView([row], answer)
+    expect(rows).toHaveLength(1)
+    expect(readHqIntake(rows[0].refId)).toEqual(readHqIntake(row.refId))
+    expect(rows[0].body).toBe(row.body)
+  }
+})
+
+it('with the old router a press on a card that grew since is refused, on the same card it is not', async () => {
+  const chat = dm(says({ 'нужен до пятницы': 'договор' }))
+  chat.ann(0, 'Посмотри договор с Acme')
+  await chat.poll(1)
+  const before = itemOf(chat.open()[0])
+  chat.ann(20 * MIN, 'нужен до пятницы')
+  await chat.poll(21 * MIN)
+  const now = itemOf(chat.open()[0])
+  expect(rowMovedOn(now, before.refId)).toBe(true)
+  expect(rowMovedOn(now, now.refId)).toBe(false)
+})
+
+/** What the model's share lets a message do: `same` with the card, or null. */
+const joins = (text: string, threadTs: string | null, share: number, hidden = 0) => {
+  const line = (at: number, words: string, root: string | null) => ({
+    channel: 'D0ANN01',
+    ts: tsOf(at),
+    threadTs: root,
+    author: 'Ann',
+    authorSlackId: 'UANN',
+    venue: 'dm' as const,
+    text: words,
+    links: [],
+    files: [],
+    at: (T0 + at) * 1000
+  })
+  const ask: HqCaseAsk = {
+    author: 'Ann',
+    talk: [
+      { ts: tsOf(50), at: (T0 + 50) * 1000, root: null, mine: true, hand: true, text: 'привет' }
+    ],
+    cards: [{ id: 'card1', draft: line(0, 'Посмотри договор с Acme', null) }],
+    fresh: [{ id: 'm1', draft: line(60, text, threadTs) }]
+  }
+  const response = {
+    answers: {
+      same_m1: { choice: 'card1', probabilities: { card1: share } },
+      ...(hidden ? { talk_m1: { choice: 'talk', probabilities: { talk: hidden } } } : {})
+    }
+  }
+  return {
+    jev: hqCaseJevAnswer(response, ask).get('m1'),
+    small: hqCaseFallbackAnswer('{"m1":"card1"}', ask).get('m1')
+  }
+}
+
+it('a request joins only in its own place and on a sure answer; a remark on a likely one', () => {
+  expect(joins('можно тебя набрать?', null, 0.95).jev?.same).toBe('card1')
+  expect(joins('можно тебя набрать?', null, 0.7).jev?.same).toBeNull()
+  expect(joins('можно тебя набрать?', tsOf(-900), 0.99).jev?.same).toBeNull()
+  expect(joins('нужен до пятницы', tsOf(-900), 0.7).jev?.same).toBe('card1')
+  expect(joins('нужен до пятницы', null, 0.5).jev?.same).toBeNull()
+  // The small model names no certainty: it joins a remark, and never a request.
+  expect(joins('нужен до пятницы', null, 1).small).toEqual({ same: 'card1', talk: false })
+  expect(joins('можно тебя набрать?', null, 1).small).toEqual({ same: null, talk: false })
+})
+
+it.each(['пришли мне файл', 'это работает?', 'смотри https://acme.test/1', 'DEV-42 упала'])(
+  '«%s» is never taken for a remark, whatever the model says',
+  (text) => {
+    expect(joins(text, null, 0, 1).jev?.talk).toBe(false)
+    expect(joins('красиво получилось', null, 0, 1).jev?.talk).toBe(true)
+  }
+)
