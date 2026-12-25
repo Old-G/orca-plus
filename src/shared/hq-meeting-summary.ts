@@ -2,11 +2,10 @@
 
 const SIGN_LINES = 5
 const SUMMARY =
-  /^(?:краткие |quick )?(?:итоги|резюме|саммари|протокол|summary|recap|minutes|action items|meeting (?:summary|notes|recap|minutes))(?!\p{L})/iu
-/** A report on a period lists what is done, so without a task list it asks nothing. */
-const PERIOD =
-  /^итоги (?:дня|недели|месяца|квартала|года|спринта)(?!\p{L})|^(?:daily|weekly|monthly|sprint) /iu
-const TASKS = /^(?:задачи|action items|tasks|to-?dos?|next steps)\s*:?$/iu
+  /^(?:краткие |quick )?(?:итоги|резюме|саммари|протокол|summary|recap|minutes|action items|meeting (?:summary|notes|recap|minutes))(?!\p{L})|[:—–-]\s*(?:итоги|summary|recap|notes)$/iu
+/** «Задачи Боба» is not one: that section is about Bob's tasks, not a list by person. */
+const TASKS =
+  /^(?:задачи(?: (?:на|по|до|и) .{1,40})?|следующие шаги|кто что делает|action items|tasks|to-?dos?|next steps)\s*:?$/iu
 const BULLET = /^\s*(?:[•◦▪‣·*-]|\d+[.)])\s+/u
 const ASSIGNEES = /^(.{1,120}?)(?:\s*[—–]|\s+-\s|:)/u
 const BETWEEN = /\s*[,/+&]\s*|\s+(?:и|and)\s+/iu
@@ -15,7 +14,7 @@ const PERSON = /^(?:\p{Lu}[\p{L}'’.-]*(?: \p{Lu}[\p{L}'’.-]*)?|я|мы|i|me|
 function bare(line: string): string {
   return line
     .replace(BULLET, '')
-    .replace(/[*_~`]|:[a-z0-9_+-]+:/giu, '')
+    .replace(/[*_~`]|:[a-z0-9_+-]+:|\p{Extended_Pictographic}\uFE0F?/giu, '')
     .trim()
 }
 
@@ -29,46 +28,38 @@ function folded(name: string): string {
 
 /** The people a list line puts before its dash or colon; null when it is not such a line. */
 function assignees(line: string): string[] | null {
-  const head = ASSIGNEES.exec(bare(line))?.[1]
-  const people = head
-    ?.replace(/\([^)]*\)/gu, '')
-    .split(BETWEEN)
-    .map((name) => name.trim())
-  return people?.length ? people : null
+  const head = ASSIGNEES.exec(bare(line).replace(/\([^)]*\)/gu, ''))?.[1]
+  return head?.split(BETWEEN).map((name) => name.trim()) ?? null
 }
 
-function endsSection(line: string): boolean {
+function isHeading(line: string): boolean {
   const text = bare(line)
+  if (BULLET.test(line) || /^\s/u.test(line)) {
+    return false
+  }
   return (
-    !BULLET.test(line) &&
-    !/^\s/u.test(line) &&
-    /^[\p{Lu}\d]/u.test(text) &&
-    text.length <= 60 &&
-    !/[.,;!?]$/u.test(text)
+    /^[^—–:]+:$/u.test(text) ||
+    (!assignees(line) && /^[\p{Lu}\d]/u.test(text) && text.length <= 60 && !/[.,;!?]$/u.test(text))
   )
 }
 
-/** Lines of the task list; every «Ann — …» line when the summary has no such heading. */
+/** Why a heading is required: above it a summary retells («Ann: …» is what Ann said). */
 function taskLines(lines: readonly string[]): string[] {
   const start = lines.findIndex((line) => TASKS.test(bare(line)))
-  if (start === -1) {
-    // Why no colon here: without a task list «Ann: …» retells what Ann said.
-    return PERIOD.test(bare(lines.find((line) => bare(line)) ?? ''))
-      ? []
-      : lines.filter((line) => !/^[^—–]*?:/u.test(bare(line).split(/\s-\s/u)[0]))
-  }
   const found: string[] = []
-  for (const line of lines.slice(start + 1)) {
-    const item = assignees(line) !== null
-    if (found.length && !item && endsSection(line)) {
+  for (const line of start === -1 ? [] : lines.slice(start + 1)) {
+    if (found.length && isHeading(line)) {
       break
     }
-    if (item) {
+    if (assignees(line)) {
       found.push(line)
     }
   }
   return found
 }
+
+const TASKS_KEPT = 12
+const TASK_MAX = 300
 
 /**
  * The owner's own task lines in a meeting summary; empty when the text is not one or gives them none.
@@ -89,13 +80,8 @@ export function hqOwnerSummaryTasks(text: string, ownerNames: readonly string[])
         people.every((name) => names.has(folded(name)) || PERSON.test(name))
       )
     })
-    .map((line) => line.trim())
-}
-
-/** Why first: the task list ends a summary, and a card cuts a long text at its end. */
-export function hqSummaryCardText(text: string, tasks: readonly string[]): string {
-  const [title = '', ...rest] = text.trim().split('\n')
-  return [title, 'Your tasks:', ...tasks, '', 'Full summary:', rest.join('\n').trim()].join('\n')
+    .slice(0, TASKS_KEPT)
+    .map((line) => bare(line).slice(0, TASK_MAX))
 }
 
 /** Every form the owner is named by: the ones they set, and their profile's full and first name. */

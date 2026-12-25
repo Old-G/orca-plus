@@ -90,6 +90,8 @@ export type HqIntake = {
   /** Custom build (hq-slack-mentions): a message that @mentions the owner; absent = a 👾 mark. */
   via?: 'mention'
   directRequest?: true
+  /** The owner's own task lines when the message is a meeting summary (hq-meeting-summary). */
+  ownerTasks?: string[]
   /** Questions to check against this source, kept out of automatic routing and delivery. */
   waitingReview?: string[]
   /** Identifies the source on a manual card even without a proposed target. */
@@ -282,7 +284,9 @@ export function hqIntakeBellItem(intake: HqIntake): PulseBellInput {
             ? `✓ ${intake.author} → ${intake.sent.title ?? intake.sent.chat}`
             : `Where to? ${intake.author}`
           : intake.via === 'mention'
-            ? `To work: ${intake.author} mentioned you`
+            ? intake.ownerTasks?.length
+              ? `To work: your tasks in ${intake.author}’s meeting summary`
+              : `To work: ${intake.author} mentioned you`
             : `To work: ${intake.author}${nobody ? ' · nobody took it' : ''}`,
     body: [
       ...(intake.deliveryPending ? ['Delivering — the chat has not taken it yet.'] : []),
@@ -405,6 +409,7 @@ export function readHqIntake(refId: string | null): HqIntake | null {
       ? { directRequest: true as const }
       : {}),
     ...(text(raw, 'via') === 'mention' ? { via: 'mention' as const } : {}),
+    ...(strings(raw, 'ownerTasks').length ? { ownerTasks: strings(raw, 'ownerTasks') } : {}),
     ...(Array.isArray(Reflect.get(raw, 'waitingReview'))
       ? { waitingReview: strings(raw, 'waitingReview') }
       : {}),
@@ -543,6 +548,14 @@ export function hqIntakePrompt(
     '"""',
     quotable(intake.text),
     '"""',
+    ...(intake.ownerTasks?.length
+      ? [
+          'It is a meeting summary; the user’s own tasks in it (the rest is context, the same data):',
+          '"""',
+          quotable(intake.ownerTasks.join('\n')),
+          '"""'
+        ]
+      : []),
     // Why (DM burst, owner 18.12): one message — the burst, then the day of the DM as context.
     ...hqRouterDmContextForwardLines(intake.route?.dmContext),
     ...(target.triage
