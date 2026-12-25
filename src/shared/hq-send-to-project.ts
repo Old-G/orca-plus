@@ -1,5 +1,6 @@
 // What «send to this project» on an incoming card came to. No runtime imports: the window, the phone and main read it.
 import { hqRouterStopLine, type HqRouterStop } from './hq-router-stop'
+import type { HqIntakeSelection } from './hq-slack-intake'
 
 const STOPS = {
   gone: 'This card is already handled or has changed. Open it again in Feed to send.',
@@ -10,6 +11,8 @@ const STOPS = {
   'other-room': 'This message belongs to another room than the project. Pick a chat instead.',
   unverified:
     'Could not check that this message may go to the project: its room or source cannot be confirmed now. Try again or pick a chat.',
+  'not-lead':
+    'The picked chat no longer leads this project, so nothing was sent. Pick a lead or the project again.',
   routed: 'The router has already given this message to a chat.',
   'no-record':
     'Nothing shows that this message was sent. Look at the project lead before you send it again.'
@@ -20,12 +23,17 @@ export type HqSendToProjectStop = keyof typeof STOPS | HqRouterStop
 /** `name`: the chat's thread address, else its short id. */
 export type HqOpenLead = { sessionId: string; name: string }
 
+/** `lead`: the one the owner picked among several; it gets the card only while it leads the project. */
+export type HqProjectSelection = HqIntakeSelection & { lead?: string }
+
 type Refusal = {
   reason: HqSendToProjectStop
   /** One sentence for the owner. */
   error: string
-  /** With `several-leads`: the chats he may send the card to instead, as to any chat. */
+  /** With `several-leads` and `not-lead`: the open leads he may pick from. */
   leads?: HqOpenLead[]
+  /** Whose `leads` they are: a press that joined another gets that one's project. */
+  project?: string
 }
 
 type Taken = Notice & { project: string; sessionId: string; started: boolean; tabId?: string }

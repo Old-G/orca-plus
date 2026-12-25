@@ -50,6 +50,8 @@ export function placeWithProjectLead({
     carried: Parameters<typeof intakeTurn>[1]['carried']
     /** The router gave this lead the whole card already: nothing is sent. */
     has: (chat: string) => boolean
+    /** The one he picked among several leads. */
+    lead?: string
   }
   /** Throws once the message, its project or the workspace is no longer what was decided on. */
   requireCurrent: () => void
@@ -70,7 +72,18 @@ export function placeWithProjectLead({
     if (!owner && redactSecretLike(asLead) !== asLead) {
       return { refused: 'secret' as const }
     }
-    let lead = leads.find()
+    const pick = () => {
+      const picked = owner?.lead && (heir ?? owner.lead)
+      if (!picked) {
+        return leads.find()
+      }
+      const found = leads.candidates().find(({ sessionId }) => sessionId === picked)
+      if (!found) {
+        throw new HqRouterStopError('changed')
+      }
+      return found
+    }
+    let lead = pick()
     // An open lead has its role already; the owner's press brings it the message alone.
     const instruction = owner && lead && !unbriefed.has(lead.sessionId) ? forward : asLead
     if (heir && lead?.sessionId !== heir) {
@@ -93,7 +106,7 @@ export function placeWithProjectLead({
       requireCurrent()
       if (
         (!owner && lead && !canReceiveProjectIntake(lead.sessionId)) ||
-        leads.find()?.sessionId !== lead?.sessionId
+        pick()?.sessionId !== lead?.sessionId
       ) {
         throw new HqRouterStopError('changed')
       }
