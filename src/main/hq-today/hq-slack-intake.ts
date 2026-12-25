@@ -5,7 +5,7 @@ import { holdIntake } from './hq-incoming-hold'
 // already sent on or skipped never comes back. Custom build (hq-slack-mentions): messages that @mention
 // him are raised the same way and stay until he handles them.
 /* eslint-disable max-lines -- Why: router v3 T1 (🤖, series) and T2 («Already in work», self-closing sent card) add to a file at the limit; split the poll loop when it next grows */
-import { hqCaseApart, hqCaseGrew } from './hq-one-case-card'
+import { hqCaseApart } from './hq-one-case-card'
 import { hqOnePerCase, type HqCaseModel } from './hq-one-case-pass'
 import type { HqDmTalkStore } from './hq-dm-owner-talk-store'
 import { hqTriageCandidate } from './hq-router-triage'
@@ -519,7 +519,6 @@ export async function pollHqSlackIntake(
   // Why (T1c live, 26.11): the sync leaves an open card with the same key as it was, so the upgraded
   // card says it replaces itself — its words and route are written in place, once.
   const upgraded = new Set<string>()
-  const grown = new Set<string>()
   const preTrial = deps.route
     ? (deps.routerPreTrial?.(
         drafts.filter((draft) => draft.via !== 'mention').map((draft) => hqIntakeKey(draft))
@@ -617,9 +616,6 @@ export async function pollHqSlackIntake(
             hqDirectVersion(prev) !== hqDirectVersion(draft))
         ) {
           upgraded.add(key)
-          if (hqCaseGrew(prev, draft)) {
-            grown.add(key)
-          }
         }
         cards.set(key, { ...hqDirectCard(draft, prev), ...handOf(prev, draft) })
       }
@@ -923,8 +919,7 @@ export async function pollHqSlackIntake(
       upgraded.has(key)
         ? {
             ...hqIntakeBellItem(intake),
-            replaces: key,
-            ...(grown.has(key) ? { raise: true as const } : {})
+            replaces: key
           }
         : hqIntakeBellItem(intake)
     ),

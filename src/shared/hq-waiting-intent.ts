@@ -255,10 +255,6 @@ export function hqReplyIntent(
   return { kind, waiting: chosen.candidate.waiting }
 }
 
-/** The words themselves name the question: its link, a quote of it or its ticket. */
-export const hqReplyNames = (text: string, candidates: readonly HqReplyCandidate[]): boolean =>
-  candidates.map((item) => evidence(text, item)).some(({ linked, matched }) => linked || matched)
-
 export type HqReplyPart = {
   text: string
   at: number

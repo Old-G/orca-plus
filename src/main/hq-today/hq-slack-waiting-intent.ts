@@ -3,7 +3,6 @@ import {
   hqReplyCandidates,
   hqReplyGroups,
   hqReplyIntent,
-  hqReplyNames,
   type HqReplyCandidate,
   type HqReplyPart
 } from '../../shared/hq-waiting-intent'
@@ -14,60 +13,12 @@ import type {
   SlackReadMessage
 } from './hq-slack-waiting-replies'
 import { slackMessageUrl, slackTextLinks } from '../slack/slack-intake-links'
-import type { HqAnswersNone } from './hq-one-case-model'
 import type { HqWaitingReviews } from './hq-waiting-review'
 
 type Part = HqReplyPart & {
   message: SlackReadMessage
   channel: string
   threadTs: string | null
-}
-
-const BEFORE_MS = 60 * 60_000
-const saidNone = new WeakMap<HqAnswersNone, Map<string, boolean>>()
-
-/** A DM message near a question need not be about it (25.12: a remark on hiring went to a chat as the answer
- *  on a new colleague). Asked once per message; let go, it is read as an ordinary DM request. */
-async function answersNothing(
-  deps: HqSlackWaitingDeps,
-  group: readonly Part[],
-  all: readonly Part[],
-  text: string
-): Promise<boolean> {
-  const ask = deps.answersNone?.()
-  const { channel, candidates, author, at } = group[0]
-  if (!ask || !channel.startsWith('D') || hqReplyNames(text, candidates)) {
-    return false
-  }
-  const memory = saidNone.get(ask) ?? new Map<string, boolean>()
-  saidNone.set(ask, memory)
-  const ids = candidates.map(({ waiting }) => waiting.id).toSorted()
-  const key = JSON.stringify([channel, text, group.map(({ message }) => message.ts), ids])
-  const known = memory.get(key)
-  if (known !== undefined) {
-    return known
-  }
-  const before = all
-    .filter(
-      (part) =>
-        part.channel === channel &&
-        part.author === author &&
-        part.at < at &&
-        at - part.at < BEFORE_MS
-    )
-    .toSorted((a, b) => a.at - b.at)
-    .slice(-6)
-  const none = await ask(
-    candidates.map(({ asked, waiting }) =>
-      [asked, waiting.title, waiting.detail].filter(Boolean).join(' · ')
-    ),
-    text,
-    before.map((part) => part.text)
-  ).catch(() => null)
-  if (none !== null) {
-    memory.set(key, none)
-  }
-  return none === true
 }
 
 /** Read a message once, regardless of the number of open questions that saw it. */
@@ -146,9 +97,6 @@ export async function matchSlackAnswers(
     const text = group.map((part) => part.text).join('\n')
     const decision = hqReplyIntent(text, author, candidates)
     if (!decision || decision.kind === 'question') {
-      continue
-    }
-    if (await answersNothing(deps, group, [...entries.values()], text)) {
       continue
     }
     if (decision.kind === 'ambiguous') {

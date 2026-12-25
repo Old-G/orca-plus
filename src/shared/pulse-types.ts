@@ -244,8 +244,6 @@ export type PulseInboxInput = {
   /** Custom build (hq-reply-in-place): an open item of the same kind whose dedupe key starts with this
    *  becomes the new one — same card, new words, moved to now — instead of closing for a second one. */
   replaces?: string | null
-  /** Custom build (hq-one-case): with `replaces` on its own key — more words came, so it moves to now, unread. */
-  raise?: true
 }
 
 // Custom build (hq-plus-journal): journal rows follow the same change feed.
