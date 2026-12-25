@@ -13,6 +13,7 @@ import type {
   SlackReadMessage
 } from './hq-slack-waiting-replies'
 import { slackMessageUrl, slackTextLinks } from '../slack/slack-intake-links'
+import { hqLetGoPass } from './hq-waiting-let-go'
 import type { HqWaitingReviews } from './hq-waiting-review'
 
 type Part = HqReplyPart & {
@@ -87,9 +88,13 @@ export async function matchSlackAnswers(
   for (const part of entries.values()) {
     part.candidates = hqReplyCandidates(part.candidates, others, part.at)
   }
+  const letGo = deps.letGo?.()
+  const pass = letGo && hqLetGoPass(letGo, [...entries.values()], deps.now())
   for (const batch of hqReplyGroups([...entries.values()])) {
     // A review just opened on an existing card can hold parts of another batch in this poll.
-    const group = batch.filter(({ channel, message }) => !reviews?.held(channel, message.ts))
+    const group = batch.filter(
+      (part) => !reviews?.held(part.channel, part.message.ts) && !pass?.freed(part)
+    )
     if (!group.length) {
       continue
     }
@@ -97,6 +102,12 @@ export async function matchSlackAnswers(
     const text = group.map((part) => part.text).join('\n')
     const decision = hqReplyIntent(text, author, candidates)
     if (!decision || decision.kind === 'question') {
+      if (decision) {
+        pass?.asked(group)
+      }
+      continue
+    }
+    if (pass && (await pass.judge(group, text)) !== 'take') {
       continue
     }
     if (decision.kind === 'ambiguous') {

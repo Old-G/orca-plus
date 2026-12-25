@@ -14,7 +14,6 @@ import { takenBy } from './hq-taken-words'
 import { OGE_FOLDS } from './oge-folds'
 import { ogeViewWasOn } from './oge-view-source'
 import type { IntakeTurn } from '../orca-plus/pulse/pulse-intake-turns'
-import { hqRouterOff } from '../../shared/hq-router-mode'
 import { sameHqIntakeContent } from '../../shared/hq-intake-content'
 import { incomingSlackAccount } from './hq-incoming-source-account'
 import { holdIntake, incomingManual, protectIncoming, legacyPromptHeld } from './hq-incoming-hold'
@@ -75,6 +74,7 @@ import { startHqSlackVoice } from './hq-slack-voice'
 import { routerRepo } from './hq-router-scope'
 import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { getSlackReaderMetadata } from '../slack/slack-reader-token-store'
+import { hqSlackAccount } from './hq-waiting-message-card'
 import type { SlackSearchState } from '../slack/slack-intake-search'
 import { getAppEnvironment } from '../../shared/app-lifecycle/app-environment'
 import { withSlackReader } from '../slack/slack-reader'
@@ -110,7 +110,7 @@ import { generateHqText } from './hq-task-questions'
 import { hqIntakeOfConversation, hqLedgerCardReady } from './hq-ledger-cards'
 import { hqIntakeThreadOf } from './hq-intake-thread'
 import { createSlackLedgerApi } from '../slack/slack-ledger-api'
-import { hqLedgerMode } from '../../shared/hq-ledger-mode'
+import { hqDmRequestsOn } from '../../shared/hq-dm-requests-on'
 import { hqLedgerReplacesScout } from './hq-ledger-cutover'
 import { hqRouterIntakeDeps, registerHqRouterLink } from './register-hq-router'
 import {
@@ -152,7 +152,8 @@ export function registerHqSlackIntake(
   store: Store,
   runtime: OrcaRuntimeService,
   cache: SlackReaderCache,
-  passAnswer?: HqSlackIntakeDeps['passAnswer']
+  passAnswer?: HqSlackIntakeDeps['passAnswer'],
+  ownerTalk = hqDmTalkFiles(getAppEnvironment().getPath('userData'))
 ): void {
   const people = () => runtime.pulseListPeople()
   // Why not once: with the old switch off there is no router, and Auto or Manual must turn it on at once.
@@ -186,15 +187,7 @@ export function registerHqSlackIntake(
           ]
         : []
     })
-  const directEnabled = () => {
-    const settings = store.getSettings()
-    return (
-      hqFeedMechanical(settings) &&
-      hqLedgerMode(settings) === 'on' &&
-      !hqRouterOff(settings) &&
-      settings.hqChatsView !== false
-    )
-  }
+  const directEnabled = () => hqDmRequestsOn(store.getSettings())
   const reportError = (message: string) => {
     const key = message.slice(0, 120)
     if (lastError?.key === key && Date.now() - lastError.at < ERROR_REPEAT_MS) {
@@ -443,11 +436,8 @@ export function registerHqSlackIntake(
     localRequests: directEnabled,
     threadState: (input) => runtime.pulseRouter().threadState(input),
     sameCase: hqCaseModel(store, runtime),
-    ownerTalk: hqDmTalkFiles(getAppEnvironment().getPath('userData')),
-    slackAccount: () => {
-      const metadata = getSlackReaderMetadata()
-      return `${metadata?.teamId ?? 'none'}-${metadata?.user.id ?? 'none'}`
-    },
+    ownerTalk,
+    slackAccount: hqSlackAccount,
     pendingTurn: (card) => !!runtime.pulseIntake().turns.lookup(card),
     ownerChoice: (card) => runtime.pulseRouter().ownerChoice(hqRouterLogKey(card)),
     dmWaitings: () => {

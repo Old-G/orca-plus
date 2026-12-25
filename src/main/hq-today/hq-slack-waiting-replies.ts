@@ -10,6 +10,7 @@ import { withIncomingOrigin, incomingOrigin } from './hq-incoming-origin'
 import { clickUpQuestionRef } from '../../shared/hq-clickup-waiting-source'
 import { hqAskedAt } from '../../shared/hq-waiting-intent'
 import { matchSlackAnswers } from './hq-slack-waiting-intent'
+import type { HqLetGo } from './hq-waiting-let-go'
 import type { HqWaitingReviews } from './hq-waiting-review'
 import { hqReaderInterval } from './hq-reader-interval'
 import { HQ_GITLAB_AUTHOR_ID } from '../../shared/hq-mr-watch'
@@ -96,6 +97,9 @@ export type HqSlackWaitingDeps = {
   listTaken?: () => PulseWaiting[]
   /** When answers started keeping all their Slack messages (replyParts); tests move it. */
   replyPartsSince?: number
+  /** Custom build (hq-waiting-by-meaning): lets go of DM messages that answer no question. Absent: DM
+   *  requests get no card, so nothing may be let go. */
+  letGo?: () => HqLetGo | undefined
   /** Mechanical replies are matched to a verified source before forwarding, without a model. */
   mechanical?: () => boolean
   /** Custom build (hq-waiting-reactions, 08.12): emoji names that, put by the person asked on the
