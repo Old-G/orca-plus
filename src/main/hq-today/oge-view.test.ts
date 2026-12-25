@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import { HQ_INCOMING_REVIEW_ACTION } from '../../shared/hq-incoming-review'
 import { hqIntakeBellItem, readHqIntake, type HqIntake } from '../../shared/hq-slack-intake'
+import { hqJoinDm } from '../../shared/hq-dm-burst-parts'
 import type { OgeAnswer, OgeHints, OgeTalk } from '../../shared/oge-answer'
 import type { PulseInboxItem } from '../../shared/pulse-types'
 import { ogeView } from './oge-view'
@@ -295,4 +296,42 @@ it('a folded card shows every request whole where a press closes them all', () =
   expect(ogeView(rows, says([talk('a', 'i1')])).rows.find((row) => row.id === 'i1')?.body).toBe(
     rows.find((row) => row.id === 'i1')!.body
   )
+})
+
+/** The card after a new request joined it: the same id, a newer time, unread again. */
+function raisedCard(n: number, at: number, over: Partial<HqIntake> = {}): PulseInboxItem {
+  const own = readHqIntake(card(n, over).refId)!
+  const ask = readHqIntake(card(at, { ...over, text: 'Can you send the box too?' }).refId)!
+  const intake = hqJoinDm([own, { ...ask, joined: true as const }])
+  return {
+    ...card(n, over),
+    refId: hqIntakeBellItem(intake).refId ?? null,
+    createdAt: T0 + at * 1000
+  }
+}
+
+it('a raised head stays the head of its pile, on top and by the new time', () => {
+  const answer = says([talk('t', 'i1', 'i2'), talk('u', 'i3')])
+  const other = card(3, { authorSlackId: 'U2' })
+  const { rows } = ogeView(inbox(raisedCard(1, 9), card(2), other), answer)
+  expect(ids(rows)).toEqual(['i1', 'i3'])
+  expect(rows[0].engine?.members.map(({ id }) => id)).toEqual(['i1', 'i2'])
+  expect(rows[0].createdAt).toBe(T0 + 9000)
+})
+
+it('a raised later card lifts the pile without taking the place of its head', () => {
+  const answer = says([talk('t', 'i1', 'i2')])
+  const read = { ...card(1), readAt: T0 + 5000 }
+  const { rows } = ogeView(inbox(read, raisedCard(2, 9)), answer)
+  expect(ids(rows)).toEqual(['i1'])
+  expect(rows[0]).toMatchObject({ createdAt: T0 + 9000, readAt: null })
+  expect(rows[0].body).toContain('Can you send the box too?')
+})
+
+it('an old message found late stays behind the head after it is raised', () => {
+  // i2 was said before i1 and found after it.
+  const late = { at: T0 - 60_000, dmSeenAt: T0 + 2000 }
+  const answer = says([talk('t', 'i1', 'i2')])
+  const { rows } = ogeView(inbox(card(1), raisedCard(2, 9, late)), answer)
+  expect(ids(rows)).toEqual(['i1'])
 })

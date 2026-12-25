@@ -2,7 +2,8 @@
 // it and where, what it is in a line, the suggested project — and the owner sends it to a chat of
 // any project with a note, keeps it in Notes for later, or skips it.
 import { isIncomingReview } from '../../../../../shared/hq-incoming-review'
-import { sameHqIntakeContent } from '../../../../../shared/hq-intake-content'
+import { hqIntakeShownWhole, sameHqIntakeContent } from '../../../../../shared/hq-intake-content'
+import { hqCaseAskedAt } from '../../../../../shared/hq-one-case-news'
 import { useEffect, useState } from 'react'
 import { ExternalLink, Inbox } from 'lucide-react'
 import { toast } from 'sonner'
@@ -52,8 +53,9 @@ const popups = comebackToastIds('intake-toast')
 type IntakeDraft = { repoId: string | null; chat: string; note: string }
 const intakeDrafts = heldHqDrafts<IntakeDraft>()
 
-type Memory = { seen: Set<string>; shown: Set<string> }
-const memory: Memory = { seen: new Set(), shown: new Set() }
+/** `seen` keeps the time each card popped with: a new request in it moves that time. */
+type Memory = { seen: Map<string, number>; shown: Set<string> }
+const memory: Memory = { seen: new Map(), shown: new Set() }
 
 /** The chosen chat as something to send to; null when the project has no workspace for a new one. */
 export function hqRouteTargetFor(
@@ -101,8 +103,9 @@ function HqIntakeCard({
     () => intakeDrafts.follow(item.id, { repoId, chat, note }),
     [item.id, repoId, chat, note]
   )
-  // Why a state: the card is drawn once when it pops, so its age is read then.
+  // Why a state: the card is drawn when it pops or a new request lifts it, so its age is read then.
   const [shownAt] = useState(() => Date.now())
+  const saidAt = hqCaseAskedAt(intake) ?? intake.at
   const close = (): void => {
     if (memory.shown.delete(item.id)) {
       popups.dismiss(item.id)
@@ -222,7 +225,10 @@ function HqIntakeCard({
             {translate('auto.hqIntake.title', 'To work: {{name}}', { name: intake.author })}
           </p>
           <p className="truncate text-xs text-muted-foreground">
-            {[hqIntakeVenueLabel(intake), intake.at ? formatShortTimeAgo(intake.at, shownAt) : null]
+            {[
+              hqIntakeVenueLabel(intake),
+              saidAt ? formatShortTimeAgo(saidAt, Math.max(shownAt, item.createdAt)) : null
+            ]
               .filter(Boolean)
               .join(' · ')}
           </p>
@@ -245,7 +251,7 @@ function HqIntakeCard({
         className={cn(
           'text-xs whitespace-pre-line text-muted-foreground',
           // Why: Skip closes every request of a folded card, so none may be cut off.
-          (item.engine?.members.length ?? 0) > 1 ? 'max-h-[40vh] overflow-y-auto' : 'line-clamp-4'
+          hqIntakeShownWhole(item) ? 'max-h-[40vh] overflow-y-auto' : 'line-clamp-4'
         )}
       >
         {intake.text}
@@ -327,7 +333,7 @@ export function showHqIntakeCard(item: PulseInboxItem): boolean {
   if (!intake) {
     return false
   }
-  memory.seen.add(item.id)
+  memory.seen.set(item.id, item.createdAt)
   memory.shown.add(item.id)
   showMeasuredCustomToast(() => <HqIntakeCard item={item} intake={intake} />, {
     id: popups.id(item.id),
@@ -375,10 +381,16 @@ export function syncHqIntakeToasts(items: readonly PulseInboxItem[]): void {
       }
       continue
     }
-    // Why: one put off with Later was read; it waits in Notes and the bell, not on screen.
-    if (memory.seen.has(item.id) || item.readAt !== null || memory.shown.size >= MAX_SHOWN) {
+    if ((memory.seen.get(item.id) ?? -Infinity) >= item.createdAt) {
       continue
     }
-    showHqIntakeCard(item)
+    // Why: one put off with Later was read; it waits in Notes and the bell, not on screen. One on screen
+    // is drawn anew all the same: the Router page marks a lifted card read at once.
+    if (
+      memory.shown.has(item.id) ||
+      (item.readAt === null && memory.shown.size < MAX_SHOWN)
+    ) {
+      showHqIntakeCard(item)
+    }
   }
 }

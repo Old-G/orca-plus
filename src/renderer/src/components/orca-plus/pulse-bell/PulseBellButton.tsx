@@ -5,6 +5,7 @@ import {
 } from '../../../../../shared/hq-incoming-review'
 import React, { useState } from 'react'
 import { Inbox, TriangleAlert } from 'lucide-react'
+import { hqIntakeShownWhole } from '../../../../../shared/hq-intake-content'
 import type { PulseInboxItem } from '../../../../../shared/pulse-types'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -87,7 +88,17 @@ function PulseBellRow({
             {itemTitle(item)}
           </p>
           {item.body ? (
-            <p className="line-clamp-2 text-xs text-muted-foreground">{item.body}</p>
+            <p
+              className={cn(
+                'text-xs text-muted-foreground',
+                // Why: opening the bell marks it read, so a request below the cut would go unseen.
+                hqIntakeShownWhole(item)
+                  ? 'max-h-[40vh] overflow-y-auto whitespace-pre-line'
+                  : 'line-clamp-2'
+              )}
+            >
+              {item.body}
+            </p>
           ) : null}
         </div>
         <span className="shrink-0 text-[11px] text-muted-foreground">

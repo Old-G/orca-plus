@@ -22,6 +22,7 @@ import {
   type OgeWhy
 } from '../../shared/oge-answer'
 import type { PulseInboxItem } from '../../shared/pulse-types'
+import { hqCaseAskedAt } from '../../shared/hq-one-case-news'
 import { OGE_FOLDS } from './oge-folds'
 
 type Card = { item: PulseInboxItem; intake: HqIntake }
@@ -77,6 +78,15 @@ function foldKey({ item, intake }: Card, talk: OgeTalk | null | undefined): stri
         intake.sourceScope
       ])
     : item.id
+}
+
+/** When the card first came: a request that joined it later moved its row's time, not its place in a pile. */
+function cameAt({ item, intake }: Card): number {
+  if (hqCaseAskedAt(intake) === null) {
+    return item.createdAt
+  }
+  const own = hqDmParts(intake).filter((part) => !part.joined)
+  return Math.min(item.createdAt, ...(own.length ? [Math.max(...own.map((part) => part.dmSeenAt ?? part.at))] : []))
 }
 
 const messageIds = ({ intake }: Card): string[] => [intake.ts, ...(intake.more ?? [])]
@@ -186,6 +196,8 @@ function drawn(
   const route = routeTo(intake, hint, chatOpen === false)
   const item: PulseInboxItem = {
     ...head,
+    // Why the pile's newest: a request that lifted another of its cards must pop this one.
+    createdAt: Math.max(...pile.map((card) => card.item.createdAt)),
     engine: {
       kind: 'oge',
       members: pile.map(({ item: { id, refId } }) => ({ id, refId })),
@@ -225,12 +237,10 @@ export function ogeView(
   const talks = talksByCard(answer.talks)
   const byKey = new Map<string, Card[]>()
   // Why by the card's own time, not the message's: a late-found older message must not take the head's place.
-  for (const item of open.toReversed().sort((a, b) => a.createdAt - b.createdAt)) {
-    const card = cardOf(item)
-    if (card) {
-      const key = foldKey(card, talks.get(item.id))
-      byKey.set(key, [...(byKey.get(key) ?? []), card])
-    }
+  const cards = open.toReversed().flatMap((item) => cardOf(item) ?? [])
+  for (const card of cards.sort((a, b) => cameAt(a) - cameAt(b))) {
+    const key = foldKey(card, talks.get(card.item.id))
+    byKey.set(key, [...(byKey.get(key) ?? []), card])
   }
   const seenAs = new Map<string, PulseInboxItem>()
   for (const cards of byKey.values()) {
