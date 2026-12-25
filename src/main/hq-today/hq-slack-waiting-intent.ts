@@ -171,7 +171,7 @@ export async function matchSlackAnswers(
     return messages.some(
       (message) => !waiting.replyTs || Number(message.ts) > Number(waiting.replyTs)
     )
-      ? [{ ...found, messages }]
+      ? [{ ...found, messages, earlier: new Set(later.map(({ message }) => message.ts)) }]
       : []
   })
 }

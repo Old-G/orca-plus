@@ -180,6 +180,9 @@ function chat(none: HqAnswersNone | null = async (_questions, said) => said === 
         hand: true,
         text: 'ого'
       }),
+    /** The owner's line as the reader of answers sees it. */
+    ownerSays: (at: number, text: string) =>
+      void said.push({ ts: stamp(at), user: 'UOWNER', text, threadTs: null, bot: false }),
     mark: (at: number) => void marks.add(stamp(at)),
     setModel: (next: HqAnswersNone) => void (model = next),
     setCase: (next: HqCaseModel) => void (sameCase = next),
@@ -344,6 +347,7 @@ it('a remark still without a card is not lost when the answer comes after it', a
   ann.says(MIN, REMARK)
   await ann.run(3 * MIN)
   expect(ann.reply(id)).toBeNull()
+  ann.ownerSays(3.2 * MIN, 'Понял')
   ann.says(3.5 * MIN, ANSWER)
   await ann.run(5 * MIN)
   expect(ann.reply(id)).toContain(ANSWER)
