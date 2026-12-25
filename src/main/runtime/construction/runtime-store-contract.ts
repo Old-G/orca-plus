@@ -306,6 +306,8 @@ export type RuntimeStore = {
     /** Custom build (lean-mcp): the profile and deny list a worker or review launch reads. */
     agentMcpProfile?: GlobalSettings['agentMcpProfile']
     agentLeanMcpDeny?: GlobalSettings['agentLeanMcpDeny']
+    /** Custom build (hq-intake-light): read at each start of an intake chat. */
+    hqIntakeStart?: GlobalSettings['hqIntakeStart']
   }
   // Unknown return lets mocks return void; runtime reads persisted settings on next access, never this return.
   updateSettings?: (

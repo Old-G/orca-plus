@@ -5,6 +5,23 @@ import { ORCA_CHAT_ROLE_ENV, type HqChatRole } from '../../../shared/hq-chat-rol
 
 let readRole: ((sessionId: string) => HqChatRole | null) | null = null
 
+// Custom build (hq-intake-light): the same host's record of chats that start light.
+let readIntake: ((sessionId: string) => boolean) | null = null
+
+export function bindIntakeChatLookup(read: ((sessionId: string) => boolean) | null): void {
+  readIntake = read
+}
+
+/** False when it cannot be read: the chat then starts with everything. */
+export function isIntakeChat(sessionId: string): boolean {
+  try {
+    return readIntake?.(sessionId) ?? false
+  } catch (error) {
+    console.warn('[hq-intake-light] the mark could not be read; the chat starts full', error)
+    return false
+  }
+}
+
 export function bindChatRoleLookup(read: ((sessionId: string) => HqChatRole | null) | null): void {
   readRole = read
 }
@@ -12,9 +29,13 @@ export function bindChatRoleLookup(read: ((sessionId: string) => HqChatRole | nu
 /** Binds the lookup to this host's own record of the chats. Called from the host-common startup, so a
  *  headless orcad (which never registers HQ's journal) hands a remote `agent.launch --role` its role. */
 export function bindChatRoleLookupToRuntime(runtime: {
-  pulseChats: () => { roleOf: (sessionId: string) => HqChatRole | null }
+  pulseChats: () => {
+    roleOf: (sessionId: string) => HqChatRole | null
+    isIntake: (sessionId: string) => boolean
+  }
 }): void {
   bindChatRoleLookup((sessionId) => runtime.pulseChats().roleOf(sessionId))
+  bindIntakeChatLookup((sessionId) => runtime.pulseChats().isIntake(sessionId))
 }
 
 /** Custom build (chat-auto-effort-roles): the role the chat was launched with, for its effort. */

@@ -52,6 +52,7 @@ import {
   manualHqPrompt,
   manualRouterPrompt
 } from './hq-router-guard'
+import { hqIntakeLaunchMark } from './hq-intake-light-launch'
 import { launchHqBackgroundChat, limitHqChatToAuto } from './hq-background-chat'
 import {
   logEngineAction,
@@ -857,7 +858,13 @@ export function registerHqSlackIntake(
           }
         },
         target: async () => {
-          const start = await launchHqBackgroundChat(runtime, { kind: 'existing', worktreeId })
+          const start = await launchHqBackgroundChat(
+            runtime,
+            { kind: 'existing', worktreeId },
+            {
+              intakeMark: hqIntakeLaunchMark(store, worktreeId)
+            }
+          )
           if (
             !start.ok ||
             start.worktreeId !== worktreeId ||

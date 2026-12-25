@@ -64,9 +64,11 @@ export async function launchHqBackgroundChat(
   runtime: OrcaRuntimeService,
   target: HqBackgroundChatTarget,
   options?: {
-    role: HqChatRole
+    role?: HqChatRole
     agent?: 'claude' | 'codex'
     take?: { model: string; effort: 'high' }
+    /** Custom build (hq-intake-light): from hqIntakeLaunchMark. */
+    intakeMark?: Record<string, string>
   }
 ): Promise<HqBackgroundChatLaunch> {
   const dispatcher = new RpcDispatcher({
@@ -79,12 +81,18 @@ export async function launchHqBackgroundChat(
     method: 'agent.launch',
     params: {
       agent: options?.agent ?? 'claude',
-      ...(options
+      ...(options?.role
         ? {
             surface: 'chat',
-            sessionOptions: { ...options.take, [HQ_CHAT_ROLE_SESSION_OPTION]: options.role }
+            sessionOptions: {
+              ...options.take,
+              ...options.intakeMark,
+              [HQ_CHAT_ROLE_SESSION_OPTION]: options.role
+            }
           }
-        : {}),
+        : options?.intakeMark
+          ? { sessionOptions: options.intakeMark }
+          : {}),
       target:
         target.kind === 'existing'
           ? { kind: 'existing', worktree: `id:${target.worktreeId}` }
