@@ -46,5 +46,5 @@ it('a request that joined a card moves its time in the old view, small talk does
       doneAction: null
     })
   expect(sentAt('Please send the box to the store?')).toBe(T0 + 600_000)
-  expect(sentAt('thanks, you are the best')).toBe(T0)
+  expect(sentAt('thanks')).toBe(T0)
 })

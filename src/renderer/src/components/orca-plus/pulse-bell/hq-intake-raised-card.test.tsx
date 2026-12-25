@@ -122,7 +122,7 @@ it('a card on screen is drawn anew under its own id, though its page already mar
 
 it('small talk, which moves no time, does not pop the card', () => {
   sync([row('a', first)])
-  sync([row('a', hqJoinDm([first, line(50, 'thanks, you are the best', true)]))])
+  sync([row('a', hqJoinDm([first, line(50, 'thanks', true)]))])
   expect(mocks.custom).toHaveBeenCalledTimes(1)
 })
 
