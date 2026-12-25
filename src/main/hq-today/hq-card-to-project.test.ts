@@ -15,7 +15,8 @@ import {
   shown,
   tabs
 } from './oge-actions.test-fixture'
-import { readHqIntake, type HqIntakeSelection } from '../../shared/hq-slack-intake'
+import type { HqProjectSelection } from '../../shared/hq-send-to-project'
+import { readHqIntake } from '../../shared/hq-slack-intake'
 import { hqThreadMessageIds } from '../../shared/hq-dm-burst-parts'
 import type { PulseInboxItem } from '../../shared/pulse-types'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
@@ -51,7 +52,7 @@ vi.mock('../hq-project-pages/hq-project-pages', () => ({
 const TREE = 'repo::/repo'
 const ROOT = '1700000000.000100'
 const phoneCaller: RpcCallerIdentity = { kind: 'paired-device', deviceId: 'phone' }
-type Over = Partial<HqIntakeSelection>
+type Over = Partial<HqProjectSelection>
 
 const mac = (item: PulseInboxItem, over: Over = {}, slug = 'exporter') =>
   call('hqIntake:sendToProject', slug, { ...chosenOf(item), ...over })
@@ -409,6 +410,114 @@ it('between two open leads the owner is asked: the refusal and the hint list bot
   expect(await mac(itemOf(id))).toMatchObject({ state: 'refused', ...refusal })
   expect(capture.committed).toEqual([])
   expect(open()).toEqual([id])
+})
+
+const twoLeads = [
+  { sessionId: 'lead-1', name: 'Lead · lead-1' },
+  { sessionId: 'lead-2', name: 'Lead · lead-2' }
+]
+
+it('the lead the owner picked gets the card with the note, and the card closes', async () => {
+  lead('lead-1')
+  lead('lead-2')
+  const id = add(1)
+  expect(await mac(itemOf(id))).toMatchObject({ project: 'exporter', leads: twoLeads })
+  expect(await mac(itemOf(id), { lead: 'lead-2', note: 'today please' })).toEqual({
+    state: 'sent',
+    project: 'exporter',
+    sessionId: 'lead-2',
+    started: false
+  })
+  expect(capture.sessions).toEqual(['lead-2'])
+  expect(capture.committed[0]).toContain('message 1')
+  expect(capture.committed[0]).toContain('today please')
+  expect(open()).toEqual([])
+})
+
+it.each(['another project', 'a closed tab', 'a chat that never led it'])(
+  'a picked chat that does not lead the project now gets nothing: %s',
+  async (how) => {
+    lead('lead-1')
+    lead('lead-2')
+    lead('lead-3')
+    session('chat-x')
+    const id = add(1)
+    await mac(itemOf(id))
+    if (how === 'another project') {
+      session('lead-3', 'store')
+    } else {
+      tabs[TREE] = tabs[TREE]!.filter(({ entityId }) => entityId !== 'lead-3')
+    }
+    const picked = how === 'a chat that never led it' ? 'chat-x' : 'lead-3'
+    expect(await mac(itemOf(id), { lead: picked })).toMatchObject({
+      state: 'refused',
+      reason: 'not-lead',
+      project: 'exporter',
+      leads: twoLeads
+    })
+    expect(capture.committed).toEqual([])
+    expect(capture.launched).toEqual([])
+    expect(open()).toEqual([id])
+  }
+)
+
+it('a picked lead that moved on is not replaced by the only one left', async () => {
+  lead('lead-1')
+  lead('lead-2')
+  session('lead-2', 'store')
+  const id = add(1)
+  expect(await mac(itemOf(id), { lead: 'lead-2' })).toMatchObject({
+    reason: 'not-lead',
+    leads: [twoLeads[0]]
+  })
+  expect(capture.committed).toEqual([])
+  expect(open()).toEqual([id])
+})
+
+it('a picked lead that moves on while the card is being sent gets nothing', async () => {
+  lead('lead-1')
+  lead('lead-2')
+  const id = add(1)
+  capture.checkpoint = (phase) => {
+    if (phase === 'beforeRun') {
+      session('lead-2', 'store')
+    }
+  }
+  expect(await mac(itemOf(id), { lead: 'lead-2' })).toMatchObject({ reason: 'not-lead' })
+  expect(capture.committed).toEqual([])
+  expect(open()).toEqual([id])
+})
+
+it('a picked lead that hands over mid-send is not replaced by its successor', async () => {
+  lead('lead-1')
+  lead('lead-2')
+  const id = add(1)
+  const router = commands.pulseRouter()
+  const live = router.liveChat.bind(router)
+  let handedOver = false
+  vi.spyOn(router, 'liveChat').mockImplementation((chat) =>
+    handedOver && chat === 'lead-2' ? 'lead-1' : live(chat)
+  )
+  const routers = vi.spyOn(commands, 'pulseRouter').mockReturnValue(router)
+  capture.checkpoint = (phase) => {
+    handedOver ||= phase === 'beforeRun'
+  }
+  expect(await mac(itemOf(id), { lead: 'lead-2', note: 'only you' })).toMatchObject({
+    reason: 'not-lead',
+    leads: [twoLeads[0]]
+  })
+  routers.mockRestore()
+  expect(capture.committed).toEqual([])
+  expect(open()).toEqual([id])
+})
+
+it('leads found by a press on one project are named as its own to a press on another', async () => {
+  lead('lead-1')
+  lead('lead-2')
+  const item = itemOf(add(1))
+  const [one, two] = await Promise.all([mac(item), phone(item, {}, 'store')])
+  expect(one).toMatchObject({ reason: 'several-leads', project: 'exporter', leads: twoLeads })
+  expect(two).toEqual(one)
 })
 
 it('the hint gives the reason the send would, and opens nothing', async () => {

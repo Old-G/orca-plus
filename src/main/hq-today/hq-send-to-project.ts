@@ -5,6 +5,7 @@ import {
   HQ_SEND_ON_ITS_WAY,
   HQ_SENT_IN_PART,
   hqSendToProjectStop,
+  type HqProjectSelection,
   type HqSendToProjectResult,
   type HqSendToProjectStop
 } from '../../shared/hq-send-to-project'
@@ -67,16 +68,17 @@ export type SendToProjectCard = {
 const OPENING_TRIES = 30
 const OPENING_STEP_MS = 2000
 
-export const isSelection = (raw: unknown): raw is HqIntakeSelection => {
+export const isSelection = (raw: unknown): raw is HqProjectSelection => {
   if (!raw || typeof raw !== 'object') {
     return false
   }
-  const { id, refId, note, text, check } = raw as Record<string, unknown>
+  const { id, refId, note, text, check, lead } = raw as Record<string, unknown>
   return (
     typeof id === 'string' &&
     typeof refId === 'string' &&
     (note === undefined || typeof note === 'string') &&
     (text === undefined || typeof text === 'string') &&
+    (lead === undefined || (typeof lead === 'string' && !!lead)) &&
     (check === undefined || check === true)
   )
 }
@@ -156,7 +158,7 @@ export async function sendToProject(
   store: Store,
   cards: SendToProjectCard,
   slug: string,
-  chosen: HqIntakeSelection,
+  chosen: HqProjectSelection,
   /** Told once this very press gave a chat its words; an answer without it is about an earlier send. */
   submitted: () => void
 ): Promise<HqSendToProjectResult> {
@@ -232,6 +234,7 @@ export async function sendToProject(
       owner: {
         prompt: forward,
         carried: cards.carried(),
+        lead: chosen.lead,
         // Why not with a note or edited text: those words are new to the lead.
         has: (chat) =>
           !chosen.note?.trim() && chosen.text === undefined && cards.has(chosen, card, chat)
@@ -274,9 +277,12 @@ export async function sendToProject(
       cards.returned(card)
     }
     const refused = hqSendToProjectStop(cards.current(chosen) ? placed.refused : 'gone')
-    return refused.reason === 'several-leads'
-      ? { ...refused, leads: await openLeadsOf(runtime, store, ledProject(project)) }
-      : refused
+    if (refused.reason !== 'several-leads' && !(chosen.lead && refused.reason === 'changed')) {
+      return refused
+    }
+    const leads = await openLeadsOf(runtime, store, ledProject(project))
+    const left = chosen.lead && leads.every(({ sessionId }) => sessionId !== chosen.lead)
+    return { ...(left ? hqSendToProjectStop('not-lead') : refused), project: project.slug, leads }
   }
   // Why nothing below may throw: the chat has the message, and a refusal would have him send it again.
   const recovered = !!took?.recovered
