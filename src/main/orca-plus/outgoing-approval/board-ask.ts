@@ -14,7 +14,7 @@ import type {
   BoardRequest,
   BoardResult
 } from '../../../shared/rpc-contract/hq-board-params'
-import { isHqDraftSending } from '../../hq-today/hq-request-on-desktop'
+import { hqDraftSend, isHqDraftSending } from '../../hq-today/hq-request-on-desktop'
 import type { PhoneDecision } from '../pulse/pulse-decisions'
 import type { PulseDb } from '../pulse/pulse-db'
 import {
@@ -22,8 +22,11 @@ import {
   BOARD_PASS_MS,
   boardPass,
   boardPassHolds,
+  phoneStillHolds,
+  type AdmittedPhone,
   type PhoneContext
 } from './board-phone'
+import { settleAgentDraft } from './outgoing-permission-delivery'
 
 export type BoardAskHost = {
   db: () => PulseDb
@@ -39,6 +42,8 @@ export type BoardAskHost = {
     entryId: string
     text: string
     outcome: 'approved' | 'rejected'
+    /** Asked again right before the words go: the phone may lose its permission meanwhile. */
+    holds: () => boolean
   }) => Promise<unknown>
 }
 
@@ -94,13 +99,20 @@ function readAsk(ctx: PhoneContext, draftId: string, expires: number, open: () =
   return { phone, draft, shown, token: boardPass(phone, [draft, last, shown]) }
 }
 
+const proofOf = ({ device, grant }: AdmittedPhone, expected: PulseDraft): PhoneDecision => ({
+  deviceId: device.deviceId,
+  pairedAt: device.pairedAt,
+  grant,
+  expected
+})
+
 /** Custom build (hq-phone-press): the text a phone may have «Send via HQ» hand on — the one it was
  *  shown, by the same switch and pass as «Not needed». */
 export function admitBoardSend(
   ctx: PhoneContext,
   request: { draftId: string; token: string; expires: number },
   open: () => PulseDb
-): { ok: true; title: string; body: string } | { ok: false; error: string } {
+): { ok: true; title: string; body: string; phone: PhoneDecision } | { ok: false; error: string } {
   const read = readAsk(ctx, request.draftId, request.expires, open)
   if (read.refused?.kind === 'denied') {
     return { ok: false, error: 'Turn on «Allow Feed approvals» for this phone on the Mac first.' }
@@ -112,7 +124,29 @@ export function admitBoardSend(
   ) {
     return { ok: false, error: 'This card changed. Nothing was sent — open it again.' }
   }
-  return { ok: true, title: read.shown.title, body: read.draft.body }
+  const { draft, shown, phone } = read
+  return { ok: true, title: shown.title, body: draft.body, phone: proofOf(phone, draft) }
+}
+
+/** The window asks right before it hands the text on: the press has waited since it was admitted. */
+export function takePhoneSend(db: PulseDb, draftId: string): boolean {
+  const press = hqDraftSend(draftId)
+  if (!press?.phone || !phoneStillHolds(db, press.phone)) {
+    return false
+  }
+  press.handed = true
+  return true
+}
+
+/** Settles the draft an HQ chat took from the phone. Why also after a revoke: the chat has the text by
+ *  then, and a draft left pending would be sent a second time. */
+export function settlePhoneSend(db: PulseDb, draftId: string): void {
+  const press = hqDraftSend(draftId)
+  if (!press?.phone || !press.handed) {
+    throw new Error(`outgoing-approval: no phone is sending ${draftId}`)
+  }
+  const phone = phoneStillHolds(db, press.phone) ? press.phone : undefined
+  settleAgentDraft(db, draftId, 'approved', undefined, phone)
 }
 
 export async function answerBoardAsk(
@@ -131,7 +165,7 @@ export async function answerBoardAsk(
     return read.refused
   }
   const { draft, shown, token } = read
-  const { db, device, grant } = read.phone
+  const { db } = read.phone
   const { ask, title } = shown
   if (request.kind === 'ask') {
     return { kind: 'preview', preview: { ...shown, token } }
@@ -142,7 +176,7 @@ export async function answerBoardAsk(
 
   // No await from the check above to the write below: the Mac may decide the same request.
   const { reply } = request
-  const proof = { deviceId: device.deviceId, pairedAt: device.pairedAt, grant, expected: draft }
+  const proof = proofOf(read.phone, draft)
   if (ask.kind === 'again' && reply.action === 'again') {
     service.answer(draft.id, 'again', '')
     return { kind: 'saved' }
@@ -169,7 +203,12 @@ export async function answerBoardAsk(
     if (!entry) {
       throw new Error('Not delivered: HQ+ has no open card for this request. Try again.')
     }
-    await service.words({ entryId: entry.id, text: note, outcome })
+    await service.words({
+      entryId: entry.id,
+      text: note,
+      outcome,
+      holds: () => phoneStillHolds(db, proof)
+    })
     return { kind: 'saved' }
   }
   service.answer(draft.id, outcome, pulsePermissionAnswer(outcome, title, note), proof)

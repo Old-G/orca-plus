@@ -1,4 +1,5 @@
 // Custom build (hq-plus-ui-v5): what «To work» reads of a request, and what the owner typed on it.
+import { hqThreadMessageIds } from '../../../../../shared/hq-dm-burst-parts'
 import { isIncomingReview } from '../../../../../shared/hq-incoming-review'
 import { HQ_INTAKE_KIND, readHqIntake } from '../../../../../shared/hq-slack-intake'
 import { readHqSlackRequestRef } from '../../../../../shared/hq-slack-request-bell'
@@ -70,7 +71,9 @@ export async function loadHqPlusTakeRequest(
     // the person's last lines; Slack unread, the card's own text goes as before.
     const whole =
       !intake.conversationId && intake.threadTs
-        ? await window.api.pulseBell.intakeThread(intake.channel, intake.threadTs).catch(() => null)
+        ? await window.api.pulseBell
+            .intakeThread(intake.channel, intake.threadTs, hqThreadMessageIds(intake))
+            .catch(() => null)
         : null
     return {
       title: item.title,
