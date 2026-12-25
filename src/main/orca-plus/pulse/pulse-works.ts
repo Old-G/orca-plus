@@ -34,8 +34,8 @@ export type HqWorkPlanFile = {
   key: string
   path: string
   text: string
-  /** The closed rows moved out of the plan; only `tasks` read them. */
-  closedText?: string
+  /** The files with closed rows moved out of the plan; only `tasks` read them. */
+  closedTexts?: string[]
   mtime: number
   fileId?: string | null
 }
@@ -215,7 +215,7 @@ export function buildWorkCard(
     decided: plan.decisions,
     saidTo: [...waitings.said, ...ledgerSaid(core, chats)].sort((a, b) => a.at - b.at),
     ownerDid: [...ownerDecisions, ...waitings.approvals],
-    tasks: workTasks(file, sources)
+    tasks: workTasks(core, file, sources)
   }
 }
 
