@@ -3,7 +3,6 @@
 import { defineMethod } from '../core'
 import {
   HqAskSeenParams,
-  HqOwnerAsksParams,
   HqShowAsksParams
 } from '../../../../shared/rpc-contract/hq-journal-params'
 import { hqOwnerAsks } from '../../../hq-today/hq-owner-asks'
@@ -15,14 +14,10 @@ export const HQ_OWNER_ASKS_METHODS = [
 
     permission: 'workspace',
     share: 'not-shared',
-    params: HqOwnerAsksParams,
-    handler: async ({ sessionId }, { runtime }) => {
+    params: null,
+    handler: async (_params, { runtime }) => {
       const seen = runtime.pulseOwnerAsksSeen()
-      const asks = await hqOwnerAsks.list(seen)
-      return {
-        shown: seen.shown(),
-        asks: sessionId ? asks.filter((ask) => ask.sessionId === sessionId) : asks
-      }
+      return { shown: seen.shown(), asks: await hqOwnerAsks.list(seen) }
     }
   }),
   defineMethod({

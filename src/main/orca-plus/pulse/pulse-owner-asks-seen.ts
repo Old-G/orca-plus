@@ -15,20 +15,40 @@ CREATE TABLE IF NOT EXISTS owner_asks_seen (
 
 // Why a row: messages written before the first look were read, or not, with nobody noting it.
 const STARTED = ''
+/** Present while he has the outline off; its session is the empty one, as STARTED's. */
+const OFF = 'off'
 const KEEP_MS = 7 * 24 * 60 * 60_000
 
 export function pulseOwnerAsksSeen(core: () => PulseCore) {
+  const markedAt = (mark: string): number | null => {
+    const row = core()
+      .db.prepare('SELECT at FROM owner_asks_seen WHERE session_id = ? AND ask_id = ?')
+      .get(STARTED, mark)
+    return row ? Number(row.at) : null
+  }
+  const mark = (name: string, now: number): void => {
+    core()
+      .db.prepare(
+        'INSERT OR IGNORE INTO owner_asks_seen (session_id, ask_id, outcome, at) VALUES (?, ?, ?, ?)'
+      )
+      .run(STARTED, name, '', now)
+  }
   return {
+    /** On until he turns it off; while off nothing is read and no chat is held open. */
+    shown: (): boolean => markedAt(OFF) === null,
+    show: (on: boolean, now: number): void => {
+      if (on) {
+        core()
+          .db.prepare('DELETE FROM owner_asks_seen WHERE session_id = ? AND ask_id = ?')
+          .run(STARTED, OFF)
+      } else {
+        mark(OFF, now)
+      }
+    },
     /** When the record began; the first call begins it. */
     startedAt: (now: number): number => {
-      const { db } = core()
-      db.prepare(
-        'INSERT OR IGNORE INTO owner_asks_seen (session_id, ask_id, outcome, at) VALUES (?, ?, ?, ?)'
-      ).run(STARTED, STARTED, STARTED, now)
-      const row = db
-        .prepare('SELECT at FROM owner_asks_seen WHERE session_id = ? AND ask_id = ?')
-        .get(STARTED, STARTED)
-      return Number(row?.at ?? now)
+      mark(STARTED, now)
+      return markedAt(STARTED) ?? now
     },
     /** The chats he started himself with a message, as their windows said. */
     openedChats: (since: number): string[] =>

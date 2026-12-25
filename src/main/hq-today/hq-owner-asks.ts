@@ -23,7 +23,7 @@ type Read = (
   known: readonly (readonly [string, string])[],
   opened: readonly string[]
 ) => Promise<JournalOwnerAsksRead>
-type Seen = Pick<PulseDb['ownerAsksSeen'], 'startedAt' | 'list' | 'openedChats'>
+type Seen = Pick<PulseDb['ownerAsksSeen'], 'shown' | 'startedAt' | 'list' | 'openedChats'>
 
 export class HqOwnerAsks {
   private readonly chats = new Map<string, { version: string; asks: JournalOwnerAsk[] }>()
@@ -33,6 +33,9 @@ export class HqOwnerAsks {
   constructor(private readonly read: Read) {}
 
   async list(seen: Seen, now = Date.now()): Promise<HqOwnerAskSeen[]> {
+    if (!seen.shown()) {
+      return []
+    }
     if (now - this.readAt >= FRESH_MS) {
       this.reading ??= this.refresh(seen, now).finally(() => {
         this.reading = null
