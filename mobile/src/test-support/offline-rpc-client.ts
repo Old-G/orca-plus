@@ -14,6 +14,8 @@ export function createOfflineRpcClient(answer?: (method: string, params: unknown
   /** Sleep gives a relay link up for good: until `replace` the client refuses everything at once. */
   retire: () => void
   replace: () => Promise<void>
+  /** Another path takes over while the lost one still holds unsent requests. */
+  switchPath: () => Promise<void>
 } {
   let state: ConnectionState = 'reconnecting'
   let link = Promise.withResolvers<void>()
@@ -73,6 +75,20 @@ export function createOfflineRpcClient(answer?: (method: string, params: unknown
       tracker.rejectAll('Connection closed', { deliveryUnknown: true })
     },
     retire: () => client.suspendActiveSession(),
-    replace: () => client.migrateTo(physical, 'relay')
+    replace: () => client.migrateTo(physical, 'relay'),
+    switchPath: async () => {
+      // The new path is up at once; the old one fails what it still held only when it is closed.
+      const held = link
+      link = Promise.withResolvers<void>()
+      held.promise.catch(() => {})
+      const old = { ...session }
+      session.close = () => {
+        session.close = old.close
+        held.reject(new Error('RPC interrupted by connection migration'))
+      }
+      state = 'connected'
+      link.resolve()
+      await client.migrateTo(physical, 'relay')
+    }
   }
 }
