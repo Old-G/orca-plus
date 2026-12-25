@@ -2,8 +2,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { BoardPreview } from '../../../src/shared/rpc-contract/hq-board-params'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
-import { runRpcOperation } from '../transport/rpc/rpc-operation'
-import { boardReview } from './hq-plus-phone-operations'
+import { readBoard } from './board-read'
 
 /** The Mac's pass lasts three minutes; counted on the phone's clock, as the two may differ. */
 const AGAIN_MS = 150_000
@@ -66,7 +65,7 @@ export function useApprovePreview(
     if (!client || !visible || over) {
       return
     }
-    let left = false
+    const leaving = new AbortController()
     let timer: ReturnType<typeof setTimeout> | undefined
     const next = (ms: number | null): void => {
       due.current = Date.now() + (ms ?? AFTER_ERROR_MS)
@@ -76,8 +75,8 @@ export function useApprovePreview(
     }
     const read = async (): Promise<void> => {
       try {
-        const result = await runRpcOperation(client, boardReview, { kind, draftId })
-        if (left) {
+        const result = await readBoard(client, { kind, draftId }, leaving.signal)
+        if (leaving.signal.aborted) {
           return
         }
         if (result.kind === 'preview' && result.preview.draftId === draftId) {
@@ -93,7 +92,7 @@ export function useApprovePreview(
           throw new Error('Not a preview of this message')
         }
       } catch {
-        if (!left) {
+        if (!leaving.signal.aborted) {
           setState((now) => ({ ...now, failed: true }))
           next(AFTER_ERROR_MS)
         }
@@ -106,7 +105,7 @@ export function useApprovePreview(
       void read()
     }
     return () => {
-      left = true
+      leaving.abort()
       clearTimeout(timer)
     }
   }, [client, draftId, kind, visible, over])

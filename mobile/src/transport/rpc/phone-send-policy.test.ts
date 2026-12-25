@@ -118,6 +118,7 @@ const READS: Record<string, string> = {
 const CALLS_THAT_WAIT: Record<string, string> = {
   'host-screen/workspace-actions/hand-to-bot-operations.ts':
     'puts a workspace back when its bot was never told',
+  'hq-plus/board-read.ts': 'only looks at held messages; its type takes no decision',
   'session/native-chat/agent-session/mobile-structured-create-delivery.ts':
     'asks again with the same id whether a chat was made',
   'session/native-chat/transcript/bot-cards/use-mobile-bot-offer-answer.ts':
