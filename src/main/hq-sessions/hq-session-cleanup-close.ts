@@ -110,8 +110,8 @@ export async function carryOutHqCleanup(
     : undefined
   // Custom build (T23): the reply read just now may be newer than the one the sweep checked.
   const ownerHolds =
-    action.reason === 'owner' && !action.reported && words
-      ? await hqOwnerHolds(deps, [{ sessionId: action.sessionId, ...words }])
+    (stale || (action.reason === 'owner' && !action.reported)) && words
+      ? await hqOwnerHolds(deps, [{ sessionId: action.sessionId, ...words, saidSo: !stale }])
       : null
   // Why (Codex 07.12): a plan may name the chat as its Lead since the sweep read the plans. Read before the
   // live state, so a turn that starts meanwhile is seen there.
@@ -167,10 +167,6 @@ export async function carryOutHqCleanup(
       stay(UNSEEN_WHY)
       return
     }
-    if (ownerHolds?.reading.has(action.sessionId) && now?.role !== 'lead') {
-      stay(READING_WHY)
-      return
-    }
   } else if (deps.lastReply && !freedByNext) {
     // Custom build (hq-smart-close, 07.12): any chat's newest words that wait for the owner keep it; words
     // not read keep even a launch that looks unused (Codex 07.12, r2).
@@ -183,6 +179,10 @@ export async function carryOutHqCleanup(
       stay(hold)
       return
     }
+  }
+  if (ownerHolds?.reading.has(action.sessionId) && now?.role !== 'lead') {
+    stay(READING_WHY)
+    return
   }
   // Why (T1): the reply read just now may be a newer turn's; its Stop hooks get their time too — every
   // chat's but a handoff's (Codex 07.12), whose successor already runs.

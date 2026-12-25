@@ -168,7 +168,7 @@ export async function readSlackRequests({
   matches.push(...late.map((entry) => ({ entry, floor: 0, late: true as const })))
   // Why: with the owner's threads unread, a message they already answered looks new.
   const repliesRead = pages[0].status === 'fulfilled'
-  const answered = ownerRepliesByThread(matches, owner)
+  const answered = ownerRepliesByThread(matches, owner, (match) => typedByHand(match, state?.ours))
   const seen = new Set<string>()
   const drafts: HqIntakeDraft[] = []
   const unheard: { lane: string; at: number }[] = []

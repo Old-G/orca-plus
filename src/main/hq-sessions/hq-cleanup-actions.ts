@@ -66,7 +66,7 @@ export async function hqCleanupActions(
       const { sessionId } = session
       const reply = said.get(sessionId)
       const his = session.role !== 'lead' && !rows?.has(sessionId) && !launchOf(sessionId)
-      return his && reply && hqSaidItCanClose(session, reply) ? [{ sessionId, ...reply }] : []
+      return his && reply ? [{ sessionId, ...reply, saidSo: hqSaidItCanClose(session, reply) }] : []
     })
   )
   return decideHqChatCleanup({

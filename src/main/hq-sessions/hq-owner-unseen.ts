@@ -17,15 +17,18 @@ export type HqOwnerHolds = {
 /** Of these chats, each with its last reply, the owner's own that stay open for him. */
 export async function hqOwnerHolds(
   deps: Pick<HqSessionsDeps, 'ownerOpened' | 'seenAt' | 'now' | 'log'>,
-  replies: readonly { sessionId: string; text: string; at: number }[]
+  /** `saidSo`: the reply says the chat can close. Only such a close waits to be seen; a stale one does not. */
+  replies: readonly { sessionId: string; text: string; at: number; saidSo: boolean }[]
 ): Promise<HqOwnerHolds> {
   const unseen = new Set<string>()
   const reading = new Set<string>()
   const now = deps.now()
-  for (const { sessionId, text, at } of replies) {
+  for (const { sessionId, text, at, saidSo } of replies) {
     const seen = deps.seenAt?.(sessionId) ?? 0
     if (seen < at) {
-      unseen.add(sessionId)
+      if (saidSo) {
+        unseen.add(sessionId)
+      }
     } else if (text.length >= LONG_REPLY_CHARS && now - seen < HQ_LONG_REPLY_HOLD_MS) {
       reading.add(sessionId)
     }

@@ -148,6 +148,19 @@ function remainingMessages(latest: HqIntake, sent: ReadonlySet<string>): HqIntak
   }
 }
 
+const partIds = (part: HqIntake): string => [part.ts, ...(part.more ?? [])].join()
+/** Not the files: an edit cannot add one, another reader just learns its name later. */
+const partWords = ({ text, links }: HqIntake): string => JSON.stringify([text, links])
+
+/** A message of the live card says something else than its chat was given. */
+function editedSince(live: HqIntake, admitted: HqIntake): boolean {
+  const given = new Map(hqDmParts(admitted).map((part) => [partIds(part), partWords(part)]))
+  return hqDmParts(live).some((part) => {
+    const words = given.get(partIds(part))
+    return words !== undefined && words !== partWords(part)
+  })
+}
+
 // A poll can regroup the selected messages under a different head while the native turn settles.
 export function finishDirectSend(core: PulseCore, id: string, admitted: HqIntake): boolean {
   return core.transaction(() => {
@@ -158,18 +171,22 @@ export function finishDirectSend(core: PulseCore, id: string, admitted: HqIntake
     const key = hqIntakeKey(admitted)
     const sent = new Set([admitted.ts, ...(admitted.more ?? [])])
     const remaining: HqIntake[] = []
-    for (const item of listInbox(core, { kind: row.kind })) {
+    const cards = listInbox(core, { kind: row.kind }).flatMap((item) => {
       const live = readHqIntake(item.refId)
-      if (
-        !live ||
-        live.pasted ||
-        live.channel !== admitted.channel ||
-        live.authorSlackId !== admitted.authorSlackId ||
-        live.threadTs !== admitted.threadTs ||
-        ![live.ts, ...(live.more ?? [])].some((ts) => sent.has(ts))
-      ) {
-        continue
-      }
+      return live &&
+        !live.pasted &&
+        live.channel === admitted.channel &&
+        live.authorSlackId === admitted.authorSlackId &&
+        live.threadTs === admitted.threadTs &&
+        [live.ts, ...(live.more ?? [])].some((ts) => sent.has(ts))
+        ? [{ item, live }]
+        : []
+    })
+    // Why nothing is written: the edited card stays open whole, a repeat is better than a loss.
+    if (cards.some(({ live }) => editedSince(live, admitted))) {
+      return false
+    }
+    for (const { item, live } of cards) {
       const pending = remainingMessages(live, sent)
       if (pending) {
         remaining.push(pending)
