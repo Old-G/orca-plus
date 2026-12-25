@@ -3,15 +3,19 @@
 // answer allows. A doubt shows the message; only a sure «talk» leaves it without a card.
 import { ACTION_CUE } from './hq-dm-noise'
 import type { HqDmBurstDraft, HqDmTalkLine } from './hq-dm-burst-parts'
-import { hqDmQuestion, hqDmRequest } from './hq-dm-burst-topic'
+import { hqDmQuestion, hqDmRefConflict, hqDmRequest, hqDmSeparate } from './hq-dm-burst-topic'
 import { hqLoopAsk } from './hq-open-loop-text'
 import { HQ_ROUTER_JEV_MODEL } from './hq-router'
 
 /** Joining needs more than a coin's toss; leaving a message without a card needs near certainty. */
 export const HQ_CASE_JOIN_MIN = 0.6
-export const HQ_CASE_TALK_MIN = 0.85
+export const HQ_CASE_TALK_MIN = 0.95
+/** Rather talk than work, yet not surely: such a line joins the person's open card, where it is seen. */
+export const HQ_CASE_ASIDE_MIN = 0.6
 /** The owner wrote by hand this recently (ms): the conversation is his. */
 export const HQ_CASE_TALK_MS = 60 * 60_000
+/** A person's next line this soon (ms) after their own is its rest. */
+export const HQ_CASE_REST_MS = 3 * 60_000
 const LINES = 30
 const LINE_MAX = 400
 const CARD_MAX = 900
@@ -21,6 +25,8 @@ export type HqCaseVerdict = {
   same: string | null
   /** Only words of the conversation; nothing is asked of the owner. */
   talk: boolean
+  /** Likely such words, with a doubt: seen inside the person's open card, else on a card of its own. */
+  aside?: true
 }
 
 export type HqCaseAsk = {
@@ -30,8 +36,37 @@ export type HqCaseAsk = {
   fresh: readonly { id: string; draft: HqDmBurstDraft }[]
 }
 
+/** The person's own line right above this one, when this is its rest: the same place, nobody's word between,
+ *  and nothing new asked. A question and the reason for it are one matter whatever a model says. */
+export function hqCaseLineAbove(
+  draft: HqDmBurstDraft,
+  talk: readonly HqDmTalkLine[] | undefined
+): HqDmTalkLine | null {
+  const root = draft.threadTs ?? null
+  const above = (talk ?? [])
+    .filter((line) => line.at < draft.at && (line.root === root || line.ts === root))
+    .toSorted((a, b) => a.at - b.at)
+    .at(-1)
+  return above &&
+    !above.mine &&
+    draft.at - above.at <= HQ_CASE_REST_MS &&
+    !hqDmQuestion(draft.text) &&
+    !hqDmRequest(draft.text) &&
+    !hqDmSeparate(draft.text) &&
+    !hqDmRefConflict(above.text, draft.text)
+    ? above
+    : null
+}
+
+/** What joined last stands at the end of a card, so both ends are kept. */
+const ends = (text: string): string =>
+  text.length > CARD_MAX ? `${text.slice(0, 500)} … ${text.slice(-400)}` : text
+
 const cut = (text: string, max: number): string =>
   text.length > max ? `${text.slice(0, max)}…` : text
+
+/** A question of three words at most, with at least eight words of the person's own after it. */
+const ECHO = /^\s*(?:[\p{L}-]+\s+){0,2}[\p{L}-]+\?(?=(?:\s+\S+){8})/u
 
 /** Whether the words may be the owner's own conversation: he writes there by hand, and nothing in them
  *  asks, names a ticket or brings a link or a file. */
@@ -39,7 +74,8 @@ export function hqCaseMayBeTalk(
   draft: HqDmBurstDraft,
   talk: readonly HqDmTalkLine[] | undefined
 ): boolean {
-  const { text } = draft
+  // Why: «в плане? …» and then an explanation is a word of the talk; the question is answered on the spot.
+  const text = draft.text.replace(ECHO, '')
   if (
     draft.files.length ||
     draft.links.length ||
@@ -81,7 +117,7 @@ function stateOf(ask: HqCaseAsk): Record<string, unknown> {
       const place = line.root ? ' (in a thread)' : ''
       return `${id ? `[${id}] ` : ''}${who}${place}: ${cut(line.text, LINE_MAX)}`
     }),
-    open_cards: ask.cards.map(({ id, draft }) => `[${id}] ${cut(draft.text, CARD_MAX)}`)
+    open_cards: ask.cards.map(({ id, draft }) => `[${id}] ${ends(draft.text)}`)
   }
 }
 
@@ -91,12 +127,12 @@ const sameAsk = (id: string, text: string): string =>
   'A new request about another thing is a new matter, even when the person or the system is the same.'
 
 const talkAsk = (id: string, text: string): string =>
-  `Message [${id}]: «${cut(text, CARD_MAX)}». Does the manager have to do, check, decide or answer something ` +
-  'because of it, or is it only a remark of the conversation he is having himself?'
+  `Message [${id}]: «${cut(text, CARD_MAX)}». The manager is typing in this conversation himself. ` +
+  'Is there a request to him in this message?'
 
 const TALK_CRITERIA = {
-  work: 'It asks, reports a problem, gives facts for a task, or something must be done or answered',
-  talk: 'A joke, an opinion, agreement, small talk or an explanation in the conversation; nothing is asked'
+  work: 'There is one: do, check, find out, decide, fix, send, answer; or a new problem or a fact for a task is reported to him',
+  talk: "There is none: the colleague jokes, agrees, or answers the manager's own question or remark, explains or argues a point"
 }
 
 function choices(ask: HqCaseAsk, index: number): Record<string, string> {
@@ -155,16 +191,15 @@ export function hqCaseJevAnswer(response: unknown, ask: HqCaseAsk): Map<string, 
   ask.fresh.forEach(({ id, draft }, index) => {
     const same = pickOf(response, `same_${id}`)
     const talk = pickOf(response, `talk_${id}`)
+    const chat = talk?.choice === 'talk' && hqCaseMayBeTalk(draft, ask.talk) ? talk.share : 0
     const known = !!same && same.choice !== 'new' && same.choice in choices(ask, index)
     if (!same && !talk) {
       return
     }
     said.set(id, {
       same: known && same.share >= HQ_CASE_JOIN_MIN ? same.choice : null,
-      talk:
-        talk?.choice === 'talk' &&
-        talk.share >= HQ_CASE_TALK_MIN &&
-        hqCaseMayBeTalk(draft, ask.talk)
+      talk: chat >= HQ_CASE_TALK_MIN,
+      ...(chat >= HQ_CASE_ASIDE_MIN && chat < HQ_CASE_TALK_MIN ? { aside: true as const } : {})
     })
   })
   return said
@@ -199,4 +234,40 @@ export function hqCaseFallbackAnswer(text: string, ask: HqCaseAsk): Map<string, 
     }
   })
   return said
+}
+
+/** Whether a person's words answer any of the questions we wait on: only a sure «none» frees them. */
+export const HQ_CASE_NONE_MIN = 0.8
+
+export function hqAnswerJevBody(
+  questions: readonly string[],
+  said: string,
+  before: readonly string[],
+  model: string = HQ_ROUTER_JEV_MODEL
+): Record<string, unknown> {
+  const criteria: Record<string, string> = Object.fromEntries(
+    questions.map((question, i) => [`q${i + 1}`, `It answers: ${cut(question, 400)}`])
+  )
+  criteria.none =
+    'It is about something else: another subject, or a question or reason of the person themselves'
+  return {
+    model,
+    state: JSON.stringify({
+      task: 'A colleague wrote in the chat where we wait for answers to our questions.',
+      waiting_for: questions.map((question, i) => `[q${i + 1}] ${cut(question, 600)}`),
+      colleague_wrote_before: before.map((text) => cut(text, LINE_MAX))
+    }),
+    questions: {
+      about: {
+        type: 'choice',
+        instructions: `The colleague wrote: «${cut(said, CARD_MAX)}». Which of our questions does it answer?`,
+        criteria
+      }
+    }
+  }
+}
+
+export function hqAnswersNone(response: unknown): boolean {
+  const about = pickOf(response, 'about')
+  return about?.choice === 'none' && about.share >= HQ_CASE_NONE_MIN
 }

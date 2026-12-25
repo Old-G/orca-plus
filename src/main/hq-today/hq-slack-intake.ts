@@ -5,6 +5,7 @@ import { holdIntake } from './hq-incoming-hold'
 // already sent on or skipped never comes back. Custom build (hq-slack-mentions): messages that @mention
 // him are raised the same way and stay until he handles them.
 /* eslint-disable max-lines -- Why: router v3 T1 (🤖, series) and T2 («Already in work», self-closing sent card) add to a file at the limit; split the poll loop when it next grows */
+import { hqCaseApart, hqCaseGrew } from './hq-one-case-card'
 import { hqOnePerCase, type HqCaseModel } from './hq-one-case-pass'
 import type { HqDmTalkStore } from './hq-dm-owner-talk-store'
 import { hqTriageCandidate } from './hq-router-triage'
@@ -346,13 +347,14 @@ export async function pollHqSlackIntake(
     }
     const talkStore =
       skipped || requests.status === 'rejected' ? undefined : deps.ownerTalk?.(account)
+    const byMark = marks.status === 'fulfilled' ? marks.value.drafts : []
     const folded = hqReadRequests(
       deps,
       requests.status === 'fulfilled' ? requests.value : [],
-      marks.status === 'fulfilled' ? marks.value.drafts : [],
+      byMark,
       talkStore
     )
-    const mentioned = await hqOnePerCase(deps, folded, talkStore)
+    const mentioned = await hqOnePerCase(deps, folded, byMark, talkStore)
     // Why: what was read with one account must not show up under the next, also after the model's turn.
     if ((deps.slackAccount?.() ?? '') !== account) {
       return null
@@ -517,6 +519,7 @@ export async function pollHqSlackIntake(
   // Why (T1c live, 26.11): the sync leaves an open card with the same key as it was, so the upgraded
   // card says it replaces itself — its words and route are written in place, once.
   const upgraded = new Set<string>()
+  const grown = new Set<string>()
   const preTrial = deps.route
     ? (deps.routerPreTrial?.(
         drafts.filter((draft) => draft.via !== 'mention').map((draft) => hqIntakeKey(draft))
@@ -534,6 +537,15 @@ export async function pollHqSlackIntake(
   // is then routed on its own, never «joined a card».
   const splitFrom = new Map<string, string>()
   for (const draft of read.marked.drafts) {
+    // Why (hq-one-case): a mark sends its own message; the lines that joined its card stay up apart.
+    const own = cards.get(hqIntakeKey(draft))
+    const apart = own && !own.sent && !own.taken ? hqCaseApart(own) : null
+    if (apart) {
+      cards.set(hqIntakeKey(draft), { ...hqDirectCard(apart.head, own), ...handOf(own) })
+      upgraded.add(hqIntakeKey(draft))
+      const there = new Set(drafts.map((one) => hqIntakeKey(one)))
+      drafts.push(...apart.joined.filter((line) => !there.has(hqIntakeKey(line))))
+    }
     for (const [cardKey, card] of cards) {
       if (
         card.directRequest &&
@@ -605,6 +617,9 @@ export async function pollHqSlackIntake(
             hqDirectVersion(prev) !== hqDirectVersion(draft))
         ) {
           upgraded.add(key)
+          if (hqCaseGrew(prev, draft)) {
+            grown.add(key)
+          }
         }
         cards.set(key, { ...hqDirectCard(draft, prev), ...handOf(prev, draft) })
       }
@@ -905,7 +920,13 @@ export async function pollHqSlackIntake(
   hqKeepLiveExternalCards(cards, live, handled, deps.now())
   const items = [
     ...[...cards.entries()].map(([key, intake]) =>
-      upgraded.has(key) ? { ...hqIntakeBellItem(intake), replaces: key } : hqIntakeBellItem(intake)
+      upgraded.has(key)
+        ? {
+            ...hqIntakeBellItem(intake),
+            replaces: key,
+            ...(grown.has(key) ? { raise: true as const } : {})
+          }
+        : hqIntakeBellItem(intake)
     ),
     ...routedLedger.map((intake) => hqIntakeBellItem(intake))
   ]
