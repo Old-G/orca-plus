@@ -14,7 +14,7 @@ import type {
   BoardRequest,
   BoardResult
 } from '../../../shared/rpc-contract/hq-board-params'
-import { hqDraftSendPhone, isHqDraftSending } from '../../hq-today/hq-request-on-desktop'
+import { hqDraftSend, isHqDraftSending } from '../../hq-today/hq-request-on-desktop'
 import type { PhoneDecision } from '../pulse/pulse-decisions'
 import type { PulseDb } from '../pulse/pulse-db'
 import {
@@ -129,17 +129,23 @@ export function admitBoardSend(
 }
 
 /** The window asks right before it hands the text on: the press has waited since it was admitted. */
-export function phoneSendHolds(db: PulseDb, draftId: string): boolean {
-  const phone = hqDraftSendPhone(draftId)
-  return !!phone && phoneStillHolds(db, phone)
+export function takePhoneSend(db: PulseDb, draftId: string): boolean {
+  const press = hqDraftSend(draftId)
+  if (!press?.phone || !phoneStillHolds(db, press.phone)) {
+    return false
+  }
+  press.handed = true
+  return true
 }
 
-/** The draft an HQ chat took, settled as the phone's decision; throws once its permission is gone. */
+/** Settles the draft an HQ chat took from the phone. Why also after a revoke: the chat has the text by
+ *  then, and a draft left pending would be sent a second time. */
 export function settlePhoneSend(db: PulseDb, draftId: string): void {
-  const phone = hqDraftSendPhone(draftId)
-  if (!phone) {
+  const press = hqDraftSend(draftId)
+  if (!press?.phone || !press.handed) {
     throw new Error(`outgoing-approval: no phone is sending ${draftId}`)
   }
+  const phone = phoneStillHolds(db, press.phone) ? press.phone : undefined
   settleAgentDraft(db, draftId, 'approved', undefined, phone)
 }
 

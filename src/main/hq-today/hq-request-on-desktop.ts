@@ -50,6 +50,8 @@ const UNCONFIRMED: Run = {
 type Pressed = {
   key: string
   phone?: PhoneDecision
+  /** The draft's text went to a chat: from here on it only settles. */
+  handed?: true
   claimed: boolean
   claim: () => void
   answer: (run: Run) => void
@@ -167,9 +169,9 @@ export function isHqDraftSending(draftId: string): boolean {
   return [...presses.values()].some(({ key }) => key === draftKey(draftId))
 }
 
-/** What the phone sending this draft was admitted with. */
-export function hqDraftSendPhone(draftId: string): PhoneDecision | undefined {
-  return [...presses.values()].find(({ key }) => key === draftKey(draftId))?.phone
+/** The phone's press that is sending this draft. */
+export function hqDraftSend(draftId: string): Pressed | undefined {
+  return [...presses.values()].find(({ key }) => key === draftKey(draftId))
 }
 
 /** Custom build (hq-plus-reports): brings a closed native chat back, for `orca chat send`. */

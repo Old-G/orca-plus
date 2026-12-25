@@ -2,7 +2,7 @@ import { ipcMain } from 'electron'
 import { getHqThreads } from '../../hq-journal/hq-journal-threads'
 import { getStructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import type { PulseDb } from '../pulse/pulse-db'
-import { phoneSendHolds, settlePhoneSend, type BoardAskHost } from './board-ask'
+import { takePhoneSend, settlePhoneSend, type BoardAskHost } from './board-ask'
 import {
   getHqOwnerWords,
   provideHqOwnerWordsDrafts
@@ -72,8 +72,8 @@ export function registerPermissionAnswer(
   )
   // Custom build (hq-phone-press): a draft the phone sends is settled under the phone's permission.
   ipcMain.handle(
-    'outgoingApproval:phoneSendHolds',
-    (_event, id: unknown) => typeof id === 'string' && phoneSendHolds(pulseDb(), id)
+    'outgoingApproval:takePhoneSend',
+    (_event, id: unknown) => typeof id === 'string' && takePhoneSend(pulseDb(), id)
   )
   ipcMain.handle('outgoingApproval:settlePhoneSend', (_event, id: unknown) => {
     if (typeof id !== 'string') {

@@ -4,7 +4,7 @@ import type { PulseDraftInput } from '../../../shared/pulse-types'
 import { permissionJournal } from '../../hq-journal/hq-journal-permission'
 import { PulseDb } from '../pulse/pulse-db'
 import { NativeTurnRejectedError } from '../waiting-replies/deliver-waiting-reply'
-import { phoneSendHolds, settlePhoneSend } from './board-ask'
+import { takePhoneSend, settlePhoneSend } from './board-ask'
 import { admitPhoneSend, answerBoardPhone } from './board-review'
 import { runHqCardPressOnDesktop, setHqDesktopSender } from '../../hq-today/hq-request-on-desktop'
 import { OutgoingApprovalGate } from './outgoing-approval-gate'
@@ -339,7 +339,7 @@ describe("a chat's go-ahead request answered from the phone", () => {
     }
   })
 
-  it('«Send via HQ» is held to the permission it was pressed with until the draft is settled', async () => {
+  it('«Send via HQ» needs the permission it was pressed with until the text is handed over', async () => {
     setHqDesktopSender(() => true)
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const pressed = async () => {
@@ -358,21 +358,29 @@ describe("a chat's go-ahead request answered from the phone", () => {
     }
     try {
       const sent = await pressed()
-      expect(phoneSendHolds(db, sent)).toBe(true)
+      expect(takePhoneSend(db, sent)).toBe(true)
       settlePhoneSend(db, sent)
       expect(db.getDraft(sent)?.status).toBe('approved')
       expect(db.decidedOnPhone(sent)).toBe(true)
 
+      // Revoked once the chat has the text: left pending, the draft would be sent a second time.
+      const handed = await pressed()
+      expect(takePhoneSend(db, handed)).toBe(true)
+      db.boardGrant('phone', 1, false)
+      settlePhoneSend(db, handed)
+      expect(db.getDraft(handed)?.status).toBe('approved')
+
+      db.boardGrant('phone', 1, true)
       const stale = await pressed()
       db.boardGrant('phone', 1, false)
-      expect(phoneSendHolds(db, stale)).toBe(false)
-      expect(() => settlePhoneSend(db, stale)).toThrow('Feed approval changed')
+      expect(takePhoneSend(db, stale)).toBe(false)
+      expect(() => settlePhoneSend(db, stale)).toThrow('no phone')
       // Permission given anew is another one.
       db.boardGrant('phone', 1, true)
-      expect(phoneSendHolds(db, stale)).toBe(false)
+      expect(takePhoneSend(db, stale)).toBe(false)
 
       const idle = add({ kind: 'message', target: '#acme', source: 'agent', title: null })
-      expect(phoneSendHolds(db, idle)).toBe(false)
+      expect(takePhoneSend(db, idle)).toBe(false)
       expect(() => settlePhoneSend(db, idle)).toThrow()
       for (const id of [stale, idle]) {
         expect(db.getDraft(id)?.status).toBe('pending')

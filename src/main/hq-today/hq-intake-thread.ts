@@ -18,9 +18,11 @@ const URL = /https?:\/\/[^\s<>()"']+/g
 export async function hqIntakeThreadOf(
   messages: readonly HqSlackLedgerMessage[],
   owner: string,
-  name: (userId: string) => Promise<string>
+  name: (userId: string) => Promise<string>,
+  /** The card's own messages: they stay whole however long the thread is. */
+  own: readonly string[] = []
 ): Promise<HqIntakeThread> {
-  const lines: string[] = []
+  const lines: { said: string; own: boolean }[] = []
   const links = new Set<string>()
   for (const message of messages) {
     const typed = message.text.trim()
@@ -38,10 +40,16 @@ export async function hqIntakeThreadOf(
           ? 'Bot'
           : await name(message.user).catch(() => 'Someone')
     // Why a voice line whole: the chat cannot open the thread and hear the rest.
-    const cut = typed !== '' && said.length > LINE_MAX
-    lines.push(`${who}: ${cut ? `${said.slice(0, LINE_MAX - 1)}…` : said}`)
+    const mine = own.includes(message.ts)
+    const cut = typed !== '' && !mine && said.length > LINE_MAX
+    lines.push({ said: `${who}: ${cut ? `${said.slice(0, LINE_MAX - 1)}…` : said}`, own: mine })
   }
   // Why the root stays: it is the request; the middle of a long talk is what goes.
-  const kept = lines.length > MAX_LINES ? [lines[0], '…', ...lines.slice(-(MAX_LINES - 1))] : lines
+  const from = lines.length > MAX_LINES ? lines.length - (MAX_LINES - 1) : 0
+  const kept = lines.flatMap((line, at) => {
+    const stays = at === 0 || at >= from || line.own
+    const gap = !stays && (at === 1 || lines[at - 1].own)
+    return stays ? [line.said] : gap ? ['…'] : []
+  })
   return { lines: kept, links: [...links] }
 }
