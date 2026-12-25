@@ -819,14 +819,6 @@ jobs:
         uses: actions/checkout@v6
         with:
           persist-credentials: false
-          # Include the root pnpm workspaces, shared browser sources and both install actions.
-          sparse-checkout: |
-            .github
-            config
-            mobile
-            native
-            src/packages
-            src/shared
 
       # Why no native-runtime: the builder is esbuild; nothing in this job loads node-pty.
       - uses: ./.github/actions/install-node-dependencies
