@@ -93,15 +93,6 @@ const lead = (sessionId: string, known = true) => {
     { id: `tab-${sessionId}`, contentType: 'agent-session', entityId: sessionId }
   ]
 }
-const under = (child: string, parent: string) =>
-  commands.pulseChats().moveLead({
-    chat: child,
-    sessionId: child,
-    fromLead: 'none',
-    toLead: parent,
-    toSessionId: parent,
-    at: Date.now()
-  })
 /** Only the timers: the handlers' own promises run as they are. */
 const holdTimers = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
 const gate = () => {
@@ -279,15 +270,21 @@ it('the owner reaches a lead outside Auto mode', async () => {
   expect(await phone(itemOf(add(1)))).toMatchObject({ state: 'sent', sessionId: 'lead-1' })
 })
 
-it('of two leads the one the other reports to takes the card, and the hint names the same', async () => {
+it('between two open leads the owner is asked: the refusal and the hint list both', async () => {
   lead('lead-1')
   lead('lead-2')
-  const item = itemOf(add(1))
-  expect(await states(item)).toMatchObject([{ state: 'blocked', reason: 'several-leads' }])
-  under('lead-1', 'lead-2')
-  expect(await states(item)).toEqual([{ slug: 'exporter', state: 'open', sessionId: 'lead-2' }])
-  expect(await mac(item)).toMatchObject({ state: 'sent', sessionId: 'lead-2' })
-  expect(capture.sessions).toEqual(['lead-2'])
+  const id = add(1)
+  const refusal = {
+    reason: 'several-leads',
+    leads: [
+      { sessionId: 'lead-1', name: 'Lead · lead-1' },
+      { sessionId: 'lead-2', name: 'Lead · lead-2' }
+    ]
+  }
+  expect(await states(itemOf(id))).toMatchObject([{ state: 'blocked', ...refusal }])
+  expect(await mac(itemOf(id))).toMatchObject({ state: 'refused', ...refusal })
+  expect(capture.committed).toEqual([])
+  expect(open()).toEqual([id])
 })
 
 it('the hint gives the reason the send would, and opens nothing', async () => {

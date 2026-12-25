@@ -2,12 +2,9 @@
 // The window and the phone reach it through hq-card-to-project; the card's own state stays with register-hq-slack-intake.
 import { hqIntakePrompt, type HqIntake, type HqIntakeSelection } from '../../shared/hq-slack-intake'
 import {
-  HQ_PROJECT_LEAD_STATES_MAX,
   HQ_SEND_ON_ITS_WAY,
   HQ_SENT_IN_PART,
-  hqSendRefusal,
   hqSendToProjectStop,
-  type HqProjectLeadState,
   type HqSendToProjectResult,
   type HqSendToProjectStop
 } from '../../shared/hq-send-to-project'
@@ -15,7 +12,7 @@ import { listHqProjectPages } from '../hq-project-pages/hq-project-pages'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { hqRouterLogKey } from './hq-intake-close-route'
-import { projectChats } from './hq-project-launch'
+import { openLeadsOf } from './hq-open-leads'
 import type { intakeTurn } from './hq-intake-turn'
 import {
   guardedIntake,
@@ -24,7 +21,7 @@ import {
   type RouterAdmission
 } from './hq-router-guard'
 import { placeWithProjectLead } from './hq-router-project-lead'
-import { HqRouterStopError, hqRouterRefusal } from './hq-router-start-result'
+import { HqRouterStopError } from './hq-router-start-result'
 
 type Accepted = { sessionId: string; admitted: HqIntake; tabId?: string }
 
@@ -93,11 +90,20 @@ type Project = {
   current: () => boolean
 }
 
-const cardStop = (cards: SendToProjectCard, chosen: HqIntakeSelection, card: HqIntake | null) =>
-  cards.legacy(chosen) || (card && !guardedIntake(card)) ? 'unsupported' : card ? null : 'gone'
+export const ledProject = ({ repoId, name, admission }: Project) => ({
+  repoId,
+  project: name,
+  room: admission.room
+})
+
+export const cardStop = (
+  cards: SendToProjectCard,
+  chosen: HqIntakeSelection,
+  card: HqIntake | null
+) => (cards.legacy(chosen) || (card && !guardedIntake(card)) ? 'unsupported' : card ? null : 'gone')
 
 /** Whether this card may go to this project: the same answer for the send and for the hint before it. */
-async function projectFor(
+export async function projectFor(
   runtime: OrcaRuntimeService,
   store: Store,
   cards: SendToProjectCard,
@@ -143,49 +149,6 @@ async function projectFor(
     return !!live && !live.connectionId && live.path === repo.path
   }
   return { slug: page.slug, name, repoId: repo.id, admission, others, current }
-}
-
-/** What each project's button would do now. Opens and sends nothing. */
-export async function projectLeadStates(
-  runtime: OrcaRuntimeService,
-  store: Store,
-  cards: SendToProjectCard,
-  slugs: unknown,
-  chosen: unknown
-): Promise<HqProjectLeadState[]> {
-  const asked = (Array.isArray(slugs) ? slugs : []).filter(
-    (slug): slug is string => typeof slug === 'string' && !!slug
-  )
-  const stateOf = async (slug: string): Promise<HqProjectLeadState> => {
-    const blocked = (reason: HqSendToProjectStop): HqProjectLeadState => ({
-      slug,
-      state: 'blocked',
-      ...hqSendRefusal(reason)
-    })
-    try {
-      const card = isSelection(chosen) ? cards.current(chosen) : null
-      const stop = isSelection(chosen) ? cardStop(cards, chosen, card) : 'gone'
-      if (stop || !card || !isSelection(chosen)) {
-        return blocked(stop ?? 'gone')
-      }
-      const project = await projectFor(runtime, store, cards, slug, chosen, card)
-      if (typeof project === 'string') {
-        return blocked(project)
-      }
-      const { repoId, name, admission } = project
-      const chats = await projectChats(runtime, store, {
-        repoId,
-        project: name,
-        room: admission.room
-      })
-      const lead = chats.find(undefined, true)
-      return lead ? { slug, state: 'open', sessionId: lead.sessionId } : { slug, state: 'new' }
-    } catch (error) {
-      const { refused } = hqRouterRefusal(error)
-      return refused === 'lead-opening' ? { slug, state: 'opening' } : blocked(refused)
-    }
-  }
-  return Promise.all([...new Set(asked)].slice(0, HQ_PROJECT_LEAD_STATES_MAX).map(stateOf))
 }
 
 export async function sendToProject(
@@ -300,7 +263,10 @@ export async function sendToProject(
     if (placed.refused === 'rejected') {
       cards.returned(card)
     }
-    return hqSendToProjectStop(cards.current(chosen) ? placed.refused : 'gone')
+    const refused = hqSendToProjectStop(cards.current(chosen) ? placed.refused : 'gone')
+    return refused.reason === 'several-leads'
+      ? { ...refused, leads: await openLeadsOf(runtime, store, ledProject(project)) }
+      : refused
   }
   // Why nothing below may throw: the chat has the message, and a refusal would have him send it again.
   try {

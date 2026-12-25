@@ -10,12 +10,8 @@ import {
 import { readHqIntake } from '../../shared/hq-slack-intake'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
-import {
-  isSelection,
-  projectLeadStates,
-  sendToProject,
-  type SendToProjectCard
-} from './hq-send-to-project'
+import { projectLeadStates } from './hq-project-lead-states'
+import { isSelection, sendToProject, type SendToProjectCard } from './hq-send-to-project'
 
 export type HqCardToProject = {
   send: (slug: unknown, chosen: unknown) => Promise<HqSendToProjectResult>
