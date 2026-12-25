@@ -30,6 +30,11 @@ export function hqDmUncertain(text: string): boolean {
   return hqDmQuestion(plain) || hqDmNegativeStatus(plain) || /(?:^|[^\p{L}])не\s/iu.test(plain)
 }
 
+/** The person says a new subject starts here. */
+export function hqDmSeparate(text: string): boolean {
+  return SEPARATE.test(text.trim())
+}
+
 export function hqDmRequest(text: string): boolean {
   return REQUEST.test(text)
 }
