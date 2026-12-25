@@ -30,3 +30,18 @@ export const hqOwnerAskOutcome = (
 /** An answer, or word that there will be none, he has not had in front of him. */
 export const hqOwnerAskUnread = (ask: HqOwnerAskSeen): boolean =>
   ask.state !== 'waiting' && ask.seenAt === null
+
+export type HqChatOutline = 'answer' | 'waiting'
+
+/** The outline of each chat in the Feed; a chat without one has nothing of his open. */
+export function hqChatOutlines(asks: readonly HqOwnerAskSeen[]): Map<string, HqChatOutline> {
+  const outlines = new Map<string, HqChatOutline>()
+  for (const ask of asks) {
+    if (ask.state === 'answered' && ask.seenAt === null) {
+      outlines.set(ask.sessionId, 'answer')
+    } else if ((ask.state === 'waiting' || hqOwnerAskUnread(ask)) && !outlines.has(ask.sessionId)) {
+      outlines.set(ask.sessionId, 'waiting')
+    }
+  }
+  return outlines
+}

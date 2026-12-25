@@ -1,13 +1,20 @@
 // Custom build (owner-asks, F1 25.12): the owner's messages and their answers, read once for the whole
 // window: the Feed's outline and the watcher that tells when an answer was read.
 import { useSyncExternalStore } from 'react'
-import { hqOwnerAskOutcome, type HqOwnerAskSeen } from '../../../../../shared/hq-owner-asks'
-import { subscribeHqChatsInView } from '../hq/hq-chat-in-view'
+import { structuredAgentSessionTabId } from '../../../../../shared/agent-session/view/chat-pane-address'
+import {
+  hqChatOutlines,
+  hqOwnerAskOutcome,
+  type HqChatOutline,
+  type HqOwnerAskSeen
+} from '../../../../../shared/hq-owner-asks'
+import { hqChatsInView, subscribeHqChatsInView } from '../hq/hq-chat-in-view'
 
 const EVERY_MS = 5_000
 const NONE: readonly HqOwnerAskSeen[] = []
 
 let asks = NONE
+let outlines = hqChatOutlines(NONE)
 /** Null until the host has said it, or when it is too old to know. */
 let shown: boolean | null = null
 let timer: number | undefined
@@ -17,6 +24,7 @@ const listeners = new Set<() => void>()
 function show(next: readonly HqOwnerAskSeen[], on = shown): void {
   if (on !== shown || JSON.stringify(next) !== JSON.stringify(asks)) {
     asks = next
+    outlines = hqChatOutlines(next)
     shown = on
     for (const listener of listeners) {
       listener()
@@ -73,6 +81,43 @@ export const hqOwnerAsksNow = (): readonly HqOwnerAskSeen[] => asks
 const shownNow = (): boolean => shown === true
 export const useHqOwnerAsksShown = (): boolean =>
   useSyncExternalStore(subscribeHqOwnerAsks, shownNow, shownNow)
+
+/** Null when the host is too old to have the outline, or has not answered yet. */
+export const useHqOutlineSwitch = (): boolean | null =>
+  useSyncExternalStore(subscribeHqOwnerAsks, () => shown)
+
+/** The outline a chat wears in the Feed; none while he has the chat open in HQ. */
+export function useHqChatOutline(sessionId: string | null): HqChatOutline | null {
+  const outline = useSyncExternalStore(subscribeHqOwnerAsks, () =>
+    sessionId ? (outlines.get(sessionId) ?? null) : null
+  )
+  const open = useSyncExternalStore(
+    subscribeHqChatsInView,
+    () =>
+      sessionId !== null &&
+      hqChatsInView().split('\n').includes(structuredAgentSessionTabId(sessionId))
+  )
+  return open ? null : outline
+}
+
+/** False when the host did not take it: the switch stays where it was. */
+export async function setHqOutlineShown(next: boolean): Promise<boolean> {
+  try {
+    const response = await window.api.runtime.call({
+      method: 'hq.showAsks',
+      params: { shown: next }
+    })
+    if (!response.ok) {
+      return false
+    }
+  } catch {
+    return false
+  }
+  run++
+  show(next ? asks : NONE, next)
+  readNow()
+  return true
+}
 
 /** True once the host has it on disk; until then the answer stays unread. */
 export async function noteHqAsksSeen(
