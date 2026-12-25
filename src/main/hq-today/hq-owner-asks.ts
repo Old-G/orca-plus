@@ -2,6 +2,7 @@
 // whether he has read it. One reader for the Mac, the phone and the cleanup.
 import {
   HQ_OWNER_ASKS_WINDOW_MS,
+  hqOwnerAskOutcome,
   hqOwnerAskUnread,
   type HqOwnerAskSeen
 } from '../../shared/hq-owner-asks'
@@ -19,9 +20,10 @@ const LOST_AFTER_MS = 10 * 60_000
 
 type Read = (
   since: number,
-  known: readonly (readonly [string, string])[]
+  known: readonly (readonly [string, string])[],
+  opened: readonly string[]
 ) => Promise<JournalOwnerAsksRead>
-type Seen = Pick<PulseDb['ownerAsksSeen'], 'startedAt' | 'list' | 'note'>
+type Seen = Pick<PulseDb['ownerAsksSeen'], 'startedAt' | 'list' | 'openedChats'>
 
 export class HqOwnerAsks {
   private readonly chats = new Map<string, { version: string; asks: JournalOwnerAsk[] }>()
@@ -32,39 +34,43 @@ export class HqOwnerAsks {
 
   async list(seen: Seen, now = Date.now()): Promise<HqOwnerAskSeen[]> {
     if (now - this.readAt >= FRESH_MS) {
-      this.reading ??= this.refresh(now).finally(() => {
+      this.reading ??= this.refresh(seen, now).finally(() => {
         this.reading = null
       })
       await this.reading
     }
     const since = Math.max(seen.startedAt(now), now - HQ_OWNER_ASKS_WINDOW_MS)
-    const seenAt = new Map(seen.list().map((row) => [`${row.sessionId} ${row.askId}`, row.at]))
+    const seenAt = new Map(
+      seen.list().map((row) => [`${row.sessionId} ${row.askId} ${row.outcome}`, row.at])
+    )
     return [...this.chats.values()]
       .flatMap(({ asks }) => asks)
       .filter((ask) => ask.askedAt >= since)
       .sort((a, b) => a.askedAt - b.askedAt)
-      .map((ask) => ({
-        ...ask,
-        state:
-          ask.state !== 'lost'
-            ? ask.state
-            : now - ask.askedAt < LOST_AFTER_MS
-              ? 'waiting'
-              : 'stopped',
-        seenAt: seenAt.get(`${ask.sessionId} ${ask.askId}`) ?? null
-      }))
+      .map((ask) => {
+        const lost = now - ask.askedAt < LOST_AFTER_MS ? 'waiting' : 'stopped'
+        const row = { ...ask, state: ask.state === 'lost' ? lost : ask.state }
+        return {
+          ...row,
+          seenAt: seenAt.get(`${row.sessionId} ${row.askId} ${hqOwnerAskOutcome(row)}`) ?? null
+        }
+      })
   }
 
   /** The chats with an answer he has not read. */
   async unreadChats(seen: Seen, now = Date.now()): Promise<ReadonlySet<string>> {
     return new Set(
-      (await this.list(seen, now)).filter(hqOwnerAskUnread).map((ask) => ask.sessionId)
+      (await this.list(seen, now))
+        // Why not a refused send: his line says it all, and the open chat has nothing to add.
+        .filter((ask) => ask.state !== 'notSent' && hqOwnerAskUnread(ask))
+        .map((ask) => ask.sessionId)
     )
   }
 
-  private async refresh(now: number): Promise<void> {
+  private async refresh(seen: Seen, now: number): Promise<void> {
     const known = [...this.chats].map(([id, { version }]) => [id, version] as const)
-    const { chats, gone } = await this.read(now - HQ_OWNER_ASKS_WINDOW_MS, known)
+    const since = now - HQ_OWNER_ASKS_WINDOW_MS
+    const { chats, gone } = await this.read(since, known, seen.openedChats(since))
     for (const id of gone) {
       this.chats.delete(id)
     }
@@ -81,12 +87,12 @@ export class HqOwnerAsks {
   }
 }
 
-export const hqOwnerAsks = new HqOwnerAsks(async (since, known) => {
+export const hqOwnerAsks = new HqOwnerAsks(async (since, known, opened) => {
   const readers = getStructuredAgentSessionHost()?.deps.journalDatabase.readers
   if (!readers) {
     throw new Error('the chat journal is not open yet')
   }
-  const read = await readers.database({ kind: 'owner-asks', since, known })
+  const read = await readers.database({ kind: 'owner-asks', since, known, opened })
   if (read.kind !== 'owner-asks') {
     throw new Error(`journal reader answered ${read.kind} for owner-asks`)
   }
