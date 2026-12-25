@@ -255,6 +255,8 @@ export function hqReplyIntent(
   return { kind, waiting: chosen.candidate.waiting }
 }
 
+export { ANSWER as HQ_ANSWER_WORDS, evidence as hqReplyEvidence, ownText as hqReplyOwnText }
+
 export type HqReplyPart = {
   text: string
   at: number

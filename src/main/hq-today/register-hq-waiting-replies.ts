@@ -4,7 +4,9 @@ import { holdAnswer } from './hq-incoming-hold'
 // Custom build (hq-waiting-replies, slack-reply-reader, hq-reply-approve): everything between a
 // question a chat asked and the answer reaching it — the scout's files, Orca+'s own Slack reads, and
 // the owner's Pass / Skip on each answer.
+import { join } from 'node:path'
 import { ipcMain } from 'electron'
+import { getAppEnvironment } from '../../shared/app-lifecycle/app-environment'
 import type { HqWaitingReplyPassResult } from '../../shared/hq-waiting-reply-bell'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import type { Store } from '../persistence/loading-store/store'
@@ -19,6 +21,10 @@ import {
   parseHqReplyRelevance,
   startHqSlackWaitingReplies
 } from './hq-slack-waiting-replies'
+import { hqDmTalkFiles } from './hq-dm-owner-talk-store'
+import { hqAnswersNoneModel } from './hq-one-case-model'
+import { hqLetGoFile, type HqLetGo } from './hq-waiting-let-go'
+import { hqMessageCards, hqSlackAccount } from './hq-waiting-message-card'
 import { generateHqText } from './hq-task-questions'
 import { startHqWaitingReplyRelay } from './hq-waiting-reply-relay'
 import {
@@ -30,6 +36,7 @@ import { routerScopeReader } from './hq-router-source'
 import { hqWaitingReviews } from './hq-waiting-review'
 import { registerHqSlackIntake } from './register-hq-slack-intake'
 import { hqForwardingRecordReply } from './register-hq-reply-forward'
+import { hqDmRequestsOn } from '../../shared/hq-dm-requests-on'
 import { hqFeedMechanical } from '../../shared/hq-feed-mode'
 import { hqWaitingAgreeReactions } from '../../shared/hq-waiting-replies'
 import { passHqMarkedAnswer } from './hq-router-answer-by-hand'
@@ -103,6 +110,13 @@ export function registerHqWaitingReplies(store: Store, runtime: OrcaRuntimeServi
   })
 
   const cache = createSlackReaderCache()
+  const userData = getAppEnvironment().getPath('userData')
+  const ownerTalk = hqDmTalkFiles(userData)
+  const letGo: HqLetGo = {
+    answersNone: hqAnswersNoneModel(store),
+    cards: () => hqMessageCards(runtime, ownerTalk(hqSlackAccount()).read(), Date.now()),
+    store: hqLetGoFile(join(userData, 'hq-waiting-let-go.json'))
+  }
   startHqSlackWaitingReplies({
     reviews: (since) =>
       hqWaitingReviews(
@@ -124,6 +138,7 @@ export function registerHqWaitingReplies(store: Store, runtime: OrcaRuntimeServi
       ),
     recordReply,
     ...hqReplyJudges(store, runtime),
+    letGo: () => (hqDmRequestsOn(store.getSettings()) ? letGo : undefined),
     mechanical: () => hqFeedMechanical(store.getSettings()),
     agreeReactions: () => hqWaitingAgreeReactions(store.getSettings()),
     // Why three days: a closed question keeps the answer it took while that answer is fresh.
@@ -159,28 +174,35 @@ export function registerHqWaitingReplies(store: Store, runtime: OrcaRuntimeServi
   // on an answer passes it like the answer card's Pass (router v2 T7).
   // Custom build (router feedback R5a): each 👾 answer leaves a feed line, a passed one the ✅ and thanks.
   const feedback = hqRouterFeedbackDeps(runtime)
-  registerHqSlackIntake(store, runtime, cache, async (waitingId, replyTs, place) => {
-    // Why before passing: a passed waiting leaves the open list, and the line names what it asked.
-    const waiting =
-      runtime.pulseListWaitings({ direction: 'on-them' }).find((entry) => entry.id === waitingId) ??
-      null
-    if (holdAnswer(waitingId, replyTs)) {
-      return 'failed'
-    }
-    const outcome = await passHqMarkedAnswer(
-      passDeps,
-      waiting,
-      waitingId,
-      replyTs,
-      place?.markedAfter ?? null
-    )
-    if (place && outcome !== 'by-hand' && !holdAnswer(waitingId, replyTs)) {
-      await hqRouterAnswerFeedback(feedback, outcome, { waiting, place }).catch((error: unknown) =>
-        console.warn('[hq-router] answer feedback failed:', error)
+  registerHqSlackIntake(
+    store,
+    runtime,
+    cache,
+    async (waitingId, replyTs, place) => {
+      // Why before passing: a passed waiting leaves the open list, and the line names what it asked.
+      const waiting =
+        runtime
+          .pulseListWaitings({ direction: 'on-them' })
+          .find((entry) => entry.id === waitingId) ?? null
+      if (holdAnswer(waitingId, replyTs)) {
+        return 'failed'
+      }
+      const outcome = await passHqMarkedAnswer(
+        passDeps,
+        waiting,
+        waitingId,
+        replyTs,
+        place?.markedAfter ?? null
       )
-    }
-    return outcome
-  })
+      if (place && outcome !== 'by-hand' && !holdAnswer(waitingId, replyTs)) {
+        await hqRouterAnswerFeedback(feedback, outcome, { waiting, place }).catch(
+          (error: unknown) => console.warn('[hq-router] answer feedback failed:', error)
+        )
+      }
+      return outcome
+    },
+    ownerTalk
+  )
   startHqRouterDoneFeedback(runtime)
   // Owner 09.12: the 🤖 / ✅ on every Slack message a chat took, not only the router's own sends.
   startHqAiMarks(store, runtime, cache)

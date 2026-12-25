@@ -233,3 +233,40 @@ export function hqCaseFallbackAnswer(text: string, ask: HqCaseAsk): Map<string, 
   })
   return said
 }
+
+/** Whether a person's words answer any of the questions we wait on: only a sure «none» frees them. */
+export const HQ_CASE_NONE_MIN = 0.8
+
+export function hqAnswerJevBody(
+  questions: readonly string[],
+  said: string,
+  before: readonly string[],
+  model: string = HQ_ROUTER_JEV_MODEL
+): Record<string, unknown> {
+  const criteria: Record<string, string> = Object.fromEntries(
+    questions.map((question, i) => [`q${i + 1}`, `It answers: ${cut(question, 400)}`])
+  )
+  criteria.none =
+    'It is about something else: another subject, or a question or reason of the person themselves'
+  return {
+    model,
+    state: JSON.stringify({
+      task: 'A colleague wrote in the chat where we wait for answers to our questions.',
+      waiting_for: questions.map((question, i) => `[q${i + 1}] ${cut(question, 600)}`),
+      colleague_wrote_before: before.map((text) => cut(text, LINE_MAX))
+    }),
+    questions: {
+      about: {
+        type: 'choice',
+        instructions: `The colleague wrote: «${ends(said)}». Which of our questions does it answer?`,
+        criteria
+      }
+    }
+  }
+}
+
+/** Null when the response names no choice. */
+export function hqAnswersNone(response: unknown): boolean | null {
+  const about = pickOf(response, 'about')
+  return about?.choice ? about.choice === 'none' && about.share >= HQ_CASE_NONE_MIN : null
+}
