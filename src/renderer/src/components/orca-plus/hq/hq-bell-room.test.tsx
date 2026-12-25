@@ -51,7 +51,9 @@ vi.mock('../hq-plus/hq-plus-close-chat', async (original) => ({
 }))
 const DATA = vi.hoisted(() => ({
   current: { feed: null as unknown, waits: [] as unknown[] },
-  listeners: new Set<() => void>()
+  listeners: new Set<() => void>(),
+  awaited: new Set<() => void>(),
+  slow: false
 }))
 vi.mock('../hq-plus/use-hq-plus-data', async (original) => {
   const { useMemo, useSyncExternalStore } = await import('react')
@@ -62,7 +64,15 @@ vi.mock('../hq-plus/use-hq-plus-data', async (original) => {
     upcoming: [],
     chatLinks: null,
     error: null,
-    reload: () => {}
+    reload: () => {},
+    afterRead: (run: () => void) => {
+      if (DATA.slow) {
+        DATA.awaited.add(run)
+      } else {
+        queueMicrotask(run)
+      }
+      return () => DATA.awaited.delete(run)
+    }
   }
   return {
     ...(await original<object>()),
@@ -169,6 +179,8 @@ const bell = new Proxy(nothing, {
 function read(inbox: PulseInboxItem[], waits: unknown[] = []): void {
   DATA.current = { feed: { entries: [], inbox, waits: [], decisions: [] }, waits }
   DATA.listeners.forEach((listener) => listener())
+  DATA.awaited.forEach((run) => run())
+  DATA.awaited.clear()
 }
 
 const room = () => useAppStore.getState().settings?.hqActiveSpace ?? null
@@ -185,6 +197,7 @@ beforeAll(async () => {
 }, 120_000)
 
 beforeEach(() => {
+  DATA.slow = false
   Object.defineProperty(window, 'api', {
     configurable: true,
     value: new Proxy(
@@ -222,10 +235,12 @@ async function ask(open: () => unknown): Promise<void> {
 describe('a card asked for from another room', () => {
   const held = review('held', 'beta-app')
   const slack = request('slack', 'beta-app')
+  const replied = answer('replied', 'beta-app')
   const ways: Record<string, [PulseInboxItem, () => unknown]> = {
     'the bell on a held message': [held, () => runPulseBellAction(held, 'hq-incoming-review')],
     'a push on a held message': [held, () => openPulseBellItemTarget(held)],
     'a push on a Slack request': [slack, () => openPulseBellItemTarget(slack)],
+    'a push on an answer no chat waits for': [replied, () => openPulseBellItemTarget(replied)],
     'Edit on a Slack request': [slack, () => editHqSlackRequest('req-slack')]
   }
   for (const [name, [target, open]] of Object.entries(ways)) {
@@ -256,7 +271,6 @@ describe('a card asked for from another room', () => {
     }, 30_000)
   }
 
-  const replied = answer('replied', 'beta-app')
   const toasts: Record<string, [PulseInboxItem, () => Promise<unknown>]> = {
     'a send that was refused': [
       held,
@@ -308,6 +322,45 @@ describe('a card asked for from another room', () => {
     )
     await ask(() => openPulseBellItemTarget(review('closed-long-ago', 'beta-app')))
     await waitFor(() => expect(room()).toBe(null))
+  }, 30_000)
+
+  it('waits for a read begun after the ask before it takes the card for gone', async () => {
+    DATA.slow = true
+    const mine = review('mine', 'acme-api')
+    render(<HqScreen />)
+    await waitFor(() => expect(document.querySelector('.hq-plus')).toBeTruthy())
+    await ask(() => openPulseBellItemTarget(mine))
+    expect(room()).toBe('room-a')
+    await act(async () => read([mine]))
+    await waitFor(() => expect(onView('mine')).toBe(true))
+    expect(room()).toBe('room-a')
+    await ask(() => openPulseBellItemTarget(held))
+    await act(async () => read([mine, held]))
+    await waitFor(() => expect([room(), onView('held')]).toEqual(['room-b', true]))
+  }, 30_000)
+
+  it('finds a request folded under a newer one of the same task', async () => {
+    const comment = (n: number): PulseInboxItem => ({
+      ...item(
+        'slack-request',
+        JSON.stringify({
+          id: `clickup:abc123:${n}`,
+          kind: 'answer',
+          project: 'acme-api',
+          link: 'https://app.clickup.com/t/abc123'
+        }),
+        'slack-answer'
+      ),
+      id: `comment-${n}`,
+      refKind: 'slack-request',
+      createdAt: Date.now() - 60_000 * (3 - n)
+    })
+    read([comment(1), comment(2)])
+    render(<HqScreen />)
+    await waitFor(() => expect(document.querySelector('.hq-plus')).toBeTruthy())
+    await ask(() => openPulseBellItemTarget(comment(1)))
+    await waitFor(() => expect(document.querySelector('[data-flash="true"]')).toBeTruthy())
+    expect(room()).toBe('room-a')
   }, 30_000)
 
   it('leaves a room that no longer exists', async () => {

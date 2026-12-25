@@ -43,6 +43,8 @@ export type HqPlusData = {
   chatLinks: HqChatLinksResult | null
   error: string | null
   reload: () => void
+  /** Reads now, and runs this once with a feed read that began after the call; returns the undo. */
+  afterRead: (run: () => void) => () => void
 }
 
 async function call(method: string, params?: Record<string, unknown>): Promise<unknown> {
@@ -72,6 +74,7 @@ export function useHqPlusData(
   const running = useRef(false)
   const pending = useRef(new Set<HqPlusRead>())
   const failed = useRef(new Set<HqPlusRead>())
+  const awaited = useRef(new Set<() => void>())
   const feedCopy = useRef<HqFeedDeltaCopy | null>(null)
   const drainRef = useRef<(atOnce?: boolean) => void>(() => {})
   const lastStart = useRef(0)
@@ -118,6 +121,7 @@ export function useHqPlusData(
       const requestedTitleRoom = titleRoom.current
       const reads = new Set(pending.current)
       pending.current.clear()
+      const waiting = reads.has('feed') && reads.has('waits') ? [...awaited.current] : []
       const skip = Promise.resolve(SKIPPED)
       const when = (read: HqPlusRead, run: () => Promise<unknown>): Promise<unknown> =>
         reads.has(read) && (headquartersRoom === undefined || read === 'feed') ? run() : skip
@@ -196,6 +200,13 @@ export function useHqPlusData(
           ) {
             setStats(nextStats.value)
           }
+          if (nextFeed.status === 'fulfilled' && nextWaits.status === 'fulfilled') {
+            for (const run of waiting) {
+              if (awaited.current.delete(run)) {
+                run()
+              }
+            }
+          }
         })
         .finally(() => {
           running.current = false
@@ -224,6 +235,16 @@ export function useHqPlusData(
   )
   // Why: the screen's buttons read at once; the bell and the timer go through the gap.
   const reload = useCallback((change?: unknown) => queue(change, true), [queue])
+  const afterRead = useCallback(
+    (run: () => void) => {
+      awaited.current.add(run)
+      reload()
+      return () => {
+        awaited.current.delete(run)
+      }
+    },
+    [reload]
+  )
   const onWrite = useCallback((change?: unknown) => queue(change, false), [queue])
 
   useEffect(() => {
@@ -276,7 +297,8 @@ export function useHqPlusData(
     stats,
     chatLinks,
     error,
-    reload
+    reload,
+    afterRead
   }
 }
 

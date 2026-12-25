@@ -12,6 +12,7 @@ import {
 } from '../../../../../shared/hq-headquarters-selection'
 import { useHqProjectPages } from '../hq/use-hq-project-pages'
 import { hqSpaceOf } from '../../../../../shared/hq-spaces'
+import { requestHqCard } from '../hq/hq-card-request'
 import type { HqSpacesView } from '../hq/use-hq-spaces'
 import { useHqChatSources } from '../hq/use-hq-chat-sources'
 import { useHqChatList, useHqProjectColor } from '../hq/use-hq-chat-list'
@@ -213,7 +214,10 @@ export function HeadquartersScreen({
           active={room}
           allLabel={t('auto.headquartersOverview.all', 'All')}
           countOf={() => 0}
-          onPick={spaces.setActive}
+          onPick={(slug) => {
+            requestHqCard(null)
+            spaces.setActive(slug)
+          }}
         />
         <HqPlusLayoutSwitch layout="headquarters" onLayout={setHqPlusLayout} />
         <span className="hqp-spacer" />
