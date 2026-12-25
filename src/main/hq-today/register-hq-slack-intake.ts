@@ -14,6 +14,7 @@ import { takenBy } from './hq-taken-words'
 import { OGE_FOLDS } from './oge-folds'
 import { ogeViewWasOn } from './oge-view-source'
 import type { IntakeTurn } from '../orca-plus/pulse/pulse-intake-turns'
+import { hqRouterOff } from '../../shared/hq-router-mode'
 import { sameHqIntakeContent } from '../../shared/hq-intake-content'
 import { incomingSlackAccount } from './hq-incoming-source-account'
 import { holdIntake, incomingManual, protectIncoming, legacyPromptHeld } from './hq-incoming-hold'
@@ -108,7 +109,7 @@ import { generateHqText } from './hq-task-questions'
 import { hqIntakeOfConversation, hqLedgerCardReady } from './hq-ledger-cards'
 import { hqIntakeThreadOf } from './hq-intake-thread'
 import { createSlackLedgerApi } from '../slack/slack-ledger-api'
-import { hqDmRequestsOn } from '../../shared/hq-dm-requests-on'
+import { hqLedgerMode } from '../../shared/hq-ledger-mode'
 import { hqLedgerReplacesScout } from './hq-ledger-cutover'
 import { hqRouterIntakeDeps, registerHqRouterLink } from './register-hq-router'
 import {
@@ -184,7 +185,15 @@ export function registerHqSlackIntake(
           ]
         : []
     })
-  const directEnabled = () => hqDmRequestsOn(store.getSettings())
+  const directEnabled = () => {
+    const settings = store.getSettings()
+    return (
+      hqFeedMechanical(settings) &&
+      hqLedgerMode(settings) === 'on' &&
+      !hqRouterOff(settings) &&
+      settings.hqChatsView !== false
+    )
+  }
   const reportError = (message: string) => {
     const key = message.slice(0, 120)
     if (lastError?.key === key && Date.now() - lastError.at < ERROR_REPEAT_MS) {

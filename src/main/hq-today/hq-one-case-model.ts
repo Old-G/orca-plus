@@ -1,7 +1,5 @@
-// Custom build (hq-one-case): the router's own models behind «is it the same matter» and «does it answer us».
+// Custom build (hq-one-case): the router's own models behind «is it the same matter».
 import {
-  hqAnswerJevBody,
-  hqAnswersNone,
   hqCaseFallbackAnswer,
   hqCaseJevAnswer,
   hqCaseJevBody,
@@ -56,16 +54,4 @@ export function hqCaseModel(store: Store, runtime: OrcaRuntimeService): HqCaseMo
     )
     return said?.ok ? hqCaseFallbackAnswer(said.text, ask) : null
   }
-}
-
-/** Whether a DM message surely answers none of the questions; no answer of the model means «it may». */
-export type HqAnswersNone = (
-  questions: readonly string[],
-  said: string,
-  before: readonly string[]
-) => Promise<boolean>
-
-export function hqAnswersNoneModel(store: Store): HqAnswersNone {
-  return async (questions, said, before) =>
-    hqAnswersNone(await askJev(store, hqAnswerJevBody(questions, said, before)))
 }
