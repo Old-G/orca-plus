@@ -306,3 +306,40 @@ it('folds a part repo into its parent block only when the parent is on the board
     ['batch', 0]
   ])
 })
+
+it('the project’s own open lead goes first in its block; the other chats keep their order', () => {
+  const roles = {
+    sub: 'sublead',
+    plain: null,
+    own: 'lead',
+    partLead: 'lead',
+    last: 'worker'
+  } as const
+  const repoOf = (id: string): string => (id === 'partLead' ? 'worker' : 'core')
+  const runs = Object.keys(roles).map((id) => {
+    const item = chat(id, 'working', 2, repoOf(id))
+    return {
+      key: `lead:${id}`,
+      lead: item,
+      leadSession: null,
+      hub: item,
+      rows: [{ item, depth: 0, children: 0, earlier: false, startedBy: null }],
+      counts: { chats: 1, projects: 1, working: 1, needsYou: 0 }
+    }
+  })
+  const order = (sessions: Record<string, 'lead' | 'sublead' | 'worker' | null>) =>
+    hqPlusBoardProjects({
+      repos: ['core', 'worker'].map((slug) => ({ id: `repo-${slug}`, displayName: slug })),
+      slugs: new Map(['core', 'worker'].map((slug) => [`repo-${slug}`, slug])),
+      parts: { worker: 'core' },
+      plans: new Map(),
+      sessions: new Map(
+        Object.entries(sessions).map(([id, role]) => [id, { project: repoOf(id), role }])
+      ),
+      room: null,
+      roomOfRepo: new Map(),
+      runs
+    })[0]?.runs.map((run) => run.key.slice('lead:'.length))
+  expect(order(roles)).toEqual(['own', 'sub', 'plain', 'partLead', 'last'])
+  expect(order({ ...roles, own: 'worker' })).toEqual(['sub', 'plain', 'own', 'partLead', 'last'])
+})

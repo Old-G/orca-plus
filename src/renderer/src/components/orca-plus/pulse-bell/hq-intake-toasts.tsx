@@ -32,6 +32,10 @@ import {
   settleHqCard,
   useHqCardSettleError
 } from '../hq-plus/hq-card-settling'
+import { HqPlusProjectSend } from '../hq-plus/HqPlusProjectSend'
+import { hqPlusRouterChatWorktree } from '../hq-plus/hq-plus-router'
+import { sendHqPlusCardToProject } from '../hq-plus/hq-plus-project-send'
+import { useHqPlusProjectOffers } from '../hq-plus/use-hq-plus-project-offers'
 import { useScrollToAsked } from './use-scroll-to-asked'
 import { HqRouteForm } from './HqRouteForm'
 import { hqSentNote } from './hq-route-delivery'
@@ -93,6 +97,8 @@ function HqIntakeCard({
   const route = intake.route ?? null
   const routed = route && route.target !== HQ_ROUTE_NEW_CHAT ? route : null
   const cardId = hqInboxCardId(item.id)
+  const offers = useHqPlusProjectOffers(item, intake)
+  const toProject = offers.projects.length > 0
   const [kept] = useState(() => intakeDrafts.read(item.id))
   const failure = useHqCardSettleError([cardId])
   const [repoId, setRepoId] = useState(kept ? kept.repoId : (routed?.repoId ?? intake.repoId))
@@ -276,7 +282,7 @@ function HqIntakeCard({
             </span>
             <span className="text-muted-foreground"> — {route.why}</span>
           </p>
-          {route.alternatives.length > 0 ? (
+          {route.alternatives.length > 0 && !toProject ? (
             <div className="flex flex-wrap gap-1">
               {route.alternatives.map((other) => (
                 <Button
@@ -297,6 +303,29 @@ function HqIntakeCard({
           ) : null}
         </div>
       ) : null}
+      <HqPlusProjectSend
+        itemId={item.id}
+        offers={offers}
+        popup={{ portal }}
+        onProject={(project) =>
+          run(async (say) => {
+            const sent = await sendHqPlusCardToProject(project, {
+              id: item.id,
+              refId: item.refId,
+              note
+            })
+            if (!sent.ok) {
+              say(sent.message)
+            }
+            return sent.ok
+          })
+        }
+        onLead={({ sessionId, name }) => {
+          const tabs = useAppStore.getState().unifiedTabsByWorktree
+          const worktreeId = hqPlusRouterChatWorktree(tabs, sessionId, null)
+          run((say) => sendTo({ kind: 'chat', chat: { sessionId, worktreeId, title: name } }, say))
+        }}
+      />
       <HqRouteForm
         repoId={repoId}
         onRepoChange={(next) => {
@@ -319,7 +348,13 @@ function HqIntakeCard({
         <Button type="button" size="xs" variant="ghost" onClick={() => run(later)}>
           {translate('auto.hqIntake.later', 'Later → Notes')}
         </Button>
-        <Button type="button" size="xs" disabled={!repoId} onClick={send}>
+        <Button
+          type="button"
+          size="xs"
+          variant={toProject ? 'outline' : 'default'}
+          disabled={!repoId}
+          onClick={send}
+        >
           {translate('auto.hqIntake.send', 'Send to chat')}
         </Button>
       </div>
