@@ -40,6 +40,8 @@ export type HqSlackLedgerMessage = {
   text: string
   /** Slack's markup, for whom it mentions. */
   rawText: string
+  /** A meeting summary with a task on the owner by name (hq-meeting-summary). */
+  ownerTasks?: true
   permalink: string | null
   /** A DM or a group DM. */
   dm: boolean
@@ -108,6 +110,10 @@ export type HqSlackLedgerState = {
   threads?: HqSlackThreadQueue
 }
 
+function namesOwner(message: HqSlackLedgerMessage, owner: string): boolean {
+  return message.ownerTasks === true || message.rawText.includes(`<@${owner}`)
+}
+
 /** The ledger signal of one Slack message; null for bots and system lines. */
 export function hqLedgerSignalOfSlack(
   message: HqSlackLedgerMessage,
@@ -119,7 +125,7 @@ export function hqLedgerSignalOfSlack(
     return null
   }
   const fromOwner = message.user === owner
-  const mentionsOwner = message.rawText.includes(`<@${owner}`)
+  const mentionsOwner = namesOwner(message, owner)
   // Why: in a channel thread only what is said to the owner is his move — he is mentioned, or someone
   // answers him (he wrote last) without turning to another person.
   const forOwner =
@@ -196,7 +202,7 @@ export async function runHqSlackLedgerReader(
         !message.threadTs &&
         last === null &&
         !roots.has(`${message.channel}:${message.ts}`) &&
-        !(message.user !== api.owner && message.rawText.includes(`<@${api.owner}`))
+        !(message.user !== api.owner && namesOwner(message, api.owner))
       ) {
         continue
       }
