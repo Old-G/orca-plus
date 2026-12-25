@@ -90,6 +90,8 @@ export function hqRouterSeriesRoute(card: Pick<HqIntake, 'route' | 'sent'>): HqR
     return {
       ...route,
       target: card.sent.chat,
+      // Why: the offer was for the head's own pick; the owner may have sent it elsewhere.
+      ...(card.sent.chat === route.target ? {} : { projects: undefined }),
       targetTitle: card.sent.title ?? route.targetTitle,
       auto: false,
       sendFirst: true
