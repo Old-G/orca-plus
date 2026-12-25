@@ -25,6 +25,8 @@ export const capture = {
   },
   folder: 'local',
   launched: [] as unknown[],
+  launchFails: false,
+  hostTabs: new Map<string, string>(),
   limited: [] as string[],
   committed: [] as string[],
   operations: [] as string[],
@@ -42,6 +44,10 @@ export const backgroundChatMock = {
   launchHqBackgroundChat: async (_runtime: unknown, target: unknown, options: unknown) => {
     capture.launched.push({ target, options })
     capture.checkpoint('launch')
+    if (capture.launchFails) {
+      return { ok: false, error: 'offline' }
+    }
+    capture.hostTabs.set('new', 'tab')
     return { ok: true, worktreeId: capture.worktree, sessionId: 'new', tabId: 'tab' }
   },
   limitHqChatToAuto: async (session: string) => {
@@ -104,6 +110,7 @@ export function registryMock() {
   }
   const host = {
     isSessionTabVisible: () => true,
+    getSessionTabId: (sessionId: string) => capture.hostTabs.get(sessionId) ?? null,
     deps: {
       journalDatabase: {
         readers: {
