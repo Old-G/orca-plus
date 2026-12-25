@@ -10,6 +10,8 @@ import {
   hqIntakeVenueLabel,
   type HqIntake
 } from '../../../../../shared/hq-slack-intake'
+import { hqIntakeShownWhole } from '../../../../../shared/hq-intake-content'
+import { hqCaseAskedAt } from '../../../../../shared/hq-one-case-news'
 import type { PulseInboxItem } from '../../../../../shared/pulse-types'
 import type { HqPlusBadge } from '../../../../../shared/hq-plus-kinds'
 import { translate } from '@/i18n/i18n'
@@ -225,7 +227,8 @@ export function HqPlusRouterCardView({
       checking.current = work.catch(() => false)
       await work.finally(() => (checking.current = null))
     })
-  const when = intake.at ? formatShortTimeAgo(intake.at, now) : null
+  const saidAt = hqCaseAskedAt(intake) ?? intake.at
+  const when = saidAt ? formatShortTimeAgo(saidAt, now) : null
   // Router v2 T5: the router already sent it (the middle zone) — the card is its «Wrong chat».
   const sent = intake.sent ?? null
   const taken = intake.taken ?? null // router v3 T2: «Already in work», no Send
@@ -247,7 +250,7 @@ export function HqPlusRouterCardView({
           </button>
         ) : null}
       </div>
-      <p className="hqr-q" data-pile={(card.item.engine?.members.length ?? 0) > 1 || undefined}>
+      <p className="hqr-q" data-pile={hqIntakeShownWhole(item) || undefined}>
         {intake.text}
       </p>
       <div className="hqr-to">

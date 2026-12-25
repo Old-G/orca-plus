@@ -1,3 +1,4 @@
+import { hqHasJoined } from './hq-dm-burst-parts'
 import { readHqIntake, type HqIntake } from './hq-slack-intake'
 
 /** What a card says: the badge, the Manual stamp and the no-chat suggestion change under the same message. */
@@ -18,4 +19,16 @@ export function sameHqIntakeContent(live: string | null, chosen: string | null):
   const now = readHqIntake(live)
   const then = readHqIntake(chosen)
   return !!now && !!then && hqIntakeContent(now) === hqIntakeContent(then)
+}
+
+/** Whether the item is shown in full: a pile, or a card whose last line may be a request of its own. */
+export function hqIntakeShownWhole(item: {
+  refId?: string | null
+  engine?: { members: readonly unknown[] }
+}): boolean {
+  if ((item.engine?.members.length ?? 0) > 1) {
+    return true
+  }
+  const card = readHqIntake(item.refId ?? null)
+  return !!card && hqHasJoined(card)
 }

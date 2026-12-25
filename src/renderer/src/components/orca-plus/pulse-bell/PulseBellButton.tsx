@@ -5,6 +5,7 @@ import {
 } from '../../../../../shared/hq-incoming-review'
 import React, { useState } from 'react'
 import { Inbox, TriangleAlert } from 'lucide-react'
+import { hqIntakeShownWhole } from '../../../../../shared/hq-intake-content'
 import type { PulseInboxItem } from '../../../../../shared/pulse-types'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -23,6 +24,7 @@ import { HQ_PAGE_BELL_KINDS } from '../../../../../shared/hq-pinned-counts'
 import { HQ_REMIND_ACTION } from '../../../../../shared/hq-remind'
 import { runPulseBellAction } from './pulse-bell-actions'
 import { dropDoubleClick, hqInboxCardId, useHqCardSettling } from '../hq-plus/hq-card-settling'
+import { useScrollToAsked } from './use-scroll-to-asked'
 import { usePulseBellInbox } from './use-pulse-bell-inbox'
 
 function itemTitle(item: PulseInboxItem): string {
@@ -59,6 +61,7 @@ function PulseBellRow({
       .catch((error: unknown) => console.warn('[pulse-bell] action failed:', error))
       .finally(() => setBusy(false))
   }
+  const textRef = useScrollToAsked(item.refId)
   const actions = isIncomingReview(item)
     ? [
         {
@@ -87,7 +90,18 @@ function PulseBellRow({
             {itemTitle(item)}
           </p>
           {item.body ? (
-            <p className="line-clamp-2 text-xs text-muted-foreground">{item.body}</p>
+            <p
+              ref={textRef}
+              className={cn(
+                'text-xs text-muted-foreground',
+                // Why: opening the bell marks it read, so a request below the cut would go unseen.
+                hqIntakeShownWhole(item)
+                  ? 'max-h-[40vh] overflow-y-auto whitespace-pre-line'
+                  : 'line-clamp-2'
+              )}
+            >
+              {item.body}
+            </p>
           ) : null}
         </div>
         <span className="shrink-0 text-[11px] text-muted-foreground">
