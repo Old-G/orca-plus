@@ -1,6 +1,5 @@
 import { hqHasJoined } from './hq-dm-burst-parts'
 import { readHqIntake, type HqIntake } from './hq-slack-intake'
-import type { PulseInboxItem } from './pulse-types'
 
 /** What a card says. The «Delivering» badge and the Manual stamp come and go while its message stays. */
 export function hqIntakeContent(card: HqIntake): string {
@@ -18,10 +17,13 @@ export function sameHqIntakeContent(live: string | null, chosen: string | null):
 }
 
 /** Whether the item is shown in full: a pile, or a card whose last line may be a request of its own. */
-export function hqIntakeShownWhole(item: Pick<PulseInboxItem, 'refId' | 'engine'>): boolean {
+export function hqIntakeShownWhole(item: {
+  refId?: string | null
+  engine?: { members: readonly unknown[] }
+}): boolean {
   if ((item.engine?.members.length ?? 0) > 1) {
     return true
   }
-  const card = readHqIntake(item.refId)
+  const card = readHqIntake(item.refId ?? null)
   return !!card && hqHasJoined(card)
 }

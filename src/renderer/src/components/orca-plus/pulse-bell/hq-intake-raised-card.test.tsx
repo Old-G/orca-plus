@@ -94,7 +94,7 @@ beforeEach(async () => {
   mocks.dismiss.mockReset()
   Reflect.set(window, 'api', {
     runtime: { call: vi.fn(async () => ({ ok: true, result: { hints: {} } })) },
-    pulseBell: {}
+    pulseBell: { markRead: vi.fn(async () => {}) }
   })
   sync = (await import('./hq-intake-toasts')).syncHqIntakeToasts
 })
