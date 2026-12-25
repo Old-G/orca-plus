@@ -9,7 +9,7 @@ import {
   type HqPlusLogItem
 } from '../../../../../shared/hq-plus-log'
 import { isHqFeed } from '../../../../../shared/hq-plus-rpc-readers'
-import { HQ_PLUS_FEED_WINDOW_MS, summarizeHqPlusReport } from '../../../../../shared/hq-plus-screen'
+import { HQ_PLUS_FEED_WINDOW_MS } from '../../../../../shared/hq-plus-screen'
 import { hqPlusSettleKey } from '../../../../../shared/hq-plus-settled'
 import type {
   HqDesktopCardAct,
@@ -19,12 +19,7 @@ import { translate } from '@/i18n/i18n'
 import { useAppStore } from '@/store'
 import { findHqWorktreeId } from '../hq/hq-today-actions'
 import { answerHqCardOnce } from './hq-card-settling'
-import {
-  hqPlusReportOf,
-  sendHqPlusAgentDraft,
-  sendHqPlusReport,
-  type HqPlusResult
-} from './hq-plus-actions'
+import { hqPlusReportOf, sendHqPlusAgentDraft, type HqPlusResult } from './hq-plus-actions'
 import { openHqPlusCardChat } from './hq-plus-card-chat'
 import { hqPlusChatCardOf } from './hq-plus-chat-card'
 import { runHqPlusCodexFix } from './hq-plus-codex-fix'
@@ -60,50 +55,64 @@ async function pressCard(card: HqPlusCard, press: HqDesktopCardAct): Promise<HqP
     const own = card.type === 'approve' && !card.inbox && card.entry?.refId === draftId
     return own ? sendHqPlusAgentDraft({ ...card, title, body }, hqWorktreeId) : changed()
   }
-  const path = hqPlusReportOf(card)?.path ?? null
-  if (!path || isHqCodexReview(path) !== (press.act === 'fix-now')) {
-    return changed()
+  const path = hqPlusReportOf(card)?.path
+  return path && isHqCodexReview(path)
+    ? runHqPlusCodexFix(card, settings?.hqPath ?? null)
+    : changed()
+}
+
+async function readPressedCard(
+  id: string
+): Promise<{ ok: true; card: HqPlusCard } | { ok: false; message: string }> {
+  const now = Date.now()
+  const settledSince = hqPlusDayStart(now)
+  const read = await hqPlusCall('hq.feed', { since: now - HQ_PLUS_FEED_WINDOW_MS, settledSince })
+  if (!read.ok || !isHqFeed(read.result)) {
+    return {
+      ok: false,
+      message: translate(
+        'auto.hqPhonePress.unread',
+        'The Mac could not read its cards. Nothing was done — try again.'
+      )
+    }
   }
-  if (press.act === 'fix-now') {
-    return runHqPlusCodexFix(card, settings?.hqPath ?? null)
+  const card = findHqPlusCard(hqPlusFeedLog(read.result, settledSince), id)
+  if (!card?.open) {
+    return {
+      ok: false,
+      message: translate('auto.hqPhonePress.gone', 'This card is already closed.')
+    }
   }
-  const page = await window.api.hqProjects.wikiPage(path)
-  if (!page.ok) {
-    return refuse(page.error)
+  if ([card, ...(card.conversation?.parts ?? [])].some((part) => isIncomingReview(part.inbox))) {
+    return {
+      ok: false,
+      message: translate('auto.hqPhonePress.incoming', 'Review this incoming request on your Mac.')
+    }
   }
-  // Why: a report written again since the phone read it has other proposals under these numbers.
-  const { proposals } = summarizeHqPlusReport(page.markdown, path)
-  if (proposals.join() !== press.proposals.join()) {
-    return changed()
-  }
-  const text = press.proposals.map((number) => `${number} да`).join(', ')
-  return sendHqPlusReport(card, text, hqWorktreeId, 'accept')
+  return { ok: true, card }
 }
 
 /** Resolves with why the press did not go through, or null. */
 export async function runPhoneCardPress(
   press: Extract<HqDesktopPress, { kind: 'card' }>
 ): Promise<string | null> {
-  const now = Date.now()
-  const settledSince = hqPlusDayStart(now)
-  const read = await hqPlusCall('hq.feed', { since: now - HQ_PLUS_FEED_WINDOW_MS, settledSince })
-  if (!read.ok || !isHqFeed(read.result)) {
-    return translate(
-      'auto.hqPhonePress.unread',
-      'The Mac could not read its cards. Nothing was done — try again.'
-    )
+  const found = await readPressedCard(press.card)
+  if (!found.ok) {
+    return found.message
   }
-  const card = findHqPlusCard(hqPlusFeedLog(read.result, settledSince), press.card)
-  if (!card?.open) {
-    return translate('auto.hqPhonePress.gone', 'This card is already closed.')
-  }
-  if ([card, ...(card.conversation?.parts ?? [])].some((part) => isIncomingReview(part.inbox))) {
-    return translate('auto.hqPhonePress.incoming', 'Review this incoming request on your Mac.')
+  const key = hqPlusSettleKey(found.card)
+  const pressFreshCard = async (): Promise<HqPlusResult> => {
+    // Why read again: the Mac may have answered this card between the first read and the lock.
+    const held = await readPressedCard(press.card)
+    if (!held.ok) {
+      return held
+    }
+    return hqPlusSettleKey(held.card) === key ? pressCard(held.card, press) : changed()
   }
   // Why no lock on «To chat»: it decides nothing, and `openHqPlusCardChat` starts one chat per card.
   const result =
     press.act === 'to-chat'
-      ? await pressCard(card, press)
-      : await answerHqCardOnce(hqPlusSettleKey(card), () => pressCard(card, press))
+      ? await pressCard(found.card, press)
+      : await answerHqCardOnce(key, pressFreshCard)
   return result.ok ? null : result.message
 }

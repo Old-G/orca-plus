@@ -95,22 +95,14 @@ export type HqDesktopPress =
 /** What the Mac's own card does on that button; `send` carries the text main checked. */
 export type HqDesktopCardAct =
   | { act: 'to-chat' | 'fix-now' }
-  | { act: 'accept'; proposals: number[] }
   | { act: 'send'; draftId: string; title: string; body: string }
 
 const pressedCard = z.string().min(1).max(500)
 /** A card's button that needs the Mac's window, pressed on the phone. `card` is the card's id in the
- *  feed; `proposals` are the numbers the button showed; `send` answers a `hq.boardReview` ask. */
+ *  feed; `send` answers a `hq.boardReview` ask. */
 export const HqPressCardParams = z.discriminatedUnion('press', [
   z.object({ press: z.literal('to-chat'), card: pressedCard }).strict(),
   z.object({ press: z.literal('fix-now'), card: pressedCard }).strict(),
-  z
-    .object({
-      press: z.literal('accept'),
-      card: pressedCard,
-      proposals: z.array(z.number().int().min(0).max(999)).min(1).max(100)
-    })
-    .strict(),
   z
     .object({
       press: z.literal('send'),
