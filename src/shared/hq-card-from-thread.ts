@@ -25,6 +25,11 @@ export function hqCardFromThread(card: HqIntake, thread: HqIntakeThread | null):
   const links = [...thread.links]
   const saved: string[] = []
   const mixed: string[] = []
+  // The tasks were read from the first message, before its saved text was cut.
+  const tasks =
+    card.ownerTasks?.length && !read.has(card.ts)
+      ? [`(The user’s own tasks in it: ${card.ownerTasks.join(' · ')})`]
+      : []
   for (const part of hqDmParts(card)) {
     const ids = [part.ts, ...(part.more ?? [])]
     const got = ids.filter((ts) => read.has(ts)).length
@@ -33,20 +38,19 @@ export function hqCardFromThread(card: HqIntake, thread: HqIntakeThread | null):
     }
     if (got > 0) {
       // Why no links: nobody can tell whose they are; the copy still shows them where they were said.
-      mixed.push(part.text)
+      mixed.push(part.text, ...(part.ts === card.ts ? tasks : []))
       continue
     }
     links.push(...part.links)
     saved.push(
       `${part.author}: ${part.text}`,
+      ...(part.ts === card.ts ? tasks : []),
       `(${part.permalink ?? `slack:${part.channel}:${part.ts}`})`
     )
   }
-  const { ownerTasks, ...rest } = card
+  const { ownerTasks: _tasks, ...rest } = card
   return {
     ...rest,
-    // The tasks were read from the first message as saved.
-    ...(ownerTasks && !read.has(card.ts) ? { ownerTasks } : {}),
     text: [
       thread.lines.join('\n'),
       ...(saved.length
