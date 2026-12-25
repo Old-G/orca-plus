@@ -6,19 +6,19 @@ const SUMMARY =
 /** «Задачи Боба» is not one: that section is about Bob's tasks, not a list by person. */
 const TASKS =
   /^(?:задачи(?: (?:на|по|до|и) .{1,40})?|следующие шаги|кто что делает|action items|tasks|to-?dos?|next steps)\s*:?$/iu
-const BULLET = /^\s*(?:[•◦▪‣·*-]|\d+[.)])\s+/u
+export const HQ_BULLET = /^\s*(?:[•◦▪‣·*-]|\d+[.)])\s+/u
 const ASSIGNEES = /^(.{1,120}?)(?:\s*[—–]|\s+-\s|:)/u
 const BETWEEN = /\s*[,/+&]\s*|\s+(?:и|and)\s+/iu
-const PERSON = /^(?:\p{Lu}[\p{L}'’.-]*(?: \p{Lu}[\p{L}'’.-]*)?|я|мы|i|me|we|<@[^>]+>)$/u
+export const HQ_PERSON = /^(?:\p{Lu}[\p{L}'’.-]*(?: \p{Lu}[\p{L}'’.-]*)?|я|мы|i|me|we|<@[^>]+>)$/u
 
-function bare(line: string): string {
+export function hqBareLine(line: string): string {
   return line
-    .replace(BULLET, '')
+    .replace(HQ_BULLET, '')
     .replace(/[*_~`]|:[a-z0-9_+-]+:|\p{Extended_Pictographic}\uFE0F?/giu, '')
     .trim()
 }
 
-function folded(name: string): string {
+export function hqFoldedName(name: string): string {
   return name
     .trim()
     .toLowerCase()
@@ -28,13 +28,13 @@ function folded(name: string): string {
 
 /** The people a list line puts before its dash or colon; null when it is not such a line. */
 function assignees(line: string): string[] | null {
-  const head = ASSIGNEES.exec(bare(line).replace(/\([^()]{0,200}\)/gu, ''))?.[1]
+  const head = ASSIGNEES.exec(hqBareLine(line).replace(/\([^()]{0,200}\)/gu, ''))?.[1]
   return head?.split(BETWEEN).map((name) => name.trim()) ?? null
 }
 
 function isHeading(line: string, bulleted: boolean): boolean {
-  const text = bare(line)
-  if (BULLET.test(line) || /^\s/u.test(line)) {
+  const text = hqBareLine(line)
+  if (HQ_BULLET.test(line) || /^\s/u.test(line)) {
     return false
   }
   return (
@@ -47,10 +47,10 @@ function isHeading(line: string, bulleted: boolean): boolean {
 
 /** Why a heading is required: above it a summary retells («Ann: …» is what Ann said). */
 function taskLines(lines: readonly string[]): string[] {
-  const start = lines.findIndex((line) => TASKS.test(bare(line)))
+  const start = lines.findIndex((line) => TASKS.test(hqBareLine(line)))
   const found: string[] = []
   for (const line of start === -1 ? [] : lines.slice(start + 1)) {
-    if (found.length && isHeading(line, BULLET.test(found[0]))) {
+    if (found.length && isHeading(line, HQ_BULLET.test(found[0]))) {
       break
     }
     if (assignees(line)) {
@@ -58,6 +58,17 @@ function taskLines(lines: readonly string[]): string[] {
     }
   }
   return found
+}
+
+/** The line a meeting summary's title is on; -1 when the text is not one. */
+function summaryTitleAt(lines: readonly string[]): number {
+  const opening = lines.flatMap((line, at) => (hqBareLine(line) ? [at] : [])).slice(0, SIGN_LINES)
+  return opening.find((at) => SUMMARY.test(hqBareLine(lines[at]))) ?? -1
+}
+
+/** Where a summary with a task list begins; -1 when there is none («Резюме» may be a CV). */
+export function hqSummaryStartAt(lines: readonly string[]): number {
+  return lines.some((line) => TASKS.test(hqBareLine(line))) ? summaryTitleAt(lines) : -1
 }
 
 const TASKS_KEPT = 12
@@ -68,22 +79,21 @@ const TASK_MAX = 300
  * A name counts only among the assignees («Ann, Bob — …»), never in the task itself.
  */
 export function hqOwnerSummaryTasks(text: string, ownerNames: readonly string[]): string[] {
-  const names = new Set(ownerNames.map(folded).filter(Boolean))
+  const names = new Set(ownerNames.map(hqFoldedName).filter(Boolean))
   const lines = text.split('\n')
-  const opening = lines.map(bare).filter(Boolean).slice(0, SIGN_LINES)
-  if (!names.size || !opening.some((line) => SUMMARY.test(line))) {
+  if (!names.size || summaryTitleAt(lines) === -1) {
     return []
   }
   return taskLines(lines)
     .filter((line) => {
       const people = assignees(line)
       return (
-        people?.some((name) => names.has(folded(name))) &&
-        people.every((name) => names.has(folded(name)) || PERSON.test(name))
+        people?.some((name) => names.has(hqFoldedName(name))) &&
+        people.every((name) => names.has(hqFoldedName(name)) || HQ_PERSON.test(name))
       )
     })
     .slice(0, TASKS_KEPT)
-    .map((line) => bare(line).slice(0, TASK_MAX))
+    .map((line) => hqBareLine(line).slice(0, TASK_MAX))
 }
 
 /** Every form the owner is named by: the ones they set, and their profile's full and first name. */
