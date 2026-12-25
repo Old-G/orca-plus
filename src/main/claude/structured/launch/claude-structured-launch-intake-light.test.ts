@@ -26,6 +26,8 @@ async function launch(input: {
   start?: 'full' | 'light'
   marked?: boolean
   denied?: () => Promise<readonly string[]>
+  prefixArgs?: string[]
+  launchArgs?: string[]
 }) {
   bindIntakeChatLookup((id) => id === 's1' && (input.marked ?? true))
   const { intakeLight } = structuredAgentSettingGates(
@@ -52,10 +54,13 @@ async function launch(input: {
       pinLaunchDirectory: vi.fn()
     },
     resolveWorkspacePath: async (id) => `/repos/${id}`,
-    resolveCommand: () => ({ command: '/usr/local/bin/claude', prefixArgs: [] }),
+    resolveCommand: () => ({
+      command: '/usr/local/bin/claude',
+      prefixArgs: input.prefixArgs ?? []
+    }),
     resolveAuthPolicy: () => ({ account: 'system' }),
     hasTranscript: async () => true,
-    resolveLaunchArgs: () => [],
+    resolveLaunchArgs: () => input.launchArgs ?? [],
     resolveDeniedTools: input.denied ?? (async () => ['mcp__acme_crm']),
     ...(intakeLight ? { intakeLight } : {})
   })({ identity })
@@ -87,6 +92,19 @@ describe('claude launch — light start of an incoming chat (custom build)', () 
     expect(await slow).toEqual(full)
     expect(warn).toHaveBeenCalledTimes(2)
     expect(String(warn.mock.calls[1]?.[0])).toContain('s1 starts full')
+  })
+
+  it('starts full when the Claude command or its arguments carry their own settings file', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const full = { tools: ['mcp__acme_crm'], settings: undefined }
+    for (const own of [
+      { prefixArgs: ['--settings', '/etc/acme/rules.json'] },
+      { prefixArgs: ['--settings=/etc/acme/rules.json'] },
+      { launchArgs: ['--settings', '/etc/acme/rules.json'] }
+    ]) {
+      expect(await launch({ start: 'light', ...own })).toEqual(full)
+    }
+    expect(warn).toHaveBeenCalledTimes(3)
   })
 
   it('starts full when the mark cannot be read', async () => {
