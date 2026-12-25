@@ -275,6 +275,48 @@ describe('the close follows the turn, not the two-minute sweep (T2)', () => {
     expect(closed).toEqual(['mine'])
   })
 
+  const LONG = `${'разбор '.repeat(300)}\n\nЧат можно закрывать`
+  /** He has the reply in front of him, then leaves the chat. */
+  const reads = (sessionId: string): void => {
+    seen.set(sessionId, Date.now())
+    finished.ended(sessionId)
+  }
+
+  it('a long answer he opened is kept an hour after he leaves it, then closes by itself', async () => {
+    his.add('long').add('short')
+    turnEnds('long', LONG)
+    turnEnds('short', CAN_CLOSE)
+    turnEnds('worker', LONG)
+    await vi.advanceTimersByTimeAsync(MIN)
+    expect(closed).toEqual(['worker'])
+    reads('long')
+    reads('short')
+    await vi.advanceTimersByTimeAsync(59 * MIN)
+    await service.sweep({ run: true })
+    expect(closed).toEqual(['worker', 'short'])
+    expect(why.get('long')).toMatch(/^reading: /)
+    await vi.advanceTimersByTimeAsync(2 * MIN)
+    await service.sweep({ run: true })
+    expect(closed).toEqual(['worker', 'short', 'long'])
+  })
+
+  it('the hour starts anew with the reply to his next message', async () => {
+    his.add('long')
+    turnEnds('long', LONG)
+    await vi.advanceTimersByTimeAsync(MIN)
+    reads('long')
+    await vi.advanceTimersByTimeAsync(50 * MIN)
+    turnEnds('long', LONG)
+    await vi.advanceTimersByTimeAsync(MIN)
+    reads('long')
+    await vi.advanceTimersByTimeAsync(30 * MIN)
+    await service.sweep({ run: true })
+    expect(closed).toEqual([])
+    await vi.advanceTimersByTimeAsync(31 * MIN)
+    await service.sweep({ run: true })
+    expect(closed).toEqual(['long'])
+  })
+
   it('an automation run that says it can close still closes at once', async () => {
     his.add('mine')
     turnEnds('mine', CAN_CLOSE)
