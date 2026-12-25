@@ -14,7 +14,7 @@ import type { PulseCore } from './pulse-core'
 import { integer, optionalText, text } from './pulse-row-fields'
 import { readWorkSnapshot, reviewWork, stoppedWorks } from './pulse-headquarters-snapshot'
 import { checkpointPlan } from './pulse-headquarters-address'
-import { workChats } from './pulse-work-chats'
+import { lastActivity, workChats } from './pulse-work-chats'
 import { readHqWorkPlans, retireGoneWorks } from './pulse-works-files'
 import { findOwnerQuote } from './pulse-works-goal-find'
 import {
@@ -155,18 +155,6 @@ function ledgerSaid(core: PulseCore, chats: string[]): PulseWorkCard['saidTo'] {
       at: integer(row, 'at'),
       link: optionalText(row, 'link')
     }))
-}
-
-function lastActivity(core: PulseCore, chats: string[]): number {
-  if (chats.length === 0) {
-    return 0
-  }
-  const row = core.db
-    .prepare(
-      `SELECT MAX(last_activity_at) AS at FROM sessions WHERE session_id IN (${placeholders(chats.length)})`
-    )
-    .get(...chats)
-  return row && typeof row.at === 'number' ? row.at : 0
 }
 
 function stateOf(
