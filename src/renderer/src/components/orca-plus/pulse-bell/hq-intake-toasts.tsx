@@ -33,7 +33,7 @@ import {
   useHqCardSettleError
 } from '../hq-plus/hq-card-settling'
 import { HqPlusProjectSend } from '../hq-plus/HqPlusProjectSend'
-import { hqPlusLeadTarget, sendHqPlusCardToProject } from '../hq-plus/hq-plus-project-send'
+import { sendHqPlusCardToProject } from '../hq-plus/hq-plus-project-send'
 import { useHqPlusProjectOffers } from '../hq-plus/use-hq-plus-project-offers'
 import { useScrollToAsked } from './use-scroll-to-asked'
 import { HqRouteForm } from './HqRouteForm'
@@ -176,14 +176,10 @@ function HqIntakeCard({
     }
     run((say) => sendTo(target, say))
   }
-  const sendTo = async (
-    target: HqRouteTarget,
-    say: (reason: string) => void,
-    projectName = repoName(repoId)
-  ): Promise<boolean> => {
+  const sendTo = async (target: HqRouteTarget, say: (reason: string) => void): Promise<boolean> => {
     const result = await sendHqRoutePromptTo(
       target,
-      hqIntakePrompt(intake, { projectName, note }),
+      hqIntakePrompt(intake, { projectName: repoName(repoId), note }),
       { id: item.id, refId: item.refId, note },
       undefined,
       say
@@ -310,18 +306,15 @@ function HqIntakeCard({
         item={item}
         offers={offers}
         popup={{ portal }}
-        onProject={(project) =>
+        onProject={(project, lead) =>
           run(async (say) => {
-            const chosen = { id: item.id, refId: item.refId, note }
+            const chosen = { id: item.id, refId: item.refId, note, lead }
             const sent = await sendHqPlusCardToProject(project, chosen)
             if (!sent.ok) {
               say(sent.message)
             }
             return sent.ok
           })
-        }
-        onLead={(lead, project) =>
-          run(async (say) => sendTo(hqPlusLeadTarget(lead, say), say, project.name))
         }
       />
       <HqRouteForm

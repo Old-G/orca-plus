@@ -492,6 +492,19 @@ it('several leads are named, before the press and after, and «To work» opens t
   })
 })
 
+it('leads found by a press on another project are named as its own', async () => {
+  const tree = await draw()
+  send = () => ({
+    state: 'refused',
+    reason: 'several-leads',
+    error: 'Several open leads.',
+    project: 'acme-store',
+    leads: LEADS
+  })
+  await press(tree, '→ Docs')
+  expect(said(tree)).toContain('Open leads of Acme store: store/lead, store/lead-2.')
+})
+
 const PLAIN = ['To work', 'Done', 'To chat']
 it.each(['method_not_found', 'forbidden'])(
   'an old Mac (%s) keeps the card as it was',

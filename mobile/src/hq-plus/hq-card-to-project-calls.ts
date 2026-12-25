@@ -34,6 +34,7 @@ const SentReply = z.discriminatedUnion('state', [
     reason: z.string(),
     error: z.string(),
     chat: z.string().optional(),
+    project: z.string().optional(),
     leads: Leads
   })
 ])

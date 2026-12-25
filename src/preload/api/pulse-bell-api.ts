@@ -1,7 +1,11 @@
 // Custom build (pulse-bell): the bell's inbox as the renderer sees it.
 import type { IncomingReviewRequest, IncomingReviewResult } from '../../shared/hq-incoming-review'
 import type { HqIntakeSelection } from '../../shared/hq-slack-intake'
-import type { HqProjectLeadState, HqSendToProjectResult } from '../../shared/hq-send-to-project'
+import type {
+  HqProjectLeadState,
+  HqProjectSelection,
+  HqSendToProjectResult
+} from '../../shared/hq-send-to-project'
 import type { BrainStep } from '../../shared/hq-brain-step'
 import type { SlackWatchCommand } from '../../shared/hq-intake-event'
 import type { ReviewCommand } from '../../shared/hq-work-review'
@@ -72,7 +76,7 @@ export type PulseBellApi = {
     | null
   >
   /** The card to a project: its open lead takes it, else a new chat that leads the project. */
-  sendIntakeToProject?: (slug: string, chosen: HqIntakeSelection) => Promise<HqSendToProjectResult>
+  sendIntakeToProject?: (slug: string, chosen: HqProjectSelection) => Promise<HqSendToProjectResult>
   /** What a press on each project would do now; opens and sends nothing. */
   projectLeadStates?: (
     slugs: readonly string[],

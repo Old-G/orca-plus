@@ -5,14 +5,12 @@ import { hqIntakeContent } from '../../../../../shared/hq-intake-content'
 import {
   HQ_WORDS_NOT_SENT,
   type HqOpenLead,
+  type HqProjectSelection,
   type HqSendToProjectResult
 } from '../../../../../shared/hq-send-to-project'
 import { readHqIntake, type HqIntakeSelection } from '../../../../../shared/hq-slack-intake'
-import { useAppStore } from '@/store'
 import { untilTaken } from '../pulse-bell/hq-route-delivery'
-import type { HqRouteTarget } from '../pulse-bell/hq-route-send'
 import type { HqPlusResult } from './hq-plus-actions'
-import { hqPlusRouterChatWorktree } from './hq-plus-router'
 
 export type HqPlusProjectPick = { slug: string; name: string }
 
@@ -39,19 +37,22 @@ export function hqPlusSeveralLeads(card: Card): HqPlusProjectLeads | null {
   return severalLeads.get(keyOf(card)) ?? null
 }
 
-/** The picked lead as a chat to send to; one shown in several workspaces is refused aloud. */
-export function hqPlusLeadTarget(
-  { sessionId, name }: HqOpenLead,
-  say: (reason: string) => void
-): HqRouteTarget {
-  try {
-    const tabs = useAppStore.getState().unifiedTabsByWorktree
-    const worktreeId = hqPlusRouterChatWorktree(tabs, sessionId, null)
-    return { kind: 'chat', chat: { sessionId, worktreeId, title: name } }
-  } catch (error) {
-    say(error instanceof Error ? error.message : String(error))
-    throw error
-  }
+/** Main says only that the words did not go: the note must outlive the card that closes behind it. */
+function sayWordsStayed(notice: string, note = ''): void {
+  toast.warning(notice, {
+    duration: Number.POSITIVE_INFINITY,
+    closeButton: true,
+    ...(note.trim()
+      ? {
+          description: note,
+          descriptionClassName: 'max-h-[40vh] overflow-y-auto whitespace-pre-wrap',
+          action: {
+            label: translate('auto.hqPlus.project.copyNote', 'Copy note'),
+            onClick: () => void window.api.ui.writeClipboardText(note)
+          }
+        }
+      : {})
+  })
 }
 
 const wentElsewhere = (result: { project: string }, project: HqPlusProjectPick): boolean =>
@@ -80,7 +81,7 @@ function sayWhereItWent(
 /** Runs inside the card's settle, which refuses any other send of the card meanwhile. */
 export async function sendHqPlusCardToProject(
   project: HqPlusProjectPick,
-  chosen: HqIntakeSelection
+  chosen: HqProjectSelection
 ): Promise<HqPlusResult> {
   const key = keyOf(chosen)
   severalLeads.delete(key)
@@ -107,7 +108,7 @@ export async function sendHqPlusCardToProject(
     // Why at once: the checks that follow do not repeat it.
     if (said && !notice) {
       notice = said
-      toast.warning(notice, { duration: Number.POSITIVE_INFINITY, closeButton: true })
+      sayWordsStayed(notice, chosen.note)
     }
     return result
   }
@@ -151,8 +152,12 @@ export async function sendHqPlusCardToProject(
     )
   }
   if (result.leads?.length) {
-    // Why: a check answers for the press before it, which may have named another project.
-    severalLeads.set(key, { project: earlier?.project ?? project, leads: result.leads })
+    // Why: a check, or a press that joined another device's, answers for the project named there.
+    const asked = earlier?.project ?? project
+    const named = result.project
+    const theirs =
+      named && wentElsewhere({ project: named }, asked) ? { slug: named, name: named } : asked
+    severalLeads.set(key, { project: theirs, leads: result.leads })
   }
   return refused(result.error)
 }
