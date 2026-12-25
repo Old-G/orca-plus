@@ -117,7 +117,8 @@ beforeEach(() => {
         ok: true,
         pages: [
           { slug: 'zoo', repoId: 'zoo' },
-          { slug: 'bakery', repoId: 'bakery' }
+          { slug: 'bakery', repoId: 'bakery' },
+          { slug: 'hq', repoId: 'hq' }
         ]
       })
     }
@@ -125,7 +126,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
-  useAppStore.setState({ unifiedTabsByWorktree: {} })
+  useAppStore.setState({ unifiedTabsByWorktree: {}, repos: [], settings: null })
   vi.useRealTimers()
 })
 
@@ -331,7 +332,45 @@ it('without projects the card keeps its main Send and a new chat in its project'
   expect(button('New chat in Acme')).toBeTruthy()
 })
 
+it('a partial send names the project that has the message', async () => {
+  sendIntakeToProject.mockResolvedValue({ state: 'partial', ...taken, note: 'A part did not go.' })
+  await show()
+  press('→ STORE')
+  await flush()
+  expect(screen.getByText('It had already gone to «acme». A part did not go.')).toBeTruthy()
+})
+
+it('the leads a check finds belong to the project pressed before it', async () => {
+  sendIntakeToProject.mockRejectedValueOnce(new Error('gone')).mockResolvedValue(severalLeads)
+  await show()
+  press('→ ACME')
+  await flush()
+  press('→ STORE')
+  await flush()
+  press('acme/lead-b')
+  await flush()
+  expect(sendToChat.mock.calls[0]![1]).toContain('(project ACME)')
+})
+
+it('a card no project can take keeps its chat hints', async () => {
+  projectLeadStates.mockImplementation(async (slugs) =>
+    slugs.map((slug) => ({ slug, state: 'blocked', reason: 'unsupported', error: 'No.' }))
+  )
+  await show()
+  expect(button('→ ACME')).toBeNull()
+  expect(button('Second chat')).toBeTruthy()
+})
+
 describe('the popup', () => {
+  it('a project, then Skip: the card on its way is not closed', async () => {
+    sendIntakeToProject.mockReturnValue(new Promise(() => {}))
+    await showPopup()
+    press('→ ACME')
+    press('Skip')
+    await flush()
+    expect(closeIntake).not.toHaveBeenCalled()
+  })
+
   it('a refused one pops again with its note', async () => {
     pulseBell.list = async () => [itemOf(base)]
     sendIntakeToProject.mockResolvedValue({
@@ -479,7 +518,11 @@ describe('the send', () => {
     expect(sendIntakeToProject.mock.calls[0]![1]).toMatchObject({ id, note: 'Today' })
   })
 
-  it('«other…» lists every project', async () => {
+  it('«other…» lists every project but HQ', async () => {
+    useAppStore.setState({
+      settings: { hqPath: '/hq' },
+      repos: [{ id: 'hq', path: '/hq', displayName: 'HQ' }]
+    } as never)
     sendIntakeToProject.mockResolvedValue({ state: 'sent', ...taken, project: 'zoo' })
     await show()
     fireEvent.keyDown(screen.getByRole('button', { name: 'other…' }), { key: 'Enter' })
