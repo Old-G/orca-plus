@@ -82,6 +82,15 @@ it.each([
   'Энн, Боб поправил отчёт, проверь',
   'Энн, спасибо! Ещё поправь отчёт',
   'Ann Smith, please check the report',
+  'Hi Ann. Can you check the report?',
+  'Hi Ann can you check the report',
+  'Привет Энн глянь отчёт',
+  'Привет всем! Энн, глянь отчёт',
+  '<@UBOB> Энн, глянь отчёт',
+  '@Энн, глянь отчёт',
+  'Ann, who can check the report?',
+  '- Энн, глянь https://example.com/x',
+  'Summary: login fails\nAnn, please check it',
   'Энн, поправь задачи\nИтоги Acme sync\nЗадачи\n• Боб — тесты'
 ])('counts as calling him: %s', async (text) => {
   expect(await raised(text)).toBe(1)
