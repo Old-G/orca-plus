@@ -4,7 +4,12 @@ import { readFile } from 'node:fs/promises'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import type { HqChatRole } from '../../shared/hq-chat-role'
 import { hqPlanRows } from '../../shared/hq-plan-rows'
-import { hqTaskLabel, parseHqTaskFlag, type HqTaskKey } from '../../shared/hq-task-lock'
+import {
+  HQ_TASK_LOCK_NONE,
+  hqTaskLabel,
+  parseHqTaskFlag,
+  type HqTaskKey
+} from '../../shared/hq-task-lock'
 import {
   readHqWorkStageInput,
   type HqWorkStageInput,
@@ -26,6 +31,8 @@ export type HqWorkStageDeps = {
   liveSessionOf: (sessionId: string) => string
   roleOf: (sessionId: string) => HqChatRole | null
   leadsOpenPlan: (sessionId: string) => boolean
+  /** What a plan is called now, after a rename of its file. */
+  currentName: (plan: string) => string
   append: (entry: WorkStageEntry) => WorkStageAppended
   now: () => number
 }
@@ -39,33 +46,36 @@ export type HqWorkStageRecorder = {
 const NAME_THE_ROW = '--task <plan>:<row>, e.g. --task 2026-11-28-refunds:T3'
 
 export function createHqWorkStageRecorder(deps: HqWorkStageDeps): HqWorkStageRecorder {
+  const readRun = async (...path: string[]): Promise<string | null> => {
+    const hq = deps.hqPath()
+    return hq ? readFile(join(hq, 'runs', ...path), 'utf8').catch(() => null) : null
+  }
+
   const namedTask = async (flag: string): Promise<HqWorkStageTask> => {
-    const key = parseHqTaskFlag(flag)
+    const named = parseHqTaskFlag(flag)
+    const key = named && { ...named, plan: deps.currentName(named.plan) }
     if (!key || !HQ_SAFE_PLAN.test(key.plan)) {
       throw new Error(`Not written: name the plan row: ${NAME_THE_ROW}.`)
     }
-    const hq = deps.hqPath()
-    if (!hq) {
+    if (!deps.hqPath()) {
       throw new Error('Not written: no HQ folder is set (Settings → Workspace → HQ).')
     }
-    const read = (...path: string[]): Promise<string | null> =>
-      readFile(join(hq, 'runs', ...path), 'utf8').catch(() => null)
-    const plan = await read(`${key.plan}.md`)
+    const plan = await readRun(`${key.plan}.md`)
     if (plan === null) {
       throw new Error(`Not written: there is no plan ${key.plan} in HQ/runs.`)
     }
     // Why the row file and the lock count too: closed rows leave the plan's table.
     const known =
       hqPlanRows(plan).some((row) => row.id === key.row) ||
-      deps.isLocked(key) ||
-      (await read(key.plan, `${key.row}.md`)) !== null
+      deps.isLocked(named) ||
+      (await readRun(key.plan, `${key.row}.md`)) !== null
     if (!known) {
       throw new Error(`Not written: there is no row ${hqTaskLabel(key)}.`)
     }
     return { work: key.plan, task: key.row }
   }
 
-  const ownTask = (sessionId: string): HqWorkStageTask => {
+  const ownTask = async (sessionId: string, noRow: boolean): Promise<HqWorkStageTask> => {
     const chain = deps.chainOf(sessionId)
     // Why the live end too: a chat that handed its row on may still report the turn it is finishing.
     const held = deps.rowsOf([...new Set([...chain, deps.liveSessionOf(sessionId)])]).at(-1)
@@ -73,7 +83,14 @@ export function createHqWorkStageRecorder(deps: HqWorkStageDeps): HqWorkStageRec
       if (!HQ_SAFE_PLAN.test(held.plan) || !HQ_SAFE_ROW.test(held.row)) {
         throw new Error('Not written: the row this chat holds has an unsafe name.')
       }
-      return { work: held.plan, task: held.row }
+      const work = deps.currentName(held.plan)
+      // Why: a plan renamed before its first record would start a second history under the old name.
+      if ((await readRun(`${work}.md`)) === null) {
+        throw new Error(
+          `Not written: the plan ${work} of this chat's row is not in HQ/runs; if it was renamed, name the row: ${NAME_THE_ROW}.`
+        )
+      }
+      return { work, task: held.row }
     }
     const role = deps.roleOf(sessionId)
     if (
@@ -84,6 +101,11 @@ export function createHqWorkStageRecorder(deps: HqWorkStageDeps): HqWorkStageRec
     ) {
       throw new Error(
         `Not written: this chat works on a plan but holds no row, so say which task it is: ${NAME_THE_ROW}.`
+      )
+    }
+    if (role === 'worker' && !noRow) {
+      throw new Error(
+        `Not written: this worker chat holds no plan row, so say which task it is: ${NAME_THE_ROW}; if it is not on any plan: --task none.`
       )
     }
     return { work: `chat:${chain.at(-1) ?? sessionId}`, task: '' }
@@ -110,7 +132,9 @@ export function createHqWorkStageRecorder(deps: HqWorkStageDeps): HqWorkStageRec
       if (!deps.enabled()) {
         throw new Error('Not written: plan row progress is off (setting hqTaskProgressEnabled).')
       }
-      const target = task === undefined ? ownTask(callerSessionId) : await namedTask(task)
+      const noRow = task?.trim().toLowerCase() === HQ_TASK_LOCK_NONE
+      const target =
+        task === undefined || noRow ? await ownTask(callerSessionId, noRow) : await namedTask(task)
       const report = await checkedReport(read.report)
       const appended = deps.append({
         ...target,

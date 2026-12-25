@@ -1,6 +1,6 @@
 // Custom build (hq-work-stages, P2): a stage is recorded for the right task, append-only, and never says
 // more than was proved: «works» without proof and «accepted» by a chat are refused.
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, rename, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
@@ -45,6 +45,7 @@ async function setup() {
     liveSessionOf: (id) => liveSessionOf(core, id),
     roleOf: (id) => chatRoleOf(core, id),
     leadsOpenPlan: stages.leadsOpenPlan,
+    currentName: stages.currentName,
     append: stages.append,
     // Why backwards: the last record is the last written, whatever the clock says.
     now: () => (at -= 1)
@@ -165,7 +166,55 @@ it('a Lead names the row, and a row or plan that is not there is refused', async
   await expect(t.write('doing')).rejects.toThrow('--task <plan>:<row>')
   await expect(t.write('doing', { task: `${PLAN}:T9` })).rejects.toThrow('there is no row')
   await expect(t.write('doing', { task: '2026-12-26-typo:T1' })).rejects.toThrow('no plan')
-  await expect(t.write('doing', { task: 'none' })).rejects.toThrow('name the plan row')
+  await expect(t.write('doing', { task: 'none' })).rejects.toThrow('holds no row')
   await t.write('doing', { task: `runs/${PLAN}.md:T1` })
   expect(t.stages.states()).toMatchObject([{ work: PLAN, task: 'T1' }])
+})
+
+it('a renamed plan keeps the history of its rows, whichever name the chat still uses', async () => {
+  const t = await setup()
+  const renamed = '2026-12-26-refunds-v2'
+  setTaskLock(t.core, { plan: PLAN, row: 'T1', sessionId: A, at: 1 })
+  // Before Orca+ has read the plan there is no lasting id yet.
+  await t.write('plan', { ask: B })
+  t.core.db
+    .prepare(
+      "INSERT INTO hq_work (work_id, plan_key, checkpoint, revision) VALUES ('w-1', ?, '', 1)"
+    )
+    .run(PLAN)
+  await t.write('doing')
+  await rename(join(t.hq, 'runs', `${PLAN}.md`), join(t.hq, 'runs', `${renamed}.md`))
+  await expect(t.write('checking')).rejects.toThrow('if it was renamed')
+  // The Lead is faster than the plan sync, then the sync catches up.
+  await t.write('checking', { task: `${renamed}:T1` })
+  t.core.db.prepare('UPDATE hq_work SET plan_key = ?').run(renamed)
+  await t.write('works', { evidence: PROOF })
+  expect((await t.write('works', { evidence: PROOF, task: `${renamed}:T1` })).status).toBe(
+    'duplicate'
+  )
+  expect(t.stages.states()).toMatchObject([
+    {
+      work: renamed,
+      task: 'T1',
+      ask: B,
+      stages: [{ stage: 'plan' }, { stage: 'doing' }, { stage: 'checking' }, { stage: 'works' }]
+    }
+  ])
+  // Another plan that takes the old name starts its own history.
+  t.core.db
+    .prepare(
+      "INSERT INTO hq_work (work_id, plan_key, checkpoint, revision) VALUES ('w-2', ?, '', 1)"
+    )
+    .run(PLAN)
+  expect(t.stages.states().find((state) => state.work === renamed)?.current.stage).toBe('works')
+})
+
+it('a worker that holds no row must name it, or say it is on no plan', async () => {
+  const t = await setup()
+  setChatRole(t.core, { sessionId: A, role: 'worker', at: 1 })
+  await expect(t.write('works', { evidence: PROOF })).rejects.toThrow('holds no plan row')
+  expect(t.count()).toBe(0)
+  await t.write('doing', { task: `${PLAN}:T1` })
+  await t.write('doing', { task: 'none' })
+  expect(t.stages.states().map((state) => state.work)).toEqual([`chat:${A}`, PLAN])
 })
