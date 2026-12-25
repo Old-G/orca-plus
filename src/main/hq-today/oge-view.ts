@@ -86,7 +86,10 @@ function cameAt({ item, intake }: Card): number {
     return item.createdAt
   }
   const own = hqDmParts(intake).filter((part) => !part.joined)
-  return Math.min(item.createdAt, ...(own.length ? [Math.max(...own.map((part) => part.dmSeenAt ?? part.at))] : []))
+  return Math.min(
+    item.createdAt,
+    ...(own.length ? [Math.max(...own.map((part) => part.dmSeenAt ?? part.at))] : [])
+  )
 }
 
 const messageIds = ({ intake }: Card): string[] => [intake.ts, ...(intake.more ?? [])]
