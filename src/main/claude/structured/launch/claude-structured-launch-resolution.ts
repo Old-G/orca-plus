@@ -296,11 +296,6 @@ export function claudeStructuredLaunchPart(
     const chromeArgs = await claudeInChromeDefaultArgs(launchEnv, [...prefixArgs, ...launchArgs])
     const resumesTranscript = resumedWithoutRouter ?? (await resumes(launchHome))
     const denied = await deniedTools
-    // Custom build (hq-intake-light): all of it or none, so a list that was not read means a full chat.
-    const intakeLight = denied !== null && (deps.intakeLight?.(record.sessionId) ?? false)
-    const disallowedTools = [
-      ...new Set([...(denied ?? []), ...(intakeLight ? HQ_INTAKE_LIGHT_DENIED_TOOLS : [])])
-    ]
     const extraArgs = {
       ...discovery.extraArgs,
       ...CLAUDE_STRUCTURED_BASE_OPTIONS.extraArgs,
@@ -308,6 +303,14 @@ export function claudeStructuredLaunchPart(
       ...thinkingDisplayArgs,
       ...chromeArgs
     }
+    // Custom build (hq-intake-light): all of it or none, so a list that was not read means a full chat.
+    const intakeLight =
+      denied !== null &&
+      (deps.intakeLight?.(record.sessionId) ?? false) &&
+      !operatorSettingsKept(record.sessionId, prefixArgs, extraArgs)
+    const disallowedTools = [
+      ...new Set([...(denied ?? []), ...(intakeLight ? HQ_INTAKE_LIGHT_DENIED_TOOLS : [])])
+    ]
     // Custom build (context-diet T1): no Artifact tool for worker, review and sub-lead chats. An agent
     // argument that already carries --settings stays intact, as for Fast mode.
     const launchSettings = intakeLight
@@ -380,6 +383,21 @@ export function claudeStructuredLaunchPart(
       cliRuntimeCommand: command
     }
   }
+}
+
+/** Claude reads only the last `--settings`, so a light chat's would drop the operator's own rules. */
+function operatorSettingsKept(
+  sessionId: string,
+  prefixArgs: readonly string[],
+  extraArgs: Readonly<Record<string, unknown>>
+): boolean {
+  const own =
+    Object.hasOwn(extraArgs, 'settings') ||
+    prefixArgs.some((arg) => arg === '--settings' || arg.startsWith('--settings='))
+  if (own) {
+    console.warn(`[hq-intake-light] Claude has its own --settings; chat ${sessionId} starts full`)
+  }
+  return own
 }
 
 /** Until Claude writes the rewind's session, each launch forks it from the kept conversation. */
