@@ -11,6 +11,7 @@ import type { HqDmTalkStore } from './hq-dm-owner-talk-store'
 import { hqTriageCandidate } from './hq-router-triage'
 import { prepareDirectRequests } from './hq-slack-request-follow-up'
 import { hqIsExternalChannel } from '../../shared/hq-intake-external'
+import { hqCaseNews } from '../../shared/hq-one-case-news'
 import {
   hqReadRequests,
   hqDirectVersion,
@@ -938,7 +939,8 @@ export async function pollHqSlackIntake(
       upgraded.has(key)
         ? {
             ...hqIntakeBellItem(intake),
-            replaces: key
+            replaces: key,
+            raise: hqCaseNews(readHqIntake(raised.get(key) ?? null), intake)
           }
         : hqIntakeBellItem(intake)
     ),
