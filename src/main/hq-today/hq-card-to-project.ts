@@ -26,8 +26,10 @@ export type HqCardToProject = {
 
 type Chosen = Parameters<typeof sendToProject>[4]
 type Refused = Extract<HqSendToProjectResult, { state: 'refused' }>
-type Outcome = { result: HqSendToProjectResult; at: number; rows: string[]; words: string }
-type Job = { project: string; check: boolean; words: string; done: Promise<HqSendToProjectResult> }
+/** `words`: those the chat got; null when they are not known, as after the ordinary Send. */
+type Answer = { result: HqSendToProjectResult; words: string | null }
+type Outcome = Answer & { at: number; rows: string[] }
+type Job = { project: string; check: boolean; words: string; done: Promise<Answer> }
 
 const wordsOf = ({ note, text }: Chosen) => JSON.stringify([note?.trim() ?? '', text ?? null])
 const isRefused = (one: HqSendToProjectResult | undefined): one is Refused =>
@@ -101,19 +103,28 @@ export function cardToProjectActions(
     return chat && chat === chatOf(before) ? { ...result, project: before.project } : result
   }
 
-  const run = async (key: string, slug: string, chosen: Chosen, card: HqIntake) => {
+  const run = async (
+    key: string,
+    slug: string,
+    chosen: Chosen,
+    card: HqIntake
+  ): Promise<Answer> => {
     const before = outcomeOf(key)
     const rows = before?.rows ?? cards.rows(chosen)
-    let result: HqSendToProjectResult = await sendToProject(
-      runtime,
-      store,
-      cards,
-      slug,
-      chosen
-    ).catch((error: unknown) => {
-      console.warn('[hq-router] a card was not sent to its project:', error)
-      return hqSendToProjectStop('error')
-    })
+    let words = before?.words ?? null
+    const ask = (one: Chosen): Promise<HqSendToProjectResult> =>
+      sendToProject(runtime, store, cards, slug, one, () => (words = wordsOf(one))).catch(
+        (error: unknown) => {
+          console.warn('[hq-router] a card was not sent to its project:', error)
+          return hqSendToProjectStop('error')
+        }
+      )
+    let result = await ask(chosen)
+    if (isRefused(result) && !chosen.check && before?.result.state === 'waiting') {
+      // Why: a stop met on the way says nothing of the message a chat may already hold.
+      const held = await ask({ ...chosen, check: true })
+      result = isRefused(held) && held.reason === 'no-record' ? result : held
+    }
     if (isRefused(result) && result.reason === 'gone' && before) {
       result = await afterCardLeft(cards, chosen, card, before)
     } else if (isRefused(result) && result.reason === 'no-record' && isRefused(before?.result)) {
@@ -122,18 +133,17 @@ export function cardToProjectActions(
     result = whereItWent(result, before?.result)
     // Why not «no record»: it says nothing of the press before it, which may still be answered.
     if (!isRefused(result) || result.reason !== 'no-record') {
-      const words = before && chosen.check ? before.words : wordsOf(chosen)
       outcomes.set(key, { result, at: Date.now(), rows, words })
     }
-    return result
+    return { result, words }
   }
 
   const start = (key: string, slug: string, chosen: Chosen, card: HqIntake): Job => {
     const prior = running.get(key)
-    const work = async (): Promise<HqSendToProjectResult> => {
+    const work = async (): Promise<Answer> => {
       // Why: a check sends nothing, so a press that meets one still has its own send to make.
       const found = await prior?.done
-      return found && !isRefused(found) ? found : run(key, slug, chosen, card)
+      return found && !isRefused(found.result) ? found : run(key, slug, chosen, card)
     }
     const job: Job = {
       project: slug,
@@ -142,7 +152,7 @@ export function cardToProjectActions(
       done: work()
         .catch((error: unknown) => {
           console.warn('[hq-router] a card sent to its project has no answer:', error)
-          return hqSendToProjectStop('error')
+          return { result: hqSendToProjectStop('error'), words: null }
         })
         .finally(() => {
           if (running.get(key) === job) {
@@ -163,18 +173,23 @@ export function cardToProjectActions(
       const key = `${chosen.id}\0${hqIntakeContent(card)}`
       const other = running.get(key)
       const joined = other && (chosen.check || !other.check) ? other : undefined
-      // Why only a closed card's: open again, it is his to send again.
-      const earlier = joined ?? (cards.current(chosen) ? undefined : outcomeOf(key))
       const job = joined ?? start(key, slug, chosen, card)
       let timer: NodeJS.Timeout | undefined
-      const late = new Promise<HqSendToProjectResult>((resolve) => {
+      const late = new Promise<Answer>((resolve) => {
         timer = setTimeout(
-          () => resolve({ state: 'waiting', project: job.project, note: HQ_SEND_ON_ITS_WAY }),
+          () =>
+            resolve({
+              result: { state: 'waiting', project: job.project, note: HQ_SEND_ON_ITS_WAY },
+              words: job.words
+            }),
           ANSWER_MS
         )
       })
-      const result = await Promise.race([job.done, late]).finally(() => clearTimeout(timer))
-      return !isRefused(result) && !chosen.check && earlier && earlier.words !== wordsOf(chosen)
+      const { result, words } = await Promise.race([job.done, late]).finally(() =>
+        clearTimeout(timer)
+      )
+      const said = !!chosen.note?.trim() || chosen.text !== undefined
+      return !isRefused(result) && !chosen.check && said && words !== wordsOf(chosen)
         ? { ...result, notice: HQ_WORDS_NOT_SENT }
         : result
     },
