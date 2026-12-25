@@ -1,7 +1,7 @@
 // Custom build (pulse-bell): the bell's inbox as the renderer sees it.
 import type { IncomingReviewRequest, IncomingReviewResult } from '../../shared/hq-incoming-review'
 import type { HqIntakeSelection } from '../../shared/hq-slack-intake'
-import type { HqSendToProjectResult } from '../../shared/hq-send-to-project'
+import type { HqProjectLeadState, HqSendToProjectResult } from '../../shared/hq-send-to-project'
 import type { BrainStep } from '../../shared/hq-brain-step'
 import type { SlackWatchCommand } from '../../shared/hq-intake-event'
 import type { ReviewCommand } from '../../shared/hq-work-review'
@@ -73,6 +73,11 @@ export type PulseBellApi = {
   >
   /** The card to a project: its open lead takes it, else a new chat that leads the project. */
   sendIntakeToProject?: (slug: string, chosen: HqIntakeSelection) => Promise<HqSendToProjectResult>
+  /** What a press on each project would do now; opens and sends nothing. */
+  projectLeadStates?: (
+    slugs: readonly string[],
+    chosen: HqIntakeSelection
+  ) => Promise<HqProjectLeadState[]>
   /** Custom build (hq-intake-thread): a Slack thread whole for «To work» — its lines and links; null
    *  when Slack could not be read, or gave no message of `own`: the card's, kept whole. */
   intakeThread: (

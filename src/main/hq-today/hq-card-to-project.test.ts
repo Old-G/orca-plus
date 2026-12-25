@@ -1,0 +1,455 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import {
+  add,
+  actionOf,
+  call,
+  chosenOf,
+  close,
+  comment,
+  commands,
+  db,
+  oge,
+  open,
+  repo,
+  send,
+  shown,
+  tabs
+} from './oge-actions.test-fixture'
+import { readHqIntake, type HqIntakeSelection } from '../../shared/hq-slack-intake'
+import { hqThreadMessageIds } from '../../shared/hq-dm-burst-parts'
+import type { PulseInboxItem } from '../../shared/pulse-types'
+import type { OrcaRuntimeService } from '../runtime/orca-runtime'
+import type { RpcCallerIdentity } from '../runtime/rpc/callers/rpc-caller-identity'
+import { RpcDispatcher } from '../runtime/rpc/dispatcher'
+import { HQ_CARD_TO_PROJECT_METHODS } from '../runtime/rpc/methods/hq-card-to-project'
+import { provideHqCardToProject } from './hq-card-to-project-registry'
+import { capture } from './hq-legacy-route-host.test-fixture'
+
+const slack = vi.hoisted(() => ({
+  thread: null as null | { ts?: string; user: string | null; text: string; bot: boolean }[],
+  reads: 0
+}))
+vi.mock('../slack/slack-reader', () => ({
+  withSlackReader: async (run: (token: string, owner: string) => unknown) => {
+    slack.reads += 1
+    if (!slack.thread) {
+      throw new Error('Slack is not reachable')
+    }
+    return run('token', 'OWNER')
+  }
+}))
+vi.mock('../slack/slack-ledger-api', () => ({
+  createSlackLedgerApi: () => ({ thread: async () => slack.thread })
+}))
+vi.mock('../hq-project-pages/hq-project-pages', () => ({
+  listHqProjectPages: async () => [
+    { repoId: 'repo', slug: 'exporter' },
+    { repoId: 'repo', slug: 'store' }
+  ]
+}))
+
+const TREE = 'repo::/repo'
+const ROOT = '1700000000.000100'
+const phoneCaller: RpcCallerIdentity = { kind: 'paired-device', deviceId: 'phone' }
+type Over = Partial<HqIntakeSelection>
+
+const mac = (item: PulseInboxItem, over: Over = {}, slug = 'exporter') =>
+  call('hqIntake:sendToProject', slug, { ...chosenOf(item), ...over })
+const rpc = async (method: string, params: unknown, caller: RpcCallerIdentity = phoneCaller) => {
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the pulse commands are all these handlers read of the runtime.
+  const runtime = commands as unknown as OrcaRuntimeService
+  const dispatcher = new RpcDispatcher({ runtime, methods: HQ_CARD_TO_PROJECT_METHODS })
+  const response = await dispatcher.dispatch({ id: '1', authToken: '', method, params }, { caller })
+  if (!response.ok) {
+    throw new Error(response.error.message)
+  }
+  return response.result
+}
+const phone = (item: PulseInboxItem, over: Over = {}, slug = 'exporter') =>
+  rpc('hq.sendCardToProject', { slug, ...chosenOf(item), ...over })
+const states = (item: PulseInboxItem, slugs = ['exporter']) =>
+  call('hqIntake:projectLeadStates', slugs, chosenOf(item))
+/** The card's own messages as Slack gives them in its thread. */
+const ownLines = (item: PulseInboxItem, text = 'message 1') =>
+  hqThreadMessageIds(readHqIntake(item.refId)!).map((ts) => ({ ts, user: null, text, bot: true }))
+const itemOf = (id: string) => db.getInboxItem(id)!
+const session = (sessionId: string, project = 'exporter') =>
+  db.noteSessions([
+    {
+      sessionId,
+      address: null,
+      agent: 'claude',
+      worktreeId: TREE,
+      workspace: 'work',
+      project,
+      contextPct: null,
+      parentSessionId: null,
+      taskRef: null,
+      state: 'waiting',
+      at: Date.now()
+    }
+  ])
+const lead = (sessionId: string, known = true) => {
+  commands.pulseChats().setRole({ sessionId, role: 'lead', at: 1 })
+  if (known) {
+    session(sessionId)
+  }
+  tabs[TREE] = [
+    ...(tabs[TREE] ?? []),
+    { id: `tab-${sessionId}`, contentType: 'agent-session', entityId: sessionId }
+  ]
+}
+/** Only the timers: the handlers' own promises run as they are. */
+const holdTimers = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+const gate = () => {
+  let release!: () => void
+  capture.launchGate = new Promise((resolve) => (release = resolve))
+  return release
+}
+
+beforeEach(() => {
+  slack.thread = null
+  slack.reads = 0
+  tabs[TREE] = []
+  capture.worktree = TREE
+  capture.checkpoint = (phase) => {
+    if (phase === 'launch') {
+      commands.pulseChats().setRole({ sessionId: 'new', role: 'lead', at: 1 })
+    }
+  }
+})
+afterEach(() => {
+  vi.useRealTimers()
+  provideHqCardToProject(null)
+})
+
+it('the lead gets the whole thread, the folded line from outside it and the note', async () => {
+  lead('lead-1')
+  slack.thread = [
+    { user: 'OWNER', text: 'can the export run nightly?', bot: false },
+    { user: null, text: 'task made https://acme.test/t/1', bot: true }
+  ]
+  await oge([add(1, { threadTs: ROOT }), add(2)])
+  const fold = await shown()
+  slack.thread.push(...ownLines(fold))
+  await mac(fold, { note: 'start today' })
+  const [prompt] = capture.committed
+  for (const words of [
+    'You: can the export run nightly?',
+    'Bot: task made',
+    'message 2',
+    'note: start today'
+  ]) {
+    expect(prompt).toContain(words)
+  }
+  expect(prompt).toContain('The thread, oldest first')
+  expect(slack.reads).toBe(1)
+})
+
+it('without Slack the card goes with its own words, and edited words go instead of the thread', async () => {
+  lead('lead-1')
+  await mac(itemOf(add(1, { threadTs: ROOT })))
+  expect(capture.committed[0]).toContain('message 1')
+  slack.thread = [{ user: 'OWNER', text: 'said in Slack', bot: false }]
+  await mac(itemOf(add(2, { threadTs: ROOT })), { text: 'only this' })
+  expect(capture.committed[1]).toContain('only this')
+  expect(capture.committed[1]).not.toContain('said in Slack')
+})
+
+it('the pressed message reaches the lead whole when the thread is cut', async () => {
+  lead('lead-1')
+  const long = `${'word '.repeat(300)}and the last word`
+  const item = itemOf(add(1, { threadTs: ROOT, text: long }))
+  slack.thread = [{ user: 'OWNER', text: 'the root', bot: false }, ...ownLines(item, long)]
+  await mac(item)
+  expect(capture.committed[0]).toContain('You: the root')
+  expect(capture.committed[0]).toContain('and the last word')
+})
+
+it('a thread read without the pressed message does not stand in for its words', async () => {
+  lead('lead-1')
+  slack.thread = [{ user: 'OWNER', text: 'only the root', bot: false }]
+  await mac(itemOf(add(1, { threadTs: ROOT })))
+  expect(capture.committed[0]).toContain('message 1')
+  expect(capture.committed[0]).not.toContain('only the root')
+})
+
+it('words added while the card is on its way are not claimed as sent', async () => {
+  const release = gate()
+  const item = itemOf(add(1))
+  const first = mac(item)
+  const second = mac(item, { note: 'today please' })
+  release()
+  expect(await first).not.toHaveProperty('notice')
+  expect(await second).toMatchObject({
+    state: 'sent',
+    notice: expect.stringContaining('did not go')
+  })
+  expect(capture.sessions).toEqual(['new'])
+})
+
+it('a note added while the card waits in the chat is not claimed as sent, then or once it lands', async () => {
+  lead('lead-1')
+  capture.sent = null
+  capture.settlement = 'pending'
+  const item = itemOf(add(1, { venue: 'channel', directRequest: undefined }))
+  const notice = expect.stringContaining('did not go')
+  expect(await mac(item, { note: 'first' })).not.toHaveProperty('notice')
+  expect(await mac(item, { note: 'first' })).not.toHaveProperty('notice')
+  expect(await phone(item, { note: 'second' })).toMatchObject({ state: 'waiting', notice })
+  capture.settlement = 'accepted'
+  expect(await mac(item, { note: 'second' })).toMatchObject({ state: 'sent', notice })
+  expect(await mac(item, { note: 'second' })).toMatchObject({ state: 'sent', notice })
+  expect(await mac(item, { note: 'first' })).not.toHaveProperty('notice')
+  expect(capture.committed).toHaveLength(1)
+})
+
+it('a second lead opened meanwhile does not hide the chat that has the card', async () => {
+  lead('lead-1')
+  capture.sent = null
+  capture.settlement = 'pending'
+  const item = itemOf(add(1, { venue: 'channel', directRequest: undefined }))
+  await mac(item)
+  lead('lead-2')
+  expect(await mac(item)).toMatchObject({ state: 'waiting', waitingFor: 'lead-1' })
+  capture.settlement = 'accepted'
+  expect(await phone(item, {}, 'nowhere')).toMatchObject({ state: 'sent', sessionId: 'lead-1' })
+  expect(capture.committed).toHaveLength(1)
+})
+
+it('a card already waiting in a chat of another project is answered with that project', async () => {
+  session('chat-x', 'store')
+  capture.sent = null
+  capture.settlement = 'pending'
+  const item = itemOf(add(1, { venue: 'channel', directRequest: undefined }))
+  await send(item, 'chat-x')
+  const logged = vi.spyOn(commands.pulseRouter(), 'logProjectChoice')
+  lead('lead-1')
+  expect(await mac(item)).toMatchObject({ state: 'waiting', project: 'store' })
+  capture.settlement = 'accepted'
+  expect(await mac(item)).toMatchObject({ project: 'store', sessionId: 'chat-x' })
+  expect(logged).not.toHaveBeenCalled()
+})
+
+it('a check whose card fails to close at once still says the chat has it', async () => {
+  lead('lead-1')
+  capture.sent = null
+  capture.settlement = 'pending'
+  const item = itemOf(add(1))
+  await mac(item)
+  capture.settlement = 'accepted'
+  const closing = vi.spyOn(db.intake, 'finishDirectSend').mockImplementation(() => {
+    throw new Error('database is busy')
+  })
+  expect(await mac(item, { check: true })).toMatchObject({ state: 'sent', sessionId: 'lead-1' })
+  expect(open()).toEqual([])
+  closing.mockRestore()
+})
+
+it('a press that meets a running check still sends', async () => {
+  lead('lead-1')
+  const item = itemOf(add(1))
+  const [check, press] = await Promise.all([mac(item, { check: true }), mac(item)])
+  expect(check).toMatchObject({ state: 'refused', reason: 'no-record' })
+  expect(press).toMatchObject({ state: 'sent', sessionId: 'lead-1' })
+  expect(capture.sessions).toEqual(['lead-1'])
+})
+
+it('a check after another device settled the send and closed the card names the chat', async () => {
+  lead('lead-1')
+  capture.sent = null
+  capture.settlement = 'pending'
+  const item = itemOf(add(1, { venue: 'channel', directRequest: undefined }))
+  expect(await phone(item)).toMatchObject({ state: 'waiting', waitingFor: 'lead-1' })
+  capture.settlement = 'accepted'
+  await send(item, 'lead-1', { check: true })
+  await close(item, 'sent', 'lead-1')
+  expect(open()).toEqual([])
+  expect(await phone(item, { check: true })).toMatchObject({ state: 'sent', sessionId: 'lead-1' })
+  expect(capture.sessions).toEqual(['lead-1'])
+})
+
+it('the Mac and the phone at once open one chat, send once and get one answer', async () => {
+  const item = itemOf(add(1))
+  const [one, two] = await Promise.all([mac(item), phone(item, {}, 'store')])
+  expect(one).toMatchObject({ state: 'sent', project: 'exporter', sessionId: 'new', started: true })
+  expect(two).toEqual(one)
+  expect(capture.launched).toHaveLength(1)
+  expect(capture.sessions).toEqual(['new'])
+})
+
+it('a press repeated after the link was lost gets the first answer and sends nothing', async () => {
+  lead('lead-1')
+  const item = itemOf(add(1))
+  const first = await phone(item)
+  expect(first).toMatchObject({ state: 'sent', sessionId: 'lead-1' })
+  expect(await phone(item)).toEqual(first)
+  expect(await mac(item, { check: true })).toEqual(first)
+  expect(capture.sessions).toEqual(['lead-1'])
+})
+
+it('a lead that opens slowly is waited for, not refused, and a check brings the outcome', async () => {
+  const release = gate()
+  holdTimers()
+  const id = add(1)
+  const answer = phone(itemOf(id))
+  await vi.advanceTimersByTimeAsync(12_000)
+  expect(await answer).toMatchObject({ state: 'waiting', project: 'exporter' })
+  const again = mac(itemOf(id))
+  const check = phone(itemOf(id), { check: true })
+  release()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(await check).toMatchObject({ state: 'sent', sessionId: 'new' })
+  expect(await again).toEqual(await check)
+  expect(capture.launched).toHaveLength(1)
+  expect(capture.sessions).toEqual(['new'])
+  expect(actionOf(id)).toBe('sent')
+})
+
+it('a launch that failed in the background says why on a check, and the next press sends', async () => {
+  const release = gate()
+  capture.launchFails = true
+  holdTimers()
+  const item = itemOf(add(1))
+  const answer = phone(item)
+  await vi.advanceTimersByTimeAsync(12_000)
+  expect(await answer).toMatchObject({ state: 'waiting' })
+  release()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(await phone(item, { check: true })).toMatchObject({ state: 'refused', reason: 'launch' })
+  expect(capture.launched).toHaveLength(1)
+  capture.launchFails = false
+  expect(await phone(item)).toMatchObject({ state: 'sent', sessionId: 'new' })
+  expect(capture.sessions).toEqual(['new'])
+})
+
+it('a check of a card with no send on record sends nothing', async () => {
+  lead('lead-1')
+  const id = add(1)
+  expect(await phone(itemOf(id), { check: true })).toMatchObject({
+    state: 'refused',
+    reason: 'no-record'
+  })
+  expect(capture.committed).toEqual([])
+  expect(open()).toEqual([id])
+})
+
+it('a lead whose tab is still opening is asked again until it is there', async () => {
+  lead('lead-1', false)
+  holdTimers()
+  const item = itemOf(add(1))
+  expect(await states(item)).toEqual([{ slug: 'exporter', state: 'opening' }])
+  const answer = mac(item)
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(capture.committed).toEqual([])
+  session('lead-1')
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(await answer).toMatchObject({ state: 'sent', sessionId: 'lead-1' })
+  expect(capture.launched).toEqual([])
+})
+
+it('a card that did not close after its chat took it is «partial», and the next press only closes it', async () => {
+  lead('lead-1')
+  const id = add(1, { venue: 'channel', directRequest: undefined })
+  const closing = vi.spyOn(commands, 'pulseMarkInboxDone').mockImplementation(() => {
+    throw new Error('database is busy')
+  })
+  expect(await mac(itemOf(id))).toMatchObject({
+    state: 'partial',
+    sessionId: 'lead-1',
+    note: expect.stringContaining('stays open')
+  })
+  expect(open()).toEqual([id])
+  closing.mockRestore()
+  expect(await mac(itemOf(id))).toMatchObject({ state: 'sent', sessionId: 'lead-1' })
+  expect(capture.sessions).toEqual(['lead-1'])
+  expect(open()).toEqual([])
+})
+
+it('a folded line that did not close is not sent again when it is pressed on its own', async () => {
+  lead('lead-1')
+  const [first, second] = [1, 2].map((n) => add(n, { venue: 'channel', directRequest: undefined }))
+  await oge([first, second])
+  const markDone = commands.pulseMarkInboxDone.bind(commands)
+  const closing = vi.spyOn(commands, 'pulseMarkInboxDone').mockImplementation((id, action) => {
+    if (id === second) {
+      throw new Error('database is busy')
+    }
+    return markDone(id, action)
+  })
+  const fold = await shown()
+  expect(await mac(fold)).toMatchObject({ state: 'partial', sessionId: 'lead-1' })
+  expect(await phone(fold)).toMatchObject({ state: 'partial', sessionId: 'lead-1' })
+  expect(open()).toEqual([second])
+  closing.mockRestore()
+  expect(await mac(itemOf(second))).toMatchObject({ state: 'sent', sessionId: 'lead-1' })
+  expect(await phone(fold, { check: true })).toMatchObject({ state: 'sent', sessionId: 'lead-1' })
+  expect(capture.sessions).toEqual(['lead-1'])
+  expect(open()).toEqual([])
+})
+
+it('the owner reaches a lead outside Auto mode', async () => {
+  capture.mode = 'plan'
+  lead('lead-1')
+  expect(await phone(itemOf(add(1)))).toMatchObject({ state: 'sent', sessionId: 'lead-1' })
+})
+
+it('between two open leads the owner is asked: the refusal and the hint list both', async () => {
+  lead('lead-1')
+  lead('lead-2')
+  const id = add(1)
+  const refusal = {
+    reason: 'several-leads',
+    leads: [
+      { sessionId: 'lead-1', name: 'Lead · lead-1' },
+      { sessionId: 'lead-2', name: 'Lead · lead-2' }
+    ]
+  }
+  expect(await states(itemOf(id))).toMatchObject([{ state: 'blocked', ...refusal }])
+  expect(await mac(itemOf(id))).toMatchObject({ state: 'refused', ...refusal })
+  expect(capture.committed).toEqual([])
+  expect(open()).toEqual([id])
+})
+
+it('the hint gives the reason the send would, and opens nothing', async () => {
+  const item = itemOf(add(1))
+  expect(
+    await rpc('hq.projectLeadStates', { slugs: ['exporter', 'exporter'], ...chosenOf(item) })
+  ).toEqual([{ slug: 'exporter', state: 'new' }])
+  const reason = async (id: string, slug = 'exporter') => {
+    const [hint] = Object.values(Object(await states(itemOf(id), [slug])))
+    const sent = await mac(itemOf(id), {}, slug)
+    expect(hint).toMatchObject({ state: 'blocked', error: Object(sent).error })
+    return Object(sent).reason
+  }
+  expect(await reason(item.id, 'nowhere')).toBe('no-project')
+  expect(await reason(add(2, { threadTs: '1500000000.000100' }))).toBe('other-room')
+  expect(await reason(comment(3, 'gitlab'))).toBe('unsupported')
+  expect(await reason(add(4, { channel: 'gmail', ts: 'mail:4' }))).toBe('unsupported')
+  repo.connectionId = 'ssh-1'
+  expect(await reason(item.id)).toBe('remote')
+  expect(capture.launched).toEqual([])
+  expect(capture.committed).toEqual([])
+})
+
+it.each<RpcCallerIdentity>([
+  { kind: 'local-cli' },
+  { kind: 'paired-device', deviceId: 'phone', agent: true }
+])('an agent cannot press for the owner: %o', async (caller) => {
+  lead('lead-1')
+  const chosen = chosenOf(itemOf(add(1)))
+  await expect(
+    rpc('hq.sendCardToProject', { slug: 'exporter', ...chosen }, caller)
+  ).rejects.toThrow('Only the owner')
+  await expect(
+    rpc('hq.projectLeadStates', { slugs: ['exporter'], ...chosen }, caller)
+  ).rejects.toThrow('Only the owner')
+  expect(capture.committed).toEqual([])
+})
+
+it('says so while HQ+ is still starting', async () => {
+  const item = itemOf(add(1))
+  expect(readHqIntake(item.refId)).not.toBeNull()
+  provideHqCardToProject(null)
+  await expect(phone(item)).rejects.toThrow('nothing was sent')
+})

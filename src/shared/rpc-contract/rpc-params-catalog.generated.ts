@@ -704,6 +704,7 @@ import { RecipeVmWakeParams } from './host-management/recipe-vm-wake-params'
 import { ClientCapabilitiesUpdate } from './host-management/runtime-client-capabilities-params'
 import { StatusGetParams } from './host-management/status-params'
 import { HqBoardReviewParams } from './hq-board-params'
+import { HqProjectLeadStatesParams, HqSendCardToProjectParams } from './hq-card-to-project-params'
 import {
   ChatPinParams,
   ChatSendParams,
@@ -2275,6 +2276,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'hq.ogeHints': null,
   'hq.ownerAsks': HqOwnerAsksParams,
   'hq.person': HqPersonLookupParams,
+  'hq.projectLeadStates': HqProjectLeadStatesParams,
   'hq.reassign': HqReassignParams,
   'hq.report': HqReportParams,
   'hq.route': HqRouteParams,
@@ -2282,6 +2284,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'hq.routerStats': HqAccuracyParams,
   'hq.screenStats': HqFeedParams,
   'hq.secretPut': HqSecretPutParams,
+  'hq.sendCardToProject': HqSendCardToProjectParams,
   'hq.sessions': HqSessionsParams,
   'hq.settle': HqSettleParams,
   'hq.showAsks': HqShowAsksParams,
