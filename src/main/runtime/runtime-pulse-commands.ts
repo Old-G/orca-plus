@@ -47,6 +47,7 @@ import {
   logEngineAction,
   rememberShown,
   rowMovedOn,
+  rowUnnamed,
   rowsAsShown,
   shownCard
 } from '../hq-today/oge-actions'
@@ -403,7 +404,11 @@ export class RuntimePulseCommands {
     const item = read(id)
     const shown = shownCard(id, refId)
     const folded = shown && shown.members.length > 1 ? shown.members : null
-    if (rowMovedOn(item, refId) || (folded && !rowsAsShown(folded, read))) {
+    if (
+      rowMovedOn(item, refId) ||
+      rowUnnamed(item, refId) ||
+      (folded && !rowsAsShown(folded, read))
+    ) {
       throw new Error('The request changed. Refresh the card before closing it.')
     }
     for (const member of folded ?? []) {

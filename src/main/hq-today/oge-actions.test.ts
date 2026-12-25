@@ -635,3 +635,31 @@ it('one request handled alone after the switch to Old leaves the other in Notes'
     expect(notes()).toEqual([])
   }
 })
+
+it.each([true, false])(
+  'a card lines joined closes only for a press that names its words (OGE on: %s)',
+  async (on) => {
+    const part = { at: 1, length: 9, links: [], files: [], permalink: null }
+    const id = add(1, {
+      text: 'message 1\nmessage 2',
+      more: ['1800000002.000100'],
+      dmParts: [
+        { ...part, ts: '1800000001.000100' },
+        { ...part, ts: '1800000002.000100', joined: true }
+      ]
+    })
+    const plain = add(9, { channel: 'D9' })
+    if (on) {
+      await oge([id])
+    }
+    const without = (item: string, action: string) =>
+      call('hqIntake:close', item, action, 'Handled', null)
+    await expect(async () => without(id, 'skipped')).rejects.toThrow(/changed/)
+    expect(() => commands.pulseMarkSeenInboxDone(id, 'done')).toThrow(/changed/)
+    expect(db.getInboxItem(id)?.doneAt).toBeNull()
+    await without(plain, 'skipped')
+    expect(actionOf(plain)).toBe('skipped')
+    // The cancel of a sent card names no words by design: it gets past the guard to its own check.
+    await expect(async () => without(id, 'cancelled')).rejects.toThrow(/router sent/)
+  }
+)

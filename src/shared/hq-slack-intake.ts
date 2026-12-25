@@ -7,6 +7,7 @@ import { hqRouterTrailLines, readHqRouterNoChat, type HqRouterNoChat } from './h
 /* eslint-disable max-lines -- Why: router v3 T2 and T4 each add a card field to a file at the limit; split the reader out when it next grows */
 import type { PulseBellInput } from './pulse-bell'
 import { hqExternalServiceName, hqIsExternalChannel } from './hq-intake-external'
+import { hqHasJoined } from './hq-dm-burst-parts'
 import type { HqRoute } from './hq-router'
 import { readHqRoute } from './hq-router-model'
 import {
@@ -290,7 +291,8 @@ export function hqIntakeBellItem(intake: HqIntake): PulseBellInput {
       ...(nobody ? [nobody] : []),
       // Custom build (hq-router): where the router would send it and why.
       ...(intake.route ? [intakeRouteBody(intake.route, intake)] : []),
-      intake.text.replace(/\s+/g, ' ').slice(0, 300)
+      // Why whole: a request that joined the card stands at its end, past any cut.
+      hqHasJoined(intake) ? intake.text : intake.text.replace(/\s+/g, ' ').slice(0, 300)
     ].join('\n'),
     urgency: 'urgent',
     refKind: 'slack-message',

@@ -79,6 +79,12 @@ export function rowMovedOn(item: PulseInboxItem | null, refId: string | null | u
   return !seen || said(row) !== said(seen)
 }
 
+/** An open card lines join by meaning, pressed by a caller that does not say which words were on it. */
+export function rowUnnamed(item: PulseInboxItem | null, refId: string | null | undefined): boolean {
+  const row = refId || item?.doneAt !== null ? null : readHqIntake(item.refId)
+  return !!row && hqHasJoined(row)
+}
+
 /** Where a message is, for a reader and to know it again: two people's or two threads' words can be equal. */
 export const messageRef = (part: Pick<HqIntake, 'permalink' | 'channel' | 'ts'>): string =>
   part.permalink ?? `slack:${part.channel}:${part.ts}`

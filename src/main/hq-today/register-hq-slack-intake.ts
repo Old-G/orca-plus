@@ -59,6 +59,7 @@ import {
   logEngineAction,
   messageIds,
   rowMovedOn,
+  rowUnnamed,
   rowsAsShown,
   shownCard,
   withEveryLine,
@@ -1261,7 +1262,8 @@ export function registerHqSlackIntake(
       const item = readItem(id)
       const shown = shownCard(id, text(confirmedRef))
       const logged = asked === 'sent' && sentLogged.delete(id)
-      if (asked !== 'cancelled' && rowMovedOn(item, text(confirmedRef))) {
+      const seen = text(confirmedRef)
+      if (asked !== 'cancelled' && (rowMovedOn(item, seen) || rowUnnamed(item, seen))) {
         // Why: the send is done and closed what its chat got; what joined the row since stays open.
         if (logged) {
           return

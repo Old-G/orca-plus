@@ -237,7 +237,8 @@ export const INBOX_GONE_ACTION = 'gone'
 function refreshInTransaction(
   core: PulseCore,
   existing: PulseInboxItem,
-  input: PulseInboxInput & { dedupeKey: string }
+  input: PulseInboxInput & { dedupeKey: string },
+  news?: string
 ): void {
   const next: PulseInboxItem = {
     ...existing,
@@ -267,7 +268,7 @@ function refreshInTransaction(
       next.createdAt,
       existing.id
     )
-  core.emit('inbox.updated', 'inbox', existing.id, next)
+  core.emit(news ? 'inbox.raised' : 'inbox.updated', 'inbox', existing.id, { ...next, news })
 }
 
 export function syncInboxKind(
@@ -295,6 +296,10 @@ export function syncInboxKind(
         if (isIncomingReview(item) && hasIncomingAttempt(core, item.id)) {
           continue
         }
+        if (same.raise) {
+          refreshInTransaction(core, item, { ...same, kind }, same.raise)
+          continue
+        }
         const changed = {
           title: same.title,
           body: same.body ?? null,
@@ -315,10 +320,8 @@ export function syncInboxKind(
             !openKeys.has(input.dedupeKey)
         )
         if (successor && !isIncomingReview(item)) {
-          refreshInTransaction(core, item, {
-            ...(seen ? withLiveBadge(successor, item) : successor),
-            kind
-          })
+          const next = seen ? withLiveBadge(successor, item) : successor
+          refreshInTransaction(core, item, { ...next, kind })
           openKeys.add(successor.dedupeKey)
           continue
         }
