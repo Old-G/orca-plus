@@ -5,6 +5,7 @@ import { hqSendToProjectStop, type HqSendToProjectResult } from '../../shared/hq
 import { listHqProjectPages } from '../hq-project-pages/hq-project-pages'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
+import { hqRouterLogKey } from './hq-intake-close-route'
 import type { intakeTurn } from './hq-intake-turn'
 import {
   guardedIntake,
@@ -197,6 +198,11 @@ export async function sendToProject(
       cards.returned(card)
     }
     return hqSendToProjectStop(cards.current(chosen) ? placed.refused : 'gone')
+  }
+  try {
+    runtime.pulseRouter().logProjectChoice(hqRouterLogKey(card), page.slug, Date.now())
+  } catch (error) {
+    console.warn('[hq-router] the chosen project was not logged:', error)
   }
   if (!took) {
     await cards.closeHad(chosen, placed.sessionId)

@@ -60,6 +60,9 @@ beforeEach(() => {
 
 it('an open lead gets every folded line and the note, and the card closes', async () => {
   lead('lead-1')
+  const router = commands.pulseRouter()
+  const choices = vi.spyOn(router, 'logProjectChoice')
+  vi.spyOn(commands, 'pulseRouter').mockReturnValue(router)
   const ids = [add(1), add(2, { threadTs: '1700000000.000100' }), add(3)]
   await oge(ids)
   expect(await project(await shown(), { note: 'start with the second one' })).toEqual({
@@ -73,6 +76,11 @@ it('an open lead gets every folded line and the note, and the card closes', asyn
     expect(capture.committed[0]).toContain(line)
   }
   expect(ids.map(actionOf)).toEqual(['sent', 'sent', 'sent'])
+  expect(choices).toHaveBeenCalledExactlyOnceWith(
+    'slack:D1:1800000001.000100',
+    'exporter',
+    expect.any(Number)
+  )
 })
 
 it('the words the owner edited go instead of the message', async () => {
