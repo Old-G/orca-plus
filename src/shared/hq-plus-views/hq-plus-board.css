@@ -626,3 +626,28 @@ button.hqw-identity:hover strong {
   overflow-wrap: anywhere;
   color: var(--hqp-fg);
 }
+/* Custom build (owner-asks, owner 25.12): a light outline on a chat where his question waits, a little
+   stronger once the answer is there. An outline takes no room, so no row moves. */
+.hqw-board .hqw-row[data-ask] {
+  border-radius: 8px;
+  outline: 1px solid color-mix(in srgb, var(--hqp-ice) 45%, transparent);
+  outline-offset: -1px;
+}
+.hqw-board .hqw-row[data-ask='answer'] {
+  outline: 1.5px solid var(--hqp-ice);
+  outline-offset: -1.5px;
+}
+.hqw-board .hqw-outline-switch {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--hqp-line);
+  border-radius: var(--radius-md);
+  color: var(--hqp-faint);
+}
+.hqw-board .hqw-outline-switch[aria-pressed='true'] {
+  border-color: var(--hqp-line-2);
+  color: var(--hqp-ice);
+}
