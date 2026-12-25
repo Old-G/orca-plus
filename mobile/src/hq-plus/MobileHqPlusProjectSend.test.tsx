@@ -289,7 +289,7 @@ it.each([
   ['an unreadable answer', () => ({ state: 'later' })],
   ['«waiting»', () => WAITING]
 ])('%s is only checked, never sent again', async (_, first) => {
-  const answers = [first, () => WAITING, () => ({ state: 'sent', ...TAKEN })]
+  const answers = [first, () => WAITING, () => WAITING, () => ({ state: 'sent', ...TAKEN })]
   send = () => answers.shift()!()
   const tree = await draw()
   await press(tree, '→ Acme store')
@@ -300,7 +300,8 @@ it.each([
   // The card gets a new message meanwhile: the check still asks about the one he sent.
   await redraw(tree, cardOf({ text: 'And the title too' }))
   await wait(4_000)
-  expect(sent().map(({ params }) => params.check)).toEqual([undefined, true, true])
+  await wait(4_000)
+  expect(sent().map(({ params }) => params.check)).toEqual([undefined, true, true, true])
   expect(new Set(sent().map(({ params }) => params.refId))).toEqual(new Set([CARD.inbox!.refId]))
   expect(settling.hidden(CARD)).toBe(true)
 })
@@ -350,8 +351,8 @@ it('sent in part keeps the card and says what did not go', async () => {
   })
   const tree = await draw()
   await press(tree, '→ Acme store')
-  await wait(60_000)
   expect(settling.hidden(CARD)).toBe(false)
+  await wait(60_000)
   expect(said(tree)).toContain('Sent to Acme store in part')
   expect(said(tree)).toContain('A part of it did not go.')
   expect(said(tree)).toContain('Your note stayed.')
@@ -390,8 +391,10 @@ const LEADS = [
 it('several leads are named, before the press and after, and «To work» opens the card on the Mac', async () => {
   const blocked = { reason: 'several-leads', error: 'Several open leads.', leads: LEADS }
   states = () => [{ slug: 'acme-store', state: 'blocked', ...blocked }]
+  expect(said(await draw())).toContain('Open leads: store/lead, store/lead-2.')
+  states = () => [{ slug: 'acme-store', state: 'new' }]
   const tree = await draw()
-  expect(said(tree)).toContain('Open leads: store/lead, store/lead-2.')
+  expect(said(tree)).not.toContain('Open leads')
   send = () => ({ state: 'refused', ...blocked })
   await press(tree, '→ Docs')
   expect(said(tree)).toContain('Several open leads.')
@@ -427,6 +430,7 @@ it.each([
   ['pasted text', cardOf({ channel: 'text' })],
   ['Manual', cardOf({}, { actions: [{ id: 'hq-incoming-review', label: 'Review on Mac' }] })],
   ['sent', cardOf({ sent: { chat: 's1', title: 'Store lead', at: NOW } })],
+  ['taken', cardOf({ taken: { chat: 's1', title: 'Store lead', at: NOW, report: null } })],
   ['no project', cardOf({ route: null })],
   ['closed', { ...CARD, open: false }]
 ])('%s has no project buttons and asks the Mac nothing', async (_, card) => {
