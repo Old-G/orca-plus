@@ -5,7 +5,7 @@ import { answerHeldMessage } from './approve-answer'
 import { useDeniedToldOnce } from './approve-denied-once'
 import type { HqpCardHold } from './hqp-card-hold'
 import { HqpCardSettling, useHqpCardSettling } from './hqp-card-settling'
-import { useHqpCardChat } from './use-hqp-card-chat'
+import { hqpCardSaid, useHqpCardChat } from './use-hqp-card-chat'
 import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
 import {
   MobileApproveDecision,
@@ -69,8 +69,7 @@ export function MobileOutgoingReview({
       dark={dark}
       box={box}
       busy={!client || settling.heldHidden(draftId)}
-      error={over ?? toChat.error ?? refused}
-      hint={toChat.note ?? (failed ? words.failed : deniedHere)}
+      {...hqpCardSaid(over ?? refused, failed ? words.failed : deniedHere, toChat)}
       onSend={send}
       onOpenChat={toChat.open}
       onOpenLink={ctx.openLink}

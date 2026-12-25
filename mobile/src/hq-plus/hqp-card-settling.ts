@@ -38,11 +38,13 @@ type Ask = {
   talk?: string
   /** A talk with other open parts stays in sight when one of them is decided elsewhere. */
   stays: boolean
+  /** The cards whose «To chat» shows here. */
+  chats: string[]
 }
 
 function heldAsk(draftId: string): Ask {
   const key = `draft:${draftId}`
-  return { keys: [key], id: key, words: key, approve: true, stays: false }
+  return { keys: [key], id: key, words: key, approve: true, stays: false, chats: [] }
 }
 
 function askOf(card: HqPlusCard): Ask {
@@ -67,7 +69,8 @@ function askOf(card: HqPlusCard): Ask {
     approve,
     createdAt: card.inbox?.createdAt,
     talk: talkOf(card),
-    stays: (card.conversation?.parts.length ?? 0) > 1
+    stays: (card.conversation?.parts.length ?? 0) > 1,
+    chats: [card.id, ...(card.conversation?.parts.map((part) => part.id) ?? [])]
   }
 }
 
@@ -161,6 +164,12 @@ export class HqpCardSettling {
       begin: () => {
         if (this.taken(ask, ask.keys)) {
           return false
+        }
+        // Why: an older «To chat» outcome would contradict what this press ends with.
+        for (const id of ask.chats) {
+          if (!this.chatPress(id).busy) {
+            this.chats.delete(id)
+          }
         }
         // Why: a request made without a link waits for one unseen, its card already gone.
         if (client && client.getState() !== 'connected') {
