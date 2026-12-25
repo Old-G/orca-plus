@@ -48,6 +48,7 @@ export function useHqPlusLayout(): HqPlusMode {
 type BoardBlock = 'approve' | 'activity' | 'asks' | 'notes' | 'feed'
 const revealed = new Set<BoardBlock>()
 const revealListeners = new Map<BoardBlock, () => void>()
+const requestListeners = new Set<() => void>()
 
 /** Opens the Board with these blocks unfolded, whether it is already on screen or still loading. */
 export function revealBoard(blocks: readonly BoardBlock[]): void {
@@ -61,6 +62,19 @@ export function revealBoard(blocks: readonly BoardBlock[]): void {
     }
   }
   setHqPlusLayout('board')
+  requestListeners.forEach((listener) => listener())
+}
+
+export function onBoardRevealRequested(listener: () => void): () => void {
+  requestListeners.add(listener)
+  return () => {
+    requestListeners.delete(listener)
+  }
+}
+
+/** Drops what no block took once the Board has drawn its rows: a later one keeps the owner's fold. */
+export function dropBoardReveals(): void {
+  revealed.clear()
 }
 
 export function onBoardReveal(block: BoardBlock, show: () => void): () => void {

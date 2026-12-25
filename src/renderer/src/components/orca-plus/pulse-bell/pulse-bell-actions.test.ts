@@ -90,7 +90,9 @@ describe('runPulseBellAction', () => {
     const item = bellItem('hq-intake', null)
     item.actions = [{ id: 'hq-incoming-review', label: 'Review' }]
     expect(await runPulseBellAction(item, 'hq-incoming-review')).toBe(false)
-    expect(mocks.openHqScreen).toHaveBeenCalledExactlyOnceWith('approve')
+    expect(mocks.openHqScreen).toHaveBeenCalledExactlyOnceWith('approve', {
+      inbox: expect.any(Function)
+    })
     expect(mocks.markDone).not.toHaveBeenCalled()
     expect(mocks.markRead).not.toHaveBeenCalled()
   })

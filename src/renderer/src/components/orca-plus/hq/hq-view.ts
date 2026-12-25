@@ -3,6 +3,7 @@
 import type { TopLevelView } from '../../../../../shared/ui-chrome/ui-chrome-types'
 import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 import { useAppStore } from '@/store'
+import { requestHqCard, type HqCardTarget } from './hq-card-request'
 import { hqPlusLayout, revealBoard, setHqPlusLayout } from '../hq-plus/hq-plus-layout'
 
 // Why: below this width the sidebar would leave HQ a sliver; on a phone it gives way to HQ.
@@ -22,8 +23,10 @@ export function isHqBoardRequest(tab: string | null): boolean {
   return tab !== null && BOARD_REQUEST[tab] !== undefined
 }
 
-/** Opens HQ; with `tab`, on that tab — the open screen switches, a new one starts there. */
-export function openHqScreen(tab?: string): void {
+/** Opens HQ; with `tab`, on that tab — the open screen switches, a new one starts there; with
+ *  `target`, in the room that card or note is in. */
+export function openHqScreen(tab?: string, target?: HqCardTarget): void {
+  requestHqCard(target ?? null)
   const blocks = BOARD_REQUEST[tab ?? '']
   if (blocks) {
     revealBoard(blocks)

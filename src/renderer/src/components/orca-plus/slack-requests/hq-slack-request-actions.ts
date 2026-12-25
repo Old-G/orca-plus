@@ -8,7 +8,10 @@ import {
   HQ_SLACK_SCOUT_DIR,
   type HqSlackScoutDraft
 } from '../../../../../shared/hq-slack-scout'
-import { HQ_SLACK_REQUEST_ACTION } from '../../../../../shared/hq-slack-request-bell'
+import {
+  HQ_SLACK_REQUEST_ACTION,
+  readHqSlackRequestRef
+} from '../../../../../shared/hq-slack-request-bell'
 import {
   HQ_TONE_GUIDE_PATH,
   hqSlackReplyPrompt,
@@ -246,7 +249,7 @@ function setOpenTarget(target: OpenTarget | null): void {
 
 function openHqSlackRequest(id: string, mode: HqSlackRequestOpenMode): void {
   setOpenTarget({ id, mode })
-  openHqScreen('today')
+  openHqScreen('today', { inbox: (row) => readHqSlackRequestRef(row.refId)?.id === id })
 }
 
 /** «Edit» from the bell or a toast: HQ's Today opens with that request's editor. */

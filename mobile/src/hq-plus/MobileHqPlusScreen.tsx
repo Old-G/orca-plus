@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { HqChatWireItem } from '../../../src/shared/hq-chat-wire'
+import { hqPlusRoomToShow } from '../../../src/shared/hq-plus-feed-filter'
 import { hqPlusProjectCardOf } from '../../../src/shared/hq-plus-project-cards'
 import { hqChatSessionHref } from '../hq/MobileHqChatList'
 import { MobileVoicePromptSheet } from '../hq/MobileVoicePromptSheet'
@@ -190,6 +191,15 @@ export function MobileHqPlusScreen() {
     workspace: map.workspaceOf
   }
   const pickCard = (id: string): void => {
+    const card = feed.all.find((item) => item.id === id)
+    // Why: under a work link the list is every room's; the room behind the link may not have the card.
+    setRoom(
+      hqPlusRoomToShow(
+        room,
+        card ? { room: card.room, shown: !room || card.room === room } : null,
+        spaces
+      )
+    )
     clearLink()
     // The Map draws no cards; the Board shows the picked one.
     setLayout((at) => (at === 'map' ? 'board' : at))
