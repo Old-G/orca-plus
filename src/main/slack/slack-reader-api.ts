@@ -5,6 +5,7 @@ import { askVoiceWords, slackMessageVoice } from './slack-voice-message'
 import type { SlackReadApi, SlackReadMessage } from '../hq-today/hq-slack-waiting-replies'
 import type { HqIntakeReadApi } from '../hq-today/hq-slack-intake'
 import type { HqIntakeDraft } from '../hq-today/hq-slack-intake-suggest'
+import { hqOwnerSummaryTasks } from '../../shared/hq-meeting-summary'
 import { HQ_INTAKE_EMOJI, HQ_INTAKE_TEXT_MAX, hqIntakeKey } from '../../shared/hq-slack-intake'
 import { plainSlackText } from './slack-plain-text'
 import { withSlackFooterBlock } from './slack-footer-block'
@@ -241,6 +242,10 @@ export function createSlackIntakeApi(
         const raw = asString(message.text) ?? ''
         const user = asString(message.user)
         const { files, spoken } = slackMessageVoice(message)
+        // Why from the whole message: a task may stand past the cut, and an edit may have changed it.
+        const tasks = channel.startsWith('D')
+          ? []
+          : hqOwnerSummaryTasks(plainSlackText(raw), [...ownerNames, `<@${owner}>`])
         const said = spoken ?? plainSlackText(raw).slice(0, HQ_INTAKE_TEXT_MAX)
         drafts.push({
           channel,
@@ -251,6 +256,7 @@ export function createSlackIntakeApi(
           venue: slackVenue(channel),
           // Custom build (slack-owner-post): our footer rides in a context block under the text.
           text: withSlackFooterBlock(said, message),
+          ...(tasks.length ? { ownerTasks: tasks } : {}),
           links: slackTextLinks(raw),
           files,
           permalink:

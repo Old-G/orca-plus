@@ -144,6 +144,38 @@ describe('createSlackIntakeApi', () => {
     requestMock.mockReset()
   })
 
+  it('a marked meeting summary carries the owner’s tasks from its whole text, past the cut (S28)', async () => {
+    requestMock.mockReset()
+    requestMock.mockResolvedValue({
+      ok: true,
+      items: [
+        {
+          type: 'message',
+          channel: 'C0AAAAAAAAA',
+          message: {
+            ts: '1792600010.000100',
+            user: 'U2',
+            text: `Meeting notes\n${'x'.repeat(4000)}\nAction items:\n- Ann - the export`,
+            reactions: [{ name: 'space_invader', users: ['UOWNER'] }]
+          }
+        }
+      ]
+    })
+    const api = createSlackIntakeApi(
+      'xoxp-1',
+      'UOWNER',
+      async (id) => id,
+      async () => false,
+      null,
+      undefined,
+      undefined,
+      ['Ann']
+    )
+    const [draft] = (await api.marked()).drafts
+    expect(draft.text).not.toContain('the export')
+    expect(draft.ownerTasks).toEqual(['Ann - the export'])
+  })
+
   it('quick: one short page of the newest reactions (router v2 T7)', async () => {
     requestMock.mockReset()
     requestMock.mockResolvedValue({
