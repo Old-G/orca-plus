@@ -15,7 +15,11 @@ import {
   shown,
   tabs
 } from './oge-actions.test-fixture'
-import { readHqIntake, type HqIntakeSelection } from '../../shared/hq-slack-intake'
+import {
+  hqIntakeBellItem,
+  readHqIntake,
+  type HqIntakeSelection
+} from '../../shared/hq-slack-intake'
 import { hqThreadMessageIds } from '../../shared/hq-dm-burst-parts'
 import type { PulseInboxItem } from '../../shared/pulse-types'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
@@ -186,6 +190,100 @@ it('words added while the card is on its way are not claimed as sent', async () 
     notice: expect.stringContaining('did not go')
   })
   expect(capture.sessions).toEqual(['new'])
+})
+
+/** As a poll folds the next message of a thread into a card already up. */
+const grow = (id: string, n: number) => {
+  const card = readHqIntake(itemOf(id).refId)!
+  const next = hqIntakeBellItem({
+    ...card,
+    text: `${card.text}\nmessage ${n}`,
+    more: [...(card.more ?? []), `${1_800_000_000 + n}.000100`]
+  })
+  commands.pulseSetInboxCard(id, {
+    title: next.title,
+    body: next.body ?? null,
+    refId: next.refId ?? null
+  })
+}
+const growOnce = (phase: string, run: () => void) => {
+  const before = capture.checkpoint
+  capture.checkpoint = (now) => {
+    before(now)
+    if (now === phase) {
+      capture.checkpoint = before
+      run()
+    }
+  }
+}
+const openTexts = () => open().map((id) => readHqIntake(itemOf(id).refId)?.text)
+const channelCard = (n: number) =>
+  add(n, { channel: 'C1', venue: 'channel', directRequest: undefined })
+
+it('a line that joins the card while its chat takes it stays open alone', async () => {
+  lead('lead-1')
+  const id = channelCard(1)
+  growOnce('committed', () => grow(id, 2))
+  expect(await mac(itemOf(id))).toMatchObject({ state: 'sent', sessionId: 'lead-1' })
+  expect(actionOf(id)).toBe('sent')
+  expect(openTexts()).toEqual(['message 2'])
+  expect(readHqIntake(itemOf(open()[0]).refId)?.permalink).toContain('p1800000002000100')
+  expect(capture.committed).toHaveLength(1)
+  expect(capture.committed[0]).not.toContain('message 2')
+})
+
+it('a line that joins the card after the ordinary Send stays open when the window closes it', async () => {
+  const id = channelCard(1)
+  const item = itemOf(id)
+  await send(item)
+  grow(id, 2)
+  await close(item, 'sent', 'c1')
+  expect(actionOf(id)).toBe('sent')
+  expect(openTexts()).toEqual(['message 2'])
+})
+
+it('a line that joined while the send waited stays open alone once the chat has the card', async () => {
+  lead('lead-1')
+  capture.sent = null
+  capture.settlement = 'pending'
+  const id = channelCard(1)
+  const item = itemOf(id)
+  growOnce('committed', () => grow(id, 2))
+  expect(await mac(item)).toMatchObject({ state: 'waiting' })
+  capture.settlement = 'accepted'
+  expect(await mac(item, { check: true })).toMatchObject({ state: 'sent', sessionId: 'lead-1' })
+  expect(openTexts()).toEqual(['message 2'])
+  expect(capture.committed).toHaveLength(1)
+})
+
+it('a line that joins one card of a pile while the pile is sent stays open alone', async () => {
+  lead('lead-1')
+  const [first, second] = [channelCard(1), channelCard(2)]
+  await oge([first, second])
+  const pile = await shown()
+  growOnce('committed', () => grow(second, 3))
+  await mac(pile)
+  expect(openTexts()).toEqual(['message 3'])
+})
+
+it('a ledger card with a new reply is sent though its lead had the root', async () => {
+  lead('lead-1')
+  const root = '1800000001.000100'
+  const over = {
+    channel: 'C1',
+    venue: 'channel' as const,
+    directRequest: undefined,
+    conversationId: 'talk',
+    threadTs: root
+  }
+  commands.pulseRouter().recordSend(`slack:C1:${root}`, 'lead-1', 1)
+  const had = add(1, { ...over, lastTs: root })
+  await mac(itemOf(had))
+  expect(capture.committed).toEqual([])
+  const next = add(1, { ...over, lastTs: '1800000009.000100', text: 'message 1\nthe new reply' })
+  expect(await mac(itemOf(next))).toMatchObject({ state: 'sent', sessionId: 'lead-1' })
+  expect(capture.committed).toHaveLength(1)
+  expect(capture.committed[0]).toContain('the new reply')
 })
 
 it('a note added while the card waits in the chat is not claimed as sent, then or once it lands', async () => {
