@@ -49,8 +49,10 @@ export function answerHeldMessage(
 const asShown = ({ token: _token, expires: _expires, ...all }: BoardPreview): string =>
   JSON.stringify(all)
 
-// The Mac's words for a refusal before anything was done (admitBoardSend).
-const SEND_NOT_ALLOWED = 'Turn on «Allow Board approvals» for this phone on the Mac first.'
+// The Mac's words for a refusal before anything was done (admitBoardSend); a Mac of another version
+// still says Board where a newer one says Feed.
+const SEND_NOT_ALLOWED =
+  /^Turn on «Allow (?:Board|Feed) approvals» for this phone on the Mac first\.$/
 const SEND_PASS_OVER = 'This card changed. Nothing was sent — open it again.'
 
 /** Custom build (hq-phone-press): «Send via HQ» on an agent's own draft. */
@@ -79,7 +81,7 @@ export async function sendDraftViaHq(
   if (result.ok) {
     return null
   }
-  return result.message === SEND_NOT_ALLOWED ? words.denied : result.message
+  return SEND_NOT_ALLOWED.test(result.message) ? words.denied : result.message
 }
 
 /** Custom build (agent-permission): the same for a chat's go-ahead request. */

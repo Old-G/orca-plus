@@ -359,7 +359,7 @@ it.each([
   mac = () => answer
   await draw(DRAFT)
   await press('To chat')
-  expect(words()).toContain('allow Board approvals for this phone')
+  expect(words()).toMatch(/allow (Board|Feed) approvals for this phone/)
   expect(words()).toContain(said)
 })
 
@@ -370,13 +370,16 @@ it('To chat names the part of a conversation that is answered here', async () =>
   expect(pressed()).toEqual([{ press: 'to-chat', card: 'inbox:b1' }])
 })
 
-it('a phone without the switch hears the same words as from «Not needed»', async () => {
-  await draw(DRAFT)
-  const error = 'Turn on «Allow Board approvals» for this phone on the Mac first.'
-  mac = () => ({ ok: false, error })
-  await press('Send via HQ')
-  expect(settling.of(DRAFT, client).reason).toContain('allow Board approvals for this phone')
-})
+it.each(['Board', 'Feed'])(
+  'without the switch «%s» is told as «Not needed» tells it',
+  async (name) => {
+    await draw(DRAFT)
+    const error = `Turn on «Allow ${name} approvals» for this phone on the Mac first.`
+    mac = () => ({ ok: false, error })
+    await press('Send via HQ')
+    expect(settling.of(DRAFT, client).reason).toMatch(/allow (Board|Feed) approvals for this phone/)
+  }
+)
 
 const PASS_OVER = { ok: false, error: 'This card changed. Nothing was sent — open it again.' }
 
