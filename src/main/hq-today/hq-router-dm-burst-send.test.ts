@@ -87,7 +87,8 @@ describe('T4: routed into an open chat, the burst goes as one message', () => {
     expect(text).toContain('Context only')
     expect(text).toContain('Ann: Thanks, looking now')
     expect(text).toContain(LINK)
-    expect(text.indexOf('And the March one too')).toBeLessThan(text.indexOf('Context only'))
+    // The message is the last quote: the Send dedupe and the added lines count on it (S28).
+    expect(text.indexOf('Context only')).toBeLessThan(text.indexOf('And the March one too'))
     expect(recorded).toHaveLength(1)
   })
 })

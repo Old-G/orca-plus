@@ -42,19 +42,20 @@ function taskWords(line: string): string {
 
 /** The words a card's tasks were read from; a symbol, so a copy of the card keeps it and its row does not. */
 const TASKS_FROM = Symbol('ownerTasksFrom')
-export type HqOwnerTasks = { ownerTasks?: string[]; [TASKS_FROM]?: string }
 
 /** A saved card's tasks, tied to its text as saved. */
-export function hqOwnerTasksField(tasks: string[], text: string): HqOwnerTasks {
-  return tasks.length ? { ownerTasks: tasks, [TASKS_FROM]: text } : {}
+export function hqOwnerTasksField(tasks: string[], text: string): { ownerTasks?: string[] } {
+  const field = { ownerTasks: tasks, [TASKS_FROM]: text }
+  return tasks.length ? field : {}
 }
 
 /** The tasks that go with a text: none once the owner edited the words they were read from. */
-export function hqTasksToSend(card: HqOwnerTasks & { text: string }): string[] {
+export function hqTasksToSend(card: { text: string; ownerTasks?: string[] }): string[] {
   const flat = (words: string): string => words.replace(/\s+/g, ' ').trim()
-  return flat(card.text).includes(flat(card[TASKS_FROM] ?? card.text))
-    ? (card.ownerTasks ?? [])
-    : []
+  const from: unknown = Reflect.get(card, TASKS_FROM)
+  return typeof from === 'string' && !flat(card.text).includes(flat(from))
+    ? []
+    : (card.ownerTasks ?? [])
 }
 
 export function hqFoldedName(name: string): string {
