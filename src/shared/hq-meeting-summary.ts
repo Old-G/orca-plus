@@ -28,16 +28,18 @@ function folded(name: string): string {
 
 /** The people a list line puts before its dash or colon; null when it is not such a line. */
 function assignees(line: string): string[] | null {
-  const head = ASSIGNEES.exec(bare(line).replace(/\([^)]*\)/gu, ''))?.[1]
+  const head = ASSIGNEES.exec(bare(line).replace(/\([^()]{0,200}\)/gu, ''))?.[1]
   return head?.split(BETWEEN).map((name) => name.trim()) ?? null
 }
 
-function isHeading(line: string): boolean {
+function isHeading(line: string, bulleted: boolean): boolean {
   const text = bare(line)
   if (BULLET.test(line) || /^\s/u.test(line)) {
     return false
   }
   return (
+    // A plain line under a bulleted list starts the next part («Решения: …»).
+    (bulleted && /^\p{Lu}/u.test(text)) ||
     /^[^—–:]+:$/u.test(text) ||
     (!assignees(line) && /^[\p{Lu}\d]/u.test(text) && text.length <= 60 && !/[.,;!?]$/u.test(text))
   )
@@ -48,7 +50,7 @@ function taskLines(lines: readonly string[]): string[] {
   const start = lines.findIndex((line) => TASKS.test(bare(line)))
   const found: string[] = []
   for (const line of start === -1 ? [] : lines.slice(start + 1)) {
-    if (found.length && isHeading(line)) {
+    if (found.length && isHeading(line, BULLET.test(found[0]))) {
       break
     }
     if (assignees(line)) {
