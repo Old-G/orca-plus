@@ -8,6 +8,9 @@ const STOPS = {
   remote: 'This project lives on another computer. Pick one of its chats.',
   hq: 'This is HQ itself, not a project. Pick a chat instead.',
   'other-room': 'This message belongs to another room than the project. Pick a chat instead.',
+  unverified:
+    'Could not check that this message may go to the project: its room or source cannot be confirmed now. Try again or pick a chat.',
+  routed: 'The router has already given this message to a chat.',
   pending: 'The project lead has not confirmed the message yet.'
 }
 

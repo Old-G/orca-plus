@@ -1262,6 +1262,34 @@ export function registerHqSlackIntake(
         everyLine,
         carried,
         finish: finishSend,
+        has: (one, card, chat) => {
+          const router = runtime.pulseRouter()
+          const rows = chosenRows(one)?.map(({ intake }) => intake) ?? [card]
+          // Why every message: a line folded into a card after the router's send may not have gone with it.
+          return rows.every((row) => {
+            const ids = messageIds(row)
+            const live = ids.every((ts) =>
+              router
+                .sends(hqRouterLogKey({ channel: row.channel, ts }))
+                .some((send) => send.chat === chat && send.refusedAt === null)
+            )
+            const refused = row.notMine?.some((no) => no.chat === chat)
+            return live || (ids.length === 1 && row.sent?.chat === chat && !refused)
+          })
+        },
+        closeHad: async (one, chat) => {
+          const item = readItem(one.id)
+          const shown = shownCard(one.id, one.refId)
+          if (item?.doneAt !== null) {
+            return
+          }
+          for (const { id, refId } of chosenRows(one) ?? [one]) {
+            await closeOne(id, 'sent', 'Sent to the project lead', chat, refId).catch(
+              (error: unknown) => console.warn('[hq-router] a sent card stays open:', error)
+            )
+          }
+          logAction(item, shown, 'send', chat)
+        },
         close: async (one, card, chat) => {
           const whole = deliveries.takenBy(one.id, card) === chat
           // Why: no window close follows this send, so nothing is left for it to skip.

@@ -132,7 +132,7 @@ it.each([
   ['remote', () => (repo.connectionId = 'ssh-1'), 'exporter'],
   ['hq', () => (repo.path = dir), 'exporter'],
   ['no-project', () => {}, 'nowhere'],
-  ['other-room', () => {}, 'exporter', { threadTs: '1600000000.000100' }]
+  ['unverified', () => {}, 'exporter', { threadTs: '1600000000.000100' }]
 ])(
   'refuses %s with a sentence and leaves the card',
   async (reason, set, slug, over?: Partial<HqIntake>) => {
@@ -166,4 +166,42 @@ it('two open leads are not guessed between', async () => {
   expect(await project(itemOf(id))).toMatchObject({ ok: false, reason: 'several-leads' })
   expect(capture.committed).toEqual([])
   expect(open()).toEqual([id])
+})
+
+const routerSent = (n: number, chat: string) =>
+  commands.pulseRouter().recordSend(`slack:D1:${1_800_000_000 + n}.000100`, chat, 1)
+
+it('a card the router already gave this lead is closed, not sent again', async () => {
+  lead('lead-1')
+  routerSent(1, 'lead-1')
+  const id = add(1)
+  expect(await project(itemOf(id))).toEqual({ ok: true, sessionId: 'lead-1', started: false })
+  expect(capture.committed).toEqual([])
+  expect(actionOf(id)).toBe('sent')
+})
+
+it('the lead still gets the lines the router did not give it, and any note of the owner', async () => {
+  lead('lead-1')
+  routerSent(1, 'lead-1')
+  const ids = [add(1), add(2)]
+  await oge(ids)
+  await project(await shown())
+  expect(capture.committed[0]).toContain('message 2')
+  routerSent(3, 'lead-1')
+  await project(itemOf(add(3)), { note: 'today please' })
+  expect(capture.committed[1]).toContain('today please')
+})
+
+it('a new lead that did not take its first message gets its instructions with the next one', async () => {
+  capture.sent = null
+  capture.settlement = 'rejected'
+  const id = add(1)
+  expect(await project(itemOf(id))).toMatchObject({ ok: false })
+  expect(open()).toEqual([id])
+  capture.sent = 'accepted'
+  capture.settlement = 'accepted'
+  expect(await project(itemOf(id))).toMatchObject({ ok: true, sessionId: 'new' })
+  expect(capture.launched).toHaveLength(1)
+  expect(capture.committed).toHaveLength(2)
+  expect(capture.committed[1]).toContain('You are the lead for project "exporter"')
 })
