@@ -12,19 +12,13 @@ import { slackFooterBlockText } from './slack-footer-block'
 import { HQ_CRUMB_MARK } from '../../shared/hq-router-crumb'
 import { slackTextLinks, slackVenue } from './slack-intake-links'
 import { hqOwnerNameSearches, hqOwnerSummaryTasks } from '../../shared/hq-meeting-summary'
+import { hqCallsOwner } from '../../shared/hq-owner-address'
+import { matchRoot, ownerRepliesByThread } from './slack-owner-replies'
 import { slackVoiceBook } from './slack-voice-book'
 import { askVoiceWords, slackMessageVoice } from './slack-voice-message'
 
 function asString(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value : null
-}
-
-function matchRoot(match: Record<string, unknown>): string | null {
-  const permalink = asString(match.permalink)
-  return (
-    asString(match.thread_ts) ??
-    (permalink && URL.canParse(permalink) ? new URL(permalink).searchParams.get('thread_ts') : null)
-  )
 }
 
 function mentionsOwner(text: string, owner: string): boolean {
@@ -58,7 +52,7 @@ export type SlackSearchState = {
   ours?: (message: { channel: string; ts: string; at: number; text: string }) => boolean
 }
 
-// Why: summaries can wait, and Slack's search limit is shared with mentions and DMs.
+// Why: a message by name can wait, and Slack's search limit is shared with mentions and DMs.
 const NAME_SEARCH_EVERY_MS = 2 * 60_000
 
 function nameSearchDue(window: { since: number; page: number } | undefined): boolean {
@@ -125,7 +119,7 @@ export async function readSlackRequests({
   state,
   ownerNames = []
 }: {
-  /** Names a meeting summary may call the owner by instead of an @mention. */
+  /** Names a message may call the owner by instead of an @mention. */
   ownerNames?: readonly string[]
   state?: SlackSearchState
   token: string
@@ -166,22 +160,15 @@ export async function readSlackRequests({
       const floor = state ? page.value.floor : since
       matches.push(...page.value.rows.map((entry) => ({ entry, floor, named: true as const })))
     } else {
-      console.warn('[hq-slack-intake] a search for summaries naming the owner failed')
+      console.warn('[hq-slack-intake] a search for messages naming the owner failed')
     }
   }
   // Why without a floor: the words of a voice message can come after the search has moved on.
   const late = slackVoiceBook()?.late() ?? []
   matches.push(...late.map((entry) => ({ entry, floor: 0, late: true as const })))
-  // Why: with the owner's threads unread, a summary they already answered looks new.
+  // Why: with the owner's threads unread, a message they already answered looks new.
   const repliesRead = pages[0].status === 'fulfilled'
-  const answered = new Set<string>()
-  for (const { entry } of matches) {
-    const match = asSlackRecord(entry)
-    const root = matchRoot(match)
-    if (match.user === owner && root && root !== match.ts) {
-      answered.add(`${String(asSlackRecord(match.channel).id)}:${root}`)
-    }
-  }
+  const answered = ownerRepliesByThread(matches, owner)
   const seen = new Set<string>()
   const drafts: HqIntakeDraft[] = []
   const unheard: { lane: string; at: number }[] = []
@@ -238,10 +225,15 @@ export async function readSlackRequests({
     if (seen.has(key)) {
       continue
     }
-    const tasks =
-      direct && !channel.startsWith('D')
-        ? hqOwnerSummaryTasks(plainSlackText(raw), [...ownerNames, `<@${owner}>`])
-        : []
+    const inChannel = direct && !channel.startsWith('D')
+    const tasks = inChannel
+      ? hqOwnerSummaryTasks(plainSlackText(raw), [...ownerNames, `<@${owner}>`])
+      : []
+    // Why later: in a thread he has usually written before, and that answers nothing said after it.
+    const called =
+      inChannel &&
+      (answered.get(`${channel}:${root ?? ts}`) ?? 0) <= at &&
+      hqCallsOwner(plainSlackText(raw), ownerNames)
     if (direct) {
       if (channel.startsWith('D')) {
         if (!direct(user, channel, threadTs, at)) {
@@ -251,7 +243,7 @@ export async function readSlackRequests({
         !/^[CG][A-Z0-9]+$/.test(channel) ||
         !(
           mentionsOwner(raw, owner) ||
-          (tasks.length && repliesRead && !answered.has(`${channel}:${ts}`))
+          (repliesRead && (called || (tasks.length && !answered.has(`${channel}:${ts}`))))
         )
       ) {
         continue
