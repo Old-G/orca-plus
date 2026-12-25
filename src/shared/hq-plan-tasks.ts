@@ -1,6 +1,6 @@
 // Custom build (P1 26.12): every row of a Lead's plan for the Progress screen, with its project. A separate
 // reader because hqPlanRows decides which chats close: it must not start seeing «1», «retro» or moved rows.
-import { hqTableCells, isHqTableSeparator } from './hq-plan-rows'
+import { hqPlanRowDone, hqTableCells, isHqTableSeparator } from './hq-plan-rows'
 
 export type HqPlanTask = {
   id: string
@@ -84,6 +84,9 @@ function tasksIn(text: string, planColumns: Columns | null) {
 /** The plan's rows after the closed ones moved out of it (`closedTexts`). A row in several is the last one's. */
 export function hqPlanTasks(planText: string, closedTexts: readonly string[] = []): HqPlanTask[] {
   const plan = tasksIn(planText, null)
-  const closed = closedTexts.flatMap((text) => tasksIn(text, plan.columns).tasks)
+  // Why only finished ones: an archive also keeps replaced plans, whose open rows nobody works on.
+  const closed = closedTexts
+    .flatMap((text) => tasksIn(text, plan.columns).tasks)
+    .filter((task) => hqPlanRowDone(task.status))
   return [...new Map([...closed, ...plan.tasks].map((task) => [task.id, task])).values()]
 }
