@@ -4,6 +4,7 @@
 // The work ↔ chat link is inferred from the plan (Lead line, Chat cells) and agent_session_id; owner
 // 10.12 (Lead decision 1): no new columns in old tables, open waitings no work claims are listed apart.
 import {
+  HQ_WORK_STANDS,
   parseHqWorkPlan,
   type HqWorkPlan,
   type PulseWorkCard,
@@ -170,7 +171,7 @@ function stateOf(
     return { state: 'done', why: 'все строки DONE' }
   }
   if (now - lastMove > WEEK_MS) {
-    return { state: 'done', why: '7 дней без движения' }
+    return { state: 'done', why: HQ_WORK_STANDS }
   }
   if (open.length > 0) {
     const who = [...new Set(open.map((item) => item.person ?? item.title))]
