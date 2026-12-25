@@ -211,7 +211,9 @@ export async function sendToProject(
   const { name, repoId, admission, others } = project
   // Why: a second press waits behind the first; by then the lead may have this very card.
   const current = () => !!cards.current(chosen) && !cards.takenBy(chosen, card) && project.current()
-  let took: { chat: Accepted; started: boolean; finished: Promise<void> } | undefined
+  let took:
+    | { chat: Accepted; started: boolean; recovered: boolean; finished: Promise<void> }
+    | undefined
   const whole =
     chosen.text === undefined ? await cards.thread(card) : { ...card, text: chosen.text }
   const forward = cards.everyLine(
@@ -236,7 +238,7 @@ export async function sendToProject(
       },
       bind: (chat, started) => {
         const finished = cards.finish(started ? 'start' : 'send', chosen, card, chat, admission)
-        took = { chat, started, finished }
+        took = { chat, started, recovered: chat.recovered, finished }
       },
       requireCurrent: () => {
         try {
@@ -277,7 +279,7 @@ export async function sendToProject(
       : refused
   }
   // Why nothing below may throw: the chat has the message, and a refusal would have him send it again.
-  const recovered = !!took?.chat.recovered
+  const recovered = !!took?.recovered
   if (took && !recovered) {
     submitted()
   }
