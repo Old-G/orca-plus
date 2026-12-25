@@ -61,9 +61,14 @@ function taskLines(lines: readonly string[]): string[] {
 }
 
 /** The line a meeting summary's title is on; -1 when the text is not one. */
-export function hqSummaryTitleAt(lines: readonly string[]): number {
+function summaryTitleAt(lines: readonly string[]): number {
   const opening = lines.flatMap((line, at) => (hqBareLine(line) ? [at] : [])).slice(0, SIGN_LINES)
   return opening.find((at) => SUMMARY.test(hqBareLine(lines[at]))) ?? -1
+}
+
+/** Where a summary with a task list begins; -1 when there is none («Резюме» may be a CV). */
+export function hqSummaryStartAt(lines: readonly string[]): number {
+  return lines.some((line) => TASKS.test(hqBareLine(line))) ? summaryTitleAt(lines) : -1
 }
 
 const TASKS_KEPT = 12
@@ -76,7 +81,7 @@ const TASK_MAX = 300
 export function hqOwnerSummaryTasks(text: string, ownerNames: readonly string[]): string[] {
   const names = new Set(ownerNames.map(hqFoldedName).filter(Boolean))
   const lines = text.split('\n')
-  if (!names.size || hqSummaryTitleAt(lines) === -1) {
+  if (!names.size || summaryTitleAt(lines) === -1) {
     return []
   }
   return taskLines(lines)
