@@ -103,7 +103,7 @@ export function admitBoardSend(
 ): { ok: true; title: string; body: string } | { ok: false; error: string } {
   const read = readAsk(ctx, request.draftId, request.expires, open)
   if (read.refused?.kind === 'denied') {
-    return { ok: false, error: 'Turn on «Allow Board approvals» for this phone on the Mac first.' }
+    return { ok: false, error: 'Turn on «Allow Feed approvals» for this phone on the Mac first.' }
   }
   if (
     read.refused ||
