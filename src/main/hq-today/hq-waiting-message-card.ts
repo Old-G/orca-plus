@@ -19,14 +19,14 @@ type Inbox = {
   ) => PulseInboxItem[]
 }
 
-/** Why closed cards count: the owner has seen the message there. */
+/** Why cards the owner closed count: he has seen the message there. One the reader took down does not. */
 export function hqMessageCards(inbox: Inbox, talk: HqDmTalkState, now: number): HqMessageCard {
   const shown = new Set(Object.keys(talk.answered))
   for (const item of [
     ...inbox.pulseListInbox(true, { kind: HQ_INTAKE_KIND, since: now - HQ_SLACK_DM_WATCH_MS }),
     ...inbox.pulseListInbox(false, { kind: HQ_INTAKE_KIND })
   ]) {
-    const card = readHqIntake(item.refId)
+    const card = item.doneAction === 'gone' ? null : readHqIntake(item.refId)
     if (card) {
       for (const part of [card, ...hqDmParts(card)]) {
         for (const ts of [part.ts, ...(part.more ?? [])]) {
