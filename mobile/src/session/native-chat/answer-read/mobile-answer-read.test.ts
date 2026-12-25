@@ -85,7 +85,18 @@ it('asks an older Mac without the method once and stays quiet', async () => {
 })
 
 it('counts an answer only once the phone holds it, or shows what came after it', () => {
-  expect(phoneHasOutcome(answer, [{ id: 'question', timestamp: 1_000 }])).toBe(false)
-  expect(phoneHasOutcome(answer, [{ id: 'answer', timestamp: 2_000 }])).toBe(true)
-  expect(phoneHasOutcome(answer, [{ id: 'later', timestamp: 3_000 }])).toBe(true)
+  const has = (id: string, timestamp: number) =>
+    phoneHasOutcome(answer, [{ id, timestamp, role: 'assistant' }], () => false)
+  expect(has('question', 1_000)).toBe(false)
+  expect(has('answer', 2_000)).toBe(true)
+  expect(has('later', 3_000)).toBe(true)
+})
+
+it('keeps an answer cut short unread until it is shown in full or he wrote on', () => {
+  const held = { id: 'answer', timestamp: 2_000, role: 'assistant' as const }
+  const cut = (id: string) => id === 'answer'
+  expect(phoneHasOutcome(answer, [held], cut)).toBe(false)
+  expect(phoneHasOutcome(answer, [held], () => false)).toBe(true)
+  const next = { id: 'next', timestamp: 3_000, role: 'user' as const }
+  expect(phoneHasOutcome(answer, [held, next], cut)).toBe(true)
 })
