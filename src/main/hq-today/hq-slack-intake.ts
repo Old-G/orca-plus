@@ -793,7 +793,10 @@ export async function pollHqSlackIntake(
       known?.directRequest && upgrade && route
         ? {
             ...draft,
-            ...(known.ownerTasks ? { ownerTasks: known.ownerTasks } : {}),
+            // Why: tasks of the words before an edit in Slack are not this text's.
+            ...(known.ownerTasks && known.text === draft.text
+              ? { ownerTasks: known.ownerTasks }
+              : {}),
             ...(await deps.guess(draft))
           }
         : null

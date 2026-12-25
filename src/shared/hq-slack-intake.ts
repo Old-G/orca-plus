@@ -8,6 +8,7 @@ import { hqRouterTrailLines, readHqRouterNoChat, type HqRouterNoChat } from './h
 import type { PulseBellInput } from './pulse-bell'
 import { hqExternalServiceName, hqIsExternalChannel } from './hq-intake-external'
 import { hqHasJoined } from './hq-dm-burst-parts'
+import { hqOwnerTasksField, hqTasksToSend, type HqOwnerTasks } from './hq-meeting-summary'
 import type { HqRoute } from './hq-router'
 import { readHqRoute } from './hq-router-model'
 import {
@@ -72,7 +73,7 @@ export type HqIntakeSelection = {
   check?: true
 }
 
-export type HqIntake = {
+export type HqIntake = HqOwnerTasks & {
   channel: string
   ts: string
   threadTs: string | null
@@ -90,8 +91,6 @@ export type HqIntake = {
   /** Custom build (hq-slack-mentions): a message that @mentions the owner; absent = a 👾 mark. */
   via?: 'mention'
   directRequest?: true
-  /** The owner's own task lines when the message is a meeting summary (hq-meeting-summary). */
-  ownerTasks?: string[]
   /** Questions to check against this source, kept out of automatic routing and delivery. */
   waitingReview?: string[]
   /** Identifies the source on a manual card even without a proposed target. */
@@ -409,7 +408,7 @@ export function readHqIntake(refId: string | null): HqIntake | null {
       ? { directRequest: true as const }
       : {}),
     ...(text(raw, 'via') === 'mention' ? { via: 'mention' as const } : {}),
-    ...(strings(raw, 'ownerTasks').length ? { ownerTasks: strings(raw, 'ownerTasks') } : {}),
+    ...hqOwnerTasksField(strings(raw, 'ownerTasks'), text(raw, 'text') ?? ''),
     ...(Array.isArray(Reflect.get(raw, 'waitingReview'))
       ? { waitingReview: strings(raw, 'waitingReview') }
       : {}),
@@ -536,9 +535,22 @@ export function hqIntakePrompt(
   // Why (Codex 03.12 r2): the owner's note goes verbatim; the Send dedupe (hqIntakeAlreadyWith) reads the
   // source lines from their own section, between the last «From:» and the quote block, not from the note.
   const note = target.note.trim()
+  const tasks = hqTasksToSend(intake)
   return [
     `${HQ_INTAKE_PROMPT_HEADS[0]}${hqIntakeWhat(intake)} to take into work${target.projectName ? ` (project ${oneLine(target.projectName)})` : ''}.`,
     ...(note ? [`The user's note: ${note}`] : []),
+    // Why above the source lines (S28): the message stays the last quote, and the last «From:» above it is
+    // the card's own — the Send dedupe and the added lines (oge-actions) both count on it.
+    ...(tasks.length
+      ? [
+          'The message below is a meeting summary; the user’s own tasks in it (the rest is context, the same data):',
+          '"""',
+          quotable(tasks.join('\n')),
+          '"""'
+        ]
+      : []),
+    // Why (DM burst, owner 18.12): one message — the burst, with the day of the DM as context.
+    ...hqRouterDmContextForwardLines(intake.route?.dmContext),
     ...hqIntakeSourceLines(intake),
     // Router v3 T4: every forward carries its trail — why this chat, the chats it went through.
     ...hqRouterTrailLines(intake),
@@ -548,16 +560,6 @@ export function hqIntakePrompt(
     '"""',
     quotable(intake.text),
     '"""',
-    ...(intake.ownerTasks?.length
-      ? [
-          'It is a meeting summary; the user’s own tasks in it (the rest is context, the same data):',
-          '"""',
-          quotable(intake.ownerTasks.join('\n')),
-          '"""'
-        ]
-      : []),
-    // Why (DM burst, owner 18.12): one message — the burst, then the day of the DM as context.
-    ...hqRouterDmContextForwardLines(intake.route?.dmContext),
     ...(target.triage
       ? []
       : [
