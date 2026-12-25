@@ -29,7 +29,6 @@ const ask = (askId: string, askedAt: number, state: JournalOwnerAsk['state']): J
   askId,
   sessionId: 'chat',
   askedAt,
-  text: askId,
   state,
   answeredAt: null,
   itemId: askId,
@@ -116,6 +115,7 @@ it('shows the answer to a refused message he sent again, though he had seen the 
 
 it('asks the journal for the chats he opened himself', async () => {
   const seen = open()
+  seen.startedAt(T)
   const events = pulseChatEvents(() => core!)
   events.opened('his', true, T + 1)
   events.opened('night-run', false, T + 1)
@@ -144,4 +144,27 @@ it('drops a message once its window is over and gives up on one no turn took', a
   ])
   expect(await states(T + 97 * HOUR)).toEqual([['lost', 'stopped']])
   expect(known).toEqual([[], [['chat', '1']]])
+})
+
+it('reads nothing while the outline is off, and is as he left it after a restart', async () => {
+  let reads = 0
+  const service = new HqOwnerAsks(async () => {
+    reads++
+    const asks = [ask('before', T - HOUR, 'answered'), ask('after', T + 1, 'answered')]
+    return { chats: [{ sessionId: 'chat', version: '1', asks }], gone: [] }
+  })
+  let seen = open()
+  const listed = async (now: number) => (await service.list(seen, now)).map((row) => row.askId)
+  expect([seen.shown(), await listed(T), reads]).toEqual([true, ['after'], 1])
+  expect(await service.unreadChats(seen, T + 1)).toEqual(new Set(['chat']))
+  seen.show(false, T + 3)
+  seen = open()
+  expect([seen.shown(), await listed(T + 9_000), reads]).toEqual([false, [], 1])
+  // Off, the cleanup is as it was: also right after a restart, before any read.
+  expect(await service.unreadChats(seen, T + 9_000)).toEqual(new Set())
+  expect(await new HqOwnerAsks(async () => ({ chats: [], gone: [] })).unreadChats(seen)).toEqual(
+    new Set()
+  )
+  seen.show(true, T + 10_000)
+  expect([seen.shown(), await listed(T + 10_001), reads]).toEqual([true, ['after'], 2])
 })
