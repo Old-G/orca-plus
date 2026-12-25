@@ -8,7 +8,7 @@ import { hqRouterTrailLines, readHqRouterNoChat, type HqRouterNoChat } from './h
 import type { PulseBellInput } from './pulse-bell'
 import { hqExternalServiceName, hqIsExternalChannel } from './hq-intake-external'
 import { hqHasJoined } from './hq-dm-burst-parts'
-import { hqOwnerTasksField, hqTasksToSend, type HqOwnerTasks } from './hq-meeting-summary'
+import { hqOwnerTasksField, hqTasksToSend } from './hq-meeting-summary'
 import type { HqRoute } from './hq-router'
 import { readHqRoute } from './hq-router-model'
 import {
@@ -73,7 +73,7 @@ export type HqIntakeSelection = {
   check?: true
 }
 
-export type HqIntake = HqOwnerTasks & {
+export type HqIntake = {
   channel: string
   ts: string
   threadTs: string | null
@@ -91,6 +91,8 @@ export type HqIntake = HqOwnerTasks & {
   /** Custom build (hq-slack-mentions): a message that @mentions the owner; absent = a 👾 mark. */
   via?: 'mention'
   directRequest?: true
+  /** The owner's own task lines when the message is a meeting summary (hq-meeting-summary). */
+  ownerTasks?: string[]
   /** Questions to check against this source, kept out of automatic routing and delivery. */
   waitingReview?: string[]
   /** Identifies the source on a manual card even without a proposed target. */
