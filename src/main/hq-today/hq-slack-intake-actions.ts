@@ -167,6 +167,11 @@ export function closeHqIntake(
     return
   }
   const own = intake && !OGE_FOLDS ? savedNote(deps, intake) : null
+  deps.markDone(itemId, outcome.action)
+  // Why: a message edited during its send keeps the card open, and its Notes line with it.
+  if (deps.openItems().some((item) => item.id === itemId)) {
+    return
+  }
   if (own) {
     deps.closeWaiting(own.id, outcome.resolution)
   }
@@ -187,7 +192,6 @@ export function closeHqIntake(
       }
     }
   }
-  deps.markDone(itemId, outcome.action)
 }
 
 /** The bell item a Notes line kept by Later belongs to. */
