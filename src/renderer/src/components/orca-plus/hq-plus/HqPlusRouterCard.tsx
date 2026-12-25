@@ -247,7 +247,9 @@ export function HqPlusRouterCardView({
           </button>
         ) : null}
       </div>
-      <p className="hqr-q">{intake.text}</p>
+      <p className="hqr-q" data-pile={(card.item.engine?.members.length ?? 0) > 1 || undefined}>
+        {intake.text}
+      </p>
       <div className="hqr-to">
         <HqPlusRouterArrow intake={intake} />
         <span className="hqr-tt">{hqPlusRouterToLine(intake, target)}</span>

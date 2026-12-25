@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { holdRequest, heldInboxAction } from './hq-incoming-hold'
 // Custom build (hq-mobile): what the paired phone presses — Do / Just reply on a request, a bell
 // item's button — runs where that button's code lives, in the Orca+ window, exactly as it runs there.
@@ -23,9 +24,38 @@ export function runHqRequestOnDesktop(id: string, action: HqRequestDesktopAction
   return sender?.('hqProjects:runRequest', { id, action }) ? { ok: true } : NO_WINDOW
 }
 
+// Why: longer than the window waits for a new chat's pane (120 s), so its own reason comes first.
+const REPORT_ANSWER_WAIT_MS = 150_000
+const reportRuns = new Map<string, (run: Run) => void>()
+
+/** The window says whether a report's decisions reached a chat; `error` null when they did. */
+export function settleHqReportDecisions(id: string, error: string | null): void {
+  reportRuns.get(id)?.(error === null ? { ok: true } : { ok: false, error })
+}
+
 /** Custom build (hq-reports): the owner's decisions on a report, for an HQ chat in the window. */
-export function runHqReportDecisionsOnDesktop(path: string, text: string): Run {
-  return sender?.('hqProjects:runReportDecisions', { path, text }) ? { ok: true } : NO_WINDOW
+export function runHqReportDecisionsOnDesktop(path: string, text: string): Promise<Run> {
+  const id = randomUUID()
+  return new Promise((resolve) => {
+    const finish = (run: Run): void => {
+      clearTimeout(timer)
+      reportRuns.delete(id)
+      resolve(run)
+    }
+    // Why not a plain failure: the chat may still start, and words sent again would run twice.
+    const timer = setTimeout(
+      () =>
+        finish({
+          ok: false,
+          error: 'Unconfirmed: no answer from the Mac window. Check there before you send it again.'
+        }),
+      REPORT_ANSWER_WAIT_MS
+    )
+    reportRuns.set(id, finish)
+    if (!sender?.('hqProjects:runReportDecisions', { id, path, text })) {
+      finish(NO_WINDOW)
+    }
+  })
 }
 
 /** Custom build (hq-plus-phone): HQ+'s «Write to HQ» on the phone, for the Ask HQ chat in the window. */

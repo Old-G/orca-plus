@@ -59,13 +59,24 @@
   color: var(--hqp-mute);
   font-size: 12px;
 }
+.hqr-modes {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
 .hqr-mode {
   display: inline-flex;
   gap: 2px;
-  margin-left: auto;
   padding: 2px;
   border-radius: 999px;
   background: var(--hqp-soft-2);
+}
+.hqr-engine-why {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--hqp-mute);
+  font-size: 12px;
+  text-align: right;
 }
 .hqr-mode button {
   padding: 3px 12px;
@@ -130,6 +141,10 @@
   white-space: pre-line;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 4;
+}
+/* Several requests in one card: a cut would hide a whole one. */
+.hqr-q[data-pile] {
+  display: block;
 }
 .hqr-to {
   display: flex;

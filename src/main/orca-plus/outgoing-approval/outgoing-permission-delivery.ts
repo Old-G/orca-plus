@@ -7,6 +7,7 @@ import type { OutgoingSentContext } from '../../../shared/outgoing-approval/outg
 import { pulsePermissionAuthor } from '../../../shared/pulse-permission'
 import type { PulseDecision } from '../../../shared/pulse-types'
 import type { PulseDb } from '../pulse/pulse-db'
+import type { PhoneDecision } from '../pulse/pulse-decisions'
 import {
   NativeTurnQueuedError,
   NativeTurnRejectedError
@@ -44,7 +45,8 @@ export function settleAgentDraft(
   pulse: Pulse,
   id: string,
   outcome: 'approved' | 'rejected',
-  text?: string
+  text?: string,
+  phone?: PhoneDecision
 ): void {
   const draft = pulse.getDraft(id)
   if (!draft || draft.call || draft.status !== 'pending') {
@@ -59,7 +61,7 @@ export function settleAgentDraft(
         permissionText: text
       })
     : null
-  pulse.decideDraft(id, outcome, undefined, context)
+  pulse.decideDraft(id, outcome, undefined, context, phone)
 }
 
 /** Where a sent answer stands. `held`: the chat's queue keeps it until someone acts; `unknown`: the chat
@@ -74,13 +76,20 @@ export type PermissionCourierDeps = {
   state: (sessionId: string, operationId: string) => Promise<PermissionTurnState>
   /** Takes a held answer out of the chat's queue; true only once it is out. */
   withdraw: (sessionId: string, operationId: string) => Promise<boolean>
+  /** His decision is on its way to a chat with a note; only that one may settle the request. */
+  deciding: (draftId: string) => boolean
   /** The pause before the same answer is tried again. */
   wait: () => Promise<void>
 }
 
 export type PermissionCourier = {
   /** Saves the owner's answer, or takes up one the chat did not take (`again`), and carries it on. */
-  answer: (id: string, outcome: 'approved' | 'rejected' | 'again', text: string) => void
+  answer: (
+    id: string,
+    outcome: 'approved' | 'rejected' | 'again',
+    text: string,
+    phone?: PhoneDecision
+  ) => void
   /** After a start: carries on the answers the last run did not finish. */
   resume: () => void
 }
@@ -164,11 +173,14 @@ export function createPermissionCourier(deps: PermissionCourierDeps): Permission
   }
 
   return {
-    answer(id, outcome, text) {
+    answer(id, outcome, text, phone) {
+      if (outcome !== 'again' && deps.deciding(id)) {
+        throw new Error('Your earlier answer to this request is still on its way.')
+      }
       const draft = deps.pulse().getDraft(id)
       const known = undelivered(decisionOf(deps.pulse(), id))
       if (outcome !== 'again' && draft?.status === 'pending') {
-        settleAgentDraft(deps.pulse(), id, outcome, text)
+        settleAgentDraft(deps.pulse(), id, outcome, text, phone)
       } else if (!known || (outcome !== 'again' && outcome !== draft?.status)) {
         throw new Error(`outgoing-approval: ${id} was already decided`)
       } else if (known.context.permissionDelivery === 'failed') {

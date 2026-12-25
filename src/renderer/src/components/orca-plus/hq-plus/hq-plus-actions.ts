@@ -6,6 +6,7 @@ import { isIncomingReview } from '../../../../../shared/hq-incoming-review'
 import { markHqPlusDone } from './hq-plus-mark-done'
 export { markHqPlusDone }
 import { HQ_PLUS_REPLY_ACTION, type HqPlusCard } from '../../../../../shared/hq-plus-log'
+import { hqPlusAnswerPrompt } from '../../../../../shared/hq-plus-card-words'
 import type { HqReport } from '../../../../../shared/hq-reports'
 import type { ExecutionHostId } from '../../../../../shared/execution-host/execution-host'
 import { toast } from 'sonner'
@@ -162,14 +163,7 @@ export async function sendIntoHqPlusChat(
       message: translate('auto.hqPlus.noChat', 'This has no chat to answer; open it instead.')
     }
   }
-  const prompt = [
-    target.about
-      ? `Orca+ · the owner answered your last turn from HQ+ («${target.about}»):`
-      : 'Orca+ · the owner wrote to this chat from HQ+:',
-    '"""',
-    words,
-    '"""'
-  ].join('\n')
+  const prompt = hqPlusAnswerPrompt(target.about ?? null, words)
   const taken = await bell.sendToChat(target.sessionId, prompt)
   if (taken.ok) {
     return OK
@@ -302,10 +296,6 @@ export function hqPlusReportOf(
   return { path, folder, title: card.body ?? card.title }
 }
 
-export function isHqCodexReview(path: string): boolean {
-  return /(^|\/)updates\/codex-review-[^/]+\.md$/.test(path)
-}
-
 /** The report goes to a new HQ chat with the owner's words, as Reports' «Send decisions» does. */
 export async function sendHqPlusReport(
   card: HqPlusCard,
@@ -382,6 +372,16 @@ export async function answerHqPlusPermission(
   // Custom build (hq-owner-words): no chat asked, so the note goes to a new one; without a note only the decision is saved.
   if (!author && outcome !== 'again' && note.trim()) {
     return sendHqPlusOwnerWords(card, note, outcome === 'note' ? undefined : outcome)
+  }
+  // Why: «again» repeats the saved answer, so a note still typed would be lost with the card.
+  if (outcome === 'again' && note.trim()) {
+    return {
+      ok: false,
+      message: translate(
+        'auto.hqPlus.permission.againNote',
+        'Send again does not carry the note. Send it with → first, or clear it.'
+      )
+    }
   }
   const decided = card.entry?.source === HQ_PERMISSION_RESEND_SOURCE
   // Why: «again» sends the answer as it was saved.

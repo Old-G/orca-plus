@@ -12,8 +12,9 @@ export const pulseBellApi = {
     ipcRenderer.invoke('pulseBell:boardGrant', id, pairedAt, allow),
   reviewWork: (input) => ipcRenderer.invoke('pulseBell:reviewWork', input),
   list: () => ipcRenderer.invoke('pulseBell:list'),
-  markRead: (ids) => ipcRenderer.invoke('pulseBell:markRead', ids),
-  markDone: (id, action) => ipcRenderer.invoke('pulseBell:markDone', id, action),
+  markRead: (ids, refs) => ipcRenderer.invoke('pulseBell:markRead', ids, refs),
+  markDone: (id, action, confirmedRef) =>
+    ipcRenderer.invoke('pulseBell:markDone', id, action, confirmedRef),
   syncKind: (kind, items) => ipcRenderer.invoke('pulseBell:syncKind', kind, items),
   passWaitingReply: (waitingId, replyTs, expectedSessionId) =>
     ipcRenderer.invoke('hqWaitingReply:pass', waitingId, replyTs, expectedSessionId),
@@ -24,8 +25,8 @@ export const pulseBellApi = {
   prepareIntakeStart: (worktreeId, prompt, chosen) =>
     ipcRenderer.invoke('hqIntake:prepareStart', worktreeId, prompt, chosen),
   intakeThread: (channel, threadTs) => ipcRenderer.invoke('hqIntake:thread', channel, threadTs),
-  keepIntakeInNotes: (itemId, project, note) =>
-    ipcRenderer.invoke('hqIntake:later', itemId, project, note),
+  keepIntakeInNotes: (itemId, project, note, confirmedRef) =>
+    ipcRenderer.invoke('hqIntake:later', itemId, project, note, confirmedRef),
   closeIntake: (itemId, action, resolution, sessionId, confirmedRef) =>
     ipcRenderer.invoke(
       'hqIntake:close',
@@ -36,6 +37,7 @@ export const pulseBellApi = {
       confirmedRef ?? null
     ),
   setRouterMode: (mode) => ipcRenderer.invoke('hqRouter:setMode', mode),
+  setRouterEngine: (engine) => ipcRenderer.invoke('hqRouter:setEngine', engine),
   routeLink: (url) => ipcRenderer.invoke('hqRouter:routeLink', url),
   routeText: (text) => ipcRenderer.invoke('hqRouter:routeText', text),
   onChanged: (callback) => {

@@ -516,8 +516,10 @@ export function HqPlusScreen({
   )
   // Why: what HQ+ has on screen is seen; the quiet count on its tab is for what came while away.
   useEffect(() => {
-    const unreadIds = new Set(
-      (data.feed?.inbox ?? []).flatMap((item) => (item.readAt === null ? [item.id] : []))
+    const unreadIds = new Map(
+      (data.feed?.inbox ?? []).flatMap((item) =>
+        item.readAt === null ? [[item.id, item.refId] as const] : []
+      )
     )
     // Why: a short finished turn is a line whose id is its bell item's.
     const unread = roomItems.flatMap((item) => {
@@ -529,7 +531,10 @@ export function HqPlusScreen({
       return ids.filter((id): id is string => Boolean(id && unreadIds.has(id)))
     })
     if (unread.length > 0 && !isWebClientLocation()) {
-      void window.api.pulseBell.markRead(unread)
+      void window.api.pulseBell.markRead(
+        unread,
+        unread.map((id) => unreadIds.get(id) ?? null)
+      )
     }
   }, [roomItems, data.feed])
   // Custom build (hq-plus-ui-v3): a chat just started has its card at once, from the live chat list.

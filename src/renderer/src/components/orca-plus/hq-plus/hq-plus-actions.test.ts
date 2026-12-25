@@ -3,6 +3,7 @@ import {
   BRACKETED_PASTE_START as BRACKETED_PASTE_BEGIN,
   BRACKETED_PASTE_END
 } from '../../../../../shared/terminal/input/terminal-bracketed-paste-text'
+import type { HqPlusCard } from '../../../../../shared/hq-plus-log'
 import type { HqPlusChatTarget } from './hq-plus-actions'
 
 const callRuntimeRpc = vi.fn()
@@ -19,7 +20,7 @@ vi.mock('@/store', () => ({
   useAppStore: { getState: () => ({ terminalLayoutsByTabId: {} }) }
 }))
 
-const { sendIntoHqPlusChat } = await import('./hq-plus-actions')
+const { answerHqPlusPermission, sendIntoHqPlusChat } = await import('./hq-plus-actions')
 
 const PANE_KEY = 'tab-run:11111111-1111-4111-8111-111111111111'
 const target: HqPlusChatTarget = {
@@ -90,4 +91,19 @@ describe('an answer into an automation run held by the runtime', () => {
     expect(sent[0].enter).toBeUndefined()
     expect(unguardedSends()).toBe(0)
   })
+})
+
+it('Send again with a note still typed sends neither: the saved answer does not carry it', async () => {
+  const answerPermission = vi.fn(async () => true)
+  vi.stubGlobal('window', { api: { outgoingApproval: { answerPermission } } })
+  const card = {
+    entry: { refKind: 'draft', refId: 'd1', sessionId: 'chat-a', source: 'agent-permission-resend' }
+  } as unknown as HqPlusCard
+  expect(await answerHqPlusPermission(card, 'again', 'only the web one', null)).toEqual({
+    ok: false,
+    message: expect.stringContaining('does not carry the note')
+  })
+  expect(answerPermission).not.toHaveBeenCalled()
+  expect(await answerHqPlusPermission(card, 'again', ' ', null)).toEqual({ ok: true })
+  vi.unstubAllGlobals()
 })

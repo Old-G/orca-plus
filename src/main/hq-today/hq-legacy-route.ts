@@ -18,11 +18,16 @@ import { isRepoOnCatalogHost } from '../../shared/execution-host/execution-host'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import type { Store } from '../persistence/loading-store/store'
 import { waitingReplyDelivery } from '../orca-plus/waiting-replies/deliver-waiting-reply'
-import { legacyChatOpen, pendingLegacyStart } from './hq-legacy-turn'
-import { deliverLegacyRoute, settleEarlierTurn, type LegacyCheck } from './hq-legacy-send'
+import { holdingRows, legacyChatOpen, pendingLegacyStart } from './hq-legacy-turn'
+import {
+  deliverLegacyRoute,
+  settleEarlierTurn,
+  settleSharedTurns,
+  type LegacyCheck
+} from './hq-legacy-send'
 import { holdRequest, holdWaiting, protectIncoming, legacyGeneration } from './hq-incoming-hold'
 
-export { deliverLegacyRoute }
+export { deliverLegacyRoute, holdingRows, settleSharedTurns, type LegacyCheck }
 import { incomingSnapshot } from '../orca-plus/pulse/pulse-incoming-reviews'
 import { launchHqBackgroundChat, limitHqChatToAuto } from './hq-background-chat'
 import { closeUnusedRouterChat } from './hq-router-unused-chat'
@@ -117,8 +122,27 @@ export function legacyChoice(
   }
   return Object.assign(available, {
     key: `${chosen.id}\0${chosen.refId}`,
+    ...(intake?.channel === 'gitlab' ? { rows: [{ id: chosen.id, refId: chosen.refId }] } : {}),
     ...(!request && pinned ? { waiting: pinned } : {}),
     ...(request && chosen.scoutTake === true ? { scoutTake: true } : {})
+  })
+}
+
+/** The same for a card OGE's view folded: every row it showed must still be one the owner may send. */
+export function legacyFold(
+  runtime: OrcaRuntimeService,
+  chosen: HqIntakeSelection,
+  members: readonly { id: string; refId: string | null }[],
+  starting = false
+): LegacyCheck | null {
+  if (members.length < 2 || readHqIntake(chosen.refId)?.channel !== 'gitlab') {
+    return null
+  }
+  const checks = members.map(({ id, refId }) => legacyChoice(runtime, { id, refId }, starting))
+  return Object.assign(() => checks.every((check) => check?.() === true), {
+    key: `${chosen.id}\0${chosen.refId}`,
+    rows: members,
+    took: { rows: members }
   })
 }
 

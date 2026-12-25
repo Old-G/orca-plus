@@ -9,6 +9,9 @@ import {
   readHqIntake,
   type HqIntake
 } from '../../shared/hq-slack-intake'
+import { hqDmParts } from '../../shared/hq-dm-burst-parts'
+import { messageRef, rowsAsShown } from './oge-actions'
+import { OGE_FOLDS } from './oge-folds'
 import type {
   PulseInboxItem,
   PulsePerson,
@@ -82,6 +85,71 @@ export function keepHqIntakeInNotes(
   return { ok: true }
 }
 
+/** Every message of a row by its link or id: a reply can join a row under the same link. */
+const refsOf = (intake: HqIntake): string[] =>
+  hqDmParts(intake).flatMap((part) => [
+    messageRef(part),
+    ...(part.more ?? []).map((ts) => messageRef({ channel: part.channel, ts, permalink: null }))
+  ])
+
+/** The line holds this request, also one that has grown since. */
+function keeps({ detail }: PulseWaiting, intake: HqIntake): boolean {
+  const named = new Set((detail ?? '').split(/[\s()<>]+/))
+  const [first = ''] = intake.text.split('\n')
+  return refsOf(intake).some((ref) => named.has(ref)) && !!detail?.includes(first)
+}
+
+/** Later on a card OGE folded: one line with every row's words; what came after it, a line of its own. */
+export function keepFoldedInNotes(
+  deps: HqIntakeActionDeps,
+  card: { refId: string | null; members: { id: string; refId: string | null }[] },
+  read: (id: string) => PulseInboxItem | null,
+  choice: { project: string | null; note: string }
+): { ok: true } | { ok: false; error: string } {
+  const rows = rowsAsShown(card.members, read)
+  if (!rows) {
+    return { ok: false, error: 'The request changed. Check the updated card before acting.' }
+  }
+  const [head] = rows
+  const none = !rows.some(({ intake }) => savedNote(deps, intake))
+  const lines = deps
+    .openWaitings()
+    .flatMap(({ source, detail }) => (source === HQ_INTAKE_NOTE_SOURCE ? [`${detail}\n`] : []))
+  // Both the refs and the words: the line may be older than the row, and equal words may be another message.
+  const covered = (intake: HqIntake): boolean =>
+    lines.some(
+      (line) =>
+        line.includes(`\n${intake.text}\n`) && refsOf(intake).every((ref) => line.includes(ref))
+    )
+  const open = deps.openItems()
+  const seen = open.map((item) => (item.id === head.id ? { ...item, refId: card.refId } : item))
+  for (const row of none ? [head] : rows.filter(({ intake }) => !covered(intake))) {
+    const refs = (none ? rows : [row]).flatMap(({ intake }) => refsOf(intake))
+    const result = keepHqIntakeInNotes(
+      {
+        ...deps,
+        openItems: () => (none ? seen : open),
+        // Why none: a line this row already has is older than its words.
+        openWaitings: () => [],
+        addWaiting: (line) => {
+          const detail = line.detail ?? ''
+          const more = refs.filter((ref) => !detail.includes(ref))
+          return deps.addWaiting({ ...line, detail: [detail, ...more].join('\n') })
+        }
+      },
+      row.id,
+      choice
+    )
+    if (!result.ok) {
+      return result
+    }
+  }
+  for (const row of rows) {
+    deps.markRead(row.id)
+  }
+  return { ok: true }
+}
+
 /** Sent to a chat or skipped: the card closes, and so does its Notes line. */
 export function closeHqIntake(
   deps: HqIntakeActionDeps,
@@ -98,9 +166,26 @@ export function closeHqIntake(
     }
     return
   }
-  const note = intake ? savedNote(deps, intake) : null
-  if (note) {
-    deps.closeWaiting(note.id, outcome.resolution)
+  const own = intake && !OGE_FOLDS ? savedNote(deps, intake) : null
+  if (own) {
+    deps.closeWaiting(own.id, outcome.resolution)
+  }
+  if (intake && OGE_FOLDS) {
+    // Why (oge-actions): one line may keep several requests; it closes with the last of them still open.
+    const others = deps.openItems().flatMap((item) => {
+      const other =
+        item.id !== itemId && item.kind === HQ_INTAKE_KIND ? readHqIntake(item.refId) : null
+      return other && !hqIntakeIsNote(other) ? [other] : []
+    })
+    for (const note of deps.openWaitings()) {
+      if (
+        note.source === HQ_INTAKE_NOTE_SOURCE &&
+        (note.sourceRef === noteRef(intake) || keeps(note, intake)) &&
+        !others.some((other) => keeps(note, other))
+      ) {
+        deps.closeWaiting(note.id, outcome.resolution)
+      }
+    }
   }
   deps.markDone(itemId, outcome.action)
 }

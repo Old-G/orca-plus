@@ -16,12 +16,14 @@ vi.mock('react-native', () => ({
   View: 'View',
   Platform: { OS: 'ios' }
 }))
+vi.mock('../theme/use-mobile-color-scheme', () => ({ useMobileColorScheme: () => 'dark' }))
 vi.mock('./hq-plus-phone-actions', () => ({
   closeHqPlusPhoneWait: vi.fn(),
   doneHqPlusPhoneConversation: vi.fn(() => Promise.resolve({ ok: true })),
   markHqPlusPhoneDone: vi.fn(() => Promise.resolve({ ok: true })),
   replyOnHqPlusPhoneCard: vi.fn(),
-  runHqPlusPhoneBellAction: vi.fn()
+  runHqPlusPhoneBellAction: vi.fn(),
+  sendReportDecisionsFromPhone: vi.fn()
 }))
 
 const NOW = Date.parse('2026-10-24T18:42:00Z')
@@ -79,11 +81,9 @@ describe('MobileHqPlusCard — a report', () => {
         })
       )
     })
-    const buttons = renderer!.root.findAll(
-      (node) => String(node.type) === 'Pressable' && node.props.accessibilityRole === 'button'
-    )
-    expect(buttons.map((node) => node.props.accessibilityLabel)).toEqual(['Open report', 'Done'])
-    await act(async () => buttons[1].props.onPress())
+    const buttons = renderer!.root.findAll((node) => node.type === 'button')
+    expect(buttons.slice(0, 2).map((node) => node.props.children)).toEqual(['Done', 'Open report'])
+    await act(async () => buttons[0].props.onClick({ detail: 1 }))
     expect(markHqPlusPhoneDone).toHaveBeenCalledWith(client, card, 'seen')
     expect(onChanged).toHaveBeenCalled()
   })
@@ -138,13 +138,11 @@ describe('MobileHqPlusCard — an MR no other card stands for (hq-ledger-sources
         })
       )
     })
-    const buttons = renderer!.root.findAll(
-      (node) => String(node.type) === 'Pressable' && node.props.accessibilityRole === 'button'
-    )
-    expect(buttons.map((node) => node.props.accessibilityLabel)).toEqual(['Open ↗', 'Done'])
-    act(() => buttons[0].props.onPress())
+    const buttons = renderer!.root.findAll((node) => node.type === 'button')
+    expect(buttons.map((node) => node.props.children)).toEqual(['Open ↗', 'Done'])
+    act(() => buttons[0].props.onClick({ detail: 1 }))
     expect(openLink).toHaveBeenCalledWith(link)
-    await act(async () => buttons[1].props.onPress())
+    await act(async () => buttons[1].props.onClick({ detail: 1 }))
     expect(doneHqPlusPhoneConversation).toHaveBeenCalledWith(client, card)
     expect(onChanged).toHaveBeenCalled()
   })

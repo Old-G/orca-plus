@@ -131,9 +131,7 @@ export function HqpHead({ children }: { children: ReactNode }) {
   return <View style={styles.head}>{children}</View>
 }
 
-export function clock(at: number | null): string {
-  return at ? new Date(at).toTimeString().slice(0, 5) : ''
-}
+export { clock } from './hqp-clock'
 
 export const hqpCardStyles = StyleSheet.create({
   project: { color: hqp.fg, fontWeight: '600', fontSize: 13.5 },

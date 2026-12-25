@@ -16,6 +16,7 @@
   --hqp-line: rgba(143, 233, 255, 0.14);
   --hqp-line-2: rgba(143, 233, 255, 0.38);
   --hqp-ice: #8fe9ff;
+  --hqp-flash: 0 0 0 3px color-mix(in srgb, var(--hqp-ice) 35%, transparent);
   --hqp-ice-ink: #04131b;
   --hqp-fg: #eaf7fb;
   --hqp-mute: #a3c1cc;

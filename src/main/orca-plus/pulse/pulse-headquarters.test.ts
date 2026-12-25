@@ -18,6 +18,7 @@ import {
   markWaitingReplyDelivered
 } from './pulse-waitings'
 import { headquarters } from './pulse-headquarters'
+import { pulseRouter } from './pulse-router'
 import { passHqWaitingReply } from '../../hq-today/hq-waiting-reply-pass'
 import { readWorkSnapshot, reviewWork } from './pulse-headquarters-snapshot'
 import { ownerNeed, readHeadquarters, workStatus } from '../../../shared/hq-headquarters'
@@ -620,6 +621,108 @@ it('follows a handoff between chats no room has claimed', () => {
     const id = answeredQuestion(core, '_unassigned', '_unassigned')
     seed(core, 'next', '_unassigned', 'asker')
     expect(answerTarget(core, id, '4.1')?.sessionId).toBe('next')
+  } finally {
+    core.close()
+  }
+})
+
+function askFrom(core: PulseCore, session: string, title: string) {
+  return addWaiting(core, {
+    direction: 'on-them',
+    title,
+    project: 'store',
+    source: 'agent',
+    agentSessionId: session
+  }).id
+}
+function place(core: PulseCore, session: string, room: string) {
+  core.db.prepare('UPDATE sessions SET workspace=? WHERE session_id=?').run(room, session)
+}
+
+it('a question asked before its chat had a room shows on the card of its work', () => {
+  const core = new PulseCore(':memory:')
+  try {
+    seed(core, lead, '_unassigned')
+    const beforePlan = askFrom(core, lead, 'Before the plan?')
+    syncWorks(core, [plan('release')])
+    const afterPlan = askFrom(core, lead, 'After the plan?')
+    place(core, lead, 'work')
+    syncWorks(core, [plan('release')])
+    for (const room of ['work', null]) {
+      const cards = headquarters(core, room).cards
+      expect(cards.map((card) => card.plan)).toEqual(['release'])
+      expect(cards[0].review).toBe(false)
+      expect(cards[0].questions.map((q) => q.id).sort()).toEqual([beforePlan, afterPlan].sort())
+    }
+    expect(headquarters(core, 'personal').cards).toEqual([])
+    expect(headquarters(core, '_unassigned').cards).toEqual([])
+  } finally {
+    core.close()
+  }
+})
+
+it('an open question stays on the Board of all rooms while its work is still in another room', () => {
+  const core = new PulseCore(':memory:')
+  try {
+    seed(core, lead, '_unassigned')
+    syncWorks(core, [plan('release')])
+    const late = askFrom(core, lead, 'Asked before the room?')
+    place(core, lead, 'work')
+    const early = askFrom(core, lead, 'Asked in work?')
+    place(core, lead, 'personal')
+    const cards = headquarters(core, null).cards
+    const shown = cards.flatMap((card) => card.questions.map((q) => [q.id, card.room]))
+    expect(shown.sort()).toEqual(
+      [
+        [late, 'personal'],
+        [early, 'work']
+      ].sort()
+    )
+    expect(cards.find((card) => card.plan)?.questions).toEqual([])
+  } finally {
+    core.close()
+  }
+})
+
+it('a question keeps the room it was asked in unless that room was not known yet', () => {
+  const core = new PulseCore(':memory:')
+  try {
+    seed(core, 'moved', 'work')
+    seed(core, 'homeless', '_unassigned')
+    const moved = askFrom(core, 'moved', 'Asked in work?')
+    const homeless = askFrom(core, 'homeless', 'Asked nowhere?')
+    place(core, 'moved', 'personal')
+    const shown = (room: string) =>
+      headquarters(core, room).cards.flatMap((card) => card.questions.map((q) => q.id))
+    expect(shown('work')).toEqual([moved])
+    expect(shown('personal')).toEqual([])
+    expect(shown('_unassigned')).toEqual([homeless])
+  } finally {
+    core.close()
+  }
+})
+
+it('the router counts a question asked before its chat had a room, only in the room the chat got', () => {
+  const core = new PulseCore(':memory:')
+  try {
+    seed(core, 'placed', '_unassigned')
+    seed(core, 'homeless', '_unassigned')
+    seed(core, 'moved', 'personal')
+    askFrom(core, 'placed', 'DEV-321 placed?')
+    askFrom(core, 'homeless', 'DEV-322 homeless?')
+    askFrom(core, 'moved', 'DEV-323 moved?')
+    place(core, 'placed', 'work')
+    place(core, 'moved', 'work')
+    const router = pulseRouter(() => core)
+    const seen = (room: string) => {
+      const scope = { room, projects: ['store'] }
+      return [
+        router.roomTaskWaitings(scope).map((w) => w.title),
+        router.roomWaitings(scope, null, Number.MAX_SAFE_INTEGER).map((w) => w.tasks[0])
+      ]
+    }
+    expect(seen('work')).toEqual([['DEV-321 placed?'], ['DEV-321']])
+    expect(seen('personal')).toEqual([[], []])
   } finally {
     core.close()
   }

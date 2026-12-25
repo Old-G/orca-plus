@@ -11,11 +11,12 @@ import {
   HqSlackDraftRefParams,
   HqReadAloudSpeechParams,
   HqVoiceIdeaParams,
-  HqVoiceRewriteParams
+  HqVoiceRewriteParams,
+  HqReportDecisionsRan
 } from '../../shared/rpc-contract/hq-projects-params'
 import { synthesizeHqReadAloud } from '../hq-today/hq-read-aloud-speech'
 import { keepHqApprovalEdits } from '../hq-today/hq-reply-corrections'
-import { setHqDesktopSender } from '../hq-today/hq-request-on-desktop'
+import { setHqDesktopSender, settleHqReportDecisions } from '../hq-today/hq-request-on-desktop'
 import { publishHqBoard, publishHqChatList } from '../hq-today/hq-chat-list-snapshot'
 import {
   bindOutgoingApprovalHqPath,
@@ -83,6 +84,10 @@ export function registerHqProjectPagesHandlers(
       BrowserWindow.getAllWindows().find((entry) => !entry.isDestroyed())
     window?.webContents.send(channel, payload)
     return Boolean(window)
+  })
+  ipcMain.handle('hqProjects:ranReportDecisions', (_event, ran: unknown) => {
+    const { id, error } = HqReportDecisionsRan.parse(ran)
+    settleHqReportDecisions(id, error)
   })
   ipcMain.handle('hqProjects:list', () => service.list())
   ipcMain.handle('hqProjects:wikiTree', () => service.wikiTree())
