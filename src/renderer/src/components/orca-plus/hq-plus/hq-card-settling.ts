@@ -173,6 +173,20 @@ export function settleHqCard(
   return true
 }
 
+/** One answer per card, for a button that waits for it: a second press is told why it does nothing. */
+export async function answerHqCardOnce(
+  id: string,
+  action: () => Promise<HqPlusResult>
+): Promise<HqPlusResult> {
+  if (refuseSecondHqAnswer(id)) {
+    return {
+      ok: false,
+      message: translate('auto.hqPlus.alreadyAnswering', 'This card is already being answered.')
+    }
+  }
+  return trackHqCard(id, action)
+}
+
 /** True when an answer of this card is already on its way; on a card brought back without one, the
  *  click also says why it sends nothing. */
 export function refuseSecondHqAnswer(id: string): boolean {

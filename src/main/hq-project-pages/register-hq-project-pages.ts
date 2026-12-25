@@ -1,6 +1,6 @@
 // Custom build (hq): IPC for HQ's tabs; the work is in hq-project-pages-service.ts, which the
 // paired web client reaches through the hqProjects.* runtime RPC.
-import { BrowserWindow, ipcMain } from 'electron'
+import { ipcMain, type WebContents } from 'electron'
 import type { CommitMessageAgentEnvironmentResolvers } from '../text-generation/execution/commit-message-agent-environment'
 import type { Store } from '../persistence/loading-store/store'
 import {
@@ -12,11 +12,17 @@ import {
   HqReadAloudSpeechParams,
   HqVoiceIdeaParams,
   HqVoiceRewriteParams,
-  HqReportDecisionsRan
+  HqDesktopPressRan
 } from '../../shared/rpc-contract/hq-projects-params'
 import { synthesizeHqReadAloud } from '../hq-today/hq-read-aloud-speech'
 import { keepHqApprovalEdits } from '../hq-today/hq-reply-corrections'
-import { setHqDesktopSender, settleHqReportDecisions } from '../hq-today/hq-request-on-desktop'
+import {
+  claimHqPress,
+  dropClaimedHqPresses,
+  setHqDesktopSender,
+  settleHqPress
+} from '../hq-today/hq-request-on-desktop'
+import { sendToMainWindow } from '../window/app-window-routing'
 import { publishHqBoard, publishHqChatList } from '../hq-today/hq-chat-list-snapshot'
 import {
   bindOutgoingApprovalHqPath,
@@ -77,17 +83,21 @@ export function registerHqProjectPagesHandlers(
       await gitExecFileAsync(['config', '--local', key, value], { cwd: path })
     }
   })
-  // Custom build (hq-mobile): one window only, so a phone's Do never runs twice.
-  setHqDesktopSender((channel, payload) => {
-    const window =
-      BrowserWindow.getFocusedWindow() ??
-      BrowserWindow.getAllWindows().find((entry) => !entry.isDestroyed())
-    window?.webContents.send(channel, payload)
-    return Boolean(window)
+  // Custom build (hq-mobile): the main window only — it listens, and a phone's Do never runs twice.
+  setHqDesktopSender(sendToMainWindow)
+  const watched = new WeakSet<WebContents>()
+  ipcMain.handle('hqProjects:claimPress', ({ sender }, id: unknown) => {
+    if (!watched.has(sender)) {
+      watched.add(sender)
+      sender.on('did-navigate', dropClaimedHqPresses)
+      sender.on('render-process-gone', dropClaimedHqPresses)
+      sender.on('destroyed', dropClaimedHqPresses)
+    }
+    return typeof id === 'string' && claimHqPress(id)
   })
-  ipcMain.handle('hqProjects:ranReportDecisions', (_event, ran: unknown) => {
-    const { id, error } = HqReportDecisionsRan.parse(ran)
-    settleHqReportDecisions(id, error)
+  ipcMain.handle('hqProjects:ranPress', (_event, ran: unknown) => {
+    const { id, error } = HqDesktopPressRan.parse(ran)
+    settleHqPress(id, error)
   })
   ipcMain.handle('hqProjects:list', () => service.list())
   ipcMain.handle('hqProjects:wikiTree', () => service.wikiTree())

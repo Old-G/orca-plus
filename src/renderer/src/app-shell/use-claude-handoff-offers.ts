@@ -28,18 +28,23 @@ async function launch(offer: ClaudeHandoffOffer): Promise<void> {
 }
 
 /** Custom build (pulse-bell): the bell's "New session" runs the same launch as the toast. */
-export async function launchClaudeHandoffOffer(offerId: string, keepOld = false): Promise<void> {
+/** Resolves with why the new session did not start, or null. */
+export async function launchClaudeHandoffOffer(
+  offerId: string,
+  keepOld = false
+): Promise<string | null> {
   const result = await window.api.claudeHandoff.launch(offerId, keepOld)
   if (!result.ok) {
     toast.error(
       translate('auto.claudeHandoff.offer.launchFailed', 'Could not start the new session'),
       { description: result.error }
     )
-    return
+    return result.error
   }
   if (!openChatInShownHq(result.worktreeId, result.tabId)) {
     activateAndRevealWorktree(result.worktreeId)
   }
+  return null
 }
 
 /**

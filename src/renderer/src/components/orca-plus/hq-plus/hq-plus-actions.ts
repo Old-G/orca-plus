@@ -317,10 +317,7 @@ export async function sendHqPlusReport(
     }
   }
   const started = await startHqReportDecisions(hqWorktreeId, report, text)
-  if (!started.ok) {
-    return { ok: false, message: started.message }
-  }
-  return markHqPlusDone(card, action)
+  return closeOnceChatHasText(started, () => markHqPlusDone(card, action))
 }
 
 /** Custom build (hq-plus-ui-v4): «Done» closes what the card stands for — a waiting on the owner, else its
@@ -443,8 +440,35 @@ export async function sendHqPlusAgentDraft(
     card.body ?? ''
   ].join('\n')
   const started = await startHqChatWithPrompt(hqWorktreeId, prompt, `Send · ${where}`.slice(0, 60))
+  return closeOnceChatHasText(started, () => settleHqPlusAgentDraft(card, 'approved'))
+}
+
+/** Why: a chat that opened may still miss its text, and a card closed by then takes the text with it. */
+async function closeOnceChatHasText(
+  started: { ok: true; delivered: Promise<boolean> | null } | { ok: false; message: string },
+  close: () => Promise<HqPlusResult>
+): Promise<HqPlusResult> {
   if (!started.ok) {
-    return started
+    return { ok: false, message: started.message }
   }
-  return settleHqPlusAgentDraft(card, 'approved')
+  if ((await started.delivered) !== true) {
+    return {
+      ok: false,
+      message: translate(
+        'auto.hqPlus.chatNotConfirmed',
+        'The new chat has not confirmed it got the text. Check it before you send again.'
+      )
+    }
+  }
+  const closed = await close()
+  return closed.ok
+    ? closed
+    : {
+        ok: false,
+        message: translate(
+          'auto.hqPlus.sentNotClosed',
+          'The chat has the text, but the card did not close: {{reason}}. Do not send it again.',
+          { reason: closed.message }
+        )
+      }
 }

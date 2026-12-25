@@ -1,5 +1,8 @@
 import { ipcRenderer } from 'electron'
+import type { HqDesktopPress } from '../../shared/rpc-contract/hq-projects-params'
 import type { PreloadApi } from '../api-types'
+
+type HqDesktopPressSent = { id: string; key: string; press: HqDesktopPress }
 
 export const hqProjectsApi = {
   list: () => ipcRenderer.invoke('hqProjects:list'),
@@ -37,12 +40,6 @@ export const hqProjectsApi = {
     ipcRenderer.on('hqProjects:runRequest', handler)
     return () => ipcRenderer.removeListener('hqProjects:runRequest', handler)
   },
-  onRunBellAction: (listener) => {
-    const handler = (_event: unknown, request: { itemId: string; actionId: string }): void =>
-      listener(request)
-    ipcRenderer.on('hqProjects:runBellAction', handler)
-    return () => ipcRenderer.removeListener('hqProjects:runBellAction', handler)
-  },
   autoEffortKeyStatus: () => ipcRenderer.invoke('hqProjects:autoEffortKeyStatus'),
   onReopenChat: (listener) => {
     const handler = (_event: unknown, request: { sessionId: string; worktreeId: string }): void =>
@@ -55,15 +52,17 @@ export const hqProjectsApi = {
     ipcRenderer.on('hqProjects:askHq', handler)
     return () => ipcRenderer.removeListener('hqProjects:askHq', handler)
   },
-  onRunReportDecisions: (listener) => {
-    const handler = (
-      _event: unknown,
-      { id, path, text }: { id: string; path: string; text: string }
-    ): void =>
-      void listener({ path, text })
-        .catch((error: unknown) => String(error))
-        .then((error) => ipcRenderer.invoke('hqProjects:ranReportDecisions', { id, error }))
-    ipcRenderer.on('hqProjects:runReportDecisions', handler)
-    return () => ipcRenderer.removeListener('hqProjects:runReportDecisions', handler)
+  onPress: (listener) => {
+    const run = async ({ id, key, press }: HqDesktopPressSent): Promise<void> => {
+      if (!(await ipcRenderer.invoke('hqProjects:claimPress', id))) {
+        return
+      }
+      const error = await listener({ key, press }).catch((cause: unknown) => String(cause))
+      await ipcRenderer.invoke('hqProjects:ranPress', { id, error: error?.slice(0, 2000) ?? null })
+    }
+    const handler = (_event: unknown, sent: HqDesktopPressSent): void =>
+      void run(sent).catch((cause: unknown) => console.warn('[hq-phone-press]', cause))
+    ipcRenderer.on('hqProjects:press', handler)
+    return () => ipcRenderer.removeListener('hqProjects:press', handler)
   }
 } satisfies PreloadApi['hqProjects']

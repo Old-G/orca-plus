@@ -2,7 +2,11 @@ import { randomUUID } from 'node:crypto'
 import { holdRequest, heldInboxAction } from './hq-incoming-hold'
 // Custom build (hq-mobile): what the paired phone presses — Do / Just reply on a request, a bell
 // item's button — runs where that button's code lives, in the Orca+ window, exactly as it runs there.
-import type { HqRequestDesktopAction } from '../../shared/rpc-contract/hq-projects-params'
+import { HQ_PLUS_TO_CHAT } from '../../shared/hq-plus-card-offer'
+import type {
+  HqDesktopPress,
+  HqRequestDesktopAction
+} from '../../shared/rpc-contract/hq-projects-params'
 
 /** Hands a payload to one window on a channel; false when no window can take it. */
 type Sender = (channel: string, payload: unknown) => boolean
@@ -24,38 +28,93 @@ export function runHqRequestOnDesktop(id: string, action: HqRequestDesktopAction
   return sender?.('hqProjects:runRequest', { id, action }) ? { ok: true } : NO_WINDOW
 }
 
+// Why: a window still loading may take a press late, after the phone was told nothing happened.
+const CLAIM_WAIT_MS = 5_000
+// Why: with the claim it stays under the 30 s an old phone page waits for a bell press.
+const BELL_ANSWER_WAIT_MS = 20_000
 // Why: longer than the window waits for a new chat's pane (120 s), so its own reason comes first.
 const REPORT_ANSWER_WAIT_MS = 150_000
-const reportRuns = new Map<string, (run: Run) => void>()
 
-/** The window says whether a report's decisions reached a chat; `error` null when they did. */
-export function settleHqReportDecisions(id: string, error: string | null): void {
-  reportRuns.get(id)?.(error === null ? { ok: true } : { ok: false, error })
+const NOT_TAKEN: Run = {
+  ok: false,
+  error: 'The Mac window did not answer. Nothing was done — try again.'
+}
+const RUNNING: Run = { ok: false, error: 'This card is already being answered on the Mac.' }
+const UNCONFIRMED: Run = {
+  ok: false,
+  error: 'Unconfirmed: no answer from the Mac window. Check there before you send it again.'
+}
+
+type Pressed = { key: string; claimed: boolean; claim: () => void; answer: (run: Run) => void }
+/** Until the window is done with it, not until the phone is answered: this is the card's lock. */
+const presses = new Map<string, Pressed>()
+
+/** Custom build (hq-phone-press): runs one press in the main window and says what came of it.
+ *  `key` is the card's settle key (`hqPlusSettleKey`), one press at a time. */
+function pressOnDesktop(key: string, press: HqDesktopPress, answerWaitMs: number): Promise<Run> {
+  if ([...presses.values()].some((other) => other.key === key)) {
+    return Promise.resolve(RUNNING)
+  }
+  const id = randomUUID()
+  return new Promise((resolve) => {
+    let timer = setTimeout(() => {
+      presses.delete(id)
+      resolve(NOT_TAKEN)
+    }, CLAIM_WAIT_MS)
+    presses.set(id, {
+      key,
+      claimed: false,
+      claim: () => {
+        clearTimeout(timer)
+        timer = setTimeout(() => resolve(UNCONFIRMED), answerWaitMs)
+      },
+      answer: (run) => {
+        clearTimeout(timer)
+        presses.delete(id)
+        resolve(run)
+      }
+    })
+    if (!sender?.('hqProjects:press', { id, key, press })) {
+      presses.get(id)?.answer(NO_WINDOW)
+    }
+  })
+}
+
+/** The window asks before it runs a press; false when it is too late or already taken. */
+export function claimHqPress(id: string): boolean {
+  const pressed = presses.get(id)
+  if (!pressed || pressed.claimed) {
+    return false
+  }
+  pressed.claimed = true
+  pressed.claim()
+  return true
+}
+
+/** The window's word on a press it took: why it did not go through, or null. */
+export function settleHqPress(id: string, error: string | null): void {
+  const pressed = presses.get(id)
+  if (pressed?.claimed) {
+    pressed.answer(error === null ? { ok: true } : { ok: false, error })
+  }
+}
+
+/** The window reloaded or died: no answer will come for what it took, so its cards are let go. */
+export function dropClaimedHqPresses(): void {
+  for (const pressed of presses.values()) {
+    if (pressed.claimed) {
+      pressed.answer(UNCONFIRMED)
+    }
+  }
 }
 
 /** Custom build (hq-reports): the owner's decisions on a report, for an HQ chat in the window. */
-export function runHqReportDecisionsOnDesktop(path: string, text: string): Promise<Run> {
-  const id = randomUUID()
-  return new Promise((resolve) => {
-    const finish = (run: Run): void => {
-      clearTimeout(timer)
-      reportRuns.delete(id)
-      resolve(run)
-    }
-    // Why not a plain failure: the chat may still start, and words sent again would run twice.
-    const timer = setTimeout(
-      () =>
-        finish({
-          ok: false,
-          error: 'Unconfirmed: no answer from the Mac window. Check there before you send it again.'
-        }),
-      REPORT_ANSWER_WAIT_MS
-    )
-    reportRuns.set(id, finish)
-    if (!sender?.('hqProjects:runReportDecisions', { id, path, text })) {
-      finish(NO_WINDOW)
-    }
-  })
+export function runHqReportDecisionsOnDesktop(
+  path: string,
+  text: string,
+  key = `report:${path}`
+): Promise<Run> {
+  return pressOnDesktop(key, { kind: 'report', path, text }, REPORT_ANSWER_WAIT_MS)
 }
 
 /** Custom build (hq-plus-phone): HQ+'s «Write to HQ» on the phone, for the Ask HQ chat in the window. */
@@ -63,11 +122,13 @@ export function runHqAskOnDesktop(text: string): Run {
   return sender?.('hqProjects:askHq', { text }) ? { ok: true } : NO_WINDOW
 }
 
-export function runHqBellActionOnDesktop(itemId: string, actionId: string): Run {
+export async function runHqBellActionOnDesktop(itemId: string, actionId: string): Promise<Run> {
   if (heldInboxAction(itemId)) {
     return { ok: false, error: 'Review this incoming request on your Mac.' }
   }
-  return sender?.('hqProjects:runBellAction', { itemId, actionId }) ? { ok: true } : NO_WINDOW
+  // Why its own key: «To chat» decides nothing, so a decision at work must not hold it.
+  const key = actionId === HQ_PLUS_TO_CHAT ? `to-chat:inbox:${itemId}` : `inbox:${itemId}`
+  return pressOnDesktop(key, { kind: 'bell', itemId, actionId }, BELL_ANSWER_WAIT_MS)
 }
 
 /** Custom build (hq-plus-reports): brings a closed native chat back, for `orca chat send`. */

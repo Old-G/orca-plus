@@ -42,6 +42,7 @@ import {
   HQ_CARD_SENDING,
   heldHqDrafts,
   hqCardsWatched,
+  answerHqCardOnce,
   refuseSecondHqAnswer,
   trackHqCard
 } from './hq-card-settling'
@@ -698,11 +699,8 @@ export function HqPlusCardView({
           ),
           main: true,
           disabled: busy || !hqWorktreeId,
-          onClick: () => {
-            if (!refuseSecondHqAnswer(settleKey)) {
-              run(() => sendHqPlusAgentDraft(card, hqWorktreeId))
-            }
-          }
+          onClick: () =>
+            run(() => answerHqCardOnce(settleKey, () => sendHqPlusAgentDraft(card, hqWorktreeId)))
         },
         {
           id: 'agent-drop',
