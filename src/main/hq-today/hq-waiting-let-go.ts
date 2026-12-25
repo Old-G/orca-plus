@@ -11,7 +11,6 @@ import {
   type HqReplyCandidate,
   type HqReplyPart
 } from '../../shared/hq-waiting-intent'
-import { HQ_SLACK_DM_WATCH_MS } from './hq-slack-waiting-cadence'
 
 /** Whether a DM message surely answers none of the questions; null when no model answered. */
 export type HqAnswersNone = (
@@ -43,6 +42,8 @@ export type HqLetGo = {
 export type HqLetGoPart = HqReplyPart & { channel: string; message: { ts: string } }
 
 const BEFORE_MS = 60 * 60_000
+/** Why this long: a question's own thread is read for as long as the question is open. */
+const KEPT_MS = 60 * 24 * 60 * 60_000
 /** The request reader raises a card within this time (ms) or gives none. */
 const CARD_LATE_MS = 5 * 60_000
 
@@ -117,7 +118,7 @@ export function hqLetGoPass(deps: HqLetGo, all: readonly HqLetGoPart[], now: num
 
   const free = (group: readonly HqLetGoPart[]): void => {
     const rows = Object.fromEntries(
-      Object.entries(deps.store.read()).filter(([, { at }]) => now - at <= HQ_SLACK_DM_WATCH_MS)
+      Object.entries(deps.store.read()).filter(([, { at }]) => now - at <= KEPT_MS)
     )
     for (const part of group) {
       const text = hash(part.text)
