@@ -4,12 +4,14 @@ import {
   actionOf,
   call,
   chosenOf,
+  close,
   comment,
   commands,
   db,
   oge,
   open,
   repo,
+  send,
   shown,
   tabs
 } from './oge-actions.test-fixture'
@@ -19,7 +21,7 @@ import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import type { RpcCallerIdentity } from '../runtime/rpc/callers/rpc-caller-identity'
 import { RpcDispatcher } from '../runtime/rpc/dispatcher'
 import { HQ_CARD_TO_PROJECT_METHODS } from '../runtime/rpc/methods/hq-card-to-project'
-import { provideHqCardToProject } from './hq-card-to-project'
+import { provideHqCardToProject } from './hq-card-to-project-registry'
 import { capture } from './hq-legacy-route-host.test-fixture'
 
 const slack = vi.hoisted(() => ({
@@ -148,6 +150,55 @@ it('without Slack the card goes with its own words, and edited words go instead 
   expect(capture.committed[1]).not.toContain('said in Slack')
 })
 
+it('the pressed message reaches the lead whole when the thread is cut', async () => {
+  lead('lead-1')
+  const long = `${'word '.repeat(300)}and the last word`
+  slack.thread = [
+    { user: 'OWNER', text: 'the root', bot: false },
+    { user: null, text: long, bot: true }
+  ]
+  await mac(itemOf(add(1, { threadTs: ROOT, text: long })))
+  expect(capture.committed[0]).toContain('You: the root')
+  expect(capture.committed[0]).toContain('and the last word')
+})
+
+it('words added while the card is on its way are not claimed as sent', async () => {
+  const release = gate()
+  const item = itemOf(add(1))
+  const first = mac(item)
+  const second = mac(item, { note: 'today please' })
+  release()
+  expect(await first).not.toHaveProperty('notice')
+  expect(await second).toMatchObject({
+    state: 'sent',
+    notice: expect.stringContaining('did not go')
+  })
+  expect(capture.sessions).toEqual(['new'])
+})
+
+it('a press that meets a running check still sends', async () => {
+  lead('lead-1')
+  const item = itemOf(add(1))
+  const [check, press] = await Promise.all([mac(item, { check: true }), mac(item)])
+  expect(check).toMatchObject({ state: 'refused', reason: 'no-record' })
+  expect(press).toMatchObject({ state: 'sent', sessionId: 'lead-1' })
+  expect(capture.sessions).toEqual(['lead-1'])
+})
+
+it('a check after another device settled the send and closed the card names the chat', async () => {
+  lead('lead-1')
+  capture.sent = null
+  capture.settlement = 'pending'
+  const item = itemOf(add(1, { venue: 'channel', directRequest: undefined }))
+  expect(await phone(item)).toMatchObject({ state: 'waiting', waitingFor: 'lead-1' })
+  capture.settlement = 'accepted'
+  await send(item, 'lead-1', { check: true })
+  await close(item, 'sent', 'lead-1')
+  expect(open()).toEqual([])
+  expect(await phone(item, { check: true })).toMatchObject({ state: 'sent', sessionId: 'lead-1' })
+  expect(capture.sessions).toEqual(['lead-1'])
+})
+
 it('the Mac and the phone at once open one chat, send once and get one answer', async () => {
   const item = itemOf(add(1))
   const [one, two] = await Promise.all([mac(item), phone(item, {}, 'store')])
@@ -256,10 +307,13 @@ it('a folded line that did not close is not sent again when it is pressed on its
     }
     return markDone(id, action)
   })
-  expect(await mac(await shown())).toMatchObject({ state: 'partial', sessionId: 'lead-1' })
+  const fold = await shown()
+  expect(await mac(fold)).toMatchObject({ state: 'partial', sessionId: 'lead-1' })
+  expect(await phone(fold)).toMatchObject({ state: 'partial', sessionId: 'lead-1' })
   expect(open()).toEqual([second])
   closing.mockRestore()
   expect(await mac(itemOf(second))).toMatchObject({ state: 'sent', sessionId: 'lead-1' })
+  expect(await phone(fold, { check: true })).toMatchObject({ state: 'sent', sessionId: 'lead-1' })
   expect(capture.sessions).toEqual(['lead-1'])
   expect(open()).toEqual([])
 })

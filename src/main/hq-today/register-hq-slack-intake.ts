@@ -73,7 +73,8 @@ import { projectReceiptPass } from './hq-project-receipts'
 import { hqRouterNote } from './hq-router-note'
 import { startHqSlackVoice } from './hq-slack-voice'
 import { routerRepo } from './hq-router-scope'
-import { cardToProjectActions, provideHqCardToProject } from './hq-card-to-project'
+import { cardToProjectActions } from './hq-card-to-project'
+import { provideHqCardToProject } from './hq-card-to-project-registry'
 import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { getSlackReaderMetadata } from '../slack/slack-reader-token-store'
 import type { SlackSearchState } from '../slack/slack-intake-search'
@@ -1305,7 +1306,10 @@ export function registerHqSlackIntake(
     returned: (card) => unmarkReturned(card, 'rejected'),
     thread: (card) => withWholeThread(card, readIntakeThread),
     rows: (one) => (chosenRows(one) ?? [one]).map(({ id }) => id),
-    isOpen: (id) => readItem(id)?.doneAt === null
+    rowState: (id) => {
+      const item = readItem(id)
+      return item?.doneAt === null ? 'open' : item?.doneAction === 'sent' ? 'sent' : 'closed'
+    }
   })
   provideHqCardToProject(cardToProject)
   ipcMain.handle('hqIntake:sendToProject', (_event, slug: unknown, chosen: unknown) =>
