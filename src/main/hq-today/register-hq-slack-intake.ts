@@ -73,6 +73,7 @@ import { projectReceiptPass } from './hq-project-receipts'
 import { hqRouterNote } from './hq-router-note'
 import { startHqSlackVoice } from './hq-slack-voice'
 import { routerRepo } from './hq-router-scope'
+import { sendToProject } from './hq-send-to-project'
 import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { getSlackReaderMetadata } from '../slack/slack-reader-token-store'
 import type { SlackSearchState } from '../slack/slack-intake-search'
@@ -1255,6 +1256,65 @@ export function registerHqSlackIntake(
       resolution: text(resolution) || 'Handled'
     })
   }
+  ipcMain.handle('hqIntake:sendToProject', (_event, slug: unknown, chosen: unknown) =>
+    sendToProject(
+      runtime,
+      store,
+      {
+        current: currentCard,
+        legacy: (one) => !!legacyChoice(runtime, one) || !!foldedLegacy(one),
+        takenBy: (one, card) => deliveries.takenBy(one.id, card),
+        earlier: (one, card) => earlierDelivery(one, card, 'send'),
+        others: otherAdmissions,
+        everyLine,
+        carried,
+        finish: finishSend,
+        has: (one, card, chat) => {
+          const router = runtime.pulseRouter()
+          const rows = chosenRows(one)?.map(({ intake }) => intake) ?? [card]
+          // Why every message: a line folded into a card after the router's send may not have gone with it.
+          return rows.every((row) => {
+            const ids = messageIds(row)
+            const sends = ids.map((ts) =>
+              router.sends(hqRouterLogKey({ channel: row.channel, ts }))
+            )
+            // A card from before that record names its chat itself.
+            return ids.length === 1 && sends[0].length === 0
+              ? row.sent?.chat === chat && !row.notMine?.some((no) => no.chat === chat)
+              : sends.every((all) =>
+                  all.some((send) => send.chat === chat && send.refusedAt === null)
+                )
+          })
+        },
+        closeHad: async (one, chat) => {
+          const item = readItem(one.id)
+          const shown = shownCard(one.id, one.refId)
+          if (item?.doneAt !== null) {
+            return
+          }
+          for (const { id, refId } of chosenRows(one) ?? [one]) {
+            await closeOne(id, 'sent', 'Sent to the project lead', chat, refId).catch(
+              (error: unknown) => console.warn('[hq-router] a sent card stays open:', error)
+            )
+          }
+          logAction(item, shown, 'send', chat)
+        },
+        close: async (one, card, chat) => {
+          const whole = deliveries.takenBy(one.id, card) === chat
+          // Why: no window close follows this send, so nothing is left for it to skip.
+          sentLogged.delete(one.id)
+          if (whole && readItem(one.id)?.doneAt === null) {
+            await closeOne(one.id, 'sent', 'Sent to the project lead', chat, one.refId).catch(
+              (error: unknown) => console.warn('[hq-router] a sent card stays open:', error)
+            )
+          }
+        },
+        returned: (card) => unmarkReturned(card, 'rejected')
+      },
+      slug,
+      chosen
+    )
+  )
   ipcMain.handle(
     'hqIntake:close',
     async (
