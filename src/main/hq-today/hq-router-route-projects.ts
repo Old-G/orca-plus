@@ -106,8 +106,6 @@ export async function askChatAndProjects(
   return response
 }
 
-const EXACT_HOWS: ReadonlySet<HqRoute['how']> = new Set(['crumb', 'question', 'topic'])
-
 /** Whether the chat was named by a sign as good as the project's own name. */
 function exactChat(draft: Pick<HqIntakeDraft, 'text' | 'links'>, route: HqRoute): boolean {
   if (route.target === 'new' || route.guessedChat) {
@@ -116,7 +114,6 @@ function exactChat(draft: Pick<HqIntakeDraft, 'text' | 'links'>, route: HqRoute)
   return (
     route.how === 'thread' ||
     route.how === 'anchor' ||
-    (EXACT_HOWS.has(route.how) && !route.askFirst) ||
     (route.how === 'ref' && !!hqRouterSingleTask(draft.text, draft.links))
   )
 }
@@ -127,13 +124,19 @@ export async function withRouteProjects(
   route: HqRoute,
   read: HqRouterRead,
   deps: { projects?: HqRouterProjectDeps; jev: Jev; timeoutMs?: number },
-  dmContext: () => Promise<string[] | undefined>
+  dmContext: () => Promise<string[] | undefined>,
+  /** The message with its thread, when that is still to be read: on the same clock as the model. */
+  lateMessage?: () => Promise<HqRouterRead['message']>
 ): Promise<HqRoute> {
   const { projects, jev } = deps
   if (!projects || draft.newMark || !read.message) {
     return route
   }
   const own = projectsBySlug(projects.all, [route.project])
+  // Why: a thread of an HQ chat is above the rooms, so no project of the room is offered for it.
+  if (route.how === 'thread' && own.length === 0) {
+    return route
+  }
   const exact = exactChat(draft, route) ? own : []
   let found: readonly HqRouteProject[] = exact.length > 0 ? exact : projects.known
   if (found.length === 0 && read.asked) {
@@ -144,7 +147,8 @@ export async function withRouteProjects(
     if (jev && ask) {
       // Why one clock over both reads: a slow one must not hold the card longer than a chat pick may.
       const response = await withTimeout(async (signal) => {
-        const input = { ...message, dmContext: read.lines ?? (await dmContext()), projects: ask }
+        const lines = read.lines ?? (await dmContext())
+        const input = { ...message, ...(await lateMessage?.()), dmContext: lines, projects: ask }
         return signal.aborted ? null : jev(hqRouterProjectBody(input, HQ_ROUTER_JEV_MODEL), signal)
       }, deps.timeoutMs ?? HQ_ROUTER_JEV_TIMEOUT_MS)
       found = hqRouterProjectAnswer(response, ask)
@@ -169,18 +173,14 @@ export function withProjects(
 export async function reviewWithProjects(
   draft: HqIntakeDraft,
   review: HqRoute,
-  deps: { projects?: HqRouterProjectDeps; jev: Jev },
+  deps: { projects?: HqRouterProjectDeps; jev: Jev; timeoutMs?: number },
   readThread: () => Promise<string[] | null> | null
 ): Promise<HqRoute> {
-  if (!deps.projects) {
-    return review
-  }
-  const needed = deps.jev && deps.projects.known.length === 0
-  const thread = needed
-    ? await withTimeout(async () => readThread(), HQ_ROUTER_JEV_TIMEOUT_MS)
-    : null
-  const read: HqRouterRead = { message: hqRouterMessage(draft, thread) }
-  return withRouteProjects(draft, review, read, deps, async () => undefined)
+  const read: HqRouterRead = { message: hqRouterMessage(draft, null) }
+  const noLines = async (): Promise<undefined> => undefined
+  return withRouteProjects(draft, review, read, deps, noLines, async () =>
+    hqRouterMessage(draft, await Promise.resolve(readThread()).catch(() => null))
+  )
 }
 
 const VENUE = { dm: 'Slack DM', group: 'Slack group DM', channel: 'Slack channel' }
