@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { HqSlackLedgerMessage } from './hq-slack-ledger-reader'
+import { createSlackLedgerApi } from '../slack/slack-ledger-api'
 import { hqIntakeThreadOf } from './hq-intake-thread'
 
 const line = (
@@ -21,6 +22,8 @@ const line = (
 
 // Custom build (hq-intake-thread, owner 03.11): the chat got the last five lines and no task link.
 describe('hqIntakeThreadOf', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
   it('gives the request, the owner as «You», the bot and every link in the thread', async () => {
     const thread = await hqIntakeThreadOf(
       [
@@ -55,5 +58,36 @@ describe('hqIntakeThreadOf', () => {
     expect(lines).toHaveLength(41)
     expect(lines.slice(0, 3)).toEqual(['Bob: m0', '…', 'Bob: m11'])
     expect(lines.at(-1)).toBe('Bob: m49')
+  })
+
+  // Codex 25.12: «To work» put this thread in place of the card's words, and the voice reply was lost.
+  it('tells a voice reply in its place, whole, by what was heard in it', async () => {
+    const words = `Need it by Friday ${'and more '.repeat(150)}end`
+    const voice = {
+      id: 'F1',
+      mimetype: 'audio/mp4',
+      transcription: { status: 'complete', preview: { content: words, has_more: false } }
+    }
+    vi.stubGlobal('fetch', async () =>
+      Response.json({
+        ok: true,
+        messages: [
+          { ts: '1.0', user: 'U_ANN', text: 'The contract' },
+          { ts: '1.1', user: 'U_ANN', text: '', files: [voice] },
+          { ts: '1.2', user: 'U_ANN', text: '', files: [{ id: 'F2', name: 'scan.png' }] },
+          { ts: '1.3', user: 'U_ANN', text: 'Thanks' }
+        ]
+      })
+    )
+    const name = async () => 'Ann'
+    const api = createSlackLedgerApi('xoxp-test', 'U_OWNER', name, async () => false)
+    const read = (await api.thread?.('D0ANN01', '1.0', true)) ?? []
+    // The ledger's own readers still see what was typed.
+    expect(read.map(({ text }) => text)).toEqual(['The contract', '', '', 'Thanks'])
+    expect((await hqIntakeThreadOf(read, 'U_OWNER', name)).lines).toEqual([
+      'Ann: The contract',
+      `Ann: ${words} :voice_message:`,
+      'Ann: Thanks'
+    ])
   })
 })

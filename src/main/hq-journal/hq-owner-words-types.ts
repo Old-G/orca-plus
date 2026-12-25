@@ -15,6 +15,8 @@ export type HqOwnerWords = {
   outcome?: HqOwnerDecision
   /** The chat «To chat» already opened about this card. */
   chat?: string
+  /** Whether whoever pressed may still decide, asked right before each try; absent for the Mac. */
+  holds?: () => boolean
 }
 
 export type HqOwnerWordsResult = {

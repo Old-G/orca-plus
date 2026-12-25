@@ -123,6 +123,9 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
         await deps.prepare(sessionId, hqOwnerWordsChatName(sending.entry))
       }
       const prompt = hqOwnerWordsPrompt(sending.entry, sending.words, outcome)
+      if (sending.holds?.() === false) {
+        throw new NotDelivered('The card or the phone’s permission changed meanwhile.', unsure)
+      }
       const sent = await deps.deliver(sessionId, prompt, operationId)
       if (sent === 'unavailable') {
         continue
@@ -252,7 +255,7 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
   }
 
   return {
-    async answer({ entryId, text, outcome, chat }) {
+    async answer({ entryId, text, outcome, chat, holds }) {
       const entry = pulse.getEntry(entryId)
       if (!entry) {
         throw new Error(`No journal entry ${entryId}.`)
@@ -304,7 +307,7 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
       const doubtful = attemptsOf(entry.id).some(
         (row) => readAttempt(row)?.operationId === attempt.operationId
       )
-      const sending = { entry, words, attempt, doubtful }
+      const sending = { entry, words, attempt, doubtful, holds }
       // Why before the launch: a quit while the chat starts must not lose his words.
       pulse.record([attemptRow(sending, 'open'), ...failuresClosed(entry.id)])
       return start(sending, TRIES)

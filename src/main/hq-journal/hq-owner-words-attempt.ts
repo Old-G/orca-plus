@@ -27,7 +27,13 @@ export type Attempt = {
 }
 
 /** `doubtful`: an earlier run may have handed these words over already. */
-export type Sending = { entry: HqJournalEntry; words: string; attempt: Attempt; doubtful: boolean }
+export type Sending = {
+  entry: HqJournalEntry
+  words: string
+  attempt: Attempt
+  doubtful: boolean
+  holds?: () => boolean
+}
 
 export const attemptKey = (a: Attempt): string =>
   `${HQ_OWNER_WORDS_SOURCE}:${JSON.stringify([a.card, a.operationId, a.mode, a.sessionId, a.outcome, a.row])}`

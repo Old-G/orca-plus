@@ -3,6 +3,7 @@
 import type { HqSlackLedgerMessage, HqSlackLedgerReadApi } from '../hq-today/hq-slack-ledger-reader'
 import { plainSlackText } from './slack-plain-text'
 import { withSlackFooterBlock } from './slack-footer-block'
+import { slackMessageVoice } from './slack-voice-message'
 import { asSlackRecord, isSlackAuthError, SlackApiError, slackRequest } from './slack-request'
 
 function asString(value: unknown): string | null {
@@ -165,12 +166,14 @@ export function createSlackLedgerApi(
     }
     const user = asString(entry.user)
     const raw = asString(entry.text) ?? ''
+    const { spoken } = slackMessageVoice(entry)
     return {
       channel,
       ts,
       threadTs: asString(entry.thread_ts) ?? threadTs,
       user,
       text: ledgerText(entry),
+      ...(spoken ? { voice: spoken } : {}),
       rawText: raw,
       permalink: null,
       dm,

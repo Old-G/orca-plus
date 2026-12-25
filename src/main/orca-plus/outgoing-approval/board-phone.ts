@@ -1,6 +1,8 @@
 // Custom build (hq-board): which phone may decide on the Mac's cards, and the short pass it answers with.
 import { createHmac, randomBytes } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import type { RpcContext } from '../../runtime/rpc/core'
+import type { PhoneDecision } from '../pulse/pulse-decisions'
 import type { PulseDb } from '../pulse/pulse-db'
 
 export type PhoneContext = Pick<
@@ -47,4 +49,15 @@ export function boardPassHolds(
   now: number
 ): boolean {
   return token === request.token && request.expires > now && request.expires <= now + BOARD_PASS_MS
+}
+
+/** Whether what the phone was admitted with still stands, for a press that waited since. */
+export function phoneStillHolds(
+  db: PulseDb,
+  { deviceId, pairedAt, grant, expected }: PhoneDecision
+): boolean {
+  return (
+    db.boardGrant(deviceId, pairedAt) === grant &&
+    isDeepStrictEqual(db.getDraft(expected.id), expected)
+  )
 }

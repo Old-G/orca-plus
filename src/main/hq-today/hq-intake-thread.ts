@@ -24,7 +24,8 @@ export async function hqIntakeThreadOf(
   const lines: string[] = []
   const links = new Set<string>()
   for (const message of messages) {
-    const said = message.text.replace(/\s+/g, ' ').trim()
+    const typed = message.text.trim()
+    const said = (typed || (message.voice ?? '')).replace(/\s+/g, ' ').trim()
     if (!said) {
       continue
     }
@@ -37,7 +38,9 @@ export async function hqIntakeThreadOf(
         : message.bot || !message.user
           ? 'Bot'
           : await name(message.user).catch(() => 'Someone')
-    lines.push(`${who}: ${said.length > LINE_MAX ? `${said.slice(0, LINE_MAX - 1)}…` : said}`)
+    // Why a voice line whole: the chat cannot open the thread and hear the rest.
+    const cut = typed !== '' && said.length > LINE_MAX
+    lines.push(`${who}: ${cut ? `${said.slice(0, LINE_MAX - 1)}…` : said}`)
   }
   // Why the root stays: it is the request; the middle of a long talk is what goes.
   const kept = lines.length > MAX_LINES ? [lines[0], '…', ...lines.slice(-(MAX_LINES - 1))] : lines
