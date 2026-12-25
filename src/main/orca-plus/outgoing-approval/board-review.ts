@@ -15,7 +15,12 @@ import {
   MAX_OUTGOING_BODY_LENGTH
 } from '../../../shared/outgoing-approval/outgoing-action'
 import type { BoardRequest, BoardResult } from '../../../shared/rpc-contract/hq-board-params'
-import { answerBoardAsk, type BoardAskHost, type BoardAskRequest } from './board-ask'
+import {
+  admitBoardSend,
+  answerBoardAsk,
+  type BoardAskHost,
+  type BoardAskRequest
+} from './board-ask'
 import {
   admitBoardPhone,
   BOARD_PASS_MS,
@@ -66,6 +71,16 @@ function isOffered(choice: OutgoingApprovalChoice, offer: OutgoingApprovalOption
     (moveTo === undefined || offer.move?.to === moveTo) &&
     (!always || (!!offer.always && threadTs === undefined && moveTo === undefined))
   )
+}
+
+export function admitPhoneSend(
+  ctx: PhoneContext,
+  request: Parameters<typeof admitBoardSend>[1],
+  service = host
+): ReturnType<typeof admitBoardSend> {
+  return service
+    ? admitBoardSend(ctx, request, service.db)
+    : { ok: false, error: 'Orca+ is still starting on the Mac. Nothing was sent — try again.' }
 }
 
 /** Names are read for a preview alone and only for a phone that may see it; a decision never waits. */

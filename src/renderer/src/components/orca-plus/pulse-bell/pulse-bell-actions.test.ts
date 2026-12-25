@@ -12,8 +12,8 @@ function storeState(activeView = 'terminal', settings: StoreState['settings'] = 
 }
 
 const mocks = vi.hoisted(() => ({
-  launchClaudeHandoffOffer: vi.fn(async () => {}),
-  switchClaudeAccountTo: vi.fn(async () => {}),
+  launchClaudeHandoffOffer: vi.fn(async (): Promise<string | null> => null),
+  switchClaudeAccountTo: vi.fn(async (): Promise<string | null> => null),
   activateAndRevealWorkspace: vi.fn(() => ({})),
   activateStructuredAgentSessionTab: vi.fn(() => true),
   activateTabAndFocusPane: vi.fn(),
@@ -227,4 +227,16 @@ describe('Slack request bell items', () => {
     expect(mocks.markRead).toHaveBeenCalledWith(['item-1'])
     expect(mocks.markDone).not.toHaveBeenCalled()
   })
+})
+
+it('an action that failed says why and leaves its item', async () => {
+  const say = vi.fn()
+  mocks.markDone.mockClear()
+  mocks.switchClaudeAccountTo.mockResolvedValueOnce('signed out')
+  expect(await runPulseBellAction(bellItem('claude-limit', 'a-2'), 'switch', { say })).toBe(false)
+  mocks.launchClaudeHandoffOffer.mockResolvedValueOnce('no workspace')
+  const offer = bellItem('handoff', 'offer-1')
+  expect(await runPulseBellAction(offer, 'launch', { say })).toBe(false)
+  expect(say.mock.calls).toEqual([['signed out'], ['no workspace']])
+  expect(mocks.markDone).not.toHaveBeenCalled()
 })

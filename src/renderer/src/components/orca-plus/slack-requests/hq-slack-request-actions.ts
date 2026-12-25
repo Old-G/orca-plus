@@ -279,8 +279,7 @@ export async function runHqSlackRequestAction(id: string, actionId: string): Pro
     return skipHqSlackRequest(id)
   }
   if (actionId === HQ_SLACK_REQUEST_ACTION.review) {
-    await reviewHqClickUpRequest(id)
-    return false
+    return reviewHqClickUpRequest(id)
   }
   const draft = await findDraft(id).catch(() => null)
   if (!draft) {

@@ -4,6 +4,7 @@ import { holdRequest, heldInboxAction } from './hq-incoming-hold'
 // item's button — runs where that button's code lives, in the Orca+ window, exactly as it runs there.
 import { HQ_PLUS_TO_CHAT } from '../../shared/hq-plus-card-offer'
 import type {
+  HqDesktopCardAct,
   HqDesktopPress,
   HqRequestDesktopAction
 } from '../../shared/rpc-contract/hq-projects-params'
@@ -33,7 +34,7 @@ const CLAIM_WAIT_MS = 5_000
 // Why: with the claim it stays under the 30 s an old phone page waits for a bell press.
 const BELL_ANSWER_WAIT_MS = 20_000
 // Why: longer than the window waits for a new chat's pane (120 s), so its own reason comes first.
-const REPORT_ANSWER_WAIT_MS = 150_000
+const CHAT_ANSWER_WAIT_MS = 150_000
 
 const NOT_TAKEN: Run = {
   ok: false,
@@ -114,7 +115,7 @@ export function runHqReportDecisionsOnDesktop(
   text: string,
   key = `report:${path}`
 ): Promise<Run> {
-  return pressOnDesktop(key, { kind: 'report', path, text }, REPORT_ANSWER_WAIT_MS)
+  return pressOnDesktop(key, { kind: 'report', path, text }, CHAT_ANSWER_WAIT_MS)
 }
 
 /** Custom build (hq-plus-phone): HQ+'s «Write to HQ» on the phone, for the Ask HQ chat in the window. */
@@ -129,6 +130,23 @@ export async function runHqBellActionOnDesktop(itemId: string, actionId: string)
   // Why its own key: «To chat» decides nothing, so a decision at work must not hold it.
   const key = actionId === HQ_PLUS_TO_CHAT ? `to-chat:inbox:${itemId}` : `inbox:${itemId}`
   return pressOnDesktop(key, { kind: 'bell', itemId, actionId }, BELL_ANSWER_WAIT_MS)
+}
+
+/** Custom build (hq-phone-press): a card's own button, found by its id in the window. */
+export async function runHqCardPressOnDesktop(card: string, act: HqDesktopCardAct): Promise<Run> {
+  if (card.startsWith('inbox:') && heldInboxAction(card.slice('inbox:'.length))) {
+    return { ok: false, error: 'Review this incoming request on your Mac.' }
+  }
+  const key =
+    act.act === 'send' ? draftKey(act.draftId) : act.act === 'to-chat' ? `to-chat:${card}` : card
+  return pressOnDesktop(key, { kind: 'card', card, ...act }, CHAT_ANSWER_WAIT_MS)
+}
+
+const draftKey = (draftId: string): string => `draft:${draftId}`
+
+/** A phone's «Send via HQ» on this draft is still at work. */
+export function isHqDraftSending(draftId: string): boolean {
+  return [...presses.values()].some(({ key }) => key === draftKey(draftId))
 }
 
 /** Custom build (hq-plus-reports): brings a closed native chat back, for `orca chat send`. */
