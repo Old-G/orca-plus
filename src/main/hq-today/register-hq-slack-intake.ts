@@ -73,7 +73,7 @@ import { projectReceiptPass } from './hq-project-receipts'
 import { hqRouterNote } from './hq-router-note'
 import { startHqSlackVoice } from './hq-slack-voice'
 import { routerRepo } from './hq-router-scope'
-import { sendToProject } from './hq-send-to-project'
+import { cardToProjectActions, provideHqCardToProject } from './hq-card-to-project'
 import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { getSlackReaderMetadata } from '../slack/slack-reader-token-store'
 import type { SlackSearchState } from '../slack/slack-intake-search'
@@ -109,7 +109,7 @@ import {
 } from './hq-slack-intake-watch'
 import { generateHqText } from './hq-task-questions'
 import { hqIntakeOfConversation, hqLedgerCardReady } from './hq-ledger-cards'
-import { hqIntakeThreadOf } from './hq-intake-thread'
+import { hqIntakeThreadOf, withWholeThread } from './hq-intake-thread'
 import { createSlackLedgerApi } from '../slack/slack-ledger-api'
 import { hqLedgerMode } from '../../shared/hq-ledger-mode'
 import { hqLedgerReplacesScout } from './hq-ledger-cutover'
@@ -1102,13 +1102,8 @@ export function registerHqSlackIntake(
     }
   )
   // Custom build (hq-intake-thread, owner 03.11): the thread whole for «To work», read when it opens.
-  ipcMain.handle('hqIntake:thread', async (_event, channel: unknown, threadTs: unknown) => {
-    const where = text(channel)
-    const root = text(threadTs)
-    if (!where || !root) {
-      return null
-    }
-    return withSlackReader(async (token, owner) => {
+  const readIntakeThread = async (where: string, root: string) =>
+    withSlackReader(async (token, owner) => {
       const names = createSlackReadApi(token, owner, cache)
       const name = async (userId: string) =>
         people().find((person) => person.slackUserId === userId)?.name ??
@@ -1120,6 +1115,10 @@ export function registerHqSlackIntake(
       console.warn('[hq-intake-thread] thread not read', error)
       return null
     })
+  ipcMain.handle('hqIntake:thread', async (_event, channel: unknown, threadTs: unknown) => {
+    const where = text(channel)
+    const root = text(threadTs)
+    return where && root ? readIntakeThread(where, root) : null
   })
   /** Cards whose chat is being told to drop them: each wait ends when that chat takes the turn. */
   const withdrawing = new Set<string>()
@@ -1249,64 +1248,62 @@ export function registerHqSlackIntake(
       resolution: text(resolution) || 'Handled'
     })
   }
+  const cardToProject = cardToProjectActions(runtime, store, {
+    current: currentCard,
+    legacy: (one) => !!legacyChoice(runtime, one) || !!foldedLegacy(one),
+    takenBy: (one, card) => deliveries.takenBy(one.id, card),
+    earlier: (one, card) => earlierDelivery(one, card, 'send'),
+    others: otherAdmissions,
+    everyLine,
+    carried,
+    finish: finishSend,
+    has: (one, card, chat) => {
+      const router = runtime.pulseRouter()
+      const rows = chosenRows(one)?.map(({ intake }) => intake) ?? [card]
+      // Why every message: a line folded into a card after the router's send may not have gone with it.
+      return rows.every((row) => {
+        const ids = messageIds(row)
+        const sends = ids.map((ts) => router.sends(hqRouterLogKey({ channel: row.channel, ts })))
+        // A card from before that record names its chat itself.
+        return ids.length === 1 && sends[0].length === 0
+          ? row.sent?.chat === chat && !row.notMine?.some((no) => no.chat === chat)
+          : sends.every((all) => all.some((send) => send.chat === chat && send.refusedAt === null))
+      })
+    },
+    closeHad: async (one, chat) => {
+      const item = readItem(one.id)
+      const shown = shownCard(one.id, one.refId)
+      if (item?.doneAt !== null) {
+        return
+      }
+      for (const { id, refId } of chosenRows(one) ?? [one]) {
+        await closeOne(id, 'sent', 'Sent to the project lead', chat, refId).catch(
+          (error: unknown) => console.warn('[hq-router] a sent card stays open:', error)
+        )
+      }
+      logAction(item, shown, 'send', chat)
+    },
+    close: async (one, card, chat) => {
+      const whole = deliveries.takenBy(one.id, card) === chat
+      // Why: no window close follows this send, so nothing is left for it to skip.
+      sentLogged.delete(one.id)
+      if (whole && readItem(one.id)?.doneAt === null) {
+        await closeOne(one.id, 'sent', 'Sent to the project lead', chat, one.refId).catch(
+          (error: unknown) => console.warn('[hq-router] a sent card stays open:', error)
+        )
+      }
+    },
+    returned: (card) => unmarkReturned(card, 'rejected'),
+    thread: (card) => withWholeThread(card, readIntakeThread),
+    rows: (one) => (chosenRows(one) ?? [one]).map(({ id }) => id),
+    isOpen: (id) => readItem(id)?.doneAt === null
+  })
+  provideHqCardToProject(cardToProject)
   ipcMain.handle('hqIntake:sendToProject', (_event, slug: unknown, chosen: unknown) =>
-    sendToProject(
-      runtime,
-      store,
-      {
-        current: currentCard,
-        legacy: (one) => !!legacyChoice(runtime, one) || !!foldedLegacy(one),
-        takenBy: (one, card) => deliveries.takenBy(one.id, card),
-        earlier: (one, card) => earlierDelivery(one, card, 'send'),
-        others: otherAdmissions,
-        everyLine,
-        carried,
-        finish: finishSend,
-        has: (one, card, chat) => {
-          const router = runtime.pulseRouter()
-          const rows = chosenRows(one)?.map(({ intake }) => intake) ?? [card]
-          // Why every message: a line folded into a card after the router's send may not have gone with it.
-          return rows.every((row) => {
-            const ids = messageIds(row)
-            const sends = ids.map((ts) =>
-              router.sends(hqRouterLogKey({ channel: row.channel, ts }))
-            )
-            // A card from before that record names its chat itself.
-            return ids.length === 1 && sends[0].length === 0
-              ? row.sent?.chat === chat && !row.notMine?.some((no) => no.chat === chat)
-              : sends.every((all) =>
-                  all.some((send) => send.chat === chat && send.refusedAt === null)
-                )
-          })
-        },
-        closeHad: async (one, chat) => {
-          const item = readItem(one.id)
-          const shown = shownCard(one.id, one.refId)
-          if (item?.doneAt !== null) {
-            return
-          }
-          for (const { id, refId } of chosenRows(one) ?? [one]) {
-            await closeOne(id, 'sent', 'Sent to the project lead', chat, refId).catch(
-              (error: unknown) => console.warn('[hq-router] a sent card stays open:', error)
-            )
-          }
-          logAction(item, shown, 'send', chat)
-        },
-        close: async (one, card, chat) => {
-          const whole = deliveries.takenBy(one.id, card) === chat
-          // Why: no window close follows this send, so nothing is left for it to skip.
-          sentLogged.delete(one.id)
-          if (whole && readItem(one.id)?.doneAt === null) {
-            await closeOne(one.id, 'sent', 'Sent to the project lead', chat, one.refId).catch(
-              (error: unknown) => console.warn('[hq-router] a sent card stays open:', error)
-            )
-          }
-        },
-        returned: (card) => unmarkReturned(card, 'rejected')
-      },
-      slug,
-      chosen
-    )
+    cardToProject.send(slug, chosen)
+  )
+  ipcMain.handle('hqIntake:projectLeadStates', (_event, slugs: unknown, chosen: unknown) =>
+    cardToProject.states(slugs, chosen)
   )
   ipcMain.handle(
     'hqIntake:close',

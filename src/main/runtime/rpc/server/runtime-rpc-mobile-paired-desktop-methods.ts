@@ -47,6 +47,9 @@ export const PAIRED_DESKTOP_METHODS = [
   'hqProjects.askHqOnDesktop',
   // Custom build (hq-closed-loop): a background job's card answered, and People with a person's card.
   'hq.jobReply',
+  // Custom build (hq-send-to-project): an incoming card sent to a project's lead, and what that would do.
+  'hq.sendCardToProject',
+  'hq.projectLeadStates',
   // Custom build (hq-ledger-sources): «Done» on the card of an MR or a mail thread.
   'hq.conversationDone',
   'hq.conversationUnsent',
