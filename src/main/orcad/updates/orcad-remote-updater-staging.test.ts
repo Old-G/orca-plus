@@ -22,6 +22,7 @@ import type { OrcadTerminalCensus } from '../../../shared/remote-runtime/orcad-l
 import { RELAY_INSTALL_LOCK_NAME } from '../../../shared/remote-runtime/relay/relay-install-lock-name'
 import { ORCAD_TARBALL_CORE_ARTIFACTS } from '../../../shared/remote-runtime/serve-supervisor/orcad-supervised-update-handoff'
 import { daemonRuntimeDirFor } from '../../daemon/endpoint/publication/daemon-runtime-dir'
+import { ensureDaemonSocketDir } from '../../daemon/endpoint/publication/daemon-socket-endpoint-path'
 import { listLiveDaemonGenerations } from '../../daemon/launch/daemon-generation-liveness'
 import {
   getDaemonPidPath,
@@ -108,7 +109,7 @@ async function makeProfile() {
     ): Promise<ChildProcess> {
       const spelled = daemonRuntimeDirFor(startedUnder)
       const socketPath = getDaemonSocketPath(spelled, protocol)
-      await mkdir(dirname(socketPath), { recursive: true })
+      ensureDaemonSocketDir(socketPath)
       const child = spawn(
         process.execPath,
         [
@@ -354,7 +355,7 @@ describe.skipIf(process.platform === 'win32')('standalone slot collection', () =
     async () => {
       const profile = await makeProfile()
       const socketPath = getDaemonSocketPath(profile.runtimeDir, 9001)
-      await mkdir(dirname(socketPath), { recursive: true })
+      ensureDaemonSocketDir(socketPath)
       publishDaemonPidFile(getDaemonPidPath(profile.runtimeDir, 9001), {
         pid: process.pid,
         startedAtMs: null
