@@ -151,7 +151,7 @@ export function HqPlusTakePanel({
       <div className="hqp-take">
         <p className="hqp-empty">
           {isIncomingReview(item)
-            ? translate('auto.hqIncoming.open', 'Review in Board → Approve')
+            ? translate('auto.hqIncoming.open', 'Review in Feed → Approve')
             : translate('auto.hqPlus.take.gone', 'This request is already decided.')}
         </p>
         <div className="hqp-row-f">

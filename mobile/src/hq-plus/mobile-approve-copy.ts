@@ -93,7 +93,7 @@ export function mobileApproveWords(t: Translate, locale: string): MobileApproveW
     failed: t('approveCard.failed', 'Review unavailable. Check your Mac version and connection.'),
     denied: t(
       'approveCard.denied',
-      'On the Mac, open Settings → Mobile → Paired devices and allow Board approvals for this phone.'
+      'On the Mac, open Settings → Mobile → Paired devices and allow Feed approvals for this phone.'
     ),
     unconfirmed: t(
       'approveCard.unconfirmed',

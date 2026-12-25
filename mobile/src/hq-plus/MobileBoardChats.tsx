@@ -141,7 +141,7 @@ function ChatActions({
     (chat && (server || chat.executionHostId) && host !== chat.executionHostId) ||
     (board && target.worktreeId && target.executionHostId === null)
   ) {
-    return <Text style={hqpStyles.hint}>Refresh Board to confirm the workspace for {name}.</Text>
+    return <Text style={hqpStyles.hint}>Refresh Feed to confirm the workspace for {name}.</Text>
   }
   const scoped = client && rpcClientForExecutionHost(client, gates?.hostCapabilities ?? [], server)
   const canBrowse = board && hostId && workspace && parsed && onNavigate

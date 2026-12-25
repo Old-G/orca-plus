@@ -123,7 +123,7 @@ export async function runIntakeTurn(
   const { card, scope, target, prompt } = request
   const validate = () => {
     if (holdIntake(card)) {
-      throw new Error('Review this incoming message on the Board first.')
+      throw new Error('Review this incoming message in Feed first.')
     }
     if (!request.owner) {
       requireHqRouterMaySend(card)

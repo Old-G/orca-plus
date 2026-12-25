@@ -96,7 +96,7 @@ export function HqPlusCenterBrowser({
     >
       <div className="hqp-fh">
         <button type="button" className="hqp-pill" onClick={onClose}>
-          ← {backLabel ?? translate('auto.hqPlus.centerFile.back', 'Board')}
+          ← {backLabel ?? translate('auto.hqPlus.centerFile.back', 'Feed')}
         </button>
         <span className="hqp-spacer" />
         <button

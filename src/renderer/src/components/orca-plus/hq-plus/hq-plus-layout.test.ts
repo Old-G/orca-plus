@@ -34,7 +34,7 @@ describe('hq-plus layout', () => {
     const names = [...html.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map(([, inside]) =>
       inside.replace(/<[^>]*>/g, '')
     )
-    expect(names).toEqual(['Headquarters', 'Board', 'Map'])
+    expect(names).toEqual(['Headquarters', 'Feed', 'Map'])
   })
 
   it('keeps Headquarters and Map across a restart', async () => {

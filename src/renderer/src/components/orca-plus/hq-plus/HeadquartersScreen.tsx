@@ -200,7 +200,7 @@ export function HeadquartersScreen({
     (oldHost
       ? t(
           'auto.headquartersOverview.oldHost',
-          'Update the host for Headquarters. Board is still available.'
+          'Update the host for Headquarters. Feed is still available.'
         )
       : !snapshot || snapshot.room !== room
         ? t('auto.headquartersOverview.loading', 'Loading work…')
@@ -341,7 +341,7 @@ export function HeadquartersScreen({
                         variant="outline"
                         onClick={selected.decisions.length ? showApprove : showBoard}
                       >
-                        {t('auto.headquartersOverview.openBoard', 'Review on Board')}
+                        {t('auto.headquartersOverview.openBoard', 'Review in Feed')}
                       </Button>
                     )}
                     <HeadquartersSources

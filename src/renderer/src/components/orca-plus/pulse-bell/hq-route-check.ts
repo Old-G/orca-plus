@@ -22,7 +22,7 @@ export async function checkHqRouteDelivery(chosen: HqIntakeSelection): Promise<S
   toast.info(
     translate(
       'auto.hqRoute.changedWhileDelivering',
-      'The card changed while the message was being delivered. Check it in Board.'
+      'The card changed while the message was being delivered. Check it in Feed.'
     )
   )
   return NOT_SENT

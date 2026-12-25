@@ -121,7 +121,7 @@ export function decideDraft(
         grant?.grant_id !== phone.grant ||
         !isDeepStrictEqual(getDraft(core, draftId), phone.expected)
       ) {
-        throw new Error('Board approval changed')
+        throw new Error('Feed approval changed')
       }
       core.db
         .prepare('INSERT INTO hq_phone_decisions(draft_id,grant_id) VALUES (?,?)')

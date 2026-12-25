@@ -63,7 +63,7 @@ export function MobileBoard({
         <Text style={styles.notice}>
           {t(
             'board.stale',
-            'The Mac’s window is closed or asleep. This is its Board as of {{at}}.',
+            'The Mac’s window is closed or asleep. This is its Feed as of {{at}}.',
             { at: hqPlusStamp(wire.computedAt, now) }
           )}
         </Text>
@@ -81,10 +81,10 @@ export function MobileBoard({
       ) : (
         <Text style={hqpStyles.hint}>
           {loading
-            ? t('board.loading', 'Loading the Board…')
+            ? t('board.loading', 'Loading the Feed…')
             : t(
                 'board.missing',
-                'The Mac has not sent this Board yet. Open Orca+ there, or update it if it is older than this phone.'
+                'The Mac has not sent this Feed yet. Open Orca+ there, or update it if it is older than this phone.'
               )}
         </Text>
       )}

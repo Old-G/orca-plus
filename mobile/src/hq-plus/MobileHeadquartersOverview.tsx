@@ -61,7 +61,7 @@ export function MobileHeadquartersOverview({
         : mode === 'unsupported'
           ? t(
               'headquarters.updateMac',
-              'Update the Mac app to use Headquarters. You can still open the Board.'
+              'Update the Mac app to use Headquarters. You can still open the Feed.'
             )
           : null
   const insets = useSafeAreaInsets()
@@ -80,7 +80,7 @@ export function MobileHeadquartersOverview({
         {...shared}
         words={
           mode === 'unsupported'
-            ? { ...words, retry: t('headquarters.openBoard', 'Open Board') }
+            ? { ...words, retry: t('headquarters.openBoard', 'Open Feed') }
             : words
         }
         notice={notice}

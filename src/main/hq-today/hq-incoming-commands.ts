@@ -48,7 +48,7 @@ export const changed: Result = {
 }
 export const denied: Result = {
   kind: 'denied',
-  message: 'Проверьте сообщение на Board в локальном приложении.'
+  message: 'Проверьте сообщение в Feed в локальном приложении.'
 }
 export const unavailable: Result = {
   kind: 'unavailable',

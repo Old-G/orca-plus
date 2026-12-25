@@ -47,7 +47,7 @@ function AnswerActions({
                 readHqWaitingReplyRef(item.refId)?.waitingId === question.id
             )
           ) {
-            setNotice(translate('auto.hqIncoming.open', 'Review in Board → Approve'))
+            setNotice(translate('auto.hqIncoming.open', 'Review in Feed → Approve'))
             return true
           }
           const exact = inbox.filter((item) => {

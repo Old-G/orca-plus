@@ -340,7 +340,7 @@ it('a refusal for want of the permission is not said once the Mac shows the mess
   await press(CONFIRM)
   await draw()
   expect(button('Approve').props.disabled).toBe(false)
-  expect(words()).not.toContain('allow Board approvals')
+  expect(words()).not.toContain('allow Feed approvals')
 })
 
 it('a confirmation is dropped when the message under it becomes another', async () => {
@@ -431,7 +431,7 @@ it('the Mac is asked only for a card in sight, again before its pass ends and so
 it.each([
   ['too long for the phone', { kind: 'changed', why: 'mac-only' }, 'Open it on the Mac.'],
   ['already decided', { kind: 'changed' }, 'No longer waiting'],
-  ['not allowed on this phone', { kind: 'denied' }, 'allow Board approvals']
+  ['not allowed on this phone', { kind: 'denied' }, 'allow Feed approvals']
 ])(
   'a message %s says so, cannot be decided and is not asked for again',
   async (_what, result, said) => {
@@ -448,7 +448,7 @@ it('on the Board the missing permission is said by the Board, not by the card', 
   answer = () => ({ kind: 'denied' })
   feed.now = { outbox: { listed: new Set(['d1']) } }
   await draw()
-  expect(words()).not.toContain('allow Board approvals')
+  expect(words()).not.toContain('allow Feed approvals')
 })
 
 it('a message pressed in one view cannot be pressed again in another', async () => {

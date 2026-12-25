@@ -36,7 +36,7 @@ export type HqSendResult =
     }
 
 export function suggestBoardReview() {
-  toast.error(translate('auto.hqIncoming.open', 'Review in Board → Approve'), {
+  toast.error(translate('auto.hqIncoming.open', 'Review in Feed → Approve'), {
     action: {
       label: translate('auto.hqRoute.open', 'Open'),
       onClick: () => {
@@ -100,13 +100,13 @@ async function deliver(
     }
     if (available) {
       suggestBoardReview()
-      say?.(translate('auto.hqIncoming.open', 'Review in Board → Approve'))
+      say?.(translate('auto.hqIncoming.open', 'Review in Feed → Approve'))
       return { sent: false, sessionId: null }
     }
     failed(
       translate(
         'auto.hqRoute.cardGone',
-        'This card is already handled or has changed. Open it again in Board to send.'
+        'This card is already handled or has changed. Open it again in Feed to send.'
       )
     )
     return { sent: false, sessionId: null }

@@ -18,7 +18,7 @@ const Headquarters = lazy(() =>
 function BoardPending() {
   return (
     <div role="status" className="space-y-3 p-4 text-sm text-muted-foreground">
-      <span>Loading Board…</span>
+      <span>Loading Feed…</span>
       {[0, 1, 2].map((key) => (
         <div key={key} className="h-24 rounded-xl border bg-card" />
       ))}

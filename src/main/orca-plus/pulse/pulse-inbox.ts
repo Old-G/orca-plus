@@ -153,7 +153,7 @@ export function setInboxBody(core: PulseCore, id: string, body: string): void {
 /** Done with the button that was pressed, if any; done twice keeps the first answer. */
 export function markInboxDone(core: PulseCore, id: string, action?: string): PulseInboxItem {
   if (isIncomingReview(getInboxItem(core, id))) {
-    throw new Error('Review this incoming message on the Board first.')
+    throw new Error('Review this incoming message in Feed first.')
   }
   return update(core, id, 'done', action)
 }

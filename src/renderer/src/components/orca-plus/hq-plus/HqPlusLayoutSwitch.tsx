@@ -55,7 +55,7 @@ export function HqPlusLayoutSwitch({
         },
         {
           id: 'board',
-          label: translate('auto.hqPlus.layout.board', 'Board'),
+          label: translate('auto.hqPlus.layout.board', 'Feed'),
           tip: translate(
             'auto.hqPlus.layout.boardTip',
             'Feed on the left, chat tree in the middle, the open chat on the right'

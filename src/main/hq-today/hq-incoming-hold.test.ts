@@ -229,7 +229,7 @@ it('refuses an outdated card, ignores unrelated input, and blocks the old intake
         return null
       }
     })
-  ).rejects.toThrow('Board')
+  ).rejects.toThrow('Feed')
   expect(launches).toBe(0)
   expect(isIncomingReview(db.addInboxItem({ kind: 'report', title: 'Other' }).record)).toBe(false)
 })

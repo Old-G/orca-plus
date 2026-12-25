@@ -229,7 +229,7 @@ it('the phone HQ+ header uses the same markup as the Mac', () => {
       newRoom={{ label: 'New room', onPress: () => {} }}
       modes={[
         { id: 'headquarters', label: 'Headquarters' },
-        { id: 'board', label: 'Board' },
+        { id: 'board', label: 'Feed' },
         { id: 'map', label: 'Map' }
       ]}
       mode="board"

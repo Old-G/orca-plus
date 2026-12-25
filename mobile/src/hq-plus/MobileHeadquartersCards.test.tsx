@@ -346,7 +346,7 @@ it('a phone without the grant sees why it cannot approve on the HQ view', async 
     })
   )
   // Once over the list, not on each card.
-  expect(words(overview()).match(/allow Board approvals for this phone/g)).toHaveLength(1)
+  expect(words(overview()).match(/allow Feed approvals for this phone/g)).toHaveLength(1)
   expect(buttons(overview(), 'Approve').map((button) => button.props.disabled)).toEqual([
     true,
     true

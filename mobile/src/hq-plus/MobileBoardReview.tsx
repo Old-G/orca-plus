@@ -22,7 +22,7 @@ import { HqpButton, HqpButtons } from './mobile-hq-plus-parts'
 
 type Props = { client: RpcClient | null; onChanged: () => void }
 const denied =
-  'On the Mac, open Settings → Mobile → Paired devices and allow Board approvals for this phone.'
+  'On the Mac, open Settings → Mobile → Paired devices and allow Feed approvals for this phone.'
 const changed = 'This review expired or changed. Refresh and check the latest version.'
 const offline = 'Decision unconfirmed. Refresh before trying again.'
 const labels: Record<ReviewCommand['action'], string> = {

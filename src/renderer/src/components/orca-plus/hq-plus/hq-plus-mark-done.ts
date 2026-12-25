@@ -25,7 +25,7 @@ export async function markHqPlusDone(
     return OK
   }
   if (isIncomingReview(card.inbox)) {
-    return { ok: false, message: translate('auto.hqIncoming.open', 'Review in Board → Approve') }
+    return { ok: false, message: translate('auto.hqIncoming.open', 'Review in Feed → Approve') }
   }
   const bell = window.api.pulseBell
   if (!bell) {

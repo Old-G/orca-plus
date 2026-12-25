@@ -496,12 +496,12 @@ describeRender('HQ+ on the phone in a real browser', () => {
   it('HQ+ offers only Headquarters, Board and Map, and an old choice opens Board', async () => {
     const { page, errors } = await openBoard()
     const modes = page.getByRole('group', { name: 'Layout' }).getByRole('button')
-    expect(await modes.allInnerTexts()).toEqual(['Headquarters', 'Board', 'Map'])
+    expect(await modes.allInnerTexts()).toEqual(['Headquarters', 'Feed', 'Map'])
     const pressed = () => modes.evaluateAll((all) => all.map((mode) => mode.ariaPressed))
     expect(await pressed()).toEqual(['false', 'true', 'false'])
     await pickMode(page, 'Headquarters')
     expect(await pressed()).toEqual(['true', 'false', 'false'])
-    await pickMode(page, 'Board')
+    await pickMode(page, 'Feed')
     await waitForText(page, '→ agent, not sent')
     await page.getByRole('button', { name: 'Agents and views' }).click()
     await page.waitForTimeout(400)
@@ -571,7 +571,7 @@ describeRender('HQ+ on the phone in a real browser', () => {
       }
     ])
     await project.getByRole('button', { name: 'Back to the Map' }).click()
-    await page.getByRole('button', { name: 'Your move on the Board' }).click()
+    await page.getByRole('button', { name: 'Your move in Feed' }).click()
     await waitForText(page, '→ agent, not sent')
     expect(errors).toEqual([])
     await page.close()
