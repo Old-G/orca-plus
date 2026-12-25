@@ -11,6 +11,7 @@ import type { HqDmTalkStore } from './hq-dm-owner-talk-store'
 import { hqTriageCandidate } from './hq-router-triage'
 import { prepareDirectRequests } from './hq-slack-request-follow-up'
 import { hqIsExternalChannel } from '../../shared/hq-intake-external'
+import { hqWordsToSend } from '../../shared/hq-meeting-summary'
 import { hqCaseNews } from '../../shared/hq-one-case-news'
 import {
   hqReadRequests,
@@ -710,7 +711,7 @@ export async function pollHqSlackIntake(
     // Router v3 T2b (Codex 03.12): after a head the router closed, the message is a card of its own on the
     // head's route — the same chat with no new routing, and «не моё» or Cancel still reach it.
     // A new ticket or an unconfirmed question cannot inherit a prior choice in the same burst.
-    const tasks = mark && candidates.length ? hqRouterRefs(draft.text).tasks : []
+    const tasks = mark && candidates.length ? hqRouterRefs(hqWordsToSend(draft)).tasks : []
     const manual = candidates.some(([, card]) => {
       if (card.route?.how === 'question' || card.route?.manual || card.route?.askFirst) {
         return true
@@ -718,7 +719,7 @@ export async function pollHqSlackIntake(
       if (!tasks.length) {
         return false
       }
-      const previous = hqRouterRefs(card.text).tasks
+      const previous = hqRouterRefs(hqWordsToSend(card)).tasks
       return tasks.some((task) => !previous.includes(task))
     })
     if (manual) {
@@ -795,7 +796,6 @@ export async function pollHqSlackIntake(
       known?.directRequest && upgrade && route
         ? {
             ...draft,
-            ...(known.ownerTasks ? { ownerTasks: known.ownerTasks } : {}),
             ...(await deps.guess(draft))
           }
         : null

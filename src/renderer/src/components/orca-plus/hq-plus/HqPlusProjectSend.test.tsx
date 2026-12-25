@@ -6,13 +6,13 @@ import { HQ_INCOMING_REVIEW_ACTION } from '../../../../../shared/hq-incoming-rev
 import {
   HQ_WORDS_NOT_SENT,
   type HqProjectLeadState,
+  type HqProjectSelection,
   type HqSendToProjectResult
 } from '../../../../../shared/hq-send-to-project'
 import {
   HQ_INTAKE_KIND,
   hqIntakeBellItem,
-  type HqIntake,
-  type HqIntakeSelection
+  type HqIntake
 } from '../../../../../shared/hq-slack-intake'
 import type { PulseInboxItem } from '../../../../../shared/pulse-types'
 
@@ -88,9 +88,10 @@ const itemOf = (intake: HqIntake, over: Partial<PulseInboxItem> = {}): PulseInbo
 }
 
 const sendIntakeToProject =
-  vi.fn<(slug: string, chosen: HqIntakeSelection) => Promise<HqSendToProjectResult>>()
+  vi.fn<(slug: string, chosen: HqProjectSelection) => Promise<HqSendToProjectResult>>()
 const projectLeadStates = vi.fn<(slugs: readonly string[]) => Promise<HqProjectLeadState[]>>()
 const sendToChat = vi.fn(async (_chat: string, _prompt: string) => ({ ok: true as const }))
+const writeClipboardText = vi.fn(async () => undefined)
 const closeIntake = vi.fn(async () => undefined)
 let pulseBell: Record<string, unknown>
 
@@ -112,6 +113,7 @@ beforeEach(() => {
   }
   Reflect.set(window, 'api', {
     pulseBell,
+    ui: { writeClipboardText },
     hqProjects: {
       list: async () => ({
         ok: true,
@@ -219,7 +221,7 @@ describe.each([
     expect(sendToChat).not.toHaveBeenCalled()
   })
 
-  it('several leads: picking one is an ordinary send to that chat', async () => {
+  it('several leads: main gets the picked one with its project, and no chat is written to past it', async () => {
     sendIntakeToProject.mockResolvedValue(severalLeads)
     await open()
     press('→ STORE')
@@ -230,9 +232,11 @@ describe.each([
     expect(screen.getByText(/Open leads of «STORE»/)).toBeTruthy()
     press('acme/lead-b')
     await flush()
-    expect(sendToChat.mock.calls.map(([chat]) => chat)).toEqual(['lead-b'])
-    expect(sendToChat.mock.calls[0]![1]).toContain('(project STORE)')
-    expect(sendIntakeToProject).toHaveBeenCalledTimes(1)
+    expect(sendIntakeToProject.mock.calls.map(([slug, { lead }]) => [slug, lead])).toEqual([
+      ['store', undefined],
+      ['store', 'lead-b']
+    ])
+    expect(sendToChat).not.toHaveBeenCalled()
   })
 
   it('the leads of a card that says something new since are not offered', async () => {
@@ -349,7 +353,34 @@ it('the leads a check finds belong to the project pressed before it', async () =
   await flush()
   press('acme/lead-b')
   await flush()
-  expect(sendToChat.mock.calls[0]![1]).toContain('(project ACME)')
+  expect(sendIntakeToProject.mock.calls.at(-1)).toMatchObject(['acme', { lead: 'lead-b' }])
+})
+
+it('leads another device’s press found are offered under their own project', async () => {
+  sendIntakeToProject.mockResolvedValue({ ...severalLeads, project: 'acme' })
+  await show()
+  press('→ STORE')
+  await flush()
+  expect(screen.getByText(/Open leads of «acme»/i)).toBeTruthy()
+  press('acme/lead-b')
+  await flush()
+  expect(sendIntakeToProject.mock.calls.at(-1)).toMatchObject(['acme', { lead: 'lead-b' }])
+})
+
+it('a picked lead that has left is no longer offered', async () => {
+  sendIntakeToProject.mockResolvedValueOnce(severalLeads).mockResolvedValue({
+    ...severalLeads,
+    reason: 'not-lead',
+    leads: [{ sessionId: 'lead-a', name: 'acme/lead-a' }]
+  })
+  await show()
+  press('→ ACME')
+  await flush()
+  press('acme/lead-b')
+  await flush()
+  expect(button('acme/lead-a')).toBeTruthy()
+  expect(button('acme/lead-b')).toBeNull()
+  expect(sendToChat).not.toHaveBeenCalled()
 })
 
 it('a card no project can take keeps its chat hints', async () => {
@@ -389,21 +420,19 @@ describe('the popup', () => {
     expect(screen.getByLabelText<HTMLInputElement>('Note for the chat').value).toBe('Today')
   })
 
-  it('a lead shown in two workspaces is refused aloud', async () => {
-    const tab = { contentType: 'agent-session', entityId: 'lead-b' }
-    useAppStore.setState({ unifiedTabsByWorktree: { one: [tab], two: [tab] } } as never)
-    sendIntakeToProject.mockResolvedValue(severalLeads)
+  it('a note that did not go stays readable and can be copied once the card has left', async () => {
+    sendIntakeToProject.mockResolvedValue({ state: 'sent', ...taken, notice: HQ_WORDS_NOT_SENT })
     await showPopup()
-    press('→ STORE')
+    writeNote('Today')
+    press('→ ACME')
     await flush()
-    cleanup()
-    await showPopup()
-    press('acme/lead-b')
-    await flush()
-    cleanup()
-    await showPopup()
-    expect(screen.getByText(/Several workspaces show this chat/)).toBeTruthy()
-    expect(sendToChat).not.toHaveBeenCalled()
+    expect(sendIntakeToProject).toHaveBeenCalledTimes(1)
+    expect(toasts.warning).toHaveBeenCalledOnce()
+    const [said, options] = toasts.warning.mock.calls[0]!
+    expect(said).toBe(HQ_WORDS_NOT_SENT)
+    expect(options).toMatchObject({ description: 'Today', duration: Number.POSITIVE_INFINITY })
+    options.action.onClick(new MouseEvent('click'))
+    expect(writeClipboardText).toHaveBeenCalledExactlyOnceWith('Today')
   })
 
   it.each([
@@ -462,9 +491,10 @@ describe('the hint', () => {
       }
     ])
     await show()
+    sendIntakeToProject.mockResolvedValue({ state: 'sent', ...taken })
     press('acme/lead-a')
     await flush()
-    expect(sendToChat.mock.calls.map(([chat]) => chat)).toEqual(['lead-a'])
+    expect(sendIntakeToProject.mock.calls).toMatchObject([['acme', { lead: 'lead-a' }]])
   })
 })
 

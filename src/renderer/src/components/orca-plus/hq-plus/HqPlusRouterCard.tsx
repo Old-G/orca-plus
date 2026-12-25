@@ -147,8 +147,7 @@ export function HqPlusRouterCardView({
     sessionId: string,
     title: string,
     known: string | null | undefined,
-    say?: (reason: string) => void,
-    projectName = route?.project ?? intake.project
+    say?: (reason: string) => void
   ): Promise<boolean> => {
     // Why (owner 26.11): a done or closed chat is reopened to take it — by its tab, else its worktree.
     const worktreeId = hqPlusRouterChatWorktree(
@@ -156,7 +155,7 @@ export function HqPlusRouterCardView({
       sessionId,
       known
     )
-    const prompt = await promptFor(intake, projectName)
+    const prompt = await promptFor(intake, route?.project ?? intake.project)
     const result = await sendHqRoutePromptTo(
       { kind: 'chat', chat: { sessionId, worktreeId, title } },
       prompt,
@@ -171,12 +170,7 @@ export function HqPlusRouterCardView({
     return result.sent
   }
   // Custom build (hq-plus-instant): Send takes the card off at once; a refusal brings it back.
-  const sendBehind = (
-    sessionId: string,
-    title: string,
-    known: string | null | undefined,
-    projectName?: string
-  ): void => {
+  const sendBehind = (sessionId: string, title: string, known: string | null | undefined): void => {
     let reason = translate(
       'auto.hqIntake.retry',
       'Could not finish this action. Check the request and retry.'
@@ -185,13 +179,11 @@ export function HqPlusRouterCardView({
       const hear = (said: string): void => {
         reason = said
       }
-      const sent = await sendTo(sessionId, title, known, hear, projectName).catch(
-        (error: unknown) => {
-          reason = String(error)
-          toast.error(reason)
-          return false
-        }
-      )
+      const sent = await sendTo(sessionId, title, known, hear).catch((error: unknown) => {
+        reason = String(error)
+        toast.error(reason)
+        return false
+      })
       return sent ? { ok: true } : { ok: false, message: reason }
     })
   }
@@ -293,12 +285,11 @@ export function HqPlusRouterCardView({
         item={item}
         offers={offers}
         busy={busy || closing}
-        onProject={(project) =>
+        onProject={(project, lead) =>
           settleHqCard(cardId, () =>
-            sendHqPlusCardToProject(project, { id: item.id, refId: item.refId })
+            sendHqPlusCardToProject(project, { id: item.id, refId: item.refId, lead })
           )
         }
-        onLead={(lead, project) => sendBehind(lead.sessionId, lead.name, null, project.name)}
       />
       {taken ? (
         <HqPlusRouterTakenActions
