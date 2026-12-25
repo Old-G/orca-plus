@@ -51,7 +51,7 @@ async function linesOf(intake: HqIntake): Promise<unknown> {
       id: 'a',
       kind: bell.kind,
       title: 'Ann wrote',
-      body: intake.text,
+      body: bell.body ?? null,
       urgency: 'urgent',
       refKind: bell.refKind ?? null,
       refId: bell.refId ?? null,
@@ -68,14 +68,15 @@ async function linesOf(intake: HqIntake): Promise<unknown> {
     renderer = create(createElement(MobileHqInboxTab, { client, onNotice: vi.fn() }))
   })
   const shown = renderer!.root.findAll(
-    (node) => String(node.type) === 'Text' && node.props.children === intake.text
+    (node) => String(node.type) === 'Text' && node.props.children === bell.body
   )
   expect(shown).toHaveLength(1)
+  expect(bell.body).toContain(intake.text)
   return shown[0].props.numberOfLines
 }
 
 it('a card with a request that joined it is never cut on the phone', async () => {
   const asked = { ...line(9, 'Please also send the box to the store?'), joined: true as const }
   expect(await linesOf(line(0, 'Can you check the label?'))).toBe(3)
-  expect(await linesOf(hqJoinDm([line(0, 'Can you check the label?'), asked]))).toBeUndefined()
+  expect(await linesOf(hqJoinDm([line(0, 'The box is blue. '.repeat(20)), asked]))).toBeUndefined()
 })
