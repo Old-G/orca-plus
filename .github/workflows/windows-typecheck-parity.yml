@@ -13,6 +13,7 @@ on:
       - 'src/packages/process-host/tsconfig*.json'
       - 'config/scripts/typecheck/project-execution/run-typecheck-projects-in-parallel.mjs'
       - 'config/scripts/preflight/benchmarks/benchmark-preflight-compilers.mjs'
+      - 'config/scripts/preflight/benchmarks/native-diagnostics-shard.mjs'
       - 'config/scripts/preflight/benchmarks/preflight-benchmark-command.mjs'
       - '.github/workflows/windows-typecheck-parity.yml'
   workflow_dispatch:
