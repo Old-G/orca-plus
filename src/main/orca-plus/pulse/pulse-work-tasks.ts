@@ -1,7 +1,7 @@
 // Custom build (P1 26.12): a plan row with the project it is in and the chat that does it.
 import { hqPlanRowDone } from '../../../shared/hq-plan-rows'
 import { hqPlanTasks } from '../../../shared/hq-plan-tasks'
-import { hqChatRefs, type PulseWorkTask } from '../../../shared/hq-work-plan'
+import { hqChatRefs, type PulseWorkCard, type PulseWorkTask } from '../../../shared/hq-work-plan'
 import type { PulseCore } from './pulse-core'
 import { optionalText, text } from './pulse-row-fields'
 import { taskLocks } from './pulse-task-locks'
@@ -111,4 +111,16 @@ export function workTasks(
       done: hqPlanRowDone(row.status)
     }
   })
+}
+
+export function parseCard(row: Record<string, unknown>): PulseWorkCard {
+  // Why a plain parse: the card is only ever written by syncWorks from a typed PulseWorkCard.
+  const card: PulseWorkCard = JSON.parse(String(row.card))
+  // Why: the card of a plan gone before the build that added `tasks` is never rewritten.
+  return { ...card, tasks: card.tasks ?? [] }
+}
+
+/** The card as the screens before Progress see it, to compare. */
+export function withoutTasks(card: PulseWorkCard): string {
+  return JSON.stringify({ ...card, tasks: undefined })
 }
