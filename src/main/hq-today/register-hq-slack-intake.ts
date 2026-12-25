@@ -112,7 +112,6 @@ import {
 import { generateHqText } from './hq-task-questions'
 import { hqIntakeOfConversation, hqLedgerCardReady } from './hq-ledger-cards'
 import { hqIntakeThreadOf, withWholeThread } from './hq-intake-thread'
-import { threadWordsSent } from './hq-thread-words-sent'
 import { createSlackLedgerApi } from '../slack/slack-ledger-api'
 import { hqDmRequestsOn } from '../../shared/hq-dm-requests-on'
 import { hqLedgerReplacesScout } from './hq-ledger-cutover'
@@ -120,8 +119,8 @@ import { hqRouterIntakeDeps, registerHqRouterLink } from './register-hq-router'
 import {
   closeHqExternalIntake,
   hqIntakeCloseAction,
+  changedSinceSent,
   sameIntakeUpdate,
-  sentBeforeGrowth,
   hqIntakeCloseRoute,
   hqIntakeFollowUpsLeft,
   hqIntakeSentCancel,
@@ -537,7 +536,6 @@ export function registerHqSlackIntake(
     markRead: (itemId) => void runtime.pulseMarkInboxRead(itemId),
     markDone: (itemId, action) => void runtime.pulseMarkInboxDone(itemId, action)
   }
-  const threadWords = threadWordsSent()
   const recordOwnerSend = (intake: HqIntake, chat: string) => {
     const router = runtime.pulseRouter()
     hqIntakeCloseRoute(intake, chat, {
@@ -558,8 +556,7 @@ export function registerHqSlackIntake(
     if (!card.directRequest || card.venue !== 'dm' || card.sent || card.taken || card.aiVia) {
       return
     }
-    const got = threadWords.withHeard(id, card, readHqIntake(readItem(id)?.refId ?? null))
-    const admitted = { ...got, deliveryPending: undefined, sourceScope: admission.scope }
+    const admitted = { ...card, deliveryPending: undefined, sourceScope: admission.scope }
     closeHqIntake(
       {
         ...deps,
@@ -621,27 +618,17 @@ export function registerHqSlackIntake(
       })
     }
   }
-  /** An open row that took messages after the owner pressed it. */
-  const grewSince = (id: string, refId: string | null | undefined): boolean => {
-    const item = readItem(id)
-    return (
-      item?.doneAt === null &&
-      !!sentBeforeGrowth(readHqIntake(item.refId), readHqIntake(refId ?? null))
-    )
-  }
   /** A chat took the card: every row whose words it got closes, a row it did not get stays. */
   const finishSend = async (
     action: 'send' | 'start',
     chosen: HqIntakeSelection,
     card: HqIntake,
-    taken: { admitted: HqIntake; sessionId: string; recovered?: boolean },
+    taken: { admitted: HqIntake; sessionId: string },
     admission: Pick<RouterAdmission, 'scope'>
   ) => {
     const { admitted, sessionId: chat } = taken
     const shown = shownCard(chosen.id, chosen.refId)
     const got = new Set(messageIds(admitted))
-    const pressed = shown?.members.map(({ id }) => id) ?? [chosen.id]
-    threadWords.accepted(chosen.id, pressed, !!taken.recovered)
     // Why: a repeat must not answer «taken» for a line the chat never got.
     if (!shown || shown.members.length < 2 || messageIds(card).every((ts) => got.has(ts))) {
       deliveries.note(chosen.id, card, chat)
@@ -662,11 +649,7 @@ export function registerHqSlackIntake(
       }
       finishDirect(id, hqJoinDm(parts), chat, admission)
       const whole = messageIds(intake).every((ts) => got.has(ts))
-      if (
-        shown.members.length > 1 &&
-        whole &&
-        (rowsAsShown([{ id, refId }], readItem) || grewSince(id, refId))
-      ) {
+      if (shown.members.length > 1 && whole && rowsAsShown([{ id, refId }], readItem)) {
         await closeOne(id, 'sent', 'Sent to the selected chat', chat, refId).catch(
           (error: unknown) => {
             // Why: left open it is a card of its own, and this chat already has its words.
@@ -709,10 +692,9 @@ export function registerHqSlackIntake(
   /** Why only links over `text`: the owner had the whole of it before him and edited it. */
   const everyLine = (prompt: string, chosen: HqIntakeSelection, card: HqIntake): string => {
     const rows = chosenRows(chosen) ?? []
-    const whole =
-      chosen.text === undefined ? withEveryLine(prompt, card, rows) : withEveryLink(prompt, rows)
-    threadWords.going(chosen.id, card, whole)
-    return whole
+    return chosen.text === undefined
+      ? withEveryLine(prompt, card, rows)
+      : withEveryLink(prompt, rows)
   }
   /** A folded GitLab card: it has no room or receipt of its own, so it goes the way a single one does. */
   const foldedLegacy = (chosen: HqIntakeSelection, starting = false) =>
@@ -1131,9 +1113,7 @@ export function registerHqSlackIntake(
       const messages = (await api.thread?.(where, root, where.startsWith('D'))) ?? []
       // Why null: a page without the card's own message must not stand in for its words.
       return own.every((id) => messages.some(({ ts }) => ts === id))
-        ? hqIntakeThreadOf(messages, owner, name, own, (lines) =>
-            threadWords.read(where, root, lines)
-          )
+        ? hqIntakeThreadOf(messages, owner, name, own)
         : null
     }).catch((error: unknown) => {
       console.warn('[hq-intake-thread] thread not read', error)
@@ -1154,7 +1134,6 @@ export function registerHqSlackIntake(
   const closeOne = async (...args: Parameters<typeof closeRow>) => {
     const closed = await closeRow(...args)
     deliveries.forget(text(args[0]))
-    threadWords.forget(text(args[0]))
     return closed
   }
   const closeRow = async (
@@ -1171,16 +1150,11 @@ export function registerHqSlackIntake(
     if (asked === 'skipped' ? isIncomingReview(item) : protectIncoming(item)) {
       throw new Error('Review this incoming request in Feed.')
     }
-    const liveIntake = item ? readHqIntake(item.refId) : null
-    const sentCard = asked === 'sent' ? readHqIntake(text(confirmedRef)) : null
-    const sentPart =
-      sentCard && item?.doneAt === null
-        ? sentBeforeGrowth(liveIntake, threadWords.withHeard(item.id, sentCard, liveIntake))
-        : null
-    const readIntake = sentPart ?? liveIntake
+    const readIntake = item ? readHqIntake(item.refId) : null
     if (
-      (asked === 'sent' || asked === 'ok' || asked === 'skipped') &&
-      !sameIntakeUpdate(readIntake, readHqIntake(text(confirmedRef)))
+      (asked === 'sent' && changedSinceSent(item, text(confirmedRef))) ||
+      ((asked === 'sent' || asked === 'ok' || asked === 'skipped') &&
+        !sameIntakeUpdate(readIntake, readHqIntake(text(confirmedRef))))
     ) {
       throw new Error(CARD_CHANGED)
     }
@@ -1283,14 +1257,7 @@ export function registerHqSlackIntake(
     if (action !== 'sent' && key) {
       runtime.pulseNoteAttributionSkip(key)
     }
-    // Why: a message that joined after the send never reached the chat, so it stays open on its own card.
-    const closeWith = sentPart
-      ? {
-          ...deps,
-          markDone: () => void runtime.pulseIntake().finishDirectSend(text(itemId), sentPart)
-        }
-      : deps
-    return closeHqIntake(closeWith, text(itemId), {
+    return closeHqIntake(deps, text(itemId), {
       action: action === 'sent' ? 'sent' : 'skipped',
       resolution: text(resolution) || 'Handled'
     })
@@ -1309,13 +1276,11 @@ export function registerHqSlackIntake(
       const rows = chosenRows(one)?.map(({ intake }) => intake) ?? [card]
       // Why every message: a line folded into a card after the router's send may not have gone with it.
       return rows.every((row) => {
-        // Why: its root may be a line it does not show; a card from before `saidTs` cannot name its lines.
-        const ids = row.conversationId
-          ? (row.saidTs ?? (row.lastTs === row.ts ? [row.ts] : []))
-          : messageIds(row)
-        if (!ids.length) {
+        // Why: such a card names only its root and newest line; receipts cannot tell of the rest.
+        if (row.conversationId && row.lastTs !== row.ts) {
           return false
         }
+        const ids = messageIds(row)
         const sends = ids.map((ts) => router.sends(hqRouterLogKey({ channel: row.channel, ts })))
         // A card from before that record names its chat itself.
         return ids.length === 1 && sends[0].length === 0
@@ -1376,12 +1341,13 @@ export function registerHqSlackIntake(
       const shown = shownCard(id, text(confirmedRef))
       const logged = asked === 'sent' && sentLogged.delete(id)
       const seen = text(confirmedRef)
+      // Why: the send is done; what joined the row since stays open with it.
+      if (logged && changedSinceSent(item, seen)) {
+        return
+      }
       if (asked !== 'cancelled' && (rowMovedOn(item, seen) || rowUnnamed(item, seen))) {
-        // Why: the send is done; its chat's words close here, and what joined the row since stays open.
+        // Why: the send is done and closed what its chat got; what joined the row since stays open.
         if (logged) {
-          if (grewSince(id, seen)) {
-            await closeOne(id, 'sent', said, sessionId, seen)
-          }
           return
         }
         throw new Error(CARD_CHANGED)

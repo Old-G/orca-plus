@@ -10,7 +10,6 @@ import {
   readHqIntake,
   type HqIntake
 } from '../../../shared/hq-slack-intake'
-import { slackMessageUrl } from '../../slack/slack-intake-links'
 import type { PulseCore } from './pulse-core'
 import {
   getInboxItem,
@@ -107,56 +106,7 @@ export function setInboxCard(
   })
 }
 
-/** The message's own address, on the site the card's link names. */
-function linkTo(card: HqIntake, ts: string): string | null {
-  return card.permalink && URL.canParse(card.permalink)
-    ? slackMessageUrl(new URL(card.permalink).origin, card.channel, ts, card.threadTs)
-    : null
-}
-
-/** What a poll added below the words a chat got: such a card keeps no bounds, only its text grows at the end. */
-function addedBelow(latest: HqIntake, admitted: HqIntake, ids: string[]): HqIntake | null {
-  const bounded = new Set(hqDmParts(latest).flatMap((part) => [part.ts, ...(part.more ?? [])]))
-  if (latest.directRequest || (latest.dmParts && ids.every((ts) => bounded.has(ts)))) {
-    return null
-  }
-  // Why the whole text when it did not just grow: a repeated word is better than a lost one.
-  const text = `${latest.text}\n`.startsWith(`${admitted.text}\n`)
-    ? latest.text.slice(admitted.text.length + 1)
-    : latest.text
-  const files = latest.files.filter((one) => !admitted.files.includes(one))
-  const [ts, ...more] = ids
-  return {
-    ...latest,
-    ts,
-    at: Math.round(Number(ts) * 1000),
-    more: more.length ? more : undefined,
-    text,
-    links: latest.links.filter((one) => !admitted.links.includes(one)),
-    files,
-    permalink: linkTo(latest, ts),
-    dmParts: undefined,
-    summary:
-      text.replace(/\s+/g, ' ').trim().slice(0, 200) ||
-      files.join(', ').slice(0, 200) ||
-      'Open Slack to see this message: it has no text.',
-    route: undefined,
-    sent: undefined,
-    taken: undefined,
-    noChat: undefined,
-    notMine: undefined,
-    ask: undefined,
-    deliveryPending: undefined
-  }
-}
-
-function remainingMessages(latest: HqIntake, admitted: HqIntake): HqIntake | null {
-  const sent = new Set([admitted.ts, ...(admitted.more ?? [])])
-  const unsent = [latest.ts, ...(latest.more ?? [])].filter((ts) => !sent.has(ts))
-  const added = unsent.length ? addedBelow(latest, admitted, unsent) : null
-  if (added) {
-    return added
-  }
+function remainingMessages(latest: HqIntake, sent: ReadonlySet<string>): HqIntake | null {
   const parts = hqDmParts(latest).flatMap((part): HqIntake[] => {
     const all = [part.ts, ...(part.more ?? [])]
     const ids = all.filter((ts) => !sent.has(ts))
@@ -174,7 +124,7 @@ function remainingMessages(latest: HqIntake, admitted: HqIntake): HqIntake | nul
       text: '',
       links: [],
       files: [],
-      permalink: linkTo(part, ts)
+      permalink: null
     }))
   })
   if (!parts.length) {
@@ -220,7 +170,7 @@ export function finishDirectSend(core: PulseCore, id: string, admitted: HqIntake
       ) {
         continue
       }
-      const pending = remainingMessages(live, admitted)
+      const pending = remainingMessages(live, sent)
       if (pending) {
         remaining.push(pending)
       }
