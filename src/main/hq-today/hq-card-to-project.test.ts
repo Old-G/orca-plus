@@ -17,6 +17,7 @@ import {
 } from './oge-actions.test-fixture'
 import type { HqProjectSelection } from '../../shared/hq-send-to-project'
 import { hqIntakeBellItem, readHqIntake } from '../../shared/hq-slack-intake'
+import { HQ_EARLIER_COPY } from '../../shared/hq-card-from-thread'
 import { hqThreadMessageIds } from '../../shared/hq-dm-burst-parts'
 import type { PulseInboxItem } from '../../shared/pulse-types'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
@@ -221,6 +222,47 @@ it('words the thread read did not bring back still reach the lead', async () => 
   expect(capture.committed[1]).toContain('fix the discount')
   expect(capture.committed[1]).toContain('and the title')
   expect(capture.committed[1]).not.toContain('fix the price')
+})
+
+it('links and tasks go as Slack has them now, a cancelled task only with its cancellation', async () => {
+  lead('lead-1')
+  const task = 'Ann - ship the export'
+  const text = `Action items:\n- ${task}\nhttps://acme.test/t/1`
+  const item = itemOf(
+    add(1, { threadTs: ROOT, text, ownerTasks: [task], links: ['https://acme.test/t/1'] })
+  )
+  slack.thread = ownLines(item, `Action items:\n- ${task} (cancelled)\nhttps://acme.test/t/2`)
+  await mac(item)
+  const [prompt] = capture.committed
+  expect(prompt.match(/ship the export.*/g)).toEqual(['ship the export (cancelled)'])
+  expect(prompt).toContain('https://acme.test/t/2')
+  expect(prompt).not.toContain('https://acme.test/t/1')
+})
+
+it('an old card with no bounds between its messages goes as an earlier copy under the fresh words', async () => {
+  lead('lead-1')
+  const item = itemOf(
+    add(1, { threadTs: ROOT, text: 'fix the price\nby voice', more: ['1800000002.000100'] })
+  )
+  const [first, second] = ownLines(item, 'fix the discount')
+  slack.thread = [first, { ...second, text: '' }]
+  await mac(item)
+  const [prompt] = capture.committed
+  const at = ['fix the discount', HQ_EARLIER_COPY, 'fix the price\nby voice'].map((words) =>
+    prompt.indexOf(words)
+  )
+  expect(at).not.toContain(-1)
+  expect(at).toEqual(at.toSorted((a, b) => a - b))
+})
+
+it('tasks of a summary Slack gave no words for go from the saved card, past its cut too', async () => {
+  lead('lead-1')
+  const task = 'Ann - ship the export'
+  const item = itemOf(add(1, { threadTs: ROOT, text: 'x'.repeat(4000), ownerTasks: [task] }))
+  slack.thread = [{ user: 'OWNER', text: 'the root', bot: false }, ...ownLines(item, '')]
+  await mac(item)
+  expect(capture.committed[0]).toContain('You: the root')
+  expect(capture.committed[0]).toContain(task)
 })
 
 it('words added while the card is on its way are not claimed as sent', async () => {
