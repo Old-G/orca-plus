@@ -41,6 +41,10 @@ export type SendToProjectCard = {
     taken: Accepted,
     admission: RouterAdmission
   ) => Promise<void>
+  /** Whether the router already gave this chat every message of the card. */
+  has: (chosen: HqIntakeSelection, card: HqIntake, chat: string) => boolean
+  /** Closes a card the router's own send had already brought to the chat. */
+  closeHad: (chosen: HqIntakeSelection, chat: string) => Promise<void>
   /** Closes the card its chat has whole; one it has only a part of stays open. */
   close: (chosen: HqIntakeSelection, card: HqIntake, chat: string) => Promise<void>
   returned: (card: HqIntake) => void
@@ -88,6 +92,12 @@ export async function sendToProject(
       await cards.close(chosen, card, earlier.sessionId)
       return { ok: true, sessionId: earlier.sessionId, started: false }
     }
+    if (earlier?.state === 'routed') {
+      return {
+        ...hqSendToProjectStop('routed'),
+        ...(earlier.sessionId ? { waitingFor: earlier.sessionId } : {})
+      }
+    }
     return !earlier || earlier.state === 'refused'
       ? hqSendToProjectStop('gone')
       : earlier.state === 'rejected'
@@ -117,8 +127,14 @@ export async function sendToProject(
   const admission = await admit(card)
   const others = admission && (await cards.others(chosen, admit))
   const name = admission?.source.projectOfRepo.get(repo.id)
-  if (!admission || !others || name?.toLowerCase() !== wanted) {
-    return hqSendToProjectStop(cards.current(chosen) ? 'other-room' : 'gone')
+  if (!cards.current(chosen)) {
+    return hqSendToProjectStop('gone')
+  }
+  if (!admission || !others) {
+    return hqSendToProjectStop('unverified')
+  }
+  if (name?.toLowerCase() !== wanted) {
+    return hqSendToProjectStop('other-room')
   }
   const current = () => {
     const live = store.getRepo(repo.id)
@@ -147,7 +163,13 @@ export async function sendToProject(
     admission,
     project: { repoId: repo.id, name },
     review: false,
-    owner: { prompt: forward, carried: cards.carried() },
+    owner: {
+      prompt: forward,
+      carried: cards.carried(),
+      // Why not with a note or edited text: those words are new to the lead.
+      has: (chat) =>
+        !chosen.note?.trim() && chosen.text === undefined && cards.has(chosen, card, chat)
+    },
     bind: (chat, started) => {
       const finished = cards.finish(started ? 'start' : 'send', chosen, card, chat, admission)
       took = { chat, started, finished }
@@ -176,7 +198,8 @@ export async function sendToProject(
     return hqSendToProjectStop(cards.current(chosen) ? placed.refused : 'gone')
   }
   if (!took) {
-    return hqSendToProjectStop('error')
+    await cards.closeHad(chosen, placed.sessionId)
+    return { ok: true, sessionId: placed.sessionId, started: false }
   }
   const { chat, started, finished } = took
   await finished
