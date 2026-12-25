@@ -361,6 +361,9 @@ export async function pollHqSlackIntake(
       talkStore,
       readAt - HQ_INTAKE_WINDOW_MS
     )
+    for (const draft of mentioned) {
+      folded.absorbed.delete(hqIntakeKey(draft))
+    }
     // Why: what was read with one account must not show up under the next, also after the model's turn.
     if ((deps.slackAccount?.() ?? '') !== account) {
       return null
@@ -391,6 +394,7 @@ export async function pollHqSlackIntake(
   const answers = deps.answers?.() ?? []
   const seriesMs = deps.route ? (deps.seriesMs?.() ?? HQ_ROUTER_SERIES_MINUTES * 60_000) : 0
   const cards = new Map<string, HqIntake>()
+  const freed: HqIntakeDraft[] = []
   // Why byHand: a card that waits for the owner's press does not leave with its age.
   const inWindow = (key: string, card: HqIntake): boolean =>
     (!!card.byHand && !handled.has(key)) ||
@@ -444,6 +448,17 @@ export async function pollHqSlackIntake(
       cards.set(key, intake)
       continue
     }
+    // Why (hq-one-case): only the first line is that answer; what joined it by meaning is still asked.
+    if (
+      intake?.directRequest &&
+      !handled.has(key) &&
+      !read.absorbed.has(key) &&
+      !intake.sent &&
+      !intake.taken &&
+      answersWaiting(intake, answers, { loose: false })
+    ) {
+      freed.push(...(hqCaseApart(intake)?.joined ?? []))
+    }
     if (
       intake?.via === 'mention' &&
       !ledger &&
@@ -496,7 +511,7 @@ export async function pollHqSlackIntake(
     ...read.marked.drafts.filter(
       (draft) => unpassed.has(draft.ts) || !answersWaiting(draft, answers, { loose: false })
     ),
-    ...read.mentioned.filter(
+    ...[...read.mentioned, ...freed].filter(
       (draft) =>
         (!local || draft.directRequest === true) &&
         (!draft.directRequest || !markedKeys.has(hqIntakeKey(draft))) &&

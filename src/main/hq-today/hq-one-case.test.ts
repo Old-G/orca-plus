@@ -472,6 +472,28 @@ it.each([
   }
 })
 
+it('a first line found later to answer a waiting leaves the lines that joined it', async () => {
+  const chat = await joinedCard()
+  chat.answers(0)
+  for (const at of [200, 201]) {
+    await chat.poll(at * MIN)
+    expect(chat.texts()).toEqual([['нужен до пятницы']])
+  }
+})
+
+it.each<[string, (chat: ReturnType<typeof dm>) => void]>([
+  ['the reactions are unread', (chat) => chat.marksFail(true)],
+  ['the incoming review is on', () => manual()]
+])('a line right after a joined one is a card of its own while %s', async (_, happens) => {
+  const chat = await joinedCard()
+  happens(chat)
+  chat.ann(22 * MIN, 'и позвони Бобу')
+  for (const at of [23, 24]) {
+    await chat.poll(at * MIN)
+    expect(chat.texts()).toEqual([[HEAD, 'нужен до пятницы'], ['и позвони Бобу']])
+  }
+})
+
 const itemOf = (card: HqIntake): PulseInboxItem => {
   const bell = hqIntakeBellItem(card)
   return {
