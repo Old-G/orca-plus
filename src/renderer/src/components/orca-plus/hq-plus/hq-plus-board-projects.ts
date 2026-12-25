@@ -1,7 +1,7 @@
 import { recordedLeadProject } from '../../../../../shared/hq-project-leads'
 import type { HqChatRole } from '../../../../../shared/hq-chat-role'
 import { hqPlusChatIsIdle, hqPlusChatWaitingLabel } from './hq-plus-chats'
-import type { HqChatItem } from '../hq/hq-chat-list'
+import { hqChatLeadRoleByName, type HqChatItem } from '../hq/hq-chat-list'
 import type { HqPlusWorkActions } from './HqPlusWork'
 import type { HqPlusWorkRun } from './hq-plus-work-view'
 
@@ -80,6 +80,7 @@ export function hqPlusBoardProjects({
       parent.folded = [...(parent.folded ?? []), repo.displayName, slugs.get(repo.id) ?? '']
     }
   }
+  const led = new Set<HqPlusWorkRun>()
   const home = (project: BoardProject) => folded.get(project.repoId) ?? project
   for (const run of runs) {
     const head = run.hub ?? run.rows[0]?.item
@@ -114,6 +115,12 @@ export function hqPlusBoardProjects({
     const project = picked && home(picked)
     if (project) {
       project.runs.push(run)
+      const planned = plan && !plan.displayOnly ? 'lead' : null
+      const role = session?.role ?? planned ?? hqChatLeadRoleByName(head)
+      // Why not a part's: the block is its parent's, and so is the lead that goes first.
+      if (run.hub && role === 'lead' && picked === project) {
+        led.add(run)
+      }
       const leads = run.hub && plan && !plan.displayOnly && (session?.role ?? 'lead') === 'lead'
       if (leads && head.repoId === hqRepoId && picked === assigned) {
         project.ledFromHq = true
@@ -127,6 +134,9 @@ export function hqPlusBoardProjects({
         runs: [run]
       })
     }
+  }
+  for (const project of projects.values()) {
+    project.runs.sort((a, b) => Number(led.has(b)) - Number(led.has(a)))
   }
   return [...projects.values()]
     .filter(({ repoId }) => !folded.has(repoId))
