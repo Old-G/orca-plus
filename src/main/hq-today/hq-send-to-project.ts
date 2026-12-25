@@ -130,11 +130,12 @@ export async function sendToProject(
   if (!cards.current(chosen)) {
     return hqSendToProjectStop('gone')
   }
-  if (!admission || !others) {
-    return hqSendToProjectStop('unverified')
-  }
-  if (name?.toLowerCase() !== wanted) {
-    return hqSendToProjectStop('other-room')
+  if (!admission || !others || name?.toLowerCase() !== wanted) {
+    // Why: allowed without this project, the message has a room, and it is another one.
+    const elsewhere =
+      !admission &&
+      (await hqRouterAdmission(runtime, path, card, 'manual-start', undefined, null, true))
+    return hqSendToProjectStop(elsewhere ? 'other-room' : 'unverified')
   }
   const current = () => {
     const live = store.getRepo(repo.id)

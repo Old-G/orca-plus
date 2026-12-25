@@ -63,6 +63,7 @@ vi.mock('./hq-router-guard', async (original) => ({
   hqRouterAdmission: async (...args: unknown[]) =>
     (args[4] === 'away' && args[6] !== true) ||
     (Object(args[2]).threadTs === '1600000000.000100' && args[4] !== 'c1') ||
+    (Object(args[2]).threadTs === '1500000000.000100' && args[5] === 'repo') ||
     (Object(args[2]).threadTs === '1600000000.000100' && args[6] !== true)
       ? null
       : {
