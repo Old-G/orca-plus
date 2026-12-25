@@ -1,5 +1,6 @@
 // Custom build: what `orca hq task-event` writes — a «Ход» line of the row file (hq-task-progress, C7)
 // and the stage of a task (hq-work-stages, P2).
+import { join } from 'node:path'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { createHqTaskProgress, provideHqTaskProgress } from './hq-task-progress'
@@ -25,7 +26,13 @@ export function registerHqTaskEvents(
       chainOf: (sessionId) => runtime.pulseWorkStages().chainOf(sessionId),
       roleOf: (sessionId) => runtime.pulseChats().roleOf(sessionId),
       leadsOpenPlan: (sessionId) => runtime.pulseWorkStages().leadsOpenPlan(sessionId),
-      currentName: (plan) => runtime.pulseWorkStages().currentName(plan),
+      startedByChat: (sessionId) => runtime.pulseWorkStages().startedByChat(sessionId),
+      meetPlan: async (plan) => {
+        const hq = shared.hqPath()
+        if (hq && !runtime.pulseWorkStages().knowsPlan(plan)) {
+          await runtime.pulseSyncPlans(join(hq, 'runs'))
+        }
+      },
       append: (entry) => runtime.pulseWorkStages().append(entry)
     })
   )

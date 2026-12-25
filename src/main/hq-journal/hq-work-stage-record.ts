@@ -31,8 +31,10 @@ export type HqWorkStageDeps = {
   liveSessionOf: (sessionId: string) => string
   roleOf: (sessionId: string) => HqChatRole | null
   leadsOpenPlan: (sessionId: string) => boolean
-  /** What a plan is called now, after a rename of its file. */
-  currentName: (plan: string) => string
+  /** Another chat started this one (a launch, not a handoff). */
+  startedByChat: (sessionId: string) => boolean
+  /** Reads the plans now when Orca+ has not met this one yet, so its record gets the plan's lasting id. */
+  meetPlan: (plan: string) => Promise<void>
   append: (entry: WorkStageEntry) => WorkStageAppended
   now: () => number
 }
@@ -52,8 +54,7 @@ export function createHqWorkStageRecorder(deps: HqWorkStageDeps): HqWorkStageRec
   }
 
   const namedTask = async (flag: string): Promise<HqWorkStageTask> => {
-    const named = parseHqTaskFlag(flag)
-    const key = named && { ...named, plan: deps.currentName(named.plan) }
+    const key = parseHqTaskFlag(flag)
     if (!key || !HQ_SAFE_PLAN.test(key.plan)) {
       throw new Error(`Not written: name the plan row: ${NAME_THE_ROW}.`)
     }
@@ -67,7 +68,7 @@ export function createHqWorkStageRecorder(deps: HqWorkStageDeps): HqWorkStageRec
     // Why the row file and the lock count too: closed rows leave the plan's table.
     const known =
       hqPlanRows(plan).some((row) => row.id === key.row) ||
-      deps.isLocked(named) ||
+      deps.isLocked(key) ||
       (await readRun(key.plan, `${key.row}.md`)) !== null
     if (!known) {
       throw new Error(`Not written: there is no row ${hqTaskLabel(key)}.`)
@@ -83,8 +84,8 @@ export function createHqWorkStageRecorder(deps: HqWorkStageDeps): HqWorkStageRec
       if (!HQ_SAFE_PLAN.test(held.plan) || !HQ_SAFE_ROW.test(held.row)) {
         throw new Error('Not written: the row this chat holds has an unsafe name.')
       }
-      const work = deps.currentName(held.plan)
-      // Why: a plan renamed before its first record would start a second history under the old name.
+      const work = held.plan
+      // Why: the row's lock keeps the name the plan had; under it a renamed plan would get a second history.
       if ((await readRun(`${work}.md`)) === null) {
         throw new Error(
           `Not written: the plan ${work} of this chat's row is not in HQ/runs; if it was renamed, name the row: ${NAME_THE_ROW}.`
@@ -103,12 +104,13 @@ export function createHqWorkStageRecorder(deps: HqWorkStageDeps): HqWorkStageRec
         `Not written: this chat works on a plan but holds no row, so say which task it is: ${NAME_THE_ROW}.`
       )
     }
-    if (role === 'worker' && !noRow) {
+    const first = chain.at(-1) ?? sessionId
+    if ((role === 'worker' || deps.startedByChat(first)) && !noRow) {
       throw new Error(
-        `Not written: this worker chat holds no plan row, so say which task it is: ${NAME_THE_ROW}; if it is not on any plan: --task none.`
+        `Not written: another chat started this one and it holds no plan row, so say which task it is: ${NAME_THE_ROW}; if it is not on any plan: --task none.`
       )
     }
-    return { work: `chat:${chain.at(-1) ?? sessionId}`, task: '' }
+    return { work: `chat:${first}`, task: '' }
   }
 
   const checkedReport = async (report: string | null): Promise<string | null> => {
@@ -136,6 +138,9 @@ export function createHqWorkStageRecorder(deps: HqWorkStageDeps): HqWorkStageRec
       const target =
         task === undefined || noRow ? await ownTask(callerSessionId, noRow) : await namedTask(task)
       const report = await checkedReport(read.report)
+      if (target.task) {
+        await deps.meetPlan(target.work)
+      }
       const appended = deps.append({
         ...target,
         ...read,
