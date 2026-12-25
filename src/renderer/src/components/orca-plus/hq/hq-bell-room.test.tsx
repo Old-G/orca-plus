@@ -339,6 +339,22 @@ describe('a card asked for from another room', () => {
     await waitFor(() => expect([room(), onView('held')]).toEqual(['room-b', true]))
   }, 30_000)
 
+  it('a push on an answer left to the owner opens its card in the web client', async () => {
+    vi.stubGlobal('__ORCA_WEB_CLIENT__', true)
+    try {
+      const byHand = {
+        ...replied,
+        refId: JSON.stringify({ ...answerRef('beta-app'), byHand: true })
+      }
+      read([byHand])
+      render(<HqScreen />)
+      await ask(() => openPulseBellItemTarget(byHand))
+      await waitFor(() => expect([room(), onView('replied')]).toEqual(['room-b', true]))
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  }, 30_000)
+
   it('finds a request folded under a newer one of the same task', async () => {
     const comment = (n: number): PulseInboxItem => ({
       ...item(

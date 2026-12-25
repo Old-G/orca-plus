@@ -25,7 +25,9 @@ import { launchClaudeHandoffOffer } from '@/app-shell/use-claude-handoff-offers'
 import { switchClaudeAccountTo } from '@/app-shell/use-claude-limit-guard'
 import { translate } from '@/i18n/i18n'
 import type { HqCardTarget } from '../hq/hq-card-request'
+import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 import { openHqScreen } from '../hq/hq-view'
+import { hqPlusHasRouterPage } from '../hq-plus/hq-plus-router'
 import { requestHqReport } from '../hq/hq-report-target'
 import { HQ_REPORT_BELL_KIND, HQ_REPORT_OPEN_ACTION } from '../../../../../shared/hq-reports'
 import { HQ_PROMISE_DUE_KIND, HQ_PROMISE_OPEN_ACTION } from '../../../../../shared/hq-promises'
@@ -106,8 +108,11 @@ export function openPulseBellItemTarget(item: PulseInboxItem): boolean {
     void openHqWaitingReplyChat(waitingReply)
     return true
   }
-  // Why not by hand: that one's card is on the Router page.
-  if (waitingReply && !waitingReply.byHand) {
+  // Why: an answer left to the owner has its card on the Router page where there is one.
+  if (
+    waitingReply &&
+    !(waitingReply.byHand && hqPlusHasRouterPage('board', isWebClientLocation()))
+  ) {
     openHqScreen('today', cardOf(item))
     return true
   }
