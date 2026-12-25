@@ -1094,25 +1094,32 @@ export function registerHqSlackIntake(
     }
   )
   // Custom build (hq-intake-thread, owner 03.11): the thread whole for «To work», read when it opens.
-  ipcMain.handle('hqIntake:thread', async (_event, channel: unknown, threadTs: unknown) => {
-    const where = text(channel)
-    const root = text(threadTs)
-    if (!where || !root) {
-      return null
+  ipcMain.handle(
+    'hqIntake:thread',
+    async (_event, channel: unknown, threadTs: unknown, ids: unknown) => {
+      const where = text(channel)
+      const root = text(threadTs)
+      const own = Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : []
+      if (!where || !root) {
+        return null
+      }
+      return withSlackReader(async (token, owner) => {
+        const names = createSlackReadApi(token, owner, cache)
+        const name = async (userId: string) =>
+          people().find((person) => person.slackUserId === userId)?.name ??
+          (await names.userName(userId))
+        const api = createSlackLedgerApi(token, owner, name, (userId) => names.isBot(userId))
+        const messages = (await api.thread?.(where, root, where.startsWith('D'))) ?? []
+        // Why null: a page without the card's own message must not stand in for its words.
+        return own.every((id) => messages.some(({ ts }) => ts === id))
+          ? hqIntakeThreadOf(messages, owner, name, own)
+          : null
+      }).catch((error: unknown) => {
+        console.warn('[hq-intake-thread] thread not read', error)
+        return null
+      })
     }
-    return withSlackReader(async (token, owner) => {
-      const names = createSlackReadApi(token, owner, cache)
-      const name = async (userId: string) =>
-        people().find((person) => person.slackUserId === userId)?.name ??
-        (await names.userName(userId))
-      const api = createSlackLedgerApi(token, owner, name, (userId) => names.isBot(userId))
-      const messages = (await api.thread?.(where, root, where.startsWith('D'))) ?? []
-      return hqIntakeThreadOf(messages, owner, name)
-    }).catch((error: unknown) => {
-      console.warn('[hq-intake-thread] thread not read', error)
-      return null
-    })
-  })
+  )
   /** Cards whose chat is being told to drop them: each wait ends when that chat takes the turn. */
   const withdrawing = new Set<string>()
   const closeOne = async (
