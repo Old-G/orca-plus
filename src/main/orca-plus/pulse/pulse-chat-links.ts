@@ -296,6 +296,23 @@ export function chatRoleOf(core: PulseCore, sessionId: string): HqChatRole | nul
   return isHqChatRole(role) ? role : null
 }
 
+/** Custom build (hq-intake-light): the chat was opened to start light. */
+export function markIntakeChat(core: PulseCore, sessionId: string, at: number): void {
+  core.db
+    .prepare(
+      'INSERT INTO chat_intake (session_id, at) VALUES (?, ?) ON CONFLICT(session_id) DO NOTHING'
+    )
+    .run(sessionId, at)
+}
+
+export function clearIntakeChat(core: PulseCore, sessionId: string): void {
+  core.db.prepare('DELETE FROM chat_intake WHERE session_id = ?').run(sessionId)
+}
+
+export function intakeChat(core: PulseCore, sessionId: string): boolean {
+  return !!core.db.prepare('SELECT 1 AS one FROM chat_intake WHERE session_id = ?').get(sessionId)
+}
+
 /** Custom build (hq-chat-pin, owner 19.12): a pinned chat is never closed by cleanup nor batched. */
 export function pinChat(core: PulseCore, sessionId: string, at: number): void {
   core.db
@@ -359,6 +376,9 @@ export function pulseChats(core: () => PulseCore) {
     setRole: (input: Parameters<typeof setChatRole>[1]): void => setChatRole(core(), input),
     roleOf: (sessionId: string): HqChatRole | null => chatRoleOf(core(), sessionId),
     clearRole: (sessionId: string): void => clearChatRole(core(), sessionId),
+    markIntake: (sessionId: string, at: number): void => markIntakeChat(core(), sessionId, at),
+    clearIntake: (sessionId: string): void => clearIntakeChat(core(), sessionId),
+    isIntake: (sessionId: string): boolean => intakeChat(core(), sessionId),
     pin: (sessionId: string, at: number): void => pinChat(core(), sessionId, at),
     unpin: (sessionId: string): void => unpinChat(core(), sessionId),
     isPinned: (sessionId: string): boolean => chatPinned(core(), sessionId),
