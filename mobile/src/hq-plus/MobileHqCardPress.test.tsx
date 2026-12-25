@@ -310,6 +310,59 @@ it.each([
   expect(words()).toContain('That workspace is not open in Orca')
 })
 
+const TALK = cardOf({
+  id: 'conv:k1',
+  type: 'conversation',
+  address: 'store/docs',
+  inbox: bell({}),
+  conversation: { key: 'k1', parts: [QUESTION, cardOf({ id: 'e9' })], messages: [] }
+})
+it.each([
+  ['a draft', DRAFT],
+  ['a report', CODEX],
+  ['a held message', HELD],
+  ['a conversation', TALK]
+])('an old «To chat» failure on %s does not stay over a later decision', async (_, card) => {
+  await draw(card)
+  link = 'reconnecting'
+  await press('To chat')
+  expect(words()).toContain('Not sent')
+  link = 'connected'
+  await act(async () => {
+    settling.of(card, client).begin()
+    settling.of(card, client).end('Unconfirmed: no answer from your Mac.')
+  })
+  expect(words()).toContain('Unconfirmed: no answer from your Mac.')
+  expect(words()).not.toContain('Not sent')
+})
+
+it.each([
+  ['a draft', DRAFT],
+  ['a held message', HELD],
+  ['a report', CODEX]
+])('a failed «To chat» on %s does not cover an unconfirmed decision', async (_, card) => {
+  const hold = settling.of(card, client)
+  hold.begin()
+  hold.end('Unconfirmed: no answer from your Mac.')
+  mac = () => ({ ok: false, error: 'That workspace is not open in Orca' })
+  await draw(card)
+  await press('To chat')
+  expect(words()).toContain('Unconfirmed: no answer from your Mac.')
+  expect(words()).toContain('That workspace is not open in Orca')
+})
+
+it.each([
+  ['opened', { ok: true }, 'The chat is open on the Mac.'],
+  ['failed', { ok: false, error: 'That workspace is not open in Orca' }, 'That workspace is not']
+])('a phone without the switch still reads why, once «To chat» %s', async (_, answer, said) => {
+  ask = () => ({ kind: 'denied' })
+  mac = () => answer
+  await draw(DRAFT)
+  await press('To chat')
+  expect(words()).toContain('allow Board approvals for this phone')
+  expect(words()).toContain(said)
+})
+
 it('To chat names the part of a conversation that is answered here', async () => {
   const conversation = { key: 'k1', parts: [QUESTION, cardOf({ id: 'e9' })], messages: [] }
   await draw(cardOf({ id: 'conv:k1', type: 'conversation', inbox: bell({}), conversation }))

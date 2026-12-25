@@ -19,7 +19,7 @@ import {
   type HqpApproveReply,
   type HqpGoAhead
 } from './MobileApproveDecision'
-import { useHqpCardChat } from './use-hqp-card-chat'
+import { hqpCardSaid, useHqpCardChat } from './use-hqp-card-chat'
 import { useApprovePreview } from './use-approve-preview'
 import { useMobileApproveWords } from './use-mobile-approve-words'
 
@@ -175,8 +175,7 @@ export function MobileGoAheadReview({
       dark={dark}
       box={box}
       busy={!client || told.busy || settling.hidden(card)}
-      error={over ?? told.error ?? toChat.error ?? refused}
-      hint={toChat.note ?? (failed ? words.failed : deniedHere)}
+      {...hqpCardSaid(over ?? told.error ?? refused, failed ? words.failed : deniedHere, toChat)}
       goAhead={viewOf(ask, preview !== null, words, tell)}
       onSend={send}
       onOpenChat={toChat.open}

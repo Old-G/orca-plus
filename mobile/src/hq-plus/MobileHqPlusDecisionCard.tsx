@@ -18,7 +18,7 @@ import {
 } from './hq-plus-phone-actions'
 import { pressHqPlusPhoneCard } from './hq-plus-phone-press'
 import { useHeldReply, useHqpCardSettling } from './hqp-card-settling'
-import { useHqpCardChat } from './use-hqp-card-chat'
+import { hqpCardSaid, useHqpCardChat } from './use-hqp-card-chat'
 import { useHqpCardPress } from './use-hqp-card-press'
 import { useHqpReportProposals } from './use-hqp-report-proposals'
 import { hqpActingCard, hqpReportPath } from './mobile-hq-plus-card-model'
@@ -118,10 +118,13 @@ export function MobileHqPlusDecisionCard({
           chatBusy={toChat.busy}
           said={toChat.note}
           error={
-            error ??
-            toChat.error ??
-            hold?.reason ??
-            (card.undelivered ? `Not delivered: ${card.undelivered}` : null)
+            hqpCardSaid(
+              error ??
+                hold?.reason ??
+                (card.undelivered ? `Not delivered: ${card.undelivered}` : null),
+              null,
+              toChat
+            ).error
           }
           expanded={expanded}
           onExpand={setExpanded}
