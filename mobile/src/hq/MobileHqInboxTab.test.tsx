@@ -46,28 +46,26 @@ const line = (n: number, text: string): HqIntake => ({
 
 async function linesOf(intake: HqIntake): Promise<unknown> {
   const bell = hqIntakeBellItem(intake)
-  run.mockResolvedValue({
-    items: [
-      {
-        id: 'a',
-        kind: bell.kind,
-        title: 'Ann wrote',
-        body: intake.text,
-        urgency: 'urgent',
-        refKind: bell.refKind ?? null,
-        refId: bell.refId ?? null,
-        actions: [],
-        dedupeKey: 'slack:a',
-        createdAt: AT,
-        readAt: null,
-        doneAt: null,
-        doneAction: null
-      }
-    ]
-  })
+  run.mockResolvedValue([
+    {
+      id: 'a',
+      kind: bell.kind,
+      title: 'Ann wrote',
+      body: intake.text,
+      urgency: 'urgent',
+      refKind: bell.refKind ?? null,
+      refId: bell.refId ?? null,
+      actions: [],
+      dedupeKey: 'slack:a',
+      createdAt: AT,
+      readAt: null,
+      doneAt: null,
+      doneAction: null
+    }
+  ])
   let renderer: ReactTestRenderer | null = null
   await act(async () => {
-    renderer = create(createElement(MobileHqInboxTab, { client }))
+    renderer = create(createElement(MobileHqInboxTab, { client, onNotice: vi.fn() }))
   })
   const shown = renderer!.root.findAll(
     (node) => String(node.type) === 'Text' && node.props.children === intake.text

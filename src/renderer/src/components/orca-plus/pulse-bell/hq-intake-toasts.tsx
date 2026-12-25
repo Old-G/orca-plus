@@ -386,10 +386,7 @@ export function syncHqIntakeToasts(items: readonly PulseInboxItem[]): void {
     }
     // Why: one put off with Later was read; it waits in Notes and the bell, not on screen. One on screen
     // is drawn anew all the same: the Router page marks a lifted card read at once.
-    if (
-      memory.shown.has(item.id) ||
-      (item.readAt === null && memory.shown.size < MAX_SHOWN)
-    ) {
+    if (memory.shown.has(item.id) || (item.readAt === null && memory.shown.size < MAX_SHOWN)) {
       showHqIntakeCard(item)
     }
   }

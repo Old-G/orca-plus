@@ -19,7 +19,15 @@ vi.mock('sonner', () => ({
   toast: { custom: mocks.custom, dismiss: mocks.dismiss, error: vi.fn(), success: vi.fn() }
 }))
 vi.mock('./use-pulse-bell-inbox', () => ({ usePulseBellInbox: () => mocks.inbox }))
-vi.mock('./HqRouteForm', () => ({ HqRouteForm: () => null }))
+vi.mock('./HqRouteForm', () => ({
+  HqRouteForm: (props: { note: string; onNoteChange: (note: string) => void }) => (
+    <input
+      aria-label="note"
+      value={props.note}
+      onChange={(event) => props.onNoteChange(event.target.value)}
+    />
+  )
+}))
 
 const AT = 1_800_000_000_000
 const MINUTE = 60_000
@@ -80,11 +88,16 @@ beforeEach(async () => {
   vi.resetModules()
   mocks.custom.mockReset()
   mocks.dismiss.mockReset()
+  Reflect.set(window, 'api', {
+    runtime: { call: vi.fn(async () => ({ ok: true, result: { hints: {} } })) },
+    pulseBell: {}
+  })
   sync = (await import('./hq-intake-toasts')).syncHqIntakeToasts
 })
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
+  Reflect.deleteProperty(window, 'api')
 })
 
 it('a card seen and put away pops again on a new request, once', () => {
@@ -134,9 +147,26 @@ it('the Router card shows the whole text and the time of the new request', async
 it('the bell shows the whole raised card: opening the bell marks it read', async () => {
   const { PulseBellButton } = await import('./PulseBellButton')
   mocks.inbox = [raised('a')]
-  render(<PulseBellButton />)
+  const { TooltipProvider } = await import('@/components/ui/tooltip')
+  render(
+    <TooltipProvider>
+      <PulseBellButton />
+    </TooltipProvider>
+  )
   fireEvent.click(screen.getAllByRole('button')[0])
   const text = await screen.findByText(/send the box to the store/)
   expect(text.className).not.toContain('line-clamp')
   expect(text.className).toContain('overflow-y-auto')
+})
+
+it('a card lifted on screen keeps the note he is typing', async () => {
+  sync([row('a', first)])
+  const draw = (): React.JSX.Element =>
+    (mocks.custom.mock.calls.at(-1)![0] as (id: string) => React.JSX.Element)('a')
+  const { rerender } = render(draw())
+  fireEvent.change(screen.getByLabelText('note'), { target: { value: 'half a tho' } })
+  sync([raised('a')])
+  rerender(draw())
+  expect(screen.getByText(/send the box to the store/)).toBeTruthy()
+  expect(screen.getByLabelText<HTMLInputElement>('note').value).toBe('half a tho')
 })

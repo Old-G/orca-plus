@@ -71,10 +71,7 @@ function InboxCard({
       </View>
       {parsed?.place ? <Text style={hqStyles.label}>{parsed.place}</Text> : null}
       {preview ? (
-        <Text
-          style={hqStyles.meta}
-          numberOfLines={hqIntakeShownWhole(item) ? undefined : 3}
-        >
+        <Text style={hqStyles.meta} numberOfLines={hqIntakeShownWhole(item) ? undefined : 3}>
           {preview}
         </Text>
       ) : null}
