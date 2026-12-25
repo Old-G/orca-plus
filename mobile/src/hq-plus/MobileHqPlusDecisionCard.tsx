@@ -16,12 +16,14 @@ import {
   skipHqPlusPhoneOwner,
   type HqPlusPhoneResult
 } from './hq-plus-phone-actions'
+import { pressHqPlusPhoneCard } from './hq-plus-phone-press'
 import { useHeldReply, useHqpCardSettling } from './hqp-card-settling'
+import { hqpCardSaid, useHqpCardChat } from './use-hqp-card-chat'
 import { useHqpCardPress } from './use-hqp-card-press'
 import { useHqpReportProposals } from './use-hqp-report-proposals'
 import { hqpActingCard, hqpReportPath } from './mobile-hq-plus-card-model'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
-import { HQ_PLUS_TO_CHAT, type HqPlusOffered } from '../../../src/shared/hq-plus-card-offer'
+import type { HqPlusOffered } from '../../../src/shared/hq-plus-card-offer'
 import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
 import { HqpTile } from './mobile-hq-plus-parts'
 
@@ -48,15 +50,13 @@ export function MobileHqPlusDecisionCard({
   const t = useMobileTranslation()
   const { text, type, clear } = useHeldReply(hold)
   // Why the part's: «To chat» opens the chat of what is answered here, as the Mac's does.
-  const chat = ctx.chatOf(acting.sessionId ?? card.sessionId)
+  const toChat = useHqpCardChat(ctx, acting.id, acting.sessionId ?? card.sessionId)
   const { client } = ctx
   const { busy, error, run } = useHqpCardPress(hold, () => {
     clear()
     setExpanded(false)
     ctx.onChanged()
   })
-  // Why no hold: opening a chat decides nothing, so the card stays.
-  const opening = useHqpCardPress(undefined, () => {})
   const act = (id: string, action: (rpc: RpcClient) => Promise<HqPlusPhoneResult>): void =>
     run(id, () => (client ? action(client) : Promise.resolve(NO_MAC)))
   const reply = (id: string, words: string): void =>
@@ -67,21 +67,11 @@ export function MobileHqPlusDecisionCard({
     report
       ? act(id, (rpc) => sendReportDecisionsFromPhone(rpc, report.path, words))
       : reply(id, words)
-  const openChat = (): void => {
-    if (chat) {
-      ctx.openChat(chat)
-    }
-  }
+  const openChat = (): void => toChat.open?.()
   const press = ({ id, act: what, value }: HqPlusOffered): void => {
     switch (what) {
       case 'to-chat':
-        return chat
-          ? openChat()
-          : opening.run(id, () =>
-              client
-                ? runHqPlusPhoneBellAction(client, acting, HQ_PLUS_TO_CHAT)
-                : Promise.resolve(NO_MAC)
-            )
+        return openChat()
       case 'open-link':
         return ctx.openLink(value)
       case 'open-report':
@@ -100,9 +90,10 @@ export function MobileHqPlusDecisionCard({
         return act(id, (rpc) => doneHqPlusPhoneConversation(rpc, card))
       case 'bell':
         return act(id, (rpc) => runHqPlusPhoneBellAction(rpc, acting, value))
-      // Why nothing: the model leaves these to the Mac's window.
-      case 'route':
       case 'codex-fix':
+        return act(id, (rpc) => pressHqPlusPhoneCard(rpc, { press: 'fix-now', card: acting.id }))
+      // Why nothing: the model leaves it to the Mac's window.
+      case 'route':
         return undefined
     }
   }
@@ -116,19 +107,24 @@ export function MobileHqPlusDecisionCard({
           underLine={bare}
           dark={useMobileColorScheme() === 'dark'}
           flash={flash}
-          chat={chat?.title ?? null}
+          chat={toChat.chat?.title ?? null}
           onOpenChat={openChat}
           onOpenLink={ctx.openLink}
           onPress={press}
           onReply={(words) => answer('reply', words)}
           text={text}
           onText={type}
-          busy={busy ?? opening.busy}
+          busy={busy}
+          chatBusy={toChat.busy}
+          said={toChat.note}
           error={
-            error ??
-            opening.error ??
-            hold?.reason ??
-            (card.undelivered ? `Not delivered: ${card.undelivered}` : null)
+            hqpCardSaid(
+              error ??
+                hold?.reason ??
+                (card.undelivered ? `Not delivered: ${card.undelivered}` : null),
+              null,
+              { error: toChat.error, note: null }
+            ).error
           }
           expanded={expanded}
           onExpand={setExpanded}

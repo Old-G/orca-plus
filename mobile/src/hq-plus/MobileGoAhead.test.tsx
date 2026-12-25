@@ -280,11 +280,10 @@ it("a held message without its own row yet is not called an agent's draft", asyn
   expect(words()).not.toContain('Send via HQ')
 })
 
-it("an agent's own draft can be dropped here; sending it is said to be the Mac's", async () => {
+it("an agent's own draft can be dropped here", async () => {
   preview = look({ kind: 'draft', chat: false }, { title: 'message → #acme' })
   await draw(DRAFT)
-  expect(words()).toContain('Send via HQ')
-  expect(buttons()).toEqual(['Not needed', 'To chat'])
+  expect(buttons()).toEqual(['Send via HQ', 'Not needed', 'To chat'])
   await press('Not needed')
   expect(answers()).toEqual([{ action: 'drop' }])
 })

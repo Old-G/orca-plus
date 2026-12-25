@@ -37,6 +37,7 @@ export type MobileApproveWords = {
     | 'unreadTitle'
     | 'unreadSaid'
     | 'draftTitle'
+    | 'sendViaHq'
     | 'drop'
     | 'draftSaid',
     string
@@ -128,8 +129,12 @@ export function mobileApproveWords(t: Translate, locale: string): MobileApproveW
       unreadTitle: t('approveCard.unreadTitle', 'Waits for your decision'),
       unreadSaid: t('approveCard.unreadSaid', 'Open it on the Mac to decide.'),
       draftTitle: t('approveCard.draftTitle', "An agent's draft"),
+      sendViaHq: t('approveCard.sendViaHq', 'Send via HQ'),
       drop: t('approveCard.drop', 'Not needed'),
-      draftSaid: t('approveCard.draftSaid', 'To send it, press «Send via HQ» on the Mac.')
+      draftSaid: t(
+        'approveCard.draftSaid',
+        'An HQ chat sends it; the message still waits for your Approve'
+      )
     }
   }
 }

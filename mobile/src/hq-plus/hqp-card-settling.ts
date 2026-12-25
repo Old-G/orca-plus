@@ -18,6 +18,10 @@ type State =
   | { kind: 'done'; until: number; id: string; createdAt?: number; talk?: string }
   | { kind: 'refused'; reason: string }
 
+/** «To chat» on one card; it decides nothing, so it never holds the card. */
+export type HqpChatPress = { busy: boolean; error: string | null; opened: boolean }
+const NO_CHAT_PRESS: HqpChatPress = { busy: false, error: null, opened: false }
+
 /** What a folded conversation asks now: another part or a newer message is another ask. */
 function talkOf(card: HqPlusCard): string | undefined {
   return card.type === 'conversation' ? `${card.inbox?.id}:${card.at}` : undefined
@@ -34,11 +38,13 @@ type Ask = {
   talk?: string
   /** A talk with other open parts stays in sight when one of them is decided elsewhere. */
   stays: boolean
+  /** The cards whose «To chat» shows here. */
+  chats: string[]
 }
 
 function heldAsk(draftId: string): Ask {
   const key = `draft:${draftId}`
-  return { keys: [key], id: key, words: key, approve: true, stays: false }
+  return { keys: [key], id: key, words: key, approve: true, stays: false, chats: [] }
 }
 
 function askOf(card: HqPlusCard): Ask {
@@ -63,13 +69,15 @@ function askOf(card: HqPlusCard): Ask {
     approve,
     createdAt: card.inbox?.createdAt,
     talk: talkOf(card),
-    stays: (card.conversation?.parts.length ?? 0) > 1
+    stays: (card.conversation?.parts.length ?? 0) > 1,
+    chats: [card.id, ...(card.conversation?.parts.map((part) => part.id) ?? [])]
   }
 }
 
 export class HqpCardSettling {
   private readonly states = new Map<string, State>()
   private readonly drafts = new Map<string, HqpDraft>()
+  private readonly chats = new Map<string, HqpChatPress>()
   private readonly listeners = new Set<() => void>()
   private version = 0
 
@@ -84,8 +92,30 @@ export class HqpCardSettling {
     for (const key of ask.keys) {
       this.states.set(key, state)
     }
+    this.tell()
+  }
+
+  private tell(): void {
     this.version++
     this.listeners.forEach((listener) => listener())
+  }
+
+  chatPress(cardId: string): HqpChatPress {
+    return this.chats.get(cardId) ?? NO_CHAT_PRESS
+  }
+
+  /** `open` resolves with why no chat opened, or null. Kept here, as the card may be left meanwhile. */
+  async pressChat(cardId: string, open: () => Promise<string | null>): Promise<void> {
+    if (this.chatPress(cardId).busy) {
+      return
+    }
+    const set = (press: HqpChatPress): void => {
+      this.chats.set(cardId, press)
+      this.tell()
+    }
+    set({ busy: true, error: null, opened: false })
+    const error = await open()
+    set({ busy: false, error, opened: error === null })
   }
 
   private taken(ask: Ask, keys: readonly string[], now = Date.now()): boolean {
@@ -134,6 +164,12 @@ export class HqpCardSettling {
       begin: () => {
         if (this.taken(ask, ask.keys)) {
           return false
+        }
+        // Why: an older «To chat» outcome would contradict what this press ends with.
+        for (const id of ask.chats) {
+          if (!this.chatPress(id).busy) {
+            this.chats.delete(id)
+          }
         }
         // Why: a request made without a link waits for one unseen, its card already gone.
         if (client && client.getState() !== 'connected') {

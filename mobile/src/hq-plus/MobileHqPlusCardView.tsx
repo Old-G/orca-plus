@@ -46,7 +46,9 @@ export function MobileHqPlusCardView({
   text,
   onText,
   busy,
+  chatBusy = false,
   error,
+  said = null,
   expanded,
   onExpand,
   proposals
@@ -67,7 +69,11 @@ export function MobileHqPlusCardView({
   onText: (text: string) => void
   /** The pressed button's id while the Mac answers. */
   busy: string | null
+  /** «To chat» is on its way to the Mac; it holds no other button. */
+  chatBusy?: boolean
   error: string | null
+  /** What became of «To chat» on the Mac. */
+  said?: string | null
   expanded: boolean
   onExpand: (open: boolean) => void
   /** The proposals a report waits on, once its file is read. */
@@ -170,6 +176,7 @@ export function MobileHqPlusCardView({
       ? hqPlusReplyBox(acting, t)
       : null
   const source = hqPlusSourceUrl(card)
+  const pending = (id: string): boolean => (id === 'to-chat' ? chatBusy : busy === id)
   return root(
     <HqPlusCardShell
       {...shell}
@@ -177,17 +184,18 @@ export function MobileHqPlusCardView({
       done={card.done ? hqpDoneLabel(card.done) : null}
       buttons={buttons.map((button) => ({
         id: button.id,
-        label: busy === button.id ? 'Working…' : button.label,
+        label: pending(button.id) ? 'Working…' : button.label,
         hint: button.hint,
         main: button.main,
         ghost: button.ghost,
-        pending: busy === button.id,
+        pending: pending(button.id),
         disabled: button.off || (busy !== null && !SHOWS_ONLY.has(button.act)),
         onClick: () => onPress(button)
       }))}
       composer={
         <>
           {hint ? <p className="hqp-note">{hint}</p> : null}
+          {said ? <p className="hqp-note">{said}</p> : null}
           {box ? (
             <HqPlusApprovePhoneTell
               value={text}

@@ -129,6 +129,15 @@ export const hqBellActionOnDesktop = defineRpcOperation({
   read: rpcResultVariant('hq-bell-action-on-desktop', HqWriteReplySchema)
 })
 
+/** Custom build (hq-phone-press): Send via HQ, To chat or Fix now on a card, pressed in the Mac's window. */
+export const hqCardPressOnDesktop = defineRpcOperation({
+  name: 'hq.card-press-on-desktop',
+  method: 'hqProjects.pressCardOnDesktop',
+  acceptance: 'require-result-or-throw',
+  barrier: 'on-settle',
+  read: rpcResultVariant('hq-card-press-on-desktop', HqWriteReplySchema)
+})
+
 // Custom build (hq-voice-prompts): the phone's dictation goes through the Mac's voice prompts.
 export const hqSettingsRead = defineRpcOperation({
   name: 'hq.settings',
