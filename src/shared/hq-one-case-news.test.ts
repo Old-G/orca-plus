@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { hqJoinDm, type HqDmBurstDraft } from './hq-dm-burst-parts'
 import { hqIntakeShownWhole } from './hq-intake-content'
-import { hqCaseAskedAt, hqCaseNews } from './hq-one-case-news'
+import { hqCaseAskedAt, hqCaseAsks, hqCaseNews } from './hq-one-case-news'
 
 const line = (at: number, text: string, extra: Partial<HqDmBurstDraft> = {}): HqDmBurstDraft => ({
   channel: 'D0ANN01',
@@ -71,4 +71,36 @@ it('a card with a joined line or a pile is shown whole', () => {
   expect(hqIntakeShownWhole(item(hqJoinDm([first, line(110, chat)])))).toBe(false)
   expect(hqIntakeShownWhole(item(hqJoinDm([first, joined(200, chat)])))).toBe(true)
   expect(hqIntakeShownWhole({ ...item(first), engine: pile })).toBe(true)
+})
+
+it.each([
+  'Нужен ещё доступ к CRM',
+  'Мне нужна ещё смета по договору',
+  'Жду смету до пятницы',
+  'Позвони Бобу насчёт сметы',
+  'Создай ещё задачу на Боба',
+  'Переделай вторую страницу',
+  'Измени цену на 50',
+  'Не забудь про смету',
+  'Ещё не работает оплата на сайте',
+  'пришлите договор',
+  'запускай',
+  'и старое пока не отключай',
+  'возвращай плз',
+  'Need the invoice by Friday',
+  'Call Bob about the invoice'
+])('«%s» raises the card it joins', (text) => {
+  expect(hqCaseNews(first, hqJoinDm([first, joined(200, text)]))).toBe(text)
+})
+
+it.each([
+  'это новый сотрудник',
+  'он лежит в общей папке',
+  'спасибо, всё готово',
+  'таких писем двадцать в день',
+  'такой случай уже был',
+  'он читает договор',
+  'сделаю сегодня'
+])('«%s» leaves the card quiet', (text) => {
+  expect(hqCaseAsks(line(200, text))).toBe(false)
 })

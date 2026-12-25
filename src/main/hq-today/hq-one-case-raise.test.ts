@@ -161,6 +161,14 @@ it('a joined remark leaves the card as read as it was', async () => {
   expect(raises()).toBe(0)
 })
 
+it('a request without a question word raises the card too', async () => {
+  const { chat, first } = await readCard()
+  chat.ann(20 * MIN, 'Нужен ещё доступ к CRM')
+  await chat.poll(21 * MIN)
+  expect(db.listInbox()).toMatchObject([{ id: first.id, readAt: null }])
+  expect(raises()).toBe(1)
+})
+
 it('a row changed during the poll is raised by the next one', async () => {
   const { chat, first } = await readCard()
   chat.ann(20 * MIN, ASK)
