@@ -2,22 +2,47 @@
 // reply — one closed 13 s after an answer he had not read, and he looked for the chat.
 import type { HqSessionsDeps } from './hq-session-journal'
 
-/** Of these chats, each with the end of its last reply, the owner's own he has not had in front of him since. */
-export async function hqUnseenByOwner(
-  deps: Pick<HqSessionsDeps, 'ownerOpened' | 'seenAt' | 'log'>,
-  replies: readonly { sessionId: string; at: number }[]
-): Promise<ReadonlySet<string>> {
-  const unseen = replies
-    .filter(({ sessionId, at }) => (deps.seenAt?.(sessionId) ?? 0) < at)
-    .map(({ sessionId }) => sessionId)
-  if (unseen.length === 0 || !deps.ownerOpened) {
-    return new Set()
+/** Custom build (CR1 25.12): seeing a long reply is not reading it — a 3 500-character review closed 14 minutes
+ *  after he opened it. Why 1500: 8 of 32 such closes in 11 days were this long, under one chat a day. */
+const LONG_REPLY_CHARS = 1_500
+export const HQ_LONG_REPLY_HOLD_MS = 60 * 60_000
+
+export type HqOwnerHolds = {
+  /** He has not had the last reply in front of him. */
+  unseen: ReadonlySet<string>
+  /** The last reply is long and he looked at it under an hour ago. */
+  reading: ReadonlySet<string>
+}
+
+/** Of these chats, each with its last reply, the owner's own that stay open for him. */
+export async function hqOwnerHolds(
+  deps: Pick<HqSessionsDeps, 'ownerOpened' | 'seenAt' | 'now' | 'log'>,
+  replies: readonly { sessionId: string; text: string; at: number }[]
+): Promise<HqOwnerHolds> {
+  const unseen = new Set<string>()
+  const reading = new Set<string>()
+  const now = deps.now()
+  for (const { sessionId, text, at } of replies) {
+    const seen = deps.seenAt?.(sessionId) ?? 0
+    if (seen < at) {
+      unseen.add(sessionId)
+    } else if (text.length >= LONG_REPLY_CHARS && now - seen < HQ_LONG_REPLY_HOLD_MS) {
+      reading.add(sessionId)
+    }
+  }
+  const held = [...unseen, ...reading]
+  if (held.length === 0 || !deps.ownerOpened) {
+    return { unseen: new Set(), reading: new Set() }
   }
   try {
-    return await deps.ownerOpened(unseen)
+    const his = await deps.ownerOpened(held)
+    return {
+      unseen: new Set([...unseen].filter((id) => his.has(id))),
+      reading: new Set([...reading].filter((id) => his.has(id)))
+    }
   } catch (error) {
     // Why all of them: an unread answer lost costs him more than a tab that waits for the next look.
     deps.log(`who opened the chats could not be read, they stay open: ${String(error)}`)
-    return new Set(unseen)
+    return { unseen, reading }
   }
 }
