@@ -47,6 +47,12 @@ export async function hqIntakeThreadOf(
 /** Slack answers in about a second; past this the card's own words go. */
 const THREAD_WAIT_MS = 8000
 
+const flat = (words: string) => words.replace(/\s+/g, ' ').trim()
+
+/** Why: a thread keeps its last lines, each cut; the message he pressed must reach the chat whole. */
+const withOwnWords = (thread: string, own: string): string =>
+  flat(thread).includes(flat(own)) ? thread : `${thread}\n\nThe message itself, whole:\n${own}`
+
 /** The card as a chat gets it: its thread whole, or its own words when Slack cannot be read. */
 export async function withWholeThread(
   card: HqIntake,
@@ -64,7 +70,7 @@ export async function withWholeThread(
   return thread?.lines.length
     ? {
         ...card,
-        text: thread.lines.join('\n'),
+        text: withOwnWords(thread.lines.join('\n'), card.text),
         wholeThread: true,
         links: [...new Set([...card.links, ...thread.links])]
       }

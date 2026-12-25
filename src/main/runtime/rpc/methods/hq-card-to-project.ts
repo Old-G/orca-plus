@@ -3,7 +3,7 @@ import {
   HqProjectLeadStatesParams,
   HqSendCardToProjectParams
 } from '../../../../shared/rpc-contract/hq-card-to-project-params'
-import { getHqCardToProject } from '../../../hq-today/hq-card-to-project'
+import { getHqCardToProject } from '../../../hq-today/hq-card-to-project-registry'
 import { isPersonRpcCaller } from '../callers/rpc-caller-identity'
 import { defineMethod } from '../core'
 
