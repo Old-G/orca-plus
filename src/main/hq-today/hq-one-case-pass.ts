@@ -1,6 +1,6 @@
 // Custom build (hq-one-case): the second look at a person's DM messages before their card is up. A message
 // about a matter already waiting joins that card; a remark of the owner's own conversation gets none.
-import { hqDmParts, type HqDmTalkLine } from '../../shared/hq-dm-burst-parts'
+import { hqDmParts, hqJoinDm, type HqDmTalkLine } from '../../shared/hq-dm-burst-parts'
 import { hqIsDirectDm } from '../../shared/hq-dm-burst'
 import type { HqCaseAsk, HqCaseVerdict } from '../../shared/hq-one-case'
 import { hqCaseLineAbove, hqCaseMayBeTalk } from '../../shared/hq-one-case'
@@ -75,6 +75,7 @@ export async function hqOneCardPerCase(
   const talked = deps.store.read().talked ?? {}
   const hidden = new Map<string, HqIntakeDraft>()
   const gone = new Set<string>()
+  const apart: HqIntakeDraft[] = []
   const waits = new Set(input.waiting.map((draft) => hqIntakeKey(draft)))
   const asking = new Map<string, HqIntakeDraft[]>()
   const hide = (key: string, draft: HqIntakeDraft): void => {
@@ -98,7 +99,16 @@ export async function hqOneCardPerCase(
     const at = home.get(key)
     // Why its words: a card past its time is not written on, so an edit would be seen nowhere.
     if (at && (!at.old || at.text === draft.text)) {
-      join(at.to, draft)
+      // Why: the minutes between the lines must not join what may not join now.
+      const parts = hqDmParts(draft)
+      const later =
+        input.marksRead && !holdIntake(draft)
+          ? []
+          : parts.filter((part) => !home.has(hqIntakeKey(part)))
+      if (later.length) {
+        apart.push(hqJoinDm(later))
+      }
+      join(at.to, later.length ? hqJoinDm(parts.filter((part) => !later.includes(part))) : draft)
       gone.add(key)
       continue
     }
@@ -199,7 +209,7 @@ export async function hqOneCardPerCase(
       }
     })
   )
-  const drafts = input.mentioned.filter((draft) => !gone.has(hqIntakeKey(draft)))
+  const drafts = [...input.mentioned.filter((draft) => !gone.has(hqIntakeKey(draft))), ...apart]
   for (const [key, lines] of joins) {
     const at = drafts.findIndex((draft) => hqIntakeKey(draft) === key)
     const head = at === -1 ? up.get(key) : drafts[at]
