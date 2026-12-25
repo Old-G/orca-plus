@@ -44,7 +44,8 @@ vi.mock('../hq-plus/use-hq-plus-data', async (original) => {
     upcoming: [],
     chatLinks: null,
     error: null,
-    reload: () => {}
+    reload: () => {},
+    afterRead: () => () => {}
   }
   return { ...(await original<object>()), useHqPlusData: () => data }
 })

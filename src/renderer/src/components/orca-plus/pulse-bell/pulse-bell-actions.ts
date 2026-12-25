@@ -102,8 +102,13 @@ export function openPulseBellItemTarget(item: PulseInboxItem): boolean {
   }
   const waitingReply =
     item.kind === HQ_WAITING_REPLY_KIND ? readHqWaitingReplyRef(item.refId) : null
-  if (waitingReply?.sessionId) {
+  if (waitingReply?.sessionId && waitingReply.worktreeId) {
     void openHqWaitingReplyChat(waitingReply)
+    return true
+  }
+  // Why not by hand: that one's card is on the Router page.
+  if (waitingReply && !waitingReply.byHand) {
+    openHqScreen('today', cardOf(item))
     return true
   }
   return false

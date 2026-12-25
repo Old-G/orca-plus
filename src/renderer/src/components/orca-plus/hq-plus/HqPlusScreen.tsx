@@ -26,6 +26,7 @@ import {
   hqPlusWithLiveChats
 } from '../../../../../shared/hq-plus-fold'
 import {
+  hqPlusBellIdsOf,
   hqPlusInRoom,
   hqPlusRoomToShow,
   hqPlusMatchesSearch,
@@ -1010,17 +1011,22 @@ export function HqPlusScreen({
       dropBoardReveals()
     }
   }, [reveals, feedRead, layout, scope])
+  const { afterRead } = data
+  const [searched, setSearched] = useState<typeof requestedCard>(null)
+  useEffect(
+    () => (requestedCard ? afterRead(() => setSearched(requestedCard)) : undefined),
+    [requestedCard, afterRead]
+  )
   useEffect(() => {
     if (!requestedCard || !feedRead) {
       return
     }
     const byNote = 'noteId' in requestedCard
+    const askedIds = new Set(
+      byNote ? [] : (data.feed?.inbox ?? []).filter(requestedCard.inbox).map((row) => row.id)
+    )
     const asked = (item: HqPlusLogItem): item is HqPlusCard =>
-      !byNote &&
-      item.kind === 'card' &&
-      [item, ...(item.conversation?.parts ?? [])].some(
-        ({ inbox }) => inbox !== null && requestedCard.inbox(inbox)
-      )
+      item.kind === 'card' && hqPlusBellIdsOf(item).some((id) => askedIds.has(id))
     const card = all.find((item) => asked(item) && item.open) ?? all.find(asked)
     const note = byNote ? data.waits.find((wait) => wait.id === requestedCard.noteId) : undefined
     const found = card
@@ -1031,6 +1037,10 @@ export function HqPlusScreen({
             shown: spaces.shows({ project: note.project })
           }
         : null
+    // Why: the feed at hand may be older than the card; only a read begun after the ask proves it gone.
+    if (!found && searched !== requestedCard) {
+      return
+    }
     const next = hqPlusRoomToShow(room, found, spaces.spaces)
     if (next !== room) {
       spaces.setActive(next)
@@ -1052,7 +1062,7 @@ export function HqPlusScreen({
       goToFeedItem(card.id, card)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [requestedCard, feedRead, all, data.waits, dockFeed, room, spaces])
+  }, [requestedCard, searched, feedRead, all, data.feed, data.waits, dockFeed, room, spaces])
   const jump = (card: HqPlusCard): void => {
     // Why: the card may be hidden by a thread filter; scroll once the whole log is back.
     setScope(null)
