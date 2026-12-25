@@ -69,7 +69,7 @@ const READS: Record<string, string> = {
   google: 'status',
   host: 'platform',
   hostedReview: 'detectProvider forBranch getCreationEligibility',
-  hq: 'feed ownerAsks',
+  hq: 'feed ownerAsks projectLeadStates',
   hqProjects:
     'chatList list people person pinnedCounts reports settings slackDrafts spaces wikiPage',
   jira: 'getIssue issueComments listIssues searchIssues status',

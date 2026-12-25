@@ -51,7 +51,8 @@ export function MobileHqPlusCardView({
   said = null,
   expanded,
   onExpand,
-  proposals
+  proposals,
+  projects = null
 }: {
   card: HqPlusCard
   t: HqPlusTranslate
@@ -78,6 +79,8 @@ export function MobileHqPlusCardView({
   onExpand: (open: boolean) => void
   /** The proposals a report waits on, once its file is read. */
   proposals?: readonly number[]
+  /** «→ project» of an incoming message: the first answer, above the card's own buttons. */
+  projects?: ReactNode
 }) {
   const look = hqPlusLook(card)
   const acting = hqpActingCard(card)
@@ -186,7 +189,7 @@ export function MobileHqPlusCardView({
         id: button.id,
         label: pending(button.id) ? 'Working…' : button.label,
         hint: button.hint,
-        main: button.main,
+        main: button.main && !projects,
         ghost: button.ghost,
         pending: pending(button.id),
         disabled: button.off || (busy !== null && !SHOWS_ONLY.has(button.act)),
@@ -230,6 +233,7 @@ export function MobileHqPlusCardView({
           less={t('auto.hqPlus.said.less', 'Show less')}
         />
       )}
+      {projects}
     </HqPlusCardShell>
   )
 }
