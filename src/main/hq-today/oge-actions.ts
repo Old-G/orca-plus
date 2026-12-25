@@ -4,7 +4,7 @@ import { sameHqIntakeContent } from '../../shared/hq-intake-content'
 import { isIncomingReview } from '../../shared/hq-incoming-review'
 import { HQ_INTAKE_KIND, quotable, readHqIntake, type HqIntake } from '../../shared/hq-slack-intake'
 import { hqIsExternalChannel } from '../../shared/hq-intake-external'
-import { hqDmParts } from '../../shared/hq-dm-burst-parts'
+import { hqDmParts, hqHasJoined } from '../../shared/hq-dm-burst-parts'
 import type { OgeCardEngine } from '../../shared/oge-answer'
 import type { PulseInboxItem } from '../../shared/pulse-types'
 import type { RouterEngineEntry } from '../orca-plus/pulse/pulse-router-engine-log'
@@ -71,7 +71,7 @@ const said = (card: HqIntake): string => JSON.stringify([messageIds(card), card.
 /** Once OGE's view was on, or for a card lines join by meaning (hq-one-case): the row no longer says what the card pressed did — it grew, or a restart forgot the fold. */
 export function rowMovedOn(item: PulseInboxItem | null, refId: string | null | undefined): boolean {
   const row = readHqIntake(item?.refId ?? null)
-  if (!item || !row || !refId || (!ogeViewWasOn() && !row.dmParts?.some((part) => part.joined))) {
+  if (!item || !row || !refId || (!ogeViewWasOn() && !hqHasJoined(row))) {
     return false
   }
   const drawn = shownCard(item.id, refId)?.members.find(({ id }) => id === item.id)

@@ -75,6 +75,11 @@ export function hqDmParts<T extends HqDmBurstDraft>(card: T): (T & { joined?: tr
   })
 }
 
+/** Whether a line joined the card by meaning (hq-one-case): it may stand past any cut of the text. */
+export function hqHasJoined(card: Pick<HqIntake, 'dmParts'>): boolean {
+  return card.dmParts?.some((part) => part.joined) ?? false
+}
+
 export function hqJoinDm<T extends HqDmBurstDraft>(burst: T[]): T {
   const { ownerReplies: _owner, talk: _talk, joined: _joined, ...head } = burst[0]
   if (burst.length === 1) {

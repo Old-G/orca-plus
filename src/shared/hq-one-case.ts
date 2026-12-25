@@ -1,10 +1,9 @@
 // Custom build (hq-one-case): one matter of a person is one card. The question the router's model is asked
 // about a person's new messages — one request per person, whatever the number of messages — and what its
 // answer allows. A doubt shows the message; only a sure «talk» leaves it without a card.
-import { ACTION_CUE } from './hq-dm-noise'
 import type { HqDmBurstDraft, HqDmTalkLine } from './hq-dm-burst-parts'
-import { hqDmQuestion, hqDmRefConflict, hqDmRequest, hqDmSeparate } from './hq-dm-burst-topic'
-import { hqLoopAsk } from './hq-open-loop-text'
+import { hqDmRefConflict, hqDmSeparate } from './hq-dm-burst-topic'
+import { asksOrBrings } from './hq-one-case-news'
 import { HQ_ROUTER_JEV_MODEL } from './hq-router'
 
 /** Joining needs more than a coin's toss; leaving a message without a card needs near certainty. */
@@ -65,25 +64,6 @@ const ends = (text: string): string =>
 
 const cut = (text: string, max: number): string =>
   text.length > max ? `${text.slice(0, max)}…` : text
-
-/** «What do you mean?» with at least eight words of the person's own after it. Why a closed list: any
- *  other short question may be the request itself. */
-const ECHO = /^\s*в\s+(?:плане|смысле)\?(?=(?:\s+\S+){8})/iu
-
-/** Whether the message asks, names a ticket or brings a link or a file. */
-function asksOrBrings(draft: HqDmBurstDraft): boolean {
-  // Why: «в плане? …» and then an explanation is a word of the talk; the question is answered on the spot.
-  const text = draft.text.replace(ECHO, '')
-  return (
-    draft.files.length > 0 ||
-    draft.links.length > 0 ||
-    /[?？]|https?:|\b[A-Z][A-Z0-9]+-\d+\b|\d{6,}/u.test(text) ||
-    hqDmQuestion(text) ||
-    hqDmRequest(text) ||
-    ACTION_CUE.test(text.toLowerCase()) ||
-    hqLoopAsk(text) !== null
-  )
-}
 
 /** Whether a message may join the one the model named. A request joins only in its own place and on a
  *  sure answer: people use another thread for another matter. */
