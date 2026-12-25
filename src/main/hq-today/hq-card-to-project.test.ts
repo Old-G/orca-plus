@@ -488,6 +488,29 @@ it('a picked lead that moves on while the card is being sent gets nothing', asyn
   expect(open()).toEqual([id])
 })
 
+it('a picked lead that hands over mid-send is not replaced by its successor', async () => {
+  lead('lead-1')
+  lead('lead-2')
+  const id = add(1)
+  const router = commands.pulseRouter()
+  const live = router.liveChat.bind(router)
+  let handedOver = false
+  vi.spyOn(router, 'liveChat').mockImplementation((chat) =>
+    handedOver && chat === 'lead-2' ? 'lead-1' : live(chat)
+  )
+  const routers = vi.spyOn(commands, 'pulseRouter').mockReturnValue(router)
+  capture.checkpoint = (phase) => {
+    handedOver ||= phase === 'beforeRun'
+  }
+  expect(await mac(itemOf(id), { lead: 'lead-2', note: 'only you' })).toMatchObject({
+    reason: 'not-lead',
+    leads: [twoLeads[0]]
+  })
+  routers.mockRestore()
+  expect(capture.committed).toEqual([])
+  expect(open()).toEqual([id])
+})
+
 it('leads found by a press on one project are named as its own to a press on another', async () => {
   lead('lead-1')
   lead('lead-2')
