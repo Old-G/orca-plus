@@ -5,7 +5,6 @@ import type { PulseBellInput } from '../../shared/pulse-bell'
 import { pollHqSlackIntake } from './hq-slack-intake'
 import type { HqIntakeDraft } from './hq-slack-intake-suggest'
 
-const TEXT = 'Action items:\n- Ann - the export'
 const marked: HqIntakeDraft = {
   channel: 'C0ACME',
   ts: '1792630000.000100',
@@ -13,31 +12,29 @@ const marked: HqIntakeDraft = {
   author: 'Bob',
   authorSlackId: 'UBOB',
   venue: 'channel',
-  text: TEXT,
+  text: 'Action items:\n- Ann - the export\n- Ann - the call',
   links: [],
   files: [],
   permalink: null,
   at: 1792630000000
 }
 
-it.each([
-  ['the same words keep', TEXT, ['Ann - the export']],
-  ['an edit in Slack drops', 'Action items:\n- Bob - the export', undefined]
-])('a 👾 on a meeting summary: %s the tasks of its mention card', async (_, text, tasks) => {
+it('a 👾 on an edited meeting summary takes the tasks as they are now, not its mention card’s', async () => {
   const saved = hqIntakeBellItem({
     ...marked,
     via: 'mention',
     directRequest: true,
-    ownerTasks: ['Ann - the export'],
+    ownerTasks: ['Ann - the export', 'Ann - the call'],
     repoId: null,
     project: null,
     summary: ''
   })
   const synced: PulseBellInput[] = []
+  const now = { ...marked, text: 'Edited', ownerTasks: ['Ann - the call'] }
   await pollHqSlackIntake({
     read: async (run) =>
       run({
-        marked: async () => ({ drafts: [{ ...marked, text }], complete: true }),
+        marked: async () => ({ drafts: [now], complete: true }),
         mentioned: async () => []
       }),
     raised: () => new Map([[hqIntakeKey(marked), saved.refId ?? null]]),
@@ -46,7 +43,8 @@ it.each([
     sync: (_kind, items) => void synced.push(...items),
     now: () => marked.at + 1000
   })
-  const card = readHqIntake(synced[0]?.refId ?? null)
-  expect(card?.text).toBe(text)
-  expect(card?.ownerTasks).toEqual(tasks)
+  expect(readHqIntake(synced[0]?.refId ?? null)).toMatchObject({
+    text: 'Edited',
+    ownerTasks: ['Ann - the call']
+  })
 })
