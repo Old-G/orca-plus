@@ -55,9 +55,39 @@ it('remembers what he read across a restart, and starts with nothing from before
     ['unread', null],
     ['waits', null]
   ])
-  expect([...(await new HqOwnerAsks(read).unreadChats(seen, T + 100))]).toEqual(['chat'])
+  const unreadAt = async (now: number) => {
+    const asked = new HqOwnerAsks(read)
+    await asked.list(seen, now)
+    return [...((await asked.unreadChats(seen, now)) ?? ['unknown'])]
+  }
+  expect(await unreadAt(T + 100)).toEqual(['chat'])
+  // An unread answer holds its chat open for a day, no longer.
+  expect(await unreadAt(T + 25 * HOUR)).toEqual([])
   seen.note('chat', [{ askId: 'unread', outcome: 'answered:unread' }], T + 101)
-  expect((await new HqOwnerAsks(read).unreadChats(seen, T + 102)).size).toBe(0)
+  expect(await unreadAt(T + 102)).toEqual([])
+})
+
+it('does not say «nothing unread» before the journal was read once', async () => {
+  const seen = open()
+  seen.startedAt(T)
+  let ready = false
+  const asked = new HqOwnerAsks(async () => {
+    if (!ready) {
+      throw new Error('not open yet')
+    }
+    return {
+      chats: [{ sessionId: 'chat', version: '1', asks: [ask('q', T + 1, 'answered')] }],
+      gone: []
+    }
+  })
+  expect(await asked.unreadChats(seen, T + 10)).toBeNull()
+  await expect(asked.list(seen, T + 20)).rejects.toThrow()
+  expect(await asked.unreadChats(seen, T + 30)).toBeNull()
+  // The read that call began.
+  await expect(asked.list(seen, T + 30)).rejects.toThrow()
+  ready = true
+  await asked.list(seen, T + 40)
+  expect([...((await asked.unreadChats(seen, T + 50)) ?? [])]).toEqual(['chat'])
 })
 
 it('shows the answer to a refused message he sent again, though he had seen the refusal', async () => {
@@ -126,9 +156,15 @@ it('reads nothing while the outline is off, and is as he left it after a restart
   let seen = open()
   const listed = async (now: number) => (await service.list(seen, now)).map((row) => row.askId)
   expect([seen.shown(), await listed(T), reads]).toEqual([true, ['after'], 1])
+  expect(await service.unreadChats(seen, T + 1)).toEqual(new Set(['chat']))
   seen.show(false, T + 3)
   seen = open()
   expect([seen.shown(), await listed(T + 9_000), reads]).toEqual([false, [], 1])
+  // Off, the cleanup is as it was: also right after a restart, before any read.
+  expect(await service.unreadChats(seen, T + 9_000)).toEqual(new Set())
+  expect(await new HqOwnerAsks(async () => ({ chats: [], gone: [] })).unreadChats(seen)).toEqual(
+    new Set()
+  )
   seen.show(true, T + 10_000)
   expect([seen.shown(), await listed(T + 10_001), reads]).toEqual([true, ['after'], 2])
 })

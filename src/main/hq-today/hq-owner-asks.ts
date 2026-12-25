@@ -17,6 +17,7 @@ import type { PulseDb } from '../orca-plus/pulse/pulse-db'
 const FRESH_MS = 1_500
 /** Why: a turn starts a moment after its message is taken. */
 const LOST_AFTER_MS = 10 * 60_000
+const HOLDS_CHAT_MS = 24 * 60 * 60_000
 
 type Read = (
   since: number,
@@ -42,6 +43,10 @@ export class HqOwnerAsks {
       })
       await this.reading
     }
+    return this.known(seen, now)
+  }
+
+  private known(seen: Seen, now: number): HqOwnerAskSeen[] {
     const since = Math.max(seen.startedAt(now), now - HQ_OWNER_ASKS_WINDOW_MS)
     const seenAt = new Map(
       seen.list().map((row) => [`${row.sessionId} ${row.askId} ${row.outcome}`, row.at])
@@ -60,12 +65,25 @@ export class HqOwnerAsks {
       })
   }
 
-  /** The chats with an answer he has not read. */
-  async unreadChats(seen: Seen, now = Date.now()): Promise<ReadonlySet<string>> {
+  /** The chats the cleanup leaves open: an answer to a message of the last day he has not read; null before the
+   *  first read, which takes seconds on a large journal and is not waited for. */
+  async unreadChats(seen: Seen, now = Date.now()): Promise<ReadonlySet<string> | null> {
+    if (!seen.shown()) {
+      return new Set()
+    }
+    // Why the last known ones: a journal busy for a moment must not close an unread answer.
+    const reading = this.list(seen, now).catch(() => this.known(seen, now))
+    if (this.readAt === -Infinity) {
+      return null
+    }
+    const asks = await reading
     return new Set(
-      (await this.list(seen, now))
+      asks
         // Why not a refused send: his line says it all, and the open chat has nothing to add.
-        .filter((ask) => ask.state !== 'notSent' && hqOwnerAskUnread(ask))
+        .filter(
+          (ask) =>
+            ask.state !== 'notSent' && now - ask.askedAt < HOLDS_CHAT_MS && hqOwnerAskUnread(ask)
+        )
         .map((ask) => ask.sessionId)
     )
   }
