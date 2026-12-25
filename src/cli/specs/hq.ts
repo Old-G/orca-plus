@@ -225,7 +225,7 @@ export const HQ_COMMAND_SPECS: CommandSpec[] = [
     notes: [
       'opened, merged, shipped: the row is the one this chat holds (taken by `orca agent launch` from the brief); a chat without a row writes nothing.',
       'They write only the row file, never the plan. The same event and link twice adds one line. Settings: hqTaskProgressEnabled (default on); off, nothing is written.',
-      'stage (also план, делаем, проверяем, работает) goes to the row this chat holds; a chat without a plan records its own task. A Lead or a reviewer names the row with --task.',
+      'stage (also план, делаем, проверяем, работает) goes to the row this chat holds; a chat without a plan records its own task. A Lead, a reviewer or a worker without a row names it with --task; a worker on no plan passes --task none.',
       'works needs --evidence: a link, or what was checked on the live system and seen; merged but not live is checking. Something left — --partial "<what>". Accepting is the owner’s alone.',
       '--report: a .md page in HQ (path from its root) or an https link. --ask: the session id of the chat where the owner asked for it.',
       'Run it right after the event: opened — after `gh pr create` / `glab mr create`; merged — after the merge and `merge-slot release`; shipped — after the deploy is checked.'

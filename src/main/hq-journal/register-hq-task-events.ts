@@ -25,6 +25,7 @@ export function registerHqTaskEvents(
       chainOf: (sessionId) => runtime.pulseWorkStages().chainOf(sessionId),
       roleOf: (sessionId) => runtime.pulseChats().roleOf(sessionId),
       leadsOpenPlan: (sessionId) => runtime.pulseWorkStages().leadsOpenPlan(sessionId),
+      currentName: (plan) => runtime.pulseWorkStages().currentName(plan),
       append: (entry) => runtime.pulseWorkStages().append(entry)
     })
   )
