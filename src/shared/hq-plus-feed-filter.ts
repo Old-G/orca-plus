@@ -1,6 +1,6 @@
 // HQ+'s feed: the filter its keys ask for, whether a row shows in a room, and ⌘F over its words.
 import { isIncomingReview } from './hq-incoming-review'
-import { HQ_PLUS_ANY_ROOM, type HqPlusLogItem } from './hq-plus-log'
+import { HQ_PLUS_ANY_ROOM, type HqPlusCard, type HqPlusLogItem } from './hq-plus-log'
 
 /** What a feed key asks for; the Board turns it into its project filter. */
 export type HqPlusFeedFilter = 'all' | 'move' | 'waits' | 'chats' | 'inbox'
@@ -17,6 +17,15 @@ export function hqPlusInRoom(item: HqPlusLogItem, room: string | null): boolean 
       ((item.type === 'approve' && item.open) ||
         (item.room === HQ_PLUS_ANY_ROOM && isIncomingReview(item.inbox))))
   )
+}
+
+/** The bell items a card stands for: a conversation folds several, and keeps older requests by id. */
+export function hqPlusBellIdsOf(card: HqPlusCard): string[] {
+  return [
+    ...(card.inbox ? [card.inbox.id] : []),
+    ...(card.conversation?.earlierRequests ?? []),
+    ...(card.conversation?.parts ?? []).flatMap(hqPlusBellIdsOf)
+  ]
 }
 
 /** The room to be in to see what was asked for: the chosen one if it shows there, else its own; every
