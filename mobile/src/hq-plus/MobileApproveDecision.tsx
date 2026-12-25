@@ -53,6 +53,8 @@ export type HqpHeldMessage = {
 export type HqpGoAhead = {
   title: string
   only?: { label: string; outcome: 'approved' | 'rejected' }
+  /** The refusal beside `only`, when there is one. */
+  drop?: string
   said: string | null
   /** The note's words and way; null where there is nobody to tell. True once it is with the chat. */
   tell: { hint: string; to: string; send: (note: string) => Promise<boolean> } | null
@@ -247,6 +249,48 @@ export function MobileApproveDecision({
     })
   }
 
+  const decide = (
+    outcome: 'approved' | 'edited' | 'rejected',
+    edited?: string,
+    extra: OutgoingApprovalChoice = {}
+  ): void => {
+    if (off) {
+      return
+    }
+    // Why for a request only: its Reject is an answer the chat acts on, so it is aimed like Approve.
+    if (goAhead && unseen) {
+      touch()
+      setNoted(shown)
+      return
+    }
+    if (outcome === 'rejected') {
+      touch()
+      answer({ action: 'reject' })
+      return
+    }
+    // The first press after a change only says it was seen; the confirmation shows it by itself.
+    if (pickGone || (press === 'one' && unseen)) {
+      keep({ threadTs: picked.threadTs, workId: picked.workId })
+      touch()
+      setNoted(press === 'one' ? shown : null)
+      return
+    }
+    const pressed: Press = { edited: outcome === 'edited' ? edited : undefined, extra }
+    const reply = sentOf(pressed, picked, preview)
+    if (press === 'one' || !reply) {
+      send(pressed)
+      return
+    }
+    touch()
+    setAsk({
+      ...pressed,
+      shown,
+      sent: JSON.stringify(reply),
+      label: labelOf(pressed),
+      at: Date.now()
+    })
+  }
+
   return (
     <HqPlusApprovePhoneCard
       dark={dark}
@@ -296,17 +340,30 @@ export function MobileApproveDecision({
         words={words.card}
         {...hqPlusApprovePhoneControls}
         toChat={
-          onOpenChat ? (
-            <HqPlusApprovePhoneButton
-              type="button"
-              size="xs"
-              variant="ghost"
-              disabled={false}
-              onClick={onOpenChat}
-            >
-              {words.toChat}
-            </HqPlusApprovePhoneButton>
-          ) : null
+          <>
+            {goAhead?.drop ? (
+              <HqPlusApprovePhoneButton
+                type="button"
+                size="xs"
+                variant="ghost"
+                disabled={off || !!asking}
+                onClick={() => decide('rejected')}
+              >
+                {goAhead.drop}
+              </HqPlusApprovePhoneButton>
+            ) : null}
+            {onOpenChat ? (
+              <HqPlusApprovePhoneButton
+                type="button"
+                size="xs"
+                variant="ghost"
+                disabled={false}
+                onClick={onOpenChat}
+              >
+                {words.toChat}
+              </HqPlusApprovePhoneButton>
+            ) : null}
+          </>
         }
         confirm={
           asking ? (
@@ -333,43 +390,7 @@ export function MobileApproveDecision({
         onWork={(workId) => keep({ workId })}
         onAlways={(always) => keep({ always })}
         onOpenLink={onOpenLink}
-        onDecide={(outcome, edited, extra = {}) => {
-          if (off) {
-            return
-          }
-          // Why for a request only: its Reject is an answer the chat acts on, so it is aimed like Approve.
-          if (goAhead && unseen) {
-            touch()
-            setNoted(shown)
-            return
-          }
-          if (outcome === 'rejected') {
-            touch()
-            answer({ action: 'reject' })
-            return
-          }
-          // The first press after a change only says it was seen; the confirmation shows it by itself.
-          if (pickGone || (press === 'one' && unseen)) {
-            keep({ threadTs: picked.threadTs, workId: picked.workId })
-            touch()
-            setNoted(press === 'one' ? shown : null)
-            return
-          }
-          const pressed: Press = { edited: outcome === 'edited' ? edited : undefined, extra }
-          const reply = sentOf(pressed, picked, preview)
-          if (press === 'one' || !reply) {
-            send(pressed)
-            return
-          }
-          touch()
-          setAsk({
-            ...pressed,
-            shown,
-            sent: JSON.stringify(reply),
-            label: labelOf(pressed),
-            at: Date.now()
-          })
-        }}
+        onDecide={decide}
       />
     </HqPlusApprovePhoneCard>
   )

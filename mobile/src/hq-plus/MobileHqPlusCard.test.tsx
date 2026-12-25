@@ -142,7 +142,7 @@ describe('MobileHqPlusCard — an MR no other card stands for (hq-ledger-sources
       )
     })
     const buttons = renderer!.root.findAll((node) => node.type === 'button')
-    expect(buttons.map((node) => node.props.children)).toEqual(['Open ↗', 'Done'])
+    expect(buttons.map((node) => node.props.children)).toEqual(['Open ↗', 'Done', 'To chat'])
     act(() => buttons[0].props.onClick({ detail: 1 }))
     expect(openLink).toHaveBeenCalledWith(link)
     await act(async () => buttons[1].props.onClick({ detail: 1 }))
