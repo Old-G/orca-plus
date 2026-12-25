@@ -18,7 +18,7 @@ const askSchema = z.object({
 export const hqOwnerAsksRead = defineRpcOperation({
   name: 'hq.owner-asks',
   method: 'hq.ownerAsks',
-  acceptance: 'require-result-or-throw',
+  acceptance: 'require-result-or-throw-message',
   barrier: 'on-settle',
   read: rpcResultVariant('hq-owner-asks', z.object({ asks: z.array(askSchema) }))
 })
@@ -26,7 +26,7 @@ export const hqOwnerAsksRead = defineRpcOperation({
 export const hqAskSeen = defineRpcOperation({
   name: 'hq.ask-seen',
   method: 'hq.askSeen',
-  acceptance: 'require-result-or-throw',
+  acceptance: 'require-result-or-throw-message',
   barrier: 'on-settle',
   read: rpcResultVariant('hq-ask-seen', z.object({ ok: z.literal(true) }))
 })
