@@ -79,7 +79,7 @@ function slackTakeDeps(
     repos: () => (useAppStore.getState().repos ?? []).filter(isGitRepoKind),
     createTask: async (draft) => {
       if (handoff && !(await handoff.current())) {
-        return { ok: false, error: 'Review this request in Board Approve first.' }
+        return { ok: false, error: 'Review this request in Feed Approve first.' }
       }
       const result = await window.api.hqProjects.createSlackDraftTask(draft)
       if (result.ok) {

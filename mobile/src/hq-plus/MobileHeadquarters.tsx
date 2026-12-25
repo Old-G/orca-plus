@@ -283,10 +283,10 @@ export function MobileHeadquarters({
     return (
       <View style={styles.detail}>
         <Text style={styles.body}>
-          Update the Mac for Headquarters. You can still use the Board.
+          Update the Mac for Headquarters. You can still use the Feed.
         </Text>
         <Pressable accessibilityRole="button" style={styles.action} onPress={onBoard}>
-          <Text style={hqpStyles.link}>Open Board</Text>
+          <Text style={hqpStyles.link}>Open Feed</Text>
         </Pressable>
       </View>
     )
@@ -388,7 +388,7 @@ export function MobileHeadquarters({
   return (
     <ScrollView contentContainerStyle={styles.detail}>
       <Pressable accessibilityRole="button" style={styles.action} onPress={toOverview}>
-        <Text style={hqpStyles.link}>‹ Back to Board</Text>
+        <Text style={hqpStyles.link}>‹ Back to Feed</Text>
       </Pressable>
       {selected ? (
         <View style={styles.card}>
