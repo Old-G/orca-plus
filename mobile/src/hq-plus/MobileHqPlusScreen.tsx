@@ -19,7 +19,7 @@ import { hqPlusPhoneChatOf, hqPlusPhoneRoomOf, strictRoomChats } from './hq-plus
 import { useHqpMacPaletteRead } from './hq-plus-mac-palette-choice'
 import { hqPlusSettingsRead } from './hq-plus-phone-operations'
 import { hqpScreenStyles as styles } from './hq-plus-phone-theme'
-import { HqpCardSettling } from './hqp-card-settling'
+import { hqpCardSettlingOf } from './hqp-card-settling'
 import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
 import type { HqpView } from './mobile-hq-plus-views-model'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
@@ -118,7 +118,7 @@ export function MobileHqPlusScreen() {
   const roomName =
     spaces.find((space) => space.slug === activeRoom)?.name ??
     (layout === 'headquarters' ? t('headquarters.all', 'All') : 'All')
-  const [settling] = useState(() => new HqpCardSettling())
+  const settling = hqpCardSettlingOf(hostId)
   const {
     names,
     feed,
