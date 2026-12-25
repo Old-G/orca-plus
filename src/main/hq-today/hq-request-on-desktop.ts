@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { holdRequest, heldInboxAction } from './hq-incoming-hold'
 // Custom build (hq-mobile): what the paired phone presses — Do / Just reply on a request, a bell
 // item's button — runs where that button's code lives, in the Orca+ window, exactly as it runs there.
+import type { PhoneDecision } from '../orca-plus/pulse/pulse-decisions'
 import { HQ_PLUS_TO_CHAT } from '../../shared/hq-plus-card-offer'
 import type {
   HqDesktopCardAct,
@@ -46,13 +47,26 @@ const UNCONFIRMED: Run = {
   error: 'Unconfirmed: no answer from the Mac window. Check there before you send it again.'
 }
 
-type Pressed = { key: string; claimed: boolean; claim: () => void; answer: (run: Run) => void }
+type Pressed = {
+  key: string
+  phone?: PhoneDecision
+  /** The draft's text went to a chat: from here on it only settles. */
+  handed?: true
+  claimed: boolean
+  claim: () => void
+  answer: (run: Run) => void
+}
 /** Until the window is done with it, not until the phone is answered: this is the card's lock. */
 const presses = new Map<string, Pressed>()
 
 /** Custom build (hq-phone-press): runs one press in the main window and says what came of it.
  *  `key` is the card's settle key (`hqPlusSettleKey`), one press at a time. */
-function pressOnDesktop(key: string, press: HqDesktopPress, answerWaitMs: number): Promise<Run> {
+function pressOnDesktop(
+  key: string,
+  press: HqDesktopPress,
+  answerWaitMs: number,
+  phone?: PhoneDecision
+): Promise<Run> {
   if ([...presses.values()].some((other) => other.key === key)) {
     return Promise.resolve(RUNNING)
   }
@@ -64,6 +78,7 @@ function pressOnDesktop(key: string, press: HqDesktopPress, answerWaitMs: number
     }, CLAIM_WAIT_MS)
     presses.set(id, {
       key,
+      phone,
       claimed: false,
       claim: () => {
         clearTimeout(timer)
@@ -132,14 +147,19 @@ export async function runHqBellActionOnDesktop(itemId: string, actionId: string)
   return pressOnDesktop(key, { kind: 'bell', itemId, actionId }, BELL_ANSWER_WAIT_MS)
 }
 
-/** Custom build (hq-phone-press): a card's own button, found by its id in the window. */
-export async function runHqCardPressOnDesktop(card: string, act: HqDesktopCardAct): Promise<Run> {
+/** Custom build (hq-phone-press): a card's own button, found by its id in the window. `phone`: what a
+ *  «Send via HQ» was admitted with; it is checked again when the window gets to it. */
+export async function runHqCardPressOnDesktop(
+  card: string,
+  act: HqDesktopCardAct,
+  phone?: PhoneDecision
+): Promise<Run> {
   if (card.startsWith('inbox:') && heldInboxAction(card.slice('inbox:'.length))) {
     return { ok: false, error: 'Review this incoming request on your Mac.' }
   }
   const key =
     act.act === 'send' ? draftKey(act.draftId) : act.act === 'to-chat' ? `to-chat:${card}` : card
-  return pressOnDesktop(key, { kind: 'card', card, ...act }, CHAT_ANSWER_WAIT_MS)
+  return pressOnDesktop(key, { kind: 'card', card, ...act }, CHAT_ANSWER_WAIT_MS, phone)
 }
 
 const draftKey = (draftId: string): string => `draft:${draftId}`
@@ -147,6 +167,11 @@ const draftKey = (draftId: string): string => `draft:${draftId}`
 /** A phone's «Send via HQ» on this draft is still at work. */
 export function isHqDraftSending(draftId: string): boolean {
   return [...presses.values()].some(({ key }) => key === draftKey(draftId))
+}
+
+/** The phone's press that is sending this draft. */
+export function hqDraftSend(draftId: string): Pressed | undefined {
+  return [...presses.values()].find(({ key }) => key === draftKey(draftId))
 }
 
 /** Custom build (hq-plus-reports): brings a closed native chat back, for `orca chat send`. */

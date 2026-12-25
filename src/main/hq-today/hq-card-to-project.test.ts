@@ -16,6 +16,7 @@ import {
   tabs
 } from './oge-actions.test-fixture'
 import { readHqIntake, type HqIntakeSelection } from '../../shared/hq-slack-intake'
+import { hqThreadMessageIds } from '../../shared/hq-dm-burst-parts'
 import type { PulseInboxItem } from '../../shared/pulse-types'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import type { RpcCallerIdentity } from '../runtime/rpc/callers/rpc-caller-identity'
@@ -25,7 +26,7 @@ import { provideHqCardToProject } from './hq-card-to-project-registry'
 import { capture } from './hq-legacy-route-host.test-fixture'
 
 const slack = vi.hoisted(() => ({
-  thread: null as null | { user: string | null; text: string; bot: boolean }[],
+  thread: null as null | { ts?: string; user: string | null; text: string; bot: boolean }[],
   reads: 0
 }))
 vi.mock('../slack/slack-reader', () => ({
@@ -68,6 +69,9 @@ const phone = (item: PulseInboxItem, over: Over = {}, slug = 'exporter') =>
   rpc('hq.sendCardToProject', { slug, ...chosenOf(item), ...over })
 const states = (item: PulseInboxItem, slugs = ['exporter']) =>
   call('hqIntake:projectLeadStates', slugs, chosenOf(item))
+/** The card's own messages as Slack gives them in its thread. */
+const ownLines = (item: PulseInboxItem, text = 'message 1') =>
+  hqThreadMessageIds(readHqIntake(item.refId)!).map((ts) => ({ ts, user: null, text, bot: true }))
 const itemOf = (id: string) => db.getInboxItem(id)!
 const session = (sessionId: string, project = 'exporter') =>
   db.noteSessions([
@@ -126,7 +130,9 @@ it('the lead gets the whole thread, the folded line from outside it and the note
     { user: null, text: 'task made https://acme.test/t/1', bot: true }
   ]
   await oge([add(1, { threadTs: ROOT }), add(2)])
-  await mac(await shown(), { note: 'start today' })
+  const fold = await shown()
+  slack.thread.push(...ownLines(fold))
+  await mac(fold, { note: 'start today' })
   const [prompt] = capture.committed
   for (const words of [
     'You: can the export run nightly?',
@@ -153,13 +159,19 @@ it('without Slack the card goes with its own words, and edited words go instead 
 it('the pressed message reaches the lead whole when the thread is cut', async () => {
   lead('lead-1')
   const long = `${'word '.repeat(300)}and the last word`
-  slack.thread = [
-    { user: 'OWNER', text: 'the root', bot: false },
-    { user: null, text: long, bot: true }
-  ]
-  await mac(itemOf(add(1, { threadTs: ROOT, text: long })))
+  const item = itemOf(add(1, { threadTs: ROOT, text: long }))
+  slack.thread = [{ user: 'OWNER', text: 'the root', bot: false }, ...ownLines(item, long)]
+  await mac(item)
   expect(capture.committed[0]).toContain('You: the root')
   expect(capture.committed[0]).toContain('and the last word')
+})
+
+it('a thread read without the pressed message does not stand in for its words', async () => {
+  lead('lead-1')
+  slack.thread = [{ user: 'OWNER', text: 'only the root', bot: false }]
+  await mac(itemOf(add(1, { threadTs: ROOT })))
+  expect(capture.committed[0]).toContain('message 1')
+  expect(capture.committed[0]).not.toContain('only the root')
 })
 
 it('words added while the card is on its way are not claimed as sent', async () => {

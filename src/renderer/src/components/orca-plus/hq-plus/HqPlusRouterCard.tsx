@@ -10,6 +10,7 @@ import {
   hqIntakeVenueLabel,
   type HqIntake
 } from '../../../../../shared/hq-slack-intake'
+import { hqThreadMessageIds } from '../../../../../shared/hq-dm-burst-parts'
 import { hqIntakeShownWhole } from '../../../../../shared/hq-intake-content'
 import { hqCaseAskedAt } from '../../../../../shared/hq-one-case-news'
 import type { PulseInboxItem } from '../../../../../shared/pulse-types'
@@ -92,7 +93,9 @@ async function promptFor(intake: HqIntake, projectName: string | null): Promise<
   // Why (hq-intake-thread): the chat gets the thread whole, as «To work» sends it.
   const thread =
     !intake.conversationId && intake.threadTs && !hqIntakeHasNoSlackMessage(intake)
-      ? await window.api.pulseBell.intakeThread(intake.channel, intake.threadTs).catch(() => null)
+      ? await window.api.pulseBell
+          .intakeThread(intake.channel, intake.threadTs, hqThreadMessageIds(intake))
+          .catch(() => null)
       : null
   const whole = thread && thread.lines.length > 0 ? thread : null
   return hqIntakePrompt(
