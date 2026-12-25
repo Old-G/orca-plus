@@ -10,6 +10,7 @@ import {
 import { translate } from '@/i18n/i18n'
 import { useAppStore } from '@/store'
 import type { HqOpenLead, HqProjectLeadState } from '../../../../../shared/hq-send-to-project'
+import type { PulseInboxItem } from '../../../../../shared/pulse-types'
 import { hqPlusSeveralLeads, type HqPlusProjectPick } from './hq-plus-project-send'
 import type { HqPlusProjectOffers } from './use-hq-plus-project-offers'
 
@@ -63,21 +64,21 @@ function Choice({
 }
 
 export function HqPlusProjectSend({
-  itemId,
+  item,
   offers: { projects, states, refresh },
   busy = false,
   popup,
   onProject,
   onLead
 }: {
-  itemId: string
+  item: PulseInboxItem
   offers: HqPlusProjectOffers
   busy?: boolean
   /** Set on the bell's popup: its look, and the layer its list opens in. */
   popup?: { portal: HTMLElement | null }
   onProject: (project: HqPlusProjectPick) => void
   /** With several open leads the owner picks one: an ordinary send to that chat. */
-  onLead: (lead: HqOpenLead) => void
+  onLead: (lead: HqOpenLead, project: HqPlusProjectPick) => void
 }): React.JSX.Element | null {
   const [all, setAll] = useState<HqPlusProjectPick[] | string | null>(null)
   const [first] = projects
@@ -87,8 +88,9 @@ export function HqPlusProjectSend({
   const stateOf = (slug: string) => states.find((one) => one.slug === slug)
   const main = stateOf(first.slug)
   const hint = hintOf(main)
-  const refused = hqPlusSeveralLeads(itemId)
-  const leads = refused.length > 0 ? refused : main?.state === 'blocked' ? (main.leads ?? []) : []
+  const several =
+    hqPlusSeveralLeads(item) ??
+    (main?.state === 'blocked' && main.leads?.length ? { project: first, leads: main.leads } : null)
   const look = { popup: !!popup, disabled: busy }
   const row = popup ? 'flex flex-wrap items-center gap-1' : 'hqr-acts'
   const line = popup ? 'text-xs text-muted-foreground' : 'hqr-why'
@@ -140,13 +142,15 @@ export function HqPlusProjectSend({
         </DropdownMenu>
       </div>
       {hint ? <p className={line}>{hint}</p> : null}
-      {leads.length > 0 ? (
+      {several ? (
         <div className={row}>
           <span className={line}>
-            {translate('auto.hqPlus.project.pickLead', 'Send to one of the open leads:')}
+            {translate('auto.hqPlus.project.pickLead', 'Open leads of «{{name}}», send to:', {
+              name: several.project.name
+            })}
           </span>
-          {leads.map((lead) => (
-            <Choice key={lead.sessionId} {...look} onClick={() => onLead(lead)}>
+          {several.leads.map((lead) => (
+            <Choice key={lead.sessionId} {...look} onClick={() => onLead(lead, several.project)}>
               {lead.name}
             </Choice>
           ))}
