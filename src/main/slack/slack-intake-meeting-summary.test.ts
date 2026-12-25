@@ -62,7 +62,7 @@ it('raises nothing without his line, from him, from a bot, answered by him, or o
   const drafts = await read({
     Энн: [
       post('Итоги Acme sync\nЗадачи\n• Боб — показать Энн', { ts: ts(1) }),
-      post('Энн, посмотри', { ts: ts(2) }),
+      post('Спросите, Энн посмотрит', { ts: ts(2) }),
       post(SUMMARY, { ts: ts(3), user: 'UOWNER' }),
       post(SUMMARY, { ts: ts(4), user: 'UBOT' }),
       post(SUMMARY, { ts: ts(5) }),
