@@ -1,7 +1,6 @@
 import { expect, it } from 'vitest'
 import type { HqOwnerAskSeen } from '../../../../../src/shared/hq-owner-asks'
 import { createOfflineRpcClient } from '../../../test-support/offline-rpc-client'
-import { RpcRefusedError } from '../../../transport/rpc/rpc-refused-error'
 import { createMobileAnswerRead, phoneHasOutcome } from './mobile-answer-read'
 
 const answer: HqOwnerAskSeen = {
@@ -69,7 +68,12 @@ it('asks an older Mac without the method once and stays quiet', async () => {
       getState: () => 'connected',
       sendRequest: async (method) => {
         calls.push(method)
-        throw new RpcRefusedError('method_not_found', 'Unknown method')
+        return {
+          id: 'reply',
+          ok: false,
+          error: { code: 'method_not_found', message: 'Unknown method' },
+          _meta: { runtimeId: 'older' }
+        }
       }
     }
   })
