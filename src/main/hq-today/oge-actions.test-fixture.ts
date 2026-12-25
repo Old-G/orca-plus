@@ -65,7 +65,12 @@ vi.mock('./hq-router-guard', async (original) => ({
     (Object(args[2]).threadTs === '1600000000.000100' && args[4] !== 'c1') ||
     (Object(args[2]).threadTs === '1600000000.000100' && args[6] !== true)
       ? null
-      : { source: {}, scope: 'scope', room: 'work', current: () => true }
+      : {
+          source: { projectOfRepo: new Map([['repo', 'exporter']]) },
+          scope: 'scope',
+          room: 'work',
+          current: () => true
+        }
 }))
 
 let dir: string
@@ -74,6 +79,9 @@ export let db: PulseDb
 export let commands: RuntimePulseCommands
 export let watch: OgeViewWatch
 let engine: 'orca' | 'oge'
+export const repo = { id: 'repo', path: '/repo', connectionId: null as string | null }
+/** The chat tabs the window has saved, by worktree. */
+export const tabs: Record<string, { id: string; contentType: string; entityId: string }[]> = {}
 export let phone: (method: string, params: unknown) => Promise<unknown>
 
 export function add(n: number, over: Partial<HqIntake> = {}): string {
@@ -203,7 +211,8 @@ beforeEach(async () => {
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: settings and one repo are all they read of the store.
   const store = {
     getSettings: () => ({ hqPath: '/hq' }),
-    getRepo: () => ({ id: 'repo', path: '/repo' })
+    getRepo: () => repo,
+    getWorkspaceSession: () => ({ unifiedTabs: tabs })
   } as unknown as Store
   ipc.clear()
   registerHqSlackIntake(store, runtime, {} as never)
@@ -220,6 +229,11 @@ afterEach(async () => {
   watch.stop()
   bindIncomingHold(undefined)
   capture.sent = null
+  capture.launchFails = false
+  capture.launched.length = 0
+  capture.checkpoint = () => {}
+  Object.assign(repo, { path: '/repo', connectionId: null })
+  Object.keys(tabs).forEach((tree) => delete tabs[tree])
   capture.settlement = 'accepted'
   capture.receipt = null
   capture.committed.length = 0

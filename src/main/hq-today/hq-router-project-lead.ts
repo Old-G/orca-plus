@@ -19,6 +19,7 @@ import {
   type HqRouterStarted
 } from './hq-router-start-result'
 
+type Taken = Extract<Awaited<ReturnType<typeof intakeTurn>>, { state: 'accepted' }>
 type Placed = HqRouterStarted | HqRouterPending | HqRouterRefused | { held: HeldLead }
 
 export function placeWithProjectLead({
@@ -29,6 +30,7 @@ export function placeWithProjectLead({
   project,
   review,
   bind,
+  owner,
   requireCurrent
 }: {
   runtime: OrcaRuntimeService
@@ -37,7 +39,10 @@ export function placeWithProjectLead({
   admission: NonNullable<Awaited<ReturnType<typeof hqRouterAdmission>>>
   project: { repoId: string; name: string }
   review: boolean
-  bind: (sessionId: string) => void
+  /** Runs before the next message for this project is looked at. */
+  bind: (taken: Taken, launched: boolean) => void
+  /** The owner pressed this project: his own words go, in Manual too, whatever mode the lead is in. */
+  owner?: { prompt: string; carried: Parameters<typeof intakeTurn>[1]['carried'] }
   /** Throws once the message, its project or the workspace is no longer what was decided on. */
   requireCurrent: () => void
 }): Promise<Placed> {
@@ -47,19 +52,23 @@ export function placeWithProjectLead({
       project: project.name,
       room: admission.room
     })
-    const forward = hqIntakePrompt(
-      { ...card, route: undefined },
-      { projectName: project.name, note: '', triage: true }
-    )
-    const instruction = projectLeadPrompt(project.name, admission.room, forward)
-    if (redactSecretLike(instruction) !== instruction) {
+    const forward =
+      owner?.prompt ??
+      hqIntakePrompt(
+        { ...card, route: undefined },
+        { projectName: project.name, note: '', triage: true }
+      )
+    const asLead = projectLeadPrompt(project.name, admission.room, forward)
+    if (!owner && redactSecretLike(asLead) !== asLead) {
       return { refused: 'secret' as const }
     }
     let lead = leads.find()
+    // An open lead has its role already; the owner's press brings it the message alone.
+    const instruction = owner && lead ? forward : asLead
     if (heir && lead?.sessionId !== heir) {
       return { refused: 'changed' as const }
     }
-    if (lead && !canReceiveProjectIntake(lead.sessionId)) {
+    if (!owner && lead && !canReceiveProjectIntake(lead.sessionId)) {
       const stop = projectLeadStop(lead.sessionId)
       if (review && stop === 'lead-permission') {
         return { held: { project: project.name, chat: lead.sessionId } }
@@ -71,7 +80,7 @@ export function placeWithProjectLead({
     const validate = () => {
       requireCurrent()
       if (
-        (lead && !canReceiveProjectIntake(lead.sessionId)) ||
+        (!owner && lead && !canReceiveProjectIntake(lead.sessionId)) ||
         leads.find()?.sessionId !== lead?.sessionId
       ) {
         throw new HqRouterStopError('changed')
@@ -90,7 +99,7 @@ export function placeWithProjectLead({
         card,
         scope: admission.scope,
         prompt: instruction,
-        settleReceipt: true,
+        ...(owner ? { owner: true, carried: owner.carried } : { settleReceipt: true }),
         validate,
         discardUnused: leads.discard,
         target:
@@ -114,7 +123,7 @@ export function placeWithProjectLead({
       }
       return hqRouterUnsettled(result, launched, project)
     }
-    bind(result.sessionId)
+    bind(result, launched && !result.recovered)
     return { sessionId: result.sessionId, title: `Lead · ${project.name}`, project }
   }
   return withProjectLead(project.repoId, () => place()).catch(hqRouterRefusal)
