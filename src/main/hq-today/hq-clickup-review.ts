@@ -90,7 +90,7 @@ async function deliverReview(
 ) {
   const validate = () => {
     if (held(card, auto)) {
-      throw new Error('Review this request on the Board first.')
+      throw new Error('Review this request in Feed first.')
     }
   }
   try {
@@ -204,7 +204,7 @@ export async function startHqClickUpReview(
   deps: HqClickUpReviewDeps
 ): Promise<HqClickUpReviewStart> {
   if (holdRequest(draftId)) {
-    return { ok: false, error: 'Review this request on the Board first.' }
+    return { ok: false, error: 'Review this request in Feed first.' }
   }
   const scout = await readHqSlackScout(hqPath, deps.now)
   const card = scout.ok ? scout.drafts.find((draft) => draft.id === draftId) : undefined

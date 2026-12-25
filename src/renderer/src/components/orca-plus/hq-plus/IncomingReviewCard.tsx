@@ -74,7 +74,7 @@ export function IncomingReviewCard({ item, ctx }: Props) {
         <p className="text-xs text-muted-foreground">
           {t(
             'auto.hqIncoming.local',
-            'Read only. Review this message in Board → Approve on the Mac.'
+            'Read only. Review this message in Feed → Approve on the Mac.'
           )}
         </p>
       </div>

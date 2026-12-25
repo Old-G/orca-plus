@@ -25,7 +25,7 @@ export function HqPlusCenterFile({
     >
       <div className="hqp-fh">
         <button type="button" className="hqp-pill" onClick={onClose}>
-          ← {backLabel ?? translate('auto.hqPlus.centerFile.back', 'Board')}
+          ← {backLabel ?? translate('auto.hqPlus.centerFile.back', 'Feed')}
         </button>
         {path ? <span className="hqp-mono">{path}</span> : null}
       </div>
