@@ -43,6 +43,7 @@ import { getHqJournalService, type HqJournalService } from '../../../hq-journal/
 import { getHqRouting } from '../../../hq-routing/hq-routing'
 import { getHqMergeSlots } from '../../../hq-routing/hq-merge-slot'
 import { getHqTaskProgress } from '../../../hq-journal/hq-task-progress'
+import { getHqWorkStages } from '../../../hq-journal/hq-work-stage-record'
 import { getHqLadderReport } from '../../../hq-routing/hq-ladder-report'
 
 const LADDER_DEFAULT_MS = 30 * 24 * 60 * 60_000
@@ -288,9 +289,21 @@ export const HQ_JOURNAL_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: HqTaskEventParams,
-    handler: async ({ event, link, note, ...caller }) => {
+    handler: async ({
+      event,
+      link,
+      note,
+      stage,
+      task,
+      evidence,
+      partial,
+      report,
+      ask,
+      ...caller
+    }) => {
       const progress = getHqTaskProgress()
-      if (!progress) {
+      const stages = getHqWorkStages()
+      if (!progress || !stages) {
         throw new Error('Plan row progress is not available on this host.')
       }
       const me = await journal().whoami({
@@ -301,8 +314,20 @@ export const HQ_JOURNAL_METHODS = [
       if (!me.sessionId) {
         throw new Error('Run it from an agent chat: the row is the one this chat holds.')
       }
-      return progress.record({ callerSessionId: me.sessionId, event, link, note })
+      const callerSessionId = me.sessionId
+      return event === 'stage'
+        ? stages.record({ callerSessionId, stage, task, evidence, partial, report, ask, note })
+        : progress.record({ callerSessionId, event, link, note })
     }
+  }),
+  // Custom build (hq-work-stages): the owner's screen reads the last stage of every task.
+  defineMethod({
+    name: 'hq.workStages',
+
+    permission: 'workspace',
+    share: 'not-shared',
+    params: null,
+    handler: async (_params, { runtime }) => ({ tasks: runtime.pulseWorkStages().states() })
   }),
   defineMethod({
     name: 'hq.settle',

@@ -571,6 +571,11 @@ export class RuntimePulseCommands {
     return this.db().router
   }
 
+  /** Custom build (hq-work-stages): the stage of each task, append-only. */
+  pulseWorkStages(): PulseDb['workStages'] {
+    return this.db().workStages
+  }
+
   /** Router v4 T2: the append-only chat event log. */
   pulseChatEvents(): PulseDb['chatEvents'] {
     return this.db().chatEvents

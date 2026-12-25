@@ -206,19 +206,37 @@ export const HQ_COMMAND_SPECS: CommandSpec[] = [
     // Custom build (hq-task-progress, C7)
     path: ['hq', 'task-event'],
     summary:
-      'Add a line to «Ход» of this chat’s plan row file (runs/<plan>/<row>.md): PR opened, merged or shipped',
-    usage: 'orca hq task-event <opened|merged|shipped> [--link <url>] [--note <text>] [--json]',
-    allowedFlags: [...GLOBAL_FLAGS, 'event', 'link', 'note'],
-    positionalArgs: ['event'],
+      'Record the stage of this chat’s task, or add «PR opened / merged / shipped» to «Ход» of its plan row file (runs/<plan>/<row>.md)',
+    usage:
+      'orca hq task-event <opened|merged|shipped> [--link <url>] [--note <text>] [--json]\n  orca hq task-event stage <plan|doing|checking|works> [--evidence <proof>] [--partial <what is left>] [--report <page>] [--ask <session id>] [--task <plan>:<row>] [--note <text>] [--json]',
+    allowedFlags: [
+      ...GLOBAL_FLAGS,
+      'event',
+      'link',
+      'note',
+      'stage',
+      'task',
+      'evidence',
+      'partial',
+      'report',
+      'ask'
+    ],
+    positionalArgs: ['event', 'stage'],
     notes: [
-      'The row is the one this chat holds (taken by `orca agent launch` from the brief); a chat without a row writes nothing.',
-      'Only the row file is written, never the plan. The same event and link twice adds one line. Settings: hqTaskProgressEnabled (default on); off, nothing is written.',
+      'opened, merged, shipped: the row is the one this chat holds (taken by `orca agent launch` from the brief); a chat without a row writes nothing.',
+      'They write only the row file, never the plan. The same event and link twice adds one line. Settings: hqTaskProgressEnabled (default on); off, nothing is written.',
+      'stage (also план, делаем, проверяем, работает) goes to the row this chat holds; a chat without a plan records its own task. A Lead or a reviewer names the row with --task.',
+      'works needs --evidence: a link, or what was checked on the live system and seen; merged but not live is checking. Something left — --partial "<what>". Accepting is the owner’s alone.',
+      '--report: a .md page in HQ (path from its root) or an https link. --ask: the session id of the chat where the owner asked for it.',
       'Run it right after the event: opened — after `gh pr create` / `glab mr create`; merged — after the merge and `merge-slot release`; shipped — after the deploy is checked.'
     ],
     examples: [
       'orca hq task-event opened --link https://github.com/acme/api/pull/9',
       'orca hq task-event merged --link https://github.com/acme/api/pull/9',
-      'orca hq task-event shipped --note "1.4.283"'
+      'orca hq task-event shipped --note "1.4.283"',
+      'orca hq task-event stage doing',
+      'orca hq task-event stage works --evidence "https://github.com/acme/api/pull/9 is live, refund test passed" --partial "phone screen"',
+      'orca hq task-event stage checking --task 2026-11-28-refunds:T3'
     ]
   },
   {

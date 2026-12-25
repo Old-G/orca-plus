@@ -25,7 +25,7 @@ import { handoffOnScreen } from './hq-handoff-on-screen'
 import { hqChatHold } from '../hq-sessions/hq-chat-queue'
 import { createHqLeadOf, createHqLeadSuccessor, hqReadPlanTexts } from './hq-lead-of'
 import { createHqTaskLock, provideHqTaskLock } from './hq-task-lock'
-import { createHqTaskProgress, provideHqTaskProgress } from './hq-task-progress'
+import { registerHqTaskEvents } from './register-hq-task-events'
 import { hqChatTabIds } from '../hq-sessions/hq-session-live'
 import { hqChatSendDelivery } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { provideNativeChatTabReveal } from '../orca-plus/waiting-replies/native-chat-tab-reveal'
@@ -254,16 +254,7 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
       openTabs
     })
   )
-  // Custom build (hq-task-progress, C7): a chat's work events go to «Ход» of its row file in HQ/runs.
-  provideHqTaskProgress(
-    createHqTaskProgress({
-      enabled: () => store.getSettings().hqTaskProgressEnabled !== false,
-      hqPath: () => store.getSettings().hqPath ?? null,
-      rowsOf: (ids) => runtime.pulseChats().taskRowsOf(ids),
-      liveSessionOf: threadPulse.liveSessionOf,
-      now: Date.now
-    })
-  )
+  registerHqTaskEvents(store, runtime, threadPulse.liveSessionOf)
   registerHqSessions(store, runtime, service)
   registerHqChatEventsRetention(store)
   // Custom build (hq-lead-reassign): `orca hq reassign` hands a Lead's chats to another chat.
