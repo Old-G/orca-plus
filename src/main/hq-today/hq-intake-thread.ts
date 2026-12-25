@@ -13,6 +13,8 @@ export type HqIntakeThread = {
   links: string[]
 }
 
+export type HqThreadLine = { ts: string; line: string }
+
 const MAX_LINES = 40
 const LINE_MAX = 800
 const URL = /https?:\/\/[^\s<>()"']+/g
@@ -22,9 +24,11 @@ export async function hqIntakeThreadOf(
   owner: string,
   name: (userId: string) => Promise<string>,
   /** The card's own messages: they stay whole however long the thread is. */
-  own: readonly string[] = []
+  own: readonly string[] = [],
+  /** Told each message whose words stay whole in the lines, oldest first. */
+  kept?: (messages: HqThreadLine[]) => void
 ): Promise<HqIntakeThread> {
-  const lines: { said: string; own: boolean }[] = []
+  const lines: { ts: string; said: string; own: boolean; cut: boolean }[] = []
   const links = new Set<string>()
   for (const message of messages) {
     const typed = message.text.trim()
@@ -44,16 +48,23 @@ export async function hqIntakeThreadOf(
     // Why a voice line whole: the chat cannot open the thread and hear the rest.
     const mine = own.includes(message.ts)
     const cut = typed !== '' && !mine && said.length > LINE_MAX
-    lines.push({ said: `${who}: ${cut ? `${said.slice(0, LINE_MAX - 1)}…` : said}`, own: mine })
+    lines.push({
+      ts: message.ts,
+      said: `${who}: ${cut ? `${said.slice(0, LINE_MAX - 1)}…` : said}`,
+      own: mine,
+      cut
+    })
   }
   // Why the root stays: it is the request; the middle of a long talk is what goes.
   const from = lines.length > MAX_LINES ? lines.length - (MAX_LINES - 1) : 0
-  const kept = lines.flatMap((line, at) => {
-    const stays = at === 0 || at >= from || line.own
+  const stay = (at: number) => at === 0 || at >= from || lines[at].own
+  kept?.(lines.flatMap(({ ts, said, cut }, at) => (stay(at) && !cut ? [{ ts, line: said }] : [])))
+  const shown = lines.flatMap((line, at) => {
+    const stays = stay(at)
     const gap = !stays && (at === 1 || lines[at - 1].own)
     return stays ? [line.said] : gap ? ['…'] : []
   })
-  return { lines: kept, links: [...links] }
+  return { lines: shown, links: [...links] }
 }
 
 /** Slack answers in about a second; past this the card's own words go. */

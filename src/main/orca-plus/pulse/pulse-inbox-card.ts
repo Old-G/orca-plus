@@ -107,16 +107,25 @@ export function setInboxCard(
   })
 }
 
+/** The message's own address, on the site the card's link names. */
+function linkTo(card: HqIntake, ts: string): string | null {
+  return card.permalink && URL.canParse(card.permalink)
+    ? slackMessageUrl(new URL(card.permalink).origin, card.channel, ts, card.threadTs)
+    : null
+}
+
 /** What a poll added below the words a chat got: such a card keeps no bounds, only its text grows at the end. */
 function addedBelow(latest: HqIntake, admitted: HqIntake, ids: string[]): HqIntake | null {
-  const text = latest.text.startsWith(`${admitted.text}\n`)
-    ? latest.text.slice(admitted.text.length + 1)
-    : ''
-  if (latest.directRequest || latest.dmParts || !text.trim()) {
+  const bounded = new Set(hqDmParts(latest).flatMap((part) => [part.ts, ...(part.more ?? [])]))
+  if (latest.directRequest || (latest.dmParts && ids.every((ts) => bounded.has(ts)))) {
     return null
   }
+  // Why the whole text when it did not just grow: a repeated word is better than a lost one.
+  const text = `${latest.text}\n`.startsWith(`${admitted.text}\n`)
+    ? latest.text.slice(admitted.text.length + 1)
+    : latest.text
+  const files = latest.files.filter((one) => !admitted.files.includes(one))
   const [ts, ...more] = ids
-  const link = latest.permalink
   return {
     ...latest,
     ts,
@@ -124,12 +133,13 @@ function addedBelow(latest: HqIntake, admitted: HqIntake, ids: string[]): HqInta
     more: more.length ? more : undefined,
     text,
     links: latest.links.filter((one) => !admitted.links.includes(one)),
-    files: latest.files.filter((one) => !admitted.files.includes(one)),
-    permalink:
-      link && URL.canParse(link)
-        ? slackMessageUrl(new URL(link).origin, latest.channel, ts, latest.threadTs)
-        : null,
-    summary: text.replace(/\s+/g, ' ').slice(0, 200),
+    files,
+    permalink: linkTo(latest, ts),
+    dmParts: undefined,
+    summary:
+      text.replace(/\s+/g, ' ').trim().slice(0, 200) ||
+      files.join(', ').slice(0, 200) ||
+      'Open Slack to see this message: it has no text.',
     route: undefined,
     sent: undefined,
     taken: undefined,
@@ -164,7 +174,7 @@ function remainingMessages(latest: HqIntake, admitted: HqIntake): HqIntake | nul
       text: '',
       links: [],
       files: [],
-      permalink: null
+      permalink: linkTo(part, ts)
     }))
   })
   if (!parts.length) {
