@@ -277,7 +277,10 @@ function read(
         answers: chatLookups.readLastAnswers(db, operation.sessionIds)
       }
     case 'owner-asks':
-      return { kind: 'owner-asks', ...readOwnerAsks(db, operation.since, operation.known) }
+      return {
+        kind: 'owner-asks',
+        ...readOwnerAsks(db, operation.since, operation.known, operation.opened)
+      }
     case 'turn-overlaps':
     case 'turns-ran-since':
     case 'bot-memory-sources-batch':
