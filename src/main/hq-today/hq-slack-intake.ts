@@ -354,7 +354,13 @@ export async function pollHqSlackIntake(
       byMark,
       talkStore
     )
-    const mentioned = await hqOnePerCase(deps, folded, byMark, talkStore)
+    const mentioned = await hqOnePerCase(
+      deps,
+      folded,
+      marks.status === 'fulfilled' ? byMark : null,
+      talkStore,
+      readAt - HQ_INTAKE_WINDOW_MS
+    )
     // Why: what was read with one account must not show up under the next, also after the model's turn.
     if ((deps.slackAccount?.() ?? '') !== account) {
       return null

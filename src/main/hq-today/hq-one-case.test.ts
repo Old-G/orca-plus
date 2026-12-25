@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest'
+import { afterEach, expect, it } from 'vitest'
 import type { HqDmTalkLine } from '../../shared/hq-dm-burst'
 import {
   hqCaseFallbackAnswer,
@@ -10,18 +10,21 @@ import type { PulseInboxItem } from '../../shared/pulse-types'
 import {
   hqIntakeBellItem,
   hqIntakeKey,
+  hqIntakePrompt,
   readHqIntake,
   type HqIntake
 } from '../../shared/hq-slack-intake'
+import { bindIncomingHold } from './hq-incoming-hold'
 import type { HqDmTalkState, HqDmTalkStore } from './hq-dm-owner-talk-store'
 import type { HqCaseModel } from './hq-one-case-pass'
-import { pollHqSlackIntake } from './hq-slack-intake'
+import { pollHqSlackIntake, type HqIntakeAnswer } from './hq-slack-intake'
 import type { HqIntakeDraft } from './hq-slack-intake-suggest'
-import { rowMovedOn } from './oge-actions'
+import { rowMovedOn, withEveryLine } from './oge-actions'
 import { ogeView } from './oge-view'
 
 const T0 = 1792600100
 const MIN = 60
+const DAY = 1440 * MIN
 const tsOf = (at: number) => `${T0 + at}.000100`
 type Row = { refId: string; done?: true }
 
@@ -32,6 +35,9 @@ function dm(model?: HqCaseModel) {
   const owner: HqDmTalkLine[] = []
   const marks = new Set<string>()
   const notes: string[] = []
+  const inChat = new Set<string>()
+  const answers: HqIntakeAnswer[] = []
+  let marksFail = false
   let state: HqDmTalkState = { held: [], answered: {} }
   let store: HqDmTalkStore = { read: () => state, write: (next) => void (state = next) }
   let asked = 0
@@ -57,6 +63,7 @@ function dm(model?: HqCaseModel) {
   const poll = async (at: number) => {
     const now = (T0 + at) * 1000
     const sent = said.filter((one) => one.at <= now)
+    const found = sent.filter((one) => now - one.at <= 120 * MIN * 1000)
     const talk = [
       ...owner,
       ...sent.map(({ ts, at: when, threadTs, text }) => ({
@@ -70,18 +77,27 @@ function dm(model?: HqCaseModel) {
     await pollHqSlackIntake({
       read: async (run) =>
         run({
-          marked: async () => ({
-            drafts: sent
-              .filter(({ ts }) => marks.has(ts))
-              .map(({ directRequest: _direct, via: _via, ...one }) => one),
-            complete: true
-          }),
-          mentioned: async () => sent.map((one) => ({ ...one, talk }))
+          marked: async () => {
+            if (marksFail) {
+              throw new Error('reactions were not read')
+            }
+            return {
+              drafts: sent
+                .filter(({ ts }) => marks.has(ts))
+                .map(({ directRequest: _direct, via: _via, ...one }) => one),
+              complete: true
+            }
+          },
+          mentioned: async () => found.map((one) => ({ ...one, talk }))
         }),
       raised: () => new Map([...rows].map(([key, { refId }]) => [key, refId])),
       handled: () => new Set([...rows].filter(([, row]) => row.done).map(([key]) => key)),
       guess: async () => ({ repoId: null, project: null, summary: '' }),
       localRequests: () => true,
+      aiHas: ({ ts }) => inChat.has(ts),
+      answers: () => answers,
+      addDirect: (card) =>
+        void rows.set(hqIntakeKey(card), { refId: hqIntakeBellItem(card).refId ?? '' }),
       slackAccount: () => 'a',
       ownerTalk: () => store,
       ...(model
@@ -114,6 +130,10 @@ function dm(model?: HqCaseModel) {
         }
       },
       now: () => now
+    }).catch((error: unknown) => {
+      if (!marksFail) {
+        throw error
+      }
     })
   }
   const open = (): HqIntake[] =>
@@ -130,6 +150,15 @@ function dm(model?: HqCaseModel) {
         text
       }),
     mark: (at: number) => void marks.add(tsOf(at)),
+    marksFail: (on: boolean) => void (marksFail = on),
+    chatTakes: (at: number) => void inChat.add(tsOf(at)),
+    answers: (at: number) =>
+      void answers.push({
+        channel: 'D0ANN01',
+        authorSlackId: 'UANN',
+        at: (T0 + at) * 1000,
+        ts: tsOf(at)
+      }),
     skip: (at: number) => {
       rows.get(hqIntakeKey({ channel: 'D0ANN01', ts: tsOf(at) }))!.done = true
     },
@@ -322,6 +351,127 @@ it('a line of another thread keeps its place, and only the owner sends the card'
   expect(card.dmParts?.[0]).not.toHaveProperty('joined')
 })
 
+afterEach(() => bindIncomingHold(undefined))
+const manual = (on = true) => bindIncomingHold({ active: () => on, held: () => false })
+const HEAD = 'Посмотри договор с Acme'
+const NEXT = 'и ещё пришли по договору смету'
+
+/** A card the poll no longer writes on takes no line: the line would be on no card at all. */
+it.each<[string, (chat: ReturnType<typeof dm>) => void, string[][]]>([
+  ['a chat has its first message', (chat) => chat.chatTakes(0), [[HEAD], [NEXT]]],
+  ['its first message answers a waiting', (chat) => chat.answers(0), [[NEXT]]],
+  ['the incoming review holds it', () => manual(), [[HEAD], [NEXT]]],
+  [
+    'it was held before the return to Auto',
+    () => bindIncomingHold({ active: () => false, held: () => true }),
+    [[HEAD], [NEXT]]
+  ]
+])('a line does not join a card when %s', async (_, happens, expected) => {
+  const chat = dm(says({ [NEXT]: 'договор' }))
+  chat.ann(0, HEAD)
+  await chat.poll(1)
+  happens(chat)
+  // Past the two hours a search reaches back: the poll sees the new line alone.
+  chat.ann(180 * MIN, NEXT)
+  for (const at of [181, 182]) {
+    await chat.poll(at * MIN)
+    expect(chat.texts()).toEqual(expected)
+  }
+})
+
+it('a card past its week takes no new line and keeps the one it has', async () => {
+  const chat = dm(says({ 'нужен до пятницы': 'договор', [NEXT]: 'договор' }))
+  chat.ann(0, HEAD)
+  await chat.poll(1)
+  chat.ann(7 * DAY - 10 * MIN, 'нужен до пятницы')
+  await chat.poll(7 * DAY - 9 * MIN)
+  const joined = [[HEAD, 'нужен до пятницы']]
+  expect(chat.texts()).toEqual(joined)
+  await chat.poll(7 * DAY + MIN)
+  expect(chat.texts()).toEqual(joined)
+  chat.ann(7 * DAY + 20 * MIN, NEXT)
+  await chat.poll(7 * DAY + 21 * MIN)
+  expect(chat.texts()).toEqual([...joined, [NEXT]])
+  // The card can no longer show an edit, so the new words come up on their own.
+  chat.ann(7 * DAY - 10 * MIN, 'нужен сегодня, позвони мне')
+  await chat.poll(7 * DAY + 22 * MIN)
+  expect(chat.texts()).toContainEqual(['нужен сегодня, позвони мне'])
+})
+
+it('with the reactions unread a new line is seen at once, and nothing settled comes up again', async () => {
+  const chat = await remark(TALK)
+  chat.ann(30 * MIN, HEAD)
+  await chat.poll(31 * MIN)
+  const model = dm(says({ 'нужен до пятницы': 'договор', [NEXT]: 'договор' }))
+  model.ann(0, HEAD)
+  await model.poll(1)
+  model.ann(20 * MIN, 'нужен до пятницы')
+  await model.poll(21 * MIN)
+  for (const one of [chat, model]) {
+    one.marksFail(true)
+    one.ann(40 * MIN, NEXT)
+    await one.poll(41 * MIN)
+  }
+  expect(chat.texts()).toEqual([[HEAD], [NEXT]])
+  expect(model.texts()).toEqual([[HEAD, 'нужен до пятницы'], [NEXT]])
+  model.marksFail(false)
+  await model.poll(42 * MIN)
+  expect(model.texts()).toEqual([[HEAD, 'нужен до пятницы'], [NEXT]])
+})
+
+it('under the incoming review the cards are those without the pass, and a joined one stays', async () => {
+  const day = async (model?: HqCaseModel) => {
+    const chat = dm(model)
+    chat.me(-30, 'смотри какой закат')
+    chat.ann(0, 'красиво получилось')
+    chat.ann(10 * MIN, HEAD)
+    chat.ann(20 * MIN, 'нужен до пятницы')
+    chat.ann(22 * MIN, 'там две страницы', { threadTs: tsOf(20 * MIN) })
+    for (const at of [1, 11, 21, 23, 40]) {
+      await chat.poll(at * MIN)
+    }
+    return chat
+  }
+  const about = {
+    'красиво получилось': 'talk',
+    'нужен до пятницы': 'договор',
+    'там две страницы': 'договор'
+  }
+  manual()
+  const plain = await day()
+  const held = await day(says(about))
+  expect(held.texts()).toEqual(plain.texts())
+  expect(held.asked()).toBe(0)
+  manual(false)
+  const chat = await joinedCard()
+  const before = chat.texts()
+  manual()
+  await chat.poll(30 * MIN)
+  expect(chat.texts()).toEqual(before)
+})
+
+it.each([
+  ['a line of another place goes to the chat with the thread of the first', tsOf(-900), 1],
+  ['a line of the same thread is not told twice', tsOf(-700), 0]
+])('%s', async (_, threadTs, times) => {
+  const chat = dm(says({ 'нужен до пятницы': 'договор' }))
+  chat.ann(0, HEAD, { threadTs: tsOf(-700) })
+  await chat.poll(1)
+  chat.ann(20 * MIN, 'нужен до пятницы', { threadTs })
+  await chat.poll(21 * MIN)
+  const [card] = chat.open()
+  expect(card.more).toHaveLength(1)
+  const thread = { ...card, text: `Ann: ${HEAD}`, wholeThread: true }
+  const prompt = hqIntakePrompt(thread, { projectName: null, note: '' })
+  const rows = [{ id: 'i1', refId: hqIntakeBellItem(card).refId ?? null, intake: card }]
+  // The old router names no rows; OGE names the one.
+  for (const shown of [[], rows]) {
+    expect(withEveryLine(prompt, card, shown).split('нужен до пятницы')).toHaveLength(times + 1)
+    const whole = hqIntakePrompt(card, { projectName: null, note: '' })
+    expect(withEveryLine(whole, card, shown)).toBe(whole)
+  }
+})
+
 const itemOf = (card: HqIntake): PulseInboxItem => {
   const bell = hqIntakeBellItem(card)
   return {
@@ -409,10 +559,13 @@ it('a request joins only in its own place and on a sure answer; a remark on a li
   expect(joins('можно тебя набрать?', null, 1).small).toEqual({ same: null, talk: false })
 })
 
-it.each(['пришли мне файл', 'это работает?', 'смотри https://acme.test/1', 'DEV-42 упала'])(
-  '«%s» is never taken for a remark, whatever the model says',
-  (text) => {
-    expect(joins(text, null, 0, 1).jev?.talk).toBe(false)
-    expect(joins('красиво получилось', null, 0, 1).jev?.talk).toBe(true)
-  }
-)
+it.each([
+  'Посмотришь договор? там две страницы и подпись нужна до конца этой недели',
+  'пришли мне файл',
+  'это работает?',
+  'смотри https://acme.test/1',
+  'DEV-42 упала'
+])('«%s» is never taken for a remark, whatever the model says', (text) => {
+  expect(joins(text, null, 0, 1).jev?.talk).toBe(false)
+  expect(joins('красиво получилось', null, 0, 1).jev?.talk).toBe(true)
+})
