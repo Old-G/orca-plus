@@ -221,7 +221,7 @@ export async function sendToProject(
   const forward = cards.everyLine(
     hqIntakePrompt({ ...whole, route: undefined }, { projectName: name, note: chosen.note ?? '' }),
     chosen,
-    whole
+    card
   )
   const place = () =>
     placeWithProjectLead({
