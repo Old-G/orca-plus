@@ -370,7 +370,7 @@ async function readPass(
             taken.watch.waiting,
             taken.ownerInPlace,
             ownerCut,
-            taken.messages[0]?.ts ?? null
+            taken.messages.find(({ ts }) => !taken.earlier?.has(ts))?.ts ?? null
           )
           if (cut) {
             taken.messages = taken.messages.filter((message) => !newer(message.ts, cut))
@@ -444,6 +444,8 @@ export type Gathered = {
   /** Custom build (hq-plus-cards): the owner's message that opened the thread — what was asked. */
   asked?: string | null
   sourceQuestionTs?: string
+  /** Remarks from before the answer that go with it: the owner's word after them does not end it. */
+  earlier?: ReadonlySet<string>
 }
 
 type Describe = (list: readonly SlackReadMessage[]) => Promise<string>
