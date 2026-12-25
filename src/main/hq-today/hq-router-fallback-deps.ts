@@ -10,6 +10,7 @@ import { hqLedgerMode } from '../../shared/hq-ledger-mode'
 import { hqSessionClosed } from '../../shared/hq-sessions'
 import { closeUnusedRouterChat } from './hq-router-unused-chat'
 import { intakeTurn } from './hq-intake-turn'
+import { hqIntakeLaunchMark } from './hq-intake-light-launch'
 import { launchHqBackgroundChat, limitHqChatToAuto } from './hq-background-chat'
 import { HQ_INTAKE_WINDOW_MS } from './hq-slack-intake'
 import { redactSecretLike } from '../../shared/crash-reporting/crash-report-redaction'
@@ -218,7 +219,13 @@ export function hqRouterNoChatDeps(
         prompt: `${prompt}\nVerified source room: ${JSON.stringify(admission.room)}.${held ? `\n${heldLeadLine(held)}` : ''}`,
         validate,
         target: async () => {
-          const launch = await launchHqBackgroundChat(runtime, { kind: 'existing', worktreeId })
+          const launch = await launchHqBackgroundChat(
+            runtime,
+            { kind: 'existing', worktreeId },
+            {
+              intakeMark: hqIntakeLaunchMark(store, worktreeId)
+            }
+          )
           if (!launch.ok) {
             throw new HqRouterStopError(launch.opened ? 'launch-elsewhere' : 'launch')
           }
