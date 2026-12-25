@@ -28,6 +28,27 @@ import { HqRouterStopError } from './hq-router-start-result'
 
 type Chat = Extract<HqBackgroundChatLaunch, { ok: true }>
 
+/** The lead last opened in each project, kept until the window saves its tab in the layout read below. */
+const openedLeads = new Map<string, Chat>()
+
+/** Its tab is on the host before any window saves it; a chat closed meanwhile has none there. */
+function unsavedLead(repoId: string, saved: (sessionId: string) => boolean): Chat | null {
+  const chat = openedLeads.get(repoId)
+  if (!chat) {
+    return null
+  }
+  const closed = getStructuredAgentSessionHost()?.getSessionTabId?.(chat.sessionId) === null
+  if (closed || saved(chat.sessionId)) {
+    openedLeads.delete(repoId)
+    return null
+  }
+  return chat
+}
+
+type LayoutTab = { id: string; contentType?: string; entityId?: string }
+const tabSession = (tab: LayoutTab): string | null =>
+  (tab.contentType === 'agent-session' && tab.entityId) || hqChatSessionOf(tab.id)
+
 export function canReceiveProjectIntake(sessionId: string): boolean {
   try {
     const record = getStructuredAgentSessionHost()?.deps.store.getRecord(sessionId)
@@ -83,7 +104,18 @@ export async function projectChats(runtime: OrcaRuntimeService, store: Store, ta
     const leads = new Map<string, Chat>()
     const partLeads = new Map<string, Chat>()
     const router = runtime.pulseRouter()
-    for (const [tree, list] of Object.entries(tabs)) {
+    const unsaved = unsavedLead(target.repoId, (id) =>
+      Object.values(tabs).some((list) => list.some((tab) => tabSession(tab) === id))
+    )
+    const trees: [string, LayoutTab[]][] = Object.entries(tabs)
+    if (unsaved) {
+      const { sessionId, tabId = sessionId } = unsaved
+      trees.push([
+        unsaved.worktreeId,
+        [{ id: tabId, contentType: 'agent-session', entityId: sessionId }]
+      ])
+    }
+    for (const [tree, list] of trees) {
       const own = routerRepo(tree) === target.repoId
       // A named parent is looked for only where the card's own chats open.
       if (!own && parent) {
@@ -93,7 +125,7 @@ export async function projectChats(runtime: OrcaRuntimeService, store: Store, ta
         if (tab.contentType && tab.contentType !== 'agent-session') {
           continue
         }
-        const id = (tab.contentType === 'agent-session' && tab.entityId) || hqChatSessionOf(tab.id)
+        const id = tabSession(tab)
         if (!id || (parent && id !== parent)) {
           continue
         }
@@ -188,6 +220,9 @@ export async function projectChats(runtime: OrcaRuntimeService, store: Store, ta
             at: Date.now()
           }
         ])
+      }
+      if (role === 'lead') {
+        openedLeads.set(target.repoId, result)
       }
       return result
     } catch (error) {

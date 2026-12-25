@@ -75,9 +75,12 @@ export function world() {
     leadMode: 'auto',
     fence: 1 as number | null,
     layout: true,
+    /** Off: a new chat's tab is on the host, but the window has not saved it in its layout yet. */
+    tabSaved: true,
     scope: scope as typeof scope | null,
     beforeSubmit: () => {}
   }
+  const hostTabs = new Map<string, string>()
   const launched: string[] = []
   const submitted: string[] = []
   const store = {
@@ -115,6 +118,7 @@ export function world() {
     resolvedAt: null
   })
   const host = {
+    getSessionTabId: (sessionId: string) => hostTabs.get(sessionId) ?? null,
     waitForSendSettlement: async (_chat: string, id: string) => ({
       value: { clientMessageId: id, submission: submission(id, state.settled) }
     }),
@@ -138,7 +142,10 @@ export function world() {
       const sessionId = `chat-${launched.length}`
       launched.push(sessionId)
       if (options?.role) {
-        tabs.push({ id: sessionId, entityId: sessionId, contentType: 'agent-session' })
+        hostTabs.set(sessionId, sessionId)
+        if (state.tabSaved) {
+          tabs.push({ id: sessionId, entityId: sessionId, contentType: 'agent-session' })
+        }
         chats.setRole({ sessionId, role: options.role, at: Date.now() })
       }
       const worktreeId = target.kind === 'existing' ? target.worktreeId : ''
@@ -197,6 +204,7 @@ export function world() {
     settings,
     repos,
     tabs,
+    hostTabs,
     state,
     launched,
     submitted,
