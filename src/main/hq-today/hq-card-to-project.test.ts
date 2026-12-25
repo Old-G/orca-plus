@@ -167,6 +167,38 @@ it('the pressed message reaches the lead whole when the thread is cut', async ()
   expect(capture.committed[0]).toContain('and the last word')
 })
 
+it('words corrected in Slack go instead of the saved ones, with no task they dropped', async () => {
+  lead('lead-1')
+  const [old, kept] = ['Ann — send the export on Friday', 'Ann — call the bank']
+  const text = `Meeting notes\nTasks:\n${old}\n${kept}`
+  const item = itemOf(add(1, { threadTs: ROOT, text, ownerTasks: [old, kept] }))
+  slack.thread = ownLines(item, text.replace(old, 'Bob — send the export on Monday'))
+  await mac(item)
+  expect(capture.committed[0]).toContain('Bob — send the export on Monday')
+  expect(capture.committed[0]).not.toContain('on Friday')
+  expect(capture.committed[0]).toContain(`\n${kept}\n"""`)
+})
+
+it('a corrected line of a pile in one thread does not bring its old words along', async () => {
+  lead('lead-1')
+  await oge([add(1, { threadTs: ROOT }), add(2)])
+  const fold = await shown()
+  slack.thread = ownLines(fold, 'corrected')
+  await mac(fold)
+  expect(capture.committed[0]).toContain('Bot: corrected')
+  expect(capture.committed[0]).not.toContain('message 1')
+  expect(capture.committed[0]).toContain('message 2')
+})
+
+it('a message the read gives no words for goes with its saved ones', async () => {
+  lead('lead-1')
+  const item = itemOf(add(1, { threadTs: ROOT }))
+  slack.thread = [{ user: 'OWNER', text: 'the root', bot: false }, ...ownLines(item, '')]
+  await mac(item)
+  expect(capture.committed[0]).toContain('You: the root')
+  expect(capture.committed[0]).toContain('message 1')
+})
+
 it('a thread read without the pressed message does not stand in for its words', async () => {
   lead('lead-1')
   slack.thread = [{ user: 'OWNER', text: 'only the root', bot: false }]
@@ -295,9 +327,12 @@ it.each([
   expect(open()).toEqual([])
 })
 
-it('a message edited while its chat takes the card keeps it open with the new words', async () => {
+it.each([
+  ['channel', channelCard],
+  ['direct', (n: number) => add(n)]
+])('a %s message edited while its chat takes the card stays open as edited', async (_, card) => {
   lead('lead-1')
-  const id = channelCard(1)
+  const id = card(1)
   growOnce('committed', () => {
     const next = hqIntakeBellItem({ ...readHqIntake(itemOf(id).refId)!, text: 'not today' })
     commands.pulseSetInboxCard(id, {
@@ -308,6 +343,9 @@ it('a message edited while its chat takes the card keeps it open with the new wo
   })
   expect(await mac(itemOf(id))).toMatchObject({ state: 'partial' })
   expectWhole(id, 'not today')
+  expect(await mac(itemOf(id))).toMatchObject({ state: 'sent' })
+  expect(capture.committed[1]).toContain('not today')
+  expect(open()).toEqual([])
 })
 
 it('replies that join the card stay on it, also one its lead read in the thread', async () => {
