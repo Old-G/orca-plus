@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { HqPlusPhoneResult } from './hq-plus-phone-actions'
 import type { HqpCardHold } from './hqp-card-hold'
 
@@ -6,14 +6,17 @@ import type { HqpCardHold } from './hqp-card-hold'
 export function useHqpCardPress(hold: HqpCardHold | undefined, onTaken: () => void) {
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // Why a ref: two taps in one frame both see the state from before the first.
+  const running = useRef(false)
   const run = (key: string, action: () => Promise<HqPlusPhoneResult>): void => {
-    if (busy) {
+    if (running.current) {
       return
     }
     if (hold && !hold.begin()) {
       setError(null)
       return
     }
+    running.current = true
     setBusy(key)
     setError(null)
     void action()
@@ -25,7 +28,10 @@ export function useHqpCardPress(hold: HqpCardHold | undefined, onTaken: () => vo
           setError(result.message)
         }
       })
-      .finally(() => setBusy(null))
+      .finally(() => {
+        running.current = false
+        setBusy(null)
+      })
   }
   return { busy, error, run }
 }
