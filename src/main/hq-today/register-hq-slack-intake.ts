@@ -112,6 +112,7 @@ import {
 import { generateHqText } from './hq-task-questions'
 import { hqIntakeOfConversation, hqLedgerCardReady } from './hq-ledger-cards'
 import { hqIntakeThreadOf, withWholeThread } from './hq-intake-thread'
+import { threadWordsSent } from './hq-thread-words-sent'
 import { createSlackLedgerApi } from '../slack/slack-ledger-api'
 import { hqDmRequestsOn } from '../../shared/hq-dm-requests-on'
 import { hqLedgerReplacesScout } from './hq-ledger-cutover'
@@ -536,6 +537,7 @@ export function registerHqSlackIntake(
     markRead: (itemId) => void runtime.pulseMarkInboxRead(itemId),
     markDone: (itemId, action) => void runtime.pulseMarkInboxDone(itemId, action)
   }
+  const threadWords = threadWordsSent()
   const recordOwnerSend = (intake: HqIntake, chat: string) => {
     const router = runtime.pulseRouter()
     hqIntakeCloseRoute(intake, chat, {
@@ -556,7 +558,8 @@ export function registerHqSlackIntake(
     if (!card.directRequest || card.venue !== 'dm' || card.sent || card.taken || card.aiVia) {
       return
     }
-    const admitted = { ...card, deliveryPending: undefined, sourceScope: admission.scope }
+    const got = threadWords.withHeard(id, card, readHqIntake(readItem(id)?.refId ?? null))
+    const admitted = { ...got, deliveryPending: undefined, sourceScope: admission.scope }
     closeHqIntake(
       {
         ...deps,
@@ -631,12 +634,14 @@ export function registerHqSlackIntake(
     action: 'send' | 'start',
     chosen: HqIntakeSelection,
     card: HqIntake,
-    taken: { admitted: HqIntake; sessionId: string },
+    taken: { admitted: HqIntake; sessionId: string; recovered?: boolean },
     admission: Pick<RouterAdmission, 'scope'>
   ) => {
     const { admitted, sessionId: chat } = taken
     const shown = shownCard(chosen.id, chosen.refId)
     const got = new Set(messageIds(admitted))
+    const pressed = shown?.members.map(({ id }) => id) ?? [chosen.id]
+    threadWords.accepted(chosen.id, pressed, !!taken.recovered)
     // Why: a repeat must not answer «taken» for a line the chat never got.
     if (!shown || shown.members.length < 2 || messageIds(card).every((ts) => got.has(ts))) {
       deliveries.note(chosen.id, card, chat)
@@ -704,9 +709,10 @@ export function registerHqSlackIntake(
   /** Why only links over `text`: the owner had the whole of it before him and edited it. */
   const everyLine = (prompt: string, chosen: HqIntakeSelection, card: HqIntake): string => {
     const rows = chosenRows(chosen) ?? []
-    return chosen.text === undefined
-      ? withEveryLine(prompt, card, rows)
-      : withEveryLink(prompt, rows)
+    const whole =
+      chosen.text === undefined ? withEveryLine(prompt, card, rows) : withEveryLink(prompt, rows)
+    threadWords.going(chosen.id, card, whole)
+    return whole
   }
   /** A folded GitLab card: it has no room or receipt of its own, so it goes the way a single one does. */
   const foldedLegacy = (chosen: HqIntakeSelection, starting = false) =>
@@ -1125,7 +1131,9 @@ export function registerHqSlackIntake(
       const messages = (await api.thread?.(where, root, where.startsWith('D'))) ?? []
       // Why null: a page without the card's own message must not stand in for its words.
       return own.every((id) => messages.some(({ ts }) => ts === id))
-        ? hqIntakeThreadOf(messages, owner, name, own)
+        ? hqIntakeThreadOf(messages, owner, name, own, (lines) =>
+            threadWords.read(where, root, lines)
+          )
         : null
     }).catch((error: unknown) => {
       console.warn('[hq-intake-thread] thread not read', error)
@@ -1146,6 +1154,7 @@ export function registerHqSlackIntake(
   const closeOne = async (...args: Parameters<typeof closeRow>) => {
     const closed = await closeRow(...args)
     deliveries.forget(text(args[0]))
+    threadWords.forget(text(args[0]))
     return closed
   }
   const closeRow = async (
@@ -1163,9 +1172,10 @@ export function registerHqSlackIntake(
       throw new Error('Review this incoming request in Feed.')
     }
     const liveIntake = item ? readHqIntake(item.refId) : null
+    const sentCard = asked === 'sent' ? readHqIntake(text(confirmedRef)) : null
     const sentPart =
-      asked === 'sent' && item?.doneAt === null
-        ? sentBeforeGrowth(liveIntake, readHqIntake(text(confirmedRef)))
+      sentCard && item?.doneAt === null
+        ? sentBeforeGrowth(liveIntake, threadWords.withHeard(item.id, sentCard, liveIntake))
         : null
     const readIntake = sentPart ?? liveIntake
     if (
@@ -1299,11 +1309,11 @@ export function registerHqSlackIntake(
       const rows = chosenRows(one)?.map(({ intake }) => intake) ?? [card]
       // Why every message: a line folded into a card after the router's send may not have gone with it.
       return rows.every((row) => {
-        // Why: a ledger card keeps its thread's root as `ts`; a receipt of the root says nothing of a newer reply.
-        if (row.conversationId && row.lastTs && row.lastTs !== row.ts) {
+        const ids = [...new Set([...messageIds(row), ...(row.lastTs ? [row.lastTs] : [])])]
+        // Why: a ledger card names its root and newest reply; no receipt can tell of a line between them.
+        if (row.conversationId && row.text.split('\n').length > ids.length) {
           return false
         }
-        const ids = messageIds(row)
         const sends = ids.map((ts) => router.sends(hqRouterLogKey({ channel: row.channel, ts })))
         // A card from before that record names its chat itself.
         return ids.length === 1 && sends[0].length === 0
