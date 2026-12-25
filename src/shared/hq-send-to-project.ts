@@ -11,29 +11,64 @@ const STOPS = {
   unverified:
     'Could not check that this message may go to the project: its room or source cannot be confirmed now. Try again or pick a chat.',
   routed: 'The router has already given this message to a chat.',
-  pending: 'The project lead has not confirmed the message yet.'
+  'no-record':
+    'Nothing shows that this message was sent. Look at the project lead before you send it again.'
 }
 
 export type HqSendToProjectStop = keyof typeof STOPS | HqRouterStop
 
+/** `name`: the chat's thread address, else its short id. */
+export type HqOpenLead = { sessionId: string; name: string }
+
+type Refusal = {
+  reason: HqSendToProjectStop
+  /** One sentence for the owner. */
+  error: string
+  /** With `several-leads`: the chats he may send the card to instead, as to any chat. */
+  leads?: HqOpenLead[]
+}
+
+type Taken = Notice & { project: string; sessionId: string; started: boolean; tabId?: string }
+
+/** `notice`: this press brought other words than the one it joined, and they did not go. */
+type Notice = { notice?: string }
+
+/** `project` is the page slug the message went to: a press that joined an earlier one gets that one's. */
 export type HqSendToProjectResult =
-  /** The card is closed here once the chat has all of it: the caller closes nothing. */
-  | { ok: true; sessionId: string; started: boolean; tabId?: string }
-  | {
-      ok: false
-      reason: HqSendToProjectStop
-      /** One sentence for the owner; the card stays open. */
-      error: string
-      /** The message may have arrived: ask again with `check`, which sends nothing. */
-      canCheck?: true
-      waitingFor?: string
-    }
+  /** The chat has all of it and main closed the card: the caller closes nothing. */
+  | ({ state: 'sent' } & Taken)
+  /** The chat has the message, but the card is still open in Feed. */
+  | ({ state: 'partial'; note: string } & Taken)
+  /** Not a refusal: ask again with `check`, which sends nothing. `waitingFor`: the chat it waits for. */
+  | ({ state: 'waiting'; project: string; waitingFor?: string; note: string } & Notice)
+  /** The card stays as it was; `chat`: the one the router gave it to. */
+  | ({ state: 'refused'; chat?: string } & Refusal)
+
+/** What a press on the project would do now, by the rules of the send itself. */
+export type HqProjectLeadState = { slug: string } & (
+  | { state: 'open'; sessionId: string }
+  | { state: 'new' }
+  | { state: 'opening' }
+  | ({ state: 'blocked' } & Refusal)
+)
+
+export const HQ_PROJECT_LEAD_STATES_MAX = 8
+
+export const HQ_SENT_IN_PART =
+  'The project lead has the message. The card stays open: a part of it did not go or it has changed since.'
+export const HQ_WORDS_NOT_SENT =
+  'The card was already on its way: the note or text of this press did not go. Write it to the chat.'
+export const HQ_SEND_ON_ITS_WAY =
+  'The message is on its way to the project lead. It is not sent twice.'
 
 export function hqSendToProjectStop(
   reason: HqSendToProjectStop
-): Extract<HqSendToProjectResult, { ok: false }> {
-  const error = isOwnStop(reason) ? STOPS[reason] : hqRouterStopLine(reason)
-  return { ok: false, reason, error }
+): Extract<HqSendToProjectResult, { state: 'refused' }> {
+  return { state: 'refused', ...hqSendRefusal(reason) }
+}
+
+export function hqSendRefusal(reason: HqSendToProjectStop): Refusal {
+  return { reason, error: isOwnStop(reason) ? STOPS[reason] : hqRouterStopLine(reason) }
 }
 
 function isOwnStop(reason: HqSendToProjectStop): reason is keyof typeof STOPS {

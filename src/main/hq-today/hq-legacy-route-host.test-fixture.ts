@@ -26,6 +26,9 @@ export const capture = {
   folder: 'local',
   launched: [] as unknown[],
   launchFails: false,
+  /** Holds the opening chat until it settles. */
+  launchGate: null as null | Promise<void>,
+  mode: 'auto',
   hostTabs: new Map<string, string>(),
   limited: [] as string[],
   committed: [] as string[],
@@ -44,6 +47,7 @@ export const backgroundChatMock = {
   launchHqBackgroundChat: async (_runtime: unknown, target: unknown, options: unknown) => {
     capture.launched.push({ target, options })
     capture.checkpoint('launch')
+    await capture.launchGate
     if (capture.launchFails) {
       return { ok: false, error: 'offline' }
     }
@@ -167,7 +171,7 @@ export function registryMock() {
             executionHostId: 'local',
             wslDistro: null
           },
-          permissionMode: 'auto'
+          permissionMode: capture.mode
         })
       }
     },
