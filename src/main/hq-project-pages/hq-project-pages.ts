@@ -54,16 +54,15 @@ export function readHqProjectPage(markdown: string): HqProjectPage | null {
     status: fields.get('status') ?? null,
     group: fields.get('group') ?? null,
     relations: readRelations(fields.get('relations')),
-    ...withSummary(pageSummary(body))
+    ...pageAbout(body)
   }
 }
 
 /** Why the first two sentences: the rest of «Кратко» is history, not what the project is for. */
 const SUMMARY_CHARS = 280
+const ABOUT_CHARS = 500
 
-const withSummary = (summary: string | null): { summary?: string } => (summary ? { summary } : {})
-
-function pageSummary(body: string): string | null {
+function pageAbout(body: string): { summary?: string; about?: string } {
   // Why no `m` flag: with it `$` ends the capture at the first line of a wrapped «Кратко».
   // Why \u escapes: this file lands in the orcad bundle, which must stay pure ASCII
   // (orcad-entry-build rejects any char >= 0x80); the escapes spell «Кратко».
@@ -73,13 +72,15 @@ function pageSummary(body: string): string | null {
     )?.[1]
   const text = section?.replace(/\s+/g, ' ').trim()
   if (!text) {
-    return null
+    return {}
   }
   const sentences = text
     .split(/(?<=[.!?])\s+/)
     .slice(0, 2)
     .join(' ')
-  return sentences.slice(0, SUMMARY_CHARS)
+  const summary = sentences.slice(0, SUMMARY_CHARS)
+  const about = text.slice(0, ABOUT_CHARS)
+  return { summary, ...(about.length > summary.length ? { about } : {}) }
 }
 
 export async function listHqProjectPages(hqPath: string): Promise<HqProjectPage[]> {

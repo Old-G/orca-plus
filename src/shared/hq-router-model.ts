@@ -15,6 +15,8 @@ import {
 } from './hq-router'
 import { isHqRouterAutoClass } from './hq-router-auto'
 import { hqRouterDmContextLines, hqRouterJevState } from './hq-router-dm-context'
+import { hqRouteAnchorField } from './hq-router-anchor-field'
+import { hqRouteProjectsField, hqRouterProjectQuestion } from './hq-router-projects'
 
 /** One line per candidate, as the model reads it. */
 export function hqRouterCandidateLine(
@@ -80,7 +82,7 @@ export const HQ_ROUTER_RULES_ONGOING = [
   'signal only. Choose "new" when the work is unclear. A person’s name alone cannot identify the work.'
 ].join(' ')
 
-/** The Decisions API body: one `choice` over the candidates' numbers and `new`. */
+/** The Decisions API body: a `choice` over the candidates' numbers and `new`, and one over the projects. */
 export function hqRouterJevBody(
   input: HqRouterInput,
   short: readonly HqRouterChat[],
@@ -95,7 +97,10 @@ export function hqRouterJevBody(
   return {
     model,
     state: hqRouterJevState(input),
-    questions: { target: { type: 'choice', instructions: HQ_ROUTER_RULES_ONGOING, criteria } }
+    questions: {
+      target: { type: 'choice', instructions: HQ_ROUTER_RULES_ONGOING, criteria },
+      ...hqRouterProjectQuestion(input.projects)
+    }
   }
 }
 
@@ -247,18 +252,6 @@ const str = (raw: object, key: string): string | null => {
   return typeof value === 'string' && value ? value : null
 }
 
-/** Router v4 T5: the anchor hint a stored route carries; anything unreadable is dropped. */
-function anchorField(raw: unknown): { anchor?: { target: string | null; why: string } } {
-  if (!raw || typeof raw !== 'object') {
-    return {}
-  }
-  const why = Reflect.get(raw, 'why')
-  const target = Reflect.get(raw, 'target')
-  return typeof why === 'string' && why
-    ? { anchor: { target: typeof target === 'string' && target ? target : null, why } }
-    : {}
-}
-
 /** A stored route back; null for anything else. */
 export function readHqRoute(raw: unknown): HqRoute | null {
   if (!raw || typeof raw !== 'object') {
@@ -306,7 +299,7 @@ export function readHqRoute(raw: unknown): HqRoute | null {
     ...(!askFirst && Reflect.get(raw, 'sendFirst') === true ? { sendFirst: true } : {}),
     ...(Reflect.get(raw, 'manual') === true ? { manual: true } : {}),
     ...(Reflect.get(raw, 'hqTarget') === true ? { hqTarget: true } : {}),
-    ...anchorField(Reflect.get(raw, 'anchor')),
+    ...hqRouteAnchorField(Reflect.get(raw, 'anchor')),
     ...(isHqRouterAutoClass(autoClass) ? { autoClass } : {}),
     alternatives: (Array.isArray(alternatives) ? alternatives : []).flatMap((entry: unknown) => {
       if (!entry || typeof entry !== 'object') {
@@ -325,6 +318,7 @@ export function readHqRoute(raw: unknown): HqRoute | null {
         : []
     }),
     ...hqRouterDmContextField(Reflect.get(raw, 'dmContext')),
+    ...hqRouteProjectsField(Reflect.get(raw, 'projects')),
     confidence: typeof confidence === 'number' ? confidence : null,
     model: str(raw, 'model')
   }
