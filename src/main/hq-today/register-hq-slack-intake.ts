@@ -52,6 +52,7 @@ import {
   manualHqPrompt,
   manualRouterPrompt
 } from './hq-router-guard'
+import { hqCaseModel } from './hq-one-case-model'
 import { hqIntakeLaunchMark } from './hq-intake-light-launch'
 import { launchHqBackgroundChat, limitHqChatToAuto } from './hq-background-chat'
 import {
@@ -440,6 +441,7 @@ export function registerHqSlackIntake(
         : null,
     localRequests: directEnabled,
     threadState: (input) => runtime.pulseRouter().threadState(input),
+    sameCase: hqCaseModel(store, runtime),
     ownerTalk: hqDmTalkFiles(getAppEnvironment().getPath('userData')),
     slackAccount: () => {
       const metadata = getSlackReaderMetadata()
