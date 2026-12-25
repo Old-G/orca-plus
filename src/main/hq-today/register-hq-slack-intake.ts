@@ -1268,13 +1268,15 @@ export function registerHqSlackIntake(
           // Why every message: a line folded into a card after the router's send may not have gone with it.
           return rows.every((row) => {
             const ids = messageIds(row)
-            const live = ids.every((ts) =>
-              router
-                .sends(hqRouterLogKey({ channel: row.channel, ts }))
-                .some((send) => send.chat === chat && send.refusedAt === null)
+            const sends = ids.map((ts) =>
+              router.sends(hqRouterLogKey({ channel: row.channel, ts }))
             )
-            const refused = row.notMine?.some((no) => no.chat === chat)
-            return live || (ids.length === 1 && row.sent?.chat === chat && !refused)
+            // A card from before that record names its chat itself.
+            return ids.length === 1 && sends[0].length === 0
+              ? row.sent?.chat === chat && !row.notMine?.some((no) => no.chat === chat)
+              : sends.every((all) =>
+                  all.some((send) => send.chat === chat && send.refusedAt === null)
+                )
           })
         },
         closeHad: async (one, chat) => {
