@@ -310,7 +310,7 @@ it('a message with no card of its own is never let go', async () => {
   expect(hidden.reply(other)).toBe(`Ann: ${ANSWER}`)
 })
 
-it('what a person adds to their own question goes with it, without the model', async () => {
+it('what a person adds to their own question goes with it, even with a silent model', async () => {
   const ann = chat(silent)
   ann.setCase(async () => null)
   const id = ann.ask('Где выгрузка?')
@@ -319,13 +319,35 @@ it('what a person adds to their own question goes with it, without the model', a
   ann.says(2.5 * MIN, 'в январе придёт ещё одна', root)
   await ann.run(4 * MIN)
   expect(ann.reply(id)).toBeNull()
-  expect(ann.asked).toEqual([])
   expect(ann.cards()).toEqual(['Говорить тебе о новых сотрудниках?', 'в январе придёт ещё одна'])
 
   ann.says(5 * MIN, 'А когда созвон?', root)
   ann.says(6 * MIN, ANSWER, root)
   await ann.run(8 * MIN)
   expect(ann.reply(id)).toBe(`Ann: ${ANSWER}`)
+})
+
+it('an answer right after the person’s own question still reaches the chat', async () => {
+  const ann = chat(async () => false)
+  const id = ann.ask('Где выгрузка?')
+  const root = stamp(-60 * MIN)
+  ann.says(MIN, 'Тебе за какой месяц?', root)
+  ann.says(2.5 * MIN, 'Нашла и положила куда просили', root)
+  await ann.run(4 * MIN)
+  expect(ann.reply(id)).toBe('Ann: Нашла и положила куда просили')
+})
+
+it('a remark still without a card is not lost when the answer comes after it', async () => {
+  const ann = chat()
+  const id = ann.ask('Где выгрузка?')
+  ann.stopIntake()
+  ann.says(MIN, REMARK)
+  await ann.run(3 * MIN)
+  expect(ann.reply(id)).toBeNull()
+  ann.says(3.5 * MIN, ANSWER)
+  await ann.run(5 * MIN)
+  expect(ann.reply(id)).toContain(ANSWER)
+  expect(ann.reply(id)).toContain(REMARK)
 })
 
 it('a 👾 on a message let go gives its card', async () => {
