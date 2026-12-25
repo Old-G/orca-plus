@@ -10,7 +10,7 @@ export type PhoneContext = Pick<
   deviceSelf?: Pick<NonNullable<RpcContext['deviceSelf']>, 'currentBoardPhone'>
 }
 
-/** The owner's own phone with «Allow Board approvals» on; null for anyone else. */
+/** The owner's own phone with «Allow Feed approvals» on; null for anyone else. */
 export function admitBoardPhone(ctx: PhoneContext, open: () => PulseDb) {
   if (
     ctx.signal?.aborted ||

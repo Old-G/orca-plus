@@ -148,7 +148,7 @@ async function sendLegacyTurn(sessionId: string, prompt: string, current: Legacy
   const validate = () => {
     if (generation !== legacyGeneration() || !current()) {
       blocked = true
-      throw new Error('Reopen this message in Board Approve.')
+      throw new Error('Reopen this message in Feed Approve.')
     }
   }
   if (!current()) {

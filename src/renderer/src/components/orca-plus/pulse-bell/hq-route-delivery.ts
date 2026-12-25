@@ -49,7 +49,7 @@ export function alreadySending(say?: (reason: string) => void): Sent {
 export function changedWhileDelivering(say?: (reason: string) => void): Sent {
   const reason = translate(
     'auto.hqRoute.changedWhileDelivering',
-    'The card changed while the message was being delivered. Check it in Board.'
+    'The card changed while the message was being delivered. Check it in Feed.'
   )
   toast.info(reason)
   say?.(reason)

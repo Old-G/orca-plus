@@ -1032,7 +1032,7 @@ export function registerHqSlackIntake(
       const validate = () => {
         try {
           if (!current()) {
-            throw new Error('Review the incoming message in Board Approve.')
+            throw new Error('Review the incoming message in Feed Approve.')
           }
           for (const admission of admissions) {
             requireCurrentRoute(admission, current)
@@ -1131,7 +1131,7 @@ export function registerHqSlackIntake(
       .find((i) => i.id === text(itemId))
     // Why (T8): a skip sends nothing, so a hold on the message does not keep its Router card open.
     if (asked === 'skipped' ? isIncomingReview(item) : protectIncoming(item)) {
-      throw new Error('Review this incoming request on the Board.')
+      throw new Error('Review this incoming request in Feed.')
     }
     const readIntake = item ? readHqIntake(item.refId) : null
     if (

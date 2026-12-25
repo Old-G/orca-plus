@@ -94,7 +94,7 @@ export function MobileHqPlusHeader({
         // The Mac's order and names.
         modes={[
           { id: 'headquarters', label: 'Headquarters' },
-          { id: 'board', label: t('headquarters.board', 'Board') },
+          { id: 'board', label: t('headquarters.board', 'Feed') },
           { id: 'map', label: t('headquarters.map', 'Map') }
         ]}
         mode={layout}
@@ -145,7 +145,7 @@ export function MobileHqPlusHeader({
           >
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Your move on the Board"
+              accessibilityLabel="Your move in Feed"
               onPress={onYourMove}
               style={[styles.chip, styles.chipMove]}
             >

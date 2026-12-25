@@ -1786,7 +1786,7 @@ export function HqPlusScreen({
             ? (brainStack.at(-2) ?? '') || translate('auto.hqPlus.brain', 'Brain')
             : layout === 'map'
               ? 'Map'
-              : translate('auto.hqPlus.centerFile.back', 'Board')
+              : translate('auto.hqPlus.centerFile.back', 'Feed')
         }
         onQuery={openBrain}
         onBack={backFromBrain}

@@ -297,7 +297,7 @@ it('a phone without the switch shows the request and can press nothing', async (
   await draw(REQUEST)
   client.sendRequest = sendRequest
   expect(words()).toContain('docker compose restart web')
-  expect(words()).toContain('allow Board approvals')
+  expect(words()).toContain('allow Feed approvals')
   const live = root().findAll((node) => node.type === 'button' && node.props.disabled !== true)
   expect(live.map((node) => words(node).trim())).toEqual(['To chat'])
 })
