@@ -74,6 +74,7 @@ import { startHqSlackVoice } from './hq-slack-voice'
 import { routerRepo } from './hq-router-scope'
 import { sendToProject } from './hq-send-to-project'
 import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
+import { hqOwnerNames } from './hq-owner-names'
 import { getSlackReaderMetadata } from '../slack/slack-reader-token-store'
 import { hqSlackAccount } from './hq-waiting-message-card'
 import type { SlackSearchState } from '../slack/slack-intake-search'
@@ -332,7 +333,8 @@ export function registerHqSlackIntake(
           (userId) => names.isBot(userId),
           hqRouterNewMarkName(store.getSettings()),
           directEnabled() ? allowDirect : undefined,
-          directEnabled() ? search : undefined
+          directEnabled() ? search : undefined,
+          hqOwnerNames(owner, store.getSettings().notifications?.ownerNames, people())
         )
         const capture = (d: HqIntakeDraft) =>
           incomingManual() && accountProof && accountProof === incomingSlackAccount()

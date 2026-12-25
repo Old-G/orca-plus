@@ -28,7 +28,9 @@ export function hqDirectVersion(draft: HqIntakeDraft): string {
         draft.links,
         draft.files,
         draft.more,
-        draft.dmParts?.map(({ dmSeenAt: _seen, ...part }) => part)
+        draft.dmParts?.map(({ dmSeenAt: _seen, ...part }) => part),
+        // Why: a changed task can sit past the text's cut.
+        ...(draft.ownerTasks ? [draft.ownerTasks] : [])
       ])
     )
     .digest('hex')
@@ -41,7 +43,9 @@ export function hqDirectCard(draft: HqIntakeDraft, prev?: HqIntake): HqIntake {
     ...message,
     repoId: null,
     project: null,
-    summary: 'Choose a chat or mark this message in Slack.',
+    summary: draft.ownerTasks?.length
+      ? `Your tasks: ${draft.ownerTasks.join(' · ')}`
+      : 'Choose a chat or mark this message in Slack.',
     ...(same && prev.sourceScope ? { sourceScope: prev.sourceScope } : {}),
     ...(same && prev.route ? { route: prev.route } : {}),
     ...(same && prev.noChat ? { noChat: prev.noChat } : {}),

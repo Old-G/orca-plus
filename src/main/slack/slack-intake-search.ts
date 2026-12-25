@@ -11,11 +11,20 @@ import { asSlackRecord, slackRequest } from './slack-request'
 import { slackFooterBlockText } from './slack-footer-block'
 import { HQ_CRUMB_MARK } from '../../shared/hq-router-crumb'
 import { slackTextLinks, slackVenue } from './slack-intake-links'
+import { hqOwnerNameSearches, hqOwnerSummaryTasks } from '../../shared/hq-meeting-summary'
 import { slackVoiceBook } from './slack-voice-book'
 import { askVoiceWords, slackMessageVoice } from './slack-voice-message'
 
 function asString(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value : null
+}
+
+function matchRoot(match: Record<string, unknown>): string | null {
+  const permalink = asString(match.permalink)
+  return (
+    asString(match.thread_ts) ??
+    (permalink && URL.canParse(permalink) ? new URL(permalink).searchParams.get('thread_ts') : null)
+  )
 }
 
 function mentionsOwner(text: string, owner: string): boolean {
@@ -47,6 +56,13 @@ export type SlackSearchState = {
   talk?: Map<string, Map<string, HqDmTalkLine>>
   /** Our chats sent this message of the owner's. */
   ours?: (message: { channel: string; ts: string; at: number; text: string }) => boolean
+}
+
+// Why: summaries can wait, and Slack's search limit is shared with mentions and DMs.
+const NAME_SEARCH_EVERY_MS = 2 * 60_000
+
+function nameSearchDue(window: { since: number; page: number } | undefined): boolean {
+  return !window || window.page > 1 || Date.now() - window.since >= NAME_SEARCH_EVERY_MS + 60_000
 }
 
 const TALK_LINES = 60
@@ -106,8 +122,11 @@ export async function readSlackRequests({
   name,
   isBot,
   direct,
-  state
+  state,
+  ownerNames = []
 }: {
+  /** Names a meeting summary may call the owner by instead of an @mention. */
+  ownerNames?: readonly string[]
   state?: SlackSearchState
   token: string
   owner: string
@@ -121,7 +140,15 @@ export async function readSlackRequests({
   const pages = await Promise.allSettled(
     queries.map((query) => searchPages(token, query, since, state))
   )
-  const matches: { entry: unknown; floor: number; late?: true }[] = []
+  const nameQueries = direct
+    ? hqOwnerNameSearches(ownerNames).filter((query) => nameSearchDue(state?.windows.get(query)))
+    : []
+  // Why its own `partial`: a failed name search must not mark the owner's direct requests as unread.
+  const quiet = state && { ...state, partial: () => {} }
+  const namePages = await Promise.allSettled(
+    nameQueries.map((query) => searchPages(token, query, since, quiet))
+  )
+  const matches: { entry: unknown; floor: number; late?: true; named?: true }[] = []
   for (const page of pages) {
     if (page.status === 'fulfilled') {
       const { rows, floor } = page.value
@@ -134,9 +161,27 @@ export async function readSlackRequests({
       console.warn('[hq-slack-intake] one Slack search failed, keeping the other results')
     }
   }
+  for (const page of namePages) {
+    if (page.status === 'fulfilled') {
+      const floor = state ? page.value.floor : since
+      matches.push(...page.value.rows.map((entry) => ({ entry, floor, named: true as const })))
+    } else {
+      console.warn('[hq-slack-intake] a search for summaries naming the owner failed')
+    }
+  }
   // Why without a floor: the words of a voice message can come after the search has moved on.
   const late = slackVoiceBook()?.late() ?? []
   matches.push(...late.map((entry) => ({ entry, floor: 0, late: true as const })))
+  // Why: with the owner's threads unread, a summary they already answered looks new.
+  const repliesRead = pages[0].status === 'fulfilled'
+  const answered = new Set<string>()
+  for (const { entry } of matches) {
+    const match = asSlackRecord(entry)
+    const root = matchRoot(match)
+    if (match.user === owner && root && root !== match.ts) {
+      answered.add(`${String(asSlackRecord(match.channel).id)}:${root}`)
+    }
+  }
   const seen = new Set<string>()
   const drafts: HqIntakeDraft[] = []
   const unheard: { lane: string; at: number }[] = []
@@ -146,19 +191,18 @@ export async function readSlackRequests({
   if (state) {
     state.talk = talk
   }
-  for (const { entry, floor, late: old } of matches) {
+  for (const { entry, floor, late: old, named } of matches) {
     const match = asSlackRecord(entry)
     const channel = asString(asSlackRecord(match.channel).id)
     const ts = asString(match.ts)
     const user = asString(match.user)
     const at = Math.round(Number(ts) * 1000)
     const permalink = asString(match.permalink)
-    const root =
-      asString(match.thread_ts) ??
-      (permalink && URL.canParse(permalink)
-        ? new URL(permalink).searchParams.get('thread_ts')
-        : null)
+    const root = matchRoot(match)
     const threadTs = root === ts ? null : root
+    if (named && (!channel || slackVenue(channel) === 'dm')) {
+      continue
+    }
     // Why below the floor too, and his agents' posts: the question may be older than the poll's window.
     if (direct && channel && ts && user && Number.isFinite(at) && slackVenue(channel) === 'dm') {
       const lines = talk.get(channel) ?? new Map<string, HqDmTalkLine>()
@@ -194,12 +238,22 @@ export async function readSlackRequests({
     if (seen.has(key)) {
       continue
     }
+    const tasks =
+      direct && !channel.startsWith('D')
+        ? hqOwnerSummaryTasks(plainSlackText(raw), [...ownerNames, `<@${owner}>`])
+        : []
     if (direct) {
       if (channel.startsWith('D')) {
         if (!direct(user, channel, threadTs, at)) {
           continue
         }
-      } else if (!/^[CG][A-Z0-9]+$/.test(channel) || !mentionsOwner(raw, owner)) {
+      } else if (
+        !/^[CG][A-Z0-9]+$/.test(channel) ||
+        !(
+          mentionsOwner(raw, owner) ||
+          (tasks.length && repliesRead && !answered.has(`${channel}:${ts}`))
+        )
+      ) {
         continue
       }
     }
@@ -226,6 +280,7 @@ export async function readSlackRequests({
       authorSlackId: user,
       venue: slackVenue(channel),
       text: voiceOnly ? (spoken ?? '') : plainSlackText(raw).slice(0, HQ_INTAKE_TEXT_MAX),
+      ...(tasks.length ? { ownerTasks: tasks } : {}),
       links: slackTextLinks(raw),
       files,
       ...(note ? { voiceNote: note } : {}),
@@ -240,6 +295,11 @@ export async function readSlackRequests({
   pages.forEach((page, i) => {
     if (page.status === 'fulfilled') {
       state?.windows.set(queries[i], page.value.next)
+    }
+  })
+  namePages.forEach((page, i) => {
+    if (page.status === 'fulfilled') {
+      state?.windows.set(nameQueries[i], page.value.next)
     }
   })
   slackVoiceBook()?.lateRead(late)
