@@ -1,47 +1,51 @@
 // Custom build (P7a, owner 25.12): Progress on the phone — the Mac's own lines, a press opens the chat or
-// the report. Reading only: Done stays on the Mac.
+// the report, Done and its undoing go to the Mac (P7b).
 import { useFocusEffect } from 'expo-router'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { hqBoardOfRoom, type HqBoardWire } from '../../../src/shared/hq-board-wire'
 import type { HqChatWireItem } from '../../../src/shared/hq-chat-wire'
 import type { HqProgressPoint, HqProgressTask } from '../../../src/shared/hq-progress'
 import { buildHqProgress } from '../../../src/shared/hq-progress-build'
 import { hqProgressInRoom, hqProgressTaskOpens } from '../../../src/shared/hq-progress-screen'
 import { headquartersTime } from '../../../src/shared/hq-plus-views/headquarters-copy'
-import { HqPlusProgress } from '../../../src/shared/hq-plus-views/HqPlusProgress'
+import {
+  HqPlusProgress,
+  HqPlusProgressAccepted
+} from '../../../src/shared/hq-plus-views/HqPlusProgress'
+import { hqProgressLines } from '../../../src/shared/hq-plus-views/hq-progress-colors'
 import { hqPlusRootClass } from '../../../src/shared/hq-plus-views/hq-plus-look'
 import { hqSpaceShows, type HqSpace } from '../../../src/shared/hq-spaces'
 import { MobileMarkdown } from '../components/markdown/MobileMarkdown'
-import { hqChatSessionHref } from '../hq/MobileHqChatList'
 import { hqWikiPageRead } from '../hq/hq-messenger-operations'
 import { errorText, useMobileHqPoll } from '../hq/use-mobile-hq-poll'
 import { useMobileTranslation, useMobileUiLocale } from '../i18n/use-mobile-translation'
 import { useMobileColorScheme } from '../theme/use-mobile-color-scheme'
 import { runRpcOperation } from '../transport/rpc/rpc-operation'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
-import { hqPlusPhoneChatOf, hqPlusPhoneChatSession } from './hq-plus-phone-feed'
+import { hqPlusPhoneChatSession } from './hq-plus-phone-feed'
 import { hqpStyles } from './hq-plus-phone-theme'
 import { hqProgressDoneWords, hqProgressWords } from './mobile-hq-progress-words'
-import { reopenHqChat } from './reopen-hq-chat'
+import { MobileHqProgressNotes } from './MobileHqProgressNotes'
 import {
   HQ_PROGRESS_OLD_HOST,
-  hqProgressChatPlace,
   hqProgressPageRead,
   mobileHqProgressChats,
   readMobileHqProgress
 } from './use-mobile-hq-progress'
+import { useMobileHqProgressChat } from './use-mobile-hq-progress-chat'
+import { useMobileHqProgressDone } from './use-mobile-hq-progress-done'
 
 /** Two reads missed: a request without a link waits for it instead of failing. */
 const SILENT_MS = 75_000
-const NOT_BUSY: ReadonlySet<string> = new Set()
 
 type Page = { path: string; markdown?: string; error?: string }
-type Said = { kind: 'opening' | 'failed' | 'chatless'; name: string; sessionId?: string }
 
 export function MobileHqProgress({
   client,
   hostId,
   chats,
+  wire,
   spaces,
   room,
   now,
@@ -53,6 +57,8 @@ export function MobileHqProgress({
   client: RpcClient | null
   hostId: string | undefined
   chats: readonly HqChatWireItem[]
+  /** The Mac's own feed: its rooms' chats are the ones counted. */
+  wire: HqBoardWire | null
   spaces: HqSpace[]
   room: string | null
   now: number
@@ -86,28 +92,44 @@ export function MobileHqProgress({
     }
     lastIds.current = openIds
   }, [active, openIds, refresh])
-  const [said, setSaid] = useState<Said | null>(null)
   const [page, setPage] = useState<Page | null>(null)
-  const press = useRef(0)
+  const pageAsked = useRef(0)
+  const words = hqProgressWords(t, locale)
+  const { said, openChat, sayChatless, drop, hide, leave } = useMobileHqProgressChat({
+    client,
+    hostId,
+    chats,
+    noTitle: words.noTitle,
+    onNavigate
+  })
 
   useFocusEffect(
     useCallback(() => {
       setFocusedAt(Date.now())
       return () => {
-        // Why: a chat still on its way must not open over what the owner went to.
-        press.current += 1
         setFocusedAt(null)
-        setSaid(null)
+        leave()
       }
-    }, [])
+    }, [leave])
   )
   useEffect(() => {
-    press.current += 1
-    setSaid(null)
+    pageAsked.current += 1
+    drop()
     setPage(null)
-  }, [client, room])
+  }, [client, room, drop])
 
   const read = state.status === 'ready' ? state.value : null
+  const inFeed = useMemo(() => {
+    const feed = hqBoardOfRoom(wire, room)
+    if (!feed) {
+      return chats.filter(({ repoId }) =>
+        hqSpaceShows(spaces, room ?? undefined, { repoId: repoId ?? null })
+      )
+    }
+    const runs = [...feed.active, ...feed.other].flatMap((project) => project.runs)
+    const keys = new Set([...runs.flatMap(({ rows }) => rows), ...feed.loose].map(({ key }) => key))
+    return chats.filter(({ key }) => keys.has(key))
+  }, [wire, room, chats, spaces])
   const progress = useMemo(
     () =>
       read &&
@@ -115,20 +137,33 @@ export function MobileHqProgress({
         buildHqProgress({
           works: read.facts.works,
           stages: read.facts.tasks,
-          chats: mobileHqProgressChats(chats, read.continues),
+          chats: mobileHqProgressChats(inFeed, read.continues),
           ownChats: read.facts.chats,
           projects: read.projects,
           now
         }),
         (ref) => hqSpaceShows(spaces, room ?? undefined, ref)
       ),
-    [read, chats, spaces, room, now]
+    [read, inFeed, spaces, room, now]
   )
-  const words = hqProgressWords(t, locale)
+  const press = useMobileHqProgressDone({ client, read, refresh })
+  const drawn = {
+    lines: hqProgressLines(progress?.projects.map(({ key }) => key) ?? []),
+    words,
+    owner: {
+      words: hqProgressDoneWords(t, locale),
+      busy: press.busy,
+      onOpenTask: (task: HqProgressTask) => openTask(task),
+      onDone: press.done,
+      onReturn: press.giveBack
+    },
+    onOpenPoint: (point: HqProgressPoint, task: HqProgressTask) => openPoint(point, task),
+    onOpenReport: (path: string) => openPage(path)
+  }
 
   const openPage = (path: string): void => {
-    press.current += 1
-    setSaid(null)
+    pageAsked.current += 1
+    drop()
     if (/^https?:\/\//i.test(path)) {
       onLink(path)
       return
@@ -136,9 +171,9 @@ export function MobileHqProgress({
     if (!client) {
       return
     }
-    const mine = press.current
+    const mine = pageAsked.current
     const show = (next: Page): void => {
-      if (mine === press.current) {
+      if (mine === pageAsked.current) {
         setPage(next)
       }
     }
@@ -152,42 +187,6 @@ export function MobileHqProgress({
         show(reply.ok ? { path, markdown: reply.markdown } : { path, error: reply.error })
       )
       .catch((error: unknown) => show({ path, error: errorText(error) }))
-  }
-
-  /** The recorded chat itself, never the one its work went on to. */
-  const openChat = async (sessionId: string, title: string | null): Promise<void> => {
-    if (said?.kind === 'opening' && said.sessionId === sessionId) {
-      return
-    }
-    press.current += 1
-    const mine = press.current
-    const current = (): boolean => mine === press.current
-    setSaid(null)
-    const listed = hqPlusPhoneChatOf(chats, sessionId)
-    const name = listed?.title || title || words.noTitle
-    const href = listed && hostId ? hqChatSessionHref(hostId, listed) : null
-    if (href) {
-      onNavigate(href)
-      return
-    }
-    setSaid({ kind: 'opening', name, sessionId })
-    let opened: string | null = null
-    try {
-      const place = client && (await runRpcOperation(client, hqProgressChatPlace, { sessionId }))
-      if (client && hostId && place?.worktreeId && current()) {
-        const { worktreeId } = place
-        opened = await reopenHqChat({ client, current, hostId, sessionId, worktreeId })
-      }
-    } catch {
-      opened = null
-    }
-    if (!current()) {
-      return
-    }
-    setSaid(opened ? null : { kind: 'failed', name })
-    if (opened) {
-      onNavigate(opened)
-    }
   }
 
   const openPoint = (point: HqProgressPoint, task: HqProgressTask): void => {
@@ -207,7 +206,7 @@ export function MobileHqProgress({
       openPage(opens.page)
     }
     if (opens.kind === 'nothing' || opens.chatless) {
-      setSaid({ kind: 'chatless', name: task.title ?? words.noTitle })
+      sayChatless(task.title ?? words.noTitle)
     }
   }
 
@@ -221,34 +220,22 @@ export function MobileHqProgress({
       ? t('hqProgress.oldHost', 'this Orca+ does not send the plans yet, it needs an update')
       : (failure ?? (silent ? t('hqProgress.noAnswer', 'no answer from your computer') : undefined))
 
-  const note =
-    said?.kind === 'opening'
-      ? t('hqProgress.opening', 'Opening “{{chat}}”…', { chat: said.name })
-      : said?.kind === 'failed'
-        ? t('hqProgress.openFailed', 'Couldn’t open “{{chat}}”', { chat: said.name })
-        : said
-          ? t('hqProgress.noChat', 'No chat is recorded for “{{task}}”', { task: said.name })
-          : null
-
   return (
     <View style={styles.fill}>
-      {note ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityHint={t('hqProgress.hide', 'Hide')}
-          onPress={() => setSaid((last) => (last?.kind === 'opening' ? last : null))}
-          style={styles.note}
-        >
-          <Text style={said?.kind === 'failed' ? hqpStyles.error : hqpStyles.hint}>{note}</Text>
-        </Pressable>
-      ) : null}
+      <MobileHqProgressNotes
+        chat={said}
+        done={press.said}
+        onHideChat={hide}
+        onHideDone={press.hush}
+        onOpenChat={(sessionId, name) => void openChat(sessionId, name)}
+      />
       {page ? (
         <ScrollView contentContainerStyle={styles.page}>
           <Pressable
             accessibilityRole="button"
             onPress={() => {
-              press.current += 1
-              setSaid(null)
+              pageAsked.current += 1
+              drop()
               setPage(null)
             }}
             style={styles.back}
@@ -290,17 +277,11 @@ export function MobileHqProgress({
         {progress ? (
           <div className={hqPlusRootClass(dark, 'hqp-phone-rows')}>
             <HqPlusProgress
-              // The chats without a task and what he accepted come with Done.
-              progress={{ ...progress, accepted: [], chatsWithoutTask: 0 }}
-              words={words}
-              owner={{
-                words: hqProgressDoneWords(t, locale),
-                busy: NOT_BUSY,
-                onOpenTask: openTask
-              }}
-              onOpenPoint={openPoint}
-              onOpenReport={openPage}
+              progress={{ ...progress, chatsWithoutTask: 0, lastAt: null }}
+              {...drawn}
             />
+            <HqPlusProgressAccepted accepted={progress.accepted} {...drawn} />
+            <HqPlusProgress bare progress={{ ...progress, projects: [] }} {...drawn} />
           </div>
         ) : reason === undefined ? (
           <Text style={[hqpStyles.hint, styles.note]}>
