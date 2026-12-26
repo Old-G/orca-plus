@@ -1,6 +1,18 @@
 // Custom build (P4): the words of the Progress lines. The words come in, each side's own translation.
 import type { HqProgressLabel, HqProgressPointState, HqProgressStage } from '../hq-progress'
 
+/** Only where the owner's Done is drawn. */
+export type HqProgressDoneWords = {
+  done: string
+  doneOf: (title: string) => string
+  doneAll: (count: number) => string
+  closed: (plan: string, count: number) => string
+  giveBack: string
+  giveBackOf: (title: string) => string
+  giveBackAll: (count: number) => string
+  acceptedAt: (name: string, at: number) => string
+}
+
 export type HqProgressWords = {
   stages: Record<HqProgressStage, string>
   states: Record<HqProgressPointState, string>

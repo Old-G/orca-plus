@@ -58,13 +58,22 @@ export function hqProgressInRoom(
   shows: (ref: { repoId: string | null }) => boolean
 ): HqProgress {
   const projects = progress.projects.filter(({ repoId }) => shows({ repoId }))
-  if (projects.length === progress.projects.length) {
+  const accepted = progress.accepted.filter(({ repoId }) => shows({ repoId }))
+  if (
+    projects.length === progress.projects.length &&
+    accepted.length === progress.accepted.length
+  ) {
     return progress
   }
   const times = projects
-    .flatMap(({ tasks, accepted, unrecorded }) => [...tasks, ...accepted, ...unrecorded])
+    .flatMap(({ tasks, closed, unrecorded }) => [
+      ...tasks,
+      ...closed.flatMap((plan) => plan.tasks),
+      ...unrecorded
+    ])
+    .concat(accepted.flatMap(({ tasks }) => tasks))
     .map((task) => task.lastAt ?? 0)
-  return { ...progress, projects, lastAt: Math.max(0, ...times) || null }
+  return { ...progress, projects, accepted, lastAt: Math.max(0, ...times) || null }
 }
 
 /** A page as the report panel reads it: by its path inside HQ. */

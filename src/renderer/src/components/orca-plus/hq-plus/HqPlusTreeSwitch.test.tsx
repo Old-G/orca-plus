@@ -45,6 +45,7 @@ const facts: HqProgressFacts = {
   works: [
     {
       key: 'refunds',
+      title: 'Refunds',
       planPath: '/hq/runs/refunds-plan.md',
       state: 'going',
       stateWhy: '',

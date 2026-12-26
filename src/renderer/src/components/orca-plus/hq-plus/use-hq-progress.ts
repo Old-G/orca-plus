@@ -1,6 +1,6 @@
 // Custom build (P5): what Progress is drawn from, asked again while it is on screen — a recorded stage
 // sends no event. A failed read keeps the lines already shown and says why they are old.
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { HqProgressFacts } from '../../../../../shared/hq-progress'
 import { isHqProgressFacts } from '../../../../../shared/hq-plus-rpc-readers'
 import { hqPlusCall } from './use-hq-plus-data'
@@ -15,23 +15,21 @@ export type HqProgressRead = {
   error: { kind: 'failed'; reason: string } | { kind: 'old-host' } | null
 }
 
-export function useHqProgress(enabled: boolean): HqProgressRead {
-  const [read, setRead] = useState<HqProgressRead>({ facts: null, readAt: null, error: null })
+type Ask = () => Promise<void>
+
+export function useHqProgress(enabled: boolean): HqProgressRead & { refresh: Ask } {
+  const [last, setRead] = useState<HqProgressRead>({ facts: null, readAt: null, error: null })
+  const again = useRef<Ask | null>(null)
   useEffect(() => {
     if (!enabled) {
       return
     }
     let alive = true
-    let asking = false
+    let asking: Promise<void> | null = null
     let timer: ReturnType<typeof setTimeout> | undefined
-    const ask = async (): Promise<void> => {
-      if (asking || document.hidden) {
-        return
-      }
-      clearTimeout(timer)
-      asking = true
+    const read = async (): Promise<void> => {
       const reply = await hqPlusCall('hq.workStages', {})
-      asking = false
+      asking = null
       if (!alive) {
         return
       }
@@ -42,16 +40,33 @@ export function useHqProgress(enabled: boolean): HqProgressRead {
       } else {
         setRead((last) => ({ ...last, error: { kind: 'old-host' } }))
       }
-      timer = setTimeout(() => void ask(), HQ_PROGRESS_POLL_MS)
+      timer = setTimeout(ask, HQ_PROGRESS_POLL_MS)
     }
-    const onShown = (): void => void ask()
-    void ask()
-    document.addEventListener('visibilitychange', onShown)
+    const ask = (): void => {
+      if (asking || document.hidden) {
+        return
+      }
+      clearTimeout(timer)
+      asking = read()
+    }
+    // Why wait first: a read begun before the press would bring back the tasks it took off.
+    again.current = async () => {
+      await asking
+      if (alive) {
+        clearTimeout(timer)
+        asking ??= read()
+        await asking
+      }
+    }
+    ask()
+    document.addEventListener('visibilitychange', ask)
     return () => {
       alive = false
       clearTimeout(timer)
-      document.removeEventListener('visibilitychange', onShown)
+      again.current = null
+      document.removeEventListener('visibilitychange', ask)
     }
   }, [enabled])
-  return read
+  const refresh = useCallback(async () => again.current?.(), [])
+  return { ...last, refresh }
 }

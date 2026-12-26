@@ -106,6 +106,8 @@ export type PulseWorkTask = {
   sessionId: string | null
   status: string
   done: boolean
+  /** It was on the Progress screen (hq-work-done.ts): only the owner's Done takes it off. */
+  kept?: true
 }
 
 /** One work as the pulse card shows it (works.card). Read-only: built, never acted on. */

@@ -46,6 +46,7 @@ function task(key: string, line: string, more: Partial<HqProgressTask> = {}): Hq
     closedInPlan: false,
     report: null,
     lastAt: current ? AT : null,
+    press: { work: 'plan', task: key, seen: current ? 1 : null },
     ...more
   }
 }
@@ -56,6 +57,7 @@ function project(name: string, more: Partial<HqProgressProject>): HqProgressProj
     repoId: name.toLowerCase(),
     name,
     tasks: [],
+    closed: [],
     accepted: [],
     unrecorded: [],
     chatsWithoutTask: 0,
@@ -120,6 +122,7 @@ export const hqProgressSample: HqProgress = {
       ]
     })
   ],
+  accepted: [],
   chatsWithoutTask: 14,
   lastAt: AT
 }

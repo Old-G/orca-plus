@@ -3,6 +3,7 @@
 // A stage comes only from a written record (hq-work-stage.ts); without one it is unknown, never guessed.
 import type { HqProgressKnownProject } from './hq-progress-project'
 import type { PulseWorkCard } from './hq-work-plan'
+import type { HqWorkDonePress } from './hq-work-done'
 import { HQ_WORK_AGENT_STAGES, type HqWorkStage, type HqWorkStageState } from './hq-work-stage'
 
 export const HQ_PROGRESS_STAGES = ['ask', ...HQ_WORK_AGENT_STAGES, 'accepted'] as const
@@ -53,6 +54,22 @@ export type HqProgressTask = {
   report: string | null
   /** The last record; null when there is none. */
   lastAt: number | null
+  /** What the owner's Done names: the task as it is recorded, at its last record. */
+  press: HqWorkDonePress
+}
+
+/** Rows of one plan the plan calls done, under one line until the owner's Done. */
+export type HqProgressClosed = { plan: string; title: string; tasks: HqProgressTask[] }
+
+/** What one press of Done took off the screen. */
+export type HqProgressAccepted = {
+  key: string
+  repoId: string
+  /** The project, and the plan when there is one. */
+  name: string
+  title: string | null
+  at: number
+  tasks: HqProgressTask[]
 }
 
 export type HqProgressProject = {
@@ -61,6 +78,7 @@ export type HqProgressProject = {
   name: string
   /** What waits for the owner, then what is stuck, going, unknown. */
   tasks: HqProgressTask[]
+  closed: HqProgressClosed[]
   accepted: HqProgressTask[]
   /** No record, and the plan's row or the plan itself is closed or stands: old work, to fold away. */
   unrecorded: HqProgressTask[]
@@ -69,6 +87,8 @@ export type HqProgressProject = {
 
 export type HqProgress = {
   projects: HqProgressProject[]
+  /** By press, the last one first; also of projects with nothing else to show. */
+  accepted: HqProgressAccepted[]
   /** All of them, also those of projects the screen leaves out. */
   chatsWithoutTask: number
   /** The last record of all; null when nothing is recorded. */
@@ -77,7 +97,7 @@ export type HqProgress = {
 
 export type HqProgressWork = Pick<
   PulseWorkCard,
-  'key' | 'planPath' | 'state' | 'stateWhy' | 'chats' | 'tasks'
+  'key' | 'title' | 'planPath' | 'state' | 'stateWhy' | 'chats' | 'tasks'
 > & {
   /** The plan's Lead chats, past ones too: what a Lead records for a row, another chat did. */
   leads: readonly string[]

@@ -12,6 +12,8 @@ const TASK_CLIP = 300
 export type WorkTaskSources = {
   /** `<plan>\0<row>` → the chat that took the row last. */
   locks: Map<string, string>
+  /** The same rows → when that chat took them. */
+  lockedAt: Map<string, number>
   projectOf: Map<string, string | null>
   idsByPrefix: Map<string, string[]>
   idsByAddress: Map<string, string[]>
@@ -30,8 +32,10 @@ function push(map: Map<string, string[]>, key: string, value: string): void {
 
 /** Read once per sync: a lookup per row would scan `sessions` a thousand times. */
 export function workTaskSources(core: PulseCore): WorkTaskSources {
+  const locks = taskLocks(core)
   const sources: WorkTaskSources = {
-    locks: new Map(taskLocks(core).map((lock) => [lockKey(lock.plan, lock.row), lock.sessionId])),
+    locks: new Map(locks.map((lock) => [lockKey(lock.plan, lock.row), lock.sessionId])),
+    lockedAt: new Map(locks.map((lock) => [lockKey(lock.plan, lock.row), lock.at])),
     projectOf: new Map(),
     idsByPrefix: new Map(),
     idsByAddress: new Map()

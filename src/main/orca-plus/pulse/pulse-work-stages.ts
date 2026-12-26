@@ -11,6 +11,7 @@ import {
   type HqWorkStageTask
 } from '../../../shared/hq-work-stage'
 import type { HqProgressFacts, HqProgressWork } from '../../../shared/hq-progress'
+import { HQ_PROGRESS_KEEPS_SINCE } from '../../../shared/hq-work-done'
 import { getRepoIdFromWorktreeId } from '../../../shared/worktree/id'
 import type { SqliteRow } from '../../sqlite/sqlite-statement'
 import type { PulseCore } from './pulse-core'
@@ -41,6 +42,14 @@ CREATE TRIGGER IF NOT EXISTS work_stages_no_update BEFORE UPDATE ON work_stages
 BEGIN SELECT RAISE(ABORT, 'work_stages is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS work_stages_no_delete BEFORE DELETE ON work_stages
 BEGIN SELECT RAISE(ABORT, 'work_stages is append-only'); END;
+CREATE TABLE IF NOT EXISTS work_stage_returns (
+  accepted_id INTEGER PRIMARY KEY REFERENCES work_stages(id),
+  at INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS work_stage_returns_no_update BEFORE UPDATE ON work_stage_returns
+BEGIN SELECT RAISE(ABORT, 'work_stage_returns is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS work_stage_returns_no_delete BEFORE DELETE ON work_stage_returns
+BEGIN SELECT RAISE(ABORT, 'work_stage_returns is append-only'); END;
 `
 
 export type WorkStageEntry = HqWorkStageTask &
@@ -80,48 +89,49 @@ function workIdOf(core: PulseCore, plan: string): string | null {
 
 /** Appends one record; the task's last record said again adds nothing. */
 export function appendWorkStage(core: PulseCore, entry: WorkStageEntry): WorkStageAppended {
-  return core.transaction(() => {
-    const last = workStageStates(core, entry.task).find(
-      (state) => state.work === entry.work
-    )?.current
-    if (last && SAID.every((field) => last[field] === entry[field])) {
-      return { status: 'duplicate', record: last }
-    }
-    // Why: a late «works» from the chat would silently take the owner's Done off the screen.
-    if (last?.stage === 'accepted' && entry.stage !== 'plan' && entry.stage !== 'doing') {
-      throw new Error(
-        'Not written: the owner already accepted this task. If work on it started again, record «doing» first.'
-      )
-    }
-    const added = core.db
-      .prepare(
-        'INSERT INTO work_stages (work, work_id, task, stage, session_id, at, by, evidence, partial, report, ask, note) ' +
-          'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-      )
-      .run(
-        entry.work,
-        workIdOf(core, entry.work),
-        entry.task,
-        entry.stage,
-        entry.sessionId,
-        entry.at,
-        entry.by,
-        entry.evidence,
-        entry.partial,
-        entry.report,
-        entry.ask,
-        entry.note
-      )
-    return { status: 'written', record: { ...entry, id: Number(added.lastInsertRowid) } }
-  })
+  return core.transaction(() => addWorkStage(core, entry))
 }
 
-/** Every task with a record (or those of one row id), the one written last first. */
+/** The same inside the caller's own transaction. */
+export function addWorkStage(core: PulseCore, entry: WorkStageEntry): WorkStageAppended {
+  const last = workStageStates(core, entry.task).find((state) => state.work === entry.work)?.current
+  if (last && SAID.every((field) => last[field] === entry[field])) {
+    return { status: 'duplicate', record: last }
+  }
+  // Why: a late «works» from the chat would silently take the owner's Done off the screen.
+  if (last?.stage === 'accepted' && entry.stage !== 'plan' && entry.stage !== 'doing') {
+    throw new Error(
+      'Not written: the owner already accepted this task. If work on it started again, record «doing» first.'
+    )
+  }
+  const added = core.db
+    .prepare(
+      'INSERT INTO work_stages (work, work_id, task, stage, session_id, at, by, evidence, partial, report, ask, note) ' +
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    )
+    .run(
+      entry.work,
+      workIdOf(core, entry.work),
+      entry.task,
+      entry.stage,
+      entry.sessionId,
+      entry.at,
+      entry.by,
+      entry.evidence,
+      entry.partial,
+      entry.report,
+      entry.ask,
+      entry.note
+    )
+  return { status: 'written', record: { ...entry, id: Number(added.lastInsertRowid) } }
+}
+
+/** Every task with a record (or those of one row id), the one written last first. A Done he took back is not one. */
 export function workStageStates(core: PulseCore, task?: string): HqWorkStageState[] {
   const latestOf = (group: string, where: string): SqliteRow[] =>
     core.db
       .prepare(
-        `SELECT * FROM work_stages WHERE id IN (SELECT MAX(id) FROM work_stages WHERE ${where} ${task === undefined ? '' : 'AND task = ?'} GROUP BY ${group}) ORDER BY id`
+        `SELECT * FROM work_stages WHERE id IN (SELECT MAX(id) FROM work_stages WHERE id NOT IN (SELECT accepted_id FROM work_stage_returns) AND ${where} ${task === undefined ? '' : 'AND task = ?'} GROUP BY ${group}) ORDER BY id`
       )
       .all(...(task === undefined ? [] : [task]))
   const names = new Map(
@@ -198,18 +208,22 @@ function withChatProjects(core: PulseCore, states: HqWorkStageState[]): HqProgre
   })
 }
 
-/** The live plans as the Progress screen reads them, each with its Leads, past ones too. */
+/**
+ * The plans as the Progress screen reads them, each with its Leads, past ones too. A removed plan stays:
+ * only Done takes its tasks off. A renamed one does not — its lasting id went to the new name.
+ */
 function progressWorks(core: PulseCore): HqProgressWork[] {
   return core.db
     .prepare(
-      'SELECT w.card, h.lead FROM works w LEFT JOIN hq_work h ON h.plan_key = w.key WHERE w.gone_at IS NULL ORDER BY w.updated_at DESC, w.key'
+      'SELECT w.card, h.lead FROM works w LEFT JOIN hq_work h ON h.plan_key = w.key WHERE w.gone_at IS NULL OR (w.gone_at >= ? AND h.work_id IS NOT NULL) ORDER BY w.updated_at DESC, w.key'
     )
-    .all()
+    .all(HQ_PROGRESS_KEEPS_SINCE)
     .map((row) => {
-      const { key, planPath, state, stateWhy, chats, tasks } = parseCard(row)
+      const { key, title, planPath, state, stateWhy, chats, tasks } = parseCard(row)
       const lead = optionalText(row, 'lead')
       return {
         key,
+        title,
         planPath,
         state,
         stateWhy,
