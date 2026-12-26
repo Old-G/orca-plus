@@ -32,7 +32,11 @@ import {
 import { hqReplyJudges } from './register-hq-waiting-replies'
 import type { ClickUpComment } from '../../shared/clickup-types'
 import type { HqLedgerDrafts } from '../orca-plus/pulse/pulse-ledger-draft'
-import { hqLedgerReplacesScout, noteHqLedgerReadSlack } from './hq-ledger-cutover'
+import {
+  hqLedgerReplacesScout,
+  noteHqLedgerReadFailed,
+  noteHqLedgerReadSlack
+} from './hq-ledger-cutover'
 
 /** Why: the scout may raise a topic up to 15 minutes after it moved; younger ones are not compared. */
 const PARITY_SETTLE_MS = 20 * 60_000
@@ -189,7 +193,7 @@ export function registerHqSlackLedger(
           noteHqLedgerReadSlack(result !== null && readSlack)
           return result
         } catch (error) {
-          noteHqLedgerReadSlack(readSlack)
+          noteHqLedgerReadFailed(error, readSlack)
           throw error
         }
       },
