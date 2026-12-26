@@ -1,7 +1,9 @@
 // Custom build (hq-ledger-sources): the owner's word on a request-ledger conversation from its card in
 // HQ+ — «Done» on an MR or a mail thread no other card stands for.
 import { hqRouterAutoThresholds } from '../../../../shared/hq-router-auto'
-import { defineMethod } from '../core'
+import type { HqWorkDoneResult, HqWorkReturnResult } from '../../../../shared/hq-work-done'
+import { isPersonRpcCaller } from '../callers/rpc-caller-identity'
+import { defineMethod, type RpcContext } from '../core'
 import {
   HqAccuracyParams,
   HqRouteExplainParams,
@@ -10,14 +12,45 @@ import {
   HqConversationDoneParams,
   HqConversationNotInWorkParams,
   HqConversationToWorkParams,
-  HqConversationUnsentParams
+  HqConversationUnsentParams,
+  HqWorkDoneParams,
+  HqWorkReturnParams
 } from '../../../../shared/rpc-contract/hq-journal-params'
 import { hqRouteExplainKey } from '../../../../shared/hq-route-explain'
 import { hqIntakeBellItem } from '../../../../shared/hq-slack-intake'
 import { hqIntakeOfConversation } from '../../../hq-today/hq-ledger-cards'
 import { HQ_SEND_TO_CHAT_MAX, hqRecordSentToChat } from '../../../hq-today/hq-ledger-sent-to-chat'
 
+/** Only the owner's window or phone: neither the CLI, nor a chat, nor a plugin accepts for him. */
+function ownerAccepts(context: RpcContext): void {
+  if (!isPersonRpcCaller(context)) {
+    throw new Error('Only the owner accepts a task or takes it back, on the Progress screen.')
+  }
+}
+
 export const HQ_LEDGER_METHODS = [
+  defineMethod({
+    name: 'hq.workDone',
+
+    permission: 'workspace',
+    share: 'not-shared',
+    params: HqWorkDoneParams,
+    handler: ({ tasks }, context): HqWorkDoneResult => {
+      ownerAccepts(context)
+      return context.runtime.pulseWorkStages().accept(tasks)
+    }
+  }),
+  defineMethod({
+    name: 'hq.workReturn',
+
+    permission: 'workspace',
+    share: 'not-shared',
+    params: HqWorkReturnParams,
+    handler: ({ acceptedIds }, context): HqWorkReturnResult => {
+      ownerAccepts(context)
+      return context.runtime.pulseWorkStages().takeBack(acceptedIds)
+    }
+  }),
   defineMethod({
     name: 'hq.conversationDone',
 

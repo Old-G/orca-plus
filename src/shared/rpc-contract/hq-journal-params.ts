@@ -249,6 +249,25 @@ export const HqConversationDoneParams = z.object({
     .optional()
 })
 
+// Custom build (P6): the owner's Done on tasks of the Progress screen, and taking it back.
+export const HqWorkDoneParams = z.object({
+  tasks: z
+    .array(
+      z.object({
+        work: z.string().min(1).max(300),
+        /** Empty for a chat without a plan. */
+        task: z.string().max(300),
+        seen: z.number().int().positive().nullable(),
+        shown: z.string().max(50_000).nullable()
+      })
+    )
+    .min(1)
+    .max(2000)
+})
+export const HqWorkReturnParams = z.object({
+  acceptedIds: z.array(z.number().int().positive()).min(1).max(2000)
+})
+
 // Custom build (hq-mr-comments, T14): the comments «Send to chat» owes the chat — all unsent, not the card's preview.
 export const HqConversationUnsentParams = z.object({
   key: requiredString('A conversation key is required')

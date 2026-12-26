@@ -275,6 +275,47 @@ html.light .hqg-task[data-group='owner']:not([data-unfinished]) .hqg-point[data-
 .hqg-fold[aria-expanded='true'] i {
   transform: rotate(45deg);
 }
+/* P6: the owner's Done and its undoing; only where the owner's hand is given */
+.hqg-about > .hqg-head,
+.hqg-closed {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+.hqg-closed {
+  align-items: center;
+}
+.hqg-closed h4 {
+  margin: 0;
+  padding: 10px 0 2px 10px;
+  color: var(--hqp-mute);
+  font-size: 13px;
+  font-weight: 400;
+}
+.hqg .hqg-done {
+  flex: none;
+  min-height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--hqp-line);
+  border-radius: 8px;
+  background: none;
+  color: var(--hqp-fg);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.hqg .hqg-done:hover {
+  background: var(--hqp-soft-2);
+}
+.hqg .hqg-done:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.hqg .hqg-done[data-back] {
+  color: var(--hqp-mute);
+}
+
 .hqg-note {
   margin: 8px 0 0;
   color: var(--hqp-mute);

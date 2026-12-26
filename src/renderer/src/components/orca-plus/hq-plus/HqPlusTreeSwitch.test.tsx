@@ -45,6 +45,7 @@ const facts: HqProgressFacts = {
   works: [
     {
       key: 'refunds',
+      title: 'Refunds',
       planPath: '/hq/runs/refunds-plan.md',
       state: 'going',
       stateWhy: '',
@@ -241,4 +242,82 @@ it('a failed later read keeps the lines; an older host’s answer is an error to
   await wait(POLL_MS)
   expect(screen.getByRole('alert').textContent).toMatch(/Not updated since .*needs an update/)
   expect(screen.getByText('Refund')).toBeTruthy()
+})
+
+const closedRow = (
+  id: string,
+  task: string
+): HqProgressFacts['works'][number]['tasks'][number] => ({
+  id,
+  task,
+  project: 'acme',
+  sessionId: null,
+  status: 'DONE',
+  done: true,
+  kept: true
+})
+const withRows = (...rows: ReturnType<typeof closedRow>[]): HqProgressFacts => ({
+  ...facts,
+  works: [{ ...facts.works[0], tasks: [...facts.works[0].tasks, ...rows] }]
+})
+
+it('Done names the task at the record on the screen, and the card goes only with the next read', async () => {
+  await open('progress')
+  const accepted: HqWorkStageRecord = { ...record, id: 2, stage: 'accepted', by: 'owner' }
+  let write = (_reply: unknown): void => {}
+  mocks.call.mockImplementation((method: string) =>
+    method === 'hq.workDone'
+      ? new Promise((resolve) => {
+          write = resolve
+        })
+      : Promise.resolve({
+          ok: true,
+          result: {
+            ...facts,
+            tasks: [{ ...facts.tasks[0], current: accepted, stages: [record, accepted] }]
+          }
+        })
+  )
+  await press('Done, take off the screen: Refund')
+  expect(mocks.call.mock.calls.at(-1)).toEqual([
+    'hq.workDone',
+    { tasks: [{ work: 'refunds', task: 'T1', seen: 1, shown: expect.stringContaining('"T1"') }] }
+  ])
+  expect(screen.getByRole('button', { name: 'Refund' })).toBeTruthy()
+  await act(async () => write({ ok: true, result: { accepted: 1, changed: 0 } }))
+  expect(screen.queryByRole('button', { name: 'Refund' })).toBeNull()
+})
+
+it('a Done that was not written leaves the card and says why', async () => {
+  await open('progress')
+  mocks.call.mockImplementation(async (method: string) =>
+    method === 'hq.workDone'
+      ? { ok: false, message: 'database is locked' }
+      : { ok: true, result: facts }
+  )
+  await press('Done, take off the screen: Refund')
+  expect(screen.getByRole('status').textContent).toContain('database is locked')
+  expect(screen.getByRole('button', { name: 'Refund' })).toBeTruthy()
+})
+
+it('Done on the line of a plan accepts only the rows it showed; a row without a chat says so', async () => {
+  mocks.call.mockResolvedValue({
+    ok: true,
+    result: withRows(closedRow('T2', 'Receipt'), closedRow('T3', 'Basket'))
+  })
+  await open('progress')
+  await press('Refunds · Closed, waits for your Done: 2')
+  await press('Receipt')
+  expect(screen.getByRole('status').textContent).toContain('No chat is recorded for “Receipt”')
+  mocks.call.mockClear()
+  await press('Done for every task of this line: 2')
+  expect(mocks.call.mock.calls[0]).toEqual([
+    'hq.workDone',
+    {
+      tasks: [
+        { work: 'refunds', task: 'T2', seen: null, shown: expect.stringContaining('"T2"') },
+        { work: 'refunds', task: 'T3', seen: null, shown: expect.stringContaining('"T3"') }
+      ]
+    }
+  ])
 })
