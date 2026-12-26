@@ -2,13 +2,15 @@
 // rows. Undo = DROP TABLE work_stage_returns: every Done taken back counts again.
 import {
   HQ_PROGRESS_KEEPS_SINCE,
+  hqWorkPlanRowShown,
   type HqWorkDonePress,
   type HqWorkDoneResult,
   type HqWorkReturnResult
 } from '../../../shared/hq-work-done'
 import type { PulseWorkCard, PulseWorkTask } from '../../../shared/hq-work-plan'
-import type { SqliteRow } from '../../sqlite/sqlite-statement'
 import type { PulseCore } from './pulse-core'
+import { priorWork } from './pulse-headquarters-address'
+import { text } from './pulse-row-fields'
 import { addWorkStage, workStageStates } from './pulse-work-stages'
 import { parseCard, type WorkTaskSources } from './pulse-work-tasks'
 
@@ -16,16 +18,19 @@ const taskKey = (work: string, task: string): string => `${work}\u0000${task}`
 // Why the first word: a plan may write «T1 (DEV-1)» where the record says «T1».
 const word = (id: string): string => id.split(/\s/)[0]
 
-/** Whether the plan has the task open now; false when it knows no such row. */
-function openInPlan(core: PulseCore): (work: string, task: string) => boolean {
-  const plans = new Map<string, PulseWorkTask[]>()
+/** The task's row in its plan now, matched as the screen matches it: by the whole id, else by a word only one has. */
+function planRowNow(core: PulseCore): (work: string, task: string) => PulseWorkTask | undefined {
+  const plans = new Map<string, Map<string, PulseWorkTask>>()
   const read = core.db.prepare('SELECT card FROM works WHERE key = ?')
   return (work, task) => {
-    const row = plans.has(work) ? undefined : read.get(work)
-    const rows = plans.get(work) ?? (row ? parseCard(row).tasks : [])
-    plans.set(work, rows)
-    const found = rows.find(({ id }) => id === task) ?? rows.find(({ id }) => word(id) === task)
-    return found ? !found.done : false
+    let rows = plans.get(work)
+    if (!rows) {
+      const card = read.get(work)
+      rows = new Map((card ? parseCard(card).tasks : []).map((row) => [row.id, row]))
+      plans.set(work, rows)
+    }
+    const alike = [...rows.values()].filter(({ id }) => word(id) === task)
+    return rows.get(task) ?? (alike.length === 1 ? alike[0] : undefined)
   }
 }
 
@@ -36,11 +41,13 @@ export function acceptWork(core: PulseCore, tasks: readonly HqWorkDonePress[]): 
     const last = new Map(
       workStageStates(core).map((state) => [taskKey(state.work, state.task), state.current.id])
     )
-    const isOpen = openInPlan(core)
+    const rowNow = planRowNow(core)
     let accepted = 0
-    for (const { work, task, seen, closed } of tasks) {
-      // Why: a row reopened after the screen was read is new work, not what he said Done to.
-      if ((last.get(taskKey(work, task)) ?? null) !== seen || (closed && isOpen(work, task))) {
+    for (const { work, task, seen, shown } of tasks) {
+      const row = shown === null ? undefined : rowNow(work, task)
+      // Why the row too: a plan reopens or rewrites it without a stage record.
+      const sameRow = shown === null || (row !== undefined && hqWorkPlanRowShown(row) === shown)
+      if ((last.get(taskKey(work, task)) ?? null) !== seen || !sameRow) {
         continue
       }
       const { record } = addWorkStage(core, {
@@ -76,54 +83,48 @@ export function returnWork(core: PulseCore, acceptedIds: readonly number[]): HqW
   })
 }
 
-/** The plan's rows as last written: under the name its file had then, and under the name it has now. */
-function tasksBefore(
-  core: PulseCore,
-  stored: SqliteRow | undefined,
-  fileId: string | null | undefined
-): PulseWorkTask[] {
-  const ofFile = fileId
-    ? core.db
-        .prepare(
-          'SELECT w.card FROM hq_work h JOIN works w ON w.key = h.plan_key WHERE h.file_id = ?'
-        )
-        .get(fileId)
-    : undefined
-  const latest = ofFile ? parseCard(ofFile).tasks : []
-  const known = new Set(latest.map(({ id }) => word(id)))
-  const underName = stored ? parseCard(stored).tasks : []
-  return [...latest, ...underName.filter(({ id }) => !known.has(word(id)))]
-}
-
 /**
  * Marks the rows Progress must hold until Done: once open in a going plan, or taken since the boundary.
- * One the plan and its archive lost stays as it was last seen.
+ * One the plan and its archive lost stays as it was last seen. Only within the same lasting work: a new
+ * plan under an old name owes nothing.
  */
 export function keepWorkTasks(
   core: PulseCore,
   card: PulseWorkCard,
-  stored: SqliteRow | undefined,
-  fileId: string | null | undefined,
+  fileId: string | null,
+  keys: ReadonlySet<string>,
   { lockedAt }: WorkTaskSources
 ): PulseWorkCard {
-  const before = tasksBefore(core, stored, fileId)
+  const work = priorWork(core, card.key, fileId, keys)
+  const stored = work
+    ? core.db.prepare('SELECT card FROM works WHERE key = ?').get(text(work, 'plan_key'))
+    : undefined
+  const before = stored ? parseCard(stored).tasks : []
   const held = before.filter((task) => task.kept)
-  const heldWords = new Set(held.map(({ id }) => word(id)))
+  const ids = new Set(card.tasks.map(({ id }) => id))
+  const idsBefore = new Set(before.map(({ id }) => id))
+  const gone = held.filter(({ id }) => !ids.has(id))
+  const fresh = [...ids].filter((id) => !idsBefore.has(id))
+  // «T1» written as «T1 (DEV-1)» is the same row only when no other one could be meant.
+  const renamed = new Map(
+    gone.flatMap(({ id }) => {
+      const to = fresh.filter((one) => word(one) === word(id))
+      const from = gone.filter((one) => word(one.id) === word(id))
+      return to.length === 1 && from.length === 1 ? [[id, to[0]] as const] : []
+    })
+  )
+  const heldNow = new Set([...held.map(({ id }) => id), ...renamed.values()])
   const stays = (task: PulseWorkTask): boolean =>
-    heldWords.has(word(task.id)) ||
+    heldNow.has(task.id) ||
     (!task.done && card.state !== 'done') ||
     [task.id, word(task.id)].some(
       (row) => (lockedAt.get(taskKey(card.key, row)) ?? 0) >= HQ_PROGRESS_KEEPS_SINCE
     )
-  const ids = new Set(card.tasks.map(({ id }) => id))
-  const idsBefore = new Set(before.map(({ id }) => id))
-  const retitled = new Set([...ids].filter((id) => !idsBefore.has(id)).map(word))
-  const lost = held.filter(({ id }) => !ids.has(id) && !retitled.has(word(id)))
   return {
     ...card,
     tasks: [
       ...card.tasks.map((task) => (stays(task) ? { ...task, kept: true as const } : task)),
-      ...lost
+      ...gone.filter(({ id }) => !renamed.has(id))
     ]
   }
 }

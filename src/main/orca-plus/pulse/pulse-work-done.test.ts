@@ -2,7 +2,7 @@
 // or bring back a year of old rows; and no chat may press it.
 import { afterEach, expect, it } from 'vitest'
 import type { HqWorkPlanFile } from './pulse-works'
-import { HQ_PROGRESS_KEEPS_SINCE } from '../../../shared/hq-work-done'
+import { HQ_PROGRESS_KEEPS_SINCE, hqWorkPlanRowShown } from '../../../shared/hq-work-done'
 import { HQ_LEDGER_METHODS } from '../../runtime/rpc/methods/hq-ledger'
 import {
   DESKTOP_RPC_CALLER,
@@ -41,11 +41,11 @@ function setup() {
   const stageOf = (task: string) => stages.states().find((state) => state.task === task)?.current
   return { core, stages, write, stageOf }
 }
-const press = (task: string, seen: number | null, closed = false) => ({
+const press = (task: string, seen: number | null, shown: string | null = null) => ({
   work: 'refunds',
   task,
   seen,
-  closed
+  shown
 })
 
 it('accepts only what the owner saw: a record made meanwhile keeps its task', () => {
@@ -142,15 +142,41 @@ it('holds a row once open or taken since the boundary, through DONE and a rename
   expect(keptOf('returns')).toContain('T1 (DEV-1)')
 })
 
-it('a row the plan reopened after the screen was read stays, one still closed goes', () => {
-  const { core, stageOf } = setup()
-  syncWorks(core, [file(['T1 (DEV-1) | x | in progress', 'T2 | x | DONE'])])
-  const result = acceptWork(core, [press('T1', null, true), press('T2', null, true)])
-  expect(result).toEqual({ accepted: 1, changed: 1 })
-  expect([stageOf('T1'), stageOf('T2')].map((state) => state?.stage)).toEqual([
+it('a row its plan reopened or rewrote after the screen was read stays, the one shown goes', () => {
+  const { core, stages, stageOf } = setup()
+  const rows = ['T1 (DEV-1) | x | DONE', 'T2 | x | DONE', 'T3 | x | DONE', 'T4 a | x | DONE']
+  syncWorks(core, [file(rows)])
+  const shown = new Map(
+    stages.works()[0].tasks.map((task) => [task.id.split(' ')[0], hqWorkPlanRowShown(task)])
+  )
+  syncWorks(core, [
+    file(['T1 (DEV-1) | x | in progress', 'T2 | x | DONE, once more', rows[2], rows[3]])
+  ])
+  const presses = ['T1', 'T2', 'T3', 'T4'].map((task) => press(task, null, shown.get(task)))
+  expect(acceptWork(core, presses)).toEqual({ accepted: 2, changed: 2 })
+  expect(['T1', 'T2', 'T3', 'T4'].map((task) => stageOf(task)?.stage)).toEqual([
     undefined,
+    undefined,
+    'accepted',
     'accepted'
   ])
+})
+
+it('of rows with one first word none is lost, and a new plan under an old name takes none', () => {
+  const { core, stages } = setup()
+  const idsOf = (key: string) =>
+    stages
+      .works()
+      .find((work) => work.key === key)
+      ?.tasks.flatMap(({ id, kept }) => (kept ? id : []))
+  syncWorks(core, [file(['T2 x | x | in progress', 'T2 y | x | in progress'])])
+  syncWorks(core, [file(['T2 z | x | DONE'])])
+  expect(idsOf('refunds')).toEqual(['T2 x', 'T2 y'])
+  const renamed = file(['T2 z | x | DONE'], { key: 'returns', path: '/hq/runs/returns.md' })
+  syncWorks(core, [renamed])
+  syncWorks(core, [renamed, file(['N1 | x | DONE'], { fileId: 'file-2' })])
+  expect(idsOf('returns')).toEqual(['T2 x', 'T2 y'])
+  expect(idsOf('refunds')).toEqual([])
 })
 
 it('holds a row through a rename there and back, and while the plan and its archive have lost it', () => {
