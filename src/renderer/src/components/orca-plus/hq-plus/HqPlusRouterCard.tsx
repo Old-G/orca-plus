@@ -269,7 +269,7 @@ export function HqPlusRouterCardView({
           </span>
         ) : null}
       </div>
-      <HqPlusRouterWhy intake={intake} />
+      {cardParts.parts ? null : <HqPlusRouterWhy intake={intake} />}
       <HqPlusOgeHint item={item} />
       <HqPlusRouterNotMine intake={intake} />
       <HqPlusCardProjects

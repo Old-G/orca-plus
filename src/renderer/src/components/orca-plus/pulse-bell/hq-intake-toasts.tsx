@@ -329,7 +329,7 @@ function HqIntakeCard({
         onChatChange={setChat}
         note={note}
         onNoteChange={setNote}
-        disabled={false}
+        disabled={!!cardParts.parts}
         portal={portal}
       />
       {failure ? <p className="text-xs text-destructive">{failure}</p> : null}
@@ -345,7 +345,7 @@ function HqIntakeCard({
           type="button"
           size="xs"
           variant={toProject ? 'outline' : 'default'}
-          disabled={!repoId}
+          disabled={!repoId || !!cardParts.parts}
           onClick={send}
         >
           {translate('auto.hqIntake.send', 'Send to chat')}

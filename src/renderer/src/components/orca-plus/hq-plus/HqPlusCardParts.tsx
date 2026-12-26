@@ -67,6 +67,14 @@ export function HqPlusCardParts({
           ) : null}
         </li>
       ))}
+      {popup && parts.some(({ state }) => state === 'stopped') ? (
+        <li className="text-xs text-muted-foreground">
+          {translate(
+            'auto.hqPlus.parts.firstWords',
+            'A repeat brings the words of the first press.'
+          )}
+        </li>
+      ) : null}
     </ul>
   )
 }

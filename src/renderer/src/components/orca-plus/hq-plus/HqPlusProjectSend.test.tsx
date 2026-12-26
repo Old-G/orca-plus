@@ -237,6 +237,7 @@ describe.each([
     expect(screen.getByText('ACME: sent')).toBeTruthy()
     expect(screen.getByText('DOCS: not sent. No lead.')).toBeTruthy()
     expect(button('Check status')).toBeNull()
+    expect(screen.queryByText(/has not taken it yet/)).toBeNull()
     // One project now would be refused: the parts hold the card.
     expect(button('→ ACME')).toBeNull()
     press('Send again')
@@ -450,6 +451,24 @@ it('a card no project can take keeps its chat hints', async () => {
 })
 
 describe('the popup', () => {
+  it('once out in parts, takes no new note: a repeat brings the first words', async () => {
+    intakeCardParts.mockResolvedValue({
+      state: 'parts',
+      parts: [{ slug: 'docs', name: 'DOCS', state: 'stopped', error: 'No lead.' }]
+    })
+    await showPopup({ ...withRepo, deliveryPending: true })
+    expect(button('Send again')).toBeTruthy()
+    expect(screen.getByLabelText('Note for the chat')).toHaveProperty('disabled', true)
+    expect(screen.getByText('A repeat brings the words of the first press.')).toBeTruthy()
+    expect(button('Send to chat')).toHaveProperty('disabled', true)
+  })
+
+  it('an ordinary card on its way keeps its note open', async () => {
+    await showPopup({ ...withRepo, deliveryPending: true })
+    expect(screen.getByLabelText('Note for the chat')).toHaveProperty('disabled', false)
+    expect(button('Send to chat')).toHaveProperty('disabled', false)
+  })
+
   it('a project, then Skip: the card on its way is not closed', async () => {
     sendIntakeToProject.mockReturnValue(new Promise(() => {}))
     await showPopup()
