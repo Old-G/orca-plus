@@ -205,6 +205,9 @@ it('a chat another chat started without a row must name it, or say it is on no p
   await t.write('doing', { task: `${PLAN}:T1` })
   await t.write('doing', { task: 'none' })
   expect(t.stages.states().map((state) => state.work)).toEqual([`chat:${A}`, PLAN])
+  // Progress groups a closed chat without a plan by this.
+  t.core.db.prepare("UPDATE sessions SET project = 'acme' WHERE session_id = ?").run(A)
+  expect(t.stages.states()[0]).toMatchObject({ chatProject: 'acme' })
 })
 
 it('the plans come with every Lead that led them, the past ones too', async () => {

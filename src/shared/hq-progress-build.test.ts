@@ -291,10 +291,19 @@ it('shows a project only while a task of it moves or waits for the owner', () =>
     recorded('p', 'T1', [{ stage: 'doing', at }]),
     recorded('q', 'T1', [{ stage: 'works', report: 'r.md', at }]),
     recorded('r', 'T1', [{ stage: 'checking', partial: 'left', at }]),
-    recorded('chat:nowhere', '', [{ stage: 'doing', sessionId: 'nowhere' }])
+    recorded('chat:nowhere', '', [{ stage: 'doing', sessionId: 'nowhere' }]),
+    // Closed, so not among the tree's chats; its report still waits.
+    {
+      ...recorded('chat:closed', '', [{ stage: 'works', report: 'c.md', sessionId: 'closed' }]),
+      chatProject: 'acme-api'
+    }
   ]
   const progress = build(works, stages)
-  expect(progress.projects.map((project) => project.name).toSorted()).toEqual(['hq', 'web'])
+  expect(progress.projects.map((project) => project.name).toSorted()).toEqual([
+    'acme-api',
+    'hq',
+    'web'
+  ])
   expect(progress.chatsWithoutTask).toBe(1)
 })
 
