@@ -101,6 +101,7 @@ export function HqPlusTreeSwitch({
             works: facts.works,
             stages: facts.tasks,
             chats: hqProgressChats(model, sessions, continues, slugOf),
+            ownChats: facts.chats,
             projects: repos,
             now
           })
@@ -168,12 +169,17 @@ export function HqPlusTreeSwitch({
     }
   }
 
-  /** The report, else the chat of the latest stage; without a chat it says so over the plan. */
+  /** The report, else his own chat where it stands now, else the chat of the latest stage; without a chat it says so over the plan. */
   const openTask = (task: HqProgressTask): void => {
     const chat = task.points.findLast((point) => point.chat && point.stage !== 'ask')
     const point = chat ?? task.points.findLast((one) => one.chat ?? one.page)
     if (task.report) {
       openReport(task.report)
+      return
+    }
+    if (task.chat) {
+      const name = sessions.get(task.chat)?.name ?? task.title ?? words.noTitle
+      void openChat({ sessionId: task.chat, name })
       return
     }
     if (point) {

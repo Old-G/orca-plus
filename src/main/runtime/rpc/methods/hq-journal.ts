@@ -44,7 +44,7 @@ import { getHqRouting } from '../../../hq-routing/hq-routing'
 import { getHqMergeSlots } from '../../../hq-routing/hq-merge-slot'
 import { getHqTaskProgress } from '../../../hq-journal/hq-task-progress'
 import { getHqWorkStages } from '../../../hq-journal/hq-work-stage-record'
-import type { HqProgressFacts } from '../../../../shared/hq-progress'
+import { readHqProgressFacts } from '../../../hq-journal/hq-progress-facts'
 import { getHqLadderReport } from '../../../hq-routing/hq-ladder-report'
 
 const LADDER_DEFAULT_MS = 30 * 24 * 60 * 60_000
@@ -321,18 +321,14 @@ export const HQ_JOURNAL_METHODS = [
         : progress.record({ callerSessionId, event, link, note })
     }
   }),
-  // Custom build (hq-work-stages): what the owner's Progress screen is drawn from — the last stage of
-  // every task and the plans whose rows they are.
+  // Custom build (hq-work-stages): what the owner's Progress screen is drawn from.
   defineMethod({
     name: 'hq.workStages',
 
     permission: 'workspace',
     share: 'not-shared',
     params: null,
-    handler: async (_params, { runtime }): Promise<HqProgressFacts> => {
-      const stages = runtime.pulseWorkStages()
-      return { tasks: stages.states(), works: stages.works() }
-    }
+    handler: (_params, { runtime }) => readHqProgressFacts(runtime)
   }),
   defineMethod({
     name: 'hq.settle',

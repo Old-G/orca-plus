@@ -3,7 +3,7 @@
 // to, a handoff («chat 2»), a Lead move, its close, a 👾, the router's route and send, the owner's choice.
 // The router tables keep their current state (a Lead move is upserted, a route replaced); this log keeps
 // every step in order, so a resolver or a replay reads one table. Rows are never updated (a trigger
-// refuses it); old ones go after `hqChatEventsKeepDays` (default 60).
+// refuses it); old ones go after `hqChatEventsKeepDays` (default 60), but for `opened`.
 //
 // Why a side table (no user_version bump, like chat_roles): the build before this one still opens the
 // file, and undoing it is `DROP TABLE chat_events` (and its step marks, `chat_events_steps`) — no other
@@ -330,12 +330,10 @@ export function chatEventsAtPlace(
 
 /** Drops events older than `days` (unset or not a positive number = the default 60); the count gone. */
 export function pruneChatEvents(core: PulseCore, now: number, days?: number | null): number {
-  const keep =
-    typeof days === 'number' && Number.isFinite(days) && days > 0
-      ? days
-      : CHAT_EVENTS_KEEP_DAYS_DEFAULT
-  const result = core.db.prepare('DELETE FROM chat_events WHERE at < ?').run(now - keep * DAY_MS)
-  return Number(result.changes)
+  const keep = days && Number.isFinite(days) && days > 0 ? days : CHAT_EVENTS_KEEP_DAYS_DEFAULT
+  // Why not `opened`: his own chat's card waits for his Done however long, and this is what makes it his.
+  const drop = core.db.prepare("DELETE FROM chat_events WHERE at < ? AND kind <> 'opened'")
+  return Number(drop.run(now - keep * DAY_MS).changes)
 }
 
 export function pulseChatEvents(core: () => PulseCore) {
