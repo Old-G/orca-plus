@@ -12,6 +12,7 @@ import { readHqProgressFacts, readHqProgressSince } from './hq-progress-facts'
 
 const OLD = '2026-12-26-refunds'
 const NEW = '2026-12-27-invoices'
+const NEXT = '2026-12-28-parcels'
 const CHAT = '11111111-1111-4111-8111-111111111111'
 const LEAD = '22222222-2222-4222-8222-222222222222'
 
@@ -121,6 +122,24 @@ it('sends a phone only the plans that changed since the stamps it names (P7a)', 
   expect(await again()).toEqual(known.map((stamp) => ({ stamp })))
   core.db.prepare("UPDATE works SET card = json_set(card, '$.title', 'Renamed')").run()
   expect(await again()).toMatchObject([{ work: { key: OLD, title: 'Renamed' } }])
+})
+
+it('names a new plan and leaves out a gone one, also to a phone that held them before a restart', async () => {
+  hqPath = join(root, 'hq')
+  const ask = (known: string[]) => readHqProgressSince(runtime, { known, chats: [] })
+  const known = (await ask([])).plans.map(({ stamp }) => stamp)
+  await writePlan('hq', NEXT)
+  const both = (await ask(known)).plans
+  expect(both.map(({ work }) => work?.key).toSorted()).toEqual([NEXT, undefined])
+  // A restarted Mac remembers nothing of the phone: the same database, opened again.
+  const file = join(root, 'pulse.db')
+  core.db.prepare('VACUUM INTO ?').run(file)
+  core.close()
+  core = new PulseCore(file)
+  const stamps = both.map(({ stamp }) => stamp)
+  expect((await ask(stamps)).plans).toEqual(stamps.map((stamp) => ({ stamp })))
+  core.db.prepare('DELETE FROM works WHERE key = ?').run(OLD)
+  expect((await ask(stamps)).plans).toEqual([{ stamp: both.find(({ work }) => work)?.stamp }])
 })
 
 it('sends a phone the handoffs behind its open chats only, and a loop of them ends', async () => {
