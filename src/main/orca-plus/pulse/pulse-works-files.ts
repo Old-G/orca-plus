@@ -7,7 +7,7 @@ import { text } from './pulse-row-fields'
 import type { HqWorkPlanFile } from './pulse-works'
 
 /** Where the closed rows of a long plan go, in `runs/<plan>/`. */
-const CLOSED_ROWS_FILES = ['decisions.md', 'itogi.md']
+export const CLOSED_ROWS_FILES = ['decisions.md', 'itogi.md']
 
 /** The Lead plans in `runsDir` (top level only; folders hold the rows' files). */
 export async function readHqWorkPlans(runsDir: string): Promise<HqWorkPlanFile[]> {
