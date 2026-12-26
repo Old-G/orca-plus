@@ -4,6 +4,17 @@ function asString(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value : null
 }
 
+export type SentMessage = { channel: string; ts: string; at: number; text: string }
+
+export function sentMessage(match: Record<string, unknown>): SentMessage {
+  return {
+    channel: String(asSlackRecord(match.channel).id),
+    ts: String(match.ts),
+    at: Math.round(Number(match.ts) * 1000),
+    text: asString(match.text) ?? ''
+  }
+}
+
 export function matchRoot(match: Record<string, unknown>): string | null {
   const permalink = asString(match.permalink)
   return (

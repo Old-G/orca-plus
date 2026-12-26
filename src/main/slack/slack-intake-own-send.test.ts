@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { hqFoldDmBursts } from '../../shared/hq-dm-burst'
 import { hqDmOwnerTalk } from '../../shared/hq-dm-owner-talk'
 import { outgoingSentContext } from '../../shared/outgoing-approval/outgoing-sent-context'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
@@ -112,17 +113,17 @@ describe('a message our chat sent as the owner', () => {
   })
 })
 
-describe('what our chats sent as the owner in a channel thread', () => {
+describe('what our chats sent as the owner under a request', () => {
   const ROOT = `${Math.floor(Date.now() / 1000) - 600}.000100`
   const ANSWER = `${Math.floor(Date.now() / 1000)}.000100`
 
   /** The gate's record of the reply: his Approve, an automatic one, or none; then the send itself. */
-  function reply(approval: 'owner' | 'auto' | null, sent: boolean): void {
+  function reply(approval: 'owner' | 'auto' | null, sent: boolean, dm = false): void {
     db = new PulseDb(':memory:')
     if (approval) {
       const { record } = db.addDraft({
         kind: 'message',
-        target: 'C0ACME0001',
+        target: dm ? 'U0ANN00001' : 'C0ACME0001',
         title: 'Slack',
         body: 'Report **fixed**',
         source: 'outgoing-gate',
@@ -138,7 +139,7 @@ describe('what our chats sent as the owner in a channel thread', () => {
     }
     if (sent) {
       db.recordAgentSend({
-        key: `slack:C0ACME0001:${ROOT}`,
+        key: `slack:${dm ? CHANNEL : 'C0ACME0001'}:${ROOT}`,
         ts: ANSWER,
         at: Date.now(),
         text: 'Report **fixed**',
@@ -151,8 +152,8 @@ describe('what our chats sent as the owner in a channel thread', () => {
     }
   }
 
-  async function raised(said: Record<string, unknown> = {}): Promise<number> {
-    const row = { channel: { id: 'C0ACME0001' } }
+  async function raised(said: Record<string, unknown> = {}, dm = false): Promise<number> {
+    const row = { channel: { id: dm ? CHANNEL : 'C0ACME0001' } }
     const asked = { ...row, user: 'UBOB', ts: ROOT, text: 'Ann, please fix the report' }
     const answer = { ...row, user: 'UOWNER', ts: ANSWER, thread_ts: ROOT, text: 'Report *fixed*' }
     vi.mocked(slackRequest).mockResolvedValue({
@@ -170,10 +171,10 @@ describe('what our chats sent as the owner in a channel thread', () => {
         windows: new Map(),
         partial: () => {},
         ours: (message) => db.router.ourSend(message),
-        withoutOwner: (message) => db.router.sentWithoutOwner(message)
+        answerOf: (message) => db.router.sentAnswerOf(message)
       }
     })
-    return drafts.length
+    return hqFoldDmBursts(drafts).drafts.length
   }
 
   it.each<[string, 'owner' | 'auto' | null, boolean, number]>([
@@ -186,6 +187,11 @@ describe('what our chats sent as the owner in a channel thread', () => {
   ])('the request stays open only when it was answered without him: %s', async (_, by, sent, n) => {
     reply(by, sent)
     expect(await raised()).toBe(n)
+    db.close()
+    reply(by, sent, true)
+    expect(await raised({}, true)).toBe(n)
+    // Same words are no receipt: an app's message is his answer only once its own send is recorded.
+    expect(await raised({ bot_id: 'B1' }, true)).toBe(sent ? n : 1)
   })
 
   it.each<[string, Record<string, unknown>]>([
