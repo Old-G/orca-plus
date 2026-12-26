@@ -305,3 +305,39 @@ html.light .hqg-task[data-group='owner']:not([data-unfinished]) .hqg-point[data-
     align-self: center;
   }
 }
+
+/* P5: «Chats | Progress» over the middle column; each view's own pinned head sticks under it. */
+.hqs-bar {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  height: 40px;
+  background: var(--hqp-bg);
+}
+.hq-plus .hqs-bar > .hqm-seg {
+  margin-left: 0;
+}
+.hqs-bar ~ .hqs-view :is(.hqw-pin, .hqg-stages) {
+  top: 40px;
+}
+.hqs-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin: 0 0 10px;
+  padding: 0 18px;
+  color: var(--hqp-mute);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.hqs-note.hqp-error {
+  color: var(--hqp-rose);
+}
+.hqs-note .hqp-link {
+  font-size: 13px;
+  white-space: normal;
+  text-align: left;
+}

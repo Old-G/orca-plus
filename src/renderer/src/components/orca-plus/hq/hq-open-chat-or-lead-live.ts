@@ -112,6 +112,16 @@ export async function openExactBoardChat(
   return { kind: 'chat' }
 }
 
+/** The recorded chat itself, never the one its work went on in: Progress says that in words. */
+export async function openRecordedChat(sessionId: string): Promise<'chat' | 'none' | 'cancelled'> {
+  const current = hqNewChatAsk()
+  const opened = await openLive({ sessionId, worktreeId: null }, current).catch(() => false)
+  if (!current()) {
+    return 'cancelled'
+  }
+  return opened ? 'chat' : 'none'
+}
+
 type ChatToOpen = HqChatTarget & { guessed: boolean }
 
 async function chatsToOpen(sessionId: string): Promise<ChatToOpen[]> {
