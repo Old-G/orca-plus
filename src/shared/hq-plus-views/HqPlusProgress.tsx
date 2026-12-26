@@ -136,7 +136,7 @@ function ProjectLine({
   const id = useId()
   return (
     <section className="hqg-project" data-line={line} aria-labelledby={id}>
-      <h3 id={id}>{project.name ?? words.noProject}</h3>
+      <h3 id={id}>{project.name}</h3>
       {project.tasks.length > 0 ? (
         <ul className="hqg-tasks">
           {project.tasks.map((task) => (

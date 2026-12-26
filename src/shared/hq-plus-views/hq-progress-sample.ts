@@ -50,10 +50,10 @@ function task(key: string, line: string, more: Partial<HqProgressTask> = {}): Hq
   }
 }
 
-function project(name: string | null, more: Partial<HqProgressProject>): HqProgressProject {
+function project(name: string, more: Partial<HqProgressProject>): HqProgressProject {
   return {
-    key: name?.toLowerCase() ?? '',
-    repoId: name?.toLowerCase() ?? null,
+    key: name.toLowerCase(),
+    repoId: name.toLowerCase(),
     name,
     tasks: [],
     accepted: [],
@@ -118,8 +118,7 @@ export const hqProgressSample: HqProgress = {
           caption: { text: 'идёт, ждёт ответа Ann', source: 'plan' }
         })
       ]
-    }),
-    project(null, { tasks: [task('chat:1', 'pcaaaa', { title: null, work: 'chat:1', row: '' })] })
+    })
   ],
   chatsWithoutTask: 14,
   lastAt: AT

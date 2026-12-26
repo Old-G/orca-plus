@@ -17,7 +17,6 @@ export type HqProgressWords = {
   unrecorded: (count: number) => string
   chatsWithoutTask: (count: number) => string
   lastRecord: (at: number) => string
-  noProject: string
   noTitle: string
   empty: string
 }

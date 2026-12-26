@@ -46,8 +46,7 @@ export function hqProgressWords(t: Translate, locale: string): HqProgressWords {
       t('hqProgress.lastRecord', 'Last stage recorded: {{time}}', {
         time: headquartersTime(at, locale)
       }),
-    noProject: t('hqProgress.noProject', 'No project'),
     noTitle: t('hqProgress.noTitle', 'Chat without a name'),
-    empty: t('hqProgress.empty', 'No tasks yet')
+    empty: t('hqProgress.empty', 'No project has tasks in progress')
   }
 }
