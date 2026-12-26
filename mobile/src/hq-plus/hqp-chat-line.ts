@@ -1,6 +1,15 @@
 // Custom build (DQ1f): which chat took over from which, by the handoffs the Mac has on record. Never by
 // address: unrelated chats may report under one.
 import type { HqChatContinuation } from '../../../src/shared/hq-chat-links'
+import type { HqPlusCard } from '../../../src/shared/hq-plus-log'
+
+/** Who asks on this card. A background job has no session; its name is one job's alone in a room. */
+export function hqpChatName(card: HqPlusCard): string | null {
+  if (card.type !== 'move') {
+    return null
+  }
+  return card.job ? `${card.room} job/${card.job}` : card.sessionId
+}
 
 export class HqpChatLine {
   private readonly from = new Map<string, string>()
