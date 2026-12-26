@@ -72,6 +72,7 @@ const plan = (
 })
 
 const PROJECTS = ['acme-api', 'web', 'hq'].map((name) => ({
+  id: name,
   displayName: name,
   path: `/repos/${name}`
 }))
