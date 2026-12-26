@@ -148,20 +148,20 @@ export const MOBILE_WEB_APP_BUNDLE_SCRIPT_SWEEP = [
   ['./h/[hostId]/files/preview/[worktreeId].tsx', 35],
   ['./h/[hostId]/group/[groupId].tsx', 44],
   ['./h/[hostId]/history/[worktreeId].tsx', 45],
-  // Custom build (hq-mobile): HQ's route; re-measured 20.12 after the rebase (our HQ code shares chunks with main's routes).
-  ['./h/[hostId]/hq.tsx', 57],
-  ['./h/[hostId]/index.tsx', 57],
-  ['./h/[hostId]/items/[worktreeId].tsx', 58],
-  ['./h/[hostId]/mcp.tsx', 64],
-  ['./h/[hostId]/new-workspace.tsx', 68],
-  ['./h/[hostId]/pr/[worktreeId].tsx', 68],
-  ['./h/[hostId]/review/[worktreeId].tsx', 81],
-  ['./h/[hostId]/session/[worktreeId].tsx', 75],
-  ['./h/[hostId]/shared/[environmentId]/[sessionId].tsx', 83],
-  ['./h/[hostId]/shared/[environmentId]/index.tsx', 89],
-  ['./h/[hostId]/source-control/[worktreeId].tsx', 91],
-  ['./h/[hostId]/tasks.tsx', 98],
-  ['./h/_layout.tsx', 101]
+  // Custom build (hq-mobile): HQ's route; re-measured 26.12 after the upstream sync (our HQ code shares chunks with main's routes).
+  ['./h/[hostId]/hq.tsx', 55],
+  ['./h/[hostId]/index.tsx', 68],
+  ['./h/[hostId]/items/[worktreeId].tsx', 69],
+  ['./h/[hostId]/mcp.tsx', 73],
+  ['./h/[hostId]/new-workspace.tsx', 75],
+  ['./h/[hostId]/pr/[worktreeId].tsx', 76],
+  ['./h/[hostId]/review/[worktreeId].tsx', 89],
+  ['./h/[hostId]/session/[worktreeId].tsx', 81],
+  ['./h/[hostId]/shared/[environmentId]/[sessionId].tsx', 89],
+  ['./h/[hostId]/shared/[environmentId]/index.tsx', 93],
+  ['./h/[hostId]/source-control/[worktreeId].tsx', 96],
+  ['./h/[hostId]/tasks.tsx', 103],
+  ['./h/_layout.tsx', 106]
 ]
 
 const sweptScripts = MOBILE_WEB_APP_BUNDLE_SCRIPT_SWEEP.map(([, scripts]) => scripts)
