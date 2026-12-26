@@ -6,6 +6,7 @@ export type HqpDraft = {
   body?: string
   edit?: string | null
   note?: string
+  reply?: string
   threadTs?: string | null
   workId?: string | null
   always?: boolean

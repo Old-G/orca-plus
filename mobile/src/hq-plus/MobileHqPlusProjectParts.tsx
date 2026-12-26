@@ -312,7 +312,7 @@ export function ChatRow({
       ) : null}
       {chat.question ? (
         <View style={styles.open}>
-          <MobileHqPlusCard card={chat.question.card} flash={false} ctx={ctx.feed} bare chatRow />
+          <MobileHqPlusCard card={chat.question.card} flash={false} ctx={ctx.feed} bare />
         </View>
       ) : null}
       {open && line ? (

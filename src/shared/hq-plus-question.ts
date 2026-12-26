@@ -1,5 +1,5 @@
 // Custom build (hq-plus-ui, DQ1): which question an unsent answer was typed for. A chat may ask something
-// else meanwhile, and the words must not answer that by themselves — on the Mac and on the phone alike.
+// else meanwhile, and the words must not answer that by themselves.
 import type { HqPlusCard, HqPlusLogItem } from './hq-plus-log'
 import { hqPlusQuestionOf, type HqPlusTranslate } from './hq-plus-card-words'
 

@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import type { HeadquartersCard } from '../../../src/shared/hq-headquarters'
 import type { HqPlusCard } from '../../../src/shared/hq-plus-log'
-import { hqPlusQuestionIds } from '../../../src/shared/hq-plus-question'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { ApproveDeniedOnce } from './approve-denied-once'
 import { headquartersWorkOf } from './headquarters-card-work'
@@ -151,8 +150,7 @@ export function LooseCards({
   const approvals = rows.filter((row) => row.type === 'approve')
   const rest = rows.filter((row) => row.type !== 'approve')
   // Why: a newer request must not fold away the card being answered.
-  const typed = (row: HqPlusCard) =>
-    !!ctx.settling?.replies.at({ ids: hqPlusQuestionIds(row), chats: [], row: false })
+  const typed = (row: HqPlusCard) => !!ctx.settling?.of(row, ctx.client).draft().reply
   if (!rows.length) {
     return null
   }
