@@ -122,14 +122,17 @@ describe('work card tasks (P1)', () => {
     ])
   })
 
-  it('leaves the rows that close chats and move the work state as they were', () => {
+  it('leaves the rows that close chats as they were, and a work with any open row is not done', () => {
     const { core } = setup()
     expect(hqPlanRows(PLAN).map((row) => row.id)).toEqual(['T2', 'T3'])
     expect(hqPlanHasOpenRow(PLAN)).toBe(true)
     syncWorks(core, [file(PLAN, CLOSED)])
     const card = pulseWorks(() => core).get(KEY)
     expect(card?.rows.map((row) => row.id)).toEqual(['T2', 'T3'])
-    expect(card?.stateWhy).toBe('все строки DONE')
+    // «1» is open: it closes no chat, and the work is not done while it waits (SW1).
+    expect(card?.state).toBe('going')
+    syncWorks(core, [file(PLAN.replace('| идёт |', '| DONE |'), CLOSED)])
+    expect(pulseWorks(() => core).get(KEY)?.stateWhy).toBe('все строки DONE')
   })
 
   it('does not call a work done while a later table of its plan has an open row (SW1)', () => {
