@@ -8,7 +8,7 @@ import { text } from './pulse-row-fields'
 import type { HqWorkPlanFile } from './pulse-works'
 
 /** Where the closed rows of a long plan go, in `runs/<plan>/`. */
-const CLOSED_ROWS_FILES = ['decisions.md', 'itogi.md']
+export const CLOSED_ROWS_FILES = ['decisions.md', 'itogi.md']
 
 function fileIdOf(info: Stats): string | null {
   return info.ino && info.birthtimeMs && info.nlink === 1
