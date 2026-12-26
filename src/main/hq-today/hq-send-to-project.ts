@@ -221,10 +221,13 @@ export async function sendToProject(
   const whole =
     chosen.text === undefined ? await cards.thread(card) : { ...card, text: chosen.text }
   const forward = cards.everyLine(
-    hqIntakePrompt({ ...whole, route: undefined }, {
-      projectName: name,
-      note: [chosen.note?.trim(), cards.mark].filter(Boolean).join('\n')
-    }),
+    hqIntakePrompt(
+      { ...whole, route: undefined },
+      {
+        projectName: name,
+        note: [chosen.note?.trim(), cards.mark].filter(Boolean).join('\n')
+      }
+    ),
     chosen,
     card
   )

@@ -40,16 +40,14 @@ export function cardParts(core: () => PulseCore) {
       const parts = core()
         .db.prepare('SELECT * FROM hq_card_parts WHERE operation=? ORDER BY place')
         .all(lock.operation)
-        .map(
-          (row): CardPart => ({
-            slug: text(row, 'slug'),
-            name: text(row, 'name'),
-            words: text(row, 'words'),
-            chat: optionalText(row, 'chat'),
-            scope: optionalText(row, 'scope'),
-            stop: optionalText(row, 'stop')
-          })
-        )
+        .map((row): CardPart => ({
+          slug: text(row, 'slug'),
+          name: text(row, 'name'),
+          words: text(row, 'words'),
+          chat: optionalText(row, 'chat'),
+          scope: optionalText(row, 'scope'),
+          stop: optionalText(row, 'stop')
+        }))
       return { operation: lock.operation, matched: lock.matched, parts }
     },
     /** False when any message of the card is already on its way. */
@@ -63,11 +61,14 @@ export function cardParts(core: () => PulseCore) {
           const insert = c.db.prepare(
             'INSERT INTO hq_card_parts(operation, slug, name, place, words) VALUES(?,?,?,?,?)'
           )
-          projects.forEach(({ slug, name }, place) => insert.run(operation, slug, name, place, words))
+          projects.forEach(({ slug, name }, place) =>
+            insert.run(operation, slug, name, place, words)
+          )
         }
       )
     },
-    had: (operation: string, slug: string, chat: string) => set(operation, slug, { chat, stop: null }),
+    had: (operation: string, slug: string, chat: string) =>
+      set(operation, slug, { chat, stop: null }),
     stop: (operation: string, slug: string, stop: string | null) =>
       set(operation, slug, { chat: null, stop }),
     /** Takes an unsent part off the card; without parts the card is an ordinary one again. */

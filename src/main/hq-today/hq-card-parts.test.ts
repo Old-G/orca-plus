@@ -170,7 +170,10 @@ it('a project that cannot take the card stops the press before anything goes', a
   lead('lead-1', 'exporter')
   repo2.connectionId = 'ssh'
   const id = add(1)
-  expect(await toBoth(id)).toMatchObject({ state: 'refused', error: expect.stringContaining('store') })
+  expect(await toBoth(id)).toMatchObject({
+    state: 'refused',
+    error: expect.stringContaining('store')
+  })
   expect(await toBoth(id, {}, ['exporter'])).toMatchObject({ state: 'refused' })
   expect(await toBoth(id, {}, ['exporter', 'EXPORTER'])).toMatchObject({ state: 'refused' })
   expect(capture.sessions).toEqual([])

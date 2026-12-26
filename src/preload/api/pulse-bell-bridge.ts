@@ -28,8 +28,7 @@ export const pulseBellApi = {
   sendIntakeToProjects: (slugs, chosen) =>
     ipcRenderer.invoke('hqIntake:sendToProjects', slugs, chosen),
   intakeCardParts: (chosen) => ipcRenderer.invoke('hqIntake:cardParts', chosen),
-  leaveIntakeCardPart: (slug, chosen) =>
-    ipcRenderer.invoke('hqIntake:leaveCardPart', slug, chosen),
+  leaveIntakeCardPart: (slug, chosen) => ipcRenderer.invoke('hqIntake:leaveCardPart', slug, chosen),
   projectLeadStates: (slugs, chosen) =>
     ipcRenderer.invoke('hqIntake:projectLeadStates', slugs, chosen),
   intakeThread: (channel, threadTs, own) =>
