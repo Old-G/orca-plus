@@ -2108,7 +2108,7 @@ export function HqPlusScreen({
               sessions={sessionsById}
               links={data.chatLinks}
               slugOf={boardReaders.slugOf}
-              shows={(project) => spaces.shows({ project })}
+              shows={spaces.shows}
               hqPath={hqPath}
               now={now}
               openListed={openListedChat}

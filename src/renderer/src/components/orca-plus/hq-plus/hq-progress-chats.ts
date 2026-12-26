@@ -55,12 +55,9 @@ export function hqProgressSuccessor(
 /** Only the projects of the room on view, with the last record among them. */
 export function hqProgressInRoom(
   progress: HqProgress,
-  shows: (project: string | null) => boolean
+  shows: (ref: { repoId: string | null }) => boolean
 ): HqProgress {
-  const projects = progress.projects.filter((project) =>
-    // Why: rooms list slugs («all-about»), a group carries the shown name («All About»).
-    shows(project.name?.replaceAll(' ', '-') ?? null)
-  )
+  const projects = progress.projects.filter(({ repoId }) => shows({ repoId }))
   if (projects.length === progress.projects.length) {
     return progress
   }

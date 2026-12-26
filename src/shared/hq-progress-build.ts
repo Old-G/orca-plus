@@ -225,13 +225,14 @@ export function buildHqProgress(input: HqProgressInput): HqProgress {
   for (const source of sourcesOf(input, chatOf)) {
     const task = taskOf(source, input.now)
     const planned = source.planRow?.task
-    const name =
+    const known =
       hqKnownProject(planned?.project, names) ??
       hqKnownProject(planned ? planned.chatProject : source.chat?.project, names)
-    const key = name ?? ''
+    const key = known?.repoId ?? ''
     const project = projects.get(key) ?? {
       key,
-      name,
+      repoId: known?.repoId ?? null,
+      name: known?.name ?? null,
       tasks: [],
       accepted: [],
       unrecorded: [],
@@ -251,7 +252,7 @@ export function buildHqProgress(input: HqProgressInput): HqProgress {
   }
   const loose = looseChats(input)
   for (const chat of loose) {
-    const project = projects.get(hqKnownProject(chat.project, names) ?? '')
+    const project = projects.get(hqKnownProject(chat.project, names)?.repoId ?? '')
     if (project) {
       project.chatsWithoutTask += 1
     }

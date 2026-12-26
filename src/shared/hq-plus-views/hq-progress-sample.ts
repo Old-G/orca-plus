@@ -53,6 +53,7 @@ function task(key: string, line: string, more: Partial<HqProgressTask> = {}): Hq
 function project(name: string | null, more: Partial<HqProgressProject>): HqProgressProject {
   return {
     key: name?.toLowerCase() ?? '',
+    repoId: name?.toLowerCase() ?? null,
     name,
     tasks: [],
     accepted: [],

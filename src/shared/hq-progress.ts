@@ -57,7 +57,8 @@ export type HqProgressTask = {
 
 export type HqProgressProject = {
   key: string
-  /** Null: the project is not known. */
+  repoId: string | null
+  /** Null, `repoId` too: the project is not known. */
   name: string | null
   /** What waits for the owner, then what is stuck, going, unknown. */
   tasks: HqProgressTask[]
