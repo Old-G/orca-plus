@@ -35,6 +35,15 @@ export type HqChatLinksResult = {
   }[]
 }
 
+export function isHqChatContinuations(value: unknown): value is HqChatContinuation[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (step) => step && typeof step.sessionId === 'string' && typeof step.fromSessionId === 'string'
+    )
+  )
+}
+
 export function isHqChatLinksResult(value: unknown): value is HqChatLinksResult {
   if (!value || typeof value !== 'object') {
     return false
@@ -79,7 +88,6 @@ export function isHqChatLinksResult(value: unknown): value is HqChatLinksResult 
             (entry.label === undefined || typeof entry.label === 'string')
         ))) &&
     Array.isArray(links) &&
-    Array.isArray(continues) &&
     links.every(
       (link) =>
         link &&
@@ -87,9 +95,7 @@ export function isHqChatLinksResult(value: unknown): value is HqChatLinksResult 
         typeof link.parentSessionId === 'string' &&
         HQ_CHAT_LINK_VIA.includes(link.via)
     ) &&
-    continues.every(
-      (step) => step && typeof step.sessionId === 'string' && typeof step.fromSessionId === 'string'
-    )
+    isHqChatContinuations(continues)
   )
 }
 

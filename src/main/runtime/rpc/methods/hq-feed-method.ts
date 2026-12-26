@@ -30,6 +30,9 @@ import {
   withStoppedLines
 } from '../../../hq-today/hq-stopped-lines'
 import { hqChatTabs } from '../../../hq-sessions/hq-session-live'
+import { readHqFinishedChat } from '../../../../shared/hq-chat-history'
+import type { HqJournalEntry } from '../../../../shared/hq-journal'
+import type { PulseInboxItem } from '../../../../shared/pulse-types'
 import type { OrcaRuntimeService } from '../../orca-runtime'
 import { HqFeedDeltaEncoder } from './hq-feed-delta-encoder'
 import { hqFeedMechanical } from '../../../../shared/hq-feed-mode'
@@ -81,6 +84,25 @@ export const HQ_CHAT_OPENED_METHOD = defineMethod({
     return { ok: true as const }
   }
 })
+
+/** Which chat each asking chat continues: an answer begun for the older one is offered to the newer. */
+function handoffsOf(
+  runtime: OrcaRuntimeService,
+  entries: readonly HqJournalEntry[],
+  inbox: readonly PulseInboxItem[]
+) {
+  const asking = [
+    ...entries.flatMap((e) =>
+      e.needs.startsWith('owner') && e.status === 'open' ? e.sessionId : []
+    ),
+    ...inbox.flatMap((item) =>
+      item.doneAt ? [] : (readHqFinishedChat(item)?.sessionId ?? readPulseBellSessionId(item.refId))
+    )
+  ]
+  return runtime
+    .pulseChats()
+    .handoffsBehind([...new Set(asking.filter((id): id is string => id !== null))])
+}
 
 export const HQ_FEED_METHOD = defineMethod({
   name: 'hq.feed',
@@ -185,7 +207,8 @@ export const HQ_FEED_METHOD = defineMethod({
             )
           })
         : []
-      return { entries, sessions: [], inbox, now: Date.now(), headquarters }
+      const continues = handoffsOf(runtime, entries, inbox)
+      return { entries, sessions: [], inbox, now: Date.now(), headquarters, continues }
     }
     const recent = runtime.pulseListJournal({
       since: params.since,
@@ -246,6 +269,7 @@ export const HQ_FEED_METHOD = defineMethod({
     ).filter((item) => shown(item) && !openIds.has(item.id))
     const result = {
       entries,
+      continues: handoffsOf(runtime, entries, open),
       sessions: addresses.flatMap((address) => runtime.pulseListSessionsByAddress(address)),
       inbox: hqPlusFeedInbox([...open, ...settled], entries, params.settledSince),
       now: Date.now(),

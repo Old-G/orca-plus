@@ -5,12 +5,12 @@ import { hqPlusDraftMoved } from '../../../src/shared/hq-plus-question'
 import { HqpCardSettling, hqpReplyPlace } from './hqp-card-settling'
 
 /** Whether no other question of this card's chat is among `rows`. */
-export function hqpAsksAlone(card: HqPlusCard, rows: readonly HqPlusCard[]): boolean {
-  const { chats } = hqpReplyPlace(card, false)
-  return !rows.some(
-    (row) =>
-      row.id !== card.id && hqpReplyPlace(row, false).chats.some((chat) => chats.includes(chat))
-  )
+export function hqpAsksAlone(
+  card: HqPlusCard,
+  rows: readonly HqPlusCard[],
+  settling = new HqpCardSettling()
+): boolean {
+  return !rows.some((row) => row.id !== card.id && settling.sameChat(row, card))
 }
 
 /** The answer typed on a card. Read here and never copied, as one question may be on view in two places. */
