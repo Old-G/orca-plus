@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { HqProgressTask, HqProgressWork } from './hq-progress'
 import { buildHqProgress } from './hq-progress-build'
+import { hqKnownProject, hqProjectNames } from './hq-progress-project'
 import type { PulseWorkTask } from './hq-work-plan'
 import type { HqWorkStage, HqWorkStageRecord, HqWorkStageState } from './hq-work-stage'
 
@@ -271,4 +272,13 @@ describe('buildHqProgress', () => {
       ].toSorted()
     )
   })
+})
+
+it('reads a cell as a folder before a display name that spells the same', () => {
+  const names = hqProjectNames([
+    { id: 'billing', displayName: 'Payments API', path: '/repos/billing' },
+    { id: 'payments', displayName: 'Payments Backend', path: '/repos/payments-api' }
+  ])
+  expect(hqKnownProject('payments-api', names)?.repoId).toBe('payments')
+  expect(hqKnownProject('Payments Backend', names)?.repoId).toBe('payments')
 })
