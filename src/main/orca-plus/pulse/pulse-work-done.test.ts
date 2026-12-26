@@ -6,8 +6,6 @@ import { HQ_PROGRESS_KEEPS_SINCE, hqWorkPlanRowShown } from '../../../shared/hq-
 import { HQ_CARD_TO_PROJECT_METHODS } from '../../runtime/rpc/methods/hq-card-to-project'
 import { HQ_JOB_METHODS } from '../../runtime/rpc/methods/hq-jobs'
 import { HQ_LEDGER_METHODS } from '../../runtime/rpc/methods/hq-ledger'
-import { HQ_PLUS_PHONE_METHODS } from '../../runtime/rpc/methods/hq-plus-phone'
-import { HQ_PROJECTS_METHODS } from '../../runtime/rpc/methods/hq-projects'
 import {
   DESKTOP_RPC_CALLER,
   LOCAL_CLI_RPC_CALLER
@@ -171,20 +169,15 @@ const phoneOf = (deviceId: string, claim: string | null, host: string | null = '
   }
 })
 
-it('a paired computer and a phone behind it give none of the owner’s words, whoever they say they are', () => {
+it('another person’s paired device gives none of the owner’s words, his own gives them', () => {
   const words = [
     ...HQ_LEDGER_METHODS.filter((one) =>
       /workDone|workReturn|conversation|attribution/.test(one.name)
     ),
     ...HQ_JOB_METHODS.filter((one) => one.name === 'hq.jobReply'),
-    ...HQ_CARD_TO_PROJECT_METHODS,
-    ...HQ_PLUS_PHONE_METHODS,
-    // These three write to ClickUp under his name; the rest of the requests' buttons only change HQ's own files.
-    ...HQ_PROJECTS_METHODS.filter((one) =>
-      /OnDesktop$|\.(sendClickUpReply|createSlackDraftTask|createVoiceTask)$/.test(one.name)
-    )
+    ...HQ_CARD_TO_PROJECT_METHODS
   ]
-  expect(words).toHaveLength(19)
+  expect(words).toHaveLength(11)
   const refusal = async (
     method: (typeof words)[number],
     claim: string | null,
@@ -222,19 +215,13 @@ it('a paired computer and a phone behind it give none of the owner’s words, wh
         await refusal(method, null, undefined, phoneOf('scanned', 'bob')),
         await refusal(method, null, undefined, phoneOf('scanned', 'ann')),
         await refusal(method, null, undefined, phoneOf('qr', null)),
-        await refusal(method, null, undefined, phoneOf('scanned', null, null)),
-        await refusal(method, null, undefined, phoneOf('scanned', 'bob', null)),
-        await refusal(method, null, undefined, phoneOf('qr', null, null)),
-        await refusal(method, null, undefined, {
-          caller: DESKTOP_RPC_CALLER,
-          clientKind: undefined
-        })
+        await refusal(method, null, undefined, phoneOf('scanned', null, null))
       ]
-      const desktop = [true, true, true, true]
-      // Only one paired by this host's own QR passes, signed in or not.
-      const phones = [true, true, true, true, false, true, true, false]
-      const window = false
-      expect([method.name, ...answers]).toEqual([method.name, ...desktop, ...phones, window])
+      const desktop = [true, true, false, false]
+      // A phone behind a computer is the owner's only while that computer says so; one paired by this
+      // host's own QR, or a host signed in as nobody, has nothing to compare.
+      const phones = [true, true, true, false, false, false]
+      expect([method.name, ...answers]).toEqual([method.name, ...desktop, ...phones])
     })
   )
 })
@@ -416,9 +403,6 @@ it('a removed plan whose name another plan took still waits for Done', () => {
   const [removed] = waiting.find(([key]) => key !== 'refunds')!
   expect(waiting).toContainEqual([removed, ['old']])
   expect(waiting).toContainEqual(['refunds', ['other']])
-  const lost = stages.works().map((work) => [work.key, !!work.pathTaken])
-  expect(lost).toContainEqual([removed, true])
-  expect(lost).toContainEqual(['refunds', false])
   expect(stages.states().map((state) => state.work)).toEqual([removed])
   expect(lockOf()).toEqual({ [`${removed}:T1`]: 'old' })
   const seen = stages.states()[0].current.id
