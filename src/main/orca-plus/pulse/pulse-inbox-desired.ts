@@ -1,4 +1,4 @@
-import { releaseSplitInTransaction } from './pulse-card-parts'
+import { releaseSplitInTransaction, splitHolds } from './pulse-card-parts'
 import { skipLegacyInTransaction } from './pulse-intake-turns'
 import {
   HQ_INTAKE_KIND,
@@ -98,12 +98,15 @@ const messagesOf = (card: HqIntake | null) =>
     : [card.ts, ...(card.more ?? [])].map((ts) => `${card.channel}|${ts}`)
 
 /** Rows that changed after the producer read them: they stay as they are, and what it wants for their
- *  messages waits for its next pass. A send that began meanwhile keeps the messages it was sent with. */
+ *  messages waits for its next pass. A send that began meanwhile keeps the messages it was sent with, and
+ *  a card out in parts stays whole until each of them has gone or is left out. */
 export function keepChangedRows(
+  core: PulseCore,
   open: readonly PulseInboxItem[],
   wanted: Map<string, Wanted>,
-  seen: InboxSeen
+  seen?: InboxSeen
 ): Set<string> {
+  const split = splitHolds(core)
   const kept = new Set<string>()
   const keys: string[] = []
   const messages = new Set<string>()
@@ -111,9 +114,13 @@ export function keepChangedRows(
     if (!dedupeKey) {
       continue
     }
-    const read = seen.get(dedupeKey)
-    let changed = read === undefined || contentOf(read) !== contentOf(refId)
     const live = readHqIntake(refId)
+    const held = split(live)
+    if (!seen && !held) {
+      continue
+    }
+    const read = seen?.get(dedupeKey)
+    let changed = held || read === undefined || contentOf(read) !== contentOf(refId)
     if (!changed && live?.deliveryPending) {
       const input = wanted.get(dedupeKey)
       const next = readHqIntake(input?.refId ?? null)

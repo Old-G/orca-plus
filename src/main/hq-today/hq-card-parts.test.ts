@@ -14,9 +14,17 @@ import {
   tabs
 } from './oge-actions.test-fixture'
 import { hqJoinDm } from '../../shared/hq-dm-burst'
-import { hqIntakeBellItem, readHqIntake } from '../../shared/hq-slack-intake'
+import { HQ_INTAKE_KIND, hqIntakeBellItem, readHqIntake } from '../../shared/hq-slack-intake'
+import type { HqIntake } from '../../shared/hq-slack-intake'
 import { capture } from './hq-legacy-route-host.test-fixture'
+import type * as HqIntakeThread from './hq-intake-thread'
 
+const slack = vi.hoisted(() => ({ said: null as string | null }))
+vi.mock('./hq-intake-thread', async (original) => ({
+  ...(await original<typeof HqIntakeThread>()),
+  withWholeThread: async (card: HqIntake) =>
+    slack.said ? { ...card, text: `${card.text}\n${slack.said}` } : card
+}))
 vi.mock('../hq-project-pages/hq-project-pages', () => ({
   listHqProjectPages: async () => [
     { repoId: 'repo', slug: 'exporter' },
@@ -74,6 +82,7 @@ const oneStops = async (over: object = {}) => {
 }
 
 beforeEach(() => {
+  slack.said = null
   tabs[TREES.exporter] = []
   tabs[TREES.store] = []
   capture.worktree = TREES.exporter
@@ -229,6 +238,49 @@ it('a line that joined the card after the press stays for its own send', async (
   const left = db.listInbox().map((row) => readHqIntake(row.refId)!.text)
   expect(left).toEqual(['message 2'])
 })
+
+it('a retry brings the thread as it was at the first press', async () => {
+  slack.said = 'the first answer'
+  const id = await oneStops()
+  slack.said = 'a later answer'
+  restart()
+  await toBoth(id, { lead: 'lead-2' })
+  expect(capture.committed).toHaveLength(2)
+  for (const said of capture.committed) {
+    expect(said).toContain('the first answer')
+    expect(said).not.toContain('a later answer')
+  }
+})
+
+it.each([true, false])(
+  'a conversation refreshed while a part is out keeps the card he pressed; the reply waits for its own (seen: %s)',
+  async (knows) => {
+    lead('lead-1', 'exporter')
+    lead('lead-2', 'store')
+    lead('lead-3', 'store')
+    const id = add(1, { conversationId: 'talk', lastTs: '1800000001.000100' })
+    const pressed = readHqIntake(itemOf(id).refId)!
+    expect(await toBoth(id)).toEqual(states('sent', 'stopped'))
+    const grown = { ...pressed, lastTs: '1800000009.000100', text: 'message 1\nand one more' }
+    const { dedupeKey, ...input } = hqIntakeBellItem(grown)
+    const refresh = () =>
+      db.syncInboxKind(
+        HQ_INTAKE_KIND,
+        [{ ...input, dedupeKey: dedupeKey!, kind: HQ_INTAKE_KIND }],
+        knows ? new Map(db.listInbox().map((row) => [row.dedupeKey!, row.refId])) : undefined
+      )
+    refresh()
+    expect(open()).toEqual([id])
+    expect(await partsOf(id)).toEqual(states('sent', 'stopped'))
+    db.syncInboxKind(HQ_INTAKE_KIND, [])
+    expect(open()).toEqual([id])
+    expect(await toBoth(id, { lead: 'lead-2' })).toEqual({ state: 'sent' })
+    expect(capture.sessions).toEqual(['lead-1', 'lead-2'])
+    expect(capture.committed[1]).not.toContain('one more')
+    refresh()
+    expect(db.listInbox().map((row) => readHqIntake(row.refId)!.text)).toEqual([grown.text])
+  }
+)
 
 it('one project goes as it always did: no mark, no part on record', async () => {
   lead('lead-1', 'exporter')

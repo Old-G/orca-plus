@@ -19,6 +19,7 @@ import {
   cardStop,
   isSelection,
   projectFor,
+  projectPrompt,
   sendToProject,
   type SendToProjectCard
 } from './hq-send-to-project'
@@ -28,6 +29,7 @@ const ANSWER_MS = 12_000
 const NOT_SENT = 'Not sent yet.'
 
 type Chosen = Parameters<typeof sendToProject>[4]
+type Words = Pick<Chosen, 'note' | 'text'> & { mark: string; prompt: string }
 type Stop = Pick<Extract<HqCardPart, { state: 'stopped' }>, 'error' | 'leads'>
 type Split = NonNullable<ReturnType<ReturnType<OrcaRuntimeService['pulseIntake']>['parts']['of']>>
 
@@ -40,6 +42,9 @@ function slugsOf(raw: unknown): string[] | null {
   const slugs = [...new Set(raw.map((one: string) => one.toLowerCase()))]
   return slugs.length > 0 && slugs.length <= HQ_CARD_PARTS_MAX ? slugs : null
 }
+
+const markOf = (name: string, rest: readonly string[]) =>
+  `your part — ${name}${rest.length ? `; the rest went to ${rest.join(', ')}` : ''}`
 
 /** Only the messages of the first press: a line that came later goes on its own. */
 function pressedLines(card: HqIntake, { matched }: Split): HqIntake {
@@ -126,7 +131,7 @@ export function cardPartsActions(
     }
     const chatOf = () => mine()?.split.parts.find((one) => one.slug === slug)?.chat ?? null
     const rest = split.parts.filter((one) => one !== part).map(({ name }) => name)
-    const words: Pick<Chosen, 'note' | 'text'> = JSON.parse(part.words)
+    const { mark, prompt, ...words }: Words = JSON.parse(part.words)
     const result = await sendToProject(
       runtime,
       store,
@@ -141,10 +146,6 @@ export function cardPartsActions(
           const chat = chatOf()
           return chat ? { state: 'accepted', sessionId: chat } : undefined
         },
-        everyLine: (prompt, one, pressed) =>
-          pressed.text === cards.current(one)?.text
-            ? cards.everyLine(prompt, one, pressed)
-            : prompt,
         carried: () => undefined,
         // The turn itself records its chat, and the card closes once every part has one.
         finish: async () => {},
@@ -152,9 +153,8 @@ export function cardPartsActions(
         closeHad: async (_one, chat) => records().had(operation, slug, chat),
         returned: () => {},
         rows: () => [],
-        ...(rest.length
-          ? { mark: `your part — ${part.name}; the rest went to ${rest.join(', ')}` }
-          : {})
+        // Why again: a project left out since the first press got nothing.
+        prompt: prompt.replace(mark, () => markOf(part.name, rest))
       },
       slug,
       { id: chosen.id, refId: chosen.refId, ...words, lead: chosen.lead },
@@ -184,6 +184,18 @@ export function cardPartsActions(
       }
       projects.push(project)
     }
+    // Why once for all: a retry must not bring what was said in the thread since.
+    const thread = chosen.text === undefined ? cards.thread(card) : null
+    const parts = await Promise.all(
+      projects.map(async ({ slug, name }, at) => {
+        const rest = projects.filter((_one, other) => other !== at).map((one) => one.name)
+        const mark = markOf(name, rest)
+        const own = { ...cards, mark, thread: async (one: HqIntake) => (await thread) ?? one }
+        const prompt = await projectPrompt(own, name, chosen, card)
+        const words: Words = { note: chosen.note, text: chosen.text, mark, prompt }
+        return { slug, name, words: JSON.stringify(words) }
+      })
+    )
     const live = cards.current(chosen)
     if (!live) {
       return hqSendToProjectStop('gone').error
@@ -191,13 +203,12 @@ export function cardPartsActions(
     if (records().of(live)) {
       return null
     }
-    const words = JSON.stringify({ note: chosen.note, text: chosen.text })
     if (
       live.sent ||
       live.taken ||
       cards.takenBy(chosen, live) ||
       !canLaunchIntake(runtime, live) ||
-      !records().begin(live, projects, words)
+      !records().begin(live, parts)
     ) {
       return HQ_SEND_ON_ITS_WAY
     }
