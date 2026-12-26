@@ -134,10 +134,11 @@ const client = {
   }
 } as unknown as RpcClient
 
-const draw = (card: HqPlusCard) =>
+const draw = (card: HqPlusCard, key: string = card.id, chatRow = false) =>
   act(async () => {
     const next = createElement(MobileHqPlusCard, {
-      key: card.id,
+      key,
+      chatRow,
       card,
       flash: false,
       ctx: {
@@ -406,4 +407,86 @@ it('a draft the Mac has not shown yet cannot be sent', async () => {
   ask = () => new Promise(() => {})
   await draw(DRAFT)
   expect(labels()).not.toContain('Send via HQ')
+})
+
+// Custom build (DQ1): a chat's row draws its next question in the same place, over an unsent answer.
+const asks = (id: string, title: string, over: object = {}): HqPlusCard =>
+  ({
+    kind: 'card',
+    id,
+    at: NOW,
+    type: 'move',
+    room: 'acme',
+    project: 'store',
+    address: 'store/till',
+    sessionId: 'chat-a',
+    title,
+    body: null,
+    report: null,
+    open: true,
+    done: null,
+    inbox: null,
+    entry: {
+      id,
+      kind: 'chat.report',
+      source: 'chat',
+      replyTo: null,
+      refKind: null,
+      refId: null,
+      links: [],
+      ...over
+    }
+  }) as unknown as HqPlusCard
+const typedField = () => tree!.root.find((node) => node.type === 'textarea')
+const typeAnswer = (value: string) =>
+  act(async () => typedField().props.onChange({ target: { value } }))
+const htmlButton = (label: string) =>
+  tree!.root.find(
+    (node) =>
+      node.type === 'button' &&
+      (node.props['aria-label'] === label || node.children.join('') === label)
+  )
+const sent = () => calls.filter((call) => call.method === 'chat.send').map((call) => call.params)
+
+it('an unsent answer does not go to the question that took the row', async () => {
+  await draw(asks('e-1', 'Open the till?'), 'row')
+  await typeAnswer('yes')
+  await draw(asks('e-2', 'Delete the till?'), 'row')
+  expect(typedField().props.value).toBe('yes')
+  expect(htmlButton('Send').props.disabled).toBe(true)
+  await act(async () => htmlButton('Send').props.onClick())
+  expect(sent()).toEqual([])
+
+  // The row leaves the screen and comes back: still held, still there.
+  await draw(asks('e-2', 'Delete the till?'), 'another place')
+  expect(typedField().props.value).toBe('yes')
+  expect(htmlButton('Send').props.disabled).toBe(true)
+
+  await act(async () => htmlButton('Use it as the answer').props.onClick())
+  await act(async () => htmlButton('Send').props.onClick())
+  expect(sent()).toMatchObject([{ text: 'yes', replyTo: 'e-2' }])
+})
+
+it('an unsent answer follows its question through a handoff, into a new row too', async () => {
+  await draw(asks('e-1', 'Open the till?'), 'row')
+  await typeAnswer('yes')
+  await draw(asks('e-2', 'Open the till?', { source: 'handoff', replyTo: 'e-1' }), 'new row')
+  expect(typedField().props.value).toBe('yes')
+  await act(async () => htmlButton('Send').props.onClick())
+  expect(sent()).toMatchObject([{ text: 'yes', replyTo: 'e-2' }])
+})
+
+it('a chat that fell silent before it asked again still shows the unsent answer on its row', async () => {
+  await draw(asks('e-1', 'Open the till?'), 'row', true)
+  await typeAnswer('yes')
+  act(() => tree!.unmount())
+  tree = undefined
+  await draw(asks('e-2', 'Delete the till?'), 'row', true)
+  expect(typedField().props.value).toBe('yes')
+  await act(async () => htmlButton('Send').props.onClick())
+  expect(sent()).toEqual([])
+
+  // Among other cards each question has only its own words.
+  await draw(asks('e-2', 'Delete the till?'), 'list')
+  expect(typedField().props.value).toBe('')
 })

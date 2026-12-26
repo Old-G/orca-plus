@@ -5,6 +5,8 @@ import type { ReactNode } from 'react'
 import type { HqPlusCard } from '../../../src/shared/hq-plus-log'
 import { hqPlusLook } from '../../../src/shared/hq-plus-kinds'
 import { HqPlusApprovePhoneTell } from '../../../src/shared/hq-plus-views/HqPlusApprovePhone'
+import { HqPlusMovedDraft } from '../../../src/shared/hq-plus-views/HqPlusMovedDraft'
+import { hqPlusMovedWords } from '../../../src/shared/hq-plus-question'
 import {
   HqPlusCardFold,
   HqPlusCardHead,
@@ -43,6 +45,8 @@ export function MobileHqPlusCardView({
   onOpenLink,
   onPress,
   onReply,
+  moved = false,
+  onAdopt,
   text,
   onText,
   busy,
@@ -66,6 +70,9 @@ export function MobileHqPlusCardView({
   onOpenLink: (url: string) => void
   onPress: (button: HqPlusOffered) => void
   onReply: (text: string) => void
+  /** The words were begun for another question; `onAdopt` makes them this one's. */
+  moved?: boolean
+  onAdopt?: () => void
   text: string
   onText: (text: string) => void
   /** The pressed button's id while the Mac answers. */
@@ -199,6 +206,9 @@ export function MobileHqPlusCardView({
         <>
           {hint ? <p className="hqp-note">{hint}</p> : null}
           {said ? <p className="hqp-note">{said}</p> : null}
+          {box && moved && onAdopt ? (
+            <HqPlusMovedDraft {...hqPlusMovedWords(acting, t)} onAdopt={onAdopt} />
+          ) : null}
           {box ? (
             <HqPlusApprovePhoneTell
               value={text}
@@ -206,7 +216,7 @@ export function MobileHqPlusCardView({
               sendLabel={box.send}
               placeholder={box.placeholder}
               to={box.to}
-              disabled={busy !== null}
+              disabled={busy !== null || moved}
               onChange={onText}
               onSend={() => onReply(text)}
             />

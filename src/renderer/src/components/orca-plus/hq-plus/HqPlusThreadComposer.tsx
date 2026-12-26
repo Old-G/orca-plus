@@ -3,6 +3,8 @@
 import { useId, useState } from 'react'
 import { translate } from '@/i18n/i18n'
 import type { HqPlusCard } from '../../../../../shared/hq-plus-log'
+import { hqPlusMovedWords } from '../../../../../shared/hq-plus-question'
+import { HqPlusMovedDraft } from '../../../../../shared/hq-plus-views/HqPlusMovedDraft'
 import { HqPlusComposer } from './HqPlusComposer'
 import { replyOnHqPlusCard, sendIntoHqPlusChat, type HqPlusChatTarget } from './hq-plus-actions'
 import { useHqPlusThreadDraft } from './use-hq-plus-thread-draft'
@@ -10,6 +12,7 @@ import { useHqPlusThreadDraft } from './use-hq-plus-thread-draft'
 export function HqPlusThreadComposer({
   target,
   openQuestion,
+  question = openQuestion,
   label,
   hqPath,
   showTo = true,
@@ -23,20 +26,23 @@ export function HqPlusThreadComposer({
   threadKey?: string | null
   /** The thread's question still open: the words answer it, so its card folds with them. */
   openQuestion: HqPlusCard | null
+  /** What the chat asks now, also where the words go as a plain message: the chat reads them as its answer. */
+  question?: HqPlusCard | null
   label: string
   hqPath: string | null
   onSent: () => void
 }): React.JSX.Element {
   const inputId = useId()
   const draft = useHqPlusThreadDraft(
-    threadKey ? `thread:${threadKey}` : `card:${target.sessionId ?? target.address ?? label}`
+    threadKey ? `thread:${threadKey}` : `card:${target.sessionId ?? target.address ?? label}`,
+    question
   )
   // Custom build (hq-plus-ui-v3): what just went out, until the chat answers and the card moves on.
   const [sent, setSent] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const send = (): void => {
     const words = draft.text.trim()
-    if (draft.busy || !words) {
+    if (draft.busy || draft.moved || !words) {
       return
     }
     setError(null)
@@ -55,13 +61,16 @@ export function HqPlusThreadComposer({
         }
       })
   }
+  const moved = draft.moved ? hqPlusMovedWords(question, translate) : null
   return (
     <div>
+      {moved ? <HqPlusMovedDraft {...moved} onAdopt={draft.adopt} /> : null}
       <HqPlusComposer
         id={inputId}
         label={translate('auto.hqPlus.threadInput', 'Write to this thread')}
         value={draft.text}
         busy={draft.busy}
+        canSend={!draft.moved}
         placeholder={translate('auto.hqPlus.threadInputHint', 'Write to {{thread}}…', {
           thread: label
         })}

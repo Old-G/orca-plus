@@ -137,6 +137,7 @@ export function ChatCard({
                     pane: item.pane ?? null
                   }}
                   openQuestion={null}
+                  question={ctx.questionOf?.(item) ?? null}
                   label={item.address ?? item.project ?? 'chat'}
                   hqPath={ctx.hqPath}
                   showTo={false}
