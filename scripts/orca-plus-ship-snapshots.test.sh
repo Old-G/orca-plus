@@ -198,6 +198,14 @@ mkdir -p "$root/bare/scripts" && cp "$here/orca-plus-shared-config-snapshot.sh" 
 checker="$root/bare/scripts/orca-plus-shared-config-snapshot.sh"
 config_check "nothing to compare with is a mismatch" MISMATCH $claude "$prompt[1].async = true"
 unset checker
+number=$((number + 1))
+echo 'process.exit(1)' >"$root/bare/scripts/orca-plus-shared-hooks-compare.ts"
+if HOME="$root/config" "$root/bare/scripts/orca-plus-shared-config-snapshot.sh" save "$root/bare/saved" >"$root/bare/log" 2>&1 &&
+  grep -q 'does not start' "$root/bare/log"; then
+  echo "ok: a comparison that does not start warns and still saves" >"$root/result-$number"
+else
+  echo "FAIL: a comparison that does not start warns and still saves" >"$root/result-$number"
+fi
 
 wait
 cat "$root"/result-*
