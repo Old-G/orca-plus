@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import type { HqLedgerGuess } from '../orca-plus/pulse/pulse-ledger'
 import {
@@ -7,6 +7,7 @@ import {
   type HqSlackLedgerDeps,
   type HqSlackLedgerMessage
 } from './hq-slack-ledger-reader'
+import { startHqSlackLedgerReader } from './hq-slack-ledger-watch'
 import { hqSlackParityLine, normalizeScoutId } from './hq-slack-parity'
 
 const OWNER = 'U0OWNER'
@@ -88,6 +89,50 @@ describe('Slack ledger reader', () => {
     )
     expect(read.cursor).toBe(1_700_002_400_000)
     expect(read.missed).toBeUndefined()
+  })
+
+  it('reads and stores nothing more once Slack is disconnected during a retry', async () => {
+    vi.useFakeTimers()
+    try {
+      const { db, deps } = setup([])
+      let connected = true
+      const withOwner = vi
+        .fn(async () => [message({ dm: true, threadTs: null })])
+        .mockRejectedValueOnce(new TypeError('fetch failed'))
+      deps.read = (run) =>
+        run({ owner: OWNER, withOwner, current: () => connected, name: async (user) => user })
+      const health = { failed: vi.fn(), passed: vi.fn() }
+      const reader = startHqSlackLedgerReader(deps, health)
+      await vi.advanceTimersByTimeAsync(26_000)
+      expect(withOwner).toHaveBeenCalledTimes(1)
+      connected = false
+      await vi.advanceTimersByTimeAsync(3_000)
+      reader.stop()
+      expect(withOwner).toHaveBeenCalledTimes(1)
+      expect(db.listLedgerConversations()).toEqual([])
+      expect(health.failed).not.toHaveBeenCalled()
+      expect(health.passed).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('stores nothing of a read that ended after Slack was disconnected', async () => {
+    const { db, deps } = setup([])
+    let connected = true
+    deps.read = (run) =>
+      run({
+        owner: OWNER,
+        withOwner: async () => [message({ dm: true, threadTs: null })],
+        current: () => connected,
+        name: async (user) => {
+          connected = false
+          return user
+        }
+      })
+    const state = { cursor: 1_700_000_000_000, delays: [] }
+    expect((await runHqSlackLedgerReader(deps, state)).cursor).toBe(state.cursor)
+    expect(db.listLedgerConversations()).toEqual([])
   })
 
   it('turns a thread with the owner into one conversation, his move once he is answered', async () => {

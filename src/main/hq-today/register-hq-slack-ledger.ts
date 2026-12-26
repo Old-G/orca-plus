@@ -16,7 +16,8 @@ import { createSlackReadApi, createSlackReaderCache } from '../slack/slack-reade
 import { hqIntakeDecider } from './register-hq-intake-decide'
 import { startHqInWork } from './register-hq-in-work'
 import { startHqLedgerDraftWriter } from './register-hq-ledger-drafts'
-import { HQ_SLACK_LEDGER_POLL_MS, startHqSlackLedgerReader } from './hq-slack-ledger-reader'
+import { HQ_SLACK_LEDGER_POLL_MS } from './hq-slack-ledger-reader'
+import { startHqSlackLedgerReader } from './hq-slack-ledger-watch'
 import {
   hqSlackParityLine,
   normalizeScoutId,
@@ -178,6 +179,7 @@ export function registerHqSlackLedger(
             const api = createSlackLedgerApi(token, owner, name, (userId) => base.isBot(userId))
             return run({
               ...api,
+              current: () => getSlackReaderMetadata() === connected,
               captureIncoming: (signal, conversation) => {
                 if (account && getSlackReaderMetadata() === connected) {
                   captureSlackProjection(runtime, signal, conversation, account)
