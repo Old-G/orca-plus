@@ -6,7 +6,11 @@ import { useIntlLocale, useTranslate } from '@/i18n/use-translate'
 import type { HqChatLinksResult } from '../../../../../shared/hq-chat-links'
 import type { HqProgress, HqProgressPoint, HqProgressTask } from '../../../../../shared/hq-progress'
 import { buildHqProgress } from '../../../../../shared/hq-progress-build'
-import { hqProgressInRoom, hqProgressTaskOpens } from '../../../../../shared/hq-progress-screen'
+import {
+  hqProgressInRoom,
+  hqProgressSuccessor,
+  hqProgressTaskOpens
+} from '../../../../../shared/hq-progress-screen'
 import type { HqLiveSession } from '../../../../../shared/hq-sessions'
 import { HqPlusModeSwitch } from '../../../../../shared/hq-plus-views/HqPlusTopBar'
 import {
@@ -23,7 +27,7 @@ import { openRecordedChat } from '../hq/hq-open-chat-or-lead-live'
 import type { HqPlusWorkBeside } from './HqPlusWork'
 import type { HqPlusWorkModel } from './hq-plus-work-view'
 import { setHqPlusTreeMode, useHqPlusTreeMode, type HqPlusTreeMode } from './hq-plus-tree-mode'
-import { hqProgressChats, hqProgressPagePath, hqProgressSuccessor } from './hq-progress-chats'
+import { hqProgressChats, hqProgressPagePath } from './hq-progress-chats'
 import { hqProgressDoneWords, hqProgressWords } from './hq-progress-words'
 import { useHqProgress } from './use-hq-progress'
 import { useHqProgressDone } from './use-hq-progress-done'

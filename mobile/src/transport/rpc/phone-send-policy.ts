@@ -65,7 +65,7 @@ export const PHONE_SENDS_REFUSED_OFFLINE: ReadonlySet<string> = new Set(
     google: 'bot.set client.import default.set disconnect signIn.start',
     hostedReview: 'create',
     hq: `boardReview cardParts conversationDone conversationProject jobReply leaveCardPart sendCardToProject
-      sendCardToProjects skipOwner`,
+      sendCardToProjects skipOwner workDone workReturn`,
     hqProjects: `askHqOnDesktop createVoiceTask draftClickUpReply pressCardOnDesktop rejectSlackDraft reportDecisionsOnDesktop
       restoreSlackDraft runBellActionOnDesktop runRequestOnDesktop saveIdea sendClickUpReply voiceRewrite`,
     jira: 'connect',

@@ -4,6 +4,8 @@ import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { isPathInsideOrEqual } from '../../shared/file-access/cross-platform-path'
 import type { HqProgressFacts, HqProgressSince } from '../../shared/hq-progress'
+import { hqProgressSuccessor } from '../../shared/hq-progress-screen'
+import { getHqSessions } from '../hq-sessions/hq-sessions'
 import { OwnerOpenedChats } from '../hq-sessions/hq-owner-opened'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 
@@ -47,4 +49,19 @@ export async function readHqProgressSince(
       return held.has(stamp) ? { stamp } : { stamp, work }
     })
   }
+}
+
+/** The chat this one's work went on in, by the Mac screen's own rule; null when it did not go anywhere. */
+export async function readHqProgressNext(
+  runtime: OrcaRuntimeService,
+  sessionId: string
+): Promise<{ sessionId: string; name: string | null } | null> {
+  // Why without `run`: that lists the chats, as the Mac's window does, and touches none.
+  const listed = await getHqSessions()
+    ?.sweep({})
+    .catch(() => null)
+  const sessions = new Map((listed?.sessions ?? []).map((one) => [one.sessionId, one]))
+  const { continues } = runtime.pulseChats().list(undefined, undefined, true)
+  const next = hqProgressSuccessor(sessionId, sessions, continues)
+  return next === null ? null : { sessionId: next, name: sessions.get(next)?.name ?? null }
 }

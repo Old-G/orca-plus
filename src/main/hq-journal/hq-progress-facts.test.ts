@@ -8,7 +8,8 @@ import { PulseCore } from '../orca-plus/pulse/pulse-core'
 import { pulseWorkStages } from '../orca-plus/pulse/pulse-work-stages'
 import { pulseWorks } from '../orca-plus/pulse/pulse-works'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
-import { readHqProgressFacts, readHqProgressSince } from './hq-progress-facts'
+import { provideHqSessions } from '../hq-sessions/hq-sessions'
+import { readHqProgressFacts, readHqProgressNext, readHqProgressSince } from './hq-progress-facts'
 
 const OLD = '2026-12-26-refunds'
 const NEW = '2026-12-27-invoices'
@@ -81,6 +82,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  provideHqSessions(null)
   core.close()
   await rm(root, { recursive: true, force: true })
 })
@@ -165,4 +167,39 @@ it('sends a phone the handoffs behind its open chats only, and a loop of them en
     ['x', 'y'],
     ['y', 'x']
   ])
+})
+
+it('names the chat the work went on in as the Mac does, and never starts the sweep for it (P7b)', async () => {
+  const steps = [
+    { sessionId: 'c3', fromSessionId: 'c2' },
+    { sessionId: 'c2', fromSessionId: 'c1' }
+  ]
+  const asked: unknown[] = []
+  const provide = (sweep: () => Promise<unknown>): void =>
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: only the list is read.
+    provideHqSessions({
+      sweep: (options: unknown) => {
+        asked.push(options)
+        return sweep()
+      }
+    } as never)
+  const host = {
+    pulseChats: () => ({ list: () => ({ links: [], continues: steps }) })
+  } as unknown as OrcaRuntimeService
+  const next = (id: string) => readHqProgressNext(host, id)
+  provide(async () => ({
+    sessions: [
+      { sessionId: 'c1', name: 'First', wentOnIn: 'c2' },
+      { sessionId: 'c2', name: 'Second', handedOffTo: 'c3', wentOnIn: 'c1' },
+      { sessionId: 'c3', name: null }
+    ]
+  }))
+  expect(await next('c1')).toEqual({ sessionId: 'c2', name: 'Second' })
+  expect(await next('c2')).toEqual({ sessionId: 'c3', name: null })
+  expect(await next('c3')).toBeNull()
+  expect(asked).toEqual([{}, {}, {}])
+  provide(() => Promise.reject(new Error('not ready')))
+  expect(await next('c1')).toEqual({ sessionId: 'c3', name: null })
+  provideHqSessions(null)
+  expect(await next('c1')).toEqual({ sessionId: 'c3', name: null })
 })
