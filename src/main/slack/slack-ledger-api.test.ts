@@ -81,3 +81,40 @@ describe('threadTextsComplete', () => {
     expect(await api.threadTextsComplete?.('C1', '1.0')).toBeNull()
   })
 })
+
+// N1: a failed search used to pass for an empty one, and the reader moved on past what it held.
+describe('withOwner when a search fails', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+  const api = (down: (query: string) => boolean) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        if (down(new URLSearchParams(String(init?.body ?? '')).get('query') ?? '')) {
+          throw new TypeError('fetch failed')
+        }
+        return new Response(JSON.stringify({ ok: true, messages: { matches: [] } }))
+      })
+    )
+    return createSlackLedgerApi(
+      'xoxp-test',
+      'U0',
+      async () => 'Ann',
+      async () => false
+    )
+  }
+
+  it('says which read was incomplete, and throws when nothing was read', async () => {
+    const half = api((query) => query.startsWith('with:'))
+    await expect(half.withOwner(Date.now())).resolves.toEqual([])
+    expect(half.missed?.()).toBeInstanceOf(TypeError)
+    const none = api(() => true)
+    await expect(none.withOwner(Date.now())).rejects.toThrow('fetch failed')
+    const whole = api(() => false)
+    await whole.withOwner(Date.now())
+    expect(whole.missed?.()).toBeNull()
+  })
+})

@@ -120,12 +120,14 @@ export function hqRouterReaderHint(source: HqRouterReaderSource, message: string
   return null
 }
 
-const ERROR_REPEAT_MS = 60 * 60_000
-
 /** One line of a reader's error: glab boxes its error over several padded lines and a long URL whose
  *  query (the owner's username) pushed the reason past the cut (T18). */
 export function hqReaderErrorMessage(error: unknown, max = 200): string {
-  return (error instanceof Error ? error.message : String(error))
+  const message = error instanceof Error ? error.message : String(error)
+  // Why: Node's «fetch failed» keeps the reason (ENOTFOUND, ECONNRESET) in its cause.
+  const cause = error instanceof Error && error.cause instanceof Error ? error.cause : null
+  const code = cause ? Reflect.get(cause, 'code') : null
+  return (typeof code === 'string' ? `${message} (${code})` : message)
     .replace(
       /"(https?:\/\/[^"]*)"/g,
       (_, url: string) => `"${url.replace(/\s+/g, '').replace(/\?.*$/, '')}"`
@@ -136,25 +138,15 @@ export function hqReaderErrorMessage(error: unknown, max = 200): string {
     .slice(0, max)
 }
 
-/** The reader's error reporter, plus a router-log line per failure — the same one at most once an hour. */
-export function withHqRouterReaderError(
+/** The log line of a reader that stopped reading. */
+export function hqRouterReaderFailure(
   source: HqRouterReaderSource,
   what: string,
-  report: (error: unknown) => void,
-  write: (line: string) => void = writeHqRouterLog,
-  now: () => number = Date.now
-): (error: unknown) => void {
-  let last: { message: string; at: number } | null = null
-  return (error) => {
-    const message = hqReaderErrorMessage(error)
-    if (!(last?.message === message && now() - last.at < ERROR_REPEAT_MS)) {
-      last = { message, at: now() }
-      const hint = hqRouterReaderHint(source, message)
-      const decision = `error: ${what}: ${message}${hint ? ` — ${hint}` : ''}`
-      write(hqRouterReaderLine(source, '-', decision, now()))
-    }
-    report(error)
-  }
+  error: unknown
+): string {
+  const message = hqReaderErrorMessage(error)
+  const hint = hqRouterReaderHint(source, message)
+  return `error: ${what} not read: ${message}${hint ? ` — ${hint}` : ''}`
 }
 
 export function resetHqRouterReaderLogForTests(): void {

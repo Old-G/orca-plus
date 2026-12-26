@@ -58,10 +58,14 @@ export function createSlackLedgerApi(
   name: (userId: string) => Promise<string>,
   isBot: (userId: string) => Promise<boolean>
 ): HqSlackLedgerReadApi {
+  let missed: unknown = null
   return {
     owner,
     name,
+    missed: () => missed,
     withOwner: async (since) => {
+      missed = null
+      let failures = 0
       // Why both: `with:` holds DMs and threads, but a channel post that @mentions the owner (a
       // meeting's summary with his part) is in neither until someone answers in its thread.
       const found = new Map<string, HqSlackLedgerMessage>()
@@ -78,10 +82,16 @@ export function createSlackLedgerApi(
             throw error
           }
           console.warn(`[hq-slack-ledger] search «${query}» failed:`, error)
+          failures++
+          missed ??= error
         }
         for (const message of messages) {
           found.set(`${message.channel}:${message.ts}`, message)
         }
+      }
+      // Why: with both down nothing was read, and an empty answer would pass for a quiet Slack.
+      if (failures === 2) {
+        throw missed
       }
       return [...found.values()].sort((a, b) => Number(b.ts) - Number(a.ts))
     },

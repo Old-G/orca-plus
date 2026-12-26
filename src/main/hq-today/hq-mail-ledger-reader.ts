@@ -3,18 +3,13 @@
 // mail thread is one conversation: a letter to the owner is his move, a copy only tells, and his own
 // reply in a thread that is a conversation closes his move. Bulk mail, robots and notices stay out.
 import { mailWindow, advanceMailWindow } from './hq-mail-window'
-import { hqReaderInterval } from './hq-reader-interval'
 import type { HqLedgerResult, HqLedgerSignal } from '../../shared/hq-ledger'
 import { HQ_MAIL_SENDERS, hqMailAddress, type HqLetter } from '../../shared/hq-mail-events'
 import type { HqLedgerGuess } from '../orca-plus/pulse/pulse-ledger'
-import { createDebouncedSingleFlight } from '../orca-plus/debounced-single-flight'
-import { claudeBackgroundAllows } from '../claude-limit-guard/claude-background-gate'
 
 /** The `reader` of the ledger messages this reader writes. */
 export const HQ_MAIL_LEDGER_READER = 'gmail-letters'
 
-const POLL_MS = 2 * 60_000
-const FIRST_POLL_MS = 50_000
 /** Why: the first look goes back a day, like the mail intake and the Slack reader. */
 const FIRST_LOOK_MS = 24 * 60 * 60_000
 /** Why: Gmail's internalDate can trail the last look by minutes; seen ids stop the repeats. */
@@ -160,7 +155,8 @@ export type HqMailLedgerDeps = {
   enabled: () => boolean
   /** The connected mailbox's address; null when Gmail is not connected. */
   owner: () => string | null
-  onPartial?: (count: number) => void
+  /** Letters this pass could not read; they stay for the next one. */
+  onPartial?: (errors: unknown[]) => void
   listRefs: (query: string, max: number) => Promise<HqMailRef[]>
   getLetter: (id: string) => Promise<HqLetter | null>
   ingest: (signal: HqLedgerSignal) => HqLedgerResult | Promise<HqLedgerResult>
@@ -197,7 +193,7 @@ export async function runHqMailLedgerReader(
     state.firstSince ?? (state.cursor > 0 ? state.cursor - OVERLAP_MS : now - FIRST_LOOK_MS)
   const stillOwner = (): boolean => current() && deps.owner()?.trim().toLowerCase() === owner
   const seen = new Set(state.seen)
-  let failed = 0
+  const failed: unknown[] = []
   const window = await mailWindow(deps, stillOwner, since, now)
   if (!window) {
     return state
@@ -224,8 +220,8 @@ export async function runHqMailLedgerReader(
       if (!stillOwner()) {
         return state
       }
-      const letter = await deps.getLetter(ref.id).catch(() => {
-        failed++
+      const letter = await deps.getLetter(ref.id).catch((error: unknown) => {
+        failed.push(error)
         left = true
         return undefined
       })
@@ -239,7 +235,7 @@ export async function runHqMailLedgerReader(
       }
     }
   }
-  if (failed) {
+  if (failed.length > 0) {
     deps.onPartial?.(failed)
   }
   // Threads a person's letter of this pass opens: the owner's own letter before it starts the talk.
@@ -300,50 +296,4 @@ export async function runHqMailLedgerReader(
     }
   }
   return advanceMailWindow({ state, since, until: window.until, now, left, seen })
-}
-
-export function startHqMailLedgerReader(
-  deps: HqMailLedgerDeps,
-  onError: (error: unknown) => void
-): { stop: () => void; reset: () => void } {
-  let state: HqMailLedgerState = { cursor: 0, seen: [] }
-  // Custom build (google-disconnect-forget): a pass begun before a reset does not bring back the
-  // old mailbox's cursor and ids.
-  let generation = 0
-  const flight = createDebouncedSingleFlight(
-    async () => {
-      if (deps.enabled() && claudeBackgroundAllows('mail ledger')) {
-        const started = generation
-        const next = await runHqMailLedgerReader(
-          {
-            ...deps,
-            onPartial: (count) =>
-              onError(new Error(`Gmail could not read ${count} messages. Retrying.`))
-          },
-          state,
-          () => started === generation
-        )
-        if (started === generation) {
-          state = next
-        }
-      }
-    },
-    onError,
-    FIRST_POLL_MS
-  )
-  const stopInterval = hqReaderInterval(() => {
-    deps.onPoll?.()
-    void flight.runNow()
-  }, POLL_MS)
-  flight.schedule()
-  return {
-    stop: () => {
-      stopInterval()
-      flight.dispose()
-    },
-    reset: () => {
-      generation += 1
-      state = { cursor: 0, seen: [] }
-    }
-  }
 }

@@ -3,6 +3,7 @@
 // session did every 15 minutes with a large model. A small model looks once at each new conversation
 // (project, whose move, gist); everything after that is the ledger's own ladder.
 import { hqReaderInterval } from './hq-reader-interval'
+import { hqReaderPass, hqReadRetry, type HqReaderHealth } from './hq-reader-outage'
 import type { HqLedgerResult, HqLedgerSignal } from '../../shared/hq-ledger'
 import { slackMessageForOwner } from '../../shared/hq-reply-addressee'
 import type { HqLedgerGuess } from '../orca-plus/pulse/pulse-ledger'
@@ -18,7 +19,7 @@ import { claudeBackgroundAllows } from '../claude-limit-guard/claude-background-
 export type { HqSlackLedgerContextLine } from './hq-slack-ledger-context'
 
 // Why half a minute: a message should be in its conversation within a minute (plan 19.8).
-const POLL_MS = 30_000
+export const HQ_SLACK_LEDGER_POLL_MS = 30_000
 const FIRST_POLL_MS = 25_000
 /** Why: on start it catches up on the last day; ingest is idempotent per message. */
 const CATCH_UP_MS = 24 * 60 * 60_000
@@ -27,7 +28,7 @@ const OVERLAP_MS = 5 * 60_000
 /** Why: a burst of new talks must not hold the pass on the model; the rest wait for the next pass. */
 const GUESSES_PER_PASS = 5
 /** A pass this long after the last good one is catching up (no network, the Mac asleep, a restart). */
-const GAP_MS = 3 * POLL_MS
+const GAP_MS = 3 * HQ_SLACK_LEDGER_POLL_MS
 
 /** One message from Slack's search over the owner's DMs and threads. */
 export type HqSlackLedgerMessage = {
@@ -53,6 +54,8 @@ export type HqSlackLedgerReadApi = {
   captureIncoming?: (signal: HqLedgerSignal, conversation: string) => void
   /** Messages in the owner's DMs and threads since `since` (ms), newest first. */
   withOwner: (since: number) => Promise<HqSlackLedgerMessage[]>
+  /** Why the last `withOwner` is incomplete: one of its searches failed; null when it read all. */
+  missed?: () => unknown
   name: (userId: string) => Promise<string>
   /** Custom build (hq-ledger-context): a thread whole, root first. */
   thread?: (channel: string, threadTs: string, dm: boolean) => Promise<HqSlackLedgerMessage[]>
@@ -98,6 +101,8 @@ export type HqSlackLedgerDeps = {
 
 export type HqSlackLedgerState = {
   cursor: number
+  /** Why the last pass was incomplete; its cursor stayed. */
+  missed?: unknown
   /** Seconds from a message to its conversation, for the day's parity line. */
   delays: number[]
   /** Custom build (hq-ledger-parity, plan 20.9): the slowest of them, by place, so a late one is found. */
@@ -155,6 +160,7 @@ export async function runHqSlackLedgerReader(
   const since = Math.max(state.cursor - OVERLAP_MS, now - CATCH_UP_MS)
   const read = await deps.read(async (api) => {
     const found = await api.withOwner(since)
+    const missed = api.missed?.() ?? null
     const names = new Map<string, string>()
     const nameOf = async (user: string): Promise<string> => {
       if (!names.has(user)) {
@@ -233,10 +239,11 @@ export async function runHqSlackLedgerReader(
         item.context = await contextOf(api, item.message, threads, nameOf)
       }
     }
-    return { fresh, cursor, fetched, queue }
+    // Why held: the search that failed may hold older messages than the newest the other one found.
+    return { fresh, cursor: missed ? state.cursor : cursor, fetched, queue, missed }
   })
   if (!read) {
-    return state
+    return { ...state, missed: undefined }
   }
   const delays = [...state.delays]
   const gaps = [...(state.gaps ?? [])]
@@ -277,13 +284,14 @@ export async function runHqSlackLedgerReader(
     slowest,
     passAt: now,
     gaps: gaps.slice(-50),
-    threads: read.queue
+    threads: read.queue,
+    ...(read.missed ? { missed: read.missed } : {})
   }
 }
 
 export function startHqSlackLedgerReader(
   deps: HqSlackLedgerDeps,
-  onError: (error: unknown) => void
+  health: HqReaderHealth
 ): {
   stop: () => void
   delays: () => {
@@ -293,10 +301,27 @@ export function startHqSlackLedgerReader(
   }
 } {
   let state: HqSlackLedgerState = { cursor: 0, delays: [] }
+  let stopped = false
   const flight = createDebouncedSingleFlight(
     async () => {
       if (deps.enabled() && claudeBackgroundAllows('Slack ledger')) {
-        state = await runHqSlackLedgerReader(deps, state)
+        const retry = hqReadRetry(() => !stopped)
+        await hqReaderPass(
+          health,
+          async () => {
+            state = await runHqSlackLedgerReader(
+              {
+                ...deps,
+                read: (run) => deps.read((api) => run({ ...api, withOwner: retry(api.withOwner) }))
+              },
+              state
+            )
+            if (state.missed) {
+              throw state.missed
+            }
+          },
+          () => stopped
+        )
         // Why after the pass: a burst is judged on what this pass read. A failure is the shadow's own,
         // not «Slack not read», and keeps the reader going.
         await deps.answers
@@ -304,13 +329,14 @@ export function startHqSlackLedgerReader(
           .catch((error: unknown) => console.warn('[hq-ledger-answers] judge failed:', error))
       }
     },
-    onError,
+    health.failed,
     FIRST_POLL_MS
   )
-  const stopInterval = hqReaderInterval(() => void flight.runNow(), POLL_MS)
+  const stopInterval = hqReaderInterval(() => void flight.runNow(), HQ_SLACK_LEDGER_POLL_MS)
   flight.schedule()
   return {
     stop: () => {
+      stopped = true
       stopInterval()
       flight.dispose()
     },

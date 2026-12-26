@@ -34,16 +34,21 @@ import { createHqMrWatch, HQ_MR_WATCH_EVERY_MS } from './hq-mr-watch'
 import { generateHqText } from './hq-task-questions'
 import { listHqProjectPages } from '../hq-project-pages/hq-project-pages'
 import { guessHqLedger, type HqLedgerGuessInput } from './hq-ledger-guess'
-import { hqLedgerErrorReporter } from './hq-ledger-errors'
-import { HQ_GITLAB_TODO_READER, startHqGitLabTodoReader } from './hq-gitlab-todo-reader'
+import { hqReaderReports } from './hq-ledger-errors'
+import { HQ_GITLAB_TODO_READER } from './hq-gitlab-todo-reader'
+import { HQ_GITLAB_TODO_POLL_MS, startHqGitLabTodoReader } from './hq-gitlab-todo-watch'
 import { hqMrChatOfBranch } from './hq-mr-chat'
 import { registerHqGitLabMrNotes } from './register-hq-gitlab-mr-notes'
-import { startHqMailLedgerReader } from './hq-mail-ledger-reader'
+import { HQ_MAIL_LEDGER_POLL_MS, startHqMailLedgerReader } from './hq-mail-ledger-watch'
 import { hqAskCardOfLetter } from './hq-external-card-deps'
 import type { HqLedgerGuess } from '../orca-plus/pulse/pulse-ledger'
 import { hqMailboxGeneration, registerHqMailForget } from './hq-mail-forget'
-import { noteHqClickUpWatchedTask, startHqClickUpMailWatch } from './hq-clickup-mail-watch'
-import { logHqRouterReader, withHqRouterReaderError } from './hq-router-reader-log'
+import {
+  HQ_CLICKUP_MAIL_POLL_MS,
+  noteHqClickUpWatchedTask,
+  startHqClickUpMailWatch
+} from './hq-clickup-mail-watch'
+import { logHqRouterReader } from './hq-router-reader-log'
 import { registerHqClickUpLedger } from './register-hq-clickup-ledger'
 import { hqForwardingRecordReply } from './register-hq-reply-forward'
 import { claudeBackgroundAllows } from '../claude-limit-guard/claude-background-gate'
@@ -199,9 +204,12 @@ function registerGitLabTodos(
       setChat: (key, sessionId) => runtime.pulseSetConversationChat(key, sessionId),
       now: Date.now
     },
-    hqLedgerErrorReporter('hq-gitlab-todos', 'GitLab To-Do list not read', (rows) =>
-      runtime.pulseRecordJournal(rows)
-    )
+    hqReaderReports({
+      tag: 'hq-gitlab-todos',
+      what: 'GitLab To-Do list',
+      pollMs: HQ_GITLAB_TODO_POLL_MS,
+      record: (rows) => runtime.pulseRecordJournal(rows)
+    })
   )
 }
 
@@ -237,13 +245,13 @@ function registerMailLetters(store: Store, runtime: OrcaRuntimeService): void {
       now: Date.now,
       onPoll: () => sweepOldMail()
     },
-    withHqRouterReaderError(
-      'mail',
-      'Letters from people not read',
-      hqLedgerErrorReporter('hq-mail-ledger', 'Letters from people not read', (rows) =>
-        runtime.pulseRecordJournal(rows)
-      )
-    )
+    hqReaderReports({
+      tag: 'hq-mail-ledger',
+      what: 'Letters from people',
+      pollMs: HQ_MAIL_LEDGER_POLL_MS,
+      router: 'mail',
+      record: (rows) => runtime.pulseRecordJournal(rows)
+    })
   )
   // Custom build (google-disconnect-forget): the mailbox's mail goes with its sign-in, and its text
   // after 30 days, checked on the reader's poll.
@@ -364,8 +372,11 @@ export function registerHqMailIntake(store: Store, runtime: OrcaRuntimeService):
     note: noteHqClickUpWatchedTask,
     log: (ref, decision) => logHqRouterReader('clickup', ref, decision),
     now: Date.now,
-    onError: withHqRouterReaderError('mail', 'ClickUp mail not read', (error) =>
-      console.warn('[hq-clickup-mail-watch] look failed:', error)
-    )
+    health: hqReaderReports({
+      tag: 'hq-clickup-mail-watch',
+      what: 'ClickUp mail',
+      pollMs: HQ_CLICKUP_MAIL_POLL_MS,
+      router: 'mail'
+    })
   })
 }

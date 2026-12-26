@@ -12,16 +12,17 @@ import { HQ_MR_HOST } from '../../shared/hq-mr-watch'
 import type { HqLedgerSignal } from '../../shared/hq-ledger'
 import { parseHqScoutConfigValues } from '../../shared/hq-slack-scout'
 import { listHqProjectPages } from '../hq-project-pages/hq-project-pages'
-import { hqLedgerErrorReporter } from './hq-ledger-errors'
+import { hqReaderReports } from './hq-ledger-errors'
 import { hqMrChatsOfBranch } from './hq-mr-chat'
 import {
   HQ_GITLAB_MR_NOTES_READER,
   hqMrTitleTasks,
+  HQ_GITLAB_MR_NOTES_POLL_MS,
   startHqGitLabMrNotes,
   type HqGitLabMrNote,
   type HqGitLabOpenMr
 } from './hq-gitlab-mr-notes'
-import { logHqRouterReader, withHqRouterReaderError } from './hq-router-reader-log'
+import { logHqRouterReader } from './hq-router-reader-log'
 import { hqExternalAskCard, hqExternalSentCard, type HqExternalSource } from './hq-external-card'
 import { HQ_ASK_OUTCOME, hqExternalCards } from './hq-external-card-deps'
 import { hqTaskChatRoute } from './hq-task-chat-route'
@@ -29,7 +30,6 @@ import { hqMrNoteDedupeKey } from './hq-reply-forward'
 import { forwardOrKeepHqMrNote } from './hq-mr-note-by-hand'
 import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { hqFeedMechanical } from '../../shared/hq-feed-mode'
-import { hqGlabRetry } from './hq-glab-transient'
 import { INBOX_GONE_ACTION } from '../orca-plus/pulse/pulse-inbox'
 import { hqGitLabStepCards } from './hq-gitlab-hub-step'
 
@@ -201,11 +201,9 @@ export function registerHqGitLabMrNotes(
           groups.map(async (group) => {
             const rows: unknown[] = []
             for (let page = 1; page <= 5; page++) {
-              const list = await hqGlabRetry(() =>
-                glabJson(
-                  HQ_MR_HOST,
-                  `groups/${encodeURIComponent(group)}/merge_requests?state=opened&scope=all&author_username=${encodeURIComponent(username)}&per_page=100&page=${page}`
-                )
+              const list = await glabJson(
+                HQ_MR_HOST,
+                `groups/${encodeURIComponent(group)}/merge_requests?state=opened&scope=all&author_username=${encodeURIComponent(username)}&per_page=100&page=${page}`
               )
               if (!Array.isArray(list)) {
                 throw new Error('Incomplete GitLab merge request list.')
@@ -241,7 +239,7 @@ export function registerHqGitLabMrNotes(
       },
       owner: async () => {
         if (!owner) {
-          const viewer = await hqGlabRetry(() => glabJson(HQ_MR_HOST, 'user'))
+          const viewer = await glabJson(HQ_MR_HOST, 'user')
           const username = usernameOf(viewer)
           account = incomingGitLabAccount(viewer)
           if (!username) {
@@ -267,12 +265,12 @@ export function registerHqGitLabMrNotes(
       warn: (message, detail) => console.warn(`[hq-gitlab-mr-notes] ${message}\n${detail}`),
       now: Date.now
     },
-    withHqRouterReaderError(
-      'gitlab',
-      'GitLab MR comments not read',
-      hqLedgerErrorReporter('hq-gitlab-mr-notes', 'GitLab MR comments not read', (rows) =>
-        runtime.pulseRecordJournal(rows)
-      )
-    )
+    hqReaderReports({
+      tag: 'hq-gitlab-mr-notes',
+      what: 'GitLab MR comments',
+      pollMs: HQ_GITLAB_MR_NOTES_POLL_MS,
+      router: 'gitlab',
+      record: (rows) => runtime.pulseRecordJournal(rows)
+    })
   )
 }

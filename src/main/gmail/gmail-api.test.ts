@@ -24,6 +24,7 @@ vi.mock('./gmail-credential-store', () => ({
 }))
 
 vi.mock('./gmail-oauth', () => ({
+  GOOGLE_TIMEOUT_MS: 30_000,
   authorizeGmail: vi.fn(),
   refreshGoogleToken: async () => ({ accessToken: 'access-1', expiresAt: Date.now() + 3_600_000 })
 }))

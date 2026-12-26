@@ -10,9 +10,9 @@ import {
   hqMailLedgerQuery,
   hqMailSenderName,
   runHqMailLedgerReader,
-  startHqMailLedgerReader,
   type HqMailLedgerDeps
 } from './hq-mail-ledger-reader'
+import { startHqMailLedgerReader } from './hq-mail-ledger-watch'
 
 const NOW = Date.parse('2026-10-31T12:00:00Z')
 const MIN = 60_000
@@ -285,7 +285,7 @@ describe('mail ledger reader', () => {
       }
       return listRefs(query, max)
     }
-    const reader = startHqMailLedgerReader(deps, () => {})
+    const reader = startHqMailLedgerReader(deps, { failed: () => {}, passed: () => {} })
     try {
       await vi.advanceTimersByTimeAsync(50_000)
       expect(calls).toBe(1)

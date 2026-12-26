@@ -103,19 +103,26 @@ export async function clickUpRequest(
         // Why: personal tokens (pk_…) go in the header as-is, without "Bearer".
         headers.set('Authorization', token)
         const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS)
-        const response = await httpClient.fetch(url, {
-          ...init,
-          headers,
-          signal: init.signal ? AbortSignal.any([init.signal, timeout]) : timeout
-        })
-        if (!response.ok) {
-          throw await readClickUpError(response)
+        try {
+          const response = await httpClient.fetch(url, {
+            ...init,
+            headers,
+            signal: init.signal ? AbortSignal.any([init.signal, timeout]) : timeout
+          })
+          if (!response.ok) {
+            throw await readClickUpError(response)
+          }
+          if (response.status === 204) {
+            return null
+          }
+          const body: unknown = await response.json()
+          return body
+        } catch (error) {
+          // Why: cut off while the body arrives, a timeout reads as a bare «aborted», like a caller's cancel.
+          const timedOut =
+            timeout.aborted && !init.signal?.aborted && !(error instanceof ClickUpApiError)
+          throw timedOut ? timeout.reason : error
         }
-        if (response.status === 204) {
-          return null
-        }
-        const body: unknown = await response.json()
-        return body
       },
       { kind: 'client' }
     )
