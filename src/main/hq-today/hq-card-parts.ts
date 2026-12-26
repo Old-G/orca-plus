@@ -29,8 +29,9 @@ const ANSWER_MS = 12_000
 const NOT_SENT = 'Not sent yet.'
 
 type Chosen = Parameters<typeof sendToProject>[4]
-type Words = Pick<Chosen, 'note' | 'text'> & { mark: string; prompt: string }
+type Words = Pick<Chosen, 'note' | 'text'> & { mark: string; prompt: string; said: string }
 type Stop = Pick<Extract<HqCardPart, { state: 'stopped' }>, 'error' | 'leads'>
+type Sent = Extract<HqCardParts, { state: 'sent' }>
 type Split = NonNullable<ReturnType<ReturnType<OrcaRuntimeService['pulseIntake']>['parts']['of']>>
 
 const refused = (error: string) => ({ state: 'refused' as const, error })
@@ -55,6 +56,10 @@ function pressedLines(card: HqIntake, { matched }: Split): HqIntake {
   return pressed.length === 0 || pressed.length === all.length ? card : hqJoinDm(pressed)
 }
 
+/** The words of each message, to tell an edit made after the press. */
+const saidIn = (card: HqIntake): string =>
+  JSON.stringify(hqDmParts(card).map(({ ts, text, links, files }) => [ts, text, links, files]))
+
 export function cardPartsActions(
   runtime: OrcaRuntimeService,
   store: Store,
@@ -62,7 +67,7 @@ export function cardPartsActions(
 ) {
   const records = () => runtime.pulseIntake().parts
   const running = new Map<string, Promise<void>>()
-  const settling = new Map<string, Promise<boolean>>()
+  const settling = new Map<string, Promise<Sent | null>>()
   const jobOf = ({ operation }: Split, { slug }: CardPart) => `${operation}\0${slug}`
 
   const read = (chosen: Chosen) => {
@@ -91,15 +96,22 @@ export function cardPartsActions(
     )
   }
 
-  /** Closes the card once every project has it; true when it is closed. */
-  const settle = async (chosen: Chosen): Promise<boolean> => {
+  /** Once every project has it, closes the card, or frees one that says something else by now. */
+  const settle = async (chosen: Chosen): Promise<Sent | null> => {
     const found = read(chosen)
     const parts = found?.split.parts ?? []
     if (!found || !parts.length || parts.some(({ chat }) => !chat)) {
-      return false
+      return null
     }
     const { operation } = found.split
-    const work = async (): Promise<boolean> => {
+    const sent: Sent = { state: 'sent', names: parts.map(({ name }) => name) }
+    const { said }: Words = JSON.parse(parts[0].words)
+    if (said !== saidIn(found.card)) {
+      records().release(found.card)
+      showTurnBadges(runtime, found.card)
+      return { ...sent, edited: true }
+    }
+    const work = async (): Promise<Sent | null> => {
       const rows = cards.rows(chosen)
       // The thread stays with the first project's lead.
       const first = parts.find(({ scope }) => scope)
@@ -115,7 +127,7 @@ export function cardPartsActions(
       } catch (error) {
         console.warn('[hq-router] a card its projects have was not closed:', error)
       }
-      return rows.every((id) => cards.rowState(id) !== 'open')
+      return rows.every((id) => cards.rowState(id) !== 'open') ? sent : null
     }
     const job = settling.get(operation) ?? work().finally(() => settling.delete(operation))
     settling.set(operation, job)
@@ -131,7 +143,7 @@ export function cardPartsActions(
     }
     const chatOf = () => mine()?.split.parts.find((one) => one.slug === slug)?.chat ?? null
     const rest = split.parts.filter((one) => one !== part).map(({ name }) => name)
-    const { mark, prompt, ...words }: Words = JSON.parse(part.words)
+    const { mark, prompt, said: _said, ...words }: Words = JSON.parse(part.words)
     const result = await sendToProject(
       runtime,
       store,
@@ -186,13 +198,14 @@ export function cardPartsActions(
     }
     // Why once for all: a retry must not bring what was said in the thread since.
     const thread = chosen.text === undefined ? cards.thread(card) : null
+    const said = saidIn(card)
     const parts = await Promise.all(
       projects.map(async ({ slug, name }, at) => {
         const rest = projects.filter((_one, other) => other !== at).map((one) => one.name)
         const mark = markOf(name, rest)
         const own = { ...cards, mark, thread: async (one: HqIntake) => (await thread) ?? one }
         const prompt = await projectPrompt(own, name, chosen, card)
-        const words: Words = { note: chosen.note, text: chosen.text, mark, prompt }
+        const words: Words = { note: chosen.note, text: chosen.text, mark, prompt, said }
         return { slug, name, words: JSON.stringify(words) }
       })
     )
@@ -239,7 +252,7 @@ export function cardPartsActions(
         }
       })
     )
-    return (await settle(raw)) ? { state: 'sent' } : view(raw)
+    return (await settle(raw)) ?? view(raw)
   }
 
   return {
@@ -260,6 +273,11 @@ export function cardPartsActions(
         return refused(wrong ?? hqSendToProjectStop('gone').error)
       }
       const { split } = found
+      // Why not the ones it is out to alone: he would take the other for sent as well.
+      if (slugs.some((slug) => split.parts.every((part) => part.slug.toLowerCase() !== slug))) {
+        const names = split.parts.map(({ name }) => name).join(', ')
+        return refused(`This card is already out to: ${names}. This press sent nothing.`)
+      }
       const jobs = split.parts
         .filter((part) => slugs.includes(part.slug.toLowerCase()) && !part.chat)
         .map((part) => {
@@ -273,16 +291,14 @@ export function cardPartsActions(
           return job
         })
       let timer: NodeJS.Timeout | undefined
-      const late = new Promise<false>((resolve) => {
-        timer = setTimeout(resolve, ANSWER_MS, false)
+      const late = new Promise<null>((resolve) => {
+        timer = setTimeout(resolve, ANSWER_MS, null)
       })
       const closed = await Promise.race([
         Promise.all(jobs).then(() => settle(chosen)),
         late
       ]).finally(() => clearTimeout(timer))
-      return closed
-        ? { state: 'sent' }
-        : (view(chosen) ?? refused(hqSendToProjectStop('gone').error))
+      return closed ?? view(chosen) ?? refused(hqSendToProjectStop('gone').error)
     },
     leave: async (slug: unknown, chosen: unknown): Promise<HqCardParts | null> => {
       const found = isSelection(chosen) ? read(chosen) : null
