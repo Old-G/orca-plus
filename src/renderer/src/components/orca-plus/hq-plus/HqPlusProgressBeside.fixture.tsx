@@ -252,3 +252,5 @@ export const closedChatRu = shot(1700, {
 })
 export const accepted = shot(1700, { press: ['Accepted'], down: 4000 })
 export const acceptedRu = shot(1700, { language: 'ru', press: ['Принят'], down: 4000 })
+export const ownChats = shot(1700, { press: ['Chats ·'], down: 420 })
+export const ownChatsRu = shot(1700, { language: 'ru', press: ['Чаты ·'], down: 420 })
