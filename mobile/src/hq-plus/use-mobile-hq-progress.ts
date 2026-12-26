@@ -78,7 +78,7 @@ const heldPlans = new WeakMap<RpcClient, ReadonlyMap<string, HqProgressWork>>()
 
 async function readFacts(
   client: RpcClient,
-  chats: readonly string[]
+  chats: string[]
 ): Promise<Omit<MobileHqProgressRead, 'projects'> | null> {
   const held = heldPlans.get(client) ?? new Map<string, HqProgressWork>()
   const since = sinceSchema.safeParse(
@@ -99,7 +99,7 @@ async function readFacts(
 export async function readMobileHqProgress(
   client: RpcClient,
   /** The chats open on the Mac, by session id. */
-  chats: readonly string[]
+  chats: string[]
 ): Promise<{ value: MobileHqProgressRead } | { error: string }> {
   try {
     const [read, { repos }] = await Promise.all([
