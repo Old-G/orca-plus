@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react'
+import { useCallback, useEffect, useMemo } from 'react'
 import { hqPlusMatchesSearch } from '../../../src/shared/hq-plus-feed-filter'
 import { hqPlusDayStart, type HqPlusCard } from '../../../src/shared/hq-plus-log'
 import { hqPlusProjectFeed } from '../../../src/shared/hq-plus-project-cards'
@@ -23,6 +23,11 @@ export function useMobileProjectFeed(
     () => new Map((data.pulse?.people ?? []).map((person) => [person.id, person.name])),
     [data.pulse]
   )
+  const handoffs = data.feed?.continues
+  const dayHandoffs = data.day?.continues
+  useEffect(() => {
+    settling.learnHandoffs([...(handoffs ?? []), ...(dayHandoffs ?? [])])
+  }, [settling, handoffs, dayHandoffs])
   const moves = useHqpCardSettling(settling)
   const feed = useMemo(
     () =>

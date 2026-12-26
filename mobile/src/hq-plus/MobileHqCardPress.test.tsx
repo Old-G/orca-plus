@@ -566,6 +566,28 @@ it('a chat of another room under the same address is not shown the words', async
   expect(typed()).toEqual(['yes'])
 })
 
+const learn = (...steps: [next: string, from: string][]) =>
+  act(async () =>
+    settling.learnHandoffs(
+      steps.map(([sessionId, fromSessionId]) => ({ sessionId, fromSessionId }))
+    )
+  )
+
+it('an unrelated chat under the same address neither shows nor clears the words', async () => {
+  const other = asks('e-2', 'Delete the till?', { sessionId: 'chat-b' })
+  await row(FIRST)
+  await typeIn('yes')
+  await learn(['chat-b', 'chat-x'], ['chat-x', 'chat-b'])
+  await row(other)
+  expect(typed()).toEqual([''])
+  await typeIn('no')
+  await typeIn('')
+  await row(FIRST)
+  expect(typed()).toEqual(['yes'])
+  await list(asks('e-3', 'Close the till?'), other)
+  expect(typed()).toEqual(['yes', ''])
+})
+
 it.each([
   ['handed off twice', { source: 'handoff', replyTo: 'e-unseen' }],
   ['handed off, then asked something else', {}]
@@ -573,8 +595,25 @@ it.each([
   await row(FIRST)
   await typeIn('yes')
   leave()
-  await row(asks('e-3', 'Delete the till?', { sessionId: 'chat-c' }, entry))
+  await row(asks('e-3', 'Delete the till?', { sessionId: 'chat-c', address: null }, entry))
+  expect(typed()).toEqual([''])
+  await learn(['chat-c', 'chat-b'], ['chat-b', 'chat-a'])
   await heldBack('yes')
+})
+
+it('two chats that continue one do not share words, and the first question keeps its own', async () => {
+  const [left, right] = ['chat-b', 'chat-c'].map((sessionId, n) =>
+    asks(`e-${n + 2}`, `Delete till ${n}?`, { sessionId })
+  )
+  await learn(['chat-b', 'chat-a'], ['chat-c', 'chat-a'])
+  await row(left!)
+  await typeIn('no')
+  await row(right!)
+  expect(typed()).toEqual([''])
+  await list(FIRST, left!)
+  await typeIn('yes')
+  await answers(left!, null)
+  expect(typed()).toEqual(['yes', ''])
 })
 
 it('in a list the next question has its own card, and still shows what was typed', async () => {

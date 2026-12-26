@@ -1,5 +1,6 @@
 // Custom build (hq-plus-ui): what the owner's HQ+ screen reads in one call, and the turn report's three
 // fields as `orca hq report` writes them.
+import type { HqChatContinuation } from './hq-chat-links'
 import type { HeadquartersSnapshot } from './hq-headquarters'
 import type { HqFeedLedger } from './hq-feed-ledger'
 import {
@@ -38,6 +39,8 @@ export type HqFeedResult = {
   now: number
   /** Custom build (hq-ledger-feed): conversations and waiting places; absent from an older desktop. */
   ledger?: HqFeedLedger
+  /** The recorded handoffs behind the chats that ask the owner; absent from an older desktop. */
+  continues?: HqChatContinuation[]
 }
 
 export type HqPlusReport = {

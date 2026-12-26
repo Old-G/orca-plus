@@ -70,7 +70,7 @@ export function MobileBoardInbox({
             card={card}
             flash={false}
             ctx={ctx}
-            asksAlone={hqpAsksAlone(card, rows)}
+            asksAlone={hqpAsksAlone(card, rows, ctx.settling)}
           />
         ))}
     </View>
