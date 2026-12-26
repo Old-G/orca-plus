@@ -1,3 +1,4 @@
+import { releaseSplitInTransaction, splitHolds } from './pulse-card-parts'
 import { skipLegacyInTransaction } from './pulse-intake-turns'
 import {
   HQ_INTAKE_KIND,
@@ -64,6 +65,12 @@ export function resolveLedgerSkip(
   action?: string
 ) {
   const { kind, refId } = existing
+  if (change === 'done' && kind === HQ_INTAKE_KIND && action !== 'gone') {
+    const card = readHqIntake(refId)
+    if (card) {
+      releaseSplitInTransaction(core, card)
+    }
+  }
   if (
     change === 'done' &&
     existing.doneAt === null &&
@@ -91,12 +98,15 @@ const messagesOf = (card: HqIntake | null) =>
     : [card.ts, ...(card.more ?? [])].map((ts) => `${card.channel}|${ts}`)
 
 /** Rows that changed after the producer read them: they stay as they are, and what it wants for their
- *  messages waits for its next pass. A send that began meanwhile keeps the messages it was sent with. */
+ *  messages waits for its next pass. A send that began meanwhile keeps the messages it was sent with, and
+ *  a card out in parts stays until each has gone or is left out, unless the new one still finds them. */
 export function keepChangedRows(
+  core: PulseCore,
   open: readonly PulseInboxItem[],
   wanted: Map<string, Wanted>,
-  seen: InboxSeen
+  seen?: InboxSeen
 ): Set<string> {
+  const split = splitHolds(core)
   const kept = new Set<string>()
   const keys: string[] = []
   const messages = new Set<string>()
@@ -104,9 +114,14 @@ export function keepChangedRows(
     if (!dedupeKey) {
       continue
     }
-    const read = seen.get(dedupeKey)
-    let changed = read === undefined || contentOf(read) !== contentOf(refId)
     const live = readHqIntake(refId)
+    // Why not an edit: the parts are found by the message, so its new words may show on the card.
+    const held = split(live) && !split(readHqIntake(wanted.get(dedupeKey)?.refId ?? null))
+    if (!seen && !held) {
+      continue
+    }
+    const read = seen?.get(dedupeKey)
+    let changed = held || read === undefined || contentOf(read) !== contentOf(refId)
     if (!changed && live?.deliveryPending) {
       const input = wanted.get(dedupeKey)
       const next = readHqIntake(input?.refId ?? null)

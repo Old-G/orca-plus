@@ -100,6 +100,8 @@ export type HqIntake = {
   /** The original provider account, including the workspace, even when no room was resolved. */
   sourceAccount?: string
   deliveryPending?: true
+  /** In memory only: the project whose part of a card sent to several this is. */
+  splitPart?: string
   /** Came while the router was in Manual: only the owner's press sends it, also back in Auto. */
   byHand?: true
   /** Custom build (hq-intake-one-card): later messages of the same burst folded into this card. */

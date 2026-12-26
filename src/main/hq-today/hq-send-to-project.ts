@@ -48,7 +48,7 @@ export type SendToProjectCard = {
     chosen: HqIntakeSelection,
     card: HqIntake,
     taken: Accepted,
-    admission: RouterAdmission
+    admission: Pick<RouterAdmission, 'scope'>
   ) => Promise<void>
   /** Whether the router already gave this chat every message of the card. */
   has: (chosen: HqIntakeSelection, card: HqIntake, chat: string) => boolean
@@ -62,6 +62,10 @@ export type SendToProjectCard = {
   /** The rows the card stands for, by id: asked before the send, while the card is as he pressed it. */
   rows: (chosen: HqIntakeSelection) => string[]
   rowState: (id: string) => 'open' | 'sent' | 'closed'
+  /** One project's part of a card sent to several: what its lead is told of the rest. */
+  mark?: string
+  /** That part's words as they were at the first press: a repeat brings the same. */
+  prompt?: string
 }
 
 /** A lead whose tab is still opening gets this long; nothing has been sent by then. */
@@ -153,6 +157,23 @@ export async function projectFor(
   return { slug: page.slug, name, repoId: repo.id, admission, others, current }
 }
 
+/** The words a project's lead gets: the thread whole and every line of the card, or his edited text. */
+export async function projectPrompt(
+  cards: SendToProjectCard,
+  name: string,
+  chosen: HqProjectSelection,
+  card: HqIntake
+): Promise<string> {
+  const whole =
+    chosen.text === undefined ? await cards.thread(card) : { ...card, text: chosen.text }
+  const note = [chosen.note?.trim(), cards.mark].filter(Boolean).join('\n')
+  return cards.everyLine(
+    hqIntakePrompt({ ...whole, route: undefined }, { projectName: name, note }),
+    chosen,
+    card
+  )
+}
+
 export async function sendToProject(
   runtime: OrcaRuntimeService,
   store: Store,
@@ -216,13 +237,7 @@ export async function sendToProject(
   let took:
     | { chat: Accepted; started: boolean; recovered: boolean; finished: Promise<void> }
     | undefined
-  const whole =
-    chosen.text === undefined ? await cards.thread(card) : { ...card, text: chosen.text }
-  const forward = cards.everyLine(
-    hqIntakePrompt({ ...whole, route: undefined }, { projectName: name, note: chosen.note ?? '' }),
-    chosen,
-    card
-  )
+  const forward = cards.prompt ?? (await projectPrompt(cards, name, chosen, card))
   const place = () =>
     placeWithProjectLead({
       runtime,
