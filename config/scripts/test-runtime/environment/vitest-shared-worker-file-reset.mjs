@@ -147,6 +147,7 @@ if (state) {
   }
 }
 
+(process.ag1Files ??= []).push(globalThis.__vitest_worker__?.filepath?.split('/').slice(-2).join('/'))
 const initialGlobals = Object.getOwnPropertyDescriptors(globalThis)
 const initialProcess = Object.fromEntries(
   PROCESS_KEYS.map((key) => [key, Object.getOwnPropertyDescriptor(process, key)])

@@ -22,6 +22,7 @@ const ACCOUNT_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/
 const SYSTEM_DEFAULT = 'system-default\n'
 const MAX_HOST_POINTER_BYTES = 4096
 
+const ag1Loaded = (globalThis as any).__vitest_worker__?.filepath
 export class AntigravityProfilePathError extends Error {}
 const fail = (message: string): never => {
   throw new AntigravityProfilePathError(message)
@@ -120,6 +121,7 @@ async function hasAncestor(cursor: string, base: BigIntStats | null) {
 }
 
 export async function assertOutsideGemini(root: string, userHome?: string) {
+  ;((process as any).ag1 ??= []).push({ root, home: homedir(), src: homedir.toString().slice(0, 160), HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, bunTmp: (globalThis as any).Bun?.env.TMPDIR, same: (globalThis as any).Bun?.env === process.env, ag1Loaded, now: (globalThis as any).__vitest_worker__?.filepath })
   const canonical = await canonicalPath(root).catch(() => fail('Unresolvable private root'))
   for (const home of new Set([homedir(), userHome ?? homedir()])) {
     const external = await canonicalPath(join(home, '.gemini')).catch(() =>

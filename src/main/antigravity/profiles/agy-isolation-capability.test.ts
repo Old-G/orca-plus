@@ -128,6 +128,10 @@ it('refuses a temporary root linked into the external Gemini directory before la
   await symlink(external, temp, 'junction')
   useTempHome(temp)
   runner.mockResolvedValue(output('1.5.15'))
-  expect(await probeAgyIsolationCapability({ command })).toEqual({ status: 'probe-failed' })
+  ;(process as any).ag1 = []
+  const before = { HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, dir, os: tmpdir() }
+  const ag1 = await probeAgyIsolationCapability({ command })
+  process.stderr.write('AG1 ' + JSON.stringify({ ag1, before, after: { HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, os: tmpdir() }, calls: (process as any).ag1, files: (process as any).ag1Files?.slice(-6) }) + '\n')
+  expect(ag1).toEqual({ status: 'probe-failed' })
   expect(runner).not.toHaveBeenCalled()
 })
