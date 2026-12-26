@@ -25,6 +25,21 @@ export function isSlackAuthError(error: unknown): boolean {
   return error instanceof SlackApiError && AUTH_ERRORS.has(error.code)
 }
 
+/** The code of a request not sent because its token was disconnected in Orca+. */
+export const SLACK_TOKEN_DROPPED = 'token_dropped'
+// Why here: a disconnect does not revoke the token, and a read under way holds it through its next page,
+// its thread reads and its waits; every one of them is sent below.
+const droppedTokens = new Set<string>()
+
+export function dropSlackToken(token: string): void {
+  droppedTokens.add(token)
+}
+
+/** True when the token had been dropped. */
+export function restoreSlackToken(token: string): boolean {
+  return droppedTokens.delete(token)
+}
+
 export function describeSlackError(code: string): string {
   switch (code) {
     case 'invalid_auth':
@@ -42,6 +57,8 @@ export function describeSlackError(code: string): string {
       return 'Invite the Orca+ bot to that channel first (/invite @orca-plus).'
     case 'not_allowed_token_type':
       return 'That token has the wrong type: the bot token starts with xoxb-, the app token with xapp-.'
+    case SLACK_TOKEN_DROPPED:
+      return 'Slack was disconnected.'
     case 'ratelimited':
       return 'Slack rate limit reached. Try again in a minute.'
     default:
@@ -95,6 +112,9 @@ async function sendOnce(
     ...(proxySession ? { proxySession } : {}),
     probeUrl: url
   }).catch(() => undefined)
+  if (droppedTokens.has(token)) {
+    throw new SlackApiError(SLACK_TOKEN_DROPPED)
+  }
   return httpClient.fetch(url, {
     method: 'POST',
     headers: {
