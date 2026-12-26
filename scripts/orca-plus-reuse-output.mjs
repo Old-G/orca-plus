@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url'
 import { isDirectInvocation } from '../config/scripts/tool-invocation/script-entry-detection.mjs'
 
 const root = resolve(import.meta.dirname, '..')
+const SELF = 'scripts/orca-plus-reuse-output.mjs'
 const STAMPS = 'node_modules/.cache/orca-plus-reuse-output'
 
 /** One hash over every file of `paths` (files or folders), names included; a missing path counts as missing,
@@ -165,7 +166,7 @@ export function knownSources(base) {
       [
         process.version,
         ...envOf('ORCA_SIDEBAR_INPUTS', 'ORCA_REACT_COMPILER'),
-        trees('mobile', 'config', 'package.json', 'pnpm-lock.yaml', 'tsconfig.json')
+        trees('mobile', 'config', 'package.json', 'pnpm-lock.yaml', 'tsconfig.json', SELF)
       ].join('\n'),
     'mac-helpers': () =>
       [
@@ -178,8 +179,8 @@ export function knownSources(base) {
           'ORCA_MAC_RELEASE',
           'CSC_NAME'
         ),
-        // package.json: the menu bar helper carries the app's version.
-        trees('native', 'config/scripts/native-build', 'resources/build', 'package.json')
+        // package.json: the menu bar helper carries the app's version; this script names the bundle ids.
+        trees('native', 'config/scripts/native-build', 'resources/build', 'package.json', SELF)
       ].join('\n')
   }
 }
