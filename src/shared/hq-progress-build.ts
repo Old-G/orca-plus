@@ -5,6 +5,7 @@ import type {
   HqProgressChat,
   HqProgressGroup,
   HqProgressInput,
+  HqProgressOwnChat,
   HqProgressProject,
   HqProgressState,
   HqProgressTask
@@ -112,7 +113,7 @@ function sourcesOf(input: HqProgressInput, chatOf: Map<string, HqProgressChat>):
   }
   const states = new Map<string, HqProgressState>()
   const extra: TaskSource[] = []
-  const ownOf = new Map(
+  const ownOf = new Map<string, HqProgressOwnChat>(
     (input.ownChats ?? []).flatMap((own) => own.chats.map((id) => [`chat:${id}`, own] as const))
   )
   const carded = new Set<string>()
