@@ -100,6 +100,13 @@ describe('chat events: the table', () => {
     expect(pruneChatEvents(c, now, 0)).toBe(0)
   })
 
+  it('keeps who opened a chat however old: without it his card would go before his Done (P9)', () => {
+    const c = core()
+    appendChatEvent(c, { kind: 'opened', at: 1, sessionId: 'Ann', dedupe: 'opened:Ann' })
+    expect(pruneChatEvents(c, 400 * DAY)).toBe(0)
+    expect(kinds(c)).toEqual({ opened: 1 })
+  })
+
   it('a write prunes old rows itself, at most every six hours', () => {
     let now = 100 * DAY
     const c = new PulseCore(':memory:', { now: () => now, newId: () => 'n' })
