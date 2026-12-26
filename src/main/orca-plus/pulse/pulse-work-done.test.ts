@@ -163,7 +163,7 @@ const phoneOf = (deviceId: string, claim: string | null, host: string | null = '
   }
 })
 
-it('another person’s paired device gives none of the owner’s words, his own gives them', () => {
+it('a paired computer and a phone behind it give none of the owner’s words, whoever they say they are', () => {
   const words = [
     ...HQ_LEDGER_METHODS.filter((one) =>
       /workDone|workReturn|conversation|attribution/.test(one.name)
@@ -211,13 +211,17 @@ it('another person’s paired device gives none of the owner’s words, his own 
         await refusal(method, null, undefined, phoneOf('qr', null)),
         await refusal(method, null, undefined, phoneOf('scanned', null, null)),
         await refusal(method, null, undefined, phoneOf('scanned', 'bob', null)),
-        await refusal(method, null, undefined, phoneOf('qr', null, null))
+        await refusal(method, null, undefined, phoneOf('qr', null, null)),
+        await refusal(method, null, undefined, {
+          caller: DESKTOP_RPC_CALLER,
+          clientKind: undefined
+        })
       ]
-      const desktop = [true, true, false, false]
-      // A phone behind a computer is the owner's only while both accounts say so, a signed-out host
-      // included; one paired by this host's own QR needs neither.
-      const phones = [true, true, true, false, false, true, true, false]
-      expect([method.name, ...answers]).toEqual([method.name, ...desktop, ...phones])
+      const desktop = [true, true, true, true]
+      // Only one paired by this host's own QR passes, signed in or not.
+      const phones = [true, true, true, true, false, true, true, false]
+      const window = false
+      expect([method.name, ...answers]).toEqual([method.name, ...desktop, ...phones, window])
     })
   )
 })

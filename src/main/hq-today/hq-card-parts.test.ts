@@ -7,10 +7,12 @@ import {
   close,
   commands,
   db,
+  oge,
   open,
   repo2,
   restart,
   send,
+  shown,
   tabs
 } from './oge-actions.test-fixture'
 import { hqJoinDm } from '../../shared/hq-dm-burst'
@@ -392,7 +394,11 @@ type Transport = {
   clientKind?: 'mobile' | 'runtime'
   pairedThroughComputer?: boolean
 }
-const HIS_PHONE: Transport = { caller: phoneCaller, clientKind: 'mobile' }
+const HIS_PHONE: Transport = {
+  caller: phoneCaller,
+  clientKind: 'mobile',
+  pairedThroughComputer: false
+}
 /** `claims`: who the device and this host are signed in as; null while that is unknown. */
 const rpc = async (
   method: string,
@@ -442,7 +448,21 @@ it.each<[string, Transport, { device: string | null; host: string | null }]>([
     { ...HIS_PHONE, caller: { kind: 'paired-device', deviceId: 'phone', agent: true } },
     { device: 'ann', host: 'ann' }
   ],
-  ['another person’s phone', HIS_PHONE, { device: 'bob', host: 'ann' }],
+  [
+    'a phone behind a computer that says it is his',
+    { ...HIS_PHONE, pairedThroughComputer: true },
+    { device: 'ann', host: 'ann' }
+  ],
+  [
+    'a phone nobody says how it was paired',
+    { ...HIS_PHONE, pairedThroughComputer: undefined },
+    { device: 'ann', host: 'ann' }
+  ],
+  [
+    'a paired computer that says it is his',
+    { ...HIS_PHONE, clientKind: 'runtime' },
+    { device: 'ann', host: 'ann' }
+  ],
   [
     'a phone behind a computer that is offline',
     { ...HIS_PHONE, pairedThroughComputer: true },
@@ -474,13 +494,8 @@ it.each<[string, Transport, { device: string | null; host: string | null }]>([
   expect(await partsOf(id)).toEqual(states('sent', 'stopped'))
 })
 
-it('his phone behind his own computer passes; before HQ+ is up nothing goes', async () => {
-  const id = await oneStops()
-  const chosen = chosenOf(itemOf(id))
-  const behind = { ...HIS_PHONE, pairedThroughComputer: true }
-  expect(await rpc('hq.cardParts', chosen, behind, { device: 'ann', host: 'ann' })).toEqual(
-    states('sent', 'stopped')
-  )
+it('before HQ+ is up nothing goes', async () => {
+  const chosen = chosenOf(itemOf(await oneStops()))
   provideHqCardParts(null)
   await expect(rpc('hq.sendCardToProjects', { slugs: ['store'], ...chosen })).rejects.toThrow(
     'nothing was sent'
@@ -503,6 +518,63 @@ it('Done from the phone is refused while a lead has a part queued: who has the c
   expect(await partsOf(id)).toEqual(states('stopped', 'stopped'))
   await done()
   expect(open()).toEqual([])
+})
+
+const queued = async (id: string) => {
+  lead('lead-1', 'exporter')
+  lead('lead-2', 'store')
+  capture.sent = null
+  capture.settlement = 'waiting'
+  expect(await toBoth(id)).toEqual(states('waiting', 'waiting'))
+}
+
+it.each(['skipped', 'ok', 'sent', 'cancelled'])(
+  '«%s» in the window is refused while a lead has a part queued, before anything is written',
+  async (action) => {
+    const id = add(1)
+    await queued(id)
+    const outcome = vi.spyOn(commands.pulseRouter(), 'logOutcome')
+    const bound = vi.spyOn(commands, 'pulseSetConversationChat')
+    await expect(close(itemOf(id), action, 'c1')).rejects.toThrow('on its way')
+    expect(outcome).not.toHaveBeenCalled()
+    expect(bound).not.toHaveBeenCalled()
+    expect(open()).toEqual([id])
+    expect(await partsOf(id)).toEqual(states('waiting', 'waiting'))
+
+    capture.settlement = 'returned'
+    expect(await partsOf(id)).toEqual(states('stopped', 'stopped'))
+    await close(itemOf(id), 'skipped')
+    expect(actionOf(id)).toBe('skipped')
+    expect(db.intake.turns.any()).toBe(false)
+  }
+)
+
+it('no other way to close a card passes a queued part, and one nobody pressed waits quietly', async () => {
+  const id = add(1)
+  await queued(id)
+  const { refId } = itemOf(id)
+  expect(() => commands.pulseMarkSeenInboxDone(id, 'done', refId)).toThrow('on its way')
+  expect(() => commands.pulseMarkInboxDone(id, 'skipped')).toThrow('on its way')
+  expect(() => db.markInboxDone(id)).toThrow('on its way')
+  commands.pulseSettleInboxCard(id, 'router-sent')
+  expect(open()).toEqual([id])
+  expect(await partsOf(id)).toEqual(states('waiting', 'waiting'))
+  capture.settlement = 'returned'
+  await partsOf(id)
+  commands.pulseSettleInboxCard(id, 'router-sent')
+  expect(actionOf(id)).toBe('router-sent')
+})
+
+it('a folded card with a part of any line queued keeps every line open', async () => {
+  const ids = [add(1), add(2)]
+  await queued(ids[1])
+  await oge(ids)
+  const card = await shown()
+  expect(ids).toContain(card.id)
+  await expect(close(card, 'skipped')).rejects.toThrow('on its way')
+  expect(() => commands.pulseMarkSeenInboxDone(card.id, 'done', card.refId)).toThrow('on its way')
+  expect(open().sort()).toEqual([...ids].sort())
+  expect(await partsOf(ids[1])).toEqual(states('waiting', 'waiting'))
 })
 
 it('a phone is known to be behind a computer however it was paired there', () => {

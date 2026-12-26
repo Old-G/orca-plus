@@ -642,7 +642,7 @@ export function hqRouterIntakeDeps(
         .pulseListInbox(false, { kind: 'hq-intake' })
         .find((entry) => entry.dedupeKey === dedupeKey)
       if (item) {
-        runtime.pulseMarkInboxDone(item.id, HQ_INTAKE_SETTLED_ACTION)
+        runtime.pulseSettleInboxCard(item.id, HQ_INTAKE_SETTLED_ACTION)
         runtime.pulseRouter().reconcileOutcomes(Date.now())
       }
     }

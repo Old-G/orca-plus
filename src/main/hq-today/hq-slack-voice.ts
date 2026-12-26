@@ -102,7 +102,10 @@ export function startHqSlackVoice(
     return withVoiceFolder(folder, async (audio, wav) => {
       // Why asked again: the model may have taken long enough for the address or the token to change.
       const token = tokenOf(account)
-      await downloadSlackVoice(token, await voiceUrlNow(token, fileId), audio)
+      // Why on one connection: a reader disconnected during the lookup must not get the recording.
+      await onSlackConnection(token, async () =>
+        downloadSlackVoice(token, await slackVoiceUrl(token, fileId), audio)
+      )
       return speech.transcribe(await decodeVoice(audio, wav), VOICE_SAMPLE_RATE)
     })
   }

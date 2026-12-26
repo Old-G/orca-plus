@@ -1,4 +1,5 @@
 import { isIncomingReview } from '../../../../../shared/hq-incoming-review'
+import { HQ_PART_ON_ITS_WAY } from '../../../../../shared/hq-send-to-project'
 import { HQ_INTAKE_KIND, readHqIntake } from '../../../../../shared/hq-slack-intake'
 
 import type { HqPlusCard } from '../../../../../shared/hq-plus-log'
@@ -14,6 +15,11 @@ function noBell(): HqPlusResult {
       'This window cannot reach the bell; answer on the Mac.'
     )
   }
+}
+
+/** Main's own reason when it kept the card open for a part on its way; null for any other failure. */
+export function hqPartHeldClose(error: unknown): string | null {
+  return String(error).includes(HQ_PART_ON_ITS_WAY) ? HQ_PART_ON_ITS_WAY : null
 }
 
 export async function markHqPlusDone(
@@ -42,16 +48,26 @@ export async function markHqPlusDone(
     try {
       await bell.closeIntake(card.inbox.id, 'skipped', 'Handled', null, card.inbox.refId)
       return OK
-    } catch {
+    } catch (error) {
       return {
         ok: false,
-        message: translate(
-          'auto.hqPlus.intake.changed',
-          'Could not close this request. Check its latest update.'
-        )
+        message:
+          hqPartHeldClose(error) ??
+          translate(
+            'auto.hqPlus.intake.changed',
+            'Could not close this request. Check its latest update.'
+          )
       }
     }
   }
-  await bell.markDone(card.inbox.id, action, card.inbox.refId)
+  try {
+    await bell.markDone(card.inbox.id, action, card.inbox.refId)
+  } catch (error) {
+    const message = hqPartHeldClose(error)
+    if (!message) {
+      throw error
+    }
+    return { ok: false, message }
+  }
   return OK
 }

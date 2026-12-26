@@ -32,6 +32,7 @@ import {
   settleHqCard,
   useHqCardSettleError
 } from '../hq-plus/hq-card-settling'
+import { hqPartHeldClose } from '../hq-plus/hq-plus-mark-done'
 import { HqPlusCardProjects } from '../hq-plus/HqPlusCardProjects'
 import { useHqPlusCardParts } from '../hq-plus/use-hq-plus-card-parts'
 import { useHqPlusProjectOffers } from '../hq-plus/use-hq-plus-project-offers'
@@ -154,6 +155,7 @@ function HqIntakeCard({
           reason = said
         }).catch((error: unknown) => {
           console.warn('[intake] action failed:', error)
+          reason = hqPartHeldClose(error) ?? reason
           toast.error(reason)
           return false
         })

@@ -62,7 +62,10 @@ const rpc = async (method: string, params: unknown, caller: RpcCallerIdentity = 
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the pulse commands are all these handlers read of the runtime.
   const runtime = commands as unknown as OrcaRuntimeService
   const dispatcher = new RpcDispatcher({ runtime, methods: HQ_CARD_TO_PROJECT_METHODS })
-  const response = await dispatcher.dispatch({ id: '1', authToken: '', method, params }, { caller })
+  const response = await dispatcher.dispatch(
+    { id: '1', authToken: '', method, params },
+    { caller, clientKind: 'mobile', pairedThroughComputer: false }
+  )
   if (!response.ok) {
     throw new Error(response.error.message)
   }

@@ -1,7 +1,9 @@
 // Custom build (hq-card-parts): one card sent to several projects. The card's messages stay reserved by a
 // `split-…` turn, so every other way to send them finds it taken; each project's part is a row here.
 import { randomUUID } from 'node:crypto'
-import type { HqIntake } from '../../../shared/hq-slack-intake'
+import { HQ_PART_ON_ITS_WAY } from '../../../shared/hq-send-to-project'
+import { HQ_INTAKE_KIND, readHqIntake, type HqIntake } from '../../../shared/hq-slack-intake'
+import type { PulseInboxItem } from '../../../shared/pulse-types'
 import { HQ_SPLIT_TURN, intakeTurns, turnEvents } from './pulse-intake-turns'
 import type { PulseCore } from './pulse-core'
 import { optionalText, text } from './pulse-row-fields'
@@ -93,6 +95,19 @@ export function cardParts(core: () => PulseCore) {
         }
       })
     }
+  }
+}
+
+/** Whether closing this row would erase a part a lead has yet to take. */
+export function partHoldsRow(c: PulseCore, item: PulseInboxItem | null | undefined): boolean {
+  const card = item?.kind === HQ_INTAKE_KIND ? readHqIntake(item.refId) : null
+  return !!card && cardParts(() => c).waits(card)
+}
+
+/** The one refusal behind every close: before what a close does elsewhere, and again as it is written. */
+export function refuseHeldClose(c: PulseCore, item: PulseInboxItem | null | undefined): void {
+  if (partHoldsRow(c, item)) {
+    throw new Error(HQ_PART_ON_ITS_WAY)
   }
 }
 

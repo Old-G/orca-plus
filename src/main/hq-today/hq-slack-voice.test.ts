@@ -38,7 +38,7 @@ vi.mock('@orca/process-host', () => ({
 }))
 
 import { setMainHttpClient } from '../network/http-client'
-import { SlackApiError } from '../slack/slack-request'
+import { dropSlackToken, restoreSlackToken, SlackApiError } from '../slack/slack-request'
 import { setSlackVoiceBook } from '../slack/slack-voice-book'
 import { createSlackIntakeApi } from '../slack/slack-reader-api'
 import {
@@ -206,6 +206,7 @@ afterEach(() => {
   setSlackVoiceBook(null)
   setSpeechServiceFactories(null)
   setMainHttpClient(null)
+  restoreSlackToken('test-token')
   vi.useRealTimers()
   if (platform && arch) {
     Object.defineProperty(process, 'platform', platform)
@@ -402,4 +403,49 @@ it('nothing is downloaded without the right, the memory or the switch, and the w
   await vi.advanceTimersByTimeAsync(3 * HOUR)
   await until(logged('Mac transcription ready'))
   expect(existsSync(join(userData, 'hq-voice-transcripts-T1-UOWNER.json'))).toBe(true)
+})
+
+it.each([
+  ['stays off', false],
+  ['comes back with the same token', true]
+])(
+  'a reader disconnected while Slack looks the recording up gets no download, when it %s',
+  async (_name, back) => {
+    const allowed = fileInfo
+    let lookups = 0
+    fileInfo = () => {
+      lookups += 1
+      // The second lookup is the one the download follows.
+      if (lookups === 2) {
+        dropSlackToken('test-token')
+        if (back) {
+          restoreSlackToken('test-token')
+        }
+      }
+      return allowed()
+    }
+    await poll()
+    await until(logged('Slack was disconnected'))
+    expect(lookups).toBe(2)
+    expect(fetched).toEqual([])
+    expect(heardWith).toEqual([])
+    expect(leftovers()).toEqual([])
+
+    restoreSlackToken('test-token')
+    await vi.advanceTimersByTimeAsync(3 * HOUR)
+    await until(logged('Mac transcription ready'))
+    expect(fetched).toHaveLength(1)
+  }
+)
+
+it('a recording that was still coming in when the reader was disconnected is not transcribed', async () => {
+  answer = () => {
+    dropSlackToken('test-token')
+    return new Response(new Uint8Array(64), { headers: { 'content-type': 'audio/mp4' } })
+  }
+  await poll()
+  await until(logged('Slack was disconnected'))
+  expect(mac.decoded).toBe(0)
+  expect(heardWith).toEqual([])
+  expect(leftovers()).toEqual([])
 })
