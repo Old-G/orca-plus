@@ -1,12 +1,25 @@
 import type { DeviceEntry, DeviceOrcaAccount, PairedDeviceTypist } from './device-entry'
 
+type DeviceLookup = (deviceId: string) => DeviceEntry | null
+
+/** The row a phone was paired as: its own key's row keeps only `forkedFrom` of that pairing. */
+function pairingRowOf(device: DeviceEntry, getDevice: DeviceLookup): DeviceEntry {
+  return (device.forkedFrom && getDevice(device.forkedFrom)) || device
+}
+
+/** Whether a device came through a paired computer, whose sign-in alone says whose it is. */
+export function pairedThroughComputer(device: DeviceEntry, getDevice: DeviceLookup): boolean {
+  const row = pairingRowOf(device, getDevice)
+  return row.parentDeviceId !== undefined || row.createdByDeviceId !== undefined
+}
+
 /** Who typed a device's messages: a desktop's claim on the sending connection (several desktops can
  *  share one row), or a phone's through the installation that relays it or minted its pairing, as
  *  that installation claims now. Never a row's last claim, which may be another desktop's. Names the
  *  computer, and the phone when the message came from one. */
 export function pairedDeviceTypistOf(
   deviceId: string,
-  getDevice: (deviceId: string) => DeviceEntry | null,
+  getDevice: DeviceLookup,
   connectionClaim: DeviceOrcaAccount | null,
   claimOfInstance: (ownerDeviceId: string, clientInstanceId: string) => DeviceOrcaAccount | null
 ): PairedDeviceTypist | null {
@@ -17,9 +30,10 @@ export function pairedDeviceTypistOf(
   if (device.scope !== 'mobile') {
     return connectionClaim ? withComputer(connectionClaim, device) : null
   }
-  const ownerId = device.parentDeviceId ?? device.createdByDeviceId
+  const pairing = pairingRowOf(device, getDevice)
+  const ownerId = pairing.parentDeviceId ?? pairing.createdByDeviceId
   let owner = ownerId ? getDevice(ownerId) : null
-  let origin = device.originClientInstanceId
+  let origin = pairing.originClientInstanceId
   // A phone's own pairing, minted through its relayed row, speaks for that row's desktop.
   const mintedThroughRelay = owner?.scope === 'mobile' && owner.parentDeviceId !== undefined
   if (mintedThroughRelay && owner?.parentDeviceId) {

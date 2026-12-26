@@ -4,6 +4,7 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { HqChatWireItem } from '../../../src/shared/hq-chat-wire'
 import type { HqSpace } from '../../../src/shared/hq-spaces'
+import type { HqBoardWire } from '../../../src/shared/hq-board-wire'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
 
 const { opened, focus } = vi.hoisted(() => ({
@@ -88,7 +89,14 @@ const spaces = [
 let tree: ReactTestRenderer
 const navigate = vi.fn()
 const link = vi.fn()
-const show = async (over: { room?: string | null; now?: number; shown?: 'chats' } = {}) => {
+type Over = {
+  room?: string | null
+  now?: number
+  shown?: 'chats'
+  chats?: HqChatWireItem[]
+  wire?: HqBoardWire
+}
+const show = async (over: Over = {}) => {
   await act(async () => {
     const next = createElement(
       MobileHqPlusTree,
@@ -98,7 +106,8 @@ const show = async (over: { room?: string | null; now?: number; shown?: 'chats' 
         onTree: () => {},
         client,
         hostId: 'mac',
-        chats: [chat('open-1')],
+        chats: over.chats ?? [chat('open-1')],
+        wire: over.wire ?? null,
         spaces,
         room: over.room ?? null,
         now: over.now ?? NOW,
@@ -358,4 +367,190 @@ it('a new plan joins the ones held, and a Mac back from a restart leaves no line
   })
   expect(words()).toContain('Task last')
   expect(words()).not.toContain('Task new')
+})
+
+const FACTS = 'hq.workStages'
+const again = () => act(async () => void (await vi.advanceTimersByTimeAsync(30_000)))
+const sent = (method: string) =>
+  asked.filter((one) => one.method === method).map(({ params }) => params)
+const button = (label: RegExp) =>
+  tree.root.find((node) => node.type === 'button' && label.test(node.props['aria-label'] ?? ''))
+const tap = (label: RegExp) => act(async () => button(label).props.onClick())
+const never = () => new Promise<Answer>(() => {})
+/** The same plans with these tasks accepted, or closed in the plan. */
+const facts = async (change: { accepted?: string[]; closed?: string[] }): Promise<Answer> => {
+  const { result } = await answers[FACTS]({})
+  type State = { task: string; current: object }
+  type Plan = { stamp: string; work: { tasks: { id: string }[] } }
+  const { tasks, plans, ...rest } = result as { tasks: State[]; plans: Plan[] }
+  const [{ work }] = plans
+  return {
+    result: {
+      ...rest,
+      plans: [
+        {
+          stamp: `plan-${JSON.stringify(change)}`,
+          work: {
+            ...work,
+            tasks: work.tasks.map((one) =>
+              change.closed?.includes(one.id) ? { ...one, done: true, status: 'DONE' } : one
+            )
+          }
+        }
+      ],
+      tasks: tasks.map((one, at) => {
+        const current = change.accepted?.includes(one.task)
+          ? { ...one.current, id: 70 + at, stage: 'accepted', by: 'owner', at: NOW }
+          : { ...one.current, id: 50 + at }
+        return { ...one, current, stages: [current] }
+      })
+    }
+  }
+}
+
+it('two presses of Done send one; the task goes only with the next read', async () => {
+  const before = await facts({})
+  const after = await facts({ accepted: ['T1'] })
+  answers[FACTS] = () => before
+  let answer: (value: Answer) => void = () => {}
+  answers['hq.workDone'] = () => new Promise<Answer>((resolve) => (answer = resolve))
+  await show()
+  const { onClick } = button(/^Done.*Task T1$/).props
+  await act(async () => {
+    onClick()
+    onClick()
+  })
+  expect(sent('hq.workDone')).toEqual([
+    { tasks: [expect.objectContaining({ work: 'plan', task: 'T1', seen: 50 })] }
+  ])
+  expect(button(/^Done.*Task T1$/).props.disabled).toBe(true)
+  let read: (value: Answer) => void = () => {}
+  answers[FACTS] = () => new Promise<Answer>((resolve) => (read = resolve))
+  await act(async () => answer({ result: { accepted: 1, changed: 0 } }))
+  expect(button(/^Done.*Task T1$/).props.disabled).toBe(true)
+  await act(async () => read(after))
+  expect(words()).not.toContain('Task T1')
+  expect(words()).toContain('Accepted: 1')
+})
+
+it('a lost answer is never sent again by itself; only a good read frees the button', async () => {
+  const before = await facts({})
+  answers[FACTS] = () => before
+  await show()
+  answers['hq.workDone'] = () => Promise.reject(new Error('Request timed out'))
+  answers[FACTS] = () => ({ error: { code: 'failed', message: 'link lost' } })
+  await tap(/^Done.*Task T1$/)
+  expect(words()).toContain('No answer came back')
+  await again()
+  expect(button(/^Done.*Task T1$/).props.disabled).toBe(true)
+  answers[FACTS] = () => before
+  await again()
+  expect(button(/^Done.*Task T1$/).props.disabled).toBe(false)
+  expect(words()).not.toContain('No answer came back')
+  expect(sent('hq.workDone')).toHaveLength(1)
+})
+
+it.each([
+  [
+    'a refusal',
+    async () => ({ error: { code: 'failed', message: 'Only the owner' } }),
+    'Only the owner'
+  ],
+  [
+    'no link',
+    () => Promise.reject(new Error('Not connected: nothing was sent.')),
+    'nothing was sent'
+  ],
+  ['news in the task', async () => ({ result: { accepted: 0, changed: 1 } }), 'something new came']
+])('%s leaves the task where it was, says why, and Done works again', async (_name, reply, why) => {
+  answers['hq.workDone'] = reply
+  await show()
+  await tap(/^Done.*Task T1$/)
+  expect(words()).toContain(why)
+  expect(words()).toContain('Task T1')
+  expect(button(/^Done.*Task T1$/).props.disabled).toBe(false)
+})
+
+it('Done on a closed line takes the tasks it counts; Return gives back what was pressed', async () => {
+  const closed = await facts({ closed: ['T2', 'T4'] })
+  const accepted = await facts({ closed: ['T2', 'T4'], accepted: ['T2', 'T4'] })
+  answers[FACTS] = () => closed
+  answers['hq.workDone'] = () => ({ result: { accepted: 2, changed: 0 } })
+  answers['hq.workReturn'] = () => ({ result: { returned: 1 } })
+  await show()
+  await tap(/^Done for every task of this line: 2$/)
+  const [{ tasks }] = sent('hq.workDone') as { tasks: { task: string }[] }[]
+  expect(tasks.map(({ task }) => task).toSorted()).toEqual(['T2', 'T4'])
+  answers[FACTS] = () => accepted
+  await again()
+  await press('Accepted: 2')
+  await tap(/^Return to Progress: Task T2$/)
+  await again()
+  await tap(/^Return all: 2$/)
+  expect(
+    sent('hq.workReturn').map(({ acceptedIds }) => (acceptedIds as number[]).toSorted())
+  ).toEqual([[71], [71, 73]])
+})
+
+it('an answer of the computer he left says nothing on the next one', async () => {
+  let answer: (value: Answer) => void = () => {}
+  answers['hq.workDone'] = () => new Promise<Answer>((resolve) => (answer = resolve))
+  await show()
+  await tap(/^Done.*Task T1$/)
+  client = newClient()
+  await show()
+  expect(button(/^Done.*Task T1$/).props.disabled).toBe(false)
+  await act(async () => answer({ error: { code: 'failed', message: 'old one' } }))
+  expect(words()).not.toContain('old one')
+})
+
+it('names the chat the work went on in, also after coming back; another press takes that away', async () => {
+  answers['hq.liveChat'] = ({ next }) => ({
+    result: {
+      worktreeId: 'w9',
+      ...(next ? { next: { sessionId: 'next-1', name: 'Chat two' } } : {})
+    }
+  })
+  await show()
+  await press('Task T1')
+  expect(navigate.mock.calls).toEqual([['/chat/open-1']])
+  await act(async () => focus.leave())
+  expect(words()).toContain('“Chat open-1” passed its work on to “Chat two”')
+  await act(async () =>
+    tree.root
+      .find((node) => String(node.type) === 'Pressable' && words(node) === 'Open “Chat two”')
+      .props.onPress()
+  )
+  expect(opened.mock.calls.at(-1)?.[0]).toMatchObject({ sessionId: 'next-1' })
+  await press('Task T4')
+  expect(words()).not.toContain('passed its work on')
+})
+
+it('a chat still opens when the one after it is not known', async () => {
+  answers['hq.liveChat'] = ({ next }) => (next ? never() : { result: { worktreeId: 'w9' } })
+  await show()
+  await press('Task T2')
+  expect(navigate.mock.calls).toEqual([['/reopened']])
+})
+
+it('counts the chats without a task as the room’s feed on the Mac holds them', async () => {
+  const chats = ['open-1', 'free-1', 'free-2', 'free-3'].map((id) => ({
+    ...chat(id),
+    repoId: id === 'free-3' ? 'r2' : 'r1'
+  }))
+  const wire = {
+    computedAt: NOW,
+    rooms: [
+      {
+        room: 'acme',
+        active: [{ runs: [{ rows: [{ key: 'free-1' }] }] }],
+        other: [],
+        loose: [{ key: 'open-1' }]
+      }
+    ]
+  } as unknown as HqBoardWire
+  await show({ room: 'acme', chats, wire })
+  expect(words()).toContain('1 more chat')
+  await show({ room: 'acme', chats })
+  expect(words()).toContain('2 more chat')
 })
