@@ -69,8 +69,11 @@ export const PAIRED_DESKTOP_METHODS = [
   'hq.askSeen',
   'hq.showAsks',
   // Custom build (hq-progress-phone): Progress — the plans' stages, a chat's place, a plan
-  // or report in runs/. Never `hq.sessions`: its `run` starts the Mac's sweep.
+  // or report in runs/; Done and its undoing, which take only the owner's word (rpc-caller-owner.ts).
+  // Never `hq.sessions`: its `run` starts the Mac's sweep.
   'hq.workStages',
+  'hq.workDone',
+  'hq.workReturn',
   'hq.liveChat',
   'hqProjects.runsPage',
   'hqProjects.people',

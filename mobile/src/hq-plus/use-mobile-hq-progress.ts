@@ -45,6 +45,16 @@ export const hqProgressChatPlace = defineRpcOperation({
   barrier: 'on-settle',
   read: rpcResultVariant('hq-progress-chat-place', z.object({ worktreeId: z.string().nullable() }))
 })
+export const hqProgressChatNext = defineRpcOperation({
+  name: 'hq-progress.chat-next',
+  method: 'hq.liveChat',
+  acceptance: 'require-result-or-throw',
+  barrier: 'on-settle',
+  read: rpcResultVariant(
+    'hq-progress-chat-next',
+    z.object({ next: z.object({ sessionId: z.string(), name: z.string().nullable() }).nullish() })
+  )
+})
 export const hqProgressPageRead = defineRpcOperation({
   name: 'hq-progress.page',
   method: 'hqProjects.runsPage',
