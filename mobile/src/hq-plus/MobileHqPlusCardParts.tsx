@@ -68,7 +68,13 @@ export function MobileHqPlusCardParts({
       {said?.kind === 'edited' ? (
         <p className="hqp-note">{hqCardPartsEdited(said.names, t)}</p>
       ) : said ? (
-        <p className="hqp-error">{said.kind === 'error' ? said.text : HQP_UNCONFIRMED}</p>
+        <p className="hqp-error">
+          {said.kind === 'error'
+            ? said.text
+            : said.kind === 'unsent'
+              ? t('auto.hqPlus.parts.unsent', 'It did not go to any project. Send it again.')
+              : HQP_UNCONFIRMED}
+        </p>
       ) : null}
     </>
   )

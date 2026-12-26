@@ -15,6 +15,8 @@ export type HqPlusCardButton = {
   disabled?: boolean
   /** The pressed button of a slow action, so it shows that it works. */
   pending?: boolean
+  /** Set on a button that stays pressed until the next press. */
+  pressed?: boolean
   onClick: (event: MouseEvent<HTMLButtonElement>) => void
 }
 
@@ -51,6 +53,7 @@ export function HqPlusCardButtons({
           data-main={button.main ? 'true' : undefined}
           data-ghost={button.ghost ? 'true' : undefined}
           aria-busy={button.pending ? 'true' : undefined}
+          aria-pressed={button.pressed}
           disabled={button.disabled}
           title={button.hint}
           onClick={(event) => {

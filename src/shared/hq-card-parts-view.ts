@@ -1,6 +1,12 @@
 // What stands under a card sent to several projects, on the Mac and on the phone.
 import type { HqPlusTranslate } from './hq-plus-card-words'
-import type { HqCardPart } from './hq-send-to-project'
+import { HQ_CARD_PARTS_MAX, type HqCardPart } from './hq-send-to-project'
+
+/** The marks after a press on one project; a press over the most a card may go to changes nothing. */
+export function hqMarkedProjects<T extends { slug: string }>(marked: readonly T[], one: T): T[] {
+  const rest = marked.filter(({ slug }) => slug !== one.slug)
+  return rest.length < marked.length || marked.length >= HQ_CARD_PARTS_MAX ? rest : [...rest, one]
+}
 
 export function hqCardPartLine(part: HqCardPart, t: HqPlusTranslate): string {
   const { name } = part

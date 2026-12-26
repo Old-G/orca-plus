@@ -1,6 +1,8 @@
 // Custom build (hq-send-to-project): «→ project» on an incoming card — the message goes to the project's lead.
 // Nothing of React Native here: it stands inside the shared card, which is drawn as a page.
 import { useState } from 'react'
+import { hqMarkedProjects } from '../../../src/shared/hq-card-parts-view'
+import { HQ_CARD_PARTS_MAX } from '../../../src/shared/hq-send-to-project'
 import { HqPlusCardButtons } from '../../../src/shared/hq-plus-views/HqPlusCardShell'
 import type { HqPlusCardButton } from '../../../src/shared/hq-plus-views/HqPlusCardShell'
 import type { HqPlusTranslate } from '../../../src/shared/hq-plus-card-words'
@@ -98,6 +100,7 @@ export function MobileHqPlusProjectSend({
   client,
   t,
   busy,
+  several,
   chatTitle,
   onOpenChat
 }: {
@@ -106,25 +109,43 @@ export function MobileHqPlusProjectSend({
   t: HqPlusTranslate
   /** Another button of the card is on its way. */
   busy: boolean
+  /** Set when the card may go to two or three projects with one press. */
+  several: { sending: boolean; send: (slugs: readonly string[]) => void } | null
   /** A chat's name, when the phone's list has it. */
   chatTitle: (sessionId: string) => string | null
   onOpenChat: (sessionId: string) => void
 }) {
   const { projects, send, free, unasked, pending } = part
   const [others, setOthers] = useState<string[] | 'reading' | 'failed' | null>(null)
+  /** Set while he marks several projects; the marks send nothing by themselves. */
+  const [marks, setMarks] = useState<{ slug: string }[] | null>(null)
+  const marked = several && projects.length > 1 ? marks : null
   const offered = projects.slice(0, SHOWN)
+  const added = (marked ?? []).filter(({ slug }) => offered.every((one) => one.slug !== slug))
   const nameOf = (slug: string): string =>
     projects.find((project) => project.slug === slug)?.name ?? slug
-  const button = (slug: string, main = false): HqPlusCardButton => ({
-    id: `project-${slug}`,
-    label: `→ ${nameOf(slug)}`,
-    main,
-    disabled: busy,
-    onClick: () => {
-      setOthers(null)
-      part.press(slug)
+  const button = (slug: string, main = false): HqPlusCardButton => {
+    const look = { id: `project-${slug}`, label: `→ ${nameOf(slug)}` }
+    if (marked) {
+      const pressed = marked.some((one) => one.slug === slug)
+      return {
+        ...look,
+        main: pressed,
+        pressed,
+        disabled: busy || (!pressed && marked.length >= HQ_CARD_PARTS_MAX),
+        onClick: () => setMarks(hqMarkedProjects(marked, { slug }))
+      }
     }
-  })
+    return {
+      ...look,
+      main,
+      disabled: busy,
+      onClick: () => {
+        setOthers(null)
+        part.press(slug)
+      }
+    }
+  }
   const readOthers = async (): Promise<void> => {
     if (!client || others === 'reading') {
       return
@@ -133,13 +154,43 @@ export function MobileHqPlusProjectSend({
     setOthers((await readProjectSlugs(client)) ?? 'failed')
   }
   const listed = Array.isArray(others)
-    ? others.filter((slug) => offered.every((project) => project.slug !== slug))
+    ? others.filter((slug) => [...offered, ...added].every((project) => project.slug !== slug))
     : null
   const [first] = offered
   const hint = first && free ? hintOf(part.stateOf(first.slug), chatTitle, t) : null
   const said = send ? statusOf(send, nameOf(send.to ?? send.slug), t) : null
   const chat = send && 'chat' in send ? send.chat : undefined
   const title = chat ? chatTitle(chat) : null
+  const severalButtons: HqPlusCardButton[] =
+    several && projects.length > 1
+      ? [
+          {
+            id: 'project-several',
+            label: t('projectSend.several', 'several…'),
+            ghost: true,
+            pressed: !!marked,
+            disabled: busy,
+            onClick: () => setMarks(marked ? null : [])
+          },
+          ...(marked
+            ? [
+                {
+                  id: 'project-send-several',
+                  label:
+                    marked.length < 2
+                      ? t('projectSend.sendToSeveral', 'Send to projects')
+                      : t('projectSend.sendTo', 'Send to {{number}} projects', {
+                          number: String(marked.length)
+                        }),
+                  main: true,
+                  disabled: busy || marked.length < 2,
+                  pending: several.sending,
+                  onClick: () => several.send(marked.map(({ slug }) => slug))
+                }
+              ]
+            : [])
+        ]
+      : []
   const after: HqPlusCardButton[] = [
     ...(unasked
       ? [
@@ -177,6 +228,7 @@ export function MobileHqPlusProjectSend({
           <HqPlusCardButtons
             buttons={[
               ...offered.map(({ slug }, index) => button(slug, index === 0)),
+              ...added.map(({ slug }) => button(slug)),
               {
                 id: 'project-other',
                 label:
@@ -187,10 +239,20 @@ export function MobileHqPlusProjectSend({
                 disabled: busy,
                 pending: others === 'reading',
                 onClick: () => (listed ? setOthers(null) : void readOthers())
-              }
+              },
+              ...severalButtons
             ]}
           />
-          {hint ? <p className="hqp-note">{hint}</p> : null}
+          {marked ? (
+            <p className="hqp-note">
+              {t(
+                'projectSend.markHint',
+                'Mark two or three projects: each lead gets the whole message and is told which part is theirs.'
+              )}
+            </p>
+          ) : hint ? (
+            <p className="hqp-note">{hint}</p>
+          ) : null}
           {listed ? <HqPlusCardButtons buttons={listed.map((slug) => button(slug))} /> : null}
         </>
       ) : null}
