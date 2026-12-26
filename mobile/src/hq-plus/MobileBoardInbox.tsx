@@ -8,6 +8,7 @@ import {
   readHqWaitingReplyRef,
   HQ_WAITING_REPLY_KIND
 } from '../../../src/shared/hq-waiting-reply-bell'
+import { hqpAsksAlone } from './use-held-reply'
 import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
 import { MobileHqPlusCard } from './MobileHqPlusCard'
 
@@ -64,7 +65,13 @@ export function MobileBoardInbox({
       {rows
         .filter((item) => belongs(item, work))
         .map((card) => (
-          <MobileHqPlusCard key={card.id} card={card} flash={false} ctx={ctx} />
+          <MobileHqPlusCard
+            key={card.id}
+            card={card}
+            flash={false}
+            ctx={ctx}
+            asksAlone={hqpAsksAlone(card, rows)}
+          />
         ))}
     </View>
   )
