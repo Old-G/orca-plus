@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { listHqWikiEntries, readHqWikiPage } from './hq-wiki-files'
+import { listHqWikiEntries, readHqRunsPage, readHqWikiPage } from './hq-wiki-files'
 
 let root: string
 let hq: string
@@ -57,5 +57,56 @@ describe('readHqWikiPage', () => {
     await expect(readHqWikiPage(hq, '../secret.md')).rejects.toThrow('Not an HQ page.')
     await expect(readHqWikiPage(hq, 'wiki/link.md')).rejects.toThrow('Not an HQ page.')
     await expect(readHqWikiPage(hq, 'hq.yaml')).rejects.toThrow('Not an HQ page.')
+  })
+})
+
+describe('readHqRunsPage', () => {
+  beforeEach(() => {
+    mkdirSync(join(hq, 'runs', 'acme'), { recursive: true })
+    mkdirSync(join(root, 'elsewhere'))
+    writeFileSync(join(hq, 'runs', 'acme', 'T1.md'), '# T1\n')
+    writeFileSync(join(hq, 'runs', 'data.json'), '{}')
+    writeFileSync(join(hq, '.env'), 'KEY=1\n')
+    writeFileSync(join(root, 'elsewhere', 'page.md'), '# Outside\n')
+  })
+
+  it('reads a page of runs/ by its path from HQ or its whole path', async () => {
+    expect(await readHqRunsPage(hq, 'runs/acme/T1.md')).toBe('# T1\n')
+    expect(await readHqRunsPage(hq, join(hq, 'runs', 'acme', 'T1.md'))).toBe('# T1\n')
+  })
+
+  it('refuses whatever is not a page inside runs/, also behind a link', async () => {
+    symlinkSync(join(root, 'secret.md'), join(hq, 'runs', 'file.md'))
+    symlinkSync(join(root, 'elsewhere'), join(hq, 'runs', 'folder'))
+    symlinkSync(join(hq, 'wiki', 'index.md'), join(hq, 'runs', 'wiki.md'))
+    symlinkSync(join(hq, '.env'), join(hq, 'runs', 'env.md'))
+    for (const path of [
+      'runs/../wiki/index.md',
+      'runs/acme/../../../secret.md',
+      `${hq}/runs/../CLAUDE.md`,
+      'wiki/index.md',
+      join(root, 'secret.md'),
+      'runs/file.md',
+      'runs/folder/page.md',
+      'runs/wiki.md',
+      'runs/env.md',
+      'runs/data.json',
+      'runs'
+    ]) {
+      await expect(readHqRunsPage(hq, path), path).rejects.toThrow('Only a page inside runs/')
+    }
+  })
+
+  it('refuses every page when runs/ itself leads out of HQ', async () => {
+    rmSync(join(hq, 'runs'), { recursive: true })
+    symlinkSync(join(root, 'elsewhere'), join(hq, 'runs'))
+    for (const path of ['runs/page.md', join(hq, 'runs', 'page.md')]) {
+      await expect(readHqRunsPage(hq, path), path).rejects.toThrow('Only a page inside runs/')
+    }
+  })
+
+  it('a link inside HQ named like a page does not open what is not one', async () => {
+    symlinkSync(join(hq, '.env'), join(hq, 'wiki', 'env.md'))
+    await expect(readHqWikiPage(hq, 'wiki/env.md')).rejects.toThrow('Not an HQ page.')
   })
 })

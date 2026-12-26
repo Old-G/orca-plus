@@ -32,7 +32,7 @@ import { ensureHqProjectMap } from '../hq-project-map/hq-project-map'
 import { hqClientSettingsOf } from './hq-client-settings-read'
 import { readHqProjectDiagram } from './hq-project-diagram'
 import { listHqProjectPages } from './hq-project-pages'
-import { listHqWikiEntries, readHqWikiPage } from './hq-wiki-files'
+import { listHqWikiEntries, readHqRunsPage, readHqWikiPage } from './hq-wiki-files'
 import { listHqReports } from '../hq-today/hq-reports'
 import type { HqReportsResult } from '../../shared/hq-reports'
 import { draftHqTaskQuestions } from '../hq-today/hq-task-questions'
@@ -82,6 +82,7 @@ export type HqProjectPagesService = {
   list(): Promise<HqProjectPagesResult>
   wikiTree(): Promise<HqWikiTreeResult>
   wikiPage(path: unknown): Promise<HqWikiPageResult>
+  runsPage(path: string): Promise<HqWikiPageResult>
   /** Custom build (hq-reports). */
   reports(): Promise<HqReportsResult>
   projectDiagram(repoId: unknown): Promise<HqProjectDiagramResult>
@@ -229,6 +230,18 @@ export function createHqProjectPagesService(
       }
       try {
         return { ok: true, markdown: await readHqWikiPage(hq, path) }
+      } catch (error) {
+        return { ok: false, error: errorText(error) }
+      }
+    },
+
+    async runsPage(path) {
+      const hq = hqPath()
+      if (!hq) {
+        return { ok: false, error: 'No HQ folder is set.' }
+      }
+      try {
+        return { ok: true, markdown: await readHqRunsPage(hq, path) }
       } catch (error) {
         return { ok: false, error: errorText(error) }
       }

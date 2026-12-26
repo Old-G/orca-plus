@@ -1,7 +1,7 @@
 // Custom build (hq): the HQ folder's markdown pages, for the HQ Wiki tab — listed with their first
 // heading, read one at a time, and never outside the folder.
 import { readdir, readFile, realpath, stat } from 'node:fs/promises'
-import { join, relative, sep } from 'node:path'
+import { isAbsolute, join, relative, sep } from 'node:path'
 import type { HqWikiEntry } from '../../shared/hq-project-pages'
 
 /** Generated or private corners of HQ that are not pages to read. */
@@ -53,18 +53,43 @@ export async function listHqWikiEntries(hqPath: string): Promise<HqWikiEntry[]> 
   return entries
 }
 
-/** A page by its HQ-relative path; refuses anything that is not a markdown file inside HQ. */
-export async function readHqWikiPage(hqPath: string, relativePath: string): Promise<string> {
-  if (!relativePath.endsWith('.md') || relativePath.split(/[\\/]/).includes('..')) {
-    throw new Error('Not an HQ page.')
+async function readPageUnder(
+  hqPath: string,
+  folder: string,
+  path: string,
+  refusal: string
+): Promise<string> {
+  if (!path.endsWith('.md') || path.split(/[\\/]/).includes('..')) {
+    throw new Error(refusal)
   }
-  const root = await realpath(hqPath)
-  const target = await realpath(join(hqPath, relativePath))
-  if (!target.startsWith(root + sep)) {
-    throw new Error('Not an HQ page.')
+  const hq = await realpath(hqPath)
+  const root = await realpath(join(hqPath, folder))
+  const target = await realpath(path)
+  // Why the target's name too: a link called `x.md` may lead to a file that is not a page.
+  const inside = (root === hq || root.startsWith(hq + sep)) && target.startsWith(root + sep)
+  if (!inside || !target.endsWith('.md')) {
+    throw new Error(refusal)
   }
   if ((await stat(target)).size > MAX_PAGE_BYTES) {
     throw new Error('This page is too large to show.')
   }
   return readFile(target, 'utf8')
+}
+
+/** A page by its HQ-relative path; refuses anything that is not a markdown file inside HQ. */
+export async function readHqWikiPage(hqPath: string, relativePath: string): Promise<string> {
+  if (relativePath.split(/[\\/]/).includes('..')) {
+    throw new Error('Not an HQ page.')
+  }
+  return readPageUnder(hqPath, '', join(hqPath, relativePath), 'Not an HQ page.')
+}
+
+/** A plan as Progress names it, from HQ's root or whole; only a page inside `runs/`. */
+export async function readHqRunsPage(hqPath: string, page: string): Promise<string> {
+  const refusal = 'Only a page inside runs/ opens here.'
+  if (page.split(/[\\/]/).includes('..')) {
+    throw new Error(refusal)
+  }
+  const path = isAbsolute(page) ? page : join(hqPath, page)
+  return readPageUnder(hqPath, 'runs', path, refusal)
 }

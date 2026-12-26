@@ -1112,6 +1112,7 @@
     "hqProjects.roomUpdate",
     "hqProjects.runBellActionOnDesktop",
     "hqProjects.runRequestOnDesktop",
+    "hqProjects.runsPage",
     "hqProjects.saveIdea",
     "hqProjects.sendClickUpReply",
     "hqProjects.setSpaceKey",

@@ -1,21 +1,13 @@
 // Custom build (P5): the chat tree and the live sessions as Progress needs them. Pure.
 import type { HqChatLinksResult } from '../../../../../shared/hq-chat-links'
-import type { HqProgress, HqProgressChat } from '../../../../../shared/hq-progress'
+import type { HqProgressChat } from '../../../../../shared/hq-progress'
+import { hqProgressFollow } from '../../../../../shared/hq-progress-screen'
 import type { HqLiveSession } from '../../../../../shared/hq-sessions'
 import type { HqChatItem } from '../hq/hq-chat-list'
 import { hqChatSessionId } from '../hq/hq-chat-cleanup'
 import type { HqPlusWorkModel } from './hq-plus-work-view'
 
 type Steps = HqChatLinksResult['continues']
-
-/** `from`, then where each step leads; a loop stops on repeat. */
-function follow(from: string, next: ReadonlyMap<string, string>): string[] {
-  const seen = new Set<string>()
-  for (let id = next.get(from); id && id !== from && !seen.has(id); id = next.get(id)) {
-    seen.add(id)
-  }
-  return [...seen]
-}
 
 export function hqProgressChats(
   model: HqPlusWorkModel,
@@ -35,7 +27,7 @@ export function hqProgressChats(
       sessionId,
       project: session?.project ?? slugOf(item),
       title: session?.name ?? (item.tab.customLabel || item.tab.label || null),
-      continues: follow(sessionId, before)
+      continues: hqProgressFollow(sessionId, before)
     })
   }
   return [...chats.values()]
@@ -49,31 +41,9 @@ export function hqProgressSuccessor(
 ): string | null {
   const session = sessions.get(sessionId)
   const after = new Map(continues.map((step) => [step.fromSessionId, step.sessionId]))
-  return session?.handedOffTo ?? session?.wentOnIn ?? follow(sessionId, after).at(-1) ?? null
-}
-
-/** Only the projects of the room on view, with the last record among them. */
-export function hqProgressInRoom(
-  progress: HqProgress,
-  shows: (ref: { repoId: string | null }) => boolean
-): HqProgress {
-  const projects = progress.projects.filter(({ repoId }) => shows({ repoId }))
-  const accepted = progress.accepted.filter(({ repoId }) => shows({ repoId }))
-  if (
-    projects.length === progress.projects.length &&
-    accepted.length === progress.accepted.length
-  ) {
-    return progress
-  }
-  const times = projects
-    .flatMap(({ tasks, closed, unrecorded }) => [
-      ...tasks,
-      ...closed.flatMap((plan) => plan.tasks),
-      ...unrecorded
-    ])
-    .concat(accepted.flatMap(({ tasks }) => tasks))
-    .map((task) => task.lastAt ?? 0)
-  return { ...progress, projects, accepted, lastAt: Math.max(0, ...times) || null }
+  return (
+    session?.handedOffTo ?? session?.wentOnIn ?? hqProgressFollow(sessionId, after).at(-1) ?? null
+  )
 }
 
 /** A page as the report panel reads it: by its path inside HQ. */

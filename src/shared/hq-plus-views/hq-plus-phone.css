@@ -305,3 +305,23 @@ html .hq-plus.hqp-phone-rows.hqp-phone-hq {
 .hqp-phone-card :is(.hqp-q, .hqp-text, .hqp-said, .hqp-rep) {
   overflow-wrap: anywhere;
 }
+/* Custom build (P7a): «Chats | Progress» over the Feed. */
+.hq-plus.hqp-phone-tree {
+  padding: 4px 12px;
+}
+.hqp-phone-tree .hqm-seg {
+  margin-left: 0;
+}
+.hqp-phone-tree .hqm-seg > button {
+  flex: 1;
+  min-height: 44px;
+}
+/* a finger's height, without moving the title off its branch */
+.hqp-phone-rows .hqg button.hqg-title {
+  position: relative;
+}
+.hqp-phone-rows .hqg button.hqg-title::after {
+  content: '';
+  position: absolute;
+  inset: -12px 0;
+}
