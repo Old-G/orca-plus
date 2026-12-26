@@ -25,6 +25,17 @@ function mentionsOwner(text: string, owner: string): boolean {
   return text.includes(`<@${owner}>`) || text.includes(`<@${owner}|`)
 }
 
+type SentMessage = { channel: string; ts: string; at: number; text: string }
+
+function sentMessage(match: Record<string, unknown>): SentMessage {
+  return {
+    channel: String(asSlackRecord(match.channel).id),
+    ts: String(match.ts),
+    at: Math.round(Number(match.ts) * 1000),
+    text: asString(match.text) ?? ''
+  }
+}
+
 // Why the text too: a message from before 24.12 carries a signature; a newer one only our send record knows.
 function typedByHand(match: Record<string, unknown>, sent: SlackSearchState['ours']): boolean {
   const text = asString(match.text) ?? ''
@@ -34,12 +45,7 @@ function typedByHand(match: Record<string, unknown>, sent: SlackSearchState['our
     !slackFooterBlockText(match) &&
     !text.includes(HQ_CRUMB_MARK) &&
     !/\b(?:via Claude|Sent using)\b/i.test(text) &&
-    !sent?.({
-      channel: String(asSlackRecord(match.channel).id),
-      ts: String(match.ts),
-      at: Math.round(Number(match.ts) * 1000),
-      text
-    })
+    !sent?.(sentMessage(match))
   )
 }
 
@@ -49,7 +55,9 @@ export type SlackSearchState = {
   /** What was said in each DM, kept across polls: an answer often comes long after its question. */
   talk?: Map<string, Map<string, HqDmTalkLine>>
   /** Our chats sent this message of the owner's. */
-  ours?: (message: { channel: string; ts: string; at: number; text: string }) => boolean
+  ours?: (message: SentMessage) => boolean
+  /** A chat sent it without his Approve: not his answer. */
+  withoutOwner?: (message: SentMessage) => boolean
 }
 
 // Why: a message by name can wait, and Slack's search limit is shared with mentions and DMs.
@@ -168,7 +176,11 @@ export async function readSlackRequests({
   matches.push(...late.map((entry) => ({ entry, floor: 0, late: true as const })))
   // Why: with the owner's threads unread, a message they already answered looks new.
   const repliesRead = pages[0].status === 'fulfilled'
-  const answered = ownerRepliesByThread(matches, owner, (match) => typedByHand(match, state?.ours))
+  const answered = ownerRepliesByThread(
+    matches,
+    owner,
+    (match) => !state?.withoutOwner?.(sentMessage(match))
+  )
   const seen = new Set<string>()
   const drafts: HqIntakeDraft[] = []
   const unheard: { lane: string; at: number }[] = []

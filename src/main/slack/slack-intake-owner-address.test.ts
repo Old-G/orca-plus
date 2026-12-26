@@ -24,10 +24,7 @@ const reply = (text: string, minutesAgo: number, over: Record<string, unknown> =
 const his = (minutesAgo: number, over: Record<string, unknown> = {}) =>
   reply('Смотрю', minutesAgo, { user: 'UOWNER', ...over })
 
-async function read(
-  answers: Record<string, Record<string, unknown>[] | Error>,
-  ours?: (message: { text: string }) => boolean
-) {
+async function read(answers: Record<string, Record<string, unknown>[] | Error>) {
   vi.mocked(slackRequest).mockImplementation(async (_token, _method, params) => {
     const rows = answers[String(params?.query)] ?? []
     if (rows instanceof Error) {
@@ -43,7 +40,7 @@ async function read(
     name: async () => 'Bob',
     isBot: async (id) => id === 'UBOT',
     direct: () => true,
-    state: { windows: new Map(), partial: () => {}, talk: new Map(), ours }
+    state: { windows: new Map(), partial: () => {}, talk: new Map() }
   })
 }
 const raised = async (text: string) => (await read({ Энн: [post(text)] })).length
@@ -70,16 +67,6 @@ it('raises a channel message until he answers under it', async () => {
   expect(await read({ Энн: [asked] })).toHaveLength(1)
   const answer = his(5, { thread_ts: ts(10) })
   expect(await read({ Энн: [asked], 'with:<@UOWNER>': [answer] })).toEqual([])
-})
-
-it.each<[string, Record<string, unknown>]>([
-  ['signed by the app', { text: 'Статус: в работе\n*Sent using* Claude' }],
-  ['posted by a bot token', { bot_id: 'B1' }],
-  ['known from our send record', { text: 'Статус: в работе' }]
-])('a reply our chat posted as him is not his answer: %s', async (_, over) => {
-  const asked = reply('Энн, поправь отчёт', 10)
-  const ours = (message: { text: string }) => message.text === 'Статус: в работе'
-  expect(await read({ Энн: [asked], 'with:<@UOWNER>': [his(5, over)] }, ours)).toHaveLength(1)
 })
 
 it.each([
