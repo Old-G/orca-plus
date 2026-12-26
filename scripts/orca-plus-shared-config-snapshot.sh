@@ -15,6 +15,7 @@ if [ -z "$mode" ] || [ -z "$dir" ]; then
 fi
 
 shared=(.claude/settings.json .codex/config.toml .codex/hooks.json .orca)
+repo=$(cd "$(dirname "$0")/.." && pwd)
 
 hash_all() {
   (cd "$HOME" && for p in "${shared[@]}"; do
@@ -33,9 +34,25 @@ case "$mode" in
     ;;
   check)
     # Why: every Orca version rewrites its agent hook scripts at launch, so an upgrade changes them
-    # legitimately; they count as intact while they still parse. Everything else must be identical.
+    # legitimately; they count as intact while they still parse. It rewrites its own entries in the hook
+    # configs too. Everything else must be identical.
     regenerated='^\.orca/agent-hooks/[^/]*-hook\.sh$'
-    strip() { awk -v re="$regenerated" '{ path = $0; sub(/^[0-9a-f]+  /, "", path) } path !~ re'; }
+    bun="$repo/node_modules/.bin/bun"
+    [ -x "$bun" ] || bun=$(command -v bun || true)
+    own_only=" "
+    for file in .claude/settings.json .codex/hooks.json; do
+      [ -f "$dir/files/$file" ] && [ -f "$HOME/$file" ] || continue
+      ! cmp -s "$dir/files/$file" "$HOME/$file" || continue
+      # No bun, or a file that is not JSON: the file stays in the diff below.
+      if [ -n "$bun" ] && "$bun" --no-install --conditions=orca-source "$repo/scripts/orca-plus-shared-hooks-compare.ts" "$dir/files/$file" "$HOME/$file"; then
+        own_only="$own_only$file "
+        echo "orca-plus-shared-config-snapshot: $file differs only in Orca+'s own hooks"
+      fi
+    done
+    strip() {
+      awk -v re="$regenerated" -v own="$own_only" \
+        '{ path = $0; sub(/^[0-9a-f]+  /, "", path) } path !~ re && !index(own, " " path " ")'
+    }
     if hash_all | strip | diff <(strip <"$dir/shared.sha") -; then
       broken=0
       while IFS= read -r path; do

@@ -159,6 +159,40 @@ check "another Claude org is a loss though the CLI stops answering" MISMATCH "or
 check "a Claude CLI that never answers is not a loss" "NOT READ" "not checked: Claude account" "" "echo >live/signed-in"
 check "a Claude folder nobody signed in to is no loss" OK "is not signed in" "" "echo '{\"loggedIn\":false}' >live/signed-in"
 
+# The shared-config check on its own: Orca+ rewriting its own hook entries is no change, anything else is.
+own() { printf '{"type":"command","command":"/bin/sh \\"/Users/me/.orca/agent-hooks/%s\\""}' "$1"; }
+printf '{"model":"a","hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"mine"},%s]}],"PreToolUse":[{"matcher":"*","hooks":[%s]}]}}\n' \
+  "$(own claude-hook.sh)" "$(own outgoing-gate.sh)" >"$root/hooks.json"
+# config_check <name> <OK|MISMATCH> <file under HOME> <jq filter or "broken"> [jq filter applied before the save]
+config_check() {
+  local home="$root/config" status=0 got=OK
+  number=$((number + 1))
+  rm -rf "$home" && mkdir -p "$home/.claude" "$home/.codex" && echo one >"$home/.codex/config.toml" && mkdir "$home/.orca"
+  jq "${5:-.}" "$root/hooks.json" >"$home/$3"
+  HOME="$home" "$here/orca-plus-shared-config-snapshot.sh" save "$home/saved" >/dev/null
+  if [ "$4" = broken ]; then echo '{' >"$home/$3"; else jq "$4" "$home/saved/files/$3" >"$home/$3"; fi
+  HOME="$home" "$here/orca-plus-shared-config-snapshot.sh" check "$home/saved" >"$root/config.log" 2>&1 || status=$?
+  [ "$status" = 0 ] || got=MISMATCH
+  if [ "$got" = "$2" ]; then
+    echo "ok: $1" >"$root/result-$number"
+  else
+    { echo "FAIL: $1"; sed 's/^/    /' "$root/config.log"; } >"$root/result-$number"
+  fi
+}
+claude=.claude/settings.json
+prompt='.hooks.UserPromptSubmit[0].hooks'
+config_check "async added to an own hook" OK $claude "$prompt[1].async = true"
+config_check "async taken off an own hook" OK $claude "del($prompt[1].async)" "$prompt[1].async = true"
+config_check "a new own hook" OK $claude ".hooks.Stop = [{hooks: [$(own claude-hook.sh)]}]"
+config_check "a new own Codex hook" OK .codex/hooks.json ".hooks.Stop = [{hooks: [$(own codex-hook.sh)]}]"
+config_check "a foreign hook changed" MISMATCH $claude "$prompt[0].command = \"theirs\""
+config_check "a foreign hook removed" MISMATCH $claude "del($prompt[0])"
+config_check "a key outside hooks changed" MISMATCH $claude '.model = "b"'
+config_check "a foreign tail on an own command" MISMATCH $claude "$prompt[1].command += \"; true\""
+config_check "the gate gone, the status hook left" MISMATCH $claude 'del(.hooks.PreToolUse)'
+config_check "no own hook left" MISMATCH $claude "del($prompt[1], .hooks.PreToolUse)"
+config_check "not JSON after the launch" MISMATCH $claude broken
+
 wait
 cat "$root"/result-*
 [ "$(grep -h -c '^ok: ' "$root"/result-* | grep -c '^1$')" = "$number" ] || exit 1
