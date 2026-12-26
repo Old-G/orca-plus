@@ -39,6 +39,9 @@ export type HqWorkStageState = HqWorkStageTask & {
   /** The last ones named by any record of the task. */
   report: string | null
   ask: string | null
+  /** The records that named them, maybe older than `stages`; absent from a host before P9. */
+  reportId?: number | null
+  askId?: number | null
 }
 
 export type HqWorkStageResult = {

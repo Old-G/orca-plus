@@ -159,6 +159,31 @@ it('his Done holds when the next chat recorded «works» before its handoff was 
   expect(screen().projects[0].tasks).toMatchObject([{ stage: 'doing', report: 'r.md' }])
 })
 
+it('Accepted opens the report he accepted, not one the next chat recorded before its handoff', () => {
+  const { core, chat, handoff, record, screen } = setup()
+  chat('one')
+  record('one', 'works', 'seen.md')
+  acceptWork(core, [screen().projects[0].tasks[0].press])
+  chat('two')
+  record('two', 'works', 'later.md')
+  handoff('two', 'one')
+  expect(screen().accepted[0].tasks).toMatchObject([{ report: 'seen.md' }])
+})
+
+it('a report after his Done waits for him, also when the next record does not name it again', () => {
+  const { core, chat, handoff, record, screen } = setup()
+  chat('one')
+  record('one', 'works', 'seen.md')
+  acceptWork(core, [screen().projects[0].tasks[0].press])
+  record('one')
+  chat('two')
+  record('two', 'works', 'new.md')
+  handoff('two', 'one')
+  record('one', 'works')
+  setTaskLock(core, { plan: 'refunds', row: 'T1', sessionId: 'two', at: SINCE + 1 })
+  expect(screen().projects[0].tasks).toMatchObject([{ group: 'owner', report: 'new.md' }])
+})
+
 it('a report recorded for the chat itself waits for him also after the chat took a row', () => {
   const { core, chat, record, screen } = setup()
   chat('one')
