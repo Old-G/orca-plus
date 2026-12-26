@@ -110,7 +110,11 @@ export function claimPlanNames(
   for (const [, plan] of moved) {
     leaving.add(plan)
   }
-  if (leaving.size === 0) {
+  // Why: only a plan whose own path is free may come back by it.
+  const owners = new Set(ownerOf.values())
+  const paths = new Set(files.map((file) => file.path))
+  const pathLost = known.filter((plan) => plan.path && paths.has(plan.path) && !owners.has(plan))
+  if (leaving.size === 0 && pathLost.length === 0) {
     return
   }
   core.transaction(() => {
@@ -121,13 +125,9 @@ export function claimPlanNames(
         rename(core, plan, plan.key, nameless, bornUnder.get(plan.key) ?? Number.MAX_SAFE_INTEGER)
       }
     }
-    // Why: only a plan whose own path is free may come back by it.
     const lostPath = core.db.prepare("UPDATE works SET plan_path = '' WHERE key = ?")
-    const pathOf = new Map(files.map((file) => [file.key, file.path]))
-    for (const plan of leaving) {
-      if (!found.has(plan) && plan.path === pathOf.get(plan.key)) {
-        lostPath.run(namelessKey(plan.id))
-      }
+    for (const plan of pathLost) {
+      lostPath.run(namelessKey(plan.id))
     }
     const forget = core.db.prepare('DELETE FROM works WHERE key = ?')
     for (const [key, plan] of moved) {

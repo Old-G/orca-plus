@@ -25,7 +25,7 @@ import { handoffOnScreen } from './hq-handoff-on-screen'
 import { hqChatHold } from '../hq-sessions/hq-chat-queue'
 import { createHqLeadOf, createHqLeadSuccessor, hqReadPlanTexts } from './hq-lead-of'
 import { createHqTaskLock, provideHqTaskLock } from './hq-task-lock'
-import { hqPlanMeeter, registerHqTaskEvents } from './register-hq-task-events'
+import { appPlanMeeter, registerHqTaskEvents } from './register-hq-task-events'
 import { hqChatTabIds } from '../hq-sessions/hq-session-live'
 import { hqChatSendDelivery } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { provideNativeChatTabReveal } from '../orca-plus/waiting-replies/native-chat-tab-reveal'
@@ -254,7 +254,7 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
         planIdOf: (plan) => runtime.pulseWorkStages().planIdOf(plan),
         planNameOf: (id) => runtime.pulseWorkStages().planNameOf(id)
       }),
-      meetPlan: hqPlanMeeter(store, runtime),
+      meetPlan: appPlanMeeter(store, runtime),
       getSession: threadPulse.getSession,
       liveSessionOf: threadPulse.liveSessionOf,
       openTabs

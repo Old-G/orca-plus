@@ -42,7 +42,12 @@ export const HQ_TASK_STARTING_MS = 10 * 60_000
 // Why 6 h: a worker the journal never saw is new; an old lock of one is no reason to refuse.
 export const HQ_TASK_UNSEEN_HOLDER_MS = 6 * 60 * 60_000
 
-type Starting = { ticket: string; at: number; callerSessionId: string | null }
+type Starting = HqTaskKey & {
+  planId: string | null
+  ticket: string
+  at: number
+  callerSessionId: string | null
+}
 
 // Why in the ticket: a plan renamed while its chat starts keeps the row, also after a restart.
 const ticketFor = (planId: string | null): string =>
@@ -51,9 +56,7 @@ const planIdIn = (ticket: string): string | null => ticket.split(':')[1] ?? null
 
 export function createHqTaskLock(deps: HqTaskLockDeps): HqTaskLock {
   const now = deps.now ?? Date.now
-  const starting = new Map<string, Starting>()
-  const keyOf = (key: HqTaskKey): string =>
-    `${deps.store().planIdOf(key.plan) ?? key.plan}\u0000${key.row}`
+  const starting = new Set<Starting>()
   /** The claimed row under the name its plan has now. */
   const claimedKey = (ticket: string, { plan, row }: HqTaskKey): HqTaskKey => {
     const planId = planIdIn(ticket)
@@ -78,12 +81,16 @@ export function createHqTaskLock(deps: HqTaskLockDeps): HqTaskLock {
   }
 
   const pendingOf = (key: HqTaskKey): Starting | null => {
-    const pending = starting.get(keyOf(key))
-    if (pending && now() - pending.at > HQ_TASK_STARTING_MS) {
-      starting.delete(keyOf(key))
-      return null
+    for (const one of starting) {
+      if (now() - one.at > HQ_TASK_STARTING_MS) {
+        starting.delete(one)
+      }
     }
-    return pending ?? null
+    const planId = deps.store().planIdOf(key.plan)
+    // Why the name when either has no id: a plan may get its first one while the chat starts.
+    const samePlan = (one: Starting): boolean =>
+      one.planId && planId ? one.planId === planId : one.plan === key.plan
+    return [...starting].find((one) => one.row === key.row && samePlan(one)) ?? null
   }
 
   return {
@@ -119,8 +126,9 @@ export function createHqTaskLock(deps: HqTaskLockDeps): HqTaskLock {
         }
         movedFrom = holderOf(holder)
       }
-      const ticket = ticketFor(deps.store().planIdOf(key.plan))
-      starting.set(keyOf(key), { ticket, at: now(), callerSessionId })
+      const planId = deps.store().planIdOf(key.plan)
+      const ticket = ticketFor(planId)
+      starting.add({ ...key, planId, ticket, at: now(), callerSessionId })
       return {
         taken: true,
         ticket,
@@ -135,7 +143,9 @@ export function createHqTaskLock(deps: HqTaskLockDeps): HqTaskLock {
       if (pending && pending.ticket !== ticket) {
         return { bound: false }
       }
-      starting.delete(keyOf(key))
+      if (pending) {
+        starting.delete(pending)
+      }
       deps.store().setTaskLock({ ...key, sessionId, at: now() })
       return { bound: true }
     },
@@ -145,7 +155,7 @@ export function createHqTaskLock(deps: HqTaskLockDeps): HqTaskLock {
       if (!pending || pending.ticket !== ticket) {
         return { released: false }
       }
-      starting.delete(keyOf(key))
+      starting.delete(pending)
       return { released: true }
     }
   }

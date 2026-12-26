@@ -330,3 +330,19 @@ it('a new file does not become the removed plan whose name another plan took and
   syncWorks(core, [sheet('returns', '1:2:1', other), sheet('refunds', '1:9:1', other)])
   expect(idOf('refunds')).not.toBe(removed)
 })
+
+it('a plan that took the path of one of an HQ folder that was off comes back by that path', () => {
+  const { core, idOf } = reuse()
+  const at = (hq: string, key: string, fileId: string) =>
+    file(['T1 | x | in progress'], { key, path: `/${hq}/runs/${key}.md`, fileId })
+  const there = [at('other', 'refunds', '2:1:1')]
+  const away = () => syncWorks(core, there, {}, new Set(['refunds']))
+  syncWorks(core, [at('hq', 'refunds', '1:1:1'), at('hq', 'returns', '1:2:1')])
+  const taker = idOf('returns')
+  away()
+  syncWorks(core, [at('hq', 'refunds', '1:2:1')], {}, new Set(['refunds']))
+  expect(idOf('refunds')).toBe(taker)
+  away()
+  syncWorks(core, [at('hq', 'refunds', '1:7:1')], {}, new Set(['refunds']))
+  expect(idOf('refunds')).toBe(taker)
+})
