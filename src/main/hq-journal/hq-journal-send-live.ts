@@ -1,7 +1,7 @@
 // Custom build (chat-send-live, A2 28.11): `orca chat send` hands a message to a chat that is open, not
 // to whichever chat last held the address. A closed chat is brought back only on --revive, and an address
 // with two open chats takes a session id instead — a guess sent a «stop» and reports to the wrong chat
-// and woke closed ones into duplicate workers (U1 audit, rakes samantha-lead).
+// and woke closed ones into duplicate workers (U1 audit, rakes support-lead).
 import { HQ_JOURNAL_KIND, type HqSession } from '../../shared/hq-journal'
 import type { HqCallerScope } from './hq-journal-rooms'
 import type { HqThreads } from './hq-journal-threads'
