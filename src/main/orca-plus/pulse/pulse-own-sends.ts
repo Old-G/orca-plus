@@ -90,9 +90,13 @@ export function ourSend(core: PulseCore, message: OwnSendLookup): boolean {
   }
 }
 
-/** Whether a chat sent this Slack message without the owner: with no Approve, or an automatic one.
- *  What he approved is his answer; with no record of the send, the message counts as his. */
-export function sentWithoutOwner(core: PulseCore, message: OwnSendLookup): boolean {
+/** Whose answer a Slack message our chat sent is: the owner's when he approved it, the chat's with no
+ *  Approve or an automatic one; null with no record of the send. */
+export type SentAnswer = 'owner' | 'chat' | null
+
+export function sentAnswerOf(core: PulseCore, message: OwnSendLookup): SentAnswer {
+  const by = (source: unknown): SentAnswer =>
+    source == null || source === 'auto' ? 'chat' : 'owner'
   try {
     // Why json_type: a row that never kept its approval (an old backfill) says nothing either way.
     const sent = core.db
@@ -103,12 +107,12 @@ export function sentWithoutOwner(core: PulseCore, message: OwnSendLookup): boole
       )
       .get(message.channel, message.ts)
     if (sent) {
-      return sent.source == null || sent.source === 'auto'
+      return by(sent.source)
     }
-    const approved = approvedAs(core, message)
-    return approved.length > 0 && approved.every((decision) => decision.source === 'auto')
+    const approved = approvedAs(core, message).map((decision) => by(decision.source))
+    return approved.includes('owner') ? 'owner' : (approved[0] ?? null)
   } catch {
-    return false
+    return null
   }
 }
 
@@ -116,6 +120,6 @@ export function sentWithoutOwner(core: PulseCore, message: OwnSendLookup): boole
 export function ownSendsApi(core: () => PulseCore) {
   return {
     ourSend: (message: OwnSendLookup): boolean => ourSend(core(), message),
-    sentWithoutOwner: (message: OwnSendLookup): boolean => sentWithoutOwner(core(), message)
+    sentAnswerOf: (message: OwnSendLookup): SentAnswer => sentAnswerOf(core(), message)
   }
 }
