@@ -2,7 +2,13 @@
 // Main remembers what it showed, so the window and the phone need not name the rows and cannot invent them.
 import { sameHqIntakeContent } from '../../shared/hq-intake-content'
 import { isIncomingReview } from '../../shared/hq-incoming-review'
-import { HQ_INTAKE_KIND, quotable, readHqIntake, type HqIntake } from '../../shared/hq-slack-intake'
+import {
+  HQ_INTAKE_KIND,
+  HQ_THREAD_QUOTE_HEAD,
+  quotable,
+  readHqIntake,
+  type HqIntake
+} from '../../shared/hq-slack-intake'
 import { hqIsExternalChannel } from '../../shared/hq-intake-external'
 import { hqDmParts, hqHasJoined } from '../../shared/hq-dm-burst-parts'
 import type { OgeCardEngine } from '../../shared/oge-answer'
@@ -92,6 +98,10 @@ export const messageRef = (part: Pick<HqIntake, 'permalink' | 'channel' | 'ts'>)
 /** The page may put the head's thread, cut to its last lines, in place of the card's words: then every row
  *  is named whole. */
 export function withEveryLine(prompt: string, card: HqIntake, rows: readonly ShownRow[]): string {
+  // Why: hqCardFromThread already chose each message's source; the saved rows beside it bring old words back.
+  if (prompt.includes(`\n${HQ_THREAD_QUOTE_HEAD}\n"""\n`)) {
+    return prompt
+  }
   const whole = prompt.includes(quotable(card.text))
   if (rows.length < 2) {
     // Why (hq-one-case): a line that joined from another place is not in the thread of the first.

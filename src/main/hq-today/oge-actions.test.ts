@@ -24,27 +24,40 @@ import {
   slackKept,
   setEngine
 } from './oge-actions.test-fixture'
+import { hqCardFromThread } from '../../shared/hq-card-from-thread'
 import { hqIntakeBellItem, hqIntakePrompt, readHqIntake } from '../../shared/hq-slack-intake'
 import type { HqIntakeSelection } from '../../shared/hq-slack-intake'
 import type { PulseInboxItem } from '../../shared/pulse-types'
 import { capture } from './hq-legacy-route-host.test-fixture'
 
+/** As the page writes it when the head has a thread; `gave`: its messages Slack returned with words. */
+const pagePrompt = (
+  card: PulseInboxItem,
+  gave: readonly [string, string][],
+  links: string[] = []
+) =>
+  hqIntakePrompt(
+    hqCardFromThread(readHqIntake(card.refId)!, {
+      lines: ['You: hello', ...gave.map(([, words]) => `Ann: ${words}`)],
+      links,
+      read: gave.map(([ts]) => ts)
+    }),
+    { projectName: null, note: '' }
+  )
+const tsOf = (n: number) => `${1_800_000_000 + n}.000100`
+
 it('a send from a folded card carries the text of every line', async () => {
   const ids = [add(1), add(2, { threadTs: '1700000000.000100' }), add(3)]
   await oge(ids)
   const card = await shown()
-  // As the page writes it when the head has a thread: the thread's lines in place of the card's words.
-  const thread = hqIntakePrompt(
-    { ...readHqIntake(card.refId)!, text: 'You: hello\nAnn: message 1', wholeThread: true },
-    { projectName: null, note: '' }
-  )
+  const thread = pagePrompt(card, [[tsOf(1), 'message 1']])
   expect(await call('hqIntake:sendToSession', 'c1', thread, chosenOf(card))).toMatchObject({
     ok: true
   })
   expect(capture.sessions).toEqual(['c1'])
   const [said] = capture.committed
-  // The thread the page read may be cut: each row is named, also the one the thread belongs to.
-  for (const n of [1, 2, 3]) {
+  expect(said.match(/message 1/g)).toHaveLength(1)
+  for (const n of [2, 3]) {
     expect(said).toContain(
       `Ann: message ${n}\n(https://acme.slack.com/archives/D1/p180000000${n}000100)`
     )
@@ -52,6 +65,38 @@ it('a send from a folded card carries the text of every line', async () => {
   expect(said).toMatch(/"""\nYou: hello[^"]*message 3[^"]*\n"""/)
   expect(ids.map(actionOf)).toEqual(['sent', 'sent', 'sent'])
 })
+
+it.each(['all', 'some', 'none'])(
+  'a folded card goes from the window with one source per message, %s read',
+  async (gave) => {
+    const root = { threadTs: '1700000000.000100' }
+    const ids = [
+      add(1, { ...root, text: 'old order', links: ['https://acme.test/old'] }),
+      add(2, { ...root, text: 'said by voice' })
+    ]
+    await oge(ids)
+    const card = await shown()
+    const code = 'deploy:\n    image: new'
+    const all: [string, string][] = [
+      [tsOf(1), code],
+      [tsOf(2), 'said anew']
+    ]
+    const prompt = pagePrompt(card, gave === 'all' ? all : gave === 'some' ? all.slice(0, 1) : [])
+    expect(await call('hqIntake:sendToSession', 'c1', prompt, chosenOf(card))).toMatchObject({
+      ok: true
+    })
+    const [said] = capture.committed
+    const has = (words: string) => said.includes(words)
+    expect([code, 'old order', 'acme.test/old', 'said anew', 'said by voice'].map(has)).toEqual(
+      {
+        all: [true, false, false, true, false],
+        some: [true, false, false, false, true],
+        none: [false, true, true, false, true]
+      }[gave]
+    )
+    expect(ids.map(actionOf)).toEqual(['sent', 'sent'])
+  }
+)
 
 it('a new chat from a folded card gets every line and every line closes', async () => {
   const ids = [add(1), add(2)]
@@ -202,12 +247,10 @@ it('equal words in two threads reach the chat and the note as two messages', asy
   const card = await shown()
   await later(card)
   expect(db.listWaitings({ status: 'open' })).toHaveLength(2)
-  const thread = hqIntakePrompt(
-    { ...readHqIntake(card.refId)!, text: 'You: ship?\nAnn: yes, ship it', wholeThread: true },
-    { projectName: null, note: '' }
-  )
+  const thread = pagePrompt(card, [[tsOf(1), 'yes, ship it']])
   await call('hqIntake:sendToSession', 'c1', thread, chosenOf(card))
-  expect(capture.committed[0].match(/yes, ship it/g)).toHaveLength(3)
+  // One as the thread gives it, one from the thread nobody read.
+  expect(capture.committed[0].match(/yes, ship it/g)).toHaveLength(2)
   expect(capture.committed[0]).toContain('/D1/p1800000002000100')
 })
 
