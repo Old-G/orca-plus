@@ -1,4 +1,5 @@
 // Custom build (hq-send-to-project): a made-up incoming card that two projects may take, for the tests.
+import type { ReactTestInstance, ReactTestRenderer } from 'react-test-renderer'
 import type { HqPlusCard } from '../../../src/shared/hq-plus-log'
 import { hqIntakeBellItem, type HqIntake } from '../../../src/shared/hq-slack-intake'
 
@@ -71,3 +72,23 @@ export const cardOf = (over: Record<string, unknown> = {}, inbox: Record<string,
     }
   } as unknown as HqPlusCard
 }
+
+export const words = (node: ReactTestInstance | string): string =>
+  typeof node === 'string' ? node : node.children.map(words).join('')
+export const buttons = (tree: ReactTestRenderer) =>
+  tree.root.findAll((node) => node.type === 'button' && node.props.className === 'hqp-opt')
+export const labels = (tree: ReactTestRenderer) => buttons(tree).map(words)
+export const button = (tree: ReactTestRenderer, label: string) =>
+  buttons(tree).find((node) => words(node) === label)!
+
+export const part = (slug: string, name: string, state: string, more: object = {}) => ({
+  slug,
+  name,
+  state,
+  ...(state === 'stopped' ? { error: 'Its lead gave it back.' } : {}),
+  ...more
+})
+export const out = (store: string, docs: string, more: object = {}) => ({
+  state: 'parts',
+  parts: [part('acme-store', 'Acme store', store), part('docs', 'Docs', docs, more)]
+})

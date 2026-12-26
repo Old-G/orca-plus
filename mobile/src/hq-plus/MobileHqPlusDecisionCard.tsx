@@ -156,7 +156,7 @@ export function MobileHqPlusDecisionCard({
                 {single?.part ? (
                   <MobileHqPlusProjectSend
                     // Why: marks belong to the message they were made on.
-                    key={acting.inbox?.id}
+                    key={parts.message}
                     part={{
                       ...single.part,
                       // Why asked now: several may have gone in this very frame.
