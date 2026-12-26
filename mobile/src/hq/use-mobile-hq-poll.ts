@@ -8,8 +8,8 @@ const REFRESH_MS = 30_000
 export type MobileHqPoll<T> =
   | { status: 'loading' }
   | { status: 'error'; message: string }
-  /** `loadedAt` dates the ages on the page. */
-  | { status: 'ready'; value: T; loadedAt: number }
+  /** `loadedAt` dates the ages on the page; `failure`: why the reread since then brought nothing. */
+  | { status: 'ready'; value: T; loadedAt: number; failure?: string }
 
 export function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -20,7 +20,9 @@ export function useMobileHqPoll<T>(
   /** Must keep one identity across renders (module scope or useCallback), or every render reloads. */
   read: (client: RpcClient, signal: AbortSignal) => Promise<{ value: T } | { error: string }>,
   /** A failed reread leaves the last value on the page. */
-  keepLast = false
+  keepLast = false,
+  /** While false nothing is asked and what was read stays. */
+  active = true
 ): { state: MobileHqPoll<T>; refresh: () => void } {
   const [result, setResult] = useState<{
     client: RpcClient
@@ -57,7 +59,7 @@ export function useMobileHqPoll<T>(
           last?.state.status === 'ready' &&
           last.client === client &&
           last.read === read
-            ? last
+            ? { ...last, state: { ...last.state, failure: value.message } }
             : { client, read, state: value }
         )
       }
@@ -76,6 +78,9 @@ export function useMobileHqPoll<T>(
     refreshAgain.current = refresh
   }, [refresh])
   useEffect(() => {
+    if (!active) {
+      return
+    }
     failed.current = false
     refresh()
     const timer = setInterval(refresh, REFRESH_MS)
@@ -93,6 +98,6 @@ export function useMobileHqPoll<T>(
       clearInterval(timer)
       stop?.()
     }
-  }, [client, refresh])
+  }, [client, refresh, active])
   return { state, refresh }
 }

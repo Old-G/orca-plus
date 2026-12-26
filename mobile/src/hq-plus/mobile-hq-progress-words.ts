@@ -1,6 +1,9 @@
 // Custom build (P4): the phone's words for the shared Progress lines, the same as the Mac's.
 import { headquartersTime } from '../../../src/shared/hq-plus-views/headquarters-copy'
-import type { HqProgressWords } from '../../../src/shared/hq-plus-views/hq-progress-words'
+import type {
+  HqProgressDoneWords,
+  HqProgressWords
+} from '../../../src/shared/hq-plus-views/hq-progress-words'
 
 // Its own type: the desktop's tests read this file without the phone's catalogs.
 type Translate = (key: string, fallback: string, values?: Record<string, unknown>) => string
@@ -48,5 +51,30 @@ export function hqProgressWords(t: Translate, locale: string): HqProgressWords {
       }),
     noTitle: t('hqProgress.noTitle', 'Chat without a name'),
     empty: t('hqProgress.empty', 'No project has tasks in progress')
+  }
+}
+
+export function hqProgressDoneWords(t: Translate, locale: string): HqProgressDoneWords {
+  return {
+    done: t('hqProgress.done', 'Done'),
+    doneOf: (title) => t('hqProgress.doneOf', 'Done, take off the screen: {{title}}', { title }),
+    doneAll: (count) =>
+      t('hqProgress.doneAll', 'Done for every task of this line: {{count}}', {
+        count
+      }),
+    chats: t('hqProgress.modeChats', 'Chats'),
+    closed: (plan, count) =>
+      t('hqProgress.closed', '{{plan}} · Closed, waits for your Done: {{count}}', {
+        plan,
+        count
+      }),
+    giveBack: t('hqProgress.giveBack', 'Return'),
+    giveBackOf: (title) => t('hqProgress.giveBackOf', 'Return to Progress: {{title}}', { title }),
+    giveBackAll: (count) => t('hqProgress.giveBackAll', 'Return all: {{count}}', { count }),
+    acceptedAt: (name, at) =>
+      t('hqProgress.acceptedAt', '{{name}} · Done {{time}}', {
+        name,
+        time: headquartersTime(at, locale)
+      })
   }
 }

@@ -12,14 +12,14 @@ import {
 import { hqProgressLines } from './hq-progress-colors'
 import type { HqProgressDoneWords, HqProgressWords } from './hq-progress-words'
 
-/** The owner's hand on the tasks. Without it, as on the phone, the lines are only read. */
+/** The owner's hand on the tasks. Without it the lines are only read; without a press its button is not drawn. */
 export type HqProgressOwner = {
   words: HqProgressDoneWords
   /** Keys of the tasks whose press is on its way. */
   busy: ReadonlySet<string>
   onOpenTask: (task: HqProgressTask) => void
-  onDone: (tasks: readonly HqProgressTask[]) => void
-  onReturn: (tasks: readonly HqProgressTask[]) => void
+  onDone?: (tasks: readonly HqProgressTask[]) => void
+  onReturn?: (tasks: readonly HqProgressTask[]) => void
 }
 
 type Actions = {
@@ -64,8 +64,12 @@ function OwnerButton({
   owner: HqProgressOwner
   label: string
   children: string
-}): JSX.Element {
+}): JSX.Element | null {
   const back = tasks[0]?.stage === 'accepted'
+  const press = back ? owner.onReturn : owner.onDone
+  if (!press) {
+    return null
+  }
   return (
     <button
       type="button"
@@ -74,7 +78,7 @@ function OwnerButton({
       aria-label={label}
       title={label}
       disabled={tasks.some((task) => owner.busy.has(task.key))}
-      onClick={() => (back ? owner.onReturn : owner.onDone)(tasks)}
+      onClick={() => press(tasks)}
     >
       {children}
     </button>

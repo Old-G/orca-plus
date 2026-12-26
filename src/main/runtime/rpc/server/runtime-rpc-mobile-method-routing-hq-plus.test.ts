@@ -15,13 +15,21 @@ describe('mobile RPC method routing — HQ+ on the phone (custom build)', () => 
     'hqProjects.askHqOnDesktop',
     'hqProjects.spaces',
     'hqProjects.chatList',
-    'pulse.snapshot'
+    'pulse.snapshot',
+    'hq.workStages',
+    'hq.chatLinks',
+    'hq.liveChat',
+    'hqProjects.runsPage'
   ])('answers HQ+ %s on the paired desktop', (method) => {
     expect(MOBILE_RPC_METHOD_ROUTES.get(method)).toBe('paired-desktop')
   })
 
   it('keeps the numbers only the Mac reads off the phone', () => {
     expect(MOBILE_RPC_METHOD_ROUTES.has('hq.screenStats')).toBe(false)
+  })
+
+  it('keeps the read that can start the sweep off the phone', () => {
+    expect(MOBILE_RPC_METHOD_ROUTES.has('hq.sessions')).toBe(false)
   })
 
   it('routes no way to decide an outgoing message from the phone', () => {

@@ -2411,6 +2411,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'hqProjects.roomUpdate': HqRoomUpdateParams,
   'hqProjects.runBellActionOnDesktop': HqBellActionOnDesktopParams,
   'hqProjects.runRequestOnDesktop': HqRequestOnDesktopParams,
+  'hqProjects.runsPage': HqWikiPageParams,
   'hqProjects.saveIdea': HqVoiceIdeaParams,
   'hqProjects.sendClickUpReply': HqClickUpReplyParams,
   'hqProjects.setSpaceKey': HqSpaceKeyParams,

@@ -1,4 +1,3 @@
-import { assertOwnerPress } from '../callers/rpc-caller-owner'
 import { defineMethod } from '../core'
 import {
   HqBellActionOnDesktopParams,
@@ -268,10 +267,9 @@ export const HQ_PROJECTS_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: HqReportDecisionsParams,
-    handler: async (params, context) => {
-      assertOwnerPress(context)
+    handler: async (params, { runtime }) => {
       // Why: the same lock as the report's card, whichever of the two is pressed first.
-      const item = context.runtime
+      const item = runtime
         .pulseListInbox(false, { kind: HQ_REPORT_BELL_KIND })
         .find((entry) => entry.refId === params.path)
       return runHqReportDecisionsOnDesktop(
@@ -352,10 +350,7 @@ export const HQ_PROJECTS_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: HqVoiceIdeaParams,
-    handler: async (params, context) => {
-      assertOwnerPress(context)
-      return service().createVoiceTask(params.text)
-    }
+    handler: async (params) => service().createVoiceTask(params.text)
   }),
   defineMethod({
     name: 'hqProjects.slackDrafts',
@@ -382,10 +377,7 @@ export const HQ_PROJECTS_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: HqSlackDraftCreateParams,
-    handler: async (params, context) => {
-      assertOwnerPress(context)
-      return service().createSlackDraftTask(params)
-    }
+    handler: async (params) => service().createSlackDraftTask(params)
   }),
   defineMethod({
     name: 'hqProjects.answerSlackDraft',
@@ -430,10 +422,7 @@ export const HQ_PROJECTS_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: HqRequestOnDesktopParams,
-    handler: async (params, context) => {
-      assertOwnerPress(context)
-      return runHqRequestOnDesktop(params.id, params.action)
-    }
+    handler: async (params) => runHqRequestOnDesktop(params.id, params.action)
   }),
   defineMethod({
     name: 'hqProjects.runBellActionOnDesktop',
@@ -442,9 +431,8 @@ export const HQ_PROJECTS_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: HqBellActionOnDesktopParams,
-    handler: async (params, context) => {
-      assertOwnerPress(context)
-      const item = context.runtime.pulseGetInboxItem(params.itemId)
+    handler: async (params, { runtime }) => {
+      const item = runtime.pulseGetInboxItem(params.itemId)
       if (!item) {
         return { ok: false, error: 'This bell item is gone.' }
       }
@@ -471,10 +459,7 @@ export const HQ_PROJECTS_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: HqClickUpReplyParams,
-    handler: async (params, context) => {
-      assertOwnerPress(context)
-      return service().sendClickUpReply(params)
-    }
+    handler: async (params) => service().sendClickUpReply(params)
   }),
   defineMethod({
     name: 'hqProjects.settings',
