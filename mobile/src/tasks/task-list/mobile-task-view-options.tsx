@@ -27,7 +27,5 @@ export function tasksEmptyLabel(t: Translate, view: TasksView, state: TaskState)
           : t('tasks.taskViewOptions.noClosedPullRequests', 'No closed pull requests')
     case 'board':
       return t('tasks.taskViewOptions.noLinearTasks', 'No Linear tasks')
-    case 'clickup':
-      return t('tasks.taskViewOptions.noClickUpTasks', 'No ClickUp tasks')
   }
 }
