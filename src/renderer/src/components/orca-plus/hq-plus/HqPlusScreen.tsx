@@ -18,6 +18,7 @@ import {
   type HqPlusCard,
   type HqPlusLogItem
 } from '../../../../../shared/hq-plus-log'
+import { hqPlusOpenQuestion } from '../../../../../shared/hq-plus-question'
 import { hqPlusFeedRows, hqPlusFoldFeed } from '../../../../../shared/hq-plus-conversations'
 import { hqPlusSettleKey, hqPlusWithSettled } from '../../../../../shared/hq-plus-settled'
 import {
@@ -1240,6 +1241,14 @@ export function HqPlusScreen({
     onChanged: data.reload,
     onSettling: markHqCardSettling,
     settleErrorOf: (id) => settleErrors.get(id) ?? null,
+    // Why feedLog: a chat open on the right still asks, though its card is a plain line in `all`.
+    questionOf: (row) =>
+      hqPlusOpenQuestion(
+        feedLog,
+        (item) =>
+          (!!row.sessionId && item.sessionId === row.sessionId) ||
+          (!!row.address && item.address === row.address)
+      ),
     chatStatus,
     chatWaitsOn,
     closeChat: (sessionId, fallback) => {
@@ -1490,6 +1499,8 @@ export function HqPlusScreen({
     setShownHqChat(shownChat)
     return () => setShownHqChat(null)
   }, [shownChat])
+  const inScope = (item: HqPlusLogItem): boolean => hqPlusThreadKey(item) === scope
+  const openQuestion = scope ? hqPlusOpenQuestion(all, inScope) : null
   const scopedItem = scope ? all.findLast((item) => hqPlusThreadKey(item) === scope) : undefined
   // Why: a thread without an address is keyed by its session id, which means nothing to the owner.
   const scopeLabel =
@@ -2101,15 +2112,8 @@ export function HqPlusScreen({
               replyTo: null,
               about: null
             }}
-            openQuestion={
-              all.findLast(
-                (item): item is HqPlusCard =>
-                  item.kind === 'card' &&
-                  item.type === 'move' &&
-                  item.open &&
-                  hqPlusThreadKey(item) === scope
-              ) ?? null
-            }
+            openQuestion={openQuestion}
+            question={openQuestion ?? hqPlusOpenQuestion(feedLog, inScope)}
             label={scopeLabel}
             threadKey={scope}
             hqPath={hqPath}

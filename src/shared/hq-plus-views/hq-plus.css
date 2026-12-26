@@ -653,6 +653,13 @@
   font-size: 12.5px;
   color: var(--hqp-rose);
 }
+.hqp-moved {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-bottom: 6px;
+}
 .hqp-cc {
   width: 100%;
   display: grid;

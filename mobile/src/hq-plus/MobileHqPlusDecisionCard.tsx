@@ -35,12 +35,14 @@ export function MobileHqPlusDecisionCard({
   card,
   flash,
   ctx,
-  bare
+  bare,
+  chatRow = false
 }: {
   card: HqPlusCard
   flash: boolean
   ctx: HqpFeedContext
   bare: boolean
+  chatRow?: boolean
 }) {
   // Why here too: a press refused at once changes only the hold, and its reason must show.
   useHqpCardSettling(ctx.settling)
@@ -58,7 +60,7 @@ export function MobileHqPlusDecisionCard({
     card.open && (expanded || card.type === 'conversation')
   )
   const t = useMobileTranslation()
-  const { text, type, clear } = useHeldReply(hold)
+  const { text, type, clear, moved, adopt } = useHeldReply(hold, acting, chatRow)
   // Why the part's: «To chat» opens the chat of what is answered here, as the Mac's does.
   const toChat = useHqpCardChat(ctx, acting.id, acting.sessionId ?? card.sessionId)
   const { client } = ctx
@@ -124,7 +126,9 @@ export function MobileHqPlusDecisionCard({
           onOpenChat={openChat}
           onOpenLink={ctx.openLink}
           onPress={press}
-          onReply={(words) => answer('reply', words)}
+          onReply={(words) => (moved ? undefined : answer('reply', words))}
+          moved={moved && busy === null}
+          onAdopt={adopt}
           text={text}
           onText={type}
           busy={busy ?? (project.busy ? 'project' : null)}

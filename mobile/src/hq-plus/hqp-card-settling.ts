@@ -1,9 +1,16 @@
 // Custom build (phone-hq-cards): a card decided on the phone's HQ view leaves at once and stays away; a
 // refusal brings it back with the reason. Kept above the cards, as a card moves between the overview
 // and a work's page, and what was typed must outlive that.
-import { useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
 import { hqPlusNotNowKey, type HqPlusCard } from '../../../src/shared/hq-plus-log'
+import {
+  hqPlusDraftFollowed,
+  hqPlusDraftMoved,
+  hqPlusDraftTyped,
+  hqPlusQuestionIds,
+  type HqPlusReplyDraft
+} from '../../../src/shared/hq-plus-question'
 import { HQ_PERMISSION_RESEND_SOURCE } from '../../../src/shared/pulse-permission'
 import type { HqpCardHold, HqpDraft } from './hqp-card-hold'
 
@@ -33,6 +40,10 @@ type Ask = {
   /** Its own place among them; a talk folds several asks, so its place alone says which one it was. */
   id: string
   words: string
+  /** The question's other ids: a handoff gives it a new one, and what was typed must follow. */
+  was: readonly string[]
+  /** Where a chat's unsent answer is kept past its question. */
+  chat?: string
   approve: boolean
   createdAt?: number
   talk?: string
@@ -44,7 +55,7 @@ type Ask = {
 
 function heldAsk(draftId: string): Ask {
   const key = `draft:${draftId}`
-  return { keys: [key], id: key, words: key, approve: true, stays: false, chats: [] }
+  return { keys: [key], id: key, words: key, was: [], approve: true, stays: false, chats: [] }
 }
 
 function askOf(card: HqPlusCard): Ask {
@@ -60,12 +71,15 @@ function askOf(card: HqPlusCard): Ask {
   const again = card.entry?.source === HQ_PERMISSION_RESEND_SOURCE
   const held = draftId && !again ? heldAsk(draftId).keys : []
   const own = hqPlusNotNowKey(card)
+  const chat = card.type === 'move' ? (card.address ?? card.sessionId ?? undefined) : undefined
   // Why card.id: between two reads the journal row may stand alone, its bell item already done.
   const keys = [own, card.id, ...(card.inbox ? [`inbox:${card.inbox.id}`] : []), ...held]
   return {
     keys: [...new Set(keys)],
     id: card.id,
     words: held[0] ?? own,
+    was: card.type === 'move' ? hqPlusQuestionIds(card) : [],
+    chat: chat && `chat:${chat}`,
     approve,
     createdAt: card.inbox?.createdAt,
     talk: talkOf(card),
@@ -166,7 +180,11 @@ export class HqpCardSettling {
       .find((state) => state?.kind === 'refused')
     return {
       reason: refused?.kind === 'refused' ? refused.reason : null,
-      draft: () => this.drafts.get(ask.words) ?? {},
+      draft: () => {
+        const key = [ask.words, ...ask.was].find((id) => this.drafts.has(id))
+        return (key && this.drafts.get(key)) || {}
+      },
+      left: () => (ask.chat && this.drafts.get(ask.chat)) || {},
       begin: () => {
         if (this.taken(ask, ask.keys)) {
           return false
@@ -193,13 +211,22 @@ export class HqpCardSettling {
           this.set(ask, { kind: 'refused', reason })
           return
         }
-        this.drafts.delete(ask.words)
+        const sent = [ask.words, ...ask.was].map((id) => this.drafts.get(id)?.reply)
+        if (ask.chat && sent.includes(this.drafts.get(ask.chat)?.reply)) {
+          this.drafts.delete(ask.chat)
+        }
+        for (const id of [ask.words, ...ask.was]) {
+          this.drafts.delete(id)
+        }
         // Why: an approval is decided once; no later read can make it open again.
         const until = ask.approve ? Infinity : Date.now() + DONE_HOLD_MS
         this.set(ask, { kind: 'done', until, id: ask.id, createdAt: ask.createdAt, talk: ask.talk })
       },
       keep: (draft) => {
         this.drafts.set(ask.words, { ...this.drafts.get(ask.words), ...draft })
+        if (ask.chat && draft.reply !== undefined) {
+          this.drafts.set(ask.chat, { reply: draft.reply, replyIds: draft.replyIds })
+        }
       }
     }
   }
@@ -227,15 +254,43 @@ export function useHqpCardSettling(settling: HqpCardSettling | undefined): numbe
   )
 }
 
-/** A typed answer: it outlives its card while the screen holds one for it. */
-export function useHeldReply(hold: HqpCardHold | undefined) {
-  const [text, setText] = useState(hold?.draft().reply ?? '')
+/** A typed answer: it outlives its card while the screen holds one for it, and stays with its question. */
+export function useHeldReply(
+  hold: HqpCardHold | undefined,
+  question: HqPlusCard,
+  /** The chat's one question on its row: what was left of its last one shows here too. */
+  chatRow = false
+) {
+  const now = hqPlusQuestionIds(question)
+  const [draft, setDraft] = useState<HqPlusReplyDraft>(() => {
+    const own = hold?.draft()
+    const kept = !own?.reply && chatRow ? hold?.left() : own
+    return { text: kept?.reply ?? '', ids: kept?.replyIds ?? now }
+  })
+  const write = (next: HqPlusReplyDraft): void => {
+    setDraft(next)
+    hold?.keep({ reply: next.text, replyIds: next.ids })
+  }
+  // Why the latest: the answer may land after the row went on to another question.
+  const latest = useRef(write)
+  const shown = useRef(question.id)
+  useEffect(() => {
+    latest.current = write
+    const followed = hqPlusDraftFollowed(draft, now)
+    // Why kept again under a new card: the row drew it in place, and the words are still in the field.
+    if (
+      followed !== draft ||
+      (shown.current !== question.id && draft.text && !hold?.draft().reply)
+    ) {
+      write(followed)
+    }
+    shown.current = question.id
+  })
   return {
-    text,
-    type: (value: string): void => {
-      setText(value)
-      hold?.keep({ reply: value })
-    },
-    clear: () => setText('')
+    text: draft.text,
+    moved: hqPlusDraftMoved(draft, now),
+    adopt: (): void => write({ ...draft, ids: now }),
+    type: (value: string): void => write(hqPlusDraftTyped(draft, value, now)),
+    clear: (): void => latest.current({ text: '', ids: [] })
   }
 }
