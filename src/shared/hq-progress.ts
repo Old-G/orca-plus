@@ -84,7 +84,10 @@ export type HqProgressWork = Pick<
 }
 
 /** What `hq.workStages` answers. */
-export type HqProgressFacts = { tasks: HqWorkStageState[]; works: HqProgressWork[] }
+export type HqProgressFacts = { tasks: HqProgressState[]; works: HqProgressWork[] }
+
+/** `chatProject`: only for a chat without a plan, as the host last saw it. */
+export type HqProgressState = HqWorkStageState & { chatProject?: string | null }
 
 export type HqProgressChat = {
   sessionId: string
@@ -96,7 +99,7 @@ export type HqProgressChat = {
 
 export type HqProgressInput = {
   works: readonly HqProgressWork[]
-  stages: readonly HqWorkStageState[]
+  stages: readonly HqProgressState[]
   /** The chats the screen would show in the chat tree. */
   chats: readonly HqProgressChat[]
   /** The projects Orca has: a task is grouped only under one of these. */

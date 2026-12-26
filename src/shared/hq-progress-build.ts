@@ -8,6 +8,7 @@ import {
   type HqProgressPoint,
   type HqProgressPointState,
   type HqProgressProject,
+  type HqProgressState,
   type HqProgressTask,
   type HqProgressWork
 } from './hq-progress'
@@ -25,7 +26,7 @@ type TaskSource = {
   row: string
   /** Null: a chat without a plan, or a recorded row its plan no longer shows. */
   planRow: PlanRow | null
-  state: HqWorkStageState | null
+  state: HqProgressState | null
   chat: HqProgressChat | null
 }
 
@@ -169,7 +170,7 @@ function sourcesOf(input: HqProgressInput, chatOf: Map<string, HqProgressChat>):
     const word = rowKey(work.key, task.id.split(/\s/)[0])
     byWord.set(word, byWord.has(word) ? '' : key)
   }
-  const states = new Map<string, HqWorkStageState>()
+  const states = new Map<string, HqProgressState>()
   const extra: TaskSource[] = []
   for (const state of input.stages) {
     const exact = rowKey(state.work, state.task)
@@ -234,6 +235,7 @@ export function buildHqProgress(input: HqProgressInput): HqProgress {
     const known =
       hqKnownProject(planned?.project, names) ??
       hqKnownProject(planned ? planned.chatProject : source.chat?.project, names) ??
+      hqKnownProject(source.state?.chatProject, names) ??
       (plan ? hqProjectAround(plan, input.projects) : null)
     if (!known) {
       homelessChats += source.work.startsWith('chat:') ? 1 : 0
