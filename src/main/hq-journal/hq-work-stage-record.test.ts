@@ -219,3 +219,17 @@ it('the plans come with every Lead that led them, the past ones too', async () =
   t.core.db.prepare('UPDATE works SET gone_at = 1').run()
   expect(t.stages.works()).toEqual([])
 })
+
+it('--task none beats the row the chat holds, and the row of the chat it continued', async () => {
+  const t = await setup()
+  setTaskLock(t.core, { plan: PLAN, row: 'T1', sessionId: A, at: 1 })
+  t.handOff(A, B)
+  await t.write('works', { evidence: PROOF, task: 'none' })
+  await t.write('doing', { task: ' None ' }, B)
+  expect(t.stages.states()).toMatchObject([{ work: `chat:${A}`, task: '' }])
+  await t.write('checking')
+  expect(t.stages.states()).toMatchObject([
+    { work: PLAN, task: 'T1', stages: [{ stage: 'checking' }] },
+    { work: `chat:${A}` }
+  ])
+})
