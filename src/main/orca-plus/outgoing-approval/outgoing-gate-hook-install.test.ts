@@ -2,10 +2,10 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { OUTGOING_GATE_TIMEOUT_SECONDS } from './outgoing-gate-coverage'
 import {
   installOutgoingGateHook,
   OUTGOING_GATE_MATCHER,
-  OUTGOING_GATE_TIMEOUT_SECONDS,
   outgoingGateHookPresent,
   removeOutgoingGateHook,
   withOutgoingGateHook,
