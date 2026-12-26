@@ -20,6 +20,9 @@ import {
   validatingSlackToken
 } from './slack-request'
 import { getStoredSlackMetadata } from './slack-credential-store'
+import { createSlackCredentialTurns } from './slack-credential-turns'
+
+const turns = createSlackCredentialTurns()
 
 let readerError: string | null = null
 
@@ -59,6 +62,7 @@ export async function connectSlackReader(rawToken: string): Promise<SlackReaderC
 }
 
 async function checkAndSaveToken(token: string): Promise<SlackReaderConnectResult> {
+  const saveUnlessRemoved = turns.beginConnect()
   try {
     const auth = await slackRequest(token, 'auth.test')
     const teamId = asString(auth.team_id)
@@ -90,8 +94,11 @@ async function checkAndSaveToken(token: string): Promise<SlackReaderConnectResul
       user: { id: userId, name: asString(auth.user) ?? userId },
       updatedAt: new Date().toISOString()
     }
-    const previous = savedToken()
-    await saveSlackReaderToken(token, metadata)
+    let previous: string | null = null
+    await saveUnlessRemoved(async () => {
+      previous = savedToken()
+      await saveSlackReaderToken(token, metadata)
+    })
     restoreSlackToken(token)
     if (previous && previous !== token) {
       dropSlackToken(previous)
@@ -103,12 +110,20 @@ async function checkAndSaveToken(token: string): Promise<SlackReaderConnectResul
   }
 }
 
-export async function disconnectSlackReader(): Promise<void> {
+function dropSavedToken(): void {
   const token = savedToken()
   if (token) {
     dropSlackToken(token)
   }
-  await clearSlackReaderToken()
+}
+
+export async function disconnectSlackReader(): Promise<void> {
+  dropSavedToken()
+  await turns.remove(async () => {
+    // Again: a save under way when Remove was pressed has put its token here since.
+    dropSavedToken()
+    await clearSlackReaderToken()
+  })
   readerError = null
 }
 
