@@ -5,6 +5,7 @@
 import { extractExecError } from '../git/command-runner/process-capture/exec-error'
 import { SLACK_TOKEN_DROPPED, SlackApiError } from '../slack/slack-request'
 import { hqReaderErrorMessage } from './hq-router-reader-log'
+import { stripAnsiEscapeSequences } from '../../shared/terminal/protocol/escape/ansi-escape-sequences'
 
 const NETWORK_WORDS = new RegExp(
   [
@@ -26,11 +27,16 @@ const NETWORK_WORDS = new RegExp(
 )
 const HTTP_STATUS = /\bhttp[ _](\d{3})\b/i
 
+/** The words of an error on one line. Why: glab boxes its error and wraps it between any two words, and the
+ *  request it quotes (a group, a branch) may hold a reason's words or a status. */
 function textOf(error: unknown): string {
   const { stderr } = extractExecError(error)
   const message = error instanceof Error ? error.message : ''
   const code = error instanceof Error ? Reflect.get(error, 'code') : null
-  return `${stderr}\n${message}\n${typeof code === 'string' ? code : ''}`
+  return stripAnsiEscapeSequences(`${stderr}\n${message}\n${typeof code === 'string' ? code : ''}`)
+    .replace(/^Command failed: .*$/gm, '')
+    .replace(/"https?:\/\/[^"]*"|https?:\/\/\S+/gi, '')
+    .replace(/\s+/g, ' ')
 }
 
 function statusOf(error: unknown, text: string): number | null {
