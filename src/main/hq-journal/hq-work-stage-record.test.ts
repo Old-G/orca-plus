@@ -51,8 +51,9 @@ async function setup() {
     leadsOpenPlan: stages.leadsOpenPlan,
     startedByChat: stages.startedByChat,
     meetPlan: async (plan) => {
-      if (!stages.knowsPlan(plan, await hqPlanFileId(join(hq, 'runs', `${plan}.md`)))) {
-        await works.syncFromRuns(join(hq, 'runs'))
+      const runs = join(at.hq, 'runs')
+      if (!stages.knowsPlan(plan, await hqPlanFileId(join(runs, `${plan}.md`)))) {
+        await works.syncFromRuns(runs)
       }
     },
     append: stages.append,
