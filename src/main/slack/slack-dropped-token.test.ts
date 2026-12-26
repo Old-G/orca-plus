@@ -19,6 +19,7 @@ import { createSlackLedgerApi } from './slack-ledger-api'
 import { createSlackCredentialTurns } from './slack-credential-turns'
 import { slackOwnerPost } from './slack-owner-actions'
 import { connectSlackReader, disconnectSlackReader } from './slack-reader'
+import { keepOnSlackConnection } from './slack-request'
 
 const ledger = (token: string) =>
   createSlackLedgerApi(
@@ -176,3 +177,35 @@ it('a removal pressed while a save is being written clears what it wrote', async
   await removing
   expect(saved).toBe(false)
 })
+
+it.each(['stays removed', 'is back with the same token', 'is replaced by another token'])(
+  'private work that finishes or fails after its reader %s keeps nothing',
+  async (then) => {
+    answer = () => ok(signedIn)
+    const kept: string[] = []
+    const keep = (words: string): void => void kept.push(words)
+    for (const outcome of [async () => 'words', () => Promise.reject(new Error('no such file'))]) {
+      expect(await connectSlackReader('xoxp-i')).toMatchObject({ ok: true })
+      // Work that does not listen to the signal: the check before `keep` alone must hold.
+      const work = async (dropped: AbortSignal): Promise<string> => {
+        if (then !== 'is replaced by another token') {
+          await disconnectSlackReader()
+        }
+        if (then !== 'stays removed') {
+          const next = then === 'is replaced by another token' ? 'xoxp-j' : 'xoxp-i'
+          expect(await connectSlackReader(next)).toMatchObject({ ok: true })
+        }
+        expect(dropped.aborted).toBe(true)
+        return outcome()
+      }
+      await expect(keepOnSlackConnection('xoxp-i', work, keep)).rejects.toMatchObject({
+        code: 'token_dropped'
+      })
+    }
+    expect(kept).toEqual([])
+
+    expect(await connectSlackReader('xoxp-i')).toMatchObject({ ok: true })
+    await keepOnSlackConnection('xoxp-i', async () => 'words', keep)
+    expect(kept).toEqual(['words'])
+  }
+)
