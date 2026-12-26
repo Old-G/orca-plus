@@ -211,7 +211,7 @@ describe.each([
     await open()
     press('several…')
     press('→ ACME')
-    expect(screen.getByRole('button', { name: 'Send to 1 projects' })).toHaveProperty(
+    expect(screen.getByRole('button', { name: 'Send to projects' })).toHaveProperty(
       'disabled',
       true
     )
@@ -237,6 +237,8 @@ describe.each([
     expect(screen.getByText('ACME: sent')).toBeTruthy()
     expect(screen.getByText('DOCS: not sent. No lead.')).toBeTruthy()
     expect(button('Check status')).toBeNull()
+    // One project now would be refused: the parts hold the card.
+    expect(button('→ ACME')).toBeNull()
     press('Send again')
     await flush()
     expect(sendIntakeToProjects.mock.calls[0][0]).toEqual(['docs'])

@@ -32,11 +32,8 @@ import {
   settleHqCard,
   useHqCardSettleError
 } from '../hq-plus/hq-card-settling'
-import { HqPlusCardParts } from '../hq-plus/HqPlusCardParts'
-import { sendHqPlusCardToProjects } from '../hq-plus/hq-plus-card-parts'
+import { HqPlusCardProjects } from '../hq-plus/HqPlusCardProjects'
 import { useHqPlusCardParts } from '../hq-plus/use-hq-plus-card-parts'
-import { HqPlusProjectSend } from '../hq-plus/HqPlusProjectSend'
-import { sendHqPlusCardToProject, type HqPlusProjectPick } from '../hq-plus/hq-plus-project-send'
 import { useHqPlusProjectOffers } from '../hq-plus/use-hq-plus-project-offers'
 import { useScrollToAsked } from './use-scroll-to-asked'
 import { HqRouteForm } from './HqRouteForm'
@@ -202,15 +199,6 @@ function HqIntakeCard({
     }
     return result.sent
   }
-  const sendToProjects = (projects: HqPlusProjectPick[], lead?: string): void =>
-    run(async (say) => {
-      const chosen = { id: item.id, refId: item.refId, note, lead }
-      const sent = await sendHqPlusCardToProjects(projects, chosen)
-      if (!sent.ok) {
-        say(sent.message)
-      }
-      return sent.ok
-    })
   const later = async (say: (reason: string) => void): Promise<boolean> => {
     const noted = await window.api.pulseBell.keepIntakeInNotes(
       item.id,
@@ -315,20 +303,15 @@ function HqIntakeCard({
           ) : null}
         </div>
       ) : null}
-      <HqPlusCardParts
-        state={cardParts}
-        popup
-        onSend={(project, lead) => sendToProjects([project], lead)}
-      />
-      <HqPlusProjectSend
-        onProjects={sendToProjects}
+      <HqPlusCardProjects
         item={item}
         offers={offers}
+        parts={cardParts}
+        words={{ note }}
         popup={{ portal }}
-        onProject={(project, lead) =>
+        settle={(work) =>
           run(async (say) => {
-            const chosen = { id: item.id, refId: item.refId, note, lead }
-            const sent = await sendHqPlusCardToProject(project, chosen)
+            const sent = await work()
             if (!sent.ok) {
               say(sent.message)
             }
