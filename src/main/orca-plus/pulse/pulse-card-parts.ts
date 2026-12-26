@@ -50,6 +50,11 @@ export function cardParts(core: () => PulseCore) {
         }))
       return { operation: lock.operation, matched: lock.matched, parts }
     },
+    /** Whether a lead has a part of the card queued and has yet to take it. */
+    waits(card: HqIntake): boolean {
+      const parts = this.of(card)?.parts ?? []
+      return parts.some(({ chat, slug }) => !chat && !!turns.lookup({ ...card, splitPart: slug }))
+    },
     /** False when any message of the card is already on its way. */
     begin(card: HqIntake, parts: readonly Pick<CardPart, 'slug' | 'name' | 'words'>[]) {
       const operation = `${HQ_SPLIT_TURN}${randomUUID()}`

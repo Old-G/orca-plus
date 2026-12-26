@@ -1,5 +1,6 @@
 import { protectIncoming } from '../../../hq-today/hq-incoming-hold'
 import { HQ_INTAKE_KIND, readHqIntake } from '../../../../shared/hq-slack-intake'
+import { HQ_SEND_ON_ITS_WAY } from '../../../../shared/hq-send-to-project'
 import { sameIntakeUpdate } from '../../../hq-today/hq-intake-close-route'
 import { defineMethod } from '../core'
 import { getHqProjectPagesService } from '../../../hq-project-pages/hq-project-pages-service'
@@ -306,6 +307,11 @@ export const PULSE_METHODS = [
         !sameIntakeUpdate(readHqIntake(item.refId), readHqIntake(params.confirmedRef ?? null))
       ) {
         throw new Error('The request changed. Refresh the card before closing it.')
+      }
+      const card = item?.kind === HQ_INTAKE_KIND ? readHqIntake(item.refId) : null
+      // Why here: closing erases who has the card, and the phone's last look may be old.
+      if (card && runtime.pulseIntake().parts.waits(card)) {
+        throw new Error(HQ_SEND_ON_ITS_WAY)
       }
       return runtime.pulseMarkSeenInboxDone(params.id, params.action, params.confirmedRef)
     }
