@@ -6,6 +6,7 @@ import { hqPlusSettleKey } from '../../../../../shared/hq-plus-settled'
 import {
   hqPlusNotNowKey,
   type HqPlusDone,
+  type HqPlusCard,
   type HqPlusLogItem
 } from '../../../../../shared/hq-plus-log'
 import { hqPlusLook, type HqPlusBadge } from '../../../../../shared/hq-plus-kinds'
@@ -54,6 +55,8 @@ export type HqPlusLogContext = IncomingContext & {
   settleErrorOf?: (id: string) => string | null
   /** Custom build (hq-plus-links): the chat a row belongs to, for its name; null for none. */
   chatOf: (sessionId: string | null) => HqPlusChatRef | null
+  /** Custom build (DQ1): what the row's chat asks the owner now; null when nothing. */
+  questionOf?: (row: HqPlusLogItem) => HqPlusCard | null
   /** Custom build (hq-plus-ui-v2): the live chat's state badge (working, waits for the owner, done). */
   chatStatus: (sessionId: string | null) => HqPlusBadge | null
   /** Custom build (hq-plus-ui-v2): who the chat waits on, beside its state; null when nobody. */
