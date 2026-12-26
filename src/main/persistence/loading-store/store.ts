@@ -234,6 +234,10 @@ export class Store {
     this.parts.automations.listAutomationRunsPage(...args)
   readonly getAutomationRunsSnapshot: Automations['getAutomationRunsSnapshot'] = (...args) =>
     this.parts.automations.getAutomationRunsSnapshot(...args)
+  // Custom build (google-disconnect-forget)
+  readonly forgetAutomationRunGoogleEvents: Automations['forgetAutomationRunGoogleEvents'] = (
+    ...args
+  ) => this.parts.automations.forgetAutomationRunGoogleEvents(...args)
   readonly isAutomationStorageUnverified: Automations['isAutomationStorageUnverified'] = (
     ...args
   ) => this.parts.automations.isAutomationStorageUnverified(...args)

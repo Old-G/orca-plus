@@ -60,7 +60,13 @@ it('re-auth snapshots the current login while an older Keychain prompt is still 
     }
     return { kill: vi.fn() }
   })
+  // Custom build (large-login): our write goes through security(1), which needs its stdin.
   writeLarge.mockResolvedValue(undefined)
+  const answerSecurity = execFile.getMockImplementation()!
+  execFile.mockImplementationOnce((...call) => ({
+    ...answerSecurity(...call),
+    stdin: { on: vi.fn(), end: vi.fn() }
+  }))
   await writeActiveClaudeKeychainCredentials(config, login)
 
   holdPrompt = true

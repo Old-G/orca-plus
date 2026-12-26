@@ -4,6 +4,7 @@ import type { AutomationRunResend } from '../../../../../src/shared/automations/
 import { botRunSendAgain } from '../../../bots/core/bot-sheet-operations'
 import { useMobileTranslation } from '../../../i18n/use-mobile-translation'
 import { triggerError } from '../../../platform/haptics/haptics'
+import { linkFailureText } from '../../../transport/rpc/phone-send-policy'
 import { MobileNativeChatBotIdentityContext } from '../mobile-native-chat-bot-identity'
 import { useMobileBotCardHost } from './bot-cards/mobile-bot-card-host'
 
@@ -34,11 +35,13 @@ export function useMobileAutomationSendAgain(
           botRunSendAgain.interpret(reply)
           setSending('sent')
         })
-        .catch(() => {
+        .catch((failure: unknown) => {
           triggerError()
           setSending('idle')
           // As the desktop: the host's refusals are codes, not sentences for the owner.
-          setError(t('bots.errors.generic', 'Something went wrong. Try again.'))
+          setError(
+            linkFailureText(failure) ?? t('bots.errors.generic', 'Something went wrong. Try again.')
+          )
         })
     }
   }

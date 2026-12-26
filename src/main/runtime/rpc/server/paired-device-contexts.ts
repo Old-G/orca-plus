@@ -22,7 +22,7 @@ import type { HostPairingIdentity } from './pairing/host-pairing-identity'
 import { createPairingDirectEndpointsReader } from './pairing/network/pairing-direct-endpoints'
 import type { PairedDeviceAdmin } from './pairing/paired-device-admin'
 import type { PairingNotices } from './pairing/pairing-notices'
-import { registerSocketDeviceKey } from './runtime-rpc-device-key-registration'
+import { boardPhone, registerSocketDeviceKey } from './runtime-rpc-device-key-registration'
 import { exchangeSocketPairingTicket } from './runtime-rpc-pairing-ticket-exchange'
 import { effectiveStagedReplyCapabilities } from './runtime-rpc-staged-replies'
 
@@ -81,6 +81,8 @@ export class PairedDeviceContexts {
       deviceSelf:
         authenticatedSocket && this.host.identity.deviceRegistry
           ? {
+              // Custom build (outgoing-approval): which paired phone is answering a board card.
+              currentBoardPhone: boardPhone(this.host.identity.deviceRegistry, authenticatedSocket),
               registerDeviceKey: (params) =>
                 registerSocketDeviceKey(
                   this.host.identity.deviceRegistry!,

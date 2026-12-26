@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type {
   AgentSessionHistoryPage,
@@ -151,6 +151,14 @@ it('checks and opens a moved chat’s files on the project’s host', async () =
     </TooltipProvider>
   )
   fireEvent.click(await screen.findByText('the notes'))
-  expect(await screen.findByText('/home/dev/repo/notes.md')).toBeTruthy()
+  // Custom build (chat-file-link-opens): a plain click opens the file itself, with no actions popover.
+  await waitFor(() =>
+    expect(mocks.rpc).toHaveBeenCalledWith(
+      expect.objectContaining({ environmentId: 'wsl:Ubuntu' }),
+      'files.stat',
+      { worktree: 'id:repo-1::/home/dev/repo', relativePath: 'notes.md' },
+      expect.anything()
+    )
+  )
   expect((await screen.findByText('src/app.ts')).tagName).toBe('A')
 })

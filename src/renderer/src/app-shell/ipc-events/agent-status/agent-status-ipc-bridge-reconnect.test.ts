@@ -53,6 +53,8 @@ describe('agent-status-ipc-bridge backend reconnect recovery', () => {
     const getSnapshot = vi.fn<() => Promise<AgentStatusIpcPayload[]>>(async () => [])
     useAppStore.setState({
       ...initial,
+      // Custom build: our default is 'manual', which settles the sort epoch in a commit of its own.
+      sortBy: 'recent',
       workspaceSessionReady: true,
       folderWorkspaces: [
         makeFolderWorkspace({ id: 'rf', connectionId: 'ssh:host-1' }),

@@ -1,4 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import {
+  OUTGOING_GATE_PATH_PREFIX,
+  type OutgoingGateRequestHandler
+} from '../../../orca-plus/outgoing-approval/outgoing-gate-http'
 import { mergeAgentHookRequestHeaders } from '#shared/agent-hook-listener/hook-envelope'
 import { HOOK_REQUEST_SLOWLORIS_MS } from '#shared/agent-hook-listener/listener-limits'
 import { CLAUDE_AGENT_VIEW_PATH } from '#shared/agent-hook-listener/providers/claude/view/claude-agent-view'
@@ -34,6 +38,9 @@ import type { StatusHookOwner } from './status-hook-owner'
 /** Answers one HTTP request to the hook server: a hook post, Claude's status line or agent view,
  *  or OpenCode's startup-prompt claim. */
 export class HookRequestHandler {
+  // Custom build (outgoing-approval): holds outgoing agent tool calls until the owner decides.
+  onOutgoingGate: OutgoingGateRequestHandler | null = null
+
   constructor(
     private readonly parts: {
       rows: Pick<HookStatusRows, 'state'>
@@ -110,6 +117,10 @@ export class HookRequestHandler {
         respond(res, 204)
         return
       }
+      if (pathname.startsWith(OUTGOING_GATE_PATH_PREFIX)) {
+        await this.answerOutgoingGate(req, res, pathname, body)
+        return
+      }
       const source = resolveHookSource(pathname)
       if (!source) {
         respond(res, 404)
@@ -137,6 +148,25 @@ export class HookRequestHandler {
         ...(claim === 'pending' ? { pending: true } : {})
       })
     )
+  }
+
+  // Custom build (outgoing-approval)
+  private async answerOutgoingGate(
+    req: IncomingMessage,
+    res: ServerResponse,
+    pathname: string,
+    body: unknown
+  ): Promise<void> {
+    // Why: a held call long-polls here; the body is read, so the slowloris cap no longer applies.
+    req.setTimeout(0)
+    // Why: 503 until the gate is wired at startup, so the hook retries instead of passing a send.
+    if (!this.onOutgoingGate) {
+      respond(res, 503)
+      return
+    }
+    const reply = await this.onOutgoingGate(pathname, body, req.headers)
+    res.writeHead(reply === null ? 404 : 200, { 'Content-Type': 'text/plain; charset=utf-8' })
+    res.end(reply ?? '')
   }
 
   private async answerClaudeAgentView(res: ServerResponse, body: unknown): Promise<void> {

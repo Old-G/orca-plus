@@ -11,6 +11,7 @@ import {
   getClaudeAccountRuntimeLabel,
   joinAccountDetails
 } from '../scope/accounts-pane-runtime'
+import { claudeAccountKind } from './claude-account-kind'
 
 export function claudeAccountRowCopy({
   account,
@@ -28,7 +29,10 @@ export function claudeAccountRowCopy({
   intlLocale?: string
 }) {
   const isWsl = getProviderAccountRuntime(account).runtime === 'wsl'
-  const name = getManagedAccountPrimaryLabel(account)
+  // Custom build (claude-account-kind): an unnamed row reads «Personal» or the team's name with a
+  // Personal/Team badge and the email below; a name the user gave still leads.
+  const { title, kind: accountKind } = claudeAccountKind(account)
+  const name = account.displayName ? getManagedAccountPrimaryLabel(account) : title
   // A named row keeps its sign-in email visible, most of all when it needs signing in.
   const namedEmail = account.displayName ? account.email : null
   const organization = getClaudeAccountOrganizationLabel(account, t)
@@ -55,7 +59,13 @@ export function claudeAccountRowCopy({
   ])
   return {
     name,
-    subtitle: joinAccountDetails([namedEmail, organization, status]),
+    // Custom build (claude-account-kind): the title and badge already say which organization.
+    subtitle: joinAccountDetails([
+      accountKind ? account.email : namedEmail,
+      accountKind ? null : organization,
+      status
+    ]),
+    accountKind,
     identity,
     menuLabel: account.displayName || isWsl || organization ? identity : name,
     runtimeLabel,

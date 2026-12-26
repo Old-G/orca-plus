@@ -20,6 +20,9 @@ export const ROOT_HELP_SECTIONS = [
   'Workspace Cleanup',
   'Agents',
   'Chats',
+  // Custom build (hq-journal, pulse).
+  'HQ (journal, people, plans)',
+  'Pulse (waitings, decisions, drafts)',
   'Files',
   'Terminals',
   'Orchestration',

@@ -1,7 +1,7 @@
 import type { GitLabIssueInfo } from '../../../shared/gitlab/gitlab-types'
 import { foldComparableGitLabHost } from '../../../shared/git/remotes/git-remote-host-alias'
 import { parseGitLabIssueOrMRLink } from '../../../shared/new-workspace/gitlab-links'
-import type { WorkspaceAttachment } from '../../../shared/worktree/types'
+import type { WorkspaceAttachment, WorkspaceLinkedItem } from '../../../shared/worktree/types'
 import { getGlabKnownHosts, type LocalGitExecOptions } from '../projects/gitlab-known-host-probe'
 import {
   getProjectRefForRemote,
@@ -32,7 +32,7 @@ function isSameProject(a: ProjectRef | null, b: ProjectRef | null): boolean {
 export async function getLinkedGitLabIssue(
   repoPath: string,
   number: number,
-  linkedItems: readonly (WorkspaceAttachment | null | undefined)[],
+  linkedItems: readonly (WorkspaceAttachment | WorkspaceLinkedItem | null | undefined)[],
   connectionId?: string | null,
   localGitOptions: LocalGitExecOptions = {}
 ): Promise<LinkedGitLabIssue | undefined> {

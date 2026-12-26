@@ -8,6 +8,7 @@ import { useMobileSessionTerminalActionGroups } from './use-mobile-session-termi
 import { useMobileSessionTerminalCreateActions } from '../terminal/session/creation/use-mobile-session-terminal-create-actions'
 import { useMobileSessionContentCreateActions } from './use-mobile-session-content-create-actions'
 import { useMobileSessionCloseActions } from './tabs/use-mobile-session-close-actions'
+import { useMobileSessionHqChat } from './use-mobile-session-hq-chat'
 import { useMobileSessionBulkClose } from './tabs/use-mobile-session-bulk-close'
 import { useMobileSessionPresentation } from './use-mobile-session-presentation'
 import { useMobileSessionPanelRouteActions } from './use-mobile-session-panel-route-actions'
@@ -42,8 +43,10 @@ export function useMobileSessionActionGroups(
     terminalList,
     tabApplication,
     diffNoteActions,
+    markdownActions,
     tabReconciliation,
-    tabSwitching
+    tabSwitching,
+    hqChatOpening
   } = groups
   const terminalActions = useMobileSessionTerminalActionGroups(groups)
   const terminalCreate = useMobileSessionTerminalCreateActions({
@@ -73,7 +76,7 @@ export function useMobileSessionActionGroups(
     feedback,
     tabReconciliation
   })
-  const closeActions = useMobileSessionCloseActions({
+  const tabCloseActions = useMobileSessionCloseActions({
     route,
     connection,
     tabState,
@@ -90,6 +93,18 @@ export function useMobileSessionActionGroups(
     tabReconciliation,
     tabSwitching
   })
+  const { hqChat, closeActions, leavingCloseActions, showInHqChat } = useMobileSessionHqChat({
+    route,
+    connection,
+    workspace,
+    tabState,
+    terminalState,
+    creation,
+    markdownActions,
+    tabSwitching,
+    hqChatOpening,
+    closeActions: tabCloseActions
+  })
   const bulkClose = useMobileSessionBulkClose({
     route,
     connection,
@@ -100,7 +115,7 @@ export function useMobileSessionActionGroups(
     tabApplication,
     tabReconciliation,
     tabSwitching,
-    closeActions
+    closeActions: leavingCloseActions
   })
   const presentation = useMobileSessionPresentation({
     route,
@@ -152,6 +167,8 @@ export function useMobileSessionActionGroups(
     bulkClose,
     presentation,
     panelRoutes,
-    bot
+    bot,
+    hqChat,
+    showInHqChat
   }
 }

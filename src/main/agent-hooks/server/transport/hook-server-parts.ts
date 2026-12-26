@@ -160,6 +160,7 @@ export function createHookServerParts(
     lifecycle.close()
     run.resetEnv()
     subscribers.releaseSlots()
+    requests.onOutgoingGate = null
     transportInterference.reset()
     pendingReads.cancelAllReplies()
     modelWaits.clear()

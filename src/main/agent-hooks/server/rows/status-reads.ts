@@ -4,6 +4,7 @@ import {
   publishedOrcaSessionId
 } from '../../identity/pane-agent-identities'
 import type { ProgramStatusFacetStore } from '../program-status/facet-store'
+import { withClaudeContextWindow } from '../server-claude-context-window'
 import type { CanonicalStatusRows } from './canonical-status-rows'
 import { combinedAgentStatusEntries } from './combined-agent-status-entries'
 import type { HookStatusRows } from './hook-status-rows'
@@ -37,13 +38,17 @@ export class StatusReads {
     const entries = options?.excludeEndedProviderSessions
       ? this.entries().filter((entry) => !(entry.providerSessionOnly && entry.agentPresence?.ended))
       : this.entries()
-    return entries.map(toAgentStatusIpcPayload)
+    return entries.map((entry) =>
+      withClaudeContextWindow(this.rows.state, toAgentStatusIpcPayload(entry))
+    )
   }
 
   forPane(paneKey: string): AgentStatusIpcPayload[] {
     const row = this.rows.get(paneKey)
     if (row) {
-      return [toAgentStatusIpcPayload(this.facets.stitch(row))]
+      return [
+        withClaudeContextWindow(this.rows.state, toAgentStatusIpcPayload(this.facets.stitch(row)))
+      ]
     }
     const rows: AgentStatusIpcPayload[] = []
     for (const [subjectKey, subject] of this.canonicalStatus.subjectsByPane.get(paneKey) ?? []) {

@@ -1,5 +1,6 @@
 import type { MobileSessionGroups } from '../mobile-session-groups'
 import { useMobileStructuredSessionOpening } from '../use-mobile-structured-session-opening'
+import { useMobileSessionHqChatOpening } from '../use-mobile-session-hq-chat'
 import { useMarkViewedAgentRead } from './use-mark-viewed-agent-read'
 import { useMobileSessionTabSwitching } from './use-mobile-session-tab-switching'
 import { useNotificationPaneNavigation } from './use-notification-pane-navigation'
@@ -64,15 +65,21 @@ export function useMobileSessionTabNavigation(
     feedback,
     tabSwitching
   })
+  const hqChatOpening = useMobileSessionHqChatOpening({
+    route,
+    tabSwitching,
+    tabReconciliation,
+    openNativeSession
+  })
   useNotificationPaneNavigation({
     sessionTabs: tabState.sessionTabs,
     terminalsLoaded: terminalState.terminalsLoaded,
     connState: connection.connState,
-    switchSessionTab: tabSwitching.switchSessionTab,
+    switchSessionTab: hqChatOpening.switchRequestedTab,
     worktreeId: route.worktreeId,
-    openNativeSession,
+    openNativeSession: hqChatOpening.openRequestedSession,
     awaitingInitialRouteOpenRef: subscriptions.awaitingInitialRouteOpenRef
   })
   useMarkViewedAgentRead(connection.client, connection.connState, selection.activeSessionTab)
-  return { tabSwitching, nativeSessions: { openNativeSession } }
+  return { tabSwitching, nativeSessions: { openNativeSession }, hqChatOpening }
 }

@@ -95,8 +95,81 @@ export const ROOT_HELP_GROUP_ROWS: LabeledRow[] = [
   }
 ]
 
+const HQ = 'HQ (journal, people, plans)'
+const PULSE = 'Pulse (waitings, decisions, drafts)'
+// Custom build (hq-journal, pulse): the root help lines of our command families.
+const CUSTOM_ROOT_HELP_ROWS: LabeledRow[] = [
+  {
+    label: 'chat send',
+    section: 'Chats',
+    summary: 'Hand a message to the open chat working on a thread (address, sessionId or lead)'
+  },
+  {
+    label: 'chat pin|unpin',
+    section: 'Chats',
+    summary: 'Pin a chat so HQ cleanup never closes it and messages to it are not batched'
+  },
+  {
+    label: 'hq report',
+    section: HQ,
+    summary: 'Report a turn: done, owner question, blocked-by, next, links'
+  },
+  {
+    label: 'hq sessions',
+    section: HQ,
+    summary: 'List chats with their address and sessionId; filter or --find'
+  },
+  {
+    label: 'hq lead',
+    section: HQ,
+    summary: 'The Lead of this chat’s plan now: address, sessionId, open or not'
+  },
+  {
+    label: 'hq events|thread|who',
+    section: HQ,
+    summary: 'Read the journal, one thread, and who is who'
+  },
+  {
+    label: 'hq task-event',
+    section: HQ,
+    summary: 'Note «PR opened / merged / shipped» in the Ход of this chat’s plan row file'
+  },
+  {
+    label: 'hq merge-slot',
+    section: HQ,
+    summary: 'Take, release or show the project’s merge slot'
+  },
+  {
+    label: 'secret put',
+    section: HQ,
+    summary: 'Ask the owner for a key in an Orca+ window; it goes to .env, you never see it'
+  },
+  { label: 'hq --help', section: HQ, summary: 'Every hq command' },
+  {
+    label: 'pulse wait add|update',
+    section: PULSE,
+    summary: 'Record what you wait on or what waits on you; --next = step after the answer'
+  },
+  {
+    label: 'pulse wait resolve|list',
+    section: PULSE,
+    summary: 'Close a waiting; list open ones'
+  },
+  {
+    label: 'pulse decision log|list',
+    section: PULSE,
+    summary: 'Log a decision; search decisions and sent messages'
+  },
+  {
+    label: 'pulse draft add',
+    section: PULSE,
+    summary: 'Propose a message for the owner to approve'
+  },
+  { label: 'pulse --help', section: PULSE, summary: 'Every pulse command' }
+]
+
 export function formatRootHelp(specs: CommandSpec[]): string {
-  const rows = [...specs.flatMap(specRow), ...ROOT_HELP_GROUP_ROWS].sort(
+  const rows = [...specs.flatMap(specRow), ...ROOT_HELP_GROUP_ROWS, ...CUSTOM_ROOT_HELP_ROWS].sort(
     (a, b) => (a.order ?? 0) - (b.order ?? 0)
   )
   const sections = ROOT_HELP_SECTIONS.flatMap((section) => [
