@@ -299,6 +299,51 @@ it('a send to a chat closes the panel at once and a second click sends nothing',
   expect(onDelivered.mock.calls).toEqual([['chat-0']])
 })
 
+it('To work opened again reads the message anew unless the owner changed its words', async () => {
+  const item = inboxItem(
+    'intake-2',
+    'hq-intake',
+    JSON.stringify({
+      channel: 'C0ACME',
+      ts: '1793000001.000100',
+      threadTs: '1793000000.000100',
+      author: 'Ann',
+      venue: 'channel',
+      text: 'ship it',
+      repoId: 'repo-1',
+      at: Date.now()
+    })
+  )
+  const bell = window.api.pulseBell
+  const intakeThread = vi.fn()
+  Object.assign(bell, { intakeThread })
+  const says = (words: string) =>
+    intakeThread.mockResolvedValueOnce({
+      lines: [`Ann: ${words}`],
+      links: [],
+      read: ['1793000001.000100']
+    })
+  const panel = (
+    <HqPlusTakePanel item={item} onSent={vi.fn()} onChanged={() => {}} onCancel={() => {}} />
+  )
+  says('ship it')
+  const first = render(panel)
+  await screen.findByDisplayValue('Ann: ship it')
+  mocks.send.mockResolvedValueOnce({ sent: false, sessionId: null })
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: /Send to the chat|Start a new chat/ }))
+  })
+  first.unmount()
+  says('do not ship it')
+  const second = render(panel)
+  const words = await screen.findByDisplayValue('Ann: do not ship it')
+  fireEvent.change(words, { target: { value: 'my own words' } })
+  second.unmount()
+  says('anything')
+  render(panel)
+  expect(await screen.findByDisplayValue('my own words')).toBeTruthy()
+})
+
 it('a closed chat leaves the list at once and is back in its place when main refuses', async () => {
   const tab = {
     id: 'tab-1',
