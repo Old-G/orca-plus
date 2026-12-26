@@ -17,7 +17,7 @@ vi.mock('react-native', () => ({
 }))
 vi.mock('../theme/use-mobile-color-scheme', () => ({ useMobileColorScheme: () => 'dark' }))
 
-import { HqpCardSettling, HQP_UNCONFIRMED } from './hqp-card-settling'
+import { HqpCardSettling } from './hqp-card-settling'
 import { MobileHqPlusCard } from './MobileHqPlusCard'
 
 const NOW = 1_800_000_000_000
@@ -134,11 +134,10 @@ const client = {
   }
 } as unknown as RpcClient
 
-const draw = (card: HqPlusCard, key: string = card.id, chatRow = false) =>
+const draw = (card: HqPlusCard) =>
   act(async () => {
     const next = createElement(MobileHqPlusCard, {
-      key,
-      chatRow,
+      key: card.id,
       card,
       flash: false,
       ctx: {
@@ -407,146 +406,4 @@ it('a draft the Mac has not shown yet cannot be sent', async () => {
   ask = () => new Promise(() => {})
   await draw(DRAFT)
   expect(labels()).not.toContain('Send via HQ')
-})
-
-// Custom build (DQ1): a chat's row draws its next question in the same place, over an unsent answer.
-const asks = (id: string, title: string, over: object = {}): HqPlusCard =>
-  ({
-    kind: 'card',
-    id,
-    at: NOW,
-    type: 'move',
-    room: 'acme',
-    project: 'store',
-    address: 'store/till',
-    sessionId: 'chat-a',
-    title,
-    body: null,
-    report: null,
-    open: true,
-    done: null,
-    inbox: null,
-    entry: {
-      id,
-      kind: 'chat.report',
-      source: 'chat',
-      replyTo: null,
-      refKind: null,
-      refId: null,
-      links: [],
-      ...over
-    }
-  }) as unknown as HqPlusCard
-const typedField = () => tree!.root.find((node) => node.type === 'textarea')
-const typeAnswer = (value: string) =>
-  act(async () => typedField().props.onChange({ target: { value } }))
-const htmlButton = (label: string) =>
-  tree!.root.find(
-    (node) =>
-      node.type === 'button' &&
-      (node.props['aria-label'] === label || node.children.join('') === label)
-  )
-const sent = () => calls.filter((call) => call.method === 'chat.send').map((call) => call.params)
-
-it('an unsent answer does not go to the question that took the row', async () => {
-  await draw(asks('e-1', 'Open the till?'), 'row', true)
-  await typeAnswer('yes')
-  await draw(asks('e-2', 'Delete the till?'), 'row', true)
-  expect(typedField().props.value).toBe('yes')
-  expect(htmlButton('Send').props.disabled).toBe(true)
-  await act(async () => htmlButton('Send').props.onClick())
-  expect(sent()).toEqual([])
-
-  // The row leaves the screen and comes back: still held, still there.
-  await draw(asks('e-2', 'Delete the till?'), 'another place', true)
-  expect(typedField().props.value).toBe('yes')
-  expect(htmlButton('Send').props.disabled).toBe(true)
-
-  // Among other cards each question has only its own words.
-  await draw(asks('e-2', 'Delete the till?'), 'list')
-  expect(typedField().props.value).toBe('')
-
-  await draw(asks('e-2', 'Delete the till?'), 'row', true)
-  await act(async () => htmlButton('Use it as the answer').props.onClick())
-  await act(async () => htmlButton('Send').props.onClick())
-  expect(sent()).toMatchObject([{ text: 'yes', replyTo: 'e-2' }])
-})
-
-it('an unsent answer follows its question through a handoff, into a new row too', async () => {
-  await draw(asks('e-1', 'Open the till?'), 'row')
-  await typeAnswer('yes')
-  await draw(asks('e-2', 'Open the till?', { source: 'handoff', replyTo: 'e-1' }), 'new row')
-  expect(typedField().props.value).toBe('yes')
-  await act(async () => htmlButton('Send').props.onClick())
-  expect(sent()).toMatchObject([{ text: 'yes', replyTo: 'e-2' }])
-})
-
-it('an answer on its way is offered to no other question, and comes back only if it failed', async () => {
-  const first = asks('e-1', 'Open the till?')
-  await draw(first, 'row', true)
-  await typeAnswer('yes')
-  const hold = settling.of(first, client)
-  expect(hold.begin()).toBe(true)
-  await draw(asks('e-2', 'Delete the till?'), 'row', true)
-  expect(typedField().props.value).toBe('')
-  // The same question under its new id waits for that answer instead of sending it twice.
-  await draw(asks('e-3', 'Open the till?', { source: 'handoff', replyTo: 'e-1' }), 'row', true)
-  expect(typedField().props.value).toBe('yes')
-  expect(htmlButton('Send').props.disabled).toBe(true)
-  // Nor can it be changed: the answer's success would take the edit with it.
-  expect(typedField().props.readOnly).toBe(true)
-  await typeAnswer('yes, but later')
-  expect(typedField().props.value).toBe('yes')
-
-  await act(async () => hold.end('Refused'))
-  await draw(asks('e-2', 'Delete the till?'), 'row', true)
-  expect(typedField().props.value).toBe('yes')
-  expect(htmlButton('Send').props.disabled).toBe(true)
-
-  expect(hold.begin()).toBe(true)
-  await act(async () => hold.end(null))
-  expect(typedField().props.value).toBe('')
-})
-
-it('a second view of a question never writes its old words back', async () => {
-  const question = asks('e-1', 'Open the till?')
-  await draw(question, 'row', true)
-  await typeAnswer('yes')
-  const place = { ids: ['e-1'], chats: ['store/till'], row: false }
-  await act(async () => settling.replies.type(place, 'no, wait'))
-  await draw(asks('e-2', 'Open the till?', { source: 'handoff', replyTo: 'e-1' }), 'row', true)
-  expect(typedField().props.value).toBe('no, wait')
-})
-
-it('settling a new question leaves the words begun for the one before', async () => {
-  await draw(asks('e-1', 'Open the till?'), 'row', true)
-  await typeAnswer('yes')
-  const second = asks('e-2', 'Delete the till?')
-  await draw(second, 'row', true)
-  const hold = settling.of(second, client)
-  hold.begin()
-  await act(async () => hold.end(null))
-  await draw(asks('e-3', 'Close the till?'), 'row', true)
-  expect(typedField().props.value).toBe('yes')
-  expect(htmlButton('Send').props.disabled).toBe(true)
-})
-
-it('an answer the Mac never confirmed is not offered to the next question', async () => {
-  const first = asks('e-1', 'Open the till?')
-  await draw(first, 'row', true)
-  await typeAnswer('yes')
-  const hold = settling.of(first, client)
-  hold.begin()
-  await act(async () => hold.end(HQP_UNCONFIRMED))
-  expect(typedField().props.value).toBe('yes')
-  await draw(asks('e-2', 'Delete the till?'), 'row', true)
-  expect(typedField().props.value).toBe('')
-})
-
-it('a chat that got its address between two questions keeps the unsent answer', async () => {
-  await draw({ ...asks('e-1', 'Open the till?'), address: null }, 'row', true)
-  await typeAnswer('yes')
-  await draw(asks('e-2', 'Delete the till?'), 'row', true)
-  expect(typedField().props.value).toBe('yes')
-  expect(htmlButton('Send').props.disabled).toBe(true)
 })

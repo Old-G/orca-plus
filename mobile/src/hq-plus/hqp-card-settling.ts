@@ -1,11 +1,9 @@
 // Custom build (phone-hq-cards): a card decided on the phone's HQ view leaves at once and stays away; a
 // refusal brings it back with the reason. Kept above the cards, as a card moves between the overview
 // and a work's page, and what was typed must outlive that.
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
 import { hqPlusNotNowKey, type HqPlusCard } from '../../../src/shared/hq-plus-log'
-import { hqPlusDraftMoved, hqPlusQuestionIds } from '../../../src/shared/hq-plus-question'
-import { HqpReplies } from './hqp-replies'
 import { HQ_PERMISSION_RESEND_SOURCE } from '../../../src/shared/pulse-permission'
 import type { HqpCardHold, HqpDraft } from './hqp-card-hold'
 
@@ -35,8 +33,6 @@ type Ask = {
   /** Its own place among them; a talk folds several asks, so its place alone says which one it was. */
   id: string
   words: string
-  /** Every id of the questions it settles; their unsent answers go with it. */
-  questions: readonly string[]
   approve: boolean
   createdAt?: number
   talk?: string
@@ -48,7 +44,7 @@ type Ask = {
 
 function heldAsk(draftId: string): Ask {
   const key = `draft:${draftId}`
-  return { keys: [key], id: key, words: key, questions: [], approve: true, stays: false, chats: [] }
+  return { keys: [key], id: key, words: key, approve: true, stays: false, chats: [] }
 }
 
 function askOf(card: HqPlusCard): Ask {
@@ -70,7 +66,6 @@ function askOf(card: HqPlusCard): Ask {
     keys: [...new Set(keys)],
     id: card.id,
     words: held[0] ?? own,
-    questions: [card, ...(card.conversation?.parts ?? [])].flatMap(hqPlusQuestionIds),
     approve,
     createdAt: card.inbox?.createdAt,
     talk: talkOf(card),
@@ -81,10 +76,6 @@ function askOf(card: HqPlusCard): Ask {
 
 export class HqpCardSettling {
   private readonly states = new Map<string, State>()
-  readonly replies = new HqpReplies(
-    (ids) => this.sending(ids),
-    (ids) => this.sending(ids) || this.refusal(ids) === HQP_UNCONFIRMED
-  )
   private readonly drafts = new Map<string, HqpDraft>()
   private readonly chats = new Map<string, HqpChatPress>()
   private readonly listeners = new Set<() => void>()
@@ -107,17 +98,6 @@ export class HqpCardSettling {
   private tell(): void {
     this.version++
     this.listeners.forEach((listener) => listener())
-  }
-
-  /** A press on this question is on its way to the Mac. */
-  sending(ids: readonly string[]): boolean {
-    return ids.some((id) => this.states.get(id)?.kind === 'sending')
-  }
-
-  /** Why the last press on this question did not go through. */
-  refusal(ids: readonly string[]): string | null {
-    const refused = ids.map((id) => this.states.get(id)).find((state) => state?.kind === 'refused')
-    return refused?.kind === 'refused' ? refused.reason : null
   }
 
   chatPress(cardId: string): HqpChatPress {
@@ -214,7 +194,6 @@ export class HqpCardSettling {
           return
         }
         this.drafts.delete(ask.words)
-        this.replies.settle(ask.questions)
         // Why: an approval is decided once; no later read can make it open again.
         const until = ask.approve ? Infinity : Date.now() + DONE_HOLD_MS
         this.set(ask, { kind: 'done', until, id: ask.id, createdAt: ask.createdAt, talk: ask.talk })
@@ -248,35 +227,15 @@ export function useHqpCardSettling(settling: HqpCardSettling | undefined): numbe
   )
 }
 
-/** A typed answer: it outlives its card while the screen holds one for it, and stays with its question. */
-export function useHeldReply(
-  settling: HqpCardSettling | undefined,
-  question: HqPlusCard,
-  /** The chat's one question on its row: what was left of its last one shows here too. */
-  row = false
-) {
-  const [alone] = useState(() => new HqpCardSettling())
-  const held = settling ?? alone
-  const { replies } = held
-  useSyncExternalStore(replies.subscribe, replies.snapshot, replies.snapshot)
-  const ids = hqPlusQuestionIds(question)
-  useEffect(() => replies.follow(ids))
-  const chats =
-    question.type === 'move'
-      ? [question.address, question.sessionId].filter((name) => name !== null)
-      : []
-  const place = { ids, chats, row }
-  const reply = replies.at(place)
-  const moved = !!reply && hqPlusDraftMoved(reply, ids)
+/** A typed answer: it outlives its card while the screen holds one for it. */
+export function useHeldReply(hold: HqpCardHold | undefined) {
+  const [text, setText] = useState(hold?.draft().reply ?? '')
   return {
-    text: reply?.text ?? '',
-    moved,
-    /** Its words are on their way, perhaps from the row the question had before a handoff. */
-    sending: !!reply && held.sending(reply.ids),
-    /** What became of words begun for another question: they may have reached the Mac after all. */
-    refusal: reply && moved ? held.refusal(reply.ids) : null,
-    adopt: (): void => replies.adopt(place),
-    type: (value: string): void => replies.type(place, value),
-    clear: (): void => replies.settle(ids)
+    text,
+    type: (value: string): void => {
+      setText(value)
+      hold?.keep({ reply: value })
+    },
+    clear: () => setText('')
   }
 }
