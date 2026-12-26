@@ -1,5 +1,5 @@
 // Custom build (hq-phone-press): Send via HQ, To chat and Fix now on the phone; only the Mac is a stub.
-import { createElement } from 'react'
+import { createElement, type ReactElement } from 'react'
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { HqPlusCard } from '../../../src/shared/hq-plus-log'
@@ -17,7 +17,8 @@ vi.mock('react-native', () => ({
 }))
 vi.mock('../theme/use-mobile-color-scheme', () => ({ useMobileColorScheme: () => 'dark' }))
 
-import { HqpCardSettling } from './hqp-card-settling'
+import { HqpCardSettling, HQP_UNCONFIRMED } from './hqp-card-settling'
+import { HeadquartersCards } from './MobileHeadquartersCards'
 import { MobileHqPlusCard } from './MobileHqPlusCard'
 
 const NOW = 1_800_000_000_000
@@ -134,30 +135,27 @@ const client = {
   }
 } as unknown as RpcClient
 
-const draw = (card: HqPlusCard) =>
+const ctxOf = () => ({
+  client,
+  hqPath: '/Users/me/HQ',
+  chatOf: () => known as never,
+  colorOf: () => null,
+  openChat,
+  openLink: () => {},
+  openReport: () => {},
+  onChanged,
+  settling
+})
+const show = (next: ReactElement) =>
   act(async () => {
-    const next = createElement(MobileHqPlusCard, {
-      key: card.id,
-      card,
-      flash: false,
-      ctx: {
-        client,
-        hqPath: '/Users/me/HQ',
-        chatOf: () => known as never,
-        colorOf: () => null,
-        openChat,
-        openLink: () => {},
-        openReport: () => {},
-        onChanged,
-        settling
-      }
-    })
     if (tree) {
       tree.update(next)
     } else {
       tree = create(next)
     }
   })
+const draw = (card: HqPlusCard) =>
+  show(createElement(MobileHqPlusCard, { key: card.id, card, flash: false, ctx: ctxOf() }))
 const leave = () => {
   act(() => tree?.unmount())
   tree = undefined
@@ -406,4 +404,180 @@ it('a draft the Mac has not shown yet cannot be sent', async () => {
   ask = () => new Promise(() => {})
   await draw(DRAFT)
   expect(labels()).not.toContain('Send via HQ')
+})
+
+// Custom build (DQ1m): a chat asks something else over an unsent answer.
+const asks = (id: string, title: string, over: object = {}, entry: object = {}): HqPlusCard =>
+  cardOf({
+    id,
+    title,
+    address: 'store/till',
+    sessionId: 'chat-a',
+    entry: {
+      id,
+      kind: 'chat.report',
+      source: 'chat',
+      replyTo: null,
+      refKind: null,
+      links: [],
+      ...entry
+    },
+    ...over
+  })
+const FIRST = asks('e-1', 'Open the till?')
+const SECOND = asks('e-2', 'Delete the till?')
+const handoff = (id: string, from: string) =>
+  asks(id, 'Open the till?', {}, { source: 'handoff', replyTo: from })
+/** The chat's own row: one place for whatever it asks now; another `key` is the row drawn anew. */
+const row = (card: HqPlusCard, key = 'row') =>
+  show(
+    createElement(MobileHqPlusCard, {
+      key,
+      card,
+      flash: false,
+      bare: true,
+      asksAlone: true,
+      ctx: ctxOf()
+    })
+  )
+const list = (...rows: HqPlusCard[]) =>
+  show(createElement(HeadquartersCards, { key: 'list', rows, ctx: ctxOf() }))
+const fields = () => tree!.root.findAll((node) => node.type === 'textarea')
+const typed = () => fields().map((node) => node.props.value)
+const typeIn = (value: string, n = 0) =>
+  act(async () => fields()[n]!.props.onChange({ target: { value } }))
+const send = () => act(async () => button('Send').props.onClick())
+const sent = () => calls.filter(({ method }) => method === 'chat.send').map(({ params }) => params)
+const answers = (card: HqPlusCard, reason: string | null) =>
+  act(async () => {
+    const hold = settling.of(card, client)
+    expect(hold.begin()).toBe(true)
+    hold.end(reason)
+  })
+const heldBack = async (text: string) => {
+  expect(typed()).toEqual([text])
+  expect(button('Send').props.disabled).toBe(true)
+  await send()
+  expect(sent()).toEqual([])
+}
+
+it('an unsent answer goes to the next question only by its own button', async () => {
+  await row(FIRST)
+  await typeIn('yes')
+  await row(SECOND)
+  await heldBack('yes')
+  await typeIn('yes, do')
+  await heldBack('yes, do')
+  expect(words()).toContain('before the chat asked «Delete the till?»')
+  await row(SECOND, 'drawn anew')
+  await heldBack('yes, do')
+  await press('Use it as the answer')
+  await press('Send')
+  expect(sent()).toMatchObject([{ text: 'yes, do', replyTo: 'e-2' }])
+})
+
+it('an unsent answer follows its question through two handoffs', async () => {
+  await row(FIRST)
+  await typeIn('yes')
+  await row(handoff('e-2', 'e-1'))
+  await row(handoff('e-3', 'e-2'), 'drawn anew')
+  await press('Send')
+  expect(sent()).toMatchObject([{ text: 'yes', replyTo: 'e-3' }])
+})
+
+it('an answer on its way is not offered to the next question, nor changed or sent twice', async () => {
+  await row(FIRST)
+  await typeIn('yes')
+  const hold = settling.of(FIRST, client)
+  hold.begin()
+  await row(SECOND)
+  expect(typed()).toEqual([''])
+  await row(handoff('e-3', 'e-1'))
+  expect(fields()[0]!.props.readOnly).toBe(true)
+  await typeIn('yes, but later')
+  await heldBack('yes')
+  await act(async () => hold.end('Refused'))
+  await row(SECOND)
+  await heldBack('yes')
+  await answers(FIRST, null)
+  expect(typed()).toEqual([''])
+})
+
+it('an answer that may have arrived is never offered to the next question', async () => {
+  await row(FIRST)
+  await typeIn('yes')
+  await answers(FIRST, HQP_UNCONFIRMED)
+  expect(typed()).toEqual(['yes'])
+  await row(SECOND)
+  expect(typed()).toEqual([''])
+  await answers(FIRST, 'Refused')
+  expect(typed()).toEqual([''])
+  await row(handoff('e-3', 'e-1'))
+  expect(typed()).toEqual(['yes'])
+  expect(words()).toContain('Unconfirmed: no answer from your Mac.')
+})
+
+it('two views of one question share the latest words', async () => {
+  const early = asks('inbox:b1', 'Open the till?', { inbox: bell({}), entry: null })
+  const views = (card: HqPlusCard) =>
+    show(
+      createElement(
+        'View',
+        null,
+        ...['a', 'b'].map((key) =>
+          createElement(MobileHqPlusCard, { key, card, flash: false, ctx: ctxOf() })
+        )
+      )
+    )
+  await views(early)
+  await typeIn('yes')
+  await typeIn('no, wait', 1)
+  await views(asks('e-1', 'Open the till?', {}, { refKind: 'inbox', refId: 'b1' }))
+  expect(typed()).toEqual(['no, wait', 'no, wait'])
+})
+
+it('settling the new question leaves the words begun for the one before', async () => {
+  await row(FIRST)
+  await typeIn('yes')
+  await row(SECOND)
+  await answers(SECOND, null)
+  await row(asks('e-3', 'Close the till?'))
+  await heldBack('yes')
+})
+
+it('a chat that got its address between two questions keeps the unsent answer', async () => {
+  await row(asks('e-1', 'Open the till?', { address: null }))
+  await typeIn('yes')
+  await row(SECOND, 'store/till')
+  await heldBack('yes')
+})
+
+it('in a list the next question has its own card, and still shows what was typed', async () => {
+  await list(FIRST)
+  await typeIn('yes')
+  await list(FIRST, SECOND)
+  expect(typed()).toEqual(['yes', ''])
+  await list(SECOND)
+  await heldBack('yes')
+  await press('Use it as the answer')
+  await list(FIRST, SECOND)
+  await typeIn('no')
+  expect(typed()).toEqual(['no', 'yes'])
+})
+
+it('a conversation that asks through another part holds the words typed for the first', async () => {
+  const talk = (...parts: HqPlusCard[]) =>
+    cardOf({
+      id: 'conv:k1',
+      type: 'conversation',
+      conversation: { key: 'k1', parts, messages: [] }
+    })
+  const other = asks('e-2', 'Delete the till?', { address: 'store/other', sessionId: 'chat-b' })
+  await draw(talk(FIRST))
+  await typeIn('yes')
+  await draw(talk(FIRST, other))
+  await heldBack('yes')
+  await answers(talk(FIRST, other), null)
+  await draw(talk(FIRST))
+  expect(typed()).toEqual(['yes'])
 })

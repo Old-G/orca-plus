@@ -7,7 +7,8 @@ import type { HqPlusCard } from '../../../src/shared/hq-plus-log'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { ApproveDeniedOnce } from './approve-denied-once'
 import { headquartersWorkOf } from './headquarters-card-work'
-import { useHqpCardSettling } from './hqp-card-settling'
+import { hqpAsksAlone } from './use-held-reply'
+import { hqpReplyPlace, useHqpCardSettling } from './hqp-card-settling'
 import type { OverviewPalette } from './hq-overview-phone-theme'
 import { overviewStyles as styles } from './mobile-headquarters-overview-styles'
 import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
@@ -109,17 +110,26 @@ export function useHeadquartersCards({
 
 export function HeadquartersCards({
   rows,
+  among = rows,
   focus,
   ctx
 }: {
   rows: HqPlusCard[]
+  /** With the ones folded away. */
+  among?: HqPlusCard[]
   focus?: string
   ctx: HqpFeedContext
 }) {
   return (
     <ApproveDeniedOnce>
       {rows.map((card) => (
-        <MobileHqPlusCard key={card.id} card={card} flash={focus === card.id} ctx={ctx} />
+        <MobileHqPlusCard
+          key={card.id}
+          card={card}
+          flash={focus === card.id}
+          ctx={ctx}
+          asksAlone={hqpAsksAlone(card, among)}
+        />
       ))}
     </ApproveDeniedOnce>
   )
@@ -150,7 +160,8 @@ export function LooseCards({
   const approvals = rows.filter((row) => row.type === 'approve')
   const rest = rows.filter((row) => row.type !== 'approve')
   // Why: a newer request must not fold away the card being answered.
-  const typed = (row: HqPlusCard) => !!ctx.settling?.of(row, ctx.client).draft().reply
+  const typed = (row: HqPlusCard) =>
+    !!ctx.settling?.reply(hqpReplyPlace(row, hqpAsksAlone(row, rows)))
   if (!rows.length) {
     return null
   }
@@ -170,6 +181,7 @@ export function LooseCards({
       </View>
       <HeadquartersCards
         rows={[...approvals, ...(all ? rest : rest.filter((row, n) => n < FIRST || typed(row)))]}
+        among={rows}
         focus={focus}
         ctx={ctx}
       />

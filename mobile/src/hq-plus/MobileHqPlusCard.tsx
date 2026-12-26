@@ -20,13 +20,15 @@ type CardProps = {
   ctx: HqpFeedContext
   /** Custom build (hq-project-cards): under its line in a project's card, without the tile. */
   bare?: boolean
+  /** Custom build (DQ1): the only question on view from its chat. */
+  asksAlone?: boolean
 }
 
-export function MobileHqPlusCard({ bare = false, ...props }: CardProps) {
+export function MobileHqPlusCard({ bare = false, asksAlone, ...props }: CardProps) {
   return props.card.type === 'approve' ? (
     <ApproveCard {...props} bare={bare} />
   ) : (
-    <MobileHqPlusDecisionCard {...props} bare={bare} />
+    <MobileHqPlusDecisionCard {...props} bare={bare} asksAlone={asksAlone} />
   )
 }
 

@@ -4,6 +4,8 @@
 import type { ReactNode } from 'react'
 import type { HqPlusCard } from '../../../src/shared/hq-plus-log'
 import { hqPlusLook } from '../../../src/shared/hq-plus-kinds'
+import { hqPlusMovedWords } from '../../../src/shared/hq-plus-question'
+import { HqPlusMovedDraft } from '../../../src/shared/hq-plus-views/HqPlusMovedDraft'
 import { HqPlusApprovePhoneTell } from '../../../src/shared/hq-plus-views/HqPlusApprovePhone'
 import {
   HqPlusCardFold,
@@ -43,8 +45,11 @@ export function MobileHqPlusCardView({
   onOpenLink,
   onPress,
   onReply,
+  moved = false,
+  onAdopt,
   text,
   onText,
+  locked = false,
   busy,
   chatBusy = false,
   error,
@@ -66,8 +71,13 @@ export function MobileHqPlusCardView({
   onOpenLink: (url: string) => void
   onPress: (button: HqPlusOffered) => void
   onReply: (text: string) => void
+  /** The words were begun for another question; `onAdopt` makes them this one's. */
+  moved?: boolean
+  onAdopt?: () => void
   text: string
   onText: (text: string) => void
+  /** The words are on their way, so they cannot be changed. */
+  locked?: boolean
   /** The pressed button's id while the Mac answers. */
   busy: string | null
   /** «To chat» is on its way to the Mac; it holds no other button. */
@@ -199,6 +209,9 @@ export function MobileHqPlusCardView({
         <>
           {hint ? <p className="hqp-note">{hint}</p> : null}
           {said ? <p className="hqp-note">{said}</p> : null}
+          {box && moved && onAdopt ? (
+            <HqPlusMovedDraft {...hqPlusMovedWords(acting, t)} onAdopt={onAdopt} />
+          ) : null}
           {box ? (
             <HqPlusApprovePhoneTell
               value={text}
@@ -206,7 +219,8 @@ export function MobileHqPlusCardView({
               sendLabel={box.send}
               placeholder={box.placeholder}
               to={box.to}
-              disabled={busy !== null}
+              disabled={busy !== null || moved}
+              locked={locked}
               onChange={onText}
               onSend={() => onReply(text)}
             />

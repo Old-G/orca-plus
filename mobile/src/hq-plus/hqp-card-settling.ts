@@ -1,11 +1,19 @@
 // Custom build (phone-hq-cards): a card decided on the phone's HQ view leaves at once and stays away; a
 // refusal brings it back with the reason. Kept above the cards, as a card moves between the overview
 // and a work's page, and what was typed must outlive that.
-import { useState, useSyncExternalStore } from 'react'
+import { useSyncExternalStore } from 'react'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
 import { hqPlusNotNowKey, type HqPlusCard } from '../../../src/shared/hq-plus-log'
+import {
+  hqPlusDraftFollowed,
+  hqPlusDraftMoved,
+  hqPlusDraftTyped,
+  hqPlusQuestionIds,
+  hqPlusSameQuestion
+} from '../../../src/shared/hq-plus-question'
+import { hqpActingCard } from './mobile-hq-plus-card-model'
 import { HQ_PERMISSION_RESEND_SOURCE } from '../../../src/shared/pulse-permission'
-import type { HqpCardHold, HqpDraft } from './hqp-card-hold'
+import type { HqpCardHold, HqpDraft, HqpReply } from './hqp-card-hold'
 
 /** After a success the card may show again only if the Mac still lists it this much later. */
 const DONE_HOLD_MS = 60_000
@@ -27,12 +35,35 @@ function talkOf(card: HqPlusCard): string | undefined {
   return card.type === 'conversation' ? `${card.inbox?.id}:${card.at}` : undefined
 }
 
+/** Where an answer is typed: its question, and the chats whose words left from another question show there. */
+type ReplyPlace = {
+  ids: readonly string[]
+  chats: readonly string[]
+  /** The only question on view from its chat, so what was left of the last one shows here. */
+  takesLeft: boolean
+}
+
+const replyKey = (place: ReplyPlace): string => `reply:${place.ids[0]}`
+
+export function hqpReplyPlace(card: HqPlusCard, takesLeft: boolean): ReplyPlace {
+  const acting = hqpActingCard(card)
+  const talk = card.type === 'conversation'
+  const names = acting.type === 'move' ? [acting.address, acting.sessionId] : []
+  return {
+    ids: hqPlusQuestionIds(acting),
+    chats: [...names, talk ? card.id : null].filter((name) => name !== null),
+    takesLeft: takesLeft || talk
+  }
+}
+
 /** One thing the owner decides, under every id a read may list it by. */
 type Ask = {
   keys: string[]
   /** Its own place among them; a talk folds several asks, so its place alone says which one it was. */
   id: string
   words: string
+  /** The question it answers: its unsent answer goes with it, and no other. */
+  question: readonly string[]
   approve: boolean
   createdAt?: number
   talk?: string
@@ -44,7 +75,7 @@ type Ask = {
 
 function heldAsk(draftId: string): Ask {
   const key = `draft:${draftId}`
-  return { keys: [key], id: key, words: key, approve: true, stays: false, chats: [] }
+  return { keys: [key], id: key, words: key, question: [], approve: true, stays: false, chats: [] }
 }
 
 function askOf(card: HqPlusCard): Ask {
@@ -66,6 +97,7 @@ function askOf(card: HqPlusCard): Ask {
     keys: [...new Set(keys)],
     id: card.id,
     words: held[0] ?? own,
+    question: hqPlusQuestionIds(hqpActingCard(card)),
     approve,
     createdAt: card.inbox?.createdAt,
     talk: talkOf(card),
@@ -80,6 +112,7 @@ export class HqpCardSettling {
   private readonly chats = new Map<string, HqpChatPress>()
   private readonly listeners = new Set<() => void>()
   private version = 0
+  private replyVersion = 0
 
   readonly subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener)
@@ -87,6 +120,8 @@ export class HqpCardSettling {
   }
 
   readonly snapshot = (): number => this.version
+  /** Apart from `snapshot`: a typed letter must not redraw the whole Board. */
+  readonly replySnapshot = (): number => this.replyVersion
 
   private set(ask: Ask, state: State): void {
     for (const key of ask.keys) {
@@ -98,6 +133,88 @@ export class HqpCardSettling {
   private tell(): void {
     this.version++
     this.listeners.forEach((listener) => listener())
+  }
+
+  private setReply(key: string, reply: HqpReply | undefined): void {
+    if (reply) {
+      this.drafts.set(key, { reply })
+    } else {
+      this.drafts.delete(key)
+    }
+    this.replyVersion++
+    this.listeners.forEach((listener) => listener())
+  }
+
+  private replies(): { key: string; reply: HqpReply }[] {
+    return [...this.drafts].flatMap(([key, { reply }]) => (reply ? [{ key, reply }] : []))
+  }
+
+  private replyAt(place: ReplyPlace): { key: string; reply: HqpReply } | undefined {
+    const all = this.replies()
+    return (
+      all.findLast(({ reply }) => hqPlusSameQuestion(reply.ids, place.ids)) ??
+      (place.takesLeft
+        ? all.findLast(
+            ({ reply }) =>
+              !reply.sending &&
+              !reply.unsure &&
+              reply.chats.some((chat) => place.chats.includes(chat))
+          )
+        : undefined)
+    )
+  }
+
+  reply(place: ReplyPlace): HqpReply | null {
+    return this.replyAt(place)?.reply ?? null
+  }
+
+  typeReply(place: ReplyPlace, text: string): void {
+    const at = this.replyAt(place)
+    // Why: the send's success clears the words, and an edit made meanwhile would go with them.
+    if (at?.reply.sending) {
+      return
+    }
+    const typed = hqPlusDraftTyped(at?.reply ?? { text: '', ids: [] }, text, place.ids)
+    const chats = [...new Set([...(at?.reply.chats ?? []), ...place.chats])]
+    this.setReply(at?.key ?? replyKey(place), text.trim() ? { ...typed, chats } : undefined)
+  }
+
+  adoptReply(place: ReplyPlace): void {
+    const at = this.replyAt(place)
+    if (at) {
+      // Why under this question: the question it was begun for may still be open, and gets words of its own.
+      this.setReply(at.key, undefined)
+      this.setReply(replyKey(place), { ...at.reply, ids: place.ids })
+    }
+  }
+
+  /** The only way out for typed words: they go to the question they were begun for, once. */
+  sendReply(place: ReplyPlace, send: (text: string) => void): void {
+    const reply = this.reply(place)
+    if (reply && !reply.sending && !hqPlusDraftMoved(reply, place.ids)) {
+      send(reply.text)
+    }
+  }
+
+  /** The question goes by a new id now: only the ids are written. */
+  followReply(ids: readonly string[]): void {
+    for (const { key, reply } of this.replies()) {
+      const { ids: next } = hqPlusDraftFollowed(reply, ids)
+      if (next !== reply.ids) {
+        this.setReply(key, { ...reply, ids: next })
+      }
+    }
+  }
+
+  private markReply(
+    question: readonly string[],
+    change: (reply: HqpReply) => HqpReply | undefined
+  ): void {
+    for (const { key, reply } of this.replies()) {
+      if (question.length && hqPlusSameQuestion(reply.ids, question)) {
+        this.setReply(key, change(reply))
+      }
+    }
   }
 
   chatPress(cardId: string): HqpChatPress {
@@ -182,6 +299,7 @@ export class HqpCardSettling {
           this.set(ask, { kind: 'refused', reason: HQP_OFFLINE })
           return false
         }
+        this.markReply(ask.question, (reply) => ({ ...reply, sending: true }))
         this.set(ask, { kind: 'sending' })
         return true
       },
@@ -190,9 +308,15 @@ export class HqpCardSettling {
           return
         }
         if (reason !== null) {
+          this.markReply(ask.question, (reply) => ({
+            ...reply,
+            sending: false,
+            unsure: reply.unsure || reason === HQP_UNCONFIRMED
+          }))
           this.set(ask, { kind: 'refused', reason })
           return
         }
+        this.markReply(ask.question, () => undefined)
         this.drafts.delete(ask.words)
         // Why: an approval is decided once; no later read can make it open again.
         const until = ask.approve ? Infinity : Date.now() + DONE_HOLD_MS
@@ -225,17 +349,4 @@ export function useHqpCardSettling(settling: HqpCardSettling | undefined): numbe
     settling?.snapshot ?? zero,
     settling?.snapshot ?? zero
   )
-}
-
-/** A typed answer: it outlives its card while the screen holds one for it. */
-export function useHeldReply(hold: HqpCardHold | undefined) {
-  const [text, setText] = useState(hold?.draft().reply ?? '')
-  return {
-    text,
-    type: (value: string): void => {
-      setText(value)
-      hold?.keep({ reply: value })
-    },
-    clear: () => setText('')
-  }
 }

@@ -17,7 +17,8 @@ import {
   type HqPlusPhoneResult
 } from './hq-plus-phone-actions'
 import { pressHqPlusPhoneCard } from './hq-plus-phone-press'
-import { useHeldReply, useHqpCardSettling } from './hqp-card-settling'
+import { HQP_UNCONFIRMED, useHqpCardSettling } from './hqp-card-settling'
+import { useHeldReply } from './use-held-reply'
 import { hqpCardSaid, useHqpCardChat } from './use-hqp-card-chat'
 import { useHqpCardPress } from './use-hqp-card-press'
 import { useHqpReportProposals } from './use-hqp-report-proposals'
@@ -35,12 +36,14 @@ export function MobileHqPlusDecisionCard({
   card,
   flash,
   ctx,
-  bare
+  bare,
+  asksAlone = false
 }: {
   card: HqPlusCard
   flash: boolean
   ctx: HqpFeedContext
   bare: boolean
+  asksAlone?: boolean
 }) {
   // Why here too: a press refused at once changes only the hold, and its reason must show.
   useHqpCardSettling(ctx.settling)
@@ -58,12 +61,11 @@ export function MobileHqPlusDecisionCard({
     card.open && (expanded || card.type === 'conversation')
   )
   const t = useMobileTranslation()
-  const { text, type, clear } = useHeldReply(hold)
+  const typed = useHeldReply(ctx.settling, card, asksAlone)
   // Why the part's: «To chat» opens the chat of what is answered here, as the Mac's does.
   const toChat = useHqpCardChat(ctx, acting.id, acting.sessionId ?? card.sessionId)
   const { client } = ctx
   const { busy, error, run } = useHqpCardPress(hold, () => {
-    clear()
     setExpanded(false)
     ctx.onChanged()
   })
@@ -124,16 +126,20 @@ export function MobileHqPlusDecisionCard({
           onOpenChat={openChat}
           onOpenLink={ctx.openLink}
           onPress={press}
-          onReply={(words) => answer('reply', words)}
-          text={text}
-          onText={type}
-          busy={busy ?? (project.busy ? 'project' : null)}
+          onReply={() => typed.send((words) => answer('reply', words))}
+          moved={typed.moved}
+          onAdopt={typed.adopt}
+          text={typed.text}
+          onText={typed.type}
+          locked={typed.sending}
+          busy={busy ?? (project.busy ? 'project' : typed.sending ? 'reply' : null)}
           chatBusy={toChat.busy}
           said={toChat.note}
           error={
             hqpCardSaid(
               error ??
                 hold?.reason ??
+                (typed.unsure ? HQP_UNCONFIRMED : null) ??
                 (card.undelivered ? `Not delivered: ${card.undelivered}` : null),
               null,
               { error: toChat.error, note: null }
