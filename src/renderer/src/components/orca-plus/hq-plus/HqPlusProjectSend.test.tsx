@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HQ_INCOMING_REVIEW_ACTION } from '../../../../../shared/hq-incoming-review'
 import {
   HQ_WORDS_NOT_SENT,
+  hqSendToProjectStop,
   type HqCardParts,
   type HqSendToProjectsResult,
   type HqProjectLeadState,
@@ -448,6 +449,26 @@ it('a card no project can take keeps its chat hints', async () => {
   await show()
   expect(button('→ ACME')).toBeNull()
   expect(button('Second chat')).toBeTruthy()
+})
+
+it.each<[string, HqCardParts | null, boolean]>([
+  ['sent to all while nobody asked is off', { state: 'sent' }, true],
+  ['changed or closed elsewhere stops waiting and says so', null, false]
+])('a card %s', async (_name, answer, off) => {
+  sendIntakeToProjects.mockResolvedValue({
+    state: 'parts',
+    parts: [{ slug: 'acme', name: 'ACME', state: 'waiting' }]
+  })
+  intakeCardParts.mockResolvedValue(answer)
+  await show()
+  press('several…')
+  press('→ ACME')
+  press('→ DOCS')
+  press('Send to 2 projects')
+  await flush(3_000)
+  expect(toasts.dismiss).toHaveBeenCalledWith('loading')
+  expect(isHqCardSettling(hqInboxCardId(id))).toBe(off)
+  expect(!!screen.queryByText(hqSendToProjectStop('gone').error)).toBe(!off)
 })
 
 describe('the popup', () => {

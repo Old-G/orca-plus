@@ -57,7 +57,7 @@ function card(state: HqProjectLeadState, parts?: HqCardPart[], press: string[] =
       )
     },
     render: () => {
-      const shown = parts ? { ...intake, deliveryPending: true } : intake
+      const shown: HqIntake = parts ? { ...intake, deliveryPending: true } : intake
       const bell = hqIntakeBellItem(shown)
       return (
         <div className="hq-plus hqp-root bg-background p-4 text-foreground">

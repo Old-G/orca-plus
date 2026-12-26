@@ -160,6 +160,8 @@ it('a part a busy lead has queued waits through a restart and is only asked abou
   expect(await partsOf(id)).toEqual({ state: 'sent' })
   expect(capture.sessions).toHaveLength(2)
   expect(actionOf(id)).toBe('sent')
+  // Another window, or a poll that comes after the card has closed, hears the same.
+  expect(await partsOf(id)).toEqual({ state: 'sent' })
 })
 
 it('a part its lead gave back may go again', async () => {
