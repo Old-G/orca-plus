@@ -97,6 +97,10 @@ it.each([
   'Ann, who can check the report?',
   '- Энн, глянь https://example.com/x',
   'Summary: login fails\nAnn, please check it',
+  '@Bob and Ann, I need your review',
+  'Hi Bob and Ann, I need your review',
+  'Боб и Энн, Посмотрите отчёт',
+  'Bob, Ann and Carl, We need your review',
   'Энн, поправь задачи\nИтоги Acme sync\nЗадачи\n• Боб — тесты'
 ])('counts as calling him: %s', async (text) => {
   expect(await raised(text)).toBe(1)
@@ -117,6 +121,8 @@ it.each([
   '• Энн, поддержка — отчёт',
   '• Боб — отдать отчёт Энн',
   'Энн, Боб и Карл поправили отчёт',
+  'Боб и Карл, Энн поправила отчёт',
+  'Боб и Энн, Карл — отчёт',
   'Энн, которая вела отчёт, в отпуске',
   '&gt; Энн, поправь отчёт\nЭто ещё нужно?',
   'Энна, поправь отчёт',
