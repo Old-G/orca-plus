@@ -2,17 +2,25 @@
 // send (hq-send-to-project); what has gone is on record, so a repeat or a restart sends only what has not.
 import {
   HQ_CARD_PARTS_MAX,
+  HQ_PART_CUT,
   HQ_SEND_ON_ITS_WAY,
   hqSendToProjectStop,
   type HqCardPart,
   type HqCardParts,
   type HqSendToProjectsResult
 } from '../../shared/hq-send-to-project'
-import { hqDmParts, hqJoinDm } from '../../shared/hq-dm-burst'
 import type { HqIntake } from '../../shared/hq-slack-intake'
 import type { CardPart } from '../orca-plus/pulse/pulse-card-parts'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
+import {
+  carriedBy,
+  markOf,
+  pressedLines,
+  saidIn,
+  type Split,
+  type Words
+} from './hq-card-part-words'
 import { checkOwnerDelivery } from './hq-intake-delivery'
 import { canLaunchIntake, showTurnBadges } from './hq-intake-turn'
 import {
@@ -29,14 +37,8 @@ const ANSWER_MS = 12_000
 const NOT_SENT = 'Not sent yet.'
 
 type Chosen = Parameters<typeof sendToProject>[4]
-type Words = Pick<Chosen, 'note' | 'text'> & {
-  mark: string
-  prompt: string
-  said: Record<string, string>
-}
 type Stop = Pick<Extract<HqCardPart, { state: 'stopped' }>, 'error' | 'leads'>
 type Sent = Extract<HqCardParts, { state: 'sent' }>
-type Split = NonNullable<ReturnType<ReturnType<OrcaRuntimeService['pulseIntake']>['parts']['of']>>
 
 const refused = (error: string) => ({ state: 'refused' as const, error })
 
@@ -47,27 +49,6 @@ function slugsOf(raw: unknown): string[] | null {
   const slugs = [...new Set(raw.map((one: string) => one.toLowerCase()))]
   return slugs.length > 0 && slugs.length <= HQ_CARD_PARTS_MAX ? slugs : null
 }
-
-const markOf = (name: string, rest: readonly string[]) =>
-  `your part — ${name}${rest.length ? `; the rest went to ${rest.join(', ')}` : ''}`
-
-/** Only the messages of the first press: a line that came later goes on its own. */
-function pressedLines(card: HqIntake, { matched }: Split): HqIntake {
-  const all = hqDmParts(card)
-  const pressed = all.filter((part) =>
-    [part.ts, ...(part.more ?? [])].every((ts) => matched.has(ts))
-  )
-  return pressed.length === 0 || pressed.length === all.length ? card : hqJoinDm(pressed)
-}
-
-/** What each message says, by its id: a line that has left the card since is no edit. */
-const saidIn = (card: HqIntake): Record<string, string> =>
-  Object.fromEntries(
-    hqDmParts(card).map(({ ts, text, links, files, ownerTasks }) => [
-      ts,
-      JSON.stringify([text, links, files, ownerTasks ?? []])
-    ])
-  )
 
 export function cardPartsActions(
   runtime: OrcaRuntimeService,
@@ -143,7 +124,12 @@ export function cardPartsActions(
     return job
   }
 
-  const sendPart = async (chosen: Chosen, split: Split, part: CardPart) => {
+  const sendPart = async (
+    chosen: Chosen,
+    found: { card: HqIntake; split: Split },
+    part: CardPart
+  ) => {
+    const { split } = found
     const { operation } = split
     const { slug } = part
     const mine = () => {
@@ -152,7 +138,7 @@ export function cardPartsActions(
     }
     const chatOf = () => mine()?.split.parts.find((one) => one.slug === slug)?.chat ?? null
     const rest = split.parts.filter((one) => one !== part).map(({ name }) => name)
-    const { mark, prompt, said: _said, ...words }: Words = JSON.parse(part.words)
+    const { mark, prompt, said: _said, pressed: _pressed, ...words }: Words = JSON.parse(part.words)
     const result = await sendToProject(
       runtime,
       store,
@@ -167,7 +153,7 @@ export function cardPartsActions(
           const chat = chatOf()
           return chat ? { state: 'accepted', sessionId: chat } : undefined
         },
-        carried: () => undefined,
+        carried: () => carriedBy(found.card, part),
         // The turn itself records its chat, and the card closes once every part has one.
         finish: async () => {},
         close: async () => {},
@@ -214,7 +200,14 @@ export function cardPartsActions(
         const mark = markOf(name, rest)
         const own = { ...cards, mark, thread: async (one: HqIntake) => (await thread) ?? one }
         const prompt = await projectPrompt(own, name, chosen, card)
-        const words: Words = { note: chosen.note, text: chosen.text, mark, prompt, said }
+        const words: Words = {
+          note: chosen.note,
+          text: chosen.text,
+          mark,
+          prompt,
+          said,
+          pressed: card
+        }
         return { slug, name, words: JSON.stringify(words) }
       })
     )
@@ -254,9 +247,10 @@ export function cardPartsActions(
         if (part.chat || running.has(jobOf(split, part)) || !inFlight(card, split, part)) {
           return
         }
-        const result = await checkOwnerDelivery(runtime, one)
+        const carried = carriedBy(card, part)
+        const result = await checkOwnerDelivery(runtime, one, undefined, undefined, carried)
         if (result?.state === 'rejected') {
-          const { error } = hqSendToProjectStop('rejected')
+          const error = 'cut' in result ? HQ_PART_CUT : hqSendToProjectStop('rejected').error
           records().stop(split.operation, part.slug, JSON.stringify({ error } satisfies Stop))
         }
       })
@@ -297,7 +291,7 @@ export function cardPartsActions(
           if (prior || inFlight(found.card, split, part)) {
             return prior
           }
-          const job = sendPart(chosen, split, part).finally(() => running.delete(key))
+          const job = sendPart(chosen, found, part).finally(() => running.delete(key))
           running.set(key, job)
           return job
         })

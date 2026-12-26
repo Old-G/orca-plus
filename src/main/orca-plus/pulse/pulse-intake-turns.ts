@@ -1,4 +1,4 @@
-import { ledgerVersion } from '../../../shared/hq-ledger-version'
+import { ledgerMessages, ledgerVersion } from '../../../shared/hq-ledger-version'
 import { createHash } from 'node:crypto'
 import type { HqIntake } from '../../../shared/hq-slack-intake'
 import type { PulseCore } from './pulse-core'
@@ -26,18 +26,35 @@ export type IntakeTurn = {
   scope: string
 }
 
+const partEvents = (events: Map<string, string>, slug: string): Map<string, string> =>
+  new Map(
+    [...events].map(([key, ts]) => [
+      createHash('sha256')
+        .update(JSON.stringify([key, slug]))
+        .digest('hex'),
+      ts
+    ])
+  )
+
+/** What a card out in parts is held by: an edit of its words must find the same parts. */
+export function splitEvents(card: HqIntake): Map<string, string> {
+  return card.conversationId
+    ? new Map([[createHash('sha256').update(ledgerMessages(card)).digest('hex'), card.ts]])
+    : turnEvents({ ...card, splitPart: undefined })
+}
+
+/** Every event a split of this card may be on record with: before `splitEvents` it was the card's words. */
+export const splitEventsEver = (card: HqIntake): Map<string, string> =>
+  new Map([...splitEvents(card), ...turnEvents({ ...card, splitPart: undefined })])
+
+/** The events a turn of this card may be on record with. */
+const recordedEvents = (card: HqIntake): Map<string, string> =>
+  card.splitPart ? partEvents(splitEventsEver(card), card.splitPart) : turnEvents(card)
+
 export function turnEvents(card: HqIntake): Map<string, string> {
   if (card.splitPart) {
     // Why: each project's part is a turn of its own, beside the card's and the other parts'.
-    const { splitPart, ...whole } = card
-    return new Map(
-      [...turnEvents(whole)].map(([key, ts]) => [
-        createHash('sha256')
-          .update(JSON.stringify([key, splitPart]))
-          .digest('hex'),
-        ts
-      ])
-    )
+    return partEvents(splitEvents(card), card.splitPart)
   }
   // A ledger thread keeps its root while each later reply has a distinct card.
   if (card.conversationId) {
@@ -61,10 +78,11 @@ function legacyThread(card: HqIntake) {
 }
 
 function lookupEvents(c: PulseCore, card: HqIntake, includeSkipped = false) {
-  const keys = turnEvents(card)
+  const keys = recordedEvents(card)
   if (!card.conversationId || card.splitPart) {
     return keys
   }
+  splitEvents(card).forEach((ts, key) => keys.set(key, ts))
   const legacy = [
     ['ledger', card.channel, card.conversationId, card.ts, card.lastTs ?? card.ts],
     [card.channel, card.ts]
@@ -101,7 +119,10 @@ export function intakeTurns(core: () => PulseCore) {
       const operation = text(first, 'operation')
       return {
         operation,
-        legacy: !!card.conversationId && !turnEvents(card).has(text(first, 'event')),
+        legacy:
+          !!card.conversationId &&
+          !card.splitPart &&
+          !splitEventsEver(card).has(text(first, 'event')),
         message: text(first, 'message'),
         chat: text(first, 'chat'),
         scope: text(first, 'scope'),
@@ -128,7 +149,8 @@ export function intakeTurns(core: () => PulseCore) {
     ): boolean {
       const c = core()
       return c.transaction(() => {
-        const events = [...turnEvents(card).keys()]
+        const split = turn.operation.startsWith(HQ_SPLIT_TURN)
+        const events = [...(split ? splitEvents(card) : turnEvents(card)).keys()]
         if (
           c.db
             .prepare(
@@ -171,14 +193,14 @@ export function intakeTurns(core: () => PulseCore) {
               taken.chat,
               taken.scope,
               card.splitPart,
-              JSON.stringify([...turnEvents({ ...card, splitPart: undefined }).keys()])
+              JSON.stringify([...splitEventsEver(card).keys()])
             )
         }
         c.db
           .prepare(
             'DELETE FROM hq_intake_turns WHERE operation=? AND event IN (SELECT value FROM json_each(?))'
           )
-          .run(operation, JSON.stringify([...turnEvents(card).keys()]))
+          .run(operation, JSON.stringify([...recordedEvents(card).keys()]))
         if (
           !c.db.prepare('SELECT 1 FROM hq_intake_turns WHERE operation=? LIMIT 1').get(operation)
         ) {
@@ -203,7 +225,7 @@ export function skipLegacyInTransaction(c: PulseCore, card: HqIntake) {
   if (!card.conversationId) {
     return
   }
-  const current = turnEvents(card)
+  const current = splitEventsEver(card)
   for (const key of lookupEvents(c, card, true).keys()) {
     if (!current.has(key)) {
       c.db

@@ -1,5 +1,7 @@
 // The projects of a card: the row to send it to one or several, or, once sent to several, who has it.
+import { hqIntakeContent } from '../../../../../shared/hq-intake-content'
 import type { HqProjectSelection } from '../../../../../shared/hq-send-to-project'
+import { readHqIntake } from '../../../../../shared/hq-slack-intake'
 import type { PulseInboxItem } from '../../../../../shared/pulse-types'
 import { HqPlusCardParts } from './HqPlusCardParts'
 import { HqPlusProjectSend } from './HqPlusProjectSend'
@@ -35,6 +37,7 @@ export function HqPlusCardProjects({
   })
   const toSeveral = (projects: readonly HqPlusProjectPick[], lead?: string): void =>
     settle(() => sendHqPlusCardToProjects(projects, chosen(lead)))
+  const intake = readHqIntake(item.refId)
   return parts.parts ? (
     <HqPlusCardParts
       state={parts}
@@ -44,6 +47,8 @@ export function HqPlusCardProjects({
     />
   ) : (
     <HqPlusProjectSend
+      // Why: marks made on other words must not go with these.
+      key={`${item.id}\n${intake ? hqIntakeContent(intake) : ''}`}
       item={item}
       offers={offers}
       busy={busy}

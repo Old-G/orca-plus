@@ -409,6 +409,9 @@ it('a removed plan whose name another plan took still waits for Done', () => {
   const [removed] = waiting.find(([key]) => key !== 'refunds')!
   expect(waiting).toContainEqual([removed, ['old']])
   expect(waiting).toContainEqual(['refunds', ['other']])
+  const lost = stages.works().map((work) => [work.key, !!work.pathTaken])
+  expect(lost).toContainEqual([removed, true])
+  expect(lost).toContainEqual(['refunds', false])
   expect(stages.states().map((state) => state.work)).toEqual([removed])
   expect(lockOf()).toEqual({ [`${removed}:T1`]: 'old' })
   const seen = stages.states()[0].current.id

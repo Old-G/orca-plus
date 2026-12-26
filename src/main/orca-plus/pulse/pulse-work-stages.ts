@@ -219,7 +219,7 @@ function withChatProjects(core: PulseCore, states: HqWorkStageState[]): HqProgre
 function progressWorks(core: PulseCore): HqProgressWork[] {
   return core.db
     .prepare(
-      'SELECT w.card, h.lead, h.work_id FROM works w LEFT JOIN hq_work h ON h.plan_key = w.key WHERE w.gone_at IS NULL OR (w.gone_at >= ? AND h.work_id IS NOT NULL) ORDER BY w.updated_at DESC, w.key'
+      'SELECT w.card, w.plan_path, h.lead, h.work_id FROM works w LEFT JOIN hq_work h ON h.plan_key = w.key WHERE w.gone_at IS NULL OR (w.gone_at >= ? AND h.work_id IS NOT NULL) ORDER BY w.updated_at DESC, w.key'
     )
     .all(HQ_PROGRESS_KEEPS_SINCE)
     .map((row) => {
@@ -230,6 +230,8 @@ function progressWorks(core: PulseCore): HqProgressWork[] {
         workId: optionalText(row, 'work_id'),
         title,
         planPath,
+        // The column is emptied once another plan has the file (claimPlanNames); the card keeps the old path.
+        ...(text(row, 'plan_path') ? {} : { pathTaken: true as const }),
         state,
         stateWhy,
         chats,

@@ -180,6 +180,27 @@ const withRepo = {
 } as Partial<HqIntake>
 const waiting: HqSendToProjectResult = { state: 'waiting', project: 'acme', note: 'On its way.' }
 
+it('marks made on other words are gone once the message changes, and stay under a new badge', async () => {
+  const view = (extra: Partial<HqIntake>) => {
+    const intake = { ...base, ...extra } as HqIntake
+    return (
+      <HqPlusRouterCardView card={{ item: itemOf(intake), intake }} now={AT} onTake={vi.fn()} />
+    )
+  }
+  const { rerender } = render(view({}))
+  await flush()
+  press('several…')
+  press('→ ACME')
+  press('→ DOCS')
+  rerender(view({ byHand: true }))
+  await flush()
+  expect(button('Send to 2 projects')).toBeTruthy()
+  rerender(view({ text: 'Another request entirely' }))
+  await flush()
+  expect(button('Send to 2 projects')).toBeNull()
+  expect(button('several…')?.getAttribute('aria-pressed')).toBe('false')
+})
+
 describe.each([
   ['the card', show],
   ['the popup', showPopup]
