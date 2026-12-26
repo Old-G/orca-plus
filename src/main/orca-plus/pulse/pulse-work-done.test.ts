@@ -209,12 +209,14 @@ it('another person’s paired device gives none of the owner’s words, his own 
         await refusal(method, null, undefined, phoneOf('scanned', 'bob')),
         await refusal(method, null, undefined, phoneOf('scanned', 'ann')),
         await refusal(method, null, undefined, phoneOf('qr', null)),
-        await refusal(method, null, undefined, phoneOf('scanned', null, null))
+        await refusal(method, null, undefined, phoneOf('scanned', null, null)),
+        await refusal(method, null, undefined, phoneOf('scanned', 'bob', null)),
+        await refusal(method, null, undefined, phoneOf('qr', null, null))
       ]
       const desktop = [true, true, false, false]
-      // A phone behind a computer is the owner's only while that computer says so; one paired by this
-      // host's own QR, or a host signed in as nobody, has nothing to compare.
-      const phones = [true, true, true, false, false, false]
+      // A phone behind a computer is the owner's only while both accounts say so, a signed-out host
+      // included; one paired by this host's own QR needs neither.
+      const phones = [true, true, true, false, false, true, true, false]
       expect([method.name, ...answers]).toEqual([method.name, ...desktop, ...phones])
     })
   )
