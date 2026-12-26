@@ -45,8 +45,11 @@ import {
 } from './HqPlusRouterSent'
 import { HqPlusRouterNoTarget } from './HqPlusRouterNoChat'
 import { HqPlusOgeHint } from './HqPlusOgeHint'
+import { HqPlusCardParts } from './HqPlusCardParts'
+import { sendHqPlusCardToProjects } from './hq-plus-card-parts'
+import { useHqPlusCardParts } from './use-hq-plus-card-parts'
 import { HqPlusProjectSend } from './HqPlusProjectSend'
-import { sendHqPlusCardToProject } from './hq-plus-project-send'
+import { sendHqPlusCardToProject, type HqPlusProjectPick } from './hq-plus-project-send'
 import { useHqPlusProjectOffers } from './use-hq-plus-project-offers'
 import './hq-plus-router.css'
 
@@ -131,6 +134,11 @@ export function HqPlusRouterCardView({
   const failure = closeRefused ?? errors.get(cardId) ?? cardChat.error
   const target = hqPlusRouterSendsTo(intake)
   const offers = useHqPlusProjectOffers(item, intake)
+  const cardParts = useHqPlusCardParts(item, intake)
+  const sendToProjects = (projects: HqPlusProjectPick[], lead?: string): void =>
+    void settleHqCard(cardId, () =>
+      sendHqPlusCardToProjects(projects, { id: item.id, refId: item.refId, lead })
+    )
   const toProject = offers.projects.length > 0
   const sure = sureOf(intake)
   const sendTo = async (
@@ -271,7 +279,13 @@ export function HqPlusRouterCardView({
       <HqPlusRouterWhy intake={intake} />
       <HqPlusOgeHint item={item} />
       <HqPlusRouterNotMine intake={intake} />
+      <HqPlusCardParts
+        state={cardParts}
+        busy={busy || closing}
+        onSend={(project, lead) => sendToProjects([project], lead)}
+      />
       <HqPlusProjectSend
+        onProjects={sendToProjects}
         item={item}
         offers={offers}
         busy={busy || closing}
@@ -306,7 +320,7 @@ export function HqPlusRouterCardView({
         />
       ) : (
         <div className="hqr-acts">
-          {target || pending ? (
+          {cardParts.parts ? null : target || pending ? (
             <HqPlusRouterSend
               intake={intake}
               busy={busy}
