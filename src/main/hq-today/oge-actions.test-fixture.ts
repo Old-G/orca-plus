@@ -47,6 +47,7 @@ vi.mock('./hq-background-chat', async () => ({
   ...(await import('./hq-legacy-route-host.test-fixture')).backgroundChatMock
 }))
 vi.mock('./hq-slack-intake-watch', () => ({
+  HQ_SLACK_INTAKE_POLL_MS: 30_000,
   startHqSlackIntake: () => {},
   hqIntakeOwnerPushes: () => undefined
 }))
