@@ -51,6 +51,44 @@ check_source
 if [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]; then arch=arm64; else arch=x64; fi
 echo "build-orca-plus-mac: arch $arch"
 
+# Why: with another Rust the terminal host fails only at packaging, after the long steps, and the file
+# watcher sidecar is silently left out. native/rust-toolchain.toml names the version; nothing is downloaded here.
+rust_is() {
+  local tool said
+  for tool in rustc cargo; do
+    # From native/, where a rustup proxy reads the pin; without the variable it would download that toolchain.
+    said=$(cd native && RUSTUP_AUTO_INSTALL=0 "${2:+$2/}$tool" --version 2>/dev/null) || return 1
+    case "$said" in "$tool $1" | "$tool $1 "*) ;; *) return 1 ;; esac
+  done
+}
+use_pinned_rust() {
+  local version cache="$HOME/.cache/orca-plus-rust" cpu=aarch64
+  [ "$arch" = arm64 ] || cpu=x86_64
+  version=$(sed -nE 's/^channel *= *"([0-9]+\.[0-9]+\.[0-9]+)".*/\1/p' native/rust-toolchain.toml)
+  if [ -z "$version" ]; then
+    echo "build-orca-plus-mac: no exact version in native/rust-toolchain.toml" >&2
+    return 1
+  fi
+  if rust_is "$version" ""; then
+    echo "build-orca-plus-mac: Rust $version from PATH"
+  elif rust_is "$version" "$cache/$version/bin"; then
+    export PATH="$cache/$version/bin:$PATH"
+    echo "build-orca-plus-mac: Rust $version from $cache/$version"
+  else
+    cat >&2 <<EOF
+build-orca-plus-mac: needs Rust $version (native/rust-toolchain.toml); PATH has $(rustc --version 2>/dev/null || echo none).
+With rustup: rustup toolchain install $version
+Without it, once:
+  C="$cache"; mkdir -p "\$C/dl"; cd "\$C/dl"; n=rust-$version-$cpu-apple-darwin; b=https://static.rust-lang.org/dist
+  curl -fsS --proto '=https' -O \$b/\$n.tar.xz.sha256 && curl -fsS --proto '=https' -O \$b/\$n.tar.xz
+  shasum -a 256 -c \$n.tar.xz.sha256 && mkdir -p x && tar -xJf \$n.tar.xz -C x &&
+    ./x/\$n/install.sh --prefix="\$C/$version" --components=rustc,cargo,rust-std-$cpu-apple-darwin --disable-ldconfig
+EOF
+    return 1
+  fi
+}
+use_pinned_rust
+
 # Why: older Node lacks node:sqlite in builtinModules, so the packaged-deps guard rejects the bundle late.
 node_major=$(node -p 'process.versions.node.split(".")[0]')
 if [ "$node_major" -lt 24 ]; then
@@ -165,6 +203,18 @@ check_source
 "${builder[@]}" --config config/electron-builder.config.cjs --mac "$target" "--$arch" \
   -c.electronDist=node_modules/electron/dist "-c.mac.identity=$mac_identity" -c.mac.timestamp=none
 check_source
+# Why: electron-builder treats the sidecar as optional and packs the app without it, on the slower Node watcher.
+check_rust_helpers() {
+  local name
+  for name in orca-terminal-host orca-sidecar; do
+    if ! "$1/Contents/Resources/bin/$name" --version >/dev/null 2>&1; then
+      echo "build-orca-plus-mac: $name is missing from the app or does not start; see its cargo output above" >&2
+      return 1
+    fi
+  done
+}
+if [ "$arch" = arm64 ]; then app_dir=dist/mac-arm64; else app_dir=dist/mac; fi
+check_rust_helpers "$app_dir/Orca Plus.app"
 if [ "$js_only" = 1 ]; then
   node scripts/verify-orca-plus-mac.mjs "$ORCA_BUILD_COMMIT"
 fi

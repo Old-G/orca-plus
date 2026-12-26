@@ -37,6 +37,10 @@ function fixture(t) {
   mkdirSync(join(contents, 'MacOS'), { recursive: true })
   mkdirSync(join(resources, 'app.asar.unpacked', 'out'), { recursive: true })
   mkdirSync(currentApp, { recursive: true })
+  mkdirSync(join(resources, 'bin'))
+  for (const helper of ['orca-terminal-host', 'orca-sidecar']) {
+    writeFileSync(join(resources, 'bin', helper), '', { mode: 0o755 })
+  }
   const executable = join(contents, 'MacOS', 'Orca Plus')
   writeFileSync(executable, 'arm64', { mode: 0o755 })
   const info = join(contents, 'Info.plist')
@@ -101,6 +105,13 @@ test('rejects multiple bundles, stale output directories, and other product name
   assert.throws(verify, /Wrong app bundle/)
   renameSync(join(repo, 'dist', 'mac-arm64'), join(repo, 'dist', 'mac-old'))
   assert.throws(verify, /Wrong dist directory/)
+})
+
+test('rejects a bundle packed without the Rust sidecar', (t) => {
+  const { app, verify } = fixture(t)
+  verify()
+  rmSync(join(app, 'Contents', 'Resources', 'bin', 'orca-sidecar'))
+  assert.throws(verify, /orca-sidecar/)
 })
 
 test('requires two real, in-bundle source stamps', (t) => {
