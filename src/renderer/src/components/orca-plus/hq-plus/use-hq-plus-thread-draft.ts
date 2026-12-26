@@ -1,6 +1,6 @@
 // Custom build (hq-plus-ui): unsent words and a send on its way, kept per thread: the field may close and
 // open again before the send settles, and must come back locked, then empty.
-import { useCallback, useSyncExternalStore } from 'react'
+import { useCallback, useState, useSyncExternalStore } from 'react'
 
 type ThreadDraft = { readonly text: string; readonly busy: boolean }
 
@@ -22,11 +22,13 @@ function subscribe(listener: () => void): () => void {
   }
 }
 
-export function useHqPlusThreadDraft(key: string): ThreadDraft & {
+export function useHqPlusThreadDraft(initialKey: string): ThreadDraft & {
   setText: (text: string) => void
   /** Runs one send at a time per thread; the words go once it succeeds. Null: nothing was sent. */
   send: <T extends { ok: boolean }>(deliver: (text: string) => Promise<T>) => Promise<T | null>
 } {
+  // Why: a handoff gives the chat a new session under an open field; its words must stay in it.
+  const [key] = useState(initialKey)
   const draft = useSyncExternalStore(subscribe, () => drafts.get(key) ?? EMPTY)
   const setText = useCallback((text: string) => change(key, { text }), [key])
   const send = useCallback(
