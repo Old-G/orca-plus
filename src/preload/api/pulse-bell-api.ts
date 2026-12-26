@@ -4,6 +4,8 @@ import type { HqIntakeSelection } from '../../shared/hq-slack-intake'
 import type {
   HqProjectLeadState,
   HqProjectSelection,
+  HqCardParts,
+  HqSendToProjectsResult,
   HqSendToProjectResult
 } from '../../shared/hq-send-to-project'
 import type { BrainStep } from '../../shared/hq-brain-step'
@@ -77,6 +79,14 @@ export type PulseBellApi = {
   >
   /** The card to a project: its open lead takes it, else a new chat that leads the project. */
   sendIntakeToProject?: (slug: string, chosen: HqProjectSelection) => Promise<HqSendToProjectResult>
+  /** The whole card to two or three projects; on a card already sent so, the named parts not sent yet. */
+  sendIntakeToProjects?: (
+    slugs: readonly string[],
+    chosen: HqProjectSelection
+  ) => Promise<HqSendToProjectsResult>
+  /** Where each part stands; null for a card not sent to several. Sends nothing. */
+  intakeCardParts?: (chosen: HqIntakeSelection) => Promise<HqCardParts | null>
+  leaveIntakeCardPart?: (slug: string, chosen: HqIntakeSelection) => Promise<HqCardParts | null>
   /** What a press on each project would do now; opens and sends nothing. */
   projectLeadStates?: (
     slugs: readonly string[],

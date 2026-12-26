@@ -68,7 +68,12 @@ vi.mock('./hq-router-guard', async (original) => ({
     (Object(args[2]).threadTs === '1600000000.000100' && args[6] !== true)
       ? null
       : {
-          source: { projectOfRepo: new Map([['repo', 'exporter']]) },
+          source: {
+            projectOfRepo: new Map([
+              ['repo', 'exporter'],
+              ['repo2', 'store']
+            ])
+          },
           scope: 'scope',
           room: 'work',
           current: () => true
@@ -82,8 +87,12 @@ export let commands: RuntimePulseCommands
 export let watch: OgeViewWatch
 let engine: 'orca' | 'oge'
 export const repo = { id: 'repo', path: '/repo', connectionId: null as string | null }
+/** A second project: `store`. */
+export const repo2 = { id: 'repo2', path: '/repo2', connectionId: null as string | null }
 /** The chat tabs the window has saved, by worktree. */
 export const tabs: Record<string, { id: string; contentType: string; entityId: string }[]> = {}
+/** The handlers of a new process over the same database. */
+export let restart: () => void
 export let phone: (method: string, params: unknown) => Promise<unknown>
 
 export function add(n: number, over: Partial<HqIntake> = {}): string {
@@ -213,11 +222,14 @@ beforeEach(async () => {
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: settings and one repo are all they read of the store.
   const store = {
     getSettings: () => ({ hqPath: dir }),
-    getRepo: () => repo,
+    getRepo: (id?: string) => (id === 'repo2' ? repo2 : repo),
     getWorkspaceSession: () => ({ unifiedTabs: tabs })
   } as unknown as Store
-  ipc.clear()
-  registerHqSlackIntake(store, runtime, {} as never)
+  restart = () => {
+    ipc.clear()
+    registerHqSlackIntake(store, runtime, {} as never)
+  }
+  restart()
   const dispatcher = new RpcDispatcher({ runtime, methods: PULSE_METHODS })
   phone = async (method, params) => {
     const response = await dispatcher.dispatch({ id: '1', authToken: '', method, params })
@@ -238,6 +250,7 @@ afterEach(async () => {
   capture.launched.length = 0
   capture.checkpoint = () => {}
   Object.assign(repo, { path: '/repo', connectionId: null })
+  repo2.connectionId = null
   Object.keys(tabs).forEach((tree) => delete tabs[tree])
   capture.settlement = 'accepted'
   capture.receipt = null

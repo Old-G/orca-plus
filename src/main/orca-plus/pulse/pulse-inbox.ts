@@ -282,10 +282,10 @@ export function syncInboxKind(
     // Custom build (pulse-hot-indexes): only this kind's open rows, not every open row of the bell.
     const open = listInbox(core, { kind })
     const openKeys = new Set(open.map((entry) => entry.dedupeKey))
-    const kept = seen ? keepChangedRows(open, wanted, seen) : null
+    const kept = keepChangedRows(core, open, wanted, seen)
     let closed = 0
     for (const item of open) {
-      if (kept?.has(item.id) || (item.dedupeKey && settled.has(item.dedupeKey))) {
+      if (kept.has(item.id) || (item.dedupeKey && settled.has(item.dedupeKey))) {
         continue
       }
       const input = item.dedupeKey ? wanted.get(item.dedupeKey) : undefined

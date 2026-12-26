@@ -173,7 +173,7 @@ export async function runIntakeTurn(
         return { state: 'pending', sessionId: prior.chat }
       }
       const took = carried ? carried(parts) : parts
-      store.acknowledge(prior.operation, hqJoinDm(parts))
+      store.acknowledge(prior.operation, hqJoinDm(parts), prior)
       // Why: the owner cut these messages out of the draft while it waited; they are his to send again.
       if (!took.length) {
         return { state: 'rejected', sessionId: prior.chat }
@@ -215,7 +215,9 @@ export async function runIntakeTurn(
       store.message(operation, message)
     }
     const state = reply === null ? 'refused' : dispatchResult(reply)
-    if (state !== 'pending') {
+    if (state === 'accepted' && card.splitPart) {
+      store.acknowledge(operation, card, { chat: where.sessionId, scope })
+    } else if (state !== 'pending') {
       store.forget(operation)
     }
     if (typeof target !== 'string' && (state === 'refused' || state === 'rejected')) {
