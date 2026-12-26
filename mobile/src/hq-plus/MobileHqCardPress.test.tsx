@@ -556,23 +556,24 @@ it('a chat that got its address between two questions keeps the unsent answer', 
   await heldBack('yes')
 })
 
-it('another chat under the same address is not shown the words', async () => {
+it('a chat of another room under the same address is not shown the words', async () => {
   await row(FIRST)
   await typeIn('yes')
-  await row(asks('e-2', 'Delete the till?', { sessionId: 'chat-b' }))
+  await row(asks('e-2', 'Delete the till?', { sessionId: 'chat-b', room: 'other' }))
   expect(typed()).toEqual([''])
   await typeIn('no')
   await row(FIRST)
   expect(typed()).toEqual(['yes'])
 })
 
-it('the chat that took a question over is shown its unsent words at the next one', async () => {
+it.each([
+  ['handed off twice', { source: 'handoff', replyTo: 'e-unseen' }],
+  ['handed off, then asked something else', {}]
+])('words survive a chat %s before the phone looked', async (_, entry) => {
   await row(FIRST)
   await typeIn('yes')
-  await row(
-    asks('e-2', 'Open the till?', { sessionId: 'chat-b' }, { source: 'handoff', replyTo: 'e-1' })
-  )
-  await row(asks('e-3', 'Delete the till?', { sessionId: 'chat-b' }))
+  leave()
+  await row(asks('e-3', 'Delete the till?', { sessionId: 'chat-c' }, entry))
   await heldBack('yes')
 })
 

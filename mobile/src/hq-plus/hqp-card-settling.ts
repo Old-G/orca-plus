@@ -48,11 +48,12 @@ const replyKey = (place: ReplyPlace): string => `reply:${place.ids[0]}`
 export function hqpReplyPlace(card: HqPlusCard, takesLeft: boolean): ReplyPlace {
   const acting = hqpActingCard(card)
   const talk = card.type === 'conversation'
-  // Why the session first: chats of two rooms may go by one address.
-  const chat = acting.type === 'move' ? (acting.sessionId ?? acting.address) : null
+  // Why the room: two rooms may use one address. A handoff keeps both, seen on the phone or not.
+  const thread = acting.address ? `${acting.room} ${acting.address}` : null
+  const names = acting.type === 'move' ? [thread, acting.sessionId] : []
   return {
     ids: hqPlusQuestionIds(acting),
-    chats: [chat, talk ? card.id : null].filter((name) => name !== null),
+    chats: [...names, talk ? card.id : null].filter((name) => name !== null),
     takesLeft: takesLeft || talk
   }
 }
