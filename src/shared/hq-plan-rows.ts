@@ -23,12 +23,17 @@ export function hqPlanRowDone(status: string): boolean {
   return DONE.test(status.trim())
 }
 
-function cells(line: string): string[] {
+export function hqTableCells(line: string): string[] {
   const parts = line.trim().split(/(?<!\\)\|/)
   return parts.length >= 2 ? parts.slice(1, -1).map((cell) => cell.trim()) : []
 }
 
 const SEPARATOR = /^[\s:-]*$/
+
+export function isHqTableSeparator(row: readonly string[]): boolean {
+  return row.length > 0 && row.every((cell) => SEPARATOR.test(cell))
+}
+
 const HASH_HEAD = /^\W*(?:#|id|\u2116)\W*$/i
 
 /** Custom build (T15 23.12): a row of the plan still waits for work. Why not hqPlanRows: it leaves out ids like
@@ -37,9 +42,9 @@ const HASH_HEAD = /^\W*(?:#|id|\u2116)\W*$/i
 export function hqPlanHasOpenRow(text: string): boolean {
   const lines = text
     .split('\n')
-    .map((line) => (line.trimStart().startsWith('|') ? cells(line) : null))
+    .map((line) => (line.trimStart().startsWith('|') ? hqTableCells(line) : null))
   const isSeparator = (row: string[] | null | undefined): boolean =>
-    !!row && row.length > 0 && row.every((cell) => SEPARATOR.test(cell))
+    !!row && isHqTableSeparator(row)
   // The table the rows belong to: its status column, -1 without one, null for a table that is not the plan's.
   let status: number | null = -1
   let withStatus = false
@@ -69,7 +74,7 @@ export function hqPlanRows(text: string): HqPlanRow[] {
     if (!lines[i].trimStart().startsWith('|')) {
       continue
     }
-    const head = cells(lines[i])
+    const head = hqTableCells(lines[i])
     const status = head.findIndex((cell) => STATUS_HEAD.test(cell))
     if (head[0] !== '#' || status === -1) {
       continue
@@ -78,7 +83,7 @@ export function hqPlanRows(text: string): HqPlanRow[] {
     const chat = head.findIndex((cell) => /^(chat|\u0447\u0430\u0442)$/i.test(cell))
     const rows: HqPlanRow[] = []
     for (let j = i + 1; j < lines.length && lines[j].trimStart().startsWith('|'); j++) {
-      const row = cells(lines[j])
+      const row = hqTableCells(lines[j])
       const id = row[0] ?? ''
       if (!ROW_ID.test(id)) {
         continue
