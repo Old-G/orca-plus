@@ -144,11 +144,11 @@ export function workStageStates(core: PulseCore, task?: string): HqWorkStageStat
   const workOf = (row: SqliteRow): string =>
     names.get(optionalText(row, 'work_id') ?? '') ?? text(row, 'work')
   const keyOf = (row: SqliteRow): string => `${workOf(row)}\u0000${text(row, 'task')}`
-  const named = (field: 'report' | 'ask'): Map<string, string | null> =>
+  const named = (field: 'report' | 'ask') =>
     new Map(
       latestOf('work, work_id, task', `${field} IS NOT NULL`).map((row) => [
         keyOf(row),
-        optionalText(row, field)
+        { id: integer(row, 'id'), said: optionalText(row, field) }
       ])
     )
   const reports = named('report')
@@ -172,8 +172,10 @@ export function workStageStates(core: PulseCore, task?: string): HqWorkStageStat
         task: current.task,
         current,
         stages,
-        report: reports.get(key) ?? null,
-        ask: asks.get(key) ?? null
+        report: reports.get(key)?.said ?? null,
+        reportId: reports.get(key)?.id ?? null,
+        ask: asks.get(key)?.said ?? null,
+        askId: asks.get(key)?.id ?? null
       }
     })
     .sort((a, b) => b.current.id - a.current.id)

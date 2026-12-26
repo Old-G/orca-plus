@@ -2,13 +2,27 @@
 import type { HqProgressOwnChat, HqProgressState } from './hq-progress'
 import type { HqWorkStageRecord, HqWorkStageState } from './hq-work-stage'
 
+type Named = { id: number; said: string }
+
+/** Every report (or request) the host still names, with its record. */
+function namedIn({ stages, ...state }: HqWorkStageState, field: 'report' | 'ask'): Named[] {
+  const [said, id] = [state[field], state[`${field}Id`]]
+  return [
+    ...stages.flatMap((record) => {
+      const text = record[field]
+      return text ? [{ id: record.id, said: text }] : []
+    }),
+    ...(said && id ? [{ id, said }] : [])
+  ]
+}
+
 /** A report he has not answered with Done; the one he accepted is not shown to him again. */
-export function hqReportWaits({ current, stages, report }: HqWorkStageState): boolean {
-  const accepted = stages.find((record) => record.stage === 'accepted')
+export function hqReportWaits(state: HqWorkStageState): boolean {
+  const accepted = state.stages.find((record) => record.stage === 'accepted')
   return (
-    current.stage === 'works' &&
-    report !== null &&
-    (!accepted || stages.some((record) => record.id > accepted.id && record.report !== null))
+    state.current.stage === 'works' &&
+    state.report !== null &&
+    (!accepted || namedIn(state, 'report').some(({ id }) => id > accepted.id))
   )
 }
 
@@ -33,13 +47,23 @@ function mergedState(states: readonly HqProgressState[]): HqProgressState {
     last.set(record.stage, record)
   }
   const current = records.at(-1) ?? latest.current
+  // Why up to the last record kept: an accepted card opens what he accepted, not what came after.
+  const lastNamed = (field: 'report' | 'ask'): Named | undefined =>
+    states
+      .flatMap((state) => namedIn(state, field))
+      .filter(({ id }) => !done || again || id <= done.id)
+      .toSorted((a, b) => a.id - b.id)
+      .at(-1)
+  const [report, ask] = [lastNamed('report'), lastNamed('ask')]
   return {
     ...latest,
     work: current.work,
     current,
     stages: [...last.values()],
-    report: states.find(({ report }) => report)?.report ?? null,
-    ask: states.find(({ ask }) => ask)?.ask ?? null
+    report: report?.said ?? null,
+    reportId: report?.id ?? null,
+    ask: ask?.said ?? null,
+    askId: ask?.id ?? null
   }
 }
 
