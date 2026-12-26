@@ -93,6 +93,11 @@ async function open(
   // Why: the choice is read once per window; a fresh module is a fresh window.
   vi.resetModules()
   const { HqPlusTreeSwitch } = await import('./HqPlusTreeSwitch')
+  const { useAppStore } = await import('@/store')
+  // Why: Progress draws a task only under a project Orca has.
+  useAppStore.setState({
+    repos: [{ id: 'acme', displayName: 'acme', path: '/repos/acme', badgeColor: '', addedAt: 0 }]
+  })
   const onOpenReport = vi.fn()
   const openListed = vi.fn((sessionId: string) => listed.includes(sessionId))
   await act(async () => {

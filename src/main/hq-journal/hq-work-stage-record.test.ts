@@ -205,6 +205,13 @@ it('a chat another chat started without a row must name it, or say it is on no p
   await t.write('doing', { task: `${PLAN}:T1` })
   await t.write('doing', { task: 'none' })
   expect(t.stages.states().map((state) => state.work)).toEqual([`chat:${A}`, PLAN])
+  // Progress groups a closed chat without a plan by this.
+  t.core.db
+    .prepare(
+      "INSERT INTO sessions (session_id, workspace, project, worktree_id, state, opened_at, last_activity_at) VALUES (?, 'w', 'acme', 'repo-1::/repos/acme', 'closed', 1, 1)"
+    )
+    .run(A)
+  expect(t.stages.states()[0]).toMatchObject({ chatProject: 'acme', chatRepoId: 'repo-1' })
 })
 
 it('the plans come with every Lead that led them, the past ones too', async () => {

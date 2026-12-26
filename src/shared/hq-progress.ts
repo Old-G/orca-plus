@@ -57,9 +57,8 @@ export type HqProgressTask = {
 
 export type HqProgressProject = {
   key: string
-  repoId: string | null
-  /** Null, `repoId` too: the project is not known. */
-  name: string | null
+  repoId: string
+  name: string
   /** What waits for the owner, then what is stuck, going, unknown. */
   tasks: HqProgressTask[]
   accepted: HqProgressTask[]
@@ -70,7 +69,7 @@ export type HqProgressProject = {
 
 export type HqProgress = {
   projects: HqProgressProject[]
-  /** All of them, also in projects without a task. */
+  /** All of them, also those of projects the screen leaves out. */
   chatsWithoutTask: number
   /** The last record of all; null when nothing is recorded. */
   lastAt: number | null
@@ -85,7 +84,13 @@ export type HqProgressWork = Pick<
 }
 
 /** What `hq.workStages` answers. */
-export type HqProgressFacts = { tasks: HqWorkStageState[]; works: HqProgressWork[] }
+export type HqProgressFacts = { tasks: HqProgressState[]; works: HqProgressWork[] }
+
+/** `chatProject`, `chatRepoId`: only for a chat without a plan, as the host last saw it. */
+export type HqProgressState = HqWorkStageState & {
+  chatProject?: string | null
+  chatRepoId?: string | null
+}
 
 export type HqProgressChat = {
   sessionId: string
@@ -97,7 +102,7 @@ export type HqProgressChat = {
 
 export type HqProgressInput = {
   works: readonly HqProgressWork[]
-  stages: readonly HqWorkStageState[]
+  stages: readonly HqProgressState[]
   /** The chats the screen would show in the chat tree. */
   chats: readonly HqProgressChat[]
   /** The projects Orca has: a task is grouped only under one of these. */

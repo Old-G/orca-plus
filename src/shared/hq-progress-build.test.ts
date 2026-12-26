@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { HqProgressTask, HqProgressWork } from './hq-progress'
 import { buildHqProgress } from './hq-progress-build'
-import { hqKnownProject, hqProjectNames } from './hq-progress-project'
+import { hqKnownProject, hqProjectAround, hqProjectNames } from './hq-progress-project'
 import type { PulseWorkTask } from './hq-work-plan'
 import type { HqWorkStage, HqWorkStageRecord, HqWorkStageState } from './hq-work-stage'
 
@@ -63,7 +63,7 @@ const plan = (
   over: Partial<HqProgressWork> = {}
 ): HqProgressWork => ({
   key,
-  planPath: `runs/${key}.md`,
+  planPath: `/repos/hq/runs/${key}.md`,
   state: 'going',
   stateWhy: '',
   chats: [LEAD],
@@ -84,12 +84,17 @@ const build = (
   chats: Parameters<typeof buildHqProgress>[0]['chats'] = []
 ) => buildHqProgress({ works, stages, chats, projects: PROJECTS, now: NOW })
 
+/** A moving row, so the project stays on the screen whatever the row under test does. */
+const moving = plan('live', [row({ id: 'L', sessionId: null })])
+const everyTask = (projects: ReturnType<typeof build>['projects']) =>
+  projects.flatMap((project) => [...project.tasks, ...project.accepted, ...project.unrecorded])
+
 const MARK = { passed: '●', current: '◉', ahead: '○', skipped: '-', unknown: '?' }
 const line = (task: HqProgressTask) => task.points.map((point) => MARK[point.state]).join('')
 
 const one = (stages: Written[], over: Partial<PulseWorkTask> = {}): HqProgressTask => {
-  const { projects } = build([plan('p', [row(over)])], [recorded('p', 'T1', stages)])
-  return [...projects[0].tasks, ...projects[0].accepted, ...projects[0].unrecorded][0]
+  const { projects } = build([plan('p', [row(over)]), moving], [recorded('p', 'T1', stages)])
+  return everyTask(projects).find((task) => task.work === 'p')!
 }
 
 // The survey's 20 real plans: is the row DONE in the plan, and the stage a person found by reading it
@@ -125,8 +130,7 @@ describe('buildHqProgress', () => {
       const works = [
         plan(key, [row({ done, status: done ? 'DONE' : 'x' })], { state: done ? 'done' : 'going' })
       ]
-      const silent = build(works).projects[0]
-      const [grey] = done ? silent.unrecorded : silent.tasks
+      const grey = everyTask(build([...works, moving]).projects).find((task) => task.work === key)!
       expect([grey.stage, line(grey), grey.group]).toEqual([null, '??????', 'unknown'])
       if (truth) {
         const [task] = build(works, [recorded(key, 'T1', [{ stage: truth }])]).projects[0].tasks
@@ -152,7 +156,7 @@ describe('buildHqProgress', () => {
     ])
     expect(task.points.map((point) => point.chat?.sessionId ?? point.page)).toEqual([
       'owner-chat',
-      'runs/p.md',
+      '/repos/hq/runs/p.md',
       WORKER,
       'reviewer',
       LEAD,
@@ -185,7 +189,10 @@ describe('buildHqProgress', () => {
       group: 'owner'
     })
     const week = plan('w', [row()], { state: 'done', stateWhy: '7 дней без движения' })
-    expect(build([week]).projects[0].unrecorded[0]).toMatchObject({ stalled: true, stage: null })
+    expect(build([week, moving]).projects[0].unrecorded[0]).toMatchObject({
+      stalled: true,
+      stage: null
+    })
   })
 
   it('puts what waits for the owner and what is stuck first', () => {
@@ -219,7 +226,7 @@ describe('buildHqProgress', () => {
     expect(tasks).toEqual([
       ['acme-api', 'chat:solo', 'Fix login', '?-◉○○○'],
       ['acme-api', 'p:T1 (DEV-1)', 'Ship it', '?●◉○○○'],
-      [null, 'p:T9', 'T9', '?--◉○○']
+      ['hq', 'p:T9', 'T9', '?--◉○○']
     ])
   })
 
@@ -266,12 +273,53 @@ describe('buildHqProgress', () => {
     expect(groups.toSorted()).toEqual(
       [
         ['acme-api', ['T1', 'T3']],
-        ['hq', ['T2']],
-        ['web', ['C1', 'T0']],
-        [null, ['C2', 'T4', 'T5', 'T6']]
+        ['hq', ['C2', 'T2', 'T4', 'T5', 'T6']],
+        ['web', ['C1', 'T0']]
       ].toSorted()
     )
   })
+})
+
+it('shows a project only while a task of it moves or waits for the owner', () => {
+  const at = NOW - 8 * DAY
+  const works = [
+    plan('p', [row()]),
+    plan('q', [row({ project: 'web' })]),
+    plan('r', [row({ project: 'hq' })])
+  ]
+  const stages = [
+    recorded('p', 'T1', [{ stage: 'doing', at }]),
+    recorded('q', 'T1', [{ stage: 'works', report: 'r.md', at }]),
+    recorded('r', 'T1', [{ stage: 'checking', partial: 'left', at }]),
+    recorded('chat:nowhere', '', [{ stage: 'doing', sessionId: 'nowhere' }]),
+    // Closed, so not among the tree's chats; its report still waits.
+    {
+      ...recorded('chat:closed', '', [{ stage: 'works', report: 'c.md', sessionId: 'closed' }]),
+      chatProject: 'acme-api'
+    },
+    // The same with no project name from HQ: only its worktree says where it ran.
+    {
+      ...recorded('chat:bare', '', [{ stage: 'works', report: 'b.md', sessionId: 'bare' }]),
+      chatRepoId: 'web'
+    }
+  ]
+  const progress = build(works, stages)
+  expect(progress.projects.map((project) => project.name).toSorted()).toEqual([
+    'acme-api',
+    'hq',
+    'web'
+  ])
+  expect(progress.chatsWithoutTask).toBe(1)
+})
+
+it('takes the deepest project around a plan file, on either kind of path', () => {
+  const projects = [
+    { id: 'outer', displayName: 'Outer', path: 'C:\\repos' },
+    { id: 'inner', displayName: 'Inner', path: 'C:\\repos\\hq\\' },
+    { id: 'near', displayName: 'Near', path: 'C:\\repos\\h' }
+  ]
+  expect(hqProjectAround('C:\\repos\\hq\\runs\\p.md', projects)?.repoId).toBe('inner')
+  expect(hqProjectAround('/elsewhere/p.md', projects)).toBeNull()
 })
 
 it('reads a cell as a folder before a display name that spells the same', () => {

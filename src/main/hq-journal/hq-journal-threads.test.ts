@@ -564,14 +564,14 @@ describe('HQ+ threads: `orca chat send lead` (hq-lead-of, A1)', () => {
   })
 
   it('finds the person a blockedBy name points at by an HQ alias, without a second row', async () => {
-    const zhenya = db.upsertPerson({ name: 'Zed Park' })
+    const zed = db.upsertPerson({ name: 'Zed Park' })
     deps.pulse.listPeople = () => db.listPeople().map((p) => ({ ...p, aliases: ['Zed Parker'] }))
     threads = createHqThreads(deps)
     const next = await threads.report(
       { sessionId: 'claude_api' },
       { done: 'Cap applied', blockedBy: 'zed parker' }
     )
-    expect(next.entry.needs).toBe(`person:${zhenya.id}`)
+    expect(next.entry.needs).toBe(`person:${zed.id}`)
     expect(db.listPeople()).toHaveLength(1)
   })
 })

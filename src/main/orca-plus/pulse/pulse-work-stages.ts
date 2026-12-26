@@ -10,7 +10,8 @@ import {
   type HqWorkStageState,
   type HqWorkStageTask
 } from '../../../shared/hq-work-stage'
-import type { HqProgressWork } from '../../../shared/hq-progress'
+import type { HqProgressFacts, HqProgressWork } from '../../../shared/hq-progress'
+import { getRepoIdFromWorktreeId } from '../../../shared/worktree/id'
 import type { SqliteRow } from '../../sqlite/sqlite-statement'
 import type { PulseCore } from './pulse-core'
 import { integer, oneOf, optionalText, text } from './pulse-row-fields'
@@ -176,6 +177,27 @@ function leadsOpenPlan(core: PulseCore, sessionId: string): boolean {
     .get(sessionId)
 }
 
+/** A chat without a plan has no row to name its project, and a closed one is not in the chat tree. */
+function withChatProjects(core: PulseCore, states: HqWorkStageState[]): HqProgressFacts['tasks'] {
+  const session = core.db.prepare('SELECT project, worktree_id FROM sessions WHERE session_id = ?')
+  return states.map((state) => {
+    if (!state.work.startsWith('chat:')) {
+      return state
+    }
+    const rows = [state.current.sessionId, state.work.slice('chat:'.length)].map(
+      (id) => (id ? session.get(id) : undefined) ?? {}
+    )
+    const chatProject = rows.map((row) => optionalText(row, 'project')).find(Boolean)
+    // Why: the project name comes from HQ and may be empty; the worktree still says which repo.
+    const worktreeId = rows.map((row) => optionalText(row, 'worktree_id')).find(Boolean)
+    return {
+      ...state,
+      chatProject: chatProject ?? null,
+      chatRepoId: worktreeId ? getRepoIdFromWorktreeId(worktreeId) : null
+    }
+  })
+}
+
 /** The live plans as the Progress screen reads them, each with its Leads, past ones too. */
 function progressWorks(core: PulseCore): HqProgressWork[] {
   return core.db
@@ -201,7 +223,7 @@ function progressWorks(core: PulseCore): HqProgressWork[] {
 export function pulseWorkStages(core: () => PulseCore) {
   return {
     append: (entry: WorkStageEntry): WorkStageAppended => appendWorkStage(core(), entry),
-    states: (): HqWorkStageState[] => workStageStates(core()),
+    states: (): HqProgressFacts['tasks'] => withChatProjects(core(), workStageStates(core())),
     works: (): HqProgressWork[] => progressWorks(core()),
     knowsPlan: (plan: string): boolean => workIdOf(core(), plan) !== null,
     /** Launched by another chat; a chat that only got a message from one (`send`) is not. */
