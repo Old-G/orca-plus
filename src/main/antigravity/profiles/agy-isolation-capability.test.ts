@@ -1,3 +1,4 @@
+// @orca-isolated-worker: after some files the shared worker still answers with their home or temp folder.
 import { runProcess } from '@orca/process-host'
 import {
   mkdir,
