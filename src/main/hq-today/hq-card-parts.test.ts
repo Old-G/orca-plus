@@ -107,30 +107,55 @@ it('one press gives each lead the whole message and says whose part is whose; th
   expect(db.intake.turns.any()).toBe(false)
 })
 
-it('an edit while the leads have it queued is not closed by the look that finds it taken', async () => {
+const redraw = (id: string, card: HqIntake): void => {
+  const { title, body, refId } = hqIntakeBellItem(card)
+  commands.pulseSetInboxCard(id, { title, body: body ?? null, refId: refId ?? null })
+}
+
+it.each<[string, Partial<HqIntake>]>([
+  ['the text', { text: 'a correction' }],
+  ['a task past the cut of the text', { ownerTasks: ['a correction'] }]
+])(
+  'an edit of %s while the leads have it queued stays open once they take it',
+  async (_name, edit) => {
+    lead('lead-1', 'exporter')
+    lead('lead-2', 'store')
+    capture.sent = null
+    capture.settlement = 'waiting'
+    const id = add(1)
+    await toBoth(id)
+    redraw(id, { ...readHqIntake(itemOf(id).refId)!, ...edit })
+    capture.settlement = 'accepted'
+    expect(await partsOf(id)).toMatchObject({ state: 'sent', edited: true })
+    expect(open()).toEqual([id])
+    expect(readHqIntake(itemOf(id).refId)).toMatchObject(edit)
+  }
+)
+
+it('a line taken off a sent burst is no edit: neither card can go out again', async () => {
   lead('lead-1', 'exporter')
   lead('lead-2', 'store')
   capture.sent = null
   capture.settlement = 'waiting'
   const id = add(1)
+  const tail = add(2)
+  const [head, own] = [id, tail].map((one) => readHqIntake(itemOf(one).refId)!)
+  redraw(id, hqJoinDm([head, own]))
   await toBoth(id)
-  const next = hqIntakeBellItem({ ...readHqIntake(itemOf(id).refId)!, text: 'a correction' })
-  commands.pulseSetInboxCard(id, {
-    title: next.title,
-    body: next.body ?? null,
-    refId: next.refId ?? null
-  })
+  redraw(id, head)
+  redraw(tail, own)
   capture.settlement = 'accepted'
-  expect(await partsOf(id)).toMatchObject({ state: 'sent', edited: true })
-  expect(open()).toEqual([id])
-  expect(readHqIntake(itemOf(id).refId)!.text).toBe('a correction')
+  expect(await partsOf(id)).toEqual({ state: 'sent', names: ['exporter', 'store'] })
+  expect(await partsOf(tail)).toEqual({ state: 'sent', names: ['exporter', 'store'] })
+  expect(open()).toEqual([])
+  expect(capture.sessions).toHaveLength(2)
 })
 
 it('a press for a project the card is not out to says so and sends nothing', async () => {
   const id = await oneStops()
   expect(await toBoth(id, { lead: 'lead-2' }, ['store', 'other'])).toMatchObject({
     state: 'refused',
-    error: expect.stringContaining('exporter, store')
+    error: expect.stringMatching(/^Another press chose: exporter, store\./)
   })
   expect(capture.sessions).toEqual(['lead-1'])
   expect(await partsOf(id)).toEqual(states('sent', 'stopped'))

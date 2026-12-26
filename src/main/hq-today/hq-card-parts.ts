@@ -29,7 +29,11 @@ const ANSWER_MS = 12_000
 const NOT_SENT = 'Not sent yet.'
 
 type Chosen = Parameters<typeof sendToProject>[4]
-type Words = Pick<Chosen, 'note' | 'text'> & { mark: string; prompt: string; said: string }
+type Words = Pick<Chosen, 'note' | 'text'> & {
+  mark: string
+  prompt: string
+  said: Record<string, string>
+}
 type Stop = Pick<Extract<HqCardPart, { state: 'stopped' }>, 'error' | 'leads'>
 type Sent = Extract<HqCardParts, { state: 'sent' }>
 type Split = NonNullable<ReturnType<ReturnType<OrcaRuntimeService['pulseIntake']>['parts']['of']>>
@@ -56,9 +60,14 @@ function pressedLines(card: HqIntake, { matched }: Split): HqIntake {
   return pressed.length === 0 || pressed.length === all.length ? card : hqJoinDm(pressed)
 }
 
-/** The words of each message, to tell an edit made after the press. */
-const saidIn = (card: HqIntake): string =>
-  JSON.stringify(hqDmParts(card).map(({ ts, text, links, files }) => [ts, text, links, files]))
+/** What each message says, by its id: a line that has left the card since is no edit. */
+const saidIn = (card: HqIntake): Record<string, string> =>
+  Object.fromEntries(
+    hqDmParts(card).map(({ ts, text, links, files, ownerTasks }) => [
+      ts,
+      JSON.stringify([text, links, files, ownerTasks ?? []])
+    ])
+  )
 
 export function cardPartsActions(
   runtime: OrcaRuntimeService,
@@ -106,7 +115,7 @@ export function cardPartsActions(
     const { operation } = found.split
     const sent: Sent = { state: 'sent', names: parts.map(({ name }) => name) }
     const { said }: Words = JSON.parse(parts[0].words)
-    if (said !== saidIn(found.card)) {
+    if (Object.entries(saidIn(found.card)).some(([ts, words]) => said[ts] !== words)) {
       records().release(found.card)
       showTurnBadges(runtime, found.card)
       return { ...sent, edited: true }
@@ -276,7 +285,9 @@ export function cardPartsActions(
       // Why not the ones it is out to alone: he would take the other for sent as well.
       if (slugs.some((slug) => split.parts.every((part) => part.slug.toLowerCase() !== slug))) {
         const names = split.parts.map(({ name }) => name).join(', ')
-        return refused(`This card is already out to: ${names}. This press sent nothing.`)
+        return refused(
+          `Another press chose: ${names}. This one sent nothing; the card shows who has it.`
+        )
       }
       const jobs = split.parts
         .filter((part) => slugs.includes(part.slug.toLowerCase()) && !part.chat)
