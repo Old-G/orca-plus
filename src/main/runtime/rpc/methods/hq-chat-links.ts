@@ -83,7 +83,9 @@ export const HQ_CHAT_LINK_METHODS = [
     params: HqLiveChatParams,
     handler: async ({ key, sessionId }, { runtime }) => ({
       sessionId: runtime.pulseRouter().liveChatForCard({ key, sessionId }),
-      open: sessionId ? runtime.pulseRouter().chatsToOpen(sessionId) : []
+      open: sessionId ? runtime.pulseRouter().chatsToOpen(sessionId) : [],
+      // The chat's own place, kept for good: `hq.sessions` lists only the latest few hundred chats.
+      worktreeId: sessionId ? (runtime.pulseGetSession(sessionId)?.worktreeId ?? null) : null
     })
   }),
   // Custom build (hq-handoff-auto, owner 24.11): one handoff, one new chat.
