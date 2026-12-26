@@ -15,6 +15,12 @@ if [ -z "$mode" ] || [ -z "$dir" ]; then
 fi
 
 shared=(.claude/settings.json .codex/config.toml .codex/hooks.json .orca)
+repo=$(cd "$(dirname "$0")/.." && pwd)
+compare=$repo/scripts/orca-plus-shared-hooks-compare.ts
+bun=$repo/node_modules/.bin/bun
+[ -x "$bun" ] || bun=$(command -v bun || true)
+
+own_hooks_only() { [ -n "$bun" ] && "$bun" --no-install "$compare" "$1" "$2"; }
 
 hash_all() {
   (cd "$HOME" && for p in "${shared[@]}"; do
@@ -24,6 +30,16 @@ hash_all() {
 
 case "$mode" in
   save)
+    # Why only a warning: a prebuilt ship repairing an install must run even where the comparison cannot.
+    if [ -f "$compare" ]; then
+      probe=$(mktemp)
+      echo '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"/bin/sh \"/x/agent-hooks/claude-hook.sh\""}]}]}}' >"$probe"
+      started=0
+      own_hooks_only "$probe" "$probe" || started=1
+      rm -f "$probe"
+      [ "$started" = 0 ] ||
+        echo "orca-plus-shared-config-snapshot: WARNING: the hook comparison does not start — a rewritten hook will read as CHANGED" >&2
+    fi
     mkdir -p "$dir/files"
     (cd "$HOME" && for p in "${shared[@]}"; do
       [ -e "$p" ] && rsync -aR "$p" "$dir/files/"
@@ -33,9 +49,23 @@ case "$mode" in
     ;;
   check)
     # Why: every Orca version rewrites its agent hook scripts at launch, so an upgrade changes them
-    # legitimately; they count as intact while they still parse. Everything else must be identical.
+    # legitimately; they count as intact while they still parse. It rewrites its own entries in the hook
+    # configs too. Everything else must be identical.
     regenerated='^\.orca/agent-hooks/[^/]*-hook\.sh$'
-    strip() { awk -v re="$regenerated" '{ path = $0; sub(/^[0-9a-f]+  /, "", path) } path !~ re'; }
+    own_only=" "
+    for file in .claude/settings.json .codex/hooks.json; do
+      [ -f "$dir/files/$file" ] && [ -f "$HOME/$file" ] || continue
+      ! cmp -s "$dir/files/$file" "$HOME/$file" || continue
+      # No bun, or a file that is not JSON: the file stays in the diff below.
+      if own_hooks_only "$dir/files/$file" "$HOME/$file"; then
+        own_only="$own_only$file "
+        echo "orca-plus-shared-config-snapshot: $file differs only in Orca+'s own hooks"
+      fi
+    done
+    strip() {
+      awk -v re="$regenerated" -v own="$own_only" \
+        '{ path = $0; sub(/^[0-9a-f]+  /, "", path) } path !~ re && !index(own, " " path " ")'
+    }
     if hash_all | strip | diff <(strip <"$dir/shared.sha") -; then
       broken=0
       while IFS= read -r path; do
