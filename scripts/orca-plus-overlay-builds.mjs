@@ -12,7 +12,7 @@ import {
 import { createRequire } from 'node:module'
 import { extname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { pageSources } from './orca-plus-reuse-output.mjs'
+import { pageSources, recordReads } from './orca-plus-reuse-output.mjs'
 
 export class Stopped extends Error {}
 
@@ -129,11 +129,13 @@ export async function buildPhonePage(repo, changed) {
     const load = (path) => import(pathToFileURL(resolve(repo, path)).href)
     const { buildMobileWebAppBundle } = await load(`${scripts}/build-mobile-web-app-bundle.mjs`)
     const { transform } = createRequire(join(repo, 'package.json'))('esbuild')
-    const { inputs } = await buildMobileWebAppBundle({ brotli: true }).catch((error) =>
-      stop(`the phone page did not build; nothing changed: ${error.message}`)
-    )
+    const { result, reads } = await recordReads(repo, () =>
+      buildMobileWebAppBundle({ brotli: true })
+    ).catch((error) => stop(`the phone page did not build; nothing changed: ${error.message}`))
     runNode(repo, 'the phone page', `${scripts}/verify-mobile-web-app-bundle.mjs`)
-    const sources = new Set(pageSources(repo, inputs))
+    // Of mobile/ only what is bundled: the build also reads app.json, which a phone takes with a new app.
+    const data = reads.filter((path) => path.startsWith('src/'))
+    const sources = new Set([...pageSources(repo, result.inputs), ...data])
     const foreign = []
     for (const file of changed) {
       const path = join(repo, file)
