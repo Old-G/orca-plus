@@ -1,7 +1,13 @@
 // Custom build (P4): the Progress lines — a project, branches to its tasks, six points each — as plain markup.
 // The Mac and the phone page draw this same file; it reads no data and only says what was pressed.
 import { useId, useState, type JSX } from 'react'
-import type { HqProgress, HqProgressPoint, HqProgressProject, HqProgressTask } from '../hq-progress'
+import {
+  HQ_PROGRESS_STAGES,
+  type HqProgress,
+  type HqProgressPoint,
+  type HqProgressProject,
+  type HqProgressTask
+} from '../hq-progress'
 import { hqProgressLines } from './hq-progress-colors'
 import type { HqProgressWords } from './hq-progress-words'
 
@@ -158,25 +164,36 @@ function ProjectLine({
   )
 }
 
+/** Hidden from a screen reader: every point says its stage itself. */
+export function HqPlusProgressStages({ words }: Pick<Actions, 'words'>): JSX.Element {
+  return (
+    <div className="hqg-stages" aria-hidden="true">
+      {HQ_PROGRESS_STAGES.map((stage) => (
+        <span key={stage}>{words.stages[stage]}</span>
+      ))}
+    </div>
+  )
+}
+
 export function HqPlusProgress({
   progress,
+  lines: linesOfAll,
+  bare = false,
   ...actions
-}: Actions & { progress: HqProgress }): JSX.Element {
+}: Actions & {
+  progress: HqProgress
+  /** The colours, when these projects are only a part of what is on the screen. */
+  lines?: ReadonlyMap<string, number>
+  /** Without the stages on top or a word when it is empty. */
+  bare?: boolean
+}): JSX.Element {
   const { words } = actions
   const { projects, chatsWithoutTask, lastAt } = progress
-  const lines = hqProgressLines(projects.map((project) => project.key))
-  const stages = projects
-    .flatMap(({ tasks, accepted, unrecorded }) => [...tasks, ...accepted, ...unrecorded])
-    .at(0)?.points
+  const lines = linesOfAll ?? hqProgressLines(projects.map((project) => project.key))
   return (
     <div className="hqg">
-      {stages ? (
-        // Hidden from a screen reader: every point says its stage itself.
-        <div className="hqg-stages" aria-hidden="true">
-          {stages.map(({ stage }) => (
-            <span key={stage}>{words.stages[stage]}</span>
-          ))}
-        </div>
+      {bare ? null : projects.length > 0 ? (
+        <HqPlusProgressStages words={words} />
       ) : (
         <p className="hqg-note">{words.empty}</p>
       )}
