@@ -43,3 +43,24 @@ it('an open field keeps its words when a handoff changes the session under it', 
   hook.rerender({ key: 'card:session-2' })
   expect(hook.result.current.text).toBe('half a reply')
 })
+
+it('a handoff mid-send neither sends the words twice nor leaves them behind', async () => {
+  let settle: (result: { ok: boolean }) => void = () => {}
+  const hook = renderHook(({ key }) => useHqPlusThreadDraft(key), {
+    initialProps: { key: 'card:session-3' }
+  })
+  act(() => hook.result.current.setText('a reply'))
+  let sending: Promise<unknown> = Promise.resolve()
+  act(() => {
+    sending = hook.result.current.send(() => new Promise((resolve) => (settle = resolve)))
+  })
+  hook.rerender({ key: 'card:session-4' })
+  expect(hook.result.current).toMatchObject({ text: 'a reply', busy: true })
+  expect(await hook.result.current.send(async () => ({ ok: true }))).toBeNull()
+
+  await act(async () => {
+    settle({ ok: true })
+    await sending
+  })
+  expect(hook.result.current).toMatchObject({ text: '', busy: false })
+})
