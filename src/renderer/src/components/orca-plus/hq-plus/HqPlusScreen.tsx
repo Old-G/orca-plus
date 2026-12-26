@@ -158,7 +158,11 @@ import {
   setHqPlusLayout,
   type HqPlusMode
 } from './hq-plus-layout'
-import { hqPlusInboxInPart, hqPlusInboxQueue } from '../../../../../shared/hq-plus-inbox'
+import {
+  hqPlusInboxInPart,
+  hqPlusInboxPartCounts,
+  hqPlusInboxQueue
+} from '../../../../../shared/hq-plus-inbox'
 import { hqSpaceOf } from '../../../../../shared/hq-spaces'
 import { HqPlusMapLayout } from './HqPlusMapLayout'
 import { saveHqPlusMapView } from './hq-plus-map-view'
@@ -167,6 +171,7 @@ import { hqPlusBoardProjects } from './hq-plus-board-projects'
 import { HqPlusBoardLaunch } from './HqPlusBoardLaunch'
 import { HqPlusNewChatMenu } from './HqPlusNewChatMenu'
 import { HqPlusTreeSwitch } from './HqPlusTreeSwitch'
+import { setHqPlusTreeMode, useHqPlusTreeMode } from './hq-plus-tree-mode'
 import { HqPlusWork, type HqPlusWorkActions } from './HqPlusWork'
 import {
   hqPlusActivePlans,
@@ -266,6 +271,10 @@ export function HqPlusScreen({
   // Why: a thread on view, a widened panel or a full-window browser hides the Board's blocks.
   const forBoard = isHqBoardRequest(requestedTab)
   const requestedPage = PAGE_OF_REQUEST[requestedTab ?? ''] ?? null
+  // Custom build (P8): Progress covers the Board's feed. The thread it was on waits, still mounted: a reply
+  // may be on its way. Nothing covered may be picked by a key or counted as seen.
+  const treeMode = useHqPlusTreeMode()
+  const inProgress = layout === 'board' && treeMode === 'progress'
   const [scope, setScope] = useState<string | null>(forBoard ? null : view.scope)
   // Custom build (hq-project-cards): which sections the project cards show, remembered per viewer.
   const [feedFilter, setFeedFilter] = useState<HqPlusProjectFilter>(readHqPlusProjectFilter)
@@ -290,6 +299,11 @@ export function HqPlusScreen({
       return next
     })
   }, [])
+  const showFeed = (): void => {
+    if (inProgress) {
+      setHqPlusTreeMode('chats')
+    }
+  }
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [search, setSearch] = useState<{ open: boolean; query: string; at: number }>({
     open: false,
@@ -519,15 +533,22 @@ export function HqPlusScreen({
   // Why: what has no room (HQ's own rows, a bell item of an unknown project) shows in All only — a
   // held Approve excepted.
   const roomItems = useMemo(() => all.filter((item) => hqPlusInRoom(item, room)), [all, room])
+  const threadItems = useMemo(
+    () => (scope ? roomItems.filter((item) => hqPlusThreadKey(item) === scope) : roomItems),
+    [roomItems, scope]
+  )
   // Why: what HQ+ has on screen is seen; the quiet count on its tab is for what came while away.
   useEffect(() => {
+    if (inProgress) {
+      return
+    }
     const unreadIds = new Map(
       (data.feed?.inbox ?? []).flatMap((item) =>
         item.readAt === null ? [[item.id, item.refId] as const] : []
       )
     )
     // Why: a short finished turn is a line whose id is its bell item's.
-    const unread = roomItems.flatMap((item) => {
+    const unread = threadItems.flatMap((item) => {
       // Custom build (hq-ledger-feed): a conversation shows every card folded into it.
       const ids =
         item.kind === 'card'
@@ -541,7 +562,7 @@ export function HqPlusScreen({
         unread.map((id) => unreadIds.get(id) ?? null)
       )
     }
-  }, [roomItems, data.feed])
+  }, [threadItems, data.feed, inProgress])
   // Custom build (hq-plus-ui-v3): a chat just started has its card at once, from the live chat list.
   const liveChats = useMemo(
     () =>
@@ -556,12 +577,7 @@ export function HqPlusScreen({
   const shown = useMemo(() => {
     const dismissed = readHqPlusDismissed()
     return hqPlusLiftActiveChats(
-      hqPlusFoldChats(
-        hqPlusWithLiveChats(
-          scope ? roomItems.filter((item) => hqPlusThreadKey(item) === scope) : roomItems,
-          liveChats
-        )
-      ),
+      hqPlusFoldChats(hqPlusWithLiveChats(threadItems, liveChats)),
       liveChats
     ).filter(
       (item) =>
@@ -570,12 +586,19 @@ export function HqPlusScreen({
         hqPlusChatCardShown(dismissed, item.sessionId ?? item.address, item.at)
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [roomItems, scope, liveChats, dismissVersion])
+  }, [threadItems, liveChats, dismissVersion])
   const names = useMemo(
     () => new Map(data.people.map((person) => [person.id, person.name])),
     [data.people]
   )
-  const newMarks = useHqPlusNewMarks(all, Boolean(data.feed))
+  const hiddenFromFeed = useMemo(
+    () =>
+      inProgress || scope
+        ? (item: HqPlusLogItem) => inProgress || hqPlusThreadKey(item) !== scope
+        : null,
+    [inProgress, scope]
+  )
+  const newMarks = useHqPlusNewMarks(all, Boolean(data.feed), hiddenFromFeed)
   const openByRoom = useMemo(() => {
     const counts = new Map<string, number>()
     for (const card of all.filter((item): item is HqPlusCard => hqPlusNeedsOwner(item))) {
@@ -726,6 +749,21 @@ export function HqPlusScreen({
         ? hqPlusProjectFeed({ ...projectInput, filter: 'all', search: null })
         : null,
     [layout, projectInput]
+  )
+  // Why not the dock's own count: a thread on view narrows the dock, and Progress covers every Approve.
+  const coveredApproves = useMemo(
+    () =>
+      inProgress
+        ? hqPlusInboxPartCounts(
+            hqPlusProjectFeed({
+              ...projectInput,
+              items: hqPlusFoldChats(roomItems),
+              filter: 'all',
+              search: null
+            })
+          ).approve
+        : 0,
+    [inProgress, projectInput, roomItems]
   )
   const incoming = useMemo(() => (hqPath ? new Map<string, IncomingCard>() : undefined), [hqPath])
   const [reviewIndex, setReviewIndex] = useState<ReadonlyMap<string, string>>(() => new Map())
@@ -987,6 +1025,7 @@ export function HqPlusScreen({
     flashFeedItem(id)
   }
   const flashFeedItem = (id: string): void => {
+    showFeed()
     setTimeout(() => {
       const target = document.getElementById(`hqp-${id}`)
       const log = target?.closest('.hqp-log')
@@ -1184,6 +1223,7 @@ export function HqPlusScreen({
     openChat,
     openLink,
     onScope: (key) => {
+      showFeed()
       setScope(key)
       const item = all.findLast((candidate) => hqPlusThreadKey(candidate) === key)
       if (item) {
@@ -1237,7 +1277,7 @@ export function HqPlusScreen({
     selectedId,
     onSelect: setSelectedId,
     isNew: (id) => newMarks.newIds.has(id),
-    newKeys: [...newMarks.newIds].join('\n'),
+    newKeys: inProgress ? '' : [...newMarks.newIds].join('\n'),
     markSeen: newMarks.markSeen,
     now,
     openPane: (paneKey) =>
@@ -1307,8 +1347,8 @@ export function HqPlusScreen({
   const closeSearch = (): void => setSearch({ open: false, query: '', at: -1 })
   useHqPlusFeedKeys({
     // Custom build (hq-plus-brain): with Brain over the feed, the feed's keys have no rows to walk.
-    items: brainStack ? [] : feedItems,
-    moveIds: brainStack ? [] : moveIds,
+    items: brainStack || inProgress ? [] : feedItems,
+    moveIds: brainStack || inProgress ? [] : moveIds,
     // Why: on «All» J/K walk the owner's lines first; on a chip, every line it shows.
     filter: feedFilter === 'all' ? 'all' : 'move',
     selectedId,
@@ -1336,12 +1376,17 @@ export function HqPlusScreen({
           .catch((error: unknown) => toast.error(String(error)))
       }
     },
-    setFilter: (filter) => changeFeedFilter(KEY_FILTER[filter]),
+    setFilter: (filter) => {
+      if (!inProgress) {
+        changeFeedFilter(KEY_FILTER[filter])
+      }
+    },
     openSearch: () => {
       if (brainStack) {
         setBrainFocus((count) => count + 1)
         return
       }
+      showFeed()
       setSearch((current) => ({ ...current, open: true }))
       requestAnimationFrame(() => searchRef.current?.select())
     },
@@ -1454,12 +1499,17 @@ export function HqPlusScreen({
       : (scope ?? ''))
   const boardLayout = layout === 'board'
   // Custom build (T5 board): the Board's left zone is the feed.
+  const boardRef = useRef<HTMLDivElement>(null)
   const left = useSidebarResize<HTMLDivElement>({
     isOpen: true,
     width: boardLeftWidth,
     minWidth: HQ_PLUS_PANEL.boardLeft.min,
     maxWidth: HQ_PLUS_PANEL.boardLeft.max,
     deltaSign: 1,
+    onDraftWidthChange: useCallback(
+      (width: number) => boardRef.current?.style.setProperty('--hqs-left', `${width}px`),
+      []
+    ),
     setWidth: useCallback((width: number) => {
       setBoardLeftWidth(width)
       saveHqPlusPanelWidth('boardLeft', width)
@@ -1658,8 +1708,11 @@ export function HqPlusScreen({
               live={liveOf(pick?.sessionId ?? null)}
               hqPath={hqPath}
               now={now}
-              scoped={Boolean(pickKey && scope === pickKey)}
-              onScope={() => setScope(pickKey && scope !== pickKey ? pickKey : null)}
+              scoped={Boolean(!inProgress && pickKey && scope === pickKey)}
+              onScope={() => {
+                showFeed()
+                setScope(pickKey && (inProgress || scope !== pickKey) ? pickKey : null)
+              }}
               onOpenChat={openChat(pick?.sessionId ?? null)}
               onDispatched={data.reload}
             />
@@ -2067,6 +2120,10 @@ export function HqPlusScreen({
     </>
   )
 
+  // Why not under a full-window page: it is the only column there.
+  const besideTree = inProgress && !!workModel && !(centerBrowser && browserFull)
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a CSS variable React passes through.
+  const besideWidth = { '--hqs-left': `${boardLeftWidth}px` } as React.CSSProperties
   return (
     <div className={rootClass}>
       <HqPlusTopBar
@@ -2081,10 +2138,14 @@ export function HqPlusScreen({
         data-wide={wide ? 'true' : undefined}
         data-center-full={centerBrowser && browserFull ? 'true' : undefined}
         data-board="true"
+        data-progress={besideTree ? 'true' : undefined}
+        ref={boardRef}
+        style={besideWidth}
       >
         <section
           className="hqp-side-wrap hqp-feed hqb-feed"
           ref={left.containerRef}
+          inert={besideTree}
           aria-label={translate('auto.hqPlus.feed', 'Conversation with HQ')}
         >
           {feedBody}
@@ -2111,28 +2172,36 @@ export function HqPlusScreen({
               shows={spaces.shows}
               hqPath={hqPath}
               now={now}
+              approves={coveredApproves}
+              onShowApproves={() => {
+                setScope(null)
+                revealBoard(['approve'])
+              }}
               openListed={openListedChat}
               onOpenReport={openReportOverPanel}
               onOpenLink={openLink}
             >
-              <HqPlusWork
-                model={workModel}
-                actions={workActions}
-                projects={boardProjects}
-                personalChat={
-                  hqWorktreeId ? (
-                    <HqPlusNewChatMenu worktreeId={hqWorktreeId} align="end">
-                      <button type="button" className="hqp-pill hqw-run-new">
-                        {translate('auto.hqPlus.board.runNewChat', '+ chat')}
-                      </button>
-                    </HqPlusNewChatMenu>
-                  ) : (
-                    workNewChat
-                  )
-                }
-                pinned={workPinned}
-                newChat={workNewChat}
-              />
+              {(beside) => (
+                <HqPlusWork
+                  model={workModel}
+                  beside={beside}
+                  actions={workActions}
+                  projects={boardProjects}
+                  personalChat={
+                    hqWorktreeId ? (
+                      <HqPlusNewChatMenu worktreeId={hqWorktreeId} align="end">
+                        <button type="button" className="hqp-pill hqw-run-new">
+                          {translate('auto.hqPlus.board.runNewChat', '+ chat')}
+                        </button>
+                      </HqPlusNewChatMenu>
+                    ) : (
+                      workNewChat
+                    )
+                  }
+                  pinned={workPinned}
+                  newChat={workNewChat}
+                />
+              )}
             </HqPlusTreeSwitch>
           ) : null}
           {centerOverlay}

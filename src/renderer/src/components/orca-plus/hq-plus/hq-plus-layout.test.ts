@@ -47,6 +47,14 @@ describe('hq-plus layout', () => {
     }
   })
 
+  it('a request to show Approve is not left under Progress', async () => {
+    const KEY = 'orca-plus.hq-plus-tree-mode'
+    window.localStorage.setItem(KEY, 'progress')
+    const { revealBoard } = await import('./hq-plus-layout')
+    revealBoard(['approve'])
+    expect(window.localStorage.getItem(KEY)).toBe('chats')
+  })
+
   it('a saved Graph or River leaves neither a tab nor a way back to it', async () => {
     const { parseHqPlusViewState } = await import('./hq-plus-view-state')
     for (const old of ['graph', 'river']) {
