@@ -2,18 +2,19 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { HqProgress } from '../hq-progress'
-import { hqProgressWords } from '../../../mobile/src/hq-plus/mobile-hq-progress-words'
+import {
+  hqProgressDoneWords,
+  hqProgressWords
+} from '../../../mobile/src/hq-plus/mobile-hq-progress-words'
 import { HqPlusProgress } from './HqPlusProgress'
 import { hqProgressLines } from './hq-progress-colors'
 import { hqProgressSample } from './hq-progress-sample'
 
 afterEach(cleanup)
 
-const words = hqProgressWords(
-  (_key, fallback, values = {}) =>
-    fallback.replace(/\{\{(\w+)\}\}/g, (_, name: string) => String(values[name])),
-  'en'
-)
+const say = (_key: string, fallback: string, values: Record<string, unknown> = {}): string =>
+  fallback.replace(/\{\{(\w+)\}\}/g, (_, name: string) => String(values[name]))
+const words = hqProgressWords(say, 'en')
 
 function draw(progress: HqProgress = hqProgressSample) {
   const onOpenPoint = vi.fn()
@@ -89,4 +90,38 @@ it('a project keeps its colour wherever urgency puts it, and five projects get f
   const keys = ['store', 'docs', 'bot', 'site', 'desk']
   expect(hqProgressLines(keys)).toEqual(hqProgressLines(keys.toReversed()))
   expect(new Set(hqProgressLines(keys).values()).size).toBe(5)
+})
+
+it('without the press the rows are the ones Done stands beside, closed ones folded too', () => {
+  const [project] = hqProgressSample.projects
+  const [task, ...others] = project.tasks
+  const closed = [
+    { plan: 'p', title: 'Acme plan', tasks: [{ ...task, key: 'c', title: 'Closed' }] }
+  ]
+  const rows = (press: object): (string | null)[] => {
+    const { container, unmount } = render(
+      <HqPlusProgress
+        progress={{
+          ...hqProgressSample,
+          projects: [{ ...project, tasks: [task, ...others], closed }]
+        }}
+        words={words}
+        owner={{
+          words: hqProgressDoneWords(say, 'en'),
+          busy: new Set(),
+          onOpenTask: vi.fn(),
+          ...press
+        }}
+        onOpenPoint={vi.fn()}
+        onOpenReport={vi.fn()}
+      />
+    )
+    expect(container.querySelectorAll('.hqg-done').length > 0).toBe('onDone' in press)
+    const found = [...container.querySelectorAll('.hqg-title, .hqg-fold')].map((n) => n.textContent)
+    unmount()
+    return found
+  }
+  const onPhone = rows({})
+  expect(onPhone).toContain('Acme plan · Closed, waits for your Done: 1')
+  expect(onPhone).toEqual(rows({ onDone: vi.fn(), onReturn: vi.fn() }))
 })

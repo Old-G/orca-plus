@@ -395,3 +395,9 @@ export const HqReassignParams = z.object({
 export const HqBrainParams = z.object({
   query: requiredString('A task, an MR, a person, a project or words are required')
 })
+// Custom build (P7a): a phone's own ask — the stamps of the plans it holds, not sent again, and its open chats.
+export const HqWorkStagesParams = z.object({
+  since: z
+    .object({ known: z.array(z.string().max(64)), chats: z.array(z.string().max(200)) })
+    .optional()
+})

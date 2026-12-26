@@ -28,11 +28,12 @@ it('keepLast: a failed reread leaves the last value, a failed first read is stil
     page = create(createElement(Probe))
   })
   expect(seen.state).toMatchObject({ status: 'error', message: 'first' })
-  for (const value of ['board', 'board', 'board 2']) {
+  for (const [value, failure] of [['board'], ['board', 'offline'], ['board 2']]) {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(30_000)
     })
     expect(seen.state).toMatchObject({ status: 'ready', value })
+    expect(seen.state).toEqual(expect.objectContaining(failure ? { failure } : { value }))
   }
   expect(read).toHaveBeenCalledTimes(4)
   act(() => page?.unmount())

@@ -24,6 +24,7 @@ import {
   HqThreadParams,
   HqWhereParams,
   HqWhoamiParams,
+  HqWorkStagesParams,
   HqWorkspaceAddParams
 } from '../../../../shared/rpc-contract/hq-journal-params'
 import { HqBoardReviewParams } from '../../../../shared/rpc-contract/hq-board-params'
@@ -44,7 +45,7 @@ import { getHqRouting } from '../../../hq-routing/hq-routing'
 import { getHqMergeSlots } from '../../../hq-routing/hq-merge-slot'
 import { getHqTaskProgress } from '../../../hq-journal/hq-task-progress'
 import { getHqWorkStages } from '../../../hq-journal/hq-work-stage-record'
-import { readHqProgressFacts } from '../../../hq-journal/hq-progress-facts'
+import { readHqProgressFacts, readHqProgressSince } from '../../../hq-journal/hq-progress-facts'
 import { getHqLadderReport } from '../../../hq-routing/hq-ladder-report'
 
 const LADDER_DEFAULT_MS = 30 * 24 * 60 * 60_000
@@ -327,8 +328,9 @@ export const HQ_JOURNAL_METHODS = [
 
     permission: 'workspace',
     share: 'not-shared',
-    params: null,
-    handler: (_params, { runtime }) => readHqProgressFacts(runtime)
+    params: HqWorkStagesParams,
+    handler: ({ since }, { runtime }) =>
+      since ? readHqProgressSince(runtime, since) : readHqProgressFacts(runtime)
   }),
   defineMethod({
     name: 'hq.settle',

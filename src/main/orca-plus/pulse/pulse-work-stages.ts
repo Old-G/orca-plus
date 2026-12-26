@@ -1,6 +1,7 @@
 // Custom build (hq-work-stages, P2): what stage a task is at, as chats, Leads and the owner recorded it.
 // Append-only: a step back is a new row. A side table like chat_events — no schema version, an older
 // Orca+ still opens the file; undo = DROP TABLE work_stages.
+import type { HqChatContinuation } from '../../../shared/hq-chat-links'
 import {
   HQ_WORK_AGENT_STAGES,
   type HqWorkAgentStage,
@@ -267,6 +268,21 @@ export function pulseWorkStages(core: () => PulseCore) {
         .get(sessionId),
     /** The chat and the chats it continued, back to the first. */
     chainOf: (sessionId: string): string[] => chainBack(core(), sessionId),
+    /** Every step back from these chats, as `hq.chatLinks` gives them for all. */
+    handoffsBehind: (sessionIds: readonly string[]): HqChatContinuation[] =>
+      core()
+        .db.prepare(
+          `WITH RECURSIVE back(id) AS (SELECT value FROM json_each(?) UNION
+             SELECT s.parent_session_id FROM sessions s JOIN back ON s.session_id = back.id
+             WHERE s.parent_session_id IS NOT NULL)
+           SELECT s.session_id, s.parent_session_id FROM sessions s JOIN back ON s.session_id = back.id
+           WHERE s.parent_session_id IS NOT NULL`
+        )
+        .all(JSON.stringify(sessionIds))
+        .map((row) => ({
+          sessionId: text(row, 'session_id'),
+          fromSessionId: text(row, 'parent_session_id')
+        })),
     leadsOpenPlan: (sessionId: string): boolean => leadsOpenPlan(core(), sessionId)
   }
 }
