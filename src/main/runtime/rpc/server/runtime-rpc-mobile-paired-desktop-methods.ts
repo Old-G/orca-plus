@@ -65,10 +65,9 @@ export const PAIRED_DESKTOP_METHODS = [
   'hq.ownerAsks',
   'hq.askSeen',
   'hq.showAsks',
-  // Custom build (hq-progress-phone): Progress — the plans' stages, a chat's place and handoffs, a plan
+  // Custom build (hq-progress-phone): Progress — the plans' stages, a chat's place, a plan
   // or report in runs/. Never `hq.sessions`: its `run` starts the Mac's sweep.
   'hq.workStages',
-  'hq.chatLinks',
   'hq.liveChat',
   'hqProjects.runsPage',
   'hqProjects.people',

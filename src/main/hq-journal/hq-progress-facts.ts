@@ -1,8 +1,9 @@
 // Custom build (P2, P9): what the owner's Progress screen is drawn from — the last stage of every task,
 // the plans whose rows they are, and the chats he opened himself.
+import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { isPathInsideOrEqual } from '../../shared/file-access/cross-platform-path'
-import type { HqProgressFacts } from '../../shared/hq-progress'
+import type { HqProgressFacts, HqProgressSince } from '../../shared/hq-progress'
 import { OwnerOpenedChats } from '../hq-sessions/hq-owner-opened'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 
@@ -26,5 +27,24 @@ export async function readHqProgressFacts(runtime: OrcaRuntimeService): Promise<
     works: here,
     // Why all the plans: a chat of another HQ's plan is still not a chat without a plan.
     chats: stages.ownChats(his, works, nameOf)
+  }
+}
+
+export async function readHqProgressSince(
+  runtime: OrcaRuntimeService,
+  { known, chats }: { known: readonly string[]; chats: readonly string[] }
+): Promise<HqProgressSince> {
+  const { works, ...facts } = await readHqProgressFacts(runtime)
+  const held = new Set(known)
+  return {
+    ...facts,
+    continues: runtime.pulseWorkStages().handoffsBehind(chats),
+    plans: works.map((work) => {
+      const stamp = createHash('sha256')
+        .update(JSON.stringify(work))
+        .digest('base64url')
+        .slice(0, 16)
+      return held.has(stamp) ? { stamp } : { stamp, work }
+    })
   }
 }

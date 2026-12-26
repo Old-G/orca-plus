@@ -17,7 +17,6 @@ describe('mobile RPC method routing — HQ+ on the phone (custom build)', () => 
     'hqProjects.chatList',
     'pulse.snapshot',
     'hq.workStages',
-    'hq.chatLinks',
     'hq.liveChat',
     'hqProjects.runsPage'
   ])('answers HQ+ %s on the paired desktop', (method) => {

@@ -773,6 +773,7 @@ import {
   HqWhoamiParams,
   HqWorkDoneParams,
   HqWorkReturnParams,
+  HqWorkStagesParams,
   HqWorkspaceAddParams
 } from './hq-journal-params'
 import {
@@ -2353,7 +2354,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'hq.whoami': HqWhoamiParams,
   'hq.workDone': HqWorkDoneParams,
   'hq.workReturn': HqWorkReturnParams,
-  'hq.workStages': null,
+  'hq.workStages': HqWorkStagesParams,
   'hq.workspaceAdd': HqWorkspaceAddParams,
   'hqProjects.answerSlackDraft': HqSlackDraftRefParams,
   'hqProjects.askHqOnDesktop': HqAskOnDesktopParams,

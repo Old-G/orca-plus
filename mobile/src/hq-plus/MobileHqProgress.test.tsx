@@ -52,15 +52,17 @@ const row = (id: string, project: string) => ({
 type Answer = { result?: unknown; error?: { code: string; message: string } }
 let answers: Record<string, (params: Record<string, unknown>) => Answer | Promise<Answer>>
 let asked: { method: string; params: Record<string, unknown> }[]
-const client = {
-  getState: () => 'connected',
-  onStateChange: () => () => {},
-  sendRequest: async (method: string, params: Record<string, unknown> = {}) => {
-    asked.push({ method, params })
-    const answer = await answers[method](params)
-    return answer.error ? { id: '1', ok: false, ...answer } : { id: '1', ok: true, ...answer }
-  }
-} as unknown as RpcClient
+let client: RpcClient
+const newClient = () =>
+  ({
+    getState: () => 'connected',
+    onStateChange: () => () => {},
+    sendRequest: async (method: string, params: Record<string, unknown> = {}) => {
+      asked.push({ method, params })
+      const answer = await answers[method](params)
+      return answer.error ? { id: '1', ok: false, ...answer } : { id: '1', ok: true, ...answer }
+    }
+  }) as unknown as RpcClient
 
 const chat = (sessionId: string): HqChatWireItem => ({
   key: sessionId,
@@ -123,6 +125,7 @@ const press = (title: string) =>
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW })
   asked = []
+  client = newClient()
   opened.mockReset().mockResolvedValue('/reopened')
   navigate.mockReset()
   link.mockReset()
@@ -146,22 +149,26 @@ beforeEach(() => {
   answers = {
     'hq.workStages': () => ({
       result: {
-        works: [
+        continues: [],
+        plans: [
           {
-            key: 'plan',
-            title: 'Plan',
-            planPath: '/hq/runs/plan.md',
-            state: 'open',
-            stateWhy: '',
-            chats: [],
-            leads: [],
-            tasks: [
-              row('T1', 'store'),
-              row('T2', 'store'),
-              row('T3', 'site'),
-              row('T4', 'store'),
-              row('T5', 'store')
-            ]
+            stamp: 'plan-1',
+            work: {
+              key: 'plan',
+              title: 'Plan',
+              planPath: '/hq/runs/plan.md',
+              state: 'open',
+              stateWhy: '',
+              chats: [],
+              leads: [],
+              tasks: [
+                row('T1', 'store'),
+                row('T2', 'store'),
+                row('T3', 'site'),
+                row('T4', 'store'),
+                row('T5', 'store')
+              ]
+            }
           }
         ],
         tasks: [
@@ -173,7 +180,6 @@ beforeEach(() => {
         ]
       }
     }),
-    'hq.chatLinks': () => ({ result: { links: [], continues: [] } }),
     'repo.list': () => ({
       result: {
         repos: [
@@ -277,4 +283,33 @@ it('a read that never comes back is said too', async () => {
   await show({ now: NOW + 90_000 })
   expect(words()).toContain('Task T1')
   expect(words()).toContain('no answer from your computer')
+})
+
+it('a plan the Mac does not send again stays; a changed one is replaced, a gone one goes', async () => {
+  type Plan = { stamp: string; work?: { tasks: object[] } }
+  const { result } = await answers['hq.workStages']({})
+  const { tasks, plans } = result as { tasks: object[]; plans: Plan[] }
+  const reply = (next: Plan[]) => () => ({ result: { plans: next, tasks, continues: [] } })
+  const again = () => act(async () => void (await vi.advanceTimersByTimeAsync(30_000)))
+  await show()
+  answers['hq.workStages'] = reply([{ stamp: 'plan-1' }])
+  await again()
+  expect(words()).toContain('Task T1')
+  expect(words()).not.toContain('Not updated')
+  const work = { ...plans[0].work, tasks: [{ ...row('T1', 'store'), task: 'Task renamed' }] }
+  answers['hq.workStages'] = reply([{ stamp: 'plan-2', work }])
+  await again()
+  expect(words()).toContain('Task renamed')
+  answers['hq.workStages'] = reply([])
+  await again()
+  expect(words()).not.toContain('Task renamed')
+  const chats = ['open-1']
+  expect(
+    asked.filter(({ method }) => method === 'hq.workStages').map(({ params }) => params.since)
+  ).toEqual([
+    { known: [], chats },
+    { known: ['plan-1'], chats },
+    { known: ['plan-1'], chats },
+    { known: ['plan-2'], chats }
+  ])
 })

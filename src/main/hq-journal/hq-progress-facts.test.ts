@@ -8,7 +8,7 @@ import { PulseCore } from '../orca-plus/pulse/pulse-core'
 import { pulseWorkStages } from '../orca-plus/pulse/pulse-work-stages'
 import { pulseWorks } from '../orca-plus/pulse/pulse-works'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
-import { readHqProgressFacts } from './hq-progress-facts'
+import { readHqProgressFacts, readHqProgressSince } from './hq-progress-facts'
 
 const OLD = '2026-12-26-refunds'
 const NEW = '2026-12-27-invoices'
@@ -47,14 +47,15 @@ function record(work: string, task: string): void {
   })
 }
 
+// Only what the reader asks the runtime for.
+const runtime = {
+  pulseWorkStages: () => stages,
+  pulseChatEvents: () => ({ openedBy: () => new Map([[LEAD, true]]) }),
+  openedAgentSessionRecordStore: () => null,
+  requireStore: () => ({ getSettings: () => ({ hqPath }) })
+} as unknown as OrcaRuntimeService
+
 async function read() {
-  // Only what the reader asks the runtime for.
-  const runtime = {
-    pulseWorkStages: () => stages,
-    pulseChatEvents: () => ({ openedBy: () => new Map([[LEAD, true]]) }),
-    openedAgentSessionRecordStore: () => null,
-    requireStore: () => ({ getSettings: () => ({ hqPath }) })
-  } as unknown as OrcaRuntimeService
   const facts = await readHqProgressFacts(runtime)
   return {
     works: facts.works.map((work) => work.key),
@@ -108,4 +109,37 @@ it('a chat of a plan in the other folder does not turn into a chat without a pla
     .run(LEAD, HQ_PROGRESS_KEEPS_SINCE, HQ_PROGRESS_KEEPS_SINCE)
   core.db.prepare('UPDATE hq_work SET lead = ? WHERE plan_key = ?').run(LEAD, OLD)
   expect((await read()).chats).toMatchObject([{ first: LEAD, planned: true }])
+})
+
+it('sends a phone only the plans that changed since the stamps it names (P7a)', async () => {
+  hqPath = join(root, 'hq')
+  const { works } = await readHqProgressFacts(runtime)
+  const first = await readHqProgressSince(runtime, { known: [], chats: [] })
+  expect(first.plans.map(({ work }) => work)).toEqual(works)
+  const known = first.plans.map(({ stamp }) => stamp)
+  const again = async () => (await readHqProgressSince(runtime, { known, chats: [] })).plans
+  expect(await again()).toEqual(known.map((stamp) => ({ stamp })))
+  core.db.prepare("UPDATE works SET card = json_set(card, '$.title', 'Renamed')").run()
+  expect(await again()).toMatchObject([{ work: { key: OLD, title: 'Renamed' } }])
+})
+
+it('sends a phone the handoffs behind its open chats only, and a loop of them ends', async () => {
+  const add = core.db.prepare(
+    "INSERT INTO sessions (session_id, parent_session_id, workspace, state, opened_at, last_activity_at) VALUES (?, ?, 'w', 'done', 1, 1)"
+  )
+  const steps = [
+    ['c3', 'c2'],
+    ['c2', 'c1'],
+    ['other', 'c1'],
+    ['x', 'y'],
+    ['y', 'x']
+  ]
+  steps.forEach(([id, from]) => add.run(id, from))
+  const { continues } = await readHqProgressSince(runtime, { known: [], chats: ['c3', 'x'] })
+  expect(continues.map((step) => [step.sessionId, step.fromSessionId]).toSorted()).toEqual([
+    ['c2', 'c1'],
+    ['c3', 'c2'],
+    ['x', 'y'],
+    ['y', 'x']
+  ])
 })
