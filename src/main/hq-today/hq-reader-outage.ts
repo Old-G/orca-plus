@@ -3,6 +3,7 @@
 // after it fail too, and the end of an outage that was reported is said once. Anything the network did not
 // cause (a dead sign-in, 403, a broken answer) is reported at once.
 import { extractExecError } from '../git/command-runner/process-capture/exec-error'
+import { SLACK_TOKEN_DROPPED, SlackApiError } from '../slack/slack-request'
 import { hqReaderErrorMessage } from './hq-router-reader-log'
 
 const NETWORK_WORDS = new RegExp(
@@ -131,6 +132,10 @@ export function hqReaderHealth(options: {
   }
   return {
     failed: (error) => {
+      // Why: the owner disconnected Slack while the pass ran; that is no failure.
+      if (error instanceof SlackApiError && error.code === SLACK_TOKEN_DROPPED) {
+        return
+      }
       const at = now()
       if (!hqNetworkFailure(error)) {
         const message = hqReaderErrorMessage(error)
