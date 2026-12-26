@@ -13,6 +13,7 @@ import { hqPlusRootClass } from '../../../src/shared/hq-plus-views/hq-plus-look'
 import { hqSpaceShows, type HqSpace } from '../../../src/shared/hq-spaces'
 import { MobileMarkdown } from '../components/markdown/MobileMarkdown'
 import { hqChatSessionHref } from '../hq/MobileHqChatList'
+import { hqWikiPageRead } from '../hq/hq-messenger-operations'
 import { errorText, useMobileHqPoll } from '../hq/use-mobile-hq-poll'
 import { useMobileTranslation, useMobileUiLocale } from '../i18n/use-mobile-translation'
 import { useMobileColorScheme } from '../theme/use-mobile-color-scheme'
@@ -142,7 +143,11 @@ export function MobileHqProgress({
       }
     }
     show({ path })
-    void runRpcOperation(client, hqProgressPageRead, { path })
+    // Why two: a recorded report is any HQ page by its path from HQ; a plan comes with its whole path.
+    const read = /^([/\\]|[a-z]:)/i.test(path)
+      ? runRpcOperation(client, hqProgressPageRead, { path })
+      : runRpcOperation(client, hqWikiPageRead, { path })
+    void read
       .then((reply) =>
         show(reply.ok ? { path, markdown: reply.markdown } : { path, error: reply.error })
       )

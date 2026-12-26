@@ -53,13 +53,21 @@ export async function listHqWikiEntries(hqPath: string): Promise<HqWikiEntry[]> 
   return entries
 }
 
-async function readPageUnder(root: string, path: string, refusal: string): Promise<string> {
+async function readPageUnder(
+  hqPath: string,
+  folder: string,
+  path: string,
+  refusal: string
+): Promise<string> {
   if (!path.endsWith('.md') || path.split(/[\\/]/).includes('..')) {
     throw new Error(refusal)
   }
+  const hq = await realpath(hqPath)
+  const root = await realpath(join(hqPath, folder))
   const target = await realpath(path)
   // Why the target's name too: a link called `x.md` may lead to a file that is not a page.
-  if (!target.startsWith((await realpath(root)) + sep) || !target.endsWith('.md')) {
+  const inside = (root === hq || root.startsWith(hq + sep)) && target.startsWith(root + sep)
+  if (!inside || !target.endsWith('.md')) {
     throw new Error(refusal)
   }
   if ((await stat(target)).size > MAX_PAGE_BYTES) {
@@ -73,15 +81,15 @@ export async function readHqWikiPage(hqPath: string, relativePath: string): Prom
   if (relativePath.split(/[\\/]/).includes('..')) {
     throw new Error('Not an HQ page.')
   }
-  return readPageUnder(hqPath, join(hqPath, relativePath), 'Not an HQ page.')
+  return readPageUnder(hqPath, '', join(hqPath, relativePath), 'Not an HQ page.')
 }
 
-/** A plan or a report as Progress names it, from HQ's root or whole; only a page inside `runs/`. */
+/** A plan as Progress names it, from HQ's root or whole; only a page inside `runs/`. */
 export async function readHqRunsPage(hqPath: string, page: string): Promise<string> {
   const refusal = 'Only a page inside runs/ opens here.'
   if (page.split(/[\\/]/).includes('..')) {
     throw new Error(refusal)
   }
   const path = isAbsolute(page) ? page : join(hqPath, page)
-  return readPageUnder(join(hqPath, 'runs'), path, refusal)
+  return readPageUnder(hqPath, 'runs', path, refusal)
 }
