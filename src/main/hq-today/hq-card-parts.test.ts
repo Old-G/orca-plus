@@ -20,6 +20,7 @@ import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import type { RpcCallerIdentity } from '../runtime/rpc/callers/rpc-caller-identity'
 import { RpcDispatcher } from '../runtime/rpc/dispatcher'
 import { HQ_CARD_PARTS_METHODS } from '../runtime/rpc/methods/hq-card-parts'
+import { PULSE_METHODS } from '../runtime/rpc/methods/pulse'
 import type { DeviceEntry } from '../runtime/rpc/server/pairing/device-entry'
 import { pairedThroughComputer } from '../runtime/rpc/server/pairing/paired-device-typist'
 import { provideHqCardParts } from './hq-card-to-project-registry'
@@ -404,7 +405,10 @@ const rpc = async (
     getConnectorCloud: () => ({ signedInAccount: () => claims.host })
     // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the pulse commands and the two accounts are all these handlers read.
   }) as unknown as OrcaRuntimeService
-  const dispatcher = new RpcDispatcher({ runtime, methods: HQ_CARD_PARTS_METHODS })
+  const dispatcher = new RpcDispatcher({
+    runtime,
+    methods: [...HQ_CARD_PARTS_METHODS, ...PULSE_METHODS]
+  })
   const response = await dispatcher.dispatch({ id: '1', authToken: '', method, params }, from)
   if (!response.ok) {
     throw new Error(response.error.message)
@@ -481,6 +485,24 @@ it('his phone behind his own computer passes; before HQ+ is up nothing goes', as
   await expect(rpc('hq.sendCardToProjects', { slugs: ['store'], ...chosen })).rejects.toThrow(
     'nothing was sent'
   )
+})
+
+it('Done from the phone is refused while a lead has a part queued: who has the card stays on record', async () => {
+  lead('lead-1', 'exporter')
+  lead('lead-2', 'store')
+  capture.sent = null
+  capture.settlement = 'waiting'
+  const id = add(1)
+  await toBoth(id)
+  const { refId } = itemOf(id)
+  const done = () => rpc('pulse.markInboxDone', { id, action: 'done', confirmedRef: refId })
+  await expect(done()).rejects.toThrow('on its way')
+  expect(open()).toEqual([id])
+  expect(await partsOf(id)).toEqual(states('waiting', 'waiting'))
+  capture.settlement = 'returned'
+  expect(await partsOf(id)).toEqual(states('stopped', 'stopped'))
+  await done()
+  expect(open()).toEqual([])
 })
 
 it('a phone is known to be behind a computer however it was paired there', () => {
