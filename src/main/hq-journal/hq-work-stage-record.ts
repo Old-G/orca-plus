@@ -79,7 +79,10 @@ export function createHqWorkStageRecorder(deps: HqWorkStageDeps): HqWorkStageRec
   const ownTask = async (sessionId: string, noRow: boolean): Promise<HqWorkStageTask> => {
     const chain = deps.chainOf(sessionId)
     // Why the live end too: a chat that handed its row on may still report the turn it is finishing.
-    const held = deps.rowsOf([...new Set([...chain, deps.liveSessionOf(sessionId)])]).at(-1)
+    // `none` is the chat's own word that this work is on no plan: the row it holds is not looked at.
+    const held = noRow
+      ? undefined
+      : deps.rowsOf([...new Set([...chain, deps.liveSessionOf(sessionId)])]).at(-1)
     if (held) {
       if (!HQ_SAFE_PLAN.test(held.plan) || !HQ_SAFE_ROW.test(held.row)) {
         throw new Error('Not written: the row this chat holds has an unsafe name.')
