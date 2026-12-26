@@ -45,7 +45,7 @@ function typedByHand(match: Record<string, unknown>, sent: SlackSearchState['our
 
 export type SlackSearchState = {
   windows: Map<string, { since: number; page: number }>
-  partial: () => void
+  partial: (error: unknown) => void
   /** What was said in each DM, kept across polls: an answer often comes long after its question. */
   talk?: Map<string, Map<string, HqDmTalkLine>>
   /** Our chats sent this message of the owner's. */
@@ -101,7 +101,7 @@ async function searchPages(token: string, query: string, since: number, state?: 
       }
       page = page === 1 ? Math.max(2, pending?.page ?? 2) : page + 1
     } catch (error) {
-      state?.partial()
+      state?.partial(error)
       if (!rows.length) {
         throw error
       }

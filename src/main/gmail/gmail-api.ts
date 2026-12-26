@@ -13,7 +13,7 @@ import {
   saveGmailRefreshToken
 } from './gmail-credential-store'
 import { gmailMessageToLetter, gmailMessageToMail } from './gmail-message'
-import { authorizeGmail, refreshGoogleToken } from './gmail-oauth'
+import { authorizeGmail, GOOGLE_TIMEOUT_MS, refreshGoogleToken } from './gmail-oauth'
 
 const API = 'https://gmail.googleapis.com/gmail/v1/users/me'
 // Why: a token used within its last minute can expire mid-request.
@@ -71,14 +71,20 @@ async function gmailGet(path: string, params: Record<string, string> = {}): Prom
     url.searchParams.set(key, value)
   }
   const call = async (): Promise<Response> =>
-    fetch(url, { headers: { Authorization: `Bearer ${await accessToken()}` } })
+    fetch(url, {
+      headers: { Authorization: `Bearer ${await accessToken()}` },
+      signal: AbortSignal.timeout(GOOGLE_TIMEOUT_MS)
+    })
   let response = await call()
   if (response.status === 401) {
     access = null
     response = await call()
   }
   if (!response.ok) {
-    throw new Error(`Gmail ${response.status}: ${(await response.text()).slice(0, 200)}`)
+    throw Object.assign(
+      new Error(`Gmail ${response.status}: ${(await response.text()).slice(0, 200)}`),
+      { status: response.status }
+    )
   }
   return response.json()
 }

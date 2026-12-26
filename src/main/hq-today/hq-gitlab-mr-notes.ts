@@ -14,13 +14,13 @@ import { hqMrProjectOfRepo } from '../../shared/hq-mr-watch'
 import { hqGitLabIsBot } from './hq-gitlab-todo-reader'
 import { createDebouncedSingleFlight } from '../orca-plus/debounced-single-flight'
 import { claudeBackgroundAllows } from '../claude-limit-guard/claude-background-gate'
-import { hqGlabMissCounter } from './hq-glab-transient'
+import { hqReaderPass, hqReadRetry, type HqReaderHealth } from './hq-reader-outage'
 import { hqGitLabNames, isHqGitLabHubStep } from './hq-gitlab-hub-step'
 
 /** The `reader` of the ledger messages this reader writes. */
 export const HQ_GITLAB_MR_NOTES_READER = 'gitlab-mr-notes'
 
-const POLL_MS = 2 * 60_000
+export const HQ_GITLAB_MR_NOTES_POLL_MS = 2 * 60_000
 const FIRST_POLL_MS = 75_000
 /** Why a day: on start the comments of the last day; older ones were for a session that is gone. */
 const FIRST_LOOK_MS = 24 * 60 * 60_000
@@ -536,31 +536,40 @@ export async function runHqGitLabMrNotes(
 
 export function startHqGitLabMrNotes(
   deps: HqGitLabMrNotesDeps,
-  onError: (error: unknown) => void
+  health: HqReaderHealth
 ): { stop: () => void } {
   let state: HqGitLabMrNotesState = { cursor: 0 }
-  const misses = hqGlabMissCounter()
+  let stopped = false
   const flight = createDebouncedSingleFlight(
     async () => {
       if (deps.enabled() && claudeBackgroundAllows('GitLab MR notes')) {
-        try {
-          state = await runHqGitLabMrNotes(deps, state)
-          misses.passed()
-        } catch (error) {
-          // T18: a network blip is not an error until the passes after it fail too; the cursor waits.
-          if (misses.failed(error)) {
-            throw error
-          }
-        }
+        const retry = hqReadRetry(() => !stopped)
+        await hqReaderPass(
+          health,
+          async () => {
+            state = await runHqGitLabMrNotes(
+              {
+                ...deps,
+                owner: retry(deps.owner),
+                listOpenMrs: retry(deps.listOpenMrs),
+                listNotes: retry(deps.listNotes),
+                ...(deps.readPendingNote ? { readPendingNote: retry(deps.readPendingNote) } : {})
+              },
+              state
+            )
+          },
+          () => stopped
+        )
       }
     },
-    onError,
+    health.failed,
     FIRST_POLL_MS
   )
-  const stopInterval = hqReaderInterval(() => void flight.runNow(), POLL_MS)
+  const stopInterval = hqReaderInterval(() => void flight.runNow(), HQ_GITLAB_MR_NOTES_POLL_MS)
   flight.schedule()
   return {
     stop: () => {
+      stopped = true
       stopInterval()
       flight.dispose()
     }
