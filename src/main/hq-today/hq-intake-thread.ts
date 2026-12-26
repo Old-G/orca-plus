@@ -2,18 +2,10 @@
 // whole — the request in its root, the owner's own lines, a bot's reply with the task it opened — and
 // every link said there. A card used to carry the person's last five lines and the newest reply's
 // link; the chat got «I'm only glad)» and no ClickUp task.
-import { hqDmParts, hqThreadMessageIds } from '../../shared/hq-dm-burst-parts'
+import { hqCardFromThread, type HqIntakeThread } from '../../shared/hq-card-from-thread'
+import { hqThreadMessageIds } from '../../shared/hq-dm-burst-parts'
 import { hqIntakeHasNoSlackMessage, type HqIntake } from '../../shared/hq-slack-intake'
 import type { HqSlackLedgerMessage } from './hq-slack-ledger-reader'
-
-export type HqIntakeThread = {
-  /** «Name: text» per message, oldest first; the owner is «You», a bot «Bot». */
-  lines: string[]
-  /** Every link said in the thread, first seen first. */
-  links: string[]
-  /** The card's own messages that came back without words. */
-  wordless?: string[]
-}
 
 const MAX_LINES = 40
 const LINE_MAX = 800
@@ -28,14 +20,12 @@ export async function hqIntakeThreadOf(
 ): Promise<HqIntakeThread> {
   const lines: { said: string; own: boolean }[] = []
   const links = new Set<string>()
-  const wordless: string[] = []
+  const read: string[] = []
   for (const message of messages) {
     const typed = message.text.trim()
-    const said = (typed || (message.voice ?? '')).replace(/\s+/g, ' ').trim()
+    const words = (typed || (message.voice ?? '')).trim()
+    const said = words.replace(/\s+/g, ' ')
     if (!said) {
-      if (own.includes(message.ts)) {
-        wordless.push(message.ts)
-      }
       continue
     }
     for (const url of said.match(URL) ?? []) {
@@ -49,8 +39,14 @@ export async function hqIntakeThreadOf(
           : await name(message.user).catch(() => 'Someone')
     // Why a voice line whole: the chat cannot open the thread and hear the rest.
     const mine = own.includes(message.ts)
-    const cut = typed !== '' && !mine && said.length > LINE_MAX
-    lines.push({ said: `${who}: ${cut ? `${said.slice(0, LINE_MAX - 1)}…` : said}`, own: mine })
+    if (mine) {
+      read.push(message.ts)
+      // Why indented: code keeps its lines, and none of them can pass for another person's.
+      lines.push({ said: `${who}: ${words.replace(/\r?\n/g, '\n  ')}`, own: true })
+      continue
+    }
+    const cut = typed !== '' && said.length > LINE_MAX
+    lines.push({ said: `${who}: ${cut ? `${said.slice(0, LINE_MAX - 1)}…` : said}`, own: false })
   }
   // Why the root stays: it is the request; the middle of a long talk is what goes.
   const from = lines.length > MAX_LINES ? lines.length - (MAX_LINES - 1) : 0
@@ -59,25 +55,11 @@ export async function hqIntakeThreadOf(
     const gap = !stays && (at === 1 || lines[at - 1].own)
     return stays ? [line.said] : gap ? ['…'] : []
   })
-  return { lines: kept, links: [...links], ...(wordless.length ? { wordless } : {}) }
+  return { lines: kept, links: [...links], read }
 }
 
 /** Slack answers in about a second; past this the card's own words go. */
 const THREAD_WAIT_MS = 8000
-
-/** The saved words go only where Slack gave none: beside a corrected message they are an old order.
- *  A line from another place is named by withEveryLine. */
-function withUnreadWords(thread: HqIntakeThread, card: HqIntake): string {
-  const unread = hqDmParts(card).filter(
-    (part) =>
-      part.text.trim() &&
-      [part.ts, ...(part.more ?? [])].some((ts) => thread.wordless?.includes(ts))
-  )
-  const lines = thread.lines.join('\n')
-  return unread.length
-    ? `${lines}\n\nAlso in this request:\n${unread.map((part) => part.text).join('\n')}`
-    : lines
-}
 
 /** The card as a chat gets it: its thread whole, or its own words when Slack cannot be read. */
 export async function withWholeThread(
@@ -100,12 +82,5 @@ export async function withWholeThread(
     late
   ])
   clearTimeout(timer)
-  return thread?.lines.length
-    ? {
-        ...card,
-        text: withUnreadWords(thread, card),
-        wholeThread: true,
-        links: [...new Set([...card.links, ...thread.links])]
-      }
-    : card
+  return hqCardFromThread(card, thread)
 }

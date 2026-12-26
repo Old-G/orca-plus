@@ -1,4 +1,6 @@
 import { afterEach, expect, it } from 'vitest'
+import { hqCardFromThread } from '../../shared/hq-card-from-thread'
+import { hqThreadMessageIds } from '../../shared/hq-dm-burst-parts'
 import type { HqDmTalkLine } from '../../shared/hq-dm-burst'
 import {
   hqCaseFallbackAnswer,
@@ -451,9 +453,9 @@ it('under the incoming review the cards are those without the pass, and a joined
 })
 
 it.each([
-  ['a line of another place goes to the chat with the thread of the first', tsOf(-900), 1],
-  ['a line of the same thread is not told twice', tsOf(-700), 0]
-])('%s', async (_, threadTs, times) => {
+  ['a line of another place goes to the chat with the thread of the first', tsOf(-900)],
+  ['a line of the same thread is not told twice', tsOf(-700)]
+])('%s', async (_, threadTs) => {
   const chat = dm(says({ 'нужен до пятницы': 'договор' }))
   chat.ann(0, HEAD, { threadTs: tsOf(-700) })
   await chat.poll(1)
@@ -461,12 +463,14 @@ it.each([
   await chat.poll(21 * MIN)
   const [card] = chat.open()
   expect(card.more).toHaveLength(1)
-  const thread = { ...card, text: `Ann: ${HEAD}`, wholeThread: true }
+  const own = hqThreadMessageIds(card)
+  const lines = [`Ann: ${HEAD}`, ...(own.length > 1 ? ['Ann: нужен до пятницы'] : [])]
+  const thread = hqCardFromThread(card, { lines, links: [], read: own })
   const prompt = hqIntakePrompt(thread, { projectName: null, note: '' })
   const rows = [{ id: 'i1', refId: hqIntakeBellItem(card).refId ?? null, intake: card }]
   // The old router names no rows; OGE names the one.
   for (const shown of [[], rows]) {
-    expect(withEveryLine(prompt, card, shown).split('нужен до пятницы')).toHaveLength(times + 1)
+    expect(withEveryLine(prompt, card, shown).split('нужен до пятницы')).toHaveLength(2)
     const whole = hqIntakePrompt(card, { projectName: null, note: '' })
     expect(withEveryLine(whole, card, shown)).toBe(whole)
   }
