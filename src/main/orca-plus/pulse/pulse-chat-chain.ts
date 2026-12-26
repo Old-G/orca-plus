@@ -1,6 +1,7 @@
 // Custom build (hq-request-ledger): where an answer goes when the asking chat handed its work on —
 // the journal's `session.handoff` rows (session_id = the new chat, ref_id = the old one) and a
 // session's parent link, followed forward to the last chat of the chain.
+import type { HqChatContinuation } from '../../../shared/hq-chat-links'
 import type { PulseCore } from './pulse-core'
 
 const MAX_HOPS = 32
@@ -73,6 +74,28 @@ export function successorSince(core: PulseCore, sessionId: string, since: number
     )
     .get(sessionId, since, sessionId, since, sessionId)
   return row ? String(row.next) : null
+}
+
+/** The recorded handoffs behind `sessionIds`, back to each chain's first chat; none past a chat that two
+ *  chats continue, as nothing says which of them its words are for. */
+export function handoffsBehind(
+  core: PulseCore,
+  sessionIds: readonly string[]
+): HqChatContinuation[] {
+  const parent = core.db.prepare('SELECT parent_session_id AS up FROM sessions WHERE session_id=?')
+  const steps = new Map<string, string>()
+  for (const start of sessionIds) {
+    let id = start
+    for (let hop = 0; hop < MAX_HOPS && !steps.has(id); hop += 1) {
+      const up = parent.get(id)?.up
+      if (typeof up !== 'string' || up === id || successorsOf(core, up).length !== 1) {
+        break
+      }
+      steps.set(id, up)
+      id = up
+    }
+  }
+  return [...steps].map(([sessionId, fromSessionId]) => ({ sessionId, fromSessionId }))
 }
 
 /** Delivery cannot use the activity tie-breaker of the history view. */

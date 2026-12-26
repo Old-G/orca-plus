@@ -3,6 +3,7 @@
 // and a work's page, and what was typed must outlive that.
 import { useSyncExternalStore } from 'react'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
+import type { HqChatContinuation } from '../../../src/shared/hq-chat-links'
 import { hqPlusNotNowKey, type HqPlusCard } from '../../../src/shared/hq-plus-log'
 import {
   hqPlusDraftFollowed,
@@ -13,6 +14,7 @@ import {
 } from '../../../src/shared/hq-plus-question'
 import { hqpActingCard } from './mobile-hq-plus-card-model'
 import { HQ_PERMISSION_RESEND_SOURCE } from '../../../src/shared/pulse-permission'
+import { HqpChatLine } from './hqp-chat-line'
 import type { HqpCardHold, HqpDraft, HqpReply } from './hqp-card-hold'
 
 /** After a success the card may show again only if the Mac still lists it this much later. */
@@ -48,12 +50,10 @@ const replyKey = (place: ReplyPlace): string => `reply:${place.ids[0]}`
 export function hqpReplyPlace(card: HqPlusCard, takesLeft: boolean): ReplyPlace {
   const acting = hqpActingCard(card)
   const talk = card.type === 'conversation'
-  // Why the room: two rooms may use one address. A handoff keeps both, seen on the phone or not.
-  const thread = acting.address ? `${acting.room} ${acting.address}` : null
-  const names = acting.type === 'move' ? [thread, acting.sessionId] : []
+  const session = acting.type === 'move' ? acting.sessionId : null
   return {
     ids: hqPlusQuestionIds(acting),
-    chats: [...names, talk ? card.id : null].filter((name) => name !== null),
+    chats: [session, talk ? card.id : null].filter((name) => name !== null),
     takesLeft: takesLeft || talk
   }
 }
@@ -112,6 +112,7 @@ export class HqpCardSettling {
   private readonly states = new Map<string, State>()
   private readonly drafts = new Map<string, HqpDraft>()
   private readonly chats = new Map<string, HqpChatPress>()
+  private readonly line = new HqpChatLine()
   private readonly listeners = new Set<() => void>()
   private version = 0
   private replyVersion = 0
@@ -147,20 +148,30 @@ export class HqpCardSettling {
     this.listeners.forEach((listener) => listener())
   }
 
+  learnHandoffs(steps: readonly HqChatContinuation[]): void {
+    if (this.line.learn(steps)) {
+      this.replyVersion++
+      this.tell()
+    }
+  }
+
+  sameChat(a: HqPlusCard, b: HqPlusCard): boolean {
+    return this.line.same(hqpReplyPlace(a, false).chats, hqpReplyPlace(b, false).chats)
+  }
+
   private replies(): { key: string; reply: HqpReply }[] {
     return [...this.drafts].flatMap(([key, { reply }]) => (reply ? [{ key, reply }] : []))
   }
 
   private replyAt(place: ReplyPlace): { key: string; reply: HqpReply } | undefined {
     const all = this.replies()
+    const line = this.line.behind(place.chats)
     return (
       all.findLast(({ reply }) => hqPlusSameQuestion(reply.ids, place.ids)) ??
       (place.takesLeft
         ? all.findLast(
             ({ reply }) =>
-              !reply.sending &&
-              !reply.unsure &&
-              reply.chats.some((chat) => place.chats.includes(chat))
+              !reply.sending && !reply.unsure && reply.chats.some((chat) => line.has(chat))
           )
         : undefined)
     )

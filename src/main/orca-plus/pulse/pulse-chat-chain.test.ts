@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { PulseDb } from './pulse-db'
 import { PulseCore } from './pulse-core'
-import { liveSessionOf } from './pulse-chat-chain'
+import { handoffsBehind, liveSessionOf } from './pulse-chat-chain'
 
 const open: PulseCore[] = []
 function core(): PulseCore {
@@ -30,6 +30,27 @@ function session(c: PulseCore, id: string, lastAt: number, parent: string | null
     )
     .run(id, lastAt, lastAt, parent)
 }
+
+describe('handoffsBehind', () => {
+  it('goes back through every handoff, and stops at a fork, a loop and a chat of its own', () => {
+    const c = core()
+    session(c, 'a', 1)
+    session(c, 'b', 2, 'a')
+    session(c, 'c', 3, 'b')
+    session(c, 'left', 4, 'forked')
+    session(c, 'right', 5, 'forked')
+    session(c, 'x', 6, 'y')
+    session(c, 'y', 7, 'x')
+    const steps = (...ids: string[]) =>
+      handoffsBehind(c, ids).map((step) => [step.sessionId, step.fromSessionId])
+    expect(steps('c', 'b')).toEqual([
+      ['c', 'b'],
+      ['b', 'a']
+    ])
+    expect(steps('a', 'left', 'right', 'unknown')).toEqual([])
+    expect(steps('x')).toHaveLength(2)
+  })
+})
 
 describe('liveSessionOf', () => {
   it('is the chat itself when nothing continued it', () => {
