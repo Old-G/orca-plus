@@ -55,7 +55,7 @@ function setup(options: { open?: string[] | null; successor?: Record<string, str
     [W2, session(W2, 'acme-api/w-t3-refund-cap-2')]
   ])
   const lock = createHqTaskLock({
-    store: () => db.chats,
+    store: () => ({ ...db.chats, ...db.workStages }),
     getSession: (id) => sessions.get(id) ?? null,
     liveSessionOf: (id) => options.successor?.[id] ?? id,
     openTabs: () => (open.ids ? new Set(open.ids) : null),

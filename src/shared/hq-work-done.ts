@@ -11,6 +11,8 @@ export const HQ_PROGRESS_KEEPS_SINCE = Date.UTC(2026, 11, 25, 21)
  */
 export type HqWorkDonePress = {
   work: string
+  /** The plan's lasting id then; absent from a window or host before P2f. */
+  workId?: string | null
   task: string
   seen: number | null
   shown: string | null

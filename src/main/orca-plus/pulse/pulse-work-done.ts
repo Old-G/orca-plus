@@ -9,9 +9,7 @@ import {
 } from '../../../shared/hq-work-done'
 import type { PulseWorkCard, PulseWorkTask } from '../../../shared/hq-work-plan'
 import type { PulseCore } from './pulse-core'
-import { priorWork } from './pulse-headquarters-address'
-import { text } from './pulse-row-fields'
-import { addWorkStage, workStageStates } from './pulse-work-stages'
+import { addWorkStage, workIdOf, workStageStates } from './pulse-work-stages'
 import { parseCard, type WorkTaskSources } from './pulse-work-tasks'
 
 const taskKey = (work: string, task: string): string => `${work}\u0000${task}`
@@ -43,11 +41,12 @@ export function acceptWork(core: PulseCore, tasks: readonly HqWorkDonePress[]): 
     )
     const rowNow = planRowNow(core)
     let accepted = 0
-    for (const { work, task, seen, shown } of tasks) {
+    for (const { work, workId, task, seen, shown } of tasks) {
       const row = shown === null ? undefined : rowNow(work, task)
       // Why the row too: a plan reopens or rewrites it without a stage record.
       const sameRow = shown === null || (row !== undefined && hqWorkPlanRowShown(row) === shown)
-      if ((last.get(taskKey(work, task)) ?? null) !== seen || !sameRow) {
+      const samePlan = !workId || workId === workIdOf(core, work)
+      if (!samePlan || !sameRow || (last.get(taskKey(work, task)) ?? null) !== seen) {
         continue
       }
       const { record } = addWorkStage(core, {
@@ -85,20 +84,17 @@ export function returnWork(core: PulseCore, acceptedIds: readonly number[]): HqW
 
 /**
  * Marks the rows Progress must hold until Done: once open in a going plan, or taken since the boundary.
- * One the plan and its archive lost stays as it was last seen. Only within the same lasting work: a new
- * plan under an old name owes nothing.
+ * One the plan and its archive lost stays as it was last seen. Only within the same lasting work: a card
+ * left under this name by another plan (no hq_work yet, see claimPlanNames) is not looked at.
  */
 export function keepWorkTasks(
   core: PulseCore,
   card: PulseWorkCard,
-  fileId: string | null,
-  keys: ReadonlySet<string>,
   { lockedAt }: WorkTaskSources
 ): PulseWorkCard {
-  const work = priorWork(core, card.key, fileId, keys)
-  const stored = work
-    ? core.db.prepare('SELECT card FROM works WHERE key = ?').get(text(work, 'plan_key'))
-    : undefined
+  const stored = core.db
+    .prepare('SELECT w.card FROM works w JOIN hq_work h ON h.plan_key = w.key WHERE w.key = ?')
+    .get(card.key)
   const before = stored ? parseCard(stored).tasks : []
   const held = before.filter((task) => task.kept)
   const ids = new Set(card.tasks.map(({ id }) => id))

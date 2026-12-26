@@ -106,6 +106,8 @@ export type HqProgressWork = Pick<
 > & {
   /** The plan's Lead chats, past ones too: what a Lead records for a row, another chat did. */
   leads: readonly string[]
+  /** The plan's lasting id: its name may go to another plan. */
+  workId?: string | null
 }
 
 /** What `hq.workStages` answers. */
@@ -137,6 +139,7 @@ export type HqProgressOwnChat = {
 export type HqProgressState = HqWorkStageState & {
   chatProject?: string | null
   chatRepoId?: string | null
+  workId?: string | null
 }
 
 export type HqProgressChat = {
