@@ -416,23 +416,29 @@ it.each(['first', 'second'])(
   }
 )
 
-it.each<[string, (sent: string) => string, string]>([
+it.each<[string, (sent: string) => string, string, Partial<HqIntake>?]>([
   ['only its note changed', (sent) => sent.replace('today please', 'tomorrow'), 'sent'],
   [
     'the note changed and the short line went',
     (sent) => sent.replace('today please', 'by Friday').replace('\nby Friday\n"""', '\n"""'),
     'parts'
+  ],
+  [
+    'the line naming a file sent without words went',
+    (sent) => sent.replace('\nFiles: invoice.pdf\n', '\n'),
+    'parts',
+    { text: '', files: ['invoice.pdf'] }
   ]
 ])(
   'a queued part with a short line, when %s, is told by the words it was sent with',
-  async (_what, edit, state) => {
+  async (_what, edit, state, last = { text: 'by Friday' }) => {
     lead('lead-1', 'exporter')
     lead('lead-2', 'store')
     capture.sent = null
     capture.settlement = 'waiting'
     const id = add(1, { text: 'please rotate the staging key' })
     const own = { ...readHqIntake(itemOf(id).refId)!, ts: '1800000002.000100', permalink: null }
-    redraw(id, hqJoinDm([readHqIntake(itemOf(id).refId)!, { ...own, text: 'by Friday' }]))
+    redraw(id, hqJoinDm([readHqIntake(itemOf(id).refId)!, { ...own, ...last }]))
     expect(await toBoth(id, { note: 'today please' })).toEqual(states('waiting', 'waiting'))
     const sent = capture.committed.at(-1)!
     expect(edit(sent)).not.toBe(sent)

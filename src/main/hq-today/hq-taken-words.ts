@@ -29,21 +29,22 @@ export const partsIn =
     })
   }
 
-/** Whether an edited turn still has the whole quote it was sent with, line by line: only that tells of a
- *  line too short to look up by itself. */
-function keepsQuote(text: string, sent: string): boolean {
+/** Whether an edited turn still has the message it was sent with, line by line, from «From:» to the end of the
+ *  quote: only that tells of a line too short to look up by itself, or of a file sent without words. */
+function keepsMessage(text: string, sent: string): boolean {
   const lines = sent.split('\n')
   const end = lines.lastIndexOf('"""')
   const start = lines.lastIndexOf('"""', end - 1)
   if (start === -1 || start >= end) {
     return false
   }
-  const quote = lines.slice(start, end + 1)
+  const from = lines.findLastIndex((line, at) => at < start && line.startsWith('From: '))
+  const said = lines.slice(from === -1 ? start : from, end + 1)
   let next = 0
   for (const line of text.split('\n')) {
-    next += line === quote[next] ? 1 : 0
+    next += line === said[next] ? 1 : 0
   }
-  return next === quote.length
+  return next === said.length
 }
 
 /** Null when what the chat took cannot be read, or it has not taken the turn. */
@@ -96,7 +97,7 @@ export async function takenBy(
       .flatMap((block) => (block.type === 'text' ? [block.text] : []))
       .join('\n')
     return receipt?.fingerprint === envelope.payloadFingerprint ||
-      (sent !== undefined && keepsQuote(text, sent))
+      (sent !== undefined && keepsMessage(text, sent))
       ? (parts) => parts
       : partsIn(text)
   } catch {
