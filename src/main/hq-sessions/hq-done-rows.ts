@@ -4,7 +4,7 @@
 // and the sweep closes it as soon as its turn is over (owner 29.11, «a»; History brings it back).
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { hqPlanRowDone, hqPlanRows } from '../../shared/hq-plan-rows'
+import { hqPlanRowDone, hqPlanRows, type HqPlanRow } from '../../shared/hq-plan-rows'
 
 export type HqHeldRow = { plan: string; row: string; sessionId: string }
 
@@ -20,23 +20,22 @@ export function hqDoneRowChats(
   planText: (plan: string) => string | null,
   liveSessionOf: (sessionId: string) => string
 ): Set<string> {
-  const statuses = new Map<string, Map<string, string> | null>()
-  const statusOf = (plan: string, row: string): string | null => {
-    if (!statuses.has(plan)) {
-      const text = planText(plan)
-      statuses.set(
-        plan,
-        text === null ? null : new Map(hqPlanRows(text).map((r) => [r.id, r.status]))
-      )
+  const plans = new Map<string, HqPlanRow[]>()
+  const isDone = (plan: string, row: string): boolean => {
+    let rows = plans.get(plan)
+    if (!rows) {
+      rows = hqPlanRows(planText(plan) ?? '')
+      plans.set(plan, rows)
     }
-    return statuses.get(plan)?.get(row) ?? null
+    // Why every: two tables of one plan may use the same id, and the open one still needs the chat.
+    const own = rows.filter((r) => r.id === row)
+    return own.length > 0 && own.every((r) => hqPlanRowDone(r.status))
   }
   const done = new Set<string>()
   const held = new Set<string>()
   for (const lock of locks) {
     const chat = liveSessionOf(lock.sessionId)
-    const status = statusOf(lock.plan, lock.row)
-    if (status !== null && hqPlanRowDone(status)) {
+    if (isDone(lock.plan, lock.row)) {
       done.add(chat)
     } else {
       held.add(chat)
