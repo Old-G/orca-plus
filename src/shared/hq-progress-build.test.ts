@@ -63,6 +63,7 @@ const plan = (
   over: Partial<HqProgressWork> = {}
 ): HqProgressWork => ({
   key,
+  title: `Plan ${key}`,
   planPath: `/repos/hq/runs/${key}.md`,
   state: 'going',
   stateWhy: '',
@@ -87,7 +88,12 @@ const build = (
 /** A moving row, so the project stays on the screen whatever the row under test does. */
 const moving = plan('live', [row({ id: 'L', sessionId: null })])
 const everyTask = (projects: ReturnType<typeof build>['projects']) =>
-  projects.flatMap((project) => [...project.tasks, ...project.accepted, ...project.unrecorded])
+  projects.flatMap((project) => [
+    ...project.tasks,
+    ...project.closed.flatMap((closed) => closed.tasks),
+    ...project.accepted,
+    ...project.unrecorded
+  ])
 
 const MARK = { passed: '●', current: '◉', ahead: '○', skipped: '-', unknown: '?' }
 const line = (task: HqProgressTask) => task.points.map((point) => MARK[point.state]).join('')
@@ -133,7 +139,7 @@ describe('buildHqProgress', () => {
       const grey = everyTask(build([...works, moving]).projects).find((task) => task.work === key)!
       expect([grey.stage, line(grey), grey.group]).toEqual([null, '??????', 'unknown'])
       if (truth) {
-        const [task] = build(works, [recorded(key, 'T1', [{ stage: truth }])]).projects[0].tasks
+        const [task] = everyTask(build(works, [recorded(key, 'T1', [{ stage: truth }])]).projects)
         expect([task.stage, line(task)]).toEqual([truth, expected])
       }
     })
@@ -329,4 +335,74 @@ it('reads a cell as a folder before a display name that spells the same', () => 
   ])
   expect(hqKnownProject('payments-api', names)?.repoId).toBe('payments')
   expect(hqKnownProject('Payments Backend', names)?.repoId).toBe('payments')
+})
+
+describe('a task on the screen leaves it only by Done (P6)', () => {
+  const kept = { kept: true, done: true, status: 'DONE' } as const
+  const ids = (tasks: readonly HqProgressTask[]) => tasks.map((task) => task.row)
+
+  it('folds rows the plan closed into one line a plan, and leaves out what still asks for him', () => {
+    const rows = ['A', 'B', 'C', 'D'].map((id) => row({ id, ...kept }))
+    const works = [
+      plan('p', [...rows, row({ id: 'OLD', done: true })], { state: 'done' }),
+      plan('q', [row({ id: 'Z', ...kept })])
+    ]
+    const { projects } = build(works, [
+      recorded('p', 'B', [{ stage: 'works', report: 'r.md' }]),
+      recorded('p', 'C', [{ stage: 'checking', partial: 'the phone is left' }]),
+      recorded('p', 'D', [{ stage: 'works' }])
+    ])
+    expect(projects).toHaveLength(1)
+    expect(projects[0].closed.map(({ title, tasks }) => [title, ids(tasks)])).toEqual([
+      ['Plan p', ['A', 'D']],
+      ['Plan q', ['Z']]
+    ])
+    expect(ids(projects[0].tasks)).toEqual(['B', 'C'])
+    expect(ids(projects[0].unrecorded)).toEqual(['OLD'])
+  })
+
+  it('a week of silence, or a plan that stands, takes nothing off the screen', () => {
+    const stands = plan('p', [row({ kept: true }), row({ id: 'T2' })], {
+      state: 'done',
+      stateWhy: '7 дней без движения'
+    })
+    const silent = recorded('q', 'T1', [{ stage: 'doing', at: NOW - 30 * DAY }])
+    const { projects } = build([stands, plan('q', [row({ project: 'web' })])], [silent])
+    expect(projects.map((project) => [project.name, ids(project.tasks)]).toSorted()).toEqual([
+      ['acme-api', ['T1']],
+      ['web', ['T1']]
+    ])
+    expect(ids(projects.find(({ name }) => name === 'acme-api')!.unrecorded)).toEqual(['T2'])
+  })
+
+  it('gives back by press, also when the project has nothing else to show', () => {
+    const at = NOW - DAY
+    const done = (task: string, when: number) =>
+      recorded('p', task, [{ stage: 'accepted', at: when }])
+    const rows = ['A', 'B', 'C'].map((id) => row({ id, ...kept }))
+    const progress = build([plan('p', rows)], [done('A', at), done('B', at), done('C', at + 1)])
+    expect(progress.projects).toEqual([])
+    expect(progress.accepted.map(({ title, tasks }) => [title, ids(tasks)])).toEqual([
+      ['Plan p', ['C']],
+      ['Plan p', ['A', 'B']]
+    ])
+  })
+
+  it('Done names the task as chats record it, at the record the screen showed', () => {
+    const works = [plan('p', [row({ id: 'T1 (DEV-1)' }), row({ id: 'T2 x' }), row({ id: 'T2 y' })])]
+    const doing = recorded('p', 'T1', [{ stage: 'doing' }])
+    const presses = (stages: HqWorkStageState[]) =>
+      build(works, stages).projects[0].tasks.map((task) => task.press)
+    expect(presses([])).toEqual([
+      { work: 'p', task: 'T1', seen: null, shown: expect.stringContaining('"T1 (DEV-1)"') },
+      { work: 'p', task: 'T2 x', seen: null, shown: expect.stringContaining('"T2 x"') },
+      { work: 'p', task: 'T2 y', seen: null, shown: expect.stringContaining('"T2 y"') }
+    ])
+    expect(presses([doing])).toContainEqual({
+      work: 'p',
+      task: 'T1',
+      seen: doing.current.id,
+      shown: expect.stringContaining('"T1 (DEV-1)"')
+    })
+  })
 })

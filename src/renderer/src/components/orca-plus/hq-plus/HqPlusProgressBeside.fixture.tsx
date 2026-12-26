@@ -34,24 +34,35 @@ const GOALS: readonly [
   ['T3', 'store', 'Refund from the order page', 'checking'],
   ['T4', 'store', 'Receipt says what was returned', 'plan'],
   ['T5', 'store', 'Load test at 400 orders a minute', 'doing'],
-  ['T6', 'billing', 'Invoices in two currencies', 'doing']
+  ['T6', 'billing', 'Invoices in two currencies', 'doing'],
+  ['T7', 'store', 'Cart keeps its items after a sign-in', 'accepted'],
+  ['T8', 'store', 'Delivery price before the payment', 'accepted'],
+  ['T9', 'notes', 'Search finds a note by its tag', 'accepted']
+]
+// The plan calls these done; the first one's chat was recorded, the others have none.
+const CLOSED: readonly [task: string, project: string, title: string][] = [
+  ['T10', 'archive', 'Old invoices move to cold storage'],
+  ['T11', 'archive', 'Export of a whole year in one file'],
+  ['T12', 'store', 'Empty basket says what to do next']
 ]
 const progress: HqProgressFacts = {
   works: [
     {
       key: 'plan',
+      title: 'Orders without a call',
       planPath: '/hq/runs/plan.md',
       state: 'going',
       stateWhy: '',
       chats: [],
       leads: [],
-      tasks: GOALS.map(([id, project, title]) => ({
+      tasks: [...GOALS, ...CLOSED].map(([id, project, title], index) => ({
         id,
         task: title,
         project,
-        sessionId: null,
-        status: '',
-        done: false
+        sessionId: id === 'T10' ? 'goal-T10' : null,
+        status: index < GOALS.length ? '' : 'DONE',
+        done: index >= GOALS.length,
+        kept: true as const
       }))
     }
   ],
@@ -61,9 +72,10 @@ const progress: HqProgressFacts = {
       work: 'plan',
       task,
       stage,
-      by: 'agent' as const,
-      sessionId: `goal-${task}`,
-      at: NOW - HOUR,
+      by: stage === 'accepted' ? ('owner' as const) : ('agent' as const),
+      sessionId: stage === 'accepted' ? null : `goal-${task}`,
+      // One press accepted the store's two.
+      at: NOW - (task === 'T9' ? 3 : 1) * HOUR,
       evidence: null,
       partial: null,
       report: null,
@@ -161,7 +173,8 @@ const shot = (
     language = 'en',
     mode = 'progress',
     down = 0,
-    aside = 0
+    aside = 0,
+    press = []
   }: {
     left?: number
     approves?: number
@@ -169,6 +182,8 @@ const shot = (
     mode?: HqPlusTreeMode
     down?: number
     aside?: number
+    /** Pressed in turn, each by the start of its words. */
+    press?: readonly string[]
   } = {}
 ) =>
   defineFixture({
@@ -193,6 +208,13 @@ const shot = (
         await new Promise((resolve) => setTimeout(resolve, 50))
       }
       await new Promise((resolve) => setTimeout(resolve, 300))
+      for (const words of press) {
+        const button = [...frame.querySelectorAll('button')].find((one) =>
+          one.textContent?.trim().startsWith(words)
+        )
+        button?.click()
+        await new Promise((resolve) => setTimeout(resolve, 150))
+      }
       frame.querySelector('.hqb-tree')?.scrollTo(0, down)
       frame.querySelector('.hqs-row .hqs-cell')?.scrollTo(aside, 0)
       await new Promise((resolve) => setTimeout(resolve, 200))
@@ -206,3 +228,11 @@ export const feedWidth = shot(1500, { left: 380 })
 export const feedWidthAside = shot(1500, { left: 380, aside: 240, language: 'ru' })
 export const narrow = shot(1100, { left: 380, approves: 2 })
 export const chats = shot(1700, { mode: 'chats' })
+const CLOSED_LINE = 'Orders without a call ·'
+export const closedChat = shot(1700, { press: [CLOSED_LINE, 'Empty basket'] })
+export const closedChatRu = shot(1700, {
+  language: 'ru',
+  press: [CLOSED_LINE, 'Empty basket']
+})
+export const accepted = shot(1700, { press: ['Accepted'], down: 4000 })
+export const acceptedRu = shot(1700, { language: 'ru', press: ['Принят'], down: 4000 })

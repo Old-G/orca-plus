@@ -5,6 +5,7 @@ import type { PulseWaiting, PulseWaitingReply } from '../../../shared/pulse-type
 import type { HqWorkPlan, PulseWorkCard } from '../../../shared/hq-work-plan'
 import { HQ_JOURNAL_UNASSIGNED } from '../../../shared/hq-journal'
 import { successorsOf } from './pulse-chat-chain'
+import type { SqliteRow } from '../../sqlite/sqlite-statement'
 import type { PulseCore } from './pulse-core'
 import { optionalText, text } from './pulse-row-fields'
 
@@ -85,6 +86,22 @@ function planLead(core: PulseCore, plan: HqWorkPlan): string | null {
   return endpoints.size === 1 ? [...endpoints][0] : null
 }
 
+/** The `hq_work` row of the same lasting work: by the plan's name, else by its renamed file. */
+export function priorWork(
+  core: PulseCore,
+  planKey: string,
+  fileId: string | null,
+  keys: ReadonlySet<string>
+): SqliteRow | undefined {
+  const previous = core.db.prepare('SELECT * FROM hq_work WHERE plan_key = ?').get(planKey)
+  if (previous || !fileId) {
+    return previous
+  }
+  // Preserve an on-disk rename only with a unique file identity, never a similar title or agent.
+  const same = core.db.prepare('SELECT * FROM hq_work WHERE file_id = ? LIMIT 2').all(fileId)
+  return same.length === 1 && !keys.has(text(same[0], 'plan_key')) ? same[0] : undefined
+}
+
 export function checkpointPlan(
   core: PulseCore,
   plan: HqWorkPlan,
@@ -97,14 +114,7 @@ export function checkpointPlan(
   const lead = planLead(core, plan)
   const sessions = db.prepare('SELECT workspace FROM sessions WHERE session_id = ?')
   const room = lead ? (sessions.get(lead)?.workspace ?? null) : null
-  const previous = db.prepare('SELECT * FROM hq_work WHERE plan_key = ?').get(plan.key)
-  // Preserve an on-disk rename only with a unique file identity, never a similar title or agent.
-  const same =
-    !previous && fileId
-      ? db.prepare('SELECT * FROM hq_work WHERE file_id = ? LIMIT 2').all(fileId)
-      : []
-  const prior =
-    previous ?? (same.length === 1 && !keys.has(text(same[0], 'plan_key')) ? same[0] : undefined)
+  const prior = priorWork(core, plan.key, fileId, keys)
   const id = prior ? text(prior, 'work_id') : randomUUID()
   const memberIds = card.chats.filter(
     (session) => room && sessions.get(session)?.workspace === room

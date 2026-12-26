@@ -14,7 +14,12 @@ import '../../../../../shared/hq-plus-views/hq-plus-progress.css'
 type Part = 'top' | 'rest'
 // The picture ends at 900 px, so a column goes in two.
 const parts = {
-  top: { projects: hqProgressSample.projects.slice(0, 2), chatsWithoutTask: 0, lastAt: null },
+  top: {
+    projects: hqProgressSample.projects.slice(0, 2),
+    accepted: [],
+    chatsWithoutTask: 0,
+    lastAt: null
+  },
   rest: { ...hqProgressSample, projects: hqProgressSample.projects.slice(2) }
 }
 

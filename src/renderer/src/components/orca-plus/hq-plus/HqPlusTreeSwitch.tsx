@@ -10,7 +10,9 @@ import type { HqLiveSession } from '../../../../../shared/hq-sessions'
 import { HqPlusModeSwitch } from '../../../../../shared/hq-plus-views/HqPlusTopBar'
 import {
   HqPlusProgress,
-  HqPlusProgressStages
+  HqPlusProgressAccepted,
+  HqPlusProgressStages,
+  type HqProgressOwner
 } from '../../../../../shared/hq-plus-views/HqPlusProgress'
 import { hqProgressLines } from '../../../../../shared/hq-plus-views/hq-progress-colors'
 import { headquartersTime } from '../../../../../shared/hq-plus-views/headquarters-copy'
@@ -26,8 +28,9 @@ import {
   hqProgressPagePath,
   hqProgressSuccessor
 } from './hq-progress-chats'
-import { hqProgressWords } from './hq-progress-words'
+import { hqProgressDoneWords, hqProgressWords } from './hq-progress-words'
 import { useHqProgress } from './use-hq-progress'
+import { useHqProgressDone } from './use-hq-progress-done'
 import { useSharedSideScroll } from './use-shared-side-scroll'
 import './hq-plus-progress-beside.css'
 
@@ -73,7 +76,9 @@ export function HqPlusTreeSwitch({
   const locale = useIntlLocale()
   const mode = useHqPlusTreeMode()
   const inProgress = mode === 'progress'
-  const { facts, readAt, error } = useHqProgress(inProgress)
+  const { facts, readAt, error, refresh } = useHqProgress(inProgress)
+  const { busy, said, hush, done, giveBack } = useHqProgressDone(refresh)
+  const [chatless, setChatless] = useState<string | null>(null)
   const continues = links?.continues ?? NO_STEPS
   const repos = useAppStoreKey('repos')
   const [opening, setOpening] = useState<Opening | null>(null)
@@ -111,6 +116,8 @@ export function HqPlusTreeSwitch({
     scrolls.current[mode] = bar.current?.parentElement?.scrollTop ?? 0
     press.current += 1
     setOpening(null)
+    setChatless(null)
+    hush()
     setHqPlusTreeMode(next)
   }
 
@@ -119,6 +126,7 @@ export function HqPlusTreeSwitch({
     hqChatPicked()
     press.current += 1
     setOpening(null)
+    setChatless(null)
     if (/^https?:\/\//i.test(page)) {
       onOpenLink(page)
       return
@@ -129,6 +137,7 @@ export function HqPlusTreeSwitch({
   const openChat = async (chat: Named): Promise<void> => {
     press.current += 1
     const mine = press.current
+    setChatless(null)
     const nextId = hqProgressSuccessor(chat.sessionId, sessions, continues)
     const next = nextId
       ? { sessionId: nextId, name: sessions.get(nextId)?.name ?? words.noTitle }
@@ -159,6 +168,31 @@ export function HqPlusTreeSwitch({
     }
   }
 
+  /** The report, else the chat of the latest stage; without a chat it says so over the plan. */
+  const openTask = (task: HqProgressTask): void => {
+    const chat = task.points.findLast((point) => point.chat && point.stage !== 'ask')
+    const point = chat ?? task.points.findLast((one) => one.chat ?? one.page)
+    if (task.report) {
+      openReport(task.report)
+      return
+    }
+    if (point) {
+      openPoint(point, task)
+    }
+    if (!point?.chat) {
+      press.current += 1
+      setOpening(null)
+      setChatless(task.title ?? words.noTitle)
+    }
+  }
+  const owner: HqProgressOwner = {
+    words: hqProgressDoneWords(translate),
+    busy,
+    onOpenTask: openTask,
+    onDone: (tasks) => void done(tasks),
+    onReturn: (tasks) => void giveBack(tasks)
+  }
+
   const reason =
     error?.kind === 'old-host'
       ? translate(
@@ -172,9 +206,10 @@ export function HqPlusTreeSwitch({
   const part = (some: Partial<HqProgress>): JSX.Element => (
     <HqPlusProgress
       bare
-      progress={{ projects: [], chatsWithoutTask: 0, lastAt: null, ...some }}
+      progress={{ projects: [], accepted: [], chatsWithoutTask: 0, lastAt: null, ...some }}
       lines={lines}
       words={words}
+      owner={owner}
       onOpenPoint={openPoint}
       onOpenReport={openReport}
     />
@@ -189,6 +224,14 @@ export function HqPlusTreeSwitch({
         ),
         foot: shown ? (
           <div className="hqs-cell" ref={joinSideScroll}>
+            <HqPlusProgressAccepted
+              accepted={shown.accepted}
+              lines={lines}
+              words={words}
+              owner={owner}
+              onOpenPoint={openPoint}
+              onOpenReport={openReport}
+            />
             {part({ ...shown, projects: [] })}
           </div>
         ) : null
@@ -271,6 +314,28 @@ export function HqPlusTreeSwitch({
                   data-ghost="true"
                   aria-label={translate('auto.hqProgress.hide', 'Hide')}
                   onClick={() => setOpening(null)}
+                >
+                  ×
+                </button>
+              </div>
+            ) : null}
+            {said || chatless ? (
+              <div className="hqs-note" role="status">
+                <span className={said?.failed ? 'hqp-error' : undefined}>
+                  {said?.text ??
+                    translate('auto.hqProgress.noChat', 'No chat is recorded for “{{task}}”', {
+                      task: chatless
+                    })}
+                </span>
+                <button
+                  type="button"
+                  className="hqp-link"
+                  data-ghost="true"
+                  aria-label={translate('auto.hqProgress.hide', 'Hide')}
+                  onClick={() => {
+                    hush()
+                    setChatless(null)
+                  }}
                 >
                   ×
                 </button>
