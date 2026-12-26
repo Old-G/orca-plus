@@ -1,0 +1,243 @@
+// Custom build (P5, owner 25.12): «Chats | Progress» over the middle column. The tree stays mounted under
+// Progress, so its search, folds and scroll are as he left them.
+import { useLayoutEffect, useMemo, useRef, useState, type JSX, type ReactNode } from 'react'
+import { useIntlLocale, useTranslate } from '@/i18n/use-translate'
+import type { HqChatLinksResult } from '../../../../../shared/hq-chat-links'
+import type { HqProgressPoint, HqProgressTask } from '../../../../../shared/hq-progress'
+import { buildHqProgress } from '../../../../../shared/hq-progress-build'
+import type { HqLiveSession } from '../../../../../shared/hq-sessions'
+import { HqPlusModeSwitch } from '../../../../../shared/hq-plus-views/HqPlusTopBar'
+import { HqPlusProgress } from '../../../../../shared/hq-plus-views/HqPlusProgress'
+import { headquartersTime } from '../../../../../shared/hq-plus-views/headquarters-copy'
+import type { HqChatItem } from '../hq/hq-chat-list'
+import { hqChatPicked } from '../hq/hq-chat-ask'
+import { openRecordedChat } from '../hq/hq-open-chat-or-lead-live'
+import type { HqPlusWorkModel } from './hq-plus-work-view'
+import { setHqPlusTreeMode, useHqPlusTreeMode, type HqPlusTreeMode } from './hq-plus-tree-mode'
+import {
+  hqProgressChats,
+  hqProgressInRoom,
+  hqProgressPagePath,
+  hqProgressSuccessor
+} from './hq-progress-chats'
+import { hqProgressWords } from './hq-progress-words'
+import { useHqProgress } from './use-hq-progress'
+
+const NO_STEPS: HqChatLinksResult['continues'] = []
+
+type Named = { sessionId: string; name: string }
+type Opening = { state: 'opening' | 'opened' | 'failed'; chat: Named; next: Named | null }
+
+export function HqPlusTreeSwitch({
+  model,
+  sessions,
+  links,
+  slugOf,
+  shows,
+  hqPath,
+  now,
+  openListed,
+  onOpenReport,
+  onOpenLink,
+  children
+}: {
+  model: HqPlusWorkModel
+  sessions: ReadonlyMap<string, HqLiveSession>
+  links: HqChatLinksResult | null | undefined
+  slugOf: (item: HqChatItem) => string | null
+  /** Whether the room on view has this project. */
+  shows: (project: string | null) => boolean
+  hqPath: string | null
+  now: number
+  /** Shows a chat that is open now; false when it is not. */
+  openListed: (sessionId: string) => boolean
+  onOpenReport: (path: string) => void
+  onOpenLink: (url: string) => void
+  /** The chat tree. */
+  children: ReactNode
+}): JSX.Element {
+  const translate = useTranslate()
+  const locale = useIntlLocale()
+  const mode = useHqPlusTreeMode()
+  const inProgress = mode === 'progress'
+  const { facts, readAt, error } = useHqProgress(inProgress)
+  const continues = links?.continues ?? NO_STEPS
+  const [opening, setOpening] = useState<Opening | null>(null)
+  const press = useRef(0)
+  const bar = useRef<HTMLDivElement>(null)
+  const scrolls = useRef<Record<HqPlusTreeMode, number>>({ chats: 0, progress: 0 })
+
+  // The column itself scrolls, one for both views: each gets its own place back.
+  useLayoutEffect(() => {
+    if (bar.current?.parentElement) {
+      bar.current.parentElement.scrollTop = scrolls.current[mode]
+    }
+  }, [mode])
+
+  const progress = useMemo(
+    () =>
+      inProgress && facts
+        ? buildHqProgress({
+            works: facts.works,
+            stages: facts.tasks,
+            chats: hqProgressChats(model, sessions, continues, slugOf),
+            now
+          })
+        : null,
+    [inProgress, facts, model, sessions, continues, slugOf, now]
+  )
+  const words = hqProgressWords(translate)
+
+  const pick = (next: HqPlusTreeMode): void => {
+    if (next === mode) {
+      return
+    }
+    scrolls.current[mode] = bar.current?.parentElement?.scrollTop ?? 0
+    press.current += 1
+    setOpening(null)
+    setHqPlusTreeMode(next)
+  }
+
+  const openReport = (page: string): void => {
+    // Why: a chat still on its way from History would cover the report.
+    hqChatPicked()
+    press.current += 1
+    setOpening(null)
+    if (/^https?:\/\//i.test(page)) {
+      onOpenLink(page)
+      return
+    }
+    onOpenReport(hqProgressPagePath(page, hqPath))
+  }
+
+  const openChat = async (chat: Named): Promise<void> => {
+    press.current += 1
+    const mine = press.current
+    const nextId = hqProgressSuccessor(chat.sessionId, sessions, continues)
+    const next = nextId
+      ? { sessionId: nextId, name: sessions.get(nextId)?.name ?? words.noTitle }
+      : null
+    if (openListed(chat.sessionId)) {
+      setOpening({ state: 'opened', chat, next })
+      return
+    }
+    setOpening({ state: 'opening', chat, next })
+    const outcome = await openRecordedChat(chat.sessionId)
+    if (mine !== press.current) {
+      return
+    }
+    setOpening(
+      outcome === 'cancelled'
+        ? null
+        : { state: outcome === 'chat' ? 'opened' : 'failed', chat, next }
+    )
+  }
+
+  const openPoint = (point: HqProgressPoint, task: HqProgressTask): void => {
+    if (point.chat) {
+      const { sessionId } = point.chat
+      const name = sessions.get(sessionId)?.name ?? task.title ?? words.noTitle
+      void openChat({ sessionId, name })
+    } else if (point.page) {
+      openReport(point.page)
+    }
+  }
+
+  const reason =
+    error?.kind === 'old-host'
+      ? translate(
+          'auto.hqProgress.oldHost',
+          'this Orca+ does not send the plans yet, it needs an update'
+        )
+      : error?.reason
+  const next = opening?.state === 'opening' ? null : opening?.next
+
+  return (
+    <>
+      <div className="hqs-bar" ref={bar}>
+        <HqPlusModeSwitch
+          modes={[
+            { id: 'chats', label: translate('auto.hqProgress.modeChats', 'Chats') },
+            { id: 'progress', label: translate('auto.hqProgress.modeProgress', 'Progress') }
+          ]}
+          active={mode}
+          label={translate('auto.hqProgress.treeMode', 'What the middle column shows')}
+          onMode={pick}
+        />
+      </div>
+      <div className="hqs-view" hidden={inProgress}>
+        {children}
+      </div>
+      {inProgress ? (
+        <div className="hqs-view">
+          {opening && (opening.state !== 'opened' || next) ? (
+            <div className="hqs-note" role="status">
+              {opening.state === 'opening' ? (
+                <span>
+                  {translate('auto.hqProgress.opening', 'Opening “{{chat}}”…', {
+                    chat: opening.chat.name
+                  })}
+                </span>
+              ) : null}
+              {opening.state === 'failed' ? (
+                <span className="hqp-error">
+                  {translate('auto.hqProgress.openFailed', 'Couldn’t open “{{chat}}”', {
+                    chat: opening.chat.name
+                  })}
+                </span>
+              ) : null}
+              {next ? (
+                <>
+                  <span>
+                    {translate(
+                      'auto.hqProgress.movedOn',
+                      '“{{from}}” passed its work on to “{{to}}”',
+                      { from: opening.chat.name, to: next.name }
+                    )}
+                  </span>
+                  <button type="button" className="hqp-link" onClick={() => void openChat(next)}>
+                    {translate('auto.hqProgress.openNext', 'Open “{{to}}”', { to: next.name })}
+                  </button>
+                </>
+              ) : null}
+              <button
+                type="button"
+                className="hqp-link"
+                data-ghost="true"
+                aria-label={translate('auto.hqProgress.hide', 'Hide')}
+                onClick={() => setOpening(null)}
+              >
+                ×
+              </button>
+            </div>
+          ) : null}
+          {reason === undefined ? null : (
+            <p className="hqs-note hqp-error" role="alert">
+              {readAt === null
+                ? translate('auto.hqProgress.readFailed', 'Couldn’t read the stages: {{reason}}', {
+                    reason
+                  })
+                : translate(
+                    'auto.hqProgress.notUpdated',
+                    'Not updated since {{time}}: {{reason}}',
+                    { time: headquartersTime(readAt, locale), reason }
+                  )}
+            </p>
+          )}
+          {progress ? (
+            <HqPlusProgress
+              progress={hqProgressInRoom(progress, shows)}
+              words={words}
+              onOpenPoint={openPoint}
+              onOpenReport={openReport}
+            />
+          ) : reason === undefined ? (
+            <p className="hqs-note" role="status">
+              {translate('auto.hqProgress.loading', 'Reading the stages…')}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+    </>
+  )
+}

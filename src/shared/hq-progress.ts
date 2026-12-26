@@ -82,6 +82,9 @@ export type HqProgressWork = Pick<
   leads: readonly string[]
 }
 
+/** What `hq.workStages` answers. */
+export type HqProgressFacts = { tasks: HqWorkStageState[]; works: HqProgressWork[] }
+
 export type HqProgressChat = {
   sessionId: string
   project: string | null

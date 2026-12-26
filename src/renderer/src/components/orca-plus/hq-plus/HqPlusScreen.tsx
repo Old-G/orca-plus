@@ -166,6 +166,7 @@ import { HqPlusLayoutSwitch } from './HqPlusLayoutSwitch'
 import { hqPlusBoardProjects } from './hq-plus-board-projects'
 import { HqPlusBoardLaunch } from './HqPlusBoardLaunch'
 import { HqPlusNewChatMenu } from './HqPlusNewChatMenu'
+import { HqPlusTreeSwitch } from './HqPlusTreeSwitch'
 import { HqPlusWork, type HqPlusWorkActions } from './HqPlusWork'
 import {
   hqPlusActivePlans,
@@ -187,6 +188,7 @@ import '../../../../../shared/hq-plus-views/hq-plus-board.css'
 import '../../../../../shared/hq-plus-views/hq-plus-paper.css'
 import '../../../../../shared/hq-plus-views/hq-plus-palette.css'
 import '../../../../../shared/hq-plus-views/hq-plus-calm.css'
+import '../../../../../shared/hq-plus-views/hq-plus-progress.css'
 import './hq-plus-graphite-light.css'
 import { HqBackgroundPauseBadge } from '../hq/HqBackgroundPauseBadge'
 
@@ -1089,6 +1091,22 @@ export function HqPlusScreen({
   const openReport = (path: string): void => {
     setReportPath(path)
     setTab('report')
+  }
+  // Custom build (P5): from Progress the report is what he asked for, so whatever covers it gives way.
+  const openReportOverPanel = (path: string): void => {
+    if (tab === 'session' && chatItem) {
+      setChatFolded(true)
+    }
+    setTake(null)
+    setRouterOpen(false)
+    openReport(path)
+  }
+  const openListedChat = (sessionId: string): boolean => {
+    const listed = hqPlusChatOfSession(chatItems, sessionId)
+    if (listed) {
+      showChat(listed.key)
+    }
+    return listed !== null
   }
   // Custom build (hq-plus-ui-v3): × on a chat closes its tab; one open on the right gives way.
   const closerOf = (item: (typeof chatItems)[number]): HqPlusChatCloser =>
@@ -2085,24 +2103,37 @@ export function HqPlusScreen({
           aria-label={translate('auto.hqPlus.board.tree', 'Chat tree')}
         >
           {workModel ? (
-            <HqPlusWork
+            <HqPlusTreeSwitch
               model={workModel}
-              actions={workActions}
-              projects={boardProjects}
-              personalChat={
-                hqWorktreeId ? (
-                  <HqPlusNewChatMenu worktreeId={hqWorktreeId} align="end">
-                    <button type="button" className="hqp-pill hqw-run-new">
-                      {translate('auto.hqPlus.board.runNewChat', '+ chat')}
-                    </button>
-                  </HqPlusNewChatMenu>
-                ) : (
-                  workNewChat
-                )
-              }
-              pinned={workPinned}
-              newChat={workNewChat}
-            />
+              sessions={sessionsById}
+              links={data.chatLinks}
+              slugOf={boardReaders.slugOf}
+              shows={(project) => spaces.shows({ project })}
+              hqPath={hqPath}
+              now={now}
+              openListed={openListedChat}
+              onOpenReport={openReportOverPanel}
+              onOpenLink={openLink}
+            >
+              <HqPlusWork
+                model={workModel}
+                actions={workActions}
+                projects={boardProjects}
+                personalChat={
+                  hqWorktreeId ? (
+                    <HqPlusNewChatMenu worktreeId={hqWorktreeId} align="end">
+                      <button type="button" className="hqp-pill hqw-run-new">
+                        {translate('auto.hqPlus.board.runNewChat', '+ chat')}
+                      </button>
+                    </HqPlusNewChatMenu>
+                  ) : (
+                    workNewChat
+                  )
+                }
+                pinned={workPinned}
+                newChat={workNewChat}
+              />
+            </HqPlusTreeSwitch>
           ) : null}
           {centerOverlay}
         </main>

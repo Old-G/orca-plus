@@ -19,6 +19,7 @@ export const HQ_PLUS_STYLE_FILES = [
   'hq-plus-paper.css',
   'hq-plus-palette.css',
   'hq-plus-calm.css',
+  'hq-plus-progress.css',
   'hq-plus-phone.css'
 ]
 

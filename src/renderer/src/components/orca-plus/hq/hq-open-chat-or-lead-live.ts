@@ -50,7 +50,15 @@ async function withWorktree(chat: HqChatTarget): Promise<HqChatTarget> {
   const known = isHqSessionsResult(sessions)
     ? sessions.sessions.find((session) => session.sessionId === chat.sessionId)
     : undefined
-  return { ...chat, worktreeId: known?.worktreeId ?? null }
+  if (known?.worktreeId) {
+    return { ...chat, worktreeId: known.worktreeId }
+  }
+  // Why: the list holds only the latest chats; an older one still has its own record.
+  const recorded = hqResultField(
+    await call('hq.liveChat', { sessionId: chat.sessionId }).catch(() => null),
+    'worktreeId'
+  )
+  return { ...chat, worktreeId: typeof recorded === 'string' && recorded ? recorded : null }
 }
 
 async function goesOnIn(chat: HqChatTarget): Promise<HqChatTarget | null> {
@@ -110,6 +118,16 @@ export async function openExactBoardChat(
     return { kind: 'none' }
   }
   return { kind: 'chat' }
+}
+
+/** The recorded chat itself, never the one its work went on in: Progress says that in words. */
+export async function openRecordedChat(sessionId: string): Promise<'chat' | 'none' | 'cancelled'> {
+  const current = hqNewChatAsk()
+  const opened = await openLive({ sessionId, worktreeId: null }, current).catch(() => false)
+  if (!current()) {
+    return 'cancelled'
+  }
+  return opened ? 'chat' : 'none'
 }
 
 type ChatToOpen = HqChatTarget & { guessed: boolean }
