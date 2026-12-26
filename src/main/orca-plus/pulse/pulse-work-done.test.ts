@@ -1,0 +1,138 @@
+// Custom build (P6): the owner's Done must never take off what he did not see, lose the stage it covers,
+// or bring back a year of old rows; and no chat may press it.
+import { afterEach, expect, it } from 'vitest'
+import type { HqWorkPlanFile } from './pulse-works'
+import { HQ_PROGRESS_KEEPS_SINCE } from '../../../shared/hq-work-done'
+import { HQ_LEDGER_METHODS } from '../../runtime/rpc/methods/hq-ledger'
+import {
+  DESKTOP_RPC_CALLER,
+  LOCAL_CLI_RPC_CALLER
+} from '../../runtime/rpc/callers/rpc-caller-identity'
+import { PulseDb } from './pulse-db'
+import { setTaskLock } from './pulse-task-locks'
+import { PulseCore } from './pulse-core'
+import { acceptWork, returnWork } from './pulse-work-done'
+import { pulseWorkStages } from './pulse-work-stages'
+import { syncWorks } from './pulse-works'
+
+const SINCE = HQ_PROGRESS_KEEPS_SINCE
+const cores: PulseCore[] = []
+afterEach(() => cores.splice(0).forEach((core) => core.close()))
+
+function setup() {
+  let now = SINCE + 1000
+  const core = new PulseCore(':memory:', { now: () => (now += 1) })
+  cores.push(core)
+  const stages = pulseWorkStages(() => core)
+  const write = (task: string, stage: 'doing' | 'works', evidence: string | null = null) =>
+    stages.append({
+      work: 'refunds',
+      task,
+      stage,
+      by: 'agent',
+      sessionId: 'worker',
+      at: now,
+      evidence,
+      partial: null,
+      report: null,
+      ask: null,
+      note: null
+    }).record.id
+  const stageOf = (task: string) => stages.states().find((state) => state.task === task)?.current
+  return { core, stages, write, stageOf }
+}
+const press = (task: string, seen: number | null) => ({ work: 'refunds', task, seen })
+
+it('accepts only what the owner saw: a record made meanwhile keeps its task', () => {
+  const { core, write, stageOf } = setup()
+  const seen = write('T1', 'doing')
+  write('T2', 'doing')
+  const newer = write('T2', 'works', 'https://acme.example/live')
+  const result = acceptWork(core, [press('T1', seen), press('T2', newer - 1), press('T3', null)])
+  expect(result).toEqual({ accepted: 2, changed: 1 })
+  expect([stageOf('T1'), stageOf('T2'), stageOf('T3')].map((state) => state?.stage)).toEqual([
+    'accepted',
+    'works',
+    'accepted'
+  ])
+  expect(stageOf('T1')?.at).toBe(stageOf('T3')?.at)
+  // The same press again, from a second window: nothing is written twice.
+  expect(acceptWork(core, [press('T1', seen), press('T3', null)])).toEqual({
+    accepted: 0,
+    changed: 2
+  })
+})
+
+it('a return brings back the very stage there was, and Done works again after it', () => {
+  const { core, write, stageOf } = setup()
+  const doing = write('T1', 'doing')
+  acceptWork(core, [press('T1', doing), press('T2', null)])
+  const ids = [stageOf('T1')!.id, stageOf('T2')!.id]
+  expect(() => write('T1', 'works', 'https://acme.example/live')).toThrow('already accepted')
+  expect(returnWork(core, [...ids, doing])).toEqual({ returned: 2 })
+  expect(returnWork(core, ids)).toEqual({ returned: 0 })
+  expect(stageOf('T1')?.id).toBe(doing)
+  expect(stageOf('T2')).toBeUndefined()
+  expect(acceptWork(core, [press('T1', doing)]).accepted).toBe(1)
+  expect(stageOf('T1')?.stage).toBe('accepted')
+  expect(() => core.db.exec('DELETE FROM work_stage_returns')).toThrow('append-only')
+  expect(() => core.db.exec('UPDATE work_stage_returns SET at = 0')).toThrow('append-only')
+})
+
+it('no chat, CLI or plugin presses Done or takes it back', async () => {
+  const db = new PulseDb(':memory:')
+  try {
+    const runtime = { pulseWorkStages: () => db.workStages }
+    const call = async (name: string, params: unknown, context: object): Promise<unknown> => {
+      const method = HQ_LEDGER_METHODS.find((one) => one.name === name)!
+      // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the handler reads only these.
+      return method.handler(params as never, { runtime, ...context } as never)
+    }
+    const done = { tasks: [press('T1', null)] }
+    const agents = [
+      { caller: LOCAL_CLI_RPC_CALLER },
+      { caller: { kind: 'paired-device', deviceId: 'phone', agent: true } },
+      { caller: DESKTOP_RPC_CALLER, plugin: {} },
+      {}
+    ]
+    for (const context of agents) {
+      await expect(call('hq.workDone', done, context)).rejects.toThrow('Only the owner')
+      await expect(call('hq.workReturn', { acceptedIds: [1] }, context)).rejects.toThrow('Only the')
+    }
+    expect(db.workStages.states()).toEqual([])
+    const owner = { caller: DESKTOP_RPC_CALLER }
+    await expect(call('hq.workDone', done, owner)).resolves.toMatchObject({ accepted: 1 })
+  } finally {
+    db.close()
+  }
+})
+
+const file = (rows: string[], more: Partial<HqWorkPlanFile> = {}): HqWorkPlanFile => ({
+  key: 'refunds',
+  path: '/hq/runs/refunds.md',
+  mtime: SINCE,
+  fileId: 'file-1',
+  text: `# Refunds\n\nLead chat: chat/lead-refunds\n\n| # | Task | Status |\n|---|---|---|\n${rows
+    .map((row) => `| ${row} |\n`)
+    .join('')}`,
+  ...more
+})
+
+it('holds a row once open or taken since the boundary, through DONE and a rename; not older ones', () => {
+  const { core, stages } = setup()
+  const keptOf = (key: string) =>
+    stages
+      .works()
+      .find((work) => work.key === key)
+      ?.tasks.flatMap((task) => (task.kept ? task.id : []))
+  setTaskLock(core, { plan: 'refunds', row: 'OLD', sessionId: 'a', at: SINCE - 1 })
+  setTaskLock(core, { plan: 'refunds', row: 'NEW', sessionId: 'b', at: SINCE })
+  const closed = ['OLD | x | DONE', 'NEW | x | DONE']
+  syncWorks(core, [file([...closed, 'T1 | x | in progress'])])
+  expect(keptOf('refunds')).toEqual(['NEW', 'T1'])
+  const allDone = [...closed, 'T1 (DEV-1) | x | DONE']
+  syncWorks(core, [file(allDone)])
+  expect(keptOf('refunds')).toEqual(['NEW', 'T1 (DEV-1)'])
+  syncWorks(core, [file(allDone, { key: 'returns', path: '/hq/runs/returns.md' })])
+  expect(keptOf('returns')).toContain('T1 (DEV-1)')
+})

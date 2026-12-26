@@ -16,6 +16,7 @@ import { integer, optionalText, text } from './pulse-row-fields'
 import { readWorkSnapshot, reviewWork, stoppedWorks } from './pulse-headquarters-snapshot'
 import { checkpointPlan } from './pulse-headquarters-address'
 import { lastActivity, workChats } from './pulse-work-chats'
+import { keepWorkTasks } from './pulse-work-done'
 import { readHqWorkPlans, retireGoneWorks } from './pulse-works-files'
 import { findOwnerQuote } from './pulse-works-goal-find'
 import {
@@ -265,10 +266,11 @@ export function syncWorks(
         'card = excluded.card, updated_at = excluded.updated_at, gone_at = NULL'
     )
     const keys = new Set(cards.map((c) => c.key))
-    for (const { card, plan, file } of plans) {
+    for (const { card: built, plan, file } of plans) {
+      const stored = current.get(built.key)
+      const card = keepWorkTasks(core, built, stored, file.fileId, sources)
       checkpointPlan(core, plan, card, file.fileId ?? null, keys, file.text)
       const json = JSON.stringify(card)
-      const stored = current.get(card.key)
       if (stored && stored.card === json && stored.gone_at === null) {
         continue
       }

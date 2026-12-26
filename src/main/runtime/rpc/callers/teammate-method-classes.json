@@ -1080,6 +1080,8 @@
     "hq.where",
     "hq.who",
     "hq.whoami",
+    "hq.workDone",
+    "hq.workReturn",
     "hq.workStages",
     "hq.workspaceAdd",
     "hqProjects.answerSlackDraft",

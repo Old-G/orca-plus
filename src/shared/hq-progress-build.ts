@@ -1,16 +1,13 @@
 // Custom build (P3 26.12): plan rows and stage records → what the Progress screen draws. Pure.
-import {
-  HQ_PROGRESS_STAGES,
-  type HqProgress,
-  type HqProgressChat,
-  type HqProgressGroup,
-  type HqProgressInput,
-  type HqProgressPoint,
-  type HqProgressPointState,
-  type HqProgressProject,
-  type HqProgressState,
-  type HqProgressTask,
-  type HqProgressWork
+import type {
+  HqProgress,
+  HqProgressAccepted,
+  HqProgressChat,
+  HqProgressGroup,
+  HqProgressInput,
+  HqProgressProject,
+  HqProgressState,
+  HqProgressTask
 } from './hq-progress'
 import {
   hqKnownProject,
@@ -18,22 +15,12 @@ import {
   hqProjectNames,
   type HqProgressProjectRef
 } from './hq-progress-project'
-import { HQ_WORK_STANDS, type PulseWorkTask } from './hq-work-plan'
-import type { HqWorkStage, HqWorkStageRecord, HqWorkStageState } from './hq-work-stage'
+import { hqProgressPoints, type PlanRow, type TaskSource } from './hq-progress-points'
+import { HQ_WORK_STANDS } from './hq-work-plan'
+import type { HqWorkStageState } from './hq-work-stage'
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000
 const GROUPS: readonly HqProgressGroup[] = ['owner', 'stuck', 'going', 'unknown', 'accepted']
-
-type PlanRow = { work: HqProgressWork; task: PulseWorkTask }
-
-type TaskSource = {
-  work: string
-  row: string
-  /** Null: a chat without a plan, or a recorded row its plan no longer shows. */
-  planRow: PlanRow | null
-  state: HqProgressState | null
-  chat: HqProgressChat | null
-}
 
 const rowKey = (work: string, row: string): string => `${work}\u0000${row}`
 const plain = (text: string): string =>
@@ -42,69 +29,6 @@ const plain = (text: string): string =>
     .replace(/\*\*|`/g, '')
     .replace(/\s+/g, ' ')
     .trim()
-
-function askPoint(source: TaskSource, stage: HqWorkStage | null): HqProgressPoint {
-  const [asked, messageId] = source.state?.ask?.split('#') ?? []
-  // Why still `unknown`: the first chat may open with another agent's brief, not with the owner's words.
-  const first = source.work.startsWith('chat:') ? source.work.slice('chat:'.length) : null
-  const sessionId = asked ?? first
-  return {
-    stage: 'ask',
-    state: asked && stage ? 'passed' : 'unknown',
-    chat: sessionId ? { sessionId, messageId: messageId ?? null } : null,
-    page: null,
-    at: null,
-    evidence: null
-  }
-}
-
-function recordChat(source: TaskSource, record: HqWorkStageRecord): string | null {
-  const { planRow } = source
-  const byLead = record.sessionId !== null && planRow?.work.leads.includes(record.sessionId)
-  return record.stage === 'doing' && byLead
-    ? (planRow?.task.sessionId ?? record.sessionId)
-    : record.sessionId
-}
-
-function pointsOf(source: TaskSource): HqProgressPoint[] {
-  const records = source.state?.stages ?? []
-  const current = source.state?.current ?? null
-  const at = current ? HQ_PROGRESS_STAGES.indexOf(current.stage) : -1
-  const recorded = HQ_PROGRESS_STAGES.slice(1).map((stage, index): HqProgressPoint => {
-    const place = index + 1
-    const record = records.find((item) => item.stage === stage)
-    // Why: after a step back the old check proves nothing about the new work.
-    const outdated = records.some(
-      (item) => record && item.id > record.id && HQ_PROGRESS_STAGES.indexOf(item.stage) < place
-    )
-    const planned = stage === 'plan' && !record && source.planRow !== null
-    let state: HqProgressPointState = 'unknown'
-    if (current) {
-      if (place === at) {
-        state = 'current'
-      } else if (place > at) {
-        state = 'ahead'
-      } else {
-        state = planned || (record && !outdated) ? 'passed' : 'skipped'
-      }
-    }
-    // Why the row's chat without a record: the plan names who does it, so a grey point still opens it.
-    const sessionId = record
-      ? recordChat(source, record)
-      : stage === 'doing'
-        ? (source.planRow?.task.sessionId ?? null)
-        : null
-    return {
-      stage,
-      state,
-      chat: sessionId ? { sessionId, messageId: null } : null,
-      page: planned ? (source.planRow?.work.planPath ?? null) : null,
-      at: record?.at ?? null,
-      evidence: record?.evidence ?? null
-    }
-  })
-  return [askPoint(source, current?.stage ?? null), ...recorded]
-}
 
 /** A report he has not answered with Done; the one he accepted is not shown to him again. */
 function reportWaits({ current, stages, report }: HqWorkStageState): boolean {
@@ -149,7 +73,7 @@ function taskOf(source: TaskSource, now: number): HqProgressTask {
     title: plain(planRow?.task.task ?? chat?.title ?? '') || row || null,
     caption: captionOf(source),
     stage: current?.stage ?? null,
-    points: pointsOf(source),
+    points: hqProgressPoints(source),
     group,
     labels: [
       ...(waits ? (['read-report'] as const) : []),
@@ -158,7 +82,13 @@ function taskOf(source: TaskSource, now: number): HqProgressTask {
     stalled,
     closedInPlan: planRow?.task.done ?? false,
     report: state?.report ?? null,
-    lastAt: current?.at ?? null
+    lastAt: current?.at ?? null,
+    press: {
+      work: state?.work ?? work,
+      // Why the first word: chats record «T1» for a plan's «T1 (DEV-1)».
+      task: state?.task ?? source.recordsAs,
+      seen: current?.id ?? null
+    }
   }
 }
 
@@ -188,11 +118,21 @@ function sourcesOf(input: HqProgressInput, chatOf: Map<string, HqProgressChat>):
       [state.current.sessionId, state.work.replace(/^chat:/, '')]
         .map((id) => (id ? chatOf.get(id) : undefined))
         .find((found) => found !== undefined) ?? null
-    extra.push({ work: state.work, row: state.task, planRow: null, state, chat })
+    extra.push({
+      work: state.work,
+      row: state.task,
+      recordsAs: state.task,
+      planRow: null,
+      state,
+      chat
+    })
   }
   const planned = [...rows].map(([key, planRow]) => ({
     work: planRow.work.key,
     row: planRow.task.id,
+    recordsAs: byWord.get(rowKey(planRow.work.key, planRow.task.id.split(/\s/)[0]))
+      ? planRow.task.id.split(/\s/)[0]
+      : planRow.task.id,
     planRow,
     state: states.get(key) ?? null,
     chat: null
@@ -203,8 +143,25 @@ function sourcesOf(input: HqProgressInput, chatOf: Map<string, HqProgressChat>):
 const byUrgency = (a: HqProgressTask, b: HqProgressTask): number =>
   GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group) || (b.lastAt ?? 0) - (a.lastAt ?? 0)
 
-/** A project is on the screen only while one of its open tasks moves or waits for something. */
-const inWork = (task: HqProgressTask): boolean => !task.stalled || task.labels.length > 0
+/**
+ * A project is on the screen while one of its open tasks moves, waits for something, or was already there:
+ * a week of silence takes nothing off, only Done does.
+ */
+const holds = (source: TaskSource): boolean =>
+  source.state !== null || source.planRow?.task.kept === true
+
+function byPress(accepted: HqProgressAccepted[]): HqProgressAccepted[] {
+  const presses = new Map<string, HqProgressAccepted>()
+  for (const one of accepted) {
+    const press = presses.get(one.key)
+    if (press) {
+      press.tasks.push(...one.tasks)
+    } else {
+      presses.set(one.key, one)
+    }
+  }
+  return [...presses.values()].toSorted((a, b) => b.at - a.at)
+}
 
 function looseChats(input: HqProgressInput): HqProgressChat[] {
   const taken = new Set([
@@ -235,7 +192,10 @@ export function buildHqProgress(input: HqProgressInput): HqProgress {
     return found ? { repoId: found.id, name: found.displayName } : null
   }
   const plans = new Map(input.works.map((work) => [work.key, work.planPath]))
+  const titles = new Map(input.works.map((work) => [work.key, work.title]))
   const projects = new Map<string, HqProgressProject>()
+  const held = new Set<string>()
+  const accepted: HqProgressAccepted[] = []
   let homelessChats = 0
   for (const source of sourcesOf(input, chatOf)) {
     const task = taskOf(source, input.now)
@@ -256,6 +216,7 @@ export function buildHqProgress(input: HqProgressInput): HqProgress {
       key,
       ...known,
       tasks: [],
+      closed: [],
       accepted: [],
       unrecorded: [],
       chatsWithoutTask: 0
@@ -263,13 +224,34 @@ export function buildHqProgress(input: HqProgressInput): HqProgress {
     projects.set(key, project)
     if (task.stage === 'accepted') {
       project.accepted.push(task)
+      const at = task.lastAt ?? 0
+      accepted.push({
+        key: `${key}:${source.work}:${at}`,
+        ...known,
+        title: titles.get(source.work) ?? null,
+        at,
+        tasks: [task]
+      })
+    } else if (holds(source) && task.closedInPlan && task.labels.length === 0) {
+      held.add(key)
+      const closed = project.closed.find(({ plan: of }) => of === source.work)
+      if (closed) {
+        closed.tasks.push(task)
+      } else {
+        const title = titles.get(source.work) ?? source.work
+        project.closed.push({ plan: source.work, title, tasks: [task] })
+      }
     } else if (
+      !holds(source) &&
       task.stage === null &&
       (task.closedInPlan || source.planRow?.work.state === 'done')
     ) {
       project.unrecorded.push(task)
     } else {
       project.tasks.push(task)
+      if (holds(source) || !task.stalled || task.labels.length > 0) {
+        held.add(key)
+      }
     }
   }
   const loose = looseChats(input)
@@ -280,7 +262,7 @@ export function buildHqProgress(input: HqProgressInput): HqProgress {
     }
   }
   const shown = [...projects.values()]
-    .filter((project) => project.tasks.some(inWork))
+    .filter((project) => held.has(project.key))
     .map((project) => ({
       ...project,
       tasks: project.tasks.toSorted(byUrgency),
@@ -288,7 +270,11 @@ export function buildHqProgress(input: HqProgressInput): HqProgress {
     }))
   const lastAt = Math.max(0, ...input.stages.map((state) => state.current.at))
   return {
-    projects: shown.toSorted((a, b) => byUrgency(a.tasks[0], b.tasks[0])),
+    projects: shown.toSorted((a, b) => {
+      const [first, second] = [a.tasks[0], b.tasks[0]]
+      return first && second ? byUrgency(first, second) : Number(!first) - Number(!second)
+    }),
+    accepted: byPress(accepted),
     chatsWithoutTask: loose.length + homelessChats,
     lastAt: lastAt || null
   }

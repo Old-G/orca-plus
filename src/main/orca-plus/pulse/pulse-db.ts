@@ -31,6 +31,8 @@ import type { OutgoingSentContext } from '../../../shared/outgoing-approval/outg
 import { pulseChats } from './pulse-chat-links'
 import { intake } from './pulse-intake'
 import { pulseWorks } from './pulse-works'
+import type { HqWorkDonePress } from '../../../shared/hq-work-done'
+import { acceptWork, returnWork } from './pulse-work-done'
 import { pulseWorkStages } from './pulse-work-stages'
 import { clickUpChecks } from './pulse-clickup-checks'
 import { pulseChatEvents } from './pulse-chat-events'
@@ -163,7 +165,11 @@ export class PulseDb {
   readonly intake = intake(() => this.core)
   readonly works = pulseWorks(() => this.core)
   /** Custom build (hq-work-stages): the stage of each task, append-only. */
-  readonly workStages = pulseWorkStages(() => this.core)
+  readonly workStages = {
+    ...pulseWorkStages(() => this.core),
+    accept: (tasks: readonly HqWorkDonePress[]) => acceptWork(this.core, tasks),
+    takeBack: (acceptedIds: readonly number[]) => returnWork(this.core, acceptedIds)
+  }
   readonly clickUpChecks = () => clickUpChecks(this.core)
   /** Custom build (hq-router): what the 👾 router reads — crumbs, bound threads, an author's chats. */
   readonly router = pulseRouter(() => this.core)

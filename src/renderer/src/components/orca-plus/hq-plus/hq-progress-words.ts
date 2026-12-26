@@ -2,7 +2,10 @@
 import { getIntlLocale } from '@/i18n/i18n'
 import type { Translate } from '@/i18n/use-translate'
 import { headquartersTime } from '../../../../../shared/hq-plus-views/headquarters-copy'
-import type { HqProgressWords } from '../../../../../shared/hq-plus-views/hq-progress-words'
+import type {
+  HqProgressDoneWords,
+  HqProgressWords
+} from '../../../../../shared/hq-plus-views/hq-progress-words'
 
 /** Takes useTranslate()'s own function: without it the React compiler keeps the first language's words. */
 export function hqProgressWords(translate: Translate): HqProgressWords {
@@ -48,5 +51,32 @@ export function hqProgressWords(translate: Translate): HqProgressWords {
       }),
     noTitle: translate('auto.hqProgress.noTitle', 'Chat without a name'),
     empty: translate('auto.hqProgress.empty', 'No project has tasks in progress')
+  }
+}
+
+export function hqProgressDoneWords(translate: Translate): HqProgressDoneWords {
+  return {
+    done: translate('auto.hqProgress.done', 'Done'),
+    doneOf: (title) =>
+      translate('auto.hqProgress.doneOf', 'Done, take off the screen: {{title}}', { title }),
+    doneAll: (count) =>
+      translate('auto.hqProgress.doneAll', 'Done for every task of this line: {{count}}', {
+        count
+      }),
+    closed: (plan, count) =>
+      translate('auto.hqProgress.closed', '{{plan}} · Closed, waits for your Done: {{count}}', {
+        plan,
+        count
+      }),
+    giveBack: translate('auto.hqProgress.giveBack', 'Return'),
+    giveBackOf: (title) =>
+      translate('auto.hqProgress.giveBackOf', 'Return to Progress: {{title}}', { title }),
+    giveBackAll: (count) =>
+      translate('auto.hqProgress.giveBackAll', 'Return all: {{count}}', { count }),
+    acceptedAt: (name, at) =>
+      translate('auto.hqProgress.acceptedAt', '{{name}} · Done {{time}}', {
+        name,
+        time: headquartersTime(at, getIntlLocale())
+      })
   }
 }

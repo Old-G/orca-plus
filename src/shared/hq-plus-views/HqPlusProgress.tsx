@@ -4,14 +4,26 @@ import { useId, useState, type JSX } from 'react'
 import {
   HQ_PROGRESS_STAGES,
   type HqProgress,
+  type HqProgressClosed,
   type HqProgressPoint,
   type HqProgressProject,
   type HqProgressTask
 } from '../hq-progress'
 import { hqProgressLines } from './hq-progress-colors'
-import type { HqProgressWords } from './hq-progress-words'
+import type { HqProgressDoneWords, HqProgressWords } from './hq-progress-words'
+
+/** The owner's hand on the tasks. Without it, as on the phone, the lines are only read. */
+export type HqProgressOwner = {
+  words: HqProgressDoneWords
+  /** Keys of the tasks whose press is on its way. */
+  busy: ReadonlySet<string>
+  onOpenTask: (task: HqProgressTask) => void
+  onDone: (tasks: readonly HqProgressTask[]) => void
+  onReturn: (tasks: readonly HqProgressTask[]) => void
+}
 
 type Actions = {
+  owner?: HqProgressOwner
   words: HqProgressWords
   /** Its chat, or its page when there is no chat. Never called for a point with neither. */
   onOpenPoint: (point: HqProgressPoint, task: HqProgressTask) => void
@@ -42,8 +54,35 @@ function Point({
   )
 }
 
+function OwnerButton({
+  tasks,
+  owner,
+  label,
+  children
+}: {
+  tasks: readonly HqProgressTask[]
+  owner: HqProgressOwner
+  label: string
+  children: string
+}): JSX.Element {
+  const back = tasks[0]?.stage === 'accepted'
+  return (
+    <button
+      type="button"
+      className="hqg-done"
+      data-back={back || undefined}
+      aria-label={label}
+      title={label}
+      disabled={tasks.some((task) => owner.busy.has(task.key))}
+      onClick={() => (back ? owner.onReturn : owner.onDone)(tasks)}
+    >
+      {children}
+    </button>
+  )
+}
+
 function TaskLine({ task, ...actions }: Actions & { task: HqProgressTask }): JSX.Element {
-  const { words, onOpenReport } = actions
+  const { words, onOpenReport, owner } = actions
   const { caption, report, stage } = task
   const title = task.title ?? words.noTitle
   const place = task.points.findIndex((point) => point.stage === stage) + 1
@@ -54,7 +93,20 @@ function TaskLine({ task, ...actions }: Actions & { task: HqProgressTask }): JSX
       data-unfinished={task.labels.includes('not-finished') || undefined}
     >
       <div className="hqg-about">
-        {report ? (
+        {owner ? (
+          <span className="hqg-head">
+            <button type="button" className="hqg-title" onClick={() => owner.onOpenTask(task)}>
+              {title}
+            </button>
+            <OwnerButton
+              tasks={[task]}
+              owner={owner}
+              label={(stage === 'accepted' ? owner.words.giveBackOf : owner.words.doneOf)(title)}
+            >
+              {stage === 'accepted' ? owner.words.giveBack : owner.words.done}
+            </OwnerButton>
+          </span>
+        ) : report ? (
           <button
             type="button"
             className="hqg-title"
@@ -103,25 +155,41 @@ function TaskLine({ task, ...actions }: Actions & { task: HqProgressTask }): JSX
 function Folded({
   label,
   tasks,
+  side,
   ...actions
-}: Actions & { label: string; tasks: readonly HqProgressTask[] }): JSX.Element | null {
+}: Actions & {
+  label: string
+  tasks: readonly HqProgressTask[]
+  /** Stands at the end of the line, pressed without opening it. */
+  side?: JSX.Element | null
+}): JSX.Element | null {
   const [open, setOpen] = useState(false)
   const id = useId()
   if (tasks.length === 0) {
     return null
   }
+  const line = (
+    <button
+      type="button"
+      className="hqg-fold"
+      aria-expanded={open}
+      aria-controls={open ? id : undefined}
+      onClick={() => setOpen(!open)}
+    >
+      <i aria-hidden="true" />
+      {label}
+    </button>
+  )
   return (
     <>
-      <button
-        type="button"
-        className="hqg-fold"
-        aria-expanded={open}
-        aria-controls={open ? id : undefined}
-        onClick={() => setOpen(!open)}
-      >
-        <i aria-hidden="true" />
-        {label}
-      </button>
+      {side ? (
+        <div className="hqg-closed">
+          {line}
+          {side}
+        </div>
+      ) : (
+        line
+      )}
       {open ? (
         <ul className="hqg-tasks" data-folded="true" id={id}>
           {tasks.map((task) => (
@@ -133,28 +201,116 @@ function Folded({
   )
 }
 
+/** Rows the plan calls done: one line for the whole plan, until the owner's Done. */
+function ClosedLine({
+  closed: { title, tasks },
+  owner,
+  ...actions
+}: Actions & { closed: HqProgressClosed; owner: HqProgressOwner }): JSX.Element {
+  return (
+    <Folded
+      label={owner.words.closed(title, tasks.length)}
+      tasks={tasks}
+      side={
+        <OwnerButton tasks={tasks} owner={owner} label={owner.words.doneAll(tasks.length)}>
+          {owner.words.done}
+        </OwnerButton>
+      }
+      owner={owner}
+      {...actions}
+    />
+  )
+}
+
+/** Everything the owner said Done to, folded under all the projects; one press of Done — one return. */
+export function HqPlusProgressAccepted({
+  accepted,
+  owner,
+  ...actions
+}: Actions & {
+  accepted: HqProgress['accepted']
+  owner: HqProgressOwner
+}): JSX.Element | null {
+  const { words } = actions
+  const [open, setOpen] = useState(false)
+  const id = useId()
+  const count = accepted.reduce((sum, { tasks }) => sum + tasks.length, 0)
+  if (count === 0) {
+    return null
+  }
+  return (
+    <div className="hqg hqg-accepted">
+      <button
+        type="button"
+        className="hqg-fold"
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        onClick={() => setOpen(!open)}
+      >
+        <i aria-hidden="true" />
+        {words.accepted(count)}
+      </button>
+      {open ? (
+        <div id={id}>
+          {accepted.map(({ key, name, title, at, tasks }) => (
+            <section key={key}>
+              <div className="hqg-closed">
+                <h4>{owner.words.acceptedAt(title ? `${name} · ${title}` : name, at)}</h4>
+                {tasks.length > 1 ? (
+                  <OwnerButton
+                    tasks={tasks}
+                    owner={owner}
+                    label={owner.words.giveBackAll(tasks.length)}
+                  >
+                    {owner.words.giveBackAll(tasks.length)}
+                  </OwnerButton>
+                ) : null}
+              </div>
+              <ul className="hqg-tasks" data-folded="true">
+                {tasks.map((task) => (
+                  <TaskLine key={task.key} task={task} owner={owner} {...actions} />
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
 function ProjectLine({
   project,
   line,
   ...actions
 }: Actions & { project: HqProgressProject; line: number | undefined }): JSX.Element {
-  const { words } = actions
+  const { words, owner } = actions
   const id = useId()
+  // Without the owner's hand there is no Done to wait for: a closed row is a row like any other.
+  const tasks = owner
+    ? project.tasks
+    : [...project.tasks, ...project.closed.flatMap((closed) => closed.tasks)]
   return (
     <section className="hqg-project" data-line={line} aria-labelledby={id}>
       <h3 id={id}>{project.name}</h3>
-      {project.tasks.length > 0 ? (
+      {tasks.length > 0 ? (
         <ul className="hqg-tasks">
-          {project.tasks.map((task) => (
+          {tasks.map((task) => (
             <TaskLine key={task.key} task={task} {...actions} />
           ))}
         </ul>
       ) : null}
-      <Folded
-        label={words.accepted(project.accepted.length)}
-        tasks={project.accepted}
-        {...actions}
-      />
+      {owner ? (
+        project.closed.map((closed) => (
+          <ClosedLine key={closed.plan} closed={closed} {...actions} owner={owner} />
+        ))
+      ) : (
+        <Folded
+          label={words.accepted(project.accepted.length)}
+          tasks={project.accepted}
+          {...actions}
+        />
+      )}
       <Folded
         label={words.unrecorded(project.unrecorded.length)}
         tasks={project.unrecorded}
