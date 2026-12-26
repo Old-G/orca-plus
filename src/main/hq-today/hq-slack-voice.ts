@@ -16,6 +16,7 @@ import {
   type SlackVoiceBook
 } from '../slack/slack-voice-book'
 import { getSlackReaderMetadata, loadSlackReaderToken } from '../slack/slack-reader-token-store'
+import { onSlackConnection } from '../slack/slack-request'
 import { createSpeechFileTranscriber } from '../speech/speech-file-transcriber'
 import { supportsLocalSpeechRecognition } from '../speech/speech-platform-support'
 import type { CustomBuildSettings } from '../../shared/custom-build-settings'
@@ -48,6 +49,11 @@ function tokenOf(account: string): string {
     throw new VoiceProblem('later', 'another Slack account is connected')
   }
   return token
+}
+
+/** The audio's address, asked on the connection there is now: the queue may outlive the one it began under. */
+function voiceUrlNow(token: string, fileId: string): Promise<string> {
+  return onSlackConnection(token, () => slackVoiceUrl(token, fileId))
 }
 
 /** Gives every reader of Slack voice messages the words this Mac heard, one transcript file per account. */
@@ -88,7 +94,7 @@ export function startHqSlackVoice(
 
   const transcribe = async (account: string, fileId: string): Promise<string> => {
     // Why first: without the right to read files nothing else is worth a 740 MB download.
-    await slackVoiceUrl(tokenOf(account), fileId)
+    await voiceUrlNow(tokenOf(account), fileId)
     await prepareModel()
     if ((await collectHostMemory()).availableMemory < MEMORY_MIN_BYTES) {
       throw new VoiceProblem('later', 'low memory')
@@ -96,7 +102,7 @@ export function startHqSlackVoice(
     return withVoiceFolder(folder, async (audio, wav) => {
       // Why asked again: the model may have taken long enough for the address or the token to change.
       const token = tokenOf(account)
-      await downloadSlackVoice(token, await slackVoiceUrl(token, fileId), audio)
+      await downloadSlackVoice(token, await voiceUrlNow(token, fileId), audio)
       return speech.transcribe(await decodeVoice(audio, wav), VOICE_SAMPLE_RATE)
     })
   }

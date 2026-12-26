@@ -1,6 +1,8 @@
 // Exit 0 when two copies of a hook config differ only in the hooks Orca+ itself manages.
 //   bun scripts/orca-plus-shared-hooks-compare.ts <before.json> <after.json>
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { plugin } from 'bun'
 
@@ -18,11 +20,20 @@ plugin({
 })
 const { createManagedCommandMatcher, stripManagedHookEntries } =
   await import('../src/main/agent-hooks/installation/commands/managed-hook-command-matching')
+const { outgoingGateCovers, outgoingGateEntries } =
+  await import('../src/main/orca-plus/outgoing-approval/outgoing-gate-coverage')
 const { isPlainRecord } = await import('../src/shared/validation/plain-record')
 
 const OWN_SCRIPTS = ['claude-hook.sh', 'codex-hook.sh', 'outgoing-gate.sh', 'outgoing-sent.sh']
 
-function withoutOwnHooks(path: string): { rest: unknown; own: string[]; blocking: number } {
+type Gates = ReturnType<typeof outgoingGateEntries>
+
+function withoutOwnHooks(path: string): {
+  rest: unknown
+  own: string[]
+  blocking: number
+  gates: Gates
+} {
   const config: unknown = JSON.parse(readFileSync(path, 'utf8'))
   if (!isPlainRecord(config)) {
     throw new Error('not a JSON object')
@@ -31,8 +42,9 @@ function withoutOwnHooks(path: string): { rest: unknown; own: string[]; blocking
   const blocking = JSON.stringify(config).split('"onFailure":"block"').length - 1
   const hooks = config.hooks
   if (!isPlainRecord(hooks)) {
-    return { rest: config, own: [], blocking }
+    return { rest: config, own: [], blocking, gates: [] }
   }
+  const gates = outgoingGateEntries(hooks.PreToolUse)
   const own = OWN_SCRIPTS.filter((script) =>
     stripManagedHookEntries(
       hooks as Parameters<typeof stripManagedHookEntries>[0],
@@ -42,7 +54,7 @@ function withoutOwnHooks(path: string): { rest: unknown; own: string[]; blocking
   if (Object.keys(hooks).length === 0) {
     delete config.hooks
   }
-  return { rest: config, own, blocking }
+  return { rest: config, own, blocking, gates }
 }
 
 const [before, after] = process.argv.slice(2).map(withoutOwnHooks)
@@ -54,6 +66,22 @@ if (lost.length > 0 || after.own.length === 0) {
 }
 if (after.blocking < before.blocking) {
   console.error('a hook no longer fails closed (onFailure: block is gone)')
+  process.exit(1)
+}
+// Why: a gate entry still there may no longer be asked about commands or connectors, or no longer hold them.
+// Why the installed script and not the one from before: settings restored from another home ran a gate that
+// was not there, and a launch repairs the path.
+const installedGate = join(homedir(), '.orca', 'agent-hooks', 'outgoing-gate.sh')
+const gates = existsSync(installedGate)
+  ? after.gates.filter(({ script }) => script === installedGate)
+  : []
+if (after.own.includes('outgoing-gate.sh') && !outgoingGateCovers(gates)) {
+  console.error('the outgoing gate no longer holds every command and connector call')
+  process.exit(1)
+}
+const closed = (list: Gates): Gates => list.filter((gate) => gate.failsClosed)
+if (outgoingGateCovers(closed(before.gates)) && !outgoingGateCovers(closed(gates))) {
+  console.error('the outgoing gate no longer fails closed (onFailure: block is gone)')
   process.exit(1)
 }
 process.exit(isDeepStrictEqual(before.rest, after.rest) ? 0 : 1)

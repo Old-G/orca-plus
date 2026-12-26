@@ -3,6 +3,8 @@
 import { afterEach, expect, it } from 'vitest'
 import type { HqWorkPlanFile } from './pulse-works'
 import { HQ_PROGRESS_KEEPS_SINCE, hqWorkPlanRowShown } from '../../../shared/hq-work-done'
+import { HQ_CARD_TO_PROJECT_METHODS } from '../../runtime/rpc/methods/hq-card-to-project'
+import { HQ_JOB_METHODS } from '../../runtime/rpc/methods/hq-jobs'
 import { HQ_LEDGER_METHODS } from '../../runtime/rpc/methods/hq-ledger'
 import {
   DESKTOP_RPC_CALLER,
@@ -110,6 +112,47 @@ it('no chat, CLI or plugin presses Done or takes it back', async () => {
   } finally {
     db.close()
   }
+})
+
+it('another person’s paired device gives none of the owner’s words, his own gives them', () => {
+  const words = [
+    ...HQ_LEDGER_METHODS.filter((one) =>
+      /workDone|workReturn|conversation|attribution/.test(one.name)
+    ),
+    ...HQ_JOB_METHODS.filter((one) => one.name === 'hq.jobReply'),
+    ...HQ_CARD_TO_PROJECT_METHODS
+  ]
+  expect(words).toHaveLength(11)
+  const refusal = async (method: (typeof words)[number], claim: string | null, agent?: true) => {
+    const context = {
+      caller: { kind: 'paired-device', deviceId: 'mac', ...(agent ? { agent } : {}) },
+      clientKind: 'runtime',
+      deviceSelf: { orcaAccount: () => (claim ? { id: claim } : null) },
+      runtime: {
+        pairedDeviceAccount: (_id: string, account: unknown) => account,
+        getConnectorCloud: () => ({ signedInAccount: () => 'ann' })
+      }
+    }
+    const params = { tasks: [], acceptedIds: [], slugs: [] }
+    try {
+      // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the gate reads only these.
+      await method.handler(params as never, context as never)
+    } catch (error) {
+      return error instanceof Error && error.message.startsWith('Only the owner')
+    }
+    return false
+  }
+  return Promise.all(
+    words.map(async (method) => {
+      const answers = [
+        await refusal(method, 'bob'),
+        await refusal(method, 'ann', true),
+        await refusal(method, 'ann'),
+        await refusal(method, null)
+      ]
+      expect([method.name, ...answers]).toEqual([method.name, true, true, false, false])
+    })
+  )
 })
 
 const file = (rows: string[], more: Partial<HqWorkPlanFile> = {}): HqWorkPlanFile => ({
