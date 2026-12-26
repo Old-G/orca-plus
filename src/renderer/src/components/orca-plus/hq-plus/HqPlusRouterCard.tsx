@@ -45,8 +45,8 @@ import {
 } from './HqPlusRouterSent'
 import { HqPlusRouterNoTarget } from './HqPlusRouterNoChat'
 import { HqPlusOgeHint } from './HqPlusOgeHint'
-import { HqPlusProjectSend } from './HqPlusProjectSend'
-import { sendHqPlusCardToProject } from './hq-plus-project-send'
+import { HqPlusCardProjects } from './HqPlusCardProjects'
+import { useHqPlusCardParts } from './use-hq-plus-card-parts'
 import { useHqPlusProjectOffers } from './use-hq-plus-project-offers'
 import './hq-plus-router.css'
 
@@ -131,6 +131,7 @@ export function HqPlusRouterCardView({
   const failure = closeRefused ?? errors.get(cardId) ?? cardChat.error
   const target = hqPlusRouterSendsTo(intake)
   const offers = useHqPlusProjectOffers(item, intake)
+  const cardParts = useHqPlusCardParts(item, intake)
   const toProject = offers.projects.length > 0
   const sure = sureOf(intake)
   const sendTo = async (
@@ -268,18 +269,15 @@ export function HqPlusRouterCardView({
           </span>
         ) : null}
       </div>
-      <HqPlusRouterWhy intake={intake} />
+      {cardParts.parts ? null : <HqPlusRouterWhy intake={intake} />}
       <HqPlusOgeHint item={item} />
       <HqPlusRouterNotMine intake={intake} />
-      <HqPlusProjectSend
+      <HqPlusCardProjects
         item={item}
         offers={offers}
+        parts={cardParts}
         busy={busy || closing}
-        onProject={(project, lead) =>
-          settleHqCard(cardId, () =>
-            sendHqPlusCardToProject(project, { id: item.id, refId: item.refId, lead })
-          )
-        }
+        settle={(work) => settleHqCard(cardId, work)}
       />
       {taken ? (
         <HqPlusRouterTakenActions
@@ -306,7 +304,7 @@ export function HqPlusRouterCardView({
         />
       ) : (
         <div className="hqr-acts">
-          {target || pending ? (
+          {cardParts.parts ? null : target || pending ? (
             <HqPlusRouterSend
               intake={intake}
               busy={busy}
