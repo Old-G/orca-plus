@@ -1,0 +1,111 @@
+// Custom build (P2g): Progress is about the HQ folder set now; plans of the one before are kept, not shown.
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, sep } from 'node:path'
+import { afterEach, beforeEach, expect, it } from 'vitest'
+import { HQ_PROGRESS_KEEPS_SINCE } from '../../shared/hq-work-done'
+import { PulseCore } from '../orca-plus/pulse/pulse-core'
+import { pulseWorkStages } from '../orca-plus/pulse/pulse-work-stages'
+import { pulseWorks } from '../orca-plus/pulse/pulse-works'
+import type { OrcaRuntimeService } from '../runtime/orca-runtime'
+import { readHqProgressFacts } from './hq-progress-facts'
+
+const OLD = '2026-12-26-refunds'
+const NEW = '2026-12-27-invoices'
+const CHAT = '11111111-1111-4111-8111-111111111111'
+const LEAD = '22222222-2222-4222-8222-222222222222'
+
+let root: string
+let core: PulseCore
+let hqPath: string | null
+
+const stages = pulseWorkStages(() => core)
+const runs = (hq: string): string => join(root, hq, 'runs')
+
+async function writePlan(hq: string, plan: string): Promise<void> {
+  await mkdir(runs(hq), { recursive: true })
+  await writeFile(
+    join(runs(hq), `${plan}.md`),
+    '# Plan\n\nLead chat: chat/lead-acme\n\n| # | Task | Status |\n|---|---|---|\n| T1 | a | идёт |\n'
+  )
+  await pulseWorks(() => core).syncFromRuns(runs(hq))
+}
+
+function record(work: string, task: string): void {
+  stages.append({
+    work,
+    task,
+    stage: 'doing',
+    by: 'agent',
+    sessionId: CHAT,
+    at: 1,
+    evidence: null,
+    partial: null,
+    report: null,
+    ask: null,
+    note: null
+  })
+}
+
+async function read() {
+  // Only what the reader asks the runtime for.
+  const runtime = {
+    pulseWorkStages: () => stages,
+    pulseChatEvents: () => ({ openedBy: () => new Map([[LEAD, true]]) }),
+    openedAgentSessionRecordStore: () => null,
+    requireStore: () => ({ getSettings: () => ({ hqPath }) })
+  } as unknown as OrcaRuntimeService
+  const facts = await readHqProgressFacts(runtime)
+  return {
+    works: facts.works.map((work) => work.key),
+    tasks: facts.tasks.map((task) => task.work).toSorted(),
+    chats: facts.chats
+  }
+}
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'hq-facts-'))
+  core = new PulseCore(':memory:')
+  await writePlan('hq', OLD)
+  // `hq-2` starts with the other folder's name: a plain prefix would take its plans too.
+  await writePlan('hq-2', NEW)
+  record(OLD, 'T1')
+  record(NEW, 'T1')
+  record(`chat:${CHAT}`, '')
+})
+
+afterEach(async () => {
+  core.close()
+  await rm(root, { recursive: true, force: true })
+})
+
+it('shows only the plans and records of the HQ folder set now; going back brings the others back', async () => {
+  hqPath = join(root, 'hq-2')
+  expect(await read()).toMatchObject({ works: [NEW], tasks: [NEW, `chat:${CHAT}`] })
+  hqPath = join(root, 'hq')
+  expect(await read()).toMatchObject({ works: [OLD], tasks: [OLD, `chat:${CHAT}`] })
+})
+
+it('reads the folder with a slash at its end, and answers when none is set', async () => {
+  hqPath = join(root, 'hq') + sep
+  expect((await read()).works).toEqual([OLD])
+  hqPath = null
+  expect(await read()).toMatchObject({ works: [], tasks: [`chat:${CHAT}`] })
+})
+
+it('keeps a record whose plan was not read yet', async () => {
+  hqPath = join(root, 'hq')
+  record('2026-12-28-new', 'T1')
+  expect((await read()).tasks).toContain('2026-12-28-new')
+})
+
+it('a chat of a plan in the other folder does not turn into a chat without a plan', async () => {
+  hqPath = join(root, 'hq-2')
+  core.db
+    .prepare(
+      "INSERT INTO sessions (session_id, workspace, state, opened_at, last_activity_at) VALUES (?, 'w', 'working', ?, ?)"
+    )
+    .run(LEAD, HQ_PROGRESS_KEEPS_SINCE, HQ_PROGRESS_KEEPS_SINCE)
+  core.db.prepare('UPDATE hq_work SET lead = ? WHERE plan_key = ?').run(LEAD, OLD)
+  expect((await read()).chats).toMatchObject([{ first: LEAD, planned: true }])
+})

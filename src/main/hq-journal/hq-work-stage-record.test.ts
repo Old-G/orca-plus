@@ -240,3 +240,30 @@ it('--task none beats the row the chat holds, and the row of the chat it continu
     { work: `chat:${A}` }
   ])
 })
+
+it('--task finds a row in any table of the plan and among the closed ones, as Progress does', async () => {
+  const t = await setup()
+  const more =
+    '\n## Second wave\n\n| # | Task | Status |\n|---|---|---|\n| T2 | invoices | идёт |\n| T3 (DEV-1) | letters | идёт |\n| T4 (DEV-2) | a | идёт |\n| T4 (DEV-3) | b | идёт |\n'
+  await writeFile(join(t.hq, 'runs', `${PLAN}.md`), PLAN_TEXT + more)
+  await writeFile(
+    join(t.hq, 'runs', PLAN, 'decisions.md'),
+    '| T5 | closed | DONE |\n| T6 | replaced | идёт |\n'
+  )
+  for (const row of ['T1', 'T2', 'T3', 'T5']) {
+    expect((await t.write('doing', { task: `${PLAN}:${row}` })).status).toBe('written')
+  }
+  // T4 is two rows, T6 an open row of a replaced plan, T9 none.
+  for (const row of ['T4', 'T6', 'T9']) {
+    await expect(t.write('doing', { task: `${PLAN}:${row}` })).rejects.toThrow('there is no row')
+  }
+})
+
+it('--task finds a row when the first table of the plan has no row ids', async () => {
+  const t = await setup()
+  const people = '| Who | Asked | Status |\n|---|---|---|\n| Ann | refund | ждёт |\n\n'
+  await writeFile(join(t.hq, 'runs', `${PLAN}.md`), PLAN_TEXT.replace('| # |', `${people}| # |`))
+  await t.write('doing', { task: `${PLAN}:T1` })
+  expect(t.stages.states()).toMatchObject([{ work: PLAN, task: 'T1' }])
+  await expect(t.write('doing', { task: `${PLAN}:Ann` })).rejects.toThrow('there is no row')
+})
