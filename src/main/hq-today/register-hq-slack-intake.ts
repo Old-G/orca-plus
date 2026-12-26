@@ -71,6 +71,8 @@ import { projectReceiptPass } from './hq-project-receipts'
 import { hqRouterNote } from './hq-router-note'
 import { startHqSlackVoice } from './hq-slack-voice'
 import { routerRepo } from './hq-router-scope'
+import { cardPartsActions } from './hq-card-parts'
+import type { SendToProjectCard } from './hq-send-to-project'
 import { cardToProjectActions } from './hq-card-to-project'
 import { provideHqCardToProject } from './hq-card-to-project-registry'
 import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
@@ -1263,7 +1265,7 @@ export function registerHqSlackIntake(
       resolution: text(resolution) || 'Handled'
     })
   }
-  const cardToProject = cardToProjectActions(runtime, store, {
+  const projectCard: SendToProjectCard = {
     current: currentCard,
     legacy: (one) => !!legacyChoice(runtime, one) || !!foldedLegacy(one),
     takenBy: (one, card) => deliveries.takenBy(one.id, card),
@@ -1319,7 +1321,16 @@ export function registerHqSlackIntake(
       const item = readItem(id)
       return item?.doneAt === null ? 'open' : item?.doneAction === 'sent' ? 'sent' : 'closed'
     }
-  })
+  }
+  const cardToProject = cardToProjectActions(runtime, store, projectCard)
+  const cardParts = cardPartsActions(runtime, store, projectCard)
+  ipcMain.handle('hqIntake:sendToProjects', (_event, slugs: unknown, chosen: unknown) =>
+    cardParts.send(slugs, chosen)
+  )
+  ipcMain.handle('hqIntake:cardParts', (_event, chosen: unknown) => cardParts.check(chosen))
+  ipcMain.handle('hqIntake:leaveCardPart', (_event, slug: unknown, chosen: unknown) =>
+    cardParts.leave(slug, chosen)
+  )
   provideHqCardToProject(cardToProject)
   ipcMain.handle('hqIntake:sendToProject', (_event, slug: unknown, chosen: unknown) =>
     cardToProject.send(slug, chosen)

@@ -2,6 +2,7 @@
 import { hqIntakeContent } from '../../shared/hq-intake-content'
 import type { HqIntake } from '../../shared/hq-slack-intake'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
+import { HQ_SPLIT_TURN } from '../orca-plus/pulse/pulse-intake-turns'
 import { canLaunchIntake, intakeTurn, type runIntakeTurn } from './hq-intake-turn'
 
 type Taken = { content: string; chat: string; at: number }
@@ -51,6 +52,10 @@ export async function checkOwnerDelivery(
     return canLaunchIntake(runtime, card)
       ? null
       : { state: 'pending' as const, sessionId: undefined }
+  }
+  if (prior.operation.startsWith(HQ_SPLIT_TURN)) {
+    // Why: no chat has this turn, and a check that finds none would free a card some projects already have.
+    return { state: 'pending' as const, sessionId: undefined }
   }
   if (runtime.pulseIntake().turns.hasProject(prior.operation)) {
     const receipt = (await settleRouter?.(prior.operation).catch(() => null)) ?? null
