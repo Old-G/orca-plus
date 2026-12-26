@@ -217,9 +217,13 @@ export function cardPartsActions(
   }
 
   const check = async (raw: unknown): Promise<HqCardParts | null> => {
-    const found = isSelection(raw) ? read(raw) : null
-    if (!found || !isSelection(raw)) {
+    if (!isSelection(raw)) {
       return null
+    }
+    const found = read(raw)
+    if (!found) {
+      // The last part may have closed the card between two looks.
+      return cards.rowState(raw.id) === 'sent' ? { state: 'sent' } : null
     }
     const { card, split } = found
     await Promise.all(

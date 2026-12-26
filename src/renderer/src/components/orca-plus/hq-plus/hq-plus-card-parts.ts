@@ -1,10 +1,11 @@
 // The owner's press on several projects at once: main keeps what each has, so nothing is remembered here.
 import { toast } from 'sonner'
 import { translate } from '@/i18n/i18n'
-import type {
-  HqCardPart,
-  HqProjectSelection,
-  HqSendToProjectsResult
+import {
+  hqSendToProjectStop,
+  type HqCardPart,
+  type HqProjectSelection,
+  type HqSendToProjectsResult
 } from '../../../../../shared/hq-send-to-project'
 import { untilTaken } from '../pulse-bell/hq-route-delivery'
 import type { HqPlusResult } from './hq-plus-actions'
@@ -40,28 +41,28 @@ export async function sendHqPlusCardToProjects(
     return { ok: false, message: 'This Orca+ cannot send a card to several projects' }
   }
   const names = projects.map(({ name }) => name).join(', ')
-  let last: HqSendToProjectsResult | null = null
   try {
     const { result } = await untilTaken(
       names,
-      async (check) => {
-        last = check
-          ? ((await intakeCardParts(chosen)) ?? last)
-          : await sendIntakeToProjects(
+      async (check): Promise<HqSendToProjectsResult> =>
+        check
+          ? ((await intakeCardParts(chosen)) ?? {
+              state: 'refused',
+              error: hqSendToProjectStop('gone').error
+            })
+          : sendIntakeToProjects(
               projects.map(({ slug }) => slug),
               chosen
-            )
-        return last
-      },
-      (one) => one?.state === 'parts' && one.parts.some(({ state }) => state === 'waiting')
+            ),
+      (one) => one.state === 'parts' && one.parts.some(({ state }) => state === 'waiting')
     )
-    if (result?.state === 'sent') {
+    if (result.state === 'sent') {
       toast.success(translate('auto.hqPlus.parts.all', 'Sent to: {{names}}', { names }))
       return { ok: true }
     }
     return {
       ok: false,
-      message: result?.state === 'parts' ? whereItStands(result.parts) : (result?.error ?? names)
+      message: result.state === 'parts' ? whereItStands(result.parts) : result.error
     }
   } catch (error) {
     // Main has the record: the card comes back with what each project has.
