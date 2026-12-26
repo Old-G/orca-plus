@@ -48,10 +48,11 @@ const replyKey = (place: ReplyPlace): string => `reply:${place.ids[0]}`
 export function hqpReplyPlace(card: HqPlusCard, takesLeft: boolean): ReplyPlace {
   const acting = hqpActingCard(card)
   const talk = card.type === 'conversation'
-  const names = acting.type === 'move' ? [acting.address, acting.sessionId] : []
+  // Why the session first: chats of two rooms may go by one address.
+  const chat = acting.type === 'move' ? (acting.sessionId ?? acting.address) : null
   return {
     ids: hqPlusQuestionIds(acting),
-    chats: [...names, talk ? card.id : null].filter((name) => name !== null),
+    chats: [chat, talk ? card.id : null].filter((name) => name !== null),
     takesLeft: takesLeft || talk
   }
 }
@@ -176,7 +177,8 @@ export class HqpCardSettling {
     }
     const typed = hqPlusDraftTyped(at?.reply ?? { text: '', ids: [] }, text, place.ids)
     const chats = [...new Set([...(at?.reply.chats ?? []), ...place.chats])]
-    this.setReply(at?.key ?? replyKey(place), text.trim() ? { ...typed, chats } : undefined)
+    const unsure = at?.reply.unsure
+    this.setReply(at?.key ?? replyKey(place), text.trim() ? { ...typed, chats, unsure } : undefined)
   }
 
   adoptReply(place: ReplyPlace): void {
@@ -196,12 +198,16 @@ export class HqpCardSettling {
     }
   }
 
-  /** The question goes by a new id now: only the ids are written. */
-  followReply(ids: readonly string[]): void {
+  /** The question goes by a new id now, perhaps in the chat that took it over: the words stay as they are. */
+  followReply(place: ReplyPlace): void {
     for (const { key, reply } of this.replies()) {
-      const { ids: next } = hqPlusDraftFollowed(reply, ids)
-      if (next !== reply.ids) {
-        this.setReply(key, { ...reply, ids: next })
+      if (!hqPlusSameQuestion(reply.ids, place.ids)) {
+        continue
+      }
+      const { ids } = hqPlusDraftFollowed(reply, place.ids)
+      const chats = [...new Set([...reply.chats, ...place.chats])]
+      if (ids !== reply.ids || chats.length > reply.chats.length) {
+        this.setReply(key, { ...reply, ids, chats })
       }
     }
   }
