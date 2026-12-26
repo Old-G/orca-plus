@@ -20,6 +20,8 @@ import { hqWorkPlanRowShown } from './hq-work-done'
 import { HQ_WORK_STANDS } from './hq-work-plan'
 import type { HqWorkStageState } from './hq-work-stage'
 
+/** The line of his closed chats, where a plan's line has the plan's key. */
+const OWN_CHATS = 'chat:'
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000
 const GROUPS: readonly HqProgressGroup[] = ['owner', 'stuck', 'going', 'unknown', 'accepted']
 
@@ -52,7 +54,7 @@ function captionOf(source: TaskSource): HqProgressTask['caption'] {
 }
 
 function taskOf(source: TaskSource, now: number): HqProgressTask {
-  const { work, row, planRow, state, chat } = source
+  const { work, row, planRow, state, chat, own } = source
   const current = state?.current ?? null
   const waits = state !== null && reportWaits(state)
   const unfinished = current !== null && current.partial !== null && current.stage !== 'accepted'
@@ -71,7 +73,7 @@ function taskOf(source: TaskSource, now: number): HqProgressTask {
     key: row ? `${work}:${row}` : work,
     work,
     row,
-    title: plain(planRow?.task.task ?? chat?.title ?? '') || row || null,
+    title: plain(planRow?.task.task ?? own?.title ?? chat?.title ?? '') || row || null,
     caption: captionOf(source),
     stage: current?.stage ?? null,
     points: hqProgressPoints(source),
@@ -83,6 +85,7 @@ function taskOf(source: TaskSource, now: number): HqProgressTask {
     stalled,
     closedInPlan: planRow?.task.done ?? false,
     report: state?.report ?? null,
+    ...(own ? { chat: own.last } : {}),
     lastAt: current?.at ?? null,
     press: {
       work: state?.work ?? work,
@@ -109,12 +112,24 @@ function sourcesOf(input: HqProgressInput, chatOf: Map<string, HqProgressChat>):
   }
   const states = new Map<string, HqProgressState>()
   const extra: TaskSource[] = []
+  const ownOf = new Map(
+    (input.ownChats ?? []).flatMap((own) => own.chats.map((id) => [`chat:${id}`, own] as const))
+  )
+  const carded = new Set<string>()
   for (const state of input.stages) {
     const exact = rowKey(state.work, state.task)
     const key = rows.has(exact) ? exact : (byWord.get(exact) ?? '')
     if (rows.has(key) && !states.has(key)) {
       states.set(key, state)
       continue
+    }
+    const own = ownOf.get(state.work)
+    // Why any chat of the handoffs: a link found later moves the first one, and the older record is the same card.
+    if (own && (carded.has(own.first) || (own.planned && state.current.stage !== 'accepted'))) {
+      continue
+    }
+    if (own) {
+      carded.add(own.first)
     }
     const chat =
       [state.current.sessionId, state.work.replace(/^chat:/, '')]
@@ -126,8 +141,15 @@ function sourcesOf(input: HqProgressInput, chatOf: Map<string, HqProgressChat>):
       recordsAs: state.task,
       planRow: null,
       state,
-      chat
+      chat,
+      ...(own ? { own } : {})
     })
+  }
+  for (const own of input.ownChats ?? []) {
+    if (!own.planned && !carded.has(own.first)) {
+      const work = `chat:${own.first}`
+      extra.push({ work, row: '', recordsAs: '', planRow: null, state: null, chat: null, own })
+    }
   }
   const planned = [...rows].map(([key, planRow]) => ({
     work: planRow.work.key,
@@ -150,7 +172,7 @@ const byUrgency = (a: HqProgressTask, b: HqProgressTask): number =>
  * a week of silence takes nothing off, only Done does.
  */
 const holds = (source: TaskSource): boolean =>
-  source.state !== null || source.planRow?.task.kept === true
+  source.state !== null || source.own !== undefined || source.planRow?.task.kept === true
 
 function byPress(accepted: HqProgressAccepted[]): HqProgressAccepted[] {
   const presses = new Map<string, HqProgressAccepted>()
@@ -172,6 +194,7 @@ function looseChats(input: HqProgressInput): HqProgressChat[] {
       ...work.chats,
       ...work.tasks.flatMap((task) => task.sessionId ?? [])
     ]),
+    ...(input.ownChats ?? []).flatMap((own) => own.chats),
     ...input.stages.flatMap((state) => [
       state.work.replace(/^chat:/, ''),
       ...state.stages.flatMap((record) => record.sessionId ?? [])
@@ -208,6 +231,8 @@ export function buildHqProgress(input: HqProgressInput): HqProgress {
       hqKnownProject(planned ? planned.chatProject : source.chat?.project, names) ??
       hqKnownProject(source.state?.chatProject, names) ??
       ofRepo(source.state?.chatRepoId) ??
+      hqKnownProject(source.own?.project, names) ??
+      ofRepo(source.own?.repoId) ??
       (plan ? hqProjectAround(plan, input.projects) : null)
     if (!known) {
       homelessChats += source.work.startsWith('chat:') ? 1 : 0
@@ -234,14 +259,19 @@ export function buildHqProgress(input: HqProgressInput): HqProgress {
         at,
         tasks: [task]
       })
-    } else if (holds(source) && task.closedInPlan && task.labels.length === 0) {
+    } else if (
+      holds(source) &&
+      (task.closedInPlan || source.own?.closed) &&
+      task.labels.length === 0
+    ) {
       held.add(key)
-      const closed = project.closed.find(({ plan: of }) => of === source.work)
+      const line = source.own ? OWN_CHATS : source.work
+      const closed = project.closed.find(({ plan: of }) => of === line)
       if (closed) {
         closed.tasks.push(task)
       } else {
-        const title = titles.get(source.work) ?? source.work
-        project.closed.push({ plan: source.work, title, tasks: [task] })
+        const title = source.own ? null : (titles.get(source.work) ?? source.work)
+        project.closed.push({ plan: line, title, tasks: [task] })
       }
     } else if (
       !holds(source) &&

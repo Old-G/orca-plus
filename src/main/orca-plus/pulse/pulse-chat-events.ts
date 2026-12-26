@@ -334,7 +334,10 @@ export function pruneChatEvents(core: PulseCore, now: number, days?: number | nu
     typeof days === 'number' && Number.isFinite(days) && days > 0
       ? days
       : CHAT_EVENTS_KEEP_DAYS_DEFAULT
-  const result = core.db.prepare('DELETE FROM chat_events WHERE at < ?').run(now - keep * DAY_MS)
+  // Why not `opened`: his own chat's card waits for his Done however long, and this is what makes it his.
+  const result = core.db
+    .prepare("DELETE FROM chat_events WHERE at < ? AND kind <> 'opened'")
+    .run(now - keep * DAY_MS)
   return Number(result.changes)
 }
 

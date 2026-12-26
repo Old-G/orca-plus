@@ -2,6 +2,7 @@
 import {
   HQ_PROGRESS_STAGES,
   type HqProgressChat,
+  type HqProgressOwnChat,
   type HqProgressPoint,
   type HqProgressPointState,
   type HqProgressState,
@@ -21,6 +22,8 @@ export type TaskSource = {
   planRow: PlanRow | null
   state: HqProgressState | null
   chat: HqProgressChat | null
+  /** The owner's own chat this card is of. */
+  own?: HqProgressOwnChat
 }
 
 function askPoint(source: TaskSource, stage: HqWorkStage | null): HqProgressPoint {
