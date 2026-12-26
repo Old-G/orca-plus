@@ -451,6 +451,22 @@ it('a card no project can take keeps its chat hints', async () => {
   expect(button('Second chat')).toBeTruthy()
 })
 
+it.each<[string, HqCardParts, string | null]>([
+  ['names who main says has it', { state: 'sent', names: ['ACME'] }, 'Sent to: ACME'],
+  ['names nobody main does not', { state: 'sent' }, 'The project leads have it'],
+  ['edited since comes back and says so', { state: 'sent', names: ['ACME'], edited: true }, null]
+])('a send to several %s', async (_name, answer, said) => {
+  sendIntakeToProjects.mockResolvedValue(answer)
+  await show()
+  press('several…')
+  press('→ ACME')
+  press('→ DOCS')
+  press('Send to 2 projects')
+  await flush()
+  expect(toasts.success.mock.calls).toEqual(said ? [[said]] : [])
+  expect(!!screen.queryByText(/Sent to: ACME, as it was before the edit/)).toBe(!said)
+})
+
 it.each<[string, HqCardParts | null, boolean]>([
   ['sent to all while nobody asked is off', { state: 'sent' }, true],
   ['changed or closed elsewhere stops waiting and says so', null, false]

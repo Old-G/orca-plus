@@ -57,7 +57,22 @@ export async function sendHqPlusCardToProjects(
       (one) => one.state === 'parts' && one.parts.some(({ state }) => state === 'waiting')
     )
     if (result.state === 'sent') {
-      toast.success(translate('auto.hqPlus.parts.all', 'Sent to: {{names}}', { names }))
+      const has = result.names?.join(', ')
+      if (result.edited) {
+        return {
+          ok: false,
+          message: translate(
+            'auto.hqPlus.parts.edited',
+            'Sent to: {{names}}, as it was before the edit. The card has the new words.',
+            { names: has }
+          )
+        }
+      }
+      toast.success(
+        has
+          ? translate('auto.hqPlus.parts.all', 'Sent to: {{names}}', { names: has })
+          : translate('auto.hqPlus.parts.allHave', 'The project leads have it')
+      )
       return { ok: true }
     }
     return {

@@ -92,7 +92,7 @@ it('one press gives each lead the whole message and says whose part is whose; th
   lead('lead-1', 'exporter')
   lead('lead-2', 'store')
   const id = add(1)
-  expect(await toBoth(id, { note: 'today please' })).toEqual({ state: 'sent' })
+  expect(await toBoth(id, { note: 'today please' })).toMatchObject({ state: 'sent' })
   expect([...capture.sessions].sort()).toEqual(['lead-1', 'lead-2'])
   for (const [session, own, other] of [
     ['lead-1', 'exporter', 'store'],
@@ -105,6 +105,35 @@ it('one press gives each lead the whole message and says whose part is whose; th
   }
   expect(actionOf(id)).toBe('sent')
   expect(db.intake.turns.any()).toBe(false)
+})
+
+it('an edit while the leads have it queued is not closed by the look that finds it taken', async () => {
+  lead('lead-1', 'exporter')
+  lead('lead-2', 'store')
+  capture.sent = null
+  capture.settlement = 'waiting'
+  const id = add(1)
+  await toBoth(id)
+  const next = hqIntakeBellItem({ ...readHqIntake(itemOf(id).refId)!, text: 'a correction' })
+  commands.pulseSetInboxCard(id, {
+    title: next.title,
+    body: next.body ?? null,
+    refId: next.refId ?? null
+  })
+  capture.settlement = 'accepted'
+  expect(await partsOf(id)).toMatchObject({ state: 'sent', edited: true })
+  expect(open()).toEqual([id])
+  expect(readHqIntake(itemOf(id).refId)!.text).toBe('a correction')
+})
+
+it('a press for a project the card is not out to says so and sends nothing', async () => {
+  const id = await oneStops()
+  expect(await toBoth(id, { lead: 'lead-2' }, ['store', 'other'])).toMatchObject({
+    state: 'refused',
+    error: expect.stringContaining('exporter, store')
+  })
+  expect(capture.sessions).toEqual(['lead-1'])
+  expect(await partsOf(id)).toEqual(states('sent', 'stopped'))
 })
 
 it('two presses at once send each part once', async () => {
@@ -120,7 +149,7 @@ it('a part that stopped keeps the card open and is the only one a repeat sends, 
   const id = await oneStops({ note: 'today please' })
   expect(open()).toEqual([id])
   expect(badge(id)).toBe(true)
-  expect(await toBoth(id, { lead: 'lead-3' })).toEqual({ state: 'sent' })
+  expect(await toBoth(id, { lead: 'lead-3' })).toMatchObject({ state: 'sent' })
   expect(capture.sessions).toEqual(['lead-1', 'lead-3'])
   expect(capture.committed[1]).toContain('today please')
   expect(actionOf(id)).toBe('sent')
@@ -130,7 +159,7 @@ it('a restart between the parts forgets nothing', async () => {
   const id = await oneStops()
   restart()
   expect(await partsOf(id)).toEqual(states('sent', 'stopped'))
-  expect(await toBoth(id, { lead: 'lead-2' }, ['store'])).toEqual({ state: 'sent' })
+  expect(await toBoth(id, { lead: 'lead-2' }, ['store'])).toMatchObject({ state: 'sent' })
   expect(capture.sessions).toEqual(['lead-1', 'lead-2'])
 })
 
@@ -157,11 +186,11 @@ it('a part a busy lead has queued waits through a restart and is only asked abou
   expect(await toBoth(id)).toEqual(states('waiting', 'waiting'))
   expect(open()).toEqual([id])
   capture.settlement = 'accepted'
-  expect(await partsOf(id)).toEqual({ state: 'sent' })
+  expect(await partsOf(id)).toMatchObject({ state: 'sent' })
   expect(capture.sessions).toHaveLength(2)
   expect(actionOf(id)).toBe('sent')
   // Another window, or a poll that comes after the card has closed, hears the same.
-  expect(await partsOf(id)).toEqual({ state: 'sent' })
+  expect(await partsOf(id)).toMatchObject({ state: 'sent' })
 })
 
 it('a part its lead gave back may go again', async () => {
@@ -174,7 +203,7 @@ it('a part its lead gave back may go again', async () => {
   capture.settlement = 'returned'
   expect(await partsOf(id)).toEqual(states('stopped', 'stopped'))
   capture.sent = 'accepted'
-  expect(await toBoth(id)).toEqual({ state: 'sent' })
+  expect(await toBoth(id)).toMatchObject({ state: 'sent' })
   expect(capture.sessions).toHaveLength(4)
 })
 
@@ -196,7 +225,7 @@ it('a project that cannot take the card stops the press before anything goes', a
 it('a part left out closes the card its other project has', async () => {
   const id = await oneStops()
   expect(await leave(id, 'exporter')).toEqual(states('sent', 'stopped'))
-  expect(await leave(id, 'store')).toEqual({ state: 'sent' })
+  expect(await leave(id, 'store')).toMatchObject({ state: 'sent' })
   expect(actionOf(id)).toBe('sent')
   expect(capture.sessions).toEqual(['lead-1'])
 })
@@ -276,7 +305,7 @@ it.each([true, false])(
     expect(await partsOf(id)).toEqual(states('sent', 'stopped'))
     db.syncInboxKind(HQ_INTAKE_KIND, [])
     expect(open()).toEqual([id])
-    expect(await toBoth(id, { lead: 'lead-2' })).toEqual({ state: 'sent' })
+    expect(await toBoth(id, { lead: 'lead-2' })).toMatchObject({ state: 'sent' })
     expect(capture.sessions).toEqual(['lead-1', 'lead-2'])
     expect(capture.committed[1]).not.toContain('one more')
     refresh()
@@ -285,7 +314,7 @@ it.each([true, false])(
 )
 
 it.each([true, false])(
-  'an edit of the message he sent shows on the card, and the retry still brings the first words (seen: %s)',
+  'an edit after the press: the retry brings the first words, then the card stays open with the correction (seen: %s)',
   async (knows) => {
     const id = await oneStops()
     const edited = { ...readHqIntake(itemOf(id).refId)!, text: 'a correction' }
@@ -297,7 +326,15 @@ it.each([true, false])(
     )
     expect(readHqIntake(itemOf(id).refId)!.text).toBe('a correction')
     expect(await partsOf(id)).toEqual(states('sent', 'stopped'))
-    expect(await toBoth(id, { lead: 'lead-2' })).toEqual({ state: 'sent' })
+    expect(await toBoth(id, { lead: 'lead-2' })).toEqual({
+      state: 'sent',
+      names: ['exporter', 'store'],
+      edited: true
+    })
+    expect(open()).toEqual([id])
+    expect(badge(id)).toBe(false)
+    expect(await partsOf(id)).toBeNull()
+    expect(db.intake.turns.any()).toBe(false)
     expect(capture.sessions).toEqual(['lead-1', 'lead-2'])
     expect(capture.committed[1]).toContain('message 1')
     expect(capture.committed[1]).not.toContain('a correction')

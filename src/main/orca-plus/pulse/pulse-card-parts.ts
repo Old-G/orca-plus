@@ -71,6 +71,11 @@ export function cardParts(core: () => PulseCore) {
       set(operation, slug, { chat, stop: null }),
     stop: (operation: string, slug: string, stop: string | null) =>
       set(operation, slug, { chat: null, stop }),
+    /** Frees the card while it stays open. */
+    release(card: HqIntake) {
+      const c = core()
+      c.transaction(() => releaseSplitInTransaction(c, card))
+    },
     /** Takes an unsent part off the card; without parts the card is an ordinary one again. */
     leave(card: HqIntake, operation: string, slug: string) {
       const c = core()
