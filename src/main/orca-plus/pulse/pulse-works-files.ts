@@ -6,6 +6,9 @@ import type { PulseCore } from './pulse-core'
 import { text } from './pulse-row-fields'
 import type { HqWorkPlanFile } from './pulse-works'
 
+/** Where the closed rows of a long plan go, in `runs/<plan>/`. */
+const CLOSED_ROWS_FILES = ['decisions.md', 'itogi.md']
+
 /** The Lead plans in `runsDir` (top level only; folders hold the rows' files). */
 export async function readHqWorkPlans(runsDir: string): Promise<HqWorkPlanFile[]> {
   const names = (await readdir(runsDir)).filter((name) => name.endsWith('.md'))
@@ -19,7 +22,13 @@ export async function readHqWorkPlans(runsDir: string): Promise<HqWorkPlanFile[]
           info.ino && info.birthtimeMs && info.nlink === 1
             ? [info.dev, info.ino, info.birthtimeMs].join(':')
             : null
-        return { fileId, key: name.slice(0, -3), path, text, mtime: info.mtimeMs }
+        const key = name.slice(0, -3)
+        const closedTexts = await Promise.all(
+          CLOSED_ROWS_FILES.map((file) =>
+            readFile(join(runsDir, key, file), 'utf8').catch(() => '')
+          )
+        )
+        return { fileId, key, path, text, closedTexts, mtime: info.mtimeMs }
       } catch {
         return null
       }

@@ -74,10 +74,20 @@ export function HqPlusTakePanel({
   const [why, setWhy] = useState('')
   const guess = hqPlusTakeHint(item.id)?.guess ?? null
   const loadedItem = useRef<PulseInboxItem | null>(null)
+  const loadedText = useRef('')
   useEffect(() => {
     // Why: until this item's request is read, the fields still hold the previous one's.
     if (loadedItem.current === item) {
-      takeDrafts.follow(item.id, { refId: item.refId, repoId, chat, text, note, kind, why })
+      takeDrafts.follow(item.id, {
+        refId: item.refId,
+        repoId,
+        chat,
+        text,
+        read: loadedText.current,
+        note,
+        kind,
+        why
+      })
     }
   }, [item, repoId, chat, text, note, kind, why])
   useEffect(() => {
@@ -123,13 +133,16 @@ export function HqPlusTakePanel({
       setKind(proposedKind ?? (loaded?.reply ? 'reply' : 'do'))
       setRequest(loaded)
       loadedItem.current = item
+      loadedText.current = loaded?.text ?? ''
       const kept = takeDrafts.read(item.id)
       setWhy(kept?.why ?? '')
       setRepoId(kept ? kept.repoId : repo)
       setChat(kept?.chat ?? chatValue)
-      // Why only for the same words: a request that changed since is read anew.
+      // Why only his own words, for the same request: a message changed in Slack since is read anew.
       setText(
-        kept && sameHqIntakeContent(item.refId, kept.refId) ? kept.text : (loaded?.text ?? '')
+        kept && kept.text !== kept.read && sameHqIntakeContent(item.refId, kept.refId)
+          ? kept.text
+          : (loaded?.text ?? '')
       )
       setNote(kept?.note ?? '')
       if (kept) {
@@ -220,17 +233,7 @@ export function HqPlusTakePanel({
       }
       const intake = draft ? null : readHqIntake(item.refId)
       const prompt = intake
-        ? hqIntakePrompt(
-            request.thread
-              ? {
-                  ...intake,
-                  text,
-                  wholeThread: true,
-                  links: [...new Set([...intake.links, ...request.thread.links])]
-                }
-              : { ...intake, text },
-            { projectName, note }
-          )
+        ? hqIntakePrompt({ ...(request.thread ?? intake), text }, { projectName, note })
         : hqRequestTakePrompt(
             {
               source: draft?.source === 'clickup' ? 'ClickUp' : 'Slack',
@@ -244,7 +247,7 @@ export function HqPlusTakePanel({
         to,
         prompt,
         intake || (draft && window.api.pulseBell.incomingReview)
-          ? { id: item.id, refId: item.refId, note, ...(!request.thread ? { text } : {}) }
+          ? { id: item.id, refId: item.refId, note, text }
           : undefined,
         undefined,
         say
@@ -269,7 +272,16 @@ export function HqPlusTakePanel({
       work: (say: (reason: string) => void) => Promise<Sent>,
       sessionId: string | null
     ): void => {
-      takeDrafts.keep(item.id, { refId: item.refId, repoId, chat, text, note, kind, why })
+      takeDrafts.keep(item.id, {
+        refId: item.refId,
+        repoId,
+        chat,
+        text,
+        read: loadedText.current,
+        note,
+        kind,
+        why
+      })
       let reason = translate(
         'auto.hqPlus.take.notSent',
         'It was not sent — the card is back, and To work keeps your text.'
