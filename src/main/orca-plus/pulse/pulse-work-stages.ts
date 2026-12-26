@@ -11,6 +11,7 @@ import {
   type HqWorkStageTask
 } from '../../../shared/hq-work-stage'
 import type { HqProgressFacts, HqProgressWork } from '../../../shared/hq-progress'
+import { getRepoIdFromWorktreeId } from '../../../shared/worktree/id'
 import type { SqliteRow } from '../../sqlite/sqlite-statement'
 import type { PulseCore } from './pulse-core'
 import { integer, oneOf, optionalText, text } from './pulse-row-fields'
@@ -178,15 +179,22 @@ function leadsOpenPlan(core: PulseCore, sessionId: string): boolean {
 
 /** A chat without a plan has no row to name its project, and a closed one is not in the chat tree. */
 function withChatProjects(core: PulseCore, states: HqWorkStageState[]): HqProgressFacts['tasks'] {
-  const projectOf = core.db.prepare('SELECT project FROM sessions WHERE session_id = ?')
+  const session = core.db.prepare('SELECT project, worktree_id FROM sessions WHERE session_id = ?')
   return states.map((state) => {
     if (!state.work.startsWith('chat:')) {
       return state
     }
-    const chatProject = [state.current.sessionId, state.work.slice('chat:'.length)]
-      .map((id) => (id ? optionalText(projectOf.get(id) ?? {}, 'project') : null))
-      .find((project) => project !== null)
-    return { ...state, chatProject: chatProject ?? null }
+    const rows = [state.current.sessionId, state.work.slice('chat:'.length)].map(
+      (id) => (id ? session.get(id) : undefined) ?? {}
+    )
+    const chatProject = rows.map((row) => optionalText(row, 'project')).find(Boolean)
+    // Why: the project name comes from HQ and may be empty; the worktree still says which repo.
+    const worktreeId = rows.map((row) => optionalText(row, 'worktree_id')).find(Boolean)
+    return {
+      ...state,
+      chatProject: chatProject ?? null,
+      chatRepoId: worktreeId ? getRepoIdFromWorktreeId(worktreeId) : null
+    }
   })
 }
 

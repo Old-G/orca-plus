@@ -296,6 +296,11 @@ it('shows a project only while a task of it moves or waits for the owner', () =>
     {
       ...recorded('chat:closed', '', [{ stage: 'works', report: 'c.md', sessionId: 'closed' }]),
       chatProject: 'acme-api'
+    },
+    // The same with no project name from HQ: only its worktree says where it ran.
+    {
+      ...recorded('chat:bare', '', [{ stage: 'works', report: 'b.md', sessionId: 'bare' }]),
+      chatRepoId: 'web'
     }
   ]
   const progress = build(works, stages)

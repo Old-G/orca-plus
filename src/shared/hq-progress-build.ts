@@ -12,7 +12,12 @@ import {
   type HqProgressTask,
   type HqProgressWork
 } from './hq-progress'
-import { hqKnownProject, hqProjectAround, hqProjectNames } from './hq-progress-project'
+import {
+  hqKnownProject,
+  hqProjectAround,
+  hqProjectNames,
+  type HqProgressProjectRef
+} from './hq-progress-project'
 import { HQ_WORK_STANDS, type PulseWorkTask } from './hq-work-plan'
 import type { HqWorkStage, HqWorkStageRecord, HqWorkStageState } from './hq-work-stage'
 
@@ -225,6 +230,10 @@ export function buildHqProgress(input: HqProgressInput): HqProgress {
     )
   )
   const names = hqProjectNames(input.projects)
+  const ofRepo = (repoId: string | null | undefined): HqProgressProjectRef | null => {
+    const found = input.projects.find((project) => project.id === repoId)
+    return found ? { repoId: found.id, name: found.displayName } : null
+  }
   const plans = new Map(input.works.map((work) => [work.key, work.planPath]))
   const projects = new Map<string, HqProgressProject>()
   let homelessChats = 0
@@ -236,6 +245,7 @@ export function buildHqProgress(input: HqProgressInput): HqProgress {
       hqKnownProject(planned?.project, names) ??
       hqKnownProject(planned ? planned.chatProject : source.chat?.project, names) ??
       hqKnownProject(source.state?.chatProject, names) ??
+      ofRepo(source.state?.chatRepoId) ??
       (plan ? hqProjectAround(plan, input.projects) : null)
     if (!known) {
       homelessChats += source.work.startsWith('chat:') ? 1 : 0
