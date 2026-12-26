@@ -2,6 +2,7 @@
 // choice, remembered in this browser profile; any other saved choice and no choice
 // open Board. Switching needs no restart.
 import { useSyncExternalStore } from 'react'
+import { setHqPlusTreeMode } from './hq-plus-tree-mode'
 
 export type HqPlusMode = 'headquarters' | 'board' | 'map'
 
@@ -61,6 +62,8 @@ export function revealBoard(blocks: readonly BoardBlock[]): void {
       revealed.add(block)
     }
   }
+  // Why: Progress stands where these blocks are.
+  setHqPlusTreeMode('chats')
   setHqPlusLayout('board')
   requestListeners.forEach((listener) => listener())
 }

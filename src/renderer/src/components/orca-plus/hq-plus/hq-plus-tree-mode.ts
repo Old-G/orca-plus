@@ -1,4 +1,4 @@
-// Custom build (P5, owner 25.12): the middle column shows the chat tree or Progress. A per-device choice,
+// Custom build (P5, owner 25.12): the feed or Progress (P8, owner 26.12) beside the chat tree. A per-device choice,
 // remembered in this browser profile; anything but a saved «progress» is the chats.
 import { useSyncExternalStore } from 'react'
 

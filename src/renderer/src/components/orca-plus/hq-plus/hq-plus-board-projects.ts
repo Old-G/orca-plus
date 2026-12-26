@@ -12,6 +12,8 @@ export type BoardProject = {
   runs: HqPlusWorkRun[]
   /** Names and slugs of the part repos shown in this block, for search. */
   folded?: string[]
+  /** The part repos themselves: their goals stand beside this block. */
+  partIds?: string[]
   /** Its lead is open in HQ on an unfinished plan: the router hands work to it, so no second one starts. */
   ledFromHq?: true
 }
@@ -77,6 +79,7 @@ export function hqPlusBoardProjects({
         : undefined
     if (parent && parent !== own) {
       folded.set(repo.id, parent)
+      parent.partIds = [...(parent.partIds ?? []), repo.id]
       parent.folded = [...(parent.folded ?? []), repo.displayName, slugs.get(repo.id) ?? '']
     }
   }

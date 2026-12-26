@@ -1,0 +1,112 @@
+/* Custom build (P8, owner 26.12): Progress in the feed's place, each project's goals beside its card. One
+   scroller holds both, a grid row per project, so nothing is measured. Mac only. */
+.hqp-body[data-board='true'][data-progress='true'] {
+  grid-template-columns: var(--hqs-left) auto minmax(340px, 1fr) auto auto;
+  grid-template-rows: minmax(0, 1fr);
+  gap: 0;
+  overflow: auto hidden;
+}
+.hqp-body[data-progress='true'] > * {
+  grid-row: 1 !important;
+}
+/* Why not display:none: the feed keeps its scroll, and what arrives meanwhile scrolls it as always. */
+.hqp-body[data-progress='true'] > .hqb-feed {
+  grid-column: 1;
+  width: auto !important;
+  max-height: none;
+  margin: 0;
+  visibility: hidden;
+}
+.hqp-body[data-progress='true'] > .hqp-resize {
+  display: flex;
+  grid-column: 2;
+}
+.hqp-body[data-progress='true'] > .hqb-tree ~ .hqp-resize {
+  grid-column: 4;
+}
+.hqp-body[data-progress='true'] > .hqb-tree {
+  grid-column: 1 / 4;
+  margin: 0 20px 0 0;
+  overflow: auto;
+}
+.hqp-body[data-progress='true']:not([data-wide='true']) > .hqp-ctx {
+  grid-column: 5;
+  height: auto;
+  min-height: 0;
+  padding-left: 14px;
+}
+/* A file or a page covers the chats, as it does beside the feed. */
+.hqp-body[data-progress='true'] > .hqb-tree > .hqp-center-file {
+  left: calc(var(--hqs-left) + 21px);
+}
+
+/* 21: the drag line and the tree's own margin, so a card does not move when Progress opens. */
+.hqs-bar[data-beside],
+.hqs-row {
+  display: grid;
+  flex: none;
+  grid-template-columns: var(--hqs-left) minmax(0, 1fr);
+  column-gap: 21px;
+  align-items: start;
+}
+.hqs-bar[data-beside] > .hqm-seg {
+  grid-column: 2;
+  justify-self: start;
+  align-self: center;
+}
+.hqs-row > :not(.hqs-cell) {
+  grid-column: 2;
+  min-width: 0;
+}
+.hqw[data-beside] > :not(.hqs-row) {
+  margin-inline-start: calc(var(--hqs-left) + 21px);
+}
+
+/* The names of the stages stay on top; what does not fit the bar hangs beside the tree's own pinned head. */
+.hqs-head {
+  align-self: start;
+  min-width: 0;
+  padding-bottom: 4px;
+  background: var(--hqp-bg);
+}
+.hqs-head > .hqg-note {
+  margin: 0;
+  padding: 10px 18px;
+}
+.hq-plus .hqs-approve {
+  display: block;
+  width: calc(100% - 14px);
+  min-height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--hqp-amber);
+  color: var(--hqp-amber-ink);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.hqs-cell {
+  min-width: 0;
+  margin-right: 14px;
+  overflow: auto hidden;
+  scrollbar-width: none;
+}
+/* 600: under it the six names of the stages no longer fit, in Russian and in English. */
+.hqs-cell > .hqg {
+  min-width: 600px;
+  padding-bottom: 0;
+}
+.hqs-cell .hqg-project {
+  margin-bottom: 0;
+}
+.hqs-cell .hqg-project + .hqg-project {
+  margin-top: 16px;
+}
+.hqs-strip {
+  scrollbar-width: thin;
+}
+.hqs-strip .hqg-stages {
+  position: static;
+}

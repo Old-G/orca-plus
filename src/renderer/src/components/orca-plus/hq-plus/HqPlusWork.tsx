@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { translate } from '@/i18n/i18n'
 import { Input } from '@/components/ui/input'
 import { boardSections, type BoardProject } from './hq-plus-board-projects'
+import { hqPlusBesideRows } from './hq-plus-beside-rows'
 import type { HqLiveSession } from '../../../../../shared/hq-sessions'
 import type { HqChatItem } from '../hq/hq-chat-list'
 import type { HqPlusWorkModel, HqPlusWorkRun } from './hq-plus-work-view'
@@ -57,6 +58,14 @@ export type HqPlusWorkActions = {
   draftOf?: (item: HqChatItem) => string | null
   /** Custom build (hq-plus-draft-status): the same for a closed chat, by its session id. */
   draftOfSession?: (sessionId: string) => string | null
+}
+
+/** Custom build (P8): Progress left of the tree, a project's goals beside its card. */
+export type HqPlusWorkBeside = {
+  /** The projects with goals on view. */
+  goals: readonly { repoId: string; name: string }[]
+  draw: (repoIds: readonly string[]) => React.ReactNode
+  foot: React.ReactNode
 }
 
 function Run({
@@ -125,12 +134,14 @@ export function HqPlusWork({
   newChat,
   pinned,
   projects,
-  personalChat
+  personalChat,
+  beside
 }: {
   /** Custom build (hq-router T4): rows pinned above the tree — «👾 Router». */
   pinned?: React.ReactNode
   projects?: readonly BoardProject[]
   personalChat?: React.ReactNode
+  beside?: HqPlusWorkBeside | null
   model: HqPlusWorkModel
   actions: HqPlusWorkActions
   /** Custom build (hq-plus-work-view, owner 07.11): «+ Chat» — a new chat in any project. */
@@ -169,8 +180,22 @@ export function HqPlusWork({
       </HqPlusProjectCard>
     )
   }
+  const rows = beside ? hqPlusBesideRows(beside.goals, active, projects ?? [], needle) : null
+  const row = (project: BoardProject): React.JSX.Element => {
+    const ids = rows?.ofCard.get(project.repoId) ?? []
+    return (
+      <div className="hqs-row" key={project.repoId}>
+        {ids.length > 0 ? beside?.draw(ids) : null}
+        {card(project)}
+      </div>
+    )
+  }
   return (
-    <div className="hqw hqw-board" aria-label={translate('auto.hqPlus.work.label', 'Work')}>
+    <div
+      className="hqw hqw-board"
+      data-beside={beside ? 'true' : undefined}
+      aria-label={translate('auto.hqPlus.work.label', 'Work')}
+    >
       {/* Router sticky (owner 27.11): «+ Chat» and «👾 Router» stay on top while the tree scrolls under them. */}
       {newChat || pinned || projects ? (
         <HqPlusBoardPin
@@ -201,8 +226,13 @@ export function HqPlusWork({
         </HqPlusBoardPin>
       ) : null}
       {projects
-        ? active.map(card)
+        ? active.map(beside ? row : card)
         : model.runs.map((run) => <Run key={run.key} run={run} actions={actions} />)}
+      {rows?.alone.map((id) => (
+        <div className="hqs-row" key={id}>
+          {beside?.draw([id])}
+        </div>
+      ))}
       <HqPlusLooseCard
         label={translate('auto.hqPlus.board.noLead', 'NO LEAD')}
         summary={hqPlusLooseCount(loose, actions)}
@@ -232,6 +262,7 @@ export function HqPlusWork({
         actions={actions}
         hidden={needle !== ''}
       />
+      {beside?.foot ? <div className="hqs-row">{beside.foot}</div> : null}
     </div>
   )
 }
