@@ -169,7 +169,7 @@ export type RpcContext = {
   pairedDeviceHeldByOneClient?: boolean
   // Delegated phones use their parent desktop's workspaces.
   pairedDeviceParentId?: string
-  // It came through a paired computer, relayed or by its code: only that computer's sign-in says whose it is.
+  // It came through a paired computer, relayed or by its code: only that computer's unchecked claim says whose it is.
   pairedThroughComputer?: boolean
   // Host-assigned transport identity; absent means the caller could not be established.
   caller?: RpcCallerIdentity

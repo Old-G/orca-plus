@@ -254,7 +254,7 @@ export function registerHqSlackIntake(
             ),
         addCard: (intake) =>
           void runtime.pulseAddInboxItem({ ...hqIntakeBellItem(intake), kind: HQ_INTAKE_KIND }),
-        closeCard: (id, action) => void runtime.pulseMarkInboxDone(id, action),
+        closeCard: (id, action) => runtime.pulseSettleInboxCard(id, action),
         route: router.route,
         cardRoute: router.cardRoute,
         saveCardRoute: router.saveCardRoute,
@@ -1153,6 +1153,8 @@ export function registerHqSlackIntake(
     if (asked === 'skipped' ? isIncomingReview(item) : protectIncoming(item)) {
       throw new Error('Review this incoming request in Feed.')
     }
+    // Why here too: each row of a folded card closes after a wait, and what follows tells chats.
+    runtime.pulseRefuseHeldCloses([text(itemId)])
     const readIntake = item ? readHqIntake(item.refId) : null
     if (
       (asked === 'sent' && changedSinceSent(item, text(confirmedRef))) ||
@@ -1365,6 +1367,7 @@ export function registerHqSlackIntake(
         }
         throw new Error(CARD_CHANGED)
       }
+      runtime.pulseRefuseHeldCloses([id, ...(shown?.members ?? []).map((member) => member.id)])
       if (shown && shown.members.length > 1 && asked !== 'cancelled') {
         // Why: the send closed the rows its chat got; one that changed since is not this card's any more.
         if (logged) {

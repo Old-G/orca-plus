@@ -58,7 +58,7 @@ export function hqExternalCardDepsFor(
         body: item.body ?? null,
         refId: item.refId ?? null
       }),
-    retire: (id) => void runtime.pulseMarkInboxDone(id, 'joined-answer'),
+    retire: (id) => runtime.pulseSettleInboxCard(id, 'joined-answer'),
     chatTitle: (chat) => runtime.pulseRouter().chatName(chat),
     noteCheck: (provider, key, reason) =>
       runtime.pulseIntake().externalCheck(provider, key, reason),

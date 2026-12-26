@@ -103,6 +103,7 @@ import {
   syncInboxKind,
   type ListInboxOptions
 } from './pulse-inbox'
+import { partHoldsRow, refuseHeldClose } from './pulse-card-parts'
 import { reopenInboxCard, setInboxCard } from './pulse-inbox-card'
 import {
   countJournal,
@@ -462,6 +463,15 @@ export class PulseDb {
 
   reopenInboxCard(id: string, change: Parameters<typeof reopenInboxCard>[2]) {
     reopenInboxCard(this.core, id, change)
+  }
+
+  /** Throws while a lead has a part of any of these cards queued. */
+  refuseHeldCloses(ids: readonly string[]): void {
+    ids.forEach((id) => refuseHeldClose(this.core, this.getInboxItem(id)))
+  }
+
+  partHoldsRow(id: string): boolean {
+    return partHoldsRow(this.core, this.getInboxItem(id))
   }
 
   markInboxDone(id: string, action?: string) {

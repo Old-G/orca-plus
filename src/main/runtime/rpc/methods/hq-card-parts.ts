@@ -7,7 +7,6 @@ import {
 } from '../../../../shared/rpc-contract/hq-card-to-project-params'
 import { getHqCardParts } from '../../../hq-today/hq-card-to-project-registry'
 import { assertOwnerCaller } from '../callers/rpc-caller-owner'
-import { typedByOf } from '../callers/rpc-caller-typed-by'
 import { defineMethod, type RpcContext } from '../core'
 
 const OWNER_ONLY =
@@ -15,16 +14,6 @@ const OWNER_ONLY =
 
 function ownerParts(context: RpcContext) {
   assertOwnerCaller(context, OWNER_ONLY)
-  // Why past the shared check: it lets a device through while nobody can say whose it is. Only a phone
-  // paired by this Mac's own code needs no account to be the owner's.
-  const paired = context.caller?.kind === 'paired-device'
-  const byOwnCode = context.clientKind === 'mobile' && !context.pairedThroughComputer
-  if (paired && !byOwnCode) {
-    const typedBy = typedByOf(context)
-    if (typedBy?.by !== 'device' || typedBy.own !== true) {
-      throw new Error(`${OWNER_ONLY} Orca cannot tell now whose device this is.`)
-    }
-  }
   const parts = getHqCardParts()
   if (!parts) {
     throw new Error('HQ+ is still starting; nothing was sent. Try again in a moment.')
