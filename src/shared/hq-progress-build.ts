@@ -5,7 +5,6 @@ import type {
   HqProgressChat,
   HqProgressGroup,
   HqProgressInput,
-  HqProgressOwnChat,
   HqProgressProject,
   HqProgressState,
   HqProgressTask
@@ -16,10 +15,10 @@ import {
   hqProjectNames,
   type HqProgressProjectRef
 } from './hq-progress-project'
+import { hqOwnCards, hqReportWaits } from './hq-progress-own'
 import { hqProgressPoints, type PlanRow, type TaskSource } from './hq-progress-points'
 import { hqWorkPlanRowShown } from './hq-work-done'
 import { HQ_WORK_STANDS } from './hq-work-plan'
-import type { HqWorkStageState } from './hq-work-stage'
 
 /** The line of his closed chats, where a plan's line has the plan's key. */
 const OWN_CHATS = 'chat:'
@@ -34,16 +33,6 @@ const plain = (text: string): string =>
     .replace(/\s+/g, ' ')
     .trim()
 
-/** A report he has not answered with Done; the one he accepted is not shown to him again. */
-function reportWaits({ current, stages, report }: HqWorkStageState): boolean {
-  const accepted = stages.find((record) => record.stage === 'accepted')
-  return (
-    current.stage === 'works' &&
-    report !== null &&
-    (!accepted || stages.some((record) => record.id > accepted.id && record.report !== null))
-  )
-}
-
 function captionOf(source: TaskSource): HqProgressTask['caption'] {
   const last = source.state?.current
   const said = last?.partial ?? last?.note ?? last?.evidence
@@ -57,7 +46,7 @@ function captionOf(source: TaskSource): HqProgressTask['caption'] {
 function taskOf(source: TaskSource, now: number): HqProgressTask {
   const { work, row, planRow, state, chat, own } = source
   const current = state?.current ?? null
-  const waits = state !== null && reportWaits(state)
+  const waits = state !== null && hqReportWaits(state)
   const unfinished = current !== null && current.partial !== null && current.stage !== 'accepted'
   const stalled = current
     ? current.stage !== 'accepted' && !waits && now - current.at >= WEEK_MS
@@ -113,24 +102,13 @@ function sourcesOf(input: HqProgressInput, chatOf: Map<string, HqProgressChat>):
   }
   const states = new Map<string, HqProgressState>()
   const extra: TaskSource[] = []
-  const ownOf = new Map<string, HqProgressOwnChat>(
-    (input.ownChats ?? []).flatMap((own) => own.chats.map((id) => [`chat:${id}`, own] as const))
-  )
-  const carded = new Set<string>()
-  for (const state of input.stages) {
+  const { others, cards } = hqOwnCards(input.stages, input.ownChats ?? [])
+  for (const state of others) {
     const exact = rowKey(state.work, state.task)
     const key = rows.has(exact) ? exact : (byWord.get(exact) ?? '')
     if (rows.has(key) && !states.has(key)) {
       states.set(key, state)
       continue
-    }
-    const own = ownOf.get(state.work)
-    // Why any chat of the handoffs: a link found later moves the first one, and the older record is the same card.
-    if (own && (carded.has(own.first) || (own.planned && state.current.stage !== 'accepted'))) {
-      continue
-    }
-    if (own) {
-      carded.add(own.first)
     }
     const chat =
       [state.current.sessionId, state.work.replace(/^chat:/, '')]
@@ -142,15 +120,12 @@ function sourcesOf(input: HqProgressInput, chatOf: Map<string, HqProgressChat>):
       recordsAs: state.task,
       planRow: null,
       state,
-      chat,
-      ...(own ? { own } : {})
+      chat
     })
   }
-  for (const own of input.ownChats ?? []) {
-    if (!own.planned && !carded.has(own.first)) {
-      const work = `chat:${own.first}`
-      extra.push({ work, row: '', recordsAs: '', planRow: null, state: null, chat: null, own })
-    }
+  for (const { own, state } of cards) {
+    const work = `chat:${own.first}`
+    extra.push({ work, row: '', recordsAs: '', planRow: null, state, chat: null, own })
   }
   const planned = [...rows].map(([key, planRow]) => ({
     work: planRow.work.key,
