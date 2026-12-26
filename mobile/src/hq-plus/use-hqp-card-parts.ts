@@ -2,7 +2,7 @@
 // so the phone only asks: after every press, and again while a lead has yet to take its part.
 import { useEffect, useEffectEvent, useState, useSyncExternalStore } from 'react'
 import { hqIntakeContent } from '../../../src/shared/hq-intake-content'
-import type { HqCardPart } from '../../../src/shared/hq-send-to-project'
+import { HQ_SEND_ON_ITS_WAY, type HqCardPart } from '../../../src/shared/hq-send-to-project'
 import { readHqIntake } from '../../../src/shared/hq-slack-intake'
 import type { HqPlusCard } from '../../../src/shared/hq-plus-log'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
@@ -13,7 +13,7 @@ import {
   type HqpPartsOutcome
 } from './hq-card-parts-calls'
 import { hqpCardPartsStatesOf, hqpPartsHold, type HqpPartsSaid } from './hqp-card-parts-states'
-import { HQP_OFFLINE, HqpCardSettling } from './hqp-card-settling'
+import { HQP_OFFLINE, HQP_UNCONFIRMED, HqpCardSettling } from './hqp-card-settling'
 import type { HqpPressedCard } from './hqp-project-sends'
 import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
 import { hqpPressedCardOf, hqpProjectOffer } from './use-hqp-project-send'
@@ -37,6 +37,8 @@ export type HqpCardParts = {
   /** Read at the press, not at the draw: two taps in one frame are two presses. */
   locked: () => boolean
   holds: boolean
+  /** Asked before another button decides the card: why it may not now, or null. */
+  stop: () => Promise<string | null>
 }
 
 const waits = (parts: readonly HqCardPart[]): boolean =>
@@ -161,6 +163,24 @@ export function useHqpCardParts(
       .then((answer) => take(ref.id, answer))
       .finally(() => states.set(ref.id, { busy: false }))
   }
+  // Why a fresh look: what stands here may be older than a press on the Mac or a send left unanswered.
+  const stop = async (): Promise<string | null> => {
+    if (!asks || !ref || !client) {
+      return null
+    }
+    const out = !!parts || unansweredFrom !== null
+    states.set(ref.id, { busy: true })
+    const answer = await readCardParts(client, ref)
+    states.set(ref.id, { busy: false })
+    if (answer === 'unknown') {
+      return out ? HQP_UNCONFIRMED : null
+    }
+    if (answer === 'old' || answer?.state !== 'parts') {
+      return null
+    }
+    take(ref.id, answer)
+    return hqpPartsHold(states.get(ref.id)) ? HQ_SEND_ON_ITS_WAY : null
+  }
   return {
     parts,
     said,
@@ -171,6 +191,7 @@ export function useHqpCardParts(
     sendAgain: (slug, lead) => run((rpc, card) => sendCardToProjects(rpc, [slug], card, lead)),
     leaveOut: (slug) => run((rpc, card) => leaveCardPart(rpc, slug, card)),
     locked: () => hqpPartsHold(states.get(id)),
-    holds: hqpPartsHold(state)
+    holds: hqpPartsHold(state),
+    stop
   }
 }
