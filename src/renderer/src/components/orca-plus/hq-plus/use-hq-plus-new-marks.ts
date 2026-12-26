@@ -37,7 +37,9 @@ export function hqPlusOwnerPresent(): boolean {
 
 export function useHqPlusNewMarks(
   items: readonly HqPlusLogItem[],
-  ready: boolean
+  ready: boolean,
+  /** Something stands over the feed: what comes meanwhile was not seen. */
+  covered = false
 ): { newIds: ReadonlySet<string>; markSeen: (id: string) => void } {
   const [newIds, setNewIds] = useState<ReadonlySet<string>>(() => new Set())
   const known = useRef<Set<string> | null>(null)
@@ -62,12 +64,15 @@ export function useHqPlusNewMarks(
     for (const item of items) {
       seen.add(item.id)
     }
-    if (added.length > 0 && !hqPlusOwnerPresent()) {
+    if (added.length > 0 && (covered || !hqPlusOwnerPresent())) {
       setNewIds((current) => new Set([...current, ...added.map((item) => item.id)]))
     }
-  }, [items, ready])
+  }, [items, ready, covered])
 
   useEffect(() => {
+    if (covered) {
+      return
+    }
     const stamp = (): void => {
       if (hqPlusOwnerPresent()) {
         saveSeenUntil(Date.now())
@@ -83,7 +88,7 @@ export function useHqPlusNewMarks(
       window.removeEventListener('blur', leave)
       leave()
     }
-  }, [])
+  }, [covered])
 
   const markSeen = useCallback((id: string) => {
     setNewIds((current) => {

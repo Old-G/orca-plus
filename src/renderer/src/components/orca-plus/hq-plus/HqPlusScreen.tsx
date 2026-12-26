@@ -271,12 +271,11 @@ export function HqPlusScreen({
   // Why: a thread on view, a widened panel or a full-window browser hides the Board's blocks.
   const forBoard = isHqBoardRequest(requestedTab)
   const requestedPage = PAGE_OF_REQUEST[requestedTab ?? ''] ?? null
-  // Custom build (P8): Progress covers the Board's feed. The thread it was on waits for its return, and
-  // nothing hidden may be picked by a key or counted as seen.
+  // Custom build (P8): Progress covers the Board's feed. The thread it was on waits, still mounted: a reply
+  // may be on its way. Nothing covered may be picked by a key or counted as seen.
   const treeMode = useHqPlusTreeMode()
   const inProgress = layout === 'board' && treeMode === 'progress'
-  const [feedScope, setScope] = useState<string | null>(forBoard ? null : view.scope)
-  const scope = inProgress ? null : feedScope
+  const [scope, setScope] = useState<string | null>(forBoard ? null : view.scope)
   // Custom build (hq-project-cards): which sections the project cards show, remembered per viewer.
   const [feedFilter, setFeedFilter] = useState<HqPlusProjectFilter>(readHqPlusProjectFilter)
   const changeFeedFilter = (filter: HqPlusProjectFilter): void => {
@@ -536,6 +535,9 @@ export function HqPlusScreen({
   const roomItems = useMemo(() => all.filter((item) => hqPlusInRoom(item, room)), [all, room])
   // Why: what HQ+ has on screen is seen; the quiet count on its tab is for what came while away.
   useEffect(() => {
+    if (inProgress) {
+      return
+    }
     const unreadIds = new Map(
       (data.feed?.inbox ?? []).flatMap((item) =>
         item.readAt === null ? [[item.id, item.refId] as const] : []
@@ -556,7 +558,7 @@ export function HqPlusScreen({
         unread.map((id) => unreadIds.get(id) ?? null)
       )
     }
-  }, [roomItems, data.feed])
+  }, [roomItems, data.feed, inProgress])
   // Custom build (hq-plus-ui-v3): a chat just started has its card at once, from the live chat list.
   const liveChats = useMemo(
     () =>
@@ -590,7 +592,7 @@ export function HqPlusScreen({
     () => new Map(data.people.map((person) => [person.id, person.name])),
     [data.people]
   )
-  const newMarks = useHqPlusNewMarks(all, Boolean(data.feed))
+  const newMarks = useHqPlusNewMarks(all, Boolean(data.feed), inProgress)
   const openByRoom = useMemo(() => {
     const counts = new Map<string, number>()
     for (const card of all.filter((item): item is HqPlusCard => hqPlusNeedsOwner(item))) {
@@ -741,6 +743,21 @@ export function HqPlusScreen({
         ? hqPlusProjectFeed({ ...projectInput, filter: 'all', search: null })
         : null,
     [layout, projectInput]
+  )
+  // Why not the dock's own count: a thread on view narrows the dock, and Progress covers every Approve.
+  const coveredApproves = useMemo(
+    () =>
+      inProgress
+        ? hqPlusInboxPartCounts(
+            hqPlusProjectFeed({
+              ...projectInput,
+              items: hqPlusFoldChats(roomItems),
+              filter: 'all',
+              search: null
+            })
+          ).approve
+        : 0,
+    [inProgress, projectInput, roomItems]
   )
   const incoming = useMemo(() => (hqPath ? new Map<string, IncomingCard>() : undefined), [hqPath])
   const [reviewIndex, setReviewIndex] = useState<ReadonlyMap<string, string>>(() => new Map())
@@ -1685,10 +1702,10 @@ export function HqPlusScreen({
               live={liveOf(pick?.sessionId ?? null)}
               hqPath={hqPath}
               now={now}
-              scoped={Boolean(pickKey && scope === pickKey)}
+              scoped={Boolean(!inProgress && pickKey && scope === pickKey)}
               onScope={() => {
                 showFeed()
-                setScope(pickKey && scope !== pickKey ? pickKey : null)
+                setScope(pickKey && (inProgress || scope !== pickKey) ? pickKey : null)
               }}
               onOpenChat={openChat(pick?.sessionId ?? null)}
               onDispatched={data.reload}
@@ -2149,7 +2166,7 @@ export function HqPlusScreen({
               shows={spaces.shows}
               hqPath={hqPath}
               now={now}
-              approves={dockFeed ? hqPlusInboxPartCounts(dockFeed).approve : 0}
+              approves={coveredApproves}
               onShowApproves={() => {
                 setScope(null)
                 revealBoard(['approve'])
