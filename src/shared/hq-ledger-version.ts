@@ -1,6 +1,7 @@
 import type { HqIntake } from './hq-slack-intake'
 
-/** Which messages a conversation's card stands for: an edit of their words keeps it, a new reply does not. */
+/** Which messages a conversation's card stands for: an edit of their words keeps it, a new reply does not.
+ *  Not its account or scope: a send writes those on the card. */
 export function ledgerMessages(card: HqIntake): string {
   return JSON.stringify([
     'ledger-messages',
@@ -9,9 +10,7 @@ export function ledgerMessages(card: HqIntake): string {
     card.ts,
     card.lastTs ?? card.ts,
     card.threadTs,
-    card.more,
-    card.sourceAccount,
-    card.sourceScope
+    card.more
   ])
 }
 
