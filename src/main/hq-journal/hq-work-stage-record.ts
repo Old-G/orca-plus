@@ -1,9 +1,10 @@
 // Custom build (hq-work-stages, P2): `orca hq task-event stage` — which task the caller means, whether
 // its report is there, and one appended record. «Ты принял» never comes through here.
 import { readFile } from 'node:fs/promises'
-import { isAbsolute, join, relative, sep } from 'node:path'
+import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { HqChatRole } from '../../shared/hq-chat-role'
 import { hqPlanRows } from '../../shared/hq-plan-rows'
+import type { HqProgressFacts } from '../../shared/hq-progress'
 import {
   HQ_TASK_LOCK_NONE,
   hqTaskLabel,
@@ -25,6 +26,7 @@ export type HqWorkStageDeps = {
   hqPath: () => string | null
   /** The plan rows held by these chats, oldest first. */
   rowsOf: (sessionIds: readonly string[]) => HqTaskKey[]
+  /** Held in the plan that has this name now, not in an earlier plan of the same name. */
   isLocked: (key: HqTaskKey) => boolean
   /** The chat and the chats it continued, back to the first. */
   chainOf: (sessionId: string) => string[]
@@ -33,13 +35,16 @@ export type HqWorkStageDeps = {
   leadsOpenPlan: (sessionId: string) => boolean
   /** Another chat started this one (a launch, not a handoff). */
   startedByChat: (sessionId: string) => boolean
-  /** Reads the plans now when Orca+ has not met this one yet, so its record gets the plan's lasting id. */
+  /** Reads the plans now when Orca+ has not met this file under this name yet, so its record gets the plan's lasting id. */
   meetPlan: (plan: string) => Promise<void>
   append: (entry: WorkStageEntry) => WorkStageAppended
+  factsOf: (hq: string | null) => HqProgressFacts
   now: () => number
 }
 
 export type HqWorkStageRecorder = {
+  /** What Progress shows: this HQ folder only. */
+  facts: () => HqProgressFacts
   record: (
     ask: HqWorkStageInput & { callerSessionId: string; task?: string }
   ) => Promise<HqWorkStageResult>
@@ -65,6 +70,7 @@ export function createHqWorkStageRecorder(deps: HqWorkStageDeps): HqWorkStageRec
     if (plan === null) {
       throw new Error(`Not written: there is no plan ${key.plan} in HQ/runs.`)
     }
+    await deps.meetPlan(key.plan)
     // Why the row file and the lock count too: closed rows leave the plan's table.
     const known =
       hqPlanRows(plan).some((row) => row.id === key.row) ||
@@ -79,7 +85,10 @@ export function createHqWorkStageRecorder(deps: HqWorkStageDeps): HqWorkStageRec
   const ownTask = async (sessionId: string, noRow: boolean): Promise<HqWorkStageTask> => {
     const chain = deps.chainOf(sessionId)
     // Why the live end too: a chat that handed its row on may still report the turn it is finishing.
-    const held = deps.rowsOf([...new Set([...chain, deps.liveSessionOf(sessionId)])]).at(-1)
+    // `none` is the chat's own word that this work is on no plan: the row it holds is not looked at.
+    const held = noRow
+      ? undefined
+      : deps.rowsOf([...new Set([...chain, deps.liveSessionOf(sessionId)])]).at(-1)
     if (held) {
       if (!HQ_SAFE_PLAN.test(held.plan) || !HQ_SAFE_ROW.test(held.row)) {
         throw new Error('Not written: the row this chat holds has an unsafe name.')
@@ -89,6 +98,12 @@ export function createHqWorkStageRecorder(deps: HqWorkStageDeps): HqWorkStageRec
       if ((await readRun(`${work}.md`)) === null) {
         throw new Error(
           `Not written: the plan ${work} of this chat's row is not in HQ/runs; if it was renamed, name the row: ${NAME_THE_ROW}.`
+        )
+      }
+      await deps.meetPlan(work)
+      if (!deps.isLocked(held)) {
+        throw new Error(
+          `Not written: this chat took its row in an earlier plan named ${work}, now it is another plan; name the row: ${NAME_THE_ROW}.`
         )
       }
       return { work, task: held.row }
@@ -128,7 +143,13 @@ export function createHqWorkStageRecorder(deps: HqWorkStageDeps): HqWorkStageRec
     return path
   }
 
+  const folder = (): string | null => {
+    const hq = deps.hqPath()?.trim()
+    return hq ? resolve(hq) : null
+  }
+
   return {
+    facts: () => deps.factsOf(folder()),
     record: async ({ callerSessionId, task, ...input }) => {
       const read = readHqWorkStageInput(input)
       if (!deps.enabled()) {
@@ -138,16 +159,14 @@ export function createHqWorkStageRecorder(deps: HqWorkStageDeps): HqWorkStageRec
       const target =
         task === undefined || noRow ? await ownTask(callerSessionId, noRow) : await namedTask(task)
       const report = await checkedReport(read.report)
-      if (target.task) {
-        await deps.meetPlan(target.work)
-      }
       const appended = deps.append({
         ...target,
         ...read,
         report,
         by: 'agent',
         sessionId: callerSessionId,
-        at: deps.now()
+        at: deps.now(),
+        hq: folder()
       })
       return { event: 'stage', ok: true, ...appended }
     }

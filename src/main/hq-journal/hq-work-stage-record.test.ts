@@ -7,9 +7,10 @@ import { afterEach, expect, it } from 'vitest'
 import { PulseCore } from '../orca-plus/pulse/pulse-core'
 import { chatRoleOf, setChatRole } from '../orca-plus/pulse/pulse-chat-links'
 import { liveSessionOf } from '../orca-plus/pulse/pulse-chat-chain'
-import { setTaskLock, taskLockOf, taskRowsOf } from '../orca-plus/pulse/pulse-task-locks'
+import { setTaskLock, taskRowsOf } from '../orca-plus/pulse/pulse-task-locks'
 import { linkChat } from '../orca-plus/pulse/pulse-chat-links'
 import { pulseWorks } from '../orca-plus/pulse/pulse-works'
+import { hqPlanFileId } from '../orca-plus/pulse/pulse-works-files'
 import { pulseWorkStages } from '../orca-plus/pulse/pulse-work-stages'
 import { createHqWorkStageRecorder } from './hq-work-stage-record'
 
@@ -37,25 +38,27 @@ async function setup() {
   cleanups.push(() => core.close())
   const stages = pulseWorkStages(() => core)
   const works = pulseWorks(() => core)
-  let at = 1000
+  let now = 1000
+  const at = { hq }
   const recorder = createHqWorkStageRecorder({
     enabled: () => true,
-    hqPath: () => hq,
+    hqPath: () => at.hq,
     rowsOf: (ids) => taskRowsOf(core, ids),
-    isLocked: (key) => taskLockOf(core, key) !== null,
+    isLocked: stages.lockHolds,
     chainOf: stages.chainOf,
     liveSessionOf: (id) => liveSessionOf(core, id),
     roleOf: (id) => chatRoleOf(core, id),
     leadsOpenPlan: stages.leadsOpenPlan,
     startedByChat: stages.startedByChat,
     meetPlan: async (plan) => {
-      if (!stages.knowsPlan(plan)) {
+      if (!stages.knowsPlan(plan, await hqPlanFileId(join(hq, 'runs', `${plan}.md`)))) {
         await works.syncFromRuns(join(hq, 'runs'))
       }
     },
     append: stages.append,
     // Why backwards: the last record is the last written, whatever the clock says.
-    now: () => (at -= 1)
+    now: () => (now -= 1),
+    factsOf: stages.facts
   })
   const write = (stage: string, more: Record<string, string> = {}, callerSessionId = A) =>
     recorder.record({ callerSessionId, stage, ...more })
@@ -68,7 +71,8 @@ async function setup() {
       )
       .run(to, 'acme', from)
   }
-  return { hq, core, stages, write, count, handOff }
+  const sync = () => works.syncFromRuns(join(at.hq, 'runs'))
+  return { hq, at, core, stages, recorder, sync, write, count, handOff }
 }
 
 it('no chat can accept for the owner, in any spelling, nor straight in the table', async () => {
@@ -136,6 +140,7 @@ it('a late report from the chat does not undo the owner’s acceptance; work sta
     stage: 'accepted',
     by: 'owner',
     sessionId: null,
+    hq: null,
     at: 5,
     evidence: null,
     partial: null,
@@ -218,4 +223,90 @@ it('the plans come with every Lead that led them, the past ones too', async () =
   expect(work.tasks.map((task) => task.id)).toEqual(['T1'])
   t.core.db.prepare('UPDATE works SET gone_at = 1').run()
   expect(t.stages.works()).toEqual([])
+})
+
+it('--task none beats the row the chat holds, and the row of the chat it continued', async () => {
+  const t = await setup()
+  setTaskLock(t.core, { plan: PLAN, row: 'T1', sessionId: A, at: 1 })
+  t.handOff(A, B)
+  await t.write('works', { evidence: PROOF, task: 'none' })
+  await t.write('doing', { task: ' None ' }, B)
+  expect(t.stages.states()).toMatchObject([{ work: `chat:${A}`, task: '' }])
+  await t.write('checking')
+  expect(t.stages.states()).toMatchObject([
+    { work: PLAN, task: 'T1', stages: [{ stage: 'checking' }] },
+    { work: `chat:${A}` }
+  ])
+})
+
+it.each([
+  ['before the next read of the plans', false],
+  ['after it', true]
+])(
+  'a new plan put under a renamed plan’s name %s takes neither its history nor its chat',
+  async (_, seen) => {
+    const t = await setup()
+    const file = (name: string): string => join(t.hq, 'runs', `${name}.md`)
+    const renamed = '2026-12-26-refunds-v2'
+    setTaskLock(t.core, { plan: PLAN, row: 'T1', sessionId: A, at: 1 })
+    await t.write('works', { evidence: PROOF, report: `runs/${PLAN}/report.md` })
+    await rename(file(PLAN), file(renamed))
+    if (seen) {
+      await t.sync()
+    }
+    await writeFile(file(PLAN), PLAN_TEXT)
+    await expect(t.write('doing')).rejects.toThrow('now it is another plan')
+    expect(t.count()).toBe(1)
+    await t.write('plan', { task: `${PLAN}:T1` }, B)
+    const { tasks, works } = t.recorder.facts()
+    expect(tasks).toMatchObject([
+      { work: PLAN, report: null, stages: [{ stage: 'plan' }] },
+      { work: renamed, report: `runs/${PLAN}/report.md`, stages: [{ stage: 'works' }] }
+    ])
+    expect(works.find((work) => work.key === PLAN)?.tasks).toMatchObject([{ sessionId: null }])
+    // The plan that gets its own name back gets its chat back too.
+    await rm(file(PLAN))
+    await rename(file(renamed), file(PLAN))
+    await t.write('checking')
+    expect(t.recorder.facts().tasks[0]).toMatchObject({
+      work: PLAN,
+      stages: [{ stage: 'works' }, { stage: 'checking' }]
+    })
+  }
+)
+
+it('a plan saved by replacing its file is still the same plan', async () => {
+  const t = await setup()
+  const path = join(t.hq, 'runs', `${PLAN}.md`)
+  setTaskLock(t.core, { plan: PLAN, row: 'T1', sessionId: A, at: 1 })
+  await t.write('plan')
+  await writeFile(`${path}.tmp`, `${PLAN_TEXT}\nmore\n`)
+  await rename(`${path}.tmp`, path)
+  await t.write('doing')
+  expect(t.stages.states()).toMatchObject([
+    { work: PLAN, stages: [{ stage: 'plan' }, { stage: 'doing' }] }
+  ])
+})
+
+it('Progress shows only the HQ folder that is set, also for plans of one name', async () => {
+  const t = await setup()
+  const other = await mkdtemp(join(tmpdir(), 'hq-other-'))
+  cleanups.push(() => rm(other, { recursive: true, force: true }))
+  await mkdir(join(other, 'runs'))
+  await writeFile(join(other, 'runs', `${PLAN}.md`), PLAN_TEXT)
+  await t.write('checking', { task: `${PLAN}:T1`, report: `runs/${PLAN}/report.md` })
+  await t.write('doing', {}, B)
+  t.at.hq = other
+  await t.sync()
+  expect(t.recorder.facts()).toMatchObject({ tasks: [], works: [{ key: PLAN }] })
+  await t.write('plan', { task: `${PLAN}:T1` })
+  expect(t.recorder.facts().tasks).toMatchObject([{ work: PLAN, stages: [{ stage: 'plan' }] }])
+  t.at.hq = t.hq
+  await t.sync()
+  expect(t.recorder.facts().tasks).toMatchObject([
+    { work: `chat:${B}` },
+    { work: PLAN, report: `runs/${PLAN}/report.md`, stages: [{ stage: 'checking' }] }
+  ])
+  t.at.hq = ''
+  expect(t.recorder.facts()).toEqual({ tasks: [], works: [] })
 })

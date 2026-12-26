@@ -4,6 +4,7 @@ import { hqPlanTasks, type HqPlanTask } from '../../../shared/hq-plan-tasks'
 import { hqChatRefs, type PulseWorkCard, type PulseWorkTask } from '../../../shared/hq-work-plan'
 import { liveSessionOf } from './pulse-chat-chain'
 import type { PulseCore } from './pulse-core'
+import { samePlanSince } from './pulse-plan-names'
 import { optionalText, text } from './pulse-row-fields'
 import { taskLocks } from './pulse-task-locks'
 
@@ -33,8 +34,13 @@ function push(map: Map<string, string[]>, key: string, value: string): void {
 
 /** Read once per sync: a lookup per row would scan `sessions` a thousand times. */
 export function workTaskSources(core: PulseCore): WorkTaskSources {
+  const samePlan = samePlanSince(core)
   const sources: WorkTaskSources = {
-    locks: new Map(taskLocks(core).map((lock) => [lockKey(lock.plan, lock.row), lock.sessionId])),
+    locks: new Map(
+      taskLocks(core)
+        .filter((lock) => samePlan(lock.plan, lock.at))
+        .map((lock) => [lockKey(lock.plan, lock.row), lock.sessionId])
+    ),
     projectOf: new Map(),
     idsByPrefix: new Map(),
     idsByAddress: new Map(),

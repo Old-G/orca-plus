@@ -1,6 +1,7 @@
 // Custom build (hq-work-stages, P2): what stage a task is at, as chats, Leads and the owner recorded it.
 // Append-only: a step back is a new row. A side table like chat_events — no schema version, an older
 // Orca+ still opens the file; undo = DROP TABLE work_stages.
+import { join, sep } from 'node:path'
 import {
   HQ_WORK_AGENT_STAGES,
   type HqWorkAgentStage,
@@ -10,14 +11,17 @@ import {
   type HqWorkStageState,
   type HqWorkStageTask
 } from '../../../shared/hq-work-stage'
-import type { HqProgressWork } from '../../../shared/hq-progress'
+import type { HqProgressFacts, HqProgressWork } from '../../../shared/hq-progress'
+import type { HqTaskKey } from '../../../shared/hq-task-lock'
 import type { SqliteRow } from '../../sqlite/sqlite-statement'
 import type { PulseCore } from './pulse-core'
+import { isNamelessPlan, samePlanSince } from './pulse-plan-names'
 import { integer, oneOf, optionalText, text } from './pulse-row-fields'
 import { chainBack } from './pulse-router-graph'
+import { taskLockOf } from './pulse-task-locks'
 import { parseCard } from './pulse-work-tasks'
 
-export const WORK_STAGES_TABLE = `
+const WORK_STAGES_TABLE = `
 CREATE TABLE IF NOT EXISTS work_stages (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   work TEXT NOT NULL,
@@ -32,6 +36,7 @@ CREATE TABLE IF NOT EXISTS work_stages (
   report TEXT,
   ask TEXT,
   note TEXT,
+  hq TEXT,
   CHECK ((stage = 'accepted') = (by = 'owner')),
   CHECK (stage <> 'works' OR trim(coalesce(evidence, '')) <> '')
 );
@@ -42,8 +47,22 @@ CREATE TRIGGER IF NOT EXISTS work_stages_no_delete BEFORE DELETE ON work_stages
 BEGIN SELECT RAISE(ABORT, 'work_stages is append-only'); END;
 `
 
+export function ensureWorkStages(db: PulseCore['db']): void {
+  db.exec(WORK_STAGES_TABLE)
+  // Why: a dev database made on 26.12 has the table without hq.
+  if (
+    !db
+      .prepare('PRAGMA table_info(work_stages)')
+      .all()
+      .some((row) => row.name === 'hq')
+  ) {
+    db.exec('ALTER TABLE work_stages ADD COLUMN hq TEXT')
+  }
+}
+
 export type WorkStageEntry = HqWorkStageTask &
-  HqWorkStageDetails & { at: number } & (
+  /** `hq`: the HQ folder it was recorded in; its report path is read from there. */
+  HqWorkStageDetails & { at: number; hq: string | null } & (
     | { by: 'agent'; stage: HqWorkAgentStage; sessionId: string }
     | { by: 'owner'; stage: 'accepted'; sessionId: string | null }
   )
@@ -80,7 +99,7 @@ function workIdOf(core: PulseCore, plan: string): string | null {
 /** Appends one record; the task's last record said again adds nothing. */
 export function appendWorkStage(core: PulseCore, entry: WorkStageEntry): WorkStageAppended {
   return core.transaction(() => {
-    const last = workStageStates(core, entry.task).find(
+    const last = workStageStates(core, { task: entry.task }).find(
       (state) => state.work === entry.work
     )?.current
     if (last && SAID.every((field) => last[field] === entry[field])) {
@@ -94,8 +113,8 @@ export function appendWorkStage(core: PulseCore, entry: WorkStageEntry): WorkSta
     }
     const added = core.db
       .prepare(
-        'INSERT INTO work_stages (work, work_id, task, stage, session_id, at, by, evidence, partial, report, ask, note) ' +
-          'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        'INSERT INTO work_stages (work, work_id, task, stage, session_id, at, by, evidence, partial, report, ask, note, hq) ' +
+          'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
       )
       .run(
         entry.work,
@@ -109,20 +128,35 @@ export function appendWorkStage(core: PulseCore, entry: WorkStageEntry): WorkSta
         entry.partial,
         entry.report,
         entry.ask,
-        entry.note
+        entry.note,
+        entry.hq
       )
-    return { status: 'written', record: { ...entry, id: Number(added.lastInsertRowid) } }
+    const { hq: _, ...said } = entry
+    return { status: 'written', record: { ...said, id: Number(added.lastInsertRowid) } }
   })
 }
 
-/** Every task with a record (or those of one row id), the one written last first. */
-export function workStageStates(core: PulseCore, task?: string): HqWorkStageState[] {
+/** Every task with a record (or those of one row id, or of one HQ folder), the one written last first. */
+export function workStageStates(
+  core: PulseCore,
+  only: { task?: string; hq?: { folder: string | null; plans: readonly string[] } } = {}
+): HqWorkStageState[] {
+  const { task, hq } = only
+  // Why the plans too: a plan here keeps its history when the HQ folder itself was moved.
+  const plans = hq?.plans.flatMap((plan) => workIdOf(core, plan) ?? []) ?? []
+  const scope =
+    (task === undefined ? '' : ' AND task = ?') +
+    (hq ? ' AND (hq IS ? OR work_id IN (SELECT value FROM json_each(?)))' : '')
+  const values = [
+    ...(task === undefined ? [] : [task]),
+    ...(hq ? [hq.folder, JSON.stringify(plans)] : [])
+  ]
   const latestOf = (group: string, where: string): SqliteRow[] =>
     core.db
       .prepare(
-        `SELECT * FROM work_stages WHERE id IN (SELECT MAX(id) FROM work_stages WHERE ${where} ${task === undefined ? '' : 'AND task = ?'} GROUP BY ${group}) ORDER BY id`
+        `SELECT * FROM work_stages WHERE id IN (SELECT MAX(id) FROM work_stages WHERE ${where}${scope} GROUP BY ${group}) ORDER BY id`
       )
-      .all(...(task === undefined ? [] : [task]))
+      .all(...values)
   const names = new Map(
     core.db
       .prepare('SELECT work_id, plan_key FROM hq_work')
@@ -176,6 +210,14 @@ function leadsOpenPlan(core: PulseCore, sessionId: string): boolean {
     .get(sessionId)
 }
 
+/** What Progress is drawn from: only the plans of this HQ folder and what was recorded in it. */
+export function progressFacts(core: PulseCore, hq: string | null): HqProgressFacts {
+  const runs = hq === null ? null : `${join(hq, 'runs')}${sep}`
+  const works = runs === null ? [] : progressWorks(core).filter((w) => w.planPath.startsWith(runs))
+  const tasks = workStageStates(core, { hq: { folder: hq, plans: works.map((work) => work.key) } })
+  return { works, tasks: tasks.filter((state) => !isNamelessPlan(state.work)) }
+}
+
 /** The live plans as the Progress screen reads them, each with its Leads, past ones too. */
 function progressWorks(core: PulseCore): HqProgressWork[] {
   return core.db
@@ -203,7 +245,17 @@ export function pulseWorkStages(core: () => PulseCore) {
     append: (entry: WorkStageEntry): WorkStageAppended => appendWorkStage(core(), entry),
     states: (): HqWorkStageState[] => workStageStates(core()),
     works: (): HqProgressWork[] => progressWorks(core()),
-    knowsPlan: (plan: string): boolean => workIdOf(core(), plan) !== null,
+    facts: (hq: string | null): HqProgressFacts => progressFacts(core(), hq),
+    /** The plan of this name is known, and it is this very file. */
+    knowsPlan: (plan: string, fileId: string | null): boolean => {
+      const row = core().db.prepare('SELECT file_id FROM hq_work WHERE plan_key = ?').get(plan)
+      return !!row && (fileId === null || optionalText(row, 'file_id') === fileId)
+    },
+    /** The row was locked in the plan that has this name now, not in the one that had it before. */
+    lockHolds: (key: HqTaskKey): boolean => {
+      const lock = taskLockOf(core(), key)
+      return lock !== null && samePlanSince(core())(key.plan, lock.at)
+    },
     /** Launched by another chat; a chat that only got a message from one (`send`) is not. */
     startedByChat: (sessionId: string): boolean =>
       !!core()

@@ -15,8 +15,9 @@ import type { PulseCore } from './pulse-core'
 import { integer, optionalText, text } from './pulse-row-fields'
 import { readWorkSnapshot, reviewWork, stoppedWorks } from './pulse-headquarters-snapshot'
 import { checkpointPlan } from './pulse-headquarters-address'
+import { claimPlanNames } from './pulse-plan-names'
 import { lastActivity, workChats } from './pulse-work-chats'
-import { readHqWorkPlans, retireGoneWorks } from './pulse-works-files'
+import { plansElsewhere, readHqWorkPlans, retireGoneWorks } from './pulse-works-files'
 import { findOwnerQuote } from './pulse-works-goal-find'
 import {
   parseCard,
@@ -242,8 +243,10 @@ function withoutWork(core: PulseCore, claimed: Set<string>): PulseWorksSyncResul
 export function syncWorks(
   core: PulseCore,
   files: readonly HqWorkPlanFile[],
-  options: PulseWorksOptions = {}
+  options: PulseWorksOptions = {},
+  elsewhere: ReadonlySet<string> = new Set()
 ): PulseWorksSyncResult {
+  claimPlanNames(core, files, elsewhere)
   const sources = workTaskSources(core)
   const plans = files.flatMap((file) => {
     const plan = parseHqWorkPlan(file.key, file.text)
@@ -264,9 +267,8 @@ export function syncWorks(
         'goal_source = excluded.goal_source, state = excluded.state, state_why = excluded.state_why, ' +
         'card = excluded.card, updated_at = excluded.updated_at, gone_at = NULL'
     )
-    const keys = new Set(cards.map((c) => c.key))
     for (const { card, plan, file } of plans) {
-      checkpointPlan(core, plan, card, file.fileId ?? null, keys, file.text)
+      checkpointPlan(core, plan, card, file.fileId ?? null, file.text)
       const json = JSON.stringify(card)
       const stored = current.get(card.key)
       if (stored && stored.card === json && stored.gone_at === null) {
@@ -310,7 +312,7 @@ export function pulseWorks(core: () => PulseCore) {
       options?: PulseWorksOptions
     ): Promise<PulseWorksSyncResult & { gone: number }> => {
       const files = await readHqWorkPlans(runsDir)
-      const result = syncWorks(core(), files, options)
+      const result = syncWorks(core(), files, options, await plansElsewhere(core(), files))
       return { ...result, gone: await retireGoneWorks(core(), runsDir, files, result.keys) }
     },
     /** A live work; a gone one (plan removed or renamed) reads as none. */
@@ -320,7 +322,6 @@ export function pulseWorks(core: () => PulseCore) {
         .get(key)
       return row ? parseCard(row) : null
     },
-    /** The live works, newest first. */
     list: (): PulseWorkCard[] =>
       core()
         .db.prepare('SELECT card FROM works WHERE gone_at IS NULL ORDER BY updated_at DESC, key')

@@ -329,9 +329,12 @@ export const HQ_JOURNAL_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: null,
-    handler: async (_params, { runtime }): Promise<HqProgressFacts> => {
-      const stages = runtime.pulseWorkStages()
-      return { tasks: stages.states(), works: stages.works() }
+    handler: async (): Promise<HqProgressFacts> => {
+      const stages = getHqWorkStages()
+      if (!stages) {
+        throw new Error('Task stages are not available on this host.')
+      }
+      return stages.facts()
     }
   }),
   defineMethod({

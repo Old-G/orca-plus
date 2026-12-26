@@ -13,6 +13,9 @@ CREATE TABLE IF NOT EXISTS hq_work (
   work_id TEXT PRIMARY KEY, plan_key TEXT UNIQUE NOT NULL, file_id TEXT,
   lead TEXT, room TEXT, checkpoint TEXT NOT NULL, revision INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS hq_plan_names (
+  plan_key TEXT NOT NULL, work_id TEXT NOT NULL, left_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS hq_progress (
   work_id TEXT NOT NULL, room TEXT NOT NULL, revision INTEGER NOT NULL,
   finished INTEGER NOT NULL, total INTEGER NOT NULL, at INTEGER NOT NULL,
@@ -90,21 +93,13 @@ export function checkpointPlan(
   plan: HqWorkPlan,
   card: PulseWorkCard,
   fileId: string | null,
-  keys: ReadonlySet<string>,
   planText: string
 ): void {
   const db = core.db
   const lead = planLead(core, plan)
   const sessions = db.prepare('SELECT workspace FROM sessions WHERE session_id = ?')
   const room = lead ? (sessions.get(lead)?.workspace ?? null) : null
-  const previous = db.prepare('SELECT * FROM hq_work WHERE plan_key = ?').get(plan.key)
-  // Preserve an on-disk rename only with a unique file identity, never a similar title or agent.
-  const same =
-    !previous && fileId
-      ? db.prepare('SELECT * FROM hq_work WHERE file_id = ? LIMIT 2').all(fileId)
-      : []
-  const prior =
-    previous ?? (same.length === 1 && !keys.has(text(same[0], 'plan_key')) ? same[0] : undefined)
+  const prior = db.prepare('SELECT * FROM hq_work WHERE plan_key = ?').get(plan.key)
   const id = prior ? text(prior, 'work_id') : randomUUID()
   const memberIds = card.chats.filter(
     (session) => room && sessions.get(session)?.workspace === room
