@@ -57,7 +57,10 @@ export function hqProgressInRoom(
   progress: HqProgress,
   shows: (project: string | null) => boolean
 ): HqProgress {
-  const projects = progress.projects.filter((project) => shows(project.name))
+  const projects = progress.projects.filter((project) =>
+    // Why: rooms list slugs («all-about»), a group carries the shown name («All About»).
+    shows(project.name?.replaceAll(' ', '-') ?? null)
+  )
   if (projects.length === progress.projects.length) {
     return progress
   }

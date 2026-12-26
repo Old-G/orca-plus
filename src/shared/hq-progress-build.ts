@@ -11,6 +11,7 @@ import {
   type HqProgressTask,
   type HqProgressWork
 } from './hq-progress'
+import { hqKnownProject, hqProjectNames } from './hq-progress-project'
 import { HQ_WORK_STANDS, type PulseWorkTask } from './hq-work-plan'
 import type { HqWorkStage, HqWorkStageRecord, HqWorkStageState } from './hq-work-stage'
 
@@ -28,7 +29,6 @@ type TaskSource = {
   chat: HqProgressChat | null
 }
 
-const fold = (name: string): string => name.trim().toLowerCase().replaceAll('_', '-')
 const rowKey = (work: string, row: string): string => `${work}\u0000${row}`
 const plain = (text: string): string =>
   text
@@ -220,11 +220,15 @@ export function buildHqProgress(input: HqProgressInput): HqProgress {
       [...chat.continues, chat.sessionId].map((id) => [id, chat] as const)
     )
   )
+  const names = hqProjectNames(input.projects)
   const projects = new Map<string, HqProgressProject>()
   for (const source of sourcesOf(input, chatOf)) {
     const task = taskOf(source, input.now)
-    const name = source.planRow?.task.project ?? source.chat?.project ?? null
-    const key = fold(name ?? '')
+    const planned = source.planRow?.task
+    const name =
+      hqKnownProject(planned?.project, names) ??
+      hqKnownProject(planned ? planned.chatProject : source.chat?.project, names)
+    const key = name ?? ''
     const project = projects.get(key) ?? {
       key,
       name,
@@ -247,7 +251,7 @@ export function buildHqProgress(input: HqProgressInput): HqProgress {
   }
   const loose = looseChats(input)
   for (const chat of loose) {
-    const project = projects.get(fold(chat.project ?? ''))
+    const project = projects.get(hqKnownProject(chat.project, names) ?? '')
     if (project) {
       project.chatsWithoutTask += 1
     }

@@ -74,12 +74,14 @@ describe('work card tasks (P1)', () => {
     const { core } = setup()
     syncWorks(core, [file(PLAN, CLOSED)])
     const tasks = pulseWorks(() => core).get(KEY)?.tasks
-    expect(tasks?.map((t) => [t.id, t.task, t.project, t.sessionId, t.done])).toEqual([
-      ['C1', 'Scout', 'web', null, true],
-      ['T2', 'Ship', 'web', LOCKED, true],
-      ['T1 (DEV-1)', 'Build | test', 'acme-api', FIRST, true],
-      ['1', 'Old numbering', 'web', SECOND, false],
-      ['T3', 'Shared address', 'unknown-repo', null, true]
+    expect(
+      tasks?.map((t) => [t.id, t.task, t.project, t.chatProject, t.sessionId, t.done])
+    ).toEqual([
+      ['C1', 'Scout', 'web', null, null, true],
+      ['T2', 'Ship', 'web + docs', 'web', LOCKED, true],
+      ['T1 (DEV-1)', 'Build | test', 'Acme_API (read)', 'acme-api', FIRST, true],
+      ['1', 'Old numbering', 'Web+', 'web', SECOND, false],
+      ['T3', 'Shared address', 'unknown-repo', null, null, true]
     ])
   })
 

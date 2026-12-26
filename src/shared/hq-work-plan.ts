@@ -98,8 +98,10 @@ export type PulseWorkState = 'going' | 'waiting' | 'done'
 export type PulseWorkTask = {
   id: string
   task: string
-  /** The name Orca knows the project by, else the plan's own word; null when neither says. */
+  /** The plan's Project cell as written; hq-progress-project.ts reads a project out of it. */
   project: string | null
+  /** The project of the row's chat. */
+  chatProject?: string | null
   /** The chat that took the row last; null when the plan and the launches name none. */
   sessionId: string | null
   status: string
