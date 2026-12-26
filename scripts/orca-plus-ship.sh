@@ -376,8 +376,25 @@ except Exception:
 print(commit if re.fullmatch(r"[0-9a-f]{40}", commit) else "")' "$app/Contents/Resources/orca-local-build.json" 2>/dev/null || true
 }
 
+# After a rebase sync every commit of the stack has a new hash, so the hash check below stops each such ship.
+# This says which of them HEAD carries anyway: the same patch-id, or the same author, date and title with a diff
+# the rebase changed. It informs the owner and never lets a ship through. First line: the counts; then what is missing.
+dropped_by_content() {
+  git -C "$repo" log --no-merges --cherry-mark --format='%m%x09%at %ae%x09%h%x09%s' "$ship_head...$1" |
+    LC_ALL=C awk -F '\t' -v merges="$(git -C "$repo" rev-list --merges --count "$ship_head..$1")" -v total="$2" '
+      { key = $2 FS $4 }
+      $1 == "<" { fresh[key]++ }
+      $1 == ">" { old[++n] = key; line[n] = $3 " " $4 }
+      END {
+        for (i = 1; i <= n; i++) if (fresh[old[i]] > 0) { fresh[old[i]]--; moved++ } else lost[++m] = line[i]
+        printf "by content: %d of %d are in HEAD under new hashes (%d same patch-id, %d same author, date and title but a changed diff), %d not found; %d merge commits not compared\n", total - merges - m, total - merges, total - merges - n, moved, m, merges
+        for (i = 1; i <= m && i <= 50; i++) print "    not found: " lost[i]
+        if (m > 50) print "    … and " m - 50 " more"
+      }'
+}
+
 refuse_dropped_commits() {
-  local since n
+  local since n content
   # Why (Codex 20.12 P1): git config goes stale when an older ship script installs from another worktree;
   # orca.installed / orca.shipped stand in only for a bundle that carries no commit.
   since=$(installed_bundle_commit)
@@ -402,17 +419,19 @@ refuse_dropped_commits() {
   fi
   git -C "$repo" merge-base --is-ancestor "$since" "$ship_head" && return 0
   n=$(git -C "$repo" rev-list --count "$ship_head..$since")
+  content=$(dropped_by_content "$since" "$n") || content="by content: not compared, git failed"
   local branches
   branches=$(git -C "$repo" branch --format='%(refname:short)' --contains "$since" 2>/dev/null | head -5 | tr '\n' ' ')
   if [ "$drop_shipped" = 1 ]; then
     step "WARNING — this build drops $n commits of the installed build ($since${branches:+; on $branches}); --drop-shipped given"
+    printf '%s\n' "$content" | sed 's/^/  /'
     return 0
   fi
   step "STOPPED — the installed build ($since${branches:+, on $branches}) has $n commits this HEAD ($(git -C "$repo" rev-parse --short "$ship_head")) lacks; shipping would remove them. Merge that branch in first, or --drop-shipped on the owner's word"
-  { git -C "$repo" log --format='    %h %an — %s' "$ship_head..$since" | head -30; } || true
+  printf '%s\n' "$content" | sed 's/^/  /'
   [ "$dry" = 1 ] && return 0
   orca_plus_cli hq job --job ship \
-    --found "ship stopped ($(git -C "$repo" rev-parse --short "$ship_head")): the installed build ${since:0:11} has $n commits this HEAD lacks — merge its branch in, or --drop-shipped on the owner's word" >/dev/null || true
+    --found "ship stopped ($(git -C "$repo" rev-parse --short "$ship_head")): the installed build ${since:0:11} has $n commits this HEAD lacks (${content%%$'\n'*}) — merge its branch in, or --drop-shipped on the owner's word" >/dev/null || true
   return 1
 }
 # Custom build (orca-plus-screen): a screen or phone page change shipped without a restart lives in the profile
