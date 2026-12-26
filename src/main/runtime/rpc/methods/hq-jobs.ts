@@ -1,6 +1,7 @@
 // Custom build (hq-closed-loop): `orca hq job` — a background job (launchd script, automation, the
 // ship) tells HQ+ what it found, what it needs the owner to decide and what it did by itself.
 import { defineMethod } from '../core'
+import { assertOwnerCaller } from '../callers/rpc-caller-owner'
 import { HqJobParams, HqJobReplyParams } from '../../../../shared/rpc-contract/hq-journal-params'
 import { getHqJournalService } from '../../../hq-journal/hq-journal-service'
 import { hqPlaceOf } from '../../../hq-journal/hq-journal-rooms'
@@ -37,13 +38,14 @@ export const HQ_JOB_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: HqJobReplyParams,
-    handler: async (params, { caller }) => {
+    handler: async (params, context) => {
       // Why: an answer is the owner's; only his own window or paired phone gives it, never the CLI or a chat.
-      if (caller?.kind !== 'desktop' && caller?.kind !== 'paired-device') {
-        throw new Error("Only the owner answers a job's card, from HQ+ on the Mac or the phone.")
-      }
+      assertOwnerCaller(
+        context,
+        "Only the owner answers a job's card, from HQ+ on the Mac or the phone."
+      )
       // Why: a phone's Approve goes through its own confirmed review.
-      if (params.outcome && caller.kind !== 'desktop') {
+      if (params.outcome && context.caller?.kind !== 'desktop') {
         throw new Error('Approve or reject this request in Orca on the desktop.')
       }
       const words = getHqOwnerWords()

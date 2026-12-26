@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { ensureElectronProxyFromEnvironment } from '../network/proxy-settings'
 import { getMainHttpClient } from '../network/http-client'
 import { withSpan } from '../observability/tracer'
@@ -30,14 +31,45 @@ export const SLACK_TOKEN_DROPPED = 'token_dropped'
 // Why here: a disconnect does not revoke the token, and a read under way holds it through its next page,
 // its thread reads and its waits; every one of them is sent below.
 const droppedTokens = new Set<string>()
+// Why a number beside the set: the same token may be connected again while a request of the disconnected
+// one still waits for a slot or a retry; only what started under the current number is sent.
+const tokenGenerations = new Map<string, number>()
+
+type SlackConnection = { token: string; generation: number; validating: boolean }
+const heldConnection = new AsyncLocalStorage<SlackConnection>()
+
+function connectionNow(token: string, validating = false): SlackConnection {
+  return { token, generation: tokenGenerations.get(token) ?? 0, validating }
+}
+
+/** Runs `run` on the token's connection as it is now: once that is dropped, no request `run` makes later is
+ *  sent, a reconnect with the same token included. */
+export function onSlackConnection<T>(token: string, run: () => Promise<T>): Promise<T> {
+  return heldConnection.run(connectionNow(token), run)
+}
+
+/** Runs the checks of a token being connected; until `restoreSlackToken` nobody else may use a dropped one. */
+export function validatingSlackToken<T>(token: string, run: () => Promise<T>): Promise<T> {
+  return heldConnection.run(connectionNow(token, true), run)
+}
 
 export function dropSlackToken(token: string): void {
   droppedTokens.add(token)
+  tokenGenerations.set(token, (tokenGenerations.get(token) ?? 0) + 1)
 }
 
-/** True when the token had been dropped. */
-export function restoreSlackToken(token: string): boolean {
-  return droppedTokens.delete(token)
+/** Lets new requests use the token again; those of the dropped connection stay refused. */
+export function restoreSlackToken(token: string): void {
+  droppedTokens.delete(token)
+}
+
+function assertConnected({ token, generation, validating }: SlackConnection): void {
+  if (
+    generation !== (tokenGenerations.get(token) ?? 0) ||
+    (droppedTokens.has(token) && !validating)
+  ) {
+    throw new SlackApiError(SLACK_TOKEN_DROPPED)
+  }
 }
 
 export function describeSlackError(code: string): string {
@@ -103,7 +135,7 @@ function encodeSlackArgs(args: Record<string, unknown>): URLSearchParams {
 
 async function sendOnce(
   url: string,
-  token: string,
+  connection: SlackConnection,
   args: Record<string, unknown>
 ): Promise<Response> {
   const httpClient = getMainHttpClient()
@@ -112,13 +144,11 @@ async function sendOnce(
     ...(proxySession ? { proxySession } : {}),
     probeUrl: url
   }).catch(() => undefined)
-  if (droppedTokens.has(token)) {
-    throw new SlackApiError(SLACK_TOKEN_DROPPED)
-  }
+  assertConnected(connection)
   return httpClient.fetch(url, {
     method: 'POST',
     headers: {
-      Authorization: `Bearer ${token}`,
+      Authorization: `Bearer ${connection.token}`,
       'Content-Type': 'application/x-www-form-urlencoded; charset=utf-8'
     },
     body: encodeSlackArgs(args).toString(),
@@ -140,15 +170,17 @@ export async function slackRequest(
   args: Record<string, unknown> = {}
 ): Promise<Record<string, unknown>> {
   const url = `${SLACK_API_BASE_URL}/${method}`
+  const held = heldConnection.getStore()
+  const connection = held?.token === token ? held : connectionNow(token)
   await acquireSlot()
   try {
     return await withSpan(
       'slack.request',
       async () => {
-        let response = await sendOnce(url, token, args)
+        let response = await sendOnce(url, connection, args)
         if (response.status === 429) {
           await new Promise((resolve) => setTimeout(resolve, retryAfterMs(response)))
-          response = await sendOnce(url, token, args)
+          response = await sendOnce(url, connection, args)
         }
         if (response.status === 429) {
           throw new SlackApiError('ratelimited')

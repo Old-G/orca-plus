@@ -2,7 +2,7 @@
 // HQ+ — «Done» on an MR or a mail thread no other card stands for.
 import { hqRouterAutoThresholds } from '../../../../shared/hq-router-auto'
 import type { HqWorkDoneResult, HqWorkReturnResult } from '../../../../shared/hq-work-done'
-import { isPersonRpcCaller } from '../callers/rpc-caller-identity'
+import { assertOwnerCaller } from '../callers/rpc-caller-owner'
 import { defineMethod, type RpcContext } from '../core'
 import {
   HqAccuracyParams,
@@ -21,11 +21,11 @@ import { hqIntakeBellItem } from '../../../../shared/hq-slack-intake'
 import { hqIntakeOfConversation } from '../../../hq-today/hq-ledger-cards'
 import { HQ_SEND_TO_CHAT_MAX, hqRecordSentToChat } from '../../../hq-today/hq-ledger-sent-to-chat'
 
-/** Only the owner's window or phone: neither the CLI, nor a chat, nor a plugin accepts for him. */
 function ownerAccepts(context: RpcContext): void {
-  if (!isPersonRpcCaller(context)) {
-    throw new Error('Only the owner accepts a task or takes it back, on the Progress screen.')
-  }
+  assertOwnerCaller(
+    context,
+    'Only the owner accepts a task or takes it back, on the Progress screen.'
+  )
 }
 
 export const HQ_LEDGER_METHODS = [
@@ -60,11 +60,13 @@ export const HQ_LEDGER_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: HqConversationDoneParams,
-    handler: (params, { runtime, caller }) => {
+    handler: (params, context) => {
       // Why: Done is the owner's; only his own window or paired phone gives it, never the CLI or a chat.
-      if (caller?.kind !== 'desktop' && caller?.kind !== 'paired-device') {
-        throw new Error('Only the owner closes a conversation, from HQ+ on the Mac or the phone.')
-      }
+      assertOwnerCaller(
+        context,
+        'Only the owner closes a conversation, from HQ+ on the Mac or the phone.'
+      )
+      const { runtime } = context
       if (params.sentTo) {
         return hqRecordSentToChat(
           {
@@ -87,11 +89,10 @@ export const HQ_LEDGER_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: HqConversationUnsentParams,
-    handler: (params, { runtime, caller }) => {
+    handler: (params, context) => {
       // Why owner only: the people's words go on from here into a chat, and only his click sends them.
-      if (caller?.kind !== 'desktop' && caller?.kind !== 'paired-device') {
-        throw new Error('Only the owner sends comments to a chat, from HQ+.')
-      }
+      assertOwnerCaller(context, 'Only the owner sends comments to a chat, from HQ+.')
+      const { runtime } = context
       return { messages: runtime.pulseListLedgerUnsent(params.key, HQ_SEND_TO_CHAT_MAX) }
     }
   }),
@@ -104,10 +105,9 @@ export const HQ_LEDGER_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: HqConversationToWorkParams,
-    handler: (params, { runtime, caller }) => {
-      if (caller?.kind !== 'desktop' && caller?.kind !== 'paired-device') {
-        throw new Error('Only the owner takes a conversation to work, from HQ+.')
-      }
+    handler: (params, context) => {
+      assertOwnerCaller(context, 'Only the owner takes a conversation to work, from HQ+.')
+      const { runtime } = context
       const row = runtime.pulseAttribution().card(params.key)
       const intake = row
         ? hqIntakeOfConversation(row, runtime.pulseAttribution().drafts.of(row.id))
@@ -127,10 +127,9 @@ export const HQ_LEDGER_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: HqConversationNotInWorkParams,
-    handler: (params, { runtime, caller }) => {
-      if (caller?.kind !== 'desktop' && caller?.kind !== 'paired-device') {
-        throw new Error('Only the owner says a conversation is not in work, from HQ+.')
-      }
+    handler: (params, context) => {
+      assertOwnerCaller(context, 'Only the owner says a conversation is not in work, from HQ+.')
+      const { runtime } = context
       return { back: runtime.pulseClearConversationInWork(params.conversationId) }
     }
   }),
@@ -143,10 +142,12 @@ export const HQ_LEDGER_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: HqAttributionTakeParams,
-    handler: (params, { runtime, caller }) => {
-      if (caller?.kind !== 'desktop' && caller?.kind !== 'paired-device') {
-        throw new Error('Only the owner records what he chose, from HQ+ on the Mac or the phone.')
-      }
+    handler: (params, context) => {
+      assertOwnerCaller(
+        context,
+        'Only the owner records what he chose, from HQ+ on the Mac or the phone.'
+      )
+      const { runtime } = context
       runtime.pulseNoteAttributionTake(params)
       return { ok: true }
     }
@@ -158,10 +159,12 @@ export const HQ_LEDGER_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: HqAttributionSkipParams,
-    handler: (params, { runtime, caller }) => {
-      if (caller?.kind !== 'desktop' && caller?.kind !== 'paired-device') {
-        throw new Error('Only the owner records what he chose, from HQ+ on the Mac or the phone.')
-      }
+    handler: (params, context) => {
+      assertOwnerCaller(
+        context,
+        'Only the owner records what he chose, from HQ+ on the Mac or the phone.'
+      )
+      const { runtime } = context
       runtime.pulseNoteAttributionSkip(params.key)
       return { ok: true }
     }
