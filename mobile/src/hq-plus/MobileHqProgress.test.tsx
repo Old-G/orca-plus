@@ -313,3 +313,36 @@ it('a plan the Mac does not send again stays; a changed one is replaced, a gone 
     { known: ['plan-2'], chats }
   ])
 })
+
+it('a new plan joins the ones held, and a Mac back from a restart leaves no line it did not name', async () => {
+  const { result } = await answers['hq.workStages']({})
+  const facts = result as { tasks: object[]; plans: { stamp: string; work: object }[] }
+  const plan = (key: string, task: string) => ({
+    stamp: key,
+    work: { ...facts.plans[0].work, key, title: key, tasks: [{ ...row('N1', 'store'), task }] }
+  })
+  const reply = (plans: object[]) => () => ({ result: { ...facts, plans } })
+  const again = () => act(async () => void (await vi.advanceTimersByTimeAsync(30_000)))
+  await show()
+  answers['hq.workStages'] = reply([{ stamp: 'plan-1' }, plan('plan-new', 'Task new')])
+  await again()
+  expect(words()).toContain('Task T1')
+  expect(words()).toContain('Task new')
+  answers['hq.workStages'] = () => ({ error: { code: 'failed', message: 'restarting' } })
+  await again()
+  answers['hq.workStages'] = reply([{ stamp: 'plan-new' }, plan('plan-after', 'Task after')])
+  await again()
+  expect(words()).not.toContain('Task T1')
+  expect(words()).toContain('Task new')
+  expect(words()).toContain('Task after')
+  expect(words()).not.toContain('Not updated')
+  client = newClient()
+  answers['hq.workStages'] = reply([plan('plan-last', 'Task last')])
+  await show()
+  expect(asked.findLast(({ method }) => method === 'hq.workStages')?.params.since).toEqual({
+    known: [],
+    chats: ['open-1']
+  })
+  expect(words()).toContain('Task last')
+  expect(words()).not.toContain('Task new')
+})
