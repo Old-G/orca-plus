@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { beforeEach, expect, it, vi } from 'vitest'
 import {
   add,
@@ -16,8 +17,10 @@ import {
   tabs
 } from './oge-actions.test-fixture'
 import { hqJoinDm } from '../../shared/hq-dm-burst'
+import { ledgerVersion } from '../../shared/hq-ledger-version'
 import { HQ_INTAKE_KIND, hqIntakeBellItem, readHqIntake } from '../../shared/hq-slack-intake'
 import type { HqIntake } from '../../shared/hq-slack-intake'
+import type { PulseCore } from '../orca-plus/pulse/pulse-core'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import type { RpcCallerIdentity } from '../runtime/rpc/callers/rpc-caller-identity'
 import { RpcDispatcher } from '../runtime/rpc/dispatcher'
@@ -434,6 +437,39 @@ it('an edit of a conversation shows on its card while its parts are out', async 
   expect(db.intake.turns.any()).toBe(false)
   expect(await partsOf(id)).toBeNull()
 })
+
+it.each(['now', 'before its key changed'])(
+  'a conversation sent to two projects %s finds its parts: nothing goes twice',
+  async (sentWhen) => {
+    lead('lead-1', 'exporter')
+    lead('lead-2', 'store')
+    capture.sent = null
+    capture.settlement = 'waiting'
+    const id = add(1, { conversationId: 'talk', lastTs: '1800000001.000100' })
+    await toBoth(id)
+    if (sentWhen !== 'now') {
+      const hash = (value: string) => createHash('sha256').update(value).digest('hex')
+      const whole = hash(ledgerVersion(readHqIntake(itemOf(id).refId)!))
+      const [exporter, store] = BOTH.map((slug) => hash(JSON.stringify([whole, slug])))
+      const { db: rows } = Reflect.get(db, 'core') as PulseCore
+      const rekeyed = rows
+        .prepare(
+          `UPDATE hq_intake_turns SET event = CASE WHEN operation LIKE 'split-%' THEN ? WHEN chat = 'lead-1' THEN ? ELSE ? END`
+        )
+        .run(whole, exporter, store)
+      expect(rekeyed.changes).toBe(3)
+    }
+    expect(await toBoth(id)).toEqual(states('waiting', 'waiting'))
+    await send(itemOf(id), 'c1')
+    expect(capture.sessions).toHaveLength(2)
+    capture.settlement = 'accepted'
+    expect(await partsOf(id)).toMatchObject({ state: 'sent' })
+    expect(open()).toEqual([])
+    if (sentWhen === 'now') {
+      expect(db.intake.turns.any()).toBe(false)
+    }
+  }
+)
 
 it('one project goes as it always did: no mark, no part on record', async () => {
   lead('lead-1', 'exporter')
