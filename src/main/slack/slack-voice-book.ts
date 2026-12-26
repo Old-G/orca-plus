@@ -54,7 +54,8 @@ export type SlackVoiceBook = {
 export type SlackVoiceBookDeps = {
   path: string
   enabled: () => boolean
-  transcribe: (fileId: string) => Promise<string>
+  /** Gives the words to `heard` in the same step it checks they may be kept; rejects when there are none. */
+  transcribe: (fileId: string, heard: (words: string) => void) => Promise<void>
   note: (key: string, outcome: string) => void
   now: () => number
   /** Calls back once after `ms`; replaces the earlier wake. */
@@ -189,26 +190,30 @@ export function createSlackVoiceBook(deps: SlackVoiceBookDeps): SlackVoiceBook {
         deps.wake(wait, () => void run())
         return
       }
-      const outcome = await deps
-        .transcribe(id)
+      const finish = (outcome: VoiceProblem | string): void => {
+        // Slack's own words can arrive meanwhile; the card already reads by them.
+        if (state.files[id] !== record || !open(id)) {
+          return
+        }
+        if (outcome instanceof VoiceProblem) {
+          settle(record, outcome)
+        } else if (outcome.trim()) {
+          record.text = outcome.trim()
+          deps.note(record.key, 'Mac transcription ready')
+        } else {
+          settle(record, new VoiceProblem('never', 'no speech in it'))
+        }
+        save()
+      }
+      await deps
+        .transcribe(id, finish)
         .catch((error: unknown) =>
-          error instanceof VoiceProblem
-            ? error
-            : new VoiceProblem('retry', 'the speech engine failed')
+          finish(
+            error instanceof VoiceProblem
+              ? error
+              : new VoiceProblem('retry', 'the speech engine failed')
+          )
         )
-      // Slack's own words can arrive meanwhile; the card already reads by them.
-      if (state.files[id] !== record || !open(id)) {
-        continue
-      }
-      if (outcome instanceof VoiceProblem) {
-        settle(record, outcome)
-      } else if (outcome.trim()) {
-        record.text = outcome.trim()
-        deps.note(record.key, 'Mac transcription ready')
-      } else {
-        settle(record, new VoiceProblem('never', 'no speech in it'))
-      }
-      save()
     }
   }
 
