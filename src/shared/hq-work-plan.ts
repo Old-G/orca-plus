@@ -89,6 +89,9 @@ export function parseHqWorkPlan(key: string, text: string): HqWorkPlan | null {
   }
 }
 
+/** `stateWhy` of a plan with open rows and no movement for a week: it stands, it is not finished. */
+export const HQ_WORK_STANDS = '7 дней без движения'
+
 export type PulseWorkState = 'going' | 'waiting' | 'done'
 
 /** A plan row for the Progress screen. Unlike `rows` it has every row of the plan, the moved ones too. */
