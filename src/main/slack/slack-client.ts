@@ -6,6 +6,7 @@ import type {
   SlackPerson,
   SlackTarget
 } from '../../shared/slack-types'
+import { createSlackCredentialTurns } from './slack-credential-turns'
 import {
   clearStoredSlackCredential,
   getSlackCredentialError,
@@ -33,6 +34,8 @@ function errorMessage(error: unknown, fallback: string): string {
 function asString(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value : null
 }
+
+const turns = createSlackCredentialTurns()
 
 export function getSlackStatus(): SlackConnectionStatus {
   const metadata = hasStoredSlackCredential() ? getStoredSlackMetadata() : null
@@ -88,6 +91,7 @@ export async function connectSlack(input: SlackConnectInput): Promise<SlackConne
       error: 'A Slack member ID looks like U0123ABCD (Profile → ⋮ → Copy member ID).'
     }
   }
+  const saveUnlessRemoved = turns.beginConnect()
   try {
     const auth = await slackRequest(botToken, 'auth.test')
     const teamId = asString(auth.team_id)
@@ -105,21 +109,23 @@ export async function connectSlack(input: SlackConnectInput): Promise<SlackConne
     if (!dmChannelId) {
       throw new SlackApiError('unexpected_conversations_open', 'Slack did not open a DM with you.')
     }
-    const previous = getStoredSlackMetadata()
-    await saveSlackCredential(
-      { botToken, appToken },
-      {
-        version: 1,
-        teamId,
-        teamName: asString(auth.team) ?? teamId,
-        bot: { id: botId, name: asString(auth.user) ?? botId },
-        owner,
-        dmChannelId,
-        // Why: a token swap inside the same workspace keeps the channel the user picked.
-        target: previous?.teamId === teamId ? previous.target : { kind: 'dm' },
-        updatedAt: new Date().toISOString()
-      }
-    )
+    await saveUnlessRemoved(async () => {
+      const previous = getStoredSlackMetadata()
+      await saveSlackCredential(
+        { botToken, appToken },
+        {
+          version: 1,
+          teamId,
+          teamName: asString(auth.team) ?? teamId,
+          bot: { id: botId, name: asString(auth.user) ?? botId },
+          owner,
+          dmChannelId,
+          // Why: a token swap inside the same workspace keeps the channel the user picked.
+          target: previous?.teamId === teamId ? previous.target : { kind: 'dm' },
+          updatedAt: new Date().toISOString()
+        }
+      )
+    })
     return { ok: true, owner }
   } catch (error) {
     return { ok: false, error: errorMessage(error, 'Could not connect to Slack.') }
@@ -127,7 +133,7 @@ export async function connectSlack(input: SlackConnectInput): Promise<SlackConne
 }
 
 export async function disconnectSlack(): Promise<void> {
-  await clearStoredSlackCredential()
+  await turns.remove(clearStoredSlackCredential)
 }
 
 /** Runs one authenticated operation and records a rejected token for the status card. */
