@@ -170,9 +170,11 @@ export function HqPlusProjectSend({
             disabled={busy || marked.length < 2}
             onClick={() => onProjects(marked)}
           >
-            {translate('auto.hqPlus.project.sendTo', 'Send to {{count}} projects', {
-              count: marked.length
-            })}
+            {marked.length < 2
+              ? translate('auto.hqPlus.project.sendToSeveral', 'Send to projects')
+              : translate('auto.hqPlus.project.sendTo', 'Send to {{count}} projects', {
+                  count: marked.length
+                })}
           </HqPlusProjectChoice>
         ) : null}
       </div>
