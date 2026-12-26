@@ -13,7 +13,8 @@ import {
   send,
   tabs
 } from './oge-actions.test-fixture'
-import { readHqIntake } from '../../shared/hq-slack-intake'
+import { hqJoinDm } from '../../shared/hq-dm-burst'
+import { hqIntakeBellItem, readHqIntake } from '../../shared/hq-slack-intake'
 import { capture } from './hq-legacy-route-host.test-fixture'
 
 vi.mock('../hq-project-pages/hq-project-pages', () => ({
@@ -208,4 +209,35 @@ it('Skip leaves nothing behind', async () => {
   expect(actionOf(id)).toBe('skipped')
   expect(db.intake.turns.any()).toBe(false)
   expect(capture.sessions).toEqual(['lead-1'])
+})
+
+it('a line that joined the card after the press stays for its own send', async () => {
+  const id = await oneStops()
+  const first = readHqIntake(itemOf(id).refId)!
+  const second = readHqIntake(itemOf(add(2)).refId)!
+  const grown = hqIntakeBellItem(hqJoinDm([first, second]))
+  commands.pulseSetInboxCard(id, {
+    title: grown.title,
+    body: grown.body ?? null,
+    refId: grown.refId ?? null
+  })
+  expect(await partsOf(id)).toEqual(states('sent', 'stopped'))
+  await toBoth(id, { lead: 'lead-2' })
+  expect(capture.sessions).toEqual(['lead-1', 'lead-2'])
+  expect(capture.committed[1]).toContain('message 1')
+  expect(capture.committed[1]).not.toContain('message 2')
+  const left = db.listInbox().map((row) => readHqIntake(row.refId)!.text)
+  expect(left).toEqual(['message 2'])
+})
+
+it('one project goes as it always did: no mark, no part on record', async () => {
+  lead('lead-1', 'exporter')
+  const id = add(1)
+  expect(
+    await call('hqIntake:sendToProject', 'exporter', { ...chosenOf(itemOf(id)), note: 'today' })
+  ).toEqual({ state: 'sent', project: 'exporter', sessionId: 'lead-1', started: false })
+  expect(capture.committed).toHaveLength(1)
+  expect(capture.committed[0]).toContain("The user's note: today\n")
+  expect(capture.committed[0]).not.toContain('your part')
+  expect(actionOf(id)).toBe('sent')
 })
