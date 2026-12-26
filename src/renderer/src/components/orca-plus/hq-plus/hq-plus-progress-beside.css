@@ -6,37 +6,37 @@
   gap: 0;
   overflow: auto hidden;
 }
-.hqp-body[data-progress='true'] > * {
+.hqp-body[data-board='true'][data-progress='true'] > * {
   grid-row: 1 !important;
 }
 /* Why not display:none: the feed keeps its scroll, and what arrives meanwhile scrolls it as always. */
-.hqp-body[data-progress='true'] > .hqb-feed {
+.hqp-body[data-board='true'][data-progress='true'] > .hqb-feed {
   grid-column: 1;
   width: auto !important;
   max-height: none;
   margin: 0;
   visibility: hidden;
 }
-.hqp-body[data-progress='true'] > .hqp-resize {
+.hqp-body[data-board='true'][data-progress='true'] > .hqp-resize {
   display: flex;
   grid-column: 2;
 }
-.hqp-body[data-progress='true'] > .hqb-tree ~ .hqp-resize {
+.hqp-body[data-board='true'][data-progress='true'] > .hqb-tree ~ .hqp-resize {
   grid-column: 4;
 }
-.hqp-body[data-progress='true'] > .hqb-tree {
+.hqp-body[data-board='true'][data-progress='true'] > .hqb-tree {
   grid-column: 1 / 4;
   margin: 0 20px 0 0;
   overflow: auto;
 }
-.hqp-body[data-progress='true']:not([data-wide='true']) > .hqp-ctx {
+.hqp-body[data-board='true'][data-progress='true']:not([data-wide='true']) > .hqp-ctx {
   grid-column: 5;
   height: auto;
   min-height: 0;
   padding-left: 14px;
 }
 /* A file or a page covers the chats, as it does beside the feed. */
-.hqp-body[data-progress='true'] > .hqb-tree > .hqp-center-file {
+.hqp-body[data-board='true'][data-progress='true'] > .hqb-tree > .hqp-center-file {
   left: calc(var(--hqs-left) + 21px);
 }
 
@@ -52,7 +52,7 @@
 .hqs-bar[data-beside] > .hqm-seg {
   grid-column: 2;
   justify-self: start;
-  align-self: center;
+  margin-top: 5px;
 }
 .hqs-row > :not(.hqs-cell) {
   grid-column: 2;

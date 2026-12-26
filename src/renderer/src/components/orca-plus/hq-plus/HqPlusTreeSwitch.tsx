@@ -187,7 +187,11 @@ export function HqPlusTreeSwitch({
             {part({ projects: shown?.projects.filter(({ repoId }) => repoIds.includes(repoId)) })}
           </div>
         ),
-        foot: shown ? part({ ...shown, projects: [] }) : null
+        foot: shown ? (
+          <div className="hqs-cell" ref={joinSideScroll}>
+            {part({ ...shown, projects: [] })}
+          </div>
+        ) : null
       }
     : null
 
