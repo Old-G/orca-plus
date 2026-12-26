@@ -2,7 +2,8 @@ import type { JSX } from 'react'
 import { defineFixture } from '../../../component-fixtures/component-fixture'
 import { setRendererUiLanguage } from '../../../i18n/i18n'
 import { getStructuredAgentSessionStatusFeed } from '@/runtime/native-chat/status/structured-agent-session-status-feed'
-import type { HqProgressFacts, HqProgressStage } from '../../../../../shared/hq-progress'
+import type { HqProgressFacts } from '../../../../../shared/hq-progress'
+import type { HqWorkStageRecord } from '../../../../../shared/hq-work-stage'
 import { HqPlusTreeSwitch } from './HqPlusTreeSwitch'
 import { HqPlusWork } from './HqPlusWork'
 import { hqPlusBoardOf } from './hq-plus-board-model'
@@ -22,7 +23,12 @@ const { facts: board } = hqPlusBoardSample(NOW)
 const { model, projects, readers } = hqPlusBoardOf(board)
 
 // The part of the plan each goal is in; «archive» has no open chat, «notes» has no goal.
-const GOALS: readonly [task: string, project: string, title: string, stage: HqProgressStage][] = [
+const GOALS: readonly [
+  task: string,
+  project: string,
+  title: string,
+  stage: HqWorkStageRecord['stage']
+][] = [
   ['T1', 'archive', 'Old orders open in a second', 'doing'],
   ['T2', 'support', 'First answer within a minute', 'works'],
   ['T3', 'store', 'Refund from the order page', 'checking'],
@@ -100,8 +106,10 @@ function Board({
         <section className="hqp-side-wrap hqp-feed hqb-feed" style={{ width: left }} inert={on}>
           FEED
         </section>
-        <div className="hqp-resize" />
-        <main className="hqp-side-wrap hqb-tree">
+        <div className="hqp-resize">
+          <i />
+        </div>
+        <main className="hqp-feed hqw-main hqb-tree">
           <HqPlusTreeSwitch
             model={model}
             sessions={new Map(board.sessions.map((item) => [item.sessionId, item]))}
@@ -134,8 +142,10 @@ function Board({
             )}
           </HqPlusTreeSwitch>
         </main>
-        <div className="hqp-resize" />
-        <aside className="hqp-side-wrap hqp-ctx" style={{ width: 420 }}>
+        <div className="hqp-resize">
+          <i />
+        </div>
+        <aside className="hqp-ctx" style={{ width: 420 }}>
           CHAT
         </aside>
       </div>
