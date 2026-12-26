@@ -13,7 +13,12 @@ import { HQ_CRUMB_MARK } from '../../shared/hq-router-crumb'
 import { slackTextLinks, slackVenue } from './slack-intake-links'
 import { hqOwnerNameSearches, hqOwnerSummaryTasks } from '../../shared/hq-meeting-summary'
 import { hqCallsOwner } from '../../shared/hq-owner-address'
-import { matchRoot, ownerRepliesByThread } from './slack-owner-replies'
+import {
+  matchRoot,
+  ownerRepliesByThread,
+  sentMessage,
+  type SentMessage
+} from './slack-owner-replies'
 import { slackVoiceBook } from './slack-voice-book'
 import { askVoiceWords, slackMessageVoice } from './slack-voice-message'
 
@@ -23,17 +28,6 @@ function asString(value: unknown): string | null {
 
 function mentionsOwner(text: string, owner: string): boolean {
   return text.includes(`<@${owner}>`) || text.includes(`<@${owner}|`)
-}
-
-type SentMessage = { channel: string; ts: string; at: number; text: string }
-
-function sentMessage(match: Record<string, unknown>): SentMessage {
-  return {
-    channel: String(asSlackRecord(match.channel).id),
-    ts: String(match.ts),
-    at: Math.round(Number(match.ts) * 1000),
-    text: asString(match.text) ?? ''
-  }
 }
 
 // Why the text too: a message from before 24.12 carries a signature; a newer one only our send record knows.
