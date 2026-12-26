@@ -99,7 +99,7 @@ const messagesOf = (card: HqIntake | null) =>
 
 /** Rows that changed after the producer read them: they stay as they are, and what it wants for their
  *  messages waits for its next pass. A send that began meanwhile keeps the messages it was sent with, and
- *  a card out in parts stays whole until each of them has gone or is left out. */
+ *  a card out in parts stays until each has gone or is left out, unless the new one still finds them. */
 export function keepChangedRows(
   core: PulseCore,
   open: readonly PulseInboxItem[],
@@ -115,7 +115,8 @@ export function keepChangedRows(
       continue
     }
     const live = readHqIntake(refId)
-    const held = split(live)
+    // Why not an edit: the parts are found by the message, so its new words may show on the card.
+    const held = split(live) && !split(readHqIntake(wanted.get(dedupeKey)?.refId ?? null))
     if (!seen && !held) {
       continue
     }
