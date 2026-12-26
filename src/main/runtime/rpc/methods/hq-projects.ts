@@ -96,6 +96,15 @@ export const HQ_PROJECTS_METHODS = [
     params: HqWikiPageParams,
     handler: async (params) => service().wikiPage(params.path)
   }),
+  // Custom build (hq-progress-phone): the plan or report behind a Progress line; nothing outside runs/.
+  defineMethod({
+    name: 'hqProjects.runsPage',
+
+    permission: 'workspace',
+    share: 'not-shared',
+    params: HqWikiPageParams,
+    handler: async (params) => service().runsPage(params.path)
+  }),
   // Custom build (hq-reports): the phone's Reports tab, and its decisions run in the Mac's window.
   defineMethod({
     name: 'hqProjects.reports',

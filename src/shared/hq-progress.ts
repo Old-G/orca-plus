@@ -1,6 +1,7 @@
 // Custom build (P3 26.12): the Progress screen's model — project → tasks → six points of a line,
 // built by buildHqProgress (hq-progress-build.ts).
 // A stage comes only from a written record (hq-work-stage.ts); without one it is unknown, never guessed.
+import type { HqChatContinuation } from './hq-chat-links'
 import type { HqProgressKnownProject } from './hq-progress-project'
 import type { PulseWorkCard } from './hq-work-plan'
 import type { HqWorkDonePress } from './hq-work-done'
@@ -116,6 +117,15 @@ export type HqProgressFacts = {
   works: HqProgressWork[]
   /** Absent from a host before P9. */
   chats?: HqProgressOwnChat[]
+}
+
+/**
+ * The answer to a phone, which names the plans it holds and its open chats: `work` only for the other plans
+ * (all of them is ~1 MB), `continues` only what those chats go on from.
+ */
+export type HqProgressSince = Omit<HqProgressFacts, 'works'> & {
+  plans: { stamp: string; work?: HqProgressWork }[]
+  continues: HqChatContinuation[]
 }
 
 /** A chat the owner opened himself, one for all its handoffs. */
