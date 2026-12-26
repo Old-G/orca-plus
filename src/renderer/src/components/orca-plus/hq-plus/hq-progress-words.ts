@@ -46,8 +46,7 @@ export function hqProgressWords(translate: Translate): HqProgressWords {
       translate('auto.hqProgress.lastRecord', 'Last stage recorded: {{time}}', {
         time: headquartersTime(at, getIntlLocale())
       }),
-    noProject: translate('auto.hqProgress.noProject', 'No project'),
     noTitle: translate('auto.hqProgress.noTitle', 'Chat without a name'),
-    empty: translate('auto.hqProgress.empty', 'No tasks yet')
+    empty: translate('auto.hqProgress.empty', 'No project has tasks in progress')
   }
 }

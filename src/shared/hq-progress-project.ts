@@ -43,3 +43,16 @@ export function hqKnownProject(
   }
   return null
 }
+
+/** The project in whose folder a file lies; the deepest one when folders nest. */
+export function hqProjectAround(
+  file: string,
+  projects: readonly HqProgressKnownProject[]
+): HqProgressProjectRef | null {
+  const slashed = (path: string): string => path.replaceAll('\\', '/').replace(/\/+$/, '')
+  const at = slashed(file)
+  const around = projects
+    .filter(({ path }) => slashed(path) && at.startsWith(`${slashed(path)}/`))
+    .toSorted((a, b) => slashed(b.path).length - slashed(a.path).length)[0]
+  return around ? { repoId: around.id, name: around.displayName } : null
+}

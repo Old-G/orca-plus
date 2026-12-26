@@ -57,9 +57,8 @@ export type HqProgressTask = {
 
 export type HqProgressProject = {
   key: string
-  repoId: string | null
-  /** Null, `repoId` too: the project is not known. */
-  name: string | null
+  repoId: string
+  name: string
   /** What waits for the owner, then what is stuck, going, unknown. */
   tasks: HqProgressTask[]
   accepted: HqProgressTask[]
@@ -70,7 +69,7 @@ export type HqProgressProject = {
 
 export type HqProgress = {
   projects: HqProgressProject[]
-  /** All of them, also in projects without a task. */
+  /** All of them, also those of projects the screen leaves out. */
   chatsWithoutTask: number
   /** The last record of all; null when nothing is recorded. */
   lastAt: number | null

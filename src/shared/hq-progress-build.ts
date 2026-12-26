@@ -11,7 +11,7 @@ import {
   type HqProgressTask,
   type HqProgressWork
 } from './hq-progress'
-import { hqKnownProject, hqProjectNames } from './hq-progress-project'
+import { hqKnownProject, hqProjectAround, hqProjectNames } from './hq-progress-project'
 import { HQ_WORK_STANDS, type PulseWorkTask } from './hq-work-plan'
 import type { HqWorkStage, HqWorkStageRecord, HqWorkStageState } from './hq-work-stage'
 
@@ -197,6 +197,9 @@ function sourcesOf(input: HqProgressInput, chatOf: Map<string, HqProgressChat>):
 const byUrgency = (a: HqProgressTask, b: HqProgressTask): number =>
   GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group) || (b.lastAt ?? 0) - (a.lastAt ?? 0)
 
+/** A project is on the screen only while one of its open tasks moves or waits for something. */
+const inWork = (task: HqProgressTask): boolean => !task.stalled || task.labels.length > 0
+
 function looseChats(input: HqProgressInput): HqProgressChat[] {
   const taken = new Set([
     ...input.works.flatMap((work) => [
@@ -221,18 +224,25 @@ export function buildHqProgress(input: HqProgressInput): HqProgress {
     )
   )
   const names = hqProjectNames(input.projects)
+  const plans = new Map(input.works.map((work) => [work.key, work.planPath]))
   const projects = new Map<string, HqProgressProject>()
+  let homelessChats = 0
   for (const source of sourcesOf(input, chatOf)) {
     const task = taskOf(source, input.now)
     const planned = source.planRow?.task
+    const plan = plans.get(source.work)
     const known =
       hqKnownProject(planned?.project, names) ??
-      hqKnownProject(planned ? planned.chatProject : source.chat?.project, names)
-    const key = known?.repoId ?? ''
+      hqKnownProject(planned ? planned.chatProject : source.chat?.project, names) ??
+      (plan ? hqProjectAround(plan, input.projects) : null)
+    if (!known) {
+      homelessChats += source.work.startsWith('chat:') ? 1 : 0
+      continue
+    }
+    const key = known.repoId
     const project = projects.get(key) ?? {
       key,
-      repoId: known?.repoId ?? null,
-      name: known?.name ?? null,
+      ...known,
       tasks: [],
       accepted: [],
       unrecorded: [],
@@ -257,23 +267,17 @@ export function buildHqProgress(input: HqProgressInput): HqProgress {
       project.chatsWithoutTask += 1
     }
   }
-  const sorted = [...projects.values()].map((project) => ({
-    ...project,
-    tasks: project.tasks.toSorted(byUrgency),
-    accepted: project.accepted.toSorted(byUrgency)
-  }))
-  const first = (project: HqProgressProject): HqProgressTask | undefined => project.tasks[0]
+  const shown = [...projects.values()]
+    .filter((project) => project.tasks.some(inWork))
+    .map((project) => ({
+      ...project,
+      tasks: project.tasks.toSorted(byUrgency),
+      accepted: project.accepted.toSorted(byUrgency)
+    }))
   const lastAt = Math.max(0, ...input.stages.map((state) => state.current.at))
   return {
-    projects: sorted.toSorted((a, b) => {
-      const [x, y] = [first(a), first(b)]
-      return (
-        Number(a.key === '') - Number(b.key === '') ||
-        Number(!x) - Number(!y) ||
-        (x && y ? byUrgency(x, y) : 0)
-      )
-    }),
-    chatsWithoutTask: loose.length,
+    projects: shown.toSorted((a, b) => byUrgency(a.tasks[0], b.tasks[0])),
+    chatsWithoutTask: loose.length + homelessChats,
     lastAt: lastAt || null
   }
 }
