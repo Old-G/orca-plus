@@ -843,6 +843,9 @@ export function registerHqSlackIntake(
           hq ? null : selected.id,
           true
         )
+      // Why read here: this prompt is built anew, and the page's, with the thread in it, is not used.
+      const fresh =
+        hq && chosen.text === undefined ? await withWholeThread(card, readIntakeThread) : card
       const admission = await admit(card)
       const others = admission && (await otherAdmissions(chosen, admit))
       if (!admission || !others || !current()) {
@@ -854,7 +857,7 @@ export function registerHqSlackIntake(
         owner: true,
         carried: carried(),
         prompt: everyLine(
-          hq ? manualHqPrompt(card, chosen) : manualRouterPrompt(prompt, card),
+          hq ? manualHqPrompt(fresh, chosen) : manualRouterPrompt(prompt, card),
           chosen,
           card
         ),
@@ -1112,8 +1115,8 @@ export function registerHqSlackIntake(
         (await names.userName(userId))
       const api = createSlackLedgerApi(token, owner, name, (userId) => names.isBot(userId))
       const messages = (await api.thread?.(where, root, where.startsWith('D'))) ?? []
-      // Why null: a page without the card's own message must not stand in for its words.
-      return own.every((id) => messages.some(({ ts }) => ts === id))
+      // Why null: a page without any of the card's own messages must not stand in for its words.
+      return !own.length || own.some((id) => messages.some(({ ts }) => ts === id))
         ? hqIntakeThreadOf(messages, owner, name, own)
         : null
     }).catch((error: unknown) => {

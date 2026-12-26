@@ -84,3 +84,15 @@ export function workChats(core: PulseCore, plan: HqWorkPlan): string[] {
   }
   return [...seeds].sort()
 }
+
+export function lastActivity(core: PulseCore, chats: string[]): number {
+  if (chats.length === 0) {
+    return 0
+  }
+  const row = core.db
+    .prepare(
+      `SELECT MAX(last_activity_at) AS at FROM sessions WHERE session_id IN (${chats.map(() => '?').join(', ')})`
+    )
+    .get(...chats)
+  return row && typeof row.at === 'number' ? row.at : 0
+}
