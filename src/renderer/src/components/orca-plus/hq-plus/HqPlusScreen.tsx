@@ -533,6 +533,10 @@ export function HqPlusScreen({
   // Why: what has no room (HQ's own rows, a bell item of an unknown project) shows in All only — a
   // held Approve excepted.
   const roomItems = useMemo(() => all.filter((item) => hqPlusInRoom(item, room)), [all, room])
+  const threadItems = useMemo(
+    () => (scope ? roomItems.filter((item) => hqPlusThreadKey(item) === scope) : roomItems),
+    [roomItems, scope]
+  )
   // Why: what HQ+ has on screen is seen; the quiet count on its tab is for what came while away.
   useEffect(() => {
     if (inProgress) {
@@ -544,7 +548,7 @@ export function HqPlusScreen({
       )
     )
     // Why: a short finished turn is a line whose id is its bell item's.
-    const unread = roomItems.flatMap((item) => {
+    const unread = threadItems.flatMap((item) => {
       // Custom build (hq-ledger-feed): a conversation shows every card folded into it.
       const ids =
         item.kind === 'card'
@@ -558,7 +562,7 @@ export function HqPlusScreen({
         unread.map((id) => unreadIds.get(id) ?? null)
       )
     }
-  }, [roomItems, data.feed, inProgress])
+  }, [threadItems, data.feed, inProgress])
   // Custom build (hq-plus-ui-v3): a chat just started has its card at once, from the live chat list.
   const liveChats = useMemo(
     () =>
@@ -573,12 +577,7 @@ export function HqPlusScreen({
   const shown = useMemo(() => {
     const dismissed = readHqPlusDismissed()
     return hqPlusLiftActiveChats(
-      hqPlusFoldChats(
-        hqPlusWithLiveChats(
-          scope ? roomItems.filter((item) => hqPlusThreadKey(item) === scope) : roomItems,
-          liveChats
-        )
-      ),
+      hqPlusFoldChats(hqPlusWithLiveChats(threadItems, liveChats)),
       liveChats
     ).filter(
       (item) =>
@@ -587,12 +586,19 @@ export function HqPlusScreen({
         hqPlusChatCardShown(dismissed, item.sessionId ?? item.address, item.at)
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [roomItems, scope, liveChats, dismissVersion])
+  }, [threadItems, liveChats, dismissVersion])
   const names = useMemo(
     () => new Map(data.people.map((person) => [person.id, person.name])),
     [data.people]
   )
-  const newMarks = useHqPlusNewMarks(all, Boolean(data.feed), inProgress)
+  const hiddenFromFeed = useMemo(
+    () =>
+      inProgress || scope
+        ? (item: HqPlusLogItem) => inProgress || hqPlusThreadKey(item) !== scope
+        : null,
+    [inProgress, scope]
+  )
+  const newMarks = useHqPlusNewMarks(all, Boolean(data.feed), hiddenFromFeed)
   const openByRoom = useMemo(() => {
     const counts = new Map<string, number>()
     for (const card of all.filter((item): item is HqPlusCard => hqPlusNeedsOwner(item))) {
