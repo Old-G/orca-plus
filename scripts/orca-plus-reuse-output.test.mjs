@@ -169,7 +169,8 @@ it.skipIf(process.platform === 'win32')(
       'mobile/src/i18n/locales/fr.json',
       'config/scripts/native-build/a.mjs',
       'native/a.swift',
-      'resources/build/icon.icns'
+      'resources/build/icon.icns',
+      'scripts/orca-plus-reuse-output.mjs'
     )
     const known = knownSources(base)
     const changedBy = (change) => {
@@ -178,6 +179,10 @@ it.skipIf(process.platform === 'win32')(
       return before.filter(([name, key]) => known[name]() !== key).map(([name]) => name)
     }
     expect(changedBy(() => commit('package.json'))).toEqual(['mobile-web', 'mac-helpers'])
+    expect(changedBy(() => commit('scripts/orca-plus-reuse-output.mjs'))).toEqual([
+      'mobile-web',
+      'mac-helpers'
+    ])
     expect(changedBy(() => commit('tsconfig.json'))).toEqual(['mobile-web'])
     expect(changedBy(() => commit('mobile/src/i18n/locales/fr.json'))).toEqual(['mobile-web'])
     expect(changedBy(() => vi.stubEnv('ORCA_REACT_COMPILER', '0'))).toEqual(['mobile-web'])
