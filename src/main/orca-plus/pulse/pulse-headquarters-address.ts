@@ -110,7 +110,7 @@ export function checkpointPlan(
     goal: card.goal.text.slice(0, 480),
     origin: card.goal.source,
     state:
-      card.state === 'done' && !plan.closed && (!total || finished !== total)
+      card.state === 'done' && !plan.closed && (!total || finished !== total || plan.hasOpenRow)
         ? 'dormant'
         : card.state,
     total,
