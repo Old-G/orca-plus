@@ -78,10 +78,10 @@ export async function readCardParts(
   }
 }
 
-/** The repeat to one project of a card already out to several. */
-export async function sendCardPartAgain(
+/** The first press to several projects, or the repeat to one of a card already out to them. */
+export async function sendCardToProjects(
   client: RpcClient,
-  slug: string,
+  slugs: readonly string[],
   { id, refId }: CardRef,
   lead?: string
 ): Promise<HqpPartsOutcome> {
@@ -89,7 +89,7 @@ export async function sendCardPartAgain(
     return await runRpcOperation(
       client,
       cardToProjectsSend,
-      { slugs: [slug], id, refId, ...(lead ? { lead } : {}) },
+      { slugs: [...slugs], id, refId, ...(lead ? { lead } : {}) },
       { failWhenDisconnected: true }
     )
   } catch (error) {

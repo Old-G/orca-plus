@@ -8,10 +8,8 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { translate } from '@/i18n/i18n'
 import { useAppStore } from '@/store'
-import {
-  HQ_CARD_PARTS_MAX,
-  type HqProjectLeadState
-} from '../../../../../shared/hq-send-to-project'
+import { hqMarkedProjects } from '../../../../../shared/hq-card-parts-view'
+import type { HqProjectLeadState } from '../../../../../shared/hq-send-to-project'
 import type { PulseInboxItem } from '../../../../../shared/pulse-types'
 import { HqPlusProjectChoice } from './HqPlusProjectChoice'
 import { hqPlusSeveralLeads, type HqPlusProjectPick } from './hq-plus-project-send'
@@ -95,12 +93,10 @@ export function HqPlusProjectSend({
   ]
   const isMarked = (slug: string): boolean => !!marked?.some((one) => one.slug === slug)
   const press = ({ slug, name }: HqPlusProjectPick): void => {
-    if (!marked) {
+    if (marked) {
+      setMarked(hqMarkedProjects(marked, { slug, name }))
+    } else {
       onProject({ slug, name })
-    } else if (isMarked(slug)) {
-      setMarked(marked.filter((one) => one.slug !== slug))
-    } else if (marked.length < HQ_CARD_PARTS_MAX) {
-      setMarked([...marked, { slug, name }])
     }
   }
   const loadAll = (): void => {
