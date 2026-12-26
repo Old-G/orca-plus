@@ -160,8 +160,8 @@ check "a Claude CLI that never answers is not a loss" "NOT READ" "not checked: C
 check "a Claude folder nobody signed in to is no loss" OK "is not signed in" "" "echo '{\"loggedIn\":false}' >live/signed-in"
 
 # The shared-config check on its own: Orca+ rewriting its own hook entries is no change, anything else is.
-own() { printf '{"type":"command","command":"/bin/sh \\"/Users/me/.orca/agent-hooks/%s\\""}' "$1"; }
-printf '{"model":"a","hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"mine"},%s]}],"PreToolUse":[{"matcher":"*","hooks":[%s]}]}}\n' \
+own() { printf '{"type":"command","command":"/bin/sh \\"/Users/me/.orca/agent-hooks/%s\\"","timeout":604800}' "$1"; }
+printf '{"model":"a","hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"mine"},%s]}],"PreToolUse":[{"matcher":"Bash|mcp__.*","hooks":[%s]}]}}\n' \
   "$(own claude-hook.sh)" "$(own outgoing-gate.sh)" >"$root/hooks.json"
 # config_check <name> <OK|MISMATCH> <file under HOME> <jq filter or "broken"> [jq filter applied before the save]
 config_check() {
@@ -191,6 +191,25 @@ config_check "a key outside hooks changed" MISMATCH $claude '.model = "b"'
 config_check "a foreign tail on an own command" MISMATCH $claude "$prompt[1].command += \"; true\""
 config_check "a fail-closed gate setting dropped" MISMATCH $claude 'del(.hooks.PreToolUse[0].hooks[0].onFailure)' \
   '.hooks.PreToolUse[0].hooks[0].onFailure = "block"'
+gate='.hooks.PreToolUse[0]'
+config_check "the gate widened to every tool" OK $claude "$gate.matcher = \"*\""
+config_check "the gate split in two entries" OK $claude \
+  ".hooks.PreToolUse = [$gate + {matcher: \"Bash\"}, $gate + {matcher: \"mcp__.*\"}]"
+config_check "the gate no longer asked about commands" MISMATCH $claude "$gate.matcher = \"mcp__.*\""
+config_check "the gate no longer asked about connectors" MISMATCH $claude "$gate.matcher = \"Bash\""
+config_check "the gate asked about one tool" MISMATCH $claude "$gate.matcher = \"Read\""
+config_check "the gate made async" MISMATCH $claude "$gate.hooks[0].async = true"
+config_check "the gate given a condition" MISMATCH $claude "$gate.hooks[0].if = \"Bash(git *)\""
+config_check "the gate given up on early" MISMATCH $claude "$gate.hooks[0].timeout = 60"
+config_check "the gate moved to another event" MISMATCH $claude \
+  '.hooks.PostToolUse = .hooks.PreToolUse | del(.hooks.PreToolUse)'
+config_check "the gate run from another folder" MISMATCH $claude \
+  "$gate.hooks[0].command |= sub(\"/Users/me\"; \"/Users/me/old\")"
+config_check "fail closed moved from the gate to another own hook" MISMATCH $claude \
+  "del($gate.hooks[0].onFailure) | $prompt[1].onFailure = \"block\"" "$gate.hooks[0].onFailure = \"block\""
+config_check "fail closed left on half of the gate" MISMATCH $claude \
+  ".hooks.PreToolUse = [($gate + {matcher: \"Bash\"} | del(.hooks[0].onFailure)), $gate + {matcher: \"mcp__.*\"}]" \
+  "$gate.hooks[0].onFailure = \"block\""
 config_check "the gate gone, the status hook left" MISMATCH $claude 'del(.hooks.PreToolUse)'
 config_check "no own hook left" MISMATCH $claude "del($prompt[1], .hooks.PreToolUse)"
 config_check "not JSON after the launch" MISMATCH $claude broken

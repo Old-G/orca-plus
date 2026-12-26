@@ -13,9 +13,11 @@ import {
   describeSlackError,
   dropSlackToken,
   isSlackAuthError,
+  onSlackConnection,
   restoreSlackToken,
   SlackApiError,
-  slackRequest
+  slackRequest,
+  validatingSlackToken
 } from './slack-request'
 import { getStoredSlackMetadata } from './slack-credential-store'
 
@@ -53,8 +55,10 @@ export async function connectSlackReader(rawToken: string): Promise<SlackReaderC
       error: 'The user token starts with xoxp- (OAuth & Permissions → User OAuth Token).'
     }
   }
-  const wasDropped = restoreSlackToken(token)
-  let saved = false
+  return validatingSlackToken(token, () => checkAndSaveToken(token))
+}
+
+async function checkAndSaveToken(token: string): Promise<SlackReaderConnectResult> {
   try {
     const auth = await slackRequest(token, 'auth.test')
     const teamId = asString(auth.team_id)
@@ -88,7 +92,7 @@ export async function connectSlackReader(rawToken: string): Promise<SlackReaderC
     }
     const previous = savedToken()
     await saveSlackReaderToken(token, metadata)
-    saved = true
+    restoreSlackToken(token)
     if (previous && previous !== token) {
       dropSlackToken(previous)
     }
@@ -96,10 +100,6 @@ export async function connectSlackReader(rawToken: string): Promise<SlackReaderC
     return { ok: true, user: metadata.user }
   } catch (error) {
     return { ok: false, error: slackReaderErrorText(error) }
-  } finally {
-    if (wasDropped && !saved) {
-      dropSlackToken(token)
-    }
   }
 }
 
@@ -137,8 +137,9 @@ export async function withSlackReader<T>(
   if (!metadata || !token) {
     return null
   }
+  const connected = token
   try {
-    const result = await run(token, metadata.user.id)
+    const result = await onSlackConnection(connected, () => run(connected, metadata.user.id))
     readerError = null
     return result
   } catch (error) {

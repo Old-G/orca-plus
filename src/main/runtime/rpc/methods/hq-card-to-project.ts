@@ -4,14 +4,15 @@ import {
   HqSendCardToProjectParams
 } from '../../../../shared/rpc-contract/hq-card-to-project-params'
 import { getHqCardToProject } from '../../../hq-today/hq-card-to-project-registry'
-import { isPersonRpcCaller } from '../callers/rpc-caller-identity'
-import { defineMethod } from '../core'
+import { assertOwnerCaller } from '../callers/rpc-caller-owner'
+import { defineMethod, type RpcContext } from '../core'
 
-function ownerActions(context: Parameters<typeof isPersonRpcCaller>[0]) {
+function ownerActions(context: RpcContext) {
   // Why: the press is the owner's word, which passes a lead's mode; the CLI and chats have no such word.
-  if (!isPersonRpcCaller(context)) {
-    throw new Error('Only the owner sends a card to a project, from HQ+ on the Mac or the phone.')
-  }
+  assertOwnerCaller(
+    context,
+    'Only the owner sends a card to a project, from HQ+ on the Mac or the phone.'
+  )
   const actions = getHqCardToProject()
   if (!actions) {
     throw new Error('HQ+ is still starting; nothing was sent. Try again in a moment.')
