@@ -1,5 +1,6 @@
 // Custom build (hx-work-card): the plan files behind the work cards — reading them (T2) and marking a
 // work whose plan is gone (HX T2f 11.12; marked, never deleted).
+import type { Stats } from 'node:fs'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { join, sep } from 'node:path'
 import type { PulseCore } from './pulse-core'
@@ -8,6 +9,27 @@ import type { HqWorkPlanFile } from './pulse-works'
 
 /** Where the closed rows of a long plan go, in `runs/<plan>/`. */
 const CLOSED_ROWS_FILES = ['decisions.md', 'itogi.md']
+
+function fileIdOf(info: Stats): string | null {
+  return info.ino && info.birthtimeMs && info.nlink === 1
+    ? [info.dev, info.ino, info.birthtimeMs].join(':')
+    : null
+}
+
+// Why one line for the whole process: the mirror and the window open the database each for itself, and a
+// list of files read before a rename must not be written after it.
+let lastSync: Promise<unknown> = Promise.resolve()
+
+export function inTurn<T>(run: () => Promise<T>): Promise<T> {
+  const next = lastSync.then(run, run)
+  lastSync = next
+  return next
+}
+
+/** What tells a plan's file from another one under the same name; null when the disk cannot say. */
+export function hqPlanFileId(path: string): Promise<string | null> {
+  return stat(path).then(fileIdOf, () => null)
+}
 
 /** The Lead plans in `runsDir` (top level only; folders hold the rows' files). */
 export async function readHqWorkPlans(runsDir: string): Promise<HqWorkPlanFile[]> {
@@ -18,10 +40,7 @@ export async function readHqWorkPlans(runsDir: string): Promise<HqWorkPlanFile[]
       const path = join(runsDir, name)
       try {
         const [text, info] = await Promise.all([readFile(path, 'utf8'), stat(path)])
-        const fileId =
-          info.ino && info.birthtimeMs && info.nlink === 1
-            ? [info.dev, info.ino, info.birthtimeMs].join(':')
-            : null
+        const fileId = fileIdOf(info)
         const key = name.slice(0, -3)
         const closedTexts = await Promise.all(
           CLOSED_ROWS_FILES.map((file) =>
@@ -45,6 +64,24 @@ function missingOnDisk(path: string): Promise<boolean> {
       'code' in error &&
       (error.code === 'ENOENT' || error.code === 'ENOTDIR')
   )
+}
+
+/** The names whose known plan is still on disk in another HQ folder: the file here is a different plan. */
+export async function plansElsewhere(
+  core: PulseCore,
+  files: readonly HqWorkPlanFile[]
+): Promise<Set<string>> {
+  const pathOf = core.db.prepare('SELECT plan_path FROM works WHERE key = ?')
+  const names = await Promise.all(
+    files.map(async ({ key, path, fileId }) => {
+      const row = pathOf.get(key)
+      const old = row ? text(row, 'plan_path') : path
+      const there = old === path ? null : await hqPlanFileId(old)
+      // Why the id too: one folder can be written in two ways.
+      return there !== null && there !== fileId ? [key] : []
+    })
+  )
+  return new Set(names.flat())
 }
 
 /**

@@ -9,7 +9,7 @@ import {
   LOCAL_CLI_RPC_CALLER
 } from '../../runtime/rpc/callers/rpc-caller-identity'
 import { PulseDb } from './pulse-db'
-import { setTaskLock } from './pulse-task-locks'
+import { setTaskLock, taskLocks } from './pulse-task-locks'
 import { PulseCore } from './pulse-core'
 import { acceptWork, returnWork } from './pulse-work-done'
 import { pulseWorkStages } from './pulse-work-stages'
@@ -200,4 +200,106 @@ it('holds a row through a rename there and back, and while the plan and its arch
   expect(tasksOf('refunds')).toEqual(both)
   syncWorks(core, [file(['T1 (DEV-1) | x | DONE', 'T2 | x | DONE'])])
   expect(tasksOf('refunds')).toEqual(both)
+})
+
+/** Two plans, their rows, stages and locks; `refunds` is then renamed and its name goes to another file. */
+function reuse() {
+  const t = setup()
+  const born = SINCE + 5000
+  const sheet = (key: string, fileId: string | null, row: string) =>
+    file([row], { key, path: `/hq/runs/${key}.md`, fileId })
+  const shown = () =>
+    Object.fromEntries(
+      t.stages
+        .works()
+        .map((work) => [work.key, work.tasks.filter((task) => task.kept).map((task) => task.task)])
+    )
+  const lockOf = () =>
+    Object.fromEntries(
+      taskLocks(t.core).map((lock) => [`${lock.plan}:${lock.row}`, lock.sessionId])
+    )
+  const idOf = (key: string) =>
+    t.core.db.prepare('SELECT work_id FROM hq_work WHERE plan_key = ?').get(key)?.work_id
+  syncWorks(t.core, [sheet('refunds', '1:1:1', 'T1 | old | in progress')])
+  setTaskLock(t.core, { plan: 'refunds', row: 'T1', sessionId: 'old', at: born - 1 })
+  t.write('T1', 'doing')
+  return { ...t, born, sheet, shown, lockOf, idOf }
+}
+
+it.each(['renamed first', 'new first'])(
+  'a renamed plan and a new one under its old name, read together: %s',
+  (order) => {
+    const { core, stages, born, sheet, shown, lockOf, idOf } = reuse()
+    const work = idOf('refunds')
+    // Taken after the new file appeared, before it was read: this one is the new plan's.
+    setTaskLock(core, { plan: 'refunds', row: 'T2', sessionId: 'new', at: born + 1 })
+    const batch = [
+      sheet('archived', '1:1:1', 'T9 | other | DONE'),
+      sheet('refunds', `1:2:${born}.5`, 'T1 | unrelated | DONE')
+    ]
+    syncWorks(core, order === 'new first' ? batch.toReversed() : batch)
+    expect(shown()).toEqual({ archived: ['old'], refunds: [] })
+    expect(lockOf()).toEqual({ 'archived:T1': 'old', 'refunds:T2': 'new' })
+    expect(stages.states().map((state) => state.work)).toEqual(['archived'])
+    expect(idOf('archived')).toBe(work)
+    expect(idOf('refunds')).not.toBe(work)
+  }
+)
+
+it('two plans that swap names swap their rows, stages and locks too', () => {
+  const { core, stages, born, sheet, shown, lockOf } = reuse()
+  const rows = { a: 'T1 | old | in progress', b: 'T1 | other | in progress' }
+  syncWorks(core, [sheet('refunds', '1:1:1', rows.a), sheet('returns', '1:2:1', rows.b)])
+  setTaskLock(core, { plan: 'returns', row: 'T1', sessionId: 'other', at: born })
+  const gone = 'T9 | x | DONE'
+  syncWorks(core, [sheet('returns', '1:1:1', gone), sheet('refunds', '1:2:1', gone)])
+  expect(shown()).toEqual({ returns: ['old'], refunds: ['other'] })
+  expect(lockOf()).toEqual({ 'returns:T1': 'old', 'refunds:T1': 'other' })
+  expect(stages.states().map((state) => state.work)).toEqual(['returns'])
+})
+
+it('a file saved by replacing it, or one the disk cannot tell apart, stays the same plan', () => {
+  const { core, born, sheet, shown, lockOf, idOf } = reuse()
+  const work = idOf('refunds')
+  for (const fileId of [`1:2:${born}`, null, '1:3:3']) {
+    syncWorks(core, [sheet('refunds', fileId, 'T9 | x | DONE')])
+    expect(idOf('refunds')).toBe(work)
+  }
+  const twin = [sheet('refunds', '1:3:3', 'T9 | x | DONE'), sheet('copy', '1:3:3', 'T9 | x | DONE')]
+  syncWorks(core, twin.toReversed())
+  expect(idOf('refunds')).toBe(work)
+  expect(shown()).toEqual({ refunds: ['old'], copy: [] })
+  expect(lockOf()).toEqual({ 'refunds:T1': 'old' })
+})
+
+it('a removed plan whose name another plan took still waits for Done', () => {
+  const { core, stages, sheet, lockOf } = reuse()
+  const other = 'T1 | other | in progress'
+  syncWorks(core, [
+    sheet('refunds', '1:1:1', 'T1 | old | in progress'),
+    sheet('returns', '1:2:1', other)
+  ])
+  syncWorks(core, [sheet('refunds', '1:2:1', other)])
+  // `returns` itself is marked gone by the pass over the disk, which is not part of this test.
+  const waiting = stages
+    .works()
+    .filter((work) => work.key !== 'returns')
+    .map((work) => [work.key, work.tasks.map((task) => task.task)])
+  expect(waiting).toHaveLength(2)
+  const [removed] = waiting.find(([key]) => key !== 'refunds')!
+  expect(waiting).toContainEqual([removed, ['old']])
+  expect(waiting).toContainEqual(['refunds', ['other']])
+  expect(stages.states().map((state) => state.work)).toEqual([removed])
+  expect(lockOf()).toEqual({ [`${removed}:T1`]: 'old' })
+  const seen = stages.states()[0].current.id
+  expect(acceptWork(core, [{ ...press('T1', seen), work: String(removed) }]).accepted).toBe(1)
+})
+
+it('a plan that lost its Lead line and its name keeps its rows waiting', () => {
+  const { core, stages, born, sheet } = reuse()
+  const notes = { ...sheet('notes', '1:1:1', ''), text: '# Notes' }
+  syncWorks(core, [notes, sheet('refunds', `1:2:${born}`, 'T1 | unrelated | DONE')])
+  const of = (key: string) => stages.works().find((work) => work.key === key)
+  expect(of('notes')?.tasks.map((task) => task.task)).toEqual(['old'])
+  expect(of('refunds')?.tasks.some((task) => task.kept)).toBe(false)
 })

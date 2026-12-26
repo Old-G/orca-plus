@@ -11,6 +11,7 @@ import { setTaskLock, taskLockOf, taskRowsOf } from '../orca-plus/pulse/pulse-ta
 import { linkChat } from '../orca-plus/pulse/pulse-chat-links'
 import { pulseWorks } from '../orca-plus/pulse/pulse-works'
 import { pulseWorkStages } from '../orca-plus/pulse/pulse-work-stages'
+import { hqPlanFileId } from '../orca-plus/pulse/pulse-works-files'
 import { createHqWorkStageRecorder } from './hq-work-stage-record'
 
 const PLAN = '2026-12-26-refunds'
@@ -49,7 +50,7 @@ async function setup() {
     leadsOpenPlan: stages.leadsOpenPlan,
     startedByChat: stages.startedByChat,
     meetPlan: async (plan) => {
-      if (!stages.knowsPlan(plan)) {
+      if (!stages.knowsPlan(plan, await hqPlanFileId(join(hq, 'runs', `${plan}.md`)))) {
         await works.syncFromRuns(join(hq, 'runs'))
       }
     },
@@ -68,7 +69,7 @@ async function setup() {
       )
       .run(to, 'acme', from)
   }
-  return { hq, core, stages, write, count, handOff }
+  return { hq, core, stages, works, write, count, handOff }
 }
 
 it('no chat can accept for the owner, in any spelling, nor straight in the table', async () => {
@@ -239,4 +240,53 @@ it('--task none beats the row the chat holds, and the row of the chat it continu
     { work: PLAN, task: 'T1', stages: [{ stage: 'checking' }] },
     { work: `chat:${A}` }
   ])
+})
+
+it('a chat reports on the plan its row is in, though another plan has that name now', async () => {
+  const t = await setup()
+  const runs = join(t.hq, 'runs')
+  const renamed = '2026-12-26-refunds-v2'
+  setTaskLock(t.core, { plan: PLAN, row: 'T1', sessionId: A, at: 1 })
+  await t.write('plan')
+  await rename(join(runs, `${PLAN}.md`), join(runs, `${renamed}.md`))
+  await writeFile(join(runs, `${PLAN}.md`), PLAN_TEXT)
+  // Neither chat waits for the background read; B took its row after the new file was made.
+  setTaskLock(t.core, { plan: PLAN, row: 'T2', sessionId: B, at: Date.now() + 1000 })
+  await t.write('doing', {}, B)
+  await t.write('checking')
+  expect(t.stages.states()).toMatchObject([
+    { work: renamed, task: 'T1', stages: [{ stage: 'plan' }, { stage: 'checking' }] },
+    { work: PLAN, task: 'T2', stages: [{ stage: 'doing' }] }
+  ])
+})
+
+it('plans of one name in two HQ folders are two plans, and going back brings the first one back', async () => {
+  const t = await setup()
+  const first = join(t.hq, 'runs')
+  const second = join(t.hq, 'other', 'runs')
+  await mkdir(second, { recursive: true })
+  await writeFile(join(second, `${PLAN}.md`), PLAN_TEXT)
+  const idOf = () =>
+    t.core.db.prepare('SELECT work_id FROM hq_work WHERE plan_key = ?').get(PLAN)?.work_id
+  setTaskLock(t.core, { plan: PLAN, row: 'T1', sessionId: A, at: 1 })
+  await t.write('plan')
+  const id = idOf()
+  await t.works.syncFromRuns(second)
+  expect(idOf()).not.toBe(id)
+  expect(taskLockOf(t.core, { plan: PLAN, row: 'T1' })).toBeNull()
+  await t.works.syncFromRuns(first)
+  expect(idOf()).toBe(id)
+  expect(taskLockOf(t.core, { plan: PLAN, row: 'T1' })?.sessionId).toBe(A)
+})
+
+it('two reads of the plans at once run in turn: the older one never lands last', async () => {
+  const t = await setup()
+  const runs = join(t.hq, 'runs')
+  await t.works.syncFromRuns(runs)
+  const reads: Promise<unknown>[] = [t.works.syncFromRuns(runs)]
+  await rename(join(runs, `${PLAN}.md`), join(runs, 'renamed.md'))
+  // The window and the mirror each open the database themselves.
+  reads.push(pulseWorks(() => t.core).syncFromRuns(runs))
+  await Promise.all(reads)
+  expect(t.core.db.prepare('SELECT plan_key FROM hq_work').all()).toEqual([{ plan_key: 'renamed' }])
 })

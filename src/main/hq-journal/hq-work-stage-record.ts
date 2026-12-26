@@ -33,7 +33,8 @@ export type HqWorkStageDeps = {
   leadsOpenPlan: (sessionId: string) => boolean
   /** Another chat started this one (a launch, not a handoff). */
   startedByChat: (sessionId: string) => boolean
-  /** Reads the plans now when Orca+ has not met this one yet, so its record gets the plan's lasting id. */
+  /** Reads the plans now when Orca+ has not met this file under this name yet: the record gets the plan's
+   *  lasting id, and a renamed plan takes the chats on its rows along. */
   meetPlan: (plan: string) => Promise<void>
   append: (entry: WorkStageEntry) => WorkStageAppended
   now: () => number
@@ -65,6 +66,7 @@ export function createHqWorkStageRecorder(deps: HqWorkStageDeps): HqWorkStageRec
     if (plan === null) {
       throw new Error(`Not written: there is no plan ${key.plan} in HQ/runs.`)
     }
+    await deps.meetPlan(key.plan)
     // Why the row file and the lock count too: closed rows leave the plan's table.
     const known =
       hqPlanRows(plan).some((row) => row.id === key.row) ||
@@ -80,9 +82,15 @@ export function createHqWorkStageRecorder(deps: HqWorkStageDeps): HqWorkStageRec
     const chain = deps.chainOf(sessionId)
     // Why the live end too: a chat that handed its row on may still report the turn it is finishing.
     // `none` is the chat's own word that this work is on no plan: the row it holds is not looked at.
-    const held = noRow
-      ? undefined
-      : deps.rowsOf([...new Set([...chain, deps.liveSessionOf(sessionId)])]).at(-1)
+    const heldNow = (): HqTaskKey | undefined =>
+      noRow
+        ? undefined
+        : deps.rowsOf([...new Set([...chain, deps.liveSessionOf(sessionId)])]).at(-1)
+    let held = heldNow()
+    if (held && HQ_SAFE_PLAN.test(held.plan) && (await readRun(`${held.plan}.md`)) !== null) {
+      await deps.meetPlan(held.plan)
+      held = heldNow()
+    }
     if (held) {
       if (!HQ_SAFE_PLAN.test(held.plan) || !HQ_SAFE_ROW.test(held.row)) {
         throw new Error('Not written: the row this chat holds has an unsafe name.')
@@ -141,9 +149,6 @@ export function createHqWorkStageRecorder(deps: HqWorkStageDeps): HqWorkStageRec
       const target =
         task === undefined || noRow ? await ownTask(callerSessionId, noRow) : await namedTask(task)
       const report = await checkedReport(read.report)
-      if (target.task) {
-        await deps.meetPlan(target.work)
-      }
       const appended = deps.append({
         ...target,
         ...read,
