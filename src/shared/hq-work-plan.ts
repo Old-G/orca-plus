@@ -1,7 +1,7 @@
 // Custom build (hx-work-card, T2 10.12): a Lead's plan (HQ/runs/<plan>.md) read as one piece of work —
 // its title, the Lead line, the owner's go quote, the rows and the `## Decisions` lines. The work card in
 // pulse (pulse-works.ts) is built from this and the pulse records; nothing here touches the database.
-import { hqPlanHasOpenRow, hqPlanRows, type HqPlanRow } from './hq-plan-rows'
+import { hqPlanRows, hqPlanWorkOpen, type HqPlanRow } from './hq-plan-rows'
 
 export type HqWorkPlan = {
   /** The plan file name without `.md` — the work's key. */
@@ -87,7 +87,7 @@ export function parseHqWorkPlan(key: string, text: string): HqWorkPlan | null {
     goQuote: GO_QUOTE.exec(leadValue)?.[1]?.trim() || null,
     closed: CLOSED.test(text),
     rows: hqPlanRows(text),
-    hasOpenRow: hqPlanHasOpenRow(text),
+    hasOpenRow: hqPlanWorkOpen(text),
     decisions: decisionsOf(text)
   }
 }

@@ -133,6 +133,9 @@ describe('work card tasks (P1)', () => {
     expect(card?.state).toBe('going')
     syncWorks(core, [file(PLAN.replace('| идёт |', '| DONE |'), CLOSED)])
     expect(pulseWorks(() => core).get(KEY)?.stateWhy).toBe('все строки DONE')
+    const unsaid = '| # | Task | Chat |\n|---|---|---|\n| S1 | Next | bbbbbbbb |'
+    syncWorks(core, [file(`${PLAN.replace('| идёт |', '| DONE |')}\n\n${unsaid}`, CLOSED)])
+    expect(pulseWorks(() => core).get(KEY)?.state).toBe('going')
   })
 
   it('does not call a work done while a later table of its plan has an open row (SW1)', () => {

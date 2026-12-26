@@ -94,12 +94,14 @@ describe('every table of the plan file (SW1)', () => {
     expect(freed(`${table('DONE')}\n\n${table('DONE')}`, 'T1')).toEqual(['T1'])
   })
 
-  it('holds a chat while its row is open under a longer id or in a table with no chat column', () => {
+  it('holds a chat while its row is open under a longer id or in a table with no chat or status column', () => {
     const done = `${HEAD}\n| T1 | a | web | — | DONE |\n| T2 | b | web | — | DONE |`
     const noted = `${HEAD}\n| T1 (DEV-1) | a | web | — | going |\n| T2-b | c | web | — | going |`
     expect(freed(`${noted}\n\n${done}`, 'T1', 'T2')).toEqual(['T2'])
     const bare = '| # | Task | Status |\n|---|---|---|\n| T1 | a | going |'
     expect(freed(`${done}\n\n${bare}`, 'T1', 'T2')).toEqual(['T2'])
+    const unsaid = '| # | Task | Chat |\n|---|---|---|\n| T1 (DEV-1) | a | — |'
+    expect(freed(`${unsaid}\n\n${done}`, 'T1', 'T2')).toEqual(['T2'])
   })
 
   it('never takes «1», «retro», a range or a table that is not the plan’s for a task row', () => {

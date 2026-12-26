@@ -162,13 +162,10 @@ export function hqPlanRows(text: string): HqPlanRow[] {
 }
 
 /** The ids whose chat is free: a row of `hqPlanRows` says DONE, and no table of the plan has that id open —
- *  also as «T1 (DEV-1)» or where there is no chat column. Strict for done, wide for open. */
+ *  also as «T1 (DEV-1)» or where there is no chat or status column. Strict for done, wide for open. */
 export function hqPlanDoneIds(text: string): Set<string> {
   const done = new Set(hqPlanRows(text).map((row) => row.id))
   for (const { columns, rows } of hqPlanTables(text)) {
-    if (columns.status === -1) {
-      continue
-    }
     for (const row of rows) {
       if (!hqPlanRowDone(row[columns.status] ?? '')) {
         done.delete((row[0] ?? '').split(/[\s(]/)[0])
@@ -176,4 +173,16 @@ export function hqPlanDoneIds(text: string): Set<string> {
     }
   }
   return done
+}
+
+/** The work of the plan is not finished: an open row, or a task table that gives chats and no status. Why not in
+ *  hqPlanHasOpenRow: it also keeps Leads open, and there a table with no status beside one with it is read as done. */
+export function hqPlanWorkOpen(text: string): boolean {
+  return (
+    hqPlanHasOpenRow(text) ||
+    hqPlanTables(text).some(
+      ({ columns, rows }) =>
+        columns.status === -1 && rows.some((row) => /[\p{L}\p{N}]/u.test(row[0] ?? ''))
+    )
+  )
 }
