@@ -118,6 +118,9 @@ export const HQ_CHAT_LINK_METHODS = [
       if (!lock) {
         throw new Error('Task locks are not available on this host.')
       }
+      if (action !== 'release') {
+        await lock.meetPlan(plan)
+      }
       if (action === 'claim') {
         return lock.claim({ plan, row, callerSessionId: callerSessionId ?? null })
       }

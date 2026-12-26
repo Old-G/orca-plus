@@ -83,7 +83,7 @@ function toRecord(row: SqliteRow): HqWorkStageRecord {
 const SAID = ['stage', 'by', 'sessionId', 'evidence', 'partial', 'report', 'ask', 'note'] as const
 
 /** The plan's lasting id: hq_work keeps it through a rename of the plan file. */
-function workIdOf(core: PulseCore, plan: string): string | null {
+export function workIdOf(core: PulseCore, plan: string): string | null {
   const row = core.db.prepare('SELECT work_id FROM hq_work WHERE plan_key = ?').get(plan)
   return row ? text(row, 'work_id') : null
 }
@@ -195,7 +195,7 @@ function withChatProjects(core: PulseCore, states: HqWorkStageState[]): HqProgre
   const session = core.db.prepare('SELECT project, worktree_id FROM sessions WHERE session_id = ?')
   return states.map((state) => {
     if (!state.work.startsWith('chat:')) {
-      return state
+      return { ...state, workId: workIdOf(core, state.work) }
     }
     const rows = [state.current.sessionId, state.work.slice('chat:'.length)].map(
       (id) => (id ? session.get(id) : undefined) ?? {}
@@ -218,7 +218,7 @@ function withChatProjects(core: PulseCore, states: HqWorkStageState[]): HqProgre
 function progressWorks(core: PulseCore): HqProgressWork[] {
   return core.db
     .prepare(
-      'SELECT w.card, h.lead FROM works w LEFT JOIN hq_work h ON h.plan_key = w.key WHERE w.gone_at IS NULL OR (w.gone_at >= ? AND h.work_id IS NOT NULL) ORDER BY w.updated_at DESC, w.key'
+      'SELECT w.card, h.lead, h.work_id FROM works w LEFT JOIN hq_work h ON h.plan_key = w.key WHERE w.gone_at IS NULL OR (w.gone_at >= ? AND h.work_id IS NOT NULL) ORDER BY w.updated_at DESC, w.key'
     )
     .all(HQ_PROGRESS_KEEPS_SINCE)
     .map((row) => {
@@ -226,6 +226,7 @@ function progressWorks(core: PulseCore): HqProgressWork[] {
       const lead = optionalText(row, 'lead')
       return {
         key,
+        workId: optionalText(row, 'work_id'),
         title,
         planPath,
         state,
@@ -248,6 +249,12 @@ export function pulseWorkStages(core: () => PulseCore) {
       works: readonly HqProgressWork[],
       nameOf: (sessionId: string) => string | null
     ) => ownChats(core(), firsts, works, nameOf),
+    planIdOf: (plan: string): string | null => workIdOf(core(), plan),
+    /** The name the plan has now. */
+    planNameOf: (id: string): string | null => {
+      const row = core().db.prepare('SELECT plan_key FROM hq_work WHERE work_id = ?').get(id)
+      return row ? text(row, 'plan_key') : null
+    },
     /** The plan of this name is known, and it is this very file (null: the disk cannot say). */
     knowsPlan: (plan: string, fileId: string | null): boolean => {
       const row = core().db.prepare('SELECT file_id FROM hq_work WHERE plan_key = ?').get(plan)

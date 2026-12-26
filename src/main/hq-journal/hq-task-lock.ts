@@ -11,10 +11,15 @@ import type { HqTaskClaimResult, HqTaskHolder, HqTaskKey } from '../../shared/hq
 export type HqTaskLockStore = {
   taskLockOf: (key: HqTaskKey) => { sessionId: string; at: number } | null
   setTaskLock: (lock: HqTaskKey & { sessionId: string; at: number }) => void
+  /** The plan's lasting id, and the name it has now. */
+  planIdOf: (plan: string) => string | null
+  planNameOf: (id: string) => string | null
 }
 
 export type HqTaskLockDeps = {
   store: () => HqTaskLockStore
+  /** Reads the plans now when the file under this name is not the one Orca+ knows. */
+  meetPlan?: (plan: string) => Promise<void>
   getSession: (sessionId: string) => HqSession | null
   liveSessionOf?: (sessionId: string) => string
   /** The chats with a tab open; null when they could not be read (then the journal's closedAt decides). */
@@ -23,6 +28,8 @@ export type HqTaskLockDeps = {
 }
 
 export type HqTaskLock = {
+  /** Before a claim and a bind: the name must mean the plan whose file has it. Never stops a launch. */
+  meetPlan: (plan: string) => Promise<void>
   claim: (ask: HqTaskKey & { callerSessionId: string | null }) => HqTaskClaimResult
   bind: (ask: HqTaskKey & { ticket: string; sessionId: string }) => { bound: boolean }
   release: (ask: HqTaskKey & { ticket: string }) => { released: boolean }
@@ -37,13 +44,21 @@ export const HQ_TASK_UNSEEN_HOLDER_MS = 6 * 60 * 60_000
 
 type Starting = { ticket: string; at: number; callerSessionId: string | null }
 
-function keyOf(key: HqTaskKey): string {
-  return `${key.plan}\u0000${key.row}`
-}
+// Why in the ticket: a plan renamed while its chat starts keeps the row, also after a restart.
+const ticketFor = (planId: string | null): string =>
+  planId ? `${randomUUID()}:${planId}` : randomUUID()
+const planIdIn = (ticket: string): string | null => ticket.split(':')[1] ?? null
 
 export function createHqTaskLock(deps: HqTaskLockDeps): HqTaskLock {
   const now = deps.now ?? Date.now
   const starting = new Map<string, Starting>()
+  const keyOf = (key: HqTaskKey): string =>
+    `${deps.store().planIdOf(key.plan) ?? key.plan}\u0000${key.row}`
+  /** The claimed row under the name its plan has now. */
+  const claimedKey = (ticket: string, { plan, row }: HqTaskKey): HqTaskKey => {
+    const planId = planIdIn(ticket)
+    return { plan: (planId && deps.store().planNameOf(planId)) || plan, row }
+  }
   const live = (sessionId: string): string => deps.liveSessionOf?.(sessionId) ?? sessionId
   const holderOf = (sessionId: string): HqTaskHolder => {
     const session = deps.getSession(sessionId)
@@ -72,6 +87,9 @@ export function createHqTaskLock(deps: HqTaskLockDeps): HqTaskLock {
   }
 
   return {
+    meetPlan: async (plan) => {
+      await deps.meetPlan?.(plan).catch(() => undefined)
+    },
     claim: ({ callerSessionId, ...key }) => {
       // Custom build (hq-task-lock, D1 28.11): a caller that handed its chat on already is not the
       // row's chat any more; only the live end of a chain hands the row to a next chat (else a parked
@@ -101,7 +119,7 @@ export function createHqTaskLock(deps: HqTaskLockDeps): HqTaskLock {
         }
         movedFrom = holderOf(holder)
       }
-      const ticket = randomUUID()
+      const ticket = ticketFor(deps.store().planIdOf(key.plan))
       starting.set(keyOf(key), { ticket, at: now(), callerSessionId })
       return {
         taken: true,
@@ -110,7 +128,8 @@ export function createHqTaskLock(deps: HqTaskLockDeps): HqTaskLock {
         ...(own ? { own: true as const } : {})
       }
     },
-    bind: ({ ticket, sessionId, ...key }) => {
+    bind: ({ ticket, sessionId, ...named }) => {
+      const key = claimedKey(ticket, named)
       const pending = pendingOf(key)
       // Why a lapsed ticket still binds when nobody else claimed: the chat did start on this row.
       if (pending && pending.ticket !== ticket) {
@@ -120,7 +139,8 @@ export function createHqTaskLock(deps: HqTaskLockDeps): HqTaskLock {
       deps.store().setTaskLock({ ...key, sessionId, at: now() })
       return { bound: true }
     },
-    release: ({ ticket, ...key }) => {
+    release: ({ ticket, ...named }) => {
+      const key = claimedKey(ticket, named)
       const pending = pendingOf(key)
       if (!pending || pending.ticket !== ticket) {
         return { released: false }

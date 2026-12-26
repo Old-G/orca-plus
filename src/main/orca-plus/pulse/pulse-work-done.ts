@@ -9,7 +9,7 @@ import {
 } from '../../../shared/hq-work-done'
 import type { PulseWorkCard, PulseWorkTask } from '../../../shared/hq-work-plan'
 import type { PulseCore } from './pulse-core'
-import { addWorkStage, workStageStates } from './pulse-work-stages'
+import { addWorkStage, workIdOf, workStageStates } from './pulse-work-stages'
 import { parseCard, type WorkTaskSources } from './pulse-work-tasks'
 
 const taskKey = (work: string, task: string): string => `${work}\u0000${task}`
@@ -41,11 +41,12 @@ export function acceptWork(core: PulseCore, tasks: readonly HqWorkDonePress[]): 
     )
     const rowNow = planRowNow(core)
     let accepted = 0
-    for (const { work, task, seen, shown } of tasks) {
+    for (const { work, workId, task, seen, shown } of tasks) {
       const row = shown === null ? undefined : rowNow(work, task)
       // Why the row too: a plan reopens or rewrites it without a stage record.
       const sameRow = shown === null || (row !== undefined && hqWorkPlanRowShown(row) === shown)
-      if ((last.get(taskKey(work, task)) ?? null) !== seen || !sameRow) {
+      const samePlan = !workId || workId === workIdOf(core, work)
+      if (!samePlan || !sameRow || (last.get(taskKey(work, task)) ?? null) !== seen) {
         continue
       }
       const { record } = addWorkStage(core, {
