@@ -21,7 +21,7 @@ import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waitin
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import { getClaudeHandoffLauncher, onClaudeHandoffOffersChanged } from '../ipc/claude-handoff'
 import { hqLeadReportsHeld } from '../hq-journal/register-hq-lead-batch'
-import { readOwnerOpened } from '../hq-today/hq-stopped-lines'
+import { ownerOpenedOf } from './hq-owner-opened'
 import { hqOwnerAsks } from '../hq-today/hq-owner-asks'
 import { readHqLastReply } from './hq-last-reply'
 import { withHqContinuations } from './hq-chat-continuation'
@@ -335,10 +335,7 @@ export function registerHqSessions(
       const events = runtime.pulseChatEvents()
       // Why the first of the chain: a chat that goes on with his own by a handoff starts with an agent's words.
       const first = new Map(sessionIds.map((id) => [id, events.firstOfHandoffs(id)]))
-      const firsts = [...new Set(first.values())]
-      const said = events.openedBy(firsts)
-      const typed = await readOwnerOpened(firsts.filter((id) => !said.has(id)))
-      const his = new Set(firsts.filter((id) => said.get(id) ?? typed.has(id)))
+      const his = await ownerOpenedOf([...new Set(first.values())], events)
       return new Set(sessionIds.filter((id) => his.has(first.get(id) ?? id)))
     },
     seenAt: hqShownChats.seenAt,

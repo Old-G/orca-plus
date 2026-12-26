@@ -45,7 +45,23 @@ const CLOSED: readonly [task: string, project: string, title: string][] = [
   ['T11', 'archive', 'Export of a whole year in one file'],
   ['T12', 'store', 'Empty basket says what to do next']
 ]
+// His own chats without a plan: one goes on, two are closed.
+const OWN: readonly [id: string, project: string, title: string, closed: boolean][] = [
+  ['own-1', 'support', 'Why did the night export stop', false],
+  ['own-2', 'support', 'Compare two mail providers', true],
+  ['own-3', 'support', 'Draft of the autumn price list', true]
+]
 const progress: HqProgressFacts = {
+  chats: OWN.map(([first, project, title, closed]) => ({
+    first,
+    chats: [first],
+    last: first,
+    title,
+    project,
+    repoId: project,
+    closed,
+    planned: false
+  })),
   works: [
     {
       key: 'plan',
@@ -236,3 +252,5 @@ export const closedChatRu = shot(1700, {
 })
 export const accepted = shot(1700, { press: ['Accepted'], down: 4000 })
 export const acceptedRu = shot(1700, { language: 'ru', press: ['Принят'], down: 4000 })
+export const ownChats = shot(1700, { press: ['Chats ·'], down: 420 })
+export const ownChatsRu = shot(1700, { language: 'ru', press: ['Чаты ·'], down: 420 })
