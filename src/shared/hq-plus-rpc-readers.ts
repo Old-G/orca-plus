@@ -3,6 +3,7 @@
 // with the phone's HQ+.
 import type { HqJournalEntry, HqSession } from './hq-journal'
 import type { HqFeedResult, HqPlusScreenStats } from './hq-plus-screen'
+import type { HqProgressFacts } from './hq-progress'
 import type { HqSessionsResult } from './hq-sessions'
 import type { PulseInboxItem, PulsePerson, PulseWaiting } from './pulse-types'
 
@@ -103,4 +104,29 @@ export function isHqSessionsResult(value: unknown): value is HqSessionsResult {
 /** A field of a result object, unknown until checked. */
 export function hqResultField(value: unknown, field: string): unknown {
   return isRecord(value) ? value[field] : undefined
+}
+
+/** A host from before Progress answers without `works`. */
+export function isHqProgressFacts(value: unknown): value is HqProgressFacts {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.tasks) &&
+    value.tasks.every(
+      (state) =>
+        isRecord(state) &&
+        typeof state.work === 'string' &&
+        typeof state.task === 'string' &&
+        isRecord(state.current) &&
+        Array.isArray(state.stages)
+    ) &&
+    Array.isArray(value.works) &&
+    value.works.every(
+      (work) =>
+        isRecord(work) &&
+        typeof work.key === 'string' &&
+        Array.isArray(work.tasks) &&
+        Array.isArray(work.chats) &&
+        Array.isArray(work.leads)
+    )
+  )
 }

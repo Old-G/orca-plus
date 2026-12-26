@@ -206,3 +206,16 @@ it('a chat another chat started without a row must name it, or say it is on no p
   await t.write('doing', { task: 'none' })
   expect(t.stages.states().map((state) => state.work)).toEqual([`chat:${A}`, PLAN])
 })
+
+it('the plans come with every Lead that led them, the past ones too', async () => {
+  const t = await setup()
+  setTaskLock(t.core, { plan: PLAN, row: 'T1', sessionId: B, at: 1 })
+  await t.write('делаем', {}, B)
+  t.core.db.prepare('UPDATE hq_work SET lead = ? WHERE plan_key = ?').run(A, PLAN)
+  t.handOff(B, A)
+  const [work] = t.stages.works()
+  expect(work).toMatchObject({ key: PLAN, leads: [A, B] })
+  expect(work.tasks.map((task) => task.id)).toEqual(['T1'])
+  t.core.db.prepare('UPDATE works SET gone_at = 1').run()
+  expect(t.stages.works()).toEqual([])
+})
