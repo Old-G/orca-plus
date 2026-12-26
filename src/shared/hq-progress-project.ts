@@ -18,11 +18,11 @@ export function hqProjectNames(
     }
   }
   for (const project of projects) {
-    add(project.path.split(/[\\/]/).findLast(Boolean), project)
-  }
-  // Why second: a shown name wins over another project's folder of the same spelling.
-  for (const project of projects) {
     add(project.displayName, project)
+  }
+  // Why second: the folder is the slug plans and rooms use; a display name is only an alias.
+  for (const project of projects) {
+    add(project.path.split(/[\\/]/).findLast(Boolean), project)
   }
   return names
 }
