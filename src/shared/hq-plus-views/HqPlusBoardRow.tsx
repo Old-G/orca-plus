@@ -56,8 +56,6 @@ export type HqPlusRowProps = {
   you?: boolean
   live?: boolean
   picked?: boolean
-  /** An answer to his own message here he has not read. */
-  answer?: boolean
   onOpen: () => void
 }
 
@@ -80,7 +78,6 @@ export function HqPlusRow({
   you,
   live,
   picked,
-  answer,
   onOpen
 }: HqPlusRowProps): JSX.Element {
   return (
@@ -91,7 +88,6 @@ export function HqPlusRow({
       data-urgent={urgent || undefined}
       data-you={you ? 'true' : undefined}
       data-live={live ? 'true' : undefined}
-      data-answer={answer || undefined}
       aria-current={picked ? 'true' : undefined}
       title={title}
       // The Feed's tile reads the project's colour from the same --hqp-room.

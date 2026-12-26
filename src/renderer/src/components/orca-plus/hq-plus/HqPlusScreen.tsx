@@ -135,7 +135,6 @@ import {
 import { HqPlusThreadComposer } from './HqPlusThreadComposer'
 import { HqPlusFeedSearch } from './HqPlusFeedSearch'
 import { useHqPlusNewMarks } from './use-hq-plus-new-marks'
-import { targetBotLinkItem } from '@/lib/agent-session/open/bot-link-item-target'
 import { useHqPlusFeedKeys } from './use-hq-plus-feed-keys'
 import { readHqPlusProjectFilter, saveHqPlusProjectFilter } from './hq-plus-project-filter-store'
 import { closeHqPlusChat, useHqPlusOpenChats } from './hq-plus-close-chat'
@@ -2103,27 +2102,6 @@ export function HqPlusScreen({
               }
               pinned={workPinned}
               newChat={workNewChat}
-              asks={{
-                chatOf: (sessionId) => {
-                  const session = liveOf(sessionId)
-                  return {
-                    item: hqPlusChatOfSession(chatItems, sessionId),
-                    name: session?.name ?? null,
-                    project: session?.project ?? null
-                  }
-                },
-                open: ({ sessionId, itemId }) => {
-                  if (itemId) {
-                    targetBotLinkItem(sessionId, itemId)
-                  }
-                  if (hqPlusChatOfSession(chatItems, sessionId)) {
-                    openChat(sessionId)?.()
-                    return
-                  }
-                  const worktreeId = liveOf(sessionId)?.worktreeId ?? null
-                  void openExactBoardChat({ sessionId, worktreeId }, { exact: true })
-                }
-              }}
             />
           ) : null}
           {centerOverlay}

@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest'
 import { hqIntakeKey, type HqIntake } from '../../shared/hq-slack-intake'
-import { card, freshWorld, poll, project, world } from './hq-router-world.test-fixture'
+import { card, registerRouterWorld, poll, project, world } from './hq-router-test-world'
 
-freshWorld()
+registerRouterWorld()
 
 function heldLead() {
   const w = world()

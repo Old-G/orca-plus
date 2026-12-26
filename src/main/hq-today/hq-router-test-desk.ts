@@ -7,10 +7,9 @@ import {
 import { addInboxItem, listInbox, syncInboxKind } from '../orca-plus/pulse/pulse-inbox'
 import { setInboxCard } from '../orca-plus/pulse/pulse-inbox-card'
 import { intakeTurn, showTurnBadges } from './hq-intake-turn'
-import { pollHqSlackIntake } from './hq-slack-intake'
+import { pollHqSlackIntake, type HqSlackIntakeDeps } from './hq-slack-intake'
 import { projectReceiptPass } from './hq-project-receipts'
-
-import { c, card, hqPath, scope, type World } from './hq-router-world.test-fixture'
+import { c, card, hqPath, scope, type World } from './hq-router-test-world'
 
 /** The real poll, inbox and receipts; `meanwhile` runs between the poll's reading and its writing. */
 export function desk(w: World) {
@@ -36,7 +35,7 @@ export function desk(w: World) {
       await settle()
     },
     poll: async (
-      read: { said?: HqIntake[]; ledger?: HqIntake[] },
+      read: { said?: HqIntake[]; ledger?: HqIntake[]; deps?: Partial<HqSlackIntakeDeps> },
       meanwhile: () => unknown = () => {}
     ) => {
       const writes: (() => void)[] = []
@@ -61,7 +60,8 @@ export function desk(w: World) {
             syncInboxKind(c, kind, items, seen)
             showTurnBadges(w.runtime)
           }),
-        now: Date.now
+        now: Date.now,
+        ...read.deps
       })
       await meanwhile()
       writes.forEach((write) => write())
