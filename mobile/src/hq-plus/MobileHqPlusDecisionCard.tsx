@@ -155,10 +155,24 @@ export function MobileHqPlusDecisionCard({
                 <MobileHqPlusCardParts state={parts} t={t} busy={busy !== null} />
                 {single?.part ? (
                   <MobileHqPlusProjectSend
-                    part={single.part}
+                    // Why: marks belong to the message they were made on.
+                    key={acting.inbox?.id}
+                    part={{
+                      ...single.part,
+                      // Why asked now: several may have gone in this very frame.
+                      press: (slug) => void (parts.locked() || single.part?.press(slug))
+                    }}
                     client={client}
                     t={t}
-                    busy={busy !== null}
+                    busy={busy !== null || parts.holds}
+                    several={
+                      parts.able
+                        ? {
+                            sending: parts.busy,
+                            send: (slugs) => void (single.locked() || parts.sendTo(slugs))
+                          }
+                        : null
+                    }
                     chatTitle={(sessionId) => ctx.chatOf(sessionId)?.title ?? null}
                     onOpenChat={(sessionId) => {
                       const chat = ctx.chatOf(sessionId)
