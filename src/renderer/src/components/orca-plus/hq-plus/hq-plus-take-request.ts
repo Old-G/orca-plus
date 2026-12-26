@@ -37,6 +37,8 @@ type TakeDraft = {
   repoId: string | null
   chat: string
   text: string
+  /** The request as it was read, to tell his edit from it. */
+  read: string
   note: string
   kind: string
   why: string

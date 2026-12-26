@@ -8,6 +8,7 @@ import {
   comment,
   commands,
   db,
+  dir,
   oge,
   open,
   repo,
@@ -222,6 +223,26 @@ it('words the thread read did not bring back still reach the lead', async () => 
   expect(capture.committed[1]).toContain('fix the discount')
   expect(capture.committed[1]).toContain('and the title')
   expect(capture.committed[1]).not.toContain('fix the price')
+})
+
+it('a new HQ chat gets the message as Slack has it now, or the words the owner sent', async () => {
+  Object.assign(repo, { path: dir })
+  const task = 'Ann - ship the export'
+  const text = `Action items:\n- ${task}`
+  const start = async (n: number, over: object) => {
+    const item = itemOf(add(n, { threadTs: ROOT, text, ownerTasks: [task] }))
+    slack.thread = ownLines(item, 'Action items:\n- Ann - wait for Bob')
+    const chosen = { ...chosenOf(item), ...over }
+    expect(await call('hqIntake:prepareStart', TREE, 'from the page', chosen)).toMatchObject({
+      sessionId: 'new'
+    })
+    return capture.committed.at(-1)!
+  }
+  const fresh = await start(1, {})
+  expect(fresh).toContain('wait for Bob')
+  expect(fresh).not.toContain('ship the export')
+  const edited = await start(2, { text: `${text} (cancelled)` })
+  expect(edited.match(/ship the export.*/g)).toEqual(['ship the export (cancelled)'])
 })
 
 it('links and tasks go as Slack has them now, a cancelled task only with its cancellation', async () => {
