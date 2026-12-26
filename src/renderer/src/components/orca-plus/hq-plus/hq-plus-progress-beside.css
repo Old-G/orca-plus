@@ -110,3 +110,13 @@
 .hqs-strip .hqg-stages {
   position: static;
 }
+/* A narrow column scrolls the stages sideways; the owner's buttons stay in reach. */
+.hqs-cell .hqg .hqg-done {
+  position: sticky;
+  z-index: 1;
+  right: 12px;
+  background: var(--hqp-bg);
+}
+.hqs-cell .hqg .hqg-done:hover {
+  background: linear-gradient(var(--hqp-soft-2) 0 0), var(--hqp-bg);
+}
