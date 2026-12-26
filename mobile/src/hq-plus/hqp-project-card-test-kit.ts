@@ -1,7 +1,14 @@
 // Custom build (hq-send-to-project): a made-up incoming card that two projects may take, for the tests.
-import type { ReactTestInstance, ReactTestRenderer } from 'react-test-renderer'
+import { createElement } from 'react'
+import { act, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer'
+import { vi } from 'vitest'
 import type { HqPlusCard } from '../../../src/shared/hq-plus-log'
 import { hqIntakeBellItem, type HqIntake } from '../../../src/shared/hq-slack-intake'
+import { markRpcDeliveryUnknown } from '../transport/rpc/rpc-delivery-ambiguity'
+import type { RpcClient } from '../transport/rpc/rpc-client-contract'
+import type { SendRequestOptions } from '../transport/rpc/unvalidated-rpc-request-port'
+import type { HqpCardSettling } from './hqp-card-settling'
+import { MobileHqPlusCard } from './MobileHqPlusCard'
 
 export const NOW = 1_800_000_000_000
 export const project = (slug: string, name: string) => ({
@@ -92,3 +99,68 @@ export const out = (store: string, docs: string, more: object = {}) => ({
   state: 'parts',
   parts: [part('acme-store', 'Acme store', store), part('docs', 'Docs', docs, more)]
 })
+
+export type Call = {
+  method: string
+  params: Record<string, unknown>
+  options?: SendRequestOptions
+}
+
+/** A Mac that says what `answer` returns; `{ refused }` is an error reply. */
+export const stubMac = (
+  answer: (call: Call) => Promise<unknown>,
+  link: () => 'connected' | 'reconnecting'
+): RpcClient =>
+  ({
+    getState: link,
+    onStateChange: () => () => {},
+    sendRequest: async (
+      method: string,
+      params: Record<string, unknown>,
+      options?: SendRequestOptions
+    ) => {
+      const said = await answer({ method, params, options })
+      return said && typeof said === 'object' && 'refused' in said
+        ? { id: '1', ok: false, error: said.refused }
+        : { id: '1', ok: true, result: said }
+    }
+  }) as unknown as RpcClient
+
+export const cardElement = (
+  card: HqPlusCard,
+  ctx: {
+    client: RpcClient
+    settling: HqpCardSettling
+    openChat: () => void
+    onChanged: () => void
+  }
+) =>
+  createElement(MobileHqPlusCard, {
+    key: card.id,
+    card,
+    flash: false,
+    bare: true,
+    ctx: {
+      ...ctx,
+      hqPath: null,
+      chatOf: (id: string | null) => (id === 's1' ? { title: 'Store lead' } : null) as never,
+      colorOf: () => null,
+      openLink: () => {},
+      openReport: () => {}
+    }
+  })
+
+/** The link broke before the answer came. */
+export const lost = (): never => {
+  throw markRpcDeliveryUnknown(new Error('Connection interrupted'))
+}
+
+export const TAKEN = { project: 'acme-store', sessionId: 's1', started: false }
+export const WAITING = { state: 'waiting', project: 'acme-store', note: 'It is on its way.' }
+export const refusal = (code: string, message: string) => ({ refused: { code, message } })
+export const SPLIT = cardOf({ deliveryPending: true })
+
+export const wait = (ms: number) =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(ms)
+  })

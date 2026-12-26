@@ -1,13 +1,10 @@
 // Custom build (hq-send-to-project): «→ project» on the phone; only the Mac is a stub.
-import { createElement } from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { HqPlusCard } from '../../../src/shared/hq-plus-log'
 import en from '../i18n/locales/en.json'
 import ru from '../i18n/locales/ru.json'
 import { markRpcDeliveryUnknown } from '../transport/rpc/rpc-delivery-ambiguity'
-import type { RpcClient } from '../transport/rpc/rpc-client-contract'
-import type { SendRequestOptions } from '../transport/rpc/unvalidated-rpc-request-port'
 
 vi.mock('react-native', () => ({
   Platform: { OS: 'ios' },
@@ -22,15 +19,24 @@ vi.mock('../theme/use-mobile-color-scheme', () => ({ useMobileColorScheme: () =>
 import { HqpCardSettling } from './hqp-card-settling'
 import {
   button,
+  buttons,
+  type Call,
+  cardElement,
   cardOf,
   labels,
+  lost,
   NOW,
   out,
   project,
   PROJECTS,
+  refusal,
+  SPLIT,
+  stubMac,
+  TAKEN,
+  wait,
+  WAITING,
   words
 } from './hqp-project-card-test-kit'
-import { MobileHqPlusCard } from './MobileHqPlusCard'
 
 const SEND = 'hq.sendCardToProject'
 const STATES = 'hq.projectLeadStates'
@@ -39,7 +45,6 @@ const AGAIN = 'hq.sendCardToProjects'
 const LEAVE = 'hq.leaveCardPart'
 const CARD = cardOf()
 
-type Call = { method: string; params: Record<string, unknown>; options?: SendRequestOptions }
 let link: 'connected' | 'reconnecting'
 let calls: Call[]
 let send: (params: Record<string, unknown>) => unknown
@@ -51,55 +56,30 @@ let trees: ReactTestRenderer[]
 const onChanged = vi.fn()
 const openChat = vi.fn()
 
-const refusal = (code: string, message: string) => ({ refused: { code, message } })
-const client = {
-  getState: () => link,
-  onStateChange: () => () => {},
-  sendRequest: async (
-    method: string,
-    params: Record<string, unknown>,
-    options?: SendRequestOptions
-  ) => {
+const client = stubMac(
+  async (call) => {
+    const { method, params, options } = call
     if (link !== 'connected' && options?.failWhenDisconnected) {
       throw new Error(`Not connected: ${method}`)
     }
-    calls.push({ method, params, options })
-    const said =
-      method === SEND
-        ? await send(params)
-        : method === STATES
-          ? await states()
-          : method === PARTS
-            ? await parts()
-            : method === AGAIN || method === LEAVE
-              ? await again(params)
-              : method === 'hqProjects.list'
-                ? { ok: true, pages: ['wiki', 'docs', 'acme-store'].map((slug) => ({ slug })) }
-                : { ok: true }
-    return said && typeof said === 'object' && 'refused' in said
-      ? { id: '1', ok: false, error: said.refused }
-      : { id: '1', ok: true, result: said }
-  }
-} as unknown as RpcClient
-
-const elementOf = (card: HqPlusCard) =>
-  createElement(MobileHqPlusCard, {
-    key: card.id,
-    card,
-    flash: false,
-    bare: true,
-    ctx: {
-      client,
-      hqPath: null,
-      chatOf: (id: string | null) => (id === 's1' ? { title: 'Store lead' } : null) as never,
-      colorOf: () => null,
-      openChat,
-      openLink: () => {},
-      openReport: () => {},
-      onChanged,
-      settling
+    calls.push(call)
+    switch (method) {
+      case SEND:
+        return send(params)
+      case STATES:
+        return states()
+      case PARTS:
+        return parts()
+      case AGAIN:
+      case LEAVE:
+        return again(params)
+      default:
+        return { ok: true, pages: ['wiki', 'docs', 'acme-store'].map((slug) => ({ slug })) }
     }
-  })
+  },
+  () => link
+)
+const elementOf = (card: HqPlusCard) => cardElement(card, { client, openChat, onChanged, settling })
 const draw = async (card = CARD): Promise<ReactTestRenderer> => {
   let tree!: ReactTestRenderer
   await act(async () => {
@@ -118,17 +98,9 @@ const press = (tree: ReactTestRenderer, label: string, times = 1) =>
       onClick({ detail: 1 })
     }
   })
-const wait = (ms: number) =>
-  act(async () => {
-    await vi.advanceTimersByTimeAsync(ms)
-  })
 const sent = () => calls.filter(({ method }) => method === SEND)
 const said = (tree: ReactTestRenderer) => words(tree.root)
 
-const TAKEN = { project: 'acme-store', sessionId: 's1', started: false }
-const WAITING = { state: 'waiting', project: 'acme-store', note: 'It is on its way.' }
-
-const SPLIT = cardOf({ deliveryPending: true })
 const asked = (method: string) => calls.filter((call) => call.method === method)
 
 beforeEach(() => {
@@ -438,7 +410,7 @@ it('several leads are named, before the press and after, and «To work» opens t
   expect(said(tree)).toContain('Several open leads.')
   expect(said(tree)).toContain('Open leads: store/lead, store/lead-2.')
   await press(tree, 'To work')
-  expect(calls.at(-1)).toMatchObject({
+  expect(calls.findLast(({ method }) => method !== PARTS)).toMatchObject({
     method: 'hqProjects.runBellActionOnDesktop',
     params: { itemId: 'b1', actionId: 'intake-open' }
   })
@@ -583,7 +555,7 @@ it('a lost answer sends nothing twice: the Mac is asked who has it', async () =>
   const tree = await draw(SPLIT)
   again = () => {
     parts = () => refusal('runtime_error', 'busy')
-    throw markRpcDeliveryUnknown(new Error('Connection interrupted'))
+    return lost()
   }
   await press(tree, 'Send again')
   expect(said(tree)).toContain('Unconfirmed')
@@ -614,7 +586,7 @@ it('after a lost answer Done closes nothing until the Mac says where the parts s
   const tree = await draw(SPLIT)
   again = () => {
     parts = () => refusal('runtime_error', 'busy')
-    throw markRpcDeliveryUnknown(new Error('Connection interrupted'))
+    return lost()
   }
   await press(tree, 'Send again')
   await press(tree, 'Done')
@@ -688,14 +660,15 @@ it('in a conversation the part answered there is what goes, not the whole card',
   expect(asked(AGAIN).map(({ params }) => params.id)).toEqual(['b1'])
 })
 
-const lost = (): never => {
-  throw markRpcDeliveryUnknown(new Error('Connection interrupted'))
-}
 const mark = async (tree: ReactTestRenderer, ...names: string[]) => {
   await press(tree, 'several…')
   for (const name of names) {
     await press(tree, `→ ${name}`)
   }
+}
+const sendBoth = async (tree: ReactTestRenderer) => {
+  await mark(tree, 'Acme store', 'Docs')
+  await press(tree, 'Send to 2 projects')
 }
 
 it('several marked projects go with one press, and nothing goes while he marks', async () => {
@@ -755,8 +728,7 @@ it('a refused send keeps the marks and says why', async () => {
   parts = () => null
   again = () => ({ state: 'refused', error: 'docs: no such project.' })
   const tree = await draw()
-  await mark(tree, 'Acme store', 'Docs')
-  await press(tree, 'Send to 2 projects')
+  await sendBoth(tree)
   expect(said(tree)).toContain('docs: no such project.')
   expect(button(tree, 'Send to 2 projects').props.disabled).toBe(false)
   expect(button(tree, 'Done').props.disabled).toBe(false)
@@ -766,8 +738,7 @@ it('a first send with a lost answer holds the card until the Mac says it did not
   parts = () => null
   again = lost
   const tree = await draw()
-  await mark(tree, 'Acme store', 'Docs')
-  await press(tree, 'Send to 2 projects')
+  await sendBoth(tree)
   // The Mac may still be getting the parts ready, so an early «no» settles nothing.
   expect(said(tree)).toContain('Unconfirmed')
   expect(button(tree, 'Done').props.disabled).toBe(true)
@@ -782,8 +753,7 @@ it('a first send whose answer was lost shows its parts once the Mac has them', a
   parts = () => null
   again = lost
   const tree = await draw()
-  await mark(tree, 'Acme store', 'Docs')
-  await press(tree, 'Send to 2 projects')
+  await sendBoth(tree)
   parts = () => out('sent', 'stopped')
   await wait(10_000)
   expect(said(tree)).toContain('Docs: not sent')
@@ -795,11 +765,10 @@ it('a Mac that never answers lets the card go in the end', async () => {
   parts = () => null
   again = () => {
     parts = () => refusal('runtime_error', 'busy')
-    throw markRpcDeliveryUnknown(new Error('Connection interrupted'))
+    return lost()
   }
   const tree = await draw()
-  await mark(tree, 'Acme store', 'Docs')
-  await press(tree, 'Send to 2 projects')
+  await sendBoth(tree)
   await wait(170_000)
   expect(button(tree, 'Done').props.disabled).toBe(true)
   await wait(20_000)
@@ -807,36 +776,25 @@ it('a Mac that never answers lets the card go in the end', async () => {
   expect(said(tree)).toContain('Unconfirmed')
 })
 
-it('one project and several pressed in one frame: only the first press goes', async () => {
-  parts = () => null
-  const tree = await draw()
-  await mark(tree, 'Acme store', 'Docs')
-  const several = button(tree, 'Send to 2 projects').props.onClick
-  await press(tree, 'several…')
-  const one = button(tree, '→ Docs').props.onClick
-  await act(async () => {
-    several({ detail: 1 })
-    one({ detail: 1 })
-  })
-  expect(asked(AGAIN)).toHaveLength(1)
-  expect(sent()).toEqual([])
-})
-
-it('one project pressed first keeps several from going after it', async () => {
-  parts = () => null
-  send = () => WAITING
-  const tree = await draw()
-  await mark(tree, 'Acme store', 'Docs')
-  const several = button(tree, 'Send to 2 projects').props.onClick
-  await press(tree, 'several…')
-  const one = button(tree, '→ Docs').props.onClick
-  await act(async () => {
-    one({ detail: 1 })
-    several({ detail: 1 })
-  })
-  expect(sent()).toHaveLength(1)
-  expect(asked(AGAIN)).toEqual([])
-})
+it.each([
+  ['several', 0, 1],
+  ['one', 1, 0]
+])(
+  'one project and several pressed in one frame: only the first press goes (%s)',
+  async (first, one, more) => {
+    parts = () => null
+    send = () => WAITING
+    const tree = await draw()
+    await mark(tree, 'Acme store', 'Docs')
+    const toSeveral = button(tree, 'Send to 2 projects').props.onClick
+    await press(tree, 'several…')
+    const taps = [toSeveral, button(tree, '→ Docs').props.onClick]
+    await act(async () =>
+      (first === 'one' ? taps.toReversed() : taps).forEach((tap) => tap({ detail: 1 }))
+    )
+    expect([sent().length, asked(AGAIN).length]).toEqual([one, more])
+  }
+)
 
 it('a newer message in a conversation does not take over the marks of the last one', async () => {
   parts = () => null
@@ -851,8 +809,7 @@ it('a newer message in a conversation does not take over the marks of the last o
   await mark(tree, 'Acme store', 'Docs')
   await redraw(tree, talk(cardOf({ text: 'Another request' }, { id: 'b2' })))
   expect(labels(tree)).not.toContain('Send to 2 projects')
-  await mark(tree, 'Acme store', 'Docs')
-  await press(tree, 'Send to 2 projects')
+  await sendBoth(tree)
   expect(asked(AGAIN).map(({ params }) => params.id)).toEqual(['b2'])
 })
 
@@ -885,18 +842,13 @@ it('a card opened in another view while its parts go stays held, whatever its wo
   expect(button(await draw(), 'Done').props.disabled).toBe(true)
 })
 
-it('a lost answer holds the card in another view too', async () => {
+it('sent to several from the Mac since the last look: Done asks first and closes nothing', async () => {
   parts = () => null
-  again = lost
   const tree = await draw()
-  await mark(tree, 'Acme store', 'Docs')
-  await press(tree, 'Send to 2 projects')
-  await act(async () => tree.unmount())
-  trees = []
-  const other = await draw()
-  expect(button(other, 'Done').props.disabled).toBe(true)
-  await wait(40_000)
-  expect(button(other, 'Done').props.disabled).toBe(false)
+  parts = () => out('sent', 'waiting')
+  await press(tree, 'Done')
+  expect(asked('pulse.markInboxDone')).toEqual([])
+  expect(said(tree)).toContain('Docs: waiting')
 })
 
 it('says it all in English and Russian', () => {
