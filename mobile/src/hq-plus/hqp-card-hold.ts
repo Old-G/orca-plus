@@ -3,7 +3,7 @@ import type { HqPlusReplyDraft } from '../../../src/shared/hq-plus-question'
 
 /** An unsent answer, with the question it was begun under. */
 export type HqpReply = HqPlusReplyDraft & {
-  /** Its chat's session and thread; more after a handoff. */
+  /** Its chat's session or its job; more after a handoff. */
   readonly chats: readonly string[]
   /** On its way to the Mac. */
   readonly sending?: boolean

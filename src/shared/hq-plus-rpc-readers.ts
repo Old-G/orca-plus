@@ -1,6 +1,7 @@
 // Custom build (hq-plus-ui): checks on what the HQ+ screen's runtime calls return, so a host on an
 // older build answers with an empty screen instead of a crash. Custom build (hq-plus-phone): shared
 // with the phone's HQ+.
+import { isHqChatContinuations } from './hq-chat-links'
 import type { HqJournalEntry, HqSession } from './hq-journal'
 import type { HqFeedResult, HqPlusScreenStats } from './hq-plus-screen'
 import type { HqProgressFacts } from './hq-progress'
@@ -52,6 +53,7 @@ export function isHqFeed(value: unknown): value is HqFeedResult {
     isHqSessions(value.sessions) &&
     // Why: a host from before the bell joined the feed sends none; the screen then has no cards from it.
     (value.inbox === undefined || isInbox(value.inbox)) &&
+    (value.continues === undefined || isHqChatContinuations(value.continues)) &&
     typeof value.now === 'number'
   )
 }

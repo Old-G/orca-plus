@@ -128,7 +128,7 @@ export function HeadquartersCards({
           card={card}
           flash={focus === card.id}
           ctx={ctx}
-          asksAlone={hqpAsksAlone(card, among)}
+          asksAlone={hqpAsksAlone(card, among, ctx.settling)}
         />
       ))}
     </ApproveDeniedOnce>
@@ -161,7 +161,7 @@ export function LooseCards({
   const rest = rows.filter((row) => row.type !== 'approve')
   // Why: a newer request must not fold away the card being answered.
   const typed = (row: HqPlusCard) =>
-    !!ctx.settling?.reply(hqpReplyPlace(row, hqpAsksAlone(row, rows)))
+    !!ctx.settling?.reply(hqpReplyPlace(row, hqpAsksAlone(row, rows, ctx.settling)))
   if (!rows.length) {
     return null
   }
