@@ -29,7 +29,12 @@ import {
   out,
   project,
   PROJECTS,
+  refusal,
+  SPLIT,
   stubMac,
+  TAKEN,
+  wait,
+  WAITING,
   words
 } from './hqp-project-card-test-kit'
 
@@ -51,7 +56,6 @@ let trees: ReactTestRenderer[]
 const onChanged = vi.fn()
 const openChat = vi.fn()
 
-const refusal = (code: string, message: string) => ({ refused: { code, message } })
 const client = stubMac(
   async (call) => {
     const { method, params, options } = call
@@ -94,17 +98,9 @@ const press = (tree: ReactTestRenderer, label: string, times = 1) =>
       onClick({ detail: 1 })
     }
   })
-const wait = (ms: number) =>
-  act(async () => {
-    await vi.advanceTimersByTimeAsync(ms)
-  })
 const sent = () => calls.filter(({ method }) => method === SEND)
 const said = (tree: ReactTestRenderer) => words(tree.root)
 
-const TAKEN = { project: 'acme-store', sessionId: 's1', started: false }
-const WAITING = { state: 'waiting', project: 'acme-store', note: 'It is on its way.' }
-
-const SPLIT = cardOf({ deliveryPending: true })
 const asked = (method: string) => calls.filter((call) => call.method === method)
 
 beforeEach(() => {

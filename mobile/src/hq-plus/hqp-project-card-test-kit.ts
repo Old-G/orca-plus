@@ -1,6 +1,7 @@
 // Custom build (hq-send-to-project): a made-up incoming card that two projects may take, for the tests.
 import { createElement } from 'react'
-import type { ReactTestInstance, ReactTestRenderer } from 'react-test-renderer'
+import { act, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer'
+import { vi } from 'vitest'
 import type { HqPlusCard } from '../../../src/shared/hq-plus-log'
 import { hqIntakeBellItem, type HqIntake } from '../../../src/shared/hq-slack-intake'
 import { markRpcDeliveryUnknown } from '../transport/rpc/rpc-delivery-ambiguity'
@@ -153,3 +154,13 @@ export const cardElement = (
 export const lost = (): never => {
   throw markRpcDeliveryUnknown(new Error('Connection interrupted'))
 }
+
+export const TAKEN = { project: 'acme-store', sessionId: 's1', started: false }
+export const WAITING = { state: 'waiting', project: 'acme-store', note: 'It is on its way.' }
+export const refusal = (code: string, message: string) => ({ refused: { code, message } })
+export const SPLIT = cardOf({ deliveryPending: true })
+
+export const wait = (ms: number) =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(ms)
+  })
