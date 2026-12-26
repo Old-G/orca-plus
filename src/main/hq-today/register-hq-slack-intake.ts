@@ -842,6 +842,9 @@ export function registerHqSlackIntake(
           hq ? null : selected.id,
           true
         )
+      // Why read here: this prompt is built anew, and the page's, with the thread in it, is not used.
+      const fresh =
+        hq && chosen.text === undefined ? await withWholeThread(card, readIntakeThread) : card
       const admission = await admit(card)
       const others = admission && (await otherAdmissions(chosen, admit))
       if (!admission || !others || !current()) {
@@ -853,7 +856,7 @@ export function registerHqSlackIntake(
         owner: true,
         carried: carried(),
         prompt: everyLine(
-          hq ? manualHqPrompt(card, chosen) : manualRouterPrompt(prompt, card),
+          hq ? manualHqPrompt(fresh, chosen) : manualRouterPrompt(prompt, card),
           chosen,
           card
         ),
