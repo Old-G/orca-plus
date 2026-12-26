@@ -1,4 +1,5 @@
 // The taps whose own code could still let a send out late, call it lost, or drop its reason.
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createElement } from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -155,7 +156,7 @@ it('a card whose answer never left says why at once and reopens when the link is
         createElement(
           MobileBotCardSendContext.Provider,
           { value: { typed: async () => false, sessionId: 'session-1' } },
-          child
+          createElement(QueryClientProvider, { client: new QueryClient() }, child)
         )
       )
   )
@@ -281,6 +282,7 @@ it('an overwrite asked for without a link never reads, then writes, once it retu
     client: link.client,
     source: { source: 'worktree', worktreeId: 'wt-1', relativePath: 'a.md' } as never,
     canWrite: true,
+    supportsStagedSave: false,
     onSourceRefreshed: vi.fn(),
     onSaved: vi.fn()
   }
