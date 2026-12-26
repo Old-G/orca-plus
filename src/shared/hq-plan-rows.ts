@@ -6,6 +6,8 @@ export type HqPlanRow = {
   /** The row id in the `#` column: T3, B1, R5c. */
   id: string
   task: string
+  /** The Project cell as written; '' when the table has no such column. */
+  project: string
   chat: string
   /** The «Status / waiting for» cell as written. */
   status: string
@@ -67,35 +69,94 @@ export function hqPlanHasOpenRow(text: string): boolean {
   return unread && !withStatus
 }
 
-/** The rows of the plan's table — the first table whose header starts with `#` and has a status column. */
-export function hqPlanRows(text: string): HqPlanRow[] {
-  const lines = text.split('\n')
-  for (let i = 0; i < lines.length; i++) {
-    if (!lines[i].trimStart().startsWith('|')) {
-      continue
-    }
-    const head = hqTableCells(lines[i])
-    const status = head.findIndex((cell) => STATUS_HEAD.test(cell))
-    if (head[0] !== '#' || status === -1) {
-      continue
-    }
-    const task = head.findIndex((cell) => /task|\u0437\u0430\u0434\u0430\u0447/i.test(cell))
-    const chat = head.findIndex((cell) => /^(chat|\u0447\u0430\u0442)$/i.test(cell))
-    const rows: HqPlanRow[] = []
-    for (let j = i + 1; j < lines.length && lines[j].trimStart().startsWith('|'); j++) {
-      const row = hqTableCells(lines[j])
-      const id = row[0] ?? ''
-      if (!ROW_ID.test(id)) {
-        continue
-      }
-      rows.push({
-        id,
-        task: task !== -1 ? (row[task] ?? '') : '',
-        chat: chat !== -1 ? (row[chat] ?? '') : '',
-        status: row[status] ?? ''
-      })
-    }
-    return rows
+type HqPlanColumns = {
+  width: number
+  task: number
+  project: number
+  chat: number
+  status: number
+}
+
+/** A table of the plan, or rows that go on after a blank line with the same columns. */
+type HqPlanTable = { head: string; columns: HqPlanColumns; rows: string[][] }
+
+function columnsOf(head: string[]): HqPlanColumns | null {
+  const find = (name: RegExp): number => head.findIndex((cell) => name.test(cell))
+  const status = find(STATUS_HEAD)
+  const chat = find(/\b(?:chat)\b|^\u0447\u0430\u0442$/i)
+  if (status === -1 && chat === -1) {
+    return null
   }
-  return []
+  const task = find(/task|\u0437\u0430\u0434\u0430\u0447/i)
+  return {
+    width: head.length,
+    task: task === -1 ? 1 : task,
+    project: find(/^(?:project|\u043f\u0440\u043e\u0435\u043a\u0442)/i),
+    chat,
+    status
+  }
+}
+
+function tableBlocks(text: string): string[][][] {
+  const blocks: string[][][] = []
+  let block: string[][] | null = null
+  for (const line of text.split('\n')) {
+    if (!line.trimStart().startsWith('|')) {
+      block = null
+      continue
+    }
+    const row = hqTableCells(line)
+    // Why a header splits too: two tables with no blank line between them have their own columns.
+    if (!block || (HASH_HEAD.test(row[0] ?? '') && columnsOf(row))) {
+      block = []
+      blocks.push(block)
+    }
+    block.push(row)
+  }
+  return blocks
+}
+
+/** Every task table of a plan or its archive — the one place that says which tables are the plan's.
+ *  `inherited`: the plan's columns, for an archive whose rows were moved without their header. */
+export function hqPlanTables(text: string, inherited: HqPlanColumns | null = null): HqPlanTable[] {
+  let columns = inherited
+  const tables: HqPlanTable[] = []
+  for (const block of tableBlocks(text)) {
+    const head = block[0][0] ?? ''
+    const headed = HASH_HEAD.test(head)
+    const foreign = !headed && !!block[1] && isHqTableSeparator(block[1])
+    const own = foreign ? null : headed ? columnsOf(block[0]) : columns
+    // Why not the columns before another table: rows that go on below it are its rows, not the plan's.
+    columns = own ?? inherited
+    if (!own) {
+      continue
+    }
+    const { width } = own
+    // Why width - 1: rows moved without their header may miss the last column; a narrower one is not a row.
+    const rows = headed ? block.slice(1) : block.filter((row) => row.length >= width - 1)
+    tables.push({ head, columns: own, rows })
+  }
+  return tables
+}
+
+/** The rows that lead chats: those of the first `#` table with a status column, and of every other table that
+ *  has both a status and a chat column. An id may come twice, from two tables. */
+export function hqPlanRows(text: string): HqPlanRow[] {
+  const tables = hqPlanTables(text)
+  const first = tables.find((table) => table.head === '#' && table.columns.status !== -1)
+  return tables
+    .filter(
+      (table) => table === first || (table.columns.status !== -1 && table.columns.chat !== -1)
+    )
+    .flatMap(({ columns, rows }) =>
+      rows
+        .filter((row) => ROW_ID.test(row[0] ?? ''))
+        .map((row) => ({
+          id: row[0],
+          task: row[columns.task] ?? '',
+          project: row[columns.project] ?? '',
+          chat: row[columns.chat] ?? '',
+          status: row[columns.status] ?? ''
+        }))
+    )
 }

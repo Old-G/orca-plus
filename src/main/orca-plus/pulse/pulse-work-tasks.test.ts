@@ -132,6 +132,19 @@ describe('work card tasks (P1)', () => {
     expect(card?.stateWhy).toBe('все строки DONE')
   })
 
+  it('does not call a work done while a later table of its plan has an open row (SW1)', () => {
+    const { core } = setup()
+    const later = '| # | Task | Chat | Status |\n|---|---|---|---|\n| S1 | Next | bbbbbbbb | идёт |'
+    syncWorks(core, [file(`${PLAN}\n\n${later}`, CLOSED)])
+    const card = pulseWorks(() => core).get(KEY)
+    expect(card?.rows.map((row) => [row.id, row.done])).toEqual([
+      ['T2', true],
+      ['T3', true],
+      ['S1', false]
+    ])
+    expect(card?.state).toBe('going')
+  })
+
   it('keeps updated_at when only the tasks changed, also over a card stored without them', () => {
     const { core, tick } = setup()
     syncWorks(core, [file(PLAN)])
