@@ -317,14 +317,20 @@ describe('the close follows the turn, not the two-minute sweep (T2)', () => {
     expect(closed).toEqual(['long'])
   })
 
-  it('a two-day-old long answer he has just read is not closed as stale', async () => {
+  it.each([
+    ['says it can close', LONG],
+    ['has no closing words', 'разбор '.repeat(300)]
+  ])('a two-day-old long answer he has just read is not closed as stale: %s', async (_, text) => {
     his.add('old')
-    turnEnds('old', LONG)
+    turnEnds('old', text)
     await vi.advanceTimersByTimeAsync(49 * 60 * MIN)
     reads('old')
     await vi.advanceTimersByTimeAsync(40 * MIN)
     await service.sweep({ run: true })
     expect(closed).toEqual([])
+    await vi.advanceTimersByTimeAsync(21 * MIN)
+    await service.sweep({ run: true })
+    expect(closed).toEqual(['old'])
   })
 
   it('a look that lands between the sweep’s decision and the close keeps the chat', async () => {
