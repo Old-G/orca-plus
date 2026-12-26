@@ -171,7 +171,7 @@ config_check() {
   jq "${5:-.}" "$root/hooks.json" >"$home/$3"
   HOME="$home" "$here/orca-plus-shared-config-snapshot.sh" save "$home/saved" >/dev/null
   if [ "$4" = broken ]; then echo '{' >"$home/$3"; else jq "$4" "$home/saved/files/$3" >"$home/$3"; fi
-  HOME="$home" "$here/orca-plus-shared-config-snapshot.sh" check "$home/saved" >"$root/config.log" 2>&1 || status=$?
+  HOME="$home" "${checker:-$here/orca-plus-shared-config-snapshot.sh}" check "$home/saved" >"$root/config.log" 2>&1 || status=$?
   [ "$status" = 0 ] || got=MISMATCH
   if [ "$got" = "$2" ]; then
     echo "ok: $1" >"$root/result-$number"
@@ -192,6 +192,10 @@ config_check "a foreign tail on an own command" MISMATCH $claude "$prompt[1].com
 config_check "the gate gone, the status hook left" MISMATCH $claude 'del(.hooks.PreToolUse)'
 config_check "no own hook left" MISMATCH $claude "del($prompt[1], .hooks.PreToolUse)"
 config_check "not JSON after the launch" MISMATCH $claude broken
+mkdir -p "$root/bare/scripts" && cp "$here/orca-plus-shared-config-snapshot.sh" "$root/bare/scripts/"
+checker="$root/bare/scripts/orca-plus-shared-config-snapshot.sh"
+config_check "nothing to compare with is a mismatch" MISMATCH $claude "$prompt[1].async = true"
+unset checker
 
 wait
 cat "$root"/result-*
