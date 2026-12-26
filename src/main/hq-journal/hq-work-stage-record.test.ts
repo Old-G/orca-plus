@@ -206,7 +206,11 @@ it('a chat another chat started without a row must name it, or say it is on no p
   await t.write('doing', { task: 'none' })
   expect(t.stages.states().map((state) => state.work)).toEqual([`chat:${A}`, PLAN])
   // Progress groups a closed chat without a plan by this.
-  t.core.db.prepare("UPDATE sessions SET project = 'acme' WHERE session_id = ?").run(A)
+  t.core.db
+    .prepare(
+      "INSERT INTO sessions (session_id, workspace, project, state, opened_at, last_activity_at) VALUES (?, 'w', 'acme', 'closed', 1, 1)"
+    )
+    .run(A)
   expect(t.stages.states()[0]).toMatchObject({ chatProject: 'acme' })
 })
 
