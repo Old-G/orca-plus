@@ -225,10 +225,13 @@ function ClosedLine({
 /** Everything the owner said Done to, folded under all the projects; one press of Done — one return. */
 export function HqPlusProgressAccepted({
   accepted,
+  lines,
   owner,
   ...actions
 }: Actions & {
   accepted: HqProgress['accepted']
+  /** The colours of the projects still on the screen. */
+  lines: ReadonlyMap<string, number>
   owner: HqProgressOwner
 }): JSX.Element | null {
   const { words } = actions
@@ -252,8 +255,8 @@ export function HqPlusProgressAccepted({
       </button>
       {open ? (
         <div id={id}>
-          {accepted.map(({ key, name, title, at, tasks }) => (
-            <section key={key}>
+          {accepted.map(({ key, repoId, name, title, at, tasks }) => (
+            <section key={key} className="hqg-project" data-line={lines.get(repoId)}>
               <div className="hqg-closed">
                 <h4>{owner.words.acceptedAt(title ? `${name} · ${title}` : name, at)}</h4>
                 {tasks.length > 1 ? (

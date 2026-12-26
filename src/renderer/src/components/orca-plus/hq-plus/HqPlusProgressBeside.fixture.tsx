@@ -229,10 +229,10 @@ export const feedWidthAside = shot(1500, { left: 380, aside: 240, language: 'ru'
 export const narrow = shot(1100, { left: 380, approves: 2 })
 export const chats = shot(1700, { mode: 'chats' })
 const CLOSED_LINE = 'Orders without a call ·'
-export const closedChat = shot(1700, { press: [CLOSED_LINE, 'Export of a whole year'] })
+export const closedChat = shot(1700, { press: [CLOSED_LINE, 'Empty basket'] })
 export const closedChatRu = shot(1700, {
   language: 'ru',
-  press: [CLOSED_LINE, 'Export of a whole year']
+  press: [CLOSED_LINE, 'Empty basket']
 })
 export const accepted = shot(1700, { press: ['Accepted'], down: 4000 })
 export const acceptedRu = shot(1700, { language: 'ru', press: ['Принят'], down: 4000 })
