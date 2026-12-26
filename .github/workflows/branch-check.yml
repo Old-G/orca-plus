@@ -1,0 +1,27 @@
+name: Branch check
+on:
+  push:
+    branches: ['ci-check/**']
+permissions:
+  contents: read
+jobs:
+  page-cache:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/install-node-dependencies
+        with:
+          native-runtime: node
+          node-version: '24'
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            mobile/pnpm-lock.yaml
+      - uses: ./.github/actions/install-mobile-dependencies
+      - run: node node_modules/vitest/vitest.mjs run --root . --config ci-vitest.config.mjs scripts/orca-plus-reuse-output.test.mjs scripts/orca-plus-screen
+      - run: sudo apt-get install -y strace
+      - run: strace -f -qq -s 4096 -e trace=open,openat -o /tmp/trace node scripts/orca-plus-reuse-output.mjs mobile-web
+      - run: node scripts/orca-plus-reuse-output.mjs mobile-web | tee /tmp/again && grep -q reused /tmp/again
+      - run: node ci-live.mjs
+      - run: node config/scripts/build/mobile-web-app/verify-mobile-web-app-bundle.mjs
