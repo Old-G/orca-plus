@@ -16,14 +16,15 @@ import { createSlackReadApi, createSlackReaderCache } from '../slack/slack-reade
 import { hqIntakeDecider } from './register-hq-intake-decide'
 import { startHqInWork } from './register-hq-in-work'
 import { startHqLedgerDraftWriter } from './register-hq-ledger-drafts'
-import { startHqSlackLedgerReader } from './hq-slack-ledger-reader'
+import { HQ_SLACK_LEDGER_POLL_MS } from './hq-slack-ledger-reader'
+import { startHqSlackLedgerReader } from './hq-slack-ledger-watch'
 import {
   hqSlackParityLine,
   normalizeScoutId,
   type HqScoutTopic,
   type HqSlackParityCards
 } from './hq-slack-parity'
-import { hqLedgerErrorReporter } from './hq-ledger-errors'
+import { hqReaderReports } from './hq-ledger-errors'
 import {
   createHqLedgerAnswers,
   hqLedgerAnswersLine,
@@ -32,7 +33,11 @@ import {
 import { hqReplyJudges } from './register-hq-waiting-replies'
 import type { ClickUpComment } from '../../shared/clickup-types'
 import type { HqLedgerDrafts } from '../orca-plus/pulse/pulse-ledger-draft'
-import { hqLedgerReplacesScout, noteHqLedgerReadSlack } from './hq-ledger-cutover'
+import {
+  hqLedgerReplacesScout,
+  noteHqLedgerReadFailed,
+  noteHqLedgerReadSlack
+} from './hq-ledger-cutover'
 
 /** Why: the scout may raise a topic up to 15 minutes after it moved; younger ones are not compared. */
 const PARITY_SETTLE_MS = 20 * 60_000
@@ -174,6 +179,7 @@ export function registerHqSlackLedger(
             const api = createSlackLedgerApi(token, owner, name, (userId) => base.isBot(userId))
             return run({
               ...api,
+              current: () => getSlackReaderMetadata() === connected,
               captureIncoming: (signal, conversation) => {
                 if (account && getSlackReaderMetadata() === connected) {
                   captureSlackProjection(runtime, signal, conversation, account)
@@ -189,7 +195,7 @@ export function registerHqSlackLedger(
           noteHqLedgerReadSlack(result !== null && readSlack)
           return result
         } catch (error) {
-          noteHqLedgerReadSlack(readSlack)
+          noteHqLedgerReadFailed(error, readSlack)
           throw error
         }
       },
@@ -201,9 +207,12 @@ export function registerHqSlackLedger(
       answers
     },
     // Why: a reader failing in silence leaves the conversations stale with no word anywhere.
-    hqLedgerErrorReporter('hq-slack-ledger', 'Slack DMs and threads not read', (rows) =>
-      runtime.pulseRecordJournal(rows)
-    )
+    hqReaderReports({
+      tag: 'hq-slack-ledger',
+      what: 'Slack DMs and threads',
+      pollMs: HQ_SLACK_LEDGER_POLL_MS,
+      record: (rows) => runtime.pulseRecordJournal(rows)
+    })
   )
   // Custom build (hq-ledger-cutover, plan 20.9): the ledger on, the scout's Slack cards are not shown.
   retireHqSlackScoutWhen(() => hqLedgerReplacesScout(store.getSettings()))

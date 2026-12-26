@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import type { HqLedgerGuess } from '../orca-plus/pulse/pulse-ledger'
 import {
@@ -7,6 +7,7 @@ import {
   type HqSlackLedgerDeps,
   type HqSlackLedgerMessage
 } from './hq-slack-ledger-reader'
+import { startHqSlackLedgerReader } from './hq-slack-ledger-watch'
 import { hqSlackParityLine, normalizeScoutId } from './hq-slack-parity'
 
 const OWNER = 'U0OWNER'
@@ -58,6 +59,82 @@ function setup(messages: HqSlackLedgerMessage[], guess: HqLedgerGuess | null = n
 }
 
 describe('Slack ledger reader', () => {
+  it('keeps its place while one of the two searches fails, so what only that one finds is read later', async () => {
+    const said = (minute: number, over: Partial<HqSlackLedgerMessage> = {}) =>
+      message({ ts: `${1_700_000_000 + minute * 60}.000100`, ...over })
+    const newer = said(40)
+    const mention = said(5, { channel: 'C_OTHER', threadTs: null, rawText: `<@${OWNER}> look` })
+    const { db, deps } = setup([])
+    let down = true
+    const windows: number[] = []
+    deps.read = (run) =>
+      run({
+        owner: OWNER,
+        withOwner: async (since) => {
+          windows.push(since)
+          return down ? [newer] : [newer, mention]
+        },
+        missed: () => (down ? new Error('net::ERR_NETWORK_CHANGED') : null),
+        name: async (user) => user
+      })
+    deps.now = () => 1_700_003_000_000
+    const start = { cursor: 1_700_000_000_000, delays: [] }
+    const failed = await runHqSlackLedgerReader(deps, start)
+    expect(failed.cursor).toBe(start.cursor)
+    down = false
+    const read = await runHqSlackLedgerReader(deps, failed)
+    expect(windows[1]).toBe(windows[0])
+    expect(db.listLedgerConversations().map((row) => row.key)).toContain(
+      `slack:C_OTHER:${mention.ts}`
+    )
+    expect(read.cursor).toBe(1_700_002_400_000)
+    expect(read.missed).toBeUndefined()
+  })
+
+  it('reads and stores nothing more once Slack is disconnected during a retry', async () => {
+    vi.useFakeTimers()
+    try {
+      const { db, deps } = setup([])
+      let connected = true
+      const withOwner = vi
+        .fn(async () => [message({ dm: true, threadTs: null })])
+        .mockRejectedValueOnce(new TypeError('fetch failed'))
+      deps.read = (run) =>
+        run({ owner: OWNER, withOwner, current: () => connected, name: async (user) => user })
+      const health = { failed: vi.fn(), passed: vi.fn() }
+      const reader = startHqSlackLedgerReader(deps, health)
+      await vi.advanceTimersByTimeAsync(26_000)
+      expect(withOwner).toHaveBeenCalledTimes(1)
+      connected = false
+      await vi.advanceTimersByTimeAsync(3_000)
+      reader.stop()
+      expect(withOwner).toHaveBeenCalledTimes(1)
+      expect(db.listLedgerConversations()).toEqual([])
+      expect(health.failed).not.toHaveBeenCalled()
+      expect(health.passed).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('stores nothing of a read that ended after Slack was disconnected', async () => {
+    const { db, deps } = setup([])
+    let connected = true
+    deps.read = (run) =>
+      run({
+        owner: OWNER,
+        withOwner: async () => [message({ dm: true, threadTs: null })],
+        current: () => connected,
+        name: async (user) => {
+          connected = false
+          return user
+        }
+      })
+    const state = { cursor: 1_700_000_000_000, delays: [] }
+    expect((await runHqSlackLedgerReader(deps, state)).cursor).toBe(state.cursor)
+    expect(db.listLedgerConversations()).toEqual([])
+  })
+
   it('turns a thread with the owner into one conversation, his move once he is answered', async () => {
     const { db, deps, guessed } = setup([
       message({ ts: '1700000050.000100', user: 'U_ANN', text: 'reply', rawText: 'reply' }),
