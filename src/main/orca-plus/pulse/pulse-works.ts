@@ -253,7 +253,6 @@ export function syncWorks(
     return plan ? [{ plan, file, card: buildWorkCard(core, file, plan, options, sources) }] : []
   })
   const cards = plans.map((p) => p.card)
-  const claimed = new Set(cards.flatMap((card) => card.chats))
   let written = 0
   core.transaction(() => {
     const now = core.clock.now()
@@ -296,7 +295,7 @@ export function syncWorks(
     written,
     unchanged: cards.length - written,
     keys: cards.map((card) => card.key),
-    withoutWork: withoutWork(core, claimed)
+    withoutWork: withoutWork(core, new Set(cards.flatMap((card) => card.chats)))
   }
 }
 
