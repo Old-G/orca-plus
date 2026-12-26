@@ -60,7 +60,8 @@ export function MobileHqPlusDecisionCard({
     card.open && (expanded || card.type === 'conversation')
   )
   const t = useMobileTranslation()
-  const { text, type, clear, moved, adopt } = useHeldReply(hold, acting, chatRow)
+  const typed = useHeldReply(ctx.settling, acting, chatRow)
+  const { text, type, clear, moved } = typed
   // Why the part's: «To chat» opens the chat of what is answered here, as the Mac's does.
   const toChat = useHqpCardChat(ctx, acting.id, acting.sessionId ?? card.sessionId)
   const { client } = ctx
@@ -126,18 +127,19 @@ export function MobileHqPlusDecisionCard({
           onOpenChat={openChat}
           onOpenLink={ctx.openLink}
           onPress={press}
-          onReply={(words) => (moved ? undefined : answer('reply', words))}
+          onReply={(words) => (moved || typed.sending ? undefined : answer('reply', words))}
           moved={moved && busy === null}
-          onAdopt={adopt}
+          onAdopt={typed.adopt}
           text={text}
           onText={type}
-          busy={busy ?? (project.busy ? 'project' : null)}
+          busy={busy ?? (project.busy ? 'project' : typed.sending ? 'reply' : null)}
           chatBusy={toChat.busy}
           said={toChat.note}
           error={
             hqpCardSaid(
               error ??
                 hold?.reason ??
+                typed.refusal ??
                 (card.undelivered ? `Not delivered: ${card.undelivered}` : null),
               null,
               { error: toChat.error, note: null }

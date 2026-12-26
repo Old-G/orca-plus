@@ -37,11 +37,11 @@ export function hqPlusQuestionIds(card: HqPlusCard | null): readonly string[] {
   ]
 }
 
-const sameQuestion = (a: readonly string[], b: readonly string[]): boolean =>
+export const hqPlusSameQuestion = (a: readonly string[], b: readonly string[]): boolean =>
   a.length === 0 ? b.length === 0 : a.some((id) => b.includes(id))
 
 export function hqPlusDraftMoved(draft: HqPlusReplyDraft, now: readonly string[]): boolean {
-  return draft.text.trim() !== '' && !sameQuestion(draft.ids, now)
+  return draft.text.trim() !== '' && !hqPlusSameQuestion(draft.ids, now)
 }
 
 /** Only an empty field takes the question on view: the owner may be typing as it changes. */
@@ -75,7 +75,7 @@ export function hqPlusMovedWords(
     return {
       note: t(
         'auto.hqPlus.draftClosed',
-        'Not sent: the question you were answering is closed. Your text is still here.'
+        'The question you were answering is closed. Send is off until you choose.'
       ),
       adopt: t('auto.hqPlus.draftAsMessage', 'Use it as a message')
     }
@@ -84,7 +84,7 @@ export function hqPlusMovedWords(
   return {
     note: t(
       'auto.hqPlus.draftMoved',
-      'Not sent: you began this before the chat asked «{{question}}».',
+      'You began this before the chat asked «{{question}}». Send is off until you choose.',
       { question: asked.length > QUESTION_MAX ? `${asked.slice(0, QUESTION_MAX)}…` : asked }
     ),
     adopt: t('auto.hqPlus.draftAnswer', 'Use it as the answer')
