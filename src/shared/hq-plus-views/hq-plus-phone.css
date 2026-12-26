@@ -325,3 +325,11 @@ html .hq-plus.hqp-phone-rows.hqp-phone-hq {
   position: absolute;
   inset: -12px 0;
 }
+.hqp-phone-rows .hqg button.hqg-done {
+  position: relative;
+}
+.hqp-phone-rows .hqg button.hqg-done::after {
+  content: '';
+  position: absolute;
+  inset: -9px;
+}

@@ -1,6 +1,8 @@
 // Custom build (P7a): what the Mac's and the phone's Progress screens decide alike — the room's projects
-// and what a press on a task opens. Pure.
+// and what a press on a task opens, and where a chat's work went on. Pure.
+import type { HqChatLinksResult } from './hq-chat-links'
 import type { HqProgress, HqProgressTask } from './hq-progress'
+import type { HqLiveSession } from './hq-sessions'
 
 /** `from`, then where each step leads; a loop stops on repeat. */
 export function hqProgressFollow(from: string, next: ReadonlyMap<string, string>): string[] {
@@ -9,6 +11,19 @@ export function hqProgressFollow(from: string, next: ReadonlyMap<string, string>
     seen.add(id)
   }
   return [...seen]
+}
+
+/** The chat the work of a recorded one goes on in; null when it did not go anywhere. */
+export function hqProgressSuccessor(
+  sessionId: string,
+  sessions: ReadonlyMap<string, Pick<HqLiveSession, 'handedOffTo' | 'wentOnIn'>>,
+  continues: HqChatLinksResult['continues']
+): string | null {
+  const session = sessions.get(sessionId)
+  const after = new Map(continues.map((step) => [step.fromSessionId, step.sessionId]))
+  return (
+    session?.handedOffTo ?? session?.wentOnIn ?? hqProgressFollow(sessionId, after).at(-1) ?? null
+  )
 }
 
 /** Only the projects of the room on view, with the last record among them. */
