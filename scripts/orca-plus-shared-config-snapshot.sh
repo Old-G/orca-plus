@@ -30,14 +30,15 @@ hash_all() {
 
 case "$mode" in
   save)
-    # Why before the swap: a comparison that cannot start would later read as a loss and offer a rollback.
+    # Why only a warning: a prebuilt ship repairing an install must run even where the comparison cannot.
     if [ -f "$compare" ]; then
       probe=$(mktemp)
       echo '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"/bin/sh \"/x/agent-hooks/claude-hook.sh\""}]}]}}' >"$probe"
       started=0
       own_hooks_only "$probe" "$probe" || started=1
       rm -f "$probe"
-      [ "$started" = 0 ] || { echo "orca-plus-shared-config-snapshot: the hook comparison does not start" >&2; exit 1; }
+      [ "$started" = 0 ] ||
+        echo "orca-plus-shared-config-snapshot: WARNING: the hook comparison does not start — a rewritten hook will read as CHANGED" >&2
     fi
     mkdir -p "$dir/files"
     (cd "$HOME" && for p in "${shared[@]}"; do
