@@ -23,7 +23,7 @@ export function useHeldReply(
   const held = settling ?? own
   useSyncExternalStore(held.subscribe, held.replySnapshot, held.replySnapshot)
   const place = hqpReplyPlace(card, takesLeft)
-  useEffect(() => held.followReply(place.ids))
+  useEffect(() => held.followReply(place))
   const reply = held.reply(place)
   return {
     text: reply?.text ?? '',

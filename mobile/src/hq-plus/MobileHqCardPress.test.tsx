@@ -515,6 +515,10 @@ it('an answer that may have arrived is never offered to the next question', asyn
   await row(handoff('e-3', 'e-1'))
   expect(typed()).toEqual(['yes'])
   expect(words()).toContain('Unconfirmed: no answer from your Mac.')
+  await typeIn('yes ')
+  expect(words()).toContain('Unconfirmed: no answer from your Mac.')
+  await row(asks('e-4', 'Delete the till?'))
+  expect(typed()).toEqual([''])
 })
 
 it('two views of one question share the latest words', async () => {
@@ -549,6 +553,26 @@ it('a chat that got its address between two questions keeps the unsent answer', 
   await row(asks('e-1', 'Open the till?', { address: null }))
   await typeIn('yes')
   await row(SECOND, 'store/till')
+  await heldBack('yes')
+})
+
+it('another chat under the same address is not shown the words', async () => {
+  await row(FIRST)
+  await typeIn('yes')
+  await row(asks('e-2', 'Delete the till?', { sessionId: 'chat-b' }))
+  expect(typed()).toEqual([''])
+  await typeIn('no')
+  await row(FIRST)
+  expect(typed()).toEqual(['yes'])
+})
+
+it('the chat that took a question over is shown its unsent words at the next one', async () => {
+  await row(FIRST)
+  await typeIn('yes')
+  await row(
+    asks('e-2', 'Open the till?', { sessionId: 'chat-b' }, { source: 'handoff', replyTo: 'e-1' })
+  )
+  await row(asks('e-3', 'Delete the till?', { sessionId: 'chat-b' }))
   await heldBack('yes')
 })
 
