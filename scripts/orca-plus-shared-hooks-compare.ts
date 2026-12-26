@@ -1,6 +1,8 @@
 // Exit 0 when two copies of a hook config differ only in the hooks Orca+ itself manages.
 //   bun scripts/orca-plus-shared-hooks-compare.ts <before.json> <after.json>
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { plugin } from 'bun'
 
@@ -67,10 +69,12 @@ if (after.blocking < before.blocking) {
   process.exit(1)
 }
 // Why: a gate entry still there may no longer be asked about commands or connectors, or no longer hold them.
-// Only a gate that worked before ties the new one to its script: a launch may repair a broken or missing one.
-const gates = outgoingGateCovers(before.gates)
-  ? after.gates.filter(({ script }) => before.gates.some((gate) => gate.script === script))
-  : after.gates
+// Why the installed script and not the one from before: settings restored from another home ran a gate that
+// was not there, and a launch repairs the path.
+const installedGate = join(homedir(), '.orca', 'agent-hooks', 'outgoing-gate.sh')
+const gates = existsSync(installedGate)
+  ? after.gates.filter(({ script }) => script === installedGate)
+  : []
 if (after.own.includes('outgoing-gate.sh') && !outgoingGateCovers(gates)) {
   console.error('the outgoing gate no longer holds every command and connector call')
   process.exit(1)
