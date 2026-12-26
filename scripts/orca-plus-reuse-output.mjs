@@ -6,18 +6,35 @@
 // An output is kept only while its sources and its own bytes are the recorded ones; any doubt rebuilds it.
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { join, relative, resolve } from 'node:path'
+import fs, {
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { isDirectInvocation } from '../config/scripts/tool-invocation/script-entry-detection.mjs'
 
 const root = resolve(import.meta.dirname, '..')
+const SELF = 'scripts/orca-plus-reuse-output.mjs'
 const STAMPS = 'node_modules/.cache/orca-plus-reuse-output'
 
-/** One hash over every file of `paths` (files or folders), names included; a missing path counts as missing. */
+/** One hash over every file of `paths` (files or folders), names included; a missing path counts as missing,
+ * and `folder/` stands for the names in it alone. */
 export function hashFiles(base, paths) {
   const hash = createHash('sha256')
   const add = (path) => {
     const stat = lstatSync(join(base, path), { throwIfNoEntry: false })
+    if (path.endsWith('/')) {
+      const names = stat ? readdirSync(join(base, path)).sort() : ['missing']
+      hash.update(`\0${path}\0${names.join('\0')}\0`)
+      return
+    }
     if (stat?.isDirectory()) {
       for (const name of readdirSync(join(base, path)).sort()) {
         add(join(path, name))
@@ -73,54 +90,127 @@ export function pageSources(base, inputs) {
     .filter((path) => !path.includes('node_modules/'))
 }
 
-const output = (command, ...args) => execFileSync(command, args, { cwd: root, encoding: 'utf8' })
+const READERS = ['readFile', 'readFileSync', 'copyFile', 'copyFileSync', 'createReadStream']
+const LISTERS = ['readdir', 'readdirSync']
+
+/** Runs `work` and names every file of `base` it read by itself, and as `folder/` every folder it listed.
+ * What the bundler or another program reads is not seen here; `config` is identified by its git tree. */
+export async function recordReads(base, work) {
+  // A script may name the checkout by either path when a link leads to it.
+  const homes = [realpathSync(base), resolve(base)]
+  const reads = new Set()
+  const note = (path, suffix = '') => {
+    if (typeof path !== 'string' && !(path instanceof URL)) {
+      return
+    }
+    const full = path instanceof URL ? fileURLToPath(path) : resolve(path)
+    const file = homes
+      .map((home) => relative(home, full).split('\\').join('/'))
+      .find((inside) => !isAbsolute(inside) && !/^\.\.(\/|$)/.test(inside))
+    if (file !== undefined && !/^(out|config)(\/|$)|(^|\/)node_modules(\/|$)/.test(file)) {
+      reads.add((file || '.') + suffix)
+    }
+  }
+  const undo = []
+  const watch = (api, name, onCall) => {
+    const original = api[name]
+    api[name] = function (...args) {
+      onCall(...args)
+      return original.apply(this, args)
+    }
+    undo.push(() => (api[name] = original))
+  }
+  for (const api of [fs, fs.promises]) {
+    READERS.filter((name) => name in api).forEach((name) => watch(api, name, (path) => note(path)))
+    LISTERS.filter((name) => name in api).forEach((name) =>
+      watch(api, name, (path, options) => note(path, options?.recursive ? '' : '/'))
+    )
+  }
+  // The build imports these by name.
+  syncBuiltinESMExports()
+  try {
+    return { result: await work(), reads: [...reads] }
+  } finally {
+    undo.forEach((restore) => restore())
+    syncBuiltinESMExports()
+  }
+}
+
+/** Files that are not there but would be imported instead of `path` once added. */
+export function shadowsOf(path, extensions) {
+  const own = extensions.find((extension) => path.endsWith(extension))
+  if (!own) {
+    return []
+  }
+  const stem = path.slice(0, -own.length)
+  return [
+    ...extensions.slice(0, extensions.indexOf(own)).map((extension) => stem + extension),
+    ...(stem.endsWith('/index') ? extensions.map((extension) => dirname(stem) + extension) : [])
+  ]
+}
+
 const run = (...args) =>
   execFileSync(process.execPath, args, { cwd: root, stdio: ['ignore', 'inherit', 'inherit'] })
-// The build runs on a clean tree, so a commit's tree ids stand for the files.
-const trees = (...paths) => output('git', 'rev-parse', ...paths.map((path) => `HEAD:${path}`))
+const envOf = (...names) => names.map((name) => `${name}=${process.env[name]}`)
 
 const HELPERS = 'config/scripts/native-build/macos'
 const release = (name) => `native/${name}-macos/.build/release`
-const steps = {
-  'mobile-web': {
-    sources: () =>
+
+/** The key's part known before a build; whatever else the phone page reads, its build reports. */
+export function knownSources(base) {
+  const output = (command, ...args) => execFileSync(command, args, { cwd: base, encoding: 'utf8' })
+  // The build runs on a clean tree, so a commit's tree ids stand for the files.
+  const trees = (...paths) => output('git', 'rev-parse', ...paths.map((path) => `HEAD:${path}`))
+  return {
+    'mobile-web': () =>
       [
         process.version,
-        process.env.ORCA_SIDEBAR_INPUTS,
-        trees(
-          'mobile',
-          'config',
-          'package.json',
-          'pnpm-lock.yaml',
-          // Read as data, so the bundler does not list them.
-          'src/shared/styles',
-          'src/shared/bot-mascots',
-          'src/shared/mobile-web-bundle',
-          'src/shared/remote-runtime/protocol'
-        )
+        ...envOf('ORCA_SIDEBAR_INPUTS', 'ORCA_REACT_COMPILER'),
+        trees('mobile', 'config', 'package.json', 'pnpm-lock.yaml', 'tsconfig.json', SELF)
       ].join('\n'),
-    outputs: ['out/mobile-web', 'out/mobile-web-sourcemaps'],
-    async build() {
-      const from = '../config/scripts/build/mobile-web-app'
-      const { buildMobileWebAppBundle } = await import(`${from}/build-mobile-web-app-bundle.mjs`)
-      const { writeMobileWebSourceMaps } = await import(`${from}/mobile-web-source-maps.mjs`)
-      const { inputs, outDir, sourceMaps, manifest } = await buildMobileWebAppBundle({
-        brotli: true
-      })
-      await writeMobileWebSourceMaps({ outDir, sourceMaps, manifest, projectDir: root })
-      return pageSources(root, inputs)
-    }
-  },
-  'mac-helpers': {
-    sources: () =>
+    'mac-helpers': () =>
       [
         process.version,
         output('swift', '--version'),
-        ...['MACOS_SIGN_IDENTITY', 'MACOS_BUNDLE_ID', 'MACOS_DISPLAY_NAME'].map(
-          (name) => process.env[`ORCA_COMPUTER_${name}`]
+        ...envOf(
+          'ORCA_COMPUTER_MACOS_SIGN_IDENTITY',
+          'ORCA_COMPUTER_MACOS_BUNDLE_ID',
+          'ORCA_COMPUTER_MACOS_DISPLAY_NAME',
+          'ORCA_MAC_RELEASE',
+          'CSC_NAME'
         ),
-        trees('native', 'config/scripts/native-build', 'resources/build')
-      ].join('\n'),
+        // package.json: the menu bar helper carries the app's version; this script names the bundle ids.
+        trees('native', 'config/scripts/native-build', 'resources/build', 'package.json', SELF)
+      ].join('\n')
+  }
+}
+
+const sources = knownSources(root)
+const steps = {
+  'mobile-web': {
+    sources: sources['mobile-web'],
+    outputs: ['out/mobile-web', 'out/mobile-web-sourcemaps'],
+    async build() {
+      const from = '../config/scripts/build/mobile-web-app'
+      const { buildMobileWebAppBundle, mobileWebAppBuildOptions } = await import(
+        `${from}/build-mobile-web-app-bundle.mjs`
+      )
+      const { writeMobileWebSourceMaps } = await import(`${from}/mobile-web-source-maps.mjs`)
+      const { result, reads } = await recordReads(root, () =>
+        buildMobileWebAppBundle({ brotli: true })
+      )
+      const { inputs, outDir, sourceMaps, manifest } = result
+      await writeMobileWebSourceMaps({ outDir, sourceMaps, manifest, projectDir: root })
+      const bundled = pageSources(root, inputs)
+      const { resolveExtensions } = mobileWebAppBuildOptions([])
+      const shadows = bundled
+        .filter((path) => path.startsWith('src/'))
+        .flatMap((path) => shadowsOf(path, resolveExtensions))
+      return [...new Set([...bundled, ...reads, ...shadows])]
+    }
+  },
+  'mac-helpers': {
+    sources: sources['mac-helpers'],
     outputs: [
       `${release('computer-use')}/Orca Computer Use.app`,
       `${release('menu-bar')}/Orca Menu Bar.app`,
