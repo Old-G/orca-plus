@@ -10,6 +10,7 @@ import {
   HqReassignParams,
   HqTaskLockParams
 } from '../../../../shared/rpc-contract/hq-journal-params'
+import { readHqProgressNext } from '../../../hq-journal/hq-progress-facts'
 import { getHqLeadReassign } from '../../../hq-journal/hq-lead-reassign'
 import { getClaudeHandoffClaims } from '../../../claude-handoff/claude-handoff-claims'
 import { getHqThreads } from '../../../hq-journal/hq-journal-threads'
@@ -81,11 +82,12 @@ export const HQ_CHAT_LINK_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: HqLiveChatParams,
-    handler: async ({ key, sessionId }, { runtime }) => ({
+    handler: async ({ key, sessionId, next }, { runtime }) => ({
       sessionId: runtime.pulseRouter().liveChatForCard({ key, sessionId }),
       open: sessionId ? runtime.pulseRouter().chatsToOpen(sessionId) : [],
       // The chat's own place, kept for good: `hq.sessions` lists only the latest few hundred chats.
-      worktreeId: sessionId ? (runtime.pulseGetSession(sessionId)?.worktreeId ?? null) : null
+      worktreeId: sessionId ? (runtime.pulseGetSession(sessionId)?.worktreeId ?? null) : null,
+      ...(next && sessionId ? { next: await readHqProgressNext(runtime, sessionId) } : {})
     })
   }),
   // Custom build (hq-handoff-auto, owner 24.11): one handoff, one new chat.
