@@ -1,3 +1,4 @@
+import { releaseSplitInTransaction } from './pulse-card-parts'
 import { skipLegacyInTransaction } from './pulse-intake-turns'
 import {
   HQ_INTAKE_KIND,
@@ -64,6 +65,12 @@ export function resolveLedgerSkip(
   action?: string
 ) {
   const { kind, refId } = existing
+  if (change === 'done' && kind === HQ_INTAKE_KIND && action !== 'gone') {
+    const card = readHqIntake(refId)
+    if (card) {
+      releaseSplitInTransaction(core, card)
+    }
+  }
   if (
     change === 'done' &&
     existing.doneAt === null &&

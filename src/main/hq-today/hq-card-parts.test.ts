@@ -1,0 +1,208 @@
+import { beforeEach, expect, it, vi } from 'vitest'
+import {
+  add,
+  actionOf,
+  call,
+  chosenOf,
+  close,
+  commands,
+  db,
+  open,
+  repo2,
+  restart,
+  send,
+  tabs
+} from './oge-actions.test-fixture'
+import { readHqIntake } from '../../shared/hq-slack-intake'
+import { capture } from './hq-legacy-route-host.test-fixture'
+
+vi.mock('../hq-project-pages/hq-project-pages', () => ({
+  listHqProjectPages: async () => [
+    { repoId: 'repo', slug: 'exporter' },
+    { repoId: 'repo2', slug: 'store' }
+  ]
+}))
+
+const TREES = { exporter: 'repo::/repo', store: 'repo2::/repo2' }
+const BOTH = ['exporter', 'store']
+const itemOf = (id: string) => db.getInboxItem(id)!
+const toBoth = (id: string, over: object = {}, slugs: unknown = BOTH) =>
+  call('hqIntake:sendToProjects', slugs, { ...chosenOf(itemOf(id)), ...over })
+const partsOf = (id: string) => call('hqIntake:cardParts', chosenOf(itemOf(id)))
+const leave = (id: string, slug: string) =>
+  call('hqIntake:leaveCardPart', slug, chosenOf(itemOf(id)))
+const badge = (id: string) => !!readHqIntake(itemOf(id).refId)?.deliveryPending
+const states = (exporter: string, store: string) => ({
+  state: 'parts',
+  parts: [
+    expect.objectContaining({ slug: 'exporter', state: exporter }),
+    expect.objectContaining({ slug: 'store', state: store })
+  ]
+})
+const lead = (sessionId: string, project: keyof typeof TREES) => {
+  const worktreeId = TREES[project]
+  commands.pulseChats().setRole({ sessionId, role: 'lead', at: 1 })
+  db.noteSessions([
+    {
+      sessionId,
+      address: null,
+      agent: 'claude',
+      worktreeId,
+      workspace: 'work',
+      project,
+      contextPct: null,
+      parentSessionId: null,
+      taskRef: null,
+      state: 'waiting',
+      at: Date.now()
+    }
+  ])
+  tabs[worktreeId] = [
+    ...(tabs[worktreeId] ?? []),
+    { id: `tab-${sessionId}`, contentType: 'agent-session', entityId: sessionId }
+  ]
+}
+/** `store` has two open leads, so its part stops until the owner picks one. */
+const oneStops = async (over: object = {}) => {
+  lead('lead-1', 'exporter')
+  lead('lead-2', 'store')
+  lead('lead-3', 'store')
+  const id = add(1)
+  expect(await toBoth(id, over)).toEqual(states('sent', 'stopped'))
+  return id
+}
+
+beforeEach(() => {
+  tabs[TREES.exporter] = []
+  tabs[TREES.store] = []
+  capture.worktree = TREES.exporter
+})
+
+it('one press gives each lead the whole message and says whose part is whose; the card closes', async () => {
+  lead('lead-1', 'exporter')
+  lead('lead-2', 'store')
+  const id = add(1)
+  expect(await toBoth(id, { note: 'today please' })).toEqual({ state: 'sent' })
+  expect([...capture.sessions].sort()).toEqual(['lead-1', 'lead-2'])
+  for (const [session, own, other] of [
+    ['lead-1', 'exporter', 'store'],
+    ['lead-2', 'store', 'exporter']
+  ]) {
+    const said = capture.committed[capture.sessions.indexOf(session)]
+    expect(said).toContain('message 1')
+    expect(said).toContain('today please')
+    expect(said).toContain(`your part — ${own}; the rest went to ${other}`)
+  }
+  expect(actionOf(id)).toBe('sent')
+  expect(db.intake.turns.any()).toBe(false)
+})
+
+it('two presses at once send each part once', async () => {
+  lead('lead-1', 'exporter')
+  lead('lead-2', 'store')
+  const id = add(1)
+  await Promise.all([toBoth(id), toBoth(id)])
+  expect([...capture.sessions].sort()).toEqual(['lead-1', 'lead-2'])
+  expect(actionOf(id)).toBe('sent')
+})
+
+it('a part that stopped keeps the card open and is the only one a repeat sends, with the first words', async () => {
+  const id = await oneStops({ note: 'today please' })
+  expect(open()).toEqual([id])
+  expect(badge(id)).toBe(true)
+  expect(await toBoth(id, { lead: 'lead-3' })).toEqual({ state: 'sent' })
+  expect(capture.sessions).toEqual(['lead-1', 'lead-3'])
+  expect(capture.committed[1]).toContain('today please')
+  expect(actionOf(id)).toBe('sent')
+})
+
+it('a restart between the parts forgets nothing', async () => {
+  const id = await oneStops()
+  restart()
+  expect(await partsOf(id)).toEqual(states('sent', 'stopped'))
+  expect(await toBoth(id, { lead: 'lead-2' }, ['store'])).toEqual({ state: 'sent' })
+  expect(capture.sessions).toEqual(['lead-1', 'lead-2'])
+})
+
+it('every older way to send the card finds it taken while a part is out', async () => {
+  const id = await oneStops()
+  const item = itemOf(id)
+  await send(item, 'c1')
+  await send(item, 'c1', { check: true })
+  await call('hqIntake:sendToProject', 'store', { ...chosenOf(item), lead: 'lead-2' })
+  await call('hqIntake:sendToProject', 'store', { ...chosenOf(item), check: true })
+  await call('hqIntake:prepareStart', TREES.store, 'message 1', chosenOf(item))
+  expect(capture.sessions).toEqual(['lead-1'])
+  expect(await partsOf(id)).toEqual(states('sent', 'stopped'))
+})
+
+it('a part a busy lead has queued waits through a restart and is only asked about', async () => {
+  lead('lead-1', 'exporter')
+  lead('lead-2', 'store')
+  capture.sent = null
+  capture.settlement = 'waiting'
+  const id = add(1)
+  expect(await toBoth(id)).toEqual(states('waiting', 'waiting'))
+  restart()
+  expect(await toBoth(id)).toEqual(states('waiting', 'waiting'))
+  expect(open()).toEqual([id])
+  capture.settlement = 'accepted'
+  expect(await partsOf(id)).toEqual({ state: 'sent' })
+  expect(capture.sessions).toHaveLength(2)
+  expect(actionOf(id)).toBe('sent')
+})
+
+it('a part its lead gave back may go again', async () => {
+  lead('lead-1', 'exporter')
+  lead('lead-2', 'store')
+  capture.sent = null
+  capture.settlement = 'waiting'
+  const id = add(1)
+  await toBoth(id)
+  capture.settlement = 'returned'
+  expect(await partsOf(id)).toEqual(states('stopped', 'stopped'))
+  capture.sent = 'accepted'
+  expect(await toBoth(id)).toEqual({ state: 'sent' })
+  expect(capture.sessions).toHaveLength(4)
+})
+
+it('a project that cannot take the card stops the press before anything goes', async () => {
+  lead('lead-1', 'exporter')
+  repo2.connectionId = 'ssh'
+  const id = add(1)
+  expect(await toBoth(id)).toMatchObject({ state: 'refused', error: expect.stringContaining('store') })
+  expect(await toBoth(id, {}, ['exporter'])).toMatchObject({ state: 'refused' })
+  expect(await toBoth(id, {}, ['exporter', 'EXPORTER'])).toMatchObject({ state: 'refused' })
+  expect(capture.sessions).toEqual([])
+  expect(await partsOf(id)).toBeNull()
+  expect(badge(id)).toBe(false)
+})
+
+it('a part left out closes the card its other project has', async () => {
+  const id = await oneStops()
+  expect(await leave(id, 'exporter')).toEqual(states('sent', 'stopped'))
+  expect(await leave(id, 'store')).toEqual({ state: 'sent' })
+  expect(actionOf(id)).toBe('sent')
+  expect(capture.sessions).toEqual(['lead-1'])
+})
+
+it('a card with every part left out is an ordinary card again', async () => {
+  for (const [n, project] of ['exporter', 'exporter', 'store', 'store'].entries()) {
+    lead(`lead-${n}`, project as keyof typeof TREES)
+  }
+  const id = add(1)
+  expect(await toBoth(id)).toEqual(states('stopped', 'stopped'))
+  await leave(id, 'exporter')
+  expect(await leave(id, 'store')).toBeNull()
+  expect(badge(id)).toBe(false)
+  await send(itemOf(id), 'c1')
+  expect(capture.sessions).toEqual(['c1'])
+})
+
+it('Skip leaves nothing behind', async () => {
+  const id = await oneStops()
+  await close(itemOf(id), 'skipped')
+  expect(actionOf(id)).toBe('skipped')
+  expect(db.intake.turns.any()).toBe(false)
+  expect(capture.sessions).toEqual(['lead-1'])
+})
