@@ -210,7 +210,7 @@ export function registerHqSlackIntake(
     windows: new Map(),
     partial: () => reportError('Slack search was incomplete. Some requests will be retried.'),
     ours: (message) => runtime.pulseRouter().ourSend(message),
-    withoutOwner: (message) => runtime.pulseRouter().sentWithoutOwner(message)
+    answerOf: (message) => runtime.pulseRouter().sentAnswerOf(message)
   }
   let account: string | null = null
   const sightings = hqMarkSightings((key, at) => runtime.pulseRouter().recordMarkTakenOff(key, at))

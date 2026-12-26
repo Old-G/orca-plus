@@ -56,8 +56,8 @@ export type SlackSearchState = {
   talk?: Map<string, Map<string, HqDmTalkLine>>
   /** Our chats sent this message of the owner's. */
   ours?: (message: SentMessage) => boolean
-  /** A chat sent it without his Approve: not his answer. */
-  withoutOwner?: (message: SentMessage) => boolean
+  /** Whose answer a message our chats sent is, by its Approve; null when no send is recorded. */
+  answerOf?: (message: SentMessage) => 'owner' | 'chat' | null
 }
 
 // Why: a message by name can wait, and Slack's search limit is shared with mentions and DMs.
@@ -179,7 +179,7 @@ export async function readSlackRequests({
   const answered = ownerRepliesByThread(
     matches,
     owner,
-    (match) => !state?.withoutOwner?.(sentMessage(match))
+    (match) => state?.answerOf?.(sentMessage(match)) !== 'chat'
   )
   const seen = new Set<string>()
   const drafts: HqIntakeDraft[] = []
@@ -218,7 +218,9 @@ export async function readSlackRequests({
       const venue = slackVenue(channel)
       // Why (Codex R1): a G-id may be a private channel — only a one-to-one DM counts. Why the root
       // (Codex 18.12): a reply in one thread answers that thread only.
-      if (venue === 'dm' && ts && !match.bot_id && match.subtype !== 'bot_message') {
+      const sent = venue === 'dm' ? state?.answerOf?.(sentMessage(match)) : null
+      const his = sent ? sent === 'owner' : !match.bot_id && match.subtype !== 'bot_message'
+      if (venue === 'dm' && ts && his) {
         const replies = ownerReplies.get(channel) ?? []
         replies.push({
           at,
