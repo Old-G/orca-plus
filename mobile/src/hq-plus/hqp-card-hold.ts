@@ -1,4 +1,16 @@
 // Custom build (phone-hq-cards): a card's own handle; types only, so the desktop's parity test can read them.
+import type { HqPlusReplyDraft } from '../../../src/shared/hq-plus-question'
+
+/** An unsent answer, with the question it was begun under. */
+export type HqpReply = HqPlusReplyDraft & {
+  /** Its chat's address and session: a chat may get an address between two questions. */
+  readonly chats: readonly string[]
+  /** On its way to the Mac. */
+  readonly sending?: boolean
+  /** It left with no answer from the Mac, so it may have arrived; no other question is offered it. */
+  readonly unsure?: boolean
+}
+
 /** What was typed and picked on a card; `body` is the text it was typed for. */
 export type HqpDraft = {
   /** The message as the owner last saw it here, so a card drawn anew still tells what changed. */
@@ -6,7 +18,7 @@ export type HqpDraft = {
   body?: string
   edit?: string | null
   note?: string
-  reply?: string
+  reply?: HqpReply
   threadTs?: string | null
   workId?: string | null
   always?: boolean
