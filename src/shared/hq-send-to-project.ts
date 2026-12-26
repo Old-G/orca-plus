@@ -60,6 +60,22 @@ export type HqProjectLeadState = { slug: string } & (
   | ({ state: 'blocked' } & Refusal)
 )
 
+export const HQ_CARD_PARTS_MAX = 3
+
+/** One project of a card sent to several. */
+export type HqCardPart = { slug: string; name: string } & (
+  | { state: 'sent' | 'waiting' }
+  /** Its lead does not have it, and only the owner's next press sends it. */
+  | { state: 'stopped'; error: string; leads?: HqOpenLead[] }
+)
+
+export type HqCardParts =
+  /** Every project has it and the card is closed. */
+  { state: 'sent' } | { state: 'parts'; parts: HqCardPart[] }
+
+/** `refused`: nothing went to any project. */
+export type HqSendToProjectsResult = HqCardParts | { state: 'refused'; error: string }
+
 export const HQ_PROJECT_LEAD_STATES_MAX = 8
 
 export const HQ_SENT_IN_PART =

@@ -16,6 +16,9 @@ CREATE TABLE IF NOT EXISTS hq_legacy_intake_skips (
 CREATE INDEX IF NOT EXISTS hq_intake_operation ON hq_intake_turns(operation);
 `
 
+/** Opens the operation that holds a card while its parts go to several projects; no chat has that turn. */
+export const HQ_SPLIT_TURN = 'split-'
+
 export type IntakeTurn = {
   operation: string
   message: string
@@ -24,6 +27,18 @@ export type IntakeTurn = {
 }
 
 export function turnEvents(card: HqIntake): Map<string, string> {
+  if (card.splitPart) {
+    // Why: each project's part is a turn of its own, beside the card's and the other parts'.
+    const { splitPart, ...whole } = card
+    return new Map(
+      [...turnEvents(whole)].map(([key, ts]) => [
+        createHash('sha256')
+          .update(JSON.stringify([key, splitPart]))
+          .digest('hex'),
+        ts
+      ])
+    )
+  }
   // A ledger thread keeps its root while each later reply has a distinct card.
   if (card.conversationId) {
     const event = createHash('sha256').update(ledgerVersion(card)).digest('hex')
@@ -47,7 +62,7 @@ function legacyThread(card: HqIntake) {
 
 function lookupEvents(c: PulseCore, card: HqIntake, includeSkipped = false) {
   const keys = turnEvents(card)
-  if (!card.conversationId) {
+  if (!card.conversationId || card.splitPart) {
     return keys
   }
   const legacy = [
@@ -105,7 +120,12 @@ export function intakeTurns(core: () => PulseCore) {
         ? !!core().db.prepare('SELECT 1 FROM hq_project_turns WHERE operation=?').get(operation)
         : !!core().db.prepare('SELECT 1 FROM hq_project_turns LIMIT 1').get()
     },
-    claim(card: HqIntake, turn: IntakeTurn, projectLead = false): boolean {
+    claim(
+      card: HqIntake,
+      turn: IntakeTurn,
+      projectLead = false,
+      also?: (c: PulseCore) => void
+    ): boolean {
       const c = core()
       return c.transaction(() => {
         const events = [...turnEvents(card).keys()]
@@ -125,6 +145,7 @@ export function intakeTurns(core: () => PulseCore) {
         if (projectLead) {
           c.db.prepare('INSERT INTO hq_project_turns VALUES(?)').run(turn.operation)
         }
+        also?.(c)
         return true
       })
     },
@@ -138,9 +159,21 @@ export function intakeTurns(core: () => PulseCore) {
       c.transaction(() => skipLegacyInTransaction(c, card))
     },
     // A burst can become several cards while queued. Release only the IDs accounted for by this card.
-    acknowledge(operation: string, card: HqIntake) {
+    acknowledge(operation: string, card: HqIntake, taken?: { chat: string; scope: string }) {
       const c = core()
       c.transaction(() => {
+        if (card.splitPart && taken) {
+          // Why in here: with neither a turn nor a chat on record, a part surely never went.
+          c.db
+            .prepare(`UPDATE hq_card_parts SET chat=?, scope=?, stop=NULL WHERE slug=? AND operation IN
+              (SELECT operation FROM hq_intake_turns WHERE event IN (SELECT value FROM json_each(?)))`)
+            .run(
+              taken.chat,
+              taken.scope,
+              card.splitPart,
+              JSON.stringify([...turnEvents({ ...card, splitPart: undefined }).keys()])
+            )
+        }
         c.db
           .prepare(
             'DELETE FROM hq_intake_turns WHERE operation=? AND event IN (SELECT value FROM json_each(?))'
