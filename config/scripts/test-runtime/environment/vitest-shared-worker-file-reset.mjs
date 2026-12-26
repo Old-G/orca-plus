@@ -148,6 +148,15 @@ if (state) {
 }
 
 (process.ag1Files ??= []).push(globalThis.__vitest_worker__?.filepath?.split('/').slice(-2).join('/'))
+const ag1 = (when) => {
+  const same = process.env === globalThis.Bun?.env
+  if (process.ag1Same !== same) {
+    process.ag1Same = same
+    const d = Object.getOwnPropertyDescriptor(process, 'env')
+    process.stderr.write('AG1FLIP ' + JSON.stringify({ when, same, pid: process.pid, file: globalThis.__vitest_worker__?.filepath, d: d && Object.keys(d) }) + '\n')
+  }
+}
+ag1('setup')
 const initialGlobals = Object.getOwnPropertyDescriptors(globalThis)
 const initialProcess = Object.fromEntries(
   PROCESS_KEYS.map((key) => [key, Object.getOwnPropertyDescriptor(process, key)])
@@ -215,6 +224,7 @@ function restoreProcessState() {
 }
 
 afterAll(async () => {
+  ag1('afterAll-start')
   // Finish background imports while their file's environment and module promises still exist.
   await vi.dynamicImportSettled()
   // Runs Vitest's end-of-file spy restore now: a spy restored by hand would otherwise be re-applied after this hook.
@@ -222,7 +232,9 @@ afterAll(async () => {
   vi.useRealTimers()
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
+  ag1('before-restore')
   const leaks = restoreProcessState()
+  ag1('after-restore')
   if (mocker && leaks.process.length > 0) {
     // Any cached module may own a cleared timer or listener.
     resetAllModules(mocker.evaluatedModules)
