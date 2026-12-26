@@ -167,9 +167,10 @@ export function createHqWorkStageRecorder(deps: HqWorkStageDeps): HqWorkStageRec
         throw new Error('Not written: plan row progress is off (setting hqTaskProgressEnabled).')
       }
       const noRow = task?.trim().toLowerCase() === HQ_TASK_LOCK_NONE
-      const report = await checkedReport(read.report)
       const { task: target, planId } =
         task === undefined || noRow ? await ownTask(callerSessionId, noRow) : await namedTask(task)
+      // Why after the task: the plan is the one named when the chat said it, however long the page takes.
+      const report = await checkedReport(read.report)
       if (target.task) {
         // Why again: the row was checked in files, and its plan's name may have gone to another one since.
         await deps.meetPlan(target.work)

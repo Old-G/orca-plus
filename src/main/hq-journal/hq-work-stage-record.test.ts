@@ -11,8 +11,8 @@ import { setTaskLock, taskLockOf, taskRowsOf } from '../orca-plus/pulse/pulse-ta
 import { linkChat } from '../orca-plus/pulse/pulse-chat-links'
 import { pulseWorks } from '../orca-plus/pulse/pulse-works'
 import { pulseWorkStages } from '../orca-plus/pulse/pulse-work-stages'
-import { hqPlanFileId } from '../orca-plus/pulse/pulse-works-files'
 import { createHqTaskLock } from './hq-task-lock'
+import { hqPlanMeeter } from './register-hq-task-events'
 import { createHqWorkStageRecorder } from './hq-work-stage-record'
 
 const PLAN = '2026-12-26-refunds'
@@ -42,11 +42,13 @@ async function setup() {
   let at = 1000
   /** Runs once, right after a plan was met. */
   const once: { met: (() => Promise<void>) | null } = { met: null }
+  const meet = hqPlanMeeter({
+    hqPath: () => hq,
+    stages: () => stages,
+    sync: (runsDir) => works.syncFromRuns(runsDir)
+  })
   const meetPlan = async (plan: string) => {
-    const runs = join(hq, 'runs')
-    if (!stages.knowsPlan(plan, await hqPlanFileId(join(runs, `${plan}.md`)))) {
-      await works.syncFromRuns(runs)
-    }
+    await meet(plan)
     const { met } = once
     once.met = null
     await met?.()
@@ -407,4 +409,41 @@ it('a plan saved by replacing it while another HQ folder was on is the same plan
   expect(t.stages.states().map((state) => state.work)).toEqual([PLAN])
   await t.works.syncFromRuns(second)
   expect(t.stages.planIdOf(PLAN)).toBe(other)
+})
+
+it('a launch on a known plan under another name holds its row, also while its Lead line is away', async () => {
+  const t = await setup()
+  const runs = join(t.hq, 'runs')
+  const file = (name: string) => join(runs, `${name}.md`)
+  await writeFile(file('other'), PLAN_TEXT)
+  await t.works.syncFromRuns(runs)
+  const id = t.stages.planIdOf('other')
+  await rename(file(PLAN), file('moved'))
+  await rename(file('other'), file(PLAN))
+  await writeFile(file(PLAN), PLAN_TEXT.replace('Lead chat', 'Note'))
+  const key = { plan: PLAN, row: 'T1' }
+  await t.locks.meetPlan(PLAN)
+  const claimed = t.locks.claim({ ...key, callerSessionId: null })
+  await writeFile(file(PLAN), PLAN_TEXT)
+  await t.locks.meetPlan(PLAN)
+  expect(
+    claimed.taken && t.locks.bind({ ...key, ticket: claimed.ticket, sessionId: A }).bound
+  ).toBe(true)
+  await t.works.syncFromRuns(runs)
+  expect(t.stages.planIdOf(PLAN)).toBe(id)
+  expect(taskLockOf(t.core, key)?.sessionId).toBe(A)
+  expect(taskLockOf(t.core, { plan: 'moved', row: 'T1' })).toBeNull()
+})
+
+it('a row stays claimed when its plan gets its first id while the chat starts', async () => {
+  const t = await setup()
+  const path = join(t.hq, 'runs', `${PLAN}.md`)
+  await writeFile(path, PLAN_TEXT.replace('Lead chat', 'Note'))
+  const key = { plan: PLAN, row: 'T1' }
+  await t.locks.meetPlan(PLAN)
+  expect(t.locks.claim({ ...key, callerSessionId: null }).taken).toBe(true)
+  await writeFile(path, PLAN_TEXT)
+  await t.locks.meetPlan(PLAN)
+  expect(t.stages.planIdOf(PLAN)).not.toBeNull()
+  expect(t.locks.claim({ ...key, callerSessionId: null })).toMatchObject({ reason: 'starting' })
 })
