@@ -248,7 +248,11 @@ export function pulseWorkStages(core: () => PulseCore) {
       works: readonly HqProgressWork[],
       nameOf: (sessionId: string) => string | null
     ) => ownChats(core(), firsts, works, nameOf),
-    knowsPlan: (plan: string): boolean => workIdOf(core(), plan) !== null,
+    /** The plan of this name is known, and it is this very file (null: the disk cannot say). */
+    knowsPlan: (plan: string, fileId: string | null): boolean => {
+      const row = core().db.prepare('SELECT file_id FROM hq_work WHERE plan_key = ?').get(plan)
+      return !!row && (fileId === null || optionalText(row, 'file_id') === fileId)
+    },
     /** Launched by another chat; a chat that only got a message from one (`send`) is not. */
     startedByChat: (sessionId: string): boolean =>
       !!core()
