@@ -449,19 +449,24 @@ const htmlButton = (label: string) =>
 const sent = () => calls.filter((call) => call.method === 'chat.send').map((call) => call.params)
 
 it('an unsent answer does not go to the question that took the row', async () => {
-  await draw(asks('e-1', 'Open the till?'), 'row')
+  await draw(asks('e-1', 'Open the till?'), 'row', true)
   await typeAnswer('yes')
-  await draw(asks('e-2', 'Delete the till?'), 'row')
+  await draw(asks('e-2', 'Delete the till?'), 'row', true)
   expect(typedField().props.value).toBe('yes')
   expect(htmlButton('Send').props.disabled).toBe(true)
   await act(async () => htmlButton('Send').props.onClick())
   expect(sent()).toEqual([])
 
   // The row leaves the screen and comes back: still held, still there.
-  await draw(asks('e-2', 'Delete the till?'), 'another place')
+  await draw(asks('e-2', 'Delete the till?'), 'another place', true)
   expect(typedField().props.value).toBe('yes')
   expect(htmlButton('Send').props.disabled).toBe(true)
 
+  // Among other cards each question has only its own words.
+  await draw(asks('e-2', 'Delete the till?'), 'list')
+  expect(typedField().props.value).toBe('')
+
+  await draw(asks('e-2', 'Delete the till?'), 'row', true)
   await act(async () => htmlButton('Use it as the answer').props.onClick())
   await act(async () => htmlButton('Send').props.onClick())
   expect(sent()).toMatchObject([{ text: 'yes', replyTo: 'e-2' }])
@@ -476,17 +481,48 @@ it('an unsent answer follows its question through a handoff, into a new row too'
   expect(sent()).toMatchObject([{ text: 'yes', replyTo: 'e-2' }])
 })
 
-it('a chat that fell silent before it asked again still shows the unsent answer on its row', async () => {
-  await draw(asks('e-1', 'Open the till?'), 'row', true)
+it('an answer on its way is offered to no other question, and comes back only if it failed', async () => {
+  const first = asks('e-1', 'Open the till?')
+  await draw(first, 'row', true)
   await typeAnswer('yes')
-  act(() => tree!.unmount())
-  tree = undefined
+  const hold = settling.of(first, client)
+  expect(hold.begin()).toBe(true)
+  await draw(asks('e-2', 'Delete the till?'), 'row', true)
+  expect(typedField().props.value).toBe('')
+  // The same question under its new id waits for that answer instead of sending it twice.
+  await draw(asks('e-3', 'Open the till?', { source: 'handoff', replyTo: 'e-1' }), 'row', true)
+  expect(typedField().props.value).toBe('yes')
+  expect(htmlButton('Send').props.disabled).toBe(true)
+
+  await act(async () => hold.end('No answer'))
   await draw(asks('e-2', 'Delete the till?'), 'row', true)
   expect(typedField().props.value).toBe('yes')
-  await act(async () => htmlButton('Send').props.onClick())
-  expect(sent()).toEqual([])
+  expect(htmlButton('Send').props.disabled).toBe(true)
 
-  // Among other cards each question has only its own words.
-  await draw(asks('e-2', 'Delete the till?'), 'list')
+  expect(hold.begin()).toBe(true)
+  await act(async () => hold.end(null))
   expect(typedField().props.value).toBe('')
+})
+
+it('a second view of a question never writes its old words back', async () => {
+  const question = asks('e-1', 'Open the till?')
+  await draw(question, 'row', true)
+  await typeAnswer('yes')
+  const place = { ids: ['e-1'], chat: 'store/till', row: false }
+  await act(async () => settling.replies.type(place, 'no, wait'))
+  await draw(asks('e-2', 'Open the till?', { source: 'handoff', replyTo: 'e-1' }), 'row', true)
+  expect(typedField().props.value).toBe('no, wait')
+})
+
+it('settling a new question leaves the words begun for the one before', async () => {
+  await draw(asks('e-1', 'Open the till?'), 'row', true)
+  await typeAnswer('yes')
+  const second = asks('e-2', 'Delete the till?')
+  await draw(second, 'row', true)
+  const hold = settling.of(second, client)
+  hold.begin()
+  await act(async () => hold.end(null))
+  await draw(asks('e-3', 'Close the till?'), 'row', true)
+  expect(typedField().props.value).toBe('yes')
+  expect(htmlButton('Send').props.disabled).toBe(true)
 })

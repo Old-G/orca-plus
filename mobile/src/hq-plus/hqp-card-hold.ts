@@ -6,9 +6,6 @@ export type HqpDraft = {
   body?: string
   edit?: string | null
   note?: string
-  reply?: string
-  /** The question the reply was begun under. */
-  replyIds?: readonly string[]
   threadTs?: string | null
   workId?: string | null
   always?: boolean
@@ -18,8 +15,6 @@ export type HqpCardHold = {
   /** Why the last press did not go through. */
   reason: string | null
   draft: () => HqpDraft
-  /** The last unsent answer to this chat, whichever of its questions it was for. */
-  left: () => HqpDraft
   /** False when this card is already on its way: the press sends nothing. */
   begin: () => boolean
   /** Null when it went through. */

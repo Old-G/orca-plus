@@ -47,8 +47,10 @@ export function useHqPlusThreadDraft(
   const draft = useSyncExternalStore(subscribe, () => drafts.get(key) ?? EMPTY)
   const now = hqPlusQuestionIds(question)
   useEffect(() => {
-    const followed = hqPlusDraftFollowed(draft, now)
-    if (followed !== draft) {
+    // Why the kept one: another view of it may have moved on since this draw.
+    const kept = drafts.get(key) ?? EMPTY
+    const followed = hqPlusDraftFollowed(kept, now)
+    if (followed !== kept) {
       change(key, { ids: followed.ids })
     }
   })
