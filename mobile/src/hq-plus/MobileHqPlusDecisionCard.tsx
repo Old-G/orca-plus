@@ -24,6 +24,8 @@ import { useHqpCardPress } from './use-hqp-card-press'
 import { useHqpReportProposals } from './use-hqp-report-proposals'
 import { hqpHasProjectSend, useHqpProjectSend } from './use-hqp-project-send'
 import { MobileHqPlusProjectSend } from './MobileHqPlusProjectSend'
+import { MobileHqPlusCardParts } from './MobileHqPlusCardParts'
+import { useHqpCardParts } from './use-hqp-card-parts'
 import { hqpActingCard, hqpReportPath } from './mobile-hq-plus-card-model'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import type { HqPlusOffered } from '../../../src/shared/hq-plus-card-offer'
@@ -54,12 +56,11 @@ export function MobileHqPlusDecisionCard({
   const [expanded, setExpanded] = useState(
     card.open && (bare || hqpHasProjectSend(ctx.settling, acting))
   )
-  const project = useHqpProjectSend(
-    ctx,
-    card,
-    acting,
-    card.open && (expanded || card.type === 'conversation')
-  )
+  const shown = card.open && (expanded || card.type === 'conversation')
+  const project = useHqpProjectSend(ctx, card, acting, shown)
+  const parts = useHqpCardParts(ctx, card, acting, shown)
+  // Why not both: a card out to several projects has no single send to wait for.
+  const single = parts.parts ? null : project
   const t = useMobileTranslation()
   const typed = useHeldReply(ctx.settling, card, asksAlone)
   // Why the part's: «To chat» opens the chat of what is answered here, as the Mac's does.
@@ -70,7 +71,7 @@ export function MobileHqPlusDecisionCard({
     ctx.onChanged()
   })
   const act = (id: string, action: (rpc: RpcClient) => Promise<HqPlusPhoneResult>): void => {
-    if (!project.locked()) {
+    if (!single?.locked() && !parts.locked()) {
       run(id, () => (client ? action(client) : Promise.resolve(NO_MAC)))
     }
   }
@@ -132,7 +133,7 @@ export function MobileHqPlusDecisionCard({
           text={typed.text}
           onText={typed.type}
           locked={typed.sending}
-          busy={busy ?? (project.busy ? 'project' : typed.sending ? 'reply' : null)}
+          busy={busy ?? (single?.busy || parts.holds ? 'project' : typed.sending ? 'reply' : null)}
           chatBusy={toChat.busy}
           said={toChat.note}
           error={
@@ -149,20 +150,25 @@ export function MobileHqPlusDecisionCard({
           onExpand={setExpanded}
           proposals={proposals}
           projects={
-            project.part ? (
-              <MobileHqPlusProjectSend
-                part={project.part}
-                client={client}
-                t={t}
-                busy={busy !== null}
-                chatTitle={(sessionId) => ctx.chatOf(sessionId)?.title ?? null}
-                onOpenChat={(sessionId) => {
-                  const chat = ctx.chatOf(sessionId)
-                  if (chat) {
-                    ctx.openChat(chat)
-                  }
-                }}
-              />
+            card.open && (parts.parts || parts.said || project.part) ? (
+              <>
+                <MobileHqPlusCardParts state={parts} t={t} busy={busy !== null} />
+                {single?.part ? (
+                  <MobileHqPlusProjectSend
+                    part={single.part}
+                    client={client}
+                    t={t}
+                    busy={busy !== null}
+                    chatTitle={(sessionId) => ctx.chatOf(sessionId)?.title ?? null}
+                    onOpenChat={(sessionId) => {
+                      const chat = ctx.chatOf(sessionId)
+                      if (chat) {
+                        ctx.openChat(chat)
+                      }
+                    }}
+                  />
+                ) : null}
+              </>
             ) : null
           }
         />

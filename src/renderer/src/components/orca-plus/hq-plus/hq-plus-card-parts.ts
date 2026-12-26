@@ -1,6 +1,7 @@
 // The owner's press on several projects at once: main keeps what each has, so nothing is remembered here.
 import { toast } from 'sonner'
 import { translate } from '@/i18n/i18n'
+import { hqCardPartsEdited } from '../../../../../shared/hq-card-parts-view'
 import {
   hqSendToProjectStop,
   type HqCardPart,
@@ -61,11 +62,7 @@ export async function sendHqPlusCardToProjects(
       if (result.edited) {
         return {
           ok: false,
-          message: translate(
-            'auto.hqPlus.parts.edited',
-            'Sent to: {{names}}, as it was before the edit. The card has the new words.',
-            { names: has }
-          )
+          message: hqCardPartsEdited(result.names, translate)
         }
       }
       toast.success(

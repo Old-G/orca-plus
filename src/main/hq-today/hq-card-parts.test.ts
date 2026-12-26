@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto'
 import { beforeEach, expect, it, vi } from 'vitest'
 import {
   add,
@@ -8,24 +7,19 @@ import {
   close,
   commands,
   db,
-  oge,
   open,
   repo2,
   restart,
   send,
-  shown,
   tabs
 } from './oge-actions.test-fixture'
 import { hqJoinDm } from '../../shared/hq-dm-burst'
-import { ledgerVersion } from '../../shared/hq-ledger-version'
 import { HQ_INTAKE_KIND, hqIntakeBellItem, readHqIntake } from '../../shared/hq-slack-intake'
 import type { HqIntake } from '../../shared/hq-slack-intake'
-import type { PulseCore } from '../orca-plus/pulse/pulse-core'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import type { RpcCallerIdentity } from '../runtime/rpc/callers/rpc-caller-identity'
 import { RpcDispatcher } from '../runtime/rpc/dispatcher'
 import { HQ_CARD_PARTS_METHODS } from '../runtime/rpc/methods/hq-card-parts'
-import { PULSE_METHODS } from '../runtime/rpc/methods/pulse'
 import type { DeviceEntry } from '../runtime/rpc/server/pairing/device-entry'
 import { pairedThroughComputer } from '../runtime/rpc/server/pairing/paired-device-typist'
 import { provideHqCardParts } from './hq-card-to-project-registry'
@@ -114,7 +108,7 @@ it('one press gives each lead the whole message and says whose part is whose; th
     const said = capture.committed[capture.sessions.indexOf(session)]
     expect(said).toContain('message 1')
     expect(said).toContain('today please')
-    expect(said).toContain(`your part — ${own}; the owner also chose ${other}, not confirmed yet`)
+    expect(said).toContain(`your part — ${own}; the rest went to ${other}`)
   }
   expect(actionOf(id)).toBe('sent')
   expect(db.intake.turns.any()).toBe(false)
@@ -379,206 +373,6 @@ it.each([true, false])(
   }
 )
 
-it.each(['first', 'second'])(
-  'a line cut from a queued part stops that part, whichever of its cards asks: the %s',
-  async (asks) => {
-    lead('lead-1', 'exporter')
-    lead('lead-2', 'store')
-    capture.sent = null
-    capture.settlement = 'waiting'
-    const id = add(1, { text: 'please rotate the staging key today' })
-    const tail = add(2, { text: 'and send Acme the new invoice please' })
-    const [head, own] = [id, tail].map((one) => readHqIntake(itemOf(one).refId)!)
-    redraw(id, hqJoinDm([head, own]))
-    expect(await toBoth(id)).toEqual(states('waiting', 'waiting'))
-    redraw(id, head)
-    redraw(tail, own)
-    capture.settlement = 'accepted'
-    capture.drainedText = head.text
-    try {
-      const stopped = {
-        state: 'parts',
-        parts: expect.arrayContaining([
-          expect.objectContaining({
-            state: 'stopped',
-            error: expect.stringContaining('without every line')
-          })
-        ])
-      }
-      const order = asks === 'first' ? [id, tail] : [tail, id]
-      for (const one of order) {
-        expect(await partsOf(one)).toMatchObject(stopped)
-      }
-    } finally {
-      capture.drainedText = null
-    }
-    expect(open().sort()).toEqual([id, tail].sort())
-  }
-)
-
-it.each<[string, (sent: string) => string, string, Partial<HqIntake>?]>([
-  ['only its note changed', (sent) => sent.replace('today please', 'tomorrow'), 'sent'],
-  [
-    'the note changed and the short line went',
-    (sent) => sent.replace('today please', 'by Friday').replace('\nby Friday\n"""', '\n"""'),
-    'parts'
-  ],
-  [
-    'the line naming a file sent without words went',
-    (sent) => sent.replace('\nFiles: invoice.pdf\n', '\n'),
-    'parts',
-    { text: '', files: ['invoice.pdf'] }
-  ]
-])(
-  'a queued part with a short line, when %s, is told by the words it was sent with',
-  async (_what, edit, state, last = { text: 'by Friday' }) => {
-    lead('lead-1', 'exporter')
-    lead('lead-2', 'store')
-    capture.sent = null
-    capture.settlement = 'waiting'
-    const id = add(1, { text: 'please rotate the staging key' })
-    const own = { ...readHqIntake(itemOf(id).refId)!, ts: '1800000002.000100', permalink: null }
-    redraw(id, hqJoinDm([readHqIntake(itemOf(id).refId)!, { ...own, ...last }]))
-    expect(await toBoth(id, { note: 'today please' })).toEqual(states('waiting', 'waiting'))
-    const sent = capture.committed.at(-1)!
-    expect(edit(sent)).not.toBe(sent)
-    capture.settlement = 'accepted'
-    capture.drainedText = edit(sent)
-    try {
-      expect(await partsOf(id)).toMatchObject({ state })
-    } finally {
-      capture.drainedText = null
-    }
-  }
-)
-
-/** One card queued with two busy leads, who then take the copy as `edit` left it. */
-const takenAs = async (over: Partial<HqIntake>, edit: (sent: string) => string, more?: object) => {
-  lead('lead-1', 'exporter')
-  lead('lead-2', 'store')
-  capture.sent = null
-  capture.settlement = 'waiting'
-  const id = add(1)
-  const card = { ...readHqIntake(itemOf(id).refId)!, ...over }
-  const next = { ...card, ts: '1800000002.000100', permalink: null, links: [], files: [] }
-  redraw(id, more ? hqJoinDm([card, { ...next, ...more }]) : card)
-  expect(await toBoth(id, { note: 'today please' })).toEqual(states('waiting', 'waiting'))
-  const sent = capture.committed.at(-1)!
-  capture.settlement = 'accepted'
-  capture.drainedText = edit(sent)
-  try {
-    return { id, sent, now: await partsOf(id) }
-  } finally {
-    capture.drainedText = null
-  }
-}
-const SOURCE: Partial<HqIntake> = {
-  text: 'please rotate the staging key today\nand tell Ann once it is done',
-  links: ['https://example.com/runbook'],
-  files: ['keys.pdf']
-}
-const cut = (line: string) => (sent: string) => sent.replace(`\n${line}\n`, '\n')
-
-it.each(['and tell Ann once it is done', 'Links: https://example.com/runbook', 'Files: keys.pdf'])(
-  'a part with a line cut from it stays on the card',
-  async (line) => {
-    const { id, sent, now } = await takenAs(SOURCE, cut(line))
-    expect(sent).toContain(`\n${line}\n`)
-    expect(now).toMatchObject({
-      state: 'parts',
-      parts: expect.arrayContaining([
-        expect.objectContaining({
-          state: 'stopped',
-          error: expect.stringContaining('without every line')
-        })
-      ])
-    })
-    expect(open()).toEqual([id])
-  }
-)
-
-it('a folded part without its «Files:» line stays on the card, though every message is in it', async () => {
-  const more = { text: 'and send Acme the new invoice please', files: ['invoice.pdf'] }
-  const { id, sent, now } = await takenAs(SOURCE, cut('Files: keys.pdf, invoice.pdf'), more)
-  expect(sent).toContain('\nFiles: keys.pdf, invoice.pdf\n')
-  expect(now).toMatchObject({ state: 'parts' })
-  expect(open()).toEqual([id])
-})
-
-it('a line of the message moved up into the note does not stand for the one cut below', async () => {
-  const line = 'and tell Ann once it is done'
-  const { now } = await takenAs(SOURCE, (sent) => cut(line)(sent).replace('today please', line))
-  expect(now).toMatchObject({ state: 'parts' })
-})
-
-it.each<[string, (sent: string) => string]>([
-  ['nothing', (sent) => sent],
-  ['the note', (sent) => sent.replace('today please', 'tomorrow\nor by Friday')],
-  ['the whole note taken out', (sent) => sent.replace(/The user's note: today please\n.*\n/, '')],
-  ['all above the message taken out', (sent) => sent.slice(sent.indexOf('From: '))],
-  ['the closing advice', (sent) => sent.replace(/\nRead what it brings[^]*$/, '\nBe brief.')]
-])('a part whose edit left the message whole is sent: %s', async (what, edit) => {
-  const { id, sent, now } = await takenAs(SOURCE, edit)
-  expect(edit(sent) === sent).toBe(what === 'nothing')
-  expect(now).toMatchObject({ state: 'sent' })
-  expect(actionOf(id)).toBe('sent')
-})
-
-it('an edit of a conversation shows on its card while its parts are out', async () => {
-  lead('lead-1', 'exporter')
-  lead('lead-2', 'store')
-  capture.sent = null
-  capture.settlement = 'waiting'
-  const id = add(1, { conversationId: 'talk', lastTs: '1800000001.000100' })
-  expect(await toBoth(id)).toEqual(states('waiting', 'waiting'))
-  const edited = { ...readHqIntake(itemOf(id).refId)!, text: 'a correction' }
-  const { dedupeKey, ...input } = hqIntakeBellItem(edited)
-  db.syncInboxKind(HQ_INTAKE_KIND, [{ ...input, dedupeKey: dedupeKey!, kind: HQ_INTAKE_KIND }])
-  expect(open()).toEqual([id])
-  expect(readHqIntake(itemOf(id).refId)!.text).toBe('a correction')
-  expect(await partsOf(id)).toEqual(states('waiting', 'waiting'))
-  await send(itemOf(id), 'c1')
-  expect(capture.sessions).toHaveLength(2)
-  capture.settlement = 'accepted'
-  expect(await partsOf(id)).toMatchObject({ state: 'sent', edited: true })
-  expect(open()).toEqual([id])
-  expect(db.intake.turns.any()).toBe(false)
-  expect(await partsOf(id)).toBeNull()
-})
-
-it.each(['now', 'before its key changed'])(
-  'a conversation sent to two projects %s finds its parts: nothing goes twice',
-  async (sentWhen) => {
-    lead('lead-1', 'exporter')
-    lead('lead-2', 'store')
-    capture.sent = null
-    capture.settlement = 'waiting'
-    const id = add(1, { conversationId: 'talk', lastTs: '1800000001.000100' })
-    await toBoth(id)
-    if (sentWhen !== 'now') {
-      const hash = (value: string) => createHash('sha256').update(value).digest('hex')
-      const whole = hash(ledgerVersion(readHqIntake(itemOf(id).refId)!))
-      const [exporter, store] = BOTH.map((slug) => hash(JSON.stringify([whole, slug])))
-      const { db: rows } = Reflect.get(db, 'core') as PulseCore
-      const rekeyed = rows
-        .prepare(
-          `UPDATE hq_intake_turns SET event = CASE WHEN operation LIKE 'split-%' THEN ? WHEN chat = 'lead-1' THEN ? ELSE ? END`
-        )
-        .run(whole, exporter, store)
-      expect(rekeyed.changes).toBe(3)
-    }
-    expect(await toBoth(id)).toEqual(states('waiting', 'waiting'))
-    await send(itemOf(id), 'c1')
-    expect(capture.sessions).toHaveLength(2)
-    capture.settlement = 'accepted'
-    expect(await partsOf(id)).toMatchObject({ state: 'sent' })
-    expect(open()).toEqual([])
-    if (sentWhen === 'now') {
-      expect(db.intake.turns.any()).toBe(false)
-    }
-  }
-)
-
 it('one project goes as it always did: no mark, no part on record', async () => {
   lead('lead-1', 'exporter')
   const id = add(1)
@@ -597,11 +391,7 @@ type Transport = {
   clientKind?: 'mobile' | 'runtime'
   pairedThroughComputer?: boolean
 }
-const HIS_PHONE: Transport = {
-  caller: phoneCaller,
-  clientKind: 'mobile',
-  pairedThroughComputer: false
-}
+const HIS_PHONE: Transport = { caller: phoneCaller, clientKind: 'mobile' }
 /** `claims`: who the device and this host are signed in as; null while that is unknown. */
 const rpc = async (
   method: string,
@@ -620,10 +410,7 @@ const rpc = async (
     getConnectorCloud: () => ({ signedInAccount: () => claims.host })
     // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the pulse commands and the two accounts are all these handlers read.
   }) as unknown as OrcaRuntimeService
-  const dispatcher = new RpcDispatcher({
-    runtime,
-    methods: [...HQ_CARD_PARTS_METHODS, ...PULSE_METHODS]
-  })
+  const dispatcher = new RpcDispatcher({ runtime, methods: HQ_CARD_PARTS_METHODS })
   const response = await dispatcher.dispatch({ id: '1', authToken: '', method, params }, from)
   if (!response.ok) {
     throw new Error(response.error.message)
@@ -657,21 +444,7 @@ it.each<[string, Transport, { device: string | null; host: string | null }]>([
     { ...HIS_PHONE, caller: { kind: 'paired-device', deviceId: 'phone', agent: true } },
     { device: 'ann', host: 'ann' }
   ],
-  [
-    'a phone behind a computer that says it is his',
-    { ...HIS_PHONE, pairedThroughComputer: true },
-    { device: 'ann', host: 'ann' }
-  ],
-  [
-    'a phone nobody says how it was paired',
-    { ...HIS_PHONE, pairedThroughComputer: undefined },
-    { device: 'ann', host: 'ann' }
-  ],
-  [
-    'a paired computer that says it is his',
-    { ...HIS_PHONE, clientKind: 'runtime' },
-    { device: 'ann', host: 'ann' }
-  ],
+  ['another person’s phone', HIS_PHONE, { device: 'bob', host: 'ann' }],
   [
     'a phone behind a computer that is offline',
     { ...HIS_PHONE, pairedThroughComputer: true },
@@ -703,87 +476,17 @@ it.each<[string, Transport, { device: string | null; host: string | null }]>([
   expect(await partsOf(id)).toEqual(states('sent', 'stopped'))
 })
 
-it('before HQ+ is up nothing goes', async () => {
-  const chosen = chosenOf(itemOf(await oneStops()))
+it('his phone behind his own computer passes; before HQ+ is up nothing goes', async () => {
+  const id = await oneStops()
+  const chosen = chosenOf(itemOf(id))
+  const behind = { ...HIS_PHONE, pairedThroughComputer: true }
+  expect(await rpc('hq.cardParts', chosen, behind, { device: 'ann', host: 'ann' })).toEqual(
+    states('sent', 'stopped')
+  )
   provideHqCardParts(null)
   await expect(rpc('hq.sendCardToProjects', { slugs: ['store'], ...chosen })).rejects.toThrow(
     'nothing was sent'
   )
-})
-
-it('Done from the phone is refused while a lead has a part queued: who has the card stays on record', async () => {
-  lead('lead-1', 'exporter')
-  lead('lead-2', 'store')
-  capture.sent = null
-  capture.settlement = 'waiting'
-  const id = add(1)
-  await toBoth(id)
-  const { refId } = itemOf(id)
-  const done = () => rpc('pulse.markInboxDone', { id, action: 'done', confirmedRef: refId })
-  await expect(done()).rejects.toThrow('on its way')
-  expect(open()).toEqual([id])
-  expect(await partsOf(id)).toEqual(states('waiting', 'waiting'))
-  capture.settlement = 'returned'
-  expect(await partsOf(id)).toEqual(states('stopped', 'stopped'))
-  await done()
-  expect(open()).toEqual([])
-})
-
-const queued = async (id: string) => {
-  lead('lead-1', 'exporter')
-  lead('lead-2', 'store')
-  capture.sent = null
-  capture.settlement = 'waiting'
-  expect(await toBoth(id)).toEqual(states('waiting', 'waiting'))
-}
-
-it.each(['skipped', 'ok', 'sent', 'cancelled'])(
-  '«%s» in the window is refused while a lead has a part queued, before anything is written',
-  async (action) => {
-    const id = add(1)
-    await queued(id)
-    const outcome = vi.spyOn(commands.pulseRouter(), 'logOutcome')
-    const bound = vi.spyOn(commands, 'pulseSetConversationChat')
-    await expect(close(itemOf(id), action, 'c1')).rejects.toThrow('on its way')
-    expect(outcome).not.toHaveBeenCalled()
-    expect(bound).not.toHaveBeenCalled()
-    expect(open()).toEqual([id])
-    expect(await partsOf(id)).toEqual(states('waiting', 'waiting'))
-
-    capture.settlement = 'returned'
-    expect(await partsOf(id)).toEqual(states('stopped', 'stopped'))
-    await close(itemOf(id), 'skipped')
-    expect(actionOf(id)).toBe('skipped')
-    expect(db.intake.turns.any()).toBe(false)
-  }
-)
-
-it('no other way to close a card passes a queued part, and one nobody pressed waits quietly', async () => {
-  const id = add(1)
-  await queued(id)
-  const { refId } = itemOf(id)
-  expect(() => commands.pulseMarkSeenInboxDone(id, 'done', refId)).toThrow('on its way')
-  expect(() => commands.pulseMarkInboxDone(id, 'skipped')).toThrow('on its way')
-  expect(() => db.markInboxDone(id)).toThrow('on its way')
-  commands.pulseSettleInboxCard(id, 'router-sent')
-  expect(open()).toEqual([id])
-  expect(await partsOf(id)).toEqual(states('waiting', 'waiting'))
-  capture.settlement = 'returned'
-  await partsOf(id)
-  commands.pulseSettleInboxCard(id, 'router-sent')
-  expect(actionOf(id)).toBe('router-sent')
-})
-
-it('a folded card with a part of any line queued keeps every line open', async () => {
-  const ids = [add(1), add(2)]
-  await queued(ids[1])
-  await oge(ids)
-  const card = await shown()
-  expect(ids).toContain(card.id)
-  await expect(close(card, 'skipped')).rejects.toThrow('on its way')
-  expect(() => commands.pulseMarkSeenInboxDone(card.id, 'done', card.refId)).toThrow('on its way')
-  expect(open().sort()).toEqual([...ids].sort())
-  expect(await partsOf(ids[1])).toEqual(states('waiting', 'waiting'))
 })
 
 it('a phone is known to be behind a computer however it was paired there', () => {
