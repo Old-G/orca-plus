@@ -1,7 +1,7 @@
 // Custom build (hq-send-to-project): where each project's part of a card stands. The Mac keeps the record,
 // so the phone only asks: after every press, and again while a lead has yet to take its part.
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import type { HqCardPart } from '../../../src/shared/hq-send-to-project'
+import { HQ_SEND_ON_ITS_WAY, type HqCardPart } from '../../../src/shared/hq-send-to-project'
 import { readHqIntake } from '../../../src/shared/hq-slack-intake'
 import type { HqPlusCard } from '../../../src/shared/hq-plus-log'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
@@ -11,7 +11,7 @@ import {
   sendCardPartAgain,
   type HqpPartsOutcome
 } from './hq-card-parts-calls'
-import { HQP_OFFLINE, HqpCardSettling } from './hqp-card-settling'
+import { HQP_OFFLINE, HQP_UNCONFIRMED, HqpCardSettling } from './hqp-card-settling'
 import type { HqpPressedCard } from './hqp-project-sends'
 import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
 import { hqpPressedCardOf } from './use-hqp-project-send'
@@ -44,6 +44,8 @@ export type HqpCardParts = {
   /** Read at the press, not at the draw: two taps in one frame are two presses. */
   locked: () => boolean
   holds: boolean
+  /** Asked before another button decides the card: why it may not now, or null. */
+  stop: () => Promise<string | null>
 }
 
 const waits = (parts: readonly HqCardPart[]): boolean =>
@@ -162,6 +164,24 @@ export function useHqpCardParts(
         setBusy(false)
       })
   }
+  // Why a fresh look: what stands here may be older than a repeat pressed on the Mac or left unanswered.
+  const stop = async (): Promise<string | null> => {
+    if (!now || !key || !ref || !client) {
+      return null
+    }
+    setBusy(true)
+    const answer = await readCardParts(client, ref)
+    setBusy(false)
+    if (answer === 'unknown') {
+      return HQP_UNCONFIRMED
+    }
+    if (answer === 'old' || answer?.state !== 'parts') {
+      return null
+    }
+    take(key, ref.id, answer)
+    const held = Date.now() - (now.waitingFrom ?? Date.now()) < HOLD_MAX_MS
+    return waits(answer.parts) && held ? HQ_SEND_ON_ITS_WAY : null
+  }
   const holds = busy || !!now?.holds
   return {
     parts: now?.parts ?? null,
@@ -170,6 +190,7 @@ export function useHqpCardParts(
     sendAgain: (slug, lead) => run((rpc, card) => sendCardPartAgain(rpc, slug, card, lead)),
     leaveOut: (slug) => run((rpc, card) => leaveCardPart(rpc, slug, card)),
     locked: () => running.current || holds,
-    holds
+    holds,
+    stop
   }
 }

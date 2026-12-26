@@ -664,6 +664,37 @@ it('a lost answer sends nothing twice: the Mac is asked who has it', async () =>
   expect(asked(AGAIN)).toHaveLength(1)
 })
 
+it('sent again elsewhere since the last look: Done asks the Mac first, and closes nothing while a lead may be taking it', async () => {
+  const done = () => asked('pulse.markInboxDone')
+  parts = () => out('sent', 'stopped')
+  const tree = await draw(SPLIT)
+  parts = () => out('sent', 'waiting')
+  await press(tree, 'Done')
+  expect(done()).toEqual([])
+  expect(settling.hidden(SPLIT)).toBe(false)
+  expect(said(tree)).toContain('Docs: waiting')
+  expect(button(tree, 'Done').props.disabled).toBe(true)
+  await wait(180_000)
+  await press(tree, 'Done')
+  expect(done()).toHaveLength(1)
+})
+
+it('after a lost answer Done closes nothing until the Mac says where the parts stand', async () => {
+  parts = () => out('sent', 'stopped')
+  const tree = await draw(SPLIT)
+  again = () => {
+    parts = () => refusal('runtime_error', 'busy')
+    throw markRpcDeliveryUnknown(new Error('Connection interrupted'))
+  }
+  await press(tree, 'Send again')
+  await press(tree, 'Done')
+  expect(asked('pulse.markInboxDone')).toEqual([])
+  expect(settling.hidden(SPLIT)).toBe(false)
+  parts = () => out('sent', 'stopped')
+  await press(tree, 'Done')
+  expect(asked('pulse.markInboxDone')).toHaveLength(1)
+})
+
 it('without a link a repeat is refused, then and later', async () => {
   parts = () => out('sent', 'stopped')
   const tree = await draw(SPLIT)

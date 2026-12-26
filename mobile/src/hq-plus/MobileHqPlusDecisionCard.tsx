@@ -72,7 +72,10 @@ export function MobileHqPlusDecisionCard({
   })
   const act = (id: string, action: (rpc: RpcClient) => Promise<HqPlusPhoneResult>): void => {
     if (!single?.locked() && !parts.locked()) {
-      run(id, () => (client ? action(client) : Promise.resolve(NO_MAC)))
+      run(id, async () => {
+        const message = client && (await parts.stop())
+        return message ? { ok: false, message } : client ? action(client) : NO_MAC
+      })
     }
   }
   const reply = (id: string, words: string): void =>
