@@ -83,12 +83,12 @@ export type PulseBellApi = {
     chosen: HqIntakeSelection
   ) => Promise<HqProjectLeadState[]>
   /** Custom build (hq-intake-thread): a Slack thread whole for «To work» — its lines and links; null
-   *  when Slack could not be read, or gave no message of `own`: the card's, kept whole. */
+   *  when Slack could not be read, or gave no message of `own`. `read`: those of `own` it holds whole. */
   intakeThread: (
     channel: string,
     threadTs: string,
     own: readonly string[]
-  ) => Promise<{ lines: string[]; links: string[] } | null>
+  ) => Promise<{ lines: string[]; links: string[]; read: string[] } | null>
   /** Later on a «To work» card: a Notes line with the whole source. */
   keepIntakeInNotes: (
     itemId: string,
