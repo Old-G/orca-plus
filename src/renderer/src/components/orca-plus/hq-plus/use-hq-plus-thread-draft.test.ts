@@ -34,3 +34,12 @@ it('a failed send unlocks the field and keeps its words', async () => {
   await act(async () => void (await hook.result.current.send(async () => ({ ok: false }))))
   expect(hook.result.current).toMatchObject({ text: 'words', busy: false })
 })
+
+it('an open field keeps its words when a handoff changes the session under it', () => {
+  const hook = renderHook(({ key }) => useHqPlusThreadDraft(key), {
+    initialProps: { key: 'card:session-1' }
+  })
+  act(() => hook.result.current.setText('half a reply'))
+  hook.rerender({ key: 'card:session-2' })
+  expect(hook.result.current.text).toBe('half a reply')
+})

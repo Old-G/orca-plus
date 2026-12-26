@@ -2111,7 +2111,7 @@ export function HqPlusScreen({
               ) ?? null
             }
             label={scopeLabel}
-            draftPlace="thread"
+            threadKey={scope}
             hqPath={hqPath}
             onSent={data.reload}
           />
