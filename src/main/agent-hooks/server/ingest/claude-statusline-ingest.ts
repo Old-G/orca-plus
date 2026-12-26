@@ -8,12 +8,15 @@ import {
   type readClaudeStatusLineForm,
   readClaudeStatusLineRateLimits
 } from '#shared/agent-usage/rate-limits/claude-statusline-rate-limits'
+import { parseClaudeStatusLineContextWindow } from '#shared/claude-statusline-context-window'
+import { isValidPaneKey } from '../panes/pane-cache-keys'
 import type { PaneKeyAliases } from '../panes/pane-key-aliases'
 import type { StatusPersistence } from '../persistence/status-persistence'
 import type { HookStatusRows } from '../rows/hook-status-rows'
 import type { StatusPublisher } from '../rows/status-publisher'
 import type { StatusRowCommits } from '../rows/status-row-commits'
 import type { StatusSubscribers } from '../rows/status-subscribers'
+import { recordClaudeContextWindow } from '../server-claude-context-window'
 import type { StopReplyReads } from '../turns/stop-reply-reads'
 
 /** Reads what Claude's status line reports besides the turn: usage windows, and the live model. */
@@ -38,6 +41,14 @@ export class ClaudeStatusLineIngest {
     const modelReport = readClaudeStatusLineModel(form)
     if (modelReport) {
       this.applyModel(modelReport)
+    }
+    const contextReport = parseClaudeStatusLineContextWindow(form.fields, Date.now())
+    if (contextReport && isValidPaneKey(contextReport.paneKey)) {
+      recordClaudeContextWindow(
+        this.parts.rows.state,
+        this.parts.aliases.resolve(contextReport.paneKey),
+        contextReport.contextWindow
+      )
     }
   }
 

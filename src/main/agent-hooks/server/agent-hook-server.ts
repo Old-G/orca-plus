@@ -12,6 +12,7 @@ import type {
 import type { AgentInterruptInferenceRequest } from '#shared/agent-status/lifecycle/agent-interrupt-intent'
 import type { AgentQuestionAnsweredInferenceRequest } from '#shared/agent-status/lifecycle/agent-question-answered-intent'
 import type { ExecutionHostScope } from '#shared/execution-host/execution-host'
+import type { OutgoingGateRequestHandler } from '../../orca-plus/outgoing-approval/outgoing-gate-http'
 import type { StructuredAgentSessionStatusPublisher } from '../../native-chat/agent-session-wire/observations/structured-agent-session-status-ownership'
 import { createAgentHookServerParts } from './agent-hook-server-parts'
 import type { ClaudePermissionHolds } from './claude/claude-permission-hook-hold'
@@ -95,6 +96,10 @@ export class AgentHookServer {
   setHookRowWorkspace(resolve: HookRowWorkspace | null): void {
     this.parts.rowFiling.setResolver(resolve)
   }
+
+  // Custom build (outgoing-approval)
+  setOutgoingGateHandler = (handler: OutgoingGateRequestHandler | null) =>
+    (this.parts.requests.onOutgoingGate = handler)
 
   setClaudePermissionHolds(holds: ClaudePermissionHolds | null): void {
     this.parts.claudePermissionHooks.set(holds)

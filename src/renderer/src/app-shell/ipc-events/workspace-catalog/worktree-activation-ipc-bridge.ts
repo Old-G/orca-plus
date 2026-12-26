@@ -4,6 +4,7 @@ import { activateAndRevealWorkspace } from '@/lib/workspace/activation/worktree-
 import { showBrowserOpenFailure } from '@/lib/browser/workspace/workspace-browser-open-failure-toast'
 import * as tabReveal from '@/app-shell/window-ownership/window-ownership-tab-reveal'
 import { useAppStore } from '@/store'
+import { openChatInShownHq } from '@/components/orca-plus/hq/hq-chat-open'
 import { appStoreActions } from '@/store/actions'
 import type { WorktreeEventRuntime } from './worktree-event-runtime'
 
@@ -13,6 +14,13 @@ export function registerWorktreeActivationIpcBridge(
 ): void {
   unsubs.push(
     window.api.ui.onActivateWorktree((request) => {
+      // Custom build (hq-stays): a notification clicked while HQ is in front opens its chat there.
+      if (
+        request.notificationTabId &&
+        openChatInShownHq(request.worktreeId, request.notificationTabId)
+      ) {
+        return
+      }
       const folder = tabReveal.prepareFolderReveal(request)
       if (request.portUrl) {
         void import('@/lib/workspace-ports/workspace-port-actions')

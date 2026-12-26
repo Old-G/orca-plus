@@ -18,6 +18,10 @@ import type { useMobileSessionKeyboardState } from '../terminal/session/input-co
 import type { useMobileSessionPreferenceFocus } from './use-mobile-session-preference-focus'
 import type { useMobileSessionTabSwitching } from './tabs/use-mobile-session-tab-switching'
 import type { useMobileStructuredSessionOpening } from './use-mobile-structured-session-opening'
+import type {
+  MobileSessionHqChatOpening,
+  useMobileSessionHqChat
+} from './use-mobile-session-hq-chat'
 import type { useMobileSessionTerminalWebview } from '../terminal/session/use-mobile-session-terminal-webview'
 import type { useMobileSessionTerminalSendActions } from '../terminal/session/input-controls/use-mobile-session-terminal-send-actions'
 import type { useMobileSessionTerminalInput } from '../terminal/session/input-controls/use-mobile-session-terminal-input'
@@ -37,6 +41,7 @@ type Foundation = ReturnType<typeof useMobileSessionFoundation>
 type ScreenState = ReturnType<typeof useMobileSessionScreenState>
 type TerminalRuntime = ReturnType<typeof useMobileSessionTerminalRuntime>
 type FeedbackCapabilities = ReturnType<typeof useMobileSessionFeedbackCapabilities>
+type HqChat = ReturnType<typeof useMobileSessionHqChat>
 type NativeChatDictation = ReturnType<typeof useMobileSessionNativeChatDictation>
 
 // Each field has one owner. Hooks and views name the groups they read.
@@ -88,6 +93,7 @@ export type MobileSessionTabGroups = {
   preferenceFocus: ReturnType<typeof useMobileSessionPreferenceFocus>
   tabSwitching: ReturnType<typeof useMobileSessionTabSwitching>
   nativeSessions: { openNativeSession: ReturnType<typeof useMobileStructuredSessionOpening> }
+  hqChatOpening: MobileSessionHqChatOpening
 }
 
 export type MobileSessionTerminalActionGroups = {
@@ -109,6 +115,9 @@ export type MobileSessionActionGroups = MobileSessionTerminalActionGroups & {
   presentation: ReturnType<typeof useMobileSessionPresentation>
   panelRoutes: ReturnType<typeof useMobileSessionPanelRouteActions>
   bot: ReturnType<typeof useMobileSessionBot>
+  // Custom build (hq-chat-open): the chat opened alone from HQ+, or null.
+  hqChat: HqChat['hqChat']
+  showInHqChat: HqChat['showInHqChat']
 }
 
 /** What the session screen renders from. */

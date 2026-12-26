@@ -21,8 +21,9 @@ import { isHeldByOneClient, type DeviceEntry } from './pairing/device-entry'
 import type { HostPairingIdentity } from './pairing/host-pairing-identity'
 import { createPairingDirectEndpointsReader } from './pairing/network/pairing-direct-endpoints'
 import type { PairedDeviceAdmin } from './pairing/paired-device-admin'
+import { pairedThroughComputer } from './pairing/paired-device-typist'
 import type { PairingNotices } from './pairing/pairing-notices'
-import { registerSocketDeviceKey } from './runtime-rpc-device-key-registration'
+import { boardPhone, registerSocketDeviceKey } from './runtime-rpc-device-key-registration'
 import { exchangeSocketPairingTicket } from './runtime-rpc-pairing-ticket-exchange'
 import { effectiveStagedReplyCapabilities } from './runtime-rpc-staged-replies'
 
@@ -38,7 +39,7 @@ export type PairedDeviceContext = Pick<
   | 'delegatedPhoneServerOffers'
   | 'pairedDesktopMobileOffers'
   | 'pairingDirectEndpoints'
->
+> & { pairedThroughComputer: boolean }
 
 type PairedDeviceContextsHost = {
   identity: Pick<HostPairingIdentity, 'deviceRegistry'>
@@ -73,6 +74,10 @@ export class PairedDeviceContexts {
   ): PairedDeviceContext {
     return {
       pairedDeviceHeldByOneClient: authenticatedSocket !== undefined && isHeldByOneClient(device),
+      pairedThroughComputer: pairedThroughComputer(
+        device,
+        (id) => this.host.identity.deviceRegistry?.getDevice(id) ?? null
+      ),
       updateClientCapabilities:
         authenticatedSocket && device.scope === 'mobile'
           ? (next) => {
@@ -83,6 +88,8 @@ export class PairedDeviceContexts {
       deviceSelf:
         authenticatedSocket && this.host.identity.deviceRegistry
           ? {
+              // Custom build (outgoing-approval): which paired phone is answering a board card.
+              currentBoardPhone: boardPhone(this.host.identity.deviceRegistry, authenticatedSocket),
               registerDeviceKey: (params) =>
                 registerSocketDeviceKey(
                   this.host.identity.deviceRegistry!,

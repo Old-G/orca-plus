@@ -58,7 +58,8 @@ export class HookServerRuntimeEnv {
       ...this.host.transport(),
       version: ORCA_HOOK_PROTOCOL_VERSION,
       openCodeTui: true,
-      transport: ORCA_HOOK_RAW_JSON_TRANSPORT
+      transport: ORCA_HOOK_RAW_JSON_TRANSPORT,
+      outgoingGate: true
     })
     this.written = ok
   }

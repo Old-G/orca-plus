@@ -184,7 +184,7 @@ export function useMobileSessionTabGroups(
   })
   useMobileSessionStoredChatTab({ route, tabState, selection, nativeChat })
   const preferenceFocus = useMobileSessionPreferenceFocus({ terminalPreferences })
-  const { tabSwitching, nativeSessions } = useMobileSessionTabNavigation({
+  const { tabSwitching, nativeSessions, hqChatOpening } = useMobileSessionTabNavigation({
     route,
     connection,
     tabState,
@@ -213,6 +213,7 @@ export function useMobileSessionTabGroups(
     keyboardState,
     preferenceFocus,
     tabSwitching,
-    nativeSessions
+    nativeSessions,
+    hqChatOpening
   }
 }
