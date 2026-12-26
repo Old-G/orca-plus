@@ -10002,6 +10002,18 @@
     "wontFire": "Won’t run: needs the {{connectors}} connector"
   },
   "auto": {
+    "hqPlus": {
+      "parts": {
+        "has": "{{name}}: sent",
+        "waits": "{{name}}: waiting for its lead to take it",
+        "not": "{{name}}: not sent. {{why}}",
+        "firstWords": "A repeat brings the words of the first press.",
+        "edited": "Sent to: {{names}}, as it was before the edit. The card has the new words.",
+        "editedAll": "The project leads have it as it was before the edit. The card has the new words.",
+        "again": "Send again",
+        "leave": "Leave out"
+      }
+    },
     "components": {
       "automations": {
         "automation": {

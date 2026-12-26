@@ -723,7 +723,13 @@ import { ServerUnsavedFilesParams } from './host-management/server-unsaved-files
 import { StatusGetParams } from './host-management/status-params'
 import { WslHostReconnectParams } from './host-management/wsl-host-reconnect-params'
 import { HqBoardReviewParams } from './hq-board-params'
-import { HqProjectLeadStatesParams, HqSendCardToProjectParams } from './hq-card-to-project-params'
+import {
+  HqCardPartsParams,
+  HqLeaveCardPartParams,
+  HqProjectLeadStatesParams,
+  HqSendCardToProjectParams,
+  HqSendCardToProjectsParams
+} from './hq-card-to-project-params'
 import {
   ChatPinParams,
   ChatSendParams,
@@ -2308,6 +2314,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'hq.board': HqBoardParams,
   'hq.boardReview': HqBoardReviewParams,
   'hq.brain': HqBrainParams,
+  'hq.cardParts': HqCardPartsParams,
   'hq.chatLinks': HqChatLinksParams,
   'hq.chatOpened': HqChatOpenedParams,
   'hq.context': HqContextParams,
@@ -2325,6 +2332,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'hq.jobReply': HqJobReplyParams,
   'hq.ladder': HqLadderParams,
   'hq.lead': HqBoardParams,
+  'hq.leaveCardPart': HqLeaveCardPartParams,
   'hq.linkChat': HqLinkChatParams,
   'hq.liveChat': HqLiveChatParams,
   'hq.mergeSlot': HqMergeSlotParams,
@@ -2340,6 +2348,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'hq.screenStats': HqFeedParams,
   'hq.secretPut': HqSecretPutParams,
   'hq.sendCardToProject': HqSendCardToProjectParams,
+  'hq.sendCardToProjects': HqSendCardToProjectsParams,
   'hq.sessions': HqSessionsParams,
   'hq.settle': HqSettleParams,
   'hq.showAsks': HqShowAsksParams,

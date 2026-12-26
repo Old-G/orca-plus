@@ -16,6 +16,14 @@ import {
 import { hqJoinDm } from '../../shared/hq-dm-burst'
 import { HQ_INTAKE_KIND, hqIntakeBellItem, readHqIntake } from '../../shared/hq-slack-intake'
 import type { HqIntake } from '../../shared/hq-slack-intake'
+import type { OrcaRuntimeService } from '../runtime/orca-runtime'
+import type { RpcCallerIdentity } from '../runtime/rpc/callers/rpc-caller-identity'
+import { RpcDispatcher } from '../runtime/rpc/dispatcher'
+import { HQ_CARD_PARTS_METHODS } from '../runtime/rpc/methods/hq-card-parts'
+import { PULSE_METHODS } from '../runtime/rpc/methods/pulse'
+import type { DeviceEntry } from '../runtime/rpc/server/pairing/device-entry'
+import { pairedThroughComputer } from '../runtime/rpc/server/pairing/paired-device-typist'
+import { provideHqCardParts } from './hq-card-to-project-registry'
 import { capture } from './hq-legacy-route-host.test-fixture'
 import type * as HqIntakeThread from './hq-intake-thread'
 
@@ -376,4 +384,148 @@ it('one project goes as it always did: no mark, no part on record', async () => 
   expect(capture.committed[0]).toContain("The user's note: today\n")
   expect(capture.committed[0]).not.toContain('your part')
   expect(actionOf(id)).toBe('sent')
+})
+
+const phoneCaller: RpcCallerIdentity = { kind: 'paired-device', deviceId: 'phone' }
+type Transport = {
+  caller?: RpcCallerIdentity
+  clientKind?: 'mobile' | 'runtime'
+  pairedThroughComputer?: boolean
+}
+const HIS_PHONE: Transport = { caller: phoneCaller, clientKind: 'mobile' }
+/** `claims`: who the device and this host are signed in as; null while that is unknown. */
+const rpc = async (
+  method: string,
+  params: object,
+  from: Transport = HIS_PHONE,
+  claims: { device: string | null; host: string | null } = { device: null, host: 'ann' }
+) => {
+  const runtime = Object.assign(Object.create(commands), {
+    pairedDeviceAccount: () => (claims.device ? { id: claims.device, name: claims.device } : null),
+    getConnectorCloud: () => ({ signedInAccount: () => claims.host })
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the pulse commands and the two accounts are all these handlers read.
+  }) as unknown as OrcaRuntimeService
+  const dispatcher = new RpcDispatcher({
+    runtime,
+    methods: [...HQ_CARD_PARTS_METHODS, ...PULSE_METHODS]
+  })
+  const response = await dispatcher.dispatch({ id: '1', authToken: '', method, params }, from)
+  if (!response.ok) {
+    throw new Error(response.error.message)
+  }
+  return response.result
+}
+
+it('the phone sees who has the card, sends again only to the one without, and leaves one out', async () => {
+  const id = await oneStops()
+  const chosen = chosenOf(itemOf(id))
+  expect(await rpc('hq.cardParts', chosen)).toEqual(states('sent', 'stopped'))
+  expect(
+    await rpc('hq.sendCardToProjects', { slugs: ['store'], lead: 'lead-3', ...chosen })
+  ).toMatchObject({ state: 'sent' })
+  expect(capture.sessions).toEqual(['lead-1', 'lead-3'])
+  expect(actionOf(id)).toBe('sent')
+
+  const plain = add(2)
+  expect(await rpc('hq.cardParts', chosenOf(itemOf(plain)))).toBeNull()
+  expect(await toBoth(plain)).toEqual(states('sent', 'stopped'))
+  expect(
+    await rpc('hq.leaveCardPart', { slug: 'store', ...chosenOf(itemOf(plain)) })
+  ).toMatchObject({ state: 'sent', names: ['exporter'] })
+  expect(actionOf(plain)).toBe('sent')
+})
+
+it.each<[string, Transport, { device: string | null; host: string | null }]>([
+  ['the CLI', { caller: { kind: 'local-cli' } }, { device: null, host: 'ann' }],
+  [
+    'an agent on his phone',
+    { ...HIS_PHONE, caller: { kind: 'paired-device', deviceId: 'phone', agent: true } },
+    { device: 'ann', host: 'ann' }
+  ],
+  ['another person’s phone', HIS_PHONE, { device: 'bob', host: 'ann' }],
+  [
+    'a phone behind a computer that is offline',
+    { ...HIS_PHONE, pairedThroughComputer: true },
+    { device: null, host: 'ann' }
+  ],
+  [
+    'a phone behind a computer while this one is signed out',
+    { ...HIS_PHONE, pairedThroughComputer: true },
+    { device: 'ann', host: null }
+  ],
+  [
+    'a paired computer that is signed out',
+    { ...HIS_PHONE, clientKind: 'runtime' },
+    { device: null, host: 'ann' }
+  ]
+])('%s neither reads the parts nor moves them', async (_name, from, claims) => {
+  const id = await oneStops()
+  const chosen = chosenOf(itemOf(id))
+  for (const [method, params] of [
+    ['hq.sendCardToProjects', { slugs: ['store'], lead: 'lead-2' }],
+    ['hq.cardParts', {}],
+    ['hq.leaveCardPart', { slug: 'store' }]
+  ] as const) {
+    await expect(rpc(method, { ...params, ...chosen }, from, claims), method).rejects.toThrow(
+      'Only the owner'
+    )
+  }
+  expect(capture.sessions).toEqual(['lead-1'])
+  expect(await partsOf(id)).toEqual(states('sent', 'stopped'))
+})
+
+it('his phone behind his own computer passes; before HQ+ is up nothing goes', async () => {
+  const id = await oneStops()
+  const chosen = chosenOf(itemOf(id))
+  const behind = { ...HIS_PHONE, pairedThroughComputer: true }
+  expect(await rpc('hq.cardParts', chosen, behind, { device: 'ann', host: 'ann' })).toEqual(
+    states('sent', 'stopped')
+  )
+  provideHqCardParts(null)
+  await expect(rpc('hq.sendCardToProjects', { slugs: ['store'], ...chosen })).rejects.toThrow(
+    'nothing was sent'
+  )
+})
+
+it('Done from the phone is refused while a lead has a part queued: who has the card stays on record', async () => {
+  lead('lead-1', 'exporter')
+  lead('lead-2', 'store')
+  capture.sent = null
+  capture.settlement = 'waiting'
+  const id = add(1)
+  await toBoth(id)
+  const { refId } = itemOf(id)
+  const done = () => rpc('pulse.markInboxDone', { id, action: 'done', confirmedRef: refId })
+  await expect(done()).rejects.toThrow('on its way')
+  expect(open()).toEqual([id])
+  expect(await partsOf(id)).toEqual(states('waiting', 'waiting'))
+  capture.settlement = 'returned'
+  expect(await partsOf(id)).toEqual(states('stopped', 'stopped'))
+  await done()
+  expect(open()).toEqual([])
+})
+
+it('a phone is known to be behind a computer however it was paired there', () => {
+  const row = (deviceId: string, more: Partial<DeviceEntry> = {}): DeviceEntry => ({
+    deviceId,
+    name: deviceId,
+    scope: 'mobile',
+    pairedAt: 1,
+    lastSeenAt: 1,
+    ...more
+  })
+  const rows = [
+    row('relayed', { parentDeviceId: 'mac' }),
+    row('ticket', { createdByDeviceId: 'mac' }),
+    // Once it has a key of its own, only `forkedFrom` leads to the computer.
+    row('scanned', { forkedFrom: 'ticket' }),
+    row('qr-ticket'),
+    row('qr', { forkedFrom: 'qr-ticket' })
+  ]
+  const of = (id: string) => rows.find((one) => one.deviceId === id) ?? null
+  expect(rows.filter((one) => pairedThroughComputer(one, of)).map((one) => one.deviceId)).toEqual([
+    'relayed',
+    'ticket',
+    'scanned'
+  ])
 })

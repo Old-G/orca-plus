@@ -80,11 +80,19 @@ const projectLeadStatesRead = defineRpcOperation({
 })
 
 /** `unknown`: the Mac may have it, so only a check may follow. `offline`, `failed`: this call did nothing. */
-export type HqpSendOutcome =
-  | HqpSentReply
+export type HqpUnansweredSend =
   | { state: 'unknown' }
   | { state: 'offline' }
   | { state: 'failed'; message: string }
+export type HqpSendOutcome = HqpSentReply | HqpUnansweredSend
+
+export function hqpUnansweredSend(error: unknown): HqpUnansweredSend {
+  if (error instanceof RpcRefusedError) {
+    return { state: 'failed', message: error.message }
+  }
+  const neverLeft = !isRpcDeliveryUnknown(error) && isHostNotConnectedError(error)
+  return { state: neverLeft ? 'offline' : 'unknown' }
+}
 
 export async function sendCardToProject(
   client: RpcClient,
@@ -101,11 +109,7 @@ export async function sendCardToProject(
       { failWhenDisconnected: true }
     )
   } catch (error) {
-    if (error instanceof RpcRefusedError) {
-      return { state: 'failed', message: error.message }
-    }
-    const neverLeft = !isRpcDeliveryUnknown(error) && isHostNotConnectedError(error)
-    return { state: neverLeft ? 'offline' : 'unknown' }
+    return hqpUnansweredSend(error)
   }
 }
 

@@ -45,7 +45,7 @@ export function hqpProjectOffer(card: HqPlusCard): Offer | null {
     : null
 }
 
-function refOf(card: HqPlusCard): HqpPressedCard | null {
+export function hqpPressedCardOf(card: HqPlusCard): HqpPressedCard | null {
   const item = card.open ? card.inbox : null
   return item?.kind === HQ_INTAKE_KIND && item.refId
     ? { id: item.id, refId: item.refId, createdAt: item.createdAt }
@@ -71,7 +71,7 @@ export function hqpHasProjectSend(
   settling: HqpCardSettling | undefined,
   card: HqPlusCard
 ): boolean {
-  const ref = refOf(card)
+  const ref = hqpPressedCardOf(card)
   return !!settling && !!hqpSendOnCard(hqpProjectSendsOf(settling).get(ref?.id), ref).send
 }
 
@@ -87,7 +87,7 @@ export function useHqpProjectSend(
   const sends = hqpProjectSendsOf(settling)
   const { client, onChanged } = ctx
   const offer = hqpProjectOffer(acting)
-  const ref = refOf(acting)
+  const ref = hqpPressedCardOf(acting)
   const id = ref?.id
   const read = (): HqpProjectSend | undefined => sends.get(id)
   const raw = useSyncExternalStore(sends.subscribe, read, read)

@@ -26,6 +26,9 @@ import { MobileHqPlusCard } from './MobileHqPlusCard'
 const NOW = 1_800_000_000_000
 const SEND = 'hq.sendCardToProject'
 const STATES = 'hq.projectLeadStates'
+const PARTS = 'hq.cardParts'
+const AGAIN = 'hq.sendCardToProjects'
+const LEAVE = 'hq.leaveCardPart'
 const project = (slug: string, name: string) => ({ slug, name, repoId: `r-${slug}`, share: null })
 const PROJECTS = [project('acme-store', 'Acme store'), project('docs', 'Docs')]
 
@@ -96,6 +99,8 @@ let link: 'connected' | 'reconnecting'
 let calls: Call[]
 let send: (params: Record<string, unknown>) => unknown
 let states: () => unknown
+let parts: () => unknown
+let again: (params: Record<string, unknown>) => unknown
 let settling: HqpCardSettling
 let trees: ReactTestRenderer[]
 const onChanged = vi.fn()
@@ -119,9 +124,13 @@ const client = {
         ? await send(params)
         : method === STATES
           ? await states()
-          : method === 'hqProjects.list'
-            ? { ok: true, pages: ['wiki', 'docs', 'acme-store'].map((slug) => ({ slug })) }
-            : { ok: true }
+          : method === PARTS
+            ? await parts()
+            : method === AGAIN || method === LEAVE
+              ? await again(params)
+              : method === 'hqProjects.list'
+                ? { ok: true, pages: ['wiki', 'docs', 'acme-store'].map((slug) => ({ slug })) }
+                : { ok: true }
     return said && typeof said === 'object' && 'refused' in said
       ? { id: '1', ok: false, error: said.refused }
       : { id: '1', ok: true, result: said }
@@ -181,6 +190,20 @@ const said = (tree: ReactTestRenderer) => words(tree.root)
 const TAKEN = { project: 'acme-store', sessionId: 's1', started: false }
 const WAITING = { state: 'waiting', project: 'acme-store', note: 'It is on its way.' }
 
+const part = (slug: string, name: string, state: string, more: object = {}) => ({
+  slug,
+  name,
+  state,
+  ...(state === 'stopped' ? { error: 'Its lead gave it back.' } : {}),
+  ...more
+})
+const out = (store: string, docs: string, more: object = {}) => ({
+  state: 'parts',
+  parts: [part('acme-store', 'Acme store', store), part('docs', 'Docs', docs, more)]
+})
+const SPLIT = cardOf({ deliveryPending: true })
+const asked = (method: string) => calls.filter((call) => call.method === method)
+
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW })
   settling = new HqpCardSettling()
@@ -192,6 +215,8 @@ beforeEach(() => {
     { slug: 'acme-store', state: 'open', sessionId: 's1' },
     { slug: 'docs', state: 'new' }
   ]
+  parts = () => refusal('forbidden', 'Not available to mobile')
+  again = () => out('sent', 'waiting')
   onChanged.mockReset()
   openChat.mockReset()
 })
@@ -549,12 +574,202 @@ it('a card already on its way can only be checked', async () => {
   expect(sent().map(({ params }) => params.check)).toEqual([true])
 })
 
+it('a card the Mac sent to several projects says who has it and sends again only to the one without', async () => {
+  parts = () => out('sent', 'stopped')
+  const tree = await draw(SPLIT)
+  expect(said(tree)).toContain('Acme store: sent')
+  expect(said(tree)).toContain('Docs: not sent. Its lead gave it back.')
+  expect(said(tree)).not.toContain('already on its way')
+  expect(labels(tree)).toEqual(['Send again', 'Leave out', 'To work', 'Done', 'To chat'])
+  await press(tree, 'Send again', 2)
+  expect(asked(AGAIN).map(({ params }) => params)).toEqual([
+    { slugs: ['docs'], id: 'b1', refId: SPLIT.inbox!.refId }
+  ])
+  expect(asked(AGAIN)[0].options).toMatchObject({ failWhenDisconnected: true })
+  expect(sent()).toEqual([])
+})
+
+it('«Leave out» names the project, and the card leaves once the rest have it', async () => {
+  parts = () => out('sent', 'stopped')
+  again = () => ({ state: 'sent', names: ['Acme store'] })
+  const tree = await draw(SPLIT)
+  await press(tree, 'Leave out')
+  expect(asked(LEAVE).map(({ params }) => params.slug)).toEqual(['docs'])
+  expect(settling.hidden(SPLIT)).toBe(true)
+  expect(onChanged).toHaveBeenCalled()
+})
+
+it('several leads of a project are picked from here', async () => {
+  parts = () =>
+    out('sent', 'stopped', {
+      leads: [
+        { sessionId: 's1', name: 'docs/lead' },
+        { sessionId: 's2', name: 'docs/lead-2' }
+      ]
+    })
+  const tree = await draw(SPLIT)
+  expect(labels(tree)).not.toContain('Send again')
+  await press(tree, '→ docs/lead-2')
+  expect(asked(AGAIN).map(({ params }) => [params.slugs, params.lead])).toEqual([[['docs'], 's2']])
+})
+
+it.each([
+  ['a Mac without these calls', () => refusal('method_not_found', 'Unknown method')],
+  ['a card out to one chat', () => null],
+  ['parts that could not be read', () => refusal('runtime_error', 'HQ+ is still starting')]
+])('%s: the card stays as it was', async (_, reply) => {
+  parts = reply
+  const tree = await draw(SPLIT)
+  expect(labels(tree)).toEqual(['Check again', 'To work', 'Done', 'To chat'])
+  expect(said(tree)).toContain('already on its way to a chat')
+  expect(button(tree, 'Done').props.disabled).toBe(false)
+  expect(asked(AGAIN)).toEqual([])
+})
+
+it('a card that is not on its way asks nothing about parts', async () => {
+  await draw()
+  expect(asked(PARTS)).toEqual([])
+})
+
+it('while a lead may be taking it nothing else decides the card, and it is let go in the end', async () => {
+  parts = () => out('sent', 'waiting')
+  const tree = await draw(SPLIT)
+  expect(said(tree)).toContain('Docs: waiting for its lead to take it')
+  expect(button(tree, 'Done').props.disabled).toBe(true)
+  await wait(10_000)
+  expect(asked(PARTS)).toHaveLength(2)
+  await wait(180_000)
+  expect(button(tree, 'Done').props.disabled).toBe(false)
+  parts = () => ({ state: 'sent' })
+  await wait(10_000)
+  expect(settling.hidden(SPLIT)).toBe(true)
+  const looks = asked(PARTS).length
+  await wait(60_000)
+  expect(asked(PARTS)).toHaveLength(looks)
+})
+
+it('a lost answer sends nothing twice: the Mac is asked who has it', async () => {
+  parts = () => out('sent', 'stopped')
+  const tree = await draw(SPLIT)
+  again = () => {
+    parts = () => refusal('runtime_error', 'busy')
+    throw markRpcDeliveryUnknown(new Error('Connection interrupted'))
+  }
+  await press(tree, 'Send again')
+  expect(said(tree)).toContain('Unconfirmed')
+  parts = () => out('sent', 'waiting')
+  await wait(10_000)
+  expect(said(tree)).not.toContain('Unconfirmed')
+  expect(said(tree)).toContain('Docs: waiting')
+  expect(asked(AGAIN)).toHaveLength(1)
+})
+
+it('sent again elsewhere since the last look: Done asks the Mac first, and closes nothing while a lead may be taking it', async () => {
+  const done = () => asked('pulse.markInboxDone')
+  parts = () => out('sent', 'stopped')
+  const tree = await draw(SPLIT)
+  parts = () => out('sent', 'waiting')
+  await press(tree, 'Done')
+  expect(done()).toEqual([])
+  expect(settling.hidden(SPLIT)).toBe(false)
+  expect(said(tree)).toContain('Docs: waiting')
+  expect(button(tree, 'Done').props.disabled).toBe(true)
+  await wait(180_000)
+  await press(tree, 'Done')
+  expect(done()).toHaveLength(1)
+})
+
+it('after a lost answer Done closes nothing until the Mac says where the parts stand', async () => {
+  parts = () => out('sent', 'stopped')
+  const tree = await draw(SPLIT)
+  again = () => {
+    parts = () => refusal('runtime_error', 'busy')
+    throw markRpcDeliveryUnknown(new Error('Connection interrupted'))
+  }
+  await press(tree, 'Send again')
+  await press(tree, 'Done')
+  expect(asked('pulse.markInboxDone')).toEqual([])
+  expect(settling.hidden(SPLIT)).toBe(false)
+  parts = () => out('sent', 'stopped')
+  await press(tree, 'Done')
+  expect(asked('pulse.markInboxDone')).toHaveLength(1)
+})
+
+it('without a link a repeat is refused, then and later', async () => {
+  parts = () => out('sent', 'stopped')
+  const tree = await draw(SPLIT)
+  link = 'reconnecting'
+  await press(tree, 'Send again')
+  expect(said(tree)).toContain('no connection to your Mac')
+  link = 'connected'
+  await wait(60_000)
+  expect(asked(AGAIN)).toEqual([])
+})
+
+it.each([
+  [['Acme store', 'Docs'], 'Sent to: Acme store, Docs, as it was before the edit'],
+  [undefined, 'The project leads have it as it was before the edit']
+])('a card edited meanwhile stays, and says who has the old words: %s', async (names, words) => {
+  parts = () => ({ state: 'sent', edited: true, names })
+  const tree = await draw(SPLIT)
+  expect(settling.hidden(SPLIT)).toBe(false)
+  expect(onChanged).toHaveBeenCalled()
+  await redraw(tree, cardOf({ text: 'The new words' }))
+  expect(said(tree)).toContain(words)
+  expect(said(tree)).not.toContain('undefined')
+  expect(labels(tree)).toContain('→ Acme store')
+})
+
+it('decided otherwise on another device: says why and shows how it stands now', async () => {
+  parts = () => out('sent', 'stopped')
+  const tree = await draw(SPLIT)
+  again = () => {
+    parts = () => out('sent', 'sent')
+    return { state: 'refused', error: 'Another press chose: Acme store.' }
+  }
+  await press(tree, 'Send again')
+  expect(said(tree)).toContain('Another press chose: Acme store.')
+  expect(said(tree)).toContain('Docs: sent')
+  expect(labels(tree)).not.toContain('Send again')
+})
+
+it('a look begun before the press does not come in over its answer', async () => {
+  parts = () => out('stopped', 'waiting')
+  const tree = await draw(SPLIT)
+  let late = (_reply: unknown): void => {}
+  parts = () => new Promise((resolve) => (late = resolve))
+  await wait(10_000)
+  const old = late
+  await press(tree, 'Send again')
+  await act(async () => old(out('stopped', 'stopped')))
+  expect(said(tree)).toContain('Acme store: sent')
+})
+
+it('in a conversation the part answered there is what goes, not the whole card', async () => {
+  parts = () => out('sent', 'stopped')
+  const talk = {
+    ...SPLIT,
+    id: 'conversation:1',
+    type: 'conversation',
+    conversation: { parts: [cardOf({}, { id: 'b2' }), SPLIT] }
+  } as unknown as HqPlusCard
+  const tree = await draw(talk)
+  await press(tree, 'Send again')
+  expect(asked(AGAIN).map(({ params }) => params.id)).toEqual(['b1'])
+})
+
 it('says it all in English and Russian', () => {
-  expect(Object.keys(ru.projectSend)).toEqual(Object.keys(en.projectSend))
+  const pairs = [
+    [en.projectSend, ru.projectSend],
+    [en.auto.hqPlus.parts, ru.auto.hqPlus.parts]
+  ]
   const slots = (line: string) => line.match(/\{\{\w+\}\}/g) ?? []
-  for (const [key, line] of Object.entries(en.projectSend)) {
-    const other = Object.entries(ru.projectSend).find(([name]) => name === key)![1]
-    expect(slots(other), key).toEqual(slots(line))
-    expect(other, key).not.toBe(line)
+  for (const [ours, theirs] of pairs) {
+    expect(Object.keys(theirs)).toEqual(Object.keys(ours))
+    for (const [key, line] of Object.entries(ours)) {
+      const other = Object.entries(theirs).find(([name]) => name === key)![1]
+      expect(slots(other), key).toEqual(slots(line))
+      expect(other, key).not.toBe(line)
+    }
   }
 })

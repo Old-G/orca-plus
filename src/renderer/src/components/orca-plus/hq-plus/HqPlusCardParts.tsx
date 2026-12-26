@@ -1,25 +1,9 @@
 // A card sent to several projects: who has it, who does not and why; only those are sent to again.
 import { translate } from '@/i18n/i18n'
-import type { HqCardPart } from '../../../../../shared/hq-send-to-project'
+import { hqCardPartLine, hqCardPartsFirstWords } from '../../../../../shared/hq-card-parts-view'
 import { HqPlusProjectChoice } from './HqPlusProjectChoice'
 import type { HqPlusProjectPick } from './hq-plus-project-send'
 import type { HqPlusCardPartsState } from './use-hq-plus-card-parts'
-
-function stands(part: HqCardPart): string {
-  switch (part.state) {
-    case 'sent':
-      return translate('auto.hqPlus.parts.has', '{{name}}: sent', { name: part.name })
-    case 'waiting':
-      return translate('auto.hqPlus.parts.waits', '{{name}}: waiting for its lead to take it', {
-        name: part.name
-      })
-    case 'stopped':
-      return translate('auto.hqPlus.parts.not', '{{name}}: not sent. {{why}}', {
-        name: part.name,
-        why: part.error
-      })
-  }
-}
 
 export function HqPlusCardParts({
   state: { parts, leaveOut },
@@ -41,7 +25,7 @@ export function HqPlusCardParts({
       {parts.map((part) => (
         <li key={part.slug} className="flex flex-col gap-1">
           <span className={popup ? 'text-xs text-muted-foreground' : 'hqr-why'}>
-            {stands(part)}
+            {hqCardPartLine(part, translate)}
           </span>
           {part.state === 'stopped' ? (
             <div className={popup ? 'flex flex-wrap items-center gap-1' : 'hqr-acts'}>
@@ -68,12 +52,7 @@ export function HqPlusCardParts({
         </li>
       ))}
       {popup && parts.some(({ state }) => state === 'stopped') ? (
-        <li className="text-xs text-muted-foreground">
-          {translate(
-            'auto.hqPlus.parts.firstWords',
-            'A repeat brings the words of the first press.'
-          )}
-        </li>
+        <li className="text-xs text-muted-foreground">{hqCardPartsFirstWords(translate)}</li>
       ) : null}
     </ul>
   )
