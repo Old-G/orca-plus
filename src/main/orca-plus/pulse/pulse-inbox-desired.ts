@@ -1,4 +1,4 @@
-import { releaseSplitInTransaction, splitHolds } from './pulse-card-parts'
+import { refuseHeldClose, releaseSplitInTransaction, splitHolds } from './pulse-card-parts'
 import { skipLegacyInTransaction } from './pulse-intake-turns'
 import {
   HQ_INTAKE_KIND,
@@ -58,6 +58,7 @@ export function wantedCards(
   return { wanted, settled, alreadyHandled }
 }
 
+/** Before a row is written: throws while a lead has a part of the card queued, else frees its messages. */
 export function resolveLedgerSkip(
   core: PulseCore,
   existing: PulseInboxItem,
@@ -65,7 +66,9 @@ export function resolveLedgerSkip(
   action?: string
 ) {
   const { kind, refId } = existing
+  // Why not «gone»: it keeps the parts on record, and a sync must not fail over one row.
   if (change === 'done' && kind === HQ_INTAKE_KIND && action !== 'gone') {
+    refuseHeldClose(core, existing)
     const card = readHqIntake(refId)
     if (card) {
       releaseSplitInTransaction(core, card)

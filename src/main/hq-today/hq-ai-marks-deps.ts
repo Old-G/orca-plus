@@ -118,7 +118,7 @@ export function hqAiMarksFor(
       hqCloseFinishedCards(
         {
           openCards: cardDeps.openCards,
-          close: (id) => void runtime.pulseMarkInboxDone(id, HQ_INTAKE_SETTLED_ACTION),
+          close: (id) => runtime.pulseSettleInboxCard(id, HQ_INTAKE_SETTLED_ACTION),
           done: (channel, ts) =>
             thanked(channel, ts) && !!runtime.pulseRouter().aiMarkOf(channel, ts)?.doneAt,
           marked: (channel, ts) => runtime.pulseRouter().aiOwnerMarked(channel, ts)

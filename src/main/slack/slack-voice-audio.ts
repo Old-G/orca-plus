@@ -2,7 +2,14 @@ import { chmod, mkdir, open, readFile, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { runProcess } from '@orca/process-host'
 import { getMainHttpClient } from '../network/http-client'
-import { asSlackRecord, isSlackAuthError, SlackApiError, slackRequest } from './slack-request'
+import {
+  asSlackRecord,
+  assertSlackConnected,
+  isSlackAuthError,
+  SLACK_TOKEN_DROPPED,
+  SlackApiError,
+  slackRequest
+} from './slack-request'
 
 export const VOICE_SAMPLE_RATE = 16_000
 export const VOICE_MAX_SECONDS = 10 * 60
@@ -34,6 +41,9 @@ function slackProblem(error: unknown): VoiceProblem {
   }
   if (!(error instanceof SlackApiError)) {
     return new VoiceProblem('later', 'Slack is out of reach')
+  }
+  if (error.code === SLACK_TOKEN_DROPPED) {
+    return new VoiceProblem('later', 'Slack was disconnected')
   }
   if (error.code === 'missing_scope') {
     return new VoiceProblem('later', 'the Slack token has no files:read')
@@ -72,10 +82,20 @@ function isSlackAudioUrl(value: string): boolean {
   return url.protocol === 'https:' && url.host === AUDIO_HOST && !url.username && !url.password
 }
 
+function stillConnected(token: string): void {
+  try {
+    assertSlackConnected(token)
+  } catch (error) {
+    throw slackProblem(error)
+  }
+}
+
+/** Run it on the connection its address was asked on (`onSlackConnection`): dropped, nothing is read. */
 export async function downloadSlackVoice(token: string, url: string, path: string): Promise<void> {
   if (!isSlackAudioUrl(url)) {
     throw new VoiceProblem('never', 'the file is not kept by Slack')
   }
+  stillConnected(token)
   const signal = AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS)
   let response: Response
   try {
@@ -104,6 +124,7 @@ export async function downloadSlackVoice(token: string, url: string, path: strin
     let bytes = 0
     for (;;) {
       const { done, value } = await reader.read()
+      stillConnected(token)
       if (done) {
         break
       }

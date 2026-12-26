@@ -86,6 +86,10 @@ export const HQ_WORDS_NOT_SENT =
 export const HQ_SEND_ON_ITS_WAY =
   'The message is on its way to the project lead. It is not sent twice.'
 
+/** Why a card stays open: closing it would erase which projects have it. */
+export const HQ_PART_ON_ITS_WAY =
+  'A part of this card is on its way to a project lead. The card can be closed once the lead takes it.'
+
 export function hqSendToProjectStop(
   reason: HqSendToProjectStop
 ): Extract<HqSendToProjectResult, { state: 'refused' }> {

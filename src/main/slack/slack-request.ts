@@ -72,6 +72,13 @@ function assertConnected({ token, generation, validating }: SlackConnection): vo
   }
 }
 
+/** Throws once the token's connection is dropped: the one `onSlackConnection` holds, else the one there is now.
+ *  For a request that carries the token but is not a Web API method. */
+export function assertSlackConnected(token: string): void {
+  const held = heldConnection.getStore()
+  assertConnected(held?.token === token ? held : connectionNow(token))
+}
+
 export function describeSlackError(code: string): string {
   switch (code) {
     case 'invalid_auth':

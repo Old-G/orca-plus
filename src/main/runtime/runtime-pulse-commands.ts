@@ -397,6 +397,19 @@ export class RuntimePulseCommands {
     return this.db().markInboxDone(id, action)
   }
 
+  /** A close nobody pressed: a card with a part a lead has yet to take stays open for the owner or a later pass. */
+  pulseSettleInboxCard(id: string, action: string): void {
+    const db = this.db()
+    if (!db.partHoldsRow(id)) {
+      db.markInboxDone(id, action)
+    }
+  }
+
+  /** Before what a close does elsewhere: throws while a lead has a part of any of these cards queued. */
+  pulseRefuseHeldCloses(ids: readonly string[]): void {
+    this.db().refuseHeldCloses(ids)
+  }
+
   /** Custom build (oge-actions): the owner's «Done» on a card, for every row he saw in it, or for none. */
   pulseMarkSeenInboxDone(id: string, action?: string, refId?: string | null): PulseInboxItem {
     const db = this.db()
@@ -411,6 +424,7 @@ export class RuntimePulseCommands {
     ) {
       throw new Error('The request changed. Refresh the card before closing it.')
     }
+    db.refuseHeldCloses([id, ...(folded ?? []).map((member) => member.id)])
     for (const member of folded ?? []) {
       if (member.id !== id) {
         db.markInboxDone(member.id, action)

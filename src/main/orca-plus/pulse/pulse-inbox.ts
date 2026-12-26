@@ -127,10 +127,10 @@ export function updateInTransaction(
   ) {
     return existing
   }
+  resolveLedgerSkip(core, existing, change, action)
   core.db
     .prepare('UPDATE inbox SET read_at = ?, done_at = ?, done_action = ? WHERE id = ?')
     .run(next.readAt, next.doneAt, next.doneAction, id)
-  resolveLedgerSkip(core, existing, change, action)
   core.emit(`inbox.${change}`, 'inbox', id, next)
   return next
 }
