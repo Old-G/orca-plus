@@ -189,6 +189,8 @@ config_check "a foreign hook changed" MISMATCH $claude "$prompt[0].command = \"t
 config_check "a foreign hook removed" MISMATCH $claude "del($prompt[0])"
 config_check "a key outside hooks changed" MISMATCH $claude '.model = "b"'
 config_check "a foreign tail on an own command" MISMATCH $claude "$prompt[1].command += \"; true\""
+config_check "a fail-closed gate setting dropped" MISMATCH $claude 'del(.hooks.PreToolUse[0].hooks[0].onFailure)' \
+  '.hooks.PreToolUse[0].hooks[0].onFailure = "block"'
 config_check "the gate gone, the status hook left" MISMATCH $claude 'del(.hooks.PreToolUse)'
 config_check "no own hook left" MISMATCH $claude "del($prompt[1], .hooks.PreToolUse)"
 config_check "not JSON after the launch" MISMATCH $claude broken
