@@ -6281,7 +6281,6 @@
     },
     "taskViewOptions": {
       "noLinearTasks": "No Linear tasks",
-      "noClickUpTasks": "No ClickUp tasks",
       "noClosedIssues": "No closed issues",
       "noClosedPullRequests": "No closed pull requests",
       "noMergedPullRequests": "No merged pull requests",
