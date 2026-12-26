@@ -24,7 +24,8 @@ type SpeechSettingsStore = { getSettings(): { voice?: VoiceSettings } }
 export type SpeechFileTranscriber = {
   /** Downloads the model when this computer has none; rejects when it could not. */
   prepare(): Promise<void>
-  transcribe(samples: Float32Array, sampleRate: number): Promise<string>
+  /** Rejects as soon as `signal` aborts, and the engine drops the recording. */
+  transcribe(samples: Float32Array, sampleRate: number, signal: AbortSignal): Promise<string>
 }
 
 /** Turns whole recordings into text with an on-device model in its own process, apart from dictation. */
@@ -49,12 +50,13 @@ export function createSpeechFileTranscriber(store: SpeechSettingsStore): SpeechF
         throw new Error('speech_model_not_ready')
       }
     },
-    transcribe: async (samples, sampleRate) => {
+    transcribe: async (samples, sampleRate, signal) => {
+      signal.throwIfAborted()
       if (!service) {
         service = createSeparateSttService(store)
         service.setIdleUnloadDelay(IDLE_UNLOAD_MS)
       }
-      return transcribeWith(service, samples, sampleRate)
+      return transcribeWith(service, samples, sampleRate, signal)
     }
   }
 }
@@ -62,7 +64,8 @@ export function createSpeechFileTranscriber(store: SpeechSettingsStore): SpeechF
 async function transcribeWith(
   service: SttService,
   samples: Float32Array,
-  sampleRate: number
+  sampleRate: number,
+  signal: AbortSignal
 ): Promise<string> {
   const failed = Promise.withResolvers<never>()
   failed.promise.catch(() => undefined)
@@ -70,6 +73,8 @@ async function transcribeWith(
     () => failed.reject(new Error('speech_timed_out')),
     TRANSCRIBE_TIMEOUT_MS + (samples.length / sampleRate) * 3000
   )
+  const stop = (): void => failed.reject(signal.reason)
+  signal.addEventListener('abort', stop, { once: true })
   let text = ''
   const run = async (): Promise<string> => {
     await service.startDictation(
@@ -100,5 +105,6 @@ async function transcribeWith(
     throw error
   } finally {
     clearTimeout(timer)
+    signal.removeEventListener('abort', stop)
   }
 }

@@ -10,7 +10,10 @@ const mac = vi.hoisted(() => ({
   request: vi.fn(),
   free: 8 * 1024 ** 3,
   reader: { teamId: 'T1', user: { id: 'UOWNER' } },
-  decoded: 0
+  decoded: 0,
+  /** Set: the converter runs until it is stopped. */
+  decoding: null as (() => void) | null,
+  stopped: 0
 }))
 
 vi.mock('../slack/slack-request', async (importOriginal) => ({
@@ -26,8 +29,15 @@ vi.mock('../memory/host-memory', () => ({
 }))
 // afconvert is macOS's own; everything around it is real.
 vi.mock('@orca/process-host', () => ({
-  runProcess: async ({ args }: { args: string[] }) => {
+  runProcess: async ({ args, signal }: { args: string[]; signal?: AbortSignal }) => {
     mac.decoded += 1
+    if (mac.decoding) {
+      const stopped = new Promise((resolve) => signal?.addEventListener('abort', resolve))
+      mac.decoding()
+      await stopped
+      mac.stopped += 1
+      return { code: null }
+    }
     const wav = Buffer.alloc(12 + 8 + 3200)
     wav.write('RIFF', 0, 'latin1')
     wav.write('data', 12, 'latin1')
@@ -57,7 +67,8 @@ const platform = Object.getOwnPropertyDescriptor(process, 'platform')
 const arch = Object.getOwnPropertyDescriptor(process, 'arch')
 
 let userData: string
-let hears: () => string
+let hears: () => string | Promise<string>
+let discarded: number
 let heardWith: string[]
 let downloads: string[]
 let modelReady: boolean
@@ -104,9 +115,12 @@ function fakeSpeech(): SpeechServiceFactories {
     },
     feedAudio: () => false,
     stopDictation: async (_owner: string, opts?: { discard?: boolean }) => {
-      if (!opts?.discard) {
-        sink({ type: 'final', text: hears() })
+      if (opts?.discard) {
+        discarded += 1
+        return
       }
+      const heard = sink
+      heard({ type: 'final', text: await hears() })
     }
   }
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: only the methods a recording needs.
@@ -167,6 +181,7 @@ beforeEach(() => {
   userData = mkdtempSync(join(tmpdir(), 'hq-voice-'))
   hears = () => 'Please check the payment form'
   heardWith = []
+  discarded = 0
   downloads = []
   modelReady = true
   fetched = []
@@ -178,6 +193,8 @@ beforeEach(() => {
   mac.free = 8 * 1024 ** 3
   mac.reader = { teamId: 'T1', user: { id: 'UOWNER' } }
   mac.decoded = 0
+  mac.decoding = null
+  mac.stopped = 0
   mac.request.mockReset()
   mac.request.mockImplementation(async (_token: string, method: string) => {
     if (method === 'files.info') {
@@ -438,14 +455,100 @@ it.each([
   }
 )
 
-it('a recording that was still coming in when the reader was disconnected is not transcribed', async () => {
-  answer = () => {
-    dropSlackToken('test-token')
-    return new Response(new Uint8Array(64), { headers: { 'content-type': 'audio/mp4' } })
+const savedVoice = () => readFileSync(join(userData, 'hq-voice-transcripts-T1-UOWNER.json'), 'utf8')
+const audioAnswer = (body: BodyInit) =>
+  new Response(body, { headers: { 'content-type': 'audio/mp4' } })
+
+/** Each step pulls the reader out from under itself; `cancelled` says the step was stopped, not waited out. */
+const steps: [string, (pull: () => void) => { cancelled: () => boolean; heard: number }][] = [
+  [
+    'downloaded',
+    (pull) => {
+      let cancelled = false
+      answer = () =>
+        audioAnswer(
+          new ReadableStream({
+            start: (body) => body.enqueue(new Uint8Array(64)),
+            // Asked for more: the first part is on disk, and the rest never comes.
+            pull: () => {
+              realTimeout(pull, 5)
+              return new Promise(() => undefined)
+            },
+            cancel: () => {
+              cancelled = true
+            }
+          })
+        )
+      return { cancelled: () => cancelled && mac.decoded === 0, heard: 0 }
+    }
+  ],
+  [
+    'decoded',
+    (pull) => {
+      mac.decoding = pull
+      return { cancelled: () => mac.stopped === 1, heard: 0 }
+    }
+  ],
+  [
+    'transcribed',
+    (pull) => {
+      hears = () => {
+        pull()
+        return new Promise(() => undefined)
+      }
+      return { cancelled: () => discarded === 1, heard: 1 }
+    }
+  ],
+  [
+    'heard in full, its words not saved yet',
+    (pull) => {
+      hears = () => {
+        pull()
+        return 'Please check the payment form'
+      }
+      return { cancelled: () => true, heard: 1 }
+    }
+  ]
+]
+
+it.each(steps.flatMap(([step, set]) => [false, true].map((back) => ({ step, set, back }))))(
+  'a reader removed while a recording is $step leaves nothing of it (same token back: $back)',
+  async ({ set, back }) => {
+    const { cancelled, heard } = set(() => {
+      dropSlackToken('test-token')
+      // The audio is private: it must be gone whether or not somebody signs in again at once.
+      if (back) {
+        restoreSlackToken('test-token')
+      }
+    })
+    await poll()
+    await until(logged('Slack was disconnected'))
+    expect(cancelled()).toBe(true)
+    expect(heardWith).toHaveLength(heard)
+    expect(leftovers()).toEqual([])
+    expect(savedVoice()).not.toContain('payment')
+    expect(log.join()).not.toContain('Mac transcription ready')
+    expect(await poll()).toEqual([])
+
+    // The wait used up no try, and the next connection gets its own words.
+    expect(triesOf('F1')).toBe(0)
+    restoreSlackToken('test-token')
+    mac.decoding = null
+    answer = () => audioAnswer(new Uint8Array(64))
+    hears = () => 'Please check the payment form'
+    await vi.advanceTimersByTimeAsync(5 * 60_000)
+    await until(logged('Mac transcription ready'))
+    expect(await poll()).toHaveLength(1)
+  }
+)
+
+it('the audio is off the disk before the speech engine starts', async () => {
+  let left: string[] | null = null
+  hears = () => {
+    left = leftovers()
+    return 'Please check the payment form'
   }
   await poll()
-  await until(logged('Slack was disconnected'))
-  expect(mac.decoded).toBe(0)
-  expect(heardWith).toEqual([])
-  expect(leftovers()).toEqual([])
+  await until(logged('Mac transcription ready'))
+  expect(left).toEqual([])
 })
