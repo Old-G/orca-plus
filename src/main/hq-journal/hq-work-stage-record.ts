@@ -3,7 +3,7 @@
 import { readFile } from 'node:fs/promises'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import type { HqChatRole } from '../../shared/hq-chat-role'
-import { hqPlanRows } from '../../shared/hq-plan-rows'
+import { hqPlanTasks } from '../../shared/hq-plan-tasks'
 import {
   HQ_TASK_LOCK_NONE,
   hqTaskLabel,
@@ -18,6 +18,7 @@ import {
 } from '../../shared/hq-work-stage'
 import { readHqWikiPage } from '../hq-project-pages/hq-wiki-files'
 import type { WorkStageAppended, WorkStageEntry } from '../orca-plus/pulse/pulse-work-stages'
+import { CLOSED_ROWS_FILES } from '../orca-plus/pulse/pulse-works-files'
 import { HQ_SAFE_PLAN, HQ_SAFE_ROW } from './hq-task-progress'
 
 export type HqWorkStageDeps = {
@@ -45,6 +46,12 @@ export type HqWorkStageRecorder = {
   ) => Promise<HqWorkStageResult>
 }
 
+/** The row as Progress finds it: by its id, or by the first word when only one row has it («T1 (DEV-1)»). */
+function planHasRow(plan: string, closed: readonly string[], row: string): boolean {
+  const ids = hqPlanTasks(plan, closed).map(({ id }) => id)
+  return ids.includes(row) || ids.filter((id) => id.split(/\s/)[0] === row).length === 1
+}
+
 const NAME_THE_ROW = '--task <plan>:<row>, e.g. --task 2026-11-28-refunds:T3'
 
 export function createHqWorkStageRecorder(deps: HqWorkStageDeps): HqWorkStageRecorder {
@@ -65,9 +72,12 @@ export function createHqWorkStageRecorder(deps: HqWorkStageDeps): HqWorkStageRec
     if (plan === null) {
       throw new Error(`Not written: there is no plan ${key.plan} in HQ/runs.`)
     }
-    // Why the row file and the lock count too: closed rows leave the plan's table.
+    const closed = await Promise.all(
+      CLOSED_ROWS_FILES.map(async (file) => (await readRun(key.plan, file)) ?? '')
+    )
+    // Why the row file and the lock count too: a closed row may be in no table any more.
     const known =
-      hqPlanRows(plan).some((row) => row.id === key.row) ||
+      planHasRow(plan, closed, key.row) ||
       deps.isLocked(key) ||
       (await readRun(key.plan, `${key.row}.md`)) !== null
     if (!known) {
