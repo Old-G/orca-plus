@@ -122,7 +122,7 @@ export function cardPartsActions(
     return job
   }
 
-  const sendPart = async (chosen: Chosen, card: HqIntake, split: Split, part: CardPart) => {
+  const sendPart = async (chosen: Chosen, split: Split, part: CardPart) => {
     const { operation } = split
     const { slug } = part
     const mine = () => {
@@ -177,7 +177,7 @@ export function cardPartsActions(
     const found = await Promise.all(
       slugs.map((slug) => projectFor(runtime, store, cards, slug, chosen, card))
     )
-    const projects = []
+    const projects: Exclude<(typeof found)[number], string>[] = []
     for (const [index, project] of found.entries()) {
       if (typeof project === 'string') {
         return `${slugs[index]}: ${hqSendToProjectStop(project).error}`
@@ -264,7 +264,7 @@ export function cardPartsActions(
           if (prior || inFlight(found.card, split, part)) {
             return prior
           }
-          const job = sendPart(chosen, found.card, split, part).finally(() => running.delete(key))
+          const job = sendPart(chosen, split, part).finally(() => running.delete(key))
           running.set(key, job)
           return job
         })
