@@ -12,6 +12,7 @@ import { linkChat } from '../orca-plus/pulse/pulse-chat-links'
 import { pulseWorks } from '../orca-plus/pulse/pulse-works'
 import { pulseWorkStages } from '../orca-plus/pulse/pulse-work-stages'
 import { hqPlanFileId } from '../orca-plus/pulse/pulse-works-files'
+import { createHqTaskLock } from './hq-task-lock'
 import { createHqWorkStageRecorder } from './hq-work-stage-record'
 
 const PLAN = '2026-12-26-refunds'
@@ -39,6 +40,27 @@ async function setup() {
   const stages = pulseWorkStages(() => core)
   const works = pulseWorks(() => core)
   let at = 1000
+  /** Runs once, right after a plan was met. */
+  const once: { met: (() => Promise<void>) | null } = { met: null }
+  const meetPlan = async (plan: string) => {
+    const runs = join(hq, 'runs')
+    if (!stages.knowsPlan(plan, await hqPlanFileId(join(runs, `${plan}.md`)))) {
+      await works.syncFromRuns(runs)
+    }
+    const { met } = once
+    once.met = null
+    await met?.()
+  }
+  const locks = createHqTaskLock({
+    store: () => ({
+      taskLockOf: (key) => taskLockOf(core, key),
+      setTaskLock: (lock) => setTaskLock(core, lock),
+      planIdOf: stages.planIdOf,
+      planNameOf: stages.planNameOf
+    }),
+    meetPlan,
+    getSession: () => null
+  })
   const recorder = createHqWorkStageRecorder({
     enabled: () => true,
     hqPath: () => hq,
@@ -49,11 +71,8 @@ async function setup() {
     roleOf: (id) => chatRoleOf(core, id),
     leadsOpenPlan: stages.leadsOpenPlan,
     startedByChat: stages.startedByChat,
-    meetPlan: async (plan) => {
-      if (!stages.knowsPlan(plan, await hqPlanFileId(join(hq, 'runs', `${plan}.md`)))) {
-        await works.syncFromRuns(join(hq, 'runs'))
-      }
-    },
+    meetPlan,
+    planIdOf: stages.planIdOf,
     append: stages.append,
     // Why backwards: the last record is the last written, whatever the clock says.
     now: () => (at -= 1)
@@ -69,7 +88,7 @@ async function setup() {
       )
       .run(to, 'acme', from)
   }
-  return { hq, core, stages, works, write, count, handOff }
+  return { hq, once, core, stages, works, locks, write, count, handOff }
 }
 
 it('no chat can accept for the owner, in any spelling, nor straight in the table', async () => {
@@ -316,4 +335,76 @@ it('two reads of the plans at once run in turn: the older one never lands last',
   reads.push(pulseWorks(() => t.core).syncFromRuns(runs))
   await Promise.all(reads)
   expect(t.core.db.prepare('SELECT plan_key FROM hq_work').all()).toEqual([{ plan_key: 'renamed' }])
+})
+
+it('a launch holds the row of the plan it named, though the name goes to another plan twice', async () => {
+  const t = await setup()
+  const runs = join(t.hq, 'runs')
+  const file = (name: string) => join(runs, `${name}.md`)
+  const swap = async () => {
+    await rename(file(PLAN), file('swap'))
+    await rename(file('other'), file(PLAN))
+    await rename(file('swap'), file('other'))
+  }
+  await writeFile(file('other'), PLAN_TEXT)
+  await t.works.syncFromRuns(runs)
+  // Unread yet when the row is claimed, then unread again when the started chat is bound.
+  await swap()
+  const key = { plan: PLAN, row: 'T1' }
+  await t.locks.meetPlan(PLAN)
+  const claimed = t.locks.claim({ ...key, callerSessionId: null })
+  if (!claimed.taken) {
+    throw new Error('the row is free')
+  }
+  await swap()
+  await t.locks.meetPlan(PLAN)
+  expect(t.locks.claim({ ...key, plan: 'other', callerSessionId: null }).taken).toBe(false)
+  expect(t.locks.bind({ ...key, ticket: claimed.ticket, sessionId: A }).bound).toBe(true)
+  await t.works.syncFromRuns(runs)
+  expect(taskLockOf(t.core, { plan: 'other', row: 'T1' })?.sessionId).toBe(A)
+  expect(taskLockOf(t.core, key)).toBeNull()
+})
+
+it('a stage is not written to a plan that took the name while the report was checked', async () => {
+  const t = await setup()
+  const runs = join(t.hq, 'runs')
+  setTaskLock(t.core, { plan: PLAN, row: 'T1', sessionId: A, at: 1 })
+  for (const [to, task] of [
+    ['named', { task: `${PLAN}:T1` }],
+    ['own', {}]
+  ] as const) {
+    const swap = async () => {
+      await rename(join(runs, `${PLAN}.md`), join(runs, `${to}.md`))
+      await writeFile(join(runs, `${PLAN}.md`), PLAN_TEXT)
+      await t.works.syncFromRuns(runs)
+      setTaskLock(t.core, { plan: PLAN, row: 'T1', sessionId: A, at: Date.now() + 1000 })
+    }
+    // The first read of the plan finds the row; the name changes hands after it.
+    t.once.met = async () => {
+      t.once.met = swap
+    }
+    await expect(t.write('plan', task)).rejects.toThrow('another plan')
+  }
+  expect(t.count()).toBe(0)
+})
+
+it('a plan saved by replacing it while another HQ folder was on is the same plan on return', async () => {
+  const t = await setup()
+  const first = join(t.hq, 'runs')
+  const second = join(t.hq, 'other', 'runs')
+  await mkdir(second, { recursive: true })
+  await writeFile(join(second, `${PLAN}.md`), PLAN_TEXT)
+  setTaskLock(t.core, { plan: PLAN, row: 'T1', sessionId: A, at: 1 })
+  await t.write('plan')
+  const id = t.stages.planIdOf(PLAN)
+  await t.works.syncFromRuns(second)
+  const other = t.stages.planIdOf(PLAN)
+  await writeFile(join(first, 'saved'), PLAN_TEXT)
+  await rename(join(first, 'saved'), join(first, `${PLAN}.md`))
+  await t.works.syncFromRuns(first)
+  expect(t.stages.planIdOf(PLAN)).toBe(id)
+  expect(taskLockOf(t.core, { plan: PLAN, row: 'T1' })?.sessionId).toBe(A)
+  expect(t.stages.states().map((state) => state.work)).toEqual([PLAN])
+  await t.works.syncFromRuns(second)
+  expect(t.stages.planIdOf(PLAN)).toBe(other)
 })

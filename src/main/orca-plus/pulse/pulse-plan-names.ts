@@ -3,8 +3,9 @@
 import type { PulseCore } from './pulse-core'
 import { optionalText, text } from './pulse-row-fields'
 
-type NamedFile = { key: string; fileId?: string | null }
-type KnownPlan = { id: string; key: string; fileId: string | null }
+type NamedFile = { key: string; path: string; fileId?: string | null }
+/** `path`: where its file was last read; empty once another plan's file is there. */
+type KnownPlan = { id: string; key: string; fileId: string | null; path: string | null }
 
 /** The name of a plan whose own name another plan took, until its file is seen again. */
 const namelessKey = (workId: string): string => `replaced:${workId}`
@@ -55,12 +56,15 @@ export function claimPlanNames(
   elsewhere: ReadonlySet<string>
 ): void {
   const known = core.db
-    .prepare('SELECT work_id, plan_key, file_id FROM hq_work')
+    .prepare(
+      'SELECT h.work_id, h.plan_key, h.file_id, w.plan_path FROM hq_work h LEFT JOIN works w ON w.key = h.plan_key'
+    )
     .all()
     .map((row): KnownPlan => ({
       id: text(row, 'work_id'),
       key: text(row, 'plan_key'),
-      fileId: optionalText(row, 'file_id')
+      fileId: optionalText(row, 'file_id'),
+      path: optionalText(row, 'plan_path')
     }))
   const byKey = new Map(known.map((plan) => [plan.key, plan]))
   const planOfFile = uniqueByFile(known)
@@ -72,6 +76,19 @@ export function claimPlanNames(
     }
   }
   const found = new Set(ownerOf.values())
+  // A plan of an HQ folder that is on again, its file saved by replacing it while the folder was off.
+  for (const { key, path } of files) {
+    const parked = known.filter((plan) => plan.path === path && plan.key === namelessKey(plan.id))
+    if (
+      !ownerOf.has(key) &&
+      byKey.get(key)?.path !== path &&
+      parked.length === 1 &&
+      !found.has(parked[0])
+    ) {
+      ownerOf.set(key, parked[0])
+      found.add(parked[0])
+    }
+  }
   // The names a file new to us took from a known plan: chats on its rows since it was made are its own.
   const bornUnder = new Map<string, number>()
   const leaving = new Set<KnownPlan>()
@@ -102,6 +119,14 @@ export function claimPlanNames(
       const nameless = namelessKey(plan.id)
       if (plan.key !== nameless) {
         rename(core, plan, plan.key, nameless, bornUnder.get(plan.key) ?? Number.MAX_SAFE_INTEGER)
+      }
+    }
+    // Why: only a plan whose own path is free may come back by it.
+    const lostPath = core.db.prepare("UPDATE works SET plan_path = '' WHERE key = ?")
+    const pathOf = new Map(files.map((file) => [file.key, file.path]))
+    for (const plan of leaving) {
+      if (!found.has(plan) && plan.path === pathOf.get(plan.key)) {
+        lostPath.run(namelessKey(plan.id))
       }
     }
     const forget = core.db.prepare('DELETE FROM works WHERE key = ?')

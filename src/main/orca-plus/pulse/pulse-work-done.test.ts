@@ -303,3 +303,30 @@ it('a plan that lost its Lead line and its name keeps its rows waiting', () => {
   expect(of('notes')?.tasks.map((task) => task.task)).toEqual(['old'])
   expect(of('refunds')?.tasks.some((task) => task.kept)).toBe(false)
 })
+
+it('Done pressed on a plan does not accept the same row of a plan that has its name now', () => {
+  const { core, stages, sheet, idOf } = reuse()
+  const row = 'T2 | same | in progress'
+  syncWorks(core, [sheet('refunds', '1:1:1', row)])
+  const [work] = stages.works()
+  const shown = hqWorkPlanRowShown(work.tasks.find((task) => task.id === 'T2')!)
+  const stale = { ...press('T2', null, shown), workId: work.workId }
+  expect(work.workId).toBe(idOf('refunds'))
+  syncWorks(core, [sheet('renamed', '1:1:1', row), sheet('refunds', '1:2:1', row)])
+  expect(acceptWork(core, [stale])).toEqual({ accepted: 0, changed: 1 })
+  expect(acceptWork(core, [{ ...stale, workId: idOf('refunds') as string }]).accepted).toBe(1)
+})
+
+it('a new file does not become the removed plan whose name another plan took and left', () => {
+  const { core, sheet, idOf } = reuse()
+  const removed = idOf('refunds')
+  const other = 'T1 | other | in progress'
+  syncWorks(core, [
+    sheet('refunds', '1:1:1', 'T1 | old | in progress'),
+    sheet('returns', '1:2:1', other)
+  ])
+  syncWorks(core, [sheet('refunds', '1:2:1', other)])
+  syncWorks(core, [sheet('returns', '1:2:1', other)])
+  syncWorks(core, [sheet('returns', '1:2:1', other), sheet('refunds', '1:9:1', other)])
+  expect(idOf('refunds')).not.toBe(removed)
+})

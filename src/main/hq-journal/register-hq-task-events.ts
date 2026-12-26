@@ -9,6 +9,28 @@ import { hqPlanFileId } from '../orca-plus/pulse/pulse-works-files'
 import { createHqTaskProgress, provideHqTaskProgress } from './hq-task-progress'
 import { createHqWorkStageRecorder, provideHqWorkStages } from './hq-work-stage-record'
 
+/** Reads the plans now when the file under this name is not the one Orca+ knows by it. */
+export function hqPlanMeeter(
+  store: Store,
+  runtime: OrcaRuntimeService
+): (plan: string) => Promise<void> {
+  return async (plan) => {
+    const hq = store.getSettings().hqPath
+    if (!hq) {
+      return
+    }
+    const path = join(hq, 'runs', `${plan}.md`)
+    if (runtime.pulseWorkStages().knowsPlan(plan, await hqPlanFileId(path))) {
+      return
+    }
+    // Why: reading every plan takes seconds, and a file that is no Lead plan never gets an id by it.
+    const text = await readFile(path, 'utf8')
+    if (parseHqWorkPlan(plan, text)) {
+      await runtime.pulseSyncPlans(join(hq, 'runs'))
+    }
+  }
+}
+
 export function registerHqTaskEvents(
   store: Store,
   runtime: OrcaRuntimeService,
@@ -30,21 +52,8 @@ export function registerHqTaskEvents(
       roleOf: (sessionId) => runtime.pulseChats().roleOf(sessionId),
       leadsOpenPlan: (sessionId) => runtime.pulseWorkStages().leadsOpenPlan(sessionId),
       startedByChat: (sessionId) => runtime.pulseWorkStages().startedByChat(sessionId),
-      meetPlan: async (plan) => {
-        const hq = shared.hqPath()
-        if (!hq) {
-          return
-        }
-        const path = join(hq, 'runs', `${plan}.md`)
-        if (runtime.pulseWorkStages().knowsPlan(plan, await hqPlanFileId(path))) {
-          return
-        }
-        // Why: reading every plan takes seconds, and a file that is no Lead plan never gets an id by it.
-        const text = await readFile(path, 'utf8')
-        if (parseHqWorkPlan(plan, text)) {
-          await runtime.pulseSyncPlans(join(hq, 'runs'))
-        }
-      },
+      meetPlan: hqPlanMeeter(store, runtime),
+      planIdOf: (plan) => runtime.pulseWorkStages().planIdOf(plan),
       append: (entry) => runtime.pulseWorkStages().append(entry)
     })
   )
