@@ -67,6 +67,7 @@ vi.mock('./MobileHqPlusComposer', () => ({ MobileHqPlusComposer: () => null }))
 vi.mock('./MobileHqPlusDrawer', () => ({ MobileHqPlusDrawer: 'Drawer' }))
 vi.mock('./MobileHqPlusPanel', () => ({ MobileHqPlusPanel: () => null }))
 vi.mock('./MobileHqPlusLinkSheet', () => ({ MobileHqPlusLinkSheet: () => null }))
+vi.mock('./MobileHqProgress', () => ({ MobileHqProgress: () => null }))
 vi.mock('./MobileHqPlusMap', () => ({ MobileHqPlusMap: 'Map' }))
 vi.mock('./MobileHqPlusMapChats', () => ({
   MobileHqPlusMapChats: () => null,

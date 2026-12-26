@@ -8,6 +8,7 @@ import { Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { HqChatWireItem } from '../../../src/shared/hq-chat-wire'
 import { hqPlusRoomToShow } from '../../../src/shared/hq-plus-feed-filter'
+import { hqPlusInboxPartCounts } from '../../../src/shared/hq-plus-inbox'
 import { hqPlusProjectCardOf } from '../../../src/shared/hq-plus-project-cards'
 import { hqChatSessionHref } from '../hq/MobileHqChatList'
 import { MobileVoicePromptSheet } from '../hq/MobileVoicePromptSheet'
@@ -34,6 +35,7 @@ import { MobileHqPlusHeader, type HqpLayout } from './MobileHqPlusHeader'
 import { MobileHqPlusLinkSheet } from './MobileHqPlusLinkSheet'
 import { MobileHqPlusMap } from './MobileHqPlusMap'
 import { MobileHqPlusMapLayers } from './MobileHqPlusMapLayers'
+import { MobileHqPlusTree, type HqpTree } from './MobileHqPlusTree'
 import { MobileHqPlusPanel } from './MobileHqPlusPanel'
 import { useHqpSwipe } from './use-hqp-swipe'
 import { useMobileProjectFeed } from './use-mobile-project-feed'
@@ -44,8 +46,8 @@ import { useHqPlusPhoneMap } from './use-hq-plus-phone-map'
 const TICK_MS = 30_000
 
 // Why: the room and screen picked stay while the app runs, as the old HQ kept its workspace.
-type ViewState = { room: string | null; layout: HqpLayout }
-let remembered: ViewState = { room: null, layout: 'board' }
+type ViewState = { room: string | null; layout: HqpLayout; tree: HqpTree }
+let remembered: ViewState = { room: null, layout: 'board', tree: 'chats' }
 
 export function MobileHqPlusScreen() {
   const params = useLocalSearchParams<{ hostId?: string | string[]; workId?: string | string[] }>()
@@ -60,6 +62,7 @@ export function MobileHqPlusScreen() {
   const [room, setRoom] = useState(remembered.room)
   const { linkWork, recentLink, leaveLink, clearLink } = useHeadquartersLink(initialWorkId)
   const [layout, setLayout] = useState<HqpLayout>(initialWorkId ? 'board' : remembered.layout)
+  const [tree, setTree] = useState<HqpTree>(initialWorkId ? 'chats' : remembered.tree)
   const [search, setSearch] = useState<string | null>(null)
   const [drawer, setDrawer] = useState(false)
   const [view, setView] = useState<HqpView | null>(null)
@@ -80,8 +83,8 @@ export function MobileHqPlusScreen() {
     return () => clearInterval(timer)
   }, [])
   useEffect(() => {
-    remembered = { room, layout }
-  }, [room, layout])
+    remembered = { room, layout, tree }
+  }, [room, layout, tree])
   useEffect(() => {
     if (!client) {
       return
@@ -157,6 +160,7 @@ export function MobileHqPlusScreen() {
   })
   const toBoard = (): void => {
     clearLink()
+    setTree('chats')
     setLayout('board')
   }
   const pickLink = useHqPlusPhoneLinks({ client, hostId, hqPath, onNotice: setNotice })
@@ -201,6 +205,7 @@ export function MobileHqPlusScreen() {
       )
     )
     clearLink()
+    setTree('chats')
     // The Map draws no cards; the Board shows the picked one.
     setLayout((at) => (at === 'map' ? 'board' : at))
     setDrawer(false)
@@ -262,34 +267,49 @@ export function MobileHqPlusScreen() {
             onProject={(slug, picked) => map.setProject({ room: slug, slug: picked })}
           />
         ) : (
-          <MobileHeadquarters
-            key={JSON.stringify([hostId, scope, linkWork, layout])}
-            board={layout === 'board'}
-            failed={layout === 'headquarters' && !!data.error && !data.feed}
-            inboxContext={ctx}
-            column={{ ...column, ctx: projectCtx }}
-            focusCard={flash?.id}
+          <MobileHqPlusTree
+            shown={onBoard}
+            tree={tree}
+            onTree={setTree}
             client={client}
             hostId={hostId}
-            onNavigate={(href) => router.push(href)}
-            feed={data.feed}
-            room={scope}
+            chats={data.chats}
             spaces={spaces}
-            chats={strictRoomChats(roomChats, spaces, scope)}
-            allChats={data.chats}
-            wire={data.board}
-            wireLoading={data.chatsLoading}
-            onNotice={setNotice}
-            search={search}
+            room={scope}
             now={now}
-            onSearch={setSearch}
-            initialWorkId={linkWork}
-            initialRecentWorkId={layout === 'headquarters' ? recentLink : null}
-            onLeaveLink={() => leaveLink(data.feed?.headquarters, room)}
-            onOpen={openChat}
-            onRefresh={data.reload}
-            onBoard={toBoard}
-          />
+            approves={hqPlusInboxPartCounts(column.dock).approve}
+            onNavigate={(href) => router.push(href)}
+            onLink={setLink}
+          >
+            <MobileHeadquarters
+              key={JSON.stringify([hostId, scope, linkWork, layout])}
+              board={layout === 'board'}
+              failed={layout === 'headquarters' && !!data.error && !data.feed}
+              inboxContext={ctx}
+              column={{ ...column, ctx: projectCtx }}
+              focusCard={flash?.id}
+              client={client}
+              hostId={hostId}
+              onNavigate={(href) => router.push(href)}
+              feed={data.feed}
+              room={scope}
+              spaces={spaces}
+              chats={strictRoomChats(roomChats, spaces, scope)}
+              allChats={data.chats}
+              wire={data.board}
+              wireLoading={data.chatsLoading}
+              onNotice={setNotice}
+              search={search}
+              now={now}
+              onSearch={setSearch}
+              initialWorkId={linkWork}
+              initialRecentWorkId={layout === 'headquarters' ? recentLink : null}
+              onLeaveLink={() => leaveLink(data.feed?.headquarters, room)}
+              onOpen={openChat}
+              onRefresh={data.reload}
+              onBoard={toBoard}
+            />
+          </MobileHqPlusTree>
         )}
         <MobileHqPlusComposer
           overview={layout === 'headquarters'}
