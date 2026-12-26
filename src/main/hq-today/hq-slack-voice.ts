@@ -5,6 +5,7 @@ import { collectHostMemory } from '../memory/host-memory'
 import {
   decodeVoice,
   downloadSlackVoice,
+  slackVoiceProblem,
   slackVoiceUrl,
   VOICE_SAMPLE_RATE,
   VoiceProblem,
@@ -16,7 +17,7 @@ import {
   type SlackVoiceBook
 } from '../slack/slack-voice-book'
 import { getSlackReaderMetadata, loadSlackReaderToken } from '../slack/slack-reader-token-store'
-import { onSlackConnection } from '../slack/slack-request'
+import { keepOnSlackConnection, SlackApiError } from '../slack/slack-request'
 import { createSpeechFileTranscriber } from '../speech/speech-file-transcriber'
 import { supportsLocalSpeechRecognition } from '../speech/speech-platform-support'
 import type { CustomBuildSettings } from '../../shared/custom-build-settings'
@@ -49,11 +50,6 @@ function tokenOf(account: string): string {
     throw new VoiceProblem('later', 'another Slack account is connected')
   }
   return token
-}
-
-/** The audio's address, asked on the connection there is now: the queue may outlive the one it began under. */
-function voiceUrlNow(token: string, fileId: string): Promise<string> {
-  return onSlackConnection(token, () => slackVoiceUrl(token, fileId))
 }
 
 /** Gives every reader of Slack voice messages the words this Mac heard, one transcript file per account. */
@@ -92,27 +88,39 @@ export function startHqSlackVoice(
     }
   }
 
-  const transcribe = async (account: string, fileId: string): Promise<string> => {
+  const wordsOf = async (token: string, fileId: string, dropped: AbortSignal): Promise<string> => {
     // Why first: without the right to read files nothing else is worth a 740 MB download.
-    await voiceUrlNow(tokenOf(account), fileId)
+    await slackVoiceUrl(token, fileId)
+    dropped.throwIfAborted()
     await prepareModel()
     if ((await collectHostMemory()).availableMemory < MEMORY_MIN_BYTES) {
       throw new VoiceProblem('later', 'low memory')
     }
-    return withVoiceFolder(folder, async (audio, wav) => {
-      // Why asked again: the model may have taken long enough for the address or the token to change.
-      const token = tokenOf(account)
-      // Why on one connection: a reader disconnected during the lookup must not get the recording.
-      await onSlackConnection(token, async () =>
-        downloadSlackVoice(token, await slackVoiceUrl(token, fileId), audio)
-      )
-      return speech.transcribe(await decodeVoice(audio, wav), VOICE_SAMPLE_RATE)
+    const samples = await withVoiceFolder(folder, async (audio, wav) => {
+      // Why asked again: the model may have taken long enough for the address to change.
+      await downloadSlackVoice(token, await slackVoiceUrl(token, fileId), audio, dropped)
+      return decodeVoice(audio, wav, dropped)
     })
+    return speech.transcribe(samples, VOICE_SAMPLE_RATE, dropped)
+  }
+
+  /** From the address to the saved words on one connection: a reader removed on the way leaves none of it. */
+  const transcribe = async (
+    account: string,
+    fileId: string,
+    heard: (words: string) => void
+  ): Promise<void> => {
+    const token = tokenOf(account)
+    try {
+      await keepOnSlackConnection(token, (dropped) => wordsOf(token, fileId, dropped), heard)
+    } catch (error) {
+      throw error instanceof SlackApiError ? slackVoiceProblem(error) : error
+    }
   }
 
   // One at a time over all accounts: they share the folder and the engine. A crash may have left audio.
   let last: Promise<unknown> = rm(folder, { recursive: true, force: true }).catch(() => undefined)
-  const inTurn = (run: () => Promise<string>): Promise<string> => {
+  const inTurn = (run: () => Promise<void>): Promise<void> => {
     const next = last.then(run)
     last = next.catch(() => undefined)
     return next
@@ -124,7 +132,7 @@ export function startHqSlackVoice(
     return createSlackVoiceBook({
       path: join(userData, `hq-voice-transcripts-${account}.json`),
       enabled: () => enabled() && accountNow() === account,
-      transcribe: (fileId) => inTurn(() => transcribe(account, fileId)),
+      transcribe: (fileId, heard) => inTurn(() => transcribe(account, fileId, heard)),
       note: (key, outcome) => hqRouterNoteOnce(said, key, outcome, note),
       now: Date.now,
       wake: (ms, run) => {

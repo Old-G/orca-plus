@@ -4,7 +4,6 @@ import { runProcess } from '@orca/process-host'
 import { getMainHttpClient } from '../network/http-client'
 import {
   asSlackRecord,
-  assertSlackConnected,
   isSlackAuthError,
   SLACK_TOKEN_DROPPED,
   SlackApiError,
@@ -35,7 +34,7 @@ export class VoiceProblem extends Error {
 
 const GONE = new Set(['file_not_found', 'file_deleted', 'not_visible'])
 
-function slackProblem(error: unknown): VoiceProblem {
+export function slackVoiceProblem(error: unknown): VoiceProblem {
   if (error instanceof VoiceProblem) {
     return error
   }
@@ -62,7 +61,7 @@ export async function slackVoiceUrl(token: string, fileId: string): Promise<stri
   try {
     file = asSlackRecord((await slackRequest(token, 'files.info', { file: fileId })).file)
   } catch (error) {
-    throw slackProblem(error)
+    throw slackVoiceProblem(error)
   }
   if (Number(file.size) > VOICE_MAX_BYTES || Number(file.duration_ms) > VOICE_MAX_SECONDS * 1000) {
     throw new VoiceProblem('never', 'the recording is too long')
@@ -82,21 +81,18 @@ function isSlackAudioUrl(value: string): boolean {
   return url.protocol === 'https:' && url.host === AUDIO_HOST && !url.username && !url.password
 }
 
-function stillConnected(token: string): void {
-  try {
-    assertSlackConnected(token)
-  } catch (error) {
-    throw slackProblem(error)
-  }
-}
-
-/** Run it on the connection its address was asked on (`onSlackConnection`): dropped, nothing is read. */
-export async function downloadSlackVoice(token: string, url: string, path: string): Promise<void> {
+/** `dropped`: the end of the connection its address was asked on; from then on nothing is read. */
+export async function downloadSlackVoice(
+  token: string,
+  url: string,
+  path: string,
+  dropped: AbortSignal
+): Promise<void> {
   if (!isSlackAudioUrl(url)) {
     throw new VoiceProblem('never', 'the file is not kept by Slack')
   }
-  stillConnected(token)
-  const signal = AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS)
+  dropped.throwIfAborted()
+  const signal = AbortSignal.any([dropped, AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS)])
   let response: Response
   try {
     response = await getMainHttpClient().fetch(url, {
@@ -120,11 +116,15 @@ export async function downloadSlackVoice(token: string, url: string, path: strin
   }
   const file = await open(path, 'wx', 0o600)
   const reader = response.body.getReader()
+  // Why by hand: whether an abort still ends a body whose headers came depends on the HTTP client.
+  const stop = (): void => void reader.cancel().catch(() => undefined)
+  signal.addEventListener('abort', stop, { once: true })
   try {
     let bytes = 0
     for (;;) {
+      signal.throwIfAborted()
       const { done, value } = await reader.read()
-      stillConnected(token)
+      signal.throwIfAborted()
       if (done) {
         break
       }
@@ -140,6 +140,7 @@ export async function downloadSlackVoice(token: string, url: string, path: strin
       ? error
       : new VoiceProblem('later', 'the audio could not be downloaded')
   } finally {
+    signal.removeEventListener('abort', stop)
     await file.close()
   }
 }
@@ -163,11 +164,16 @@ export function readWavSamples(wav: Buffer): Float32Array {
 }
 
 /** macOS's own converter reads what Slack's apps record. */
-export async function decodeVoice(path: string, wavPath: string): Promise<Float32Array> {
+export async function decodeVoice(
+  path: string,
+  wavPath: string,
+  dropped: AbortSignal
+): Promise<Float32Array> {
   const result = await runProcess({
     program: '/usr/bin/afconvert',
     args: ['-f', 'WAVE', '-d', `LEI16@${VOICE_SAMPLE_RATE}`, '-c', '1', path, wavPath],
-    timeoutMs: DECODE_TIMEOUT_MS
+    timeoutMs: DECODE_TIMEOUT_MS,
+    signal: dropped
   }).catch(() => null)
   if (result?.code !== 0) {
     throw new VoiceProblem('retry', 'the audio could not be read')

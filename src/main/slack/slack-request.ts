@@ -31,21 +31,46 @@ export const SLACK_TOKEN_DROPPED = 'token_dropped'
 // Why here: a disconnect does not revoke the token, and a read under way holds it through its next page,
 // its thread reads and its waits; every one of them is sent below.
 const droppedTokens = new Set<string>()
-// Why a number beside the set: the same token may be connected again while a request of the disconnected
-// one still waits for a slot or a retry; only what started under the current number is sent.
-const tokenGenerations = new Map<string, number>()
+// Why beside the set: the same token may be connected again while work of the disconnected one still runs;
+// each connection has its own end, and only what started on the current one goes on.
+const connectionEnds = new Map<string, AbortController>()
 
-type SlackConnection = { token: string; generation: number; validating: boolean }
+type SlackConnection = { token: string; dropped: AbortSignal; validating: boolean }
 const heldConnection = new AsyncLocalStorage<SlackConnection>()
 
 function connectionNow(token: string, validating = false): SlackConnection {
-  return { token, generation: tokenGenerations.get(token) ?? 0, validating }
+  const end = connectionEnds.get(token) ?? new AbortController()
+  connectionEnds.set(token, end)
+  return { token, dropped: end.signal, validating }
 }
 
 /** Runs `run` on the token's connection as it is now: once that is dropped, no request `run` makes later is
  *  sent, a reconnect with the same token included. */
 export function onSlackConnection<T>(token: string, run: () => Promise<T>): Promise<T> {
   return heldConnection.run(connectionNow(token), run)
+}
+
+/** Does private work on the token's connection as it is now. Once that is dropped `work` is told to stop, and
+ *  what it still returns or fails with is thrown away: `keep` gets a result only on a live connection. */
+export function keepOnSlackConnection<T>(
+  token: string,
+  work: (dropped: AbortSignal) => Promise<T>,
+  keep: (result: T) => void
+): Promise<void> {
+  const connection = connectionNow(token)
+  return heldConnection.run(connection, async () => {
+    assertConnected(connection)
+    let result: T
+    try {
+      result = await work(connection.dropped)
+    } catch (error) {
+      assertConnected(connection)
+      throw error
+    }
+    // Why nothing is awaited between the two: a drop in the gap would keep what it must throw away.
+    assertConnected(connection)
+    keep(result)
+  })
 }
 
 /** Runs the checks of a token being connected; until `restoreSlackToken` nobody else may use a dropped one. */
@@ -55,7 +80,8 @@ export function validatingSlackToken<T>(token: string, run: () => Promise<T>): P
 
 export function dropSlackToken(token: string): void {
   droppedTokens.add(token)
-  tokenGenerations.set(token, (tokenGenerations.get(token) ?? 0) + 1)
+  connectionEnds.get(token)?.abort(new SlackApiError(SLACK_TOKEN_DROPPED))
+  connectionEnds.delete(token)
 }
 
 /** Lets new requests use the token again; those of the dropped connection stay refused. */
@@ -63,20 +89,10 @@ export function restoreSlackToken(token: string): void {
   droppedTokens.delete(token)
 }
 
-function assertConnected({ token, generation, validating }: SlackConnection): void {
-  if (
-    generation !== (tokenGenerations.get(token) ?? 0) ||
-    (droppedTokens.has(token) && !validating)
-  ) {
+function assertConnected({ token, dropped, validating }: SlackConnection): void {
+  if (dropped.aborted || (droppedTokens.has(token) && !validating)) {
     throw new SlackApiError(SLACK_TOKEN_DROPPED)
   }
-}
-
-/** Throws once the token's connection is dropped: the one `onSlackConnection` holds, else the one there is now.
- *  For a request that carries the token but is not a Web API method. */
-export function assertSlackConnected(token: string): void {
-  const held = heldConnection.getStore()
-  assertConnected(held?.token === token ? held : connectionNow(token))
 }
 
 export function describeSlackError(code: string): string {
