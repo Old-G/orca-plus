@@ -111,11 +111,20 @@ async function open(
           shows={() => true}
           hqPath="/hq"
           now={2000}
+          approves={0}
+          onShowApproves={vi.fn()}
           openListed={openListed}
           onOpenReport={onOpenReport}
           onOpenLink={vi.fn()}
         >
-          <Tree />
+          {(beside) => (
+            <>
+              <Tree />
+              {beside?.goals.map(({ repoId }) => (
+                <div key={repoId}>{beside.draw([repoId])}</div>
+              ))}
+            </>
+          )}
         </HqPlusTreeSwitch>
       </main>
     )
