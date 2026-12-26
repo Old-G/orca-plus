@@ -146,7 +146,7 @@ export type HqSlackIntakeDeps = {
   /** The Slack account whose messages a poll reads now. */
   slackAccount?: () => string
   addDirect?: (card: HqIntake) => void
-  searchFailed?: () => void
+  searchFailed?: (error: unknown) => void
   skipMentions?: () => boolean
   /** The open rows as they are now; read once, before anything the poll decides from. */
   open?: () => ReadonlyMap<string, string | null>
@@ -345,7 +345,7 @@ export async function pollHqSlackIntake(
       return null
     }
     if (requests.status === 'rejected') {
-      deps.searchFailed?.()
+      deps.searchFailed?.(requests.reason)
     }
     const talkStore =
       skipped || requests.status === 'rejected' ? undefined : deps.ownerTalk?.(account)

@@ -8,6 +8,8 @@ import type { GmailClient } from './gmail-credential-store'
 export const GMAIL_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly'
 const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth'
 export const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token'
+/** Why: Node's fetch waits five minutes for an answer, which holds a whole mail pass. */
+export const GOOGLE_TIMEOUT_MS = 30_000
 const SIGN_IN_TIMEOUT_MS = 5 * 60_000
 
 export type GoogleTokens = { accessToken: string; refreshToken: string | null; expiresAt: number }
@@ -32,8 +34,14 @@ async function exchange(params: Record<string, string>): Promise<GoogleTokens> {
   const response = await fetch(GOOGLE_TOKEN_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams(params).toString()
+    body: new URLSearchParams(params).toString(),
+    signal: AbortSignal.timeout(GOOGLE_TIMEOUT_MS)
   })
+  if (response.status === 429 || response.status >= 500) {
+    throw Object.assign(new Error(`Google sign-in answered ${response.status}.`), {
+      status: response.status
+    })
+  }
   return readGoogleTokens(await response.json().catch(() => null), Date.now())
 }
 

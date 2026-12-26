@@ -4,6 +4,7 @@
 // The Claude background pause holds only the background part (owner 09.12): a 👾 is the owner's own
 // ask and the router picks its chat with Jev, so his marks reach the board in a pause too — the pause
 // had kept them off it for hours. Local DM and mention cards need no model either.
+import type { HqReaderHealth } from './hq-reader-outage'
 import { hqReaderInterval } from './hq-reader-interval'
 import { HQ_INTAKE_EMOJI, hqIntakeKey, hqRouterNewMarkName } from '../../shared/hq-slack-intake'
 import { claudeBackgroundAllows } from '../claude-limit-guard/claude-background-gate'
@@ -14,7 +15,7 @@ import { pollHqSlackIntake, type HqSlackIntakeDeps } from './hq-slack-intake'
 import type { HqMarkSightings } from './hq-intake-answers'
 
 // Why: no model is involved, and Slack allows about 20 reads a minute of each kind; 30 s uses two.
-const POLL_MS = 30_000
+export const HQ_SLACK_INTAKE_POLL_MS = 30_000
 const FIRST_POLL_MS = 25_000
 // Why: reactions.list may not show a mark the instant Slack pushes it; one more quick look covers it.
 const PUSH_RETRY_MS = 2_000
@@ -77,7 +78,9 @@ export function startHqSlackIntake(
   deps: HqSlackIntakeDeps & {
     /** The router's part, asked on each pass: it may be switched on meanwhile. */
     router?: () => HqSlackIntakeRouter
-    onError?: (message: string) => void
+    health?: HqReaderHealth
+    /** What a pass that ended could not read; asking clears it. */
+    takeMissed?: () => unknown
     /** Router v2 T7: calls `kick` when Slack pushes one of the owner's marks; returns the unsubscribe. */
     pushes?: (kick: () => void) => () => void
   }
@@ -123,20 +126,31 @@ export function startHqSlackIntake(
           background: claudeBackgroundAllows('Slack mentions and card routes')
         }
       )
+      const missed = deps.takeMissed?.()
+      if (missed) {
+        deps.health?.failed(missed)
+      } else if (!quick && read >= 0) {
+        // Why only a full pass: a quick one reads the marks alone and says nothing of the mentions.
+        deps.health?.passed()
+      }
       if (!quick) {
         fullDone ||= read >= 0
       }
     },
     (error) => {
-      console.warn('[hq-slack-intake] poll failed:', error)
-      deps.onError?.(error instanceof Error ? error.message : String(error))
+      deps.takeMissed?.()
+      if (deps.health && !stopped) {
+        deps.health.failed(error)
+      } else {
+        console.warn('[hq-slack-intake] poll failed:', error)
+      }
     },
     FIRST_POLL_MS
   )
   const stopInterval = hqReaderInterval(() => {
     fullWanted = true
     void flight.runNow()
-  }, POLL_MS)
+  }, HQ_SLACK_INTAKE_POLL_MS)
   flight.schedule()
   const retries = new Set<ReturnType<typeof setTimeout>>()
   const quickPass = (): void => {

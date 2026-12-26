@@ -34,8 +34,7 @@ import {
   type HqIntakeSelection
 } from '../../shared/hq-slack-intake'
 import { INBOX_GONE_ACTION } from '../orca-plus/pulse/pulse-inbox'
-import { HQ_JOURNAL_ALL_ROOMS } from '../../shared/hq-journal'
-import { hqJobRow } from '../hq-journal/hq-journal-jobs'
+import { hqReaderReports } from './hq-ledger-errors'
 import { isHqReactionReply, parseSlackThreadRef } from '../../shared/hq-waiting-replies'
 import { hqDmParts, hqJoinDm } from '../../shared/hq-dm-burst-parts'
 import type { PulseInboxItem } from '../../shared/pulse-types'
@@ -105,6 +104,7 @@ import {
   type HqSlackIntakeDeps
 } from './hq-slack-intake'
 import {
+  HQ_SLACK_INTAKE_POLL_MS,
   hqIntakeOwnerPushes,
   startHqSlackIntake,
   type HqSlackIntakeRouter
@@ -138,8 +138,6 @@ import { HQ_SLACK_REQUEST_BELL_KIND } from '../../shared/hq-slack-request-bell'
 import { hqIntakeAlreadyWith, routedCardInPrompt } from './hq-router-taken'
 
 const RAISED_LOOKBACK_MS = 8 * 24 * 60 * 60_000
-const ERROR_REPEAT_MS = 60 * 60_000
-let lastError: { key: string; at: number } | null = null
 // Why: routing a message is a small judgement; HQ's main text model would be slow and dear here.
 const INTAKE_MODEL = 'haiku'
 
@@ -192,23 +190,14 @@ export function registerHqSlackIntake(
         : []
     })
   const directEnabled = () => hqDmRequestsOn(store.getSettings())
-  const reportError = (message: string) => {
-    const key = message.slice(0, 120)
-    if (lastError?.key === key && Date.now() - lastError.at < ERROR_REPEAT_MS) {
-      return
-    }
-    lastError = { key, at: Date.now() }
-    runtime.pulseRecordJournal([
-      hqJobRow(
-        { job: 'slack-intake', found: `Slack intake: ${key}` },
-        { room: HQ_JOURNAL_ALL_ROOMS, project: null, firm: false },
-        Date.now()
-      )
-    ])
+  // Why the first: one failing pass can lose its marks, its mentions and a page of a search at once.
+  let missed: unknown = null
+  const noteMissed = (error: unknown): void => {
+    missed ??= error
   }
   const search: SlackSearchState = {
     windows: new Map(),
-    partial: () => reportError('Slack search was incomplete. Some requests will be retried.'),
+    partial: noteMissed,
     ours: (message) => runtime.pulseRouter().ourSend(message),
     answerOf: (message) => runtime.pulseRouter().sentAnswerOf(message)
   }
@@ -520,11 +509,19 @@ export function registerHqSlackIntake(
     aiDoneAt: (draft) => runtime.pulseRouter().aiDoneAt(draft.channel, draft.ts),
     markFirstSeen: (draft) => runtime.pulseRouter().markFirstSeen(hqIntakeKey(draft)),
     // Why: a failing poll used to leave cards stale with no word anywhere the owner looks (26.10).
-    onError: reportError,
-    searchFailed: () =>
-      reportError(
-        'Could not read Slack mentions. Check the reader connection and search:read permission.'
-      )
+    health: hqReaderReports({
+      tag: 'hq-slack-intake',
+      what: 'Slack mentions and marks',
+      pollMs: HQ_SLACK_INTAKE_POLL_MS,
+      job: 'slack-intake',
+      record: (rows) => runtime.pulseRecordJournal(rows)
+    }),
+    searchFailed: noteMissed,
+    takeMissed: () => {
+      const error = missed
+      missed = null
+      return error
+    }
   })
 
   const deps: HqIntakeActionDeps = {

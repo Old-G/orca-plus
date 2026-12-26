@@ -2,24 +2,20 @@
 // from Slack with his token every half minute and put into the request ledger — the reading the scout
 // session did every 15 minutes with a large model. A small model looks once at each new conversation
 // (project, whose move, gist); everything after that is the ledger's own ladder.
-import { hqReaderInterval } from './hq-reader-interval'
 import type { HqLedgerResult, HqLedgerSignal } from '../../shared/hq-ledger'
 import { slackMessageForOwner } from '../../shared/hq-reply-addressee'
 import type { HqLedgerGuess } from '../orca-plus/pulse/pulse-ledger'
-import { createDebouncedSingleFlight } from '../orca-plus/debounced-single-flight'
 import {
   contextOf,
   withWholeThreads,
   type HqSlackLedgerContextLine,
   type HqSlackThreadQueue
 } from './hq-slack-ledger-context'
-import { claudeBackgroundAllows } from '../claude-limit-guard/claude-background-gate'
 
 export type { HqSlackLedgerContextLine } from './hq-slack-ledger-context'
 
 // Why half a minute: a message should be in its conversation within a minute (plan 19.8).
-const POLL_MS = 30_000
-const FIRST_POLL_MS = 25_000
+export const HQ_SLACK_LEDGER_POLL_MS = 30_000
 /** Why: on start it catches up on the last day; ingest is idempotent per message. */
 const CATCH_UP_MS = 24 * 60 * 60_000
 /** Why: Slack's search index can lag a little; re-reading a few minutes costs nothing. */
@@ -27,7 +23,7 @@ const OVERLAP_MS = 5 * 60_000
 /** Why: a burst of new talks must not hold the pass on the model; the rest wait for the next pass. */
 const GUESSES_PER_PASS = 5
 /** A pass this long after the last good one is catching up (no network, the Mac asleep, a restart). */
-const GAP_MS = 3 * POLL_MS
+const GAP_MS = 3 * HQ_SLACK_LEDGER_POLL_MS
 
 /** One message from Slack's search over the owner's DMs and threads. */
 export type HqSlackLedgerMessage = {
@@ -53,6 +49,10 @@ export type HqSlackLedgerReadApi = {
   captureIncoming?: (signal: HqLedgerSignal, conversation: string) => void
   /** Messages in the owner's DMs and threads since `since` (ms), newest first. */
   withOwner: (since: number) => Promise<HqSlackLedgerMessage[]>
+  /** Why the last `withOwner` is incomplete: one of its searches failed; null when it read all. */
+  missed?: () => unknown
+  /** False once the Slack connection this read began with is gone: nothing more is read or stored. */
+  current?: () => boolean
   name: (userId: string) => Promise<string>
   /** Custom build (hq-ledger-context): a thread whole, root first. */
   thread?: (channel: string, threadTs: string, dm: boolean) => Promise<HqSlackLedgerMessage[]>
@@ -98,6 +98,8 @@ export type HqSlackLedgerDeps = {
 
 export type HqSlackLedgerState = {
   cursor: number
+  /** Why the last pass was incomplete; its cursor stayed. */
+  missed?: unknown
   /** Seconds from a message to its conversation, for the day's parity line. */
   delays: number[]
   /** Custom build (hq-ledger-parity, plan 20.9): the slowest of them, by place, so a late one is found. */
@@ -154,7 +156,9 @@ export async function runHqSlackLedgerReader(
   const now = deps.now()
   const since = Math.max(state.cursor - OVERLAP_MS, now - CATCH_UP_MS)
   const read = await deps.read(async (api) => {
+    const gone = (): boolean => api.current?.() === false
     const found = await api.withOwner(since)
+    const missed = api.missed?.() ?? null
     const names = new Map<string, string>()
     const nameOf = async (user: string): Promise<string> => {
       if (!names.has(user)) {
@@ -188,6 +192,9 @@ export async function runHqSlackLedgerReader(
     )
     // Why oldest first: the ledger's ladder needs the owner's line before the answer to it.
     for (const message of [...messages].sort((a, b) => Number(a.ts) - Number(b.ts))) {
+      if (gone()) {
+        return null
+      }
       deps.answers?.seenSlack(message, api.owner)
       const key = `slack:${message.channel}:${message.threadTs ?? message.ts}`
       const last = deps.lastDirection(key)
@@ -207,6 +214,10 @@ export async function runHqSlackLedgerReader(
       const signal = hqLedgerSignalOfSlack(message, api.owner, author, last)
       if (!signal) {
         continue
+      }
+      // Why again: the author's name is asked of Slack, and the owner can disconnect meanwhile.
+      if (gone()) {
+        return null
       }
       const result = deps.ingest(signal)
       api.captureIncoming?.(signal, result.conversationId)
@@ -233,10 +244,11 @@ export async function runHqSlackLedgerReader(
         item.context = await contextOf(api, item.message, threads, nameOf)
       }
     }
-    return { fresh, cursor, fetched, queue }
+    // Why held: the search that failed may hold older messages than the newest the other one found.
+    return { fresh, cursor: missed ? state.cursor : cursor, fetched, queue, missed }
   })
   if (!read) {
-    return state
+    return { ...state, missed: undefined }
   }
   const delays = [...state.delays]
   const gaps = [...(state.gaps ?? [])]
@@ -277,47 +289,7 @@ export async function runHqSlackLedgerReader(
     slowest,
     passAt: now,
     gaps: gaps.slice(-50),
-    threads: read.queue
-  }
-}
-
-export function startHqSlackLedgerReader(
-  deps: HqSlackLedgerDeps,
-  onError: (error: unknown) => void
-): {
-  stop: () => void
-  delays: () => {
-    delays: number[]
-    gaps: number[]
-    slowest: { seconds: number; id: string } | null
-  }
-} {
-  let state: HqSlackLedgerState = { cursor: 0, delays: [] }
-  const flight = createDebouncedSingleFlight(
-    async () => {
-      if (deps.enabled() && claudeBackgroundAllows('Slack ledger')) {
-        state = await runHqSlackLedgerReader(deps, state)
-        // Why after the pass: a burst is judged on what this pass read. A failure is the shadow's own,
-        // not «Slack not read», and keeps the reader going.
-        await deps.answers
-          ?.judge()
-          .catch((error: unknown) => console.warn('[hq-ledger-answers] judge failed:', error))
-      }
-    },
-    onError,
-    FIRST_POLL_MS
-  )
-  const stopInterval = hqReaderInterval(() => void flight.runNow(), POLL_MS)
-  flight.schedule()
-  return {
-    stop: () => {
-      stopInterval()
-      flight.dispose()
-    },
-    delays: () => {
-      const taken = { delays: state.delays, gaps: state.gaps ?? [], slowest: state.slowest ?? null }
-      state = { ...state, delays: [], gaps: [], slowest: null }
-      return taken
-    }
+    threads: read.queue,
+    ...(read.missed ? { missed: read.missed } : {})
   }
 }

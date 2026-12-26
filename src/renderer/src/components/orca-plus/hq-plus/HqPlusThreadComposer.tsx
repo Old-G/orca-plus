@@ -13,14 +13,14 @@ export function HqPlusThreadComposer({
   label,
   hqPath,
   showTo = true,
-  draftPlace = 'card',
+  threadKey = null,
   onSent
 }: {
   target: HqPlusChatTarget
   /** Custom build (hq-plus-map): false where the card already names the chat right under the box. */
   showTo?: boolean
-  /** Why: a chat's card and its thread's field may both be on view; each keeps its own words. */
-  draftPlace?: 'card' | 'thread'
+  /** The thread on view, null in a chat's card: both may be on view, and each keeps its own words. */
+  threadKey?: string | null
   /** The thread's question still open: the words answer it, so its card folds with them. */
   openQuestion: HqPlusCard | null
   label: string
@@ -28,8 +28,9 @@ export function HqPlusThreadComposer({
   onSent: () => void
 }): React.JSX.Element {
   const inputId = useId()
-  const draftKey = `${draftPlace}:${target.sessionId ?? target.address ?? label}`
-  const draft = useHqPlusThreadDraft(draftKey)
+  const draft = useHqPlusThreadDraft(
+    threadKey ? `thread:${threadKey}` : `card:${target.sessionId ?? target.address ?? label}`
+  )
   // Custom build (hq-plus-ui-v3): what just went out, until the chat answers and the card moves on.
   const [sent, setSent] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)

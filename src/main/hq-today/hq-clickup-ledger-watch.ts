@@ -1,4 +1,5 @@
 import { hqReaderInterval } from './hq-reader-interval'
+import { hqReaderPass, hqReadRetry, type HqReaderHealth } from './hq-reader-outage'
 import { claudeBackgroundAllows } from '../claude-limit-guard/claude-background-gate'
 import { onClickUpTaskMail } from './hq-clickup-mail-watch'
 import {
@@ -7,14 +8,14 @@ import {
   type HqClickUpLedgerState
 } from './hq-clickup-ledger-reader'
 
-const POLL_MS = 5 * 60_000
+export const HQ_CLICKUP_LEDGER_POLL_MS = 5 * 60_000
 const FIRST_POLL_MS = 90_000
 
 /** Reads every five minutes while the ledger is on; a missing ClickUp connection just skips. */
 export function startHqClickUpLedgerReader(
   enabled: () => boolean,
   reader: () => HqClickUpLedgerDeps,
-  onError: (error: unknown) => void
+  health: HqReaderHealth
 ): () => void {
   let state: HqClickUpLedgerState = { lastLookAt: null }
   let current: (() => boolean) | undefined
@@ -59,8 +60,20 @@ export function startHqClickUpLedgerReader(
     for (const ref of refs) {
       urgent.delete(ref)
     }
-    try {
-      const deps = reader()
+    // Why «was»: a connection missing from the start is an error; one changed mid-pass is not.
+    let wasCurrent = false
+    const pass = async (): Promise<void> => {
+      const source = reader()
+      wasCurrent = source.current()
+      const retry = hqReadRetry(() => source.current() && !stopped)
+      const deps: HqClickUpLedgerDeps = {
+        ...source,
+        viewer: retry(source.viewer),
+        listMyTasks: retry(source.listMyTasks),
+        getTask: retry(source.getTask),
+        listComments: retry(source.listComments),
+        listReplies: retry(source.listReplies)
+      }
       if (!current?.()) {
         state = { lastLookAt: null }
         talked.clear()
@@ -82,8 +95,9 @@ export function startHqClickUpLedgerReader(
         }
         await runHqClickUpLedgerReader(short, { lastLookAt: last - 60 * 60_000 })
       }
-    } catch (error) {
-      onError(error)
+    }
+    try {
+      await hqReaderPass(health, pass, () => stopped || (wasCurrent && !current?.()))
     } finally {
       running = false
       if (urgent.size || due) {
@@ -100,7 +114,7 @@ export function startHqClickUpLedgerReader(
     schedule()
   })
   const first = setTimeout(tick, FIRST_POLL_MS)
-  const stopInterval = hqReaderInterval(tick, POLL_MS)
+  const stopInterval = hqReaderInterval(tick, HQ_CLICKUP_LEDGER_POLL_MS)
   return () => {
     stopped = true
     off()

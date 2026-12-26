@@ -2,21 +2,16 @@
 // and put into the request ledger — a review asked of him, an MR that cannot merge, a comment that
 // turns to him. One MR is one conversation. A to-do he finished in GitLab (or that went with its MR)
 // leaves his list, and its conversation stops showing; the next to-do on that MR opens it again.
-import { hqReaderInterval } from './hq-reader-interval'
 import { hqMrChatFor, type HqMrChatDeps } from './hq-mr-chat'
 import { TODO_TITLE } from './hq-gitlab-todo-titles'
 import { hqGitLabBotText } from './hq-gitlab-bot-text'
 import { hqPlaceKey, type HqLedgerResult, type HqLedgerSignal } from '../../shared/hq-ledger'
 import { hqMrProjectOfRepo } from '../../shared/hq-mr-watch'
 import type { HqLedgerGuess } from '../orca-plus/pulse/pulse-ledger'
-import { createDebouncedSingleFlight } from '../orca-plus/debounced-single-flight'
-import { claudeBackgroundAllows } from '../claude-limit-guard/claude-background-gate'
 
 /** The `reader` of the ledger messages this reader writes. */
 export const HQ_GITLAB_TODO_READER = 'gitlab-todos'
 
-const POLL_MS = 2 * 60_000
-const FIRST_POLL_MS = 45_000
 const PER_PAGE = 100
 /** Why: a guard against a list that never ends, far above the owner's 27 to-dos (31.10). */
 const MAX_PAGES = 5
@@ -354,28 +349,4 @@ export async function runHqGitLabTodoReader(
     }
   }
   return { cursor: now }
-}
-
-export function startHqGitLabTodoReader(
-  deps: HqGitLabTodoDeps,
-  onError: (error: unknown) => void
-): { stop: () => void } {
-  let state: HqGitLabTodoState = { cursor: 0 }
-  const flight = createDebouncedSingleFlight(
-    async () => {
-      if (deps.enabled() && claudeBackgroundAllows('GitLab todos')) {
-        state = await runHqGitLabTodoReader(deps, state)
-      }
-    },
-    onError,
-    FIRST_POLL_MS
-  )
-  const stopInterval = hqReaderInterval(() => void flight.runNow(), POLL_MS)
-  flight.schedule()
-  return {
-    stop: () => {
-      stopInterval()
-      flight.dispose()
-    }
-  }
 }
