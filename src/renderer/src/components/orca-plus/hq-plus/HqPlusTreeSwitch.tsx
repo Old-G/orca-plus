@@ -1,5 +1,6 @@
 // Custom build (P5, owner 25.12): «Chats | Progress» over the middle column. The tree stays mounted under
 // Progress, so its search, folds and scroll are as he left them.
+import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { useLayoutEffect, useMemo, useRef, useState, type JSX, type ReactNode } from 'react'
 import { useIntlLocale, useTranslate } from '@/i18n/use-translate'
 import type { HqChatLinksResult } from '../../../../../shared/hq-chat-links'
@@ -62,6 +63,7 @@ export function HqPlusTreeSwitch({
   const inProgress = mode === 'progress'
   const { facts, readAt, error } = useHqProgress(inProgress)
   const continues = links?.continues ?? NO_STEPS
+  const repos = useAppStoreKey('repos')
   const [opening, setOpening] = useState<Opening | null>(null)
   const press = useRef(0)
   const bar = useRef<HTMLDivElement>(null)
@@ -81,10 +83,11 @@ export function HqPlusTreeSwitch({
             works: facts.works,
             stages: facts.tasks,
             chats: hqProgressChats(model, sessions, continues, slugOf),
+            projects: repos,
             now
           })
         : null,
-    [inProgress, facts, model, sessions, continues, slugOf, now]
+    [inProgress, facts, model, sessions, continues, slugOf, repos, now]
   )
   const words = hqProgressWords(translate)
 

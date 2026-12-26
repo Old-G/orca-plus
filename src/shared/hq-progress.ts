@@ -1,6 +1,7 @@
 // Custom build (P3 26.12): the Progress screen's model — project → tasks → six points of a line,
 // built by buildHqProgress (hq-progress-build.ts).
 // A stage comes only from a written record (hq-work-stage.ts); without one it is unknown, never guessed.
+import type { HqProgressKnownProject } from './hq-progress-project'
 import type { PulseWorkCard } from './hq-work-plan'
 import { HQ_WORK_AGENT_STAGES, type HqWorkStage, type HqWorkStageState } from './hq-work-stage'
 
@@ -98,5 +99,7 @@ export type HqProgressInput = {
   stages: readonly HqWorkStageState[]
   /** The chats the screen would show in the chat tree. */
   chats: readonly HqProgressChat[]
+  /** The projects Orca has: a task is grouped only under one of these. */
+  projects: readonly HqProgressKnownProject[]
   now: number
 }
