@@ -187,6 +187,7 @@ export function HqPlusApprovePhoneTell({
   to,
   max,
   disabled,
+  locked,
   onChange,
   onSend
 }: {
@@ -197,6 +198,8 @@ export function HqPlusApprovePhoneTell({
   to: string | null
   max?: number
   disabled: boolean
+  /** The words are on their way: the field shows them and takes no more. */
+  locked?: boolean
   onChange: (value: string) => void
   onSend: () => void
 }): JSX.Element {
@@ -207,6 +210,7 @@ export function HqPlusApprovePhoneTell({
           rows={1}
           value={value}
           maxLength={max}
+          readOnly={locked}
           aria-label={label}
           placeholder={placeholder}
           onChange={(event) => onChange(event.target.value)}

@@ -7,17 +7,22 @@ import {
   type HqPlusReplyDraft
 } from '../../../src/shared/hq-plus-question'
 
-type Kept = HqPlusReplyDraft & { readonly key: number; readonly chat: string | null }
+type Kept = HqPlusReplyDraft & { readonly key: number; readonly chats: readonly string[] }
 
-/** `chat` is set only on the chat's own row, where words left from its last question show too. */
-export type HqpReplyPlace = { ids: readonly string[]; chat: string | null; row: boolean }
+/** `chats`: the chat's session and address, as it may get an address between two questions. `row`: the chat's
+ *  own row, where words left from its last question show too. */
+export type HqpReplyPlace = { ids: readonly string[]; chats: readonly string[]; row: boolean }
 
 export class HqpReplies {
   private kept: readonly Kept[] = []
   private keys = 0
   private readonly listeners = new Set<() => void>()
 
-  constructor(private readonly sending: (ids: readonly string[]) => boolean) {}
+  constructor(
+    private readonly sending: (ids: readonly string[]) => boolean,
+    /** On its way, or gone with no answer from the Mac: it may have arrived. */
+    private readonly mayHaveArrived: (ids: readonly string[]) => boolean
+  ) {}
 
   readonly subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener)
@@ -31,23 +36,39 @@ export class HqpReplies {
     this.listeners.forEach((listener) => listener())
   }
 
-  at({ ids, chat, row }: HqpReplyPlace): Kept | null {
+  at({ ids, chats, row }: HqpReplyPlace): Kept | null {
     const own = this.kept.findLast((reply) => hqPlusSameQuestion(reply.ids, ids))
-    if (own || !row || !chat) {
+    if (own || !row) {
       return own ?? null
     }
-    // Why not one on its way: it may have arrived, and must not be offered to another question.
-    return this.kept.findLast((reply) => reply.chat === chat && !this.sending(reply.ids)) ?? null
+    // Why: words that may have arrived must not be offered to another question.
+    return (
+      this.kept.findLast(
+        (reply) =>
+          reply.chats.some((chat) => chats.includes(chat)) && !this.mayHaveArrived(reply.ids)
+      ) ?? null
+    )
   }
 
   type(place: HqpReplyPlace, text: string): void {
     const at = this.at(place)
+    // Why: the send's success clears the draft, and an edit made meanwhile would go with it.
+    if (at && this.sending(at.ids)) {
+      return
+    }
     const others = this.kept.filter((reply) => reply.key !== at?.key)
     if (!text.trim()) {
       return this.set(others)
     }
     const typed = hqPlusDraftTyped(at ?? { text: '', ids: [] }, text, place.ids)
-    this.set([...others, { ...typed, key: at?.key ?? ++this.keys, chat: at?.chat ?? place.chat }])
+    this.set([
+      ...others,
+      {
+        ...typed,
+        key: at?.key ?? ++this.keys,
+        chats: [...new Set([...(at?.chats ?? []), ...place.chats])]
+      }
+    ])
   }
 
   adopt(place: HqpReplyPlace): void {

@@ -17,7 +17,7 @@ vi.mock('react-native', () => ({
 }))
 vi.mock('../theme/use-mobile-color-scheme', () => ({ useMobileColorScheme: () => 'dark' }))
 
-import { HqpCardSettling } from './hqp-card-settling'
+import { HqpCardSettling, HQP_UNCONFIRMED } from './hqp-card-settling'
 import { MobileHqPlusCard } from './MobileHqPlusCard'
 
 const NOW = 1_800_000_000_000
@@ -493,8 +493,12 @@ it('an answer on its way is offered to no other question, and comes back only if
   await draw(asks('e-3', 'Open the till?', { source: 'handoff', replyTo: 'e-1' }), 'row', true)
   expect(typedField().props.value).toBe('yes')
   expect(htmlButton('Send').props.disabled).toBe(true)
+  // Nor can it be changed: the answer's success would take the edit with it.
+  expect(typedField().props.readOnly).toBe(true)
+  await typeAnswer('yes, but later')
+  expect(typedField().props.value).toBe('yes')
 
-  await act(async () => hold.end('No answer'))
+  await act(async () => hold.end('Refused'))
   await draw(asks('e-2', 'Delete the till?'), 'row', true)
   expect(typedField().props.value).toBe('yes')
   expect(htmlButton('Send').props.disabled).toBe(true)
@@ -508,7 +512,7 @@ it('a second view of a question never writes its old words back', async () => {
   const question = asks('e-1', 'Open the till?')
   await draw(question, 'row', true)
   await typeAnswer('yes')
-  const place = { ids: ['e-1'], chat: 'store/till', row: false }
+  const place = { ids: ['e-1'], chats: ['store/till'], row: false }
   await act(async () => settling.replies.type(place, 'no, wait'))
   await draw(asks('e-2', 'Open the till?', { source: 'handoff', replyTo: 'e-1' }), 'row', true)
   expect(typedField().props.value).toBe('no, wait')
@@ -523,6 +527,26 @@ it('settling a new question leaves the words begun for the one before', async ()
   hold.begin()
   await act(async () => hold.end(null))
   await draw(asks('e-3', 'Close the till?'), 'row', true)
+  expect(typedField().props.value).toBe('yes')
+  expect(htmlButton('Send').props.disabled).toBe(true)
+})
+
+it('an answer the Mac never confirmed is not offered to the next question', async () => {
+  const first = asks('e-1', 'Open the till?')
+  await draw(first, 'row', true)
+  await typeAnswer('yes')
+  const hold = settling.of(first, client)
+  hold.begin()
+  await act(async () => hold.end(HQP_UNCONFIRMED))
+  expect(typedField().props.value).toBe('yes')
+  await draw(asks('e-2', 'Delete the till?'), 'row', true)
+  expect(typedField().props.value).toBe('')
+})
+
+it('a chat that got its address between two questions keeps the unsent answer', async () => {
+  await draw({ ...asks('e-1', 'Open the till?'), address: null }, 'row', true)
+  await typeAnswer('yes')
+  await draw(asks('e-2', 'Delete the till?'), 'row', true)
   expect(typedField().props.value).toBe('yes')
   expect(htmlButton('Send').props.disabled).toBe(true)
 })
