@@ -57,17 +57,21 @@ function setup() {
     }
     recordJournal(core, [row])
   }
-  const doing = (sessionId: string) =>
+  const record = (
+    sessionId: string,
+    stage: 'doing' | 'works' = 'doing',
+    report: string | null = null
+  ) =>
     stages.append({
       work: `chat:${sessionId}`,
       task: '',
-      stage: 'doing',
+      stage,
       by: 'agent',
       sessionId,
       at: (now += 1),
-      evidence: null,
+      evidence: stage === 'works' ? 'opened the live page' : null,
       partial: null,
-      report: null,
+      report,
       ask: null,
       note: null
     })
@@ -82,7 +86,7 @@ function setup() {
       projects: [{ id: 'web', displayName: 'web', path: '/repos/web' }],
       now
     })
-  return { core, chat, handoff, doing, starts, own, screen }
+  return { core, chat, handoff, record, starts, own, screen }
 }
 
 it('starts only with a chat since the boundary that no chat launched and that continues none', () => {
@@ -101,9 +105,9 @@ it('starts only with a chat since the boundary that no chat launched and that co
 })
 
 it('handoffs are one card: Done holds through the next one, and the close before it folds', () => {
-  const { core, chat, handoff, doing, screen } = setup()
+  const { core, chat, handoff, record, screen } = setup()
   chat('one')
-  doing('one')
+  record('one')
   chat('one', { state: 'closed' })
   chat('two')
   handoff('two', 'one')
@@ -128,19 +132,48 @@ it('handoffs are one card: Done holds through the next one, and the close before
 })
 
 it('a record of a later chat, made before the handoff was known, is the same card', () => {
-  const { chat, handoff, doing, screen } = setup()
+  const { chat, handoff, record, screen } = setup()
   chat('one')
   chat('two')
-  doing('one')
-  doing('two')
+  record('one')
+  record('two')
   handoff('two', 'one')
   expect(screen().projects[0].tasks).toHaveLength(1)
 })
 
-it('a chat of a plan has no card of its own, whichever of its handoffs took the row or the role', () => {
-  const { core, chat, handoff, doing, own, screen } = setup()
+it('his Done holds when the next chat recorded «works» before its handoff was known', () => {
+  const { core, chat, handoff, record, screen } = setup()
   chat('one')
-  doing('one')
+  record('one')
+  acceptWork(core, [screen().projects[0].tasks[0].press])
+  chat('two')
+  record('two', 'works', 'r.md')
+  handoff('two', 'one')
+  expect(screen().projects).toEqual([])
+  const [{ press }] = screen().accepted[0].tasks
+  expect(press.work).toBe('chat:one')
+  returnWork(core, [press.seen!])
+  expect(screen().projects[0].tasks).toMatchObject([{ key: 'chat:one', stage: 'works' }])
+  acceptWork(core, [screen().projects[0].tasks[0].press])
+  record('two', 'doing')
+  expect(screen().projects[0].tasks).toMatchObject([{ stage: 'doing', report: 'r.md' }])
+})
+
+it('a report recorded for the chat itself waits for him also after the chat took a row', () => {
+  const { core, chat, record, screen } = setup()
+  chat('one')
+  record('one', 'works', 'r.md')
+  setTaskLock(core, { plan: 'refunds', row: 'T1', sessionId: 'one', at: SINCE + 1 })
+  const [task] = screen().projects[0].tasks
+  expect(task).toMatchObject({ key: 'chat:one', report: 'r.md', group: 'owner' })
+  acceptWork(core, [task.press])
+  expect(screen().projects).toEqual([])
+})
+
+it('a chat of a plan has no card of its own, whichever of its handoffs took the row or the role', () => {
+  const { core, chat, handoff, record, own, screen } = setup()
+  chat('one')
+  record('one')
   chat('two')
   handoff('two', 'one')
   chat('lead')
