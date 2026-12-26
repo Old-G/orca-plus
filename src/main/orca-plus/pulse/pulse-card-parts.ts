@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS hq_card_parts (
 export type CardPart = {
   slug: string
   name: string
-  /** What the owner's first press said: a repeat brings the same. */
+  /** What the first press sends this project, whole: a repeat brings the same. */
   words: string
   chat: string | null
   scope: string | null
@@ -51,7 +51,7 @@ export function cardParts(core: () => PulseCore) {
       return { operation: lock.operation, matched: lock.matched, parts }
     },
     /** False when any message of the card is already on its way. */
-    begin(card: HqIntake, projects: readonly { slug: string; name: string }[], words: string) {
+    begin(card: HqIntake, parts: readonly Pick<CardPart, 'slug' | 'name' | 'words'>[]) {
       const operation = `${HQ_SPLIT_TURN}${randomUUID()}`
       return turns.claim(
         card,
@@ -61,7 +61,7 @@ export function cardParts(core: () => PulseCore) {
           const insert = c.db.prepare(
             'INSERT INTO hq_card_parts(operation, slug, name, place, words) VALUES(?,?,?,?,?)'
           )
-          projects.forEach(({ slug, name }, place) =>
+          parts.forEach(({ slug, name, words }, place) =>
             insert.run(operation, slug, name, place, words)
           )
         }
@@ -84,6 +84,17 @@ export function cardParts(core: () => PulseCore) {
       })
     }
   }
+}
+
+/** Whether a card is out in parts. Its row then stays as it was pressed: the parts are found by its words. */
+export function splitHolds(c: PulseCore): (card: HqIntake | null) => boolean {
+  const held = new Set(
+    c.db
+      .prepare(`SELECT event FROM hq_intake_turns WHERE operation LIKE '${HQ_SPLIT_TURN}%'`)
+      .all()
+      .map((row) => text(row, 'event'))
+  )
+  return (card) => !!card && held.size > 0 && [...turnEvents(card).keys()].some((e) => held.has(e))
 }
 
 /** The card is closed or whole again: its messages are free, and parts nothing refers to go. */
