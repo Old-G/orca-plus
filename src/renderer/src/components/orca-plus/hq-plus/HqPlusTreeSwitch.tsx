@@ -47,7 +47,7 @@ export function HqPlusTreeSwitch({
   links: HqChatLinksResult | null | undefined
   slugOf: (item: HqChatItem) => string | null
   /** Whether the room on view has this project. */
-  shows: (project: string | null) => boolean
+  shows: (ref: { repoId: string | null }) => boolean
   hqPath: string | null
   now: number
   /** Shows a chat that is open now; false when it is not. */
