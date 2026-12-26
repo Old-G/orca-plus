@@ -195,6 +195,10 @@ gate='.hooks.PreToolUse[0]'
 config_check "the gate widened to every tool" OK $claude "$gate.matcher = \"*\""
 config_check "the gate split in two entries" OK $claude \
   ".hooks.PreToolUse = [$gate + {matcher: \"Bash\"}, $gate + {matcher: \"mcp__.*\"}]"
+config_check "a missing gate put back" OK $claude \
+  ".hooks.PreToolUse = [{matcher: \"Bash|mcp__.*\", hooks: [$(own outgoing-gate.sh)]}]" 'del(.hooks.PreToolUse)'
+config_check "a gate that gave up early repaired" OK $claude "$gate.hooks[0].timeout = 604800" \
+  "$gate.hooks[0].timeout = 60"
 config_check "the gate no longer asked about commands" MISMATCH $claude "$gate.matcher = \"mcp__.*\""
 config_check "the gate no longer asked about connectors" MISMATCH $claude "$gate.matcher = \"Bash\""
 config_check "the gate asked about one tool" MISMATCH $claude "$gate.matcher = \"Read\""

@@ -67,9 +67,10 @@ if (after.blocking < before.blocking) {
   process.exit(1)
 }
 // Why: a gate entry still there may no longer be asked about commands or connectors, or no longer hold them.
-const gates = after.gates.filter(({ script }) =>
-  before.gates.some((gate) => gate.script === script)
-)
+// Only a gate that worked before ties the new one to its script: a launch may repair a broken or missing one.
+const gates = outgoingGateCovers(before.gates)
+  ? after.gates.filter(({ script }) => before.gates.some((gate) => gate.script === script))
+  : after.gates
 if (after.own.includes('outgoing-gate.sh') && !outgoingGateCovers(gates)) {
   console.error('the outgoing gate no longer holds every command and connector call')
   process.exit(1)
