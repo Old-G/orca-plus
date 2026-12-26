@@ -312,6 +312,10 @@ html .hq-plus.hqp-phone-rows.hqp-phone-hq {
 .hqp-phone-tree .hqm-seg {
   margin-left: 0;
 }
+.hqp-phone-tree .hqm-seg > button {
+  flex: 1;
+  min-height: 44px;
+}
 /* a finger's height, without moving the title off its branch */
 .hqp-phone-rows .hqg button.hqg-title {
   position: relative;
