@@ -97,6 +97,14 @@ describe('readHqRunsPage', () => {
     }
   })
 
+  it('refuses every page when runs/ itself leads out of HQ', async () => {
+    rmSync(join(hq, 'runs'), { recursive: true })
+    symlinkSync(join(root, 'elsewhere'), join(hq, 'runs'))
+    for (const path of ['runs/page.md', join(hq, 'runs', 'page.md')]) {
+      await expect(readHqRunsPage(hq, path), path).rejects.toThrow('Only a page inside runs/')
+    }
+  })
+
   it('a link inside HQ named like a page does not open what is not one', async () => {
     symlinkSync(join(hq, '.env'), join(hq, 'wiki', 'env.md'))
     await expect(readHqWikiPage(hq, 'wiki/env.md')).rejects.toThrow('Not an HQ page.')

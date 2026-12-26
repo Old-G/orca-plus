@@ -176,7 +176,7 @@ beforeEach(() => {
           state('T2', 'closed-1'),
           state('T3', 'open-1'),
           state('T4', 'open-1', 'https://acme.test/report'),
-          state('T5', 'open-1', 'runs/T5.md')
+          state('T5', 'open-1', 'updates/T5.md')
         ]
       }
     }),
@@ -189,7 +189,8 @@ beforeEach(() => {
       }
     }),
     'hq.liveChat': () => ({ result: { sessionId: null, open: [], worktreeId: 'w9' } }),
-    'hqProjects.runsPage': () => ({ result: { ok: true, markdown: '# Report text' } })
+    'hqProjects.wikiPage': () => ({ result: { ok: true, markdown: '# Report text' } }),
+    'hqProjects.runsPage': () => ({ result: { ok: true, markdown: '# Plan text' } })
   }
 })
 afterEach(() => {
@@ -255,11 +256,23 @@ it('a report is read here, one on the web goes to the link sheet, a refusal is s
   await press('Task T4')
   expect(link.mock.calls).toEqual([['https://acme.test/report']])
   await press('Task T5')
-  expect(asked.at(-1)).toEqual({ method: 'hqProjects.runsPage', params: { path: 'runs/T5.md' } })
+  expect(asked.at(-1)).toEqual({ method: 'hqProjects.wikiPage', params: { path: 'updates/T5.md' } })
   expect(words()).toContain('# Report text')
-  answers['hqProjects.runsPage'] = () => ({ result: { ok: false, error: 'only runs' } })
+  answers['hqProjects.wikiPage'] = () => ({ result: { ok: false, error: 'not a page' } })
   await press('Task T5')
-  expect(words()).toContain('Couldn’t open the report: only runs')
+  expect(words()).toContain('Couldn’t open the report: not a page')
+})
+
+it('a task without a chat opens its plan by the whole path the Mac gave', async () => {
+  const { result } = await answers['hq.workStages']({})
+  answers['hq.workStages'] = () => ({ result: { ...(result as object), tasks: [] } })
+  await show()
+  await press('Task T1')
+  expect(asked.at(-1)).toEqual({
+    method: 'hqProjects.runsPage',
+    params: { path: '/hq/runs/plan.md' }
+  })
+  expect(words()).toContain('# Plan text')
 })
 
 it('a Mac without Progress is named so; a lost link keeps the lines and says since when', async () => {
