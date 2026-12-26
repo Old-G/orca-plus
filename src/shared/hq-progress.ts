@@ -86,8 +86,11 @@ export type HqProgressWork = Pick<
 /** What `hq.workStages` answers. */
 export type HqProgressFacts = { tasks: HqProgressState[]; works: HqProgressWork[] }
 
-/** `chatProject`: only for a chat without a plan, as the host last saw it. */
-export type HqProgressState = HqWorkStageState & { chatProject?: string | null }
+/** `chatProject`, `chatRepoId`: only for a chat without a plan, as the host last saw it. */
+export type HqProgressState = HqWorkStageState & {
+  chatProject?: string | null
+  chatRepoId?: string | null
+}
 
 export type HqProgressChat = {
   sessionId: string
