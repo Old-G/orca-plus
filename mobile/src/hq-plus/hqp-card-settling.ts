@@ -14,7 +14,7 @@ import {
 } from '../../../src/shared/hq-plus-question'
 import { hqpActingCard } from './mobile-hq-plus-card-model'
 import { HQ_PERMISSION_RESEND_SOURCE } from '../../../src/shared/pulse-permission'
-import { HqpChatLine } from './hqp-chat-line'
+import { hqpChatName, HqpChatLine } from './hqp-chat-line'
 import type { HqpCardHold, HqpDraft, HqpReply } from './hqp-card-hold'
 
 /** After a success the card may show again only if the Mac still lists it this much later. */
@@ -50,10 +50,9 @@ const replyKey = (place: ReplyPlace): string => `reply:${place.ids[0]}`
 export function hqpReplyPlace(card: HqPlusCard, takesLeft: boolean): ReplyPlace {
   const acting = hqpActingCard(card)
   const talk = card.type === 'conversation'
-  const session = acting.type === 'move' ? acting.sessionId : null
   return {
     ids: hqPlusQuestionIds(acting),
-    chats: [session, talk ? card.id : null].filter((name) => name !== null),
+    chats: [hqpChatName(acting), talk ? card.id : null].filter((name) => name !== null),
     takesLeft: takesLeft || talk
   }
 }

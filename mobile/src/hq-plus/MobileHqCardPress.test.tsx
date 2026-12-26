@@ -601,6 +601,19 @@ it.each([
   await heldBack('yes')
 })
 
+it('a background job that asks again holds the words, and another job or room does not', async () => {
+  const job = (id: string, name: string, room = 'acme') =>
+    asks(id, `Ask ${id}?`, { job: name, address: `job/${name}`, sessionId: null, room })
+  await row(job('e-1', 'digest'))
+  await typeIn('yes')
+  await row(job('e-2', 'sweep'))
+  expect(typed()).toEqual([''])
+  await row(job('e-3', 'digest', 'other'))
+  expect(typed()).toEqual([''])
+  await row(job('e-4', 'digest'))
+  await heldBack('yes')
+})
+
 it('two chats that continue one do not share words, and the first question keeps its own', async () => {
   const [left, right] = ['chat-b', 'chat-c'].map((sessionId, n) =>
     asks(`e-${n + 2}`, `Delete till ${n}?`, { sessionId })
