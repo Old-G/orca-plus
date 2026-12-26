@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HQ_INCOMING_REVIEW_ACTION } from '../../../../../shared/hq-incoming-review'
 import {
   HQ_WORDS_NOT_SENT,
+  type HqCardParts,
+  type HqSendToProjectsResult,
   type HqProjectLeadState,
   type HqProjectSelection,
   type HqSendToProjectResult
@@ -89,6 +91,9 @@ const itemOf = (intake: HqIntake, over: Partial<PulseInboxItem> = {}): PulseInbo
 
 const sendIntakeToProject =
   vi.fn<(slug: string, chosen: HqProjectSelection) => Promise<HqSendToProjectResult>>()
+const sendIntakeToProjects =
+  vi.fn<(slugs: readonly string[], chosen: HqProjectSelection) => Promise<HqSendToProjectsResult>>()
+const intakeCardParts = vi.fn<() => Promise<HqCardParts | null>>()
 const projectLeadStates = vi.fn<(slugs: readonly string[]) => Promise<HqProjectLeadState[]>>()
 const sendToChat = vi.fn(async (_chat: string, _prompt: string) => ({ ok: true as const }))
 const writeClipboardText = vi.fn(async () => undefined)
@@ -100,11 +105,15 @@ beforeEach(() => {
   vi.clearAllMocks()
   id = `card-${(cards += 1)}`
   sendIntakeToProject.mockReset()
+  sendIntakeToProjects.mockReset()
+  intakeCardParts.mockReset().mockResolvedValue(null)
   projectLeadStates
     .mockReset()
     .mockImplementation(async (slugs) => slugs.map((slug) => ({ slug, state: 'new' })))
   pulseBell = {
     sendIntakeToProject,
+    sendIntakeToProjects,
+    intakeCardParts,
     projectLeadStates,
     sendToChat,
     closeIntake,
@@ -185,6 +194,52 @@ describe.each([
     expect(
       open === show ? button('Other chat…') : screen.getByLabelText('Note for the chat')
     ).toBeTruthy()
+  })
+
+  it('a card with one project has no way to several and sends as before', async () => {
+    sendIntakeToProject.mockResolvedValue({ state: 'sent', ...taken })
+    await open({ route: { ...base.route!, projects: [project('acme')] } } as Partial<HqIntake>)
+    expect(button('several…')).toBeNull()
+    press('→ ACME')
+    await flush()
+    expect(sendIntakeToProject).toHaveBeenCalledOnce()
+    expect(sendIntakeToProjects).not.toHaveBeenCalled()
+  })
+
+  it('several marked projects go with one press, and nothing goes while he marks', async () => {
+    sendIntakeToProjects.mockResolvedValue({ state: 'sent' })
+    await open()
+    press('several…')
+    press('→ ACME')
+    expect(screen.getByRole('button', { name: 'Send to 1 projects' })).toHaveProperty(
+      'disabled',
+      true
+    )
+    press('→ DOCS')
+    expect(sendIntakeToProject).not.toHaveBeenCalled()
+    press('Send to 2 projects')
+    await flush()
+    expect(sendIntakeToProjects).toHaveBeenCalledOnce()
+    expect(sendIntakeToProjects.mock.calls[0][0]).toEqual(['acme', 'docs'])
+    expect(sendIntakeToProject).not.toHaveBeenCalled()
+  })
+
+  it('a card in part sent says who has it and sends again only to the one without', async () => {
+    intakeCardParts.mockResolvedValue({
+      state: 'parts',
+      parts: [
+        { slug: 'acme', name: 'ACME', state: 'sent' },
+        { slug: 'docs', name: 'DOCS', state: 'stopped', error: 'No lead.' }
+      ]
+    })
+    sendIntakeToProjects.mockResolvedValue({ state: 'sent' })
+    await open({ deliveryPending: true })
+    expect(screen.getByText('ACME: sent')).toBeTruthy()
+    expect(screen.getByText('DOCS: not sent. No lead.')).toBeTruthy()
+    expect(button('Check status')).toBeNull()
+    press('Send again')
+    await flush()
+    expect(sendIntakeToProjects.mock.calls[0][0]).toEqual(['docs'])
   })
 
   it('without projects, or on a main that cannot answer, keeps the chat hints', async () => {
