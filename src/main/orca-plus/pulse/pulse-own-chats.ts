@@ -74,7 +74,8 @@ export function ownChats(
     const chats = chatsFrom(core, first)
     // Why the latest activity: of two chats that went on from one, that is where he left the work.
     const rows = chats
-      .flatMap((id) => read.get(id) ?? [])
+      .map((id) => read.get(id))
+      .filter((row) => row !== undefined)
       .toSorted((a, b) => integer(b, 'last_activity_at') - integer(a, 'last_activity_at'))
     const open = rows.filter((row) => text(row, 'state') !== 'closed')
     const byTime = [...open, ...rows].map((row) => text(row, 'session_id'))
