@@ -74,7 +74,7 @@ import { routerRepo } from './hq-router-scope'
 import { cardPartsActions } from './hq-card-parts'
 import type { SendToProjectCard } from './hq-send-to-project'
 import { cardToProjectActions } from './hq-card-to-project'
-import { provideHqCardToProject } from './hq-card-to-project-registry'
+import { provideHqCardParts, provideHqCardToProject } from './hq-card-to-project-registry'
 import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { hqOwnerNames } from './hq-owner-names'
 import { getSlackReaderMetadata } from '../slack/slack-reader-token-store'
@@ -1332,6 +1332,7 @@ export function registerHqSlackIntake(
     cardParts.leave(slug, chosen)
   )
   provideHqCardToProject(cardToProject)
+  provideHqCardParts(cardParts)
   ipcMain.handle('hqIntake:sendToProject', (_event, slug: unknown, chosen: unknown) =>
     cardToProject.send(slug, chosen)
   )
