@@ -10,6 +10,12 @@ import {
   DESKTOP_RPC_CALLER,
   LOCAL_CLI_RPC_CALLER
 } from '../../runtime/rpc/callers/rpc-caller-identity'
+import { rpcContextFromTransport } from '../../runtime/rpc/dispatch/dispatcher-stream-options'
+import type { DeviceEntry } from '../../runtime/rpc/server/pairing/device-entry'
+import {
+  pairedDeviceTypistOf,
+  pairedThroughComputer
+} from '../../runtime/rpc/server/pairing/paired-device-typist'
 import { PulseDb } from './pulse-db'
 import { setTaskLock, taskLocks } from './pulse-task-locks'
 import { PulseCore } from './pulse-core'
@@ -114,6 +120,49 @@ it('no chat, CLI or plugin presses Done or takes it back', async () => {
   }
 })
 
+const row = (deviceId: string, more: Partial<DeviceEntry>): DeviceEntry => ({
+  deviceId,
+  name: deviceId,
+  scope: 'mobile',
+  pairedAt: 1,
+  lastSeenAt: 1,
+  ...more
+})
+const behind = { originClientInstanceId: 'app' }
+const DEVICES = [
+  row('mac', { scope: 'runtime' }),
+  row('relayed', { parentDeviceId: 'mac', ...behind }),
+  row('ticket', { createdByDeviceId: 'mac', ...behind }),
+  // What a phone signs in as once it has its own key: only `forkedFrom` leads to the computer.
+  row('scanned', { forkedFrom: 'ticket', credentialKind: 'device-key' }),
+  row('qr-ticket', {}),
+  row('qr', { forkedFrom: 'qr-ticket', credentialKind: 'device-key' })
+]
+const deviceOf = (id: string) => DEVICES.find((one) => one.deviceId === id) ?? null
+
+/** `claim`: whom the computer behind the phone says it is now; null while it is offline. */
+const phoneOf = (deviceId: string, claim: string | null, host: string | null = 'ann') => ({
+  caller: { kind: 'paired-device', deviceId },
+  clientKind: 'mobile',
+  // Through the dispatcher's own copy of the transport's facts: a field it drops would open the gate.
+  pairedThroughComputer: rpcContextFromTransport(
+    {} as never,
+    { id: '1', method: 'hq.workDone' } as never,
+    {
+      pairedThroughComputer: pairedThroughComputer(
+        row(deviceId, deviceOf(deviceId) ?? {}),
+        deviceOf
+      )
+    },
+    undefined
+  ).pairedThroughComputer,
+  runtime: {
+    pairedDeviceAccount: (id: string) =>
+      pairedDeviceTypistOf(id, deviceOf, null, () => (claim ? { id: claim, name: claim } : null)),
+    getConnectorCloud: () => ({ signedInAccount: () => host })
+  }
+})
+
 it('another person’s paired device gives none of the owner’s words, his own gives them', () => {
   const words = [
     ...HQ_LEDGER_METHODS.filter((one) =>
@@ -123,7 +172,12 @@ it('another person’s paired device gives none of the owner’s words, his own 
     ...HQ_CARD_TO_PROJECT_METHODS
   ]
   expect(words).toHaveLength(11)
-  const refusal = async (method: (typeof words)[number], claim: string | null, agent?: true) => {
+  const refusal = async (
+    method: (typeof words)[number],
+    claim: string | null,
+    agent?: true,
+    phone?: object
+  ) => {
     const context = {
       caller: { kind: 'paired-device', deviceId: 'mac', ...(agent ? { agent } : {}) },
       clientKind: 'runtime',
@@ -131,7 +185,8 @@ it('another person’s paired device gives none of the owner’s words, his own 
       runtime: {
         pairedDeviceAccount: (_id: string, account: unknown) => account,
         getConnectorCloud: () => ({ signedInAccount: () => 'ann' })
-      }
+      },
+      ...phone
     }
     const params = { tasks: [], acceptedIds: [], slugs: [] }
     try {
@@ -148,9 +203,19 @@ it('another person’s paired device gives none of the owner’s words, his own 
         await refusal(method, 'bob'),
         await refusal(method, 'ann', true),
         await refusal(method, 'ann'),
-        await refusal(method, null)
+        await refusal(method, null),
+        await refusal(method, null, undefined, phoneOf('relayed', null)),
+        await refusal(method, null, undefined, phoneOf('scanned', null)),
+        await refusal(method, null, undefined, phoneOf('scanned', 'bob')),
+        await refusal(method, null, undefined, phoneOf('scanned', 'ann')),
+        await refusal(method, null, undefined, phoneOf('qr', null)),
+        await refusal(method, null, undefined, phoneOf('scanned', null, null))
       ]
-      expect([method.name, ...answers]).toEqual([method.name, true, true, false, false])
+      const desktop = [true, true, false, false]
+      // A phone behind a computer is the owner's only while that computer says so; one paired by this
+      // host's own QR, or a host signed in as nobody, has nothing to compare.
+      const phones = [true, true, true, false, false, false]
+      expect([method.name, ...answers]).toEqual([method.name, ...desktop, ...phones])
     })
   )
 })

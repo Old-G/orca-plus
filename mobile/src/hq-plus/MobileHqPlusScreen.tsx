@@ -274,6 +274,7 @@ export function MobileHqPlusScreen() {
             client={client}
             hostId={hostId}
             chats={data.chats}
+            wire={data.board}
             spaces={spaces}
             room={scope}
             now={now}
