@@ -68,10 +68,12 @@ vi.mock('./hq-router-guard', async (original) => ({
     (Object(args[2]).threadTs === '1600000000.000100' && args[6] !== true)
       ? null
       : {
-          source: { projectOfRepo: new Map([
+          source: {
+            projectOfRepo: new Map([
               ['repo', 'exporter'],
               ['repo2', 'store']
-            ]) },
+            ])
+          },
           scope: 'scope',
           room: 'work',
           current: () => true

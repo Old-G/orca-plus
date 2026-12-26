@@ -44,7 +44,9 @@ function slugsOf(raw: unknown): string[] | null {
 /** Only the messages of the first press: a line that came later goes on its own. */
 function pressedLines(card: HqIntake, { matched }: Split): HqIntake {
   const all = hqDmParts(card)
-  const pressed = all.filter((part) => [part.ts, ...(part.more ?? [])].every((ts) => matched.has(ts)))
+  const pressed = all.filter((part) =>
+    [part.ts, ...(part.more ?? [])].every((ts) => matched.has(ts))
+  )
   return pressed.length === 0 || pressed.length === all.length ? card : hqJoinDm(pressed)
 }
 
@@ -140,7 +142,9 @@ export function cardPartsActions(
           return chat ? { state: 'accepted', sessionId: chat } : undefined
         },
         everyLine: (prompt, one, pressed) =>
-          pressed.text === cards.current(one)?.text ? cards.everyLine(prompt, one, pressed) : prompt,
+          pressed.text === cards.current(one)?.text
+            ? cards.everyLine(prompt, one, pressed)
+            : prompt,
         carried: () => undefined,
         // The turn itself records its chat, and the card closes once every part has one.
         finish: async () => {},
