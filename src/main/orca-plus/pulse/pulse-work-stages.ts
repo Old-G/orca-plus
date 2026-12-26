@@ -10,10 +10,12 @@ import {
   type HqWorkStageState,
   type HqWorkStageTask
 } from '../../../shared/hq-work-stage'
+import type { HqProgressWork } from '../../../shared/hq-progress'
 import type { SqliteRow } from '../../sqlite/sqlite-statement'
 import type { PulseCore } from './pulse-core'
 import { integer, oneOf, optionalText, text } from './pulse-row-fields'
 import { chainBack } from './pulse-router-graph'
+import { parseCard } from './pulse-work-tasks'
 
 export const WORK_STAGES_TABLE = `
 CREATE TABLE IF NOT EXISTS work_stages (
@@ -174,10 +176,33 @@ function leadsOpenPlan(core: PulseCore, sessionId: string): boolean {
     .get(sessionId)
 }
 
+/** The live plans as the Progress screen reads them, each with its Leads, past ones too. */
+function progressWorks(core: PulseCore): HqProgressWork[] {
+  return core.db
+    .prepare(
+      'SELECT w.card, h.lead FROM works w LEFT JOIN hq_work h ON h.plan_key = w.key WHERE w.gone_at IS NULL ORDER BY w.updated_at DESC, w.key'
+    )
+    .all()
+    .map((row) => {
+      const { key, planPath, state, stateWhy, chats, tasks } = parseCard(row)
+      const lead = optionalText(row, 'lead')
+      return {
+        key,
+        planPath,
+        state,
+        stateWhy,
+        chats,
+        tasks,
+        leads: lead ? chainBack(core, lead) : []
+      }
+    })
+}
+
 export function pulseWorkStages(core: () => PulseCore) {
   return {
     append: (entry: WorkStageEntry): WorkStageAppended => appendWorkStage(core(), entry),
     states: (): HqWorkStageState[] => workStageStates(core()),
+    works: (): HqProgressWork[] => progressWorks(core()),
     knowsPlan: (plan: string): boolean => workIdOf(core(), plan) !== null,
     /** Launched by another chat; a chat that only got a message from one (`send`) is not. */
     startedByChat: (sessionId: string): boolean =>
