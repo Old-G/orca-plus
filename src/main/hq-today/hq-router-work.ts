@@ -83,24 +83,7 @@ export function hqProjectLeads(
     ) {
       continue
     }
-    const lines = text
-      .split('\n')
-      .filter((line) => line.trimStart().startsWith('|'))
-      .map((line) =>
-        line
-          .trim()
-          .split(/(?<!\\)\|/)
-          .slice(1, -1)
-          .map((cell) => cell.trim())
-      )
-    const header = lines.find((row) => row[0] === '#')
-    const column = header?.findIndex((cell) => /^project$/i.test(cell)) ?? -1
-    if (
-      column < 0 ||
-      plan.rows.some(
-        (row) => lines.find((cells) => cells[0] === row.id)?.[column]?.toLowerCase() !== project
-      )
-    ) {
+    if (plan.rows.some((row) => row.project.toLowerCase() !== project)) {
       continue
     }
     const session = runtime.pulseGetSession(id)
