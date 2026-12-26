@@ -81,7 +81,8 @@ export function hqProgressPoints(source: TaskSource): HqProgressPoint[] {
       stage,
       state,
       chat: sessionId ? { sessionId, messageId: null } : null,
-      page: planned ? (source.planRow?.work.planPath ?? null) : null,
+      page:
+        planned && !source.planRow?.work.pathTaken ? (source.planRow?.work.planPath ?? null) : null,
       at: record?.at ?? null,
       evidence: record?.evidence ?? null
     }

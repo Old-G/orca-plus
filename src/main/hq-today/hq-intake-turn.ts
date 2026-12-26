@@ -24,7 +24,8 @@ type Destination = { sessionId: string; tabId?: string }
 type Outcome =
   | ({ state: 'accepted'; admitted: HqIntake; recovered: boolean } & Destination)
   /** `submitted`: by this very request, not an earlier send it found. */
-  | ({ state: 'pending' | 'rejected'; submitted?: true } & Partial<Destination>)
+  /** `cut`: the chat took a project's part of a card without all of its messages. */
+  | ({ state: 'pending' | 'rejected'; submitted?: true; cut?: true } & Partial<Destination>)
   /** `stopped`: what the last check threw; absent when the chat itself refused. */
   | ({ state: 'refused'; stopped?: unknown } & Partial<Destination>)
 
@@ -166,13 +167,18 @@ export async function runIntakeTurn(
         return { state: 'pending', sessionId: prior.chat }
       }
       const carried =
-        request.carried && store.size(prior.operation) > 1
+        request.carried && (card.splitPart || store.size(prior.operation) > 1)
           ? await request.carried(prior).catch(() => null)
           : undefined
       if (carried === null) {
         return { state: 'pending', sessionId: prior.chat }
       }
       const took = carried ? carried(parts) : parts
+      if (card.splitPart && took.length < parts.length) {
+        // Why the whole turn: its other lines may stand on a card of their own by now, and ask later.
+        store.forget(prior.operation)
+        return { state: 'rejected', cut: true, sessionId: prior.chat }
+      }
       store.acknowledge(prior.operation, hqJoinDm(parts), prior)
       // Why: the owner cut these messages out of the draft while it waited; they are his to send again.
       if (!took.length) {

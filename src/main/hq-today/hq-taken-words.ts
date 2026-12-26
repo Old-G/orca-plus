@@ -29,11 +29,31 @@ export const partsIn =
     })
   }
 
+/** Whether an edited turn still has the message it was sent with, line by line, from «From:» to the end of the
+ *  quote: only that tells of a line too short to look up by itself, or of a file sent without words. */
+function keepsMessage(text: string, sent: string): boolean {
+  const lines = sent.split('\n')
+  const end = lines.lastIndexOf('"""')
+  const start = lines.lastIndexOf('"""', end - 1)
+  if (start === -1 || start >= end) {
+    return false
+  }
+  const from = lines.findLastIndex((line, at) => at < start && line.startsWith('From: '))
+  const said = lines.slice(from === -1 ? start : from, end + 1)
+  let next = 0
+  for (const line of text.split('\n')) {
+    next += line === said[next] ? 1 : 0
+  }
+  return next === said.length
+}
+
 /** Null when what the chat took cannot be read, or it has not taken the turn. */
 export async function takenBy(
   sessionId: string,
   operation: string,
-  message = operation
+  message = operation,
+  /** The words the turn was sent with, where they are on record. */
+  sent?: string
 ): Promise<TakenOf | null> {
   const host = getStructuredAgentSessionHost()
   if (!host) {
@@ -73,11 +93,13 @@ export async function takenBy(
       body,
       delivery: 'queue-if-active'
     })
-    return receipt?.fingerprint === envelope.payloadFingerprint
+    const text = body.blocks
+      .flatMap((block) => (block.type === 'text' ? [block.text] : []))
+      .join('\n')
+    return receipt?.fingerprint === envelope.payloadFingerprint ||
+      (sent !== undefined && keepsMessage(text, sent))
       ? (parts) => parts
-      : partsIn(
-          body.blocks.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('\n')
-        )
+      : partsIn(text)
   } catch {
     return null
   }

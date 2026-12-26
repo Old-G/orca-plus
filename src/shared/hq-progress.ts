@@ -109,6 +109,8 @@ export type HqProgressWork = Pick<
   leads: readonly string[]
   /** The plan's lasting id: its name may go to another plan. */
   workId?: string | null
+  /** Another plan's file is at `planPath` now: it says where the plan was, not what to open. */
+  pathTaken?: true
 }
 
 /** What `hq.workStages` answers. */

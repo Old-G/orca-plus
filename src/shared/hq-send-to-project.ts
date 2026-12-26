@@ -81,6 +81,8 @@ export const HQ_PROJECT_LEAD_STATES_MAX = 8
 
 export const HQ_SENT_IN_PART =
   'The project lead has the message. The card stays open: a part of it did not go or it has changed since.'
+export const HQ_PART_CUT =
+  'Its lead took the message without every line: the queued copy was edited. Send again to bring all of it, or leave this project out.'
 export const HQ_WORDS_NOT_SENT =
   'The card was already on its way: the note or text of this press did not go. Write it to the chat.'
 export const HQ_SEND_ON_ITS_WAY =

@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { HQ_PART_ON_ITS_WAY } from '../../../shared/hq-send-to-project'
 import { HQ_INTAKE_KIND, readHqIntake, type HqIntake } from '../../../shared/hq-slack-intake'
 import type { PulseInboxItem } from '../../../shared/pulse-types'
-import { HQ_SPLIT_TURN, intakeTurns, turnEvents } from './pulse-intake-turns'
+import { HQ_SPLIT_TURN, intakeTurns, splitEventsEver } from './pulse-intake-turns'
 import type { PulseCore } from './pulse-core'
 import { optionalText, text } from './pulse-row-fields'
 
@@ -111,7 +111,7 @@ export function refuseHeldClose(c: PulseCore, item: PulseInboxItem | null | unde
   }
 }
 
-/** Whether a card is out in parts. Its row then stays as it was pressed: the parts are found by its words. */
+/** Whether a card is out in parts: they are found by its messages, whatever those say now. */
 export function splitHolds(c: PulseCore): (card: HqIntake | null) => boolean {
   const held = new Set(
     c.db
@@ -119,7 +119,8 @@ export function splitHolds(c: PulseCore): (card: HqIntake | null) => boolean {
       .all()
       .map((row) => text(row, 'event'))
   )
-  return (card) => !!card && held.size > 0 && [...turnEvents(card).keys()].some((e) => held.has(e))
+  return (card) =>
+    !!card && held.size > 0 && [...splitEventsEver(card).keys()].some((e) => held.has(e))
 }
 
 /** The card is closed or whole again: its messages are free, and parts nothing refers to go. */
@@ -128,7 +129,7 @@ export function releaseSplitInTransaction(c: PulseCore, card: HqIntake) {
     .prepare(
       `DELETE FROM hq_intake_turns WHERE operation LIKE '${HQ_SPLIT_TURN}%' AND event IN (SELECT value FROM json_each(?))`
     )
-    .run(JSON.stringify([...turnEvents(card).keys()])).changes
+    .run(JSON.stringify([...splitEventsEver(card).keys()])).changes
   if (freed) {
     c.db
       .prepare(

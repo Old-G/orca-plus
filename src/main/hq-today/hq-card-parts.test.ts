@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { beforeEach, expect, it, vi } from 'vitest'
 import {
   add,
@@ -16,8 +17,10 @@ import {
   tabs
 } from './oge-actions.test-fixture'
 import { hqJoinDm } from '../../shared/hq-dm-burst'
+import { ledgerVersion } from '../../shared/hq-ledger-version'
 import { HQ_INTAKE_KIND, hqIntakeBellItem, readHqIntake } from '../../shared/hq-slack-intake'
 import type { HqIntake } from '../../shared/hq-slack-intake'
+import type { PulseCore } from '../orca-plus/pulse/pulse-core'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import type { RpcCallerIdentity } from '../runtime/rpc/callers/rpc-caller-identity'
 import { RpcDispatcher } from '../runtime/rpc/dispatcher'
@@ -111,7 +114,7 @@ it('one press gives each lead the whole message and says whose part is whose; th
     const said = capture.committed[capture.sessions.indexOf(session)]
     expect(said).toContain('message 1')
     expect(said).toContain('today please')
-    expect(said).toContain(`your part — ${own}; the rest went to ${other}`)
+    expect(said).toContain(`your part — ${own}; the owner also chose ${other}, not confirmed yet`)
   }
   expect(actionOf(id)).toBe('sent')
   expect(db.intake.turns.any()).toBe(false)
@@ -373,6 +376,134 @@ it.each([true, false])(
     expect(capture.sessions).toEqual(['lead-1', 'lead-2'])
     expect(capture.committed[1]).toContain('message 1')
     expect(capture.committed[1]).not.toContain('a correction')
+  }
+)
+
+it.each(['first', 'second'])(
+  'a line cut from a queued part stops that part, whichever of its cards asks: the %s',
+  async (asks) => {
+    lead('lead-1', 'exporter')
+    lead('lead-2', 'store')
+    capture.sent = null
+    capture.settlement = 'waiting'
+    const id = add(1, { text: 'please rotate the staging key today' })
+    const tail = add(2, { text: 'and send Acme the new invoice please' })
+    const [head, own] = [id, tail].map((one) => readHqIntake(itemOf(one).refId)!)
+    redraw(id, hqJoinDm([head, own]))
+    expect(await toBoth(id)).toEqual(states('waiting', 'waiting'))
+    redraw(id, head)
+    redraw(tail, own)
+    capture.settlement = 'accepted'
+    capture.drainedText = head.text
+    try {
+      const stopped = {
+        state: 'parts',
+        parts: expect.arrayContaining([
+          expect.objectContaining({
+            state: 'stopped',
+            error: expect.stringContaining('without every line')
+          })
+        ])
+      }
+      const order = asks === 'first' ? [id, tail] : [tail, id]
+      for (const one of order) {
+        expect(await partsOf(one)).toMatchObject(stopped)
+      }
+    } finally {
+      capture.drainedText = null
+    }
+    expect(open().sort()).toEqual([id, tail].sort())
+  }
+)
+
+it.each<[string, (sent: string) => string, string, Partial<HqIntake>?]>([
+  ['only its note changed', (sent) => sent.replace('today please', 'tomorrow'), 'sent'],
+  [
+    'the note changed and the short line went',
+    (sent) => sent.replace('today please', 'by Friday').replace('\nby Friday\n"""', '\n"""'),
+    'parts'
+  ],
+  [
+    'the line naming a file sent without words went',
+    (sent) => sent.replace('\nFiles: invoice.pdf\n', '\n'),
+    'parts',
+    { text: '', files: ['invoice.pdf'] }
+  ]
+])(
+  'a queued part with a short line, when %s, is told by the words it was sent with',
+  async (_what, edit, state, last = { text: 'by Friday' }) => {
+    lead('lead-1', 'exporter')
+    lead('lead-2', 'store')
+    capture.sent = null
+    capture.settlement = 'waiting'
+    const id = add(1, { text: 'please rotate the staging key' })
+    const own = { ...readHqIntake(itemOf(id).refId)!, ts: '1800000002.000100', permalink: null }
+    redraw(id, hqJoinDm([readHqIntake(itemOf(id).refId)!, { ...own, ...last }]))
+    expect(await toBoth(id, { note: 'today please' })).toEqual(states('waiting', 'waiting'))
+    const sent = capture.committed.at(-1)!
+    expect(edit(sent)).not.toBe(sent)
+    capture.settlement = 'accepted'
+    capture.drainedText = edit(sent)
+    try {
+      expect(await partsOf(id)).toMatchObject({ state })
+    } finally {
+      capture.drainedText = null
+    }
+  }
+)
+
+it('an edit of a conversation shows on its card while its parts are out', async () => {
+  lead('lead-1', 'exporter')
+  lead('lead-2', 'store')
+  capture.sent = null
+  capture.settlement = 'waiting'
+  const id = add(1, { conversationId: 'talk', lastTs: '1800000001.000100' })
+  expect(await toBoth(id)).toEqual(states('waiting', 'waiting'))
+  const edited = { ...readHqIntake(itemOf(id).refId)!, text: 'a correction' }
+  const { dedupeKey, ...input } = hqIntakeBellItem(edited)
+  db.syncInboxKind(HQ_INTAKE_KIND, [{ ...input, dedupeKey: dedupeKey!, kind: HQ_INTAKE_KIND }])
+  expect(open()).toEqual([id])
+  expect(readHqIntake(itemOf(id).refId)!.text).toBe('a correction')
+  expect(await partsOf(id)).toEqual(states('waiting', 'waiting'))
+  await send(itemOf(id), 'c1')
+  expect(capture.sessions).toHaveLength(2)
+  capture.settlement = 'accepted'
+  expect(await partsOf(id)).toMatchObject({ state: 'sent', edited: true })
+  expect(open()).toEqual([id])
+  expect(db.intake.turns.any()).toBe(false)
+  expect(await partsOf(id)).toBeNull()
+})
+
+it.each(['now', 'before its key changed'])(
+  'a conversation sent to two projects %s finds its parts: nothing goes twice',
+  async (sentWhen) => {
+    lead('lead-1', 'exporter')
+    lead('lead-2', 'store')
+    capture.sent = null
+    capture.settlement = 'waiting'
+    const id = add(1, { conversationId: 'talk', lastTs: '1800000001.000100' })
+    await toBoth(id)
+    if (sentWhen !== 'now') {
+      const hash = (value: string) => createHash('sha256').update(value).digest('hex')
+      const whole = hash(ledgerVersion(readHqIntake(itemOf(id).refId)!))
+      const [exporter, store] = BOTH.map((slug) => hash(JSON.stringify([whole, slug])))
+      const { db: rows } = Reflect.get(db, 'core') as PulseCore
+      const rekeyed = rows
+        .prepare(
+          `UPDATE hq_intake_turns SET event = CASE WHEN operation LIKE 'split-%' THEN ? WHEN chat = 'lead-1' THEN ? ELSE ? END`
+        )
+        .run(whole, exporter, store)
+      expect(rekeyed.changes).toBe(3)
+    }
+    expect(await toBoth(id)).toEqual(states('waiting', 'waiting'))
+    await send(itemOf(id), 'c1')
+    expect(capture.sessions).toHaveLength(2)
+    capture.settlement = 'accepted'
+    expect(await partsOf(id)).toMatchObject({ state: 'sent' })
+    expect(open()).toEqual([])
+    if (sentWhen === 'now') {
+      expect(db.intake.turns.any()).toBe(false)
+    }
   }
 )
 
