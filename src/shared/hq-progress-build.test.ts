@@ -394,15 +394,15 @@ describe('a task on the screen leaves it only by Done (P6)', () => {
     const presses = (stages: HqWorkStageState[]) =>
       build(works, stages).projects[0].tasks.map((task) => task.press)
     expect(presses([])).toEqual([
-      { work: 'p', task: 'T1', seen: null, closed: false },
-      { work: 'p', task: 'T2 x', seen: null, closed: false },
-      { work: 'p', task: 'T2 y', seen: null, closed: false }
+      { work: 'p', task: 'T1', seen: null, shown: expect.stringContaining('"T1 (DEV-1)"') },
+      { work: 'p', task: 'T2 x', seen: null, shown: expect.stringContaining('"T2 x"') },
+      { work: 'p', task: 'T2 y', seen: null, shown: expect.stringContaining('"T2 y"') }
     ])
     expect(presses([doing])).toContainEqual({
       work: 'p',
       task: 'T1',
       seen: doing.current.id,
-      closed: false
+      shown: expect.stringContaining('"T1 (DEV-1)"')
     })
   })
 })

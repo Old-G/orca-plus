@@ -46,7 +46,7 @@ function task(key: string, line: string, more: Partial<HqProgressTask> = {}): Hq
     closedInPlan: false,
     report: null,
     lastAt: current ? AT : null,
-    press: { work: 'plan', task: key, seen: current ? 1 : null, closed: false },
+    press: { work: 'plan', task: key, seen: current ? 1 : null, shown: null },
     ...more
   }
 }

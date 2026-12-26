@@ -16,6 +16,7 @@ import {
   type HqProgressProjectRef
 } from './hq-progress-project'
 import { hqProgressPoints, type PlanRow, type TaskSource } from './hq-progress-points'
+import { hqWorkPlanRowShown } from './hq-work-done'
 import { HQ_WORK_STANDS } from './hq-work-plan'
 import type { HqWorkStageState } from './hq-work-stage'
 
@@ -88,7 +89,7 @@ function taskOf(source: TaskSource, now: number): HqProgressTask {
       // Why the first word: chats record «T1» for a plan's «T1 (DEV-1)».
       task: state?.task ?? source.recordsAs,
       seen: current?.id ?? null,
-      closed: planRow?.task.done ?? false
+      shown: planRow ? hqWorkPlanRowShown(planRow.task) : null
     }
   }
 }
