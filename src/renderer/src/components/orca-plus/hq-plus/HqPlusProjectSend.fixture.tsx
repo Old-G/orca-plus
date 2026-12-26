@@ -3,7 +3,7 @@ import {
   hqIntakeBellItem,
   type HqIntake
 } from '../../../../../shared/hq-slack-intake'
-import type { HqProjectLeadState } from '../../../../../shared/hq-send-to-project'
+import type { HqCardPart, HqProjectLeadState } from '../../../../../shared/hq-send-to-project'
 import { defineFixture } from '../../../component-fixtures/component-fixture'
 import { HqPlusRouterCardView } from './HqPlusRouterCard'
 import '../../../../../shared/hq-plus-views/hq-plus.css'
@@ -42,7 +42,7 @@ const intake: HqIntake = {
   }
 }
 
-function card(state: HqProjectLeadState) {
+function card(state: HqProjectLeadState, parts?: HqCardPart[], press: string[] = []) {
   return defineFixture({
     width: 640,
     setup: () => {
@@ -51,14 +51,19 @@ function card(state: HqProjectLeadState) {
       Reflect.set(window.api, 'pulseBell', { ...pulseBell, projectLeadStates })
       // Why: the web client's stand-in answers any name, but a spread copies none of them.
       Reflect.set(window.api.pulseBell, 'sendIntakeToProject', async () => {})
+      Reflect.set(window.api.pulseBell, 'sendIntakeToProjects', async () => {})
+      Reflect.set(window.api.pulseBell, 'intakeCardParts', async () =>
+        parts ? { state: 'parts', parts } : null
+      )
     },
     render: () => {
-      const bell = hqIntakeBellItem(intake)
+      const shown: HqIntake = parts ? { ...intake, deliveryPending: true } : intake
+      const bell = hqIntakeBellItem(shown)
       return (
         <div className="hq-plus hqp-root bg-background p-4 text-foreground">
           <HqPlusRouterCardView
             card={{
-              intake,
+              intake: shown,
               item: {
                 id: `card-${state.state}`,
                 kind: HQ_INTAKE_KIND,
@@ -83,7 +88,12 @@ function card(state: HqProjectLeadState) {
     },
     interact: async (frame) => {
       const deadline = performance.now() + 5_000
-      while (!frame.textContent?.match(/lead/) && performance.now() < deadline) {
+      while (!frame.textContent?.match(/lead|: sent/) && performance.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      }
+      for (const name of press) {
+        const buttons = [...frame.querySelectorAll('button')]
+        buttons.find((one) => one.textContent === name)?.click()
         await new Promise((resolve) => setTimeout(resolve, 50))
       }
     }
@@ -102,3 +112,22 @@ export const several = card({
     { sessionId: 'lead-2', name: 'acme/lead-print' }
   ]
 })
+export const marking = card({ slug: 'acme', state: 'new' }, undefined, [
+  'several…',
+  '→ Acme',
+  '→ Docs'
+])
+export const partly = card({ slug: 'acme', state: 'new' }, [
+  { slug: 'acme', name: 'Acme', state: 'sent' },
+  { slug: 'store', name: 'Store', state: 'waiting' },
+  {
+    slug: 'docs',
+    name: 'Docs',
+    state: 'stopped',
+    error: 'the project has several open leads.',
+    leads: [
+      { sessionId: 'lead-1', name: 'docs/lead-label' },
+      { sessionId: 'lead-2', name: 'docs/lead-print' }
+    ]
+  }
+])

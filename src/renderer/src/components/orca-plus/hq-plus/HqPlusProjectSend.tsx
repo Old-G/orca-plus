@@ -1,6 +1,5 @@
 // «→ project» on a card: the likeliest project first, what its press would do, then the rest of them.
 import { useState } from 'react'
-import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -9,8 +8,12 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { translate } from '@/i18n/i18n'
 import { useAppStore } from '@/store'
-import type { HqProjectLeadState } from '../../../../../shared/hq-send-to-project'
+import {
+  HQ_CARD_PARTS_MAX,
+  type HqProjectLeadState
+} from '../../../../../shared/hq-send-to-project'
 import type { PulseInboxItem } from '../../../../../shared/pulse-types'
+import { HqPlusProjectChoice } from './HqPlusProjectChoice'
 import { hqPlusSeveralLeads, type HqPlusProjectPick } from './hq-plus-project-send'
 import type { HqPlusProjectOffers } from './use-hq-plus-project-offers'
 
@@ -51,24 +54,13 @@ async function allProjects(): Promise<HqPlusProjectPick[]> {
     .sort((a, b) => a.name.localeCompare(b.name))
 }
 
-function Choice({
-  popup,
-  primary = false,
-  ...props
-}: React.ComponentProps<'button'> & { popup: boolean; primary?: boolean }): React.JSX.Element {
-  return popup ? (
-    <Button type="button" size="xs" variant={primary ? 'default' : 'outline'} {...props} />
-  ) : (
-    <button type="button" className="hqp-opt" data-main={primary ? 'true' : undefined} {...props} />
-  )
-}
-
 export function HqPlusProjectSend({
   item,
   offers: { projects, states, refresh },
   busy = false,
   popup,
-  onProject
+  onProject,
+  onProjects
 }: {
   item: PulseInboxItem
   offers: HqPlusProjectOffers
@@ -77,8 +69,12 @@ export function HqPlusProjectSend({
   popup?: { portal: HTMLElement | null }
   /** `lead`: the chat picked among several open leads; main sends only while it leads the project. */
   onProject: (project: HqPlusProjectPick, lead?: string) => void
+  /** Two or three projects at once; offered only where the router named more than one. */
+  onProjects: (projects: HqPlusProjectPick[]) => void
 }): React.JSX.Element | null {
   const [all, setAll] = useState<HqPlusProjectPick[] | string | null>(null)
+  /** Set while he marks several projects; the marks send nothing by themselves. */
+  const [marked, setMarked] = useState<HqPlusProjectPick[] | null>(null)
   const [first] = projects
   if (!first) {
     return null
@@ -92,6 +88,21 @@ export function HqPlusProjectSend({
   const look = { popup: !!popup, disabled: busy }
   const row = popup ? 'flex flex-wrap items-center gap-1' : 'hqr-acts'
   const line = popup ? 'text-xs text-muted-foreground' : 'hqr-why'
+  const canMark = projects.length > 1 && !!window.api.pulseBell.sendIntakeToProjects
+  const shownProjects: readonly HqPlusProjectPick[] = [
+    ...projects,
+    ...(marked ?? []).filter(({ slug }) => projects.every((one) => one.slug !== slug))
+  ]
+  const isMarked = (slug: string): boolean => !!marked?.some((one) => one.slug === slug)
+  const press = ({ slug, name }: HqPlusProjectPick): void => {
+    if (!marked) {
+      onProject({ slug, name })
+    } else if (isMarked(slug)) {
+      setMarked(marked.filter((one) => one.slug !== slug))
+    } else if (marked.length < HQ_CARD_PARTS_MAX) {
+      setMarked([...marked, { slug, name }])
+    }
+  }
   const loadAll = (): void => {
     setAll(null)
     void allProjects().then(setAll, (error: unknown) =>
@@ -101,20 +112,25 @@ export function HqPlusProjectSend({
   return (
     <div className="flex flex-col gap-1.5" onPointerEnter={refresh}>
       <div className={row}>
-        {projects.map((project) => (
-          <Choice
+        {shownProjects.map((project) => (
+          <HqPlusProjectChoice
             key={project.slug}
             {...look}
-            primary={project === first && main?.state !== 'blocked'}
+            primary={
+              marked ? isMarked(project.slug) : project === first && main?.state !== 'blocked'
+            }
+            aria-pressed={marked ? isMarked(project.slug) : undefined}
             title={hintOf(stateOf(project.slug)) ?? undefined}
-            onClick={() => onProject(project)}
+            onClick={() => press(project)}
           >
             {`→ ${project.name}`}
-          </Choice>
+          </HqPlusProjectChoice>
         ))}
         <DropdownMenu onOpenChange={(open) => open && loadAll()}>
           <DropdownMenuTrigger asChild>
-            <Choice {...look}>{translate('auto.hqPlus.project.other', 'other…')}</Choice>
+            <HqPlusProjectChoice {...look}>
+              {translate('auto.hqPlus.project.other', 'other…')}
+            </HqPlusProjectChoice>
           </DropdownMenuTrigger>
           <DropdownMenuContent
             align="start"
@@ -123,7 +139,7 @@ export function HqPlusProjectSend({
           >
             {Array.isArray(all) && all.length > 0 ? (
               all.map((project) => (
-                <DropdownMenuItem key={project.slug} onSelect={() => onProject(project)}>
+                <DropdownMenuItem key={project.slug} onSelect={() => press(project)}>
                   {project.name}
                 </DropdownMenuItem>
               ))
@@ -138,9 +154,41 @@ export function HqPlusProjectSend({
             )}
           </DropdownMenuContent>
         </DropdownMenu>
+        {canMark ? (
+          <HqPlusProjectChoice
+            {...look}
+            aria-pressed={!!marked}
+            onClick={() => setMarked(marked ? null : [])}
+          >
+            {translate('auto.hqPlus.project.several', 'several…')}
+          </HqPlusProjectChoice>
+        ) : null}
+        {marked ? (
+          <HqPlusProjectChoice
+            {...look}
+            primary
+            disabled={busy || marked.length < 2}
+            onClick={() => onProjects(marked)}
+          >
+            {marked.length < 2
+              ? translate('auto.hqPlus.project.sendToSeveral', 'Send to projects')
+              : translate('auto.hqPlus.project.sendTo', 'Send to {{count}} projects', {
+                  count: marked.length
+                })}
+          </HqPlusProjectChoice>
+        ) : null}
       </div>
-      {hint ? <p className={line}>{hint}</p> : null}
-      {several ? (
+      {marked ? (
+        <p className={line}>
+          {translate(
+            'auto.hqPlus.project.markHint',
+            'Mark two or three projects: each lead gets the whole message and is told which part is theirs.'
+          )}
+        </p>
+      ) : hint ? (
+        <p className={line}>{hint}</p>
+      ) : null}
+      {several && !marked ? (
         <div className={row}>
           <span className={line}>
             {translate('auto.hqPlus.project.pickLead', 'Open leads of «{{name}}», send to:', {
@@ -148,13 +196,13 @@ export function HqPlusProjectSend({
             })}
           </span>
           {several.leads.map((lead) => (
-            <Choice
+            <HqPlusProjectChoice
               key={lead.sessionId}
               {...look}
               onClick={() => onProject(several.project, lead.sessionId)}
             >
               {lead.name}
-            </Choice>
+            </HqPlusProjectChoice>
           ))}
         </div>
       ) : null}

@@ -70,8 +70,9 @@ export type HqCardPart = { slug: string; name: string } & (
 )
 
 export type HqCardParts =
-  /** Every project has it and the card is closed. */
-  { state: 'sent' } | { state: 'parts'; parts: HqCardPart[] }
+  /** Every project in `names` has it (none: closed before this look). `edited`: the message has changed since,
+   *  so the card stays open with its new words; otherwise it is closed. */
+  { state: 'sent'; names?: string[]; edited?: true } | { state: 'parts'; parts: HqCardPart[] }
 
 /** `refused`: nothing went to any project. */
 export type HqSendToProjectsResult = HqCardParts | { state: 'refused'; error: string }

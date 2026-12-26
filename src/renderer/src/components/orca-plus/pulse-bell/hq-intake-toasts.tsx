@@ -32,8 +32,8 @@ import {
   settleHqCard,
   useHqCardSettleError
 } from '../hq-plus/hq-card-settling'
-import { HqPlusProjectSend } from '../hq-plus/HqPlusProjectSend'
-import { sendHqPlusCardToProject } from '../hq-plus/hq-plus-project-send'
+import { HqPlusCardProjects } from '../hq-plus/HqPlusCardProjects'
+import { useHqPlusCardParts } from '../hq-plus/use-hq-plus-card-parts'
 import { useHqPlusProjectOffers } from '../hq-plus/use-hq-plus-project-offers'
 import { useScrollToAsked } from './use-scroll-to-asked'
 import { HqRouteForm } from './HqRouteForm'
@@ -97,6 +97,7 @@ function HqIntakeCard({
   const routed = route && route.target !== HQ_ROUTE_NEW_CHAT ? route : null
   const cardId = hqInboxCardId(item.id)
   const offers = useHqPlusProjectOffers(item, intake)
+  const cardParts = useHqPlusCardParts(item, intake)
   const toProject = offers.projects.length > 0
   const [kept] = useState(() => intakeDrafts.read(item.id))
   const failure = useHqCardSettleError([cardId])
@@ -302,14 +303,15 @@ function HqIntakeCard({
           ) : null}
         </div>
       ) : null}
-      <HqPlusProjectSend
+      <HqPlusCardProjects
         item={item}
         offers={offers}
+        parts={cardParts}
+        words={{ note }}
         popup={{ portal }}
-        onProject={(project, lead) =>
+        settle={(work) =>
           run(async (say) => {
-            const chosen = { id: item.id, refId: item.refId, note, lead }
-            const sent = await sendHqPlusCardToProject(project, chosen)
+            const sent = await work()
             if (!sent.ok) {
               say(sent.message)
             }
@@ -327,7 +329,7 @@ function HqIntakeCard({
         onChatChange={setChat}
         note={note}
         onNoteChange={setNote}
-        disabled={false}
+        disabled={!!cardParts.parts}
         portal={portal}
       />
       {failure ? <p className="text-xs text-destructive">{failure}</p> : null}
@@ -343,7 +345,7 @@ function HqIntakeCard({
           type="button"
           size="xs"
           variant={toProject ? 'outline' : 'default'}
-          disabled={!repoId}
+          disabled={!repoId || !!cardParts.parts}
           onClick={send}
         >
           {translate('auto.hqIntake.send', 'Send to chat')}
