@@ -1,7 +1,7 @@
 // Custom build (P7a, owner 25.12): Progress on the phone — the Mac's own lines, a press opens the chat or
 // the report. Reading only: Done stays on the Mac.
 import { useFocusEffect } from 'expo-router'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import type { HqChatWireItem } from '../../../src/shared/hq-chat-wire'
 import type { HqProgressPoint, HqProgressTask } from '../../../src/shared/hq-progress'
@@ -18,7 +18,7 @@ import { useMobileTranslation, useMobileUiLocale } from '../i18n/use-mobile-tran
 import { useMobileColorScheme } from '../theme/use-mobile-color-scheme'
 import { runRpcOperation } from '../transport/rpc/rpc-operation'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
-import { hqPlusPhoneChatOf } from './hq-plus-phone-feed'
+import { hqPlusPhoneChatOf, hqPlusPhoneChatSession } from './hq-plus-phone-feed'
 import { hqpStyles } from './hq-plus-phone-theme'
 import { hqProgressDoneWords, hqProgressWords } from './mobile-hq-progress-words'
 import { reopenHqChat } from './reopen-hq-chat'
@@ -64,7 +64,27 @@ export function MobileHqProgress({
   const locale = useMobileUiLocale()
   const dark = useMobileColorScheme() === 'dark'
   const [focusedAt, setFocusedAt] = useState<number | null>(null)
-  const { state } = useMobileHqPoll(client, readMobileHqProgress, true, focusedAt !== null)
+  const active = focusedAt !== null
+  const openIds = chats
+    .flatMap((chat) => hqPlusPhoneChatSession(chat) ?? [])
+    .toSorted()
+    .join(' ')
+  const asked = useRef(openIds)
+  const readOpen = useCallback(
+    (from: RpcClient) => readMobileHqProgress(from, asked.current.split(' ').filter(Boolean)),
+    []
+  )
+  useLayoutEffect(() => {
+    asked.current = openIds
+  }, [openIds])
+  const { state, refresh } = useMobileHqPoll(client, readOpen, true, active)
+  const lastIds = useRef(openIds)
+  useEffect(() => {
+    if (active && lastIds.current !== openIds) {
+      refresh()
+    }
+    lastIds.current = openIds
+  }, [active, openIds, refresh])
   const [said, setSaid] = useState<Said | null>(null)
   const [page, setPage] = useState<Page | null>(null)
   const press = useRef(0)

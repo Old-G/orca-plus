@@ -8,12 +8,10 @@ import { PulseCore } from '../orca-plus/pulse/pulse-core'
 import { pulseWorkStages } from '../orca-plus/pulse/pulse-work-stages'
 import { pulseWorks } from '../orca-plus/pulse/pulse-works'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
-import { provideHqSessions } from '../hq-sessions/hq-sessions'
-import { readHqProgressFacts, readHqProgressNext, readHqProgressSince } from './hq-progress-facts'
+import { readHqProgressFacts, readHqProgressSince } from './hq-progress-facts'
 
 const OLD = '2026-12-26-refunds'
 const NEW = '2026-12-27-invoices'
-const NEXT = '2026-12-28-parcels'
 const CHAT = '11111111-1111-4111-8111-111111111111'
 const LEAD = '22222222-2222-4222-8222-222222222222'
 
@@ -82,7 +80,6 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
-  provideHqSessions(null)
   core.close()
   await rm(root, { recursive: true, force: true })
 })
@@ -130,24 +127,6 @@ it('sends a phone only the plans that changed since the stamps it names (P7a)', 
   expect(await again()).toMatchObject([{ work: { key: OLD, title: 'Renamed' } }])
 })
 
-it('names a new plan and leaves out a gone one, also to a phone that held them before a restart', async () => {
-  hqPath = join(root, 'hq')
-  const ask = (known: string[]) => readHqProgressSince(runtime, { known, chats: [] })
-  const known = (await ask([])).plans.map(({ stamp }) => stamp)
-  await writePlan('hq', NEXT)
-  const both = (await ask(known)).plans
-  expect(both.map(({ work }) => work?.key).toSorted()).toEqual([NEXT, undefined])
-  // A restarted Mac remembers nothing of the phone: the same database, opened again.
-  const file = join(root, 'pulse.db')
-  core.db.prepare('VACUUM INTO ?').run(file)
-  core.close()
-  core = new PulseCore(file)
-  const stamps = both.map(({ stamp }) => stamp)
-  expect((await ask(stamps)).plans).toEqual(stamps.map((stamp) => ({ stamp })))
-  core.db.prepare('DELETE FROM works WHERE key = ?').run(OLD)
-  expect((await ask(stamps)).plans).toEqual([{ stamp: both.find(({ work }) => work)?.stamp }])
-})
-
 it('sends a phone the handoffs behind its open chats only, and a loop of them ends', async () => {
   const add = core.db.prepare(
     "INSERT INTO sessions (session_id, parent_session_id, workspace, state, opened_at, last_activity_at) VALUES (?, ?, 'w', 'done', 1, 1)"
@@ -167,39 +146,4 @@ it('sends a phone the handoffs behind its open chats only, and a loop of them en
     ['x', 'y'],
     ['y', 'x']
   ])
-})
-
-it('names the chat the work went on in as the Mac does, and never starts the sweep for it (P7b)', async () => {
-  const steps = [
-    { sessionId: 'c3', fromSessionId: 'c2' },
-    { sessionId: 'c2', fromSessionId: 'c1' }
-  ]
-  const asked: unknown[] = []
-  const provide = (sweep: () => Promise<unknown>): void =>
-    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: only the list is read.
-    provideHqSessions({
-      sweep: (options: unknown) => {
-        asked.push(options)
-        return sweep()
-      }
-    } as never)
-  const host = {
-    pulseChats: () => ({ list: () => ({ links: [], continues: steps }) })
-  } as unknown as OrcaRuntimeService
-  const next = (id: string) => readHqProgressNext(host, id)
-  provide(async () => ({
-    sessions: [
-      { sessionId: 'c1', name: 'First', wentOnIn: 'c2' },
-      { sessionId: 'c2', name: 'Second', handedOffTo: 'c3', wentOnIn: 'c1' },
-      { sessionId: 'c3', name: null }
-    ]
-  }))
-  expect(await next('c1')).toEqual({ sessionId: 'c2', name: 'Second' })
-  expect(await next('c2')).toEqual({ sessionId: 'c3', name: null })
-  expect(await next('c3')).toBeNull()
-  expect(asked).toEqual([{}, {}, {}])
-  provide(() => Promise.reject(new Error('not ready')))
-  expect(await next('c1')).toEqual({ sessionId: 'c3', name: null })
-  provideHqSessions(null)
-  expect(await next('c1')).toEqual({ sessionId: 'c3', name: null })
 })

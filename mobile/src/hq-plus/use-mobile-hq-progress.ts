@@ -4,7 +4,11 @@ import * as z from 'zod'
 import type { HqChatLinksResult } from '../../../src/shared/hq-chat-links'
 import type { HqChatWireItem } from '../../../src/shared/hq-chat-wire'
 import { isHqChatContinuations } from '../../../src/shared/hq-chat-links'
-import type { HqProgressChat, HqProgressFacts } from '../../../src/shared/hq-progress'
+import type {
+  HqProgressChat,
+  HqProgressFacts,
+  HqProgressWork
+} from '../../../src/shared/hq-progress'
 import type { HqProgressKnownProject } from '../../../src/shared/hq-progress-project'
 import { hqProgressFollow } from '../../../src/shared/hq-progress-screen'
 import { isHqProgressFacts } from '../../../src/shared/hq-plus-rpc-readers'
@@ -21,13 +25,6 @@ const progressFactsRead = defineRpcOperation({
   acceptance: 'require-result-or-throw',
   barrier: 'on-settle',
   read: rpcResultVariant('hq-progress-facts', z.unknown())
-})
-const progressStepsRead = defineRpcOperation({
-  name: 'hq-progress.steps',
-  method: 'hq.chatLinks',
-  acceptance: 'require-result-or-throw',
-  barrier: 'on-settle',
-  read: rpcResultVariant('hq-progress-steps', z.object({ continues: z.unknown() }))
 })
 const progressProjectsRead = defineRpcOperation({
   name: 'hq-progress.projects',
@@ -72,19 +69,44 @@ export type MobileHqProgressRead = {
   projects: readonly HqProgressKnownProject[]
 }
 
+const sinceSchema = z.looseObject({
+  plans: z.array(z.object({ stamp: z.string(), work: z.unknown().optional() })),
+  continues: z.unknown()
+})
+/** By stamp, the plans of the last answer: kept with the link, so coming back to the screen is cheap too. */
+const heldPlans = new WeakMap<RpcClient, ReadonlyMap<string, HqProgressWork>>()
+
+async function readFacts(
+  client: RpcClient,
+  chats: readonly string[]
+): Promise<Omit<MobileHqProgressRead, 'projects'> | null> {
+  const held = heldPlans.get(client) ?? new Map<string, HqProgressWork>()
+  const since = sinceSchema.safeParse(
+    await runRpcOperation(client, progressFactsRead, { since: { known: [...held.keys()], chats } })
+  )
+  if (!since.success) {
+    return null
+  }
+  const { plans, continues, ...rest } = since.data
+  const facts: unknown = { ...rest, works: plans.map(({ stamp, work }) => work ?? held.get(stamp)) }
+  if (!isHqProgressFacts(facts) || !isHqChatContinuations(continues)) {
+    return null
+  }
+  heldPlans.set(client, new Map(plans.map(({ stamp }, at) => [stamp, facts.works[at]])))
+  return { facts, continues }
+}
+
 export async function readMobileHqProgress(
-  client: RpcClient
+  client: RpcClient,
+  /** The chats open on the Mac, by session id. */
+  chats: readonly string[]
 ): Promise<{ value: MobileHqProgressRead } | { error: string }> {
   try {
-    const [facts, steps, { repos }] = await Promise.all([
-      runRpcOperation(client, progressFactsRead),
-      // `stored`: without the slow scan of the journal, which only finds links Progress does not use.
-      runRpcOperation(client, progressStepsRead, { leadTitleRoom: null, links: 'stored' }),
+    const [read, { repos }] = await Promise.all([
+      readFacts(client, chats),
       runRpcOperation(client, progressProjectsRead)
     ])
-    return isHqProgressFacts(facts) && isHqChatContinuations(steps.continues)
-      ? { value: { facts, continues: steps.continues, projects: repos } }
-      : { error: HQ_PROGRESS_OLD_HOST }
+    return read ? { value: { ...read, projects: repos } } : { error: HQ_PROGRESS_OLD_HOST }
   } catch (error) {
     return { error: isHqPlusMacTooOld(error) ? HQ_PROGRESS_OLD_HOST : errorText(error) }
   }
