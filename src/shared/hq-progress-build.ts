@@ -87,7 +87,8 @@ function taskOf(source: TaskSource, now: number): HqProgressTask {
       work: state?.work ?? work,
       // Why the first word: chats record «T1» for a plan's «T1 (DEV-1)».
       task: state?.task ?? source.recordsAs,
-      seen: current?.id ?? null
+      seen: current?.id ?? null,
+      closed: planRow?.task.done ?? false
     }
   }
 }

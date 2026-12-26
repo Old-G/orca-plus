@@ -281,7 +281,7 @@ it('Done names the task at the record on the screen, and the card goes only with
   await press('Done, take off the screen: Refund')
   expect(mocks.call.mock.calls.at(-1)).toEqual([
     'hq.workDone',
-    { tasks: [{ work: 'refunds', task: 'T1', seen: 1 }] }
+    { tasks: [{ work: 'refunds', task: 'T1', seen: 1, closed: false }] }
   ])
   expect(screen.getByRole('button', { name: 'Refund' })).toBeTruthy()
   await act(async () => write({ ok: true, result: { accepted: 1, changed: 0 } }))
@@ -315,8 +315,8 @@ it('Done on the line of a plan accepts only the rows it showed; a row without a 
     'hq.workDone',
     {
       tasks: [
-        { work: 'refunds', task: 'T2', seen: null },
-        { work: 'refunds', task: 'T3', seen: null }
+        { work: 'refunds', task: 'T2', seen: null, closed: true },
+        { work: 'refunds', task: 'T3', seen: null, closed: true }
       ]
     }
   ])

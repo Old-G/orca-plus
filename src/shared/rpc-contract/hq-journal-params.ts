@@ -257,7 +257,8 @@ export const HqWorkDoneParams = z.object({
         work: z.string().min(1).max(300),
         /** Empty for a chat without a plan. */
         task: z.string().max(300),
-        seen: z.number().int().positive().nullable()
+        seen: z.number().int().positive().nullable(),
+        closed: z.boolean()
       })
     )
     .min(1)

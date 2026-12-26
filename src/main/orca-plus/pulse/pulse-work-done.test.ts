@@ -41,7 +41,12 @@ function setup() {
   const stageOf = (task: string) => stages.states().find((state) => state.task === task)?.current
   return { core, stages, write, stageOf }
 }
-const press = (task: string, seen: number | null) => ({ work: 'refunds', task, seen })
+const press = (task: string, seen: number | null, closed = false) => ({
+  work: 'refunds',
+  task,
+  seen,
+  closed
+})
 
 it('accepts only what the owner saw: a record made meanwhile keeps its task', () => {
   const { core, write, stageOf } = setup()
@@ -135,4 +140,38 @@ it('holds a row once open or taken since the boundary, through DONE and a rename
   expect(keptOf('refunds')).toEqual(['NEW', 'T1 (DEV-1)'])
   syncWorks(core, [file(allDone, { key: 'returns', path: '/hq/runs/returns.md' })])
   expect(keptOf('returns')).toContain('T1 (DEV-1)')
+})
+
+it('a row the plan reopened after the screen was read stays, one still closed goes', () => {
+  const { core, stageOf } = setup()
+  syncWorks(core, [file(['T1 (DEV-1) | x | in progress', 'T2 | x | DONE'])])
+  const result = acceptWork(core, [press('T1', null, true), press('T2', null, true)])
+  expect(result).toEqual({ accepted: 1, changed: 1 })
+  expect([stageOf('T1'), stageOf('T2')].map((state) => state?.stage)).toEqual([
+    undefined,
+    'accepted'
+  ])
+})
+
+it('holds a row through a rename there and back, and while the plan and its archive have lost it', () => {
+  const { core, stages } = setup()
+  const tasksOf = (key: string) =>
+    stages
+      .works()
+      .find((work) => work.key === key)
+      ?.tasks.map(({ id, done, kept }) => [id, done, kept])
+  const renamed = { key: 'returns', path: '/hq/runs/returns.md' }
+  syncWorks(core, [file(['T1 | x | in progress'])])
+  syncWorks(core, [file(['T1 | x | in progress', 'T2 | x | in progress'], renamed)])
+  syncWorks(core, [file(['T1 (DEV-1) | x | DONE', 'T2 | x | DONE'], renamed)])
+  syncWorks(core, [file(['T1 (DEV-1) | x | DONE', 'T2 | x | DONE'])])
+  const both = [
+    ['T1 (DEV-1)', true, true],
+    ['T2', true, true]
+  ]
+  expect(tasksOf('refunds')).toEqual(both)
+  syncWorks(core, [file(['T1 (DEV-1) | x | DONE'])])
+  expect(tasksOf('refunds')).toEqual(both)
+  syncWorks(core, [file(['T1 (DEV-1) | x | DONE', 'T2 | x | DONE'])])
+  expect(tasksOf('refunds')).toEqual(both)
 })
