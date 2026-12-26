@@ -152,7 +152,7 @@ export function LooseCards({
   const rest = rows.filter((row) => row.type !== 'approve')
   // Why: a newer request must not fold away the card being answered.
   const typed = (row: HqPlusCard) =>
-    !!ctx.settling?.replies.at({ ids: hqPlusQuestionIds(row), chat: null, row: false })
+    !!ctx.settling?.replies.at({ ids: hqPlusQuestionIds(row), chats: [], row: false })
   if (!rows.length) {
     return null
   }

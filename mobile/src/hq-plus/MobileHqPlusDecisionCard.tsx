@@ -132,6 +132,7 @@ export function MobileHqPlusDecisionCard({
           onAdopt={typed.adopt}
           text={text}
           onText={type}
+          locked={typed.sending}
           busy={busy ?? (project.busy ? 'project' : typed.sending ? 'reply' : null)}
           chatBusy={toChat.busy}
           said={toChat.note}

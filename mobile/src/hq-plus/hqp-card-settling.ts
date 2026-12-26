@@ -81,7 +81,10 @@ function askOf(card: HqPlusCard): Ask {
 
 export class HqpCardSettling {
   private readonly states = new Map<string, State>()
-  readonly replies = new HqpReplies((ids) => this.sending(ids))
+  readonly replies = new HqpReplies(
+    (ids) => this.sending(ids),
+    (ids) => this.sending(ids) || this.refusal(ids) === HQP_UNCONFIRMED
+  )
   private readonly drafts = new Map<string, HqpDraft>()
   private readonly chats = new Map<string, HqpChatPress>()
   private readonly listeners = new Set<() => void>()
@@ -258,8 +261,11 @@ export function useHeldReply(
   useSyncExternalStore(replies.subscribe, replies.snapshot, replies.snapshot)
   const ids = hqPlusQuestionIds(question)
   useEffect(() => replies.follow(ids))
-  const chat = question.type === 'move' ? (question.address ?? question.sessionId) : null
-  const place = { ids, chat, row }
+  const chats =
+    question.type === 'move'
+      ? [question.address, question.sessionId].filter((name) => name !== null)
+      : []
+  const place = { ids, chats, row }
   const reply = replies.at(place)
   const moved = !!reply && hqPlusDraftMoved(reply, ids)
   return {

@@ -49,6 +49,7 @@ export function MobileHqPlusCardView({
   onAdopt,
   text,
   onText,
+  locked = false,
   busy,
   chatBusy = false,
   error,
@@ -75,6 +76,8 @@ export function MobileHqPlusCardView({
   onAdopt?: () => void
   text: string
   onText: (text: string) => void
+  /** The words are on their way, so they cannot be changed. */
+  locked?: boolean
   /** The pressed button's id while the Mac answers. */
   busy: string | null
   /** «To chat» is on its way to the Mac; it holds no other button. */
@@ -217,6 +220,7 @@ export function MobileHqPlusCardView({
               placeholder={box.placeholder}
               to={box.to}
               disabled={busy !== null || moved}
+              locked={locked}
               onChange={onText}
               onSend={() => onReply(text)}
             />
