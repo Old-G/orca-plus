@@ -15,6 +15,7 @@ import { HQ_PROGRESS_KEEPS_SINCE } from '../../../shared/hq-work-done'
 import { getRepoIdFromWorktreeId } from '../../../shared/worktree/id'
 import type { SqliteRow } from '../../sqlite/sqlite-statement'
 import type { PulseCore } from './pulse-core'
+import { chatStarts, ownChats, type ChatStart } from './pulse-own-chats'
 import { integer, oneOf, optionalText, text } from './pulse-row-fields'
 import { chainBack } from './pulse-router-graph'
 import { parseCard } from './pulse-work-tasks'
@@ -239,6 +240,12 @@ export function pulseWorkStages(core: () => PulseCore) {
     append: (entry: WorkStageEntry): WorkStageAppended => appendWorkStage(core(), entry),
     states: (): HqProgressFacts['tasks'] => withChatProjects(core(), workStageStates(core())),
     works: (): HqProgressWork[] => progressWorks(core()),
+    chatStarts: (): ChatStart[] => chatStarts(core()),
+    ownChats: (
+      firsts: readonly string[],
+      works: readonly HqProgressWork[],
+      nameOf: (sessionId: string) => string | null
+    ) => ownChats(core(), firsts, works, nameOf),
     knowsPlan: (plan: string): boolean => workIdOf(core(), plan) !== null,
     /** Launched by another chat; a chat that only got a message from one (`send`) is not. */
     startedByChat: (sessionId: string): boolean =>

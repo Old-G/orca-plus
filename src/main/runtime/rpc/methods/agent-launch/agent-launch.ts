@@ -37,6 +37,7 @@ import {
 } from '../../../../../shared/rpc-contract/agent-launch/agent-launch-params'
 import { agentLaunchSurfaceFactory } from './agent-launch-surfaces'
 import { prepareAgentHandoffCard } from './agent-launch-handoff-card'
+import { noteOwnerOpenedByDevice } from './agent-launch-owner-opened'
 import {
   agentLaunchFailureCode,
   launchFailureWithoutEffectsCode
@@ -102,6 +103,7 @@ async function runAgentLaunch(
       )
     }
   })
+  noteOwnerOpenedByDevice(context, result)
   return withPlacement(result, view)
 }
 

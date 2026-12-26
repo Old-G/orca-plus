@@ -6,6 +6,8 @@ export type HqProgressDoneWords = {
   done: string
   doneOf: (title: string) => string
   doneAll: (count: number) => string
+  /** In place of the plan's name over his own closed chats. */
+  chats: string
   closed: (plan: string, count: number) => string
   giveBack: string
   giveBackOf: (title: string) => string

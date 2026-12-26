@@ -201,7 +201,7 @@ function Folded({
   )
 }
 
-/** Rows the plan calls done: one line for the whole plan, until the owner's Done. */
+/** Rows the plan calls done, or his own closed chats: one line for them all, until the owner's Done. */
 function ClosedLine({
   closed: { title, tasks },
   owner,
@@ -209,7 +209,7 @@ function ClosedLine({
 }: Actions & { closed: HqProgressClosed; owner: HqProgressOwner }): JSX.Element {
   return (
     <Folded
-      label={owner.words.closed(title, tasks.length)}
+      label={owner.words.closed(title ?? owner.words.chats, tasks.length)}
       tasks={tasks}
       side={
         <OwnerButton tasks={tasks} owner={owner} label={owner.words.doneAll(tasks.length)}>

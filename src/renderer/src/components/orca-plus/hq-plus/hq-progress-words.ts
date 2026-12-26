@@ -63,6 +63,7 @@ export function hqProgressDoneWords(translate: Translate): HqProgressDoneWords {
       translate('auto.hqProgress.doneAll', 'Done for every task of this line: {{count}}', {
         count
       }),
+    chats: translate('auto.hqProgress.modeChats', 'Chats'),
     closed: (plan, count) =>
       translate('auto.hqProgress.closed', '{{plan}} · Closed, waits for your Done: {{count}}', {
         plan,

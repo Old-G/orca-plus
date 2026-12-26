@@ -119,6 +119,7 @@ export function isHqProgressFacts(value: unknown): value is HqProgressFacts {
         isRecord(state.current) &&
         Array.isArray(state.stages)
     ) &&
+    (value.chats === undefined || Array.isArray(value.chats)) &&
     Array.isArray(value.works) &&
     value.works.every(
       (work) =>

@@ -52,14 +52,19 @@ export type HqProgressTask = {
   /** The plan marks the row closed — which does not mean it works. */
   closedInPlan: boolean
   report: string | null
+  /** Only for a chat the owner opened himself: where it goes on now, or ended. */
+  chat?: string
   /** The last record; null when there is none. */
   lastAt: number | null
   /** What the owner's Done names: the task as it is recorded, at its last record. */
   press: HqWorkDonePress
 }
 
-/** Rows of one plan the plan calls done, under one line until the owner's Done. */
-export type HqProgressClosed = { plan: string; title: string; tasks: HqProgressTask[] }
+/**
+ * Rows of one plan the plan calls done, or the owner's own closed chats, under one line until his Done.
+ * `title`: null for chats.
+ */
+export type HqProgressClosed = { plan: string; title: string | null; tasks: HqProgressTask[] }
 
 /** What one press of Done took off the screen. */
 export type HqProgressAccepted = {
@@ -104,7 +109,29 @@ export type HqProgressWork = Pick<
 }
 
 /** What `hq.workStages` answers. */
-export type HqProgressFacts = { tasks: HqProgressState[]; works: HqProgressWork[] }
+export type HqProgressFacts = {
+  tasks: HqProgressState[]
+  works: HqProgressWork[]
+  /** Absent from a host before P9. */
+  chats?: HqProgressOwnChat[]
+}
+
+/** A chat the owner opened himself, one for all its handoffs. */
+export type HqProgressOwnChat = {
+  /** The first chat: its records and his Done go under `chat:<first>`. */
+  first: string
+  /** Every chat of its handoffs, the first one included. */
+  chats: string[]
+  /** Where it goes on now, or ended. */
+  last: string
+  title: string | null
+  project: string | null
+  repoId: string | null
+  /** None of its chats is open. */
+  closed: boolean
+  /** A plan has one of its chats, so the plan's rows are its cards. */
+  planned: boolean
+}
 
 /** `chatProject`, `chatRepoId`: only for a chat without a plan, as the host last saw it. */
 export type HqProgressState = HqWorkStageState & {
@@ -125,6 +152,7 @@ export type HqProgressInput = {
   stages: readonly HqProgressState[]
   /** The chats the screen would show in the chat tree. */
   chats: readonly HqProgressChat[]
+  ownChats?: readonly HqProgressOwnChat[]
   /** The projects Orca has: a task is grouped only under one of these. */
   projects: readonly HqProgressKnownProject[]
   now: number
