@@ -1,4 +1,4 @@
-import { watch, type FSWatcher } from 'node:fs'
+import { existsSync, watch, type FSWatcher } from 'node:fs'
 import { extname, join, resolve, sep } from 'node:path'
 import { runProcess } from '@orca/process-host'
 import type { Plugin, ViteDevServer } from 'vite'
@@ -70,7 +70,13 @@ export function createXtermDevRebuildPlugin(root = process.cwd()): Plugin {
       if (server.config.server.watch === null) {
         return
       }
-      watchers = SOURCES.map((directory) =>
+      // `watch` throws on a missing folder, which would stop the whole dev server.
+      const present = SOURCES.filter((directory) => existsSync(join(packageDir, directory)))
+      if (present.length < SOURCES.length) {
+        const missing = SOURCES.filter((directory) => !present.includes(directory))
+        console.warn(`[xterm] not watched, no such folder: ${missing.join(', ')}`)
+      }
+      watchers = present.map((directory) =>
         watch(join(packageDir, directory), { recursive: true }, (_event, file) => {
           // The build writes `addons/*/lib`, which also reports the folders themselves.
           if (

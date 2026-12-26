@@ -94,6 +94,29 @@ jobs:
       - name: Build
         run: pnpm run build:electron-vite
 
+  # The page's file limit otherwise shows only in the packaging build, after the branch has moved.
+  mobile_web_app:
+    name: mobile web app bundle
+    needs: [resolve]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/install-node-dependencies
+        with:
+          native-runtime: none
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            mobile/pnpm-lock.yaml
+      - uses: ./.github/actions/install-mobile-dependencies
+      - name: Build the app bundle
+        run: node config/scripts/build/mobile-web-app/build-mobile-web-app-bundle.mjs
+      - name: Verify the app bundle
+        run: node config/scripts/build/mobile-web-app/verify-mobile-web-app-bundle.mjs
+
   tests:
     needs: [resolve]
     name: tests ${{ matrix.shard }}/6
@@ -139,7 +162,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   promote:
-    needs: [resolve, typecheck, build, tests]
+    needs: [resolve, typecheck, build, mobile_web_app, tests]
     if: inputs.promote
     runs-on: ubuntu-24.04
     timeout-minutes: 10

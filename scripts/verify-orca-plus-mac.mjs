@@ -175,6 +175,10 @@ export function verifyOrcaPlusMac({
   const resource = (...parts) => bundleFile(root, 'Contents', 'Resources', ...parts)
   const build = JSON.parse(readFileSync(resource('orca-local-build.json'), 'utf8'))
   const cli = JSON.parse(readFileSync(resource('app.asar.unpacked', 'out', 'package.json'), 'utf8'))
+  // Packaging leaves the sidecar out without failing when Rust cannot build it.
+  for (const helper of ['orca-terminal-host', 'orca-sidecar']) {
+    check((lstatSync(resource('bin', helper)).mode & 0o111) !== 0, `${helper} is not executable`)
+  }
   const version = info.CFBundleShortVersionString
   check(info.CFBundleIdentifier === appId && build.appId === appId, 'Wrong application id')
   check(
