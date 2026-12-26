@@ -13,7 +13,12 @@ import { HQ_CRUMB_MARK } from '../../shared/hq-router-crumb'
 import { slackTextLinks, slackVenue } from './slack-intake-links'
 import { hqOwnerNameSearches, hqOwnerSummaryTasks } from '../../shared/hq-meeting-summary'
 import { hqCallsOwner } from '../../shared/hq-owner-address'
-import { matchRoot, ownerRepliesByThread } from './slack-owner-replies'
+import {
+  matchRoot,
+  ownerRepliesByThread,
+  sentMessage,
+  type SentMessage
+} from './slack-owner-replies'
 import { slackVoiceBook } from './slack-voice-book'
 import { askVoiceWords, slackMessageVoice } from './slack-voice-message'
 
@@ -34,12 +39,7 @@ function typedByHand(match: Record<string, unknown>, sent: SlackSearchState['our
     !slackFooterBlockText(match) &&
     !text.includes(HQ_CRUMB_MARK) &&
     !/\b(?:via Claude|Sent using)\b/i.test(text) &&
-    !sent?.({
-      channel: String(asSlackRecord(match.channel).id),
-      ts: String(match.ts),
-      at: Math.round(Number(match.ts) * 1000),
-      text
-    })
+    !sent?.(sentMessage(match))
   )
 }
 
@@ -49,7 +49,9 @@ export type SlackSearchState = {
   /** What was said in each DM, kept across polls: an answer often comes long after its question. */
   talk?: Map<string, Map<string, HqDmTalkLine>>
   /** Our chats sent this message of the owner's. */
-  ours?: (message: { channel: string; ts: string; at: number; text: string }) => boolean
+  ours?: (message: SentMessage) => boolean
+  /** Whose answer a message our chats sent is, by its Approve; null when no send is recorded. */
+  answerOf?: (message: SentMessage) => 'owner' | 'chat' | null
 }
 
 // Why: a message by name can wait, and Slack's search limit is shared with mentions and DMs.
@@ -168,7 +170,11 @@ export async function readSlackRequests({
   matches.push(...late.map((entry) => ({ entry, floor: 0, late: true as const })))
   // Why: with the owner's threads unread, a message they already answered looks new.
   const repliesRead = pages[0].status === 'fulfilled'
-  const answered = ownerRepliesByThread(matches, owner)
+  const answered = ownerRepliesByThread(
+    matches,
+    owner,
+    (match) => state?.answerOf?.(sentMessage(match)) !== 'chat'
+  )
   const seen = new Set<string>()
   const drafts: HqIntakeDraft[] = []
   const unheard: { lane: string; at: number }[] = []
@@ -206,7 +212,9 @@ export async function readSlackRequests({
       const venue = slackVenue(channel)
       // Why (Codex R1): a G-id may be a private channel — only a one-to-one DM counts. Why the root
       // (Codex 18.12): a reply in one thread answers that thread only.
-      if (venue === 'dm' && ts && !match.bot_id && match.subtype !== 'bot_message') {
+      const sent = venue === 'dm' ? state?.answerOf?.(sentMessage(match)) : null
+      const his = sent ? sent === 'owner' : !match.bot_id && match.subtype !== 'bot_message'
+      if (venue === 'dm' && ts && his) {
         const replies = ownerReplies.get(channel) ?? []
         replies.push({
           at,

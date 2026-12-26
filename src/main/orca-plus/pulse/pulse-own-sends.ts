@@ -55,34 +55,74 @@ function approvedComment(core: PulseCore, ts: string): boolean {
     .get(ts)
 }
 
+/** Approvals whose message is not in the send log yet and reads like this one. */
+function approvedAs(core: PulseCore, message: OwnSendLookup): { source: string }[] {
+  return core.db
+    .prepare(
+      'SELECT d.id, d.source, r.target, COALESCE(d.body, r.body) AS body FROM decisions d ' +
+        "JOIN drafts r ON r.id = d.draft_id WHERE d.kind = 'approval' " +
+        "AND d.outcome IN ('approved', 'edited') AND d.decided_at BETWEEN ? AND ? " +
+        "AND r.status <> 'failed' AND r.kind = ?"
+    )
+    .all(
+      message.at - APPROVED_BEFORE_MS,
+      message.at + CLOCK_SKEW_MS,
+      message.targets ? 'clickup-comment' : 'message'
+    )
+    .filter(
+      (row) =>
+        reaches(String(row.target ?? '').trim(), message) &&
+        sameText(String(row.body ?? ''), message.text) &&
+        // An approval whose message is known by its id is that message, not this one.
+        !approvalSendConfirmed(core, String(row.id))
+    )
+    .map((row) => ({ source: String(row.source) }))
+}
+
 export function ourSend(core: PulseCore, message: OwnSendLookup): boolean {
   try {
     const known = message.targets
       ? approvedComment(core, message.ts)
       : aiIsOwnSend(core, message.channel, message.ts)
-    if (known) {
-      return true
-    }
-    return core.db
-      .prepare(
-        'SELECT d.id, r.target, COALESCE(d.body, r.body) AS body FROM decisions d ' +
-          "JOIN drafts r ON r.id = d.draft_id WHERE d.kind = 'approval' " +
-          "AND d.outcome IN ('approved', 'edited') AND d.decided_at BETWEEN ? AND ? " +
-          "AND r.status <> 'failed' AND r.kind = ?"
-      )
-      .all(
-        message.at - APPROVED_BEFORE_MS,
-        message.at + CLOCK_SKEW_MS,
-        message.targets ? 'clickup-comment' : 'message'
-      )
-      .some(
-        (row) =>
-          reaches(String(row.target ?? '').trim(), message) &&
-          sameText(String(row.body ?? ''), message.text) &&
-          // An approval whose message is known by its id is that message, not this one.
-          !approvalSendConfirmed(core, String(row.id))
-      )
+    return known || approvedAs(core, message).length > 0
   } catch {
     return false
+  }
+}
+
+/** Whose answer a Slack message our chat sent is: the owner's when he approved it, the chat's with no
+ *  Approve or an automatic one; null when the send is not recorded. */
+export type SentAnswer = 'owner' | 'chat' | null
+
+export function sentAnswerOf(core: PulseCore, message: OwnSendLookup): SentAnswer {
+  const by = (source: unknown): SentAnswer =>
+    source == null || source === 'auto' ? 'chat' : 'owner'
+  try {
+    // Why json_type: a row that never kept its approval (an old backfill) says nothing either way.
+    const sent = core.db
+      .prepare(
+        "SELECT d.source FROM chat_events e LEFT JOIN decisions d ON d.id = json_extract(e.detail, '$.decisionId') " +
+          "WHERE e.kind = 'send' AND e.channel = ? AND e.ts = ? " +
+          "AND json_type(e.detail, '$.decisionId') IS NOT NULL LIMIT 1"
+      )
+      .get(message.channel, message.ts)
+    if (sent) {
+      return by(sent.source)
+    }
+    // Why never 'owner' here: the same words may have been approved for another person's DM.
+    const approved = approvedAs(core, message)
+    return approved.length > 0 && approved.every((decision) => by(decision.source) === 'chat')
+      ? 'chat'
+      : null
+  } catch {
+    return null
+  }
+}
+
+/** The part of `PulseDb.router` that answers whose message it is. */
+export function ownSendsApi(core: () => PulseCore) {
+  return {
+    ourSend: (message: OwnSendLookup): boolean => ourSend(core(), message),
+    sentAnswerOf: (message: OwnSendLookup): SentAnswer => sentAnswerOf(core(), message)
   }
 }

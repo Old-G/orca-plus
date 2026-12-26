@@ -123,12 +123,16 @@ export function guardedIntake(card: HqIntake): boolean {
   return card.channel === 'clickup' || !hqIntakeHasNoSlackMessage(card)
 }
 
-/** Only the owner's selected message and note go to a newly chosen HQ chat. */
+/** Only the owner's selected message and note go to a newly chosen HQ chat. `card`: its thread read, when
+ *  he sent no text of his own. */
 export function manualHqPrompt(card: HqIntake, chosen: HqIntakeSelection): string {
   const minimal = {
     ...card,
     text: chosen.text ?? card.text,
-    wholeThread: false,
+    wholeThread: chosen.text === undefined && card.wholeThread,
+    // Why: tasks read from the saved words must not stand beside newer ones.
+    ownerTasks:
+      chosen.text === undefined || chosen.text === card.text ? card.ownerTasks : undefined,
     files: [],
     links: [],
     source: undefined,

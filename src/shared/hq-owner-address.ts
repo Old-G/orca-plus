@@ -47,6 +47,7 @@ function saidTo(line: string, names: ReadonlySet<string>): string | null {
   let rest = hailed.replace(BEFORE, '')
   let said: string | null = null
   let joined = false
+  let grouped = false
   let ended = false
   for (;;) {
     const name = nameAt(rest, names)
@@ -62,6 +63,8 @@ function saidTo(line: string, names: ReadonlySet<string>): string | null {
     if (!next) {
       break
     }
+    // «Bob and Ann, …»: the comma after «and» ends the people called, and what follows is said to them.
+    grouped ||= !and && joined && said !== null
     joined ||= !!and
     rest = rest.slice(next.length)
   }
@@ -69,7 +72,7 @@ function saidTo(line: string, names: ReadonlySet<string>): string | null {
     return null
   }
   // Why: «Ann, Bob — report» is a task list, «Ann, Bob and Carl fixed it» is prose.
-  const called = ended || /^\s*[!?]/u.test(rest) || (/^\s*,/u.test(said) && !joined)
+  const called = ended || grouped || /^\s*[!?]/u.test(rest) || (/^\s*,/u.test(said) && !joined)
   const hello = greeting !== null && /^\s*(?:$|[.:—–-])/u.test(rest)
   return hello || (called && !DASH.test(rest)) ? said : null
 }
