@@ -169,7 +169,7 @@ function stateOf(
   if (plan.closed) {
     return { state: 'done', why: 'план закрыт' }
   }
-  if (plan.rows.length > 0 && plan.rows.every((row) => hqPlanRowDone(row.status))) {
+  if (plan.rows.length > 0 && !plan.hasOpenRow) {
     return { state: 'done', why: 'все строки DONE' }
   }
   if (now - lastMove > WEEK_MS) {
