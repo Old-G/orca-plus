@@ -38,8 +38,8 @@ export function hqPlusOwnerPresent(): boolean {
 export function useHqPlusNewMarks(
   items: readonly HqPlusLogItem[],
   ready: boolean,
-  /** Something stands over the feed: what comes meanwhile was not seen. */
-  covered = false
+  /** What the feed does not show now (Progress over it, one thread on view); null when it shows all. */
+  hidden: ((item: HqPlusLogItem) => boolean) | null = null
 ): { newIds: ReadonlySet<string>; markSeen: (id: string) => void } {
   const [newIds, setNewIds] = useState<ReadonlySet<string>>(() => new Set())
   const known = useRef<Set<string> | null>(null)
@@ -64,10 +64,13 @@ export function useHqPlusNewMarks(
     for (const item of items) {
       seen.add(item.id)
     }
-    if (added.length > 0 && (covered || !hqPlusOwnerPresent())) {
-      setNewIds((current) => new Set([...current, ...added.map((item) => item.id)]))
+    const unseen = hqPlusOwnerPresent() ? added.filter((item) => hidden?.(item)) : added
+    if (unseen.length > 0) {
+      setNewIds((current) => new Set([...current, ...unseen.map((item) => item.id)]))
     }
-  }, [items, ready, covered])
+  }, [items, ready, hidden])
+
+  const covered = hidden !== null
 
   useEffect(() => {
     if (covered) {

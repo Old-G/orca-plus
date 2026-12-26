@@ -5,9 +5,7 @@ import { translate } from '@/i18n/i18n'
 import type { HqPlusCard } from '../../../../../shared/hq-plus-log'
 import { HqPlusComposer } from './HqPlusComposer'
 import { replyOnHqPlusCard, sendIntoHqPlusChat, type HqPlusChatTarget } from './hq-plus-actions'
-
-/** Unsent words per thread: a request from the bell may close the thread under them. */
-const drafts = new Map<string, string>()
+import { useHqPlusThreadDraft } from './use-hq-plus-thread-draft'
 
 export function HqPlusThreadComposer({
   target,
@@ -31,51 +29,45 @@ export function HqPlusThreadComposer({
 }): React.JSX.Element {
   const inputId = useId()
   const draftKey = `${draftPlace}:${target.sessionId ?? target.address ?? label}`
-  const [text, setDraft] = useState(() => drafts.get(draftKey) ?? '')
-  const setText = (next: string): void => {
-    drafts.set(draftKey, next)
-    setDraft(next)
-  }
+  const draft = useHqPlusThreadDraft(draftKey)
   // Custom build (hq-plus-ui-v3): what just went out, until the chat answers and the card moves on.
   const [sent, setSent] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const send = (): void => {
-    if (busy || !text.trim()) {
+    const words = draft.text.trim()
+    if (draft.busy || !words) {
       return
     }
-    setBusy(true)
     setError(null)
-    void (
-      openQuestion
-        ? replyOnHqPlusCard(openQuestion, text, hqPath)
-        : sendIntoHqPlusChat(target, text, hqPath)
-    )
+    void draft
+      .send((text) =>
+        openQuestion
+          ? replyOnHqPlusCard(openQuestion, text, hqPath)
+          : sendIntoHqPlusChat(target, text, hqPath)
+      )
       .then((result) => {
-        if (result.ok) {
-          setSent(text.trim())
-          setText('')
+        if (result?.ok) {
+          setSent(words)
           onSent()
-        } else {
+        } else if (result) {
           setError(result.message)
         }
       })
-      .finally(() => setBusy(false))
   }
   return (
     <div>
       <HqPlusComposer
         id={inputId}
         label={translate('auto.hqPlus.threadInput', 'Write to this thread')}
-        value={text}
-        busy={busy}
+        value={draft.text}
+        busy={draft.busy}
         placeholder={translate('auto.hqPlus.threadInputHint', 'Write to {{thread}}…', {
           thread: label
         })}
         to={showTo ? (target.address ?? label) : null}
         sendLabel={translate('auto.hqPlus.send', 'Send')}
         className="hqp-thread-input"
-        onChange={setText}
+        onChange={draft.setText}
         onSubmit={send}
       />
       {error ? <p className="hqp-error">{error}</p> : null}
