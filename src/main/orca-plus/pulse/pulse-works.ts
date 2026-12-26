@@ -196,9 +196,8 @@ export function buildWorkCard(
   const waitings = waitingsOf(core, chats)
   const lastMove = Math.max(file.mtime, lastActivity(core, chats))
   const { state, why } = stateOf(plan, waitings.open, lastMove, core.clock.now())
-  const ownerWords = options.ownerWords ?? []
   const ownerDecisions = plan.decisions
-    .filter((line) => ownerWords.some((word) => line.includes(word)))
+    .filter((line) => options.ownerWords?.some((word) => line.includes(word)))
     .map((what) => ({ what, at: null }))
   return {
     key: plan.key,
