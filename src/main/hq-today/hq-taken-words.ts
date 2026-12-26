@@ -29,11 +29,30 @@ export const partsIn =
     })
   }
 
+/** Whether an edited turn still has the whole quote it was sent with, line by line: only that tells of a
+ *  line too short to look up by itself. */
+function keepsQuote(text: string, sent: string): boolean {
+  const lines = sent.split('\n')
+  const end = lines.lastIndexOf('"""')
+  const start = lines.lastIndexOf('"""', end - 1)
+  if (start === -1 || start >= end) {
+    return false
+  }
+  const quote = lines.slice(start, end + 1)
+  let next = 0
+  for (const line of text.split('\n')) {
+    next += line === quote[next] ? 1 : 0
+  }
+  return next === quote.length
+}
+
 /** Null when what the chat took cannot be read, or it has not taken the turn. */
 export async function takenBy(
   sessionId: string,
   operation: string,
-  message = operation
+  message = operation,
+  /** The words the turn was sent with, where they are on record. */
+  sent?: string
 ): Promise<TakenOf | null> {
   const host = getStructuredAgentSessionHost()
   if (!host) {
@@ -73,11 +92,13 @@ export async function takenBy(
       body,
       delivery: 'queue-if-active'
     })
-    return receipt?.fingerprint === envelope.payloadFingerprint
+    const text = body.blocks
+      .flatMap((block) => (block.type === 'text' ? [block.text] : []))
+      .join('\n')
+    return receipt?.fingerprint === envelope.payloadFingerprint ||
+      (sent !== undefined && keepsQuote(text, sent))
       ? (parts) => parts
-      : partsIn(
-          body.blocks.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('\n')
-        )
+      : partsIn(text)
   } catch {
     return null
   }

@@ -26,12 +26,12 @@ export const markOf = (name: string, rest: readonly string[]) =>
 export const carriedBy =
   (card: HqIntake, { words }: CardPart): ReturnType<SendToProjectCard['carried']> =>
   async ({ chat, operation, message }) => {
-    const { pressed }: Words = JSON.parse(words)
+    const { pressed, prompt }: Words = JSON.parse(words)
     const lines = hqDmParts(pressed ?? card)
     if (lines.length < 2) {
       return (parts) => parts
     }
-    const took = await takenBy(chat, operation, message)
+    const took = await takenBy(chat, operation, message, prompt)
     return took && (took(lines).length === lines.length ? (parts) => parts : () => [])
   }
 
