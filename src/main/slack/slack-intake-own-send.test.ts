@@ -190,10 +190,8 @@ describe('what our chats sent as the owner under a request', () => {
     db.close()
     reply(by, sent, true)
     expect(await raised({}, true)).toBe(n)
-    // The app's own mark on it changes nothing once the send is known.
-    if (by || sent) {
-      expect(await raised({ bot_id: 'B1' }, true)).toBe(n)
-    }
+    // Same words are no receipt: an app's message is his answer only once its own send is recorded.
+    expect(await raised({ bot_id: 'B1' }, true)).toBe(sent ? n : 1)
   })
 
   it.each<[string, Record<string, unknown>]>([
