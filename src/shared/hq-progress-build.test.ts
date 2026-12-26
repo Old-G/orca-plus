@@ -170,6 +170,10 @@ describe('buildHqProgress', () => {
     ])
     expect(task.points[0]).toMatchObject({ state: 'passed', chat: { messageId: 'm7' } })
     expect(one([{ stage: 'doing', sessionId: 'first' }]).points[2].chat?.sessionId).toBe('first')
+    const taken = plan('p', [row()], { pathTaken: true })
+    const { projects } = build([taken, moving], [recorded('p', 'T1', [{ stage: 'doing' }])])
+    const left = everyTask(projects).find(({ work }) => work === 'p')!
+    expect(left.points.map(({ page }) => page).filter(Boolean)).toEqual([])
   })
 
   it('asks to read a report until it is accepted, and again only for a new one', () => {
