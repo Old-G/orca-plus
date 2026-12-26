@@ -44,14 +44,3 @@ export function hqRouterMayForward(at: number = Date.now()): boolean {
   const { mode, at: picked } = hqRouterModeNow()
   return (mode === 'auto' || mode === 'off') && at >= picked
 }
-
-/** When an answer to a waiting was said: `repliedAt` is only when Orca+ read it. */
-export function hqAnswerMayForward(answer: {
-  replyTs?: string | null
-  repliedAt?: number | null
-}): boolean {
-  const slack = /^\d{10}\.\d+$/.test(answer.replyTs ?? '')
-  return hqRouterMayForward(
-    slack ? Number(answer.replyTs) * 1000 : (answer.repliedAt ?? Date.now())
-  )
-}

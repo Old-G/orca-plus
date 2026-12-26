@@ -1,6 +1,5 @@
 // Custom build (hq-intake-one-card, T7): which Slack messages are a person's answer to a waiting — the
 // answer's own card (REPLY) stands for them, so they raise no second «To work».
-import { hqRouterMayForward } from './hq-router-mode'
 import { hqReplySpeech } from '../../shared/hq-waiting-intent'
 import { hqIntakeKey } from '../../shared/hq-slack-intake'
 import { hqRouterByHand } from './hq-router-mode'
@@ -152,10 +151,6 @@ export async function hqPassMarkedAnswers(
     }
     if (deps.aiHas?.(draft)) {
       toRoute.add(draft.ts)
-      continue
-    }
-    // Why: a 👾 is no press of a button — in Manual the answer stays on its own card.
-    if (!hqRouterMayForward(draft.at)) {
       continue
     }
     // Why before the pass: a push landing while it runs must still find the 👾 doubted.

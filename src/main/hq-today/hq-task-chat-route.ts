@@ -2,30 +2,10 @@
 import type { HqRoute } from '../../shared/hq-router'
 import { hqSessionClosed } from '../../shared/hq-sessions'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
+import { hqMechanicalRoute } from './hq-mechanical-route'
 import { routerWorkSession } from './hq-router-chats'
 import type { HqRouterScope } from './hq-router-scope'
 import { hqRouterReview } from './hq-router-work'
-
-/** A chat suggestion the code can tell without a model: the router's route shape, asked first. */
-function hqMechanicalRoute(
-  target: { chat: string; title: string | null; project: string | null },
-  why: string
-): HqRoute {
-  return {
-    target: target.chat,
-    targetTitle: target.title,
-    repoId: null,
-    project: target.project,
-    level: 'worker',
-    how: 'ref',
-    why,
-    auto: false,
-    askFirst: true,
-    alternatives: [],
-    confidence: null,
-    model: null
-  }
-}
 
 const RECENT_CHATS_MS = 14 * 24 * 60 * 60_000
 

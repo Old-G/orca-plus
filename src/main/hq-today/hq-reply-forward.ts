@@ -2,7 +2,6 @@
 // goes straight to the chat that asked. For a closed worker, try its eligible open Lead, then the worker,
 // and last a new chat from its handoff (T14, Codex 11.12) — one order for every entry, deliverToClosedAsker. Each pass leaves a router.outcome line
 // (how=reply) for HQ+'s Activity. An answer that reached no chat keeps its REPLY card, as before.
-import { hqAnswerMayForward, hqRouterMayForward } from './hq-router-mode'
 import {
   HQ_JOURNAL_ALL_ROOMS,
   HQ_JOURNAL_KIND,
@@ -142,7 +141,7 @@ export async function forwardHqWaitingReply(
   deps: HqReplyForwardDeps,
   waiting: PulseWaiting
 ): Promise<HqReplyForwardOutcome> {
-  if (!deps.mechanical() || !hqAnswerMayForward(waiting)) {
+  if (!deps.mechanical()) {
     return 'off'
   }
   if (!waiting.agentSessionId) {
@@ -277,8 +276,6 @@ export type HqMrNoteForward = {
   mrUrl: string
   link: string
   author: string | null
-  /** When it was written, ms. */
-  at?: number
   /** The comment, with its diff place in front when it has one. */
   text: string
   project: string | null
@@ -321,7 +318,7 @@ export async function forwardHqMrNote(
   }
   const held = () => holdIntake({ channel: 'gitlab', ts: `note:${note.noteId}` })
   const validate = () => {
-    if (held() || !hqRouterMayForward(note.at)) {
+    if (held()) {
       throw new Error('GitLab comment now requires owner review.')
     }
     if (!may()) {

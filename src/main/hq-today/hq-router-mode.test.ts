@@ -4,7 +4,6 @@ import {
   bindHqRouterMode,
   hqRouterByHand,
   hqRouterMaySend,
-  hqAnswerMayForward,
   hqRouterMayForward
 } from './hq-router-mode'
 
@@ -52,12 +51,5 @@ describe('the router mode', () => {
   it('the old off switch keeps answers going and routes nothing', () => {
     bindHqRouterMode(() => ({ hqRouter: 'off' }))
     expect([hqRouterMaySend(), hqRouterMayForward()]).toEqual([false, true])
-  })
-
-  it('an answer said in Manual but read in Auto stays with the owner', () => {
-    bindHqRouterMode(() => ({ hqRouterMode: 'auto', hqRouterModeAt: 1_800_000_100_000 }))
-    const read = 1_800_000_200_000
-    expect(hqAnswerMayForward({ replyTs: '1800000050.000100', repliedAt: read })).toBe(false)
-    expect(hqAnswerMayForward({ replyTs: '1800000150.000100', repliedAt: read })).toBe(true)
   })
 })

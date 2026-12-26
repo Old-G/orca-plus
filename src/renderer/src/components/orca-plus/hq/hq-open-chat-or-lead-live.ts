@@ -92,19 +92,12 @@ async function openLive(chat: HqChatTarget, current: () => boolean): Promise<boo
 export async function openExactBoardChat(
   chat: HqChatTarget,
   /** The caller tells the owner itself. */
-  {
-    quiet = false,
-    exact = false
-  }: {
-    quiet?: boolean
-    /** Custom build (owner-asks): this very chat, for the answer in it, though it goes on in another. */
-    exact?: boolean
-  } = {}
+  { quiet = false }: { quiet?: boolean } = {}
 ): Promise<HqOpenOutcome> {
   const current = hqNewChatAsk()
   const opened = await openHqChatOrSuccessor(chat, {
     open: (target) => openLive(target, current),
-    goesOnIn: exact ? undefined : goesOnIn,
+    goesOnIn,
     current
   })
   if (!current()) {

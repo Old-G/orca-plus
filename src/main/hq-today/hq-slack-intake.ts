@@ -780,10 +780,12 @@ export async function pollHqSlackIntake(
     const routed =
       series ??
       (deps.route && mark
-        ? await deps.route(draft, { mark: true, manual }).catch((error: unknown) => {
-            note(`route failed: ${error instanceof Error ? error.message : String(error)}`)
-            return null
-          })
+        ? await deps
+            .route({ ...draft, ...handOf(known, draft) }, { mark: true, manual })
+            .catch((error: unknown) => {
+              note(`route failed: ${error instanceof Error ? error.message : String(error)}`)
+              return null
+            })
         : null)
     // Router v4 T6h: the tail's card keeps the router's pick as a suggestion; it goes nowhere by itself
     // (routed `manual`, so the log row is no auto send either, and the no-chat fallback starts no chat for it).
@@ -806,7 +808,7 @@ export async function pollHqSlackIntake(
         directRequest: _direct,
         ...base
       } = promoted ?? known ?? { ...draft, ...guess }
-      card = { ...base, newMark: true, route: placed, ...handOf(base, draft) }
+      card = { ...base, newMark: true, route: placed, ...handOf(known, draft) }
       if (!known) {
         guessed += 1
       } else if (upgrade) {
@@ -839,7 +841,7 @@ export async function pollHqSlackIntake(
       card = { ...draft, ...guess, ...(route ? { route } : {}) }
       guessed += 1
     }
-    card = { ...card, ...handOf(card, draft) }
+    card = { ...card, ...handOf(known, draft) }
     cards.set(key, card)
     if (route) {
       note(`routed ${route.how} → ${route.target}${upgrade ? ' (was a mention card)' : ''}`)

@@ -22,6 +22,8 @@ const ref = (change: object = {}) => JSON.stringify({ ...card, ...change })
 it('the Manual stamp put on a card during the owner press leaves it the same card', () => {
   expect(sameHqIntakeContent(ref({ byHand: true }), ref())).toBe(true)
   expect(sameHqIntakeContent(ref({ byHand: true, deliveryPending: true }), ref())).toBe(true)
+  const noChat = { pick: 'hq', project: null, why: 'no live chat', wait: true }
+  expect(sameHqIntakeContent(ref({ byHand: true }), ref({ noChat }))).toBe(true)
   expect(sameHqIntakeContent(ref({ byHand: true, text: 'And one more thing' }), ref())).toBe(false)
   expect(sameHqIntakeContent(null, ref())).toBe(false)
   expect(sameHqIntakeContent('not a card', 'other')).toBe(false)
