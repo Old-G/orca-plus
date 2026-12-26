@@ -16,14 +16,14 @@ import { createSlackReadApi, createSlackReaderCache } from '../slack/slack-reade
 import { hqIntakeDecider } from './register-hq-intake-decide'
 import { startHqInWork } from './register-hq-in-work'
 import { startHqLedgerDraftWriter } from './register-hq-ledger-drafts'
-import { startHqSlackLedgerReader } from './hq-slack-ledger-reader'
+import { HQ_SLACK_LEDGER_POLL_MS, startHqSlackLedgerReader } from './hq-slack-ledger-reader'
 import {
   hqSlackParityLine,
   normalizeScoutId,
   type HqScoutTopic,
   type HqSlackParityCards
 } from './hq-slack-parity'
-import { hqLedgerErrorReporter } from './hq-ledger-errors'
+import { hqReaderReports } from './hq-ledger-errors'
 import {
   createHqLedgerAnswers,
   hqLedgerAnswersLine,
@@ -201,9 +201,12 @@ export function registerHqSlackLedger(
       answers
     },
     // Why: a reader failing in silence leaves the conversations stale with no word anywhere.
-    hqLedgerErrorReporter('hq-slack-ledger', 'Slack DMs and threads not read', (rows) =>
-      runtime.pulseRecordJournal(rows)
-    )
+    hqReaderReports({
+      tag: 'hq-slack-ledger',
+      what: 'Slack DMs and threads',
+      pollMs: HQ_SLACK_LEDGER_POLL_MS,
+      record: (rows) => runtime.pulseRecordJournal(rows)
+    })
   )
   // Custom build (hq-ledger-cutover, plan 20.9): the ledger on, the scout's Slack cards are not shown.
   retireHqSlackScoutWhen(() => hqLedgerReplacesScout(store.getSettings()))

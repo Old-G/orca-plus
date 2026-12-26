@@ -4,6 +4,7 @@
 // tag on someone else's task never reached a card. This pass reads ClickUp's notification mail only to
 // note those tasks for the reader — no cards, no model, no files.
 import { hqReaderInterval } from './hq-reader-interval'
+import { hqReaderPass, hqReadRetry, type HqReaderHealth } from './hq-reader-outage'
 import { hqMailEvent, type HqMail } from '../../shared/hq-mail-events'
 import { claudeBackgroundAllows } from '../claude-limit-guard/claude-background-gate'
 
@@ -109,19 +110,20 @@ export async function watchHqClickUpMail(
   return { lastCheckAt: now, seen: [...seen].slice(-SEEN_MAX) }
 }
 
-const LOOK_EVERY_MS = 2 * 60_000
+export const HQ_CLICKUP_MAIL_POLL_MS = 2 * 60_000
 
 /** Looks every two minutes while `enabled`; a new mailbox (`generation`) starts from a fresh look. */
 export function startHqClickUpMailWatch(
   deps: HqClickUpMailWatchDeps & {
     enabled: () => boolean
     generation: () => string | number
-    onError: (error: unknown) => void
+    health: HqReaderHealth
   }
 ): () => void {
   let state: HqClickUpMailWatchState = { lastCheckAt: null, seen: [] }
   let generation = deps.generation()
   let running = false
+  let stopped = false
   const look = (): void => {
     if (running || !deps.enabled() || !claudeBackgroundAllows('ClickUp mail watch')) {
       return
@@ -132,30 +134,37 @@ export function startHqClickUpMailWatch(
     }
     const started = generation
     running = true
-    void watchHqClickUpMail(
-      {
-        ...deps,
-        note: (ref, at) => {
-          if (deps.generation() === started) {
-            deps.note(ref, at)
-          }
-        }
-      },
-      state
-    )
-      .then((next) => {
+    const live = (): boolean => deps.generation() === started && !stopped
+    const retry = hqReadRetry(live)
+    void hqReaderPass(
+      deps.health,
+      async () => {
+        const next = await watchHqClickUpMail(
+          {
+            ...deps,
+            listMailIds: retry(deps.listMailIds),
+            getMail: retry(deps.getMail),
+            note: (ref, at) => {
+              if (deps.generation() === started) {
+                deps.note(ref, at)
+              }
+            }
+          },
+          state
+        )
         if (deps.generation() === started) {
           state = next
         }
-      })
-      .catch(deps.onError)
-      .finally(() => {
-        running = false
-      })
+      },
+      () => !live()
+    ).finally(() => {
+      running = false
+    })
   }
   const first = setTimeout(look, 45_000)
-  const stopInterval = hqReaderInterval(look, LOOK_EVERY_MS)
+  const stopInterval = hqReaderInterval(look, HQ_CLICKUP_MAIL_POLL_MS)
   return () => {
+    stopped = true
     clearTimeout(first)
     stopInterval()
   }
