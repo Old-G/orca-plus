@@ -226,6 +226,7 @@ export function HqPlusTreeSwitch({
           <div className="hqs-cell" ref={joinSideScroll}>
             <HqPlusProgressAccepted
               accepted={shown.accepted}
+              lines={lines}
               words={words}
               owner={owner}
               onOpenPoint={openPoint}
