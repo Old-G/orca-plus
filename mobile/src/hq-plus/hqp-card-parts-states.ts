@@ -5,6 +5,8 @@ import type { HqpCardSettling } from './hqp-card-settling'
 
 /** Then a part still waiting, or a send with no answer, holds the card's other buttons no more. */
 const HOLD_MAX_MS = 180_000
+/** Longer than any two looks of an open card: what waits after it may be another attempt. */
+const UNWATCHED_MS = 60_000
 
 export type HqpPartsSaid =
   | { kind: 'error'; text: string }
@@ -18,6 +20,8 @@ export type HqpPartsState = {
   parts: readonly HqCardPart[] | null
   /** Since when a part has been waiting, as this phone saw it. */
   waitingFrom: number | null
+  /** When the Mac last said where the parts stand. */
+  lookedAt: number
   /** When a first send was left with no answer. */
   unansweredFrom: number | null
   said: HqpPartsSaid | null
@@ -27,6 +31,7 @@ const NONE: HqpPartsState = {
   busy: false,
   parts: null,
   waitingFrom: null,
+  lookedAt: 0,
   unansweredFrom: null,
   said: null
 }
@@ -35,6 +40,19 @@ const NONE: HqpPartsState = {
 export function hqpPartsHold({ busy, waitingFrom, unansweredFrom }: HqpPartsState): boolean {
   const from = waitingFrom ?? unansweredFrom
   return busy || (from !== null && Date.now() - from < HOLD_MAX_MS)
+}
+
+/** The hold counts from the attempt now waiting, not from the first one this card ever had. */
+export function hqpPartsSeen(before: HqpPartsState, parts: readonly HqCardPart[]) {
+  const now = Date.now()
+  const waiting = parts.filter(({ state }) => state === 'waiting')
+  const same =
+    now - before.lookedAt < UNWATCHED_MS &&
+    waiting.every(({ slug }) =>
+      before.parts?.some((part) => part.slug === slug && part.state === 'waiting')
+    )
+  const from = (same && before.waitingFrom) || now
+  return { parts, lookedAt: now, waitingFrom: waiting.length ? from : null, unansweredFrom: null }
 }
 
 export class HqpCardPartsStates {
