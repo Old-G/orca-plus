@@ -9,7 +9,7 @@ import { startHqGitLabTodoReader } from './hq-gitlab-todo-watch'
 import { hqReaderReports } from './hq-ledger-errors'
 import { startHqMailLedgerReader } from './hq-mail-ledger-watch'
 import { hqNetworkFailure, hqReaderPass, hqReadRetry } from './hq-reader-outage'
-import { startHqSlackLedgerReader } from './hq-slack-ledger-reader'
+import { startHqSlackLedgerReader } from './hq-slack-ledger-watch'
 
 // glab's own boxed error, as the router log caught it (T18).
 const BOXED = `ERROR  \n          \n  Get "https://gitlab.com/api/v4/groups/acme-                                                                           \n  group/merge_requests?state=opened&scope=all&author_username=al                                         \n  ice&per_page=100&page=1": dial tcp: lookup gitlab.com: i/o timeout.`
