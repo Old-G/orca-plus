@@ -14,6 +14,13 @@ import { startHqSlackLedgerReader } from './hq-slack-ledger-watch'
 // glab's own boxed error, as the router log caught it (T18).
 const BOXED = `ERROR  \n          \n  Get "https://gitlab.com/api/v4/groups/acme-                                                                           \n  group/merge_requests?state=opened&scope=all&author_username=al                                         \n  ice&per_page=100&page=1": dial tcp: lookup gitlab.com: i/o timeout.`
 
+/** glab 1.140's box: a wrapped line is padded to the width, the next one is indented by two. */
+const boxed = (...lines: string[]): Error =>
+  execError(
+    `          \n   ERROR  \n          \n${lines.map((line) => `  ${line.padEnd(116)}\n`).join('')}\n`
+  )
+const GET = 'Get "https://gitlab.com/api/v4/groups/acme/merge_requests?state=opened&per_page=100":'
+
 const NOW = Date.parse('2026-12-20T12:00:00Z')
 const MIN = 60_000
 const execError = (stderr: string): Error => Object.assign(new Error(stderr), { stderr })
@@ -45,6 +52,62 @@ describe('what counts as a network failure', () => {
     ]) {
       expect(hqNetworkFailure(error), error.message).toBe(true)
     }
+  })
+
+  it('knows glab’s reason wherever its box wraps the line', () => {
+    for (const reason of [
+      'net/http: TLS handshake timeout.',
+      'dial tcp: lookup gitlab.com: no such host.',
+      'dial tcp 10.0.0.1:443: connect: connection refused.',
+      'dial tcp 10.0.0.1:443: connect: network is unreachable.',
+      'context deadline exceeded (Client.Timeout exceeded while awaiting headers).'
+    ]) {
+      const words = reason.split(' ')
+      for (let cut = 0; cut <= words.length; cut++) {
+        const error = boxed(`${GET} ${words.slice(0, cut).join(' ')}`, words.slice(cut).join(' '))
+        expect(hqNetworkFailure(error), error.message).toBe(true)
+      }
+    }
+    expect(
+      hqNetworkFailure(
+        execError('net/http: \x1b[1;97mTLS\x1b[m \x1b[1;97mhandshake\x1b[m\r\n  timeout.')
+      )
+    ).toBe(true)
+  })
+
+  it('reads the reason, not the request the error quotes', () => {
+    for (const quoted of ['acme/eof', 'acme/http_502', 'acme?search=connection refused']) {
+      const refusal = 'x509: certificate signed by unknown authority.'
+      for (const error of [
+        boxed(`Get "https://gitlab.com/api/v4/groups/${quoted}": ${refusal}`),
+        boxed(`Get "https://gitlab.com/api/v4/groups/${quoted}`, `/merge_requests": ${refusal}`),
+        Object.assign(new Error(`Command failed: glab api groups/${quoted}\n${refusal}`), {
+          stderr: refusal
+        })
+      ]) {
+        expect(hqNetworkFailure(error), error.message).toBe(false)
+      }
+    }
+    expect(
+      hqNetworkFailure(
+        boxed(
+          'Get "https://gitlab.com/api/v4/groups/http_403": net/http: TLS',
+          'handshake timeout.'
+        )
+      )
+    ).toBe(true)
+  })
+
+  it('leaves a refusal a refusal when the line wraps', () => {
+    for (const status of [401, 403, 404]) {
+      const error = boxed(`glab: connection refused by policy (HTTP`, `${status})`)
+      expect(hqNetworkFailure(error), error.message).toBe(false)
+    }
+    expect(
+      hqNetworkFailure(
+        boxed('the OAuth2 session for "gitlab.com" has expired and cannot be', 'renewed')
+      )
+    ).toBe(false)
   })
 
   it('leaves refusals, dead sign-ins, broken answers and cancels alone', () => {
@@ -87,6 +150,16 @@ describe('retrying one read', () => {
     })
     await expect(hqReadRetry(undefined, sleep)(refused)()).rejects.toThrow('403')
     expect(refused).toHaveBeenCalledTimes(1)
+  })
+
+  it('honours a retry-after that glab wrapped', async () => {
+    const waits: number[] = []
+    const read = vi
+      .fn<() => Promise<string>>()
+      .mockRejectedValueOnce(boxed('glab: rate limited by burst_traffic, retry', 'after 46s'))
+      .mockResolvedValue('ok')
+    await hqReadRetry(undefined, async (ms) => void waits.push(ms))(read)()
+    expect(waits).toEqual([46_000])
   })
 
   it('stops waiting for the rest of a pass once the network is down', async () => {
