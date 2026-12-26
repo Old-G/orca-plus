@@ -1,0 +1,198 @@
+import type { JSX } from 'react'
+import { defineFixture } from '../../../component-fixtures/component-fixture'
+import { setRendererUiLanguage } from '../../../i18n/i18n'
+import { getStructuredAgentSessionStatusFeed } from '@/runtime/native-chat/status/structured-agent-session-status-feed'
+import type { HqProgressFacts, HqProgressStage } from '../../../../../shared/hq-progress'
+import { HqPlusTreeSwitch } from './HqPlusTreeSwitch'
+import { HqPlusWork } from './HqPlusWork'
+import { hqPlusBoardOf } from './hq-plus-board-model'
+import { hqPlusBoardSample } from './hq-plus-board-sample'
+import { setHqPlusTreeMode, type HqPlusTreeMode } from './hq-plus-tree-mode'
+import '../../../../../shared/hq-plus-views/hq-plus.css'
+import '../../../../../shared/hq-plus-views/hq-plus-work.css'
+import '../../../../../shared/hq-plus-views/hq-plus-board.css'
+import '../../../../../shared/hq-plus-views/hq-plus-progress.css'
+import '../../../../../shared/hq-plus-views/hq-plus-paper.css'
+import '../../../../../shared/hq-plus-views/hq-plus-palette.css'
+import '../../../../../shared/hq-plus-views/hq-plus-calm.css'
+
+const NOW = Date.now()
+const HOUR = 3_600_000
+const { facts: board } = hqPlusBoardSample(NOW)
+const { model, projects, readers } = hqPlusBoardOf(board)
+
+// The part of the plan each goal is in; «archive» has no open chat, «notes» has no goal.
+const GOALS: readonly [task: string, project: string, title: string, stage: HqProgressStage][] = [
+  ['T1', 'archive', 'Old orders open in a second', 'doing'],
+  ['T2', 'support', 'First answer within a minute', 'works'],
+  ['T3', 'store', 'Refund from the order page', 'checking'],
+  ['T4', 'store', 'Receipt says what was returned', 'plan'],
+  ['T5', 'store', 'Load test at 400 orders a minute', 'doing'],
+  ['T6', 'billing', 'Invoices in two currencies', 'doing']
+]
+const progress: HqProgressFacts = {
+  works: [
+    {
+      key: 'plan',
+      planPath: '/hq/runs/plan.md',
+      state: 'going',
+      stateWhy: '',
+      chats: [],
+      leads: [],
+      tasks: GOALS.map(([id, project, title]) => ({
+        id,
+        task: title,
+        project,
+        sessionId: null,
+        status: '',
+        done: false
+      }))
+    }
+  ],
+  tasks: GOALS.map(([task, , , stage], index) => {
+    const record = {
+      id: index + 1,
+      work: 'plan',
+      task,
+      stage,
+      by: 'agent' as const,
+      sessionId: `goal-${task}`,
+      at: NOW - HOUR,
+      evidence: null,
+      partial: null,
+      report: null,
+      ask: null,
+      note: null
+    }
+    return { work: 'plan', task, current: record, stages: [record], report: null, ask: null }
+  })
+}
+const repos = [...board.repos, { id: 'archive', displayName: 'Archive' }].map((repo) => ({
+  ...repo,
+  path: `/repos/${repo.id}`,
+  badgeColor: '',
+  addedAt: 0
+}))
+
+/** The Board's three columns with the screen's own classes; the feed is an empty stand-in. */
+function Board({
+  left,
+  approves,
+  mode
+}: {
+  left: number
+  approves: number
+  mode: HqPlusTreeMode
+}): JSX.Element {
+  const on = mode === 'progress'
+  return (
+    <div
+      className="hq-plus"
+      style={{ position: 'static', display: 'flex', flexDirection: 'column', height: 860 }}
+    >
+      <div
+        className="hqp-body"
+        data-board="true"
+        data-progress={on ? 'true' : undefined}
+        // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a CSS variable.
+        style={{ '--hqs-left': `${left}px`, flex: 1 } as React.CSSProperties}
+      >
+        <section className="hqp-side-wrap hqp-feed hqb-feed" style={{ width: left }} inert={on}>
+          FEED
+        </section>
+        <div className="hqp-resize" />
+        <main className="hqp-side-wrap hqb-tree">
+          <HqPlusTreeSwitch
+            model={model}
+            sessions={new Map(board.sessions.map((item) => [item.sessionId, item]))}
+            links={board.links}
+            slugOf={() => null}
+            shows={() => true}
+            hqPath="/hq"
+            now={NOW}
+            approves={approves}
+            onShowApproves={() => {}}
+            openListed={() => true}
+            onOpenReport={() => {}}
+            onOpenLink={() => {}}
+          >
+            {(beside) => (
+              <HqPlusWork
+                model={model}
+                beside={beside}
+                projects={projects}
+                actions={{
+                  ...readers,
+                  now: NOW,
+                  picked: null,
+                  onOpen: () => {},
+                  onOpenClosed: () => {},
+                  colorOfProject: () => null,
+                  launch: () => null
+                }}
+              />
+            )}
+          </HqPlusTreeSwitch>
+        </main>
+        <div className="hqp-resize" />
+        <aside className="hqp-side-wrap hqp-ctx" style={{ width: 420 }}>
+          CHAT
+        </aside>
+      </div>
+    </div>
+  )
+}
+
+const shot = (
+  width: number,
+  {
+    left = 640,
+    approves = 0,
+    language = 'en',
+    mode = 'progress',
+    down = 0,
+    aside = 0
+  }: {
+    left?: number
+    approves?: number
+    language?: 'en' | 'ru'
+    mode?: HqPlusTreeMode
+    down?: number
+    aside?: number
+  } = {}
+) =>
+  defineFixture({
+    width: width + 32,
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: Progress reads only these.
+    store: { repos } as never,
+    setup: () => {
+      Object.assign(getStructuredAgentSessionStatusFeed({ kind: 'local' }), {
+        activate: () => () => {},
+        getSnapshot: () => new Map(),
+        subscribe: () => () => {},
+        subscribeSession: () => () => {}
+      })
+      window.api.runtime.call = (async () => ({ ok: true, result: progress })) as never
+      setHqPlusTreeMode(mode)
+    },
+    render: () => <Board left={left} approves={approves} mode={mode} />,
+    interact: async (frame) => {
+      const word = language === 'ru' ? 'Чаты' : 'Chats'
+      for (let tries = 0; tries < 40 && !frame.textContent?.includes(word); tries += 1) {
+        await setRendererUiLanguage(language)
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      }
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      frame.querySelector('.hqb-tree')?.scrollTo(0, down)
+      frame.querySelector('.hqs-row .hqs-cell')?.scrollTo(aside, 0)
+      await new Promise((resolve) => setTimeout(resolve, 200))
+    }
+  })
+
+export const wide = shot(1700)
+export const wideDown = shot(1700, { down: 420, approves: 3 })
+export const ru = shot(1700, { language: 'ru', approves: 3 })
+export const feedWidth = shot(1500, { left: 380 })
+export const feedWidthAside = shot(1500, { left: 380, aside: 240, language: 'ru' })
+export const narrow = shot(1100, { left: 380, approves: 2 })
+export const chats = shot(1700, { mode: 'chats' })
