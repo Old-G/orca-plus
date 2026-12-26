@@ -91,7 +91,7 @@ export function ourSend(core: PulseCore, message: OwnSendLookup): boolean {
 }
 
 /** Whose answer a Slack message our chat sent is: the owner's when he approved it, the chat's with no
- *  Approve or an automatic one; null with no record of the send. */
+ *  Approve or an automatic one; null when the send is not recorded. */
 export type SentAnswer = 'owner' | 'chat' | null
 
 export function sentAnswerOf(core: PulseCore, message: OwnSendLookup): SentAnswer {
@@ -109,8 +109,11 @@ export function sentAnswerOf(core: PulseCore, message: OwnSendLookup): SentAnswe
     if (sent) {
       return by(sent.source)
     }
-    const approved = approvedAs(core, message).map((decision) => by(decision.source))
-    return approved.includes('owner') ? 'owner' : (approved[0] ?? null)
+    // Why never 'owner' here: the same words may have been approved for another person's DM.
+    const approved = approvedAs(core, message)
+    return approved.length > 0 && approved.every((decision) => by(decision.source) === 'chat')
+      ? 'chat'
+      : null
   } catch {
     return null
   }
