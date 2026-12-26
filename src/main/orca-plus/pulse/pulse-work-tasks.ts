@@ -15,12 +15,9 @@ export type WorkTaskSources = {
   projectOf: Map<string, string | null>
   idsByPrefix: Map<string, string[]>
   idsByAddress: Map<string, string[]>
-  /** Folded project name → the name Orca knows it by. */
-  projects: Map<string, string>
 }
 
 const lockKey = (plan: string, row: string): string => `${plan}\u0000${row}`
-const fold = (name: string): string => name.toLowerCase().replaceAll('_', '-')
 
 function push(map: Map<string, string[]>, key: string, value: string): void {
   const list = map.get(key)
@@ -37,10 +34,8 @@ export function workTaskSources(core: PulseCore): WorkTaskSources {
     locks: new Map(taskLocks(core).map((lock) => [lockKey(lock.plan, lock.row), lock.sessionId])),
     projectOf: new Map(),
     idsByPrefix: new Map(),
-    idsByAddress: new Map(),
-    projects: new Map()
+    idsByAddress: new Map()
   }
-  const uses = new Map<string, number>()
   for (const row of core.db.prepare('SELECT session_id, address, project FROM sessions').all()) {
     const id = text(row, 'session_id')
     const address = optionalText(row, 'address')
@@ -50,12 +45,6 @@ export function workTaskSources(core: PulseCore): WorkTaskSources {
     if (address) {
       push(sources.idsByAddress, address, id)
     }
-    if (project) {
-      uses.set(project, (uses.get(project) ?? 0) + 1)
-    }
-  }
-  for (const [project] of [...uses].sort((a, b) => a[1] - b[1])) {
-    sources.projects.set(fold(project), project)
   }
   return sources
 }
@@ -99,16 +88,6 @@ function chatOf(
   return null
 }
 
-function projectOf(cell: string, chat: string | null, sources: WorkTaskSources): string | null {
-  const named = cell
-    .replaceAll('`', '')
-    .split(/[(,]|\s[+/]\s/)[0]
-    .trim()
-  const written = /\p{L}/u.test(named) ? named : null
-  const known = written ? sources.projects.get(fold(written)) : undefined
-  return known ?? (chat ? sources.projectOf.get(chat) : null) ?? written
-}
-
 export function workTasks(
   core: PulseCore,
   file: { key: string; text: string; closedTexts?: string[] },
@@ -119,7 +98,8 @@ export function workTasks(
     return {
       id: row.id,
       task: row.task.slice(0, TASK_CLIP),
-      project: projectOf(row.project, sessionId, sources),
+      project: row.project.slice(0, TASK_CLIP) || null,
+      chatProject: (sessionId ? sources.projectOf.get(sessionId) : null) ?? null,
       sessionId,
       status: row.status,
       done: hqPlanRowDone(row.status)

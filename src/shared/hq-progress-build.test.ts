@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { HqProgressTask, HqProgressWork } from './hq-progress'
 import { buildHqProgress } from './hq-progress-build'
+import { hqKnownProject, hqProjectNames } from './hq-progress-project'
 import type { PulseWorkTask } from './hq-work-plan'
 import type { HqWorkStage, HqWorkStageRecord, HqWorkStageState } from './hq-work-stage'
 
@@ -71,11 +72,17 @@ const plan = (
   ...over
 })
 
+const PROJECTS = ['acme-api', 'web', 'hq'].map((name) => ({
+  id: name,
+  displayName: name,
+  path: `/repos/${name}`
+}))
+
 const build = (
   works: HqProgressWork[],
   stages: HqWorkStageState[] = [],
   chats: Parameters<typeof buildHqProgress>[0]['chats'] = []
-) => buildHqProgress({ works, stages, chats, now: NOW })
+) => buildHqProgress({ works, stages, chats, projects: PROJECTS, now: NOW })
 
 const MARK = { passed: '●', current: '◉', ahead: '○', skipped: '-', unknown: '?' }
 const line = (task: HqProgressTask) => task.points.map((point) => MARK[point.state]).join('')
@@ -238,4 +245,40 @@ describe('buildHqProgress', () => {
     expect(progress.projects.map((project) => project.chatsWithoutTask)).toEqual([1])
     expect(progress.lastAt).toBe(NOW - DAY)
   })
+
+  it('groups a task only under a project Orca has, and loses none', () => {
+    const cells = [
+      'web/sub',
+      'web/acme-api',
+      'HQ (read)',
+      'tracker, `Acme_API` + web',
+      'infrastructure',
+      'T8',
+      null
+    ]
+    const tasks = cells.map((project, index) => row({ id: `T${index}`, project }))
+    tasks.push(row({ id: 'C1', project: 'all', chatProject: 'web' }))
+    tasks.push(row({ id: 'C2', project: 'all', chatProject: 'scratch folder' }))
+    const groups = build([plan('p', tasks)]).projects.map((group) => [
+      group.name,
+      group.tasks.map((task) => task.row).toSorted()
+    ])
+    expect(groups.toSorted()).toEqual(
+      [
+        ['acme-api', ['T1', 'T3']],
+        ['hq', ['T2']],
+        ['web', ['C1', 'T0']],
+        [null, ['C2', 'T4', 'T5', 'T6']]
+      ].toSorted()
+    )
+  })
+})
+
+it('reads a cell as a folder before a display name that spells the same', () => {
+  const names = hqProjectNames([
+    { id: 'billing', displayName: 'Payments API', path: '/repos/billing' },
+    { id: 'payments', displayName: 'Payments Backend', path: '/repos/payments-api' }
+  ])
+  expect(hqKnownProject('payments-api', names)?.repoId).toBe('payments')
+  expect(hqKnownProject('Payments Backend', names)?.repoId).toBe('payments')
 })
