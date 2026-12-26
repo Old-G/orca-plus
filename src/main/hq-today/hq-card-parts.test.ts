@@ -282,6 +282,26 @@ it.each([true, false])(
   }
 )
 
+it.each([true, false])(
+  'an edit of the message he sent shows on the card, and the retry still brings the first words (seen: %s)',
+  async (knows) => {
+    const id = await oneStops()
+    const edited = { ...readHqIntake(itemOf(id).refId)!, text: 'a correction' }
+    const { dedupeKey, ...input } = hqIntakeBellItem(edited)
+    db.syncInboxKind(
+      HQ_INTAKE_KIND,
+      [{ ...input, dedupeKey: dedupeKey!, replaces: dedupeKey!, kind: HQ_INTAKE_KIND }],
+      knows ? new Map(db.listInbox().map((row) => [row.dedupeKey!, row.refId])) : undefined
+    )
+    expect(readHqIntake(itemOf(id).refId)!.text).toBe('a correction')
+    expect(await partsOf(id)).toEqual(states('sent', 'stopped'))
+    expect(await toBoth(id, { lead: 'lead-2' })).toEqual({ state: 'sent' })
+    expect(capture.sessions).toEqual(['lead-1', 'lead-2'])
+    expect(capture.committed[1]).toContain('message 1')
+    expect(capture.committed[1]).not.toContain('a correction')
+  }
+)
+
 it('one project goes as it always did: no mark, no part on record', async () => {
   lead('lead-1', 'exporter')
   const id = add(1)
