@@ -25,11 +25,14 @@ import {
   cardOf,
   labels,
   lost,
+  mark,
   NOW,
   out,
+  press,
   project,
   PROJECTS,
   refusal,
+  sendBoth,
   SPLIT,
   stubMac,
   TAKEN,
@@ -90,14 +93,6 @@ const draw = async (card = CARD): Promise<ReactTestRenderer> => {
 }
 const redraw = (tree: ReactTestRenderer, card: HqPlusCard) =>
   act(async () => tree.update(elementOf(card)))
-const press = (tree: ReactTestRenderer, label: string, times = 1) =>
-  act(async () => {
-    const { disabled, onClick } = button(tree, label).props
-    expect(disabled, label).not.toBe(true)
-    for (let n = 0; n < times; n++) {
-      onClick({ detail: 1 })
-    }
-  })
 const sent = () => calls.filter(({ method }) => method === SEND)
 const said = (tree: ReactTestRenderer) => words(tree.root)
 
@@ -660,17 +655,6 @@ it('in a conversation the part answered there is what goes, not the whole card',
   expect(asked(AGAIN).map(({ params }) => params.id)).toEqual(['b1'])
 })
 
-const mark = async (tree: ReactTestRenderer, ...names: string[]) => {
-  await press(tree, 'several…')
-  for (const name of names) {
-    await press(tree, `→ ${name}`)
-  }
-}
-const sendBoth = async (tree: ReactTestRenderer) => {
-  await mark(tree, 'Acme store', 'Docs')
-  await press(tree, 'Send to 2 projects')
-}
-
 it('several marked projects go with one press, and nothing goes while he marks', async () => {
   parts = () => null
   const tree = await draw()
@@ -849,6 +833,15 @@ it('sent to several from the Mac since the last look: Done asks first and closes
   await press(tree, 'Done')
   expect(asked('pulse.markInboxDone')).toEqual([])
   expect(said(tree)).toContain('Docs: waiting')
+})
+
+it('a part waiting again after a time nobody looked is a new attempt, and holds the card anew', async () => {
+  parts = () => out('sent', 'waiting')
+  const tree = await draw(SPLIT)
+  await act(async () => tree.unmount())
+  trees = []
+  await wait(200_000)
+  expect(button(await draw(SPLIT), 'Done').props.disabled).toBe(true)
 })
 
 it('says it all in English and Russian', () => {

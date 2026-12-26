@@ -12,7 +12,12 @@ import {
   sendCardToProjects,
   type HqpPartsOutcome
 } from './hq-card-parts-calls'
-import { hqpCardPartsStatesOf, hqpPartsHold, type HqpPartsSaid } from './hqp-card-parts-states'
+import {
+  hqpCardPartsStatesOf,
+  hqpPartsHold,
+  hqpPartsSeen,
+  type HqpPartsSaid
+} from './hqp-card-parts-states'
 import { HQP_OFFLINE, HQP_UNCONFIRMED, HqpCardSettling } from './hqp-card-settling'
 import type { HqpPressedCard } from './hqp-project-sends'
 import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
@@ -70,9 +75,7 @@ export function useHqpCardParts(
   const take = (cardId: string, answer: HqpPartsOutcome): void => {
     const before = states.get(cardId)
     if (answer?.state === 'parts') {
-      const { parts } = answer
-      const waitingFrom = waits(parts) ? (before.waitingFrom ?? Date.now()) : null
-      states.set(cardId, { parts, waitingFrom, unansweredFrom: null })
+      states.set(cardId, hqpPartsSeen(before, answer.parts))
       return
     }
     if (answer === null || answer.state === 'sent') {

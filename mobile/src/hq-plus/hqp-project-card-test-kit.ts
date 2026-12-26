@@ -1,7 +1,7 @@
 // Custom build (hq-send-to-project): a made-up incoming card that two projects may take, for the tests.
 import { createElement } from 'react'
 import { act, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer'
-import { vi } from 'vitest'
+import { expect, vi } from 'vitest'
 import type { HqPlusCard } from '../../../src/shared/hq-plus-log'
 import { hqIntakeBellItem, type HqIntake } from '../../../src/shared/hq-slack-intake'
 import { markRpcDeliveryUnknown } from '../transport/rpc/rpc-delivery-ambiguity'
@@ -164,3 +164,23 @@ export const wait = (ms: number) =>
   act(async () => {
     await vi.advanceTimersByTimeAsync(ms)
   })
+
+export const press = (tree: ReactTestRenderer, label: string, times = 1) =>
+  act(async () => {
+    const { disabled, onClick } = button(tree, label).props
+    expect(disabled, label).not.toBe(true)
+    for (let n = 0; n < times; n++) {
+      onClick({ detail: 1 })
+    }
+  })
+
+export const mark = async (tree: ReactTestRenderer, ...names: string[]) => {
+  await press(tree, 'several…')
+  for (const name of names) {
+    await press(tree, `→ ${name}`)
+  }
+}
+export const sendBoth = async (tree: ReactTestRenderer) => {
+  await mark(tree, 'Acme store', 'Docs')
+  await press(tree, 'Send to 2 projects')
+}
