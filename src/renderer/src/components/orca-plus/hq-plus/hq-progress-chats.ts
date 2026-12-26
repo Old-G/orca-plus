@@ -33,19 +33,6 @@ export function hqProgressChats(
   return [...chats.values()]
 }
 
-/** The chat the work of a recorded one goes on in; null when it did not go anywhere. */
-export function hqProgressSuccessor(
-  sessionId: string,
-  sessions: ReadonlyMap<string, HqLiveSession>,
-  continues: Steps
-): string | null {
-  const session = sessions.get(sessionId)
-  const after = new Map(continues.map((step) => [step.fromSessionId, step.sessionId]))
-  return (
-    session?.handedOffTo ?? session?.wentOnIn ?? hqProgressFollow(sessionId, after).at(-1) ?? null
-  )
-}
-
 /** A page as the report panel reads it: by its path inside HQ. */
 export function hqProgressPagePath(page: string, hqPath: string | null): string {
   const path = page.replaceAll('\\', '/')
