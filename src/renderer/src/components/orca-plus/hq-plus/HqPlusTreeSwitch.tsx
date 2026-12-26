@@ -168,15 +168,18 @@ export function HqPlusTreeSwitch({
     }
   }
 
-  /** The report, else the chat of the latest stage; a task with neither says so. */
+  /** The report, else the chat of the latest stage; without a chat it says so over the plan. */
   const openTask = (task: HqProgressTask): void => {
     const chat = task.points.findLast((point) => point.chat && point.stage !== 'ask')
     const point = chat ?? task.points.findLast((one) => one.chat ?? one.page)
     if (task.report) {
       openReport(task.report)
-    } else if (point) {
+      return
+    }
+    if (point) {
       openPoint(point, task)
-    } else {
+    }
+    if (!point?.chat) {
       press.current += 1
       setOpening(null)
       setChatless(task.title ?? words.noTitle)
