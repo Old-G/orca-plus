@@ -557,8 +557,8 @@ describe('claude sign-in stops', () => {
 
       it('an outage over an hour: no nudge while the link is down, exactly one once it is back', async () => {
         const t = linkSetup()
-        await t.exhaust('chat-1', PANE)
-        expect(t.log.filter((line) => line.includes('waiting for the link'))).toHaveLength(2)
+        await t.exhaust('chat-1')
+        expect(t.log.filter((line) => line.includes('waiting for the link'))).toHaveLength(1)
         for (let minute = 0; minute < 90; minute += 1) {
           t.advance(60_000)
           await t.stops.onNetworkTick()
@@ -566,7 +566,6 @@ describe('claude sign-in stops', () => {
         }
         expect(t.probe).toHaveBeenCalledTimes(90)
         expect(t.resumeNativeChat).not.toHaveBeenCalled()
-        expect(t.resumeTerminal).not.toHaveBeenCalled()
         t.link.up = true
         await t.stops.onNetworkProbe()
         await t.stops.onNetworkProbe()
@@ -575,8 +574,44 @@ describe('claude sign-in stops', () => {
           'chat-1',
           expect.stringMatching(/^Orca\+ · связь с API вернулась/)
         ])
-        expect(t.resumeTerminal).toHaveBeenCalledTimes(1)
         expect(t.probe).toHaveBeenCalledTimes(91)
+      })
+
+      it('a terminal past its three nudges is left to the owner', async () => {
+        const t = linkSetup()
+        t.link.up = true
+        await t.exhaust(PANE)
+        expect(t.log.at(-1)).toContain('3 nudges used, left to the owner')
+        expect(t.file.saved?.stops).toEqual([])
+        await t.stops.onNetworkProbe()
+        // A chat waiting beside it brings the probe, but never a nudge for the terminal.
+        await t.exhaust('chat-1')
+        t.cut(PANE)
+        await t.stops.onNetworkProbe()
+        expect(t.probe).toHaveBeenCalledTimes(1)
+        expect(t.resumeNativeChat).toHaveBeenCalledTimes(1)
+        expect(t.resumeTerminal).not.toHaveBeenCalled()
+      })
+
+      it('a terminal saved as waiting for the link does not wait after a restart', async () => {
+        const id = `terminal:${PANE}`
+        const stop: ClaudeLimitStoppedAgent = {
+          kind: 'terminal',
+          key: PANE,
+          worktreeId: null,
+          accountId: null,
+          stoppedAt: 1_000_000,
+          resetsAt: null
+        }
+        const t = linkSetup({ stops: [[id, stop]], sentInRow: [[id, 3]] })
+        t.link.up = true
+        expect(t.probes).toEqual([])
+        expect(t.scheduled).toEqual([])
+        await t.exhaust('chat-1')
+        await t.stops.onNetworkProbe()
+        expect(t.resumeNativeChat).toHaveBeenCalledTimes(1)
+        expect(t.resumeTerminal).not.toHaveBeenCalled()
+        expect(t.file.saved?.stops).toEqual([])
       })
 
       it('that nudge is the last until real progress, then the count starts over', async () => {
@@ -598,11 +633,10 @@ describe('claude sign-in stops', () => {
         expect(t.resumeNativeChat.mock.calls[1][1]).toContain('попытка 1 из 3')
       })
 
-      it('someone wrote while it waited, even during the probe: no nudge, chat and terminal', async () => {
+      it('someone wrote while it waited, even during the probe: no nudge', async () => {
         const t = linkSetup()
-        await t.exhaust('chat-1', 'chat-2', PANE)
+        await t.exhaust('chat-1', 'chat-2')
         t.stops.onNativeFrame('chat-1', null, userFrame)
-        t.stops.onHookStatus({ ...limitStop, hookEventName: 'UserPromptSubmit' })
         t.probe.mockImplementationOnce(async () => {
           t.stops.onNativeFrame('chat-2', null, userFrame)
           return true
@@ -610,7 +644,6 @@ describe('claude sign-in stops', () => {
         await t.stops.onNetworkProbe()
         expect(t.probe).toHaveBeenCalledTimes(1)
         expect(t.resumeNativeChat).not.toHaveBeenCalled()
-        expect(t.resumeTerminal).not.toHaveBeenCalled()
       })
 
       it('someone wrote while the handoff was being checked: the nudge is called off', async () => {
@@ -630,17 +663,9 @@ describe('claude sign-in stops', () => {
         const session = (id: string) => ({ providerSession: { key: 'session_id', id } })
         const panes = ['quit:leaf', 'cleared:leaf', 'same:leaf']
         const t = linkSetup()
-        const cutPanes = (): void =>
-          panes.forEach((paneKey) =>
-            t.stops.onHookStatus({ ...terminalCut, paneKey, ...session('old') })
-          )
-        for (const pause of [60_000, 3 * 60_000, 10 * 60_000]) {
-          cutPanes()
-          t.advance(pause)
-          await t.stops.onNetworkTick()
-        }
-        cutPanes()
-        t.resumeTerminal.mockClear()
+        panes.forEach((paneKey) =>
+          t.stops.onHookStatus({ ...terminalCut, paneKey, ...session('old') })
+        )
         const event = { ...limitStop, stopFailureError: undefined }
         t.stops.onHookStatus({
           ...event,
@@ -660,8 +685,8 @@ describe('claude sign-in stops', () => {
           hookEventName: 'Notification',
           ...session('old')
         })
-        t.link.up = true
-        await t.stops.onNetworkProbe()
+        t.advance(60_000)
+        await t.stops.onNetworkTick()
         expect(t.resumeTerminal.mock.calls.map((call) => call[0])).toEqual(['same:leaf'])
       })
 
