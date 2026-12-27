@@ -83,6 +83,7 @@ export type HqRoute = {
   askFirst?: boolean // Router v3 T3: a guess by project — never sent before the owner's «Send»
   guessedChat?: boolean // 22.12: a likely or disputed chat — stays the owner's card, no triage
   exact?: boolean // the target is proved, not guessed: the card says so
+  waitsForSend?: boolean // the thread or the task names the chat: stays the owner's card until «Send», no triage
   reopen?: boolean // the target is closed: the owner's «Send» opens it again
   topicVeto?: boolean // Codex 18.12: a signal was set aside on topic — the anchor never sends it by itself
   /** Two other open chats, best first (a «new» pick always shows them). */

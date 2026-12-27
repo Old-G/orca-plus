@@ -169,6 +169,7 @@ export function withThreadAddress(
       ? route
       : {
           ...route,
+          waitsForSend: true,
           alternatives: [
             asked,
             ...route.alternatives.filter((other) => other.sessionId !== asked.sessionId)
