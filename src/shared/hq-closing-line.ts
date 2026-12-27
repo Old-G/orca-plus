@@ -33,15 +33,47 @@ export function hqKeepsOpen(text: string | null | undefined): boolean {
   return lines.some((line) => ENDS_ASKING.test(line) || OFFERS_CHOICE.test(line))
 }
 
-// Why `[^\s\d]*\d`: `\S*\d` retries every digit of a long numeric line and froze the Board for seconds.
 // Why upper case: the report format; «blocked by CI» in prose is no status. Any line, with a row id or a list mark.
-const WAITS_LINE =
-  /^[\s*_>#-]*(?:[^\s\d]*\d\S*\s*[:·-]?\s*)?[*_]*(?:NEEDS DECISION|BLOCKED)(?![\p{L}\p{N}])/mu
+const WAITS = /(?:NEEDS DECISION|BLOCKED)(?![\p{L}\p{N}])/gu
+const WAITS_HERE = /^(?:NEEDS DECISION|BLOCKED)(?![\p{L}\p{N}])/u
+
+// Why by hand: one regex over the whole reply retried it from every line and froze the Board for seconds.
+function lineSaysWaiting(line: string): boolean {
+  const start = line.search(/[^\s*_>#-]/)
+  if (start === -1) {
+    return false
+  }
+  const rest = line.slice(start)
+  if (WAITS_HERE.test(rest)) {
+    return true
+  }
+  const id = /^\S+/.exec(rest)?.[0] ?? ''
+  const digit = id.search(/\d/)
+  if (digit === -1) {
+    return false
+  }
+  // The word may be glued to the id: «T3:BLOCKED».
+  for (const { index } of rest.matchAll(WAITS)) {
+    if (index > digit) {
+      if (index < id.length) {
+        return true
+      }
+      break
+    }
+  }
+  const afterId = rest
+    .slice(id.length)
+    .trimStart()
+    .replace(/^[:·-]/, '')
+  return WAITS_HERE.test(afterId.trimStart().replace(/^[*_]+/, ''))
+}
 
 /** Custom build (owner 19.12): a reply with a BLOCKED / NEEDS DECISION line waits for its Lead or the owner —
  *  it outranks a closing «Чат можно закрывать»; the chat's next turn (the answer came) decides anew. */
 export function hqSaysWaiting(text: string | null | undefined): boolean {
-  return WAITS_LINE.test(text ?? '')
+  return (text ?? '')
+    .split(/[\n\r\u2028\u2029]/)
+    .some((line) => /NEEDS DECISION|BLOCKED/.test(line) && lineSaysWaiting(line))
 }
 
 function endsWithCanClose(body: string): boolean {
