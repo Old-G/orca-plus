@@ -33,9 +33,10 @@ export function hqKeepsOpen(text: string | null | undefined): boolean {
   return lines.some((line) => ENDS_ASKING.test(line) || OFFERS_CHOICE.test(line))
 }
 
+// Why `[^\s\d]*\d`: `\S*\d` retries every digit of a long numeric line and froze the Board for seconds.
 // Why upper case: the report format; «blocked by CI» in prose is no status. Any line, with a row id or a list mark.
 const WAITS_LINE =
-  /^[\s*_>#-]*(?:\S*\d\S*\s*[:·-]?\s*)?[*_]*(?:NEEDS DECISION|BLOCKED)(?![\p{L}\p{N}])/mu
+  /^[\s*_>#-]*(?:[^\s\d]*\d\S*\s*[:·-]?\s*)?[*_]*(?:NEEDS DECISION|BLOCKED)(?![\p{L}\p{N}])/mu
 
 /** Custom build (owner 19.12): a reply with a BLOCKED / NEEDS DECISION line waits for its Lead or the owner —
  *  it outranks a closing «Чат можно закрывать»; the chat's next turn (the answer came) decides anew. */
