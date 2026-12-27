@@ -124,7 +124,8 @@ export function threadAddress(
 }
 
 /** The route with the thread's address as its target; it waits for the owner's «Send», the route's own
- *  pick stays as an alternative. A route that already goes there keeps how it goes. */
+ *  pick stays as an alternative. A route that already goes there keeps how it goes, and a chat the thread is
+ *  bound to is not displaced by a one-off chat of its own work. */
 export function withThreadAddress(
   runtime: OrcaRuntimeService,
   text: string,
@@ -137,6 +138,27 @@ export function withThreadAddress(
   const { session, why } = address
   const role = runtime.pulseRouter().roleOf(session.sessionId)
   const hq = session.workspace === HQ_JOURNAL_ALL_ROOMS
+  const targetTitle = hq
+    ? `HQ · ${session.sessionId.slice(0, 8)}`
+    : runtime.openedAgentSessionRecordStore()?.getRecord(session.sessionId)?.conversationName ||
+      session.address ||
+      session.sessionId
+  const repoId = hq ? null : routerRepo(session.worktreeId)
+  const worktreeId = session.worktreeId || null
+  // Why: a one-off chat asks for the work the thread is already bound to; that work's chat keeps the answer,
+  // and the anchor naming the one-off chat still holds the send (conflictsWithThread).
+  if (address.otherWork && route.how === 'thread' && route.target !== 'new') {
+    const asked = { sessionId: session.sessionId, title: targetTitle, repoId, worktreeId }
+    return route.target === session.sessionId
+      ? route
+      : {
+          ...route,
+          alternatives: [
+            asked,
+            ...route.alternatives.filter((other) => other.sessionId !== asked.sessionId)
+          ].slice(0, 2)
+        }
+  }
   const before =
     route.target === 'new'
       ? []
@@ -152,13 +174,9 @@ export function withThreadAddress(
   return {
     ...route,
     target: session.sessionId,
-    targetTitle: hq
-      ? `HQ · ${session.sessionId.slice(0, 8)}`
-      : runtime.openedAgentSessionRecordStore()?.getRecord(session.sessionId)?.conversationName ||
-        session.address ||
-        session.sessionId,
-    repoId: hq ? null : routerRepo(session.worktreeId),
-    worktreeId: session.worktreeId || null,
+    targetTitle,
+    repoId,
+    worktreeId,
     project: session.project,
     level: role === 'lead' || role === 'sublead' ? 'lead' : 'worker',
     how: 'anchor',

@@ -193,7 +193,28 @@ it('the asker is closed: its open successor takes the answer; with none it is no
   expect((await route()).target).toBe('new')
 })
 
-it('a one-off chat of another work: the answer goes to it and waits for the owner', async () => {
+it.each(['HQ', 'support'])(
+  'a one-off chat of a Lead’s work, a place of %s: the thread’s own chat keeps the answer, and it waits for Send',
+  async (place) => {
+    rule(place)
+    chat('parent', { room: '_all', role: 'lead' })
+    chat('one-off', { room: '_all', task: 'DEV-9' })
+    c.db.exec(
+      "INSERT INTO chat_links(session_id,parent_session_id,via,at) VALUES ('one-off','parent','launch',1)"
+    )
+    sent('one-off')
+    c.db.exec("UPDATE router_bindings SET task = 'parent'")
+    const got = await route()
+    expect(got).toMatchObject({ target: 'parent', how: 'thread', auto: false })
+    expect(got.sendFirst).toBeUndefined()
+    expect(got.exact).toBeUndefined()
+    expect(got.alternatives.map((other) => other.sessionId)).toContain('one-off')
+    expect(await sendable({ ...reply, route: got })).toBe(true)
+    expect(await sendable({ ...reply, route: { ...got, target: 'one-off' } })).toBe(true)
+  }
+)
+
+it('a one-off chat of another work, the thread bound to no open chat for sure: the answer goes to it and waits for Send', async () => {
   chat('parent')
   c.db
     .exec(`INSERT INTO sessions(session_id,address,workspace,project,state,opened_at,last_activity_at,task_ref)
