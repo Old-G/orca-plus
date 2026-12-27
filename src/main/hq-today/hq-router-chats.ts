@@ -1,7 +1,7 @@
 // Custom build (hq-router, plan router T1/T4): the open chats a routed message may go to, as the router
 // reads them — with whether each is open, done or closed (owner 26.11: open chats first).
 import { scopedSession, routerRepo, type HqRouterScope } from './hq-router-scope'
-import type { HqSession } from '../../shared/hq-journal'
+import { HQ_JOURNAL_ALL_ROOMS, type HqSession } from '../../shared/hq-journal'
 import { hqSessionClosed } from '../../shared/hq-sessions'
 import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { join } from 'node:path'
@@ -18,18 +18,37 @@ import {
 import { hqDoneRowChatsOf, hqReadDoneRowChats } from '../hq-sessions/hq-done-rows'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 
+type Router = Pick<OrcaRuntimeService, 'pulseRouter'>
+
+/** A chat nobody took over that takes messages itself. */
+function takesItself(runtime: Router, session: HqSession): boolean {
+  const router = runtime.pulseRouter()
+  return (
+    !router.serviceChat(session.sessionId) &&
+    router.liveChat(session.sessionId) === session.sessionId
+  )
+}
+
 /** An open chat of the room that takes messages itself. */
-function openInScope(
-  runtime: Pick<OrcaRuntimeService, 'pulseRouter'>,
+const openInScope = (runtime: Router, scope: HqRouterScope, session: HqSession): boolean =>
+  scopedSession(scope, session) && !hqSessionClosed(session) && takesItself(runtime, session)
+
+/** A closed chat of the room or of HQ the owner may bring back: only the address of a thread it asked in. */
+export function routerReopenable(
+  runtime: Router,
   scope: HqRouterScope,
   session: HqSession
 ): boolean {
-  const router = runtime.pulseRouter()
+  const here =
+    session.workspace === HQ_JOURNAL_ALL_ROOMS
+      ? !scope.watchedLead && (!session.project || session.project.toLowerCase() === 'hq')
+      : scopedSession(scope, session)
   return (
-    scopedSession(scope, session) &&
-    !hqSessionClosed(session) &&
-    !router.serviceChat(session.sessionId) &&
-    router.liveChat(session.sessionId) === session.sessionId
+    here &&
+    hqSessionClosed(session) &&
+    !!session.worktreeId &&
+    runtime.pulseRouter().roleOf(session.sessionId) !== 'review' &&
+    takesItself(runtime, session)
   )
 }
 

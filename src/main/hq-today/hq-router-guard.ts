@@ -19,7 +19,7 @@ import {
   hqPlanLeadRefsOf,
   hqReadPlanTexts
 } from '../hq-journal/hq-lead-plan-line'
-import { routerPlainSession, routerWorkSession } from './hq-router-chats'
+import { routerWorkSession } from './hq-router-chats'
 import {
   scopedSession,
   scopedProject,
@@ -88,11 +88,7 @@ export function routerTargetAllowed(
     )
   }
   if (!routerWorkSession(runtime, scope, session)) {
-    return (
-      manual &&
-      routerPlainSession(runtime, scope, session) &&
-      threadAddress(runtime, scope, card, plans)?.session.sessionId === target
-    )
+    return manual && threadAddress(runtime, scope, card, plans)?.session.sessionId === target
   }
   if (manual) {
     return true
@@ -324,7 +320,12 @@ async function admit(
         )
       }
       if (target && ownerPick && check === 'manual') {
-        return ownerPickedChatOpen(runtime, target, plans)
+        if (ownerPickedChatOpen(runtime, target, plans)) {
+          return true
+        }
+        // Why still closed after it is reopened: its row opens only when its first turn ends.
+        const address = threadAddress(runtime, live, card, plans)
+        return !!address?.reopen && address.session.sessionId === target
       }
       if (!target || !routerTargetAllowed(runtime, live, card, target, plans, manual)) {
         return false

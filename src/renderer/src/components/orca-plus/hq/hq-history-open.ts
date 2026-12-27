@@ -140,7 +140,7 @@ export async function openHqHistoryEntry(
   entry: HqChatRef,
   // Why (Codex r3): `quiet` — a list refresh after a confirmed send; nothing for the owner to do.
   { show = true, quiet = false }: { show?: boolean; quiet?: boolean } = {}
-): Promise<void> {
+): Promise<HqHistoryOpenOutcome> {
   const outcome = await tryOpenHqHistoryEntry(
     entry,
     show ? { newest: hqNewChatAsk() } : { show: false }
@@ -166,4 +166,5 @@ export async function openHqHistoryEntry(
   } else if (outcome === 'unavailable') {
     structuredSessionOpenFeedback.unavailable()
   }
+  return outcome
 }

@@ -1,5 +1,6 @@
 // Custom build (hq-reply-approve): a closed chat brought back, and the send repeated until it takes the turn.
 import { structuredAgentSessionTabId } from '../../../../../shared/agent-session/view/structured-agent-session-projection'
+import type { HqHistoryOpenOutcome } from '../hq/hq-history-open'
 import type { HqSendResult } from './hq-route-send'
 
 // Why: a reopened chat takes a moment to attach its session before it can take a turn.
@@ -11,9 +12,9 @@ const REOPEN_STEP_MS = 1_000
 export async function openHqRouteChat(
   chat: { worktreeId: string; sessionId: string },
   { show = true, quiet = false }: { show?: boolean; quiet?: boolean } = {}
-): Promise<void> {
+): Promise<HqHistoryOpenOutcome> {
   const { openHqHistoryEntry } = await import('../hq/hq-history-open')
-  await openHqHistoryEntry(
+  return openHqHistoryEntry(
     { ...chat, tabId: structuredAgentSessionTabId(chat.sessionId) },
     { show, quiet }
   )
@@ -51,7 +52,10 @@ export async function sendWithReopen(
       return { ok: false, reason: 'gone' }
     }
     if (!silent) {
-      await openHqRouteChat(chat, { show })
+      const opened = await openHqRouteChat(chat, { show })
+      if (opened === 'gone' || opened === 'host-cannot-open') {
+        return { ...result, cannotOpen: opened }
+      }
     } else if (!(await reopenSilently(chat))) {
       return result
     }

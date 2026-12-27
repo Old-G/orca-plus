@@ -6,6 +6,7 @@ import type { HqIntakeSelection } from '../../../../../shared/hq-slack-intake'
 import { toast, type ExternalToast } from 'sonner'
 import { structuredAgentSessionTabId } from '../../../../../shared/agent-session/view/structured-agent-session-projection'
 import { translate } from '@/i18n/i18n'
+import { structuredSessionOpenFeedbackText } from '@/lib/agent-session/open/structured-session-open-feedback-text'
 import { useAppStore } from '@/store'
 import type { HqRouteChat } from './hq-route-targets'
 import { hqChatKey } from '../hq/hq-chat-list'
@@ -34,6 +35,8 @@ export type HqSendResult =
       intakeStatus?: 'pending' | 'rejected' | 'routed'
       canCheck?: true
       waitingFor?: string
+      /** The closed chat can no longer be opened; the reopening has told why. */
+      cannotOpen?: 'gone' | 'host-cannot-open'
     }
 
 export function suggestBoardReview(card?: HqCardTarget) {
@@ -271,6 +274,14 @@ async function deliver(
   }
   if (chosen && (result.reason === 'no-chat' || result.reason === 'gone')) {
     return refused()
+  }
+  if (result.cannotOpen) {
+    say?.(
+      result.cannotOpen === 'gone'
+        ? structuredSessionOpenFeedbackText.gone()
+        : structuredSessionOpenFeedbackText.hostCannotOpen()
+    )
+    return { sent: false, sessionId: null }
   }
   failed(
     translate('auto.hqRoute.notTaken', 'The chat could not take it — open the chat and send again')
