@@ -22,6 +22,8 @@ export type HqRouterTopic = {
 
 export type HqRouterInput = {
   text: string
+  /** The author's own words, without the thread `text` may carry; absent = `text` is all theirs. */
+  ownText?: string
   author: string
   venue: string
   /** The chat a breadcrumb in the message (or the one it answers) resolves to. */
