@@ -1,6 +1,6 @@
 // Custom build (claude-network-continue): Claude turns the API connection cut — offline, DNS, a dropped
 // connection, a sleeping Mac, a 5xx — and when each may be nudged to continue: three timed nudges, then
-// one more when a probe finds the link back.
+// for a native chat one more when a probe finds the link back.
 import type { ClaudeLimitStoppedAgent } from '../../shared/claude-limit-guard'
 
 type Frame = Record<string, unknown>
@@ -25,8 +25,8 @@ export function claudeNetworkContinuePrompt(attempt: number): string {
   return `Orca+ · связь с API оборвалась посреди хода, продолжаю сам (попытка ${attempt} из ${CLAUDE_NETWORK_CONTINUE_MAX_ATTEMPTS}). Продолжай с того места, где остановился.`
 }
 
-/** The one nudge past the cap, sent once the link is proven back. */
-export const CLAUDE_NETWORK_LINK_BACK_PROMPT =
+/** A native chat's one nudge past the cap, sent once the link is proven back. */
+const CLAUDE_NETWORK_LINK_BACK_PROMPT =
   'Orca+ · связь с API вернулась, продолжаю сам. Продолжай с того места, где остановился.'
 
 /** A frame that ends the main agent's turn on a transient API failure: not a limit, not its choice. */
@@ -122,8 +122,9 @@ export function createClaudeNetworkStops(deps: ClaudeNetworkStopsDeps) {
       sentInRow: [...sentInRow]
     })
 
-  const waitsForLink = (id: string): boolean =>
-    (sentInRow.get(id) ?? 0) === CLAUDE_NETWORK_CONTINUE_MAX_ATTEMPTS
+  // Why: only a chat — typing into a terminal after an open-ended wait can land in the owner's own turn.
+  const waitsForLink = (id: string, stop: ClaudeLimitStoppedAgent): boolean =>
+    stop.kind === 'native-chat' && (sentInRow.get(id) ?? 0) === CLAUDE_NETWORK_CONTINUE_MAX_ATTEMPTS
 
   const requestProbe = (): void => {
     if (!probeScheduled && deps.link) {
@@ -167,7 +168,9 @@ export function createClaudeNetworkStops(deps: ClaudeNetworkStopsDeps) {
 
   for (const [id, stop] of stops) {
     const delay = claudeNetworkContinueDelayMs(sentInRow.get(id) ?? 0)
-    if (delay === null) {
+    if (delay === null && !waitsForLink(id, stop)) {
+      stops.delete(id)
+    } else if (delay === null) {
       deps.log?.(`${stop.kind} ${stop.key} still waiting for the link after a restart`)
       requestProbe()
     } else {
@@ -186,7 +189,7 @@ export function createClaudeNetworkStops(deps: ClaudeNetworkStopsDeps) {
       }
       const sent = sentInRow.get(id) ?? 0
       const delay = claudeNetworkContinueDelayMs(sent)
-      if (delay === null && !(deps.link && waitsForLink(id))) {
+      if (delay === null && !(deps.link && waitsForLink(id, stop))) {
         // Why: the cap — a link that keeps failing waits for the owner instead of looping.
         deps.log?.(`${what} again; ${sent} nudges used, left to the owner`)
         return
@@ -239,7 +242,7 @@ export function createClaudeNetworkStops(deps: ClaudeNetworkStopsDeps) {
       await send(due, claudeNetworkContinuePrompt)
     },
 
-    /** One look at the link for every agent past the cap: back → each gets its last nudge. */
+    /** One look at the link for every chat past the cap: back → each gets its last nudge. */
     async probe(): Promise<void> {
       if (!probeScheduled) {
         return
@@ -249,7 +252,7 @@ export function createClaudeNetworkStops(deps: ClaudeNetworkStopsDeps) {
         clear()
         return
       }
-      const waiting = [...stops].filter(([id]) => waitsForLink(id))
+      const waiting = [...stops].filter(([id, stop]) => waitsForLink(id, stop))
       if (waiting.length === 0) {
         return
       }

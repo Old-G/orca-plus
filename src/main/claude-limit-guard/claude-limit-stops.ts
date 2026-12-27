@@ -54,7 +54,7 @@ export type ClaudeLimitStopsDeps = {
   networkContinueEnabled?: () => boolean
   /** Calls `onNetworkTick` once after `delayMs`: when the network stop just recorded falls due. */
   scheduleNetworkTick?: (delayMs: number) => void
-  /** The probe an agent past its three nudges waits for; `scheduleProbe` calls `onNetworkProbe`. */
+  /** The probe a native chat past its three nudges waits for; `scheduleProbe` calls `onNetworkProbe`. */
   networkLink?: ClaudeNetworkLink
   networkStopsFile?: ClaudeNetworkStopsFile
   log?: (message: string) => void
