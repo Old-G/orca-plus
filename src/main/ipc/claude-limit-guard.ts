@@ -11,6 +11,7 @@ import { normalizeClaudeRuntimeSelection } from '../claude-accounts/selection/ru
 import type { ClaudeHandoffOffers } from '../claude-handoff/claude-handoff-offers'
 import { createClaudeLimitStops } from '../claude-limit-guard/claude-limit-stops'
 import { probeClaudeNetworkLink } from '../claude-limit-guard/claude-network-link-probe'
+import { claudeHoldsPane } from '../claude-limit-guard/claude-network-pane-check'
 import { createClaudeNetworkStopsFile } from '../claude-limit-guard/claude-network-stops-file'
 import { setClaudeNativeFrameListener } from '../claude-limit-guard/claude-native-frame-tap'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
@@ -72,12 +73,13 @@ function broadcast(stops: ClaudeLimitStoppedAgent[]): void {
 async function resumeTerminal(
   runtime: OrcaRuntimeService,
   paneKey: string,
-  prompt: string = CLAUDE_LIMIT_CONTINUE_PROMPT
+  networkPrompt?: string
 ): Promise<boolean> {
   const handle = runtime.getTerminalHandleForPaneKey(paneKey)
-  if (!handle) {
+  if (!handle || (networkPrompt !== undefined && !(await claudeHoldsPane(runtime, handle)))) {
     return false
   }
+  const prompt = networkPrompt ?? CLAUDE_LIMIT_CONTINUE_PROMPT
   await runtime.sendTerminal(handle, { text: ESCAPE }, { inputKind: 'driving' })
   await delay(ESC_SETTLE_MS)
   await runtime.sendTerminal(handle, { text: prompt, enter: true }, { inputKind: 'driving' })

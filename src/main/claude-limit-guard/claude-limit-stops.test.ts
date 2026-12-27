@@ -610,6 +610,45 @@ describe('claude sign-in stops', () => {
         expect(t.resumeTerminal).not.toHaveBeenCalled()
       })
 
+      it('the pane no longer holds the cut conversation: nothing is typed into it', async () => {
+        const session = (id: string) => ({ providerSession: { key: 'session_id', id } })
+        const panes = ['quit:leaf', 'cleared:leaf', 'same:leaf']
+        const t = linkSetup()
+        const cutPanes = (): void =>
+          panes.forEach((paneKey) =>
+            t.stops.onHookStatus({ ...terminalCut, paneKey, ...session('old') })
+          )
+        for (const pause of [60_000, 3 * 60_000, 10 * 60_000]) {
+          cutPanes()
+          t.advance(pause)
+          await t.stops.onNetworkTick()
+        }
+        cutPanes()
+        t.resumeTerminal.mockClear()
+        const event = { ...limitStop, stopFailureError: undefined }
+        t.stops.onHookStatus({
+          ...event,
+          paneKey: 'quit:leaf',
+          hookEventName: 'SessionEnd',
+          ...session('old')
+        })
+        t.stops.onHookStatus({
+          ...event,
+          paneKey: 'cleared:leaf',
+          hookEventName: 'SessionStart',
+          ...session('new')
+        })
+        t.stops.onHookStatus({
+          ...event,
+          paneKey: 'same:leaf',
+          hookEventName: 'Notification',
+          ...session('old')
+        })
+        t.link.up = true
+        await t.stops.onNetworkProbe()
+        expect(t.resumeTerminal.mock.calls.map((call) => call[0])).toEqual(['same:leaf'])
+      })
+
       it('a tool result or a subagent prompt is not someone writing', async () => {
         const t = linkSetup()
         t.link.up = true

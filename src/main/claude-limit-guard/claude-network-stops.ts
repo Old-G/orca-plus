@@ -209,6 +209,14 @@ export function createClaudeNetworkStops(deps: ClaudeNetworkStopsDeps) {
       }
     },
 
+    /** The agent's program ended, or its pane went on to another conversation. */
+    left(id: string, sessionId: string | null): void {
+      const cut = stops.get(id)?.sessionId
+      if (sessionId === null || (cut && cut !== sessionId)) {
+        this.progress(id)
+      }
+    },
+
     /** The agent got through again: its next network stop starts a fresh count. */
     progress(id: string): void {
       const hadStop = stops.delete(id)
