@@ -43,9 +43,12 @@ export function hqRouterTopicMatch(text: string, chat: HqRouterChat, said?: stri
 }
 
 /** Whether the chat's one open question to the author may take the message: asked in this very place, or
- *  named by the message's own words. */
-export function hqRouterQuestionStands(text: string, chat: HqRouterChat): boolean {
-  return chat.waitsHere ? hqRouterTopicMatch(text, chat) : hqRouterTopicNamed(text, chat)
+ *  named by the author's own words — a thread's other lines are ours and name whatever we wrote. */
+export function hqRouterQuestionStands(
+  { text, ownText = text }: { text: string; ownText?: string },
+  chat: HqRouterChat
+): boolean {
+  return chat.waitsHere ? hqRouterTopicMatch(text, chat) : hqRouterTopicNamed(ownText, chat)
 }
 
 /** The message's own words name the chat's topic; one with too few of them names none. */

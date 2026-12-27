@@ -427,6 +427,25 @@ it('an old question asked elsewhere takes no DM answer unless their words name i
   expect(named).toMatchObject({ target: 'asker', how: 'question' })
 })
 
+it('our own words above their answer in a thread name no old question', async () => {
+  chat('asker')
+  chat('other')
+  asks('asker', 'clickup:DEV-321:900')
+  sent('other')
+  close('other')
+  const ours = 'Ann, the vendor list is ready: please merge the change'
+  thread = [
+    { ts: root, text: ours, mine: true },
+    { ts: reply.ts, text: 'Merged, thanks', mine: false }
+  ]
+  const unmarked = (text: string) => deps.route!({ ...reply, text })
+  expect((await unmarked('Merged, thanks'))!.how).not.toBe('question')
+  expect(await unmarked('The vendor is already on that list')).toMatchObject({
+    target: 'asker',
+    how: 'question'
+  })
+})
+
 it('a question that is our last message in the DM takes a short answer; one with a later message of ours does not', async () => {
   chat('asker')
   chat('later')
