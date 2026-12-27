@@ -44,7 +44,7 @@ function hint(
     ok: true,
     target: chain.at(-1)!.chat,
     revive: opts.revive ?? false,
-    anchor: { channel: 'D1', ts: '1.0', via: opts.via ?? 'dm', at: AT - (opts.age ?? 60_000) },
+    anchor: { channel: 'D1', ts: '1.0', via: opts.via ?? 'thread', at: AT - (opts.age ?? 60_000) },
     chain,
     why: 'Our message last in this DM came from «acme/w-ann»'
   }
@@ -138,11 +138,20 @@ describe('routerDispatch', () => {
     expect(routerDispatch(c, other, dm)).toEqual({ auto: false, whyNot: 'indirect' })
   })
 
+  it('leaves the card in a DM with no thread', () => {
+    const c = core()
+    session(c, 'a', 'acme/w-ann', AT)
+    expect(routerDispatch(c, hint([{ kind: 'anchor', chat: 'a' }], { via: 'dm' }), dm)).toEqual({
+      auto: false,
+      whyNot: 'dm'
+    })
+  })
+
   it('leaves the card in a group DM with no thread', () => {
     const c = core()
     session(c, 'a', 'acme/w-ann', AT)
     const group = { at: AT, venue: 'group' as const }
-    expect(routerDispatch(c, hint([{ kind: 'anchor', chat: 'a' }]), group)).toEqual({
+    expect(routerDispatch(c, hint([{ kind: 'anchor', chat: 'a' }], { via: 'dm' }), group)).toEqual({
       auto: false,
       whyNot: 'group'
     })

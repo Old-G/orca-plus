@@ -317,7 +317,7 @@ describe('router v2 T4: auto classes on the signals', () => {
   it('each exact signal names its class, and none sends by itself before the gate', () => {
     const chats = [
       chat('a', { taskRef: 'DEV-1234' }),
-      chat('b', { waitsOnAuthor: ['Is the export ready?'] }),
+      chat('b', { waitsOnAuthor: ['Is the export ready?'], waitsHere: true }),
       chat('lead', { role: 'lead' })
     ]
     const byWork = hqRouteBySignals(
@@ -361,11 +361,13 @@ describe('router v2 T4: auto classes on the signals', () => {
     const topic = (id: string) => ({
       chat: id,
       work: id,
-      text: 'q',
+      text: 'Is the export ready?',
       at: 1,
       source: 'message' as const
     })
-    expect(hqRouteBySignals(input({ chats, topics: [topic('a')] }))).toMatchObject({
+    expect(
+      hqRouteBySignals(input({ chats, topics: [topic('a')], text: 'The export is ready' }))
+    ).toMatchObject({
       how: 'topic',
       autoClass: 'topic'
     })

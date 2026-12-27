@@ -92,7 +92,7 @@ export function routerRoomReads(core: () => PulseCore) {
       const store = core()
       // HQ can file a question for a project. Only ticket numbers, never its prose, cross that boundary.
       return store.db
-        .prepare(`SELECT w.title,w.project,w.source_ref,w.agent_session_id,s.workspace,w.created_at,
+        .prepare(`SELECT w.title,w.project,w.source_ref,w.sent_ts,w.agent_session_id,s.workspace,w.created_at,
           p.slack_user_id=? AND w.direction='on-them' AS mine
         FROM waitings w LEFT JOIN people p ON p.id=w.person_id
         LEFT JOIN sessions s ON s.session_id=w.agent_session_id
@@ -119,7 +119,10 @@ export function routerRoomReads(core: () => PulseCore) {
             project: text(row, 'project'),
             tasks: hqRouterRefs([title, row.source_ref].join('\n')).tasks,
             chat,
-            title: chat ? title : null
+            title: chat ? title : null,
+            asked: chat
+              ? { ref: optionalText(row, 'source_ref'), ts: optionalText(row, 'sent_ts') }
+              : null
           }
         })
     },

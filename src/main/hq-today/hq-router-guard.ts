@@ -8,6 +8,7 @@ import {
   type HqIntake,
   type HqIntakeSelection
 } from '../../shared/hq-slack-intake'
+import { HQ_ANCHOR_OUTSIDE } from '../../shared/hq-router-anchor'
 import { hqRouterRefs } from '../../shared/hq-router-refs'
 import { hqTriageCandidate } from './hq-router-triage'
 import { hqLoopQuestion } from '../../shared/hq-open-loop-text'
@@ -18,7 +19,7 @@ import {
   hqPlanLeadRefsOf,
   hqReadPlanTexts
 } from '../hq-journal/hq-lead-plan-line'
-import { routerWorkSession } from './hq-router-chats'
+import { routerPlainSession, routerWorkSession } from './hq-router-chats'
 import {
   scopedSession,
   scopedProject,
@@ -87,7 +88,11 @@ export function routerTargetAllowed(
     )
   }
   if (!routerWorkSession(runtime, scope, session)) {
-    return false
+    return (
+      manual &&
+      routerPlainSession(runtime, scope, session) &&
+      threadAddress(runtime, scope, card, plans)?.session.sessionId === target
+    )
   }
   if (manual) {
     return true
@@ -313,7 +318,9 @@ async function admit(
           !!route &&
           (route.target === 'new' || allowed(route.target)) &&
           route.alternatives.every((other) => allowed(other.sessionId)) &&
-          (!route.anchor?.target || allowed(route.anchor.target))
+          (!route.anchor?.target ||
+            route.anchor.target === HQ_ANCHOR_OUTSIDE ||
+            allowed(route.anchor.target))
         )
       }
       if (target && ownerPick && check === 'manual') {

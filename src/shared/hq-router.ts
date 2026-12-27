@@ -5,7 +5,11 @@
 import { hqRouterRefMatches, hqRouterRefs } from './hq-router-refs'
 import { hqRouterSingleLiveWork } from './hq-router-auto'
 import { hqProjectLiveChat } from './hq-router-succession'
-import { hqRouterTopicMatch } from './hq-router-topic-match'
+import {
+  hqRouterQuestionStands,
+  hqRouterTopicMatch,
+  hqRouterTopicNamed
+} from './hq-router-topic-match'
 import type { HqSessionState } from './hq-journal'
 import type {
   HqRoute,
@@ -52,6 +56,8 @@ export type HqRouterChat = {
   lastReport: string | null
   /** Our open questions to this message's author that the chat asked. */
   waitsOnAuthor: string[]
+  /** One of those questions was asked where this message came. */
+  waitsHere?: boolean
   lastActivityAt: number
   /** Open: working or waiting; done: its tab is open, the turn ended; closed: no tab. Missing = open.
    *  Why (owner 26.11): a 👾 offered done/done/closed chats while open ones did the work. */
@@ -205,7 +211,7 @@ export function hqRouterTopicVeto(input: HqRouterInput): boolean {
     return true
   }
   const asking = input.chats.filter((chat) => chat.waitsOnAuthor.length > 0)
-  return asking.length === 1 && !hqRouterTopicMatch(input.text, asking[0])
+  return asking.length === 1 && !hqRouterQuestionStands(input, asking[0])
 }
 
 /**
@@ -254,7 +260,7 @@ export function hqRouteBySignals(input: HqRouterInput): HqRoute | null {
     })
   }
   const asking = input.chats.filter((chat) => chat.waitsOnAuthor.length > 0)
-  if (asking.length === 1 && hqRouterTopicMatch(input.text, asking[0])) {
+  if (asking.length === 1 && hqRouterQuestionStands(input, asking[0])) {
     const [chat] = asking
     const asked = `We asked them: ${quote(chat.waitsOnAuthor[0])}`
     const autoClass = namesOther(chat.sessionId) ? null : 'question'
@@ -284,7 +290,10 @@ export function hqRouteBySignals(input: HqRouterInput): HqRoute | null {
     })
   }
   const topics = hqRouterOpenTopics(input)
-  if (topics.length === 1 && hqRouterTopicMatch(input.text, topics[0].chat, topics[0].topic.text)) {
+  if (
+    topics.length === 1 &&
+    hqRouterTopicNamed(input.ownText ?? input.text, topics[0].chat, topics[0].topic.text)
+  ) {
     const [{ chat, topic }] = topics
     const said = topic.text
       ? ` — ${topic.source === 'waiting' ? 'we asked' : 'last'}: ${quote(topic.text)}`

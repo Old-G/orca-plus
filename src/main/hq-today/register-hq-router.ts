@@ -16,12 +16,14 @@ import {
   type HqIntake
 } from '../../shared/hq-slack-intake'
 import type { HqRoute, HqRouterChat } from '../../shared/hq-router'
+import { HQ_ANCHOR_OUTSIDE } from '../../shared/hq-router-anchor'
 import type { HqAnchorHint } from '../orca-plus/pulse/pulse-router-anchor-hint'
 import {
   hqRouterDispatchable,
   hqRouterAnchorRecheck,
   hqRouterDispatchRoute,
-  hqIntakeWithSlackText
+  hqIntakeWithSlackText,
+  withDmWriter
 } from './hq-router-dispatch'
 import { hqRouterSendFirstDeps } from './hq-router-send-first-deps'
 import { hqRouterSeriesMs, hqRouterTakenDeps } from './hq-router-taken-deps'
@@ -388,7 +390,7 @@ export function hqRouterIntakeDeps(
           ? {
               ...route,
               anchor: {
-                target: 'outside-scope',
+                target: HQ_ANCHOR_OUTSIDE,
                 why: 'The reply anchors to a chat outside this room'
               }
             }
@@ -541,7 +543,7 @@ export function hqRouterIntakeDeps(
     const disputed =
       chosen && done.target !== 'new' && !(scoped?.ok && scoped.target === done.target)
     const shown = await addressed({
-      ...withAnchorHint(done, chosen ? scoped : hint, draft.venue),
+      ...withAnchorHint(withDmWriter(done, hint, chats), chosen ? scoped : hint, draft.venue),
       ...(disputed
         ? {
             askFirst: true,
