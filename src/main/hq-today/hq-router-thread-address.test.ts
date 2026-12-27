@@ -555,10 +555,9 @@ it.each([
   '%s asked and is closed, nobody carries it on: the card offers to reopen it, on Send only',
   async (_who, over) => {
     chat('asker', over)
-    chat('other', { project: 'integration', task: 'DEV-321' })
     close('asker')
     sent('asker')
-    const text = 'Same as in DEV-321'
+    const text = 'Same as last week'
     const got = await route({ text })
     expect(got).toMatchObject({ target: 'asker', how: 'anchor', auto: false, reopen: true })
     expect(got.autoClass ?? null).toBeNull()
@@ -613,15 +612,24 @@ it('a closed service chat, reviewer or chat of another room is never offered to 
   await refused()
 })
 
-it('a closed asker never takes the place of an open chat of the task they name', async () => {
-  chat('asker')
-  chat('task-chat', { task: 'DEV-321' })
-  close('asker')
-  sent('asker')
-  const got = (await deps.route!({ ...reply, text: 'DEV-321 is on the list' }))!
-  expect(got.target).toBe('task-chat')
-  expect(got.reopen).toBeUndefined()
-})
+it.each([false, true])(
+  'a closed asker never takes the place of an open chat of the task they name (marked: %s)',
+  async (mark) => {
+    chat('asker')
+    chat('task-chat', { task: 'DEV-321' })
+    close('asker')
+    sent('asker')
+    const card = { ...reply, text: 'DEV-321 is on the list' }
+    const got = (await deps.route!(card, { mark }))!
+    expect(got).toMatchObject({ target: 'task-chat', auto: false })
+    expect(got.reopen).toBeUndefined()
+    expect(got.sendFirst).toBeUndefined()
+    if (mark) {
+      expect(got).toMatchObject({ autoClass: null, askFirst: true })
+      expect(await sendable({ ...card, route: got })).toBe(true)
+    }
+  }
+)
 
 it('a closed one-off chat of other work is not offered: that work keeps the answer', async () => {
   chat('parent', { role: 'lead' })

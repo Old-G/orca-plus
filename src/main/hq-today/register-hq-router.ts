@@ -66,7 +66,7 @@ import {
   reviewWithProjects,
   withProjects
 } from './hq-router-route-projects'
-import { hqRouterReview, taskProjects } from './hq-router-work'
+import { hqProjectLeads, hqRouterReview, hqRouterWork, taskProjects } from './hq-router-work'
 import {
   cardBinding,
   guessedHqChat,
@@ -485,7 +485,23 @@ export function hqRouterIntakeDeps(
         draft.threadTs ? thread().then((read) => read?.map(({ text }) => text) ?? null) : null
       )
       const placed = await addressed(asked)
-      return (await current()) ? { ...placed, scope: scope.key } : review()
+      // Why: an open chat of the task they name goes on with the work; a closed one gives way to it.
+      const work = placed.reopen
+        ? hqRouterWork(
+            draft,
+            scope,
+            waitings,
+            chats,
+            pages,
+            (project) => hqProjectLeads(runtime, project, plans),
+            []
+          )
+        : null
+      const shown =
+        work && work.target !== 'new'
+          ? { ...work, manual: true, askFirst: true, auto: false, autoClass: null }
+          : placed
+      return (await current()) ? { ...shown, scope: scope.key } : review()
     }
     // Why: a guess stands in for the closed chat the anchor names; an anchor to other work still conflicts.
     const closed = hqGuess ? binding?.chat : null
