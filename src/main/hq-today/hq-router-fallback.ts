@@ -109,7 +109,9 @@ function mayStartItself(card: HqIntake): boolean {
     how !== 'new-mark' &&
     how !== 'fallback' &&
     card.route?.askFirst !== true &&
-    card.route?.manual !== true
+    card.route?.manual !== true &&
+    // Why: a thread's address waits for the owner's «Send»; its chat closing does not give that away.
+    (card.route?.how !== 'anchor' || card.route.auto)
   )
 }
 

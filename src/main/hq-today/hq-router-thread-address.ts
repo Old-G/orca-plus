@@ -3,6 +3,7 @@
 import { HQ_JOURNAL_ALL_ROOMS, type HqSession } from '../../shared/hq-journal'
 import { hqLoopQuestion } from '../../shared/hq-open-loop-text'
 import type { HqRoute } from '../../shared/hq-router'
+import { hqRouterLinkedMessage } from '../../shared/hq-router-refs'
 import type { HqIntake } from '../../shared/hq-slack-intake'
 import { hqPlanLeadPassedOn, hqPlanLeadRefsOf } from '../hq-journal/hq-lead-plan-line'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
@@ -34,6 +35,15 @@ export const anchorLookup = (card: CardPlace) => ({
   at: card.at
 })
 
+function linksOtherOfOurs(runtime: OrcaRuntimeService, card: CardPlace, askedTs: string): boolean {
+  const linked = hqRouterLinkedMessage(card.links)
+  return (
+    linked?.channel === card.channel &&
+    linked.ts !== askedTs &&
+    !!runtime.pulseRouter().binding({ channel: card.channel, threadTs: null, linked, at: card.at })
+  )
+}
+
 /** The owner's own choice for the thread, else who asked; null when neither is an open chat of this room
  *  or of HQ. */
 export function threadAddress(
@@ -55,6 +65,10 @@ export function threadAddress(
   const chosen = cardBinding(runtime, card)
   // Why above who asked: the owner said whose thread this is.
   const byOwner = chosen?.source === 'choice' ? chosen.chat : null
+  // Why: a link to another message of ours says which one they answer; the newest is then no address.
+  if (!byOwner && linksOtherOfOurs(runtime, card, hint.anchor.ts)) {
+    return null
+  }
   const inPlace = (id: string): boolean => {
     const room = runtime.pulseGetSession(id)?.workspace
     return room === scope.room || room === HQ_JOURNAL_ALL_ROOMS
