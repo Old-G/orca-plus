@@ -631,6 +631,22 @@ it.each([false, true])(
   }
 )
 
+it.each([
+  [
+    'the thread is about another task',
+    [{ ts: root, text: 'DEV-111: keep the column?', mine: true }]
+  ],
+  ['the thread could not be read', null]
+])('a marked answer names a task, but %s: the closed asker keeps it', async (_why, before) => {
+  chat('asker')
+  chat('task-chat', { project: 'integration', task: 'DEV-321' })
+  close('asker')
+  sent('asker')
+  const text = 'Same as in DEV-321'
+  thread = before && [...before, { ts: reply.ts, text, mine: false }]
+  expect(await route({ text })).toMatchObject({ target: 'asker', reopen: true, auto: false })
+})
+
 it('a closed one-off chat of other work is not offered: that work keeps the answer', async () => {
   chat('parent', { role: 'lead' })
   chat('one-off', { role: null })

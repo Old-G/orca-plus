@@ -486,9 +486,11 @@ export function hqRouterIntakeDeps(
       )
       const placed = await addressed(asked)
       // Why: an open chat of the task they name goes on with the work; a closed one gives way to it.
-      const work = placed.reopen
+      // Why the whole thread: Send forwards it, so a second task in it leaves the answer with who asked.
+      const read = placed.reopen ? await thread().catch(() => null) : null
+      const work = read
         ? hqRouterWork(
-            draft,
+            { ...draft, text: [draft.text, ...read.map(({ text }) => text)].join('\n') },
             scope,
             waitings,
             chats,
