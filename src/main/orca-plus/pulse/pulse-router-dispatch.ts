@@ -88,7 +88,7 @@ export function routerDispatch(
   if (answer.at - hint.anchor.at > DISPATCH_MAX_AGE_MS) {
     return { auto: false, whyNot: 'stale' }
   }
-  if (hint.revive || !hint.chain.every((step) => DIRECT.has(step.kind))) {
+  if (hint.revive || hint.otherWork || !hint.chain.every((step) => DIRECT.has(step.kind))) {
     return { auto: false, whyNot: 'indirect' }
   }
   // Codex 08.12: the hint was made before the model ran; the chat may have closed or handed over since.

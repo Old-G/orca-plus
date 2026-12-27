@@ -1,0 +1,307 @@
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { HqIntake } from '../../shared/hq-slack-intake'
+import { appendChatEvent } from '../orca-plus/pulse/pulse-chat-events'
+import { PulseCore } from '../orca-plus/pulse/pulse-core'
+import { intake } from '../orca-plus/pulse/pulse-intake'
+import { pulseRouter } from '../orca-plus/pulse/pulse-router'
+import { freshAnchorHint, recordAnchorHint } from '../orca-plus/pulse/pulse-router-anchor-hint'
+import { routerDispatch } from '../orca-plus/pulse/pulse-router-dispatch'
+import { getSession } from '../orca-plus/pulse/pulse-sessions'
+import * as pages from '../hq-project-pages/hq-project-pages'
+import type { OrcaRuntimeService } from '../runtime/orca-runtime'
+import * as slackBot from '../slack/slack-identity'
+import * as slackReaderAccess from '../slack/slack-reader'
+import * as slackReader from '../slack/slack-reader-token-store'
+import { hqRouterAdmission } from './hq-router-guard'
+import * as spaces from './hq-spaces'
+import { hqRouterIntakeDeps } from './register-hq-router'
+
+const root = '1800000000.000001'
+const reply: HqIntake = {
+  channel: 'D100',
+  ts: '1800000100.000001',
+  threadTs: root,
+  author: 'Ann',
+  authorSlackId: 'U100',
+  venue: 'dm',
+  text: 'It is on the list',
+  links: [],
+  files: [],
+  permalink: null,
+  at: 1_800_000_100_000,
+  project: null,
+  repoId: null,
+  summary: ''
+}
+const space = {
+  slug: 'work',
+  name: 'Acme',
+  color: '#aaa',
+  messenger: 'slack',
+  projects: ['support', 'integration'],
+  repoIds: ['repo', 'api']
+}
+const placing = {
+  spaces: [
+    space,
+    { ...space, slug: 'personal', messenger: 'other', projects: ['outside'], repoIds: ['off'] }
+  ],
+  groupRooms: new Map(),
+  projectOfRepo: new Map([
+    ['repo', 'support'],
+    ['api', 'integration']
+  ]),
+  defaultRoom: null,
+  complete: true
+}
+
+let c: PulseCore
+let thread: { ts: string; text: string; mine: boolean }[] | null
+let folder: string
+let runtime: OrcaRuntimeService
+let deps: ReturnType<typeof hqRouterIntakeDeps>
+const open = Date.now()
+
+function chat(
+  id: string,
+  over: { room?: string; project?: string; state?: string; role?: string; task?: string } = {}
+): void {
+  const room = over.room ?? 'work'
+  c.db
+    .prepare(
+      `INSERT INTO sessions(session_id,address,workspace,project,state,opened_at,last_activity_at,task_ref)
+       VALUES (?,?,?,?,?,1,?,?)`
+    )
+    .run(
+      id,
+      `acme/${id}`,
+      room,
+      over.project ?? (room === '_all' ? 'HQ' : 'support'),
+      over.state ?? 'working',
+      open,
+      over.task ?? null
+    )
+  c.db
+    .prepare('INSERT INTO chat_roles(session_id,role,at) VALUES (?,?,1)')
+    .run(id, over.role ?? 'worker')
+}
+/** Our message in the thread, as an approved send leaves it: the event and the binding. */
+function sent(id: string, ts = root): void {
+  const at = Math.round(Number(ts) * 1000)
+  appendChatEvent(c, {
+    kind: 'send',
+    at,
+    sessionId: id,
+    channel: reply.channel,
+    ts,
+    threadTs: ts === root ? null : root,
+    dedupe: `send:${ts}`
+  })
+  c.db
+    .prepare(
+      "INSERT INTO router_bindings (channel, ts, thread_ts, task, chat, source, at) VALUES (?, ?, ?, ?, ?, 'approve', ?)"
+    )
+    .run(reply.channel, ts, root, id, id, at)
+}
+const handedTo = (from: string, to: string): void =>
+  void c.db.prepare('UPDATE sessions SET parent_session_id = ? WHERE session_id = ?').run(from, to)
+const close = (id: string): void =>
+  void c.db.prepare("UPDATE sessions SET state = 'closed' WHERE session_id = ?").run(id)
+const rule = (project: string): void =>
+  void c.db
+    .prepare('INSERT OR REPLACE INTO ledger_rules(place,project,at) VALUES (?,?,1)')
+    .run(`dm:${reply.authorSlackId}`, project)
+const route = async (over: Partial<HqIntake> = {}) =>
+  (await deps.route!({ ...reply, ...over }, { mark: true }))!
+const chosenChat = (id: string): void =>
+  c.db.exec(
+    `INSERT INTO router_bindings (channel, ts, thread_ts, task, chat, source, at) VALUES ('D100','choice:${root}','${root}','${id}','${id}','choice',1)`
+  )
+/** The card keeps its route, and the owner's «Send» reaches its target. */
+async function sendable(card: HqIntake): Promise<boolean> {
+  const kept = await deps.routeAllowed!(card)
+  return (
+    kept && !!(await hqRouterAdmission(runtime, () => folder, card, 'manual', card.route!.target))
+  )
+}
+
+beforeEach(() => {
+  c = new PulseCore(':memory:')
+  folder = mkdtempSync(join(process.cwd(), '.router-test-'))
+  mkdirSync(join(folder, 'projects'))
+  mkdirSync(join(folder, 'runs'))
+  vi.spyOn(slackReader, 'hasSlackReaderToken').mockReturnValue(true)
+  vi.spyOn(slackReader, 'getSlackReaderMetadata').mockReturnValue({
+    teamId: 'T1',
+    user: { id: 'owner' }
+  } as never)
+  vi.spyOn(slackBot, 'slackIdentity').mockReturnValue(null)
+  thread = [{ ts: reply.ts, text: reply.text, mine: false }]
+  vi.spyOn(slackReaderAccess, 'withSlackReader').mockImplementation(async () => thread as never)
+  vi.spyOn(spaces, 'readHqSpacePlacing').mockResolvedValue(placing)
+  vi.spyOn(pages, 'listHqProjectPages').mockResolvedValue([])
+  const router = pulseRouter(() => c)
+  runtime = {
+    pulseGetSession: (id: string) => getSession(c, id),
+    pulseRouter: () => router,
+    pulseIntake: () => intake(() => c),
+    parts: { host: { openedAgentSessionRecordStore: () => null } },
+    pulseChats: () => ({ taskLocks: () => [] }),
+    pulseLiveSessionOf: (id: string) => id,
+    pulseRouterAnchor: () => ({
+      hint: (lookup: never, at: number) => recordAnchorHint(c, lookup, at),
+      fresh: (lookup: never, at: number) => freshAnchorHint(c, lookup, at),
+      dispatch: (hint: never, answer: never) => routerDispatch(c, hint, answer)
+    })
+  } as unknown as OrcaRuntimeService
+  const store = {
+    getSettings: () => ({ hqPath: folder }),
+    getWorkspaceSession: () => ({}),
+    updateSettings() {}
+  } as never
+  deps = hqRouterIntakeDeps(store, runtime, {} as never)
+})
+afterEach(() => {
+  vi.restoreAllMocks()
+  c.close()
+  rmSync(folder, { recursive: true, force: true })
+})
+
+it('a task number in the answer does not outrank who asked; the task’s chat stays an alternative', async () => {
+  chat('asker')
+  chat('task-chat', { project: 'integration', task: 'DEV-321' })
+  sent('asker')
+  const got = await route({ text: 'Same as in DEV-321' })
+  expect(got).toMatchObject({ target: 'asker', how: 'anchor', auto: false })
+  expect(got.sendFirst).toBeUndefined()
+  expect(await sendable({ ...reply, text: 'Same as in DEV-321', route: got })).toBe(true)
+})
+
+it('the asker is closed: its open successor takes the answer; with none it is no address', async () => {
+  chat('asker')
+  chat('asker-2')
+  handedTo('asker', 'asker-2')
+  close('asker')
+  sent('asker')
+  const got = await route()
+  expect(got.target).toBe('asker-2')
+  expect(await sendable({ ...reply, route: got })).toBe(true)
+  close('asker-2')
+  expect((await route()).target).toBe('new')
+})
+
+it('a one-off chat of another work: the answer goes to it and waits for the owner', async () => {
+  chat('parent')
+  c.db
+    .exec(`INSERT INTO sessions(session_id,address,workspace,project,state,opened_at,last_activity_at,task_ref)
+    VALUES ('one-off','acme/one-off','work','support','working',1,${open},'DEV-9');
+    INSERT INTO chat_links(session_id,parent_session_id,via,at) VALUES ('one-off','parent','launch',1)`)
+  sent('one-off')
+  c.db.exec("UPDATE router_bindings SET task = 'parent'")
+  const got = await route()
+  expect(got).toMatchObject({ target: 'one-off', how: 'anchor', auto: false })
+  expect(got.sendFirst).toBeUndefined()
+  expect(got.alternatives.map((other) => other.sessionId)).toEqual(['parent'])
+})
+
+it('two chats wrote in the thread: the last before the answer, never a later one', async () => {
+  for (const id of ['first', 'second', 'late']) {
+    chat(id)
+  }
+  sent('first')
+  sent('second', '1800000050.000001')
+  sent('late', '1800000200.000001')
+  expect((await route()).target).toBe('second')
+})
+
+it('the owner’s own choice for the thread is above who asked', async () => {
+  chat('asker')
+  chat('chosen')
+  sent('asker')
+  chosenChat('chosen')
+  expect(await route()).toMatchObject({ target: 'chosen', auto: false, exact: true })
+})
+
+it('a card made without the owner’s mark gets the same address', async () => {
+  chat('asker')
+  chat('task-chat', { project: 'integration', task: 'DEV-321' })
+  sent('asker')
+  const got = await deps.route!({ ...reply, text: 'Same as in DEV-321' })
+  expect(got).toMatchObject({ target: 'asker', auto: false, exact: true })
+})
+
+it('exact is only for a proved address: the owner’s own later line leaves the chat, not the word', async () => {
+  chat('asker')
+  sent('asker')
+  expect(await route()).toMatchObject({ target: 'asker', exact: true })
+  const byHand = { ts: '1800000060.000001', text: 'I will check', mine: true }
+  thread = [...thread!, byHand]
+  const after = await route()
+  expect(after.target).toBe('asker')
+  expect(after.exact).toBeUndefined()
+  // Read to its end no more, or not at all: nothing is proved.
+  for (const cut of [[], null]) {
+    thread = cut
+    expect((await route()).exact).toBeUndefined()
+  }
+})
+
+it('an unreadable plan keeps the HQ rule’s own route', async () => {
+  rule('HQ')
+  chat('asker')
+  sent('asker')
+  rmSync(folder, { recursive: true, force: true })
+  expect(await route().catch(() => 'threw')).not.toBe('threw')
+})
+
+it('a rule names HQ, the asker is a room chat or a Lead that handed over: the answer goes back to it', async () => {
+  rule('HQ')
+  chat('asker')
+  sent('asker')
+  const room = await route()
+  expect(room).toMatchObject({ target: 'asker', how: 'anchor', auto: false })
+  expect(await sendable({ ...reply, route: room })).toBe(true)
+
+  chat('lead-1', { room: '_all', role: 'lead', state: 'closed' })
+  chat('lead-2', { room: '_all', role: 'lead' })
+  c.db.exec(
+    "INSERT INTO lead_handovers (from_lead, to_lead, to_session_id, at) VALUES ('lead-1','acme/lead-2','lead-2',2)"
+  )
+  sent('lead-1', '1800000050.000001')
+  const lead = await route()
+  expect(lead.target).toBe('lead-2')
+  expect(await sendable({ ...reply, route: lead })).toBe(true)
+})
+
+it('a Lead asked in a room’s place: the card names it and «Send» accepts it', async () => {
+  rule('support')
+  chat('lead-1', { room: '_all', role: 'lead' })
+  chat('worker', { task: 'DEV-321' })
+  sent('worker', '1800000040.000001')
+  sent('lead-1', '1800000050.000001')
+  const got = await route({ text: 'Done for DEV-321' })
+  expect(got.target).toBe('lead-1')
+  expect(await sendable({ ...reply, text: 'Done for DEV-321', route: got })).toBe(true)
+})
+
+it('a chat of another room is not named', async () => {
+  chat('outside', { room: 'personal', project: 'outside' })
+  sent('outside')
+  const got = await route()
+  expect(got).toMatchObject({ target: 'new', askFirst: true })
+  expect(JSON.stringify(got)).not.toContain('acme/outside')
+})
+
+it('a question to the owner himself still waits for him, with who asked as its address', async () => {
+  chat('asker')
+  chat('task-chat', { project: 'integration', task: 'DEV-321' })
+  sent('asker')
+  const got = await deps.route!(
+    { ...reply, text: 'Can you approve DEV-321?' },
+    { mark: true, manual: true }
+  )
+  expect(got).toMatchObject({ target: 'asker', auto: false, manual: true })
+  expect(got!.sendFirst).not.toBe(true)
+})

@@ -80,6 +80,7 @@ export type HqRoute = {
   hqTarget?: boolean // a rule names HQ: the destination is an HQ chat, never a project's
   askFirst?: boolean // Router v3 T3: a guess by project — never sent before the owner's «Send»
   guessedChat?: boolean // 22.12: a likely or disputed chat — stays the owner's card, no triage
+  exact?: boolean // the target is proved, not guessed: the card says so
   topicVeto?: boolean // Codex 18.12: a signal was set aside on topic — the anchor never sends it by itself
   /** Two other open chats, best first (a «new» pick always shows them). */
   alternatives: {

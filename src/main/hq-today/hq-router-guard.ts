@@ -26,6 +26,7 @@ import {
   type HqRouterScope
 } from './hq-router-scope'
 import { readHqRouterScope } from './hq-router-source'
+import { threadAddress } from './hq-router-thread-address'
 import { hqProjectLeads, taskProjects } from './hq-router-work'
 import { bindingAllows, hqTargetAllowed, hqThreadTargetAllowed } from './hq-router-hq-chat'
 
@@ -80,8 +81,9 @@ export function routerTargetAllowed(
       hqThreadTargetAllowed(runtime, scope, card, target, tasks, plans, manual) ??
       (manual &&
         !scope.watchedLead &&
-        projects.length === 1 &&
-        hqProjectLeads(runtime, projects[0], plans).some((c) => c.sessionId === target))
+        ((projects.length === 1 &&
+          hqProjectLeads(runtime, projects[0], plans).some((c) => c.sessionId === target)) ||
+          threadAddress(runtime, scope, card, plans)?.session.sessionId === target))
     )
   }
   if (!routerWorkSession(runtime, scope, session)) {
