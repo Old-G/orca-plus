@@ -115,9 +115,28 @@ function dmSends(core: PulseCore, lookup: HqAnchorLookup): Send[] {
 }
 
 /** `live`: the work's chat before the closed-chat fallback (its Lead or a revive) — one work, one live. */
-type Resolved = { target: string; revive: boolean; chain: HqAnchorStep[]; live: string }
+type Resolved = {
+  target: string
+  revive: boolean
+  /** The sender wrote for another chat's work: its answer is never sent without the owner. */
+  otherWork: boolean
+  chain: HqAnchorStep[]
+  live: string
+}
 
-/** From the chat that sent our message to the chat that takes the answer now. */
+/** `from`, the chats it handed off to and the Lead it was handed over to; the last one is live. */
+function successorsOf(core: PulseCore, from: string): { live: string; steps: HqAnchorStep[] } {
+  const handoffs = liveChainOf(core, from)
+  const steps = handoffs.slice(1).map((chat): HqAnchorStep => ({ kind: 'handoff', chat }))
+  const live = liveChatOf(core, from)
+  if (live !== (handoffs.at(-1) ?? from)) {
+    steps.push({ kind: 'lead-handover', chat: live })
+  }
+  return { live, steps }
+}
+
+/** From the chat that sent our message to the chat that takes the answer now: who asked, or the chat that
+ *  carries it on; only when none is open, the work it wrote for. */
 export function routerAnchorChain(
   core: PulseCore,
   sender: string,
@@ -126,28 +145,27 @@ export function routerAnchorChain(
   const chain: HqAnchorStep[] = [{ kind: 'anchor', chat: sender }]
   const work = confirmed ?? ownerTaskOf(core, sender)
   // Why the work: a one-off chat (an «ask HQ», a «send this as is») writes for its parent's work.
-  const from = work !== taskOfChat(core, sender) ? work : sender
-  if (from !== sender) {
-    chain.push({ kind: 'work', chat: from })
+  const otherWork = work !== sender && work !== taskOfChat(core, sender)
+  const { live, steps } = successorsOf(core, otherWork ? work : sender)
+  if (otherWork) {
+    const asked = successorsOf(core, sender)
+    if (!isClosed(core, asked.live)) {
+      chain.push(...asked.steps)
+      return { target: asked.live, revive: false, otherWork, chain, live }
+    }
+    chain.push({ kind: 'work', chat: work })
   }
-  const handoffs = liveChainOf(core, from)
-  for (const chat of handoffs.slice(1)) {
-    chain.push({ kind: 'handoff', chat })
-  }
-  const live = liveChatOf(core, from)
-  if (live !== (handoffs.at(-1) ?? from)) {
-    chain.push({ kind: 'lead-handover', chat: live })
-  }
+  chain.push(...steps)
   if (!isClosed(core, live)) {
-    return { target: live, revive: false, chain, live }
+    return { target: live, revive: false, otherWork, chain, live }
   }
   const lead = leadOfChat(core, live)
   if (lead && lead !== live && !isClosed(core, lead)) {
     chain.push({ kind: 'lead', chat: lead })
-    return { target: lead, revive: false, chain, live }
+    return { target: lead, revive: false, otherWork, chain, live }
   }
   chain.push({ kind: 'revive', chat: live })
-  return { target: live, revive: true, chain, live }
+  return { target: live, revive: true, otherWork, chain, live }
 }
 
 /**
@@ -202,6 +220,7 @@ export function routerAnchorResolve(core: PulseCore, given: HqAnchorLookup): HqA
     ok: true,
     target: resolved.target,
     revive: resolved.revive,
+    ...(resolved.otherWork ? { otherWork: true } : {}),
     anchor,
     chain: resolved.chain,
     why: hqAnchorWhy(anchor, resolved.chain, names)

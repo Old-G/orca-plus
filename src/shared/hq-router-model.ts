@@ -298,6 +298,7 @@ export function readHqRoute(raw: unknown): HqRoute | null {
     ...(Reflect.get(raw, 'guessedChat') === true ? { guessedChat: true } : {}),
     ...(!askFirst && Reflect.get(raw, 'sendFirst') === true ? { sendFirst: true } : {}),
     ...(Reflect.get(raw, 'manual') === true ? { manual: true } : {}),
+    ...(Reflect.get(raw, 'exact') === true ? { exact: true } : {}),
     ...(Reflect.get(raw, 'hqTarget') === true ? { hqTarget: true } : {}),
     ...hqRouteAnchorField(Reflect.get(raw, 'anchor')),
     ...(isHqRouterAutoClass(autoClass) ? { autoClass } : {}),

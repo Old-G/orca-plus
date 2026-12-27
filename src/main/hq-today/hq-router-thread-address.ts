@@ -1,0 +1,154 @@
+// The chat a thread's answer goes to: the one whose message of ours it answers, or the chat that carries
+// that one on. The card's route and the check of its «Send» both ask here, so neither refuses the other's.
+import { HQ_JOURNAL_ALL_ROOMS, type HqSession } from '../../shared/hq-journal'
+import { hqLoopQuestion } from '../../shared/hq-open-loop-text'
+import type { HqRoute } from '../../shared/hq-router'
+import type { HqIntake } from '../../shared/hq-slack-intake'
+import { hqPlanLeadPassedOn, hqPlanLeadRefsOf } from '../hq-journal/hq-lead-plan-line'
+import type { OrcaRuntimeService } from '../runtime/orca-runtime'
+import { routerWorkSession } from './hq-router-chats'
+import { cardBinding, hqChatSession } from './hq-router-hq-chat'
+import { routerRepo, type HqRouterScope } from './hq-router-scope'
+import type { HqIntakeDraft } from './hq-slack-intake-suggest'
+
+type CardPlace = Pick<
+  HqIntakeDraft,
+  'channel' | 'ts' | 'threadTs' | 'venue' | 'authorSlackId' | 'at' | 'links' | 'newMark'
+> &
+  Pick<HqIntake, 'lastTs' | 'lastAt'>
+
+export type HqThreadAddress = {
+  session: HqSession
+  otherWork: boolean
+  /** Our message they answer. */
+  askedTs: string
+  why: string
+}
+
+export const anchorLookup = (card: CardPlace) => ({
+  channel: card.channel,
+  ts: card.ts,
+  threadTs: card.threadTs,
+  venue: card.venue,
+  authorId: card.authorSlackId,
+  at: card.at
+})
+
+/** The owner's own choice for the thread, else who asked; null when neither is an open chat of this room
+ *  or of HQ. */
+export function threadAddress(
+  runtime: OrcaRuntimeService,
+  scope: HqRouterScope,
+  card: CardPlace,
+  plans: ReadonlyMap<string, string>
+): HqThreadAddress | null {
+  if (card.newMark || !card.threadTs || card.threadTs === card.ts) {
+    return null
+  }
+  // Why fresh: the hint kept from the mark may name a chat that has handed its work on since.
+  // Why the last message: a card of several routes by its last one, and its «Send» must agree.
+  const last = { ...card, ts: card.lastTs ?? card.ts, at: card.lastAt ?? card.at }
+  const hint = runtime.pulseRouterAnchor().fresh(anchorLookup(last), Date.now())
+  if (!hint?.ok || hint.anchor.via !== 'thread' || hint.revive) {
+    return null
+  }
+  const chosen = cardBinding(runtime, card)
+  // Why above who asked: the owner said whose thread this is.
+  const byOwner = chosen?.source === 'choice' ? chosen.chat : null
+  const inPlace = (id: string): boolean => {
+    const room = runtime.pulseGetSession(id)?.workspace
+    return room === scope.room || room === HQ_JOURNAL_ALL_ROOMS
+  }
+  const session = runtime.pulseGetSession(byOwner ?? hint.target)
+  const open =
+    !!session &&
+    (session.workspace === HQ_JOURNAL_ALL_ROOMS
+      ? !scope.watchedLead && !!hqChatSession(runtime, session.sessionId)
+      : routerWorkSession(runtime, scope, session))
+  if (
+    !open ||
+    (!byOwner && !hint.chain.every((step) => inPlace(step.chat))) ||
+    hqPlanLeadPassedOn(hqPlanLeadRefsOf(plans), session)
+  ) {
+    return null
+  }
+  return {
+    session,
+    otherWork: !byOwner && hint.otherWork === true,
+    askedTs: hint.anchor.ts,
+    why: byOwner ? 'You chose this chat for the thread' : hint.why
+  }
+}
+
+/** The route with the thread's address as its target; it waits for the owner's «Send», the route's own
+ *  pick stays as an alternative. A route that already goes there keeps how it goes. */
+export function withThreadAddress(
+  runtime: OrcaRuntimeService,
+  text: string,
+  route: HqRoute,
+  address: HqThreadAddress | null
+): HqRoute {
+  if (!address || (route.target === address.session.sessionId && !address.otherWork)) {
+    return route
+  }
+  const { session, why } = address
+  const role = runtime.pulseRouter().roleOf(session.sessionId)
+  const hq = session.workspace === HQ_JOURNAL_ALL_ROOMS
+  const before =
+    route.target === 'new'
+      ? []
+      : [
+          {
+            sessionId: route.target,
+            title: route.targetTitle ?? route.target,
+            repoId: route.repoId,
+            worktreeId: route.worktreeId ?? null
+          }
+        ]
+  const own = hqLoopQuestion(text) === 'own'
+  return {
+    ...route,
+    target: session.sessionId,
+    targetTitle: hq
+      ? `HQ · ${session.sessionId.slice(0, 8)}`
+      : runtime.openedAgentSessionRecordStore()?.getRecord(session.sessionId)?.conversationName ||
+        session.address ||
+        session.sessionId,
+    repoId: hq ? null : routerRepo(session.worktreeId),
+    worktreeId: session.worktreeId || null,
+    project: session.project,
+    level: role === 'lead' || role === 'sublead' ? 'lead' : 'worker',
+    how: 'anchor',
+    why,
+    auto: false,
+    autoClass: null,
+    sendFirst: undefined,
+    guessedChat: undefined,
+    manual: own ? route.manual : undefined,
+    askFirst: own ? route.askFirst : undefined,
+    anchor: { target: session.sessionId, why },
+    alternatives: [...before, ...route.alternatives]
+      .filter((other) => other.sessionId !== session.sessionId)
+      .slice(0, 2),
+    confidence: null,
+    model: null
+  }
+}
+
+/** The route marked exact when its target is proved: the chat of the message they answer, the owner's own
+ *  choice for the thread, or the one chat of the task they name. Anything else is a guess. */
+export function withExact(
+  runtime: OrcaRuntimeService,
+  card: CardPlace,
+  route: HqRoute,
+  asked: HqThreadAddress | null
+): HqRoute {
+  const chosen = card.newMark ? null : cardBinding(runtime, card)
+  const exact =
+    route.target !== 'new' &&
+    !route.guessedChat &&
+    (route.target === asked?.session.sessionId ||
+      (chosen?.source === 'choice' && route.target === chosen.chat) ||
+      route.autoClass === 'single-ref')
+  return { ...route, exact: exact || undefined }
+}
