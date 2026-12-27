@@ -15,7 +15,7 @@ export function claudeNetworkAutoContinueSettingText(): { title: string; descrip
     ),
     description: translate(
       'auto.claude.networkAutoContinue.settingDescription',
-      'When a dropped connection, a sleeping Mac or an API outage cuts a Claude chat or terminal agent mid-turn, Orca+ continues it by itself 1, 3 and 10 minutes after the stop, and once more when the connection is back if those did not get through, with a message in the chat that says so. A chat that saved a handoff is not continued. Usage limits and your own Stop are not affected. Off: the agent waits for you.'
+      'When a dropped connection, a sleeping Mac or an API outage cuts a Claude chat or terminal agent mid-turn, Orca+ continues it by itself 1, 3 and 10 minutes after the stop, with a message in the chat that says so. If those did not get through, a chat is continued once more when the connection is back; a terminal agent waits for you. A chat that saved a handoff is not continued. Usage limits and your own Stop are not affected. Off: the agent waits for you.'
     )
   }
 }

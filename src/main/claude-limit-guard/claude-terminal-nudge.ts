@@ -18,7 +18,7 @@ export async function resumeTerminal(
     return false
   }
   const mayType = async (): Promise<boolean> =>
-    networkPrompt === undefined || claudeHoldsPane(runtime, handle, networkPrompt)
+    networkPrompt === undefined || claudeHoldsPane(runtime, handle)
   if (!(await mayType())) {
     return false
   }
