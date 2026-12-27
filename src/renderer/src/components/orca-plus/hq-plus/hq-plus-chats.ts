@@ -1,5 +1,6 @@
 // Custom build (hq-plus-ui): HQ+'s chats are the same live list the classic HQ shows — every open
 // agent chat and terminal, so one started a second ago is there — not only the ones the journal knows.
+import { KEEP_OPEN_ANY } from '../../../../../shared/hq-closing-words'
 import type { HqPlusLiveChat } from '../../../../../shared/hq-plus-fold'
 import type { HqChatItem } from '../hq/hq-chat-list'
 import { hqChatSessionId } from '../hq/hq-chat-cleanup'
@@ -88,8 +89,6 @@ export function hqPlusTerminalTabMates(items: readonly HqChatItem[], item: HqCha
   ).length
 }
 
-const KEEP_OPEN = /(?:не\s+закрывай|don['’]?t\s+close)/i
-
 /**
  * Custom build (hq-plus-chat-waiting, owner 02.11): what a chat said it waits for at the end of its last
  * turn — «Не закрывай: жду ответа от Ann» — so its row says «waiting» and the owner keeps it open to
@@ -103,12 +102,12 @@ export function hqPlusChatWaitingFor(text: string | null | undefined): string | 
   const said = lines
     .slice(-3)
     .toReversed()
-    .find((line) => KEEP_OPEN.test(line))
+    .find((line) => KEEP_OPEN_ANY.test(line))
   if (!said) {
     return null
   }
   const what = said
-    .slice((said.search(KEEP_OPEN) ?? 0) + (KEEP_OPEN.exec(said)?.[0].length ?? 0))
+    .slice((said.search(KEEP_OPEN_ANY) ?? 0) + (KEEP_OPEN_ANY.exec(said)?.[0].length ?? 0))
     .replace(/^\s*[:,—–-]\s*/, '')
     .replace(/[.!]\s*$/, '')
     .trim()
@@ -117,12 +116,16 @@ export function hqPlusChatWaitingFor(text: string | null | undefined): string | 
 
 /**
  * Custom build (hq-plus-waiting-after-read, owner 02.11): a finished chat the owner has not opened yet
- * says «done» even when its last words wait on someone; it turns «waiting» once he has read it — opened
- * in HQ+, or on screen in a focused Orca window, which is what marks a chat read.
+ * says «done» whatever its last words are; they name its state once he has read it — opened in HQ+, or
+ * on screen in a focused Orca window, which is what marks a chat read.
  */
+export function hqPlusChatShowsLastWords(item: HqChatItem): boolean {
+  return item.group === 'quiet'
+}
+
 export function hqPlusChatWaitingLabel(
   item: HqChatItem,
   text: string | null | undefined
 ): string | null {
-  return item.group === 'quiet' ? hqPlusChatWaitingFor(text) : null
+  return hqPlusChatShowsLastWords(item) ? hqPlusChatWaitingFor(text) : null
 }
