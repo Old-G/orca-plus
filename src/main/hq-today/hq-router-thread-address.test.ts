@@ -17,6 +17,7 @@ import * as slackReaderAccess from '../slack/slack-reader'
 import * as slackReader from '../slack/slack-reader-token-store'
 import { applyNoChat, withNoChat } from './hq-router-fallback'
 import { hqRouterAdmission } from './hq-router-guard'
+import { hqRouterUncertain } from './hq-router-triage'
 import * as spaces from './hq-spaces'
 import { hqRouterIntakeDeps } from './register-hq-router'
 
@@ -241,6 +242,27 @@ it('a one-off chat of another work, the thread bound to no open chat for sure: t
   expect(got).toMatchObject({ target: 'one-off', how: 'anchor', auto: false })
   expect(got.sendFirst).toBeUndefined()
   expect(got.alternatives.map((other) => other.sessionId)).toEqual(['parent'])
+})
+
+it.each([
+  ['HQ', { room: '_all' }, { room: '_all', task: 'DEV-9' }],
+  ['the room', {}, { task: 'DEV-9' }],
+  ['the room, a chat with no role', {}, { role: null }]
+])('a one-off asker in a thread tied to a Lead waits for Send', async (_place, lead, asker) => {
+  chat('parent', { ...lead, role: 'lead' })
+  chat('one-off', asker)
+  c.db.exec(
+    "INSERT INTO chat_links(session_id,parent_session_id,via,at) VALUES ('one-off','parent','launch',1)"
+  )
+  sent('one-off')
+  c.db.exec("UPDATE router_bindings SET task = 'parent'")
+  const got = await route()
+  expect(got).toMatchObject({ auto: false })
+  expect(got.sendFirst).toBeUndefined()
+  // Why read back: the card keeps its route across a restart.
+  const card = { ...reply, route: readHqRoute(JSON.parse(JSON.stringify(got)))! }
+  expect(hqRouterUncertain(card)).toBe(false)
+  expect(await sendable(card)).toBe(true)
 })
 
 it('two chats wrote in the thread: the last before the answer, never a later one', async () => {
@@ -626,6 +648,7 @@ it.each([false, true])(
     expect(got.sendFirst).toBeUndefined()
     if (mark) {
       expect(got).toMatchObject({ autoClass: null, askFirst: true })
+      expect(hqRouterUncertain({ ...card, route: got })).toBe(false)
       expect(await sendable({ ...card, route: got })).toBe(true)
     }
   }
