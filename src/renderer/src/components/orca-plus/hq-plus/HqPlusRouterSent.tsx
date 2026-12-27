@@ -329,7 +329,11 @@ export function hqPlusRouterToLine(intake: HqIntake, target: string | null): str
   if (!route) {
     return translate('auto.hqPlus.router.noRoute', 'no pick — choose a chat')
   }
-  return target
-    ? (route.targetTitle ?? target)
-    : translate('auto.hqPlus.router.newChat', 'a new chat')
+  if (!target) {
+    return translate('auto.hqPlus.router.newChat', 'a new chat')
+  }
+  const chat = route.targetTitle ?? target
+  return route.reopen && target === route.target
+    ? translate('auto.hqPlus.router.reopen', '{{chat}} · closed, Send reopens it', { chat })
+    : chat
 }

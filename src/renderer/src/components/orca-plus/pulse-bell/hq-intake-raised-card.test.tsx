@@ -187,3 +187,39 @@ it('the scroll box of a card on screen goes to the request that just came', () =
   expect(screen.getByText(/send the box to the store/).scrollTop).toBe(900)
   height.mockRestore()
 })
+
+it('the popup of a card that offers a closed chat sends nothing, to no other chat either', async () => {
+  const sendToChat = vi.fn()
+  Object.assign(window.api.pulseBell, { sendToChat, list: vi.fn(async () => []) })
+  const { useAppStore } = await import('@/store')
+  useAppStore.setState({
+    repos: [{ id: 'repo', displayName: 'Acme' }],
+    worktreesByRepo: { repo: [{ id: 'repo::/w', isMainWorktree: true }] },
+    unifiedTabsByWorktree: {
+      'repo::/w': [
+        { id: 't', contentType: 'agent-session', agentSessionAgent: 'claude', entityId: 'open' }
+      ]
+    }
+  } as never)
+  const route: HqIntake['route'] = {
+    target: 'closed',
+    targetTitle: 'Ann export',
+    repoId: 'repo',
+    worktreeId: 'repo::/w',
+    project: null,
+    level: 'worker',
+    how: 'anchor',
+    why: 'It asked in this thread',
+    auto: false,
+    reopen: true,
+    alternatives: [],
+    confidence: null,
+    model: null
+  }
+  sync([row('a', { ...first, repoId: 'repo', route })])
+  drawLast()
+  fireEvent.click(screen.getByRole('button', { name: 'Send to chat' }))
+  const { toast } = await import('sonner')
+  expect(toast.error).toHaveBeenCalledWith('Pick a project and a chat first')
+  expect(sendToChat).not.toHaveBeenCalled()
+})
