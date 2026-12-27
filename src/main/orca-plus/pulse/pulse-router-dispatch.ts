@@ -23,6 +23,8 @@ export type HqDispatchWhyNot =
   | 'no-anchor'
   /** A group DM with no thread: our last message there is not by the person's reply. */
   | 'group'
+  /** A DM with no thread: who wrote last there is only offered (lead 27.12). */
+  | 'dm'
   | 'stale'
   /** The chain goes through a one-off's work, a Lead fallback or a revive. */
   | 'indirect'
@@ -82,8 +84,8 @@ export function routerDispatch(
   if (!hint?.ok) {
     return { auto: false, whyNot: 'no-anchor' }
   }
-  if (answer.venue === 'group' && hint.anchor.via === 'dm') {
-    return { auto: false, whyNot: 'group' }
+  if (hint.anchor.via === 'dm') {
+    return { auto: false, whyNot: answer.venue === 'group' ? 'group' : 'dm' }
   }
   if (answer.at - hint.anchor.at > DISPATCH_MAX_AGE_MS) {
     return { auto: false, whyNot: 'stale' }

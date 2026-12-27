@@ -2,7 +2,14 @@
 // pick, a topic, the fallback) goes to the anchor's chat by itself when the dispatcher found direct, fresh,
 // undisputed evidence (pulse-router-dispatch.ts); its «why here» is the anchor's chain. Otherwise the route
 // stays as it was — the owner's card.
-import { hqRouterEligible, type HqRoute, type HqRouterChat } from '../../shared/hq-router'
+import {
+  hqRouteAlternative,
+  hqRouterEligible,
+  type HqRoute,
+  type HqRouterChat
+} from '../../shared/hq-router'
+import type { HqAnchorResolution } from '../../shared/hq-router-anchor'
+import { HQ_ROUTER_SEND_FIRST_HOWS } from './hq-router-auto-gate'
 import type { HqDispatch } from '../orca-plus/pulse/pulse-router-dispatch'
 import { HQ_INTAKE_TEXT_MAX, type HqIntake } from '../../shared/hq-slack-intake'
 
@@ -172,4 +179,32 @@ export function hqIntakeWithSlackText(
     return null
   }
   return { ...intake, text: text.slice(0, HQ_INTAKE_TEXT_MAX) }
+}
+
+/** A DM with no thread: the chat that wrote last there is offered first on the card, never its address.
+ *  Why not beside a thread or crumb route: a refused send passes on to the alternatives by itself. */
+export function withDmWriter(
+  route: HqRoute,
+  hint: HqAnchorResolution | null,
+  chats: readonly HqRouterChat[]
+): HqRoute {
+  const writer =
+    hint?.ok && hint.anchor.via === 'dm' && !hint.revive
+      ? chats.find((chat) => chat.sessionId === hint.target)
+      : undefined
+  if (
+    !writer ||
+    writer.sessionId === route.target ||
+    route.how === 'new-mark' ||
+    HQ_ROUTER_SEND_FIRST_HOWS.has(route.how)
+  ) {
+    return route
+  }
+  return {
+    ...route,
+    alternatives: [
+      hqRouteAlternative(writer),
+      ...route.alternatives.filter((other) => other.sessionId !== writer.sessionId)
+    ].slice(0, 2)
+  }
 }

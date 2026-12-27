@@ -61,7 +61,10 @@ describe('routeHqIntake — person × topic', () => {
   it('one open topic: there, how=topic, no model asked, not sent by itself', async () => {
     const jev = jevSays('1')
     const topics = vi.fn(() => [topic('b', 'Is the price $69 for every plan?')])
-    const route = await routeHqIntake(draft(), deps({ topics, jev }))
+    const route = await routeHqIntake(
+      draft({ text: 'The price is $69, every plan' }),
+      deps({ topics, jev })
+    )
     expect(route).toMatchObject({ target: 'b', how: 'topic', auto: false })
     expect(route.why).toContain('Is the price $69')
     expect(topics).toHaveBeenCalledWith({
@@ -104,8 +107,8 @@ describe('routeHqIntake — person × topic', () => {
 
   it('a topic whose chat is not open is skipped; the one left is the topic', async () => {
     const route = await routeHqIntake(
-      draft(),
-      deps({ topics: () => [topic('gone', 'Old'), topic('d', 'Ready?')] })
+      draft({ text: 'The export is ready' }),
+      deps({ topics: () => [topic('gone', 'Old'), topic('d', 'Is the export ready?')] })
     )
     expect(route).toMatchObject({ target: 'd', how: 'topic' })
   })
@@ -121,7 +124,11 @@ describe('routeHqIntake — person × topic', () => {
     expect(crumbed).toMatchObject({ target: 'c', how: 'crumb' })
     const asked = await routeHqIntake(
       draft(),
-      deps({ topics, waitsOn: () => new Map([['a', ['Which SKU?']]]) })
+      deps({
+        topics,
+        waitsOn: () => new Map([['a', ['Which SKU?']]]),
+        waitsHere: () => new Set(['a'])
+      })
     )
     expect(asked).toMatchObject({ target: 'a', how: 'question' })
   })

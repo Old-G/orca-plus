@@ -31,6 +31,9 @@ export type HqAnchorPlace = {
   at: number
 }
 
+/** Stands on a card for an anchor whose chat is outside its room: a veto that names no chat. */
+export const HQ_ANCHOR_OUTSIDE = 'outside-scope'
+
 export type HqAnchorResolution =
   | {
       ok: true
