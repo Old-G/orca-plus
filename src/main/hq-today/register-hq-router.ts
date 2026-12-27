@@ -501,7 +501,14 @@ export function hqRouterIntakeDeps(
         : null
       const shown =
         work && work.target !== 'new'
-          ? { ...work, manual: true, askFirst: true, auto: false, autoClass: null }
+          ? {
+              ...work,
+              manual: true,
+              askFirst: true,
+              waitsForSend: true,
+              auto: false,
+              autoClass: null
+            }
           : placed
       return (await current()) ? { ...shown, scope: scope.key } : review()
     }

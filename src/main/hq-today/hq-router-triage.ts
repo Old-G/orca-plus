@@ -46,7 +46,7 @@ export function hqRouterSure(route: HqRoute): boolean {
 
 /** A thread's address waits for the owner's «Send»; its chat closing (target `new`) does not give that away. */
 export function hqRouterWaitsForSend(route: HqRoute): boolean {
-  return route.how === 'anchor' && !route.auto && !route.sendFirst
+  return (route.how === 'anchor' || !!route.waitsForSend) && !route.auto && !route.sendFirst
 }
 
 /** `why` of a chat guessed from the author's previous message: `how` is thread, yet nothing bound it. */

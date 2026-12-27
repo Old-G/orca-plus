@@ -300,6 +300,7 @@ export function readHqRoute(raw: unknown): HqRoute | null {
     ...(Reflect.get(raw, 'manual') === true ? { manual: true } : {}),
     ...(Reflect.get(raw, 'exact') === true ? { exact: true } : {}),
     ...(Reflect.get(raw, 'reopen') === true ? { reopen: true } : {}),
+    ...(Reflect.get(raw, 'waitsForSend') === true ? { waitsForSend: true } : {}),
     ...(Reflect.get(raw, 'hqTarget') === true ? { hqTarget: true } : {}),
     ...hqRouteAnchorField(Reflect.get(raw, 'anchor')),
     ...(isHqRouterAutoClass(autoClass) ? { autoClass } : {}),
