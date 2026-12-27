@@ -14,6 +14,7 @@ import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import * as slackBot from '../slack/slack-identity'
 import * as slackReaderAccess from '../slack/slack-reader'
 import * as slackReader from '../slack/slack-reader-token-store'
+import { applyNoChat } from './hq-router-fallback'
 import { hqRouterAdmission } from './hq-router-guard'
 import * as spaces from './hq-spaces'
 import { hqRouterIntakeDeps } from './register-hq-router'
@@ -222,6 +223,46 @@ it('the owner’s own choice for the thread is above who asked', async () => {
   sent('asker')
   chosenChat('chosen')
   expect(await route()).toMatchObject({ target: 'chosen', auto: false, exact: true })
+})
+
+it('an answer that links an earlier message of ours is not addressed to a later sender', async () => {
+  chat('first')
+  chat('second')
+  sent('first')
+  sent('second', '1800000050.000001')
+  const link = (ts: string): string[] => [
+    `https://acme.slack.com/archives/${reply.channel}/p${ts.replace('.', '')}`
+  ]
+  const got = await route({ links: link(root) })
+  expect(got.target).not.toBe('second')
+  expect(got.sendFirst).not.toBe(true)
+  expect((await route({ links: link('1800000050.000001') })).target).toBe('second')
+})
+
+it('its chat closes before the card is saved: no other chat takes the answer by itself', async () => {
+  chat('asker')
+  chat('task-chat', { project: 'integration', task: 'DEV-321' })
+  sent('asker')
+  const text = 'Same as in DEV-321'
+  const card = { ...reply, text, route: await route({ text }) }
+  expect(card.route).toMatchObject({ target: 'asker', how: 'anchor' })
+  const cards = new Map([['card', card as HqIntake]])
+  const start = vi.fn()
+  await applyNoChat(cards, new Map(), new Set(), {
+    autoOn: () => true,
+    gone: () => true,
+    hqRepoId: () => null,
+    freePercent: () => 100,
+    minFree: () => 0,
+    start,
+    sends: () => [],
+    recordSend: () => undefined,
+    markAuto: () => undefined,
+    rewriteOutcome: () => undefined,
+    now: () => reply.at
+  } as never)
+  expect(start).not.toHaveBeenCalled()
+  expect(cards.get('card')?.noChat).toBeTruthy()
 })
 
 it('a card made without the owner’s mark gets the same address', async () => {
