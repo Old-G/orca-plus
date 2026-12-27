@@ -44,6 +44,11 @@ export function hqRouterSure(route: HqRoute): boolean {
   )
 }
 
+/** A thread's address waits for the owner's «Send»; its chat closing (target `new`) does not give that away. */
+export function hqRouterWaitsForSend(route: HqRoute): boolean {
+  return route.how === 'anchor' && !route.auto && !route.sendFirst
+}
+
 /** `why` of a chat guessed from the author's previous message: `how` is thread, yet nothing bound it. */
 export const HQ_PREVIOUS_MESSAGE_WHY = 'Suggested from the previous message in this DM.'
 
@@ -75,7 +80,10 @@ export function hqRouterUncertain(card: HqIntake, gone?: (chat: string) => boole
     !route.guessedChat &&
     !route.auto &&
     (!!card.notMine?.length ||
-      (!route.sendFirst && !hqRouterSure(route) && !inKnownThread(card, gone)))
+      (!route.sendFirst &&
+        !hqRouterWaitsForSend(route) &&
+        !hqRouterSure(route) &&
+        !inKnownThread(card, gone)))
   )
 }
 

@@ -35,13 +35,42 @@ export const anchorLookup = (card: CardPlace) => ({
   at: card.at
 })
 
-function linksOtherOfOurs(runtime: OrcaRuntimeService, card: CardPlace, askedTs: string): boolean {
+/** Whose message of ours the card links, when it is not the one at `askedTs`. */
+function linkedOther(runtime: OrcaRuntimeService, card: CardPlace, askedTs: string | undefined) {
   const linked = hqRouterLinkedMessage(card.links)
-  return (
-    linked?.channel === card.channel &&
-    linked.ts !== askedTs &&
-    !!runtime.pulseRouter().binding({ channel: card.channel, threadTs: null, linked, at: card.at })
-  )
+  return linked?.channel === card.channel && linked.ts !== askedTs
+    ? runtime.pulseRouter().binding({ channel: card.channel, threadTs: null, linked, at: card.at })
+    : null
+}
+
+/** A chat picked by the thread or the anchor waits for «Send» when the answer links another chat's message. */
+export function heldForLink(runtime: OrcaRuntimeService, card: CardPlace, route: HqRoute): HqRoute {
+  if (
+    card.newMark ||
+    route.target === 'new' ||
+    (route.how !== 'thread' && route.how !== 'anchor')
+  ) {
+    return route
+  }
+  const asked = runtime.pulseRouterAnchor().fresh(anchorLookup(card), Date.now())?.anchor
+  const linked = linkedOther(runtime, card, asked?.ts)
+  if (
+    !linked ||
+    linked.chat === route.target ||
+    linked.task === route.target ||
+    cardBinding(runtime, card)?.source === 'choice'
+  ) {
+    return route
+  }
+  return {
+    ...route,
+    auto: false,
+    autoClass: null,
+    sendFirst: undefined,
+    askFirst: true,
+    guessedChat: true,
+    why: `${route.why} — check: the message it links came from another chat`
+  }
 }
 
 /** The owner's own choice for the thread, else who asked; null when neither is an open chat of this room
@@ -66,7 +95,7 @@ export function threadAddress(
   // Why above who asked: the owner said whose thread this is.
   const byOwner = chosen?.source === 'choice' ? chosen.chat : null
   // Why: a link to another message of ours says which one they answer; the newest is then no address.
-  if (!byOwner && linksOtherOfOurs(runtime, card, hint.anchor.ts)) {
+  if (!byOwner && linkedOther(runtime, card, hint.anchor.ts)) {
     return null
   }
   const inPlace = (id: string): boolean => {
