@@ -26,7 +26,7 @@ export function claudeNetworkContinuePrompt(attempt: number): string {
 }
 
 /** The one nudge past the cap, sent once the link is proven back. */
-const CLAUDE_NETWORK_LINK_BACK_PROMPT =
+export const CLAUDE_NETWORK_LINK_BACK_PROMPT =
   'Orca+ · связь с API вернулась, продолжаю сам. Продолжай с того места, где остановился.'
 
 /** A frame that ends the main agent's turn on a transient API failure: not a limit, not its choice. */

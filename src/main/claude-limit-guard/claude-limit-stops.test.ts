@@ -502,6 +502,7 @@ describe('claude sign-in stops', () => {
         const probes: number[] = []
         const scheduled: number[] = []
         const probe = vi.fn(async () => link.up)
+        const checkHandoff = vi.fn(async () => false)
         const resumeTerminal = vi.fn(async (_key: string, _prompt?: string) => true)
         const resumeNativeChat = vi.fn(async (_key: string, _prompt?: string) => true)
         const stops = createClaudeLimitStops({
@@ -510,6 +511,7 @@ describe('claude sign-in stops', () => {
           resumeTerminal,
           resumeNativeChat,
           onChanged: () => {},
+          checkHandoff,
           networkContinueEnabled: () => enabled.on,
           scheduleNetworkTick: (ms) => scheduled.push(ms),
           networkLink: { probe, scheduleProbe: (ms) => probes.push(ms) },
@@ -530,6 +532,7 @@ describe('claude sign-in stops', () => {
           file,
           log,
           probe,
+          checkHandoff,
           probes,
           scheduled,
           resumeTerminal,
@@ -608,6 +611,19 @@ describe('claude sign-in stops', () => {
         expect(t.probe).toHaveBeenCalledTimes(1)
         expect(t.resumeNativeChat).not.toHaveBeenCalled()
         expect(t.resumeTerminal).not.toHaveBeenCalled()
+      })
+
+      it('someone wrote while the handoff was being checked: the nudge is called off', async () => {
+        const t = linkSetup()
+        await t.exhaust('chat-1')
+        t.link.up = true
+        t.checkHandoff.mockImplementationOnce(async () => {
+          t.stops.onNativeFrame('chat-1', null, userFrame)
+          return false
+        })
+        await t.stops.onNetworkProbe()
+        expect(t.checkHandoff).toHaveBeenCalled()
+        expect(t.resumeNativeChat).not.toHaveBeenCalled()
       })
 
       it('the pane no longer holds the cut conversation: nothing is typed into it', async () => {
