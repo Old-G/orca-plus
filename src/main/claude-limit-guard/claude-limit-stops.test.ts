@@ -4,6 +4,7 @@ import {
   isClaudeAuthStopFrame,
   isClaudeLimitStopFrame
 } from './claude-limit-stops'
+import type { ClaudeNetworkStopsSaved } from './claude-network-stops'
 import type { ProviderRateLimits } from '../../shared/agent-usage/rate-limits/rate-limit-types'
 import type { ClaudeLimitStoppedAgent } from '../../shared/claude-limit-guard'
 
@@ -480,6 +481,265 @@ describe('claude sign-in stops', () => {
       advance(60_000)
       await stops.onNetworkTick()
       expect(resumeTerminal.mock.calls[2][1]).toContain('попытка 1 из 3')
+    })
+
+    describe('after the three nudges: waits for the link (NC1)', () => {
+      const userFrame = {
+        type: 'user',
+        session_id: 's',
+        uuid: 'u',
+        parent_tool_use_id: null,
+        message: { role: 'user', content: 'go on' }
+      }
+      const terminalCut = { ...limitStop, stopFailureError: 'server_error' }
+
+      function linkSetup(saved: ClaudeNetworkStopsSaved | null = null) {
+        let now = 1_000_000
+        const enabled = { on: true }
+        const link = { up: false }
+        const file = { saved }
+        const log: string[] = []
+        const probes: number[] = []
+        const scheduled: number[] = []
+        const probe = vi.fn(async () => link.up)
+        const checkHandoff = vi.fn(async () => false)
+        const resumeTerminal = vi.fn(async (_key: string, _prompt?: string) => true)
+        const resumeNativeChat = vi.fn(async (_key: string, _prompt?: string) => true)
+        const stops = createClaudeLimitStops({
+          now: () => now,
+          activeAccountId: () => 'lh',
+          resumeTerminal,
+          resumeNativeChat,
+          onChanged: () => {},
+          checkHandoff,
+          networkContinueEnabled: () => enabled.on,
+          scheduleNetworkTick: (ms) => scheduled.push(ms),
+          networkLink: { probe, scheduleProbe: (ms) => probes.push(ms) },
+          networkStopsFile: {
+            load: () => file.saved,
+            save: (next) => {
+              file.saved = structuredClone(next)
+            }
+          },
+          log: (line) => log.push(line)
+        })
+        const cut = (key: string): void =>
+          key === PANE ? stops.onHookStatus(terminalCut) : stops.onNativeFrame(key, null, netFrame)
+        return {
+          stops,
+          enabled,
+          link,
+          file,
+          log,
+          probe,
+          checkHandoff,
+          probes,
+          scheduled,
+          resumeTerminal,
+          resumeNativeChat,
+          cut,
+          advance: (ms: number) => {
+            now += ms
+          },
+          /** Three nudges spent, cut a fourth time: the agents now wait for the link. */
+          async exhaust(...keys: string[]) {
+            for (const pause of [60_000, 3 * 60_000, 10 * 60_000]) {
+              keys.forEach(cut)
+              now += pause
+              await stops.onNetworkTick()
+            }
+            keys.forEach(cut)
+            resumeTerminal.mockClear()
+            resumeNativeChat.mockClear()
+          }
+        }
+      }
+
+      it('an outage over an hour: no nudge while the link is down, exactly one once it is back', async () => {
+        const t = linkSetup()
+        await t.exhaust('chat-1', PANE)
+        expect(t.log.filter((line) => line.includes('waiting for the link'))).toHaveLength(2)
+        for (let minute = 0; minute < 90; minute += 1) {
+          t.advance(60_000)
+          await t.stops.onNetworkTick()
+          await t.stops.onNetworkProbe()
+        }
+        expect(t.probe).toHaveBeenCalledTimes(90)
+        expect(t.resumeNativeChat).not.toHaveBeenCalled()
+        expect(t.resumeTerminal).not.toHaveBeenCalled()
+        t.link.up = true
+        await t.stops.onNetworkProbe()
+        await t.stops.onNetworkProbe()
+        expect(t.resumeNativeChat).toHaveBeenCalledTimes(1)
+        expect(t.resumeNativeChat.mock.calls[0]).toEqual([
+          'chat-1',
+          expect.stringMatching(/^Orca\+ · связь с API вернулась/)
+        ])
+        expect(t.resumeTerminal).toHaveBeenCalledTimes(1)
+        expect(t.probe).toHaveBeenCalledTimes(91)
+      })
+
+      it('that nudge is the last until real progress, then the count starts over', async () => {
+        const t = linkSetup()
+        t.link.up = true
+        await t.exhaust('chat-1')
+        await t.stops.onNetworkProbe()
+        const { length } = t.probes
+        t.cut('chat-1')
+        t.advance(60 * 60_000)
+        await t.stops.onNetworkTick()
+        await t.stops.onNetworkProbe()
+        expect(t.resumeNativeChat).toHaveBeenCalledTimes(1)
+        expect(t.probes).toHaveLength(length)
+        t.stops.onNativeFrame('chat-1', null, workFrame)
+        t.cut('chat-1')
+        t.advance(60_000)
+        await t.stops.onNetworkTick()
+        expect(t.resumeNativeChat.mock.calls[1][1]).toContain('попытка 1 из 3')
+      })
+
+      it('someone wrote while it waited, even during the probe: no nudge, chat and terminal', async () => {
+        const t = linkSetup()
+        await t.exhaust('chat-1', 'chat-2', PANE)
+        t.stops.onNativeFrame('chat-1', null, userFrame)
+        t.stops.onHookStatus({ ...limitStop, hookEventName: 'UserPromptSubmit' })
+        t.probe.mockImplementationOnce(async () => {
+          t.stops.onNativeFrame('chat-2', null, userFrame)
+          return true
+        })
+        await t.stops.onNetworkProbe()
+        expect(t.probe).toHaveBeenCalledTimes(1)
+        expect(t.resumeNativeChat).not.toHaveBeenCalled()
+        expect(t.resumeTerminal).not.toHaveBeenCalled()
+      })
+
+      it('someone wrote while the handoff was being checked: the nudge is called off', async () => {
+        const t = linkSetup()
+        await t.exhaust('chat-1')
+        t.link.up = true
+        t.checkHandoff.mockImplementationOnce(async () => {
+          t.stops.onNativeFrame('chat-1', null, userFrame)
+          return false
+        })
+        await t.stops.onNetworkProbe()
+        expect(t.checkHandoff).toHaveBeenCalled()
+        expect(t.resumeNativeChat).not.toHaveBeenCalled()
+      })
+
+      it('the pane no longer holds the cut conversation: nothing is typed into it', async () => {
+        const session = (id: string) => ({ providerSession: { key: 'session_id', id } })
+        const panes = ['quit:leaf', 'cleared:leaf', 'same:leaf']
+        const t = linkSetup()
+        const cutPanes = (): void =>
+          panes.forEach((paneKey) =>
+            t.stops.onHookStatus({ ...terminalCut, paneKey, ...session('old') })
+          )
+        for (const pause of [60_000, 3 * 60_000, 10 * 60_000]) {
+          cutPanes()
+          t.advance(pause)
+          await t.stops.onNetworkTick()
+        }
+        cutPanes()
+        t.resumeTerminal.mockClear()
+        const event = { ...limitStop, stopFailureError: undefined }
+        t.stops.onHookStatus({
+          ...event,
+          paneKey: 'quit:leaf',
+          hookEventName: 'SessionEnd',
+          ...session('old')
+        })
+        t.stops.onHookStatus({
+          ...event,
+          paneKey: 'cleared:leaf',
+          hookEventName: 'SessionStart',
+          ...session('new')
+        })
+        t.stops.onHookStatus({
+          ...event,
+          paneKey: 'same:leaf',
+          hookEventName: 'Notification',
+          ...session('old')
+        })
+        t.link.up = true
+        await t.stops.onNetworkProbe()
+        expect(t.resumeTerminal.mock.calls.map((call) => call[0])).toEqual(['same:leaf'])
+      })
+
+      it('a tool result or a subagent prompt is not someone writing', async () => {
+        const t = linkSetup()
+        t.link.up = true
+        await t.exhaust('chat-1')
+        t.stops.onNativeFrame('chat-1', null, { ...userFrame, parent_tool_use_id: 'sub' })
+        t.stops.onNativeFrame('chat-1', null, {
+          ...userFrame,
+          message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't' }] }
+        })
+        await t.stops.onNetworkProbe()
+        expect(t.resumeNativeChat).toHaveBeenCalledTimes(1)
+      })
+
+      it('switched off while waiting, before or during the probe: nothing is probed or sent', async () => {
+        const t = linkSetup()
+        await t.exhaust('chat-1')
+        t.enabled.on = false
+        await t.stops.onNetworkProbe()
+        expect(t.probe).not.toHaveBeenCalled()
+        t.enabled.on = true
+        await t.exhaust('chat-2')
+        t.probe.mockImplementationOnce(async () => {
+          t.enabled.on = false
+          return true
+        })
+        await t.stops.onNetworkProbe()
+        expect(t.resumeNativeChat).not.toHaveBeenCalled()
+      })
+
+      it('many chats share one probe, at least a minute apart, also when one overlaps', async () => {
+        const t = linkSetup()
+        await t.exhaust('chat-1', 'chat-2', 'chat-3')
+        expect(t.probes).toHaveLength(1)
+        await Promise.all([t.stops.onNetworkProbe(), t.stops.onNetworkProbe()])
+        expect(t.probe).toHaveBeenCalledTimes(1)
+        expect(t.probes).toHaveLength(2)
+        expect(Math.min(...t.probes)).toBeGreaterThanOrEqual(60_000)
+        // A night asleep: the timer fires late, and the wait is still there.
+        t.advance(9 * 60 * 60_000)
+        t.link.up = true
+        await t.stops.onNetworkProbe()
+        expect(t.resumeNativeChat).toHaveBeenCalledTimes(3)
+        expect(t.probes).toHaveLength(2)
+      })
+
+      it('a restart of the app keeps the wait and the spent count', async () => {
+        const before = linkSetup()
+        await before.exhaust('chat-1', 'chat-2')
+        before.stops.onNativeFrame('chat-2', null, userFrame)
+        const after = linkSetup(before.file.saved)
+        after.advance(30 * 60_000)
+        after.link.up = true
+        expect(after.probes).toHaveLength(1)
+        await after.stops.onNetworkProbe()
+        expect(after.resumeNativeChat.mock.calls.map((call) => call[0])).toEqual(['chat-1'])
+        const again = linkSetup(after.file.saved)
+        again.cut('chat-1')
+        expect(again.probes).toEqual([])
+        expect(again.scheduled).toEqual([])
+      })
+
+      it('a restart during a nudge does not send it twice', async () => {
+        const t = linkSetup()
+        t.link.up = true
+        await t.exhaust('chat-1')
+        let atSend: ClaudeNetworkStopsSaved | null = null
+        t.resumeNativeChat.mockImplementationOnce(async () => {
+          atSend = structuredClone(t.file.saved)
+          return true
+        })
+        await t.stops.onNetworkProbe()
+        const after = linkSetup(atSend)
+        expect(after.probes).toEqual([])
+        expect(after.scheduled).toEqual([])
+      })
     })
   })
 })
