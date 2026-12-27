@@ -1,8 +1,7 @@
-import { markdownCodeFenceRanges } from '../../shared/markdown/markdown-html-comment-guard'
+import { markdownCodeFenceRanges } from './markdown/markdown-html-comment-guard'
+import { CAN_CLOSE_LINE, KEEP_OPEN_WORDS } from './hq-closing-words'
 import { hqReportStatus } from './hq-report-status'
 
-const CAN_CLOSE_LINE = /^[^\p{L}]*Чат можно закрывать[^\p{L}]*$/u
-const KEEP_OPEN = /не закрывай/iu
 /** Why: a question to the owner sits at the end of a reply, before its closing lines. */
 const LAST_WORDS_LINES = 8
 // Why (Codex 07.12): «Выкатить сейчас? Могу сегодня.» asks too — a «?» ending a sentence, not a URL's «?q=».
@@ -14,7 +13,7 @@ const OFFERS_CHOICE = /(?<![\p{L}\p{N}])\p{L}\s+\/\s+\p{L}(?![\p{L}\p{N}])/u
  *  or an «a / b» choice in its last lines: it waits for the owner's answer, whatever line follows it. */
 export function hqKeepsOpen(text: string | null | undefined): boolean {
   const body = text ?? ''
-  if (KEEP_OPEN.test(body) || hqReportStatus(body) === 'waiting') {
+  if (KEEP_OPEN_WORDS.test(body) || hqReportStatus(body) === 'waiting') {
     return true
   }
   // Why (Codex 07.12): code in a fence (`return a / b`) is no question to the owner. The Markdown parser finds
@@ -44,9 +43,22 @@ export function hqSaysWaiting(text: string | null | undefined): boolean {
   return WAITS_LINE.test(text ?? '')
 }
 
+function endsWithCanClose(body: string): boolean {
+  const last = body.split('\n').findLast((line) => line.trim() !== '') ?? ''
+  return CAN_CLOSE_LINE.test(last.trim())
+}
+
 /** The reply's last line says the chat can close, and nothing in it asks to keep it open. */
 export function hqSaysCanClose(text: string | null | undefined): boolean {
   const body = text ?? ''
-  const last = body.split('\n').findLast((line) => line.trim() !== '') ?? ''
-  return CAN_CLOSE_LINE.test(last.trim()) && !hqKeepsOpen(body) && !hqSaysWaiting(body)
+  return endsWithCanClose(body) && !hqKeepsOpen(body) && !hqSaysWaiting(body)
+}
+
+/** Custom build (hq-plus-chat-verdict): what a whole reply says about closing its chat. `held`: its last line
+ *  allows it, but the auto-close would not. */
+export function hqClosingVerdict(text: string): 'canClose' | 'held' | 'none' {
+  if (!endsWithCanClose(text)) {
+    return 'none'
+  }
+  return hqSaysCanClose(text) ? 'canClose' : 'held'
 }

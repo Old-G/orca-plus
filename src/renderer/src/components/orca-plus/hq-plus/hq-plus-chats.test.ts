@@ -12,6 +12,7 @@ import {
   hqPlusChatWaitingLabel,
   hqPlusTerminalTabMates
 } from './hq-plus-chats'
+import { hqPlusChatState } from './hq-plus-chat-state'
 
 const workspace: DashboardWorkspace = {
   repoId: 'repo-1',
@@ -147,6 +148,65 @@ describe('a chat that asks to stay open', () => {
     expect(hqPlusChatWaitingLabel(of('tab-unread'), said)).toBeNull()
     expect(hqPlusChatWaitingLabel(of('tab-read'), said)).toBe('жду ответа от Ann')
     expect(hqPlusChatWaitingLabel(of('tab-busy'), said)).toBeNull()
+  })
+})
+
+// Custom build (hq-plus-chat-verdict): the row names what the chat's last line says.
+describe('what a chat says about closing', () => {
+  const now = 60 * 60_000
+  const items = buildHqChatList(
+    {
+      workspaces: [workspace],
+      cards: [
+        { ...card('tab-unread', 'done', 40), unseen: true },
+        card('tab-read', 'done', 30),
+        card('tab-busy', 'working', 20),
+        { ...card('tab-stopped', 'done', 10), verdict: 'interrupted' }
+      ]
+    },
+    [
+      ...['tab-unread', 'tab-read', 'tab-busy', 'tab-stopped', 'tab-old'].map(chatTab),
+      { ...chatTab('tab-new'), createdAt: now - 1000 }
+    ]
+  )
+  const label = (tab: string, reply: string | null) =>
+    hqPlusChatState(
+      items.find((item) => item.key.includes(tab))!,
+      now,
+      reply
+    ).chip?.label ?? null
+
+  it('says «can close» when the last line allows it', () => {
+    expect(label('tab-read', 'Готово.\nЧат можно закрывать')).toBe('can close')
+    expect(label('tab-old', 'Готово.\n**Чат можно закрывать.**')).toBe('can close')
+  })
+
+  it('keeps «waiting» for a chat that asks to stay open', () => {
+    expect(label('tab-read', 'Готово.\nНе закрывай: жду Ann')).toBe('waiting')
+    expect(label('tab-read', 'Не закрывай: жду Ann\nЧат можно закрывать')).toBe('waiting')
+  })
+
+  it('says «no verdict» only for a whole answer with neither line', () => {
+    expect(label('tab-read', 'Готово, проверил.')).toBe('no verdict')
+    expect(label('tab-read', null)).toBeNull()
+    const preview = items.map((item) =>
+      item.card ? { ...item, card: { ...item.card, lastAgentMessage: 'Готово, пров' } } : item
+    ) as typeof items
+    const read = preview.find((item) => item.key.includes('tab-read'))!
+    expect(hqPlusChatState(read, now, null).chip).toBeNull()
+  })
+
+  it('claims neither when the auto-close rule would hold the chat open', () => {
+    expect(label('tab-read', 'Выкатить сейчас?\nЧат можно закрывать')).toBeNull()
+  })
+
+  it('leaves unread, working, new and stopped chats as they were', () => {
+    for (const reply of ['Готово.\nЧат можно закрывать', 'Готово.']) {
+      expect(label('tab-unread', reply)).toBe('done')
+      expect(label('tab-busy', reply)).toBe('working')
+      expect(label('tab-new', reply)).toBe('starting')
+      expect(label('tab-stopped', reply)).toBeNull()
+    }
   })
 })
 

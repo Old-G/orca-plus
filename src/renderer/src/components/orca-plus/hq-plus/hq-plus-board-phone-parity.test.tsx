@@ -437,3 +437,18 @@ it('the phone board finds a folded project by its own name', () => {
     'Acme Store'
   ])
 })
+
+it('the Mac and the phone name a chat that can close and one without a verdict', () => {
+  const { room, mac } = bothBoards(
+    (items) => items.map((item) => (item.key === 'store-w3' ? { ...item, group: 'quiet' } : item)),
+    { 'store-w3': 'The load test held.\nЧат можно закрывать' }
+  )
+  const roots = [render(phoneOf(room)).container, render(mac).container]
+  for (const root of roots) {
+    fireEvent.click(root.querySelector('.hqw-closed-h')!)
+    const statusOf = (name: string) =>
+      [...root.querySelectorAll('.hqw-row')].map(macRow).find((row) => row.name === name)?.status
+    expect(statusOf('Load test')).toBe('can close')
+    expect(statusOf('Try the new font')).toBe('no verdict')
+  }
+})

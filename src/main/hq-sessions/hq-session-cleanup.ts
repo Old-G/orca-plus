@@ -11,7 +11,7 @@ import {
   type HqLiveSession,
   type HqSweepAction
 } from '../../shared/hq-sessions'
-import { hqKeepsOpen, hqSaysCanClose, hqSaysWaiting } from './hq-cleanup-reply'
+import { hqKeepsOpen, hqSaysCanClose, hqSaysWaiting } from '../../shared/hq-closing-line'
 import type { HqPlanLeadRef } from '../hq-journal/hq-lead-plan-line'
 import type { HqReportStatus } from './hq-report-status'
 import { hqOwnerIn } from './hq-session-decide'
