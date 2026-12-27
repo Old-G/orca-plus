@@ -1,12 +1,13 @@
 // The chat a thread's answer goes to: the one whose message of ours it answers, or the chat that carries
 // that one on. The card's route and the check of its «Send» both ask here, so neither refuses the other's.
 import { HQ_JOURNAL_ALL_ROOMS, type HqSession } from '../../shared/hq-journal'
+import { hqLoopQuestion } from '../../shared/hq-open-loop-text'
 import type { HqRoute } from '../../shared/hq-router'
 import { hqRouterLinkedMessage } from '../../shared/hq-router-refs'
 import type { HqIntake } from '../../shared/hq-slack-intake'
 import { hqPlanLeadPassedOn, hqPlanLeadRefsOf } from '../hq-journal/hq-lead-plan-line'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
-import { routerPlainSession, routerReopenable, routerWorkSession } from './hq-router-chats'
+import { routerWorkSession } from './hq-router-chats'
 import { cardBinding, hqChatSession } from './hq-router-hq-chat'
 import { routerRepo, type HqRouterScope } from './hq-router-scope'
 import type { HqIntakeDraft } from './hq-slack-intake-suggest'
@@ -22,8 +23,6 @@ export type HqThreadAddress = {
   otherWork: boolean
   /** Our message they answer. */
   askedTs: string
-  /** It is closed and nobody carries it on: only the owner's «Send» brings it back. */
-  reopen: boolean
   why: string
 }
 
@@ -74,8 +73,8 @@ export function heldForLink(runtime: OrcaRuntimeService, card: CardPlace, route:
   }
 }
 
-/** The owner's own choice for the thread, else who asked, also closed when nobody carries it on; null when
- *  neither is a chat of this room or of HQ. */
+/** The owner's own choice for the thread, else who asked; null when neither is an open chat of this room
+ *  or of HQ. */
 export function threadAddress(
   runtime: OrcaRuntimeService,
   scope: HqRouterScope,
@@ -89,7 +88,7 @@ export function threadAddress(
   // Why the last message: a card of several routes by its last one, and its «Send» must agree.
   const last = { ...card, ts: card.lastTs ?? card.ts, at: card.lastAt ?? card.at }
   const hint = runtime.pulseRouterAnchor().fresh(anchorLookup(last), Date.now())
-  if (!hint?.ok || hint.anchor.via !== 'thread') {
+  if (!hint?.ok || hint.anchor.via !== 'thread' || hint.revive) {
     return null
   }
   const chosen = cardBinding(runtime, card)
@@ -104,23 +103,13 @@ export function threadAddress(
     return room === scope.room || room === HQ_JOURNAL_ALL_ROOMS
   }
   const session = runtime.pulseGetSession(byOwner ?? hint.target)
-  if (!session) {
-    return null
-  }
-  // Why not of other work: the answer stays with that work's chat.
-  const reopen =
-    hint.revive &&
-    !hint.otherWork &&
-    session.sessionId === hint.target &&
-    routerReopenable(runtime, scope, session)
-  // Why not for the owner's choice: `revive` says who asked is closed, not the chat he chose.
   const open =
-    (!!byOwner || !hint.revive) &&
+    !!session &&
     (session.workspace === HQ_JOURNAL_ALL_ROOMS
       ? !scope.watchedLead && !!hqChatSession(runtime, session.sessionId)
-      : routerWorkSession(runtime, scope, session) || routerPlainSession(runtime, scope, session))
+      : routerWorkSession(runtime, scope, session))
   if (
-    (!open && !reopen) ||
+    !open ||
     (!byOwner && !hint.chain.every((step) => inPlace(step.chat))) ||
     hqPlanLeadPassedOn(hqPlanLeadRefsOf(plans), session)
   ) {
@@ -130,17 +119,16 @@ export function threadAddress(
     session,
     otherWork: !byOwner && hint.otherWork === true,
     askedTs: hint.anchor.ts,
-    reopen,
     why: byOwner ? 'You chose this chat for the thread' : hint.why
   }
 }
 
 /** The route with the thread's address as its target; it waits for the owner's «Send», the route's own
- *  pick stays as an alternative, also when who asked is closed: only the owner's own choice replaces them.
- *  A route that already goes there keeps how it goes, and a chat the thread is bound to is not displaced by
- *  a one-off chat of its own work. */
+ *  pick stays as an alternative. A route that already goes there keeps how it goes, and a chat the thread is
+ *  bound to is not displaced by a one-off chat of its own work. */
 export function withThreadAddress(
   runtime: OrcaRuntimeService,
+  text: string,
   route: HqRoute,
   address: HqThreadAddress | null
 ): HqRoute {
@@ -166,7 +154,6 @@ export function withThreadAddress(
       ? route
       : {
           ...route,
-          waitsForSend: true,
           alternatives: [
             asked,
             ...route.alternatives.filter((other) => other.sessionId !== asked.sessionId)
@@ -184,6 +171,7 @@ export function withThreadAddress(
             worktreeId: route.worktreeId ?? null
           }
         ]
+  const own = hqLoopQuestion(text) === 'own'
   return {
     ...route,
     target: session.sessionId,
@@ -198,7 +186,8 @@ export function withThreadAddress(
     autoClass: null,
     sendFirst: undefined,
     guessedChat: undefined,
-    ...(address.reopen ? { reopen: true } : {}),
+    manual: own ? route.manual : undefined,
+    askFirst: own ? route.askFirst : undefined,
     anchor: { target: session.sessionId, why },
     alternatives: [...before, ...route.alternatives]
       .filter((other) => other.sessionId !== session.sessionId)
