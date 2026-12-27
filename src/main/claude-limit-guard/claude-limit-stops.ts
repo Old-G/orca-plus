@@ -184,6 +184,13 @@ export function createClaudeLimitStops(deps: ClaudeLimitStopsDeps) {
         return
       }
       const id = stopId('terminal', event.paneKey)
+      const sessionId =
+        event.providerSession?.key === 'session_id' ? event.providerSession.id : null
+      if (event.hookEventName === 'SessionEnd') {
+        network.left(id, null)
+      } else if (sessionId) {
+        network.left(id, sessionId)
+      }
       const reason =
         event.hookEventName === 'StopFailure'
           ? HOOK_STOP_REASONS[event.stopFailureError ?? '']
@@ -195,7 +202,8 @@ export function createClaudeLimitStops(deps: ClaudeLimitStopsDeps) {
           worktreeId: event.worktreeId ?? null,
           accountId: deps.activeAccountId(),
           stoppedAt: deps.now(),
-          resetsAt: null
+          resetsAt: null,
+          sessionId
         })
         return
       }
@@ -208,7 +216,7 @@ export function createClaudeLimitStops(deps: ClaudeLimitStopsDeps) {
           accountId: deps.activeAccountId(),
           stoppedAt: deps.now(),
           resetsAt: null,
-          sessionId: event.providerSession?.key === 'session_id' ? event.providerSession.id : null
+          sessionId
         })
         return
       }
