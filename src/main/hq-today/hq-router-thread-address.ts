@@ -6,7 +6,7 @@ import { hqRouterLinkedMessage } from '../../shared/hq-router-refs'
 import type { HqIntake } from '../../shared/hq-slack-intake'
 import { hqPlanLeadPassedOn, hqPlanLeadRefsOf } from '../hq-journal/hq-lead-plan-line'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
-import { routerWorkSession } from './hq-router-chats'
+import { routerPlainSession, routerWorkSession } from './hq-router-chats'
 import { cardBinding, hqChatSession } from './hq-router-hq-chat'
 import { routerRepo, type HqRouterScope } from './hq-router-scope'
 import type { HqIntakeDraft } from './hq-slack-intake-suggest'
@@ -106,7 +106,7 @@ export function threadAddress(
     !!session &&
     (session.workspace === HQ_JOURNAL_ALL_ROOMS
       ? !scope.watchedLead && !!hqChatSession(runtime, session.sessionId)
-      : routerWorkSession(runtime, scope, session))
+      : routerWorkSession(runtime, scope, session) || routerPlainSession(runtime, scope, session))
   if (
     !open ||
     (!byOwner && !hint.chain.every((step) => inPlace(step.chat))) ||

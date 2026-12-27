@@ -19,7 +19,7 @@ import {
   hqPlanLeadRefsOf,
   hqReadPlanTexts
 } from '../hq-journal/hq-lead-plan-line'
-import { routerWorkSession } from './hq-router-chats'
+import { routerPlainSession, routerWorkSession } from './hq-router-chats'
 import {
   scopedSession,
   scopedProject,
@@ -88,7 +88,11 @@ export function routerTargetAllowed(
     )
   }
   if (!routerWorkSession(runtime, scope, session)) {
-    return false
+    return (
+      manual &&
+      routerPlainSession(runtime, scope, session) &&
+      threadAddress(runtime, scope, card, plans)?.session.sessionId === target
+    )
   }
   if (manual) {
     return true

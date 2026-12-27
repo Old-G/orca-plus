@@ -67,7 +67,14 @@ const open = Date.now()
 
 function chat(
   id: string,
-  over: { room?: string; project?: string; state?: string; role?: string; task?: string } = {}
+  over: {
+    room?: string
+    project?: string
+    state?: string
+    /** Null: a chat of its own, with no part in a plan. */
+    role?: string | null
+    task?: string
+  } = {}
 ): void {
   const room = over.room ?? 'work'
   c.db
@@ -84,9 +91,11 @@ function chat(
       open,
       over.task ?? null
     )
-  c.db
-    .prepare('INSERT INTO chat_roles(session_id,role,at) VALUES (?,?,1)')
-    .run(id, over.role ?? 'worker')
+  if (over.role !== null) {
+    c.db
+      .prepare('INSERT INTO chat_roles(session_id,role,at) VALUES (?,?,1)')
+      .run(id, over.role ?? 'worker')
+  }
 }
 /** Our message in the thread, as an approved send leaves it: the event and the binding. */
 function sent(id: string, ts = root): void {
@@ -467,4 +476,47 @@ it('an HQ rule and a marked answer to a chat of another room: the card keeps its
   expect(got).toMatchObject({ hqTarget: true, auto: false })
   expect(JSON.stringify(got)).not.toContain('acme/outside')
   expect(await deps.routeAllowed!({ ...reply, route: got })).toBe(true)
+})
+
+it('a chat with no role and no task asked: its thread’s answer goes to it, on Send only', async () => {
+  chat('plain', { role: null })
+  chat('worker')
+  sent('plain')
+  const got = await route()
+  expect(got).toMatchObject({ target: 'plain', how: 'anchor', auto: false, exact: true })
+  expect(got.autoClass ?? null).toBeNull()
+  expect(got.sendFirst).toBeUndefined()
+  const card = { ...reply, route: got }
+  expect(await sendable(card)).toBe(true)
+  expect(await hqRouterAdmission(runtime, () => folder, card, 'send', 'plain')).toBeFalsy()
+  // Another thread's card never takes it.
+  const elsewhere = { ...reply, threadTs: '1790000000.000001' }
+  expect(
+    await hqRouterAdmission(runtime, () => folder, { ...elsewhere, route: got }, 'manual', 'plain')
+  ).toBeFalsy()
+})
+
+it('a chat with no role asked in a place an HQ rule names: «Send» reaches it', async () => {
+  rule('HQ')
+  chat('plain', { role: null })
+  sent('plain')
+  const got = await route()
+  expect(got).toMatchObject({ target: 'plain', hqTarget: true, auto: false })
+  expect(await sendable({ ...reply, route: got })).toBe(true)
+})
+
+it('a chat with no role that is closed, a reviewer, of another room or a service chat is no address', async () => {
+  chat('plain', { role: null })
+  sent('plain')
+  expect((await route()).target).toBe('plain')
+  vi.spyOn(runtime.pulseRouter(), 'serviceChat').mockReturnValue(true)
+  expect((await route()).target).toBe('new')
+  vi.mocked(runtime.pulseRouter().serviceChat).mockRestore()
+  c.db.exec("INSERT INTO chat_roles(session_id,role,at) VALUES ('plain','review',1)")
+  expect((await route()).target).toBe('new')
+  c.db.exec("DELETE FROM chat_roles; UPDATE sessions SET workspace = 'personal'")
+  expect((await route()).target).toBe('new')
+  c.db.exec("UPDATE sessions SET workspace = 'work'")
+  close('plain')
+  expect((await route()).target).toBe('new')
 })

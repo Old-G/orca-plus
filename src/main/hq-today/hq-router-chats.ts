@@ -18,6 +18,21 @@ import {
 import { hqDoneRowChatsOf, hqReadDoneRowChats } from '../hq-sessions/hq-done-rows'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 
+/** An open chat of the room that takes messages itself. */
+function openInScope(
+  runtime: Pick<OrcaRuntimeService, 'pulseRouter'>,
+  scope: HqRouterScope,
+  session: HqSession
+): boolean {
+  const router = runtime.pulseRouter()
+  return (
+    scopedSession(scope, session) &&
+    !hqSessionClosed(session) &&
+    !router.serviceChat(session.sessionId) &&
+    router.liveChat(session.sessionId) === session.sessionId
+  )
+}
+
 /** Why a month: a chat left open a week is still where its thread's answer belongs (as the ledger). */
 const CHATS_WINDOW_MS = 30 * 24 * 60 * 60_000
 const REPORTS_PER_CHAT = 2
@@ -29,15 +44,23 @@ export function routerWorkSession(
   scope: HqRouterScope,
   session: HqSession
 ): boolean {
-  if (!scopedSession(scope, session) || hqSessionClosed(session)) {
-    return false
-  }
-  const router = runtime.pulseRouter()
-  const role = router.roleOf(session.sessionId)
+  const role = runtime.pulseRouter().roleOf(session.sessionId)
   return (
     (role === 'lead' || role === 'sublead' || role === 'worker' || (!role && !!session.taskRef)) &&
-    !router.serviceChat(session.sessionId) &&
-    router.liveChat(session.sessionId) === session.sessionId
+    openInScope(runtime, scope, session)
+  )
+}
+
+/** A chat with no role and no task: never a candidate, only the address of a thread it asked in. */
+export function routerPlainSession(
+  runtime: Pick<OrcaRuntimeService, 'pulseRouter'>,
+  scope: HqRouterScope,
+  session: HqSession
+): boolean {
+  return (
+    !session.taskRef &&
+    !runtime.pulseRouter().roleOf(session.sessionId) &&
+    openInScope(runtime, scope, session)
   )
 }
 
