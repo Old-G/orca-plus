@@ -388,7 +388,8 @@ describe('router v2 T4: the auto gate', () => {
     })
     const asking = deps({
       crumb: () => null,
-      waitsOn: () => new Map([['w1', ['Is the export ready?']]])
+      waitsOn: () => new Map([['w1', ['Is the export ready?']]]),
+      waitsHere: () => new Set(['w1'])
     })
     expect(await routeHqIntake(draft('yes'), asking)).toMatchObject({
       how: 'question',

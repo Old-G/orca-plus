@@ -76,6 +76,8 @@ export type HqRouterDeps = {
   dmContext?: (channel: string, now: number) => Promise<string[] | null>
   /** Our open questions to this author, by the chat that asked. */
   waitsOn: (slackUserId: string) => Map<string, string[]>
+  /** The chats whose open question to the author was asked where the message came. */
+  waitsHere?: () => ReadonlySet<string>
   /** POSTs the Decisions API body; null when no key is set. */
   jev: ((body: Record<string, unknown>, signal: AbortSignal) => Promise<unknown>) | null
   fallback: (prompt: string) => Promise<{ ok: true; text: string } | { ok: false; error: string }>
@@ -158,11 +160,13 @@ async function routeHqIntakeRead(
     return work
   }
   const waits = draft.authorSlackId ? deps.waitsOn(draft.authorSlackId) : new Map()
+  const here = waits.size > 0 ? deps.waitsHere?.() : undefined
   const chats = hqRouterEligible(
     [draft.text, ...(thread ?? [])].join('\n'),
     (await deps.chats()).map((chat) => ({
       ...chat,
-      waitsOnAuthor: waits.get(chat.sessionId) ?? chat.waitsOnAuthor
+      waitsOnAuthor: waits.get(chat.sessionId) ?? chat.waitsOnAuthor,
+      ...(here?.has(chat.sessionId) ? { waitsHere: true } : {})
     }))
   )
   deps.observe?.candidates(chats)

@@ -28,7 +28,7 @@ export type HqRouterProjectDeps = {
 export type HqRouterRead = {
   lines?: string[]
   veto?: boolean
-  message?: Pick<HqRouterInput, 'text' | 'author' | 'venue'>
+  message?: Pick<HqRouterInput, 'text' | 'ownText' | 'author' | 'venue'>
   /** The project question went out, answered or not: a message asks it once. */
   asked?: boolean
   projects?: HqRouteProject[]
@@ -192,6 +192,7 @@ export function hqRouterMessage(
 ): NonNullable<HqRouterRead['message']> {
   return {
     text: thread && thread.length > 1 ? thread.join('\n').slice(-3_500) : draft.text,
+    ownText: draft.text,
     author: draft.author,
     venue:
       draft.channel === HQ_ROUTER_TEXT_CHANNEL
