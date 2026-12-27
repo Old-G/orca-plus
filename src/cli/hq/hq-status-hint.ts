@@ -1,6 +1,6 @@
 // Custom build (hq-organism, B1 29.11): a worker's report to its Lead starts with its status, so the Lead
 // reads the verdict first and a NEEDS DECISION or BLOCKED goes through at once.
-const STATUS = /^(?:\S*\d\S*\s*[:·-]?\s*)?(DONE|NEEDS DECISION|BLOCKED)\b/i
+const STATUS = /^(?:[^\s\d]*\d\S*\s*[:·-]?\s*)?(DONE|NEEDS DECISION|BLOCKED)\b/i
 
 /** A hint for stderr when a message to a Lead does not open with DONE / NEEDS DECISION / BLOCKED; else null. */
 export function hqStatusHint(text: string): string | null {

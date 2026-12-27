@@ -35,6 +35,22 @@ function wholeCardReply(item: HqChatItem): string | null {
   return said && said.length < AGENT_STATUS_ASSISTANT_MESSAGE_MAX_LENGTH ? said : null
 }
 
+// Why: rows render and the phone's board is published far more often than an answer changes.
+const verdicts = new Map<string, ReturnType<typeof hqClosingVerdict>>()
+const VERDICTS_KEPT = 200
+
+function verdictOf(answer: string): ReturnType<typeof hqClosingVerdict> {
+  let verdict = verdicts.get(answer)
+  if (!verdict) {
+    verdict = hqClosingVerdict(answer)
+    if (verdicts.size >= VERDICTS_KEPT) {
+      verdicts.clear()
+    }
+    verdicts.set(answer, verdict)
+  }
+  return verdict
+}
+
 /** Custom build (hq-plus-chat-verdict, owner 27.12): what a finished chat's last line says about closing it. */
 function verdictChip(item: HqChatItem, reply: string | null): HqPlusChatChip | null {
   const answer = reply ?? wholeCardReply(item)
@@ -42,7 +58,7 @@ function verdictChip(item: HqChatItem, reply: string | null): HqPlusChatChip | n
   if (!answer?.trim() || item.card?.verdict || !hqPlusChatShowsLastWords(item)) {
     return null
   }
-  switch (hqClosingVerdict(answer)) {
+  switch (verdictOf(answer)) {
     case 'canClose':
       return { label: translate('auto.hqPlus.side.canClose', 'can close'), tone: 'done' }
     case 'none':

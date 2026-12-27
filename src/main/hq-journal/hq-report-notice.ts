@@ -29,7 +29,7 @@ export function coversReport(row: HqJournalEntry, report: HqJournalEntry): boole
 }
 
 // The plain Russian for BLOCKED, where the first line opens with it: «T1 заблокирован: …».
-const BLOCKED_RU = /^\s*(?:Done:\s*)?(?:\S*\d\S*\s*[:·-]?\s*)?заблокирован[аоы]?(?![а-яё])/iu
+const BLOCKED_RU = /^\s*(?:Done:\s*)?(?:[^\s\d]*\d\S*\s*[:·-]?\s*)?заблокирован[аоы]?(?![а-яё])/iu
 
 export function statusOf(report: HqJournalEntry): string {
   // Why without marks (Codex 22.12): `**WAITING FOR LEAD** · …` asks the Lead as much as the plain words do.
