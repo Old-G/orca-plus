@@ -227,11 +227,7 @@ async function placeByThread(
 ): Promise<HqRoute> {
   try {
     const address = plans && threadAddress(runtime, scope, draft, plans)
-    const placed = heldForLink(
-      runtime,
-      draft,
-      withThreadAddress(runtime, draft.text, route, address)
-    )
+    const placed = heldForLink(runtime, draft, withThreadAddress(runtime, route, address))
     const lines = address && (await thread().catch(() => null))
     // Why: the send log holds all of ours and the address rests on the newest, so a later line of his was
     // typed by hand and may be what they answer. A thread read without the answer itself was cut short.

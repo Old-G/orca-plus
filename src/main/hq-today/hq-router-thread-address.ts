@@ -1,7 +1,6 @@
 // The chat a thread's answer goes to: the one whose message of ours it answers, or the chat that carries
 // that one on. The card's route and the check of its «Send» both ask here, so neither refuses the other's.
 import { HQ_JOURNAL_ALL_ROOMS, type HqSession } from '../../shared/hq-journal'
-import { hqLoopQuestion } from '../../shared/hq-open-loop-text'
 import type { HqRoute } from '../../shared/hq-router'
 import { hqRouterLinkedMessage } from '../../shared/hq-router-refs'
 import type { HqIntake } from '../../shared/hq-slack-intake'
@@ -128,7 +127,6 @@ export function threadAddress(
  *  bound to is not displaced by a one-off chat of its own work. */
 export function withThreadAddress(
   runtime: OrcaRuntimeService,
-  text: string,
   route: HqRoute,
   address: HqThreadAddress | null
 ): HqRoute {
@@ -170,7 +168,6 @@ export function withThreadAddress(
             worktreeId: route.worktreeId ?? null
           }
         ]
-  const own = hqLoopQuestion(text) === 'own'
   return {
     ...route,
     target: session.sessionId,
@@ -185,8 +182,6 @@ export function withThreadAddress(
     autoClass: null,
     sendFirst: undefined,
     guessedChat: undefined,
-    manual: own ? route.manual : undefined,
-    askFirst: own ? route.askFirst : undefined,
     anchor: { target: session.sessionId, why },
     alternatives: [...before, ...route.alternatives]
       .filter((other) => other.sessionId !== session.sessionId)
