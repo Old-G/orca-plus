@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { appendChatEvent } from './pulse-chat-events'
 import { PulseCore } from './pulse-core'
+import { routerAnchorChain } from './pulse-router-anchor'
 import { anchorHintOf, freshAnchorHint, recordAnchorHint } from './pulse-router-anchor-hint'
 import { routerExplain } from './pulse-router-explain'
 
@@ -170,5 +171,93 @@ describe('freshAnchorHint', () => {
     const fresh = freshAnchorHint(c, reply, 9_000)
     expect(fresh).not.toMatchObject({ ok: true, target: 'chat-a' })
     expect(hints(c)).toHaveLength(1)
+  })
+})
+
+describe('routerAnchorChain: who asked comes before the work it wrote for', () => {
+  const link = (c: PulseCore, chat: string, parent: string): void => {
+    c.db
+      .prepare(
+        "INSERT INTO chat_links (session_id, parent_session_id, via, at) VALUES (?, ?, 'launch', 10)"
+      )
+      .run(chat, parent)
+  }
+  const close = (c: PulseCore, chat: string): void => {
+    c.db
+      .prepare("UPDATE sessions SET state = 'closed', closed_at = 20 WHERE session_id = ?")
+      .run(chat)
+  }
+  function asked(): PulseCore {
+    const c = core()
+    session(c, 'root', 'acme/w-root')
+    session(c, 'asker', 'acme/w-asker')
+    session(c, 'asker-2', 'acme/w-asker-2')
+    link(c, 'asker', 'root')
+    c.db
+      .prepare("UPDATE sessions SET parent_session_id = 'asker' WHERE session_id = 'asker-2'")
+      .run()
+    return c
+  }
+
+  it('the asker closed, its successor open → the successor, not the work root', () => {
+    const c = asked()
+    close(c, 'asker')
+    expect(routerAnchorChain(c, 'asker')).toMatchObject({
+      target: 'asker-2',
+      revive: false,
+      otherWork: true,
+      chain: [
+        { kind: 'anchor', chat: 'asker' },
+        { kind: 'handoff', chat: 'asker-2' }
+      ]
+    })
+  })
+
+  it('the work the owner confirmed on Approve does not outrank the open asker', () => {
+    const c = core()
+    session(c, 'asker', 'acme/w-asker')
+    session(c, 'root', 'acme/w-root')
+    expect(routerAnchorChain(c, 'asker', 'root')).toMatchObject({
+      target: 'asker',
+      otherWork: true
+    })
+  })
+
+  it('the asker and its successor closed → the work root', () => {
+    const c = asked()
+    close(c, 'asker')
+    close(c, 'asker-2')
+    expect(routerAnchorChain(c, 'asker')).toMatchObject({
+      target: 'root',
+      revive: false,
+      otherWork: true,
+      chain: [
+        { kind: 'anchor', chat: 'asker' },
+        { kind: 'work', chat: 'root' }
+      ]
+    })
+  })
+
+  it('a chat writing for its own work carries no other-work sign', () => {
+    const c = core()
+    session(c, 'root', 'acme/w-root')
+    expect(routerAnchorChain(c, 'root').otherWork).toBe(false)
+  })
+
+  it('two one-off chats of one work in a DM stay one work, not «two-chats»', () => {
+    const c = core()
+    session(c, 'root', 'acme/w-root')
+    session(c, 'one-a', 'acme/w-one-a')
+    session(c, 'one-b', 'acme/w-one-b')
+    link(c, 'one-a', 'root')
+    link(c, 'one-b', 'root')
+    send(c, 'one-a', 'D1', '100.000001', null)
+    send(c, 'one-b', 'D1', '150.000001', null)
+    const dm = { ...reply, channel: 'D1', threadTs: null, venue: 'dm' as const }
+    expect(recordAnchorHint(c, dm, 5_000)).toMatchObject({
+      ok: true,
+      target: 'one-b',
+      otherWork: true
+    })
   })
 })

@@ -114,7 +114,9 @@ export function hqRouterContext(
     chats: () => chats,
     work: (bound, thread) => {
       const hint = choiceClosed ? null : anchor
-      const refs = [...new Set([...bound, ...(hint?.ok ? [hint.target] : [])])].filter(
+      // Why: a one-off chat wrote for the bound work, so it is no rival of it (the send still waits).
+      const rival = hint?.ok && !(hqBound && hint.otherWork) ? [hint.target] : []
+      const refs = [...new Set([...bound, ...rival])].filter(
         (id) => !hqClosedHere(runtime, scope, id)
       )
       const twoChats = hint && !hint.ok && hint.reason === 'two-chats'

@@ -46,6 +46,13 @@ import { withSlackReader } from '../slack/slack-reader'
 import { createSlackReadApi, type SlackReaderCache } from '../slack/slack-reader-api'
 import { createSlackLedgerApi } from '../slack/slack-ledger-api'
 import { observeRouter } from './hq-router-observe'
+import {
+  anchorLookup,
+  heldForLink,
+  threadAddress,
+  withExact,
+  withThreadAddress
+} from './hq-router-thread-address'
 import { hqRouterContext, choiceOutranksAnchor, scopedAnchor } from './hq-router-context'
 import { readHqRouterScope } from './hq-router-source'
 import { scopedPage, type HqRouterScope } from './hq-router-scope'
@@ -66,6 +73,7 @@ import {
   hqTargetRoute
 } from './hq-router-hq-chat'
 import { HQ_JOURNAL_ALL_ROOMS } from '../../shared/hq-journal'
+import { hqReadPlanTexts } from '../hq-journal/hq-lead-plan-line'
 import {
   chatsStillScoped,
   hqRouterAllowed,
@@ -116,15 +124,6 @@ export function hqRouterSavedKey(store: Store): string | null {
 
 /** Router v4 T3b (owner 08.12 «давай А»): the anchor resolver's chat and «why here» for a 👾, logged as a
  *  hint beside the route; it never changes the route, and a failure only warns. */
-const anchorLookup = (draft: HqIntakeDraft) => ({
-  channel: draft.channel,
-  ts: draft.ts,
-  threadTs: draft.threadTs,
-  venue: draft.venue,
-  authorId: draft.authorSlackId,
-  at: draft.at
-})
-
 function noteAnchorHint(runtime: OrcaRuntimeService, draft: HqIntakeDraft): HqAnchorHint | null {
   try {
     return runtime.pulseRouterAnchor().hint(anchorLookup(draft), Date.now())
@@ -167,12 +166,14 @@ async function dispatchByAnchor(
   }
 }
 
+type HqThreadLine = { ts: string; text: string; mine: boolean }
+
 /** A Slack thread's messages, read with the owner's token — as the router reads them; null with no reader. */
 function readHqThread(
   cache: SlackReaderCache,
   channel: string,
   threadTs: string
-): Promise<string[] | null> {
+): Promise<HqThreadLine[] | null> {
   return withSlackReader(async (token, owner) => {
     const names = createSlackReadApi(token, owner, cache)
     const api = createSlackLedgerApi(
@@ -182,7 +183,11 @@ function readHqThread(
       (userId) => names.isBot(userId)
     )
     const dm = channel.startsWith('D')
-    return ((await api.thread?.(channel, threadTs, dm)) ?? []).map((message) => message.text)
+    return ((await api.thread?.(channel, threadTs, dm)) ?? []).map(({ ts, text, user }) => ({
+      ts,
+      text,
+      mine: user === owner
+    }))
   })
 }
 
@@ -208,6 +213,34 @@ function readHqThreadSnapshot(
       ? await api.threadTextsComplete(channel, threadTs, markedTs)
       : null
   })
+}
+
+/** The route with its thread's address, marked exact when proved; a failure leaves the route as it was. */
+async function placeByThread(
+  runtime: OrcaRuntimeService,
+  scope: HqRouterScope,
+  draft: HqIntakeDraft,
+  /** Null when a plan could not be read: the route keeps its own chat. */
+  plans: ReadonlyMap<string, string> | null,
+  route: HqRoute,
+  thread: () => Promise<HqThreadLine[] | null>
+): Promise<HqRoute> {
+  try {
+    const address = plans && threadAddress(runtime, scope, draft, plans)
+    const placed = heldForLink(runtime, draft, withThreadAddress(runtime, route, address))
+    const lines = address && (await thread().catch(() => null))
+    // Why: the send log holds all of ours and the address rests on the newest, so a later line of his was
+    // typed by hand and may be what they answer. A thread read without the answer itself was cut short.
+    const typed = lines?.some(
+      ({ mine, ts }) =>
+        mine && Number(ts) > Number(address?.askedTs) && Number(ts) < Number(draft.ts)
+    )
+    const proved = !typed && lines?.some(({ ts }) => ts === draft.ts)
+    return withExact(runtime, draft, placed, proved ? address : null)
+  } catch (error) {
+    console.warn('[hq-router] thread address failed', error)
+    return route
+  }
 }
 
 /** The dispatcher's target re-read right before its send: fresh chats and tabs, and the message with its
@@ -334,6 +367,11 @@ export function hqRouterIntakeDeps(
       return review()
     }
     const router = runtime.pulseRouter()
+    let messages: ReturnType<typeof readHqThread> | undefined
+    const thread = () =>
+      (messages ??= draft.threadTs
+        ? readHqThread(cache, draft.channel, draft.threadTs)
+        : Promise.resolve(null))
     if (scope.hqTarget) {
       const raw = opts?.mark && !draft.newMark ? noteAnchorHint(runtime, draft) : null
       const inScope = (id: string) => {
@@ -355,8 +393,9 @@ export function hqRouterIntakeDeps(
               }
             }
           : withAnchorHint(route, anchor, draft.venue)
+      const texts = await hqReadPlanTexts(hqPath).catch(() => null)
       return gateAndLogRoute(
-        hidden,
+        await placeByThread(runtime, scope, draft, texts, hidden, thread),
         {
           mark: opts?.mark === true,
           direct: draft.directRequest === true,
@@ -435,11 +474,16 @@ export function hqRouterIntakeDeps(
     const jev: HqRouterDeps['jev'] = jevCall
       ? async (body, signal) => ((await current()) ? jevCall(body, signal) : null)
       : null
+    const addressed = async (from: HqRoute): Promise<HqRoute> => {
+      const to = await placeByThread(runtime, scope, draft, plans, from, thread)
+      return to.target === from.target ? to : withProjects(to, projects, [to.project])
+    }
     if (initial && !scoped && !chosen) {
       const asked = await reviewWithProjects(draft, review(), { projects, jev }, () =>
-        draft.threadTs ? readHqThread(cache, draft.channel, draft.threadTs) : null
+        draft.threadTs ? thread().then((read) => read?.map(({ text }) => text) ?? null) : null
       )
-      return (await current()) ? { ...asked, scope: scope.key } : review()
+      const placed = await addressed(asked)
+      return (await current()) ? { ...placed, scope: scope.key } : review()
     }
     // Why: a guess stands in for the closed chat the anchor names; an anchor to other work still conflicts.
     const closed = hqGuess ? binding?.chat : null
@@ -460,9 +504,12 @@ export function hqRouterIntakeDeps(
       ),
       observe,
       thread: async (channel, threadTs) => {
-        const read = await readHqThread(cache, channel, threadTs)
-        threadText = read ?? []
-        return read
+        const read =
+          channel === draft.channel && threadTs === draft.threadTs
+            ? await thread()
+            : await readHqThread(cache, channel, threadTs)
+        threadText = read?.map((message) => message.text) ?? []
+        return read && threadText
       },
       jev,
       projects,
@@ -490,13 +537,10 @@ export function hqRouterIntakeDeps(
       ? await dispatchByAnchor(runtime, store, draft, hint, routed, freshChats, threadText)
       : routed
     const done = sent === routed ? routed : withProjects(sent, projects, [sent.project])
-    if (!(await current())) {
-      return review()
-    }
     // Why: the owner's choice picks the chat; an anchor to another one keeps the card his until Send.
     const disputed =
       chosen && done.target !== 'new' && !(scoped?.ok && scoped.target === done.target)
-    const shown = {
+    const shown = await addressed({
       ...withAnchorHint(done, chosen ? scoped : hint, draft.venue),
       ...(disputed
         ? {
@@ -505,6 +549,9 @@ export function hqRouterIntakeDeps(
             why: `${done.why} — check: the message it links came from another chat`
           }
         : {})
+    })
+    if (!(await current())) {
+      return review()
     }
     const at = Date.now()
     const decision = gateAndLogRoute(

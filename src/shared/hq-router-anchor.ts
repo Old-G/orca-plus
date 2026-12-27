@@ -37,6 +37,8 @@ export type HqAnchorResolution =
       target: string
       /** The target is closed: the send brings it back (`orca chat send … --revive`). */
       revive: boolean
+      /** Our message was written for another chat's work: the answer waits for the owner. */
+      otherWork?: boolean
       anchor: HqAnchorPlace
       chain: HqAnchorStep[]
       /** One line, code-written: the chain from our message to the target. */

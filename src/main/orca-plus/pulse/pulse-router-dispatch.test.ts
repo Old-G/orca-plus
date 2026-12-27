@@ -131,6 +131,13 @@ describe('routerDispatch', () => {
     expect(routerDispatch(c, revive, dm)).toEqual({ auto: false, whyNot: 'indirect' })
   })
 
+  it('leaves the card when the asker wrote for another chat’s work', () => {
+    const c = core()
+    session(c, 'asker', 'acme/w-asker', AT)
+    const other = { ...hint([{ kind: 'anchor', chat: 'asker' }]), otherWork: true }
+    expect(routerDispatch(c, other, dm)).toEqual({ auto: false, whyNot: 'indirect' })
+  })
+
   it('leaves the card in a group DM with no thread', () => {
     const c = core()
     session(c, 'a', 'acme/w-ann', AT)

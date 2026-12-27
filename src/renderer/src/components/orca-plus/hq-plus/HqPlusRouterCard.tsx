@@ -67,13 +67,13 @@ function sureOf(intake: HqIntake): { label: string; tone: 'sure' | 'mid' | 'low'
   if (!route) {
     return null
   }
-  if (route.how !== 'model' && route.how !== 'fallback' && route.how !== 'none') {
+  if (route.exact || route.how === 'new-mark') {
     return { label: translate('auto.hqPlus.router.exact', 'exact'), tone: 'sure' }
   }
   if (route.confidence === null) {
     return route.how === 'none'
       ? { label: translate('auto.hqPlus.router.unsure', 'no pick'), tone: 'low' }
-      : null
+      : { label: translate('auto.hqPlus.router.guess', 'guess'), tone: 'mid' }
   }
   const share = route.confidence.toFixed(2)
   return {

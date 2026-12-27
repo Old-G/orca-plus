@@ -171,6 +171,7 @@ function routeTo(intake: HqIntake, hint: OgeHint | null, closed: boolean): HqRou
     how: hint.trust === 'exact' ? 'ref' : 'model',
     why: hint.trust === 'exact' ? 'OGE: a record names this chat' : 'OGE: a guess',
     auto: false,
+    ...(hint.trust === 'exact' ? { exact: true } : {}),
     ...(hint.trust === 'hint' ? { guessedChat: true } : {}),
     alternatives: [
       ...before,

@@ -8,7 +8,7 @@ import {
 } from '../../shared/hq-router-fallback'
 import { hqIntakePrompt, type HqIntake } from '../../shared/hq-slack-intake'
 import { hqIntakeMessages } from './hq-router-taken'
-import { hqTriageCandidate } from './hq-router-triage'
+import { hqRouterWaitsForSend, hqTriageCandidate } from './hq-router-triage'
 import { hqRouterLogKey } from './hq-intake-close-route'
 import { limitRefusal, withLimit, withStop } from './hq-router-no-chat-limit'
 import { hqRouterAttempts, HQ_ROUTER_START_TRIES } from './hq-router-attempts'
@@ -109,7 +109,8 @@ function mayStartItself(card: HqIntake): boolean {
     how !== 'new-mark' &&
     how !== 'fallback' &&
     card.route?.askFirst !== true &&
-    card.route?.manual !== true
+    card.route?.manual !== true &&
+    !(card.route && hqRouterWaitsForSend(card.route))
   )
 }
 
