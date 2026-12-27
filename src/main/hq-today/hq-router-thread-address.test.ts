@@ -21,7 +21,7 @@ import { hqRouterIntakeDeps } from './register-hq-router'
 
 const root = '1800000000.000001'
 const reply: HqIntake = {
-  channel: 'D100',
+  channel: 'D0ANN0001',
   ts: '1800000100.000001',
   threadTs: root,
   author: 'Ann',
@@ -118,7 +118,7 @@ const route = async (over: Partial<HqIntake> = {}) =>
   (await deps.route!({ ...reply, ...over }, { mark: true }))!
 const chosenChat = (id: string): void =>
   c.db.exec(
-    `INSERT INTO router_bindings (channel, ts, thread_ts, task, chat, source, at) VALUES ('D100','choice:${root}','${root}','${id}','${id}','choice',1)`
+    `INSERT INTO router_bindings (channel, ts, thread_ts, task, chat, source, at) VALUES ('D0ANN0001','choice:${root}','${root}','${id}','${id}','choice',1)`
   )
 /** The card keeps its route, and the owner's «Send» reaches its target. */
 async function sendable(card: HqIntake): Promise<boolean> {
@@ -387,4 +387,84 @@ it('a question to the owner himself still waits for him, with who asked as its a
   )
   expect(got).toMatchObject({ target: 'asker', auto: false, manual: true })
   expect(got!.sendFirst).not.toBe(true)
+})
+
+/** Our open question to Ann, asked by the chat at `place`. */
+function asks(id: string, place: string): void {
+  c.db
+    .exec(`INSERT OR IGNORE INTO people(id,name,slack_user_id,created_at,updated_at) VALUES ('ann','Ann','U100',1,1);
+    INSERT INTO waitings(id,project,title,direction,source,source_ref,created_at,agent_session_id,person_id)
+    VALUES ('q-${id}','support','DEV-321: is the vendor on the list','on-them','agent','${place}',1,'${id}','ann')`)
+}
+/** Our message in the DM itself, outside any thread. */
+function wrote(id: string, ts: string): void {
+  appendChatEvent(c, {
+    kind: 'send',
+    at: Math.round(Number(ts) * 1000),
+    sessionId: id,
+    channel: reply.channel,
+    ts,
+    threadTs: null,
+    dedupe: `send:${ts}`
+  })
+}
+
+it('an old question asked elsewhere takes no DM answer unless their words name it', async () => {
+  chat('asker')
+  asks('asker', 'clickup:DEV-321:900')
+  const short = await route({ threadTs: null, text: 'Yes, ok' })
+  expect(short).toMatchObject({ target: 'new', auto: false })
+  const named = await route({ threadTs: null, text: 'The vendor is already on that list' })
+  expect(named).toMatchObject({ target: 'asker', how: 'question' })
+})
+
+it('a question that is our last message in the DM takes a short answer; one with a later message of ours does not', async () => {
+  chat('asker')
+  chat('later')
+  asks('asker', `slack:D0ANN0001:${root}`)
+  wrote('asker', root)
+  expect(await route({ threadTs: null, text: 'Yes, ok' })).toMatchObject({
+    target: 'asker',
+    how: 'question'
+  })
+  expect((await route({ threadTs: null, text: 'Yes, ok', ownerSpoke: true })).how).not.toBe(
+    'question'
+  )
+  wrote('later', '1800000050.000001')
+  expect((await route({ threadTs: null, text: 'Yes, ok' })).how).not.toBe('question')
+})
+
+it('a question asked in another thread of the DM does not take this thread’s answer', async () => {
+  chat('asker')
+  asks('asker', 'slack:D0ANN0001:1790000000.000001')
+  expect((await route({ text: 'Yes, ok' })).how).not.toBe('question')
+  c.db.exec(`UPDATE waitings SET source_ref='slack:D0ANN0001:${root}'`)
+  expect(await route({ text: 'Yes, ok' })).toMatchObject({ target: 'asker', how: 'question' })
+})
+
+it('who wrote last in a DM is only offered on the card, never its address', async () => {
+  for (const id of ['writer', 'busy-1', 'busy-2', 'busy-3']) {
+    chat(id)
+  }
+  c.db.exec(
+    "UPDATE sessions SET last_activity_at = last_activity_at - 60000 WHERE session_id = 'writer'"
+  )
+  wrote('writer', root)
+  const card = { ...reply, threadTs: null, text: 'The parcels arrive on Monday morning' }
+  const got = await route(card)
+  expect(got).toMatchObject({ target: 'new', auto: false })
+  expect(got.sendFirst).toBeUndefined()
+  expect(got.alternatives[0]?.sessionId).toBe('writer')
+  expect(await deps.routeAllowed!({ ...card, route: got })).toBe(true)
+  expect(await sendable({ ...card, route: { ...got, target: 'writer' } })).toBe(true)
+})
+
+it('an HQ rule and a marked answer to a chat of another room: the card keeps its route', async () => {
+  rule('HQ')
+  chat('outside', { room: 'personal', project: 'outside' })
+  sent('outside')
+  const got = await route()
+  expect(got).toMatchObject({ hqTarget: true, auto: false })
+  expect(JSON.stringify(got)).not.toContain('acme/outside')
+  expect(await deps.routeAllowed!({ ...reply, route: got })).toBe(true)
 })

@@ -21,6 +21,8 @@ import { readHqRouterDmContext } from './hq-router-dm-context'
 import type { HqIntakeDraft } from './hq-slack-intake-suggest'
 import type { HqRouterChat } from '../../shared/hq-router'
 import { hqRouterLinkedMessage } from '../../shared/hq-router-refs'
+import { parseSlackMessageRef, parseSlackThreadRef } from '../../shared/hq-waiting-replies'
+import { anchorLookup } from './hq-router-thread-address'
 import type { HqProjectPage } from '../../shared/hq-project-pages'
 import type { HqRouterScope } from './hq-router-scope'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
@@ -59,6 +61,25 @@ export function choiceOutranksAnchor(
   )
 }
 
+/** Whether a question was asked where the message came: in its thread, or as our last word in the DM. */
+function askedHere(runtime: OrcaRuntimeService, draft: HqIntakeDraft) {
+  const thread = draft.threadTs && draft.threadTs !== draft.ts ? draft.threadTs : null
+  const last = thread || draft.ownerSpoke ? null : lastInDm(runtime, draft)
+  return ({ ref, ts }: { ref: string | null; ts: string | null }): boolean => {
+    const message = parseSlackMessageRef(ref)
+    if (message?.channel !== draft.channel) {
+      return false
+    }
+    const at = [message.ts, ts, parseSlackThreadRef(ref)?.threadTs]
+    return thread ? at.includes(thread) : !!last && at.slice(0, 2).includes(last)
+  }
+}
+
+function lastInDm(runtime: OrcaRuntimeService, draft: HqIntakeDraft): string | null {
+  const hint = runtime.pulseRouterAnchor().fresh(anchorLookup(draft), Date.now())
+  return hint?.anchor?.via === 'dm' ? hint.anchor.ts : null
+}
+
 /** Build only the author's signals that can be attributed to the current place and eligible chats. */
 export function hqRouterContext(
   runtime: OrcaRuntimeService,
@@ -78,6 +99,7 @@ export function hqRouterContext(
   | 'dmContext'
   | 'topics'
   | 'waitsOn'
+  | 'waitsHere'
   | 'binding'
   | 'boundChat'
   | 'crumb'
@@ -102,6 +124,13 @@ export function hqRouterContext(
       router.roomMessages(scope, draft.channel, user, draft.at, [...ids])
     )
   }
+  const asking = waitings.filter(
+    (w) =>
+      w.chat &&
+      w.title &&
+      ids.has(w.chat) &&
+      chats.find((c) => c.sessionId === w.chat)?.project?.toLowerCase() === w.project.toLowerCase()
+  )
   let context: ReturnType<typeof dm> | undefined
   let conflict = false
   let hqBound: HqSession | null = null
@@ -215,18 +244,16 @@ export function hqRouterContext(
     dmContext: async () => (context ??= dm()).lines,
     waitsOn: () => {
       const out = new Map<string, string[]>()
-      for (const w of waitings) {
-        if (
-          w.chat &&
-          w.title &&
-          ids.has(w.chat) &&
-          chats.find((c) => c.sessionId === w.chat)?.project?.toLowerCase() ===
-            w.project.toLowerCase()
-        ) {
-          out.set(w.chat, [...(out.get(w.chat) ?? []), w.title])
+      for (const { chat, title } of asking) {
+        if (chat && title) {
+          out.set(chat, [...(out.get(chat) ?? []), title])
         }
       }
       return out
+    },
+    waitsHere: () => {
+      const here = askedHere(runtime, draft)
+      return new Set(asking.flatMap((w) => (w.chat && w.asked && here(w.asked) ? [w.chat] : [])))
     }
   }
 }

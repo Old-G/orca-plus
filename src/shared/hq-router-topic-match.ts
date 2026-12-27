@@ -39,10 +39,18 @@ export function hqRouterTopicWords(text: string): Set<string> {
  * few topic words of its own («да, сделаю») cannot show another topic, so it matches: the signal stands.
  */
 export function hqRouterTopicMatch(text: string, chat: HqRouterChat, said?: string): boolean {
+  return hqRouterTopicWords(text).size < TOPIC_MIN_WORDS || hqRouterTopicNamed(text, chat, said)
+}
+
+/** Whether the chat's one open question to the author may take the message: asked in this very place, or
+ *  named by the message's own words. */
+export function hqRouterQuestionStands(text: string, chat: HqRouterChat): boolean {
+  return chat.waitsHere ? hqRouterTopicMatch(text, chat) : hqRouterTopicNamed(text, chat)
+}
+
+/** The message's own words name the chat's topic; one with too few of them names none. */
+export function hqRouterTopicNamed(text: string, chat: HqRouterChat, said?: string): boolean {
   const own = hqRouterTopicWords(text)
-  if (own.size < TOPIC_MIN_WORDS) {
-    return true
-  }
   const theirs = hqRouterTopicWords(
     [chat.title, chat.taskRef, ...chat.waitsOnAuthor, chat.lastReport, said]
       .filter(Boolean)

@@ -81,7 +81,10 @@ describe('routeHqIntake', () => {
   it('one open question to the author puts its chat first, without sending', async () => {
     const route = await routeHqIntake(
       draft({ threadTs: null }),
-      deps({ waitsOn: () => new Map([['b', ['Is the export ready?']]]) })
+      deps({
+        waitsOn: () => new Map([['b', ['Is the export ready?']]]),
+        waitsHere: () => new Set(['b'])
+      })
     )
     expect(route).toMatchObject({ target: 'b', how: 'question', auto: false })
     expect(route.why).toContain('Is the export ready?')
@@ -150,10 +153,10 @@ describe('DM burst (owner 18.12)', () => {
     // Codex 18.12: the wait set aside on topic keeps the pick from the anchor's send by itself.
     expect(route.topicVeto).toBe(true)
   })
-  it('a short answer shows no topic of its own, so the question signal stands', async () => {
+  it('a short answer shows no topic of its own: a question asked in its place stands', async () => {
     const route = await routeHqIntake(
       draft({ threadTs: null, text: 'ok, done' }),
-      deps({ waitsOn: waits })
+      deps({ waitsOn: waits, waitsHere: () => new Set(['b']) })
     )
     expect(route).toMatchObject({ target: 'b', how: 'question' })
   })

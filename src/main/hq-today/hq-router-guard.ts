@@ -8,6 +8,7 @@ import {
   type HqIntake,
   type HqIntakeSelection
 } from '../../shared/hq-slack-intake'
+import { HQ_ANCHOR_OUTSIDE } from '../../shared/hq-router-anchor'
 import { hqRouterRefs } from '../../shared/hq-router-refs'
 import { hqTriageCandidate } from './hq-router-triage'
 import { hqLoopQuestion } from '../../shared/hq-open-loop-text'
@@ -313,7 +314,9 @@ async function admit(
           !!route &&
           (route.target === 'new' || allowed(route.target)) &&
           route.alternatives.every((other) => allowed(other.sessionId)) &&
-          (!route.anchor?.target || allowed(route.anchor.target))
+          (!route.anchor?.target ||
+            route.anchor.target === HQ_ANCHOR_OUTSIDE ||
+            allowed(route.anchor.target))
         )
       }
       if (target && ownerPick && check === 'manual') {
