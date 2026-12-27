@@ -9,7 +9,20 @@ import {
   type ClaudeLimitStoppedAgent
 } from '../../shared/claude-limit-guard'
 import type { ProviderRateLimits } from '../../shared/agent-usage/rate-limits/rate-limit-types'
-import { createClaudeNetworkStops, isClaudeTransientStopFrame } from './claude-network-stops'
+import {
+  createClaudeNetworkStops,
+  isClaudeTransientStopFrame,
+  type ClaudeNetworkLink,
+  type ClaudeNetworkStopsFile
+} from './claude-network-stops'
+import {
+  isClaudeProgressFrame,
+  isClaudeSentMessageFrame,
+  nativeStopReason,
+  type ClaudeLimitNativeFrame
+} from './claude-limit-frames'
+
+export { isClaudeAuthStopFrame, isClaudeLimitStopFrame } from './claude-limit-frames'
 
 export type ClaudeLimitHookEvent = {
   paneKey: string
@@ -21,8 +34,6 @@ export type ClaudeLimitHookEvent = {
   isReplay?: boolean
   providerSession?: { key: string; id: string }
 }
-
-export type ClaudeLimitNativeFrame = Record<string, unknown>
 
 export type ClaudeLimitStopsDeps = {
   now: () => number
@@ -43,6 +54,9 @@ export type ClaudeLimitStopsDeps = {
   networkContinueEnabled?: () => boolean
   /** Calls `onNetworkTick` once after `delayMs`: when the network stop just recorded falls due. */
   scheduleNetworkTick?: (delayMs: number) => void
+  /** The probe an agent past its three nudges waits for; `scheduleProbe` calls `onNetworkProbe`. */
+  networkLink?: ClaudeNetworkLink
+  networkStopsFile?: ClaudeNetworkStopsFile
   log?: (message: string) => void
 }
 
@@ -55,40 +69,6 @@ function stopId(kind: ClaudeLimitStoppedAgent['kind'], key: string): string {
   return `${kind}:${key}`
 }
 
-function isMainAgentFrame(frame: ClaudeLimitNativeFrame): boolean {
-  return frame.parent_tool_use_id === null || frame.parent_tool_use_id === undefined
-}
-
-/** A stream-json frame that ends the main agent's turn on a usage limit. */
-export function isClaudeLimitStopFrame(frame: ClaudeLimitNativeFrame): boolean {
-  if (!isMainAgentFrame(frame)) {
-    return false
-  }
-  if (frame.type === 'assistant') {
-    return frame.error === 'rate_limit'
-  }
-  return frame.type === 'result' && frame.is_error === true && frame.api_error_status === 429
-}
-
-/** A frame that ends the main agent's turn on a rejected sign-in ("Please run /login · 403"). */
-export function isClaudeAuthStopFrame(frame: ClaudeLimitNativeFrame): boolean {
-  if (!isMainAgentFrame(frame)) {
-    return false
-  }
-  if (frame.type === 'assistant') {
-    return frame.error === 'authentication_failed'
-  }
-  return (
-    frame.type === 'result' &&
-    frame.is_error === true &&
-    (frame.api_error_status === 401 || frame.api_error_status === 403)
-  )
-}
-
-function nativeStopReason(frame: ClaudeLimitNativeFrame): ClaudeLimitStopReason | null {
-  return isClaudeLimitStopFrame(frame) ? 'limit' : isClaudeAuthStopFrame(frame) ? 'auth' : null
-}
-
 // Why: a terminal's hook events that prove the agent got through again; UserPromptSubmit does not,
 // the nudge itself raises it.
 const TERMINAL_PROGRESS_EVENTS = new Set(['PreToolUse', 'PostToolUse', 'Stop'])
@@ -96,16 +76,6 @@ const TERMINAL_PROGRESS_EVENTS = new Set(['PreToolUse', 'PostToolUse', 'Stop'])
 const HOOK_STOP_REASONS: Readonly<Record<string, ClaudeLimitStopReason>> = {
   rate_limit: 'limit',
   authentication_failed: 'auth'
-}
-
-/** A frame that proves the main agent is working again. */
-function isClaudeProgressFrame(frame: ClaudeLimitNativeFrame): boolean {
-  return (
-    isMainAgentFrame(frame) &&
-    frame.type === 'assistant' &&
-    frame.error === undefined &&
-    frame.isApiErrorMessage !== true
-  )
 }
 
 function isUnderThreshold(limits: ProviderRateLimits): boolean {
@@ -197,6 +167,8 @@ export function createClaudeLimitStops(deps: ClaudeLimitStopsDeps) {
     now: deps.now,
     enabled: () => deps.networkContinueEnabled?.() !== false,
     scheduleTick: deps.scheduleNetworkTick,
+    link: deps.networkLink,
+    file: deps.networkStopsFile,
     log: deps.log,
     isResuming: (id) => resuming.has(id),
     resume: (stop, from, prompt) => resume(stop, from, prompt)
@@ -285,6 +257,8 @@ export function createClaudeLimitStops(deps: ClaudeLimitStopsDeps) {
       if (isClaudeProgressFrame(frame)) {
         forget(id)
         network.progress(id)
+      } else if (isClaudeSentMessageFrame(frame)) {
+        network.answered(id)
       }
     },
 
@@ -327,6 +301,11 @@ export function createClaudeLimitStops(deps: ClaudeLimitStopsDeps) {
     /** Custom build (network auto-continue): nudges the network stops now due. */
     onNetworkTick(): Promise<void> {
       return network.tick()
+    },
+
+    /** Custom build (network auto-continue): looks whether the link is back for those past the cap. */
+    onNetworkProbe(): Promise<void> {
+      return network.probe()
     },
 
     /** The active account has room again (window reset): agents stopped on it continue once. */
