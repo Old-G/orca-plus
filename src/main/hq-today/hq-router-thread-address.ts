@@ -6,7 +6,7 @@ import { hqRouterLinkedMessage } from '../../shared/hq-router-refs'
 import type { HqIntake } from '../../shared/hq-slack-intake'
 import { hqPlanLeadPassedOn, hqPlanLeadRefsOf } from '../hq-journal/hq-lead-plan-line'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
-import { routerPlainSession, routerWorkSession } from './hq-router-chats'
+import { routerPlainSession, routerReopenable, routerWorkSession } from './hq-router-chats'
 import { cardBinding, hqChatSession } from './hq-router-hq-chat'
 import { routerRepo, type HqRouterScope } from './hq-router-scope'
 import type { HqIntakeDraft } from './hq-slack-intake-suggest'
@@ -22,6 +22,8 @@ export type HqThreadAddress = {
   otherWork: boolean
   /** Our message they answer. */
   askedTs: string
+  /** It is closed and nobody carries it on: only the owner's «Send» brings it back. */
+  reopen: boolean
   why: string
 }
 
@@ -72,8 +74,8 @@ export function heldForLink(runtime: OrcaRuntimeService, card: CardPlace, route:
   }
 }
 
-/** The owner's own choice for the thread, else who asked; null when neither is an open chat of this room
- *  or of HQ. */
+/** The owner's own choice for the thread, else who asked, also closed when nobody carries it on; null when
+ *  neither is a chat of this room or of HQ. */
 export function threadAddress(
   runtime: OrcaRuntimeService,
   scope: HqRouterScope,
@@ -87,7 +89,7 @@ export function threadAddress(
   // Why the last message: a card of several routes by its last one, and its «Send» must agree.
   const last = { ...card, ts: card.lastTs ?? card.ts, at: card.lastAt ?? card.at }
   const hint = runtime.pulseRouterAnchor().fresh(anchorLookup(last), Date.now())
-  if (!hint?.ok || hint.anchor.via !== 'thread' || hint.revive) {
+  if (!hint?.ok || hint.anchor.via !== 'thread') {
     return null
   }
   const chosen = cardBinding(runtime, card)
@@ -102,13 +104,22 @@ export function threadAddress(
     return room === scope.room || room === HQ_JOURNAL_ALL_ROOMS
   }
   const session = runtime.pulseGetSession(byOwner ?? hint.target)
+  if (!session) {
+    return null
+  }
+  // Why not of other work: the answer stays with that work's chat.
+  const reopen =
+    hint.revive &&
+    !hint.otherWork &&
+    session.sessionId === hint.target &&
+    routerReopenable(runtime, scope, session)
   const open =
-    !!session &&
+    !hint.revive &&
     (session.workspace === HQ_JOURNAL_ALL_ROOMS
       ? !scope.watchedLead && !!hqChatSession(runtime, session.sessionId)
       : routerWorkSession(runtime, scope, session) || routerPlainSession(runtime, scope, session))
   if (
-    !open ||
+    (!open && !reopen) ||
     (!byOwner && !hint.chain.every((step) => inPlace(step.chat))) ||
     hqPlanLeadPassedOn(hqPlanLeadRefsOf(plans), session)
   ) {
@@ -118,9 +129,12 @@ export function threadAddress(
     session,
     otherWork: !byOwner && hint.otherWork === true,
     askedTs: hint.anchor.ts,
+    reopen,
     why: byOwner ? 'You chose this chat for the thread' : hint.why
   }
 }
+
+const GUESSED: ReadonlySet<HqRoute['how']> = new Set(['model', 'topic', 'topics'])
 
 /** The route with the thread's address as its target; it waits for the owner's «Send», the route's own
  *  pick stays as an alternative. A route that already goes there keeps how it goes, and a chat the thread is
@@ -131,6 +145,10 @@ export function withThreadAddress(
   address: HqThreadAddress | null
 ): HqRoute {
   if (!address || (route.target === address.session.sessionId && !address.otherWork)) {
+    return route
+  }
+  // Why: an open chat the thread, a task or their words name goes on with the work; only a guess gives way.
+  if (address.reopen && route.target !== 'new' && !GUESSED.has(route.how)) {
     return route
   }
   const { session, why } = address
@@ -182,6 +200,7 @@ export function withThreadAddress(
     autoClass: null,
     sendFirst: undefined,
     guessedChat: undefined,
+    ...(address.reopen ? { reopen: true } : {}),
     anchor: { target: session.sessionId, why },
     alternatives: [...before, ...route.alternatives]
       .filter((other) => other.sessionId !== session.sessionId)

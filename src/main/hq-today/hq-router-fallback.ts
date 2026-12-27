@@ -79,7 +79,7 @@ export function withNoChat(
   if (!route || route.how === 'new-mark' || (card.noChat && route.target === 'new')) {
     return card
   }
-  if (route.target !== 'new' && !deps.gone(route.target)) {
+  if (route.target !== 'new' && (route.reopen || !deps.gone(route.target))) {
     return card
   }
   // Why (20.12): a rule naming HQ outranks the guess from the text, so the new chat is an HQ one.

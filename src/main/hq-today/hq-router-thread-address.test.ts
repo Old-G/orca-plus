@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { readHqRoute } from '../../shared/hq-router-model'
 import type { HqIntake } from '../../shared/hq-slack-intake'
 import { appendChatEvent } from '../orca-plus/pulse/pulse-chat-events'
 import { PulseCore } from '../orca-plus/pulse/pulse-core'
@@ -14,7 +15,7 @@ import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import * as slackBot from '../slack/slack-identity'
 import * as slackReaderAccess from '../slack/slack-reader'
 import * as slackReader from '../slack/slack-reader-token-store'
-import { applyNoChat } from './hq-router-fallback'
+import { applyNoChat, withNoChat } from './hq-router-fallback'
 import { hqRouterAdmission } from './hq-router-guard'
 import * as spaces from './hq-spaces'
 import { hqRouterIntakeDeps } from './register-hq-router'
@@ -118,7 +119,11 @@ function sent(id: string, ts = root): void {
 const handedTo = (from: string, to: string): void =>
   void c.db.prepare('UPDATE sessions SET parent_session_id = ? WHERE session_id = ?').run(from, to)
 const close = (id: string): void =>
-  void c.db.prepare("UPDATE sessions SET state = 'closed' WHERE session_id = ?").run(id)
+  void c.db
+    .prepare(
+      "UPDATE sessions SET state = 'closed', worktree_id = 'repo::/w/acme' WHERE session_id = ?"
+    )
+    .run(id)
 const rule = (project: string): void =>
   void c.db
     .prepare('INSERT OR REPLACE INTO ledger_rules(place,project,at) VALUES (?,?,1)')
@@ -189,7 +194,7 @@ it('a task number in the answer does not outrank who asked; the task’s chat st
   expect(await sendable({ ...reply, text: 'Same as in DEV-321', route: got })).toBe(true)
 })
 
-it('the asker is closed: its open successor takes the answer; with none it is no address', async () => {
+it('the asker is closed: its open successor takes the answer; with none it is offered to reopen', async () => {
   chat('asker')
   chat('asker-2')
   handedTo('asker', 'asker-2')
@@ -198,8 +203,9 @@ it('the asker is closed: its open successor takes the answer; with none it is no
   const got = await route()
   expect(got.target).toBe('asker-2')
   expect(await sendable({ ...reply, route: got })).toBe(true)
+  expect(got.reopen).toBeUndefined()
   close('asker-2')
-  expect((await route()).target).toBe('new')
+  expect(await route()).toMatchObject({ target: 'asker-2', reopen: true, auto: false })
 })
 
 it.each(['HQ', 'support'])(
@@ -524,7 +530,7 @@ it('a chat with no role asked in a place an HQ rule names: «Send» reaches it',
   expect(await sendable({ ...reply, route: got })).toBe(true)
 })
 
-it('a chat with no role that is closed, a reviewer, of another room or a service chat is no address', async () => {
+it('a chat with no role that is a reviewer, of another room or a service chat is no address', async () => {
   chat('plain', { role: null })
   sent('plain')
   expect((await route()).target).toBe('plain')
@@ -535,7 +541,133 @@ it('a chat with no role that is closed, a reviewer, of another room or a service
   expect((await route()).target).toBe('new')
   c.db.exec("DELETE FROM chat_roles; UPDATE sessions SET workspace = 'personal'")
   expect((await route()).target).toBe('new')
-  c.db.exec("UPDATE sessions SET workspace = 'work'")
-  close('plain')
-  expect((await route()).target).toBe('new')
+})
+
+/** The owner's own click on the card. */
+const pick = (card: HqIntake, chat: string) =>
+  hqRouterAdmission(runtime, () => folder, card, 'manual', chat, undefined, true)
+
+it.each([
+  ['a worker', { role: 'worker' }],
+  ['a chat with no role', { role: null }],
+  ['an HQ chat', { room: '_all', role: 'lead' }]
+])(
+  '%s asked and is closed, nobody carries it on: the card offers to reopen it, on Send only',
+  async (_who, over) => {
+    chat('asker', over)
+    close('asker')
+    sent('asker')
+    const text = 'Same as last week'
+    const got = await route({ text })
+    expect(got).toMatchObject({ target: 'asker', how: 'anchor', auto: false, reopen: true })
+    expect(got.autoClass ?? null).toBeNull()
+    expect(got.sendFirst).toBeUndefined()
+    expect(readHqRoute(JSON.parse(JSON.stringify(got)))?.reopen).toBe(true)
+    const card = { ...reply, text, route: got }
+    expect(await sendable(card)).toBe(true)
+    // Why twice: the row stays closed until the reopened chat ends its first turn.
+    const admission = await pick(card, 'asker')
+    expect(admission?.current()).toBe(true)
+    expect(admission?.current()).toBe(true)
+    for (const check of ['send', 'continue'] as const) {
+      expect(await hqRouterAdmission(runtime, () => folder, card, check, 'asker')).toBeNull()
+    }
+    c.db.exec("UPDATE sessions SET state = 'working' WHERE session_id = 'asker'")
+    expect(await pick(card, 'asker')).toBeTruthy()
+  }
+)
+
+it('a closed asker is not reopened once another chat carries its work on, nor for another thread', async () => {
+  chat('asker')
+  close('asker')
+  sent('asker')
+  const card = { ...reply, route: await route() }
+  const admission = await pick(card, 'asker')
+  expect(admission?.current()).toBe(true)
+  const elsewhere = { ...card, threadTs: '1790000000.000001' }
+  expect(await pick(elsewhere, 'asker')).toBeNull()
+  chat('asker-2')
+  handedTo('asker', 'asker-2')
+  expect(admission?.current()).toBe(false)
+  expect(await pick(card, 'asker')).toBeNull()
+  expect((await route()).target).toBe('asker-2')
+})
+
+it('a closed service chat, reviewer or chat of another room is never offered to reopen', async () => {
+  chat('asker', { role: null })
+  close('asker')
+  sent('asker')
+  const card = { ...reply, route: await route() }
+  expect(card.route.target).toBe('asker')
+  const refused = async (): Promise<void> => {
+    expect((await route()).target).toBe('new')
+    expect(await pick(card, 'asker')).toBeNull()
+  }
+  const service = vi.spyOn(runtime.pulseRouter(), 'serviceChat').mockReturnValue(true)
+  await refused()
+  service.mockRestore()
+  c.db.exec("INSERT INTO chat_roles(session_id,role,at) VALUES ('asker','review',1)")
+  await refused()
+  c.db.exec("DELETE FROM chat_roles; UPDATE sessions SET workspace = 'personal'")
+  await refused()
+})
+
+it.each([false, true])(
+  'a closed asker never takes the place of an open chat of the task they name (marked: %s)',
+  async (mark) => {
+    chat('asker')
+    chat('task-chat', { task: 'DEV-321' })
+    close('asker')
+    sent('asker')
+    const card = { ...reply, text: 'DEV-321 is on the list' }
+    const got = (await deps.route!(card, { mark }))!
+    expect(got).toMatchObject({ target: 'task-chat', auto: false })
+    expect(got.reopen).toBeUndefined()
+    expect(got.sendFirst).toBeUndefined()
+    if (mark) {
+      expect(got).toMatchObject({ autoClass: null, askFirst: true })
+      expect(await sendable({ ...card, route: got })).toBe(true)
+    }
+  }
+)
+
+it.each([
+  [
+    'the thread is about another task',
+    [{ ts: root, text: 'DEV-111: keep the column?', mine: true }]
+  ],
+  ['the thread could not be read', null]
+])('a marked answer names a task, but %s: the closed asker keeps it', async (_why, before) => {
+  chat('asker')
+  chat('task-chat', { project: 'integration', task: 'DEV-321' })
+  close('asker')
+  sent('asker')
+  const text = 'Same as in DEV-321'
+  thread = before && [...before, { ts: reply.ts, text, mine: false }]
+  expect(await route({ text })).toMatchObject({ target: 'asker', reopen: true, auto: false })
+})
+
+it('a closed one-off chat of other work is not offered: that work keeps the answer', async () => {
+  chat('parent', { role: 'lead' })
+  chat('one-off', { role: null })
+  c.db.exec(
+    "INSERT INTO chat_links(session_id,parent_session_id,via,at) VALUES ('one-off','parent','launch',1)"
+  )
+  sent('one-off')
+  c.db.exec("UPDATE router_bindings SET task = 'parent'")
+  close('one-off')
+  close('parent')
+  const got = await route()
+  expect(got.reopen).toBeUndefined()
+  expect(got.target).toBe('new')
+})
+
+it('the poll keeps the chat to reopen on the card and starts no other', async () => {
+  chat('asker')
+  close('asker')
+  sent('asker')
+  const card: HqIntake = { ...reply, route: await route() }
+  const kept = withNoChat(card, { gone: () => true, hqRepoId: () => null })
+  expect(kept.route?.target).toBe('asker')
+  expect(kept.noChat).toBeUndefined()
 })
