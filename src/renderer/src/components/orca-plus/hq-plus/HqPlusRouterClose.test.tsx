@@ -215,7 +215,7 @@ it.each([
   ['store', 'New chat in Store'],
   [null, 'HQ dispatcher']
 ])('a closed chat offered to reopen, project %s: a new chat stays a choice', (repoId, button) => {
-  show({ route: { ...route, repoId, reopen: true } })
+  show({ route: { ...route, alternatives: [], repoId, reopen: true } })
   expect(screen.getByText('Ann retro · closed, Send reopens it')).toBeTruthy()
   expect(screen.getByRole('button', { name: button })).toBeTruthy()
 })
