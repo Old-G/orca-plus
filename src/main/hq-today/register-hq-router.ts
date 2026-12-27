@@ -48,6 +48,7 @@ import { createSlackLedgerApi } from '../slack/slack-ledger-api'
 import { observeRouter } from './hq-router-observe'
 import {
   anchorLookup,
+  heldForLink,
   threadAddress,
   withExact,
   withThreadAddress
@@ -219,13 +220,18 @@ async function placeByThread(
   runtime: OrcaRuntimeService,
   scope: HqRouterScope,
   draft: HqIntakeDraft,
-  plans: ReadonlyMap<string, string>,
+  /** Null when a plan could not be read: the route keeps its own chat. */
+  plans: ReadonlyMap<string, string> | null,
   route: HqRoute,
   thread: () => Promise<HqThreadLine[] | null>
 ): Promise<HqRoute> {
   try {
-    const address = threadAddress(runtime, scope, draft, plans)
-    const placed = withThreadAddress(runtime, draft.text, route, address)
+    const address = plans && threadAddress(runtime, scope, draft, plans)
+    const placed = heldForLink(
+      runtime,
+      draft,
+      withThreadAddress(runtime, draft.text, route, address)
+    )
     const lines = address && (await thread().catch(() => null))
     // Why: the send log holds all of ours and the address rests on the newest, so a later line of his was
     // typed by hand and may be what they answer. A thread read without the answer itself was cut short.
@@ -393,7 +399,7 @@ export function hqRouterIntakeDeps(
           : withAnchorHint(route, anchor, draft.venue)
       const texts = await hqReadPlanTexts(hqPath).catch(() => null)
       return gateAndLogRoute(
-        texts ? await placeByThread(runtime, scope, draft, texts, hidden, thread) : hidden,
+        await placeByThread(runtime, scope, draft, texts, hidden, thread),
         {
           mark: opts?.mark === true,
           direct: draft.directRequest === true,

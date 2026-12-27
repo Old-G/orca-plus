@@ -248,8 +248,9 @@ it('its chat closes before the card is saved: no other chat takes the answer by 
   expect(card.route).toMatchObject({ target: 'asker', how: 'anchor' })
   const cards = new Map([['card', card as HqIntake]])
   const start = vi.fn()
-  await applyNoChat(cards, new Map(), new Set(), {
+  const poll = {
     autoOn: () => true,
+    triageSince: () => 0,
     gone: () => true,
     hqRepoId: () => null,
     freePercent: () => 100,
@@ -260,9 +261,29 @@ it('its chat closes before the card is saved: no other chat takes the answer by 
     markAuto: () => undefined,
     rewriteOutcome: () => undefined,
     now: () => reply.at
-  } as never)
+  } as never
+  await applyNoChat(cards, new Map(), new Set(), poll)
+  // The next poll reads the card as it was saved: no chat, and raised before.
+  await applyNoChat(cards, new Map([['card', true]]), new Set(), poll)
   expect(start).not.toHaveBeenCalled()
   expect(cards.get('card')?.noChat).toBeTruthy()
+})
+
+it('an HQ rule, a link to an earlier message of ours: the later sender never gets it without Send', async () => {
+  rule('HQ')
+  chat('first', { room: '_all', role: 'lead' })
+  chat('second', { room: '_all', role: 'lead' })
+  sent('first')
+  sent('second', '1800000050.000001')
+  const link = (ts: string): string[] => [
+    `https://acme.slack.com/archives/${reply.channel}/p${ts.replace('.', '')}`
+  ]
+  const held = { askFirst: true, guessedChat: true, auto: false }
+  expect(await route({ links: link(root) })).toMatchObject({ target: 'second', ...held })
+  close('first')
+  expect(await route({ links: link(root) })).toMatchObject({ target: 'second', ...held })
+  expect((await route({ links: link('1800000050.000001') })).askFirst).not.toBe(true)
+  expect((await route()).askFirst).not.toBe(true)
 })
 
 it('a card made without the owner’s mark gets the same address', async () => {
