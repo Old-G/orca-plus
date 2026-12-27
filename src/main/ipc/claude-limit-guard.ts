@@ -1,7 +1,8 @@
 // Custom build (claude-limit-guard): remembers Claude agents that stopped on a usage limit — terminals
 // through the StopFailure hook, native chats through their stream frames — and nudges only those
 // (Esc + a continue prompt) once another account is active or the limit lifted.
-import { BrowserWindow, ipcMain } from 'electron'
+import { join } from 'node:path'
+import { app, BrowserWindow, ipcMain } from 'electron'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import type { RateLimitService } from '../rate-limits/service/rate-limit-service'
@@ -9,6 +10,8 @@ import { agentHookServer } from '../agent-hooks/server/agent-hook-server'
 import { normalizeClaudeRuntimeSelection } from '../claude-accounts/selection/runtime-selection'
 import type { ClaudeHandoffOffers } from '../claude-handoff/claude-handoff-offers'
 import { createClaudeLimitStops } from '../claude-limit-guard/claude-limit-stops'
+import { probeClaudeNetworkLink } from '../claude-limit-guard/claude-network-link-probe'
+import { createClaudeNetworkStopsFile } from '../claude-limit-guard/claude-network-stops-file'
 import { setClaudeNativeFrameListener } from '../claude-limit-guard/claude-native-frame-tap'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import { readStructuredSessionGateFacts } from '../runtime/orchestration/mailbox/structured-pointer/structured-mailbox-pointer-host'
@@ -48,6 +51,14 @@ const NETWORK_TICK_SLACK_MS = 1_000
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+function runNetworkStepAfter(delayMs: number, step: () => Promise<void>): void {
+  setTimeout(() => {
+    step().catch((error: unknown) =>
+      console.warn('[claude-limit-guard] network nudge failed:', error)
+    )
+  }, delayMs).unref()
 }
 
 function broadcast(stops: ClaudeLimitStoppedAgent[]): void {
@@ -224,15 +235,15 @@ export function registerClaudeLimitGuardHandlers(
         : false
     },
     networkContinueEnabled: () => store.getSettings().claudeNetworkAutoContinue !== false,
-    scheduleNetworkTick: (delayMs) => {
-      setTimeout(() => {
-        stops
-          .onNetworkTick()
-          .catch((error: unknown) =>
-            console.warn('[claude-limit-guard] network nudge failed:', error)
-          )
-      }, delayMs + NETWORK_TICK_SLACK_MS).unref()
+    scheduleNetworkTick: (delayMs) =>
+      runNetworkStepAfter(delayMs + NETWORK_TICK_SLACK_MS, () => stops.onNetworkTick()),
+    networkLink: {
+      probe: () => probeClaudeNetworkLink(),
+      scheduleProbe: (delayMs) => runNetworkStepAfter(delayMs, () => stops.onNetworkProbe())
     },
+    networkStopsFile: createClaudeNetworkStopsFile(
+      join(app.getPath('userData'), 'claude-network-stops.json')
+    ),
     log: (message) => console.log('[claude-limit-guard]', message)
   })
 
@@ -293,7 +304,7 @@ export function registerClaudeLimitGuardHandlers(
     console.log('[claude-limit-guard]', `continue after sign-in fix: ${resumed} agent(s)`)
     return { resumed }
   })
-  // Why: stops live in memory, so items the last run left open are stale.
+  // Why: limit stops live in memory, so items the last run left open are stale.
   syncChatBell([])
   ipcMain.handle(
     'claudeLimitGuard:continueOnSubscription',
