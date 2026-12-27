@@ -1,7 +1,9 @@
 // Custom build (hq-plus-chats-by-project): a chat's state from its facts, for the row and for the phone's board.
 import { translate } from '@/i18n/i18n'
+import { AGENT_STATUS_ASSISTANT_MESSAGE_MAX_LENGTH } from '../../../../../shared/agent-status/contracts/agent-status-types'
+import { hqClosingVerdict } from '../../../../../shared/hq-closing-line'
 import type { HqChatItem } from '../hq/hq-chat-list'
-import { hqPlusChatIsIdle, hqPlusChatWaitingLabel } from './hq-plus-chats'
+import { hqPlusChatIsIdle, hqPlusChatShowsLastWords, hqPlusChatWaitingLabel } from './hq-plus-chats'
 
 export type HqPlusChatChip = {
   label: string
@@ -26,6 +28,46 @@ function chipOf(item: HqChatItem, now: number): HqPlusChatChip | null {
   }
 }
 
+/** Why: a native chat's card holds a cut preview, which cannot prove its last line; a terminal's is whole
+ *  below the cap. */
+function wholeCardReply(item: HqChatItem): string | null {
+  const said = item.kind === 'terminal' ? item.card.lastAgentMessage : null
+  return said && said.length < AGENT_STATUS_ASSISTANT_MESSAGE_MAX_LENGTH ? said : null
+}
+
+// Why: rows render and the phone's board is published far more often than an answer changes.
+const verdicts = new Map<string, ReturnType<typeof hqClosingVerdict>>()
+const VERDICTS_KEPT = 200
+
+function verdictOf(answer: string): ReturnType<typeof hqClosingVerdict> {
+  let verdict = verdicts.get(answer)
+  if (!verdict) {
+    verdict = hqClosingVerdict(answer)
+    if (verdicts.size >= VERDICTS_KEPT) {
+      verdicts.clear()
+    }
+    verdicts.set(answer, verdict)
+  }
+  return verdict
+}
+
+/** Custom build (hq-plus-chat-verdict, owner 27.12): what a finished chat's last line says about closing it. */
+function verdictChip(item: HqChatItem, reply: string | null): HqPlusChatChip | null {
+  const answer = reply ?? wholeCardReply(item)
+  // A card's verdict marks a turn that was stopped or failed: the newest answer is an older turn's.
+  if (!answer?.trim() || item.card?.verdict || !hqPlusChatShowsLastWords(item)) {
+    return null
+  }
+  switch (verdictOf(answer)) {
+    case 'canClose':
+      return { label: translate('auto.hqPlus.side.canClose', 'can close'), tone: 'done' }
+    case 'none':
+      return { label: translate('auto.hqPlus.side.noVerdict', 'no verdict'), tone: 'bg' }
+    case 'held':
+      return null
+  }
+}
+
 export type HqPlusChatState = {
   chip: HqPlusChatChip | null
   /** What the chat waits for, from its last words; null when it does not say. */
@@ -44,7 +86,7 @@ export function hqPlusChatState(
   return {
     chip: waitingFor
       ? { label: translate('auto.hqPlus.side.waitingFor', 'waiting'), tone: 'waits' }
-      : chipOf(item, now),
+      : (chipOf(item, now) ?? verdictChip(item, reply)),
     waitingFor,
     live: item.group === 'working' || (item.group === 'quiet' && !hqPlusChatIsIdle(item, now))
   }

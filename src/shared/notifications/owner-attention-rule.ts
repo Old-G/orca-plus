@@ -1,4 +1,5 @@
 // Custom build (quiet-notifications): which finished agent turns deserve a banner, a sound and a push.
+import { CAN_CLOSE_START, KEEP_OPEN_START } from '../hq-closing-words'
 import { HQ_REPORT_BELL_KIND } from '../hq-reports'
 import { AGENT_FINISHED_FULL_REPLY_MAX, PULSE_BELL_KIND } from '../pulse-bell'
 import type { NotificationDispatchRequest } from './notification-settings-types'
@@ -9,16 +10,12 @@ const TAIL_LINES = 3
 const OWNER_WORDS =
   /(?<!\p{L})(?:\u0442\u0435\u0431\p{L}*|\u0442\u043e\u0431\u043e\u0439|\u0442\u0432\u043e\p{L}*|\u0432\u0430\u0448\p{L}*|\u0432\u0430\u0441|\u0432\u0430\u043c|\u043e\u0442\u0432\u0435\u0442\u0430 \u0432\u043b\u0430\u0434\u0435\u043b\u044c\u0446\u0430|you|your|yours)(?!\p{L})/iu
 const NEEDS_OWNER_MARK = /\bNEEDS DECISION\b|\bBLOCKED\b/
-// «не закрывай» | «чат можно закрывать» | «дальше по плану»
-const SKIPPED_FOR_QUESTION =
-  /^(?:\u043d\u0435 \u0437\u0430\u043a\u0440\u044b\u0432\u0430\u0439|\u0447\u0430\u0442 \u043c\u043e\u0436\u043d\u043e \u0437\u0430\u043a\u0440\u044b\u0432\u0430\u0442\u044c|\u0434\u0430\u043b\u044c\u0448\u0435 \u043f\u043e \u043f\u043b\u0430\u043d\u0443)/iu
+// «дальше по плану»
+const PLAN_LINE =
+  /^\u0434\u0430\u043b\u044c\u0448\u0435 \u043f\u043e \u043f\u043b\u0430\u043d\u0443/iu
+const SKIPPED_FOR_QUESTION = [KEEP_OPEN_START, CAN_CLOSE_START, PLAN_LINE]
 // Also fullwidth «？», closing «»», «”», «’».
 const QUESTION_END = /[?\uff1f][\s\u00bb)"'\u201d\u2019*_`\p{Extended_Pictographic}\uFE0F]*$/u
-// «чат можно закрывать»
-const CLOSE_OK =
-  /^\u0447\u0430\u0442 \u043c\u043e\u0436\u043d\u043e \u0437\u0430\u043a\u0440\u044b\u0432\u0430\u0442\u044c/iu
-// «не закрывай: …»
-const KEEP_OPEN = /^\u043d\u0435 \u0437\u0430\u043a\u0440\u044b\u0432\u0430\u0439\s*:?\s*(.*)$/iu
 
 export type OwnerAttentionContext = {
   /** Extra names the owner is called by in «Не закрывай: жду …» lines. */
@@ -62,16 +59,16 @@ export function turnNeedsOwner(
     return true
   }
   for (const line of lines.slice(-TAIL_LINES)) {
-    const keepOpen = KEEP_OPEN.exec(line)
+    const keepOpen = KEEP_OPEN_START.exec(line)
     if (keepOpen && mentionsOwner(keepOpen[1] ?? '', context.ownerNames)) {
       return true
     }
   }
   const lastLine = lines.at(-1) ?? ''
-  if (context.ownerOpened && CLOSE_OK.test(lastLine)) {
+  if (context.ownerOpened && CAN_CLOSE_START.test(lastLine)) {
     return true
   }
-  const body = lines.findLast((line) => !SKIPPED_FOR_QUESTION.test(line))
+  const body = lines.findLast((line) => !SKIPPED_FOR_QUESTION.some((rule) => rule.test(line)))
   return body !== undefined && QUESTION_END.test(body)
 }
 

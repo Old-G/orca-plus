@@ -7,7 +7,7 @@ import { readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { getAppEnvironment } from '../../../shared/app-lifecycle/app-environment'
 import { mintAgentSessionOperationId } from '../../runtime/orchestration/mailbox/structured-pointer/structured-pointer-operation-id'
-import { hqSaysCanClose } from '../../hq-sessions/hq-cleanup-reply'
+import { hqSaysCanClose } from '../../../shared/hq-closing-line'
 import type { HqLastReply } from '../../hq-sessions/hq-last-reply'
 import { deliverToNativeChat } from '../waiting-replies/deliver-waiting-reply'
 
