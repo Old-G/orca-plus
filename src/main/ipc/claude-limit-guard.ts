@@ -11,7 +11,7 @@ import { normalizeClaudeRuntimeSelection } from '../claude-accounts/selection/ru
 import type { ClaudeHandoffOffers } from '../claude-handoff/claude-handoff-offers'
 import { createClaudeLimitStops } from '../claude-limit-guard/claude-limit-stops'
 import { probeClaudeNetworkLink } from '../claude-limit-guard/claude-network-link-probe'
-import { claudeHoldsPane } from '../claude-limit-guard/claude-network-pane-check'
+import { resumeTerminal } from '../claude-limit-guard/claude-terminal-nudge'
 import { createClaudeNetworkStopsFile } from '../claude-limit-guard/claude-network-stops-file'
 import { setClaudeNativeFrameListener } from '../claude-limit-guard/claude-native-frame-tap'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
@@ -42,9 +42,6 @@ import { claudeChatLaunchHome } from '../claude-limit-guard/claude-chat-launch-h
 import { claudeAccountIdOfHome } from '../claude-limit-guard/claude-chat-home-account'
 import { checkConnectorGapAfterSwitch } from '../claude-accounts/claude-connector-gap'
 
-const ESCAPE = '\x1b'
-// Why: the TUI must settle the Esc before the prompt arrives, or both land in one input event.
-const ESC_SETTLE_MS = 400
 // Why: a switch republishes the account pointer; a nudge sent first would run on the old account.
 const SWITCH_SETTLE_MS = 3_000
 // Custom build (network auto-continue): a timer that fires a hair late still finds its stop due.
@@ -68,22 +65,6 @@ function broadcast(stops: ClaudeLimitStoppedAgent[]): void {
       window.webContents.send('claudeLimitGuard:stopsChanged', stops)
     }
   }
-}
-
-async function resumeTerminal(
-  runtime: OrcaRuntimeService,
-  paneKey: string,
-  networkPrompt?: string
-): Promise<boolean> {
-  const handle = runtime.getTerminalHandleForPaneKey(paneKey)
-  if (!handle || (networkPrompt !== undefined && !(await claudeHoldsPane(runtime, handle)))) {
-    return false
-  }
-  const prompt = networkPrompt ?? CLAUDE_LIMIT_CONTINUE_PROMPT
-  await runtime.sendTerminal(handle, { text: ESCAPE }, { inputKind: 'driving' })
-  await delay(ESC_SETTLE_MS)
-  await runtime.sendTerminal(handle, { text: prompt, enter: true }, { inputKind: 'driving' })
-  return true
 }
 
 async function resumeNativeChat(

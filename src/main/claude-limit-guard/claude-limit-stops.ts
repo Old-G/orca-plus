@@ -140,6 +140,10 @@ export function createClaudeLimitStops(deps: ClaudeLimitStopsDeps) {
         }
         return
       }
+      if (prompt !== undefined && from.get(id) !== stop) {
+        // Someone wrote while the handoff was being checked.
+        return
+      }
       // Why: a limit or sign-in nudge keeps the plain prompt; only a network nudge names itself.
       const resume = stop.kind === 'terminal' ? deps.resumeTerminal : deps.resumeNativeChat
       const sent = prompt === undefined ? await resume(stop.key) : await resume(stop.key, prompt)
