@@ -41,7 +41,7 @@
 /* The empty text column keeps its share: without it the status slides from the card's middle to its right (owner 24.12) */
 /* T5b: every column may shrink and clips inside its own cell, so a narrow tree never pushes Age past the card */
 .hqw-board .hqw-tr {
-  grid-template-columns: minmax(0, 2fr) minmax(0, 72px) minmax(0, 1.6fr) minmax(0, 46px) 34px;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 90px) minmax(0, 1.6fr) minmax(0, 46px) 34px;
   min-width: 0;
   gap: 2px 8px;
   padding-inline: 8px;
@@ -77,7 +77,7 @@
     display: none;
   }
   .hqw-board .hqw-tr {
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 80px);
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 90px);
     row-gap: 2px;
   }
   .hqw-board .hqw-tr[data-urgent] {
