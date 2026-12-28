@@ -9,6 +9,7 @@ import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { routerPlainSession, routerReopenable, routerWorkSession } from './hq-router-chats'
 import { cardBinding, hqChatSession } from './hq-router-hq-chat'
 import { routerRepo, type HqRouterScope } from './hq-router-scope'
+import { taskProjects } from './hq-router-work'
 import type { HqIntakeDraft } from './hq-slack-intake-suggest'
 
 type CardPlace = Pick<
@@ -136,45 +137,73 @@ export function threadAddress(
 
 const GUESSED: ReadonlySet<HqRoute['how']> = new Set(['model', 'topic', 'topics'])
 
+/** The answer itself names a task, in a thread read up to it: only then may the task's chat take the answer
+ *  from who asked. A task in the rest of the thread is only a reason to doubt. */
+export function answerNamesTask(
+  draft: Pick<HqIntakeDraft, 'ts' | 'text' | 'links' | 'ownerTasks'>,
+  thread: readonly { ts: string }[] | null | undefined
+): boolean {
+  return !!thread?.some(({ ts }) => ts === draft.ts) && taskProjects(draft, []).tasks.length > 0
+}
+
+type RouteChoice = HqRoute['alternatives'][number]
+
+/** Who asked, as a choice on the card. */
+export function askerChoice(runtime: OrcaRuntimeService, session: HqSession): RouteChoice {
+  const hq = session.workspace === HQ_JOURNAL_ALL_ROOMS
+  return {
+    sessionId: session.sessionId,
+    title: hq
+      ? `HQ · ${session.sessionId.slice(0, 8)}`
+      : runtime.openedAgentSessionRecordStore()?.getRecord(session.sessionId)?.conversationName ||
+        session.address ||
+        session.sessionId,
+    repoId: hq ? null : routerRepo(session.worktreeId),
+    worktreeId: session.worktreeId || null
+  }
+}
+
+/** Another chat takes the answer: who asked stays the first other choice on the card. */
+export function withAskerKept(route: HqRoute, asker: RouteChoice): HqRoute {
+  return {
+    ...route,
+    alternatives: [
+      asker,
+      ...route.alternatives.filter((other) => other.sessionId !== asker.sessionId)
+    ].slice(0, 2)
+  }
+}
+
 /** The route with the thread's address as its target; it waits for the owner's «Send», the route's own
  *  pick stays as an alternative. A route that already goes there keeps how it goes, and a chat the thread is
  *  bound to is not displaced by a one-off chat of its own work. */
 export function withThreadAddress(
   runtime: OrcaRuntimeService,
   route: HqRoute,
-  address: HqThreadAddress | null
+  address: HqThreadAddress | null,
+  namesTask: boolean
 ): HqRoute {
   if (!address || (route.target === address.session.sessionId && !address.otherWork)) {
     return route
   }
-  // Why: an open chat the thread, a task or their words name goes on with the work; only a guess gives way.
-  if (address.reopen && route.target !== 'new' && !GUESSED.has(route.how)) {
-    return route
-  }
   const { session, why } = address
+  const asker = askerChoice(runtime, session)
+  // Why: an open chat the thread or the answer's own task names goes on with the work; a guess gives way.
+  if (
+    address.reopen &&
+    route.target !== 'new' &&
+    !GUESSED.has(route.how) &&
+    (route.how !== 'ref' || namesTask)
+  ) {
+    return withAskerKept(route, asker)
+  }
   const role = runtime.pulseRouter().roleOf(session.sessionId)
-  const hq = session.workspace === HQ_JOURNAL_ALL_ROOMS
-  const targetTitle = hq
-    ? `HQ · ${session.sessionId.slice(0, 8)}`
-    : runtime.openedAgentSessionRecordStore()?.getRecord(session.sessionId)?.conversationName ||
-      session.address ||
-      session.sessionId
-  const repoId = hq ? null : routerRepo(session.worktreeId)
-  const worktreeId = session.worktreeId || null
   // Why: a one-off chat asks for the work the thread is already bound to; that work's chat keeps the answer,
   // and the anchor naming the one-off chat still holds the send (conflictsWithThread).
   if (address.otherWork && route.how === 'thread' && route.target !== 'new') {
-    const asked = { sessionId: session.sessionId, title: targetTitle, repoId, worktreeId }
     return route.target === session.sessionId
       ? route
-      : {
-          ...route,
-          waitsForSend: true,
-          alternatives: [
-            asked,
-            ...route.alternatives.filter((other) => other.sessionId !== asked.sessionId)
-          ].slice(0, 2)
-        }
+      : { ...withAskerKept(route, asker), waitsForSend: true }
   }
   const before =
     route.target === 'new'
@@ -190,9 +219,9 @@ export function withThreadAddress(
   return {
     ...route,
     target: session.sessionId,
-    targetTitle,
-    repoId,
-    worktreeId,
+    targetTitle: asker.title,
+    repoId: asker.repoId,
+    worktreeId: asker.worktreeId,
     project: session.project,
     level: role === 'lead' || role === 'sublead' ? 'lead' : 'worker',
     how: 'anchor',
