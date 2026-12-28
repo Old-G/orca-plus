@@ -29,6 +29,7 @@ import { editsAgentSettings, SETTINGS_FILE } from './outgoing-settings-edit'
 import { withoutFileText, withoutMessageText } from './outgoing-file-text'
 import { withFedScripts } from './outgoing-fed-script'
 import { withoutNoteHeredocs } from './outgoing-note-heredoc'
+import { onlyEditsFiles } from './outgoing-inert-text'
 
 const SCRIPT_SEND =
   /\b(?:requests|httpx|session|client|axios)\.(?:post|put|patch)\s*\(|\bmethod\s*[=:]\s*['"](?:POST|PUT|PATCH)['"]|\burlopen\s*\([^)]*\bdata\s*=/i
@@ -113,11 +114,12 @@ const SHELL_RULES: ShellRule[] = [
     hold: 'message',
     pattern: /^/,
     // Why: `grep "sendMessage("` and a commit message name the call and send nothing.
-    holds: (_segment, command, cwd) => {
+    holds: (_segment, command, cwd, _at, raw) => {
       const calls = withoutMessageText(command)
       return (
-        LIBRARY_SEND.test(calls) ||
-        (SEND_ADDRESS.test(calls) && !isOwnerTelegramPreview(command, urlHosts(command), cwd))
+        (LIBRARY_SEND.test(calls) ||
+          (SEND_ADDRESS.test(calls) && !isOwnerTelegramPreview(command, urlHosts(command), cwd))) &&
+        !onlyEditsFiles(raw, cwd, (text) => LIBRARY_SEND.test(text) || SEND_ADDRESS.test(text))
       )
     }
   },
