@@ -21,15 +21,8 @@ import {
   hqPlusAsksOwner,
   isHqPlusOwnerMessage
 } from '../../../../shared/hq-plus-log'
-import {
-  LastAnswers,
-  OwnerWroteIn,
-  readLastAnswers,
-  readOwnerTyped,
-  stoppedLines,
-  withStoppedLines
-} from '../../../hq-today/hq-stopped-lines'
-import { hqChatTabs } from '../../../hq-sessions/hq-session-live'
+import { withStoppedLines } from '../../../hq-today/hq-stopped-lines'
+import { stoppedLinesOf } from '../../../hq-today/hq-status-lines'
 import { readHqFinishedChat } from '../../../../shared/hq-chat-history'
 import type { HqJournalEntry } from '../../../../shared/hq-journal'
 import type { PulseInboxItem } from '../../../../shared/pulse-types'
@@ -40,26 +33,6 @@ import { HQ_FEED_NO_LEDGER, hqFeedModelCard } from '../../../../shared/hq-feed-m
 
 // Custom build (p1c-feed-delta): one per process; a screen that names a version gets only the change.
 const deltas = new HqFeedDeltaEncoder()
-const ownerWroteIn = new OwnerWroteIn(readOwnerTyped)
-const lastAnswers = new LastAnswers(readLastAnswers)
-
-async function stoppedLinesOf(runtime: OrcaRuntimeService, room: string | null) {
-  const now = Date.now()
-  const records = runtime.openedAgentSessionRecordStore()
-  const tabs = new Map(
-    hqChatTabs(runtime.requireStore()).map((tab) => [tab.sessionId, tab.lastFocusedAt ?? 0])
-  )
-  const lines = await stoppedLines(
-    runtime.pulseStoppedChats(room, now),
-    ownerWroteIn,
-    (id) => Math.max(records?.getRecord(id)?.reopenedAt ?? 0, tabs.get(id) ?? 0),
-    now
-  )
-  return lastAnswers.whole(lines).catch((error: unknown) => {
-    console.warn('[hq-stopped-line] the whole answers could not be read:', error)
-    return lines
-  })
-}
 
 export const HQ_STOPPED_SEEN_METHOD = defineMethod({
   name: 'hq.stoppedSeen',
@@ -118,7 +91,7 @@ export const HQ_FEED_METHOD = defineMethod({
       const names = await readBoardLabels(root, null)
       const hqProject = root ? basename(root) : null
       const works = runtime.pulseHeadquarters(room)
-      const data = await stoppedLinesOf(runtime, room).then(
+      const data = await stoppedLinesOf(runtime, room, 'headquarters').then(
         (lines) => withStoppedLines(works, lines),
         (error: unknown) => {
           console.warn('[hq-stopped-line] the lines could not be read:', error)

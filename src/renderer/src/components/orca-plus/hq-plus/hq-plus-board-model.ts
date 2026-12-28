@@ -144,7 +144,13 @@ export type HqPlusBoardReaders = Pick<
   Required<
     Pick<
       HqPlusWorkActions,
-      'activePlanOf' | 'planTitleOf' | 'leadLabelOf' | 'isWaiting' | 'ownerWaitOf' | 'draftOf'
+      | 'activePlanOf'
+      | 'planTitleOf'
+      | 'leadLabelOf'
+      | 'isWaiting'
+      | 'ownerWaitOf'
+      | 'statusOf'
+      | 'draftOf'
     >
   >
 
@@ -194,6 +200,11 @@ export function hqPlusBoardReaders({
     planTitleOf: (item) => planOf(item)?.title,
     leadLabelOf: (item) => planOf(item)?.label ?? leadProjects.get(item.key)?.name,
     isWaiting: (item) => sessions.get(sessionOf(item) ?? '')?.state === 'waiting',
+    // At work, or asking the owner, its older words are out of date.
+    statusOf: (item) =>
+      item.group === 'quiet' || item.group === 'done'
+        ? (sessions.get(sessionOf(item) ?? '')?.statusLine ?? null)
+        : null,
     ownerWaitOf: (item) => {
       const id = sessionOf(item)
       return id === null

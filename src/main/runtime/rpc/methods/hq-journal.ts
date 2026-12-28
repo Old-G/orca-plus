@@ -30,6 +30,7 @@ import {
 import { HqBoardReviewParams } from '../../../../shared/rpc-contract/hq-board-params'
 import { answerBoardPhone } from '../../../orca-plus/outgoing-approval/board-review'
 import { HQ_CHAT_OPENED_METHOD, HQ_FEED_METHOD, HQ_STOPPED_SEEN_METHOD } from './hq-feed-method'
+import { stoppedLinesOf, withStatusLines } from '../../../hq-today/hq-status-lines'
 import { HQ_SECRET_PUT_METHOD } from './hq-secret-put-method'
 import {
   HQ_PLUS_FEED_WINDOW_MS,
@@ -472,7 +473,22 @@ export const HQ_JOURNAL_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: HqSessionsParams,
-    handler: async (params) =>
-      sessions().sweep({ run: params.run === true, plan: params.plan === true })
+    handler: async (params, { runtime }) => {
+      const result = await sessions().sweep({
+        run: params.run === true,
+        plan: params.plan === true
+      })
+      if (params.run === true) {
+        return result
+      }
+      // Custom build (hq-status-line): the Board's rows say when a silent chat waits or missed its check.
+      return stoppedLinesOf(runtime, null, 'board').then(
+        (lines) => withStatusLines(result, lines),
+        (error: unknown) => {
+          console.warn('[hq-status-line] the lines could not be read:', error)
+          return result
+        }
+      )
+    }
   })
 ]

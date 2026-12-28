@@ -1,6 +1,8 @@
 // Custom build (board-on-phone, owner 22.12): what a board row says, worked out once — the Mac's row draws
 // it and the publisher sends it to the phone.
+import { translate } from '@/i18n/i18n'
 import { hqBoardRowText, type HqBoardRowText } from '../../../../../shared/hq-board-row-text'
+import type { HqStatusLine } from '../../../../../shared/hq-status-line'
 import { reportUrgency } from '../../../../../shared/hq-report-urgency'
 import type { LeadSummary } from '../../../../../shared/agent-session/requests/lead-summary-pin'
 import type { HqChatItem } from '../hq/hq-chat-list'
@@ -33,7 +35,10 @@ export function hqPlusRowName(
 export function hqPlusRowFolds(
   { hub }: Pick<HqPlusWorkRun, 'hub'>,
   { item, depth, earlier }: HqPlusTreeRow,
-  actions: Pick<HqPlusWorkActions, 'picked' | 'isWaiting' | 'waitOf' | 'ownerWaitOf' | 'draftOf'>
+  actions: Pick<
+    HqPlusWorkActions,
+    'picked' | 'isWaiting' | 'waitOf' | 'ownerWaitOf' | 'statusOf' | 'draftOf'
+  >
 ): boolean {
   return (
     !!hub &&
@@ -44,6 +49,7 @@ export function hqPlusRowFolds(
     !actions.isWaiting?.(item) &&
     !actions.waitOf(item) &&
     !actions.ownerWaitOf?.(item) &&
+    !actions.statusOf?.(item) &&
     !actions.draftOf?.(item)?.trim()
   )
 }
@@ -60,6 +66,25 @@ export type HqPlusRowText = {
   mr: string | null
 }
 
+function statusWait(
+  status: HqStatusLine | null | undefined,
+  wait: HqBoardRowText['wait']
+): HqBoardRowText['wait'] {
+  switch (status?.kind) {
+    case 'overdue':
+      return {
+        who: null,
+        text: translate('auto.hqPlus.board.overdueCheck', 'overdue check \u00b7 {{text}}', {
+          text: status.text
+        })
+      }
+    case 'quiet':
+      return wait ?? { who: null, text: status.text }
+    default:
+      return wait
+  }
+}
+
 export function hqPlusRowText({
   item,
   lead,
@@ -73,7 +98,7 @@ export function hqPlusRowText({
   reply: string | null
   state: Pick<HqPlusChatState, 'chip' | 'waitingFor'>
   leadSummary: LeadSummary | undefined
-  actions: Pick<HqPlusWorkActions, 'draftOf' | 'waitOf' | 'ownerWaitOf'>
+  actions: Pick<HqPlusWorkActions, 'draftOf' | 'waitOf' | 'ownerWaitOf' | 'statusOf'>
 }): HqPlusRowText {
   const { waitingFor } = state
   const draft = actions.draftOf?.(item) ?? null
@@ -108,7 +133,10 @@ export function hqPlusRowText({
     draft,
     urgency,
     chip,
-    under: waitsOn || waitingFor !== last ? under : { ...under, wait: null },
+    under: {
+      ...under,
+      wait: statusWait(actions.statusOf?.(item), waitsOn || waitingFor !== last ? under.wait : null)
+    },
     ask,
     last: last && last !== ask && !under.summary ? last : '',
     mr: hqPlusMrOf(reply ?? item.card?.lastAgentMessage)
