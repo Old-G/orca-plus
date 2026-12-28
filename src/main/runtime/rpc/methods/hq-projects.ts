@@ -327,7 +327,10 @@ export const HQ_PROJECTS_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: HqVoiceIdeaParams,
-    handler: async (params) => service().createVoiceTask(params.text)
+    handler: async (params, context) => {
+      assertOwnerPress(context)
+      return service().createVoiceTask(params.text)
+    }
   }),
   defineMethod({
     name: 'hqProjects.slackDrafts',
@@ -351,7 +354,10 @@ export const HQ_PROJECTS_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: HqSlackDraftCreateParams,
-    handler: async (params) => service().createSlackDraftTask(params)
+    handler: async (params, context) => {
+      assertOwnerPress(context)
+      return service().createSlackDraftTask(params)
+    }
   }),
   defineMethod({
     name: 'hqProjects.answerSlackDraft',
@@ -429,7 +435,10 @@ export const HQ_PROJECTS_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: HqClickUpReplyParams,
-    handler: async (params) => service().sendClickUpReply(params)
+    handler: async (params, context) => {
+      assertOwnerPress(context)
+      return service().sendClickUpReply(params)
+    }
   }),
   defineMethod({
     name: 'hqProjects.settings',
