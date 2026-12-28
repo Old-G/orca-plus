@@ -736,18 +736,6 @@ it.each([
   }
 )
 
-it('a linked MR: the chat of that repository goes first, one of the same number elsewhere is not offered', async () => {
-  chat('work-chat', { project: 'integration', task: git })
-  chat('asker')
-  chat('number-only', { task: '!4512' })
-  chat('elsewhere', { task: 'https://github.com/acme/web/pull/4512' })
-  close('asker')
-  sent('asker')
-  const got = await route({ text: `Please fix ${git}`, links: [git] })
-  expect(got).toMatchObject({ target: 'asker', reopen: true })
-  expect(got.alternatives.map((other) => other.sessionId)).toEqual(['work-chat', 'number-only'])
-})
-
 it.each([
   ['an MR named only in the thread', 'Yes, roll it back', '!4512 is ready too'],
   ['a branch named only in the thread', 'Yes, roll it back', 'fix/roll-back is ready too'],

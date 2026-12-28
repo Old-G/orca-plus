@@ -32,71 +32,7 @@ export function hqRouterRefs(text: string): { tasks: string[]; mrs: string[]; br
   return { tasks, mrs, branches }
 }
 
-/** How surely a chat's MR is the linked one: its repository's link, a bare number in a project of that
- *  name, or a bare number alone. */
-export type HqRouterMrProof = 'link' | 'project' | 'number'
-
-type RefMatch = {
-  chat: HqRouterChat
-  ref: string
-  via?: 'task' | 'address'
-  /** Only for an MR the message links; a bare number names no repository. */
-  mr?: HqRouterMrProof
-}
-
-const MR_LINK = /(https?:\/\/[^\s<>|"'()]+?)\/(?:-\/)?(?:merge_requests|pull)\/(\d+)/gi
-
-type MrRepo = { host: string; path: string }
-
-/** The repositories in whose links the text has this MR number, however the link spells them. */
-function mrRepos(text: string, number: string): MrRepo[] {
-  return [...text.matchAll(MR_LINK)].flatMap((m) => {
-    if (m[2] !== number || !URL.canParse(m[1])) {
-      return []
-    }
-    const { host, pathname } = new URL(m[1])
-    const path = pathname
-      .toLowerCase()
-      .replace(/\/{2,}/g, '/')
-      .replace(/(?:\.git)?\/?$/, '')
-    return [{ host: host.replace(/^www\./, ''), path }]
-  })
-}
-
-const slug = (name: string | null | undefined): string =>
-  (name ?? '').toLowerCase().replace(/[_\s]+/g, '-')
-
-function matchMr(
-  chat: HqRouterChat,
-  number: string,
-  needle: RegExp,
-  linked: readonly MrRepo[]
-): RefMatch | null {
-  const words = [chat.taskRef, chat.title, chat.lastReport].filter(Boolean).join('\n')
-  if (!needle.test(words)) {
-    return null
-  }
-  const ref = `MR !${number}`
-  if (!linked.length) {
-    return { chat, ref }
-  }
-  const own = mrRepos(words, number)
-  if (own.length) {
-    const same = own.flatMap((repo) =>
-      linked.filter(({ path }) => path === repo.path).map(({ host }) => host === repo.host)
-    )
-    const proved = same.includes(true)
-    // Why kept on another host: one server may have two names, and a dropped chat no longer holds a send.
-    return same.length ? { chat, ref, mr: proved ? 'link' : 'number' } : null
-  }
-  const named = linked.some((repo) => slug(repo.path.split('/').at(-1)) === slug(chat.project))
-  return { chat, ref, mr: named ? 'project' : 'number' }
-}
-
-const MR_RANK: Record<HqRouterMrProof, number> = { link: 0, project: 1, number: 2 }
-/** The chat of the linked MR's own repository first. */
-export const hqRouterMrOrder = (a: Pick<RefMatch, 'mr'>, b: Pick<RefMatch, 'mr'>): number =>
-  a.mr && b.mr ? MR_RANK[a.mr] - MR_RANK[b.mr] : 0
+type RefMatch = { chat: HqRouterChat; ref: string; via?: 'task' | 'address' }
 
 function matchRef(
   chat: HqRouterChat,
@@ -128,21 +64,22 @@ export function hqRouterRefMatches(
   incoming = false
 ): RefMatch[] {
   const refs = hqRouterRefs(text)
-  const byWords = (ref: string, needle: RegExp, incomingTask = false) =>
-    chats.map((chat) => matchRef(chat, ref, needle, incomingTask))
-  const found = [
-    ...refs.tasks.flatMap((ref) => byWords(ref, new RegExp(`\\b${escape(ref)}\\b`, 'i'), incoming)),
-    ...refs.mrs.flatMap((ref) => {
-      const needle = new RegExp(`(?:!|merge_requests/|pull/|MR\\s*#?|PR\\s*#?)${ref}\\b`, 'i')
-      const linked = mrRepos(text, ref)
-      return chats.flatMap((chat) => matchMr(chat, ref, needle, linked) ?? []).sort(hqRouterMrOrder)
-    }),
-    ...refs.branches.flatMap((ref) => byWords(ref, new RegExp(escape(ref), 'i')))
+  const needles = [
+    ...refs.tasks.map((ref) => ({ ref, re: new RegExp(`\\b${escape(ref)}\\b`, 'i') })),
+    ...refs.mrs.map((ref) => ({
+      ref: `MR !${ref}`,
+      re: new RegExp(`(?:!|merge_requests/|pull/|MR\\s*#?|PR\\s*#?)${ref}\\b`, 'i')
+    })),
+    ...refs.branches.map((ref) => ({ ref, re: new RegExp(escape(ref), 'i') }))
   ]
   const out: RefMatch[] = []
-  for (const hit of found) {
-    if (hit && !out.some((prior) => prior.chat.sessionId === hit.chat.sessionId)) {
-      out.push(hit)
+  for (const { ref, re } of needles) {
+    const incomingTask = incoming && refs.tasks.includes(ref)
+    for (const chat of chats) {
+      const hit = matchRef(chat, ref, re, incomingTask)
+      if (hit && !out.some((prior) => prior.chat.sessionId === chat.sessionId)) {
+        out.push(hit)
+      }
     }
   }
   return out
