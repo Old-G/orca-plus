@@ -81,6 +81,19 @@ describe('router MR matches', () => {
     expect(match(`see ${api} and !7`, chats)).toEqual(['api', 'own', 'bare'])
   })
 
+  it.each([
+    'https://www.git.example.com/Acme/API/-/merge_requests/12',
+    'http://git.example.com:8443/acme/api.git/merge_requests/12#note_1',
+    'https://git.internal.example/acme/api/-/merge_requests/12'
+  ])('another spelling of the same MR still holds a send to the bound chat: %s', (link) => {
+    const chats = [chat('bound'), chat('work', { taskRef: api })]
+    const route = hqRouteBySignals(
+      input({ chats, text: `see ${link}`, boundChat: 'bound', boundByChoice: true })
+    )
+    expect(route).toMatchObject({ target: 'bound', autoClass: null, askFirst: true })
+    expect(route?.alternatives[0]?.sessionId).toBe('work')
+  })
+
   it('a chat of another repository does not take a linked MR as its own work', () => {
     const web = chat('web', { taskRef: 'https://github.com/acme/web/pull/12' })
     expect(hqRouteBySignals(input({ chats: [web], text: `see ${api}` }))).toBeNull()

@@ -44,11 +44,23 @@ type RefMatch = {
   mr?: HqRouterMrProof
 }
 
-const MR_LINK = /https?:\/\/([^\s<>|"'()]+?)\/(?:-\/)?(?:merge_requests|pull)\/(\d+)/gi
+const MR_LINK = /(https?:\/\/[^\s<>|"'()]+?)\/(?:-\/)?(?:merge_requests|pull)\/(\d+)/gi
 
-/** The repositories (`host/group/name`) in whose links the text has this MR number. */
-function mrRepos(text: string, number: string): string[] {
-  return [...text.matchAll(MR_LINK)].filter((m) => m[2] === number).map((m) => m[1].toLowerCase())
+type MrRepo = { host: string; path: string }
+
+/** The repositories in whose links the text has this MR number, however the link spells them. */
+function mrRepos(text: string, number: string): MrRepo[] {
+  return [...text.matchAll(MR_LINK)].flatMap((m) => {
+    if (m[2] !== number || !URL.canParse(m[1])) {
+      return []
+    }
+    const { hostname, pathname } = new URL(m[1])
+    const path = pathname
+      .toLowerCase()
+      .replace(/\/{2,}/g, '/')
+      .replace(/(?:\.git)?\/?$/, '')
+    return [{ host: hostname.replace(/^www\./, ''), path }]
+  })
 }
 
 const slug = (name: string | null | undefined): string =>
@@ -58,7 +70,7 @@ function matchMr(
   chat: HqRouterChat,
   number: string,
   needle: RegExp,
-  linked: readonly string[]
+  linked: readonly MrRepo[]
 ): RefMatch | null {
   const words = [chat.taskRef, chat.title, chat.lastReport].filter(Boolean).join('\n')
   if (!needle.test(words)) {
@@ -70,9 +82,12 @@ function matchMr(
   }
   const own = mrRepos(words, number)
   if (own.length) {
-    return own.some((repo) => linked.includes(repo)) ? { chat, ref, mr: 'link' } : null
+    const same = own.filter((repo) => linked.some(({ path }) => path === repo.path))
+    const proved = same.some((repo) => linked.some(({ host }) => host === repo.host))
+    // Why kept on another host: one server may have two names, and a dropped chat no longer holds a send.
+    return same.length ? { chat, ref, mr: proved ? 'link' : 'number' } : null
   }
-  const named = linked.some((repo) => slug(repo.split('/').at(-1)) === slug(chat.project))
+  const named = linked.some((repo) => slug(repo.path.split('/').at(-1)) === slug(chat.project))
   return { chat, ref, mr: named ? 'project' : 'number' }
 }
 
