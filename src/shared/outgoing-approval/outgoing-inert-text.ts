@@ -3,13 +3,29 @@
 // other shape keeps the card. Answer a finding by a shorter list, never by reading more shell.
 import { isInertPython } from './outgoing-inert-python'
 
-type Step = { words: string[]; writes: string[]; body: string | null }
+type Step = {
+  words: string[]
+  /** The words with their quotes, as typed. */
+  typed: string[]
+  writes: { file: string; typed: string; append: boolean }[]
+  body: string | null
+  /** Every separator since the step before this one. */
+  before: string
+}
+
+const emptyStep = (before: string): Step => ({
+  words: [],
+  typed: [],
+  writes: [],
+  body: null,
+  before
+})
 
 const WORD_PART =
   /'[^'\n]*'|"(?:[^"\\$\x60\n]|\\[^\n]|\$\w+|\$\{\w+\}|\$(?=["\s|)\\]))*"|\$\w+|\$\{\w+\}|\$\?|[^\s'"\\$\x60;&|<>(){}#!]|(?<=\S)[{}#!]/y
 const REDIRECT = /(?:[12]?>&[12]|&>[ \t]*\/dev\/null|2>>?[ \t]*\/dev\/null)(?=[\s;&|]|$)/y
 const HEREDOC = /<<[ \t]*(?:'([\w.-]+)'|"([\w.-]+)")(?=[\s;&|]|$)/y
-const WRITE = /(?:(?<!\w)1)?>>?(?![>&|!(])[ \t]*/y
+const WRITE = /(?:(?<!\w)1)?(>>?)(?![>&|!(])[ \t]*/y
 const NEXT_STEP = /&&|\|\||[;|\n]/y
 
 function wordAt(text: string, from: number): { word: string; end: number } {
@@ -29,7 +45,7 @@ function wordAt(text: string, from: number): { word: string; end: number } {
 /** Every step of the command, a pipe's parts apart; null when any of it is not read for sure. */
 function stepsOf(text: string): Step[] | null {
   const steps: Step[] = []
-  let step: Step = { words: [], writes: [], body: null }
+  let step = emptyStep('')
   let waiting: { step: Step; end: string } | null = null
   const at = (pattern: RegExp, index: number): RegExpExecArray | null => {
     pattern.lastIndex = index
@@ -53,15 +69,17 @@ function stepsOf(text: string): Step[] | null {
       waiting = { step, end: heredoc[1] ?? heredoc[2] }
       i += heredoc[0].length
     } else if (write) {
-      const { word, end } = wordAt(text, i + write[0].length)
+      const from = i + write[0].length
+      const { word, end } = wordAt(text, from)
       if (!word) {
         return null
       }
-      step.writes.push(word)
+      step.writes.push({ file: word, typed: text.slice(from, end), append: write[1] === '>>' })
       i = end
     } else if (next) {
+      const isEmpty = step.words.length + step.writes.length === 0
       steps.push(step)
-      step = { words: [], writes: [], body: null }
+      step = emptyStep(isEmpty ? step.before + next[0] : next[0])
       i += next[0].length
       if (next[0] === '\n' && waiting) {
         const stop = `\n${text.slice(i)}\n`.indexOf(`\n${waiting.end}\n`)
@@ -78,6 +96,7 @@ function stepsOf(text: string): Step[] | null {
         return null
       }
       step.words.push(word)
+      step.typed.push(text.slice(i, end))
       i = end
     }
   }
@@ -132,6 +151,22 @@ function runsItsHeredoc(words: string[]): boolean {
   return (words.slice(1).find((word) => !/^-[IBusSE]+$/.test(word)) ?? '-') === '-'
 }
 
+// No quotes, variables, `~` or patterns: only such a path is the same file wherever it is typed the same.
+const LITERAL_PATH = /^[\w./][\w./-]*$/
+
+/** The text of the file a `python3` step runs, when the step right before surely tried to write it. */
+function writtenJustBefore(step: Step, last: Step | undefined): string | null {
+  const script = step.typed.slice(1).find((word) => !/^-[IBusSE]+$/.test(word)) ?? ''
+  const target = last?.writes[0]
+  const isSure =
+    LITERAL_PATH.test(script) &&
+    target?.typed === script &&
+    !target.append &&
+    /^[;\n]*$/.test(last?.before ?? '|') &&
+    /^(?:[;\n]|&&)+$/.test(step.before)
+  return isSure ? (last?.body ?? null) : null
+}
+
 const isHarmlessScript = (text: string): boolean =>
   isInertPython(text) && !RUNS_BY_ITSELF.test(text)
 
@@ -149,15 +184,17 @@ export function onlyEditsFiles(
     return false
   }
   let ran = false
-  for (const { words, writes, body } of steps) {
+  for (const [index, step] of steps.entries()) {
+    const { words, writes, body } = step
     const [name] = words
-    if (writes.some((file) => RUNS_BY_ITSELF.test(file) || namesSend(file))) {
+    if (writes.some(({ file }) => RUNS_BY_ITSELF.test(file) || namesSend(file))) {
       return false
     }
     if (name === 'python3') {
-      // Why never a file, even one this command writes: a write that failed or was skipped leaves the old one.
+      const own = runsItsHeredoc(words) ? body : null
+      const text = own ?? (body === null ? writtenJustBefore(step, steps[index - 1]) : null)
       // Why once: a script may rewrite what the next run of python reads.
-      if (ran || !runsItsHeredoc(words) || body === null || !isHarmlessScript(body)) {
+      if (ran || text === null || !isHarmlessScript(text)) {
         return false
       }
       ran = true
@@ -166,7 +203,7 @@ export function onlyEditsFiles(
       if (words.join(' ') !== 'cat' || writes.length !== 1) {
         return false
       }
-      if (target.endsWith('.py') ? !isHarmlessScript(body) : namesSend(body)) {
+      if (target.file.endsWith('.py') ? !isHarmlessScript(body) : namesSend(body)) {
         return false
       }
     } else {

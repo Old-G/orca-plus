@@ -15,11 +15,13 @@ const run = (body: string): string => `python3 - <<'E'\n${body}\nE`
 
 describe('a script that only edits files is no message', () => {
   it.each([
-    ['run', run(EDIT)],
+    ['written and run', writeAndRun(EDIT)],
+    ['written and run on a condition', `cat > a.py <<'E' && python3 a.py | head\n${EDIT}\nE`],
+    ['written after a semicolon', `ls /none && ls; ${writeAndRun(EDIT)}`],
     ['only written', write(EDIT)],
     [
       'after a git grep for the calls',
-      `cd /work/app; git grep -n -A6 "sendMessage(\\|smtplib" origin/main -- src | head\n${run(EDIT)}`
+      `cd /work/app; git grep -n -A6 "sendMessage(\\|smtplib" origin/main -- src | head\n${writeAndRun(EDIT)}`
     ],
     ['given to python', `cd /work/app; python3 - <<'E'\n${EDIT}\nE\ngit diff src | head -20`],
     [
@@ -42,16 +44,22 @@ describe('a script that only edits files is no message', () => {
 })
 
 describe('a file the command may not have written keeps the card', () => {
+  const FILE = '/tmp/edit.py'
   it.each([
-    ['a write after a failed &&', `ls /none && ${writeAndRun(EDIT)}`],
-    ['a write after a passed ||', `ls / || ${writeAndRun(EDIT)}`],
-    ['a write that failed, the run on the next line', writeAndRun(EDIT, '/none/edit.py')],
-    ['a write that stops the run', `cat > /tmp/edit.py <<'E' && python3 /tmp/edit.py\n${EDIT}\nE`],
-    [
-      'a variable, then its name in single quotes',
-      `${write(EDIT, '$DIR/edit.py')}\npython3 '$DIR/edit.py'`
-    ],
-    ['a home folder, then a tilde in quotes', `${write(EDIT, '~/edit.py')}\npython3 "~/edit.py"`]
+    ['a write after &&', `ls /none && ${writeAndRun(EDIT)}`],
+    ['a write after && and a line break', `ls /none &&\n${writeAndRun(EDIT)}`],
+    ['a write after ||', `ls / || ${writeAndRun(EDIT)}`],
+    ['a write in a pipe', `ls | ${writeAndRun(EDIT)}`],
+    ['a write piped into the run', `cat > ${FILE} <<'E' | python3 ${FILE}\n${EDIT}\nE`],
+    ['a run after a failed write only', `cat > ${FILE} <<'E' || python3 ${FILE}\n${EDIT}\nE`],
+    ['a step in between', `${write(EDIT)}\nls\npython3 ${FILE}`],
+    ['a variable in the path', writeAndRun(EDIT, '$DIR/edit.py')],
+    ['a variable in double quotes', writeAndRun(EDIT, '"$DIR/edit.py"')],
+    ['a variable, then its name in quotes', `${write(EDIT, '$DIR/a.py')}\npython3 '$DIR/a.py'`],
+    ['a path in quotes', writeAndRun(EDIT, "'/tmp/edit.py'")],
+    ['a home folder', writeAndRun(EDIT, '~/edit.py')],
+    ['a pattern', writeAndRun(EDIT, '/tmp/edi?.py')],
+    ['another spelling of the path', `${write(EDIT)}\npython3 /tmp/./edit.py`]
   ])('%s', (_name, command) => {
     expect(asksAsMessage(command)).toBe(true)
   })
@@ -152,6 +160,7 @@ describe('what could send keeps its card', () => {
     ['a file replaced', `${write(EDIT)}\ncat other > /tmp/edit.py\npython3 /tmp/edit.py`],
     ['another folder', `${write(EDIT, 'edit.py')}\ncd /srv\npython3 edit.py`],
     ['a script rewritten by a script', `${run(EDIT)}\n${run(EDIT)}`],
+    ['a second script', `${run(EDIT)}\n${writeAndRun(EDIT)}`],
     ['cat of another file', `cat other.py > /tmp/edit.py <<'E'\n${EDIT}\nE`]
   ])('%s', (_name, command) => {
     expect(asksAsMessage(command)).toBe(true)
