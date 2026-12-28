@@ -135,6 +135,20 @@ describe('outgoing work plan (router v2 T1)', () => {
     }
   })
 
+  it('a chat whose report mentions the MR does not go before the chat whose task it is', () => {
+    const web = 'https://git.example.com/acme/web/-/merge_requests/42'
+    const mention = chat('M', 'worker', { lastReport: `Waits for ${web}` })
+    const first = (...chats: HqRouterChat[]) =>
+      outgoingWorkPlan(draft(`See ${web}`), sources({ chats: () => chats }))?.current
+    const foreign = 'After https://git.example.com/acme/api/-/merge_requests/42'
+    expect(first(mention)).toBe('M')
+    expect(first(mention, chat('A', 'worker', { taskRef: web }))).toBe('A')
+    expect(first(mention, chat('A', 'worker', { taskRef: web, lastReport: foreign }))).toBe('ask')
+    expect(first(mention, chat('A', 'worker', { project: 'web', taskRef: '!42' }))).toBe('ask')
+    // A task of another repository claims nothing here.
+    expect(first(mention, chat('A', 'worker', { taskRef: foreign }))).toBe('M')
+  })
+
   it('offers nothing without a sending chat', () => {
     const none = { ...draft('x'), call: { ...draft('x').call, agentSessionId: null } }
     expect(outgoingWorkPlan(none as PulseDraft, sources())).toBeNull()

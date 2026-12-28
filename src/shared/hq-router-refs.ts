@@ -43,6 +43,8 @@ type RefMatch = {
   via?: 'task' | 'address'
   /** Only for an MR the message links; a bare number names no repository. */
   mr?: HqRouterMrProof
+  /** The chat's recorded task is this MR; without it the number stands in its title or report. */
+  recorded?: boolean
 }
 
 const MR_LINK = /(https?:\/\/[^\s<>|"'()]+?)\/(?:-\/)?(?:merge_requests|pull)\/(\d+)/gi
@@ -82,16 +84,29 @@ function matchMr(
     return { chat, ref }
   }
   const own = mrRepos(words, number)
+  const named = linked.some((repo) => slug(repo.path.split('/').at(-1)) === slug(chat.project))
+  const bareTask = named && needle.test(chat.taskRef ?? '')
   if (own.length) {
     const at = (repo: MrRepo): MrRepo[] => linked.filter(({ path }) => path === repo.path)
+    const exact = (repo: MrRepo): boolean => at(repo).some(({ host }) => host === repo.host)
     // Why every link: a report may mention another repository's MR of this number.
-    const proved = own.every((repo) => at(repo).some(({ host }) => host === repo.host))
+    const proved = own.every(exact)
     // Why the path alone is not «other»: one server may have two names.
     const near = own.some((repo) => at(repo).length > 0)
-    return { chat, ref, mr: proved ? 'link' : near ? 'number' : 'other' }
+    const task = mrRepos(chat.taskRef ?? '', number)
+    const recorded = task.length ? task.some(exact) : bareTask
+    return { chat, ref, mr: proved ? 'link' : near ? 'number' : 'other', recorded }
   }
-  const named = linked.some((repo) => slug(repo.path.split('/').at(-1)) === slug(chat.project))
-  return { chat, ref, mr: named ? 'project' : 'number' }
+  return { chat, ref, mr: named ? 'project' : 'number', recorded: bareTask }
+}
+
+/** Beside the chat whose recorded task is the MR, a link in another chat's report is a mention, no proof. */
+function withoutMentions(hits: readonly RefMatch[]): RefMatch[] {
+  return hits.some((hit) => hit.recorded)
+    ? hits.map((hit) =>
+        hit.mr === 'link' && !hit.recorded ? { ...hit, mr: 'number' as const } : hit
+      )
+    : [...hits]
 }
 
 const MR_RANK: Record<HqRouterMrProof, number> = { link: 0, project: 1, number: 2, other: 3 }
@@ -136,7 +151,9 @@ export function hqRouterRefMatches(
     ...refs.mrs.flatMap((ref) => {
       const needle = new RegExp(`(?:!|merge_requests/|pull/|MR\\s*#?|PR\\s*#?)${ref}\\b`, 'i')
       const linked = mrRepos(text, ref)
-      return chats.flatMap((chat) => matchMr(chat, ref, needle, linked) ?? []).sort(hqRouterMrOrder)
+      return withoutMentions(
+        chats.flatMap((chat) => matchMr(chat, ref, needle, linked) ?? [])
+      ).sort(hqRouterMrOrder)
     }),
     ...refs.branches.flatMap((ref) => byWords(ref, new RegExp(escape(ref), 'i')))
   ]
