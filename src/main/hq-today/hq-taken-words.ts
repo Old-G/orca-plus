@@ -29,32 +29,13 @@ export const partsIn =
     })
   }
 
-/** Whether an edited turn still has the message it was sent with, line by line, from «From:» to the end of the
- *  quote: only that tells of a line too short to look up by itself, or of a file sent without words. */
-function keepsMessage(text: string, sent: string): boolean {
-  const lines = sent.split('\n')
-  const end = lines.lastIndexOf('"""')
-  const start = lines.lastIndexOf('"""', end - 1)
-  if (start === -1 || start >= end) {
-    return false
-  }
-  const from = lines.findLastIndex((line, at) => at < start && line.startsWith('From: '))
-  const said = lines.slice(from === -1 ? start : from, end + 1)
-  let next = 0
-  for (const line of text.split('\n')) {
-    next += line === said[next] ? 1 : 0
-  }
-  return next === said.length
-}
-
-/** Null when what the chat took cannot be read, or it has not taken the turn. */
-export async function takenBy(
+/** What the chat took: the turn as it was sent, or the words an edit left in it. Null when that cannot be
+ *  read, or it has not taken the turn. */
+export async function takenTurn(
   sessionId: string,
   operation: string,
-  message = operation,
-  /** The words the turn was sent with, where they are on record. */
-  sent?: string
-): Promise<TakenOf | null> {
+  message = operation
+): Promise<{ edited: string | null } | null> {
   const host = getStructuredAgentSessionHost()
   if (!host) {
     return null
@@ -80,7 +61,7 @@ export async function takenBy(
     }
     // Never in the queue: nobody could edit it.
     if (!sentAs) {
-      return (parts) => parts
+      return { edited: null }
     }
     const body = await reads.submissionBody(sentAs)
     if (body?.kind !== 'message' || body.role !== 'user') {
@@ -96,13 +77,16 @@ export async function takenBy(
     const text = body.blocks
       .flatMap((block) => (block.type === 'text' ? [block.text] : []))
       .join('\n')
-    return receipt?.fingerprint === envelope.payloadFingerprint ||
-      (sent !== undefined && keepsMessage(text, sent))
-      ? (parts) => parts
-      : partsIn(text)
+    return { edited: receipt?.fingerprint === envelope.payloadFingerprint ? null : text }
   } catch {
     return null
   }
+}
+
+/** Null when what the chat took cannot be read, or it has not taken the turn. */
+export async function takenBy(...turn: Parameters<typeof takenTurn>): Promise<TakenOf | null> {
+  const took = await takenTurn(...turn)
+  return took && (took.edited === null ? (parts) => parts : partsIn(took.edited))
 }
 
 /** The rows whose every message the chat took; one it got in part stays with the owner. */
