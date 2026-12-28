@@ -8,7 +8,7 @@ import type { PermissionTurnState } from '../orca-plus/outgoing-approval/outgoin
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import { hqJobRow } from './hq-journal-jobs'
 import { createHqOwnerWords } from './hq-owner-words'
-import { refusalProof } from './hq-owner-words-attempt'
+import { refusalProof, wordsStanding } from './hq-owner-words-attempt'
 import type { HqOwnerWordsDeps } from './hq-owner-words-types'
 
 // Custom build (hq-owner-words, T44): his answers to a job's card were written down and nobody read them.
@@ -53,6 +53,7 @@ function service(change: Partial<HqOwnerWordsDeps> = {}) {
     },
     state: async (chat, id) => state(chat, id),
     withdraw: async () => true,
+    standing: async () => 'none',
     decide: (draft, outcome) => {
       decided.push(`${draft}:${outcome}`)
       return outcome === 'rejected' ? 'dropped' : 'done'
@@ -267,7 +268,10 @@ it('a note whose phone lost its permission while the chat was opening goes nowhe
 
 describe('a phone that lost its permission while Orca+ was closed', () => {
   /** Orca+ quit at `during`; the next start finds the phone revoked. */
-  async function restartRevoked(during: Partial<HqOwnerWordsDeps>) {
+  async function restartRevoked(
+    during: Partial<HqOwnerWordsDeps>,
+    after: Partial<HqOwnerWordsDeps> = {}
+  ) {
     const request = askPermission()
     const press = { entryId: request.id, text: 'at night', outcome: 'approved' as const }
     void service(during).answer({ ...press, phone: PHONE })
@@ -278,7 +282,8 @@ describe('a phone that lost its permission while Orca+ was closed', () => {
       phoneHolds: (phone, draft) => {
         asked.push([phone, draft])
         return false
-      }
+      },
+      ...after
     })
     return { request, restarted, asked }
   }
@@ -302,11 +307,62 @@ describe('a phone that lost its permission while Orca+ was closed', () => {
   })
 
   it('has a note its chat already took settle the request, not leave it to be sent twice', async () => {
-    const { restarted } = await restartRevoked({ state: () => new Promise(() => {}) })
+    const { restarted } = await restartRevoked(
+      { state: () => new Promise(() => {}) },
+      { withdraw: async () => false, standing: async () => 'accepted' }
+    )
     await vi.waitFor(() => expect(sent).toHaveLength(1))
     restarted.resume()
     await vi.waitFor(() => expect(decided).toEqual(['draft-1:approved']))
     expect(sent).toHaveLength(1)
+  })
+
+  it.each([
+    { ends: 'accepted' as const, open: false, settled: ['draft-1:approved'] },
+    { ends: 'none' as const, open: true, settled: [] }
+  ])(
+    'keeps the request locked while its note is still being handed over, until it is $ends',
+    async ({ ends, open, settled }) => {
+      let where: Awaited<ReturnType<HqOwnerWordsDeps['standing']>> = 'waiting'
+      let reads = 0
+      const { request, restarted } = await restartRevoked(
+        { state: () => new Promise(() => {}) },
+        {
+          state: async () => 'waiting',
+          withdraw: async () => false,
+          standing: async () => {
+            reads += 1
+            return where
+          },
+          wait: () => new Promise((resolve) => setTimeout(resolve, 1))
+        }
+      )
+      await vi.waitFor(() => expect(sent).toHaveLength(1))
+      restarted.resume()
+      // More reads than any count of tries: only the chat's own answer ends this.
+      await vi.waitFor(() => expect(reads).toBeGreaterThan(12))
+      expect(restarted.deciding('draft-1')).toBe(true)
+      await expect(
+        restarted.answer({ entryId: request.id, text: 'no', outcome: 'rejected' })
+      ).rejects.toThrow('still on its way')
+      where = ends
+      await vi.waitFor(() => expect(restarted.deciding('draft-1')).toBe(false))
+      expect(cardOf(request.id)?.open).toBe(open)
+      expect(decided).toEqual(settled)
+      expect(sent).toHaveLength(1)
+    }
+  )
+
+  it('tells him to look in the chat when it can never say whether it took the note', async () => {
+    const { request, restarted } = await restartRevoked(
+      { state: () => new Promise(() => {}) },
+      { withdraw: async () => false, standing: async () => 'unknown' }
+    )
+    await vi.waitFor(() => expect(sent).toHaveLength(1))
+    restarted.resume()
+    await vi.waitFor(() => expect(cardOf(request.id)?.undelivered).toContain('may already have'))
+    expect(cardOf(request.id)?.open).toBe(true)
+    expect([sent.length, decided]).toEqual([1, []])
   })
 })
 
@@ -397,4 +453,20 @@ it("only the host's journal proves that a refused id brought nothing", async () 
   expect(await proof('unknown')).toBe('unsure')
   expect(await proof('accepted')).toBe('unsure')
   expect(await refusalProof(() => Promise.reject(new Error('unreadable')))).toBe('unsure')
+})
+
+it('where the words are is what the chat’s host says of their id; no answer proves nothing', async () => {
+  const read = async (kind: string) => wordsStanding(async () => ({ kind }))
+  expect(await read('accepted')).toBe('accepted')
+  expect(await read('waiting')).toBe('waiting')
+  for (const kind of ['absent', 'refused', 'rejected', 'withdrawn']) {
+    expect(await read(kind)).toBe('none')
+  }
+  for (const kind of ['unknown', 'unreadable']) {
+    expect(await read(kind)).toBe('unknown')
+  }
+  const failed = wordsStanding(async () => {
+    throw new Error('no journal')
+  })
+  expect(await failed).toBe('unknown')
 })

@@ -167,8 +167,30 @@ export async function refusalProof(
   return answer?.kind === 'absent' || answer?.kind === 'refused' ? 'refused' : 'unsure'
 }
 
+/** Where words sent earlier are: `none` — proven not with the chat, `unknown` — it cannot say. */
+export type WordsStanding = 'accepted' | 'none' | 'waiting' | 'unknown'
+
+export async function wordsStanding(
+  readAnswer: () => Promise<{ kind: string }>
+): Promise<WordsStanding> {
+  const answer = await readAnswer().catch(() => null)
+  switch (answer?.kind) {
+    case 'accepted':
+    case 'waiting':
+      return answer.kind
+    case 'absent':
+    case 'refused':
+    case 'rejected':
+    case 'withdrawn':
+      return 'none'
+    default:
+      return 'unknown'
+  }
+}
+
 export const LIVE_STATE_MS = 2_000
-export const PHONE_CHANGED = 'The card or the phone’s permission changed meanwhile.'
+const PHONE_CHANGED = 'The card or the phone’s permission changed meanwhile.'
+const PHONE_CHANGED_UNSURE = `${PHONE_CHANGED} The chat may already have your words: look there before you answer again.`
 
 /** Takes a sent message out of the chat's queue, unless the chat took it first. */
 export async function takeBack(
@@ -181,4 +203,34 @@ export async function takeBack(
   }
   const state = await deps.state(sessionId, operationId, LIVE_STATE_MS)
   return state === 'accepted' ? 'accepted' : 'unsure'
+}
+
+/** For words that may no longer go, `sent` when an earlier try may have sent them: resolves once the chat is known to have them,
+ *  throws when they are taken back or never came. Waits while they are being handed over, as a request
+ *  freed then could get a second answer; `tries` counts only the reads on which the host cannot say. */
+export async function recallWords(
+  deps: Pick<HqOwnerWordsDeps, 'standing' | 'wait' | 'withdraw'>,
+  sessionId: string,
+  operationId: string,
+  sent: boolean,
+  tries: number
+): Promise<void> {
+  if (!sent) {
+    throw new NotDelivered(PHONE_CHANGED)
+  }
+  for (let left = tries; ;) {
+    const out = await deps.withdraw(sessionId, operationId)
+    const now = out ? 'none' : await deps.standing(sessionId, operationId)
+    if (now === 'accepted') {
+      return
+    }
+    if (now === 'none') {
+      throw new NotDelivered(PHONE_CHANGED)
+    }
+    left -= now === 'unknown' ? 1 : 0
+    if (left <= 0) {
+      throw new NotDelivered(PHONE_CHANGED_UNSURE, true)
+    }
+    await deps.wait()
+  }
 }

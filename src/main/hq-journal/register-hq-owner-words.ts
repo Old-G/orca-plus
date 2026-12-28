@@ -14,7 +14,7 @@ import { chatFolderGone } from '../orca-plus/waiting-replies/chat-folder-gone'
 import { submitNativeTurn } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { mintAgentSessionOperationId } from '../runtime/orchestration/mailbox/structured-pointer/structured-pointer-operation-id'
 import { createHqOwnerWords } from './hq-owner-words'
-import { refusalProof } from './hq-owner-words-attempt'
+import { refusalProof, wordsStanding } from './hq-owner-words-attempt'
 import {
   decideHqOwnerWordsDraft,
   phoneHoldsHqOwnerWordsDraft,
@@ -96,6 +96,11 @@ export function registerHqOwnerWords(
     },
     state: permissionTurnState,
     withdraw: withdrawPermissionTurn,
+    standing: (sessionId, operationId) =>
+      wordsStanding(async () => {
+        const host = getStructuredAgentSessionHost()
+        return host ? host.sendAnswer(sessionId, operationId) : { kind: 'unreadable' }
+      }),
     decide: decideHqOwnerWordsDraft,
     undecided: undecidedHqOwnerWordsDraft,
     phoneHolds: phoneHoldsHqOwnerWordsDraft,

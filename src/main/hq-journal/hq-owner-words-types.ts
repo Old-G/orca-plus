@@ -6,7 +6,7 @@ import type {
   HqJournalRecordResult
 } from '../../shared/hq-journal'
 import type { PermissionTurnState } from '../orca-plus/outgoing-approval/outgoing-permission-delivery'
-import type { HqOwnerDecision, HqPhonePress } from './hq-owner-words-attempt'
+import type { HqOwnerDecision, HqPhonePress, WordsStanding } from './hq-owner-words-attempt'
 
 export type HqOwnerWords = {
   entryId: string
@@ -51,6 +51,8 @@ export type HqOwnerWordsDeps = {
   ) => Promise<'taken' | 'refused' | 'unsure' | 'unavailable'>
   state: (sessionId: string, operationId: string, budgetMs: number) => Promise<PermissionTurnState>
   withdraw: (sessionId: string, operationId: string) => Promise<boolean>
+  /** What the chat's host says of a message sent earlier; reads only. */
+  standing: (sessionId: string, operationId: string) => Promise<WordsStanding>
   /** Decides the request's draft if it still waits; how it stands then: `dropped` is rejected. */
   decide: (draftId: string, outcome: HqOwnerDecision) => 'done' | 'dropped'
   /** Whether the request's draft still waits: its card closes only on a later sync. */
