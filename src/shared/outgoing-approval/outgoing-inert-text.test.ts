@@ -56,6 +56,7 @@ describe('what could send keeps its card', () => {
     ['an existing script', `${write(EDIT)}\npython3 scripts/other.py`],
     ['a body piped into a shell', `cat <<'E' | sh\n${EDIT}\nE`],
     ['a body piped into python', `cat <<'E' | python3 -\n${EDIT}\nE`],
+    ['a body given to no command', `<<'E'\n${EDIT}\nE`],
     ['an unquoted delimiter', `cat > /tmp/edit.py <<E\n${EDIT}\nE`],
     ['a substitution in the shell', `${write(EDIT)}\necho "$(date)"`],
     ['backquotes in the shell', `${write(EDIT)}\necho \`date\``],
