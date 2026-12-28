@@ -383,3 +383,33 @@ it('a failed read of the answers keeps the lines, and the next one reads again',
   expect(warn).toHaveBeenCalledTimes(1)
   warn.mockRestore()
 })
+
+it('opening the answer from its notice is a look too: a check it promised still speaks', async () => {
+  chat('a')
+  const item = finish('a')
+  spoken.set('a', `Don't close: will check at ${clock(now + 40 * MIN)}`)
+  now += MIN
+  markInboxDone(core, item, 'open')
+  now += 38 * MIN
+  expect(await kinds()).toEqual([['a', 'quiet']])
+  now += 3 * MIN
+  expect(await kinds()).toEqual([['a', 'overdue']])
+})
+
+it('a check promised for days ahead is still caught, and nothing else of so old a chat is told', async () => {
+  chat('checks')
+  chat('waits')
+  finish('checks')
+  finish('waits')
+  const day = new Date(now + 3 * 24 * 60 * MIN)
+  const date = [day.getDate(), day.getMonth() + 1].map((part) => String(part).padStart(2, '0'))
+  spoken.set('checks', `Don't close: will check ${date.join('.')} at ${clock(day.getTime())}`)
+  spoken.set('waits', "Don't close: waiting for Ann")
+  now += 2 * 24 * 60 * MIN
+  expect(await kinds()).toEqual([])
+  now = day.getTime() + 2 * MIN
+  expect(await kinds()).toEqual([['checks', 'overdue']])
+  expect(await kinds({ screen: 'headquarters' })).toEqual([['checks', 'overdue']])
+  now += 24 * 60 * MIN
+  expect(await kinds()).toEqual([])
+})

@@ -5,7 +5,11 @@ import { readHqFinishedChat, type HqFinishedChat } from '../../../shared/hq-chat
 import { hqSessionClosed } from '../../../shared/hq-sessions'
 import { HQ_SILENT_AFTER_MS } from '../../../shared/hq-status-line'
 import { leadSummaryBlock } from '../../../shared/agent-session/requests/lead-summary-pin'
-import { agentFinishedChatKey, PULSE_BELL_KIND } from '../../../shared/pulse-bell'
+import {
+  agentFinishedChatKey,
+  PULSE_BELL_ACTION,
+  PULSE_BELL_KIND
+} from '../../../shared/pulse-bell'
 import type { SqliteRow } from '../../sqlite/sqlite-statement'
 import { reportParentOf } from './pulse-chat-supervision'
 import { successorsOf } from './pulse-chat-chain'
@@ -17,7 +21,10 @@ import { liveChatOf, roleOf } from './pulse-router-succession'
 import { integer, optionalInteger, optionalText, text } from './pulse-row-fields'
 import { getSession } from './pulse-sessions'
 
-const KEPT_MS = 24 * 60 * 60_000
+/** A chat that ended has a line for a day; after that an open one has it only for a check it promised. */
+export const KEPT_MS = 24 * 60 * 60_000
+/** Why not longer: thousands of older chats were never written closed. */
+const PROMISES_KEPT_MS = 14 * KEPT_MS
 /** Closing a tab reads its notice off within this long; that is not the owner looking. */
 const CLOSE_READS_OFF_MS = 4_000
 const CLOSE_BEFORE_NOTICE_MS = 5_000
@@ -92,7 +99,7 @@ export function stoppedChats(core: PulseCore, room: string | null, now: number):
       chain: () => (chain ??= workBefore(core, sessionId))
     })
   }
-  const consider = (row: SqliteRow, closedOnly: boolean): void => {
+  const consider = (row: SqliteRow, only: 'open' | 'closed' | null): void => {
     const finishedAt = integer(row, 'created_at')
     const item = notice.get(text(row, 'id'))
     const chat = item
@@ -112,7 +119,7 @@ export function stoppedChats(core: PulseCore, room: string | null, now: number):
       return
     }
     const over = hqSessionClosed(session)
-    if (closedOnly && !over) {
+    if (only && (only === 'closed') !== over) {
       return
     }
     const closedAt = over ? closedByOrca(core, session, finishedAt) : null
@@ -129,20 +136,25 @@ export function stoppedChats(core: PulseCore, room: string | null, now: number):
     }
   }
   for (const row of rows) {
-    consider(row, false)
+    consider(row, null)
   }
-  // Why apart: the cleanup closes a chat days after its last answer, so its notice is not among the day's.
+  // Why apart: the cleanup closes a chat days after its last answer, and an open one can promise a check days
+  // ahead, so their notices are not among the day's.
   const lastNotice = core.db.prepare(
     `SELECT id,created_at,done_at,done_action FROM inbox INDEXED BY inbox_by_dedupe
        WHERE dedupe_key>=? AND dedupe_key<? ORDER BY created_at DESC LIMIT 1`
   )
-  for (const sessionId of closedSince(core, now - KEPT_MS)) {
-    const key = agentFinishedChatKey(sessionId)
-    const row = said.has(sessionId) ? undefined : lastNotice.get(key, `${key}~`)
-    if (row) {
-      consider(row, true)
+  const older = (sessionIds: readonly string[], only: 'open' | 'closed'): void => {
+    for (const sessionId of sessionIds) {
+      const key = agentFinishedChatKey(sessionId)
+      const row = said.has(sessionId) ? undefined : lastNotice.get(key, `${key}~`)
+      if (row) {
+        consider(row, only)
+      }
     }
   }
+  older(closedSince(core, now - KEPT_MS), 'closed')
+  older(openSince(core, now - PROMISES_KEPT_MS), 'open')
   return stopped
 }
 
@@ -175,6 +187,17 @@ function closedSince(core: PulseCore, since: number): string[] {
     .map((row) => text(row, 'session_id'))
 }
 
+/** The open chats at rest that were active since then. */
+function openSince(core: PulseCore, since: number): string[] {
+  return core.db
+    .prepare(
+      `SELECT session_id FROM sessions
+         WHERE state IN ('done','waiting') AND closed_at IS NULL AND last_activity_at>=?`
+    )
+    .all(since)
+    .map((row) => text(row, 'session_id'))
+}
+
 /** When Orca+ closed the chat by itself; null for a tab closed by hand, which writes no journal row. */
 function closedByOrca(core: PulseCore, session: HqSession, finishedAt: number): number | null {
   const row = core.db
@@ -194,8 +217,11 @@ function handled(action: string | null, doneAt: number | null, closedAt: number 
   if (closedAt !== null && action === INBOX_GONE_ACTION) {
     return false
   }
-  // Read, an open chat may still wait or miss its check: hq-status-line.ts decides.
-  return action !== 'seen' || (closedAt !== null && doneAt < closedAt - CLOSE_READS_OFF_MS)
+  if (closedAt === null) {
+    // Read or opened, an open chat may still wait or miss its check: hq-status-line.ts decides.
+    return action !== 'seen' && action !== PULSE_BELL_ACTION.open
+  }
+  return action !== 'seen' || doneAt < closedAt - CLOSE_READS_OFF_MS
 }
 
 /** The chats an open chat reports to: their work goes on. Why only the last day's: thousands of old chats

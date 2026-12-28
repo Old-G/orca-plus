@@ -10,7 +10,7 @@ import {
   type HqSaid,
   type HqStatusKind
 } from '../../shared/hq-status-line'
-import type { StoppedChat } from '../orca-plus/pulse/pulse-stopped-chats'
+import { KEPT_MS, type StoppedChat } from '../orca-plus/pulse/pulse-stopped-chats'
 
 export type StoppedLine = Pick<StoppedChat, 'session' | 'title' | 'text' | 'at' | 'closed'> & {
   sessionId: string
@@ -167,7 +167,9 @@ export async function stoppedLines(
       ? { kind: 'closed' as const, at: chat.at, again: false }
       : hqStatusLine({ ...chat, said, cameAt: cameAt(sessionId, false) ?? 0, now })
     const boardOnly = status?.kind === 'quiet' && (status.again || chat.worker)
-    return status && !(boardOnly && screen === 'headquarters')
+    const since = Math.max(chat.finishedAt, status?.kind === 'overdue' ? (said.checkAt ?? 0) : 0)
+    const old = !closed && now - since > KEPT_MS
+    return status && !old && !(boardOnly && screen === 'headquarters')
       ? [
           {
             chat,
