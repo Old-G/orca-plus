@@ -13,8 +13,8 @@ import {
   hqOwnerWordsPrompt,
   isHqCardButton,
   LIVE_STATE_MS,
-  PHONE_CHANGED,
   readAttempt,
+  recallWords,
   takeBack,
   takesHqOwnerWords,
   type Attempt,
@@ -126,12 +126,8 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
       }
       const prompt = hqOwnerWordsPrompt(sending.entry, sending.words, outcome)
       if (phone && !deps.phoneHolds(phone, sending.entry.refId ?? '')) {
-        const back = unsure ? await takeBack(deps, sessionId, operationId) : 'out'
-        // Why: the chat has the words by now; a request left open would be answered twice.
-        if (back === 'accepted') {
-          return { ...sending, sessionId }
-        }
-        throw new NotDelivered(PHONE_CHANGED, back === 'unsure')
+        await recallWords(deps, sessionId, operationId, unsure, tries)
+        return { ...sending, sessionId }
       }
       const sent = await deps.deliver(sessionId, prompt, operationId)
       if (sent === 'unavailable') {
