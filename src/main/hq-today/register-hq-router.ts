@@ -54,7 +54,7 @@ import {
   threadAddress,
   withExact,
   withThreadAddress,
-  answerNamesTask,
+  answerNamesWork,
   askerChoice,
   withAskerKept
 } from './hq-router-thread-address'
@@ -69,7 +69,13 @@ import {
   reviewWithProjects,
   withProjects
 } from './hq-router-route-projects'
-import { hqProjectLeads, hqRouterReview, hqRouterWork, taskProjects } from './hq-router-work'
+import {
+  hqProjectLeads,
+  hqRouterNamedMr,
+  hqRouterReview,
+  hqRouterWork,
+  taskProjects
+} from './hq-router-work'
 import {
   cardBinding,
   guessedHqChat,
@@ -236,7 +242,7 @@ async function placeByThread(
     const placed = heldForLink(
       runtime,
       draft,
-      withThreadAddress(runtime, route, address, answerNamesTask(draft, lines))
+      withThreadAddress(runtime, route, address, answerNamesWork(draft, lines))
     )
     // Why: the send log holds all of ours and the address rests on the newest, so a later line of his was
     // typed by hand and may be what they answer. A thread read without the answer itself was cut short.
@@ -492,21 +498,20 @@ export function hqRouterIntakeDeps(
         draft.threadTs ? thread().then((read) => read?.map(({ text }) => text) ?? null) : null
       )
       const placed = await addressed(asked)
-      // Why: an open chat of the task they name goes on with the work; a closed one gives way to it.
-      // Why the whole thread: Send forwards it, so a second task in it leaves the answer with who asked.
+      // Why: an open chat of the work they name goes on with it; a closed one gives way to it.
       const read = placed.reopen ? await thread().catch(() => null) : null
       const asker = placed.reopen ? runtime.pulseGetSession(placed.target) : null
       const work =
-        read && asker && answerNamesTask(draft, read)
-          ? hqRouterWork(
-              { ...draft, text: [draft.text, ...read.map(({ text }) => text)].join('\n') },
+        asker && answerNamesWork(draft, read)
+          ? (hqRouterWork(
+              draft,
               scope,
               waitings,
               chats,
               pages,
               (project) => hqProjectLeads(runtime, project, plans),
               []
-            )
+            ) ?? hqRouterNamedMr(draft, scope, chats))
           : null
       const shown =
         asker && work && work.target !== 'new'
