@@ -7,6 +7,7 @@ import { hqWordsToSend } from '../../shared/hq-meeting-summary'
 import type { HqProjectPage } from '../../shared/hq-project-pages'
 import {
   HQ_ROUTER_FRESH_LEAD_MS,
+  hqRouterRefMatches,
   hqRouterRefs,
   hqRouteAlternative,
   routeTo,
@@ -213,4 +214,21 @@ export function hqRouterWork(
     project,
     repoId: page?.repoId ?? null
   }
+}
+
+/** The open chats of the work the answer itself names, first among the other choices on the card. */
+export function withNamedWork(
+  route: HqRoute,
+  draft: Request,
+  chats: readonly HqRouterChat[]
+): HqRoute {
+  const open = chats.filter(
+    (c) => !c.finished && c.state !== 'closed' && c.sessionId !== route.target
+  )
+  const words = [hqWordsToSend(draft), ...draft.links].join('\n')
+  const named = hqRouterRefMatches(words, open, true).map(({ chat }) => hqRouteAlternative(chat))
+  const others = route.alternatives.filter(
+    (other) => !named.some(({ sessionId }) => sessionId === other.sessionId)
+  )
+  return { ...route, alternatives: [...named, ...others].slice(0, 2) }
 }

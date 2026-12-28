@@ -459,8 +459,6 @@ it('our own words above their answer in a thread name no old question', async ()
   chat('asker')
   chat('other')
   asks('asker', 'clickup:DEV-321:900')
-  sent('other')
-  close('other')
   const ours = 'Ann, the vendor list is ready: please merge the change'
   thread = [
     { ts: root, text: ours, mine: true },
@@ -634,26 +632,6 @@ it('a closed service chat, reviewer or chat of another room is never offered to 
   await refused()
 })
 
-it.each([false, true])(
-  'a closed asker never takes the place of an open chat of the task they name (marked: %s)',
-  async (mark) => {
-    chat('asker')
-    chat('task-chat', { task: 'DEV-321' })
-    close('asker')
-    sent('asker')
-    const card = { ...reply, text: 'DEV-321 is on the list' }
-    const got = (await deps.route!(card, { mark }))!
-    expect(got).toMatchObject({ target: 'task-chat', auto: false })
-    expect(got.reopen).toBeUndefined()
-    expect(got.sendFirst).toBeUndefined()
-    if (mark) {
-      expect(got).toMatchObject({ autoClass: null, askFirst: true })
-      expect(hqRouterUncertain({ ...card, route: got })).toBe(false)
-      expect(await sendable({ ...card, route: got })).toBe(true)
-    }
-  }
-)
-
 it.each([
   [
     'the thread is about another task',
@@ -668,6 +646,137 @@ it.each([
   const text = 'Same as in DEV-321'
   thread = before && [...before, { ts: reply.ts, text, mine: false }]
   expect(await route({ text })).toMatchObject({ target: 'asker', reopen: true, auto: false })
+})
+
+const asked = { ts: root, text: 'Roll the column back?', mine: true }
+const answer = (text: string) => ({ ts: reply.ts, text, mine: false })
+const after = { ts: '1800000200.000001', text: 'By the way, DEV-321 is on the list', mine: false }
+
+it.each([false, true])(
+  'a task named only in the thread leaves the answer with who asked (marked: %s)',
+  async (mark) => {
+    chat('asker')
+    chat('task-chat', { project: 'integration', task: 'DEV-321' })
+    close('asker')
+    sent('asker')
+    const text = 'Yes, roll it back'
+    thread = [asked, answer(text), after]
+    const card = { ...reply, text }
+    const got = (await deps.route!(card, { mark }))!
+    expect(got).toMatchObject({ target: 'asker', reopen: true, auto: false })
+    expect(await sendable({ ...card, route: got })).toBe(true)
+  }
+)
+
+it.each([
+  ['the answer and the thread name different tasks', 'DEV-321 is done', 'DEV-111: keep it?', false],
+  ['the answer and the thread name different tasks', 'DEV-321 is done', 'DEV-111: keep it?', true],
+  ['no task is named', 'Yes, roll it back', 'Keep it?', false],
+  ['no task is named', 'Yes, roll it back', 'Keep it?', true]
+])('%s: the closed asker keeps the answer (%s, %s, marked: %s)', async (_why, text, ours, mark) => {
+  chat('asker')
+  chat('task-chat', { project: 'integration', task: 'DEV-321' })
+  close('asker')
+  sent('asker')
+  thread = [{ ...asked, text: ours }, answer(text)]
+  const got = (await deps.route!({ ...reply, text }, { mark }))!
+  expect(got).toMatchObject({ target: 'asker', reopen: true, auto: false })
+})
+
+const git = 'https://git.example.com/acme/api/-/merge_requests/4512'
+it.each([
+  ['a task', 'DEV-321', 'DEV-321 is done'],
+  ['an MR', '!4512', 'Please fix !4512'],
+  ['a branch', 'fix/roll-back', 'Please rebase fix/roll-back'],
+  [
+    'a branch and the MR of one work',
+    'fix/roll-back PR #4512',
+    'Rebase fix/roll-back, merge PR #4512'
+  ],
+  ['an MR another repository has too', 'https://github.com/acme/web/pull/4512', `Please fix ${git}`]
+])(
+  'the answer itself names %s: the closed asker keeps it, the chat of that work is the first other choice',
+  async (_kind, ref, text) => {
+    chat('other')
+    chat('another')
+    chat('asker')
+    chat('work-chat', { project: 'integration', task: ref })
+    close('asker')
+    sent('asker')
+    thread = [asked, answer(text)]
+    for (const mark of [false, true]) {
+      const card = { ...reply, text, links: text.includes(git) ? [git] : [] }
+      const got = (await deps.route!(card, { mark }))!
+      expect(got).toMatchObject({ target: 'asker', reopen: true, auto: false })
+      expect(got.sendFirst).toBeUndefined()
+      expect(got.alternatives[0]?.sessionId).toBe('work-chat')
+      const kept = { ...card, route: got }
+      expect(hqRouterUncertain(kept)).toBe(false)
+      expect(await sendable(kept)).toBe(true)
+      expect((await pick(kept, 'work-chat'))?.current()).toBe(true)
+    }
+  }
+)
+
+it.each([
+  ['an MR named only in the thread', 'Yes, roll it back', '!4512 is ready too'],
+  ['a branch named only in the thread', 'Yes, roll it back', 'fix/roll-back is ready too'],
+  ['an MR of one work and a task of another in the answer', 'Merge !4512 and close DEV-321', ''],
+  ['an MR in the answer, another in the thread', 'Please fix !4512', '!4600 is ready too'],
+  ['an MR in the answer, a task in the thread', 'Please fix !4512', 'DEV-321 is ready too']
+])('%s: the closed asker keeps the answer', async (_why, text, later) => {
+  chat('asker')
+  chat('mr-chat', { project: 'integration', task: '!4512 fix/roll-back' })
+  chat('task-chat', { project: 'integration', task: 'DEV-321' })
+  close('asker')
+  sent('asker')
+  // An open question gives the task a project, and its chat then takes any answer that names it.
+  asks('task-chat', 'slack:D0ANN0001:1790000000.000001')
+  c.db.exec("UPDATE waitings SET project = 'integration'")
+  thread = [asked, answer(text), ...(later ? [{ ...after, text: later }] : [])]
+  for (const mark of [false, true]) {
+    const got = (await deps.route!({ ...reply, text }, { mark }))!
+    expect(got).toMatchObject({ target: 'asker', reopen: true, auto: false })
+  }
+})
+
+it('the answer names a task and links an MR of another work: the closed asker keeps it', async () => {
+  chat('asker')
+  chat('task-chat', { project: 'integration', task: 'DEV-321' })
+  close('asker')
+  sent('asker')
+  asks('task-chat', 'slack:D0ANN0001:1790000000.000001')
+  c.db.exec("UPDATE waitings SET project = 'integration'")
+  const text = 'DEV-321 is done'
+  thread = [asked, answer(text)]
+  const links = ['https://git.example.com/acme/app/-/merge_requests/4512']
+  expect(await route({ text, links })).toMatchObject({ target: 'asker', reopen: true })
+})
+
+it('an HQ chat that seems to go on with the thread’s work is only a choice beside the closed asker', async () => {
+  chat('asker', { room: '_all', role: 'lead' })
+  chat('next', { room: '_all', role: 'lead' })
+  close('asker')
+  sent('asker')
+  vi.spyOn(runtime.pulseRouter(), 'guessedLead').mockReturnValue('next')
+  for (const mark of [false, true]) {
+    const got = (await deps.route!(reply, { mark }))!
+    expect(got).toMatchObject({ target: 'asker', reopen: true, auto: false })
+    expect(got.alternatives[0]?.sessionId).toBe('next')
+    expect(await sendable({ ...reply, route: got })).toBe(true)
+  }
+})
+
+it('the owner’s own choice for the thread stays above a closed asker', async () => {
+  chat('asker')
+  chat('chosen')
+  close('asker')
+  sent('asker')
+  chosenChat('chosen')
+  const got = (await deps.route!(reply))!
+  expect(got.target).toBe('chosen')
+  expect(got.reopen).toBeUndefined()
+  expect((await route()).target).not.toBe('asker')
 })
 
 it('a closed one-off chat of other work is not offered: that work keeps the answer', async () => {
