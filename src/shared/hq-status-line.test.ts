@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { hqSaid, hqStatusLine } from './hq-status-line'
+import { hqDid, hqSaid, hqStatusLine } from './hq-status-line'
 
 const MIN = 60_000
 const at = (day: number, hour: number, minute: number): number =>
@@ -73,4 +73,29 @@ it('a passed check speaks at once, and a look at it gives half an hour', () => {
   expect(line(passed, { seenAt: at(28, 13, 30) })).toBe('overdue')
   expect(line(passed + MIN, { cameAt: passed })).toBeNull()
   expect(line(passed + 30 * MIN, { cameAt: passed })).toBe('overdue')
+})
+
+it.each([
+  [
+    '\n## **Merged**: `PR #7` is in, see [the log](https://acme.dev/7)\n\n- more',
+    'Merged: PR #7 is in, see the log'
+  ],
+  [
+    '```sh\nmake ship\n```\n> ship it?\n---\n| a | b |\nShipped and checked.',
+    'Shipped and checked.'
+  ],
+  ['**LEAD \u00b7 Checkout** \u00b7 18:38\n\nRefunds are live.', 'Refunds are live.'],
+  ['Готово. Не закрывай: жду сборку', 'Готово. Не закрывай: жду сборку'],
+  ['Чат можно закрывать.', null],
+  ['**Не закрывай: жду лида**', null],
+  ['```\nonly code\n```', null],
+  ['', null]
+])('a closed chat did %j', (answer, did) => {
+  expect(hqDid(answer)).toBe(did)
+})
+
+it('a long answer is cut', () => {
+  const did = hqDid(`${'word '.repeat(5000)}\nthe end`)
+  expect(did?.length).toBe(200)
+  expect(did?.endsWith('\u2026')).toBe(true)
 })

@@ -7,6 +7,7 @@ import { PULSE_BELL_KIND, readPulseBellSessionId } from '../../../../shared/puls
 import { defineMethod } from '../core'
 import {
   HqChatOpenedParams,
+  HqClosedDidParams,
   HqFeedParams,
   HqStoppedSeenParams
 } from '../../../../shared/rpc-contract/hq-journal-params'
@@ -22,6 +23,7 @@ import {
   isHqPlusOwnerMessage
 } from '../../../../shared/hq-plus-log'
 import { withStoppedLines } from '../../../hq-today/hq-stopped-lines'
+import { closedChatsDid } from '../../../hq-today/hq-closed-did'
 import { stoppedLinesOf } from '../../../hq-today/hq-status-lines'
 import { readHqFinishedChat } from '../../../../shared/hq-chat-history'
 import type { HqJournalEntry } from '../../../../shared/hq-journal'
@@ -44,6 +46,15 @@ export const HQ_STOPPED_SEEN_METHOD = defineMethod({
     runtime.pulseStoppedLineSeen(sessionId)
     return { ok: true as const }
   }
+})
+
+export const HQ_CLOSED_DID_METHOD = defineMethod({
+  name: 'hq.closedDid',
+
+  permission: 'workspace',
+  share: 'not-shared',
+  params: HqClosedDidParams,
+  handler: async ({ sessionIds }) => ({ did: await closedChatsDid(sessionIds) })
 })
 
 export const HQ_CHAT_OPENED_METHOD = defineMethod({
