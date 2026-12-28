@@ -95,6 +95,8 @@ const SED_PRINTS =
 const RG_FLAG =
   /^(?:-[nilcowvFSsNHqU]+|-[ABCgtTmeM]\d*|--(?:files|hidden|count|json|no-heading|heading|line-number|ignore-case|fixed-strings|multiline|files-with-matches|only-matching|glob|type))$/
 const GIT_FLAGS: Record<string, RegExp> = {
+  // Why no `-O` and `--ext-grep`: each runs a program.
+  grep: /^(?:--|-[nilLcwEFGhHoqIe]+|-[ABC]\d+|--(?:line-number|ignore-case|name-only|count|cached))$/,
   status: /^(?:-s|-b|-sb|--short|--porcelain|--branch)$/,
   diff: /^(?:--|-U\d+|--stat|--shortstat|--numstat|--name-only|--name-status|--cached|--staged|--check|--no-color)$/,
   log: /^(?:--|-\d+|-n|-p|--oneline|--stat|--name-only|--no-color|--(?:format|pretty|since|until|author)=.*)$/,
@@ -198,7 +200,8 @@ export function onlyEditsFiles(
 
 /** What grep looks for and a commit's text run nowhere. */
 function withoutSearchedText(words: string[]): string {
-  return /^(?:grep|rg)$/.test(words[0]) || (words[0] === 'git' && words[1] === 'commit')
+  return /^(?:grep|rg)$/.test(words[0]) ||
+    (words[0] === 'git' && /^(?:grep|commit)$/.test(words[1] ?? ''))
     ? ''
     : words.join(' ')
 }
