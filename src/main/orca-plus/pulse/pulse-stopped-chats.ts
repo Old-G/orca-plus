@@ -23,8 +23,6 @@ import { getSession } from './pulse-sessions'
 
 /** A chat that ended has a line for a day; after that an open one has it only for a check it promised. */
 export const KEPT_MS = 24 * 60 * 60_000
-/** Why not longer: thousands of older chats were never written closed. */
-const PROMISES_KEPT_MS = 14 * KEPT_MS
 /** Closing a tab reads its notice off within this long; that is not the owner looking. */
 const CLOSE_READS_OFF_MS = 4_000
 const CLOSE_BEFORE_NOTICE_MS = 5_000
@@ -50,7 +48,13 @@ export type StoppedChat = {
   chain: () => string[]
 }
 
-export function stoppedChats(core: PulseCore, room: string | null, now: number): StoppedChat[] {
+export function stoppedChats(
+  core: PulseCore,
+  room: string | null,
+  now: number,
+  /** The chats with a tab open. Why not every open one: thousands of old chats were never written closed. */
+  tabbed: readonly string[] = []
+): StoppedChat[] {
   // Why the newest per pane without its text: a day keeps thousands of notices, most of turns gone by.
   const rows = core.db
     .prepare(
@@ -154,7 +158,7 @@ export function stoppedChats(core: PulseCore, room: string | null, now: number):
     }
   }
   older(closedSince(core, now - KEPT_MS), 'closed')
-  older(openSince(core, now - PROMISES_KEPT_MS), 'open')
+  older(tabbed, 'open')
   return stopped
 }
 
@@ -182,17 +186,6 @@ function closedSince(core: PulseCore, since: number): string[] {
     .prepare(
       `SELECT DISTINCT session_id FROM journal INDEXED BY journal_by_kind_at
          WHERE kind='session.close' AND at>=? AND source='hq-sessions' AND session_id IS NOT NULL`
-    )
-    .all(since)
-    .map((row) => text(row, 'session_id'))
-}
-
-/** The open chats at rest that were active since then. */
-function openSince(core: PulseCore, since: number): string[] {
-  return core.db
-    .prepare(
-      `SELECT session_id FROM sessions
-         WHERE state IN ('done','waiting') AND closed_at IS NULL AND last_activity_at>=?`
     )
     .all(since)
     .map((row) => text(row, 'session_id'))
@@ -276,13 +269,13 @@ export const stoppedWorks = (core: () => PulseCore) => {
   // The feed is read on every write, and this walk is most of its time; a line is due to the minute.
   const kept = new Map<string | null, { at: number; core: PulseCore; chats: StoppedChat[] }>()
   return {
-    stopped: (room: string | null, now: number): StoppedChat[] => {
+    stopped: (room: string | null, now: number, tabbed?: readonly string[]): StoppedChat[] => {
       const from = core()
       const last = kept.get(room)
       if (last && last.core === from && now >= last.at && now - last.at < REREAD_MS) {
         return last.chats
       }
-      const chats = stoppedChats(from, room, now)
+      const chats = stoppedChats(from, room, now, tabbed)
       kept.set(room, { at: now, core: from, chats })
       return chats
     },

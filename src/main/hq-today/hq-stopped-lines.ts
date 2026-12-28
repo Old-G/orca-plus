@@ -136,8 +136,9 @@ export type StoppedLineSources = {
   answers: LastAnswers
   /** When the owner last came to the chat itself: reopened it, opened its tab, or saw an open one on screen. */
   cameAt: (sessionId: string, closed: boolean) => number | undefined
-  /** Its turn is open. Why asked: the sessions table still calls a chat that started again done. */
-  working: (sessionId: string) => boolean
+  /** Why asked: the sessions table still calls a chat that started again done, and a muted chat's turn
+   *  ends without a notice. */
+  lastTurn: (sessionId: string) => { state: string; at: number } | undefined
   /** Headquarters tells a silent chat once and no worker's silence (lead 28.12); a passed check always. */
   screen: 'board' | 'headquarters'
 }
@@ -145,15 +146,26 @@ export type StoppedLineSources = {
 /** Why: the notice can come before the answer's last words are in the journal. */
 const ANSWER_SETTLES_MS = 60_000
 
+/** A notice can come this much before its own turn is written ended. */
+const NOTICE_LEADS_MS = 5_000
+
+/** The chat as its last turn left it, when that one rang no notice. */
+function asLastTurned(chat: StoppedChat, turn: { state: string; at: number } | undefined) {
+  return !chat.closed && turn?.state === 'settled' && turn.at > chat.finishedAt + NOTICE_LEADS_MS
+    ? { ...chat, finishedAt: turn.at, seenAt: chat.seenAt > turn.at ? chat.seenAt : 0 }
+    : chat
+}
+
 export async function stoppedLines(
-  chats: readonly StoppedChat[],
-  { owner, answers, cameAt, working, screen }: StoppedLineSources,
+  stopped: readonly StoppedChat[],
+  { owner, answers, cameAt, lastTurn, screen }: StoppedLineSources,
   now = Date.now()
 ): Promise<StoppedLine[]> {
+  const chats = stopped.map((chat) => asLastTurned(chat, lastTurn(chat.session.sessionId)))
   const ended = chats.filter(({ session: { sessionId }, closed, at, finishedAt }) =>
     closed
       ? (cameAt(sessionId, true) ?? 0) <= at
-      : now - finishedAt >= ANSWER_SETTLES_MS && !working(sessionId)
+      : now - finishedAt >= ANSWER_SETTLES_MS && lastTurn(sessionId)?.state !== 'open'
   )
   const read = await answers.read(ended).catch((error: unknown) => {
     console.warn('[hq-stopped-line] the whole answers could not be read:', error)

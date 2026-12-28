@@ -28,7 +28,7 @@ export async function stoppedLinesOf(
     hqChatTabs(runtime.requireStore()).map((tab) => [tab.sessionId, tab.lastFocusedAt ?? 0])
   )
   return stoppedLines(
-    runtime.pulseStoppedChats(room, now),
+    runtime.pulseStoppedChats(room, now, [...tabs.keys()]),
     {
       screen,
       owner,
@@ -42,7 +42,7 @@ export async function stoppedLinesOf(
             ? now
             : Math.max(came, hqShownChats.seenAt(id))
       },
-      working: (id) => records?.getRecord(id)?.lastTurn?.state === 'open'
+      lastTurn: (id) => records?.getRecord(id)?.lastTurn
     },
     now
   )
