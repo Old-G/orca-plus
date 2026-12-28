@@ -15,6 +15,10 @@ describe('a script that only edits files is no message', () => {
   it.each([
     ['written and run', writeAndRun(EDIT)],
     ['only written', write(EDIT)],
+    [
+      'after a git grep for the calls',
+      `cd /work/app; git grep -n -A6 "sendMessage(\\|smtplib" origin/main -- src | head\n${writeAndRun(EDIT)}`
+    ],
     ['given to python', `cd /work/app; python3 - <<'E'\n${EDIT}\nE\ngit diff src | head -20`],
     [
       'a network import inside a text it writes',
@@ -142,6 +146,14 @@ describe('what could send keeps its card', () => {
     'git diff --ext',
     'git log --output=run.sh',
     'git diff --textconv',
+    'git grep -O./run.sh x',
+    'git grep -nO./run.sh x',
+    'git grep --open-files-in-pager=./run.sh x',
+    'git grep --open x',
+    'git grep --ext-grep x',
+    'git grep --textconv x',
+    'git grep --unknown x',
+    'git -c core.pager=./run.sh grep x',
     'git add -p',
     'git push',
     "sed -n 'w run.sh' a",
