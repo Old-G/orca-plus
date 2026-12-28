@@ -33,7 +33,15 @@ function setup(initial: Partial<GlobalSettings>) {
   const runtime = host as unknown as OrcaRuntimeService
   const dispatcher = new RpcDispatcher({ runtime, methods: HQ_PROJECTS_METHODS })
   const call = async (method: string, params?: unknown) => {
-    const response = await dispatcher.dispatch({ id: randomUUID(), authToken: '', method, params })
+    // The owner's own phone, paired by this Mac's code.
+    const response = await dispatcher.dispatch(
+      { id: randomUUID(), authToken: '', method, params },
+      {
+        caller: { kind: 'paired-device', deviceId: 'phone' },
+        clientKind: 'mobile',
+        pairedThroughComputer: false
+      }
+    )
     if (!response.ok) {
       throw new Error(`${response.error.code}: ${response.error.message}`)
     }

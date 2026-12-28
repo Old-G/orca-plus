@@ -173,9 +173,12 @@ it('a paired computer and a phone behind it give none of the owner’s words, wh
     ...HQ_JOB_METHODS.filter((one) => one.name === 'hq.jobReply'),
     ...HQ_CARD_TO_PROJECT_METHODS,
     ...HQ_PLUS_PHONE_METHODS,
-    ...HQ_PROJECTS_METHODS.filter((one) => one.name.endsWith('OnDesktop'))
+    // These three write to ClickUp under his name; the rest of the requests' buttons only change HQ's own files.
+    ...HQ_PROJECTS_METHODS.filter((one) =>
+      /OnDesktop$|\.(sendClickUpReply|createSlackDraftTask|createVoiceTask)$/.test(one.name)
+    )
   ]
-  expect(words).toHaveLength(16)
+  expect(words).toHaveLength(19)
   const refusal = async (
     method: (typeof words)[number],
     claim: string | null,
