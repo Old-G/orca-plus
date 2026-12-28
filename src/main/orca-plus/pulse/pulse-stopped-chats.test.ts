@@ -74,6 +74,7 @@ const sources = (over: Partial<StoppedLineSources> = {}): StoppedLineSources => 
   answers: new LastAnswers(async () => spoken),
   cameAt: () => undefined,
   working: () => false,
+  screen: 'board',
   ...over
 })
 const shown = (over: Partial<StoppedLineSources> = {}) =>
@@ -330,6 +331,27 @@ it('a passed check shows at once, for a lead with a live worker too, however lon
   now += 2 * MIN
   expect(await kinds()).toEqual([['lead', 'overdue']])
   expect((await shown())[0].text).toHaveLength(8_000)
+})
+
+it('Headquarters tells a waiting chat once and never again, a passed check each time', async () => {
+  const hq = { screen: 'headquarters' } as const
+  for (const id of ['waits', 'checks', 'worker']) {
+    chat(id)
+    spoken.set(id, "Don't close: waiting for Ann")
+  }
+  role('worker', 'worker')
+  spoken.set('checks', `Don't close: will check at ${clock(now + 40 * MIN)}`)
+  const items = ['waits', 'checks', 'worker'].map((id) => finish(id))
+  now += 31 * MIN
+  expect((await kinds(hq)).toSorted()).toEqual([
+    ['checks', 'quiet'],
+    ['waits', 'quiet']
+  ])
+  expect(await kinds()).toHaveLength(3)
+  items.forEach((item) => markInboxDone(core, item, 'seen'))
+  now += 31 * MIN
+  expect(await kinds(hq)).toEqual([['checks', 'overdue']])
+  expect(await kinds()).toHaveLength(3)
 })
 
 it('an open worker has a line only when the owner wrote in it, and none while it works', async () => {

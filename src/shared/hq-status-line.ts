@@ -215,7 +215,7 @@ export function hqStatusLine({
   /** Chats it leads are still at work: its silence is not news, a passed check is. */
   coordinates: boolean
   now: number
-}): { kind: HqStatusKind; at: number } | null {
+}): { kind: HqStatusKind; at: number; again?: boolean } | null {
   const looked = Math.max(seenAt, cameAt)
   if (said.checkAt !== null) {
     const at = looked >= said.checkAt ? looked + HQ_SILENT_AFTER_MS : said.checkAt + CHECK_GRACE_MS
@@ -228,6 +228,7 @@ export function hqStatusLine({
   }
   const due = finishedAt + HQ_SILENT_AFTER_MS
   const at = said.waitsFor === null ? due : Math.max(due, looked + HQ_SILENT_AFTER_MS)
-  const read = said.waitsFor === null && (seenAt > 0 || cameAt > due)
-  return at <= now && !read ? { kind: 'quiet', at } : null
+  // `again`: he has looked already, and the chat still waits.
+  const again = seenAt > 0 || cameAt > due
+  return at <= now && !(again && said.waitsFor === null) ? { kind: 'quiet', at, again } : null
 }

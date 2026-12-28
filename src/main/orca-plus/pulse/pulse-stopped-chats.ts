@@ -37,6 +37,7 @@ export type StoppedChat = {
   seenAt: number
   /** An open chat reports to it: its work goes on. */
   coordinates: boolean
+  worker: boolean
   /** The chat and those it continues, newest first. Why on call: it is most of the walk, and few open
    *  chats are due. */
   chain: () => string[]
@@ -87,6 +88,7 @@ export function stoppedChats(core: PulseCore, room: string | null, now: number):
       ...line,
       seenAt: Math.max(line.seenAt, lineSeen >= since ? lineSeen : 0),
       coordinates,
+      worker: role === 'worker',
       chain: () => (chain ??= workBefore(core, sessionId))
     })
   }

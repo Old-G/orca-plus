@@ -138,6 +138,8 @@ export type StoppedLineSources = {
   cameAt: (sessionId: string, closed: boolean) => number | undefined
   /** Its turn is open. Why asked: the sessions table still calls a chat that started again done. */
   working: (sessionId: string) => boolean
+  /** Headquarters tells a silent chat once and no worker's silence (lead 28.12); a passed check always. */
+  screen: 'board' | 'headquarters'
 }
 
 /** Why: the notice can come before the answer's last words are in the journal. */
@@ -145,7 +147,7 @@ const ANSWER_SETTLES_MS = 60_000
 
 export async function stoppedLines(
   chats: readonly StoppedChat[],
-  { owner, answers, cameAt, working }: StoppedLineSources,
+  { owner, answers, cameAt, working, screen }: StoppedLineSources,
   now = Date.now()
 ): Promise<StoppedLine[]> {
   const ended = chats.filter(({ session: { sessionId }, closed, at, finishedAt }) =>
@@ -162,10 +164,25 @@ export async function stoppedLines(
     const { sessionId } = session
     const { text, said } = read.get(sessionId) ?? { text: chat.text, said: HQ_SAID_NOTHING }
     const status = closed
-      ? { kind: 'closed' as const, at: chat.at }
+      ? { kind: 'closed' as const, at: chat.at, again: false }
       : hqStatusLine({ ...chat, said, cameAt: cameAt(sessionId, false) ?? 0, now })
-    return status
-      ? [{ chat, line: { session, sessionId, title, text, closed, said, ...status } }]
+    const boardOnly = status?.kind === 'quiet' && (status.again || chat.worker)
+    return status && !(boardOnly && screen === 'headquarters')
+      ? [
+          {
+            chat,
+            line: {
+              session,
+              sessionId,
+              title,
+              text,
+              closed,
+              said,
+              kind: status.kind,
+              at: status.at
+            }
+          }
+        ]
       : []
   })
   const lines: StoppedLine[] = []
