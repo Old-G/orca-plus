@@ -15,6 +15,7 @@ import type {
   BoardResult
 } from '../../../shared/rpc-contract/hq-board-params'
 import { hqDraftSend, isHqDraftSending } from '../../hq-today/hq-request-on-desktop'
+import type { HqPhonePress } from '../../hq-journal/hq-owner-words-attempt'
 import type { PhoneDecision } from '../pulse/pulse-decisions'
 import type { PulseDb } from '../pulse/pulse-db'
 import {
@@ -22,6 +23,7 @@ import {
   BOARD_PASS_MS,
   boardPass,
   boardPassHolds,
+  phonePress,
   phoneStillHolds,
   type AdmittedPhone,
   type PhoneContext
@@ -42,8 +44,8 @@ export type BoardAskHost = {
     entryId: string
     text: string
     outcome: 'approved' | 'rejected'
-    /** Asked again right before the words go: the phone may lose its permission meanwhile. */
-    holds: () => boolean
+    /** Asked about again right before the words go: it may lose its permission meanwhile. */
+    phone: HqPhonePress
   }) => Promise<unknown>
 }
 
@@ -203,12 +205,7 @@ export async function answerBoardAsk(
     if (!entry) {
       throw new Error('Not delivered: HQ+ has no open card for this request. Try again.')
     }
-    await service.words({
-      entryId: entry.id,
-      text: note,
-      outcome,
-      holds: () => phoneStillHolds(db, proof)
-    })
+    await service.words({ entryId: entry.id, text: note, outcome, phone: phonePress(proof) })
     return { kind: 'saved' }
   }
   service.answer(draft.id, outcome, pulsePermissionAnswer(outcome, title, note), proof)

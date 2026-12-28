@@ -1,6 +1,7 @@
 // Custom build (hq-board): which phone may decide on the Mac's cards, and the short pass it answers with.
-import { createHmac, randomBytes } from 'node:crypto'
+import { createHash, createHmac, randomBytes } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
+import type { HqPhonePress } from '../../hq-journal/hq-owner-words-attempt'
 import type { RpcContext } from '../../runtime/rpc/core'
 import type { PhoneDecision } from '../pulse/pulse-decisions'
 import type { PulseDb } from '../pulse/pulse-db'
@@ -60,4 +61,23 @@ export function phoneStillHolds(
     db.boardGrant(deviceId, pairedAt) === grant &&
     isDeepStrictEqual(db.getDraft(expected.id), expected)
   )
+}
+
+const sealOf = (grant: string, draft: PhoneDecision['expected']): string =>
+  createHash('sha256')
+    .update(JSON.stringify([grant, draft]))
+    .digest('hex')
+
+/** What the journal keeps of a phone's decision over a restart: enough to ask `phonePressHolds`. */
+export const phonePress = ({
+  deviceId,
+  pairedAt,
+  grant,
+  expected
+}: PhoneDecision): HqPhonePress => ({ deviceId, pairedAt, seal: sealOf(grant, expected) })
+
+export function phonePressHolds(db: PulseDb, press: HqPhonePress, draftId: string): boolean {
+  const grant = db.boardGrant(press.deviceId, press.pairedAt)
+  const draft = db.getDraft(draftId)
+  return !!grant && !!draft && sealOf(grant, draft) === press.seal
 }

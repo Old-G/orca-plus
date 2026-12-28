@@ -10,6 +10,7 @@ import {
   type HqJournalInput
 } from '../../shared/hq-journal'
 import { HQ_PERMISSION_JOURNAL_SOURCE } from '../../shared/pulse-permission'
+import type { HqOwnerWordsDeps } from './hq-owner-words-types'
 
 export type HqOwnerDecision = 'approved' | 'rejected'
 
@@ -24,7 +25,12 @@ export type Attempt = {
   outcome: HqOwnerDecision | null
   /** Sets this row apart from an earlier one of the same sending: a dropped row never opens again. */
   row: string
+  /** The phone that decided, asked about again before the words go, also after a restart. */
+  phone?: HqPhonePress
 }
+
+/** `seal` binds the press to the permission it had and the request it saw. */
+export type HqPhonePress = { deviceId: string; pairedAt: number; seal: string }
 
 /** `doubtful`: an earlier run may have handed these words over already. */
 export type Sending = {
@@ -32,11 +38,10 @@ export type Sending = {
   words: string
   attempt: Attempt
   doubtful: boolean
-  holds?: () => boolean
 }
 
 export const attemptKey = (a: Attempt): string =>
-  `${HQ_OWNER_WORDS_SOURCE}:${JSON.stringify([a.card, a.operationId, a.mode, a.sessionId, a.outcome, a.row])}`
+  `${HQ_OWNER_WORDS_SOURCE}:${JSON.stringify([a.card, a.operationId, a.mode, a.sessionId, a.outcome, a.row, ...(a.phone ? [a.phone.deviceId, a.phone.pairedAt, a.phone.seal] : [])])}`
 
 export function readAttempt(entry: HqJournalEntry | undefined): Attempt | null {
   try {
@@ -46,7 +51,8 @@ export function readAttempt(entry: HqJournalEntry | undefined): Attempt | null {
     if (!Array.isArray(parts)) {
       return null
     }
-    const [card, operationId, mode, sessionId, outcome, row]: unknown[] = parts
+    const [card, operationId, mode, sessionId, outcome, row, deviceId, pairedAt, seal]: unknown[] =
+      parts
     return typeof card === 'string' &&
       typeof operationId === 'string' &&
       typeof row === 'string' &&
@@ -57,7 +63,12 @@ export function readAttempt(entry: HqJournalEntry | undefined): Attempt | null {
           mode,
           sessionId: typeof sessionId === 'string' ? sessionId : null,
           outcome: outcome === 'approved' || outcome === 'rejected' ? outcome : null,
-          row
+          row,
+          ...(typeof deviceId === 'string' &&
+          typeof pairedAt === 'number' &&
+          typeof seal === 'string'
+            ? { phone: { deviceId, pairedAt, seal } }
+            : {})
         }
       : null
   } catch {
@@ -154,4 +165,20 @@ export async function refusalProof(
 ): Promise<'refused' | 'unsure'> {
   const answer = await readAnswer().catch(() => null)
   return answer?.kind === 'absent' || answer?.kind === 'refused' ? 'refused' : 'unsure'
+}
+
+export const LIVE_STATE_MS = 2_000
+export const PHONE_CHANGED = 'The card or the phone’s permission changed meanwhile.'
+
+/** Takes a sent message out of the chat's queue, unless the chat took it first. */
+export async function takeBack(
+  deps: Pick<HqOwnerWordsDeps, 'state' | 'withdraw'>,
+  sessionId: string,
+  operationId: string
+): Promise<'out' | 'accepted' | 'unsure'> {
+  if (await deps.withdraw(sessionId, operationId)) {
+    return 'out'
+  }
+  const state = await deps.state(sessionId, operationId, LIVE_STATE_MS)
+  return state === 'accepted' ? 'accepted' : 'unsure'
 }

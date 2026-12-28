@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HQ_OWNER_WORDS_SOURCE, type HqJournalEntry } from '../../shared/hq-journal'
 import { hqPlusLog, type HqPlusCard } from '../../shared/hq-plus-log'
 import type { PermissionTurnState } from '../orca-plus/outgoing-approval/outgoing-permission-delivery'
@@ -14,6 +14,7 @@ import type { HqOwnerWordsDeps } from './hq-owner-words-types'
 // Custom build (hq-owner-words, T44): his answers to a job's card were written down and nobody read them.
 
 const PLACE = { room: 'acme', project: null, firm: true }
+const PHONE = { deviceId: 'phone', pairedAt: 1, seal: 'seal' }
 let dir: string
 let db: PulseDb
 let clock: number
@@ -57,6 +58,7 @@ function service(change: Partial<HqOwnerWordsDeps> = {}) {
       return outcome === 'rejected' ? 'dropped' : 'done'
     },
     undecided: () => true,
+    phoneHolds: () => true,
     name: (chat) => chat,
     newOperationId: () => `op-${(ids += 1)}`,
     now: () => (clock += 1),
@@ -253,13 +255,59 @@ it('a note whose phone lost its permission while the chat was opening goes nowhe
   const words = service({
     prepare: async () => {
       allowed = false
-    }
+    },
+    phoneHolds: () => allowed
   })
   const press = { entryId: request.id, text: 'at night', outcome: 'approved' as const }
-  await expect(words.answer({ ...press, holds: () => allowed })).rejects.toThrow('permission')
+  await expect(words.answer({ ...press, phone: PHONE })).rejects.toThrow('permission')
   expect([sent, decided]).toEqual([[], []])
   expect(cardOf(request.id)?.open).toBe(true)
   expect(words.deciding('draft-1')).toBe(false)
+})
+
+describe('a phone that lost its permission while Orca+ was closed', () => {
+  /** Orca+ quit at `during`; the next start finds the phone revoked. */
+  async function restartRevoked(during: Partial<HqOwnerWordsDeps>) {
+    const request = askPermission()
+    const press = { entryId: request.id, text: 'at night', outcome: 'approved' as const }
+    void service(during).answer({ ...press, phone: PHONE })
+    const asked: unknown[] = []
+    const restarted = service({
+      // As the chat's queue does: what the chat took cannot be taken out of it.
+      withdraw: async () => state('chat-1', 'op') !== 'accepted',
+      phoneHolds: (phone, draft) => {
+        asked.push([phone, draft])
+        return false
+      }
+    })
+    return { request, restarted, asked }
+  }
+
+  it('has its saved note go nowhere, and the request waits for him', async () => {
+    let quit = false
+    const { request, restarted, asked } = await restartRevoked({
+      prepare: () => {
+        quit = true
+        return new Promise(() => {})
+      }
+    })
+    await vi.waitFor(() => expect(quit).toBe(true))
+    state = () => 'unknown'
+    restarted.resume()
+    await vi.waitFor(() => expect(cardOf(request.id)?.undelivered).toBeDefined())
+    expect(asked).toEqual([[PHONE, 'draft-1']])
+    expect([sent, decided]).toEqual([[], []])
+    expect(cardOf(request.id)?.open).toBe(true)
+    expect(restarted.deciding('draft-1')).toBe(false)
+  })
+
+  it('has a note its chat already took settle the request, not leave it to be sent twice', async () => {
+    const { restarted } = await restartRevoked({ state: () => new Promise(() => {}) })
+    await vi.waitFor(() => expect(sent).toHaveLength(1))
+    restarted.resume()
+    await vi.waitFor(() => expect(decided).toEqual(['draft-1:approved']))
+    expect(sent).toHaveLength(1)
+  })
 })
 
 it('a request no chat made is decided only once a chat has the note', async () => {

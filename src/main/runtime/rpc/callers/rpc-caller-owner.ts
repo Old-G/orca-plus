@@ -16,3 +16,8 @@ export function assertOwnerCaller(context: RpcContext, refusal: string): void {
     )
   }
 }
+
+/** For what a phone's press runs in the Mac's window. */
+export function assertOwnerPress(context: RpcContext): void {
+  assertOwnerCaller(context, 'Only the owner presses this, from HQ+ on the Mac or the phone.')
+}
