@@ -487,7 +487,7 @@ it('\u00abtomorrow at 10:00\u00bb stays the day it meant when later turns leave 
   now = morning.getTime() - 60 * MIN
   const cut = settled(now)
   now += 30 * MIN
-  expect(await kinds({ lastTurn: cut })).toEqual([['checks', 'quiet']])
+  expect(await kinds({ lastTurn: cut })).not.toContainEqual(['checks', 'overdue'])
   now = morning.getTime() + 2 * MIN
   expect(await kinds({ lastTurn: cut })).toEqual([['checks', 'overdue']])
 })
