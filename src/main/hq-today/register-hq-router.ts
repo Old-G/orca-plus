@@ -53,10 +53,7 @@ import {
   heldForLink,
   threadAddress,
   withExact,
-  withThreadAddress,
-  answerNamesWork,
-  askerChoice,
-  withAskerKept
+  withThreadAddress
 } from './hq-router-thread-address'
 import { hqRouterContext, choiceOutranksAnchor, scopedAnchor } from './hq-router-context'
 import { readHqRouterScope } from './hq-router-source'
@@ -69,13 +66,7 @@ import {
   reviewWithProjects,
   withProjects
 } from './hq-router-route-projects'
-import {
-  hqProjectLeads,
-  hqRouterNamedMr,
-  hqRouterReview,
-  hqRouterWork,
-  taskProjects
-} from './hq-router-work'
+import { hqRouterReview, taskProjects, withNamedWork } from './hq-router-work'
 import {
   cardBinding,
   guessedHqChat,
@@ -238,12 +229,8 @@ async function placeByThread(
 ): Promise<HqRoute> {
   try {
     const address = plans && threadAddress(runtime, scope, draft, plans)
+    const placed = heldForLink(runtime, draft, withThreadAddress(runtime, route, address))
     const lines = address && (await thread().catch(() => null))
-    const placed = heldForLink(
-      runtime,
-      draft,
-      withThreadAddress(runtime, route, address, answerNamesWork(draft, lines))
-    )
     // Why: the send log holds all of ours and the address rests on the newest, so a later line of his was
     // typed by hand and may be what they answer. A thread read without the answer itself was cut short.
     const typed = lines?.some(
@@ -498,32 +485,7 @@ export function hqRouterIntakeDeps(
         draft.threadTs ? thread().then((read) => read?.map(({ text }) => text) ?? null) : null
       )
       const placed = await addressed(asked)
-      // Why: an open chat of the work they name goes on with it; a closed one gives way to it.
-      const read = placed.reopen ? await thread().catch(() => null) : null
-      const asker = placed.reopen ? runtime.pulseGetSession(placed.target) : null
-      const work =
-        asker && answerNamesWork(draft, read)
-          ? (hqRouterWork(
-              draft,
-              scope,
-              waitings,
-              chats,
-              pages,
-              (project) => hqProjectLeads(runtime, project, plans),
-              []
-            ) ?? hqRouterNamedMr(draft, scope, chats))
-          : null
-      const shown =
-        asker && work && work.target !== 'new'
-          ? {
-              ...withAskerKept(work, askerChoice(runtime, asker)),
-              manual: true,
-              askFirst: true,
-              waitsForSend: true,
-              auto: false,
-              autoClass: null
-            }
-          : placed
+      const shown = placed.reopen ? withNamedWork(placed, draft, chats) : placed
       return (await current()) ? { ...shown, scope: scope.key } : review()
     }
     // Why: a guess stands in for the closed chat the anchor names; an anchor to other work still conflicts.
@@ -581,15 +543,8 @@ export function hqRouterIntakeDeps(
     // Why: the owner's choice picks the chat; an anchor to another one keeps the card his until Send.
     const disputed =
       chosen && done.target !== 'new' && !(scoped?.ok && scoped.target === done.target)
-    const linkedAsker =
-      disputed && scoped?.ok && !scoped.revive ? runtime.pulseGetSession(scoped.target) : null
-    const offered = withDmWriter(done, hint, chats)
     const shown = await addressed({
-      ...withAnchorHint(
-        linkedAsker ? withAskerKept(offered, askerChoice(runtime, linkedAsker)) : offered,
-        chosen ? scoped : hint,
-        draft.venue
-      ),
+      ...withAnchorHint(withDmWriter(done, hint, chats), chosen ? scoped : hint, draft.venue),
       ...(disputed
         ? {
             askFirst: true,

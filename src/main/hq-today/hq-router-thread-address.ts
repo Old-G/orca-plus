@@ -113,9 +113,8 @@ export function threadAddress(
     !hint.otherWork &&
     session.sessionId === hint.target &&
     routerReopenable(runtime, scope, session)
-  // Why not for the owner's choice: `revive` says who asked is closed, not the chat he chose.
   const open =
-    (!!byOwner || !hint.revive) &&
+    !hint.revive &&
     (session.workspace === HQ_JOURNAL_ALL_ROOMS
       ? !scope.watchedLead && !!hqChatSession(runtime, session.sessionId)
       : routerWorkSession(runtime, scope, session) || routerPlainSession(runtime, scope, session))
