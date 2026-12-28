@@ -56,6 +56,7 @@ describe('what could send keeps its card', () => {
     ['an existing script', `${write(EDIT)}\npython3 scripts/other.py`],
     ['a body piped into a shell', `cat <<'E' | sh\n${EDIT}\nE`],
     ['a body piped into python', `cat <<'E' | python3 -\n${EDIT}\nE`],
+    ['a body given to no command', `<<'E'\n${EDIT}\nE`],
     ['an unquoted delimiter', `cat > /tmp/edit.py <<E\n${EDIT}\nE`],
     ['a substitution in the shell', `${write(EDIT)}\necho "$(date)"`],
     ['backquotes in the shell', `${write(EDIT)}\necho \`date\``],
@@ -94,6 +95,15 @@ describe('what could send keeps its card', () => {
     ['os under another name', "import os as o\no.system('sendMessage(1)')"],
     ['os through a module', "import pathlib\npathlib.os.execv('a', ['sendMessage(1)'])"],
     ['os from a module', "from pathlib import os\nos.execv('a', ['sendMessage(1)'])"],
+    [
+      'a function found by its name in a string',
+      "import pathlib\npathlib.operator.attrgetter('os.system')(pathlib)('sendMessage(1)')"
+    ],
+    [
+      'the network through a module',
+      "import pathlib\npathlib.urllib.request.urlopen('sendMessage(1)')"
+    ],
+    ['the built-ins under another name', "import re\nre.enum.bltns.print('sendMessage(1)')"],
     ['sys.modules', "import sys\nsys.modules['os'].system('sendMessage(1)')"],
     ['a changed import path', "import sys\nsys.path.insert(0, 'lib')\nsendMessage(1)"],
     ['a letter python folds', "ｅxec('sendMessage(1)')"],

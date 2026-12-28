@@ -59,7 +59,7 @@ const KNOWN_IMPORT = new RegExp(
 
 // Why any private or dunder name: it leads from a harmless module to every other one.
 const REACHES_FURTHER =
-  /\b(?:import|exec|eval|getattr|globals|locals|vars|breakpoint|help|builtins|importlib|modules|posix|nt|ctypes|codecs|system|popen|load_extension|enable_load_extension)\b|(?<![\w.])compile\b|\b(?!__(?:name|file)__\b)__\w+|\._\w|\bos\b(?!\.(?:path|environ)\b)|\bsys\b(?!\.(?:argv|exit|stdin|stdout|stderr)\b)/
+  /\b(?:import|exec|eval|getattr|globals|locals|vars|breakpoint|help|builtins|bltns|operator|attrgetter|methodcaller|urllib|importlib|modules|posix|nt|ctypes|codecs|system|popen|load_extension|enable_load_extension)\b|(?<![\w.])compile\b|\b(?!__(?:name|file)__\b)__\w+|\._\w|\bos\b(?!\.(?:path|environ)\b)|\bsys\b(?!\.(?:argv|exit|stdin|stdout|stderr)\b)/
 
 export function isInertPython(text: string): boolean {
   // Why control characters: a carriage return ends a comment for Python, not for this reader.

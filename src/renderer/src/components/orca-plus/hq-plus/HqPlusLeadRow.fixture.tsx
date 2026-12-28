@@ -154,9 +154,38 @@ const CLOSED: HqLiveSession[] = Array.from({ length: 34 }, (_, index) => ({
   tabOpen: false
 }))
 
-/** T21: the day's closed chats; every third one has no links. */
+const DID = [
+  'Refunds are live: the button is on the order page and three test refunds came back.',
+  'The receipt is ready but not merged: the wording of the last line is still open, so the branch stays a draft until Ann picks one of the two texts.',
+  null,
+  'Moved the stock check to the night job.'
+]
+
+/** T21: the day's closed chats; every third one has no links, every fourth one said nothing. */
 export const closed = defineFixture({
   width: 760,
+  setup: () => {
+    const runtime = window.api.runtime
+    Reflect.set(window.api, 'runtime', {
+      ...runtime,
+      call: (request: Parameters<typeof runtime.call>[0]) =>
+        request.method === 'hq.closedDid'
+          ? Promise.resolve({
+              id: 'closed-did',
+              ok: true,
+              result: {
+                did: Object.fromEntries(
+                  CLOSED.flatMap(({ sessionId }, index) => {
+                    const did = DID[index % DID.length]
+                    return did ? [[sessionId, did]] : []
+                  })
+                )
+              },
+              _meta: { runtimeId: 'fixture' }
+            })
+          : runtime.call(request)
+    })
+  },
   render: () => (
     <div
       className="hq-plus"

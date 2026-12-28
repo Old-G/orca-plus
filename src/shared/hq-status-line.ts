@@ -2,7 +2,8 @@
 // Headquarters: the check it promised is overdue, or it still waits. One rule for the Mac and the phone.
 // Why: \uXXXX keeps the orcad server bundle ASCII.
 import { hqClosingVerdict, hqSaysWaiting } from './hq-closing-line'
-import { KEEP_OPEN_ANY } from './hq-closing-words'
+import { leadSummaryBlock } from './agent-session/requests/lead-summary-pin'
+import { CAN_CLOSE_LINE, KEEP_OPEN_ANY } from './hq-closing-words'
 import { markdownCodeFenceRanges } from './markdown/markdown-html-comment-guard'
 
 const MIN = 60_000
@@ -145,8 +146,8 @@ function momentOf(
   return !day && next - saidAt <= 12 * HOUR ? next : null
 }
 
-/** The chat's last lines in its own words: no code and no quotes. */
-function lastWords(text: string): string[] {
+/** The answer's lines in its own words: no code blocks and no quotes. */
+function ownLines(text: string): string[] {
   let prose = ''
   let from = 0
   for (const [start, end] of markdownCodeFenceRanges(text)) {
@@ -157,6 +158,10 @@ function lastWords(text: string): string[] {
     .split('\n')
     .map((line) => line.trim())
     .filter((line) => line && !line.startsWith('>'))
+}
+
+function lastWords(text: string): string[] {
+  return ownLines(text)
     .slice(-LAST_LINES)
     .map((line) => line.replace(/`[^`]*`|\u00ab[^\u00bb]*\u00bb/g, ' ').replace(/[*_`]/g, ''))
 }
@@ -179,6 +184,21 @@ function promisedCheck(text: string, saidAt: number): { at: number; text: string
     }
   }
   return first
+}
+
+const DID_MAX = 200
+
+/** Custom build (hq-closed-did, owner 27.12): what a closed chat did, by its answer's first line with words;
+ *  null when it only says whether the chat can close. */
+export function hqDid(answer: string): string | null {
+  for (const raw of ownLines(answer)) {
+    // Why a limit: the Markdown pass on one huge line is slow. A lead's title line comes out empty.
+    const line = raw.startsWith('|') ? '' : leadSummaryBlock(raw.slice(0, 1_000))
+    if (line && !CAN_CLOSE_LINE.test(line) && line.search(KEEP_OPEN_ANY) !== 0) {
+      return line.length > DID_MAX ? `${line.slice(0, DID_MAX - 1)}\u2026` : line
+    }
+  }
+  return null
 }
 
 /** What a whole answer says of the chat's next step. One that says the chat can close says nothing. */

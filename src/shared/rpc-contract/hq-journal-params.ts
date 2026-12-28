@@ -203,6 +203,12 @@ export const HqStoppedSeenParams = z.object({
   sessionId: requiredString('A chat is required')
 })
 
+/** Custom build (hq-closed-did): the screen asks for the rows it shows, this many at a time. */
+export const HQ_CLOSED_DID_MAX = 200
+export const HqClosedDidParams = z.object({
+  sessionIds: z.array(z.string().max(200)).max(HQ_CLOSED_DID_MAX)
+})
+
 // Custom build (owner-asks, F3): one chat's messages, for the phone that has it open; without it, all of them.
 export const HqOwnerAsksParams = z.object({ sessionId: z.string().min(1).optional() })
 

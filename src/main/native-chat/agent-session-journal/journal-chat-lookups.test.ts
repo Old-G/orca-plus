@@ -9,6 +9,8 @@ import { runJournalTransaction } from './database/journal-database'
 import { writeJournalDomainCurrentItem } from './items/journal-domain-current-item'
 import { migrateJournalDomainSchema } from './database/journal-domain-schema'
 import { readJournalSqlDatabase } from './chat-reads/journal-sql-database-read'
+import { readLastAnswers } from './journal-chat-lookups'
+import { closedChatsDid } from '../../hq-today/hq-closed-did'
 
 let db: Database.Database
 beforeEach(() => {
@@ -152,5 +154,24 @@ it('an open chat keeps the answer of its last turn that ended well, over cut and
       ['failed', kept],
       ['answered', { text: 'Looking', at: 3 }]
     ]
+  })
+})
+
+it('a closed chat whose last turn was cut off tells the answer before it, one with no answer nothing', async () => {
+  const assistant = { role: 'assistant' } as const
+  const well = { state: 'completed', outcome: 'success' } as const
+  wrote('cut', undefined, { ...assistant, text: 'Merged the fix.\n\nMore', turn: well })
+  wrote('cut', { by: 'host' }, { sequence: 2 })
+  wrote('cut', undefined, {
+    ...assistant,
+    sequence: 3,
+    text: 'Looking',
+    turn: { state: 'interrupted' }
+  })
+  wrote('silent', { by: 'host' })
+  const read = async (ids: readonly string[], open: readonly string[]) =>
+    new Map(readLastAnswers(db, ids, open))
+  expect(await closedChatsDid(['cut', 'silent', 'unknown'], read)).toEqual({
+    cut: 'Merged the fix.'
   })
 })
