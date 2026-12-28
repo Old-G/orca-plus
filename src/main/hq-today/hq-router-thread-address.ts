@@ -2,8 +2,7 @@
 // that one on. The card's route and the check of its «Send» both ask here, so neither refuses the other's.
 import { HQ_JOURNAL_ALL_ROOMS, type HqSession } from '../../shared/hq-journal'
 import type { HqRoute } from '../../shared/hq-router'
-import { hqWordsToSend } from '../../shared/hq-meeting-summary'
-import { hqRouterLinkedMessage, hqRouterRefs } from '../../shared/hq-router-refs'
+import { hqRouterLinkedMessage } from '../../shared/hq-router-refs'
 import type { HqIntake } from '../../shared/hq-slack-intake'
 import { hqPlanLeadPassedOn, hqPlanLeadRefsOf } from '../hq-journal/hq-lead-plan-line'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
@@ -135,85 +134,42 @@ export function threadAddress(
   }
 }
 
-const GUESSED: ReadonlySet<HqRoute['how']> = new Set(['model', 'topic', 'topics'])
-
-const refsOf = (text: string): string[] => {
-  const { tasks, mrs, branches } = hqRouterRefs(text)
-  return [...tasks, ...mrs.map((mr) => `!${mr}`), ...branches]
-}
-
-/** The answer itself names one task, MR or branch, and the thread, read up to the answer, names no other:
- *  only then may that work's chat take the answer from who asked. */
-export function answerNamesWork(
-  draft: Pick<HqIntakeDraft, 'ts' | 'text' | 'links' | 'ownerTasks'>,
-  thread: readonly { ts: string; text: string }[] | null | undefined
-): boolean {
-  const named = refsOf([hqWordsToSend(draft), ...draft.links].join('\n'))
-  return (
-    named.length === 1 &&
-    !!thread?.some(({ ts }) => ts === draft.ts) &&
-    thread.every(({ text }) => refsOf(text).every((ref) => ref === named[0]))
-  )
-}
-
-type RouteChoice = HqRoute['alternatives'][number]
-
-/** Who asked, as a choice on the card. */
-export function askerChoice(runtime: OrcaRuntimeService, session: HqSession): RouteChoice {
-  const hq = session.workspace === HQ_JOURNAL_ALL_ROOMS
-  return {
-    sessionId: session.sessionId,
-    title: hq
-      ? `HQ · ${session.sessionId.slice(0, 8)}`
-      : runtime.openedAgentSessionRecordStore()?.getRecord(session.sessionId)?.conversationName ||
-        session.address ||
-        session.sessionId,
-    repoId: hq ? null : routerRepo(session.worktreeId),
-    worktreeId: session.worktreeId || null
-  }
-}
-
-/** Another chat takes the answer: who asked stays the first other choice on the card. */
-export function withAskerKept(route: HqRoute, asker: RouteChoice): HqRoute {
-  return {
-    ...route,
-    alternatives: [
-      asker,
-      ...route.alternatives.filter((other) => other.sessionId !== asker.sessionId)
-    ].slice(0, 2)
-  }
-}
-
 /** The route with the thread's address as its target; it waits for the owner's «Send», the route's own
- *  pick stays as an alternative. A route that already goes there keeps how it goes, and a chat the thread is
- *  bound to is not displaced by a one-off chat of its own work. */
+ *  pick stays as an alternative, also when who asked is closed: only the owner's own choice replaces them.
+ *  A route that already goes there keeps how it goes, and a chat the thread is bound to is not displaced by
+ *  a one-off chat of its own work. */
 export function withThreadAddress(
   runtime: OrcaRuntimeService,
   route: HqRoute,
-  address: HqThreadAddress | null,
-  namesWork: boolean
+  address: HqThreadAddress | null
 ): HqRoute {
   if (!address || (route.target === address.session.sessionId && !address.otherWork)) {
     return route
   }
   const { session, why } = address
-  const asker = askerChoice(runtime, session)
-  // Why: an open chat the thread is bound to or the answer itself names goes on with the work; a guess gives way.
-  if (
-    address.reopen &&
-    route.target !== 'new' &&
-    !GUESSED.has(route.how) &&
-    (route.how !== 'ref' || namesWork)
-  ) {
-    return withAskerKept(route, asker)
-  }
   const role = runtime.pulseRouter().roleOf(session.sessionId)
+  const hq = session.workspace === HQ_JOURNAL_ALL_ROOMS
+  const targetTitle = hq
+    ? `HQ · ${session.sessionId.slice(0, 8)}`
+    : runtime.openedAgentSessionRecordStore()?.getRecord(session.sessionId)?.conversationName ||
+      session.address ||
+      session.sessionId
+  const repoId = hq ? null : routerRepo(session.worktreeId)
+  const worktreeId = session.worktreeId || null
   // Why: a one-off chat asks for the work the thread is already bound to; that work's chat keeps the answer,
   // and the anchor naming the one-off chat still holds the send (conflictsWithThread).
   if (address.otherWork && route.how === 'thread' && route.target !== 'new') {
+    const asked = { sessionId: session.sessionId, title: targetTitle, repoId, worktreeId }
     return route.target === session.sessionId
       ? route
-      : { ...withAskerKept(route, asker), waitsForSend: true }
+      : {
+          ...route,
+          waitsForSend: true,
+          alternatives: [
+            asked,
+            ...route.alternatives.filter((other) => other.sessionId !== asked.sessionId)
+          ].slice(0, 2)
+        }
   }
   const before =
     route.target === 'new'
@@ -229,9 +185,9 @@ export function withThreadAddress(
   return {
     ...route,
     target: session.sessionId,
-    targetTitle: asker.title,
-    repoId: asker.repoId,
-    worktreeId: asker.worktreeId,
+    targetTitle,
+    repoId,
+    worktreeId,
     project: session.project,
     level: role === 'lead' || role === 'sublead' ? 'lead' : 'worker',
     how: 'anchor',

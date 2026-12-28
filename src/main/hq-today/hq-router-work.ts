@@ -216,18 +216,19 @@ export function hqRouterWork(
   }
 }
 
-/** The one open chat that carries the MR or branch the message names. */
-export function hqRouterNamedMr(
+/** The open chats of the work the answer itself names, first among the other choices on the card. */
+export function withNamedWork(
+  route: HqRoute,
   draft: Request,
-  scope: HqRouterScope,
   chats: readonly HqRouterChat[]
-): HqRoute | null {
-  const open = chats.filter((c) => !c.finished && c.state !== 'closed')
-  const hits = hqRouterRefMatches([hqWordsToSend(draft), ...draft.links].join('\n'), open, true)
-  const [hit] = hits
-  return hits.length !== 1 ||
-    scope.watchedLead ||
-    (scope.placeProject && hit.chat.project?.toLowerCase() !== scope.placeProject)
-    ? null
-    : routeTo(hit.chat, 'ref', `${hit.ref} is this chat's work`, [])
+): HqRoute {
+  const open = chats.filter(
+    (c) => !c.finished && c.state !== 'closed' && c.sessionId !== route.target
+  )
+  const words = [hqWordsToSend(draft), ...draft.links].join('\n')
+  const named = hqRouterRefMatches(words, open, true).map(({ chat }) => hqRouteAlternative(chat))
+  const others = route.alternatives.filter(
+    (other) => !named.some(({ sessionId }) => sessionId === other.sessionId)
+  )
+  return { ...route, alternatives: [...named, ...others].slice(0, 2) }
 }
