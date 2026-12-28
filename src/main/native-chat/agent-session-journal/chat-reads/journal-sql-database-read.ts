@@ -249,7 +249,7 @@ function read(
     case 'last-answers':
       return {
         kind: 'last-answers',
-        answers: chatLookups.readLastAnswers(db, operation.sessionIds)
+        answers: chatLookups.readLastAnswers(db, operation.sessionIds, operation.open)
       }
     case 'owner-asks':
       return {
