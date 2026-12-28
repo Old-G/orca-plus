@@ -82,7 +82,9 @@ function stepsOf(text: string): Step[] | null {
     }
   }
   steps.push(step)
-  return waiting ? null : steps.filter(({ words, writes }) => words.length > 0 || writes.length > 0)
+  return waiting
+    ? null
+    : steps.filter(({ words, writes, body }) => words.length + writes.length > 0 || body !== null)
 }
 
 // Places whose files something else runs by itself.
