@@ -29,6 +29,8 @@ export type HqAnchorLookup = {
   authorId: string | null
   /** The answer's own time: our message must be before it. */
   at: number
+  /** In a DM, leave out what we sent inside its threads. */
+  topLevelOnly?: boolean
 }
 
 type Send = { session: string | null; ts: string; at: number; work: string | null }
@@ -98,7 +100,8 @@ function dmSends(core: PulseCore, lookup: HqAnchorLookup): Send[] {
   const rows = core.db
     .prepare(
       "SELECT session_id, ts, at FROM chat_events WHERE kind = 'send' AND channel = ? AND at <= ? " +
-        'AND ts IS NOT NULL ORDER BY at DESC, id DESC LIMIT 50'
+        `AND ts IS NOT NULL ${lookup.topLevelOnly ? 'AND (thread_ts IS NULL OR thread_ts = ts) ' : ''}` +
+        'ORDER BY at DESC, id DESC LIMIT 50'
     )
     .all(lookup.channel, lookup.at)
     .map((row) => sendRow(core, lookup.channel, row))
