@@ -88,6 +88,29 @@ describe('outgoing work plan (router v2 T1)', () => {
     expect(plain).toMatchObject({ current: 'ask', suggested: false })
   })
 
+  it('a linked MR binds only to the chat with the same link; a likely one is a pick, never the default', () => {
+    const link = 'https://git.example.com/acme/api/-/merge_requests/12'
+    const plan = (taskRef: string, body = `See ${link}`) =>
+      outgoingWorkPlan(
+        draft(body),
+        sources({ chats: () => [chat('W1', 'worker', { project: 'api', taskRef })] })
+      )
+    expect(plan(link)?.current).toBe('W1')
+    for (const taskRef of [
+      'https://github.com/acme/api/pull/12',
+      'https://git.example.com:8443/acme/api/-/merge_requests/12',
+      '!12'
+    ]) {
+      const likely = plan(taskRef)
+      expect(likely).toMatchObject({ current: 'ask', suggested: false })
+      expect(likely?.choices.map((choice) => choice.id)).toEqual(['ask', 'W1'])
+    }
+    // The host of one link and the path of another prove nothing.
+    const two = `${link} and https://github.com/acme/web/pull/12`
+    expect(plan('https://github.com/acme/api/pull/12', two)?.current).toBe('ask')
+    expect(plan('!12', 'See !12')?.current).toBe('W1')
+  })
+
   it('offers nothing without a sending chat', () => {
     const none = { ...draft('x'), call: { ...draft('x').call, agentSessionId: null } }
     expect(outgoingWorkPlan(none as PulseDraft, sources())).toBeNull()

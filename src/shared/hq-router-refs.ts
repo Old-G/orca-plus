@@ -54,12 +54,12 @@ function mrRepos(text: string, number: string): MrRepo[] {
     if (m[2] !== number || !URL.canParse(m[1])) {
       return []
     }
-    const { hostname, pathname } = new URL(m[1])
+    const { host, pathname } = new URL(m[1])
     const path = pathname
       .toLowerCase()
       .replace(/\/{2,}/g, '/')
       .replace(/(?:\.git)?\/?$/, '')
-    return [{ host: hostname.replace(/^www\./, ''), path }]
+    return [{ host: host.replace(/^www\./, ''), path }]
   })
 }
 
@@ -82,8 +82,10 @@ function matchMr(
   }
   const own = mrRepos(words, number)
   if (own.length) {
-    const same = own.filter((repo) => linked.some(({ path }) => path === repo.path))
-    const proved = same.some((repo) => linked.some(({ host }) => host === repo.host))
+    const same = own.flatMap((repo) =>
+      linked.filter(({ path }) => path === repo.path).map(({ host }) => host === repo.host)
+    )
+    const proved = same.includes(true)
     // Why kept on another host: one server may have two names, and a dropped chat no longer holds a send.
     return same.length ? { chat, ref, mr: proved ? 'link' : 'number' } : null
   }
