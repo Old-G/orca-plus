@@ -767,16 +767,76 @@ it('an HQ chat that seems to go on with the thread’s work is only a choice bes
   }
 })
 
-it('the owner’s own choice for the thread stays above a closed asker', async () => {
+const closedAsker = (): void => {
   chat('asker')
-  chat('chosen')
   close('asker')
   sent('asker')
+}
+
+it.each([false, true])(
+  'the owner’s own choice for the thread stays above a closed asker (marked: %s)',
+  async (mark) => {
+    closedAsker()
+    chat('chosen')
+    chat('task-chat', { project: 'integration', task: 'DEV-321' })
+    chosenChat('chosen')
+    for (const text of [reply.text, 'DEV-321 is done']) {
+      const got = (await deps.route!({ ...reply, text }, { mark }))!
+      expect(got.target).toBe('chosen')
+      expect(got.reopen).toBeUndefined()
+    }
+  }
+)
+
+/** On the card as an address the owner sends to himself, now and after a restart. */
+async function heldFor(id: string): Promise<void> {
+  const got = await route()
+  expect(got).toMatchObject({ target: id, auto: false, exact: true })
+  expect([got.sendFirst, got.reopen]).toEqual([undefined, undefined])
+  expect(await sendable({ ...reply, route: got })).toBe(true)
+}
+
+it('a marked card keeps the chat the owner chose for the thread', async () => {
+  closedAsker()
+  chat('chosen')
   chosenChat('chosen')
-  const got = (await deps.route!(reply))!
-  expect(got.target).toBe('chosen')
-  expect(got.reopen).toBeUndefined()
-  expect((await route()).target).not.toBe('asker')
+  await heldFor('chosen')
+  chat('chosen-2')
+  handedTo('chosen', 'chosen-2')
+  close('chosen')
+  await heldFor('chosen-2')
+})
+
+it.each(['HQ', 'support'])(
+  'a marked card keeps the HQ chat the owner chose for the thread (the place’s rule: %s)',
+  async (place) => {
+    rule(place)
+    closedAsker()
+    chat('chosen', { room: '_all', role: 'lead' })
+    chosenChat('chosen')
+    await heldFor('chosen')
+  }
+)
+
+it.each([false, true])(
+  'a chosen chat that is closed or of another room is no address beside a closed asker (marked: %s)',
+  async (mark) => {
+    closedAsker()
+    chat('chosen')
+    close('chosen')
+    chosenChat('chosen')
+    expect((await deps.route!(reply, { mark }))!.target).toBe('new')
+    c.db.exec(
+      "UPDATE sessions SET state = 'working', workspace = 'personal' WHERE session_id = 'chosen'"
+    )
+    expect((await deps.route!(reply, { mark }))!.target).toBe('new')
+  }
+)
+
+it('the owner chose who asked, and it has closed: the marked card offers to reopen it', async () => {
+  closedAsker()
+  chosenChat('asker')
+  expect(await route()).toMatchObject({ target: 'asker', reopen: true, auto: false })
 })
 
 it('a closed one-off chat of other work is not offered: that work keeps the answer', async () => {
