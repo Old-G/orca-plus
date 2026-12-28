@@ -383,6 +383,10 @@ it('a failed read of the answers keeps the lines, and the next one reads again',
   fails = false
   expect((await shown({ answers })).map((line) => line.text)).toEqual(['Whole answer'])
   expect(warn).toHaveBeenCalledTimes(1)
+  // Another turn ended, and its read fails: the answer read before stands.
+  fails = true
+  const lastTurn = settled(now - 2 * MIN)
+  expect((await shown({ answers, lastTurn })).map((line) => line.text)).toEqual(['Whole answer'])
   warn.mockRestore()
 })
 

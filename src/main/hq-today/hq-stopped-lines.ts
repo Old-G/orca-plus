@@ -68,15 +68,20 @@ export class LastAnswers {
     )
     if (unread.length > 0) {
       const ids = (of: readonly StoppedChat[]) => of.map((chat) => chat.session.sessionId)
-      const read = await this.answers(ids(unread), ids(unread.filter((chat) => !chat.closed)))
+      const open = ids(unread.filter((chat) => !chat.closed))
+      const read = await this.answers(ids(unread), open).catch((error: unknown) => {
+        console.warn('[hq-stopped-line] the whole answers could not be read:', error)
+        return null
+      })
       // Why not at once: another room's screen asks in turn.
       if (this.kept.size > 500) {
         const asked = new Set(ids(chats))
         this.kept = new Map([...this.kept].filter(([id]) => asked.has(id)))
       }
-      for (const chat of unread) {
+      // Not read this time: what was read before stands, and the next call asks again.
+      for (const chat of read ? unread : []) {
         const { sessionId } = chat.session
-        const { text: whole, at } = read.get(sessionId) ?? { text: '', at: 0 }
+        const { text: whole, at } = read?.get(sessionId) ?? { text: '', at: 0 }
         const text = leadSummaryBlock(whole)
         this.kept.set(sessionId, {
           of: answerOf(chat),
@@ -172,10 +177,7 @@ export async function stoppedLines(
         !(turn ? turn.state === 'open' : chat.working)
     return over ? [{ ...chat, turnAt }] : []
   })
-  const read = await answers.read(ended).catch((error: unknown) => {
-    console.warn('[hq-stopped-line] the whole answers could not be read:', error)
-    return new Map<string, LastAnswer>()
-  })
+  const read = await answers.read(ended)
   const due = ended.flatMap((chat): { chat: EndedChat; line: StoppedLine }[] => {
     const { session, title, closed, coordinates } = chat
     const { sessionId } = session
