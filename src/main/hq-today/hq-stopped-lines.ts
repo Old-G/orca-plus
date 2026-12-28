@@ -3,9 +3,20 @@
 import type { HeadquartersCard, HeadquartersSnapshot } from '../../shared/hq-headquarters'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import { leadSummaryBlock } from '../../shared/agent-session/requests/lead-summary-pin'
+import {
+  HQ_SAID_NOTHING,
+  hqSaid,
+  hqStatusLine,
+  type HqSaid,
+  type HqStatusKind
+} from '../../shared/hq-status-line'
 import type { StoppedChat } from '../orca-plus/pulse/pulse-stopped-chats'
 
-export type StoppedLine = Omit<StoppedChat, 'chain' | 'finishedAt'> & { sessionId: string }
+export type StoppedLine = Pick<StoppedChat, 'session' | 'title' | 'text' | 'at' | 'closed'> & {
+  sessionId: string
+  kind: HqStatusKind | 'closed'
+  said: HqSaid
+}
 
 /** Which chats the owner typed in: a yes holds for good, a no until the work's next reply. */
 export class OwnerWroteIn {
@@ -37,34 +48,54 @@ export class OwnerWroteIn {
 
 const ANSWER_MAX = 8_000
 
-/** The whole last answer of a chat with a line; an ended chat is read once. */
+type LastAnswer = { text: string; said: HqSaid }
+
+/** The whole last answer of a chat and what it says, read once per answer. */
 export class LastAnswers {
-  private kept = new Map<string, { at: number; answer: string | null }>()
+  private kept = new Map<string, { of: string; answer: LastAnswer | null }>()
 
   constructor(
     private readonly answers: (ids: readonly string[]) => Promise<ReadonlyMap<string, string>>
   ) {}
 
-  async whole(lines: readonly StoppedLine[]): Promise<StoppedLine[]> {
-    const unread = lines.filter((line) => this.kept.get(line.sessionId)?.at !== line.at)
+  async read(chats: readonly StoppedChat[]): Promise<ReadonlyMap<string, LastAnswer>> {
+    const unread = chats.filter(
+      (chat) => this.kept.get(chat.session.sessionId)?.of !== answerOf(chat)
+    )
     if (unread.length > 0) {
-      const read = await this.answers(unread.map((line) => line.sessionId))
-      // Why not only these lines: another room's screen asks in turn.
+      const read = await this.answers(unread.map((chat) => chat.session.sessionId))
+      // Why not only these chats: another room's screen asks in turn.
       if (this.kept.size > 500) {
         this.kept = new Map()
       }
-      for (const { sessionId, at } of unread) {
-        const text = leadSummaryBlock(read.get(sessionId) ?? '')
-        const answer = text.length > ANSWER_MAX ? `${text.slice(0, ANSWER_MAX - 1)}\u2026` : text
-        this.kept.set(sessionId, { at, answer: answer || null })
+      for (const chat of unread) {
+        const { sessionId } = chat.session
+        const whole = read.get(sessionId) ?? ''
+        const text = leadSummaryBlock(whole)
+        this.kept.set(sessionId, {
+          of: answerOf(chat),
+          answer: text
+            ? {
+                text: text.length > ANSWER_MAX ? `${text.slice(0, ANSWER_MAX - 1)}\u2026` : text,
+                // By the whole answer: a chat says what it waits for last, which the cut drops.
+                said: hqSaid(whole, chat.finishedAt)
+              }
+            : null
+        })
       }
     }
-    return lines.map((line) => ({
-      ...line,
-      text: this.kept.get(line.sessionId)?.answer ?? line.text
-    }))
+    return new Map(
+      chats.flatMap(({ session }) => {
+        const answer = this.kept.get(session.sessionId)?.answer
+        return answer ? [[session.sessionId, answer] as const] : []
+      })
+    )
   }
 }
+
+/** Why the close too: a chat can work on after its last notice and close with a newer answer. */
+const answerOf = ({ finishedAt, closed, at }: StoppedChat): string =>
+  closed ? `${finishedAt}:${at}` : String(finishedAt)
 
 function journalReaders() {
   const readers = getStructuredAgentSessionHost()?.deps.journalDatabase.readers
@@ -100,28 +131,54 @@ export async function readOwnerOpened(sessionIds: readonly string[]): Promise<Re
   return new Set(read.sessionIds)
 }
 
+export type StoppedLineSources = {
+  owner: OwnerWroteIn
+  answers: LastAnswers
+  /** When the owner last came to the chat itself: reopened it, opened its tab, or saw an open one on screen. */
+  cameAt: (sessionId: string, closed: boolean) => number | undefined
+  /** Its turn is open. Why asked: the sessions table still calls a chat that started again done. */
+  working: (sessionId: string) => boolean
+}
+
+/** Why: the notice can come before the answer's last words are in the journal. */
+const ANSWER_SETTLES_MS = 60_000
+
 export async function stoppedLines(
   chats: readonly StoppedChat[],
-  owner: OwnerWroteIn,
-  /** When the owner last came to the chat itself: reopened it, or opened its tab. */
-  cameAt: (sessionId: string) => number | undefined,
+  { owner, answers, cameAt, working }: StoppedLineSources,
   now = Date.now()
 ): Promise<StoppedLine[]> {
+  const ended = chats.filter(({ session: { sessionId }, closed, at, finishedAt }) =>
+    closed
+      ? (cameAt(sessionId, true) ?? 0) <= at
+      : now - finishedAt >= ANSWER_SETTLES_MS && !working(sessionId)
+  )
+  const read = await answers.read(ended).catch((error: unknown) => {
+    console.warn('[hq-stopped-line] the whole answers could not be read:', error)
+    return new Map<string, LastAnswer>()
+  })
+  const due = ended.flatMap((chat): { chat: StoppedChat; line: StoppedLine }[] => {
+    const { session, title, closed } = chat
+    const { sessionId } = session
+    const { text, said } = read.get(sessionId) ?? { text: chat.text, said: HQ_SAID_NOTHING }
+    const status = closed
+      ? { kind: 'closed' as const, at: chat.at }
+      : hqStatusLine({ ...chat, said, cameAt: cameAt(sessionId, false) ?? 0, now })
+    return status
+      ? [{ chat, line: { session, sessionId, title, text, closed, said, ...status } }]
+      : []
+  })
   const lines: StoppedLine[] = []
   const told = new Set<string>()
-  for (const { chain, finishedAt, ...chat } of chats.toSorted((a, b) => b.at - a.at)) {
-    const { sessionId } = chat.session
-    if (
-      (cameAt(sessionId) ?? 0) > chat.at ||
-      chain.some((id) => told.has(id)) ||
-      !(await owner.read(chain, finishedAt, now))
-    ) {
+  for (const { chat, line } of due.toSorted((a, b) => b.line.at - a.line.at)) {
+    const chain = chat.chain()
+    if (chain.some((id) => told.has(id)) || !(await owner.read(chain, chat.finishedAt, now))) {
       continue
     }
     for (const id of chain) {
       told.add(id)
     }
-    lines.push({ ...chat, sessionId })
+    lines.push(line)
   }
   return lines
 }

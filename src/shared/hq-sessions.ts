@@ -1,6 +1,7 @@
 // Custom build (hq-plus-sessions): HQ+'s session dispatcher — given work for a thread, it continues
 // the chat already on it, opens a new one seeded with the old one's last report, or queues the work;
 // it starts the successor a handoff asked for and closes chats only once their turn is in the journal.
+import type { HqStatusLine } from './hq-status-line'
 import type { HqChatRole } from './hq-chat-role'
 
 export const HQ_SESSION_DISPATCH_MODES = ['off', 'report', 'on'] as const
@@ -116,6 +117,8 @@ export type HqLiveSession = {
   /** T21: when the chat was last closed, by any path; absent when no close of the last days is on record.
    *  `closed_at` in the sessions table is not it: that one is the last activity, to keep a replay from undoing it. */
   closedAt?: number
+  /** Custom build (hq-status-line): what the Board writes under its name; absent when there is nothing to say. */
+  statusLine?: HqStatusLine
 }
 
 /** T21: when a chat last spoke or was closed, whichever is later. */

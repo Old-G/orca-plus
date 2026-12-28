@@ -20,6 +20,8 @@ export type HqShownChats = {
   /** Every chat any viewer shows now. */
   shown: (now?: number) => Set<string>
   has: (sessionId: string, now?: number) => boolean
+  /** Custom build (hq-status-line): some viewer in focus shows it now. */
+  watched: (sessionId: string, now?: number) => boolean
   /** Custom build (T23b 23.12): a reply that ended by this time has stood in front of the owner, without a
    *  break, for READ_AFTER_MS after its end; 0: none since the app started. */
   seenAt: (sessionId: string) => number
@@ -180,7 +182,9 @@ export function createHqShownChats(): HqShownChats {
       listeners.push(listener)
     },
     shown: (now = Date.now()) => new Set(live(now).flatMap((ids) => [...ids.keys()])),
-    has: (sessionId, now = Date.now()) => live(now).some((ids) => ids.has(sessionId))
+    has: (sessionId, now = Date.now()) => live(now).some((ids) => ids.has(sessionId)),
+    watched: (sessionId, now = Date.now()) =>
+      live(now).some((ids) => typeof ids.get(sessionId) === 'number')
   }
 }
 

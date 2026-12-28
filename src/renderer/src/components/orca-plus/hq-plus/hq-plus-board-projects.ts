@@ -227,6 +227,7 @@ export function boardSections(
           actions.activePlanOf?.(item) ||
           actions.isWaiting?.(item) ||
           actions.ownerWaitOf?.(item) ||
+          actions.statusOf?.(item) ||
           actions.waitOf(item) ||
           actions.draftOf?.(item)?.trim() ||
           urgent(item)
