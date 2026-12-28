@@ -670,6 +670,95 @@ it.each([
   expect(await route({ text })).toMatchObject({ target: 'asker', reopen: true, auto: false })
 })
 
+const asked = { ts: root, text: 'Roll the column back?', mine: true }
+const answer = (text: string) => ({ ts: reply.ts, text, mine: false })
+const after = { ts: '1800000200.000001', text: 'By the way, DEV-321 is on the list', mine: false }
+
+it.each([false, true])(
+  'a task named only in the thread leaves the answer with who asked (marked: %s)',
+  async (mark) => {
+    chat('asker')
+    chat('task-chat', { project: 'integration', task: 'DEV-321' })
+    close('asker')
+    sent('asker')
+    const text = 'Yes, roll it back'
+    thread = [asked, answer(text), after]
+    const card = { ...reply, text }
+    const got = (await deps.route!(card, { mark }))!
+    expect(got).toMatchObject({ target: 'asker', reopen: true, auto: false })
+    expect(await sendable({ ...card, route: got })).toBe(true)
+  }
+)
+
+it.each([
+  ['the answer and the thread name different tasks', 'DEV-321 is done', 'DEV-111: keep it?', false],
+  ['the answer and the thread name different tasks', 'DEV-321 is done', 'DEV-111: keep it?', true],
+  ['no task is named', 'Yes, roll it back', 'Keep it?', false],
+  ['no task is named', 'Yes, roll it back', 'Keep it?', true]
+])('%s: the closed asker keeps the answer (%s, %s, marked: %s)', async (_why, text, ours, mark) => {
+  chat('asker')
+  chat('task-chat', { project: 'integration', task: 'DEV-321' })
+  close('asker')
+  sent('asker')
+  thread = [{ ...asked, text: ours }, answer(text)]
+  const got = (await deps.route!({ ...reply, text }, { mark }))!
+  expect(got).toMatchObject({ target: 'asker', reopen: true, auto: false })
+})
+
+it.each([false, true])(
+  'the answer itself names the task: its chat takes it, the closed asker stays a choice (marked: %s)',
+  async (mark) => {
+    chat('asker')
+    chat('task-chat', { project: 'integration', task: 'DEV-321' })
+    close('asker')
+    sent('asker')
+    const text = 'DEV-321 is done'
+    thread = [asked, answer(text)]
+    const card = { ...reply, text }
+    const got = (await deps.route!(card, { mark }))!
+    expect(got.target).toBe('task-chat')
+    expect(got.alternatives[0]).toMatchObject({ sessionId: 'asker', worktreeId: 'repo::/w/acme' })
+    const kept = { ...card, route: got }
+    expect(await sendable(kept)).toBe(true)
+    expect((await pick(kept, 'asker'))?.current()).toBe(true)
+  }
+)
+
+it('an HQ chat that seems to go on with the thread’s work takes it, the closed asker stays a choice', async () => {
+  chat('asker', { room: '_all', role: 'lead' })
+  chat('next', { room: '_all', role: 'lead' })
+  close('asker')
+  sent('asker')
+  vi.spyOn(runtime.pulseRouter(), 'guessedLead').mockReturnValue('next')
+  const got = await route()
+  expect(got).toMatchObject({ target: 'next', auto: false, askFirst: true })
+  expect(got.alternatives[0]?.sessionId).toBe('asker')
+  expect(await sendable({ ...reply, route: got })).toBe(true)
+})
+
+it('the owner’s choice for a message that links another chat’s: that chat stays a choice', async () => {
+  chat('other')
+  chat('another')
+  chat('asker')
+  chat('chosen')
+  c.db.exec(
+    "UPDATE sessions SET last_activity_at = last_activity_at - 60000 WHERE session_id = 'asker'"
+  )
+  sent('asker')
+  const card = {
+    ...reply,
+    threadTs: null,
+    links: [`https://acme.slack.com/archives/${reply.channel}/p${root.replace('.', '')}`]
+  }
+  c.db.exec(
+    `INSERT INTO router_bindings (channel, ts, thread_ts, task, chat, source, at) VALUES ('D0ANN0001','choice:${reply.ts}','${reply.ts}','chosen','chosen','choice',1)`
+  )
+  const got = (await deps.route!(card, { mark: true }))!
+  expect(got).toMatchObject({ target: 'chosen', auto: false, askFirst: true })
+  expect(got.alternatives[0]?.sessionId).toBe('asker')
+  expect(await sendable({ ...card, route: got })).toBe(true)
+})
+
 it('a closed one-off chat of other work is not offered: that work keeps the answer', async () => {
   chat('parent', { role: 'lead' })
   chat('one-off', { role: null })
