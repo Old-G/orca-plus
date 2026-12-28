@@ -68,7 +68,9 @@ function close(id: string) {
 }
 const role = (id: string, name: string) =>
   core.db.prepare('INSERT INTO chat_roles (session_id,role,at) VALUES (?,?,1)').run(id, name)
-const spoken = new Map<string, string>()
+const spoken = new Map<string, { text: string; at: number }>()
+/** The chat's last real answer, as its journal keeps it. */
+const say = (id: string, text: string, at = now) => spoken.set(id, { text, at })
 const sources = (over: Partial<StoppedLineSources> = {}): StoppedLineSources => ({
   owner: new OwnerWroteIn(async (ids) => new Set(ids)),
   answers: new LastAnswers(async () => spoken),
@@ -146,7 +148,7 @@ it('a chat closed after more work than its last notice tells still leaves its li
   now += MIN
   markInboxDone(core, item, 'gone')
   now += 40 * MIN
-  expect(await lines(['a'])).toEqual([])
+  expect(await kinds({ lastTurn: () => ({ state: 'open', at: now }) })).toEqual([])
   close('a')
   expect(await lines(['a'])).toEqual([['a', true, 'Report is ready']])
 })
@@ -278,7 +280,7 @@ it('a line carries the whole last answer, read once, and the notice words when t
   const asked: string[][] = []
   const answers = new LastAnswers(async (ids) => {
     asked.push([...ids].toSorted())
-    return new Map([['a', 'Report is ready.\n\n**Tickets** match the till.']])
+    return new Map([['a', { text: 'Report is ready.\n\n**Tickets** match the till.', at: now }]])
   })
   const texts = async () =>
     Object.fromEntries((await shown({ answers })).map((line) => [line.sessionId, line.text]))
@@ -297,8 +299,8 @@ it('a chat that waits speaks again half an hour after each look; one that can cl
   chat('a')
   chat('b')
   const items = [finish('a'), finish('b')]
-  spoken.set('a', "Built.\nDon't close: waiting for Ann")
-  spoken.set('b', 'Built.\nЧат можно закрывать')
+  say('a', "Built.\nDon't close: waiting for Ann")
+  say('b', 'Built.\nЧат можно закрывать')
   now += 31 * MIN
   expect(await kinds()).toHaveLength(2)
   items.forEach((item) => markInboxDone(core, item, 'seen'))
@@ -325,7 +327,7 @@ it('a passed check shows at once, for a lead with a live worker too, however lon
     )
     .run()
   finish('lead')
-  spoken.set('lead', `${'word '.repeat(2_000)}\nDon't close: will check at ${clock(now + 5 * MIN)}`)
+  say('lead', `${'word '.repeat(2_000)}\nDon't close: will check at ${clock(now + 5 * MIN)}`)
   now += 4 * MIN
   expect(await kinds()).toEqual([])
   now += 2 * MIN
@@ -337,10 +339,10 @@ it('Headquarters tells a waiting chat once and never again, a passed check each 
   const hq = { screen: 'headquarters' } as const
   for (const id of ['waits', 'checks', 'worker']) {
     chat(id)
-    spoken.set(id, "Don't close: waiting for Ann")
+    say(id, "Don't close: waiting for Ann")
   }
   role('worker', 'worker')
-  spoken.set('checks', `Don't close: will check at ${clock(now + 40 * MIN)}`)
+  say('checks', `Don't close: will check at ${clock(now + 40 * MIN)}`)
   const items = ['waits', 'checks', 'worker'].map((id) => finish(id))
   now += 31 * MIN
   expect((await kinds(hq)).toSorted()).toEqual([
@@ -374,7 +376,7 @@ it('a failed read of the answers keeps the lines, and the next one reads again',
     if (fails) {
       throw new Error('busy')
     }
-    return new Map([['a', 'Whole answer']])
+    return new Map([['a', { text: 'Whole answer', at: T0 }]])
   })
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
   expect((await shown({ answers })).map((line) => line.text)).toEqual(['Report is ready'])
@@ -387,7 +389,7 @@ it('a failed read of the answers keeps the lines, and the next one reads again',
 it('opening the answer from its notice is a look too: a check it promised still speaks', async () => {
   chat('a')
   const item = finish('a')
-  spoken.set('a', `Don't close: will check at ${clock(now + 40 * MIN)}`)
+  say('a', `Don't close: will check at ${clock(now + 40 * MIN)}`)
   now += MIN
   markInboxDone(core, item, 'open')
   now += 38 * MIN
@@ -403,8 +405,8 @@ it('a check promised for days ahead is still caught, and nothing else of so old 
   finish('waits')
   const day = new Date(now + 40 * 24 * 60 * MIN)
   const date = [day.getDate(), day.getMonth() + 1].map((part) => String(part).padStart(2, '0'))
-  spoken.set('checks', `Don't close: will check ${date.join('.')} at ${clock(day.getTime())}`)
-  spoken.set('waits', "Don't close: waiting for Ann")
+  say('checks', `Don't close: will check ${date.join('.')} at ${clock(day.getTime())}`)
+  say('waits', "Don't close: waiting for Ann")
   now += 20 * 24 * 60 * MIN
   expect(await kinds()).toEqual([])
   now = day.getTime() + 2 * MIN
@@ -417,13 +419,13 @@ it('a check promised for days ahead is still caught, and nothing else of so old 
 it('a check done in a turn that rang no notice is not called missed', async () => {
   chat('a')
   const item = finish('a')
-  spoken.set('a', `Don't close: will check at ${clock(now + 10 * MIN)}`)
+  say('a', `Don't close: will check at ${clock(now + 10 * MIN)}`)
   const over = { answers: new LastAnswers(async () => spoken) }
   now += 5 * MIN
   markInboxDone(core, item, 'open')
   expect(await kinds(over)).toEqual([])
   const checkedAt = now + 5 * MIN
-  spoken.set('a', "Checked, it is live.\nDon't close: waiting for Ann")
+  say('a', "Checked, it is live.\nDon't close: waiting for Ann", checkedAt)
   now += 7 * MIN
   const lastTurn = () => ({ state: 'settled' as const, at: checkedAt })
   expect(await kinds({ ...over, lastTurn })).toEqual([])
@@ -431,4 +433,108 @@ it('a check done in a turn that rang no notice is not called missed', async () =
   expect(await kinds({ ...over, lastTurn })).toEqual([['a', 'quiet']])
   // The look was at the answer before this one, so Headquarters tells it too.
   expect(await kinds({ ...over, lastTurn, screen: 'headquarters' })).toEqual([['a', 'quiet']])
+})
+
+const settled = (at: number) => () => ({ state: 'settled' as const, at })
+
+it('a turn that left no answer changes neither the words nor their time, whatever became of the notice', async () => {
+  for (const action of ['seen', 'gone', null] as const) {
+    const id = `cut-${action}`
+    chat(id)
+    const item = finish(id)
+    say(id, `Don't close: will check at ${clock(now + 20 * MIN)}`)
+    now += MIN
+    if (action) {
+      markInboxDone(core, item, action)
+    }
+    now += 9 * MIN
+    // Cut off before the promised time: the promise stands.
+    const cut = settled(now)
+    now += 2 * MIN
+    expect(await kinds({ lastTurn: cut })).toEqual([])
+    now += 10 * MIN
+    // The check's own turn runs, then is cut off too: the line comes back.
+    expect(await kinds({ lastTurn: () => ({ state: 'open', at: now }) })).toEqual([])
+    const late = settled(now)
+    now += 2 * MIN
+    expect(await kinds({ lastTurn: late })).toEqual([[id, 'overdue']])
+    close(id)
+    markStoppedLineSeen(core, id)
+  }
+})
+
+it('a chat whose cut turn left the sessions table at \u00abworking\u00bb still waits', async () => {
+  chat('a')
+  markInboxDone(core, finish('a'), 'gone')
+  say('a', "Don't close: waiting for Ann")
+  core.db.prepare("UPDATE sessions SET state='working' WHERE session_id='a'").run()
+  const cut = settled(now + 20 * MIN)
+  now += 31 * MIN
+  expect(await kinds()).toEqual([])
+  // Half an hour from the answer, not from the cut; a notice taken off by the work is not his look.
+  for (const screen of ['board', 'headquarters'] as const) {
+    expect(await kinds({ lastTurn: cut, screen })).toEqual([['a', 'quiet']])
+  }
+})
+
+it('\u00abtomorrow at 10:00\u00bb stays the day it meant when later turns leave no answer', async () => {
+  chat('checks')
+  markInboxDone(core, finish('checks'), 'seen')
+  const morning = new Date(now)
+  morning.setDate(morning.getDate() + 1)
+  morning.setHours(10, 0, 0, 0)
+  say('checks', "Don't close: will check tomorrow at 10:00")
+  now = morning.getTime() - 60 * MIN
+  const cut = settled(now)
+  now += 30 * MIN
+  expect(await kinds({ lastTurn: cut })).toEqual([['checks', 'quiet']])
+  now = morning.getTime() + 2 * MIN
+  expect(await kinds({ lastTurn: cut })).toEqual([['checks', 'overdue']])
+})
+
+it('a new answer without a promise takes the old one off, with no notice of its own', async () => {
+  chat('a')
+  markInboxDone(core, finish('a'), 'gone')
+  say('a', `Don't close: will check at ${clock(now + 10 * MIN)}`)
+  const answers = new LastAnswers(async () => spoken)
+  now += 12 * MIN
+  expect(await kinds({ answers })).toEqual([['a', 'overdue']])
+  say('a', 'Checked, it is live.')
+  const lastTurn = settled(now)
+  now += 2 * MIN
+  expect(await kinds({ answers, lastTurn })).toEqual([])
+})
+
+it('an open tab needs no notice at all to have its line', async () => {
+  chat('waits')
+  chat('checks')
+  say('waits', "Don't close: waiting for Ann")
+  now += 31 * MIN
+  expect(await kinds({ lastTurn: settled(T0) })).toEqual([['waits', 'quiet']])
+})
+
+it('a chat closed by Orca and opened again keeps the check it promised', async () => {
+  chat('checks')
+  finish('checks')
+  now += 48 * 60 * MIN
+  say('checks', `Don't close: will check at ${clock(now + 10 * MIN)}`)
+  close('checks')
+  core.db.prepare("UPDATE sessions SET state='done',closed_at=NULL WHERE session_id='checks'").run()
+  now += 12 * MIN
+  expect(await kinds()).toEqual([['checks', 'overdue']])
+})
+
+it('a full cache forgets other chats, not the ones it is asked for', async () => {
+  const answers = new LastAnswers(async () => spoken)
+  for (let i = 0; i < 501; i++) {
+    chat(`c${i}`)
+    finish(`c${i}`)
+    say(`c${i}`, "Don't close: waiting for Ann")
+  }
+  now += 31 * MIN
+  const waiting = async (over: Partial<StoppedLineSources>) =>
+    (await shown(over)).filter((line) => line.said.waitsFor === 'waiting for Ann')
+  expect(await waiting({ answers })).toHaveLength(501)
+  const lastTurn = (id: string) => (id === 'c0' ? { state: 'settled', at: T0 + 1 } : undefined)
+  expect(await waiting({ answers, lastTurn })).toHaveLength(501)
 })

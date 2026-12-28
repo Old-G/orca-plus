@@ -21,6 +21,7 @@ import type {
   BotMemorySources,
   BotMemoryAfter
 } from '../../../../shared/bots/turns/bot-memory-source'
+import type { JournalLastAnswer } from '../journal-chat-lookups'
 import type { JournalOwnerAsksRead } from '../journal-owner-asks'
 
 export type JournalSqlStoredRecords = Omit<LoadedAgentSessionStoreState, 'sessionTabs'> & {
@@ -82,7 +83,7 @@ export type JournalSqlDatabaseRead =
     }
   | { kind: 'owner-typed-chats'; sessionIds: readonly string[] }
   | { kind: 'owner-opened-chats'; sessionIds: readonly string[] }
-  | { kind: 'last-answers'; sessionIds: readonly string[] }
+  | { kind: 'last-answers'; sessionIds: readonly string[]; open: readonly string[] }
   | {
       kind: 'owner-asks'
       since: number
@@ -128,6 +129,6 @@ export type JournalSqlDatabaseReadResult =
   | { kind: 'turns-ran-since'; sessionIds: string[]; unconverted: string[] }
   | { kind: 'owner-typed-chats'; sessionIds: string[] }
   | { kind: 'owner-opened-chats'; sessionIds: string[] }
-  | { kind: 'last-answers'; answers: [sessionId: string, answer: string][] }
+  | { kind: 'last-answers'; answers: [sessionId: string, answer: JournalLastAnswer][] }
   | ({ kind: 'owner-asks' } & JournalOwnerAsksRead)
   | { kind: 'bot-memory-sources-batch'; sources: BotMemorySources; unconverted: string[] }

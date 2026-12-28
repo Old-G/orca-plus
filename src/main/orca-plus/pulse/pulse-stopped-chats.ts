@@ -3,13 +3,8 @@
 import type { HqSession } from '../../../shared/hq-journal'
 import { readHqFinishedChat, type HqFinishedChat } from '../../../shared/hq-chat-history'
 import { hqSessionClosed } from '../../../shared/hq-sessions'
-import { HQ_SILENT_AFTER_MS } from '../../../shared/hq-status-line'
 import { leadSummaryBlock } from '../../../shared/agent-session/requests/lead-summary-pin'
-import {
-  agentFinishedChatKey,
-  PULSE_BELL_ACTION,
-  PULSE_BELL_KIND
-} from '../../../shared/pulse-bell'
+import { agentFinishedChatKey, PULSE_BELL_KIND } from '../../../shared/pulse-bell'
 import type { SqliteRow } from '../../sqlite/sqlite-statement'
 import { reportParentOf } from './pulse-chat-supervision'
 import { successorsOf } from './pulse-chat-chain'
@@ -28,18 +23,23 @@ const CLOSE_READS_OFF_MS = 4_000
 const CLOSE_BEFORE_NOTICE_MS = 5_000
 const REREAD_MS = 10_000
 const MAX_CHATS = 64
+/** The notice went because the chat worked on, or finished again. */
+const NOT_A_LOOK: readonly (string | null)[] = [INBOX_GONE_ACTION, 'replaced']
 
 export type StoppedChat = {
   session: HqSession
   title: string
   /** What the notice kept of the last answer: 200 characters. hq-stopped-lines.ts reads the rest. */
   text: string
-  /** When Orca+ closed it, or when an open one that stopped is due. */
+  /** When Orca+ closed it; for an open one, its notice's time. */
   at: number
+  /** Its newest notice; 0 for an open tab that never rang one. */
   finishedAt: number
   closed: boolean
-  /** When the owner read an open chat's answer or opened its line; 0 for never. */
+  /** When the owner last read an open chat's notice or opened its line; 0 for never. */
   seenAt: number
+  /** What the sessions table says of an open chat; its last turn knows better. */
+  working: boolean
   /** An open chat reports to it: its work goes on. */
   coordinates: boolean
   worker: boolean
@@ -71,6 +71,7 @@ export function stoppedChats(
   const add = (
     session: HqSession,
     line: Pick<StoppedChat, 'at' | 'finishedAt' | 'closed' | 'seenAt'>,
+    /** A closed chat's line opened since then is done with. */
     since: number
   ): void => {
     const { sessionId } = session
@@ -97,7 +98,8 @@ export function stoppedChats(
       title: chat?.title ?? session.address ?? sessionId,
       text: leadSummaryBlock(chat?.fullMessage ?? chat?.lastMessage ?? ''),
       ...line,
-      seenAt: Math.max(line.seenAt, lineSeen >= since ? lineSeen : 0),
+      seenAt: Math.max(line.seenAt, lineSeen),
+      working: session.state !== 'done' && session.state !== 'waiting',
       coordinates,
       worker: role === 'worker',
       chain: () => (chain ??= workBefore(core, sessionId))
@@ -117,26 +119,29 @@ export function stoppedChats(
     if (!chat?.sessionId || said.has(chat.sessionId)) {
       return
     }
-    said.set(chat.sessionId, chat)
     const session = getSession(core, chat.sessionId)
     if (!session || (room && session.workspace !== room)) {
       return
     }
     const over = hqSessionClosed(session)
+    // Not told yet: one closed and opened again is met once more among the open tabs.
     if (only && (only === 'closed') !== over) {
       return
     }
-    const closedAt = over ? closedByOrca(core, session, finishedAt) : null
-    const at = closedAt ?? finishedAt + HQ_SILENT_AFTER_MS
+    said.set(chat.sessionId, chat)
     const action = optionalText(row, 'done_action')
     const doneAt = optionalInteger(row, 'done_at')
-    if (
-      (over ? closedAt !== null : session.state === 'done' || session.state === 'waiting') &&
-      !handled(action, doneAt, closedAt)
-    ) {
+    if (!over) {
+      // Whatever became of its notice, an open chat's last answer decides (hq-stopped-lines.ts).
+      const seenAt = doneAt !== null && !NOT_A_LOOK.includes(action) ? doneAt : 0
+      add(session, { at: finishedAt, finishedAt, closed: false, seenAt }, 0)
+      return
+    }
+    const closedAt = closedByOrca(core, session, finishedAt)
+    if (closedAt !== null && !handled(action, doneAt, closedAt)) {
       const workedOn = action === INBOX_GONE_ACTION && doneAt !== null
-      const seenAt = !over && doneAt !== null ? doneAt : 0
-      add(session, { at, finishedAt, closed: over, seenAt }, workedOn ? doneAt : finishedAt)
+      const line = { at: closedAt, finishedAt, closed: true, seenAt: 0 }
+      add(session, line, workedOn ? doneAt : finishedAt)
     }
   }
   for (const row of rows) {
@@ -159,6 +164,12 @@ export function stoppedChats(
   }
   older(closedSince(core, now - KEPT_MS), 'closed')
   older(tabbed, 'open')
+  for (const sessionId of tabbed) {
+    const session = said.has(sessionId) ? null : getSession(core, sessionId)
+    if (session && !hqSessionClosed(session) && (!room || session.workspace === room)) {
+      add(session, { at: 0, finishedAt: 0, closed: false, seenAt: 0 }, 0)
+    }
+  }
   return stopped
 }
 
@@ -202,17 +213,14 @@ function closedByOrca(core: PulseCore, session: HqSession, finishedAt: number): 
   return row ? optionalInteger(row, 'at') : null
 }
 
-function handled(action: string | null, doneAt: number | null, closedAt: number | null): boolean {
+/** Whether the owner is done with a chat that closed. */
+function handled(action: string | null, doneAt: number | null, closedAt: number): boolean {
   if (doneAt === null) {
     return false
   }
   // It worked on without another notice; closed after that, it would go in silence.
-  if (closedAt !== null && action === INBOX_GONE_ACTION) {
+  if (action === INBOX_GONE_ACTION) {
     return false
-  }
-  if (closedAt === null) {
-    // Read or opened, an open chat may still wait or miss its check: hq-status-line.ts decides.
-    return action !== 'seen' && action !== PULSE_BELL_ACTION.open
   }
   return action !== 'seen' || doneAt < closedAt - CLOSE_READS_OFF_MS
 }

@@ -39,24 +39,31 @@ export function readOwnerOpenedChats(
   })
 }
 
+export type JournalLastAnswer = { text: string; at: number }
+
 /** Custom build (hq-stopped-line): each chat's last answer, whole: its status keeps 200 characters of it.
- *  As there, a chat whose last message got no answer has none. */
+ *  As there, a chat whose last message got no answer has none. One in `open` keeps the answer of its last
+ *  turn that ended well: a turn that was cut off or failed said nothing. */
 export function readLastAnswers(
   db: Database.Database,
-  sessionIds: readonly string[]
-): [sessionId: string, answer: string][] {
+  sessionIds: readonly string[],
+  open: readonly string[]
+): [sessionId: string, answer: JournalLastAnswer][] {
   const newest = (what: string) =>
     db.prepare(`SELECT c.epoch,i.payload_json,i.sequence FROM journal_chat_state c
     JOIN journal_items i ON i.session_id=c.session_id AND i.epoch=c.epoch
     WHERE c.session_id=? AND i.hidden=0 AND i.root=1 AND ${what}
     ORDER BY i.sequence DESC,i.sequence_index DESC,i.ordinal DESC LIMIT 1`)
-  const answered = newest(
-    "i.message_role='assistant' AND i.command_entry=0 AND i.assistant_prose=1"
-  )
+  const prose = "i.message_role='assistant' AND i.command_entry=0 AND i.assistant_prose=1"
+  const answered = newest(prose)
+  const stands = newest(`${prose} AND NOT EXISTS (SELECT 1 FROM journal_items t
+      WHERE t.session_id=i.session_id AND t.epoch=i.epoch AND t.item_id=i.turn_item_id
+        AND (t.lifecycle_state<>'completed' OR json_extract(t.payload_json,'$.body.outcome')='failure'))`)
   const asked = newest('i.prompt=1')
-  return sessionIds.flatMap((id): [string, string][] => {
-    const answer = answered.get(id)
-    const prompt = answer && asked.get(id)
+  const kept = new Set(open)
+  return sessionIds.flatMap((id): [string, JournalLastAnswer][] => {
+    const answer = (kept.has(id) ? stands : answered).get(id)
+    const prompt = answer && !kept.has(id) && asked.get(id)
     if (!answer || (prompt && Number(prompt.sequence) > Number(answer.sequence))) {
       return []
     }
@@ -64,6 +71,6 @@ export function readLastAnswers(
     const text = rootAssistantProse(
       hydrateJournalTextTail(db, [id, String(answer.epoch)], item)
     ).trim()
-    return text ? [[id, text]] : []
+    return text ? [[id, { text, at: item.observedAt }]] : []
   })
 }
