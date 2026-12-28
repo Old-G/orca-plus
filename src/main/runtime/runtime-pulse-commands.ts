@@ -314,8 +314,8 @@ export class RuntimePulseCommands {
     return this.db().works.headquarters(room)
   }
 
-  pulseStoppedChats(room: string | null, now: number) {
-    return this.db().works.stopped(room, now)
+  pulseStoppedChats(room: string | null, now: number, tabbed: readonly string[]) {
+    return this.db().works.stopped(room, now, tabbed)
   }
 
   pulseStoppedLineSeen(sessionId: string): void {

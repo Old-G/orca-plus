@@ -73,12 +73,12 @@ const sources = (over: Partial<StoppedLineSources> = {}): StoppedLineSources => 
   owner: new OwnerWroteIn(async (ids) => new Set(ids)),
   answers: new LastAnswers(async () => spoken),
   cameAt: () => undefined,
-  working: () => false,
+  lastTurn: () => undefined,
   screen: 'board',
   ...over
 })
 const shown = (over: Partial<StoppedLineSources> = {}) =>
-  stoppedLines(stoppedChats(core, null, now), sources(over), now)
+  stoppedLines(stoppedChats(core, null, now, ['checks', 'waits']), sources(over), now)
 const lines = async (typed: string[], cameAt: (id: string) => number | undefined = () => 0) =>
   (
     await shown({
@@ -362,7 +362,7 @@ it('an open worker has a line only when the owner wrote in it, and none while it
   expect(await lines(['worker'])).toEqual([['worker', false, 'Report is ready']])
   expect(await lines([])).toEqual([])
   // The sessions table still says «done» when a chat starts another turn.
-  expect(await kinds({ working: () => true })).toEqual([])
+  expect(await kinds({ lastTurn: () => ({ state: 'open', at: now }) })).toEqual([])
 })
 
 it('a failed read of the answers keeps the lines, and the next one reads again', async () => {
@@ -401,15 +401,34 @@ it('a check promised for days ahead is still caught, and nothing else of so old 
   chat('waits')
   finish('checks')
   finish('waits')
-  const day = new Date(now + 3 * 24 * 60 * MIN)
+  const day = new Date(now + 40 * 24 * 60 * MIN)
   const date = [day.getDate(), day.getMonth() + 1].map((part) => String(part).padStart(2, '0'))
   spoken.set('checks', `Don't close: will check ${date.join('.')} at ${clock(day.getTime())}`)
   spoken.set('waits', "Don't close: waiting for Ann")
-  now += 2 * 24 * 60 * MIN
+  now += 20 * 24 * 60 * MIN
   expect(await kinds()).toEqual([])
   now = day.getTime() + 2 * MIN
   expect(await kinds()).toEqual([['checks', 'overdue']])
   expect(await kinds({ screen: 'headquarters' })).toEqual([['checks', 'overdue']])
   now += 24 * 60 * MIN
   expect(await kinds()).toEqual([])
+})
+
+it('a check done in a turn that rang no notice is not called missed', async () => {
+  chat('a')
+  const item = finish('a')
+  spoken.set('a', `Don't close: will check at ${clock(now + 10 * MIN)}`)
+  const over = { answers: new LastAnswers(async () => spoken) }
+  now += 5 * MIN
+  markInboxDone(core, item, 'open')
+  expect(await kinds(over)).toEqual([])
+  const checkedAt = now + 5 * MIN
+  spoken.set('a', "Checked, it is live.\nDon't close: waiting for Ann")
+  now += 7 * MIN
+  const lastTurn = () => ({ state: 'settled' as const, at: checkedAt })
+  expect(await kinds({ ...over, lastTurn })).toEqual([])
+  now = checkedAt + 30 * MIN
+  expect(await kinds({ ...over, lastTurn })).toEqual([['a', 'quiet']])
+  // The look was at the answer before this one, so Headquarters tells it too.
+  expect(await kinds({ ...over, lastTurn, screen: 'headquarters' })).toEqual([['a', 'quiet']])
 })
