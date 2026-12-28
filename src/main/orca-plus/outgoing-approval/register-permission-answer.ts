@@ -2,6 +2,7 @@ import { ipcMain } from 'electron'
 import { getHqThreads } from '../../hq-journal/hq-journal-threads'
 import { getStructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import type { PulseDb } from '../pulse/pulse-db'
+import { phonePressHolds } from './board-phone'
 import { takePhoneSend, settlePhoneSend, type BoardAskHost } from './board-ask'
 import {
   getHqOwnerWords,
@@ -37,6 +38,7 @@ export function registerPermissionAnswer(
   // Custom build (hq-owner-words): a request no chat made is decided once a chat has the owner's note.
   provideHqOwnerWordsDrafts({
     undecided: (draftId) => pulseDb().getDraft(draftId)?.status === 'pending',
+    phoneHolds: (phone, draftId) => phonePressHolds(pulseDb(), phone, draftId),
     decide: (draftId, outcome) => {
       if (pulseDb().getDraft(draftId)?.status === 'pending') {
         settleAgentDraft(pulseDb(), draftId, outcome)

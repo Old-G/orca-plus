@@ -12,7 +12,10 @@ import {
   hqOwnerWordsChatName,
   hqOwnerWordsPrompt,
   isHqCardButton,
+  LIVE_STATE_MS,
   readAttempt,
+  recallWords,
+  takeBack,
   takesHqOwnerWords,
   type Attempt,
   type HqOwnerDecision,
@@ -30,7 +33,6 @@ import { HQ_JOB_REPLY_SOURCE, hqJobReplyRows, hqOwnerAnswerRow } from './hq-jour
 const TRIES = 2
 // Why: right after a start the chats are still coming back.
 const TRIES_AFTER_START = 6
-const LIVE_STATE_MS = 2_000
 const NEW_STATE_MS = 60_000
 // Why: a cold agent may take longer than one read; past this the owner is told.
 const NEW_STATE_READS = 3
@@ -115,7 +117,7 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
         // Why saved at once: a quit before the chat is ready must find it, not open a second one.
         moved({ sessionId: await deps.open(sending.entry.project) })
       }
-      const { sessionId, operationId, mode, outcome } = sending.attempt
+      const { sessionId, operationId, mode, outcome, phone } = sending.attempt
       if (!sessionId) {
         break
       }
@@ -123,8 +125,9 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
         await deps.prepare(sessionId, hqOwnerWordsChatName(sending.entry))
       }
       const prompt = hqOwnerWordsPrompt(sending.entry, sending.words, outcome)
-      if (sending.holds?.() === false) {
-        throw new NotDelivered('The card or the phone’s permission changed meanwhile.', unsure)
+      if (phone && !deps.phoneHolds(phone, sending.entry.refId ?? '')) {
+        await recallWords(deps, sessionId, operationId, unsure, tries)
+        return { ...sending, sessionId }
       }
       const sent = await deps.deliver(sessionId, prompt, operationId)
       if (sent === 'unavailable') {
@@ -150,18 +153,15 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
         return { ...sending, sessionId }
       }
       if (state === 'held' || state === 'waiting') {
-        const out = await deps.withdraw(sessionId, operationId)
-        if (!out) {
-          state = await deps.state(sessionId, operationId, LIVE_STATE_MS)
-          if (state === 'accepted') {
-            return { ...sending, sessionId }
-          }
+        const back = await takeBack(deps, sessionId, operationId)
+        if (back === 'accepted') {
+          return { ...sending, sessionId }
         }
         throw new NotDelivered(
           mode === 'live'
             ? 'The chat is stopped and does not take messages. Continue it, then send again.'
             : 'The new chat was opened, but its agent did not start. Send again.',
-          !out
+          back === 'unsure'
         )
       }
       if (state === 'rejected') {
@@ -255,7 +255,7 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
   }
 
   return {
-    async answer({ entryId, text, outcome, chat, holds }) {
+    async answer({ entryId, text, outcome, chat, phone }) {
       const entry = pulse.getEntry(entryId)
       if (!entry) {
         throw new Error(`No journal entry ${entryId}.`)
@@ -303,11 +303,11 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
       if (decision && entry.refId && !deps.undecided(entry.refId)) {
         throw new Error('This request was already decided; nothing was sent.')
       }
-      const attempt = plan(entry, words, decision, chat)
+      const attempt = { ...plan(entry, words, decision, chat), phone }
       const doubtful = attemptsOf(entry.id).some(
         (row) => readAttempt(row)?.operationId === attempt.operationId
       )
-      const sending = { entry, words, attempt, doubtful, holds }
+      const sending = { entry, words, attempt, doubtful }
       // Why before the launch: a quit while the chat starts must not lose his words.
       pulse.record([attemptRow(sending, 'open'), ...failuresClosed(entry.id)])
       return start(sending, TRIES)
