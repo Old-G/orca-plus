@@ -452,6 +452,78 @@ it.each<[string, (sent: string) => string, string, Partial<HqIntake>?]>([
   }
 )
 
+/** One card queued with two busy leads, who then take the copy as `edit` left it. */
+const takenAs = async (over: Partial<HqIntake>, edit: (sent: string) => string, more?: object) => {
+  lead('lead-1', 'exporter')
+  lead('lead-2', 'store')
+  capture.sent = null
+  capture.settlement = 'waiting'
+  const id = add(1)
+  const card = { ...readHqIntake(itemOf(id).refId)!, ...over }
+  const next = { ...card, ts: '1800000002.000100', permalink: null, links: [], files: [] }
+  redraw(id, more ? hqJoinDm([card, { ...next, ...more }]) : card)
+  expect(await toBoth(id, { note: 'today please' })).toEqual(states('waiting', 'waiting'))
+  const sent = capture.committed.at(-1)!
+  capture.settlement = 'accepted'
+  capture.drainedText = edit(sent)
+  try {
+    return { id, sent, now: await partsOf(id) }
+  } finally {
+    capture.drainedText = null
+  }
+}
+const SOURCE: Partial<HqIntake> = {
+  text: 'please rotate the staging key today\nand tell Ann once it is done',
+  links: ['https://example.com/runbook'],
+  files: ['keys.pdf']
+}
+const cut = (line: string) => (sent: string) => sent.replace(`\n${line}\n`, '\n')
+
+it.each(['and tell Ann once it is done', 'Links: https://example.com/runbook', 'Files: keys.pdf'])(
+  'a part with a line cut from it stays on the card',
+  async (line) => {
+    const { id, sent, now } = await takenAs(SOURCE, cut(line))
+    expect(sent).toContain(`\n${line}\n`)
+    expect(now).toMatchObject({
+      state: 'parts',
+      parts: expect.arrayContaining([
+        expect.objectContaining({
+          state: 'stopped',
+          error: expect.stringContaining('without every line')
+        })
+      ])
+    })
+    expect(open()).toEqual([id])
+  }
+)
+
+it('a folded part without its «Files:» line stays on the card, though every message is in it', async () => {
+  const more = { text: 'and send Acme the new invoice please', files: ['invoice.pdf'] }
+  const { id, sent, now } = await takenAs(SOURCE, cut('Files: keys.pdf, invoice.pdf'), more)
+  expect(sent).toContain('\nFiles: keys.pdf, invoice.pdf\n')
+  expect(now).toMatchObject({ state: 'parts' })
+  expect(open()).toEqual([id])
+})
+
+it('a line of the message moved up into the note does not stand for the one cut below', async () => {
+  const line = 'and tell Ann once it is done'
+  const { now } = await takenAs(SOURCE, (sent) => cut(line)(sent).replace('today please', line))
+  expect(now).toMatchObject({ state: 'parts' })
+})
+
+it.each<[string, (sent: string) => string]>([
+  ['nothing', (sent) => sent],
+  ['the note', (sent) => sent.replace('today please', 'tomorrow\nor by Friday')],
+  ['the whole note taken out', (sent) => sent.replace(/The user's note: today please\n.*\n/, '')],
+  ['all above the message taken out', (sent) => sent.slice(sent.indexOf('From: '))],
+  ['the closing advice', (sent) => sent.replace(/\nRead what it brings[^]*$/, '\nBe brief.')]
+])('a part whose edit left the message whole is sent: %s', async (what, edit) => {
+  const { id, sent, now } = await takenAs(SOURCE, edit)
+  expect(edit(sent) === sent).toBe(what === 'nothing')
+  expect(now).toMatchObject({ state: 'sent' })
+  expect(actionOf(id)).toBe('sent')
+})
+
 it('an edit of a conversation shows on its card while its parts are out', async () => {
   lead('lead-1', 'exporter')
   lead('lead-2', 'store')

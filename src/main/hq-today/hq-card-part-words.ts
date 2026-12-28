@@ -5,14 +5,12 @@ import type { HqIntake } from '../../shared/hq-slack-intake'
 import type { CardPart } from '../orca-plus/pulse/pulse-card-parts'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import type { SendToProjectCard } from './hq-send-to-project'
-import { takenBy } from './hq-taken-words'
+import { takenTurn } from './hq-taken-words'
 
 export type Words = Pick<HqProjectSelection, 'note' | 'text'> & {
   mark: string
   prompt: string
   said: Record<string, string>
-  /** The card as it was pressed; absent from a send recorded before it was kept. */
-  pressed?: HqIntake
 }
 export type Split = NonNullable<
   ReturnType<ReturnType<OrcaRuntimeService['pulseIntake']>['parts']['of']>
@@ -22,17 +20,25 @@ export type Split = NonNullable<
 export const markOf = (name: string, rest: readonly string[]) =>
   `your part — ${name}${rest.length ? `; the owner also chose ${rest.join(', ')}, not confirmed yet` : ''}`
 
-/** A part is sent only whole: a line cut from it in the lead's queue leaves it unsent. */
+/** All a part brings from its source, in one piece: from the end of the owner's note to the end of the quote. */
+function sourceOf({ prompt, mark }: Words): string | null {
+  const start = prompt.indexOf(mark)
+  const end = prompt.lastIndexOf('\n"""')
+  return start !== -1 && end > start ? prompt.slice(start + mark.length + 1, end + 4) : null
+}
+
+/** A part is sent only whole. In the lead's queue the owner may edit his note; any change to the source
+ *  leaves the part unsent. */
 export const carriedBy =
-  (card: HqIntake, { words }: CardPart): ReturnType<SendToProjectCard['carried']> =>
+  ({ words }: CardPart): ReturnType<SendToProjectCard['carried']> =>
   async ({ chat, operation, message }) => {
-    const { pressed, prompt }: Words = JSON.parse(words)
-    const lines = hqDmParts(pressed ?? card)
-    if (lines.length < 2) {
-      return (parts) => parts
+    const took = await takenTurn(chat, operation, message)
+    if (!took) {
+      return null
     }
-    const took = await takenBy(chat, operation, message, prompt)
-    return took && (took(lines).length === lines.length ? (parts) => parts : () => [])
+    const source = sourceOf(JSON.parse(words))
+    const whole = took.edited === null || (source !== null && took.edited.includes(source))
+    return (parts) => (whole ? parts : [])
   }
 
 /** Only the messages of the first press: a line that came later goes on its own. */
