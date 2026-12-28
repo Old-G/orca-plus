@@ -27,6 +27,7 @@ export function HqPlusWorkHeads({ words }: { words: HqPlusWorkHeadWords }): JSX.
 
 export function HqPlusClosedRow({
   name,
+  did,
   draft,
   project,
   color,
@@ -35,6 +36,8 @@ export function HqPlusClosedRow({
   onOpen
 }: {
   name: string
+  /** What it did, in one line; null when it did not say. */
+  did: string | null
   /** A closed chat keeps its unsent words; null when it has none. */
   draft: HqPlusRowChip | null
   project: string | null
@@ -56,6 +59,11 @@ export function HqPlusClosedRow({
       </span>
       {project ? <HqPlusProjectChip name={project} color={color} /> : <span />}
       <span className="hqw-age">{age}</span>
+      {did ? (
+        <span className="hqw-did" title={did}>
+          {did}
+        </span>
+      ) : null}
     </button>
   )
 }
