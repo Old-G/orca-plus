@@ -205,9 +205,11 @@ export async function takeBack(
   return state === 'accepted' ? 'accepted' : 'unsure'
 }
 
-/** For words that may no longer go, `sent` when an earlier try may have sent them: resolves once the chat is known to have them,
- *  throws when they are taken back or never came. Waits while they are being handed over, as a request
- *  freed then could get a second answer; `tries` counts only the reads on which the host cannot say. */
+/** For words that may no longer go; `sent`: an earlier try may have sent them. Resolves once the chat is
+ *  known to have them, throws when they are taken back or never came. Waits while they are being handed
+ *  over, as a request freed then could get a second answer; `tries` counts only the reads on which the
+ *  host cannot say, as with any words a chat never confirms: a lock with no end would keep the request
+ *  from him for good. */
 export async function recallWords(
   deps: Pick<HqOwnerWordsDeps, 'standing' | 'wait' | 'withdraw'>,
   sessionId: string,
