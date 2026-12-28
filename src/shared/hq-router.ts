@@ -2,7 +2,13 @@
 // pasted as a link) goes, and why — exact signals in code first (a footer breadcrumb, a thread already
 // bound to a chat, a task / MR / branch the message names), then one model choice over eight open
 // chats. The card says why in words the code writes, never the model. Auto sends: hq-router-auto.
-import { hqRouterMrOrder, hqRouterRefMatches, hqRouterRefs } from './hq-router-refs'
+import {
+  hqRouterMrOrder,
+  hqRouterOtherRepoChats,
+  hqRouterRefMatches,
+  hqRouterRefs,
+  hqRouterRivals
+} from './hq-router-refs'
 import { hqRouterSingleLiveWork } from './hq-router-auto'
 import { hqProjectLiveChat } from './hq-router-succession'
 import {
@@ -131,6 +137,7 @@ export function hqRouterShortlist(input: HqRouterInput): HqRouterChat[] {
     ...[input.boundChat, ...(input.topics ?? []).map((topic) => topic.chat)].flatMap((id) =>
       id ? (byId.get(id) ?? []) : []
     ),
+    ...hqRouterOtherRepoChats(input.text, input.chats),
     ...input.history.flatMap((id) => byId.get(id) ?? []),
     ...recent.filter(
       (chat) =>
@@ -201,13 +208,17 @@ function withLead(chat: HqRouterChat, chats: readonly HqRouterChat[]): HqRouterC
 /**
  * Codex 18.12 (topic-veto-bypass): a bound thread or the one chat waiting on the author was set aside only
  * because the message is about another subject. Such a message is a guess the owner confirms — the
- * dispatcher must not turn it into a send by itself to another chat.
+ * dispatcher must not turn it into a send by itself to another chat. So is one whose MR number a chat
+ * carries under another repository.
  */
 export function hqRouterTopicVeto(input: HqRouterInput): boolean {
   const bound = input.boundChat
     ? input.chats.find((chat) => chat.sessionId === input.boundChat)
     : undefined
   if (bound && input.boundByChoice !== true && !hqRouterTopicMatch(input.text, bound)) {
+    return true
+  }
+  if (hqRouterOtherRepoChats(input.text, input.chats).length > 0) {
     return true
   }
   const asking = input.chats.filter((chat) => chat.waitsOnAuthor.length > 0)
@@ -224,6 +235,7 @@ export function hqRouteBySignals(input: HqRouterInput): HqRoute | null {
   const hits = hqRouterRefMatches(input.text, input.chats, true)
   hits.sort(
     (a, b) =>
+      Number(a.mr === 'other') - Number(b.mr === 'other') ||
       STATE_RANK[a.chat.state ?? 'open'] - STATE_RANK[b.chat.state ?? 'open'] ||
       hqRouterMrOrder(a, b) ||
       Number(levelOf(a.chat) === 'lead') - Number(levelOf(b.chat) === 'lead') ||
@@ -232,7 +244,7 @@ export function hqRouteBySignals(input: HqRouterInput): HqRoute | null {
       b.chat.lastActivityAt - a.chat.lastActivityAt
   )
   // Why (T4): a text naming another chat's task is a hint the talk moved on — no class, he confirms by hand.
-  const namesOther = (id: string): boolean => hits.some((hit) => hit.chat.sessionId !== id)
+  const namesOther = (id: string): boolean => hqRouterRivals(input.text, hits, id).length > 0
   const candidates = [...hits.map((hit) => hit.chat), ...short]
   if (input.crumb) {
     const chat = input.crumb.chat ? byId.get(input.crumb.chat) : undefined
@@ -271,20 +283,17 @@ export function hqRouteBySignals(input: HqRouterInput): HqRoute | null {
     })
   }
   // Why one task only (25.12): the notes of a call name five, and one of their chats would take them all.
-  if (hits.length > 0 && hqRouterRefs(input.text).tasks.length < 2) {
+  if (hits.length > 0 && hits[0].mr !== 'other' && hqRouterRefs(input.text).tasks.length < 2) {
     // Why the worker over its Lead: the chat started for the task is the one doing it; an open one first.
     const { chat, ref, via, mr } = hits[0]
+    const rivals = hqRouterRivals(input.text, hits, chat.sessionId)
     // Why: the number alone may be another repository's MR.
     const unproved = mr === 'number'
     const viaAddress = via === 'address'
-    const others = [
-      ...hits.slice(1).map((hit) => hit.chat),
-      ...withLead(chat, input.chats),
-      ...short
-    ]
-    const more = hits.length > 1 ? ` (${hits.length - 1} more chats name it)` : ''
+    const others = [...rivals.map((hit) => hit.chat), ...withLead(chat, input.chats), ...short]
+    const more = rivals.length > 0 ? ` (${rivals.length} more chats name it)` : ''
     const single =
-      !viaAddress && !unproved && hqRouterSingleLiveWork(hqRouterRefs(input.text), chat, hits)
+      !viaAddress && !unproved && hqRouterSingleLiveWork(hqRouterRefs(input.text), chat, rivals)
     const why = viaAddress
       ? `${ref} appears in the address of ${quote(chat.title)}`
       : unproved
@@ -292,7 +301,7 @@ export function hqRouteBySignals(input: HqRouterInput): HqRoute | null {
         : `${ref} is ${quote(chat.title)}'s work`
     return routeTo(chat, 'ref', why + more, others, {
       autoClass: single ? 'single-ref' : null,
-      ...(!single && (viaAddress || unproved || hits.length > 1) ? { askFirst: true } : {})
+      ...(!single && (viaAddress || unproved || rivals.length > 0) ? { askFirst: true } : {})
     })
   }
   const topics = hqRouterOpenTopics(input)

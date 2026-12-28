@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   HQ_ROUTER_NEW,
   hqRouteBySignals,
+  hqRouterTopicVeto,
   hqRouterChatState,
   hqRouterEligible,
   hqRouterRefs,
@@ -75,10 +76,10 @@ describe('router MR matches', () => {
       chat('api', { lastReport: `Opened ${api.toUpperCase()}#note_3` }),
       chat('longer', { taskRef: `${api}3` })
     ]
-    expect(match(`see ${api}/diffs`, chats)).toEqual(['api', 'own', 'bare'])
+    expect(match(`see ${api}/diffs`, chats)).toEqual(['api', 'own', 'bare', 'web'])
     expect(match('see !12', chats)).toEqual(['web', 'bare', 'own', 'api'])
-    expect(match(`!12, that is ${api}`, chats)).toEqual(['api', 'own', 'bare'])
-    expect(match(`see ${api} and !7`, chats)).toEqual(['api', 'own', 'bare'])
+    expect(match(`!12, that is ${api}`, chats)).toEqual(['api', 'own', 'bare', 'web'])
+    expect(match(`see ${api} and !7`, chats)).toEqual(['api', 'own', 'bare', 'web'])
   })
 
   it.each([
@@ -113,6 +114,59 @@ describe('router MR matches', () => {
       target: 'bare',
       autoClass: 'single-ref'
     })
+  })
+
+  it('the same number under another repository is never the target, yet the model’s guess waits for Send', () => {
+    const recent = Array.from({ length: 9 }, (_, n) => chat(`recent-${n}`))
+    const web = chat('web', { taskRef: 'https://github.com/acme/web/pull/12', lastActivityAt: 1 })
+    const asks = input({ chats: [...recent, web], text: `see ${api}` })
+    expect(hqRouteBySignals(asks)).toBeNull()
+    expect(hqRouterTopicVeto(asks)).toBe(true)
+    expect(hqRouterShortlist(asks).map((item) => item.sessionId)).toContain('web')
+    expect(hqRouterTopicVeto({ ...asks, text: 'see !12' })).toBe(false)
+  })
+
+  it('the same number under another repository holds a likely chat, not the one of the exact link', () => {
+    const web = chat('web', { taskRef: 'https://github.com/acme/web/pull/12' })
+    const route = (taskRef: string, over: Partial<HqRouterChat> = {}, text = `see ${api}`) => {
+      const own = chat('own', { project: 'api', taskRef, ...over })
+      return hqRouteBySignals(input({ chats: [web, own], text }))
+    }
+    expect(route('!12')).toMatchObject({ target: 'own', autoClass: null, askFirst: true })
+    const done = route(api, { state: 'done' })
+    expect(done).toMatchObject({ target: 'own', autoClass: 'single-ref' })
+    expect(done?.askFirst).toBeUndefined()
+    // A branch both chats carry proves the work the number did not.
+    const branch = chat('web', { taskRef: 'fix/roll-back', lastReport: web.taskRef })
+    expect(
+      hqRouteBySignals(input({ chats: [branch], text: `see ${api} on fix/roll-back` }))
+    ).toMatchObject({ target: 'web', how: 'ref' })
+    const bound = (text: string) =>
+      hqRouteBySignals(
+        input({
+          chats: [web, chat('own', { taskRef: api })],
+          text,
+          boundChat: 'own',
+          boundByChoice: true
+        })
+      )
+    expect(bound(`see ${api}`)).toMatchObject({ target: 'own', autoClass: 'thread-choice' })
+    expect(bound(`see ${api} and !7`)).toMatchObject({ autoClass: null, askFirst: true })
+  })
+
+  it('links to the MR and to the same number elsewhere leave the chat unproved', () => {
+    const both = chat('both', {
+      taskRef: 'https://github.com/acme/web/pull/12',
+      lastReport: `Waits for ${api}`
+    })
+    const text = `see ${api}`
+    expect(hqRouteBySignals(input({ chats: [both], text }))).toMatchObject({
+      target: 'both',
+      autoClass: null,
+      askFirst: true
+    })
+    const own = chat('own', { project: 'api', taskRef: '!12', lastActivityAt: 1 })
+    expect(match(text, [both, own])).toEqual(['own', 'both'])
   })
 })
 

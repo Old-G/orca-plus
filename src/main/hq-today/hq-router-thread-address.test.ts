@@ -748,6 +748,20 @@ it('a linked MR: the chat of that repository goes first, one of the same number 
   expect(got.alternatives.map((other) => other.sessionId)).toEqual(['work-chat', 'number-only'])
 })
 
+it('a chat with the same MR number under another repository still holds the send', async () => {
+  const card = { text: `Please fix ${git}`, links: [git] }
+  chat('chosen')
+  sent('chosen')
+  chosenChat('chosen')
+  thread = [asked, answer(card.text)]
+  expect(await route(card)).toMatchObject({ target: 'chosen', sendFirst: true })
+  chat('work-chat', { task: 'https://git.example.com/acme/old-api/-/merge_requests/4512' })
+  const got = await route(card)
+  expect(got).toMatchObject({ target: 'chosen', auto: false, askFirst: true })
+  expect(got.sendFirst).toBeUndefined()
+  expect(got.alternatives[0]?.sessionId).toBe('work-chat')
+})
+
 it.each([
   ['an MR named only in the thread', 'Yes, roll it back', '!4512 is ready too'],
   ['a branch named only in the thread', 'Yes, roll it back', 'fix/roll-back is ready too'],

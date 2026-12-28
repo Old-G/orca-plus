@@ -32,9 +32,10 @@ export function hqRouterRefs(text: string): { tasks: string[]; mrs: string[]; br
   return { tasks, mrs, branches }
 }
 
-/** How surely a chat's MR is the linked one: its repository's link, a bare number in a project of that
- *  name, or a bare number alone. */
-export type HqRouterMrProof = 'link' | 'project' | 'number'
+/** How surely a chat's MR is the linked one: its repository's link and no other, a bare number in a project
+ *  of that name, the number alone, or the number under another repository (renamed, or not the same MR):
+ *  that chat is never the address, yet it holds a send. */
+export type HqRouterMrProof = 'link' | 'project' | 'number' | 'other'
 
 type RefMatch = {
   chat: HqRouterChat
@@ -82,18 +83,18 @@ function matchMr(
   }
   const own = mrRepos(words, number)
   if (own.length) {
-    const same = own.flatMap((repo) =>
-      linked.filter(({ path }) => path === repo.path).map(({ host }) => host === repo.host)
-    )
-    const proved = same.includes(true)
-    // Why kept on another host: one server may have two names, and a dropped chat no longer holds a send.
-    return same.length ? { chat, ref, mr: proved ? 'link' : 'number' } : null
+    const at = (repo: MrRepo): MrRepo[] => linked.filter(({ path }) => path === repo.path)
+    // Why every link: a report may mention another repository's MR of this number.
+    const proved = own.every((repo) => at(repo).some(({ host }) => host === repo.host))
+    // Why the path alone is not «other»: one server may have two names.
+    const near = own.some((repo) => at(repo).length > 0)
+    return { chat, ref, mr: proved ? 'link' : near ? 'number' : 'other' }
   }
   const named = linked.some((repo) => slug(repo.path.split('/').at(-1)) === slug(chat.project))
   return { chat, ref, mr: named ? 'project' : 'number' }
 }
 
-const MR_RANK: Record<HqRouterMrProof, number> = { link: 0, project: 1, number: 2 }
+const MR_RANK: Record<HqRouterMrProof, number> = { link: 0, project: 1, number: 2, other: 3 }
 /** The chat of the linked MR's own repository first. */
 export const hqRouterMrOrder = (a: Pick<RefMatch, 'mr'>, b: Pick<RefMatch, 'mr'>): number =>
   a.mr && b.mr ? MR_RANK[a.mr] - MR_RANK[b.mr] : 0
@@ -140,10 +141,32 @@ export function hqRouterRefMatches(
     ...refs.branches.flatMap((ref) => byWords(ref, new RegExp(escape(ref), 'i')))
   ]
   const out: RefMatch[] = []
-  for (const hit of found) {
+  // Why «other» last: the same chat may be proved by a branch or by a second MR.
+  for (const hit of [
+    ...found.filter((entry) => entry?.mr !== 'other'),
+    ...found.filter((entry) => entry?.mr === 'other')
+  ]) {
     if (hit && !out.some((prior) => prior.chat.sessionId === hit.chat.sessionId)) {
       out.push(hit)
     }
   }
   return out
+}
+
+/** The chats that carry the linked MR's number only under another repository, when no chat fits better. */
+export function hqRouterOtherRepoChats(
+  text: string,
+  chats: readonly HqRouterChat[]
+): HqRouterChat[] {
+  const hits = hqRouterRefMatches(text, chats, true)
+  return hits.every((hit) => hit.mr === 'other') ? hits.map((hit) => hit.chat) : []
+}
+
+/** The matches that dispute this chat. The exact link of the one MR named settles whose it is, so the same
+ *  number elsewhere is then no rival. */
+export function hqRouterRivals(text: string, hits: readonly RefMatch[], id: string): RefMatch[] {
+  const settled =
+    hqRouterRefs(text).mrs.length === 1 &&
+    hits.some((hit) => hit.chat.sessionId === id && hit.mr === 'link')
+  return hits.filter((hit) => hit.chat.sessionId !== id && !(settled && hit.mr === 'other'))
 }

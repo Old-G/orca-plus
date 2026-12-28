@@ -111,6 +111,30 @@ describe('outgoing work plan (router v2 T1)', () => {
     expect(plan('!12', 'See !12')?.current).toBe('W1')
   })
 
+  it('a chat that links the MR and the same number of another repository is a pick, never the default', () => {
+    const web = 'https://git.example.com/acme/web/-/merge_requests/42'
+    const mixed = chat('A', 'worker', {
+      taskRef: 'https://git.example.com/acme/api/-/merge_requests/42',
+      lastReport: `Waits for ${web}`
+    })
+    const bare = chat('B', 'worker', { project: 'shop', taskRef: '!42' })
+    const exact = chat('B', 'worker', { taskRef: web })
+    const plan = (...chats: HqRouterChat[]) =>
+      outgoingWorkPlan(draft(`See ${web}`), sources({ chats: () => chats }))
+    for (const chats of [
+      [mixed, bare],
+      [bare, mixed]
+    ]) {
+      expect(plan(...chats)).toMatchObject({ current: 'ask', suggested: false })
+    }
+    for (const chats of [
+      [mixed, exact],
+      [exact, mixed]
+    ]) {
+      expect(plan(...chats)?.choices.map((choice) => choice.id)).toEqual(['B', 'ask', 'A'])
+    }
+  })
+
   it('offers nothing without a sending chat', () => {
     const none = { ...draft('x'), call: { ...draft('x').call, agentSessionId: null } }
     expect(outgoingWorkPlan(none as PulseDraft, sources())).toBeNull()
