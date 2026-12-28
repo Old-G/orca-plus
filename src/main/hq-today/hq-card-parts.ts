@@ -138,7 +138,7 @@ export function cardPartsActions(
     }
     const chatOf = () => mine()?.split.parts.find((one) => one.slug === slug)?.chat ?? null
     const rest = split.parts.filter((one) => one !== part).map(({ name }) => name)
-    const { mark, prompt, said: _said, pressed: _pressed, ...words }: Words = JSON.parse(part.words)
+    const { mark, prompt, said: _said, ...words }: Words = JSON.parse(part.words)
     const result = await sendToProject(
       runtime,
       store,
@@ -153,7 +153,7 @@ export function cardPartsActions(
           const chat = chatOf()
           return chat ? { state: 'accepted', sessionId: chat } : undefined
         },
-        carried: () => carriedBy(found.card, part),
+        carried: () => carriedBy(part),
         // The turn itself records its chat, and the card closes once every part has one.
         finish: async () => {},
         close: async () => {},
@@ -205,8 +205,7 @@ export function cardPartsActions(
           text: chosen.text,
           mark,
           prompt,
-          said,
-          pressed: card
+          said
         }
         return { slug, name, words: JSON.stringify(words) }
       })
@@ -247,7 +246,7 @@ export function cardPartsActions(
         if (part.chat || running.has(jobOf(split, part)) || !inFlight(card, split, part)) {
           return
         }
-        const carried = carriedBy(card, part)
+        const carried = carriedBy(part)
         const result = await checkOwnerDelivery(runtime, one, undefined, undefined, carried)
         if (result?.state === 'rejected') {
           const error = 'cut' in result ? HQ_PART_CUT : hqSendToProjectStop('rejected').error
