@@ -2,14 +2,14 @@
 // that one on. The card's route and the check of its «Send» both ask here, so neither refuses the other's.
 import { HQ_JOURNAL_ALL_ROOMS, type HqSession } from '../../shared/hq-journal'
 import type { HqRoute } from '../../shared/hq-router'
-import { hqRouterLinkedMessage } from '../../shared/hq-router-refs'
+import { hqWordsToSend } from '../../shared/hq-meeting-summary'
+import { hqRouterLinkedMessage, hqRouterRefs } from '../../shared/hq-router-refs'
 import type { HqIntake } from '../../shared/hq-slack-intake'
 import { hqPlanLeadPassedOn, hqPlanLeadRefsOf } from '../hq-journal/hq-lead-plan-line'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { routerPlainSession, routerReopenable, routerWorkSession } from './hq-router-chats'
 import { cardBinding, hqChatSession } from './hq-router-hq-chat'
 import { routerRepo, type HqRouterScope } from './hq-router-scope'
-import { taskProjects } from './hq-router-work'
 import type { HqIntakeDraft } from './hq-slack-intake-suggest'
 
 type CardPlace = Pick<
@@ -137,13 +137,23 @@ export function threadAddress(
 
 const GUESSED: ReadonlySet<HqRoute['how']> = new Set(['model', 'topic', 'topics'])
 
-/** The answer itself names a task, in a thread read up to it: only then may the task's chat take the answer
- *  from who asked. A task in the rest of the thread is only a reason to doubt. */
-export function answerNamesTask(
+const refsOf = (text: string): string[] => {
+  const { tasks, mrs, branches } = hqRouterRefs(text)
+  return [...tasks, ...mrs.map((mr) => `!${mr}`), ...branches]
+}
+
+/** The answer itself names one task, MR or branch, and the thread, read up to the answer, names no other:
+ *  only then may that work's chat take the answer from who asked. */
+export function answerNamesWork(
   draft: Pick<HqIntakeDraft, 'ts' | 'text' | 'links' | 'ownerTasks'>,
-  thread: readonly { ts: string }[] | null | undefined
+  thread: readonly { ts: string; text: string }[] | null | undefined
 ): boolean {
-  return !!thread?.some(({ ts }) => ts === draft.ts) && taskProjects(draft, []).tasks.length > 0
+  const named = refsOf([hqWordsToSend(draft), ...draft.links].join('\n'))
+  return (
+    named.length === 1 &&
+    !!thread?.some(({ ts }) => ts === draft.ts) &&
+    thread.every(({ text }) => refsOf(text).every((ref) => ref === named[0]))
+  )
 }
 
 type RouteChoice = HqRoute['alternatives'][number]
@@ -181,19 +191,19 @@ export function withThreadAddress(
   runtime: OrcaRuntimeService,
   route: HqRoute,
   address: HqThreadAddress | null,
-  namesTask: boolean
+  namesWork: boolean
 ): HqRoute {
   if (!address || (route.target === address.session.sessionId && !address.otherWork)) {
     return route
   }
   const { session, why } = address
   const asker = askerChoice(runtime, session)
-  // Why: an open chat the thread or the answer's own task names goes on with the work; a guess gives way.
+  // Why: an open chat the thread is bound to or the answer itself names goes on with the work; a guess gives way.
   if (
     address.reopen &&
     route.target !== 'new' &&
     !GUESSED.has(route.how) &&
-    (route.how !== 'ref' || namesTask)
+    (route.how !== 'ref' || namesWork)
   ) {
     return withAskerKept(route, asker)
   }

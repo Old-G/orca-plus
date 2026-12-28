@@ -724,6 +724,64 @@ it.each([false, true])(
   }
 )
 
+it.each([
+  ['an MR', '!4512', 'Please fix !4512', false],
+  ['an MR', '!4512', 'Please fix !4512', true],
+  ['a branch', 'fix/roll-back', 'Please rebase fix/roll-back', false],
+  ['a branch', 'fix/roll-back', 'Please rebase fix/roll-back', true]
+])(
+  'the answer itself names %s (%s): its chat takes it, the closed asker stays a choice (%s, marked: %s)',
+  async (_kind, ref, text, mark) => {
+    chat('asker')
+    chat('mr-chat', { project: 'integration', task: ref })
+    close('asker')
+    sent('asker')
+    thread = [asked, answer(text)]
+    const card = { ...reply, text }
+    const got = (await deps.route!(card, { mark }))!
+    expect(got).toMatchObject({ target: 'mr-chat', auto: false })
+    expect(got.alternatives[0]?.sessionId).toBe('asker')
+    const kept = { ...card, route: got }
+    expect(await sendable(kept)).toBe(true)
+    expect((await pick(kept, 'asker'))?.current()).toBe(true)
+  }
+)
+
+it.each([
+  ['an MR named only in the thread', 'Yes, roll it back', '!4512 is ready too'],
+  ['a branch named only in the thread', 'Yes, roll it back', 'fix/roll-back is ready too'],
+  ['an MR of one work and a task of another in the answer', 'Merge !4512 and close DEV-321', ''],
+  ['an MR in the answer, another in the thread', 'Please fix !4512', '!4600 is ready too'],
+  ['an MR in the answer, a task in the thread', 'Please fix !4512', 'DEV-321 is ready too']
+])('%s: the closed asker keeps the answer', async (_why, text, later) => {
+  chat('asker')
+  chat('mr-chat', { project: 'integration', task: '!4512 fix/roll-back' })
+  chat('task-chat', { project: 'integration', task: 'DEV-321' })
+  close('asker')
+  sent('asker')
+  // An open question gives the task a project, and its chat then takes any answer that names it.
+  asks('task-chat', 'slack:D0ANN0001:1790000000.000001')
+  c.db.exec("UPDATE waitings SET project = 'integration'")
+  thread = [asked, answer(text), ...(later ? [{ ...after, text: later }] : [])]
+  for (const mark of [false, true]) {
+    const got = (await deps.route!({ ...reply, text }, { mark }))!
+    expect(got).toMatchObject({ target: 'asker', reopen: true, auto: false })
+  }
+})
+
+it('the answer names a task and links an MR of another work: the closed asker keeps it', async () => {
+  chat('asker')
+  chat('task-chat', { project: 'integration', task: 'DEV-321' })
+  close('asker')
+  sent('asker')
+  asks('task-chat', 'slack:D0ANN0001:1790000000.000001')
+  c.db.exec("UPDATE waitings SET project = 'integration'")
+  const text = 'DEV-321 is done'
+  thread = [asked, answer(text)]
+  const links = ['https://git.example.com/acme/app/-/merge_requests/4512']
+  expect(await route({ text, links })).toMatchObject({ target: 'asker', reopen: true })
+})
+
 it('an HQ chat that seems to go on with the thread’s work takes it, the closed asker stays a choice', async () => {
   chat('asker', { room: '_all', role: 'lead' })
   chat('next', { room: '_all', role: 'lead' })

@@ -7,6 +7,7 @@ import { hqWordsToSend } from '../../shared/hq-meeting-summary'
 import type { HqProjectPage } from '../../shared/hq-project-pages'
 import {
   HQ_ROUTER_FRESH_LEAD_MS,
+  hqRouterRefMatches,
   hqRouterRefs,
   hqRouteAlternative,
   routeTo,
@@ -213,4 +214,20 @@ export function hqRouterWork(
     project,
     repoId: page?.repoId ?? null
   }
+}
+
+/** The one open chat that carries the MR or branch the message names. */
+export function hqRouterNamedMr(
+  draft: Request,
+  scope: HqRouterScope,
+  chats: readonly HqRouterChat[]
+): HqRoute | null {
+  const open = chats.filter((c) => !c.finished && c.state !== 'closed')
+  const hits = hqRouterRefMatches([hqWordsToSend(draft), ...draft.links].join('\n'), open, true)
+  const [hit] = hits
+  return hits.length !== 1 ||
+    scope.watchedLead ||
+    (scope.placeProject && hit.chat.project?.toLowerCase() !== scope.placeProject)
+    ? null
+    : routeTo(hit.chat, 'ref', `${hit.ref} is this chat's work`, [])
 }
