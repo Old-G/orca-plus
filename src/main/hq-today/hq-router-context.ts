@@ -61,7 +61,7 @@ export function choiceOutranksAnchor(
   )
 }
 
-/** Whether a question was asked where the message came: in its thread, or as our last word in the DM. */
+/** Whether a question was asked where the message came: in its thread, or as our last word in the DM itself. */
 function askedHere(runtime: OrcaRuntimeService, draft: HqIntakeDraft) {
   const thread = draft.threadTs && draft.threadTs !== draft.ts ? draft.threadTs : null
   const last = thread || draft.ownerSpoke ? null : lastInDm(runtime, draft)
@@ -70,13 +70,16 @@ function askedHere(runtime: OrcaRuntimeService, draft: HqIntakeDraft) {
     if (message?.channel !== draft.channel) {
       return false
     }
-    const at = [message.ts, ts, parseSlackThreadRef(ref)?.threadTs]
-    return thread ? at.includes(thread) : !!last && at.slice(0, 2).includes(last)
+    // Why the send first: a short ref names the thread's root, not the question asked under it.
+    return thread
+      ? [message.ts, ts, parseSlackThreadRef(ref)?.threadTs].includes(thread)
+      : !!last && (ts ?? message.ts) === last
   }
 }
 
 function lastInDm(runtime: OrcaRuntimeService, draft: HqIntakeDraft): string | null {
-  const hint = runtime.pulseRouterAnchor().fresh(anchorLookup(draft), Date.now())
+  const lookup = { ...anchorLookup(draft), topLevelOnly: true }
+  const hint = runtime.pulseRouterAnchor().fresh(lookup, Date.now())
   return hint?.anchor?.via === 'dm' ? hint.anchor.ts : null
 }
 
