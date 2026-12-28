@@ -16,7 +16,10 @@ const run = (body: string): string => `python3 - <<'E'\n${body}\nE`
 describe('a script that only edits files is no message', () => {
   it.each([
     ['written and run', writeAndRun(EDIT)],
-    ['written and run on a condition', `cat > a.py <<'E' && python3 a.py | head\n${EDIT}\nE`],
+    [
+      'written and run on a condition',
+      `cat > /tmp/a.py <<'E' && python3 /tmp/a.py | head\n${EDIT}\nE`
+    ],
     ['written after a semicolon', `ls /none && ls; ${writeAndRun(EDIT)}`],
     ['only written', write(EDIT)],
     [
@@ -59,6 +62,16 @@ describe('a file the command may not have written keeps the card', () => {
     ['a path in quotes', writeAndRun(EDIT, "'/tmp/edit.py'")],
     ['a home folder', writeAndRun(EDIT, '~/edit.py')],
     ['a pattern', writeAndRun(EDIT, '/tmp/edi?.py')],
+    ['a relative path', writeAndRun(EDIT, 'edit.py')],
+    [
+      'a relative path in another folder',
+      `${write(EDIT, 'a.py')}\ncd /srv\n${write('print(1)', 'b.py')}\npython3 b.py`
+    ],
+    [
+      'a file that is not named as python',
+      `${write(EDIT)}\n${write('print(1)', '/tmp/edit')}\npython3 /tmp/edit`
+    ],
+    ['a heredoc python does not read', `cat other.py | python3 - 3<<'E'\n${EDIT}\nE`],
     ['another spelling of the path', `${write(EDIT)}\npython3 /tmp/./edit.py`]
   ])('%s', (_name, command) => {
     expect(asksAsMessage(command)).toBe(true)
