@@ -6,10 +6,12 @@ import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible'
 import { hqLastTouchedAt, type HqLiveSession } from '../../../../../shared/hq-sessions'
 import { HqPlusOtherProjects } from '../../../../../shared/hq-plus-views/HqPlusBoardCards'
 import {
+  HQ_PLUS_CLOSED_FIRST,
   HqPlusClosedRow,
   HqPlusClosedRows
 } from '../../../../../shared/hq-plus-views/HqPlusWorkParts'
 import { hqPlusClosedDraftChip, hqPlusRowChip } from './hq-plus-draft-chip'
+import { useHqClosedDid } from './use-hq-closed-did'
 import type { HqPlusWorkActions } from './HqPlusWork'
 import { HQ_PLUS_WORK_CLOSED_HEADING } from './hq-plus-work-view'
 
@@ -25,6 +27,11 @@ export function HqPlusClosedToday({
 }): React.JSX.Element | null {
   const [showClosed, setShowClosed] = useState(false)
   const [allClosed, setAllClosed] = useState(false)
+  const didOf = useHqClosedDid(
+    allClosed ? sessions : sessions.slice(0, HQ_PLUS_CLOSED_FIRST),
+    showClosed && !hidden,
+    actions.now
+  )
   if (hidden || sessions.length === 0) {
     return null
   }
@@ -49,6 +56,7 @@ export function HqPlusClosedToday({
               <HqPlusClosedRow
                 key={session.sessionId}
                 name={session.name ?? translate('auto.hqPlus.chat', 'chat')}
+                did={didOf(session)}
                 draft={hqPlusRowChip(hqPlusClosedDraftChip(draft), draft)}
                 project={session.project}
                 color={session.project ? actions.colorOfProject(session.project) : null}

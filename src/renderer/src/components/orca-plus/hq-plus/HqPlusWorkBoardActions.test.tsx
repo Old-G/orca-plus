@@ -25,6 +25,11 @@ vi.mock('./HqPlusNewChatMenu', () => ({
   }) => <span data-worktree={worktreeId}>{children}</span>
 }))
 
+const hqPlusCall = vi.fn()
+vi.mock('./use-hq-plus-data', () => ({
+  hqPlusCall: (...args: unknown[]) => hqPlusCall(...args)
+}))
+
 import { HqPlusWork, type HqPlusWorkActions } from './HqPlusWork'
 import type { HqPlusWorkModel } from './hq-plus-work-view'
 import { hqPlusBoardProjects } from './hq-plus-board-projects'
@@ -151,5 +156,61 @@ describe('one lead per project', () => {
     const without = ['Start lead store', '+ chat under hq-lead']
     expect(buttons({ title: 'Refunds', project: 'store', displayOnly: true })).toEqual(without)
     expect(buttons({ title: 'Store refunds' })).toEqual(without)
+  })
+})
+
+describe('closed chats of the day', () => {
+  const closed = (ids: readonly string[], lastActivityAt = 1) =>
+    ({
+      ...model,
+      closedActiveToday: ids.map((id) => ({
+        sessionId: id,
+        name: `closed ${id}`,
+        project: null,
+        lastActivityAt
+      }))
+    }) as unknown as HqPlusWorkModel
+  const unfold = () => fireEvent.click(screen.getByRole('button', { name: /active today/ }))
+  const lines = (root: HTMLElement) =>
+    [...root.querySelectorAll('.hqw-closed-row')].map(
+      (row) => row.querySelector('.hqw-did')?.textContent ?? null
+    )
+
+  it('a closed chat says what it did', async () => {
+    hqPlusCall
+      .mockReset()
+      .mockResolvedValue({ ok: true, result: { did: { a: 'Merged the fix.' } } })
+    const before = render(<HqPlusWork model={model} actions={actions()} />)
+    const open = before.container.querySelector('.hqw-run')?.outerHTML
+    before.unmount()
+
+    const { container } = render(<HqPlusWork model={closed(['a', 'b'])} actions={actions()} />)
+    expect(hqPlusCall).not.toHaveBeenCalled()
+    unfold()
+    await screen.findByText('Merged the fix.')
+    expect(lines(container)).toEqual(['Merged the fix.', null])
+    expect(hqPlusCall.mock.calls).toEqual([['hq.closedDid', { sessionIds: ['a', 'b'] }]])
+    // The open chats look as they did.
+    expect(open).toBeTruthy()
+    expect(container.querySelector('.hqw-run')?.outerHTML).toBe(open)
+  })
+
+  it('asks again after a failed read and for a chat that spoke since, and only for those on view', async () => {
+    hqPlusCall.mockReset().mockResolvedValue({ ok: false, message: 'busy' })
+    const many = Array.from({ length: 25 }, (_, index) => `c${index}`)
+    const view = render(<HqPlusWork model={closed(many)} actions={actions()} />)
+    unfold()
+    await vi.waitFor(() => expect(hqPlusCall).toHaveBeenCalledTimes(1))
+    expect(hqPlusCall.mock.calls[0]?.[1]).toEqual({ sessionIds: many.slice(0, 20) })
+    expect(lines(view.container)).toEqual(Array(20).fill(null))
+
+    hqPlusCall.mockResolvedValue({ ok: true, result: { did: { c0: 'First.' } } })
+    view.rerender(<HqPlusWork model={closed(many)} actions={{ ...actions(), now: 60_000 }} />)
+    await screen.findByText('First.')
+
+    hqPlusCall.mockResolvedValue({ ok: true, result: { did: { c0: 'Second.' } } })
+    view.rerender(<HqPlusWork model={closed(['c0'], 2)} actions={actions()} />)
+    await screen.findByText('Second.')
+    expect(hqPlusCall).toHaveBeenCalledTimes(3)
   })
 })

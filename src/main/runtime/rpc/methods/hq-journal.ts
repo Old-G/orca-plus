@@ -29,7 +29,12 @@ import {
 } from '../../../../shared/rpc-contract/hq-journal-params'
 import { HqBoardReviewParams } from '../../../../shared/rpc-contract/hq-board-params'
 import { answerBoardPhone } from '../../../orca-plus/outgoing-approval/board-review'
-import { HQ_CHAT_OPENED_METHOD, HQ_FEED_METHOD, HQ_STOPPED_SEEN_METHOD } from './hq-feed-method'
+import {
+  HQ_CHAT_OPENED_METHOD,
+  HQ_CLOSED_DID_METHOD,
+  HQ_FEED_METHOD,
+  HQ_STOPPED_SEEN_METHOD
+} from './hq-feed-method'
 import { stoppedLinesOf, withStatusLines } from '../../../hq-today/hq-status-lines'
 import { HQ_SECRET_PUT_METHOD } from './hq-secret-put-method'
 import {
@@ -407,6 +412,7 @@ export const HQ_JOURNAL_METHODS = [
   // Custom build (hq-plus-ui): the owner's screen — every room's rows with their threads' chats;
   // not an agent's read, so nothing is journaled for it.
   HQ_FEED_METHOD,
+  HQ_CLOSED_DID_METHOD,
   HQ_STOPPED_SEEN_METHOD,
   HQ_CHAT_OPENED_METHOD,
   defineMethod({

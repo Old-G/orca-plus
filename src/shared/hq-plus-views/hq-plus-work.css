@@ -264,7 +264,7 @@ button.hqw-tr:focus-visible,
 .hqw-closed-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 180px) 92px;
-  gap: 10px;
+  gap: 2px 10px;
   align-items: center;
   padding: 6px 10px;
   border: 0;
@@ -273,6 +273,15 @@ button.hqw-tr:focus-visible,
   text-align: left;
   font-size: 13px;
   color: var(--hqp-mute);
+}
+/* What the chat did, under its name. */
+.hqw-did {
+  grid-column: 1 / -1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
 }
 .hqw-closed-all {
   align-self: flex-start;
