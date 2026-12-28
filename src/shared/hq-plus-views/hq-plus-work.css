@@ -281,6 +281,7 @@ button.hqw-tr:focus-visible,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: var(--hqp-mute);
   font-size: 12px;
 }
 .hqw-closed-all {
