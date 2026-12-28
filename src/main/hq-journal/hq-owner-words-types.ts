@@ -6,7 +6,7 @@ import type {
   HqJournalRecordResult
 } from '../../shared/hq-journal'
 import type { PermissionTurnState } from '../orca-plus/outgoing-approval/outgoing-permission-delivery'
-import type { HqOwnerDecision } from './hq-owner-words-attempt'
+import type { HqOwnerDecision, HqPhonePress } from './hq-owner-words-attempt'
 
 export type HqOwnerWords = {
   entryId: string
@@ -15,8 +15,8 @@ export type HqOwnerWords = {
   outcome?: HqOwnerDecision
   /** The chat «To chat» already opened about this card. */
   chat?: string
-  /** Whether whoever pressed may still decide, asked right before each try; absent for the Mac. */
-  holds?: () => boolean
+  /** The phone that pressed; absent for the Mac. */
+  phone?: HqPhonePress
 }
 
 export type HqOwnerWordsResult = {
@@ -55,6 +55,8 @@ export type HqOwnerWordsDeps = {
   decide: (draftId: string, outcome: HqOwnerDecision) => 'done' | 'dropped'
   /** Whether the request's draft still waits: its card closes only on a later sync. */
   undecided: (draftId: string) => boolean
+  /** Whether that phone may still decide this draft as it saw it; asked right before each try. */
+  phoneHolds: (phone: HqPhonePress, draftId: string) => boolean
   name: (sessionId: string) => string | null
   newOperationId: () => string
   now: () => number

@@ -6,6 +6,8 @@ import { HQ_PROGRESS_KEEPS_SINCE, hqWorkPlanRowShown } from '../../../shared/hq-
 import { HQ_CARD_TO_PROJECT_METHODS } from '../../runtime/rpc/methods/hq-card-to-project'
 import { HQ_JOB_METHODS } from '../../runtime/rpc/methods/hq-jobs'
 import { HQ_LEDGER_METHODS } from '../../runtime/rpc/methods/hq-ledger'
+import { HQ_PLUS_PHONE_METHODS } from '../../runtime/rpc/methods/hq-plus-phone'
+import { HQ_PROJECTS_METHODS } from '../../runtime/rpc/methods/hq-projects'
 import {
   DESKTOP_RPC_CALLER,
   LOCAL_CLI_RPC_CALLER
@@ -175,9 +177,11 @@ it('a paired computer and a phone behind it give none of the owner’s words, wh
       /workDone|workReturn|conversation|attribution/.test(one.name)
     ),
     ...HQ_JOB_METHODS.filter((one) => one.name === 'hq.jobReply'),
-    ...HQ_CARD_TO_PROJECT_METHODS
+    ...HQ_CARD_TO_PROJECT_METHODS,
+    ...HQ_PLUS_PHONE_METHODS,
+    ...HQ_PROJECTS_METHODS.filter((one) => one.name.endsWith('OnDesktop'))
   ]
-  expect(words).toHaveLength(11)
+  expect(words).toHaveLength(16)
   const refusal = async (
     method: (typeof words)[number],
     claim: string | null,

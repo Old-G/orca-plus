@@ -5,6 +5,7 @@ import { permissionJournal } from '../../hq-journal/hq-journal-permission'
 import { PulseDb } from '../pulse/pulse-db'
 import { NativeTurnRejectedError } from '../waiting-replies/deliver-waiting-reply'
 import { takePhoneSend, settlePhoneSend } from './board-ask'
+import { phonePressHolds } from './board-phone'
 import { admitPhoneSend, answerBoardPhone } from './board-review'
 import { runHqCardPressOnDesktop, setHqDesktopSender } from '../../hq-today/hq-request-on-desktop'
 import { OutgoingApprovalGate } from './outgoing-approval-gate'
@@ -254,9 +255,11 @@ describe("a chat's go-ahead request answered from the phone", () => {
       entryId,
       text: 'at night',
       outcome: 'approved',
-      holds: expect.any(Function)
+      phone: expect.objectContaining({ deviceId: 'phone', pairedAt: 1 })
     })
-    const { holds } = words.mock.calls[0][0]
+    // As the journal keeps it over a restart.
+    const saved = JSON.parse(JSON.stringify(words.mock.calls[0][0].phone))
+    const holds = (): boolean => phonePressHolds(db, saved, id)
     expect(holds()).toBe(true)
     db.boardGrant('phone', 1, false)
     expect(holds()).toBe(false)

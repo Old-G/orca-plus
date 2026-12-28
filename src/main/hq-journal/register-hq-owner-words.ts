@@ -17,6 +17,7 @@ import { createHqOwnerWords } from './hq-owner-words'
 import { refusalProof } from './hq-owner-words-attempt'
 import {
   decideHqOwnerWordsDraft,
+  phoneHoldsHqOwnerWordsDraft,
   provideHqOwnerWords,
   undecidedHqOwnerWordsDraft
 } from './hq-owner-words-registry'
@@ -97,6 +98,7 @@ export function registerHqOwnerWords(
     withdraw: withdrawPermissionTurn,
     decide: decideHqOwnerWordsDraft,
     undecided: undecidedHqOwnerWordsDraft,
+    phoneHolds: phoneHoldsHqOwnerWordsDraft,
     name: (sessionId) => records()?.getRecord(sessionId)?.conversationName?.trim() || null,
     newOperationId: () => mintAgentSessionOperationId(Date.now()),
     now: Date.now,

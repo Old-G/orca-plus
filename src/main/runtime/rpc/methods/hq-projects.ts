@@ -1,3 +1,4 @@
+import { assertOwnerPress } from '../callers/rpc-caller-owner'
 import { defineMethod } from '../core'
 import {
   HqBellActionOnDesktopParams,
@@ -267,9 +268,10 @@ export const HQ_PROJECTS_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: HqReportDecisionsParams,
-    handler: async (params, { runtime }) => {
+    handler: async (params, context) => {
+      assertOwnerPress(context)
       // Why: the same lock as the report's card, whichever of the two is pressed first.
-      const item = runtime
+      const item = context.runtime
         .pulseListInbox(false, { kind: HQ_REPORT_BELL_KIND })
         .find((entry) => entry.refId === params.path)
       return runHqReportDecisionsOnDesktop(
@@ -422,7 +424,10 @@ export const HQ_PROJECTS_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: HqRequestOnDesktopParams,
-    handler: async (params) => runHqRequestOnDesktop(params.id, params.action)
+    handler: async (params, context) => {
+      assertOwnerPress(context)
+      return runHqRequestOnDesktop(params.id, params.action)
+    }
   }),
   defineMethod({
     name: 'hqProjects.runBellActionOnDesktop',
@@ -431,8 +436,9 @@ export const HQ_PROJECTS_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: HqBellActionOnDesktopParams,
-    handler: async (params, { runtime }) => {
-      const item = runtime.pulseGetInboxItem(params.itemId)
+    handler: async (params, context) => {
+      assertOwnerPress(context)
+      const item = context.runtime.pulseGetInboxItem(params.itemId)
       if (!item) {
         return { ok: false, error: 'This bell item is gone.' }
       }
