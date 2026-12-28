@@ -134,21 +134,16 @@ export function threadAddress(
   }
 }
 
-const GUESSED: ReadonlySet<HqRoute['how']> = new Set(['model', 'topic', 'topics'])
-
 /** The route with the thread's address as its target; it waits for the owner's «Send», the route's own
- *  pick stays as an alternative. A route that already goes there keeps how it goes, and a chat the thread is
- *  bound to is not displaced by a one-off chat of its own work. */
+ *  pick stays as an alternative, also when who asked is closed: only the owner's own choice replaces them.
+ *  A route that already goes there keeps how it goes, and a chat the thread is bound to is not displaced by
+ *  a one-off chat of its own work. */
 export function withThreadAddress(
   runtime: OrcaRuntimeService,
   route: HqRoute,
   address: HqThreadAddress | null
 ): HqRoute {
   if (!address || (route.target === address.session.sessionId && !address.otherWork)) {
-    return route
-  }
-  // Why: an open chat the thread, a task or their words name goes on with the work; only a guess gives way.
-  if (address.reopen && route.target !== 'new' && !GUESSED.has(route.how)) {
     return route
   }
   const { session, why } = address

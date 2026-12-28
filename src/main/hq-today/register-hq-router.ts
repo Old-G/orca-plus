@@ -66,7 +66,7 @@ import {
   reviewWithProjects,
   withProjects
 } from './hq-router-route-projects'
-import { hqProjectLeads, hqRouterReview, hqRouterWork, taskProjects } from './hq-router-work'
+import { hqRouterReview, taskProjects, withNamedWork } from './hq-router-work'
 import {
   cardBinding,
   guessedHqChat,
@@ -485,31 +485,7 @@ export function hqRouterIntakeDeps(
         draft.threadTs ? thread().then((read) => read?.map(({ text }) => text) ?? null) : null
       )
       const placed = await addressed(asked)
-      // Why: an open chat of the task they name goes on with the work; a closed one gives way to it.
-      // Why the whole thread: Send forwards it, so a second task in it leaves the answer with who asked.
-      const read = placed.reopen ? await thread().catch(() => null) : null
-      const work = read
-        ? hqRouterWork(
-            { ...draft, text: [draft.text, ...read.map(({ text }) => text)].join('\n') },
-            scope,
-            waitings,
-            chats,
-            pages,
-            (project) => hqProjectLeads(runtime, project, plans),
-            []
-          )
-        : null
-      const shown =
-        work && work.target !== 'new'
-          ? {
-              ...work,
-              manual: true,
-              askFirst: true,
-              waitsForSend: true,
-              auto: false,
-              autoClass: null
-            }
-          : placed
+      const shown = placed.reopen ? withNamedWork(placed, draft, chats) : placed
       return (await current()) ? { ...shown, scope: scope.key } : review()
     }
     // Why: a guess stands in for the closed chat the anchor names; an anchor to other work still conflicts.
