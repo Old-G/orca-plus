@@ -24,7 +24,8 @@ const emptyStep = (before: string): Step => ({
 const WORD_PART =
   /'[^'\n]*'|"(?:[^"\\$\x60\n]|\\[^\n]|\$\w+|\$\{\w+\}|\$(?=["\s|)\\]))*"|\$\w+|\$\{\w+\}|\$\?|[^\s'"\\$\x60;&|<>(){}#!]|(?<=\S)[{}#!]/y
 const REDIRECT = /(?:[12]?>&[12]|&>[ \t]*\/dev\/null|2>>?[ \t]*\/dev\/null)(?=[\s;&|]|$)/y
-const HEREDOC = /<<[ \t]*(?:'([\w.-]+)'|"([\w.-]+)")(?=[\s;&|]|$)/y
+// Why no digit before it: `3<<` is not what the command reads.
+const HEREDOC = /(?<!\d)<<[ \t]*(?:'([\w.-]+)'|"([\w.-]+)")(?=[\s;&|]|$)/y
 const WRITE = /(?:(?<!\w)1)?(>>?)(?![>&|!(])[ \t]*/y
 const NEXT_STEP = /&&|\|\||[;|\n]/y
 
@@ -151,8 +152,8 @@ function runsItsHeredoc(words: string[]): boolean {
   return (words.slice(1).find((word) => !/^-[IBusSE]+$/.test(word)) ?? '-') === '-'
 }
 
-// No quotes, variables, `~` or patterns: only such a path is the same file wherever it is typed the same.
-const LITERAL_PATH = /^[\w./][\w./-]*$/
+// Whole, without quotes, variables, `~` or patterns: typed the same, it is the same file.
+const LITERAL_PATH = /^\/[\w./-]+\.py$/
 
 /** The text of the file a `python3` step runs, when the step right before surely tried to write it. */
 function writtenJustBefore(step: Step, last: Step | undefined): string | null {
