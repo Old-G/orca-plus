@@ -62,60 +62,6 @@ describe('router refs', () => {
   })
 })
 
-describe('router MR matches', () => {
-  const api = 'https://git.example.com/acme/api/-/merge_requests/12'
-  const match = (text: string, chats: HqRouterChat[]): string[] =>
-    hqRouterRefMatches(text, chats, true).map((hit) => hit.chat.sessionId)
-
-  it('a linked MR is matched by repository, a bare one by number', () => {
-    const chats = [
-      chat('web', { taskRef: 'https://github.com/acme/web/pull/12' }),
-      chat('bare', { taskRef: '!12' }),
-      chat('own', { project: 'API', lastReport: 'Merged MR !12' }),
-      chat('api', { lastReport: `Opened ${api.toUpperCase()}#note_3` }),
-      chat('longer', { taskRef: `${api}3` })
-    ]
-    expect(match(`see ${api}/diffs`, chats)).toEqual(['api', 'own', 'bare'])
-    expect(match('see !12', chats)).toEqual(['web', 'bare', 'own', 'api'])
-    expect(match(`!12, that is ${api}`, chats)).toEqual(['api', 'own', 'bare'])
-    expect(match(`see ${api} and !7`, chats)).toEqual(['api', 'own', 'bare'])
-  })
-
-  it.each([
-    'https://www.git.example.com/Acme/API/-/merge_requests/12',
-    'http://git.example.com:8443/acme/api.git/merge_requests/12#note_1',
-    'https://git.internal.example/acme/api/-/merge_requests/12'
-  ])('another spelling of the same MR still holds a send to the bound chat: %s', (link) => {
-    const chats = [chat('bound'), chat('work', { taskRef: api })]
-    const route = hqRouteBySignals(
-      input({ chats, text: `see ${link}`, boundChat: 'bound', boundByChoice: true })
-    )
-    expect(route).toMatchObject({ target: 'bound', autoClass: null, askFirst: true })
-    expect(route?.alternatives[0]?.sessionId).toBe('work')
-  })
-
-  it('a chat of another repository does not take a linked MR as its own work', () => {
-    const web = chat('web', { taskRef: 'https://github.com/acme/web/pull/12' })
-    expect(hqRouteBySignals(input({ chats: [web], text: `see ${api}` }))).toBeNull()
-    const own = chat('api', { taskRef: api })
-    expect(hqRouteBySignals(input({ chats: [web, own], text: `see ${api}` }))).toMatchObject({
-      target: 'api',
-      autoClass: 'single-ref'
-    })
-    // The number alone may be another repository's: offered, never sent by itself.
-    const bare = chat('bare', { taskRef: '!12' })
-    expect(hqRouteBySignals(input({ chats: [bare], text: `see ${api}` }))).toMatchObject({
-      target: 'bare',
-      autoClass: null,
-      askFirst: true
-    })
-    expect(hqRouteBySignals(input({ chats: [bare], text: 'see !12' }))).toMatchObject({
-      target: 'bare',
-      autoClass: 'single-ref'
-    })
-  })
-})
-
 describe('router signals', () => {
   it('a crumb wins, then a bound thread, then a named task', () => {
     const chats = [

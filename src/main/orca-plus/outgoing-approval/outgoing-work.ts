@@ -61,23 +61,17 @@ export function outgoingWorkPlan(
   const threadWork = channel && threadTs ? sources.threadWork(channel, threadTs) : null
   const refs = hqRouterRefMatches(draft.body ?? '', chats).map((hit) => ({
     work: sources.workOfChat(hit.chat.sessionId),
-    ref: hit.ref,
-    // Why: the first choice may be bound without a card, so a linked MR needs its own repository's link.
-    proved: !hit.mr || hit.mr === 'link'
+    ref: hit.ref
   }))
   if (own.known) {
     offer(own.work, 'this chat’s work')
   }
   offer(threadWork, 'this thread’s work')
-  const shown = refs.slice(0, 2)
-  for (const hit of shown.filter(({ proved }) => proved)) {
+  for (const hit of refs.slice(0, 2)) {
     offer(hit.work, `works on ${hit.ref}`)
   }
   if (!own.known) {
     offer(own.work, 'this chat on its own')
-  }
-  for (const hit of shown.filter(({ proved }) => !proved)) {
-    offer(hit.work, `names ${hit.ref}, maybe of another repository`)
   }
   const leads = [...chats]
     .filter((chat) => chat.role === 'lead' || chat.role === 'sublead')
