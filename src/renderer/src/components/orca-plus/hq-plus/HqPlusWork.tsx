@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input'
 import { boardSections, type BoardProject } from './hq-plus-board-projects'
 import { hqPlusBesideRows } from './hq-plus-beside-rows'
 import type { HqLiveSession } from '../../../../../shared/hq-sessions'
+import type { HqStatusLine } from '../../../../../shared/hq-status-line'
 import type { HqChatItem } from '../hq/hq-chat-list'
 import type { HqPlusWorkModel, HqPlusWorkRun } from './hq-plus-work-view'
 import type { HqPlusOtherWait } from './hq-plus-queue-types'
@@ -47,6 +48,8 @@ export type HqPlusWorkActions = {
   activePlanOf?: (item: HqChatItem) => boolean
   isWaiting?: (item: HqChatItem) => boolean
   ownerWaitOf?: (item: HqChatItem) => string | undefined
+  /** Custom build (hq-status-line): a silent chat waits, or its promised check is overdue. */
+  statusOf?: (item: HqChatItem) => HqStatusLine | null
   planTitleOf?: (item: HqChatItem) => string | undefined
   /** What we wait for from a person on this chat's behalf. */
   waitOf: (item: HqChatItem) => HqPlusOtherWait | null

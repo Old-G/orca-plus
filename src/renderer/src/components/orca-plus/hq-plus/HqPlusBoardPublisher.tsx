@@ -207,9 +207,10 @@ function Publisher(): null {
       reads.ask(hqPlusReadsFor(readPulseBellChange(raw)))
       arm()
     })
-    // Why each minute: a lead's change need not ring a bell the links listen to.
+    // Why each minute: a lead's change need not ring a bell the links listen to, and a promised check is
+    // overdue by the clock.
     const links = setInterval(() => {
-      reads.ask(['chatLinks'])
+      reads.ask(['chatLinks', 'sessions'])
       arm()
     }, HOST_GAP_MS)
     const beat = setInterval(() => {

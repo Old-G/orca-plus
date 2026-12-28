@@ -1,8 +1,9 @@
-// Custom build (hq-stopped-line, owner 22.12): the chats that ended, not looked at since. Who wrote in
-// them is not in this database, so hq-stopped-lines.ts keeps only the ones the owner wrote in.
+// Custom build (hq-stopped-line, owner 22.12): the chats that ended. Who wrote in them and what they said
+// is not in this database: hq-stopped-lines.ts keeps the ones the owner wrote in and says when an open one is due.
 import type { HqSession } from '../../../shared/hq-journal'
 import { readHqFinishedChat, type HqFinishedChat } from '../../../shared/hq-chat-history'
 import { hqSessionClosed } from '../../../shared/hq-sessions'
+import { HQ_SILENT_AFTER_MS } from '../../../shared/hq-status-line'
 import { leadSummaryBlock } from '../../../shared/agent-session/requests/lead-summary-pin'
 import { agentFinishedChatKey, PULSE_BELL_KIND } from '../../../shared/pulse-bell'
 import type { SqliteRow } from '../../sqlite/sqlite-statement'
@@ -16,8 +17,6 @@ import { liveChatOf, roleOf } from './pulse-router-succession'
 import { integer, optionalInteger, optionalText, text } from './pulse-row-fields'
 import { getSession } from './pulse-sessions'
 
-/** A chat Orca+ closed is told at once; one that stopped, after this long. */
-const STOPPED_AFTER_MS = 30 * 60_000
 const KEPT_MS = 24 * 60 * 60_000
 /** Closing a tab reads its notice off within this long; that is not the owner looking. */
 const CLOSE_READS_OFF_MS = 4_000
@@ -30,12 +29,17 @@ export type StoppedChat = {
   title: string
   /** What the notice kept of the last answer: 200 characters. hq-stopped-lines.ts reads the rest. */
   text: string
-  /** When the line was due. */
+  /** When Orca+ closed it, or when an open one that stopped is due. */
   at: number
   finishedAt: number
   closed: boolean
-  /** The chat and those it continues, newest first. */
-  chain: string[]
+  /** When the owner read an open chat's answer or opened its line; 0 for never. */
+  seenAt: number
+  /** An open chat reports to it: its work goes on. */
+  coordinates: boolean
+  /** The chat and those it continues, newest first. Why on call: it is most of the walk, and few open
+   *  chats are due. */
+  chain: () => string[]
 }
 
 export function stoppedChats(core: PulseCore, room: string | null, now: number): StoppedChat[] {
@@ -54,15 +58,15 @@ export function stoppedChats(core: PulseCore, room: string | null, now: number):
   let coordinators: Set<string> | null = null
   const add = (
     session: HqSession,
-    line: Pick<StoppedChat, 'at' | 'finishedAt' | 'closed'>,
+    line: Pick<StoppedChat, 'at' | 'finishedAt' | 'closed' | 'seenAt'>,
     since: number
   ): void => {
     const { sessionId } = session
     const role = roleOf(core, sessionId)
+    const lineSeen = lineSeenAt(core, sessionId)
     if (
-      role === 'worker' ||
       role === 'review' ||
-      lineSeenAt(core, sessionId) >= since ||
+      (line.closed && (role === 'worker' || lineSeen >= since)) ||
       // Why both: most chats were handed on, and the whole succession costs a hundred times more.
       successorsOf(core, sessionId).length > 0 ||
       liveChatOf(core, sessionId) !== sessionId
@@ -70,16 +74,20 @@ export function stoppedChats(core: PulseCore, room: string | null, now: number):
       return
     }
     coordinators ??= openCoordinators(core, now)
-    if (coordinators.has(sessionId)) {
+    const coordinates = coordinators.has(sessionId)
+    if (line.closed && coordinates) {
       return
     }
     const chat = said.get(sessionId)
+    let chain: string[] | null = null
     stopped.push({
       session,
       title: chat?.title ?? session.address ?? sessionId,
       text: leadSummaryBlock(chat?.fullMessage ?? chat?.lastMessage ?? ''),
       ...line,
-      chain: workBefore(core, sessionId)
+      seenAt: Math.max(line.seenAt, lineSeen >= since ? lineSeen : 0),
+      coordinates,
+      chain: () => (chain ??= workBefore(core, sessionId))
     })
   }
   const consider = (row: SqliteRow, closedOnly: boolean): void => {
@@ -106,16 +114,16 @@ export function stoppedChats(core: PulseCore, room: string | null, now: number):
       return
     }
     const closedAt = over ? closedByOrca(core, session, finishedAt) : null
-    const at = closedAt ?? finishedAt + STOPPED_AFTER_MS
+    const at = closedAt ?? finishedAt + HQ_SILENT_AFTER_MS
     const action = optionalText(row, 'done_action')
     const doneAt = optionalInteger(row, 'done_at')
     if (
-      at <= now &&
       (over ? closedAt !== null : session.state === 'done' || session.state === 'waiting') &&
       !handled(action, doneAt, closedAt)
     ) {
       const workedOn = action === INBOX_GONE_ACTION && doneAt !== null
-      add(session, { at, finishedAt, closed: over }, workedOn ? doneAt : finishedAt)
+      const seenAt = !over && doneAt !== null ? doneAt : 0
+      add(session, { at, finishedAt, closed: over, seenAt }, workedOn ? doneAt : finishedAt)
     }
   }
   for (const row of rows) {
@@ -184,7 +192,8 @@ function handled(action: string | null, doneAt: number | null, closedAt: number 
   if (closedAt !== null && action === INBOX_GONE_ACTION) {
     return false
   }
-  return closedAt === null || action !== 'seen' || doneAt < closedAt - CLOSE_READS_OFF_MS
+  // Read, an open chat may still wait or miss its check: hq-status-line.ts decides.
+  return action !== 'seen' || (closedAt !== null && doneAt < closedAt - CLOSE_READS_OFF_MS)
 }
 
 /** The chats an open chat reports to: their work goes on. Why only the last day's: thousands of old chats

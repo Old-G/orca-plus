@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { HqBoardProject, HqBoardRoom, HqBoardRow } from '../../../../../shared/hq-board-wire'
 import { hqBoardSearch, HqBoardWireSchema } from '../../../../../shared/hq-board-wire'
 import { hqPlusShortAge } from '../../../../../shared/hq-plus-short-age'
+import type { HqLiveSession } from '../../../../../shared/hq-sessions'
 import type { HqChatItem } from '../hq/hq-chat-list'
 
 const reads = vi.hoisted(() => ({
@@ -74,7 +75,8 @@ const translate = (_key: string, text: string, values?: Record<string, unknown>)
 /** The sample with every state a row can wear, on the Mac and as the phone gets it. */
 function bothBoards(
   change: (items: HqChatItem[]) => HqChatItem[] = (items) => items,
-  said: Record<string, string> = {}
+  said: Record<string, string> = {},
+  statusLines: Record<string, HqLiveSession['statusLine']> = {}
 ) {
   const { facts, summaries, ...sample } = hqPlusBoardSample(NOW)
   const replies = new Map([
@@ -87,7 +89,15 @@ function bothBoards(
   const items = facts.items.map((item) =>
     item.key === 'support-lead' ? ({ ...item, group: 'done' } as HqChatItem) : item
   )
-  const { model, projects, readers } = hqPlusBoardOf({ ...facts, items: change(items) })
+  const { model, projects, readers } = hqPlusBoardOf({
+    ...facts,
+    items: change(items),
+    sessions: facts.sessions.map((session) =>
+      session.sessionId in statusLines
+        ? { ...session, statusLine: statusLines[session.sessionId] }
+        : session
+    )
+  })
   const wire = HqBoardWireSchema.parse({
     computedAt: NOW,
     rooms: [
@@ -451,4 +461,25 @@ it('the Mac and the phone name a chat that can close and one without a verdict',
     expect(statusOf('Load test')).toBe('can close')
     expect(statusOf('Try the new font')).toBe('no verdict')
   }
+})
+
+it('the Mac and the phone show the status line of an unread chat, and no fold hides it', () => {
+  const { room, mac } = bothBoards(undefined, undefined, {
+    'store-w3': { kind: 'overdue', text: `at 18:40 I will check ${'x'.repeat(500)}` },
+    'notes-chat': { kind: 'quiet', text: 'the word of Ann' },
+    // At work again: its old words say nothing.
+    'store-w1': { kind: 'overdue', text: 'at 18:00' }
+  })
+  for (const root of [render(phoneOf(room)).container, render(mac).container]) {
+    root.querySelectorAll('.hqw-closed-h').forEach((fold) => fireEvent.click(fold))
+    const rowOf = (name: string) =>
+      [...root.querySelectorAll('.hqw-row')].map(macRow).find((row) => row.name === name)
+    expect(rowOf('Load test')?.status).toBe('done')
+    expect(rowOf('Load test')?.wait).toContain('overdue check · at 18:40 I will check')
+    expect(rowOf('Release notes for December')?.wait).toBe('Waiting · the word of Ann')
+    expect(rowOf('Refund button on the order page')?.wait).toBe('')
+  }
+  const rows = room.active.flatMap(({ runs }) => runs.flatMap((run) => run.rows))
+  expect(rows.find(({ key }) => key === 'store-w3')).toMatchObject({ foldable: false })
+  expect(rows.find(({ key }) => key === 'store-w3')?.wait?.text).toHaveLength(400)
 })

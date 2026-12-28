@@ -1,3 +1,4 @@
+import { hqWaitingFor } from '../../../../../shared/hq-status-line'
 import { describe, expect, it } from 'vitest'
 import type {
   DashboardCard,
@@ -8,7 +9,6 @@ import { buildHqChatList } from '../hq/hq-chat-list'
 import {
   hqPlusChatOfSession,
   hqPlusChatIsIdle,
-  hqPlusChatWaitingFor,
   hqPlusChatWaitingLabel,
   hqPlusTerminalTabMates
 } from './hq-plus-chats'
@@ -113,19 +113,17 @@ describe('HQ+ chats', () => {
 // Custom build (hq-plus-chat-waiting, owner 02.11).
 describe('a chat that asks to stay open', () => {
   it('reads what it waits for from the end of its last turn', () => {
-    expect(
-      hqPlusChatWaitingFor('Сделал макет.\n\nНе закрывай: жду твоего решения по макету.')
-    ).toBe('жду твоего решения по макету')
-    expect(hqPlusChatWaitingFor('Итог.\n**Не закрывай, жду ответа от Ann**')).toBe(
-      'жду ответа от Ann'
+    expect(hqWaitingFor('Сделал макет.\n\nНе закрывай: жду твоего решения по макету.')).toBe(
+      'жду твоего решения по макету'
     )
-    expect(hqPlusChatWaitingFor("Done.\nDon't close: waiting for Bob")).toBe('waiting for Bob')
+    expect(hqWaitingFor('Итог.\n**Не закрывай, жду ответа от Ann**')).toBe('жду ответа от Ann')
+    expect(hqWaitingFor("Done.\nDon't close: waiting for Bob")).toBe('waiting for Bob')
   })
 
   it('says nothing when the chat may be closed or the line is far above', () => {
-    expect(hqPlusChatWaitingFor('Готово.\nЧат можно закрывать.')).toBeNull()
-    expect(hqPlusChatWaitingFor('Не закрывай: жду Ann\na\nb\nc\nd')).toBeNull()
-    expect(hqPlusChatWaitingFor(null)).toBeNull()
+    expect(hqWaitingFor('Готово.\nЧат можно закрывать.')).toBeNull()
+    expect(hqWaitingFor('Не закрывай: жду Ann\na\nb\nc\nd')).toBeNull()
+    expect(hqWaitingFor(null)).toBeNull()
   })
 
   // Custom build (hq-plus-waiting-after-read, owner 02.11).

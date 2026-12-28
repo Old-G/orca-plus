@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { agentFinishedBellItem } from '../../../shared/pulse-bell'
 import { overviewStatus } from '../../../shared/hq-overview'
 import { withOpenChats } from '../../../shared/hq-headquarters-chats'
@@ -6,6 +6,7 @@ import {
   LastAnswers,
   OwnerWroteIn,
   stoppedLines,
+  type StoppedLineSources,
   withStoppedLines
 } from '../../hq-today/hq-stopped-lines'
 import { PulseCore } from './pulse-core'
@@ -19,6 +20,7 @@ let now = T0
 let core: PulseCore
 beforeEach(() => {
   now = T0
+  spoken.clear()
   core = new PulseCore(':memory:', { now: () => now })
 })
 afterEach(() => core.close())
@@ -66,15 +68,25 @@ function close(id: string) {
 }
 const role = (id: string, name: string) =>
   core.db.prepare('INSERT INTO chat_roles (session_id,role,at) VALUES (?,?,1)').run(id, name)
-const lines = async (typed: string[], reopenedAt: (id: string) => number | undefined = () => 0) =>
+const spoken = new Map<string, string>()
+const sources = (over: Partial<StoppedLineSources> = {}): StoppedLineSources => ({
+  owner: new OwnerWroteIn(async (ids) => new Set(ids)),
+  answers: new LastAnswers(async () => spoken),
+  cameAt: () => undefined,
+  working: () => false,
+  ...over
+})
+const shown = (over: Partial<StoppedLineSources> = {}) =>
+  stoppedLines(stoppedChats(core, null, now), sources(over), now)
+const lines = async (typed: string[], cameAt: (id: string) => number | undefined = () => 0) =>
   (
-    await stoppedLines(
-      stoppedChats(core, null, now),
-      new OwnerWroteIn(async (ids) => new Set(ids.filter((id) => typed.includes(id)))),
-      reopenedAt,
-      now
-    )
+    await shown({
+      owner: new OwnerWroteIn(async (ids) => new Set(ids.filter((id) => typed.includes(id)))),
+      cameAt
+    })
   ).map((line) => [line.sessionId, line.closed, line.text])
+const kinds = async (over: Partial<StoppedLineSources> = {}) =>
+  (await shown(over)).map((line) => [line.sessionId, line.kind])
 
 it('a closed chat the owner wrote in leaves one line in HQ', async () => {
   chat('a')
@@ -87,14 +99,7 @@ it('a closed chat the owner wrote in leaves one line in HQ', async () => {
   expect(await lines(['a'])).toEqual([['a', true, 'Report is ready']])
   expect(await lines(['a'], () => now)).toEqual([])
 
-  const snapshot = withStoppedLines(
-    { room: null, cards: [] },
-    await stoppedLines(
-      stoppedChats(core, null, now),
-      new OwnerWroteIn(async (ids) => new Set(ids)),
-      () => undefined
-    )
-  )
+  const snapshot = withStoppedLines({ room: null, cards: [] }, await shown())
   expect(snapshot.cards.map((card) => [card.workId, overviewStatus(card)])).toEqual([
     ['chat:a', 'stopped']
   ])
@@ -274,16 +279,85 @@ it('a line carries the whole last answer, read once, and the notice words when t
     asked.push([...ids].toSorted())
     return new Map([['a', 'Report is ready.\n\n**Tickets** match the till.']])
   })
-  const shown = await stoppedLines(
-    stoppedChats(core, null, now),
-    new OwnerWroteIn(async (ids) => new Set(ids)),
-    () => undefined,
-    now
-  )
   const texts = async () =>
-    Object.fromEntries((await answers.whole(shown)).map((line) => [line.sessionId, line.text]))
+    Object.fromEntries((await shown({ answers })).map((line) => [line.sessionId, line.text]))
   const whole = { a: 'Report is ready.\nTickets match the till.', b: 'Notice words' }
   expect(await texts()).toEqual(whole)
   expect(await texts()).toEqual(whole)
   expect(asked).toEqual([['a', 'b']])
+})
+
+const clock = (ms: number): string => {
+  const time = new Date(ms)
+  return [time.getHours(), time.getMinutes()].map((part) => String(part).padStart(2, '0')).join(':')
+}
+
+it('a chat that waits speaks again half an hour after each look; one that can close does not', async () => {
+  chat('a')
+  chat('b')
+  const items = [finish('a'), finish('b')]
+  spoken.set('a', "Built.\nDon't close: waiting for Ann")
+  spoken.set('b', 'Built.\nЧат можно закрывать')
+  now += 31 * MIN
+  expect(await kinds()).toHaveLength(2)
+  items.forEach((item) => markInboxDone(core, item, 'seen'))
+  now += 29 * MIN
+  expect(await kinds()).toEqual([])
+  now += MIN
+  expect(await kinds()).toEqual([['a', 'quiet']])
+  markStoppedLineSeen(core, 'a')
+  expect(await kinds()).toEqual([])
+  now += 30 * MIN
+  expect(await kinds()).toEqual([['a', 'quiet']])
+  // He is looking at it now.
+  expect(await kinds({ cameAt: () => now })).toEqual([])
+})
+
+it('a passed check shows at once, for a lead with a live worker too, however long the answer', async () => {
+  chat('lead')
+  role('lead', 'lead')
+  chat('w1')
+  role('w1', 'worker')
+  core.db
+    .prepare(
+      "INSERT INTO chat_links (session_id,parent_session_id,via,at) VALUES ('w1','lead','launch',1)"
+    )
+    .run()
+  finish('lead')
+  spoken.set('lead', `${'word '.repeat(2_000)}\nDon't close: will check at ${clock(now + 5 * MIN)}`)
+  now += 4 * MIN
+  expect(await kinds()).toEqual([])
+  now += 2 * MIN
+  expect(await kinds()).toEqual([['lead', 'overdue']])
+  expect((await shown())[0].text).toHaveLength(8_000)
+})
+
+it('an open worker has a line only when the owner wrote in it, and none while it works', async () => {
+  chat('worker')
+  role('worker', 'worker')
+  finish('worker')
+  now += 31 * MIN
+  expect(await lines(['worker'])).toEqual([['worker', false, 'Report is ready']])
+  expect(await lines([])).toEqual([])
+  // The sessions table still says «done» when a chat starts another turn.
+  expect(await kinds({ working: () => true })).toEqual([])
+})
+
+it('a failed read of the answers keeps the lines, and the next one reads again', async () => {
+  chat('a')
+  finish('a')
+  now += 31 * MIN
+  let fails = true
+  const answers = new LastAnswers(async () => {
+    if (fails) {
+      throw new Error('busy')
+    }
+    return new Map([['a', 'Whole answer']])
+  })
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+  expect((await shown({ answers })).map((line) => line.text)).toEqual(['Report is ready'])
+  fails = false
+  expect((await shown({ answers })).map((line) => line.text)).toEqual(['Whole answer'])
+  expect(warn).toHaveBeenCalledTimes(1)
+  warn.mockRestore()
 })
