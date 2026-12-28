@@ -482,7 +482,7 @@ export const HQ_JOURNAL_METHODS = [
         return result
       }
       // Custom build (hq-status-line): the Board's rows say when a silent chat waits or missed its check.
-      return stoppedLinesOf(runtime, null).then(
+      return stoppedLinesOf(runtime, null, 'board').then(
         (lines) => withStatusLines(result, lines),
         (error: unknown) => {
           console.warn('[hq-status-line] the lines could not be read:', error)

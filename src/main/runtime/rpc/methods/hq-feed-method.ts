@@ -91,7 +91,7 @@ export const HQ_FEED_METHOD = defineMethod({
       const names = await readBoardLabels(root, null)
       const hqProject = root ? basename(root) : null
       const works = runtime.pulseHeadquarters(room)
-      const data = await stoppedLinesOf(runtime, room).then(
+      const data = await stoppedLinesOf(runtime, room, 'headquarters').then(
         (lines) => withStoppedLines(works, lines),
         (error: unknown) => {
           console.warn('[hq-stopped-line] the lines could not be read:', error)

@@ -19,7 +19,8 @@ const answers = new LastAnswers(readLastAnswers)
 
 export async function stoppedLinesOf(
   runtime: OrcaRuntimeService,
-  room: string | null
+  room: string | null,
+  screen: 'board' | 'headquarters'
 ): Promise<StoppedLine[]> {
   const now = Date.now()
   const records = runtime.openedAgentSessionRecordStore()
@@ -29,6 +30,7 @@ export async function stoppedLinesOf(
   return stoppedLines(
     runtime.pulseStoppedChats(room, now),
     {
+      screen,
       owner,
       answers,
       cameAt: (id, closed) => {
