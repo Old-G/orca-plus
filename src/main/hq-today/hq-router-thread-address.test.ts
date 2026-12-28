@@ -434,14 +434,14 @@ function asks(id: string, place: string): void {
     VALUES ('q-${id}','support','DEV-321: is the vendor on the list','on-them','agent','${place}',1,'${id}','ann')`)
 }
 /** Our message in the DM itself, outside any thread. */
-function wrote(id: string, ts: string): void {
+function wrote(id: string, ts: string, threadTs: string | null = null): void {
   appendChatEvent(c, {
     kind: 'send',
     at: Math.round(Number(ts) * 1000),
     sessionId: id,
     channel: reply.channel,
     ts,
-    threadTs: null,
+    threadTs,
     dedupe: `send:${ts}`
   })
 }
@@ -486,6 +486,24 @@ it('a question that is our last message in the DM takes a short answer; one with
   )
   wrote('later', '1800000050.000001')
   expect((await route({ threadTs: null, text: 'Yes, ok' })).how).not.toBe('question')
+})
+
+it('a question asked inside a DM thread takes no answer from the DM itself, nor hides the one asked there', async () => {
+  const short = { threadTs: null, text: 'Yes, ok' }
+  const inThread = '1800000050.000001'
+  chat('asker')
+  asks(
+    'asker',
+    `https://acme.slack.com/archives/D0ANN0001/p${inThread.replace('.', '')}?thread_ts=${root}`
+  )
+  wrote('asker', inThread, root)
+  expect((await route(short)).how).not.toBe('question')
+  // The thread hangs under our own message: still not asked in the DM itself.
+  c.db.exec(`UPDATE waitings SET source_ref = 'slack:D0ANN0001:${root}', sent_ts = '${inThread}'`)
+  wrote('asker', root)
+  expect((await route(short)).how).not.toBe('question')
+  c.db.exec(`UPDATE waitings SET sent_ts = '${root}'`)
+  expect(await route(short)).toMatchObject({ target: 'asker', how: 'question' })
 })
 
 it('a question asked in another thread of the DM does not take this thread’s answer', async () => {
@@ -693,7 +711,7 @@ it.each([
     'fix/roll-back PR #4512',
     'Rebase fix/roll-back, merge PR #4512'
   ],
-  ['an MR another repository has too', 'https://github.com/acme/web/pull/4512', `Please fix ${git}`]
+  ['an MR by its link', git, `Please fix ${git}`]
 ])(
   'the answer itself names %s: the closed asker keeps it, the chat of that work is the first other choice',
   async (_kind, ref, text) => {
@@ -717,6 +735,18 @@ it.each([
     }
   }
 )
+
+it('a linked MR: the chat of that repository goes first, one of the same number elsewhere is not offered', async () => {
+  chat('work-chat', { project: 'integration', task: git })
+  chat('asker')
+  chat('number-only', { task: '!4512' })
+  chat('elsewhere', { task: 'https://github.com/acme/web/pull/4512' })
+  close('asker')
+  sent('asker')
+  const got = await route({ text: `Please fix ${git}`, links: [git] })
+  expect(got).toMatchObject({ target: 'asker', reopen: true })
+  expect(got.alternatives.map((other) => other.sessionId)).toEqual(['work-chat', 'number-only'])
+})
 
 it.each([
   ['an MR named only in the thread', 'Yes, roll it back', '!4512 is ready too'],

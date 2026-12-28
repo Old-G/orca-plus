@@ -2,7 +2,7 @@
 // pasted as a link) goes, and why — exact signals in code first (a footer breadcrumb, a thread already
 // bound to a chat, a task / MR / branch the message names), then one model choice over eight open
 // chats. The card says why in words the code writes, never the model. Auto sends: hq-router-auto.
-import { hqRouterRefMatches, hqRouterRefs } from './hq-router-refs'
+import { hqRouterMrOrder, hqRouterRefMatches, hqRouterRefs } from './hq-router-refs'
 import { hqRouterSingleLiveWork } from './hq-router-auto'
 import { hqProjectLiveChat } from './hq-router-succession'
 import {
@@ -225,6 +225,7 @@ export function hqRouteBySignals(input: HqRouterInput): HqRoute | null {
   hits.sort(
     (a, b) =>
       STATE_RANK[a.chat.state ?? 'open'] - STATE_RANK[b.chat.state ?? 'open'] ||
+      hqRouterMrOrder(a, b) ||
       Number(levelOf(a.chat) === 'lead') - Number(levelOf(b.chat) === 'lead') ||
       Number(b.via === 'task') - Number(a.via === 'task') ||
       Number(b.via === 'address') - Number(a.via === 'address') ||
@@ -272,7 +273,9 @@ export function hqRouteBySignals(input: HqRouterInput): HqRoute | null {
   // Why one task only (25.12): the notes of a call name five, and one of their chats would take them all.
   if (hits.length > 0 && hqRouterRefs(input.text).tasks.length < 2) {
     // Why the worker over its Lead: the chat started for the task is the one doing it; an open one first.
-    const { chat, ref, via } = hits[0]
+    const { chat, ref, via, mr } = hits[0]
+    // Why: the number alone may be another repository's MR.
+    const unproved = mr === 'number'
     const viaAddress = via === 'address'
     const others = [
       ...hits.slice(1).map((hit) => hit.chat),
@@ -280,13 +283,16 @@ export function hqRouteBySignals(input: HqRouterInput): HqRoute | null {
       ...short
     ]
     const more = hits.length > 1 ? ` (${hits.length - 1} more chats name it)` : ''
-    const single = !viaAddress && hqRouterSingleLiveWork(hqRouterRefs(input.text), chat, hits)
+    const single =
+      !viaAddress && !unproved && hqRouterSingleLiveWork(hqRouterRefs(input.text), chat, hits)
     const why = viaAddress
       ? `${ref} appears in the address of ${quote(chat.title)}`
-      : `${ref} is ${quote(chat.title)}'s work`
+      : unproved
+        ? `${quote(chat.title)} names ${ref} — check the repository`
+        : `${ref} is ${quote(chat.title)}'s work`
     return routeTo(chat, 'ref', why + more, others, {
       autoClass: single ? 'single-ref' : null,
-      ...(!single && (viaAddress || hits.length > 1) ? { askFirst: true } : {})
+      ...(!single && (viaAddress || unproved || hits.length > 1) ? { askFirst: true } : {})
     })
   }
   const topics = hqRouterOpenTopics(input)
