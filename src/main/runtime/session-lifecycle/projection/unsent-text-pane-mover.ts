@@ -1,13 +1,10 @@
-import type { AutomaticSwitchProvider } from '../../../providers/accounts/automatic-switch-adapter'
+import type { TuiAgent } from '../../../../shared/agent-launch/catalog/tui-agent'
 import type { RuntimeNotifier } from '../../client/events/runtime-notifier-contract'
 import { AutomaticPaneMover, UNSENT_INPUT, type AutomaticPaneMoveDeps } from './automatic-pane-move'
 
 type ComposerReader = {
   composerHoldsUnsentText: (ptyId: string) => boolean
-  readUnsentTextBeforeRestart: (
-    ptyId: string,
-    agent: AutomaticSwitchProvider
-  ) => Promise<boolean | null>
+  readUnsentTextBeforeRestart: (ptyId: string, agent: TuiAgent) => Promise<boolean | null>
 }
 
 /** The mover for real terminals: it leaves a pane alone while its composer holds unsent text. */
