@@ -10,7 +10,7 @@ import { withoutRejectedClaudeApiKey } from '../../../claude/configuration/claud
 import { readUserClaudeConfigDir } from '../../../claude-accounts/profiles/claude-profile-paths'
 import { getClaudeProfileRouter } from '../../../claude-accounts/profiles/routing/claude-profile-installed-router'
 import { hostShellEnvironment } from '../../../runtime/agent-session/environment/structured-agent-shell-environment'
-import { readClaudeSettingsFile } from './claude-settings-proxy'
+import { readClaudeSettingsFile, type ClaudeSettingsFile } from './claude-settings-proxy'
 
 // An OAuth token is a subscription login, which the fetch handles before this check.
 const BILLING_ENV = CLAUDE_NON_SUBSCRIPTION_ENV.filter((name) => name !== 'CLAUDE_CODE_OAUTH_TOKEN')
@@ -42,18 +42,26 @@ export async function readClaudeAuthSources(
 /** True when Claude is set up to bill an API key or other endpoint, which has no subscription windows. */
 export async function claudeUsesNonSubscriptionAuth(
   configDir?: string,
-  launchEnv?: Record<string, string>
+  launchEnv?: Record<string, string>,
+  /** The project's settings and the launch's own, weakest first. */
+  launchSettings: readonly ClaudeSettingsFile[] = []
 ): Promise<boolean> {
   const { configEnv, shellEnv, user, managed, hasKey } = await readClaudeAuthSources(
     configDir,
     launchEnv
   )
-  if (hasKey) {
+  if (hasKey || launchSettings.some((settings) => isSet(settings.apiKeyHelper))) {
     return true
   }
   // Claude layers settings env over its launch env, managed settings last.
   const effective = new Map<string, unknown>()
-  for (const env of [launchEnv ? {} : process.env, shellEnv, user.env, managed.env]) {
+  for (const env of [
+    launchEnv ? {} : process.env,
+    shellEnv,
+    user.env,
+    ...launchSettings.map((settings) => settings.env),
+    managed.env
+  ]) {
     for (const [key, value] of Object.entries(env)) {
       // Windows env names ignore case.
       effective.set(process.platform === 'win32' ? key.toUpperCase() : key, value)

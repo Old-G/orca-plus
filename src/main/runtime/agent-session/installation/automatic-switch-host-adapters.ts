@@ -202,6 +202,13 @@ export function createHostAutomaticSwitchAdapters(
                 provider === 'claude'
                   ? () => rejectedClaudeUsageIds(claudeRejectedSignInsNow())
                   : undefined,
+              billsApiKey:
+                provider === 'claude'
+                  ? async (home) =>
+                      (
+                        await import('../../../claude-accounts/claude-account-billing')
+                      ).claudeHomeBillsApiKey(home, store.getSettings())
+                  : undefined,
               launchEnv: () => ({
                 ...process.env,
                 ...deps.structuredAgentLaunchEnv(provider, deps.settings())

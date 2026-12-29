@@ -53,9 +53,9 @@ describe('claude terminals on the account a switch left', () => {
       moveTerminal,
       scheduleLateFollow: (step) => lateFollows.push(step)
     })
-    const switchTo = (id: string): Promise<void> => {
+    const switchTo = (id: string, how?: { withoutOwner?: boolean }): Promise<void> => {
       active.id = id
-      return stops.onAccountChanged(id)
+      return stops.onAccountChanged(id, how)
     }
     return { stops, pane, active, resumeTerminal, moveTerminal, switchTo, lateFollows, order }
   }
@@ -118,8 +118,8 @@ describe('claude terminals on the account a switch left', () => {
         activeAccountId: 'old',
         inactive: [spare],
         rejected: [{ accountId: 'old', at: 1 }],
-        settings: {},
-        onSystemDefault: new Set(),
+        settings: { automaticAccountSwitching: true },
+        facts: new Map([['spare', { runsOnSystemDefault: false, billsApiKey: false }]]),
         stoppedOnSignIn: claudeStopsOnSignIn(stops.list(), 'old'),
         othersReadAt: 3,
         lastAutoSwitchAt: null,
@@ -133,6 +133,44 @@ describe('claude terminals on the account a switch left', () => {
     pane.account = 'old'
     stops.onHookStatus(authStop)
     expect(target()).toEqual({ toAccountId: 'spare' })
+  })
+
+  const refused = (message: string) => ({
+    ...authStop,
+    payload: { mainAgent: { failure: { message } } }
+  })
+
+  it('a refusal of access is no rejected sign-in: only a switch by the owner continues it', async () => {
+    const { stops, resumeTerminal, moveTerminal, switchTo, order, lateFollows } = paneSetup(
+      async () => 'continued'
+    )
+    stops.onHookStatus(refused('Please run /login · API Error: 403 Request not allowed'))
+    expect(stops.list()).toEqual([expect.objectContaining({ key: PANE, reason: 'auth' })])
+    expect(order).toEqual(['published'])
+    expect(claudeStopsOnSignIn(stops.list(), 'old')).toBe(0)
+
+    await switchTo('new', { withoutOwner: true })
+    expect(moveTerminal).not.toHaveBeenCalled()
+    expect(resumeTerminal).not.toHaveBeenCalled()
+    expect(stops.list()).toHaveLength(1)
+    expect(lateFollows).toHaveLength(0)
+
+    await switchTo('third')
+    expect(moveTerminal).toHaveBeenCalledTimes(1)
+    expect(stops.list()).toEqual([])
+  })
+
+  it.each([
+    'Please run /login · API Error: 401 Invalid authentication credentials',
+    'API Error: 403 OAuth token has been revoked',
+    'API Error: 403 {"type":"error","error":{"type":"permission_error","message":"OAuth token has been revoked."}}',
+    'Login reached its time limit · Please run /login',
+    'OAuth session expired and could not be refreshed'
+  ])('a sign-in that ended still counts as rejected: %s', (message) => {
+    const { stops, order } = paneSetup(async () => 'stays')
+    stops.onHookStatus(refused(message))
+    expect(order).toEqual(['rejected old', 'published'])
+    expect(claudeStopsOnSignIn(stops.list(), 'old')).toBe(1)
   })
 
   it('a sign-in stop on account A continues when A is selected again', async () => {

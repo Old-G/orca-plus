@@ -8,6 +8,7 @@ import {
   type ClaudeLimitStopReason,
   type ClaudeLimitStoppedAgent
 } from '../../shared/claude-limit-guard'
+import { claudeSignInVerdict } from '../claude/structured/journal/claude-auth-error-classification'
 import type { ProviderRateLimits } from '../../shared/agent-usage/rate-limits/rate-limit-types'
 import { createClaudeNetworkStops, isClaudeTransientStopFrame } from './claude-network-stops'
 import type {
@@ -19,6 +20,7 @@ import { createClaudeStopAccounts } from './claude-stop-accounts'
 import {
   isClaudeProgressFrame,
   isClaudeSentMessageFrame,
+  nativeSignInVerdict,
   nativeStopReason,
   type ClaudeLimitNativeFrame
 } from './claude-limit-frames'
@@ -47,6 +49,8 @@ export function createClaudeLimitStops(deps: ClaudeLimitStopsDeps) {
   const stops = new Map<string, ClaudeLimitStoppedAgent>()
   const lastReliefResumeAt = new Map<string, number>()
   const resuming = new Set<string>()
+  /** Denied stops whose turn has yet to say why it was refused. */
+  const unsettled = new Set<string>()
 
   const publish = (): void => deps.onChanged([...stops.values()])
 
@@ -58,16 +62,29 @@ export function createClaudeLimitStops(deps: ClaudeLimitStopsDeps) {
     stops.set(stopId(stop.kind, stop.key), stop)
     // Why: before the stop is published, or the switch would be weighed without the rejection.
     accounts.noteRejection(stop)
-    deps.log?.(
-      `${stop.kind} ${stop.key} ${claudeLimitStopIsAuth(stop) ? 'stopped: sign-in rejected' : 'stopped on a usage limit'}`
-    )
+    const why = !claudeLimitStopIsAuth(stop)
+      ? 'stopped on a usage limit'
+      : stop.denied
+        ? 'stopped: access refused'
+        : 'stopped: sign-in rejected'
+    deps.log?.(`${stop.kind} ${stop.key} ${why}`)
     publish()
     // Why: raises the handoff offer now; a limit-cut turn never sends the `done` that would.
     void handedOff(stop)
     accounts.followLate(stop)
   }
 
+  /** A refusal of access turned out to be the end of its sign-in. */
+  const settleAsRejected = (stop: ClaudeLimitStoppedAgent): void => {
+    delete stop.denied
+    accounts.noteRejection(stop)
+    deps.log?.(`${stop.kind} ${stop.key} stopped: sign-in rejected`)
+    publish()
+    accounts.followLate(stop)
+  }
+
   const forget = (id: string): void => {
+    unsettled.delete(id)
     if (stops.delete(id)) {
       publish()
     }
@@ -192,6 +209,11 @@ export function createClaudeLimitStops(deps: ClaudeLimitStopsDeps) {
       const sessionId =
         event.providerSession?.key === 'session_id' ? event.providerSession.id : null
       if (event.hookEventName === 'SessionEnd') {
+        const stop = stops.get(id)
+        if (stop) {
+          stop.ended = true
+          publish()
+        }
         network.left(id, null)
       } else if (sessionId) {
         network.left(id, sessionId)
@@ -213,9 +235,13 @@ export function createClaudeLimitStops(deps: ClaudeLimitStopsDeps) {
         return
       }
       if (reason) {
+        const denied =
+          reason === 'auth' &&
+          claudeSignInVerdict({}, event.payload?.mainAgent?.failure?.message ?? '') === 'stands'
         record({
           kind: 'terminal',
           reason,
+          ...(denied && { denied }),
           key: event.paneKey,
           worktreeId: event.worktreeId ?? null,
           accountId: accounts.ofTerminal(event.paneKey),
@@ -253,12 +279,25 @@ export function createClaudeLimitStops(deps: ClaudeLimitStopsDeps) {
         }
         return
       }
+      const verdict = nativeSignInVerdict(frame, unsettled.has(id))
+      const known = stops.get(id)
+      if (verdict !== null) {
+        unsettled.delete(id)
+      }
+      if (known?.denied && verdict === 'ended') {
+        settleAsRejected(known)
+        return
+      }
       const reason = nativeStopReason(frame)
       if (reason) {
-        if (!stops.has(id)) {
+        if (verdict === 'unsettled' && (!known || known.denied)) {
+          unsettled.add(id)
+        }
+        if (!known) {
           record({
             kind: 'native-chat',
             reason,
+            ...(reason === 'auth' && verdict !== 'ended' && { denied: true }),
             key: sessionId,
             worktreeId,
             accountId: accounts.ofNativeChat(sessionId),
@@ -290,8 +329,14 @@ export function createClaudeLimitStops(deps: ClaudeLimitStopsDeps) {
     },
 
     /** Another account became active: every agent stopped on a different account continues. */
-    async onAccountChanged(activeAccountId: string | null): Promise<void> {
-      const onBase = [...stops.values()].filter(claudeLimitStopOnBaseSignIn)
+    async onAccountChanged(
+      activeAccountId: string | null,
+      { withoutOwner = false }: { withoutOwner?: boolean } = {}
+    ): Promise<void> {
+      const onBase = [...stops.values()].filter(
+        (stop) =>
+          claudeLimitStopOnBaseSignIn(stop) && !(withoutOwner && (stop.denied || stop.ended))
+      )
       // Why: a stop records the selection at the stop, but a chat's child keeps the account it spawned on.
       const runsElsewhere = await Promise.all(
         onBase.map(async (stop) =>

@@ -19,6 +19,14 @@ export function claudeTerminalAccountId(
   return account !== undefined && account === terminal?.hostAccount() ? activeAccountId : account
 }
 
+/** Whether a switch would restart Claude in this pane: not after Claude quit, nor on another host. */
+export function claudeTerminalWouldRestart(runtime: OrcaRuntimeService, paneKey: string): boolean {
+  const terminal = runtime.parts.usageLimits
+    .getAutomaticSwitchRuntime()
+    .adapters.get('claude')?.terminal
+  return !terminal?.paneForKey || terminal.paneForKey(paneKey) !== null
+}
+
 export async function moveClaudeTerminalToActiveAccount(
   runtime: OrcaRuntimeService,
   paneKey: string,

@@ -7,6 +7,7 @@ import type { PreloadApi } from '../api-types'
 export const claudeLimitGuardApi = {
   list: () => ipcRenderer.invoke('claudeLimitGuard:list'),
   rejectedSignIns: () => ipcRenderer.invoke('claudeLimitGuard:rejectedSignIns'),
+  switchTargets: () => ipcRenderer.invoke('claudeLimitGuard:switchTargets'),
   onRejectedSignInsChanged: (callback) => {
     const listener = (_event: Electron.IpcRendererEvent, rejected: ClaudeRejectedSignIn[]): void =>
       callback(rejected)

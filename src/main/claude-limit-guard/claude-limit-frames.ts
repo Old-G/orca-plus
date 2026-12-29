@@ -4,6 +4,11 @@ import {
   claudeHasReplayContent,
   readClaudeMessageEnvelope
 } from '../claude/structured/journal/claude-structured-item-translation'
+import {
+  claudeAssistantText,
+  claudeResultErrorText,
+  claudeSignInVerdict
+} from '../claude/structured/journal/claude-auth-error-classification'
 
 export type ClaudeLimitNativeFrame = Record<string, unknown>
 
@@ -39,6 +44,21 @@ export function isClaudeAuthStopFrame(frame: ClaudeLimitNativeFrame): boolean {
 
 export function nativeStopReason(frame: ClaudeLimitNativeFrame): ClaudeLimitStopReason | null {
   return isClaudeLimitStopFrame(frame) ? 'limit' : isClaudeAuthStopFrame(frame) ? 'auth' : null
+}
+
+/** What a frame says of the sign-in it ran on; null when nothing. A refusal may leave the reason to
+ *  the turn's `result` (`awaited`), which always settles it. */
+export function nativeSignInVerdict(
+  frame: ClaudeLimitNativeFrame,
+  awaited: boolean
+): ReturnType<typeof claudeSignInVerdict> | null {
+  const isResult = frame.type === 'result' && isMainAgentFrame(frame)
+  if (!isClaudeAuthStopFrame(frame) && !(awaited && isResult)) {
+    return null
+  }
+  const text = isResult ? claudeResultErrorText(frame) : claudeAssistantText(frame)
+  const verdict = claudeSignInVerdict(frame, text)
+  return isResult && verdict === 'unsettled' ? 'ended' : verdict
 }
 
 /** A frame that proves the main agent is working again. */

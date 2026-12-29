@@ -36,18 +36,21 @@ export type ClaudeUsageProxySettings = NetworkProxySettings & {
 /** The string env and apiKeyHelper of a Claude settings file; empty when missing or unreadable. */
 export async function readClaudeSettingsFile(path: string): Promise<ClaudeSettingsFile> {
   try {
-    const settings = settingsSchema.safeParse(
-      JSON.parse(withoutByteOrderMark(await readFile(path, 'utf8')))
-    ).data
-    const env = Object.fromEntries(
-      Object.entries(settings?.env ?? {}).filter(
-        (entry): entry is [string, string] => typeof entry[1] === 'string'
-      )
-    )
-    return { env, apiKeyHelper: settings?.apiKeyHelper }
+    return parseClaudeSettings(await readFile(path, 'utf8'))
   } catch {
     return { env: {} }
   }
+}
+
+/** Throws when the text is no settings file. */
+export function parseClaudeSettings(text: string): ClaudeSettingsFile {
+  const settings = settingsSchema.parse(JSON.parse(withoutByteOrderMark(text)))
+  const env = Object.fromEntries(
+    Object.entries(settings.env ?? {}).filter(
+      (entry): entry is [string, string] => typeof entry[1] === 'string'
+    )
+  )
+  return { env, apiKeyHelper: settings.apiKeyHelper }
 }
 
 // Windows env names are case-insensitive, so a later layer's HTTPS_PROXY replaces an earlier https_proxy.

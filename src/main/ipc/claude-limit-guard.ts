@@ -7,6 +7,7 @@ import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import type { RateLimitService } from '../rate-limits/service/rate-limit-service'
 import { agentHookServer } from '../agent-hooks/server/agent-hook-server'
+import { claudeSelectionRunsWithoutOwner } from '../claude-accounts/selection/claude-account-selection'
 import { normalizeClaudeRuntimeSelection } from '../claude-accounts/selection/runtime-selection'
 import type { ClaudeHandoffOffers } from '../claude-handoff/claude-handoff-offers'
 import { createClaudeLimitStops } from '../claude-limit-guard/claude-limit-stops'
@@ -15,6 +16,7 @@ import { resumeTerminal } from '../claude-limit-guard/claude-terminal-nudge'
 import {
   claudeTerminalAccountId,
   claudeTerminalHoldsDraft,
+  claudeTerminalWouldRestart,
   moveClaudeTerminalToActiveAccount
 } from '../claude-limit-guard/claude-terminal-account-follow'
 import {
@@ -22,6 +24,11 @@ import {
   createClaudeRejectedSignInsFile,
   publishClaudeRejectedSignIns
 } from '../claude-limit-guard/claude-rejected-sign-ins'
+import {
+  claudeFoldersToContinue,
+  publishClaudeStoppedFolders,
+  type ClaudeStoppedFolderDeps
+} from '../claude-limit-guard/claude-stopped-folders'
 import { createClaudeAuthStopCard } from '../claude-limit-guard/claude-auth-stop-card'
 import { createClaudeNetworkStopsFile } from '../claude-limit-guard/claude-network-stops-file'
 import { setClaudeNativeFrameListener } from '../claude-limit-guard/claude-native-frame-tap'
@@ -39,6 +46,7 @@ import {
   type ClaudeLimitStoppedAgent
 } from '../../shared/claude-limit-guard'
 import type { AgentJournalMessageItem } from '../../shared/agent-session/journal/agent-session-journal-types'
+import { LOCAL_EXECUTION_HOST_ID } from '../../shared/execution-host/execution-host'
 import { PULSE_BELL_KIND } from '../../shared/pulse-bell'
 import {
   claudeChatSubscriptionIdOf,
@@ -190,6 +198,22 @@ export function claudeLimitStoppedNow(): ClaudeLimitStoppedAgent[] {
   return stoppedNow()
 }
 
+function stoppedFolderDeps(runtime: OrcaRuntimeService): ClaudeStoppedFolderDeps {
+  return {
+    terminalWouldRestart: (paneKey) => claudeTerminalWouldRestart(runtime, paneKey),
+    chat: (sessionId) => {
+      const record = getStructuredAgentSessionHost()?.deps.store.getRecord(sessionId)
+      return record
+        ? { launchDirectory: record.launchDirectory, workspaceId: record.location.workspaceId }
+        : undefined
+    },
+    localFolder: async (workspaceId) => {
+      const target = await runtime.parts.commands.resolveRuntimeFileTarget(`id:${workspaceId}`)
+      return target.executionHostId === LOCAL_EXECUTION_HOST_ID ? target.worktree.path : null
+    }
+  }
+}
+
 export function registerClaudeLimitGuardHandlers(
   store: Store,
   runtime: OrcaRuntimeService,
@@ -291,6 +315,9 @@ export function registerClaudeLimitGuardHandlers(
   })
 
   stoppedNow = () => stops.list()
+  publishClaudeStoppedFolders(() =>
+    claudeFoldersToContinue(stops.list(), stoppedFolderDeps(runtime))
+  )
   agentHookServer.subscribeEnrichedStatus((event) => stops.onHookStatus(event))
   setClaudeNativeFrameListener((sessionId, frame) =>
     stops.onNativeFrame(sessionId, nativeChatWorktreeId(sessionId), frame)
@@ -307,13 +334,15 @@ export function registerClaudeLimitGuardHandlers(
       return
     }
     lastActive = next
+    // Why here: true only while the selection is being saved.
+    const withoutOwner = claudeSelectionRunsWithoutOwner()
     signIns.switchedTo(next, Date.now())
     void (async () => {
       await delay(SWITCH_SETTLE_MS)
       await mainProcessState.core.claudeRuntimeAuth?.syncForCurrentSelection()
       if (activeAccountId() === next) {
         console.log('[claude-limit-guard]', `active account → ${next ?? 'system default'}`)
-        await stops.onAccountChanged(next)
+        await stops.onAccountChanged(next, { withoutOwner })
         const [previousDir, nextDir] = [lastDir, await routedClaudeConfigDir()]
         lastDir = nextDir
         if (previousDir && nextDir) {
@@ -341,6 +370,10 @@ export function registerClaudeLimitGuardHandlers(
 
   ipcMain.handle('claudeLimitGuard:list', () => stops.list())
   ipcMain.handle('claudeLimitGuard:rejectedSignIns', () => signIns.list())
+  ipcMain.handle(
+    'claudeLimitGuard:switchTargets',
+    async () => (await mainProcessState.core.claudeAccounts?.automaticSwitchTargets()) ?? {}
+  )
   ipcMain.handle('claudeLimitGuard:continueAuthStops', async () => {
     signIns.clear()
     // Why: rewrites the CLI sign-in from the selected account, in case it was the stale one.

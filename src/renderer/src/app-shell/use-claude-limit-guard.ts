@@ -18,6 +18,7 @@ import {
   withoutRejectedSignIns,
   type ClaudeRejectedSignIn
 } from '../../../shared/claude-rejected-sign-in'
+import type { ClaudeSwitchTargetFacts } from '../../../shared/claude-automatic-switch'
 import type { InactiveAccountUsage } from '../../../shared/agent-usage/rate-limits/rate-limit-types'
 import type { GlobalSettings } from '../../../shared/settings/global-settings-types'
 import { translate } from '@/i18n/i18n'
@@ -153,13 +154,13 @@ function useClaudeSignInSwitch(input: {
   activeAccountId: string | null
   inactive: readonly InactiveAccountUsage[]
   rejected: readonly ClaudeRejectedSignIn[]
-  onSystemDefault: ReadonlySet<string> | null
+  facts: ReadonlyMap<string, ClaudeSwitchTargetFacts> | null
   stoppedOnSignIn: number
   othersReadAt: number | null
   lastAutoSwitchAt: RefObject<number | null>
 }): void {
   const { settings, activeAccountId, inactive, rejected, stoppedOnSignIn } = input
-  const { onSystemDefault, othersReadAt, lastAutoSwitchAt } = input
+  const { facts, othersReadAt, lastAutoSwitchAt } = input
   useEffect(() => {
     const now = Date.now()
     const next = nextClaudeSignInSwitch({
@@ -167,7 +168,7 @@ function useClaudeSignInSwitch(input: {
       inactive,
       rejected,
       settings: settings ?? {},
-      onSystemDefault,
+      facts,
       stoppedOnSignIn,
       othersReadAt,
       lastAutoSwitchAt: lastAutoSwitchAt.current,
@@ -182,7 +183,7 @@ function useClaudeSignInSwitch(input: {
     activeAccountId,
     inactive,
     rejected,
-    onSystemDefault,
+    facts,
     stoppedOnSignIn,
     othersReadAt,
     lastAutoSwitchAt
@@ -205,8 +206,9 @@ export function useClaudeLimitGuard(): void {
     null
   const [stops, setStops] = useState<ClaudeLimitStoppedAgent[]>([])
   const [rejected, setRejected] = useState<ClaudeRejectedSignIn[]>([])
-  const [onSystemDefault, setOnSystemDefault] = useState<ReadonlySet<string> | null>(null)
+  const [facts, setFacts] = useState<ReadonlyMap<string, ClaudeSwitchTargetFacts> | null>(null)
   const [othersReadAt, setOthersReadAt] = useState<number | null>(null)
+  const targetsRead = useRef(0)
   const dismissedKeys = useRef(new Set<string>())
   const shownKey = useRef<string | null>(null)
   const lastAutoSwitchAt = useRef<number | null>(null)
@@ -216,7 +218,12 @@ export function useClaudeLimitGuard(): void {
     if (isWebClientLocation()) {
       return
     }
-    const off = window.api.claudeLimitGuard.onStopsChanged(setStops)
+    const off = window.api.claudeLimitGuard.onStopsChanged((next) => {
+      // Why: facts read before this stop do not cover it; until read again, no account is a target.
+      targetsRead.current += 1
+      setFacts(null)
+      setStops(next)
+    })
     const offRejected = window.api.claudeLimitGuard.onRejectedSignInsChanged(setRejected)
     void window.api.claudeLimitGuard.list().then(setStops)
     void window.api.claudeLimitGuard.rejectedSignIns().then(setRejected)
@@ -252,25 +259,19 @@ export function useClaudeLimitGuard(): void {
       ))
 
   const savedAccounts = settings?.claudeManagedAccounts
+  // Main asks again before it switches; unread, no account is a target.
+  const readTargets = useCallback(async () => {
+    const read = ++targetsRead.current
+    const targets = await window.api.claudeLimitGuard.switchTargets().catch(() => ({}))
+    if (read === targetsRead.current) {
+      setFacts(new Map(Object.entries(targets)))
+    }
+  }, [])
   useEffect(() => {
-    if (!hot) {
-      return
+    if (hot) {
+      void readTargets()
     }
-    let current = true
-    window.api.claudeAccounts
-      .list()
-      .then((state) => state.accounts.filter((account) => account.runsOnSystemDefault))
-      // Main asks again before it switches.
-      .catch(() => [])
-      .then((sharing) => {
-        if (current) {
-          setOnSystemDefault(new Set(sharing.map((account) => account.id)))
-        }
-      })
-    return () => {
-      current = false
-    }
-  }, [hot, savedAccounts])
+  }, [hot, savedAccounts, stops, readTargets])
 
   // Why the start: a read begun before a rejection says nothing about the others since.
   const readOthers = useCallback(async () => {
@@ -284,9 +285,12 @@ export function useClaudeLimitGuard(): void {
       return
     }
     void readOthers()
-    const timer = window.setInterval(() => void readOthers(), INACTIVE_REFRESH_MS)
+    const timer = window.setInterval(() => {
+      void readOthers()
+      void readTargets()
+    }, INACTIVE_REFRESH_MS)
     return () => window.clearInterval(timer)
-  }, [hot, readOthers])
+  }, [hot, readOthers, readTargets])
 
   const limit = useMemo(
     () =>
@@ -325,7 +329,7 @@ export function useClaudeLimitGuard(): void {
       nextClaudeLimitSwitch({
         ...limit,
         settings: settings ?? {},
-        onSystemDefault,
+        facts,
         lastAutoSwitchAt: lastAutoSwitchAt.current,
         now
       })
@@ -425,7 +429,7 @@ export function useClaudeLimitGuard(): void {
         }
       }
     })
-  }, [limit, suggestion, settings, onSystemDefault, stoppedOnActive])
+  }, [limit, suggestion, settings, facts, stoppedOnActive])
 
   // Why after the limit's effect: the two share one cooldown, and a limit switch goes first.
   useClaudeSignInSwitch({
@@ -433,7 +437,7 @@ export function useClaudeLimitGuard(): void {
     activeAccountId,
     inactive,
     rejected,
-    onSystemDefault,
+    facts,
     stoppedOnSignIn,
     othersReadAt,
     lastAutoSwitchAt

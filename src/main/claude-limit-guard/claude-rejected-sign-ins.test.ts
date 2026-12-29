@@ -108,8 +108,10 @@ describe('claude rejected sign-ins', () => {
         activeAccountId,
         inactive: ['a', 'b', 'c'].filter((id) => id !== activeAccountId).map(waiting),
         rejected: rejected.list(),
-        settings: {},
-        onSystemDefault: new Set(),
+        settings: { automaticAccountSwitching: true },
+        facts: new Map(
+          ['a', 'b', 'c'].map((id) => [id, { runsOnSystemDefault: false, billsApiKey: false }])
+        ),
         stoppedOnSignIn: 1,
         othersReadAt: now,
         lastAutoSwitchAt,

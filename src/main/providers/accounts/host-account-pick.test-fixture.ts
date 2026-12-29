@@ -1,3 +1,4 @@
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { expect, vi } from 'vitest'
@@ -33,6 +34,20 @@ export const claudeAcct = (
   lastAuthenticatedAt: 1,
   ...extra
 })
+
+/** Signs a saved Claude account in to a folder of its own; `files` adds to or replaces what is there. */
+export function giveOwnClaudeFolder(id: string, files: Record<string, object> = {}): void {
+  const folder = join(testState.dir, 'claude-homes', id)
+  mkdirSync(folder, { recursive: true })
+  for (const [name, content] of Object.entries({
+    '.claude.json': { oauthAccount: { emailAddress: claudeAcct(id).email } },
+    '.credentials.json': { claudeAiOauth: { accessToken: 'fixture-only' } },
+    'settings.json': {},
+    ...files
+  })) {
+    writeFileSync(join(folder, name), JSON.stringify(content))
+  }
+}
 
 export const seedCodex = (id: string): [string, CodexManagedAccount] => {
   const home = createManagedAuth(
@@ -112,6 +127,7 @@ export function seedProvider(provider: 'claude' | 'codex') {
     schemaVersion: 1,
     settings: isClaude
       ? {
+          automaticAccountSwitching: true,
           claudeManagedAccounts: [
             claudeAcct('a'),
             claudeAcct('b'),
@@ -142,6 +158,9 @@ export function seedProvider(provider: 'claude' | 'codex') {
           ]
         }
   })
+  if (isClaude) {
+    giveOwnClaudeFolder('b')
+  }
   const store = createStore()
   const svc = isClaude ? makeClaude(store) : makeCodex(store).service
   return {

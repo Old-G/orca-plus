@@ -7,7 +7,11 @@ import type {
 import { withoutResetWindows } from './agent-usage/rate-limits/without-reset-windows'
 import { isClaudeUsageWaitingForClaude } from './agent-usage/status-copy/usage-waiting-for-cli'
 import { HOST_SYSTEM_DEFAULT_USAGE_IDS } from './agent-accounts/host-system-default-usage'
-import { switchDestinationBlock } from './agent-accounts/switch-destination'
+import {
+  claudeAutomaticSwitchBlock,
+  type ClaudeAutomaticSwitchSettings,
+  type ClaudeSwitchTargetFacts
+} from './claude-automatic-switch'
 import {
   claudeFreePercent,
   claudeLimitStopIsAuth,
@@ -18,7 +22,6 @@ import {
   CLAUDE_LIMIT_SWITCH_THRESHOLD_PERCENT,
   type ClaudeLimitStoppedAgent
 } from './claude-limit-guard'
-import { readPausedAccountIds, type PausedAccounts } from './settings/paused-accounts'
 
 export type ClaudeRejectedSignIn = {
   /** Null: the system default sign-in. */
@@ -56,34 +59,36 @@ export function claudeStopsOnSignIn(
       claudeLimitStopIsAuth(stop) &&
       claudeLimitStopOnBaseSignIn(stop) &&
       !stop.accountUnknown &&
+      !stop.denied &&
       stop.accountId === activeAccountId
   ).length
 }
 
-type AutoSwitchSettings = {
+type AutoSwitchSettings = ClaudeAutomaticSwitchSettings & {
   claudeManagedAccounts?: readonly Pick<ClaudeManagedAccount, 'id' | 'managedAuthRuntime'>[]
-  pausedAccounts?: PausedAccounts
 }
+
+/** By account id; null while not known. */
+type TargetFacts = ReadonlyMap<string, ClaudeSwitchTargetFacts> | null
 
 /** The accounts a switch may pick without the owner, whatever started it. Only those with a sign-in
  *  of their own: the system default's has several names, and a refusal is known by one. */
 function claudeAutoSwitchTargets(
   inactive: readonly InactiveAccountUsage[],
   settings: AutoSwitchSettings,
-  onSystemDefault: ReadonlySet<string> | null,
+  facts: TargetFacts,
   rejected: readonly ClaudeRejectedSignIn[]
 ): InactiveAccountUsage[] {
-  if (onSystemDefault === null) {
+  if (facts === null) {
     return []
   }
-  const paused = readPausedAccountIds(settings, 'claude')
   const refused = rejectedClaudeUsageIds(rejected)
   return inactive.filter(({ accountId: id }) => {
-    if (id === HOST_SYSTEM_DEFAULT_USAGE_IDS.claude || onSystemDefault.has(id)) {
+    if (id === HOST_SYSTEM_DEFAULT_USAGE_IDS.claude) {
       return false
     }
     const account = settings.claudeManagedAccounts?.find((entry) => entry.id === id) ?? { id }
-    return switchDestinationBlock(account, paused, refused) === undefined
+    return claudeAutomaticSwitchBlock(account, settings, refused, facts.get(id)) === undefined
   })
 }
 
@@ -95,8 +100,7 @@ export function nextClaudeLimitSwitch(input: {
   inactive: readonly InactiveAccountUsage[]
   rejected: readonly ClaudeRejectedSignIn[]
   settings: AutoSwitchSettings
-  /** Accounts that run on the system default's sign-in; null while not known. */
-  onSystemDefault: ReadonlySet<string> | null
+  facts: TargetFacts
   stoppedOnLimit: number
   /** The active reading's own clock, which the other readings are judged by. */
   readingNow: number
@@ -106,12 +110,7 @@ export function nextClaudeLimitSwitch(input: {
   const suggestion = suggestClaudeAccountSwitch({
     activeAccountId: input.activeAccountId,
     active: input.active,
-    inactive: claudeAutoSwitchTargets(
-      input.inactive,
-      input.settings,
-      input.onSystemDefault,
-      input.rejected
-    ),
+    inactive: claudeAutoSwitchTargets(input.inactive, input.settings, input.facts, input.rejected),
     now: input.readingNow,
     limitStopObserved: input.stoppedOnLimit > 0
   })
@@ -144,8 +143,7 @@ export function nextClaudeSignInSwitch(input: {
   inactive: readonly InactiveAccountUsage[]
   rejected: readonly ClaudeRejectedSignIn[]
   settings: AutoSwitchSettings
-  /** Accounts that run on the system default's sign-in; null while not known. */
-  onSystemDefault: ReadonlySet<string> | null
+  facts: TargetFacts
   stoppedOnSignIn: number
   /** When the last finished read of the other accounts began. */
   othersReadAt: number | null
@@ -169,7 +167,7 @@ export function nextClaudeSignInSwitch(input: {
   const candidates = claudeAutoSwitchTargets(
     input.inactive,
     input.settings,
-    input.onSystemDefault,
+    input.facts,
     rejected
   ).filter((entry) => hasRoom(entry, now))
   const readable = candidates

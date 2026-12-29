@@ -1,5 +1,6 @@
 import type { ClaudeLimitStoppedAgent } from '../../shared/claude-limit-guard'
 import type { ClaudeRejectedSignIn } from '../../shared/claude-rejected-sign-in'
+import type { ClaudeSwitchTargetFacts } from '../../shared/claude-automatic-switch'
 import type { ClaudeBackgroundPause } from '../../shared/claude-background-pause'
 
 export type ClaudeLimitGuardApi = {
@@ -8,6 +9,8 @@ export type ClaudeLimitGuardApi = {
   /** Accounts whose sign-in the API rejected and nobody fixed yet. */
   rejectedSignIns: () => Promise<ClaudeRejectedSignIn[]>
   onRejectedSignInsChanged: (callback: (rejected: ClaudeRejectedSignIn[]) => void) => () => void
+  /** What an automatic switch must know of each account; one that could not be read is absent. */
+  switchTargets: () => Promise<Record<string, ClaudeSwitchTargetFacts>>
   /** Nudges the agents stopped on a rejected sign-in, after re-applying the selected account;
    *  `waiting`: still stopped, e.g. over unsent text. */
   continueAuthStops: () => Promise<{ resumed: number; waiting: number }>

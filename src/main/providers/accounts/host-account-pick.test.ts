@@ -1,4 +1,8 @@
 import * as rejectedSignIns from '../../claude-limit-guard/claude-rejected-sign-ins'
+import {
+  claudeFoldersToContinue,
+  publishClaudeStoppedFolders
+} from '../../claude-limit-guard/claude-stopped-folders'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -16,6 +20,7 @@ import {
 import {
   claudeAcct,
   finishCodexHistoryPasses,
+  giveOwnClaudeFolder,
   makeClaude,
   makeCodex,
   seedCodex,
@@ -37,6 +42,17 @@ vi.mock('../../macos-keychain/generic-password', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   readKeychainPassword: async () => null
 }))
+
+const shellEnv = vi.hoisted(() => ({ read: async (): Promise<Record<string, string>> => ({}) }))
+vi.mock(
+  '../../runtime/agent-session/environment/structured-agent-shell-environment',
+  async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    createStructuredAgentEnvironmentResolvers: () => ({
+      resolveBaseEnvironment: () => shellEnv.read()
+    })
+  })
+)
 
 describe('host account pick provenance', () => {
   beforeEach(() => {
@@ -114,7 +130,10 @@ describe('host account pick provenance', () => {
   it('an automatic pick is refused for the system default, an account on it, a rejected one, and one paused meanwhile', async () => {
     writeDataFile({
       schemaVersion: 1,
-      settings: { claudeManagedAccounts: [claudeAcct('a'), claudeAcct('b')] }
+      settings: {
+        automaticAccountSwitching: true,
+        claudeManagedAccounts: [claudeAcct('a'), claudeAcct('b')]
+      }
     })
     const store = createStore()
     const claude = makeClaude(store)
@@ -125,16 +144,7 @@ describe('host account pick provenance', () => {
       ).rejects.toThrow('system default')
     }
     expect(store.getSettings().activeClaudeManagedAccountId).toBe('a')
-    const ownFolder = join(testState.dir, 'claude-homes', 'b')
-    mkdirSync(ownFolder, { recursive: true })
-    writeFileSync(
-      join(ownFolder, '.claude.json'),
-      JSON.stringify({ oauthAccount: { emailAddress: claudeAcct('b').email } })
-    )
-    writeFileSync(
-      join(ownFolder, '.credentials.json'),
-      JSON.stringify({ claudeAiOauth: { accessToken: 'fixture-only' } })
-    )
+    giveOwnClaudeFolder('b')
     const picked = claude.selectAccountForTarget('b', { runtime: 'host' }, true)
     store.updateSettings({ pausedAccounts: { claude: ['b'] } })
     await expect(picked).rejects.toThrow('paused')
@@ -154,6 +164,109 @@ describe('host account pick provenance', () => {
     expect(store.getSettings().activeClaudeManagedAccountId).toBe('b')
   })
 
+  it('no switch without the owner while the setting is off, nor onto an account that bills an API key', async () => {
+    writeDataFile({
+      schemaVersion: 1,
+      settings: { claudeManagedAccounts: [claudeAcct('a'), claudeAcct('b')] }
+    })
+    const store = createStore()
+    const claude = makeClaude(store)
+    const active = () => store.getSettings().activeClaudeManagedAccountId
+    giveOwnClaudeFolder('b')
+    const committed = vi.fn()
+    const fromWindow = () => claude.selectAccountForTarget('b', { runtime: 'host' }, true)
+    const afterLimit = async () => {
+      await vi.waitFor(() => expect(claude.accountMutationIdle()).toBe(true))
+      return claude.selectHostAccountIfIdle('b', committed)
+    }
+    const refused = async (why: string) => {
+      for (const pick of [fromWindow, afterLimit]) {
+        await expect(pick()).rejects.toThrow(why)
+        expect(active()).toBe('a')
+      }
+      expect(committed).not.toHaveBeenCalled()
+    }
+    await claude.selectAccount('a')
+    await refused('turned off')
+
+    store.updateSettings({ automaticAccountSwitching: true })
+    const signedIn = { oauthAccount: { emailAddress: 'b@example.test' } }
+    const billing: Record<string, object>[] = [
+      { 'settings.json': { apiKeyHelper: 'print-key' } },
+      { 'settings.json': { env: { ANTHROPIC_API_KEY: 'fixture-only' } } },
+      { '.claude.json': { ...signedIn, primaryApiKey: 'fixture-only' } },
+      { 'settings.json': [] }
+    ]
+    for (const files of billing) {
+      giveOwnClaudeFolder('b', files)
+      await refused('API key')
+    }
+    giveOwnClaudeFolder('b')
+    const read = vi.spyOn(shellEnv, 'read').mockRejectedValue(new Error('no shell'))
+    await refused('API key')
+    read.mockRestore()
+
+    const folder = join(testState.dir, 'project')
+    mkdirSync(join(folder, '.claude'), { recursive: true })
+    const local = (content: object) =>
+      writeFileSync(join(folder, '.claude', 'settings.local.json'), JSON.stringify(content))
+    publishClaudeStoppedFolders(async () => [folder])
+    local({ env: { CLAUDE_CODE_USE_BEDROCK: '1' } })
+    await refused('API key')
+    local({})
+    const launchedWith = (args: string) =>
+      store.updateSettings({ agentDefaultArgs: { claude: args } })
+    launchedWith(`--settings '{"apiKeyHelper":"print-key"}'`)
+    await refused('API key')
+    launchedWith('--settings=missing.json')
+    await refused('API key')
+    writeFileSync(join(homeState.homeDir, 'plain.json'), '{}')
+    launchedWith('--settings ~/plain.json')
+    await refused('API key')
+    launchedWith('')
+    writeFileSync(join(folder, '.claude', 'settings.local.json'), '{ "env": ')
+    await refused('API key')
+    local({})
+
+    let restarts = true
+    const stop = { worktreeId: 'w', accountId: 'a', stoppedAt: 0, resetsAt: null }
+    const stopped = (kind: 'terminal' | 'native-chat', workspace: () => Promise<string | null>) =>
+      publishClaudeStoppedFolders(() =>
+        claudeFoldersToContinue([{ ...stop, kind, key: 'k' }], {
+          terminalWouldRestart: () => restarts,
+          chat: () => ({ workspaceId: 'w' }),
+          localFolder: workspace
+        })
+      )
+    stopped('terminal', async () => folder)
+    await refused('API key')
+    stopped('native-chat', () => Promise.reject(new Error('no workspace')))
+    await refused('API key')
+    stopped('native-chat', async () => folder)
+    await fromWindow()
+    expect(active()).toBe('b')
+    await claude.selectAccount('a')
+    restarts = false
+    stopped('terminal', async () => folder)
+    await fromWindow()
+    expect(active()).toBe('b')
+    await claude.selectAccount('a')
+    publishClaudeStoppedFolders(async () => [folder])
+
+    giveOwnClaudeFolder('b', { 'settings.json': { apiKeyHelper: 'print-key' } })
+    await claude.selectAccount('b')
+    expect(active()).toBe('b')
+    await claude.selectAccount('a')
+    giveOwnClaudeFolder('b')
+    await fromWindow()
+    expect(active()).toBe('b')
+    await claude.selectAccount('a')
+    await afterLimit()
+    expect(active()).toBe('b')
+    expect(committed).toHaveBeenCalledTimes(1)
+    publishClaudeStoppedFolders(async () => [])
+  })
+
   it('restores both fields on Claude select and Codex add rollbacks, and drops hostPick on Codex repairs', async () => {
     const [homeA, acctA] = seedCodex('a')
     const [, acctB] = seedCodex('b')
@@ -165,6 +278,8 @@ describe('host account pick provenance', () => {
       }
     })
     const store = createStore()
+    store.updateSettings({ automaticAccountSwitching: true })
+    giveOwnClaudeFolder('b')
     const syncClaude = vi.fn(async () => {})
     const claude = makeClaude(store, syncClaude)
     const { service: codex, runtimeHome } = makeCodex(store)

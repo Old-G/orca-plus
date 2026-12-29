@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import type { ClaudeSwitchTargetFacts } from './claude-automatic-switch'
+import { suggestClaudeAccountSwitch } from './claude-limit-guard'
 import type { InactiveAccountUsage } from './agent-usage/rate-limits/rate-limit-types'
 import {
   nextClaudeLimitSwitch,
@@ -9,6 +11,18 @@ import {
 const MINUTE = 60_000
 const REJECTED_AT = 1_000 * MINUTE
 const NOW = REJECTED_AT + 5 * MINUTE
+
+/** Every account pays by subscription on a sign-in of its own, except as given. */
+function facts(
+  over: Record<string, Partial<ClaudeSwitchTargetFacts>> = {}
+): ReadonlyMap<string, ClaudeSwitchTargetFacts> {
+  return new Map(
+    ['a', 'b', 'c', 'd', 'e'].map((id) => [
+      id,
+      { runsOnSystemDefault: false, billsApiKey: false, ...over[id] }
+    ])
+  )
+}
 
 function reading(
   accountId: string,
@@ -63,8 +77,8 @@ function target(
     activeAccountId: 'a',
     inactive,
     rejected: rejectedIds.map((accountId) => ({ accountId, at: REJECTED_AT })),
-    settings: {},
-    onSystemDefault: new Set(),
+    settings: { automaticAccountSwitching: true },
+    facts: facts(),
     stoppedOnSignIn: 1,
     othersReadAt: NOW,
     lastAutoSwitchAt: null,
@@ -76,6 +90,7 @@ function target(
 const ALIVE = NOW + 1_000 * MINUTE
 
 const SETTINGS = {
+  automaticAccountSwitching: true as const,
   claudeManagedAccounts: [
     { id: 'b' },
     { id: 'c', managedAuthRuntime: 'wsl' as const },
@@ -94,7 +109,7 @@ function limitTarget(
     inactive,
     rejected: [],
     settings: SETTINGS,
-    onSystemDefault: new Set(),
+    facts: facts(),
     stoppedOnLimit: 1,
     readingNow: NOW,
     lastAutoSwitchAt: null,
@@ -188,10 +203,14 @@ describe('switching away from a usage limit', () => {
     'after %s goes only to an account with a sign-in of its own, never to the system default or an account on it',
     (_cause, pick) => {
       const all = [reading('claude-system-default', 5), reading('e', 10), reading('d', 20)]
-      expect(pick(all, { onSystemDefault: new Set(['e']) })).toBe('d')
-      expect(pick(all, { onSystemDefault: new Set(['d', 'e']) })).toBeUndefined()
+      expect(pick(all, { facts: facts({ e: { runsOnSystemDefault: true } }) })).toBe('d')
+      expect(
+        pick(all, {
+          facts: facts({ d: { runsOnSystemDefault: true }, e: { runsOnSystemDefault: true } })
+        })
+      ).toBeUndefined()
       // Not known yet who runs on it: wait.
-      expect(pick(all, { onSystemDefault: null })).toBeUndefined()
+      expect(pick(all, { facts: null })).toBeUndefined()
       expect(pick(all)).toBe('e')
     }
   )
@@ -203,5 +222,40 @@ describe('switching away from a usage limit', () => {
     expect(limitTarget([reading('d', 99)])).toBeUndefined()
     expect(limitTarget(spare, { lastAutoSwitchAt: NOW - 10 * MINUTE + 1 })).toBeUndefined()
     expect(limitTarget(spare, { lastAutoSwitchAt: NOW - 10 * MINUTE })).toBe('d')
+  })
+})
+
+describe('what an automatic switch asks first', () => {
+  const room = [reading('d', 10), reading('e', 40)]
+
+  it('goes nowhere while "Switch accounts automatically" is off, on a limit or a rejected sign-in', () => {
+    for (const settings of [{}, { ...SETTINGS, automaticAccountSwitching: undefined }]) {
+      expect(limitTarget(room, { settings })).toBeUndefined()
+      expect(target(room, { settings })).toBeUndefined()
+    }
+    expect(limitTarget(room)).toBe('d')
+    expect(target(room, { settings: SETTINGS })).toBe('d')
+  })
+
+  it('passes over an account that would bill an API key, and one nothing is known of', () => {
+    const billed = { facts: facts({ d: { billsApiKey: true } }) }
+    expect(limitTarget(room, billed)).toBe('e')
+    expect(target(room, billed)).toBe('e')
+    expect(limitTarget(room, { facts: new Map() })).toBeUndefined()
+    expect(target(room, { facts: new Map() })).toBeUndefined()
+  })
+
+  it('leaves the owner the card with the manual switch when no account may be taken without them', () => {
+    const unproven = facts({ d: { billsApiKey: true }, e: { billsApiKey: true } })
+    expect(limitTarget(room, { facts: unproven })).toBeUndefined()
+    expect(
+      suggestClaudeAccountSwitch({
+        activeAccountId: 'a',
+        active: null,
+        inactive: room,
+        now: NOW,
+        limitStopObserved: true
+      })?.toAccountId
+    ).toBe('d')
   })
 })

@@ -11,6 +11,8 @@ export type ClaudeLimitHookEvent = {
   toolAgentId?: string
   isReplay?: boolean
   providerSession?: { key: string; id: string }
+  /** What Claude said as the turn failed. */
+  payload?: { mainAgent?: { failure?: { message?: string } } }
 }
 
 /** `restarted`: on the new account, its continue prompt not confirmed; `stays`: not moved; `gone`: closed;

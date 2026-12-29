@@ -1,3 +1,4 @@
+import type { ClaudeSwitchTargetFacts } from '../../shared/claude-automatic-switch'
 import { prefetchDefaultLogin, type ListingRouter } from './selection/claude-listing-logins'
 import type {
   ClaudeAccountSignIn,
@@ -10,7 +11,6 @@ import { withClaudeSystemDefaultSignInStatus } from './selection/claude-system-d
 import {
   ClaudeAccountSelection,
   type ClaudeAccountRuntime,
-  type ClaudeAccountSettings,
   type ClaudeAccountStore,
   type ClaudeAccountUsage
 } from './selection/claude-account-selection'
@@ -24,15 +24,10 @@ import {
   HostAccountMutationQueue,
   markManagedAccountSignedOut
 } from '../providers/accounts/host-account-mutation-queue'
-import type { NetworkProxySettings } from '../../shared/network/network-proxy'
 import type { ClaudeSelectionOutcome } from './selection/claude-account-selection-sync'
 import { createSignInTracker } from '../telemetry/account-sign-in-telemetry'
 
 // Sign-in only reads the proxy, so selection and registration never see network fields.
-type ClaudeAccountServiceStore = Omit<ClaudeAccountStore, 'getSettings'> & {
-  getSettings: () => ClaudeAccountSettings & NetworkProxySettings
-}
-
 export class ClaudeAccountService {
   private readonly mutations: HostAccountMutationQueue
   readonly accountMutationIdle = () => this.mutations.idle()
@@ -62,7 +57,7 @@ export class ClaudeAccountService {
   private readonly registration: ClaudeAccountRegistration
 
   constructor(
-    private readonly store: ClaudeAccountServiceStore,
+    private readonly store: ClaudeAccountStore,
     private readonly rateLimits: ClaudeAccountUsage,
     private readonly runtimeAuth: ClaudeAccountRuntime &
       Pick<ClaudeRuntimeAuthService, 'getRuntimeConfigDir'> & {
@@ -246,6 +241,10 @@ export class ClaudeAccountService {
         this.selection.select(accountId, { runtime: 'host' }, () => beforeCommit(stillIdle))
       )
     )
+  }
+
+  automaticSwitchTargets(): Promise<Record<string, ClaudeSwitchTargetFacts>> {
+    return this.selection.switchTargets()
   }
 
   markAccountSignedOut(accountId: string, signedOutAt: number): Promise<void> {

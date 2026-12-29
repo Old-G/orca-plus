@@ -27,9 +27,16 @@ import {
   setSelectedClaudeAccountIdForTarget,
   type ClaudeAccountSelectionTarget
 } from './runtime-selection'
-import { readPausedAccountIds } from '../../../shared/settings/paused-accounts'
-import { hostSystemDefaultUsageId } from '../../../shared/agent-accounts/host-system-default-usage'
-import { switchDestinationBlock } from '../../../shared/agent-accounts/switch-destination'
+import {
+  HOST_SYSTEM_DEFAULT_USAGE_IDS,
+  hostSystemDefaultUsageId
+} from '../../../shared/agent-accounts/host-system-default-usage'
+import {
+  claudeAutomaticSwitchBlock,
+  CLAUDE_AUTOMATIC_SWITCH_BLOCK_MESSAGES,
+  type ClaudeSwitchTargetFacts
+} from '../../../shared/claude-automatic-switch'
+import { claudeHomeBillsApiKey, type ClaudeLaunchEnvSettings } from '../claude-account-billing'
 import { rejectedClaudeUsageIds } from '../../../shared/claude-rejected-sign-in'
 import { claudeRejectedSignInsNow } from '../../claude-limit-guard/claude-rejected-sign-ins'
 import { CLAUDE_ACCOUNT_NEEDS_SIGN_IN_MESSAGE } from '../../../shared/agent-accounts/claude/claude-sign-in-link'
@@ -66,7 +73,10 @@ export type ClaudeAccountSettings = Pick<
 >
 
 export type ClaudeAccountStore = {
-  getSettings: () => ClaudeAccountSettings & Partial<Pick<GlobalSettings, 'pausedAccounts'>>
+  getSettings: () => ClaudeAccountSettings &
+    Partial<
+      Pick<GlobalSettings, 'pausedAccounts' | 'automaticAccountSwitching'> & ClaudeLaunchEnvSettings
+    >
   updateSettings: (
     patch: Partial<ClaudeAccountSettings>,
     options?: { notifyListeners?: boolean }
@@ -85,6 +95,13 @@ export type ClaudeAccountUsage = Pick<
   'evictInactiveClaudeCache' | 'refreshForClaudeAccountChange'
 > &
   Partial<Pick<RateLimitService, 'deleteAccountReadings'>>
+
+let selectingWithoutOwner = false
+
+/** True while a selection nobody asked for is being saved (or undone), for settings listeners. */
+export function claudeSelectionRunsWithoutOwner(): boolean {
+  return selectingWithoutOwner
+}
 
 export class ClaudeAccountSelection {
   constructor(
@@ -253,7 +270,11 @@ export class ClaudeAccountSelection {
     unlessPaused?: boolean
   ): Promise<ClaudeRateLimitAccountsState> {
     let effectiveTarget = target
-    let onSystemDefault = accountId === null
+    const automatic = unlessPaused === true || beforeCommit !== undefined
+    let facts: ClaudeSwitchTargetFacts = {
+      runsOnSystemDefault: accountId === null,
+      billsApiKey: false
+    }
     if (accountId !== null) {
       const account = this.requireAccount(accountId)
       const accountTarget = getClaudeSelectionTargetForAccount(account)
@@ -272,29 +293,26 @@ export class ClaudeAccountSelection {
         throw new Error(CLAUDE_ACCOUNT_NEEDS_SIGN_IN_MESSAGE)
       }
       effectiveTarget = accountTarget
-      onSystemDefault = runsOnSystemDefault === true
+      if (automatic) {
+        facts = await this.targetFacts(home, runsOnSystemDefault)
+      }
+    }
+    // Why after every await: it may have been paused or refused, or switching turned off, meanwhile.
+    const block =
+      automatic &&
+      claudeAutomaticSwitchBlock(
+        (accountId !== null && this.findAccount(accountId)) || {
+          id: accountId ?? HOST_SYSTEM_DEFAULT_USAGE_IDS.claude
+        },
+        this.store.getSettings(),
+        rejectedClaudeUsageIds(claudeRejectedSignInsNow()),
+        facts
+      )
+    if (block) {
+      throw new Error(CLAUDE_AUTOMATIC_SWITCH_BLOCK_MESSAGES[block])
     }
     beforeCommit?.()
     const previous = this.store.getSettings()
-    // Why here: it may have been paused or refused while its sign-in was being checked.
-    if (unlessPaused && onSystemDefault) {
-      throw new Error('Automatic switching never moves to the system default sign-in.')
-    }
-    const block =
-      unlessPaused &&
-      accountId !== null &&
-      switchDestinationBlock(
-        { id: accountId },
-        readPausedAccountIds(previous, 'claude'),
-        rejectedClaudeUsageIds(claudeRejectedSignInsNow())
-      )
-    if (block) {
-      throw new Error(
-        block === 'rejected'
-          ? 'Claude rejected the sign-in of that account.'
-          : 'That Claude account is paused from automatic switching.'
-      )
-    }
     const outgoingAccountId = getSelectedClaudeAccountIdForTarget(previous, effectiveTarget)
     const nextSelection = setSelectedClaudeAccountIdForTarget(
       normalizeClaudeRuntimeSelection(previous),
@@ -302,11 +320,16 @@ export class ClaudeAccountSelection {
       effectiveTarget,
       beforeCommit ? 'automatic' : 'person'
     )
-    await this.applySelection(previous, effectiveTarget, {
-      activeClaudeManagedAccountId:
-        effectiveTarget?.runtime === 'wsl' ? nextSelection.host : accountId,
-      activeClaudeManagedAccountIdsByRuntime: nextSelection
-    })
+    selectingWithoutOwner = automatic
+    try {
+      await this.applySelection(previous, effectiveTarget, {
+        activeClaudeManagedAccountId:
+          effectiveTarget?.runtime === 'wsl' ? nextSelection.host : accountId,
+        activeClaudeManagedAccountIdsByRuntime: nextSelection
+      })
+    } finally {
+      selectingWithoutOwner = false
+    }
     this.selectionApplied('moved')
     this.refreshUsage(
       outgoingAccountId ?? hostSystemDefaultUsageId('claude', effectiveTarget),
@@ -314,6 +337,35 @@ export class ClaudeAccountSelection {
       beforeCommit ? { skipFetch: true } : undefined
     )
     return this.list()
+  }
+
+  private async targetFacts(
+    home: string | undefined,
+    runsOnSystemDefault: boolean | undefined
+  ): Promise<ClaudeSwitchTargetFacts> {
+    return {
+      runsOnSystemDefault: runsOnSystemDefault === true,
+      billsApiKey:
+        home !== undefined &&
+        !runsOnSystemDefault &&
+        (await claudeHomeBillsApiKey(home, this.store.getSettings()))
+    }
+  }
+
+  /** What an automatic switch must know of each account of this machine; one it cannot read is absent. */
+  async switchTargets(): Promise<Record<string, ClaudeSwitchTargetFacts>> {
+    const facts: Record<string, ClaudeSwitchTargetFacts> = {}
+    await Promise.all(
+      this.store.getSettings().claudeManagedAccounts.map(async (account) => {
+        try {
+          const { home, runsOnSystemDefault } = this.summarize(account)
+          facts[account.id] = await this.targetFacts(home, runsOnSystemDefault)
+        } catch (error) {
+          console.warn('[claude-accounts] Could not read a switch target:', error)
+        }
+      })
+    )
+    return facts
   }
 
   /** Usage failures must not undo account changes. */
