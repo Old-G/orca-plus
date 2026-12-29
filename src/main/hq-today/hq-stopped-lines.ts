@@ -81,8 +81,8 @@ export class LastAnswers {
       // Not read this time: what was read before stands, and the next call asks again.
       for (const chat of read ? unread : []) {
         const { sessionId } = chat.session
-        const { text: whole, at } = read?.get(sessionId) ?? { text: '', at: 0 }
-        const text = leadSummaryBlock(whole)
+        const { text: whole, at, before } = read?.get(sessionId) ?? { text: '', at: 0 }
+        const text = leadSummaryBlock(before ? `${before}\n\n${whole}` : whole)
         this.kept.set(sessionId, {
           of: answerOf(chat),
           answer: text

@@ -17,7 +17,25 @@ it.each([
   ['Будильник 30.12 в 09:30', at(30, 9, 30)],
   ['Проверю 2 января в 09:30', new Date(2027, 0, 2, 9, 30).getTime()],
   ['Будильник 28.12 в 18:30 МСК', Date.UTC(2026, 11, 28, 15, 30)],
-  ["Don't close: I will check at 14:05", at(28, 14, 5)]
+  ["Don't close: I will check at 14:05", at(28, 14, 5)],
+  ['I will check tomorrow at 09:00 UTC', Date.UTC(2026, 11, 29, 9, 0)],
+  ['Will check at 17:00 (UTC)', Date.UTC(2026, 11, 28, 17, 0)],
+  ['Will check at 23:30Z', Date.UTC(2026, 11, 28, 23, 30)],
+  ['Will check on 30.12 at 09:00 UTC+5:30', Date.UTC(2026, 11, 30, 3, 30)],
+  ['Will check on 30.12 at 09:00 GMT-5', Date.UTC(2026, 11, 30, 14, 0)],
+  ['Проверю 30.12 в 18:30 по Москве', Date.UTC(2026, 11, 30, 15, 30)],
+  ['Проверю 30.12 в 18:30 по местному времени', at(30, 18, 30)],
+  ['I will check tomorrow at 3:00 PM', at(29, 15, 0)],
+  ['I will check tomorrow at 3:00 p.m. UTC', Date.UTC(2026, 11, 29, 15, 0)],
+  ['I will check tomorrow at 12:15 am', at(29, 0, 15)],
+  ['Проверю завтра в 3:00 дня', at(29, 15, 0)],
+  ['Проверю сегодня в 9:30 вечера', at(28, 21, 30)],
+  ['Проверю завтра в 9:30 утра', at(29, 9, 30)],
+  ['I will check at 15:00 if CI is not green', at(28, 15, 0)],
+  ['If it is not merged I will check at 15:00', at(28, 15, 0)],
+  ['I will not merge and will check at 15:00', at(28, 15, 0)],
+  ['Проверю в 15:00 PR #7', at(28, 15, 0)],
+  ['Проверю в 15:00 (после сборки)', at(28, 15, 0)]
 ])('reads when a chat promised to check: %s', (text, expected) => {
   expect(checkAt(text)).toBe(expected)
 })
@@ -34,7 +52,24 @@ it.each([
   'Будильник в 13:33 снял',
   'Проверю в пятницу в 13:33',
   'Проверка каждый день в 13:33',
-  'Проверю в 13:33\na\nb\nc'
+  'Проверю в 13:33\na\nb\nc',
+  'Will check tomorrow at 15:00 EST',
+  'Will check tomorrow at 15:00 (CET)',
+  'Will check tomorrow at 15:00 London time',
+  'Will check tomorrow at 15:00 Europe/London',
+  'Проверю завтра в 15:00 по Лондону',
+  'Проверю завтра в 15:00 по израильскому времени',
+  "I won't check at 15:00",
+  'I won\u2019t need to check at 15:00',
+  'I will not check at 15:00',
+  'I will no longer check at 15:00',
+  'No need to check at 15:00',
+  'Cancelled the check at 15:00',
+  'The check at 15:00 is cancelled',
+  'The check at 15:00 is no longer needed',
+  'Проверки в 15:00 не будет',
+  'Будильник на 15:00 не ставлю',
+  'Обойдусь без проверки в 15:00'
 ])('makes no promise of: %s', (text) => {
   expect(checkAt(text)).toBeNull()
 })
