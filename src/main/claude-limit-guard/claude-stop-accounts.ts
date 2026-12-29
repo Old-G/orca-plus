@@ -87,6 +87,9 @@ export function createClaudeStopAccounts(options: {
 
     noteRejection(stop: ClaudeLimitStoppedAgent): void {
       const own = knownAccount(stop.kind, stop.key)
+      if (stop.denied) {
+        return
+      }
       if (own !== undefined && claudeLimitStopIsAuth(stop) && claudeLimitStopOnBaseSignIn(stop)) {
         deps.onSignInRejected?.(own, stop.stoppedAt)
       }
@@ -123,6 +126,7 @@ export function createClaudeStopAccounts(options: {
       const own = knownAccount(stop.kind, stop.key)
       if (
         !claudeLimitStopIsAuth(stop) ||
+        stop.denied ||
         !claudeLimitStopOnBaseSignIn(stop) ||
         own === undefined ||
         own === active ||

@@ -196,6 +196,32 @@ export function classifyClaudeTerminalAuthFailure(failure: AgentTurnFailure | un
     : 'auth_unconfirmed'
 }
 
+const CLAUDE_SIGN_IN_ENDED =
+  /\boauth (?:access )?token has been revoked\b|\bno longer a member of the organization\b|\borganization has been disabled\b/i
+
+/** `ended`: the sign-in no longer works; `stands`: refused for another reason (rights, the network,
+ *  the server); `unsettled`: nothing here says which. */
+export function claudeSignInVerdict(
+  message: Record<string, unknown>,
+  text: string
+): 'ended' | 'stands' | 'unsettled' {
+  const known = classifyClaudeTerminalAuthFailure({ error: 'authentication_failed', message: text })
+  if (
+    isFirstPartySignInApiError(message) ||
+    known === 'signedOut' ||
+    CLAUDE_SIGN_IN_ENDED.test(text)
+  ) {
+    return 'ended'
+  }
+  if (
+    known !== 'auth_unconfirmed' ||
+    claudeAuthFailureKind(message, text, false) === 'providerResponseFailed'
+  ) {
+    return 'stands'
+  }
+  return claudeMessageHttpStatus(message, text) === 401 ? 'ended' : 'unsettled'
+}
+
 export function claudeAssistantText(message: Record<string, unknown>): string {
   const content = claudeRecord(message.message)?.content
   return Array.isArray(content)

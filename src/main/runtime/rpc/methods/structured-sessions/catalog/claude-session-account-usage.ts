@@ -4,22 +4,18 @@ import type { AgentSessionUsageAccount } from '../../../../../../shared/agent-se
 import { requireLegacyAgentSessionAccountHome } from '../../../../../../shared/agent-session/lifecycle/accounts/agent-session-account-home'
 import { getObservedAccountUsage } from '../../../../../../shared/agent-usage/rate-limits/account-usage-observations'
 import { normalizeRuntimePathForLocalPlatform } from '../../../../../../shared/file-access/cross-platform-path'
-import { nativeChatShellEnvironmentPolicy } from '../../../../../../shared/native-chat/settings/native-chat-shell-environment'
 import { getClaudeProfileRouter } from '../../../../../claude-accounts/profiles/routing/claude-profile-installed-router'
+import {
+  claudeChildEnvIn,
+  claudeHostLaunchEnv
+} from '../../../../../claude-accounts/claude-account-billing'
 import { withoutEndlessClaudeWait } from '../../../../../claude-accounts/runtime-auth/claude-saved-login-use'
 import {
   claudeStateFileAsync,
   readClaudeFolderLoginAsync
 } from '../../../../../claude-accounts/sign-in/claude-account-folder'
-import { buildClaudeChildProcessEnv } from '../../../../../claude/child-process/claude-child-process-environment'
-import {
-  withoutInheritedClaudeConfigDir,
-  withClaudeConfigDirEnv
-} from '../../../../../claude/structured/launch/claude-config-dir-pin'
-import {
-  overlayEnvironmentVariables,
-  readEnvironmentVariable
-} from '../../../../../../shared/shell/launch/environment-overlay'
+import { withClaudeConfigDirEnv } from '../../../../../claude/structured/launch/claude-config-dir-pin'
+import { readEnvironmentVariable } from '../../../../../../shared/shell/launch/environment-overlay'
 import { claudeLaunchDestinationHome } from '../../../../../claude/structured/launch/claude-launch-destination-home'
 import { fetchActiveClaudeRateLimits } from '../../../../../rate-limits/providers/claude/claude-active-usage-fetch'
 import { claudeUsesNonSubscriptionAuth } from '../../../../../rate-limits/providers/claude/claude-non-subscription-auth'
@@ -28,8 +24,6 @@ import {
   claudeOAuthUsageDisabledResult,
   makeClaudeUsageResult
 } from '../../../../../rate-limits/providers/claude/claude-usage-result'
-import { structuredAgentSettingsEnv } from '../../../../agent-session/environment/structured-agent-launch-env'
-import { createStructuredAgentEnvironmentResolvers } from '../../../../agent-session/environment/structured-agent-shell-environment'
 import type { SessionAccountUsageReader } from './structured-agent-session-account-usage'
 
 async function folderLogin(dir: string | undefined) {
@@ -42,15 +36,7 @@ export const readClaudeAccountUsage: SessionAccountUsageReader = async ({
   signal
 }) => {
   const settings = runtime.parts.host.requireStore().getSettings()
-  const inherited = await createStructuredAgentEnvironmentResolvers({
-    prewarm: false,
-    resolveShellEnvironmentPolicy: () => nativeChatShellEnvironmentPolicy(settings)
-  }).resolveBaseEnvironment(true)
-  const env = overlayEnvironmentVariables(
-    withoutInheritedClaudeConfigDir(inherited),
-    structuredAgentSettingsEnv('claude', settings),
-    process.platform
-  )
+  const env = await claudeHostLaunchEnv(settings)
   const router = getClaudeProfileRouter()
   if (!router) {
     const home = requireLegacyAgentSessionAccountHome(record.accountHome).path
@@ -79,10 +65,7 @@ export const readClaudeAccountUsage: SessionAccountUsageReader = async ({
       }
     : preparation
   const accountDir = authPreparation.envPatch.CLAUDE_CONFIG_DIR ?? router.userConfigDir()
-  const childEnv = buildClaudeChildProcessEnv(
-    accountDir ? withClaudeConfigDirEnv(env, accountDir) : env,
-    { inheritedEnv: withoutInheritedClaudeConfigDir(process.env) }
-  )
+  const childEnv = claudeChildEnvIn(accountDir, env)
   if (await claudeUsesNonSubscriptionAuth(configDir, childEnv)) {
     return {
       status: 'ok',

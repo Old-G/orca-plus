@@ -17,6 +17,7 @@ import { usageSignedOutAt } from '../../../shared/agent-usage/rate-limits/usage-
 import type { AutomaticAccountSwitchCooldownRoom as CooldownRoom } from '../../../shared/telemetry/schemas/telemetry-automatic-account-switch-event-schemas'
 import { normalizeRuntimePathForComparison } from '../../../shared/file-access/cross-platform-path'
 import { memoizeStringResult } from '../../../shared/collections/string-result-cache'
+import { claudeAutomaticSwitchBlock } from '../../../shared/claude-automatic-switch'
 import { switchDestinationBlock } from '../../../shared/agent-accounts/switch-destination'
 import type { GlobalSettings } from '../../../shared/settings/global-settings-types'
 import { readPausedAccountIds } from '../../../shared/settings/paused-accounts'
@@ -51,6 +52,7 @@ export type AccountCandidateSettings = Partial<
     | 'codexManagedAccounts'
     | 'providerAccountOrder'
     | 'pausedAccounts'
+    | 'automaticAccountSwitching'
     | 'managedAccountDisplayNames'
     | 'accountFallbackCooldowns'
   >
@@ -142,6 +144,8 @@ export async function resolveNextHostAccount(input: {
   refused?: (id: string | null) => boolean
   /** Usage ids of the accounts whose sign-in the provider refused. */
   rejected?: ReadonlySet<string>
+  /** Claude only: whether launches in this account's folder would bill an API key. */
+  billsApiKey?: (home: string) => Promise<boolean>
   affectedChats: readonly RecoveryHistorySubject[]
   skipHistoryCheck?: boolean
   /** Set once the caller records `renewed` when it selects; otherwise those accounts stay cooling down. */
@@ -208,6 +212,15 @@ export async function resolveNextHostAccount(input: {
   ): Promise<NextHostAccountResolution | undefined> => {
     if (usageRejectsLogin(latest, account) || (await login.checkLogin?.()) !== true) {
       skip(account, 'notSignedIn')
+      return undefined
+    }
+    if (
+      input.billsApiKey &&
+      claudeAutomaticSwitchBlock(account, settings, input.rejected ?? new Set(), {
+        runsOnSystemDefault: login.covered,
+        billsApiKey: await input.billsApiKey(login.home)
+      })
+    ) {
       return undefined
     }
     if (!input.skipHistoryCheck) {

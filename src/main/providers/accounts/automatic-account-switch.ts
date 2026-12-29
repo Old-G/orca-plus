@@ -79,6 +79,8 @@ type Deps = {
   markSignedOut?: (accountId: string, signedOutAt: number) => Promise<void> | void
   /** Usage ids of the accounts whose sign-in the provider refused. */
   rejected?: () => ReadonlySet<string>
+  /** Claude only: whether launches in this account's folder would bill an API key. */
+  billsApiKey?: (home: string) => Promise<boolean>
   launchEnv: () => NodeJS.ProcessEnv
   launchHome: (record: AgentSessionRecord) => Promise<AgentSessionAccountHome | null>
   hostLaunchHome?: () => Promise<AgentSessionAccountHome | null>
@@ -230,6 +232,7 @@ export async function switchAccountAfterLimit(
           provider,
           settings: deps.settings(),
           rejected: deps.rejected?.(),
+          billsApiKey: deps.billsApiKey,
           refused: (account) => lists[mode]((list) => list.has(account)),
           observations: obs,
           cooldowns: settings.accountCooldowns?.[provider],

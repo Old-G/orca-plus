@@ -16,6 +16,7 @@ import {
 import {
   claudeAcct,
   finishCodexHistoryPasses,
+  giveOwnClaudeFolder,
   makeClaude,
   makeCodex,
   seedCodex,
@@ -37,6 +38,17 @@ vi.mock('../../macos-keychain/generic-password', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   readKeychainPassword: async () => null
 }))
+
+const shellEnv = vi.hoisted(() => ({ read: async (): Promise<Record<string, string>> => ({}) }))
+vi.mock(
+  '../../runtime/agent-session/environment/structured-agent-shell-environment',
+  async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    createStructuredAgentEnvironmentResolvers: () => ({
+      resolveBaseEnvironment: () => shellEnv.read()
+    })
+  })
+)
 
 describe('host account pick provenance', () => {
   beforeEach(() => {
@@ -114,7 +126,10 @@ describe('host account pick provenance', () => {
   it('an automatic pick is refused for the system default, an account on it, a rejected one, and one paused meanwhile', async () => {
     writeDataFile({
       schemaVersion: 1,
-      settings: { claudeManagedAccounts: [claudeAcct('a'), claudeAcct('b')] }
+      settings: {
+        automaticAccountSwitching: true,
+        claudeManagedAccounts: [claudeAcct('a'), claudeAcct('b')]
+      }
     })
     const store = createStore()
     const claude = makeClaude(store)
@@ -125,16 +140,7 @@ describe('host account pick provenance', () => {
       ).rejects.toThrow('system default')
     }
     expect(store.getSettings().activeClaudeManagedAccountId).toBe('a')
-    const ownFolder = join(testState.dir, 'claude-homes', 'b')
-    mkdirSync(ownFolder, { recursive: true })
-    writeFileSync(
-      join(ownFolder, '.claude.json'),
-      JSON.stringify({ oauthAccount: { emailAddress: claudeAcct('b').email } })
-    )
-    writeFileSync(
-      join(ownFolder, '.credentials.json'),
-      JSON.stringify({ claudeAiOauth: { accessToken: 'fixture-only' } })
-    )
+    giveOwnClaudeFolder('b')
     const picked = claude.selectAccountForTarget('b', { runtime: 'host' }, true)
     store.updateSettings({ pausedAccounts: { claude: ['b'] } })
     await expect(picked).rejects.toThrow('paused')
@@ -154,6 +160,59 @@ describe('host account pick provenance', () => {
     expect(store.getSettings().activeClaudeManagedAccountId).toBe('b')
   })
 
+  it('no switch without the owner while the setting is off, nor onto an account that bills an API key', async () => {
+    writeDataFile({
+      schemaVersion: 1,
+      settings: { claudeManagedAccounts: [claudeAcct('a'), claudeAcct('b')] }
+    })
+    const store = createStore()
+    const claude = makeClaude(store)
+    const active = () => store.getSettings().activeClaudeManagedAccountId
+    giveOwnClaudeFolder('b')
+    const committed = vi.fn()
+    const fromWindow = () => claude.selectAccountForTarget('b', { runtime: 'host' }, true)
+    const afterLimit = async () => {
+      await vi.waitFor(() => expect(claude.accountMutationIdle()).toBe(true))
+      return claude.selectHostAccountIfIdle('b', committed)
+    }
+    const refused = async (why: string) => {
+      for (const pick of [fromWindow, afterLimit]) {
+        await expect(pick()).rejects.toThrow(why)
+        expect(active()).toBe('a')
+      }
+      expect(committed).not.toHaveBeenCalled()
+    }
+    await claude.selectAccount('a')
+    await refused('turned off')
+
+    store.updateSettings({ automaticAccountSwitching: true })
+    const signedIn = { oauthAccount: { emailAddress: 'b@example.test' } }
+    for (const files of [
+      { 'settings.json': { apiKeyHelper: 'print-key' } },
+      { 'settings.json': { env: { ANTHROPIC_API_KEY: 'fixture-only' } } },
+      { '.claude.json': { ...signedIn, primaryApiKey: 'fixture-only' } }
+    ]) {
+      giveOwnClaudeFolder('b', files)
+      await refused('API key')
+    }
+    giveOwnClaudeFolder('b')
+    const read = vi.spyOn(shellEnv, 'read').mockRejectedValue(new Error('no shell'))
+    await refused('API key')
+    read.mockRestore()
+
+    giveOwnClaudeFolder('b', { 'settings.json': { apiKeyHelper: 'print-key' } })
+    await claude.selectAccount('b')
+    expect(active()).toBe('b')
+    await claude.selectAccount('a')
+    giveOwnClaudeFolder('b')
+    await fromWindow()
+    expect(active()).toBe('b')
+    await claude.selectAccount('a')
+    await afterLimit()
+    expect(active()).toBe('b')
+    expect(committed).toHaveBeenCalledTimes(1)
+  })
+
   it('restores both fields on Claude select and Codex add rollbacks, and drops hostPick on Codex repairs', async () => {
     const [homeA, acctA] = seedCodex('a')
     const [, acctB] = seedCodex('b')
@@ -165,6 +224,8 @@ describe('host account pick provenance', () => {
       }
     })
     const store = createStore()
+    store.updateSettings({ automaticAccountSwitching: true })
+    giveOwnClaudeFolder('b')
     const syncClaude = vi.fn(async () => {})
     const claude = makeClaude(store, syncClaude)
     const { service: codex, runtimeHome } = makeCodex(store)

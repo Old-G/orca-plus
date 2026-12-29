@@ -7,6 +7,7 @@ import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import type { RateLimitService } from '../rate-limits/service/rate-limit-service'
 import { agentHookServer } from '../agent-hooks/server/agent-hook-server'
+import { claudeSelectionRunsWithoutOwner } from '../claude-accounts/selection/claude-account-selection'
 import { normalizeClaudeRuntimeSelection } from '../claude-accounts/selection/runtime-selection'
 import type { ClaudeHandoffOffers } from '../claude-handoff/claude-handoff-offers'
 import { createClaudeLimitStops } from '../claude-limit-guard/claude-limit-stops'
@@ -307,13 +308,15 @@ export function registerClaudeLimitGuardHandlers(
       return
     }
     lastActive = next
+    // Why here: true only while the selection is being saved.
+    const withoutOwner = claudeSelectionRunsWithoutOwner()
     signIns.switchedTo(next, Date.now())
     void (async () => {
       await delay(SWITCH_SETTLE_MS)
       await mainProcessState.core.claudeRuntimeAuth?.syncForCurrentSelection()
       if (activeAccountId() === next) {
         console.log('[claude-limit-guard]', `active account → ${next ?? 'system default'}`)
-        await stops.onAccountChanged(next)
+        await stops.onAccountChanged(next, { withoutOwner })
         const [previousDir, nextDir] = [lastDir, await routedClaudeConfigDir()]
         lastDir = nextDir
         if (previousDir && nextDir) {
@@ -341,6 +344,10 @@ export function registerClaudeLimitGuardHandlers(
 
   ipcMain.handle('claudeLimitGuard:list', () => stops.list())
   ipcMain.handle('claudeLimitGuard:rejectedSignIns', () => signIns.list())
+  ipcMain.handle(
+    'claudeLimitGuard:switchTargets',
+    async () => (await mainProcessState.core.claudeAccounts?.automaticSwitchTargets()) ?? {}
+  )
   ipcMain.handle('claudeLimitGuard:continueAuthStops', async () => {
     signIns.clear()
     // Why: rewrites the CLI sign-in from the selected account, in case it was the stale one.

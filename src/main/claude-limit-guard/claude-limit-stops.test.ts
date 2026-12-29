@@ -260,6 +260,63 @@ describe('claude sign-in stops', () => {
     expect(isClaudeAuthStopFrame({ ...authFrame, parent_tool_use_id: 'tool-1' })).toBe(false)
   })
 
+  describe('a chat whose first frame does not say why it was refused', () => {
+    const result = (status: number | null, text: string) => ({
+      type: 'result',
+      subtype: 'success',
+      is_error: true,
+      api_error_status: status,
+      result: text
+    })
+    function chat() {
+      const onSignInRejected = vi.fn()
+      const stops = createClaudeLimitStops({
+        now: () => 1,
+        activeAccountId: () => 'a',
+        resumeTerminal: async () => true,
+        resumeNativeChat: async () => true,
+        nativeChatAccountId: () => 'a',
+        onSignInRejected,
+        onChanged: () => {}
+      })
+      return {
+        stops,
+        onSignInRejected,
+        see: (frame: Record<string, unknown>) => stops.onNativeFrame('chat-1', null, frame)
+      }
+    }
+
+    it('waits for the result: 403 leaves the sign-in standing, anything else ends it', () => {
+      const denied = chat()
+      denied.see(authFrame)
+      expect(denied.stops.list()).toHaveLength(1)
+      denied.see(result(403, 'API Error: 403 Request not allowed'))
+      expect(denied.onSignInRejected).not.toHaveBeenCalled()
+      expect(denied.stops.list()).toEqual([expect.objectContaining({ denied: true })])
+
+      for (const end of [
+        result(401, 'API Error: 401 Invalid authentication credentials'),
+        result(null, 'OAuth session expired and could not be refreshed')
+      ]) {
+        const ended = chat()
+        ended.see(authFrame)
+        expect(ended.onSignInRejected).not.toHaveBeenCalled()
+        ended.see(end)
+        expect(ended.onSignInRejected).toHaveBeenCalledTimes(1)
+        expect(ended.stops.list()[0].denied).toBeUndefined()
+      }
+    })
+
+    it('a sign-in that ends after a refusal of access is still noticed', () => {
+      const { see, onSignInRejected, stops } = chat()
+      see(result(403, 'API Error: 403 Request not allowed'))
+      expect(onSignInRejected).not.toHaveBeenCalled()
+      see(result(401, 'API Error: 401 Invalid authentication credentials'))
+      expect(onSignInRejected).toHaveBeenCalledTimes(1)
+      expect(stops.list()).toHaveLength(1)
+    })
+  })
+
   it('records terminal and native-chat stops with the auth reason and raises the handoff check', async () => {
     const { stops, checkHandoff } = setup()
     stops.onHookStatus({ ...limitStop, stopFailureError: 'authentication_failed' })

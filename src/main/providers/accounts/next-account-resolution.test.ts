@@ -389,3 +389,25 @@ it('never moves to an account whose sign-in was rejected, nor to one on the syst
     await expect(pick(['b', 'c'])).resolves.toBeUndefined()
   })
 })
+
+it('passes over an account that would bill an API key, and asks no one while the setting is off', async () => {
+  const ids = ['a', 'b', 'c']
+  await withClaudeAccounts(ids, ids, async ({ homeOf, settings }) => {
+    const pick = (automaticAccountSwitching: true | undefined) =>
+      selectNextHostAccount({
+        provider: 'claude',
+        settings: { ...settings, automaticAccountSwitching },
+        observations: undefined,
+        cooldowns: undefined,
+        launchEnv: {},
+        activeAccount: { id: 'a', home: homeOf('a') },
+        rejected: new Set(),
+        billsApiKey: async (home) => home === homeOf('b'),
+        affectedChats: [],
+        skipHistoryCheck: true,
+        now: NOW
+      })
+    await expect(pick(true)).resolves.toMatchObject({ id: 'c' })
+    await expect(pick(undefined)).resolves.toBeUndefined()
+  })
+})

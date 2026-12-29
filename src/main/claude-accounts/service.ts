@@ -1,3 +1,4 @@
+import type { ClaudeSwitchTargetFacts } from '../../shared/claude-automatic-switch'
 import { prefetchDefaultLogin, type ListingRouter } from './selection/claude-listing-logins'
 import type {
   ClaudeAccountSignIn,
@@ -246,6 +247,10 @@ export class ClaudeAccountService {
         this.selection.select(accountId, { runtime: 'host' }, () => beforeCommit(stillIdle))
       )
     )
+  }
+
+  automaticSwitchTargets(): Promise<Record<string, ClaudeSwitchTargetFacts>> {
+    return this.selection.switchTargets()
   }
 
   markAccountSignedOut(accountId: string, signedOutAt: number): Promise<void> {
