@@ -9,12 +9,12 @@ import {
   type ClaudeLimitStoppedAgent
 } from '../../shared/claude-limit-guard'
 import type { ProviderRateLimits } from '../../shared/agent-usage/rate-limits/rate-limit-types'
-import {
-  createClaudeNetworkStops,
-  isClaudeTransientStopFrame,
-  type ClaudeNetworkLink,
-  type ClaudeNetworkStopsFile
-} from './claude-network-stops'
+import { createClaudeNetworkStops, isClaudeTransientStopFrame } from './claude-network-stops'
+import type {
+  ClaudeLimitHookEvent,
+  ClaudeLimitStopsDeps,
+  ClaudeTerminalMove
+} from './claude-limit-stops-deps'
 import {
   isClaudeProgressFrame,
   isClaudeSentMessageFrame,
@@ -23,42 +23,6 @@ import {
 } from './claude-limit-frames'
 
 export { isClaudeAuthStopFrame, isClaudeLimitStopFrame } from './claude-limit-frames'
-
-export type ClaudeLimitHookEvent = {
-  paneKey: string
-  source?: string
-  worktreeId?: string
-  hookEventName?: string
-  stopFailureError?: string
-  toolAgentId?: string
-  isReplay?: boolean
-  providerSession?: { key: string; id: string }
-}
-
-export type ClaudeLimitStopsDeps = {
-  now: () => number
-  activeAccountId: () => string | null
-  /** Esc + the continue prompt; `prompt` replaces the plain one (a network nudge names itself). */
-  resumeTerminal: (paneKey: string, prompt?: string) => Promise<boolean>
-  resumeNativeChat: (sessionId: string, prompt?: string) => Promise<boolean>
-  /** The subscription a native chat runs on; null for the base sign-in. */
-  nativeChatSubscription?: (sessionId: string) => string | null
-  onChanged: (stops: ClaudeLimitStoppedAgent[]) => void
-  /** Whether a stopped native chat's live child runs on another account than launches use now. */
-  nativeChatOnOtherAccount?: (sessionId: string) => Promise<boolean>
-  /** The account a native chat's live child spends (null: base sign-in); undefined when unknown. */
-  nativeChatAccountId?: (sessionId: string) => string | null | undefined
-  /** True when the stopped turn had written a handoff: that session moves on, it is not continued. */
-  checkHandoff?: (stop: ClaudeLimitStoppedAgent) => Promise<boolean>
-  /** Custom build (network auto-continue): the owner's switch; unset = on. */
-  networkContinueEnabled?: () => boolean
-  /** Calls `onNetworkTick` once after `delayMs`: when the network stop just recorded falls due. */
-  scheduleNetworkTick?: (delayMs: number) => void
-  /** The probe a native chat past its three nudges waits for; `scheduleProbe` calls `onNetworkProbe`. */
-  networkLink?: ClaudeNetworkLink
-  networkStopsFile?: ClaudeNetworkStopsFile
-  log?: (message: string) => void
-}
 
 // Why: a stop whose limit is not really lifted (org spend cap, stale reading) would stop again;
 // one retry per window keeps that from turning into a loop.
@@ -124,7 +88,8 @@ export function createClaudeLimitStops(deps: ClaudeLimitStopsDeps) {
   const resume = async (
     stop: ClaudeLimitStoppedAgent,
     from: Map<string, ClaudeLimitStoppedAgent> = stops,
-    prompt?: string
+    prompt?: string,
+    move?: () => Promise<ClaudeTerminalMove>
   ): Promise<void> => {
     const id = stopId(stop.kind, stop.key)
     if (resuming.has(id)) {
@@ -142,6 +107,21 @@ export function createClaudeLimitStops(deps: ClaudeLimitStopsDeps) {
       }
       if (prompt !== undefined && from.get(id) !== stop) {
         // Someone wrote while the handoff was being checked.
+        return
+      }
+      const moved = await move?.()
+      if (moved === 'stays') {
+        // Why: "continue" on the account that stopped it only stops it again; the next switch retries.
+        deps.log?.(`${stop.kind} ${stop.key} is not on the new account yet; still stopped`)
+        return
+      }
+      if (moved && from.get(id) !== stop) {
+        // Its restart already took the prompt.
+        return
+      }
+      if (moved === 'continued') {
+        deps.log?.(`${stop.kind} ${stop.key} continued on the new account`)
+        drop(from, id)
         return
       }
       // Why: a limit or sign-in nudge keeps the plain prompt; only a network nudge names itself.
@@ -164,6 +144,36 @@ export function createClaudeLimitStops(deps: ClaudeLimitStopsDeps) {
   const nativeChatAccount = (sessionId: string): string | null => {
     const own = deps.nativeChatAccountId?.(sessionId)
     return own === undefined ? deps.activeAccountId() : own
+  }
+
+  // Why: a terminal keeps its account until it is restarted, so a refusal after a switch is the old one's.
+  const terminalAccount = (paneKey: string): string | null => {
+    const own = deps.terminalAccountId?.(paneKey)
+    return own === undefined ? deps.activeAccountId() : own
+  }
+
+  const moveToActive = async (stop: ClaudeLimitStoppedAgent): Promise<ClaudeTerminalMove> => {
+    const account = deps.terminalAccountId?.(stop.key)
+    if (account === undefined) {
+      return claudeLimitStopIsAuth(stop) ? 'stays' : 'restarted'
+    }
+    return account === deps.activeAccountId()
+      ? 'restarted'
+      : ((await deps.moveTerminal?.(stop.key)) ?? 'stays')
+  }
+
+  // Why: one restart at a time, and a switch made meanwhile takes on a pane the earlier one left.
+  let terminalMoves: Promise<void> = Promise.resolve()
+  const followSwitch = (stop: ClaudeLimitStoppedAgent): Promise<void> => {
+    if (stop.kind !== 'terminal' || !deps.terminalAccountId) {
+      return resume(stop)
+    }
+    terminalMoves = terminalMoves.then(async () => {
+      if (stops.get(stopId(stop.kind, stop.key)) === stop) {
+        await resume(stop, stops, undefined, () => moveToActive(stop))
+      }
+    })
+    return terminalMoves
   }
 
   // Custom build (claude-network-continue): agents a network error cut, nudged on a schedule.
@@ -217,7 +227,7 @@ export function createClaudeLimitStops(deps: ClaudeLimitStopsDeps) {
           reason,
           key: event.paneKey,
           worktreeId: event.worktreeId ?? null,
-          accountId: deps.activeAccountId(),
+          accountId: terminalAccount(event.paneKey),
           stoppedAt: deps.now(),
           resetsAt: null,
           sessionId
@@ -298,7 +308,7 @@ export function createClaudeLimitStops(deps: ClaudeLimitStopsDeps) {
       const due = onBase.filter(
         (stop, index) => stop.accountId !== activeAccountId || runsElsewhere[index]
       )
-      await Promise.all(due.map((stop) => resume(stop)))
+      await Promise.all(due.map(followSwitch))
     },
 
     /** The owner fixed the sign-in (or says it is fixed): agents stopped on a rejected one continue. */

@@ -239,6 +239,94 @@ describe('claude limit stops', () => {
   })
 })
 
+describe('claude terminals on the account a switch left', () => {
+  function paneSetup(move: () => Promise<'continued' | 'restarted' | 'stays'>) {
+    const active = { id: 'old' }
+    const pane: { account: string | undefined } = { account: 'old' }
+    const resumeTerminal = vi.fn(async () => true)
+    const moveTerminal = vi.fn(async (_paneKey: string) => move())
+    const stops = createClaudeLimitStops({
+      now: () => 1_000_000,
+      activeAccountId: () => active.id,
+      resumeTerminal,
+      resumeNativeChat: vi.fn(async () => true),
+      onChanged: vi.fn(),
+      terminalAccountId: () => pane.account,
+      moveTerminal
+    })
+    const switchTo = (id: string): Promise<void> => {
+      active.id = id
+      return stops.onAccountChanged(id)
+    }
+    return { stops, pane, active, resumeTerminal, moveTerminal, switchTo }
+  }
+  const authStop = { ...limitStop, stopFailureError: 'authentication_failed' }
+
+  it('keeps a pane that could not move, without a nudge, until the next switch', async () => {
+    let outcome: 'continued' | 'stays' = 'stays'
+    const { stops, resumeTerminal, moveTerminal, switchTo } = paneSetup(async () => outcome)
+    stops.onHookStatus(authStop)
+    await switchTo('new')
+    expect(moveTerminal).toHaveBeenCalledTimes(1)
+    expect(resumeTerminal).not.toHaveBeenCalled()
+    expect(stops.list()).toEqual([expect.objectContaining({ key: PANE, accountId: 'old' })])
+
+    outcome = 'continued'
+    await switchTo('third')
+    expect(moveTerminal).toHaveBeenCalledTimes(2)
+    expect(resumeTerminal).not.toHaveBeenCalled()
+    expect(stops.list()).toEqual([])
+  })
+
+  it('records a refusal on the account the pane still runs on, not the selected one', () => {
+    const { stops, active } = paneSetup(async () => 'stays')
+    active.id = 'new'
+    stops.onHookStatus(authStop)
+    expect(stops.list()).toEqual([expect.objectContaining({ key: PANE, accountId: 'old' })])
+  })
+
+  it('nudges in place a pane already on the new account, or restarted there with no prompt', async () => {
+    const { stops, pane, resumeTerminal, moveTerminal, switchTo } = paneSetup(
+      async () => 'restarted'
+    )
+    stops.onHookStatus(authStop)
+    pane.account = 'new'
+    await switchTo('new')
+    expect(moveTerminal).not.toHaveBeenCalled()
+    expect(resumeTerminal).toHaveBeenCalledTimes(1)
+    expect(stops.list()).toEqual([])
+
+    stops.onHookStatus(authStop)
+    await switchTo('third')
+    expect(moveTerminal).toHaveBeenCalledTimes(1)
+    expect(resumeTerminal).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps a sign-in stop whose pane account is unknown; a limit stop is nudged as before', async () => {
+    const { stops, pane, resumeTerminal, switchTo } = paneSetup(async () => 'stays')
+    pane.account = undefined
+    stops.onHookStatus(authStop)
+    stops.onHookStatus({ ...limitStop, paneKey: 'tab-2:leaf-1' })
+    await switchTo('new')
+    expect(resumeTerminal.mock.calls).toEqual([['tab-2:leaf-1']])
+    expect(stops.list().map((stop) => stop.key)).toEqual([PANE])
+  })
+
+  it('a second switch during a move takes the pane on once the first gives up', async () => {
+    const first = Promise.withResolvers<'stays'>()
+    const outcomes = [first.promise, Promise.resolve('continued' as const)]
+    const { stops, moveTerminal, switchTo } = paneSetup(() => outcomes.shift()!)
+    stops.onHookStatus(authStop)
+    const one = switchTo('new')
+    const two = switchTo('third')
+    await vi.waitFor(() => expect(moveTerminal).toHaveBeenCalledTimes(1))
+    first.resolve('stays')
+    await Promise.all([one, two])
+    expect(moveTerminal).toHaveBeenCalledTimes(2)
+    expect(stops.list()).toEqual([])
+  })
+})
+
 describe('claude sign-in stops', () => {
   // Captured 29.09 (acme-hub): "Please run /login · API Error: 403 Request not allowed".
   const authFrame = {
