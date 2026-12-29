@@ -131,6 +131,10 @@ describe('host account pick provenance', () => {
     await expect(claude.selectAccountForTarget('b', { runtime: 'host' }, true)).rejects.toThrow(
       'rejected'
     )
+    rejected.mockReturnValue([{ accountId: 'b', at: 1, otherNames: [null] }])
+    await expect(claude.selectAccountForTarget(null, { runtime: 'host' }, true)).rejects.toThrow(
+      'rejected'
+    )
     expect(store.getSettings().activeClaudeManagedAccountId).toBe('a')
     rejected.mockRestore()
 

@@ -28,6 +28,8 @@ export type ClaudeRejectedSignIn = {
   movedTo?: string | null
   /** When the selection last changed since the rejection; saved, so a restart keeps the pause. */
   switchedAt?: number
+  /** The other names of the refused login: the system default and the accounts running on it. */
+  otherNames?: (string | null)[]
 }
 
 const TARGET_READING_MAX_AGE_MS = 15 * 60_000
@@ -38,7 +40,11 @@ function selectableId(usageId: string): string | null {
 
 /** The refused sign-ins, named as usage names accounts. */
 export function rejectedClaudeUsageIds(rejected: readonly ClaudeRejectedSignIn[]): Set<string> {
-  return new Set(rejected.map((sign) => sign.accountId ?? HOST_SYSTEM_DEFAULT_USAGE_IDS.claude))
+  return new Set(
+    rejected
+      .flatMap((sign) => [sign.accountId, ...(sign.otherNames ?? [])])
+      .map((id) => id ?? HOST_SYSTEM_DEFAULT_USAGE_IDS.claude)
+  )
 }
 
 /** A usage reading does not repair a rejected sign-in, so such an account is never a target. */

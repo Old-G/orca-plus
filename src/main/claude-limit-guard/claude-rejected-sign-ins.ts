@@ -1,6 +1,7 @@
 // Custom build (claude-limit-guard): the accounts whose sign-in the API rejected, kept until the
 // sign-in is fixed: they are no switch target, and their card stays open.
 import { readFileSync } from 'node:fs'
+import type { ClaudeManagedAccount } from '../../shared/agent-accounts/managed-account-types'
 import type { ClaudeRejectedSignIn } from '../../shared/claude-rejected-sign-in'
 import { writeFileAtomically } from '../filesystem/atomic-file-publication'
 
@@ -15,6 +16,21 @@ const ANSWER_COUNTS_AFTER_MS = 5 * 60_000
 /** When the account last signed in; null for a sign-in Orca does not date, undefined once removed. */
 export type ClaudeSignedInAt = (accountId: string | null) => number | null | undefined
 
+/** An account that runs on the system default's login is refused and repaired together with it. */
+export function claudeNamesOfOneLogin(
+  accountId: string | null,
+  accounts: readonly Pick<ClaudeManagedAccount, 'id' | 'managedAuthRuntime'>[],
+  onSystemDefault: (accountId: string) => boolean
+): (string | null)[] {
+  if (accountId !== null && !onSystemDefault(accountId)) {
+    return []
+  }
+  const sharing = accounts.filter(
+    (account) => account.managedAuthRuntime !== 'wsl' && onSystemDefault(account.id)
+  )
+  return [null, ...sharing.map((account) => account.id)].filter((id) => id !== accountId)
+}
+
 let rejectedNow: () => ClaudeRejectedSignIn[] = () => []
 
 /** For the switches made outside the guard. */
@@ -28,6 +44,8 @@ export function publishClaudeRejectedSignIns(list: () => ClaudeRejectedSignIn[])
 
 export function createClaudeRejectedSignIns(deps: {
   signedInAt: ClaudeSignedInAt
+  /** Asked at every read: a separate sign-in ends the sharing. */
+  otherNames?: (accountId: string | null) => (string | null)[]
   file?: ClaudeRejectedSignInsFile
   onChanged: () => void
 }) {
@@ -44,7 +62,11 @@ export function createClaudeRejectedSignIns(deps: {
   }
 
   return {
-    list: (): ClaudeRejectedSignIn[] => [...rejected.values()],
+    list: (): ClaudeRejectedSignIn[] =>
+      [...rejected.values()].map((sign) => {
+        const otherNames = deps.otherNames?.(sign.accountId) ?? []
+        return otherNames.length > 0 ? { ...sign, otherNames } : sign
+      }),
 
     reject(accountId: string | null, at: number, activeAccountId: string | null): void {
       lastRefusedAt.set(accountId, at)
@@ -75,10 +97,15 @@ export function createClaudeRejectedSignIns(deps: {
 
     /** The API answered an agent on this account. */
     answered(accountId: string | null, at: number): void {
-      if (
-        at - (lastRefusedAt.get(accountId) ?? 0) >= ANSWER_COUNTS_AFTER_MS &&
-        rejected.delete(accountId)
-      ) {
+      if (rejected.size === 0) {
+        return
+      }
+      const names = [accountId, ...(deps.otherNames?.(accountId) ?? [])]
+      const refusedAt = Math.max(...names.map((name) => lastRefusedAt.get(name) ?? 0))
+      if (at - refusedAt < ANSWER_COUNTS_AFTER_MS) {
+        return
+      }
+      if (names.filter((name) => rejected.delete(name)).length > 0) {
         changed()
       }
     },

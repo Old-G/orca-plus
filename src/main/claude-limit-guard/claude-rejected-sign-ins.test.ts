@@ -3,8 +3,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import type { InactiveAccountUsage } from '../../shared/agent-usage/rate-limits/rate-limit-types'
-import { nextClaudeSignInSwitch } from '../../shared/claude-rejected-sign-in'
+import { HOST_SYSTEM_DEFAULT_USAGE_IDS } from '../../shared/agent-accounts/host-system-default-usage'
 import {
+  nextClaudeSignInSwitch,
+  rejectedClaudeUsageIds
+} from '../../shared/claude-rejected-sign-in'
+import {
+  claudeNamesOfOneLogin,
   createClaudeRejectedSignIns,
   createClaudeRejectedSignInsFile
 } from './claude-rejected-sign-ins'
@@ -66,6 +71,41 @@ describe('claude rejected sign-ins', () => {
     rejectAll()
     rejected.clear()
     expect(rejected.list()).toEqual([])
+  })
+
+  it('a refused login is refused under every name it has, until an agent on any of them is answered', () => {
+    const accounts = [
+      { id: 'a' },
+      { id: 'b' },
+      { id: 'c' },
+      { id: 'w', managedAuthRuntime: 'wsl' as const }
+    ]
+    // a, b and the WSL account name the system default's login; c has its own.
+    let covered = ['a', 'b', 'w']
+    const rejected = createClaudeRejectedSignIns({
+      signedInAt: () => 1,
+      otherNames: (id) => claudeNamesOfOneLogin(id, accounts, (each) => covered.includes(each)),
+      onChanged: vi.fn()
+    })
+    const refused = (): string[] => [...rejectedClaudeUsageIds(rejected.list())].sort()
+    const systemDefault = HOST_SYSTEM_DEFAULT_USAGE_IDS.claude
+
+    rejected.reject('a', 100, 'c')
+    expect(refused()).toEqual(['a', 'b', systemDefault].sort())
+    rejected.answered('c', 100 + 6 * 60_000)
+    expect(refused()).toHaveLength(3)
+    rejected.answered(null, 100 + 6 * 60_000)
+    expect(refused()).toEqual([])
+
+    rejected.reject(null, 100, 'c')
+    expect(refused()).toEqual(['a', 'b', systemDefault].sort())
+    // The owner signed a in separately.
+    covered = ['b', 'w']
+    expect(refused()).toEqual(['b', systemDefault].sort())
+    rejected.clear()
+
+    rejected.reject('c', 100, 'a')
+    expect(refused()).toEqual(['c'])
   })
 
   it('survives a restart of the app', () => {
