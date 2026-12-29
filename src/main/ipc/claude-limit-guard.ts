@@ -21,6 +21,7 @@ import {
   createClaudeRejectedSignIns,
   createClaudeRejectedSignInsFile
 } from '../claude-limit-guard/claude-rejected-sign-ins'
+import { createClaudeAuthStopCard } from '../claude-limit-guard/claude-auth-stop-card'
 import { createClaudeNetworkStopsFile } from '../claude-limit-guard/claude-network-stops-file'
 import { setClaudeNativeFrameListener } from '../claude-limit-guard/claude-native-frame-tap'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
@@ -37,7 +38,7 @@ import {
   type ClaudeLimitStoppedAgent
 } from '../../shared/claude-limit-guard'
 import type { AgentJournalMessageItem } from '../../shared/agent-session/journal/agent-session-journal-types'
-import { claudeAuthStopBellItem, PULSE_BELL_KIND } from '../../shared/pulse-bell'
+import { PULSE_BELL_KIND } from '../../shared/pulse-bell'
 import {
   claudeChatSubscriptionIdOf,
   continueChatOnSubscription,
@@ -208,9 +209,13 @@ export function registerClaudeLimitGuardHandlers(
     broadcast('claudeLimitGuard:rejectedSignInsChanged', signIns.list())
     syncChatBell(stops.list())
   })
+  const authStopCard = createClaudeAuthStopCard({
+    isOpen: () =>
+      runtime.pulseListInbox(false, { kind: PULSE_BELL_KIND.claudeAuthStop }).length > 0,
+    accountName
+  })
   const syncChatBell = (current: ClaudeLimitStoppedAgent[]): void => {
     const authStops = current.filter(claudeLimitStopIsAuth)
-    const rejected = signIns.list()
     try {
       runtime.pulseSyncInboxKind(
         PULSE_BELL_KIND.claudeChatLimit,
@@ -218,9 +223,7 @@ export function registerClaudeLimitGuardHandlers(
       )
       runtime.pulseSyncInboxKind(
         PULSE_BELL_KIND.claudeAuthStop,
-        authStops.length + rejected.length > 0
-          ? [claudeAuthStopBellItem(authStops, rejected, accountName)]
-          : []
+        authStopCard(authStops, signIns.list())
       )
     } catch (error) {
       console.warn('[claude-limit-guard] chat limit bell sync failed:', error)
@@ -302,7 +305,7 @@ export function registerClaudeLimitGuardHandlers(
       return
     }
     lastActive = next
-    signIns.switchedTo(next)
+    signIns.switchedTo(next, Date.now())
     void (async () => {
       await delay(SWITCH_SETTLE_MS)
       await mainProcessState.core.claudeRuntimeAuth?.syncForCurrentSelection()

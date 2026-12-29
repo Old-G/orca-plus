@@ -27,10 +27,10 @@ describe('claude rejected sign-ins', () => {
     const { rejected } = setup()
     rejected.reject('a', 100, 'a')
     rejected.reject('a', 200, 'a')
-    rejected.switchedTo('b')
+    rejected.switchedTo('b', 250)
     rejected.reject('a', 300, 'b')
     rejected.refresh()
-    expect(rejected.list()).toEqual([{ accountId: 'a', at: 100, movedTo: 'b' }])
+    expect(rejected.list()).toEqual([{ accountId: 'a', at: 100, movedTo: 'b', switchedAt: 250 }])
   })
 
   it('a refusal first seen after the switch names the account selected now', () => {
@@ -42,11 +42,13 @@ describe('claude rejected sign-ins', () => {
   it('selecting the account back does not repair it', () => {
     const { rejected } = setup()
     rejected.reject('a', 100, 'a')
-    rejected.switchedTo('b')
-    rejected.switchedTo('a')
-    expect(rejected.list()).toHaveLength(1)
+    rejected.switchedTo('b', 150)
+    rejected.switchedTo('a', 200)
+    // Also a switch that failed and was rolled back: the work is not on b.
+    expect(rejected.list()).toEqual([{ accountId: 'a', at: 100, switchedAt: 200 }])
     rejected.reject('a', 300, 'a')
-    expect(rejected.list()).toEqual([{ accountId: 'a', at: 300 }])
+    rejected.reject('a', 400, 'a')
+    expect(rejected.list()).toEqual([{ accountId: 'a', at: 300, switchedAt: 200 }])
   })
 
   it('lets go once the account signed in again, answered, was removed, or the owner says so', () => {
@@ -75,9 +77,9 @@ describe('claude rejected sign-ins', () => {
       createClaudeRejectedSignIns(deps).reject('a', at, 'a')
       const restarted = createClaudeRejectedSignIns(deps)
       restarted.answered('a', at + 60_000)
-      restarted.switchedTo(null)
+      restarted.switchedTo(null, at + 90_000)
       expect(createClaudeRejectedSignIns(deps).list()).toEqual([
-        { accountId: 'a', at, movedTo: null }
+        { accountId: 'a', at, movedTo: null, switchedAt: at + 90_000 }
       ])
     } finally {
       rmSync(folder, { recursive: true, force: true })
@@ -114,11 +116,13 @@ describe('claude rejected sign-ins', () => {
       })?.toAccountId
     rejected.reject('a', start, 'a')
     expect(next('a', null, start)).toBe('b')
-    rejected.switchedTo('b')
+    rejected.switchedTo('b', start)
     rejected.reject('b', start + 60_000, 'b')
     expect(next('b', start, start + 9 * 60_000)).toBeUndefined()
-    expect(next('b', start, start + 10 * 60_000)).toBe('c')
-    rejected.switchedTo('c')
+    // A restart forgets the window's own last switch; the saved one still counts.
+    expect(next('b', null, start + 9 * 60_000)).toBeUndefined()
+    expect(next('b', null, start + 10 * 60_000)).toBe('c')
+    rejected.switchedTo('c', start + 10 * 60_000)
     rejected.reject('c', start + 11 * 60_000, 'c')
     expect(next('c', start + 10 * 60_000, start + 60 * 60_000)).toBeUndefined()
   })

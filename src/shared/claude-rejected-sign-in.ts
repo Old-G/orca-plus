@@ -20,6 +20,8 @@ export type ClaudeRejectedSignIn = {
   at: number
   /** Where the work went since; absent while no other account was selected. */
   movedTo?: string | null
+  /** When the selection last changed since the rejection; saved, so a restart keeps the pause. */
+  switchedAt?: number
 }
 
 const TARGET_READING_MAX_AGE_MS = 15 * 60_000
@@ -95,12 +97,16 @@ export function nextClaudeSignInSwitch(input: {
   lastAutoSwitchAt: number | null
   now: number
 }): { toAccountId: string | null } | null {
-  const { activeAccountId, rejected, othersReadAt, lastAutoSwitchAt, now } = input
+  const { activeAccountId, rejected, othersReadAt, now } = input
+  const lastSwitchAt = Math.max(
+    input.lastAutoSwitchAt ?? -Infinity,
+    ...rejected.map((sign) => sign.switchedAt ?? -Infinity)
+  )
   const own = rejected.find((sign) => sign.accountId === activeAccountId)
   if (
     !own ||
     input.stoppedOnSignIn === 0 ||
-    (lastAutoSwitchAt !== null && now - lastAutoSwitchAt < CLAUDE_LIMIT_AUTO_SWITCH_COOLDOWN_MS)
+    now - lastSwitchAt < CLAUDE_LIMIT_AUTO_SWITCH_COOLDOWN_MS
   ) {
     return null
   }

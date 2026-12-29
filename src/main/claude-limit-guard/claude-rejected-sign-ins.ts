@@ -40,22 +40,24 @@ export function createClaudeRejectedSignIns(deps: {
       const known = rejected.get(accountId)
       const active = accountId === activeAccountId
       // Why: selected again and refused again is a new rejection; an agent left behind is the old one.
-      if (known && !(active && known.movedTo !== undefined)) {
+      if (known && !(active && (known.switchedAt ?? 0) > known.at)) {
         return
       }
       rejected.set(
         accountId,
-        active ? { accountId, at } : { accountId, at, movedTo: activeAccountId }
+        active
+          ? { accountId, at, ...(known && { switchedAt: known.switchedAt }) }
+          : { accountId, at, movedTo: activeAccountId }
       )
       changed()
     },
 
-    switchedTo(accountId: string | null): void {
-      const left = [...rejected.values()].filter((sign) => sign.accountId !== accountId)
-      for (const sign of left) {
-        rejected.set(sign.accountId, { ...sign, movedTo: accountId })
+    switchedTo(accountId: string | null, at: number): void {
+      for (const sign of rejected.values()) {
+        const movedTo = sign.accountId === accountId ? undefined : accountId
+        rejected.set(sign.accountId, { ...sign, switchedAt: at, movedTo })
       }
-      if (left.length > 0) {
+      if (rejected.size > 0) {
         changed()
       }
     },
@@ -103,8 +105,16 @@ function readSavedSignIn(entry: unknown): ClaudeRejectedSignIn[] {
   const accountId: unknown = Reflect.get(entry, 'accountId')
   const at: unknown = Reflect.get(entry, 'at')
   const movedTo: unknown = Reflect.get(entry, 'movedTo')
+  const switchedAt: unknown = Reflect.get(entry, 'switchedAt')
   return isAccountId(accountId) && typeof at === 'number' && Number.isFinite(at)
-    ? [{ accountId, at, ...(isAccountId(movedTo) ? { movedTo } : {}) }]
+    ? [
+        {
+          accountId,
+          at,
+          ...(isAccountId(movedTo) ? { movedTo } : {}),
+          ...(typeof switchedAt === 'number' && Number.isFinite(switchedAt) ? { switchedAt } : {})
+        }
+      ]
     : []
 }
 

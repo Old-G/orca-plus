@@ -222,11 +222,13 @@ export function limitStoppedChatBellItem(chat: LimitStoppedChat): PulseBellInput
 }
 
 /** Agents whose turn the API cut on a rejected sign-in; Continue nudges them once it is fixed.
- *  `rejected`: accounts not signed in again yet; they keep the card open after the agents went on. */
+ *  `rejected`: accounts not signed in again yet; they keep the card open after the agents went on.
+ *  `since` names the card: another value is another card. */
 export function claudeAuthStopBellItem(
   stops: readonly { stoppedAt: number; inputHeld?: boolean }[],
   rejected: readonly ClaudeRejectedSignIn[] = [],
-  accountName: (accountId: string | null) => string = String
+  accountName: (accountId: string | null) => string = String,
+  since = 0
 ): PulseBellInput {
   const names = rejected.map((sign) => accountName(sign.accountId)).join(', ')
   const moved = rejected.flatMap((sign) =>
@@ -252,10 +254,6 @@ export function claudeAuthStopBellItem(
       : stops.length === 1
         ? 'An agent stopped: Claude rejected the sign-in'
         : `${stops.length} agents stopped: Claude rejected the sign-in`
-  const since =
-    rejected.length > 0
-      ? Math.max(...rejected.map((sign) => sign.at))
-      : Math.min(...stops.map((stop) => stop.stoppedAt))
   return {
     kind: PULSE_BELL_KIND.claudeAuthStop,
     title,

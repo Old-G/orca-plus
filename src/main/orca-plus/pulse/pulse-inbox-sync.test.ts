@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { claudeAuthStopBellItem } from '../../../shared/pulse-bell'
+import { createClaudeAuthStopCard } from '../../claude-limit-guard/claude-auth-stop-card'
 import { onPulseChanged } from './pulse-change-events'
 import { PulseDb } from './pulse-db'
 import { INBOX_GONE_ACTION } from './pulse-inbox'
@@ -162,5 +163,33 @@ describe('an HQ+ answer on a closed turn', () => {
     expect(moved?.body).not.toContain('Not continued')
     sync([{ stoppedAt: 5 }], 'b')
     expect(db.listInbox()[0]?.body).toContain('Not continued yet: 1.')
+  })
+
+  it('after "Not now" the sign-in card comes back for a later refusal only', () => {
+    const db = openDb()
+    const card = createClaudeAuthStopCard({
+      isOpen: () => db.listInbox().length > 0,
+      accountName: String
+    })
+    const sync = (stoppedAt: number[]) =>
+      db.syncInboxKind(
+        'claude-auth-stop',
+        card(
+          stoppedAt.map((at) => ({ stoppedAt: at })),
+          [{ accountId: 'a', at: 5, movedTo: 'b' }]
+        )
+      )
+    sync([5])
+    sync([5, 6])
+    const [first, ...others] = db.listInbox()
+    expect(others).toEqual([])
+    db.markInboxDone(first?.id ?? '', 'dismiss')
+    sync([6])
+    sync([])
+    expect(db.listInbox()).toEqual([])
+    sync([50])
+    expect(db.listInbox()).toHaveLength(1)
+    sync([])
+    expect(db.listInbox()).toHaveLength(1)
   })
 })
