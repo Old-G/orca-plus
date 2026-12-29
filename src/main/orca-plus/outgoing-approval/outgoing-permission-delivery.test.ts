@@ -1,7 +1,14 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HqJournalEntry } from '../../../shared/hq-journal'
+import type { WordsStanding } from '../../hq-journal/hq-owner-words-attempt'
 import { permissionJournal } from '../../hq-journal/hq-journal-permission'
 import { PulseDb } from '../pulse/pulse-db'
+import {
+  sendLapsed,
+  setSendCondition
+} from '../../native-chat/agent-session-wire/delivery/structured-agent-session-send-condition'
+import type { PhoneDecision } from '../pulse/pulse-decisions'
+import { guardAnswer, guardSavedAnswers, phoneMayAnswer } from './permission-phone'
 import {
   NativeTurnQueuedError,
   NativeTurnRejectedError
@@ -25,6 +32,12 @@ let sends: [string, string][]
 let refusal: Error | null
 let states: (PermissionTurnState | Promise<PermissionTurnState>)[]
 let withdrawn: string[]
+let standing: WordsStanding
+/** Whether the chat's queue still has the answer to give back. */
+let inQueue: boolean
+/** The Mac's paired phones; null: not read. */
+let phones: string[] | null
+let settled: boolean
 
 beforeEach(() => {
   db = new PulseDb(':memory:')
@@ -32,8 +45,23 @@ beforeEach(() => {
   refusal = null
   states = []
   withdrawn = []
+  standing = 'unknown'
+  inQueue = true
+  phones = ['phone', 'tablet']
+  settled = true
 })
 afterEach(() => db.close())
+
+const pairings = () =>
+  ({
+    getDeviceRegistry: () =>
+      phones && {
+        listDevices: () =>
+          phones?.map((deviceId) => ({ deviceId, pairedAt: 1, scope: 'mobile', lastSeenAt: 1 }))
+      },
+    pairedDevicesSettled: () => settled
+  }) as unknown as ReturnType<Parameters<typeof phoneMayAnswer>[1]>
+const phoneMay = () => phoneMayAnswer(() => db, pairings)
 
 const courier = (): PermissionCourier =>
   createPermissionCourier({
@@ -47,10 +75,13 @@ const courier = (): PermissionCourier =>
     state: async () => (await states.shift()) ?? 'unknown',
     withdraw: async (_session, operationId) => {
       withdrawn.push(operationId)
-      return true
+      return inQueue
     },
+    standing: async () => standing,
+    onlyWhile: guardAnswer,
+    phoneMay: phoneMay(),
     deciding: () => false,
-    wait: async () => undefined
+    wait: () => new Promise((resolve) => setImmediate(resolve))
   })
 
 const ask = () =>
@@ -187,4 +218,219 @@ it('a restart in the middle of the delivery carries the saved answer on under it
   await vi.waitFor(() => expect(delivery(id)).toBe('delivered'))
   expect(sends).toEqual([sends[0], sends[0], sends[0]])
   expect(sends[0][0]).toBe('no, not today')
+})
+
+describe('an answer given on a phone', () => {
+  const YES = 'Approved by owner'
+  const proof = (id: string, deviceId = 'phone'): PhoneDecision => {
+    const expected = db.getDraft(id)
+    const grant = db.boardGrant(deviceId, 1, true)
+    if (!expected || !grant) {
+      throw new Error('no draft or grant')
+    }
+    return { deviceId, pairedAt: 1, grant, expected }
+  }
+  const unpair = (): void => {
+    phones = ['tablet']
+  }
+  const idOf = (id: string): string => contextOf(id)?.permissionDeliveryId ?? ''
+
+  /** Pressed on the phone, and the busy chat keeps it in its queue. */
+  async function queued(): Promise<{
+    id: string
+    one: PermissionCourier
+    settles: (state: PermissionTurnState) => void
+  }> {
+    const id = ask()
+    const one = courier()
+    const busy = later<PermissionTurnState>()
+    refusal = new NativeTurnQueuedError('queued')
+    states = [busy.promise]
+    one.answer(id, 'approved', YES, proof(id))
+    await vi.waitFor(() => expect(sends).toHaveLength(1))
+    return { id, one, settles: busy.resolve }
+  }
+
+  it('reaches the chat while the phone is paired', async () => {
+    const { id, settles } = await queued()
+    expect(sendLapsed(idOf(id))).toBe(false)
+    settles('accepted')
+    await vi.waitFor(() => expect(delivery(id)).toBe('delivered'))
+    expect(contextOf(id)?.permissionPhone).toBeUndefined()
+    expect(asking(id)).toEqual([])
+  })
+
+  it('unpaired while it waits in the queue: the chat does not get it, and the card says why', async () => {
+    const { id, settles } = await queued()
+    const first = idOf(id)
+    unpair()
+    expect(sendLapsed(first)).toBe(true)
+    settles('waiting')
+    await vi.waitFor(() => expect(delivery(id)).toBe('failed'))
+    expect(withdrawn).toEqual([first])
+    expect(sends).toHaveLength(1)
+    expect(db.getDraft(id)?.status).toBe('approved')
+    const [card] = asking(id)
+    expect(card?.source).toBe('agent-permission-resend')
+    expect(card?.body).toMatch(/decision is saved.*did not get it.\n\nDeploy$/s)
+  })
+
+  it('the switch turned off, and on again, does not let the earlier answer go', async () => {
+    const { id, settles } = await queued()
+    const first = idOf(id)
+    db.boardGrant('phone', 1, false)
+    expect(sendLapsed(first)).toBe(true)
+    db.boardGrant('phone', 1, true)
+    expect(sendLapsed(first)).toBe(true)
+    settles('waiting')
+    await vi.waitFor(() => expect(contextOf(id)?.permissionStopped).toBe('phone'))
+    expect(sends).toHaveLength(1)
+  })
+
+  it('unpaired before it goes at all: nothing is sent', async () => {
+    const id = ask()
+    const pressed = proof(id)
+    unpair()
+    courier().answer(id, 'approved', YES, pressed)
+    await vi.waitFor(() => expect(delivery(id)).toBe('failed'))
+    expect(sends).toEqual([])
+    expect(contextOf(id)?.permissionStopped).toBe('phone')
+  })
+
+  it('unpaired too late: a chat that took the answer has it, and the card asks nothing', async () => {
+    const { id, settles } = await queued()
+    unpair()
+    inQueue = false
+    standing = 'accepted'
+    settles('unknown')
+    await vi.waitFor(() => expect(delivery(id)).toBe('delivered'))
+    expect(asking(id)).toEqual([])
+  })
+
+  it('an unknown end never reads as «did not get it», and keeps its id and its guard', async () => {
+    const { id, settles } = await queued()
+    const first = idOf(id)
+    unpair()
+    inQueue = false
+    settles('unknown')
+    await vi.waitFor(() => expect(delivery(id)).toBe('failed'))
+    const body = asking(id)[0]?.body
+    expect(body).toMatch(/may already have the decision/)
+    expect(body).not.toMatch(/did not get it/)
+    expect(idOf(id)).toBe(first)
+    expect(sendLapsed(first)).toBe(true)
+  })
+
+  it('Send again on the Mac goes at the first press, whatever became of the phone', async () => {
+    const { id, one, settles } = await queued()
+    const first = idOf(id)
+    // The chat never said; the card came back, and only then was the phone unpaired.
+    states = [Promise.resolve('unknown' as const)]
+    settles('unknown')
+    await vi.waitFor(() => expect(delivery(id)).toBe('failed'))
+    unpair()
+    standing = 'none'
+    refusal = null
+    const before = sends.length
+    one.answer(id, 'again', '')
+    await vi.waitFor(() => expect(delivery(id)).toBe('delivered'))
+    expect(sends).toHaveLength(before + 1)
+    expect(sends.at(-1)?.[0]).toBe(YES)
+    expect(sends.at(-1)?.[1]).not.toBe(first)
+  })
+
+  it('Send again on the Mac goes after the unpaired phone stopped the first one', async () => {
+    const { id, one, settles } = await queued()
+    unpair()
+    settles('waiting')
+    await vi.waitFor(() => expect(delivery(id)).toBe('failed'))
+    refusal = null
+    one.answer(id, 'again', '')
+    await vi.waitFor(() => expect(delivery(id)).toBe('delivered'))
+    expect(contextOf(id)).not.toHaveProperty('permissionStopped')
+    expect(sends.map(([text]) => text)).toEqual([YES, YES])
+  })
+
+  it('Send again from a phone unpaired since does not go', async () => {
+    const id = ask()
+    const one = courier()
+    refusal = new NativeTurnRejectedError('rejected')
+    states = ['rejected']
+    one.answer(id, 'approved', YES)
+    await vi.waitFor(() => expect(delivery(id)).toBe('failed'))
+    const pressed = proof(id)
+    unpair()
+    refusal = null
+    one.answer(id, 'again', '', pressed)
+    await vi.waitFor(() => expect(contextOf(id)?.permissionFailures).toBe(2))
+    expect(sends).toHaveLength(1)
+    expect(delivery(id)).toBe('failed')
+  })
+
+  it("the card on the Mac cannot confirm a phone's answer, only send it again with its note shown", async () => {
+    const title = 'x'.repeat(6000)
+    const id = db.addDraft({
+      kind: 'other',
+      title,
+      body: 'Deploy',
+      target: 'chat-1',
+      source: 'permission'
+    }).record.id
+    const one = courier()
+    const busy = later<PermissionTurnState>()
+    refusal = new NativeTurnQueuedError('queued')
+    states = [busy.promise]
+    const said = `${YES}\nRequest: ${title}\nOwner's note: on production too`
+    one.answer(id, 'approved', said, { ...proof(id), note: 'on production too' })
+    await vi.waitFor(() => expect(sends).toHaveLength(1))
+    for (const text of [said, YES]) {
+      expect(() => one.answer(id, 'approved', text)).toThrow(/already answered from a phone/)
+    }
+    unpair()
+    expect(sendLapsed(idOf(id))).toBe(true)
+    busy.resolve('waiting')
+    await vi.waitFor(() => expect(delivery(id)).toBe('failed'))
+    expect(asking(id)[0]?.body).toMatch(
+      /^Note from the phone:\non production too\n\nYour decision is saved/
+    )
+    expect(() => one.answer(id, 'approved', said)).toThrow(/already answered from a phone/)
+    expect(sends).toHaveLength(1)
+    refusal = null
+    one.answer(id, 'again', '')
+    await vi.waitFor(() => expect(delivery(id)).toBe('delivered'))
+    expect(sends.at(-1)?.[0]).toBe(said)
+  })
+
+  it('a restart keeps the guard, with no courier to help: `orca serve` has none', async () => {
+    const { id } = await queued()
+    setSendCondition(idOf(id), null)
+    expect(guardSavedAnswers(db, phoneMay())).toBe(1)
+    expect(sendLapsed(idOf(id))).toBe(false)
+    unpair()
+    expect(sendLapsed(idOf(id))).toBe(true)
+  })
+
+  it('after a restart it waits for the paired phones, and comes back when they cannot be read', async () => {
+    const { id } = await queued()
+    phones = null
+    settled = false
+    const before = sends.length
+    courier().resume()
+    guardSavedAnswers(db, phoneMay())
+    expect(() => sendLapsed(idOf(id))).toThrow(/not read yet/)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect([sends.length, delivery(id)]).toEqual([before, 'pending'])
+    settled = true
+    await vi.waitFor(() => expect(delivery(id)).toBe('failed'))
+    expect(sends).toHaveLength(before)
+  })
+
+  it("the Mac's own answer waits for no phone list and has no guard", async () => {
+    phones = null
+    settled = false
+    const id = ask()
+    courier().answer(id, 'approved', YES)
+    await vi.waitFor(() => expect(delivery(id)).toBe('delivered'))
+    expect(contextOf(id)?.permissionPhone).toBeUndefined()
+  })
 })

@@ -407,7 +407,7 @@ export async function answerHqPlusPermission(
       return OK
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error)
-      return { ok: false, message: `The answer was not saved — press it again: ${why}` }
+      return { ok: false, message: `This press was not saved: ${why}` }
     }
   }
   if (!author) {

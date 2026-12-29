@@ -67,6 +67,7 @@ import { pulseRetention } from './pulse-retention'
 import {
   decideDraft,
   listDecisions,
+  listPhonePermissions,
   listUndeliveredPermissions,
   logDecision,
   setDecisionContext,
@@ -428,6 +429,10 @@ export class PulseDb {
   listDecisions(options?: PulseDecisionListOptions) {
     return listDecisions(this.core, options)
   }
+  listPhonePermissions() {
+    return listPhonePermissions(this.core)
+  }
+
   listUndeliveredPermissions() {
     return listUndeliveredPermissions(this.core)
   }

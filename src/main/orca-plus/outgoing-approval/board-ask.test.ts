@@ -94,7 +94,11 @@ const sendDraft = (
   paired: PhonePaired = () => true
 ) => sendPhoneDraft(db, paired, chats, { draftId, worktreeId: 'wt', prompt: 'p', name: 'n' })
 
+/** Phones whose answers may no longer go. */
+const unpaired = new Set<string>()
+
 beforeEach(() => {
+  unpaired.clear()
   db = new PulseDb(':memory:')
   gate = new OutgoingApprovalGate({ db: () => db, holdMs: 10 })
   sends = []
@@ -113,6 +117,9 @@ beforeEach(() => {
     },
     state: async () => 'rejected',
     withdraw: async () => true,
+    standing: async () => 'none',
+    onlyWhile: () => undefined,
+    phoneMay: ({ deviceId }) => !unpaired.has(deviceId),
     deciding: (id) => id === deciding,
     wait: async () => undefined
   })
@@ -227,6 +234,27 @@ describe("a chat's go-ahead request answered from the phone", () => {
     expect(sends).toEqual(Array(3).fill('Rejected by owner: at night\nRequest: Restart the shop'))
     expect(decisions(id)).toHaveLength(1)
     expect(await call({ kind: 'ask', draftId: id })).toEqual({ kind: 'changed' })
+  })
+
+  it('Send again from a phone unpaired since: not sent, and the next look says why', async () => {
+    const id = add()
+    refused = true
+    expect(await press(await look(id), { action: 'approve', note: 'at night' })).toBe('saved')
+    await vi.waitFor(() => expect(delivery(id)).toBe('failed'))
+    refused = false
+    const again = await look(id)
+    expect(again.body).toBe('Note from the phone:\nat night\n\ndocker compose restart web')
+    unpaired.add('phone')
+    expect(await press(again, { action: 'again' })).toBe('saved')
+    await vi.waitFor(() => expect(delivery(id)).toBe('failed'))
+    expect(sends).toHaveLength(1)
+    const next = await look(id, phone('tablet'))
+    expect(next.body).toMatch(
+      /^Note from the phone:\nat night\n\nYour decision is saved.*did not get it\.\n\ndocker compose/s
+    )
+    expect(await press(next, { action: 'again' }, phone('tablet'))).toBe('saved')
+    await vi.waitFor(() => expect(delivery(id)).toBe('delivered'))
+    expect(sends).toHaveLength(2)
   })
 
   it('without the switch, revoked, or not the owner’s own phone: nothing is shown or decided', async () => {

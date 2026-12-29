@@ -14,8 +14,10 @@ import type {
   BoardRequest,
   BoardResult
 } from '../../../shared/rpc-contract/hq-board-params'
+import { permissionStoppedNote } from '../../hq-journal/hq-journal-permission'
 import type { HqPhonePress } from '../../hq-journal/hq-owner-words-attempt'
 import type { PhoneDecision } from '../pulse/pulse-decisions'
+import type { PhoneAnswer } from './outgoing-permission-delivery'
 import type { PulseDb } from '../pulse/pulse-db'
 import {
   admitBoardPhone,
@@ -35,7 +37,7 @@ export type BoardAskHost = {
     id: string,
     outcome: 'approved' | 'rejected' | 'again',
     text: string,
-    phone?: PhoneDecision
+    phone?: PhoneAnswer
   ) => void
   /** The owner's note on a request no chat made: decides once a chat has the note, throws if none took it. */
   words: (input: {
@@ -89,7 +91,7 @@ function readAsk(ctx: PhoneContext, draftId: string, expires: number, open: () =
     draftId: draft.id,
     room: null,
     title: pulseDraftTitle(draft),
-    body: draft.body,
+    body: `${ask.kind === 'again' ? permissionStoppedNote(last?.sentContext) : ''}${draft.body}`,
     target: '',
     thread: null,
     editable: false,
@@ -159,7 +161,7 @@ export async function answerBoardAsk(
   const { reply } = request
   const proof = proofOf(read.phone, draft)
   if (ask.kind === 'again' && reply.action === 'again') {
-    service.answer(draft.id, 'again', '')
+    service.answer(draft.id, 'again', '', proof)
     return { kind: 'saved' }
   }
   if (ask.kind === 'draft' && reply.action === 'drop') {
@@ -198,6 +200,9 @@ export async function answerBoardAsk(
     })
     return { kind: 'saved' }
   }
-  service.answer(draft.id, outcome, pulsePermissionAnswer(outcome, title, note), proof)
+  service.answer(draft.id, outcome, pulsePermissionAnswer(outcome, title, note), {
+    ...proof,
+    note
+  })
   return { kind: 'saved' }
 }
