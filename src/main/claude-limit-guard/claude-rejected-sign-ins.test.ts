@@ -108,6 +108,38 @@ describe('claude rejected sign-ins', () => {
     expect(refused()).toEqual(['c'])
   })
 
+  it.each(['signed in separately', 'removed'])(
+    'the system default stays refused when the account it was refused under is %s',
+    (how) => {
+      const folder = mkdtempSync(join(tmpdir(), 'rejected-sign-ins-'))
+      try {
+        let sharing = true
+        let signedInAt: number | undefined = 1
+        const deps = {
+          signedInAt: (id: string | null) => (id === null ? null : signedInAt),
+          otherNames: (id: string | null) =>
+            claudeNamesOfOneLogin(id, [{ id: 'a' }], () => sharing),
+          file: createClaudeRejectedSignInsFile(join(folder, 'rejected.json')),
+          onChanged: vi.fn()
+        }
+        createClaudeRejectedSignIns(deps).reject('a', 100, 'a')
+        const restarted = createClaudeRejectedSignIns(deps)
+        sharing = false
+        signedInAt = how === 'removed' ? undefined : 150
+        restarted.refresh()
+        restarted.refresh()
+        const refused = [...rejectedClaudeUsageIds(restarted.list())]
+        expect(refused).toEqual([HOST_SYSTEM_DEFAULT_USAGE_IDS.claude])
+        restarted.answered(null, 100 + 60_000)
+        expect(restarted.list()).toHaveLength(1)
+        restarted.answered(null, 100 + 6 * 60_000)
+        expect(restarted.list()).toEqual([])
+      } finally {
+        rmSync(folder, { recursive: true, force: true })
+      }
+    }
+  )
+
   it('survives a restart of the app', () => {
     const folder = mkdtempSync(join(tmpdir(), 'rejected-sign-ins-'))
     try {

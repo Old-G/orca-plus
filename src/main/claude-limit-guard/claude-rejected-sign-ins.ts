@@ -76,12 +76,13 @@ export function createClaudeRejectedSignIns(deps: {
       if (known && !(active && (known.switchedAt ?? 0) > known.at)) {
         return
       }
-      rejected.set(
+      const onSystemDefault = deps.otherNames?.(accountId).includes(null) === true
+      rejected.set(accountId, {
         accountId,
-        active
-          ? { accountId, at, ...(known && { switchedAt: known.switchedAt }) }
-          : { accountId, at, movedTo: activeAccountId }
-      )
+        at,
+        ...(onSystemDefault && { onSystemDefault }),
+        ...(active ? known && { switchedAt: known.switchedAt } : { movedTo: activeAccountId })
+      })
       changed()
     },
 
@@ -124,7 +125,13 @@ export function createClaudeRejectedSignIns(deps: {
         const signedInAt = deps.signedInAt(sign.accountId)
         return signedInAt === undefined || (signedInAt !== null && signedInAt > sign.at)
       })
-      settled.forEach((sign) => rejected.delete(sign.accountId))
+      for (const { accountId, onSystemDefault, movedTo, ...refusal } of settled) {
+        rejected.delete(accountId)
+        if (onSystemDefault && !rejected.has(null)) {
+          rejected.set(null, { ...refusal, accountId: null, ...(movedTo && { movedTo }) })
+          lastRefusedAt.set(null, Math.max(refusal.at, lastRefusedAt.get(null) ?? 0))
+        }
+      }
       if (settled.length > 0) {
         changed()
       }
@@ -144,13 +151,15 @@ function readSavedSignIn(entry: unknown): ClaudeRejectedSignIn[] {
   const at: unknown = Reflect.get(entry, 'at')
   const movedTo: unknown = Reflect.get(entry, 'movedTo')
   const switchedAt: unknown = Reflect.get(entry, 'switchedAt')
+  const onSystemDefault: unknown = Reflect.get(entry, 'onSystemDefault')
   return isAccountId(accountId) && typeof at === 'number' && Number.isFinite(at)
     ? [
         {
           accountId,
           at,
           ...(isAccountId(movedTo) ? { movedTo } : {}),
-          ...(typeof switchedAt === 'number' && Number.isFinite(switchedAt) ? { switchedAt } : {})
+          ...(typeof switchedAt === 'number' && Number.isFinite(switchedAt) ? { switchedAt } : {}),
+          ...(onSystemDefault === true ? { onSystemDefault } : {})
         }
       ]
     : []

@@ -30,6 +30,8 @@ export type ClaudeRejectedSignIn = {
   switchedAt?: number
   /** The other names of the refused login: the system default and the accounts running on it. */
   otherNames?: (string | null)[]
+  /** Refused while it ran on the system default's login, which its own sign-in does not repair. */
+  onSystemDefault?: true
 }
 
 const TARGET_READING_MAX_AGE_MS = 15 * 60_000
