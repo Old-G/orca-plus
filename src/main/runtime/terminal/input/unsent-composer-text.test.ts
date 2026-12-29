@@ -81,7 +81,12 @@ async function runtimeShowing(panes: [ptyId: string, agent: TuiAgent, screen: st
     serializeProviderBuffer: async (ptyId) =>
       ptyId.startsWith('unshown')
         ? {
-            data: ptyId === 'unshown-draft' ? CLAUDE_DRAFT : CLAUDE_EMPTY,
+            data:
+              ptyId === 'unshown-draft'
+                ? CLAUDE_DRAFT
+                : ptyId === 'unshown-menu'
+                  ? capture('claude-2-1-316-startup-mcp-server-wrapped')
+                  : CLAUDE_EMPTY,
             cols: 100,
             rows: 30,
             seq: 1,
@@ -170,6 +175,34 @@ it('counts only text a person typed as unsent, whatever else the composer shows'
     null,
     null
   ])
+})
+
+it('says nothing about unsent text where no Claude composer shows, when asked for one', async () => {
+  const panes = await runtimeShowing([
+    ['draft', 'claude', CLAUDE_DRAFT],
+    ['empty', 'claude', CLAUDE_EMPTY],
+    ['suggestion', 'claude', CLAUDE_SUGGESTION],
+    ['menu', 'claude', capture('claude-2-1-316-startup-mcp-server-wrapped')],
+    ['api-key', 'claude', capture('claude-2-1-316-startup-api-key')],
+    ['no-composer', 'claude', 'plain output\r\n']
+  ])
+  const unshown = ['unshown-draft', 'unshown-empty', 'unshown-menu']
+  for (const ptyId of unshown) {
+    panes.registerPty(ptyId, 'wt-1')
+  }
+  const read = async (ptyId: string) => [ptyId, await panes.readUnsentText(ptyId, true)]
+  expect(await Promise.all([...shown, ...unshown].map(read))).toEqual([
+    ['draft', true],
+    ['empty', false],
+    ['suggestion', false],
+    ['menu', null],
+    ['api-key', null],
+    ['no-composer', null],
+    ['unshown-draft', true],
+    ['unshown-empty', false],
+    ['unshown-menu', null]
+  ])
+  expect(await panes.readUnsentText('no-composer')).toBe(false)
 })
 
 it('keeps text typed while a terminal waits for the host to restart it, unless a person chose to', async () => {

@@ -10,7 +10,7 @@ export function claudeTerminalAccountId(
   paneKey: string,
   activeAccountId: string | null
 ): string | null | undefined {
-  const terminal = runtime.getAutomaticSwitchRuntime().adapters.get('claude')?.terminal
+  const terminal = runtime.parts.usageLimits.getAutomaticSwitchRuntime().adapters.get('claude')?.terminal
   const pane = terminal?.paneForKey?.(paneKey)
   const account = pane && terminal?.paneAccount(pane)
   // Why: an account without a folder of its own launches on the base sign-in.
@@ -23,7 +23,7 @@ export async function moveClaudeTerminalToActiveAccount(
   mayRestart: boolean,
   log: (message: string) => void
 ): Promise<ClaudeTerminalMove> {
-  const { adapters, paneMover } = runtime.getAutomaticSwitchRuntime()
+  const { adapters, paneMover } = runtime.parts.usageLimits.getAutomaticSwitchRuntime()
   const terminal = adapters.get('claude')?.terminal
   const pane = terminal?.paneForKey?.(paneKey)
   if (!terminal || !pane || !mayRestart) {
@@ -50,7 +50,7 @@ export async function claudeTerminalHoldsDraft(
   runtime: OrcaRuntimeService,
   paneKey: string
 ): Promise<boolean | null> {
-  const terminal = runtime.getAutomaticSwitchRuntime().adapters.get('claude')?.terminal
+  const terminal = runtime.parts.usageLimits.getAutomaticSwitchRuntime().adapters.get('claude')?.terminal
   const pane = terminal?.paneForKey?.(paneKey)
-  return pane ? runtime.readUnsentText(pane.pty.ptyId) : null
+  return pane ? runtime.parts.input.readUnsentText(pane.pty.ptyId, true) : null
 }

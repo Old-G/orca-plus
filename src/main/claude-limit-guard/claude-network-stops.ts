@@ -98,7 +98,7 @@ export type ClaudeNetworkStopsDeps = {
     stop: ClaudeLimitStoppedAgent,
     from: Map<string, ClaudeLimitStoppedAgent>,
     prompt: string
-  ) => Promise<void>
+  ) => Promise<unknown>
 }
 
 type ClaudeNetworkNudge = { id: string; stop: ClaudeLimitStoppedAgent; attempt: number }
