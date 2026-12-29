@@ -40,6 +40,14 @@ export function createClaudeStopAccounts(options: {
       : ((await deps.moveTerminal?.(stop.key)) ?? 'stays')
   }
 
+  // Why: the nudge is Esc, text and Enter; over the owner's unsent text it would lose or send it.
+  const mayType = async (stop: ClaudeLimitStoppedAgent, before: string | null | undefined) => {
+    const draft = (await deps.terminalHoldsDraft?.(stop.key)) ?? null
+    // A restarted pane that refused its prompt may be held by typing, so there it must be readable.
+    const restarted = before !== undefined && before !== deps.activeAccountId()
+    return draft === null ? !restarted || !deps.terminalHoldsDraft : !draft
+  }
+
   // Why: one restart at a time, and a switch made meanwhile takes on a pane the earlier one left.
   let terminalMoves: Promise<void> = Promise.resolve()
   const follow = (
@@ -52,8 +60,10 @@ export function createClaudeStopAccounts(options: {
     terminalMoves = terminalMoves.then(async () => {
       if (isStillStopped(stop)) {
         await resume(stop, async () => {
-          const moved = await moveToActive(stop)
-          return moved === 'stays' ? whenItStays : moved
+          const before = knownAccount('terminal', stop.key)
+          const outcome = await moveToActive(stop)
+          const moved = outcome === 'stays' ? whenItStays : outcome
+          return moved === 'restarted' && !(await mayType(stop, before)) ? 'stays' : moved
         })
       }
     })
