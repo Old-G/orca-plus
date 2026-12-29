@@ -1,5 +1,6 @@
 // Custom build (hq-owner-words, T44): where the RPC finds the service, and the Approve gate leaves its part.
 import type { HqOwnerDecision, HqPhonePress } from './hq-owner-words-attempt'
+import type { PhoneDraftChats } from '../orca-plus/outgoing-approval/phone-draft-send'
 import type { HqOwnerWordsDeps, HqOwnerWordsService } from './hq-owner-words-types'
 
 let provided: HqOwnerWordsService | null = null
@@ -10,6 +11,17 @@ export function provideHqOwnerWords(service: HqOwnerWordsService | null): void {
 
 export function getHqOwnerWords(): HqOwnerWordsService | null {
   return provided
+}
+
+let draftChats: PhoneDraftChats | null = null
+
+/** What a phone's «Send via HQ» opens its chat with. */
+export function providePhoneDraftChats(chats: PhoneDraftChats): void {
+  draftChats = chats
+}
+
+export function getPhoneDraftChats(): PhoneDraftChats | null {
+  return draftChats
 }
 
 type DraftDecisions = Pick<HqOwnerWordsDeps, 'decide' | 'undecided' | 'phoneHolds'>

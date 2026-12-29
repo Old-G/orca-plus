@@ -5,9 +5,11 @@ import { boardPhonePaired } from '../../runtime/rpc/server/runtime-rpc-device-ke
 import { mainProcessState } from '../../startup/main-process-state'
 import type { PulseDb } from '../pulse/pulse-db'
 import { phonePressHolds, type PhonePaired } from './board-phone'
-import { takePhoneSend, settlePhoneSend, type BoardAskHost } from './board-ask'
+import type { BoardAskHost } from './board-ask'
+import { isPhoneDraftSending, sendPhoneDraft } from './phone-draft-send'
 import {
   getHqOwnerWords,
+  getPhoneDraftChats,
   provideHqOwnerWordsDrafts
 } from '../../hq-journal/hq-owner-words-registry'
 import { createPermissionCourier, settleAgentDraft } from './outgoing-permission-delivery'
@@ -77,17 +79,28 @@ export function registerPermissionAnswer(
       return true
     }
   )
-  // Custom build (hq-phone-press): a draft the phone sends is settled under the phone's permission.
   ipcMain.handle(
-    'outgoingApproval:takePhoneSend',
-    (_event, id: unknown) => typeof id === 'string' && takePhoneSend(pulseDb(), id, paired)
+    'outgoingApproval:phoneDraftSending',
+    (_event, id: unknown) => typeof id === 'string' && isPhoneDraftSending(id)
   )
-  ipcMain.handle('outgoingApproval:settlePhoneSend', (_event, id: unknown) => {
-    if (typeof id !== 'string') {
-      throw new Error('outgoingApproval:settlePhoneSend needs a draft id')
+  // Custom build (hq-phone-press): the window found the card; the text goes from here (phone-draft-send).
+  ipcMain.handle(
+    'outgoingApproval:sendPhoneDraft',
+    async (_event, draftId: unknown, worktreeId: unknown, prompt: unknown, name: unknown) => {
+      if (
+        typeof draftId !== 'string' ||
+        typeof worktreeId !== 'string' ||
+        typeof prompt !== 'string' ||
+        typeof name !== 'string'
+      ) {
+        throw new Error('outgoingApproval:sendPhoneDraft needs a draft, a workspace and a text')
+      }
+      const chats = getPhoneDraftChats()
+      return chats
+        ? sendPhoneDraft(pulseDb(), paired, chats, { draftId, worktreeId, prompt, name })
+        : { ok: false, message: 'HQ+ is still starting; nothing was sent. Try again in a moment.' }
     }
-    settlePhoneSend(pulseDb(), id, paired)
-  })
+  )
   return {
     answer: courier.answer,
     words: async (input) => {

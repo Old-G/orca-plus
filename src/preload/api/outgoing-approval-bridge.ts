@@ -7,8 +7,9 @@ export const outgoingApprovalApi = {
   options: (draftId) => ipcRenderer.invoke('outgoingApproval:options', draftId),
   settleAgentDraft: (draftId, outcome) =>
     ipcRenderer.invoke('outgoingApproval:settleAgentDraft', draftId, outcome),
-  takePhoneSend: (draftId) => ipcRenderer.invoke('outgoingApproval:takePhoneSend', draftId),
-  settlePhoneSend: (draftId) => ipcRenderer.invoke('outgoingApproval:settlePhoneSend', draftId),
+  phoneDraftSending: (draftId) => ipcRenderer.invoke('outgoingApproval:phoneDraftSending', draftId),
+  sendPhoneDraft: (draftId, worktreeId, prompt, name) =>
+    ipcRenderer.invoke('outgoingApproval:sendPhoneDraft', draftId, worktreeId, prompt, name),
   answerPermission: (draftId, outcome, text, hqPath) =>
     ipcRenderer.invoke('outgoingApproval:answerPermission', draftId, outcome, text, hqPath)
 } satisfies PreloadApi['outgoingApproval']

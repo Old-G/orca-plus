@@ -8,7 +8,7 @@ import type { PermissionTurnState } from '../orca-plus/outgoing-approval/outgoin
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import { hqJobRow } from './hq-journal-jobs'
 import { createHqOwnerWords } from './hq-owner-words'
-import { refusalProof, wordsStanding } from './hq-owner-words-attempt'
+import { guardSavedNotes, refusalProof, wordsStanding } from './hq-owner-words-attempt'
 import type { HqOwnerWordsDeps } from './hq-owner-words-types'
 
 // Custom build (hq-owner-words, T44): his answers to a job's card were written down and nobody read them.
@@ -20,6 +20,7 @@ let db: PulseDb
 let clock: number
 let ids: number
 let opened: string[]
+let closed: string[]
 let tabs: Set<string>
 let sent: { chat: string; prompt: string; id: string }[]
 let state: (chat: string, id: string) => PermissionTurnState
@@ -51,6 +52,8 @@ function service(change: Partial<HqOwnerWordsDeps> = {}) {
       }
       return 'taken'
     },
+    onlyWhile: () => {},
+    closeUntouched: async (chat) => closed.push(chat),
     state: async (chat, id) => state(chat, id),
     withdraw: async () => true,
     standing: async () => 'none',
@@ -116,6 +119,7 @@ beforeEach(() => {
   clock = Date.now()
   ids = 0
   opened = []
+  closed = []
   tabs = new Set(['other'])
   sent = []
   state = () => 'accepted'
@@ -264,6 +268,100 @@ it('a note whose phone lost its permission while the chat was opening goes nowhe
   expect([sent, decided]).toEqual([[], []])
   expect(cardOf(request.id)?.open).toBe(true)
   expect(words.deciding('draft-1')).toBe(false)
+  expect([opened, closed]).toEqual([['chat-1'], ['chat-1']])
+})
+
+it.each([
+  { why: 'the agent did not start', standing: 'none' as const, holds: true },
+  { why: 'nobody knows whether the chat has the note', standing: 'unknown' as const, holds: false }
+])('the chat opened for a phone’s note stays when $why', async ({ standing, holds }) => {
+  const request = askPermission()
+  let allowed = true
+  state = () => {
+    allowed = holds
+    return 'held'
+  }
+  const words = service({
+    phoneHolds: () => allowed,
+    withdraw: async () => standing === 'none',
+    standing: async () => standing
+  })
+  const press = { entryId: request.id, text: 'at night', outcome: 'approved' as const }
+  await expect(words.answer({ ...press, phone: PHONE })).rejects.toThrow('Not delivered')
+  expect([opened, closed]).toEqual([['chat-1'], []])
+})
+
+describe('a phone’s note a busy chat keeps in its queue', () => {
+  /** The chat's turn ends once `end` is called; the chat then asks the note's condition, as the host does. */
+  async function queuedNote() {
+    const request = askPermission()
+    tabs.add('busy')
+    let allowed = true
+    let ended = false
+    let took: boolean | null = null
+    const conditions = new Map<string, () => boolean>()
+    const queued = vi.fn()
+    const words = service({
+      phoneHolds: () => allowed,
+      onlyWhile: (id, holds) => {
+        if (holds) {
+          conditions.set(id, holds)
+        } else {
+          conditions.delete(id)
+        }
+      },
+      state: async (_chat, id) => {
+        await new Promise((resolve) => setTimeout(resolve, 1))
+        if (ended && took === null) {
+          took = conditions.get(id)?.() ?? true
+        }
+        return took === null ? 'waiting' : took ? 'accepted' : 'held'
+      },
+      withdraw: async () => took !== true,
+      standing: async () => (took ? 'accepted' : 'none')
+    })
+    const done = words.answer({
+      entryId: request.id,
+      text: 'at night',
+      outcome: 'approved',
+      chat: 'busy',
+      phone: PHONE,
+      queued
+    })
+    done.catch(() => {})
+    await vi.waitFor(() => expect(queued).toHaveBeenCalledOnce())
+    return {
+      request,
+      words,
+      done,
+      conditions,
+      end: () => (ended = true),
+      unpair: () => (allowed = false)
+    }
+  }
+
+  it('is taken back once the phone is unpaired, and the request waits for him', async () => {
+    const { request, words, done, conditions, unpair, end } = await queuedNote()
+    unpair()
+    end()
+    await expect(done).rejects.toThrow('permission changed')
+    expect([decided, opened, closed]).toEqual([[], [], []])
+    expect(cardOf(request.id)?.open).toBe(true)
+    expect(cardOf(request.id)?.undelivered).toContain('permission changed')
+    expect([words.deciding('draft-1'), conditions.size]).toEqual([false, 0])
+  })
+
+  it('settles the request once the chat takes it, not while it waits', async () => {
+    const { request, done, conditions, end, unpair } = await queuedNote()
+    expect(decided).toEqual([])
+    expect(cardOf(request.id)?.open).toBe(true)
+    end()
+    await done
+    unpair()
+    expect(decided).toEqual(['draft-1:approved'])
+    expect([sent.length, conditions.size]).toEqual([1, 0])
+    expect(cardOf(request.id)?.open).toBe(false)
+  })
 })
 
 describe('a phone that lost its permission while Orca+ was closed', () => {
@@ -287,6 +385,22 @@ describe('a phone that lost its permission while Orca+ was closed', () => {
     })
     return { request, restarted, asked }
   }
+
+  it('has its saved note refused by a chat that gets to it before Orca+ takes it up again', async () => {
+    const { request } = await restartRevoked({ prepare: () => new Promise(() => {}) })
+    const conditions = new Map<string, (() => boolean) | null>()
+    guardSavedNotes({
+      pulse: {
+        getEntry: (id) => db.getJournalEntry(id),
+        list: (query) => db.listJournal(query),
+        record: (inputs) => db.recordJournal(inputs)
+      },
+      onlyWhile: (id, holds) => conditions.set(id, holds),
+      phoneHolds: (_phone, draftId) => draftId !== 'draft-1'
+    })
+    expect([...conditions.values()].map((holds) => holds?.())).toEqual([false])
+    expect(cardOf(request.id)?.open).toBe(true)
+  })
 
   it('has its saved note go nowhere, and the request waits for him', async () => {
     let quit = false
