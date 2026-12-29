@@ -71,6 +71,8 @@ export function createHeldRunNotices(
 export class RunWatchDeadline {
   nextCheckAt: number
   private readonly base: number
+  /** Cards raised earlier belong to another turn of the same chat. */
+  cardsSince = 0
 
   constructor(
     startedAt: number,
@@ -90,7 +92,8 @@ export class RunWatchDeadline {
     if (!run) {
       return true
     }
-    if (pendingRunCard(this.cards, run)) {
+    const pending = readRunCards(run, () => this.cards?.pulseListDrafts?.('pending'))
+    if (pending.some((card) => card.createdAt >= this.cardsSince)) {
       this.nextCheckAt = now + PENDING_CARD_RECHECK_MS
       return false
     }
@@ -103,7 +106,7 @@ export class RunWatchDeadline {
     const decided = readRunCards(run, () => this.cards?.pulseListDraftsTouching?.([], this.base))
     let limit = this.base
     for (const card of decided.toSorted((a, b) => a.createdAt - b.createdAt)) {
-      if (card.createdAt <= limit && card.updatedAt > limit) {
+      if (card.createdAt >= this.cardsSince && card.createdAt <= limit && card.updatedAt > limit) {
         limit = card.updatedAt + RUN_WATCH_LIMIT_MS
       }
     }

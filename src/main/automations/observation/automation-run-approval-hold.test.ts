@@ -91,7 +91,11 @@ type Watched = {
   quit: () => void
 }
 
-function chatSnapshot(messageId: string, done: boolean): AgentJournalSnapshot {
+function chatSnapshot(
+  messageId: string,
+  done: boolean,
+  turnStartedAt: number | null
+): AgentJournalSnapshot {
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: only the fields the run read uses
   return {
     sessionId: CHAT,
@@ -106,22 +110,26 @@ function chatSnapshot(messageId: string, done: boolean): AgentJournalSnapshot {
         reason: null
       }
     ],
-    items: [
-      {
-        itemId: 'turn-1',
-        body: {
-          kind: 'turn',
-          turnId: 'turn-1',
-          state: done ? 'completed' : 'running',
-          outcome: done ? 'success' : undefined,
-          userItemId: agentJournalSubmissionKey(messageId)
-        }
-      }
-    ]
+    items:
+      turnStartedAt === null
+        ? []
+        : [
+            {
+              itemId: 'turn-1',
+              observedAt: turnStartedAt,
+              body: {
+                kind: 'turn',
+                turnId: 'turn-1',
+                state: done ? 'completed' : 'running',
+                outcome: done ? 'success' : undefined,
+                userItemId: agentJournalSubmissionKey(messageId)
+              }
+            }
+          ]
   } as unknown as AgentJournalSnapshot
 }
 
-function watchChat(signal: AbortSignal, source: object) {
+function watchChat(signal: AbortSignal, source: object, turnStartedAt: number | null = START) {
   const run = runOf('chat')
   const messageId = automationRunOperationId(run, 'run-message')
   let done = false
@@ -129,7 +137,7 @@ function watchChat(signal: AbortSignal, source: object) {
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: only the host reads the observer calls
   setStructuredAgentSessionHost({
     reads: {
-      automationRun: async () => chatSnapshot(messageId, done),
+      automationRun: async () => chatSnapshot(messageId, done, turnStartedAt),
       queuedSendAnswer: async () => null
     },
     journalReads: async () => ({ requestFailure: async () => ({ submissions: [], items: [] }) }),
@@ -200,11 +208,12 @@ function watchTerminal(signal: AbortSignal, source: object) {
   }
 }
 
-function watch(kind: Kind, source: object = cards): Watched {
+function watch(kind: Kind, source: object = cards, turnStartedAt?: number | null): Watched {
   const controller = new AbortController()
   const { observation, finish } = (kind === 'chat' ? watchChat : watchTerminal)(
     controller.signal,
-    source
+    source,
+    turnStartedAt
   )
   const seen: Watched = { finish, quit: () => controller.abort() }
   observation.then(
@@ -361,4 +370,19 @@ it('of two cards, the later decision sets the limit, not the later card', async 
   expect(seen.settled).toBeUndefined()
   await until(20.1)
   expect(seen.settled?.status).toBe('dispatch_failed')
+})
+
+it("a run queued in the same chat is not held by another run's card", async () => {
+  const queued = watch('chat', cards, null)
+  const next = watch('chat', cards, START + 2 * HOUR)
+  await until(1)
+  const card = ownCard('chat')
+  await until(6.1)
+  expect(queued.settled?.status).toBe('dispatch_failed')
+  expect(next.settled?.status).toBe('dispatch_failed')
+
+  approve(card)
+  const later = watch('chat', cards, START + 6.2 * HOUR)
+  await until(6.2)
+  expect(later.settled?.status).toBe('dispatch_failed')
 })
