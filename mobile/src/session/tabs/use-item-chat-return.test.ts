@@ -519,6 +519,7 @@ it('returns only once the chat shows, not while it opens or after a refusal', ()
           routeBot: { bot: { id: 'bot', chatSessionId: null } },
           openNativeSession: async (_source, options) => {
             opens.push(options)
+            return true
           }
         }),
         (opened) => screen.rememberItemChat(opened, { only: false, reopen: () => {} })

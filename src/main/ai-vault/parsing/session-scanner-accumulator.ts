@@ -98,6 +98,7 @@ export function cloneSessionAccumulator(accumulator: SessionAccumulator): Sessio
     antigravitySubagent: accumulator.antigravitySubagent,
     copilotCumulativeShutdownTokens: accumulator.copilotCumulativeShutdownTokens,
     sessionOrigin: accumulator.sessionOrigin,
+    automated: accumulator.automated,
     firstUserPrompt: accumulator.firstUserPrompt,
     lastUserPrompt: accumulator.lastUserPrompt,
     queuedMessageCount: accumulator.queuedMessageCount,

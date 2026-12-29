@@ -31,6 +31,7 @@ import { pairedThroughComputer } from '../runtime/rpc/server/pairing/paired-devi
 import { provideHqCardParts } from './hq-card-to-project-registry'
 import { capture } from './hq-legacy-route-host.test-fixture'
 import type * as HqIntakeThread from './hq-intake-thread'
+import { noClientBrowserPages } from '../runtime/rpc/testing/no-client-browser-pages.test-fixtures'
 
 const slack = vi.hoisted(() => ({ said: null as string | null }))
 vi.mock('./hq-intake-thread', async (original) => ({
@@ -615,7 +616,8 @@ const rpc = async (
         getRuntimeId: () => 'runtime-test',
         pairedDeviceAccount: () =>
           claims.device ? { id: claims.device, name: claims.device } : null
-      }
+      },
+      browser: noClientBrowserPages
     },
     getConnectorCloud: () => ({ signedInAccount: () => claims.host })
     // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the pulse commands and the two accounts are all these handlers read.

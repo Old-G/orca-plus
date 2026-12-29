@@ -33,6 +33,7 @@ vi.mock('../../../../store/index', () => {
   const state = {
     dictationState: 'idle',
     settings: { voice: { enabled: false }, nativeChatSessionOptions: {} },
+    wslMovedProjects: [],
     agentStatusByPaneKey: { get: () => undefined, subscribe: () => () => {} },
     updateSettings: vi.fn(),
     clearNativeChatLaunchDraft: vi.fn(),

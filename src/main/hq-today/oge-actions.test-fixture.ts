@@ -17,6 +17,7 @@ import type * as HqRouterGuard from './hq-router-guard'
 import { capture } from './hq-legacy-route-host.test-fixture'
 import { watchOgeView, type OgeViewWatch } from './oge-view-source'
 import { registerHqSlackIntake } from './register-hq-slack-intake'
+import { noClientBrowserPages } from '../runtime/rpc/testing/no-client-browser-pages.test-fixtures'
 
 const ipc = vi.hoisted(() => new Map<string, (...args: unknown[]) => unknown>())
 const page = vi.hoisted(() => ({ mainFrame: {} }))
@@ -216,7 +217,7 @@ beforeEach(async () => {
   capture.sent = 'accepted'
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the pulse commands are all these handlers read of the runtime.
   const runtime = Object.assign(commands, {
-    parts: { host: { getRuntimeId: () => 'runtime-test' } },
+    parts: { host: { getRuntimeId: () => 'runtime-test' }, browser: noClientBrowserPages },
     getSubscriptionRegistrationVersion: () => 0
   }) as unknown as OrcaRuntimeService
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: settings and one repo are all they read of the store.

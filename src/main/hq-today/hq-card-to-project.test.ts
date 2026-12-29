@@ -27,6 +27,7 @@ import { RpcDispatcher } from '../runtime/rpc/dispatcher'
 import { HQ_CARD_TO_PROJECT_METHODS } from '../runtime/rpc/methods/hq-card-to-project'
 import { provideHqCardToProject } from './hq-card-to-project-registry'
 import { capture } from './hq-legacy-route-host.test-fixture'
+import { noClientBrowserPages } from '../runtime/rpc/testing/no-client-browser-pages.test-fixtures'
 
 const slack = vi.hoisted(() => ({
   thread: null as null | { ts?: string; user: string | null; text: string; bot: boolean }[],
@@ -60,7 +61,9 @@ const mac = (item: PulseInboxItem, over: Over = {}, slug = 'exporter') =>
   call('hqIntake:sendToProject', slug, { ...chosenOf(item), ...over })
 const rpc = async (method: string, params: unknown, caller: RpcCallerIdentity = phoneCaller) => {
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the pulse commands are all these handlers read of the runtime.
-  const runtime = commands as unknown as OrcaRuntimeService
+  const runtime = Object.assign(Object.create(commands), {
+    parts: { host: { getRuntimeId: () => 'runtime-test' }, browser: noClientBrowserPages }
+  }) as unknown as OrcaRuntimeService
   const dispatcher = new RpcDispatcher({ runtime, methods: HQ_CARD_TO_PROJECT_METHODS })
   const response = await dispatcher.dispatch(
     { id: '1', authToken: '', method, params },

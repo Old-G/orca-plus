@@ -164,7 +164,11 @@ export function ensureProcessRuntimeNotifier(
     // Custom build (agent-focus): the window that holds the worktree shows the chat.
     focusAgentChat: (target) => {
       if (target.inPlaceOf) {
-        return showAgentChatInPlace(target, state.windows.replySource)
+        return showAgentChatInPlace(
+          state.windows.fullWindows?.() ?? [],
+          target,
+          state.windows.replySource
+        )
       }
       const ownerWindow = targets.resolveWindowForWorktree(target.worktreeId)
       return ownerWindow

@@ -51,7 +51,9 @@ export const BACKEND_WINDOW_RELAY_WINDOW_SEND_CHANNELS = [
   'ui:applyAgentPaneActivity',
   'ui:terminalTabCloseRequest',
   'ui:sessionTabCloseRequest',
-  'ui:terminalPaneMoveToNewTabRequest'
+  'ui:terminalPaneMoveToNewTabRequest',
+  // Custom build (agent-focus)
+  'ui:focusAgentChat'
 ] as const
 
 export const BACKEND_WINDOW_RELAY_HOST_SEND_CHANNELS = [
@@ -69,7 +71,9 @@ export const BACKEND_WINDOW_RELAY_NOTIFY_CHANNELS = [
   'ui:sessionTabCloseResponse',
   'ui:terminalPaneMoveToNewTabReply',
   'ui:sleepingMailSnapshot',
-  'ui:sleepingMailAvailability'
+  'ui:sleepingMailAvailability',
+  // Custom build (agent-focus)
+  'ui:agentChatFocusReply'
 ] as const
 
 const ALL_WINDOW_SENDS = [

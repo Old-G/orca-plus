@@ -72,6 +72,7 @@ export function readSessionAccumulatorSnapshot(
       value.sessionOrigin === 'codex'
         ? value.sessionOrigin
         : undefined,
+    automated: value.automated === true ? true : undefined,
     agent,
     messages,
     sessionId: value.sessionId,

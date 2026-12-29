@@ -14,7 +14,7 @@ vi.mock('../projects/gitlab-known-host-probe', () => ({
 vi.mock('../projects/gitlab-project-ref-resolution', () => ({
   getProjectRef: async () => ({ host: 'gitlab.example', path: 'acme/app' }),
   glabHostnameArgs: () => [],
-  glabRepoExecOptions: () => ({})
+  glabProjectExecOptions: () => ({})
 }))
 vi.mock('../requests/glab-request-admission', () => ({
   acquire: async () => {},

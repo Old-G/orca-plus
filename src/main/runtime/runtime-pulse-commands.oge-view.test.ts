@@ -12,6 +12,7 @@ import type { OrcaRuntimeService } from './orca-runtime'
 import { RpcDispatcher } from './rpc/dispatcher'
 import { PULSE_METHODS } from './rpc/methods/pulse'
 import { RuntimePulseCommands } from './runtime-pulse-commands'
+import { noClientBrowserPages } from './rpc/testing/no-client-browser-pages.test-fixtures'
 
 let dir: string
 let file: string
@@ -81,7 +82,7 @@ afterEach(async () => {
 
 it('the phone and the Mac read the same view', async () => {
   const host = {
-    parts: { host: { getRuntimeId: () => 'runtime-test' } },
+    parts: { host: { getRuntimeId: () => 'runtime-test' }, browser: noClientBrowserPages },
     getSubscriptionRegistrationVersion: () => 0,
     pulseSnapshotOffMain: () => commands.pulseSnapshotOffMain(),
     pulseReadInbox: commands.pulseReadInbox.bind(commands),

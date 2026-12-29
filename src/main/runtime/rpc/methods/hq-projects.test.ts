@@ -12,6 +12,7 @@ import {
 } from '../../../hq-project-pages/hq-project-pages-service'
 import { RpcDispatcher } from '../dispatcher'
 import { HQ_PROJECTS_METHODS } from './hq-projects'
+import { noClientBrowserPages } from '../testing/no-client-browser-pages.test-fixtures'
 
 function setup(initial: Partial<GlobalSettings>) {
   let settings: GlobalSettings = { ...getDefaultSettings('/home'), ...initial }
@@ -29,7 +30,7 @@ function setup(initial: Partial<GlobalSettings>) {
     })
   )
   const host = {
-    parts: { host: { getRuntimeId: () => 'runtime-test' } },
+    parts: { host: { getRuntimeId: () => 'runtime-test' }, browser: noClientBrowserPages },
     getSubscriptionRegistrationVersion: () => 0
   }
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the dispatcher reads only the two ids above; hqProjects.* use the provided service, not the runtime.

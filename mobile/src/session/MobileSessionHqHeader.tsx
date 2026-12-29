@@ -96,7 +96,7 @@ export function MobileSessionHqHeader({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t('hq.chat.back', 'Back to HQ+')}
-            onPress={controller.markdownActions.requestLeaveSession}
+            onPress={() => controller.markdownActions.requestLeaveSession()}
             style={({ pressed }) => [styles.button, pressed && hqpStyles.pressed]}
           >
             <ChevronLeft size={22} color={hqp.fg} />

@@ -4,7 +4,6 @@ import type {
   AgentChatFocusReply,
   AgentChatFocusTarget
 } from '../../../shared/agent-conversations/agent-chat-focus'
-import { fullAppWindows } from '../app-window-registry'
 import { requestRendererReply } from './renderer-reply-request'
 import type { RendererRelayWindow, RendererReplySource } from './renderer-reply-source'
 
@@ -29,11 +28,12 @@ function askWindow(
 /** Custom build (handoff-on-screen, T24): each window that shows `inPlaceOf` shows the chat instead; none
  *  is raised, since nobody asked for it by hand. Every window, as HQ shows any workspace's chat. */
 export async function showAgentChatInPlace(
+  windows: readonly RendererRelayWindow[],
   target: AgentChatFocusTarget,
   replySource: RendererReplySource
 ): Promise<AgentChatFocusOutcome> {
   const replies = await Promise.all(
-    fullAppWindows().map(({ window }) => askWindow(window, target, replySource).catch(() => null))
+    windows.map((window) => askWindow(window, target, replySource).catch(() => null))
   )
   const shown = replies.find((reply) => reply?.ok === true)
   return shown?.ok

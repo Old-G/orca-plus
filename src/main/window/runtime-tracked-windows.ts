@@ -174,6 +174,7 @@ export function createElectronRuntimeNotifierWindows(
     windowByKey: (windowKey) => appWindowByKey(windowKey)?.window ?? null,
     windowById: trackedWindows.windowById,
     fallbackFullWindow: trackedWindows.fallbackFullWindow,
+    fullWindows: () => fullAppWindows().map(({ window }) => window),
     sendToWindow: (window, channel, payload) =>
       trackedWindows.sendToDeliveryWindow(window, channel, payload),
     sendToAllFull: (channel, payload) => {

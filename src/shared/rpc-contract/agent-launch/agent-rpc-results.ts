@@ -1,3 +1,4 @@
+import type { AgentFocusResult } from '../../agent-conversations/agent-chat-focus'
 import type {
   AgentListResult,
   AgentReadResult,
@@ -8,6 +9,7 @@ import type {
 import type { AgentLaunchResult } from '../../agent-launch/contracts/agent-launch-intent'
 
 export type AgentRpcResults = {
+  'agent.focus': AgentFocusResult
   'agent.launch': AgentLaunchResult
   'agent.launchReplay': AgentLaunchResult
   'agent.list': AgentListResult

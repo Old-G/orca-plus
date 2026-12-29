@@ -297,6 +297,7 @@ export function installBackendWindowRelays(deps: {
     windowByKey: (key) => dir.live(dir.byKey.get(key))?.window ?? null,
     windowById: (id) => dir.live(dir.byId.get(id))?.window ?? null,
     fallbackFullWindow,
+    fullWindows: () => dir.liveEntries().map(({ window }) => window),
     sendToWindow: dir.sendToWindow,
     sendToAllFull: (channel, payload) => {
       const info = lookupWindowRelayChannel(channel)

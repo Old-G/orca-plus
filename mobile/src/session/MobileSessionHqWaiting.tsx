@@ -30,7 +30,7 @@ export function MobileSessionHqWaiting({
           message={t('hq.chat.closedMessage', 'It is no longer open on the computer.')}
           action={{
             label: t('hq.chat.back', 'Back to HQ+'),
-            onPress: controller.markdownActions.requestLeaveSession
+            onPress: () => controller.markdownActions.requestLeaveSession()
           }}
         />
       </View>

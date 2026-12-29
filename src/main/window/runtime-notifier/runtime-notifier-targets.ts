@@ -21,6 +21,8 @@ export type RuntimeNotifierWindowsPort = {
   windowByKey: (windowKey: string) => RuntimeNotifierWindow | null
   windowById: (id: number) => RuntimeNotifierWindow | null
   fallbackFullWindow: () => RuntimeNotifierWindow | null
+  /** Custom build (handoff-on-screen): every full window, for a request each must answer. */
+  fullWindows?: () => RuntimeNotifierWindow[]
   sendToWindow: (target: PtyRendererDelivery, channel: WinCh, payload?: unknown) => boolean
   sendToAllFull: (channel: BroadcastCh, payload?: unknown) => boolean
   raiseWindow: (window: RuntimeNotifierWindow) => void

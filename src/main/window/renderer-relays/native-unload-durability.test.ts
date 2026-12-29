@@ -35,6 +35,7 @@ function documentHost() {
     id: 1,
     mainFrame: frame,
     isDestroyed: () => false,
+    getURL: () => 'file:///app/index.html',
     isCrashed: () => false,
     reload: () => generation++,
     reloadIgnoringCache: () => generation++

@@ -5,6 +5,7 @@ import { PulseDb } from '../../../orca-plus/pulse/pulse-db'
 import { RuntimePulseCommands } from '../../runtime-pulse-commands'
 import { RpcDispatcher } from '../dispatcher'
 import { PULSE_METHODS } from './pulse'
+import { noClientBrowserPages } from '../testing/no-client-browser-pages.test-fixtures'
 
 const open: PulseDb[] = []
 
@@ -15,7 +16,7 @@ function setup() {
     return db
   })
   const host = {
-    parts: { host: { getRuntimeId: () => 'runtime-test' } },
+    parts: { host: { getRuntimeId: () => 'runtime-test' }, browser: noClientBrowserPages },
     getSubscriptionRegistrationVersion: () => 0,
     pulseSnapshotOffMain: () => commands.pulseSnapshotOffMain(),
     pulseEvents: (afterSeq?: number, limit?: number) => commands.pulseEvents(afterSeq, limit),
@@ -87,6 +88,7 @@ describe('pulse RPC methods', () => {
     const known = { 'chat-1': { location: { workspaceId: 'wt-1' } } } as Record<string, unknown>
     const host = {
       parts: {
+        browser: noClientBrowserPages,
         host: {
           getRuntimeId: () => 'runtime-test',
           openedAgentSessionRecordStore: () => ({ getRecord: (id: string) => known[id] })
@@ -136,6 +138,7 @@ describe('pulse RPC methods', () => {
       const live: Record<string, string> = { 'chat-old': 'chat-new' }
       const host = {
         parts: {
+          browser: noClientBrowserPages,
           host: {
             getRuntimeId: () => 'runtime-test',
             openedAgentSessionRecordStore: () => ({ getRecord: (id: string) => known[id] })

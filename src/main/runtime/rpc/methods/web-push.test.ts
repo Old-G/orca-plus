@@ -9,6 +9,7 @@ import { WebPushService, setWebPushService } from '../../../orca-plus/web-push/w
 import { WebPushStore, webPushFilePath } from '../../../orca-plus/web-push/web-push-store'
 import { RpcDispatcher } from '../dispatcher'
 import { WEB_PUSH_METHODS } from './web-push'
+import { noClientBrowserPages } from '../testing/no-client-browser-pages.test-fixtures'
 
 const SUBSCRIPTION = {
   endpoint: 'https://web.push.apple.com/abc',
@@ -42,7 +43,7 @@ describe('webPush RPC methods', () => {
   })
 
   const host = {
-    parts: { host: { getRuntimeId: () => 'runtime-test' } },
+    parts: { host: { getRuntimeId: () => 'runtime-test' }, browser: noClientBrowserPages },
     getSubscriptionRegistrationVersion: () => 0
   }
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the dispatcher reads only the two ids above; webPush.* use the provided service, not the runtime.
