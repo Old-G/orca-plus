@@ -6,7 +6,7 @@ import type {
   AutomationRun,
   AutomationPrecheckResult
 } from '../../../shared/automations/history/automation-run'
-import { didAutomationPrecheckPass } from '../../../shared/automations/launch/automation-precheck'
+import { automationPrecheckPlace, refusedRunPrecheck } from './claude-sign-in-precheck'
 import { getRepoExecutionHostId } from '../../../shared/execution-host/execution-host'
 import { isWslUncPath } from '../../../shared/file-access/wsl-paths'
 import type { Store } from '../../persistence/loading-store/store'
@@ -282,16 +282,23 @@ export async function runAutomationRequestPrecheck(
   if (run.trigger !== 'scheduled' || !automation.precheck) {
     return null
   }
-  // Custom build (sign-in-catch-up): the turned-away run's precheck already did what it does once.
-  const passed = store
-    .listAutomationRuns(automationId)
-    .find((entry) => entry.id === run.rerun?.sourceRunId && entry.signInRefusal)?.precheckResult
-  if (passed?.command === automation.precheck.command && didAutomationPrecheckPass(passed)) {
-    return passed
-  }
   const target = resolveTarget(automation)
   if (!target.ok) {
     return failedPrecheckResult(automation.precheck, Date.now(), target.error)
+  }
+  const refused = store
+    .listAutomationRuns(automationId)
+    .find((entry) => entry.id === run.rerun?.sourceRunId && entry.signInRefusal)
+  const passed = refused ? refusedRunPrecheck(automation, target.cwd, refused) : 'none'
+  if (passed === 'changed') {
+    return failedPrecheckResult(
+      automation.precheck,
+      Date.now(),
+      'The precheck changed since it passed. Run the automation by hand.'
+    )
+  }
+  if (passed !== 'none') {
+    return passed
   }
   // cmd.exe cannot start in a UNC folder and silently runs in C:\Windows instead.
   const localCwd =
@@ -302,7 +309,7 @@ export async function runAutomationRequestPrecheck(
     automation.bot && 'bot' in target && botPrecheckHomeOf
       ? botAutomationPrecheckEnv(target.bot, automation.bot, botPrecheckHomeOf)
       : undefined
-  return await runAutomationPrecheck({
+  const result = await runAutomationPrecheck({
     precheck: automation.precheck,
     signal,
     target:
@@ -311,4 +318,5 @@ export async function runAutomationRequestPrecheck(
         : { type: 'local', cwd: localCwd },
     ...(botEnv && automation.executionTargetType !== 'ssh' ? { env: botEnv } : {})
   })
+  return { ...result, place: automationPrecheckPlace(automation, target.cwd) }
 }
