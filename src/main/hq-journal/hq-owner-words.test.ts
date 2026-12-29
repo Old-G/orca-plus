@@ -51,6 +51,7 @@ function service(change: Partial<HqOwnerWordsDeps> = {}) {
       }
       return 'taken'
     },
+    onlyWhile: () => {},
     state: async (chat, id) => state(chat, id),
     withdraw: async () => true,
     standing: async () => 'none',
@@ -264,6 +265,79 @@ it('a note whose phone lost its permission while the chat was opening goes nowhe
   expect([sent, decided]).toEqual([[], []])
   expect(cardOf(request.id)?.open).toBe(true)
   expect(words.deciding('draft-1')).toBe(false)
+})
+
+describe('a phone’s note a busy chat keeps in its queue', () => {
+  /** The chat's turn ends once `end` is called; the chat then asks the note's condition, as the host does. */
+  async function queuedNote() {
+    const request = askPermission()
+    tabs.add('busy')
+    let allowed = true
+    let ended = false
+    let took: boolean | null = null
+    const conditions = new Map<string, () => boolean>()
+    const queued = vi.fn()
+    const words = service({
+      phoneHolds: () => allowed,
+      onlyWhile: (id, holds) => {
+        if (holds) {
+          conditions.set(id, holds)
+        } else {
+          conditions.delete(id)
+        }
+      },
+      state: async (_chat, id) => {
+        await new Promise((resolve) => setTimeout(resolve, 1))
+        if (ended && took === null) {
+          took = conditions.get(id)?.() ?? true
+        }
+        return took === null ? 'waiting' : took ? 'accepted' : 'held'
+      },
+      withdraw: async () => took !== true,
+      standing: async () => (took ? 'accepted' : 'none')
+    })
+    const done = words.answer({
+      entryId: request.id,
+      text: 'at night',
+      outcome: 'approved',
+      chat: 'busy',
+      phone: PHONE,
+      queued
+    })
+    done.catch(() => {})
+    await vi.waitFor(() => expect(queued).toHaveBeenCalledOnce())
+    return {
+      request,
+      words,
+      done,
+      conditions,
+      end: () => (ended = true),
+      unpair: () => (allowed = false)
+    }
+  }
+
+  it('is taken back once the phone is unpaired, and the request waits for him', async () => {
+    const { request, words, done, conditions, unpair, end } = await queuedNote()
+    unpair()
+    end()
+    await expect(done).rejects.toThrow('permission changed')
+    expect([decided, opened]).toEqual([[], []])
+    expect(cardOf(request.id)?.open).toBe(true)
+    expect(cardOf(request.id)?.undelivered).toContain('permission changed')
+    expect([words.deciding('draft-1'), conditions.size]).toEqual([false, 0])
+  })
+
+  it('settles the request once the chat takes it, not while it waits', async () => {
+    const { request, done, conditions, end, unpair } = await queuedNote()
+    expect(decided).toEqual([])
+    expect(cardOf(request.id)?.open).toBe(true)
+    end()
+    await done
+    unpair()
+    expect(decided).toEqual(['draft-1:approved'])
+    expect([sent.length, conditions.size]).toEqual([1, 0])
+    expect(cardOf(request.id)?.open).toBe(false)
+  })
 })
 
 describe('a phone that lost its permission while Orca+ was closed', () => {

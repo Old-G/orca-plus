@@ -125,15 +125,19 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
         await deps.prepare(sessionId, hqOwnerWordsChatName(sending.entry))
       }
       const prompt = hqOwnerWordsPrompt(sending.entry, sending.words, outcome)
-      if (phone && !deps.phoneHolds(phone, sending.entry.refId ?? '')) {
+      const draftId = sending.entry.refId ?? ''
+      const holds = phone ? () => deps.phoneHolds(phone, draftId) : null
+      if (holds && !holds()) {
         await recallWords(deps, sessionId, operationId, unsure, tries)
         return { ...sending, sessionId }
       }
+      deps.onlyWhile(operationId, holds)
       const sent = await deps.deliver(sessionId, prompt, operationId)
       if (sent === 'unavailable') {
         continue
       }
       if (sent === 'refused') {
+        deps.onlyWhile(operationId, null)
         // Why a new id: this one is proven to have brought nothing, and one too old is refused for good.
         moved({ operationId: deps.newOperationId() })
         unsure = false
@@ -148,8 +152,18 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
       ) {
         state = await deps.state(sessionId, operationId, budget)
       }
+      if (holds && mode === 'live' && state === 'waiting') {
+        sending.queued?.()
+        while (state === 'waiting' && holds()) {
+          state = await deps.state(sessionId, operationId, NEW_STATE_MS)
+        }
+      }
       // Why only a chat that worked before: it takes its queue when its turn ends; a new one must start.
-      if (state === 'accepted' || (state === 'waiting' && mode === 'live')) {
+      if (state === 'accepted' || (!holds && state === 'waiting' && mode === 'live')) {
+        return { ...sending, sessionId }
+      }
+      if (holds && !holds()) {
+        await recallWords(deps, sessionId, operationId, true, tries)
         return { ...sending, sessionId }
       }
       if (state === 'held' || state === 'waiting') {
@@ -185,6 +199,7 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
       const taken = await send(first, tries, (next) => {
         sending = next
       })
+      deps.onlyWhile(taken.attempt.operationId, null)
       const { entry, words, attempt, sessionId } = taken
       if (attempt.outcome && entry.refId) {
         decided = deps.decide(entry.refId, attempt.outcome)
@@ -209,6 +224,9 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)
       const unsure = !(error instanceof NotDelivered) || error.unsure
+      if (!unsure) {
+        deps.onlyWhile(sending.attempt.operationId, null)
+      }
       pulse.record([
         attemptRow(sending, 'dropped'),
         ...failuresClosed(sending.entry.id),
@@ -255,7 +273,7 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
   }
 
   return {
-    async answer({ entryId, text, outcome, chat, phone }) {
+    async answer({ entryId, text, outcome, chat, phone, queued }) {
       const entry = pulse.getEntry(entryId)
       if (!entry) {
         throw new Error(`No journal entry ${entryId}.`)
@@ -307,7 +325,7 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
       const doubtful = attemptsOf(entry.id).some(
         (row) => readAttempt(row)?.operationId === attempt.operationId
       )
-      const sending = { entry, words, attempt, doubtful }
+      const sending = { entry, words, attempt, doubtful, queued }
       // Why before the launch: a quit while the chat starts must not lose his words.
       pulse.record([attemptRow(sending, 'open'), ...failuresClosed(entry.id)])
       return start(sending, TRIES)

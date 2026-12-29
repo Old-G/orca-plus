@@ -23,6 +23,7 @@ import { structuredAgentSessionEndedChildFailure } from '../termination/structur
 import { sameProviderChild } from '../host/structured-agent-session-provider-child'
 import { agentSessionFailureFact } from '../../../../shared/agent-session/failures/agent-session-failure'
 import { agentSessionFailureWords } from '../../../../shared/agent-session/failures/agent-session-failure-words'
+import { sendConditionOf } from './structured-agent-session-send-condition'
 import type { StructuredAgentSessionObservedWork } from '../observations/structured-agent-session-observed-work'
 import { structuredAgentSessionCommandRunning } from '../operations/structured-agent-session-command-turn'
 import type { SqlAgentSessionJournal as AgentSessionJournal } from '../../agent-session-journal/store/journal-sql-store'
@@ -178,6 +179,8 @@ export async function assertStructuredAgentSessionInputReady(input: {
     refuseLiveInput()
   }
   const waits = await structuredAutomaticMailWaits(session.journal, next, work)
+  // Custom build (phone-admit): read here, asked below with no await before the caller's enqueue.
+  const conditionHolds = await sendConditionOf(session.journal, next.clientMessageId)
   const stopping = await deps.stopping(sessionId)
   const assertChildReady = async (childStopping: boolean): Promise<void> => {
     const current = deps.sessions.get(sessionId) === session && session.child === binding
@@ -247,7 +250,7 @@ export async function assertStructuredAgentSessionInputReady(input: {
         ))
     })
   }
-  if (waits) {
+  if (waits || !conditionHolds()) {
     throw new StructuredAgentSessionInputNotAdmitted({
       state: 'rejected',
       ...agentSessionFailureWords(

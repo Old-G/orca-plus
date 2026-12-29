@@ -50,8 +50,6 @@ const UNCONFIRMED: Run = {
 type Pressed = {
   key: string
   phone?: PhoneDecision
-  /** The draft's text went to a chat: from here on it only settles. */
-  handed?: true
   claimed: boolean
   claim: () => void
   answer: (run: Run) => void

@@ -17,6 +17,8 @@ export type HqOwnerWords = {
   chat?: string
   /** The phone that pressed; absent for the Mac. */
   phone?: HqPhonePress
+  /** Called when the phone's words wait in a busy chat's queue; the answer settles once it takes them. */
+  queued?: () => void
 }
 
 export type HqOwnerWordsResult = {
@@ -49,6 +51,8 @@ export type HqOwnerWordsDeps = {
     prompt: string,
     operationId: string
   ) => Promise<'taken' | 'refused' | 'unsure' | 'unavailable'>
+  /** Has the chat take that message only while `holds`, asked as it takes it; null: no condition. */
+  onlyWhile: (operationId: string, holds: (() => boolean) | null) => void
   state: (sessionId: string, operationId: string, budgetMs: number) => Promise<PermissionTurnState>
   withdraw: (sessionId: string, operationId: string) => Promise<boolean>
   /** What the chat's host says of a message sent earlier; reads only. */
@@ -57,7 +61,7 @@ export type HqOwnerWordsDeps = {
   decide: (draftId: string, outcome: HqOwnerDecision) => 'done' | 'dropped'
   /** Whether the request's draft still waits: its card closes only on a later sync. */
   undecided: (draftId: string) => boolean
-  /** Whether that phone may still decide this draft as it saw it; asked right before each try. */
+  /** Whether that phone may still decide this draft as it saw it; asked before each try and as the chat takes it. */
   phoneHolds: (phone: HqPhonePress, draftId: string) => boolean
   name: (sessionId: string) => string | null
   newOperationId: () => string

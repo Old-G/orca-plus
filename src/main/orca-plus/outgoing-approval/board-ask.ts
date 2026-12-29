@@ -14,7 +14,7 @@ import type {
   BoardRequest,
   BoardResult
 } from '../../../shared/rpc-contract/hq-board-params'
-import { hqDraftSend, isHqDraftSending } from '../../hq-today/hq-request-on-desktop'
+import { isHqDraftSending } from '../../hq-today/hq-request-on-desktop'
 import type { HqPhonePress } from '../../hq-journal/hq-owner-words-attempt'
 import type { PhoneDecision } from '../pulse/pulse-decisions'
 import type { PulseDb } from '../pulse/pulse-db'
@@ -24,12 +24,9 @@ import {
   boardPass,
   boardPassHolds,
   phonePress,
-  phoneStillHolds,
   type AdmittedPhone,
-  type PhoneContext,
-  type PhonePaired
+  type PhoneContext
 } from './board-phone'
-import { settleAgentDraft } from './outgoing-permission-delivery'
 
 export type BoardAskHost = {
   db: () => PulseDb
@@ -45,8 +42,10 @@ export type BoardAskHost = {
     entryId: string
     text: string
     outcome: 'approved' | 'rejected'
-    /** Asked about again right before the words go: it may lose its permission meanwhile. */
+    /** Asked about again as the chat takes the words: it may lose its permission meanwhile. */
     phone: HqPhonePress
+    /** The words are saved and wait in a busy chat's queue. */
+    queued: () => void
   }) => Promise<unknown>
 }
 
@@ -131,27 +130,6 @@ export function admitBoardSend(
   return { ok: true, title: shown.title, body: draft.body, phone: proofOf(phone, draft) }
 }
 
-/** The window asks right before it hands the text on: the press has waited since it was admitted. */
-export function takePhoneSend(db: PulseDb, draftId: string, paired: PhonePaired): boolean {
-  const press = hqDraftSend(draftId)
-  if (!press?.phone || !phoneStillHolds(db, press.phone, paired)) {
-    return false
-  }
-  press.handed = true
-  return true
-}
-
-/** Settles the draft an HQ chat took from the phone. Why also after a revoke: the chat has the text by
- *  then, and a draft left pending would be sent a second time. */
-export function settlePhoneSend(db: PulseDb, draftId: string, paired: PhonePaired): void {
-  const press = hqDraftSend(draftId)
-  if (!press?.phone || !press.handed) {
-    throw new Error(`outgoing-approval: no phone is sending ${draftId}`)
-  }
-  const phone = phoneStillHolds(db, press.phone, paired) ? press.phone : undefined
-  settleAgentDraft(db, draftId, 'approved', undefined, phone)
-}
-
 export async function answerBoardAsk(
   ctx: PhoneContext,
   request: BoardAskRequest,
@@ -206,7 +184,18 @@ export async function answerBoardAsk(
     if (!entry) {
       throw new Error('Not delivered: HQ+ has no open card for this request. Try again.')
     }
-    await service.words({ entryId: entry.id, text: note, outcome, phone: phonePress(proof) })
+    // Why not to the end: a busy chat may take the note an hour later; one it never takes shows on the card.
+    await new Promise<unknown>((resolve, reject) => {
+      service
+        .words({
+          entryId: entry.id,
+          text: note,
+          outcome,
+          phone: phonePress(proof),
+          queued: () => resolve(null)
+        })
+        .then(resolve, reject)
+    })
     return { kind: 'saved' }
   }
   service.answer(draft.id, outcome, pulsePermissionAnswer(outcome, title, note), proof)

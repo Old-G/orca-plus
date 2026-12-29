@@ -11,8 +11,8 @@ import { boardPhonePaired } from '../../runtime/rpc/server/runtime-rpc-device-ke
 import { permissionJournal } from '../../hq-journal/hq-journal-permission'
 import { PulseDb } from '../pulse/pulse-db'
 import { NativeTurnRejectedError } from '../waiting-replies/deliver-waiting-reply'
-import { takePhoneSend, settlePhoneSend } from './board-ask'
-import { phonePressHolds } from './board-phone'
+import { sendPhoneDraft, type PhoneDraftChats } from './phone-draft-send'
+import { phonePressHolds, type PhonePaired } from './board-phone'
 import { admitPhoneSend, answerBoardPhone } from './board-review'
 import { runHqCardPressOnDesktop, setHqDesktopSender } from '../../hq-today/hq-request-on-desktop'
 import { OutgoingApprovalGate } from './outgoing-approval-gate'
@@ -44,6 +44,43 @@ let busy: Promise<void> | null
 let words: ReturnType<typeof vi.fn>
 /** The request whose decision is on its way with a note. */
 let deciding: string | null
+
+/** A new chat that asks the text's condition as it takes it, as the chat host does. */
+function draftChat(on: { open?: () => void; taking?: () => void; taken?: () => void } = {}) {
+  const log: string[] = []
+  let holds: (() => boolean) | null = null
+  const chats: PhoneDraftChats = {
+    openIn: async () => {
+      log.push('open')
+      on.open?.()
+      return 'chat-new'
+    },
+    close: async () => log.push('closed'),
+    newOperationId: () => 'op',
+    onlyWhile: (_id, next) => {
+      holds = next
+    },
+    deliver: async () => 'taken',
+    state: async () => {
+      on.taking?.()
+      if (holds && !holds()) {
+        return 'rejected'
+      }
+      log.push('taken')
+      on.taken?.()
+      return 'accepted'
+    },
+    withdraw: async () => false,
+    standing: async () => 'none',
+    wait: async () => {}
+  }
+  return { chats, log }
+}
+const sendDraft = (
+  draftId: string,
+  { chats }: ReturnType<typeof draftChat>,
+  paired: PhonePaired = () => true
+) => sendPhoneDraft(db, paired, chats, { draftId, worktreeId: 'wt', prompt: 'p', name: 'n' })
 
 beforeEach(() => {
   db = new PulseDb(':memory:')
@@ -262,7 +299,8 @@ describe("a chat's go-ahead request answered from the phone", () => {
       entryId,
       text: 'at night',
       outcome: 'approved',
-      phone: expect.objectContaining({ deviceId: 'phone', pairedAt: 1 })
+      phone: expect.objectContaining({ deviceId: 'phone', pairedAt: 1 }),
+      queued: expect.any(Function)
     })
     // As the journal keeps it over a restart.
     const saved = JSON.parse(JSON.stringify(words.mock.calls[0][0].phone))
@@ -368,33 +406,37 @@ describe("a chat's go-ahead request answered from the phone", () => {
     }
     try {
       const sent = await pressed()
-      expect(takePhoneSend(db, sent, () => true)).toBe(true)
-      settlePhoneSend(db, sent, () => true)
-      expect(db.getDraft(sent)?.status).toBe('approved')
-      expect(db.decidedOnPhone(sent)).toBe(true)
+      const chat = draftChat()
+      expect(await sendDraft(sent, chat)).toEqual({ ok: true })
+      expect(chat.log).toEqual(['open', 'taken'])
+      expect([db.getDraft(sent)?.status, db.decidedOnPhone(sent)]).toEqual(['approved', true])
+      expect((await sendDraft(sent, chat)).ok).toBe(false)
+
+      // Revoked while the new chat starts, or as it takes the text: it gets nothing and does not stay.
+      for (const at of ['open', 'taking'] as const) {
+        const early = await pressed()
+        const empty = draftChat({ [at]: () => db.boardGrant('phone', 1, false) })
+        expect(await sendDraft(early, empty)).toMatchObject({
+          ok: false,
+          message: expect.stringMatching(/permission changed. Nothing was sent/)
+        })
+        expect(empty.log).toEqual(['open', 'closed'])
+        expect(db.getDraft(early)?.status).toBe('pending')
+        db.boardGrant('phone', 1, true)
+        // Permission given anew is another one.
+        expect((await sendDraft(early, empty)).ok).toBe(false)
+      }
 
       // Revoked once the chat has the text: left pending, the draft would be sent a second time.
       const handed = await pressed()
-      expect(takePhoneSend(db, handed, () => true)).toBe(true)
-      db.boardGrant('phone', 1, false)
-      settlePhoneSend(db, handed, () => true)
-      expect(db.getDraft(handed)?.status).toBe('approved')
-
-      db.boardGrant('phone', 1, true)
-      const stale = await pressed()
-      db.boardGrant('phone', 1, false)
-      expect(takePhoneSend(db, stale, () => true)).toBe(false)
-      expect(() => settlePhoneSend(db, stale, () => true)).toThrow('no phone')
-      // Permission given anew is another one.
-      db.boardGrant('phone', 1, true)
-      expect(takePhoneSend(db, stale, () => true)).toBe(false)
+      const late = draftChat({ taken: () => db.boardGrant('phone', 1, false) })
+      expect(await sendDraft(handed, late)).toEqual({ ok: true })
+      expect(late.log).toEqual(['open', 'taken'])
+      expect([db.getDraft(handed)?.status, db.decidedOnPhone(handed)]).toEqual(['approved', false])
 
       const idle = add({ kind: 'message', target: '#acme', source: 'agent', title: null })
-      expect(takePhoneSend(db, idle, () => true)).toBe(false)
-      expect(() => settlePhoneSend(db, idle, () => true)).toThrow()
-      for (const id of [stale, idle]) {
-        expect(db.getDraft(id)?.status).toBe('pending')
-      }
+      expect((await sendDraft(idle, draftChat())).ok).toBe(false)
+      expect(db.getDraft(idle)?.status).toBe('pending')
     } finally {
       await vi.advanceTimersByTimeAsync(5_000)
       vi.useRealTimers()
@@ -441,27 +483,23 @@ describe("a chat's go-ahead request answered from the phone", () => {
       const saved = JSON.parse(JSON.stringify(words.mock.calls[0][0].phone))
       const holds = (): boolean => phonePressHolds(db, saved, noted, paired)
 
-      const sent = await pressed()
-      expect(takePhoneSend(db, sent, paired)).toBe(true)
       expect(holds()).toBe(true)
       registry = new DeviceRegistry(dir)
       expect(holds()).toBe(true)
       expect(paired(deviceId, pairedAt + 1)).toBe(false)
 
       const waiting = await pressed()
-      registry.removeDevice(deviceId)
+      const chat = draftChat({ taking: () => registry!.removeDevice(deviceId) })
+      expect((await sendDraft(waiting, chat, paired)).ok).toBe(false)
+      expect(chat.log).toEqual(['open', 'closed'])
       expect(db.boardGrant(deviceId, pairedAt)).not.toBeNull()
-      expect(takePhoneSend(db, waiting, paired)).toBe(false)
       expect(holds()).toBe(false)
-      // The chat has this text already: left pending, the draft would be sent a second time.
-      settlePhoneSend(db, sent, paired)
-      expect(db.getDraft(sent)?.status).toBe('approved')
-      expect(db.decidedOnPhone(sent)).toBe(false)
 
       pair()
-      expect([takePhoneSend(db, waiting, paired), holds()]).toEqual([false, false])
+      const again = async () => (await sendDraft(waiting, draftChat(), paired)).ok
+      expect([await again(), holds()]).toEqual([false, false])
       registry = new DeviceRegistry(dir)
-      expect([takePhoneSend(db, waiting, paired), holds()]).toEqual([false, false])
+      expect([await again(), holds()]).toEqual([false, false])
       expect(db.getDraft(waiting)?.status).toBe('pending')
     } finally {
       await vi.advanceTimersByTimeAsync(5_000)
