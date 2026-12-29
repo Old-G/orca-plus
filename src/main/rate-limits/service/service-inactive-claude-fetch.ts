@@ -43,7 +43,8 @@ const sameCachedError = (p: Limits | null, f: Limits): boolean =>
   f.status === 'error' &&
   p.error === f.error &&
   p.usageMetadata?.failureKind === f.usageMetadata?.failureKind &&
-  p.usageMetadata?.retryAtMs === f.usageMetadata?.retryAtMs
+  p.usageMetadata?.retryAtMs === f.usageMetadata?.retryAtMs &&
+  p.usageMetadata?.loginExpiresAt === f.usageMetadata?.loginExpiresAt
 const hasActiveDenial = (c: InactiveClaudeCoordinatorState, now: number) =>
   c.explicitFreshDenial !== null &&
   now >= c.explicitFreshDenial.at &&

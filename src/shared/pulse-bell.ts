@@ -1,4 +1,5 @@
 // Custom build (pulse-bell): what Orca+'s bell shows, and the inbox items its producers raise.
+import type { ClaudeRejectedSignIn } from './claude-rejected-sign-in'
 import type { ClaudeHandoffOffer } from './claude-handoff-file'
 import { HQ_DEFERRED_KIND } from './hq-morning-briefing'
 import type { PulseInboxInput } from './pulse-types'
@@ -220,33 +221,53 @@ export function limitStoppedChatBellItem(chat: LimitStoppedChat): PulseBellInput
   }
 }
 
-/** Agents whose turn the API cut on a rejected sign-in; Continue nudges them once it is fixed. */
+/** Agents whose turn the API cut on a rejected sign-in; Continue nudges them once it is fixed.
+ *  `rejected`: accounts not signed in again yet; they keep the card open after the agents went on. */
 export function claudeAuthStopBellItem(
-  stops: readonly { stoppedAt: number; inputHeld?: boolean }[]
+  stops: readonly { stoppedAt: number; inputHeld?: boolean }[],
+  rejected: readonly ClaudeRejectedSignIn[] = [],
+  accountName: (accountId: string | null) => string = String
 ): PulseBellInput {
-  const firstAt = Math.min(...stops.map((stop) => stop.stoppedAt))
-  const dedupeKey = `claude-auth-stop:${firstAt}`
+  const names = rejected.map((sign) => accountName(sign.accountId)).join(', ')
+  const moved = rejected.flatMap((sign) =>
+    sign.movedTo === undefined
+      ? []
+      : [`Work moved from ${accountName(sign.accountId)} to ${accountName(sign.movedTo)}.`]
+  )
   const held = stops.filter((stop) => stop.inputHeld).length
+  const signIn = `Sign in${names && ` to ${names}`} again (claude /login)`
+  const body = [
+    ...moved,
+    held > 0
+      ? `${held} not continued: the terminal holds unsent text, or its input cannot be read. Send or clear the text, then Continue.`
+      : moved.length > 0
+        ? `${signIn}, then Continue.`
+        : `${signIn} or switch the account, then Continue.`
+  ].join(' ')
+  const title =
+    stops.length === 0
+      ? `Claude rejected the sign-in of ${names}`
+      : stops.length === 1
+        ? 'An agent stopped: Claude rejected the sign-in'
+        : `${stops.length} agents stopped: Claude rejected the sign-in`
+  const since =
+    rejected.length > 0
+      ? Math.max(...rejected.map((sign) => sign.at))
+      : Math.min(...stops.map((stop) => stop.stoppedAt))
   return {
     kind: PULSE_BELL_KIND.claudeAuthStop,
-    title:
-      stops.length === 1
-        ? 'An agent stopped: Claude rejected the sign-in'
-        : `${stops.length} agents stopped: Claude rejected the sign-in`,
-    body:
-      held > 0
-        ? `${held} not continued: the terminal holds unsent text, or its input cannot be read. Send or clear the text, then Continue.`
-        : 'Sign in again (claude /login) or switch the account, then Continue.',
+    title,
+    body,
     urgency: 'urgent',
     refKind: 'claude-auth-stop',
     // Why: an open card takes new words only when its ref changes and it names itself in `replaces`.
-    refId: held > 0 ? `held:${held}` : null,
-    replaces: dedupeKey,
+    refId: `${title}\n${body}`,
+    replaces: 'claude-auth-stop:',
     actions: [
       { id: PULSE_BELL_ACTION.continue, label: 'Continue' },
       { id: PULSE_BELL_ACTION.dismiss, label: 'Not now' }
     ],
-    dedupeKey
+    dedupeKey: `claude-auth-stop:${since}`
   }
 }
 

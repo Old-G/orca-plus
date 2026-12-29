@@ -144,4 +144,20 @@ describe('an HQ+ answer on a closed turn', () => {
     expect(held?.body).toContain('unsent text')
     expect(held?.actions.map((action) => action.id)).toContain('continue')
   })
+
+  it('the sign-in card outlives the stopped agents and says, in place, where the work went', () => {
+    const db = openDb()
+    const name = (id: string | null) => `${id}@example.com`
+    const sync = (stops: { stoppedAt: number }[], movedTo?: string) =>
+      db.syncInboxKind('claude-auth-stop', [
+        claudeAuthStopBellItem(stops, [{ accountId: 'a', at: 5, movedTo }], name)
+      ])
+    sync([{ stoppedAt: 5 }])
+    const [first] = db.listInbox()
+    expect(first?.body).toContain('a@example.com')
+    expect(sync([], 'b')).toEqual({ raised: 0, closed: 0 })
+    const [moved] = db.listInbox()
+    expect(moved?.id).toBe(first?.id)
+    expect(moved?.body).toContain('a@example.com to b@example.com')
+  })
 })

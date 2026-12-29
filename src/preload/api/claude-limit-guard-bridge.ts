@@ -1,10 +1,18 @@
 import { ipcRenderer } from 'electron'
 import type { ClaudeLimitStoppedAgent } from '../../shared/claude-limit-guard'
+import type { ClaudeRejectedSignIn } from '../../shared/claude-rejected-sign-in'
 import type { ClaudeBackgroundPause } from '../../shared/claude-background-pause'
 import type { PreloadApi } from '../api-types'
 
 export const claudeLimitGuardApi = {
   list: () => ipcRenderer.invoke('claudeLimitGuard:list'),
+  rejectedSignIns: () => ipcRenderer.invoke('claudeLimitGuard:rejectedSignIns'),
+  onRejectedSignInsChanged: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, rejected: ClaudeRejectedSignIn[]): void =>
+      callback(rejected)
+    ipcRenderer.on('claudeLimitGuard:rejectedSignInsChanged', listener)
+    return () => ipcRenderer.removeListener('claudeLimitGuard:rejectedSignInsChanged', listener)
+  },
   continueAuthStops: () => ipcRenderer.invoke('claudeLimitGuard:continueAuthStops'),
   continueOnSubscription: (args) =>
     ipcRenderer.invoke('claudeLimitGuard:continueOnSubscription', args),

@@ -290,6 +290,7 @@ export function isIdenticalClaudeObservation(
     am?.failureKind === bm?.failureKind &&
     am?.authProvenance === bm?.authProvenance &&
     am?.retryAtMs === bm?.retryAtMs &&
+    am?.loginExpiresAt === bm?.loginExpiresAt &&
     am?.source === bm?.source &&
     ar?.accountId === br?.accountId &&
     ar?.runtime === br?.runtime &&

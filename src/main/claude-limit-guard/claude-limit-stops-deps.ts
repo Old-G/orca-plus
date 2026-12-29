@@ -40,6 +40,9 @@ export type ClaudeLimitStopsDeps = {
   /** Whether the prompt holds unsent text; null when its screen cannot be read. */
   terminalHoldsDraft?: (paneKey: string) => Promise<boolean | null>
   terminalIsOpen?: (paneKey: string) => boolean
+  /** The API refused, or answered, an agent known to run on this account. */
+  onSignInRejected?: (accountId: string | null, at: number) => void
+  onSignInAnswered?: (accountId: string | null) => void
   /** Runs `step` once the refused turn has settled. */
   scheduleLateFollow?: (step: () => Promise<void>) => void
   /** Restarts a terminal's Claude on the selected account and continues its work there. */
