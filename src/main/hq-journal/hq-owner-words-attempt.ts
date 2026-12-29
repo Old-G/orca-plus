@@ -10,6 +10,7 @@ import {
   type HqJournalInput
 } from '../../shared/hq-journal'
 import { HQ_PERMISSION_JOURNAL_SOURCE } from '../../shared/pulse-permission'
+import type { PermissionTurnState } from '../orca-plus/outgoing-approval/outgoing-permission-delivery'
 import type { HqOwnerWordsDeps } from './hq-owner-words-types'
 
 export type HqOwnerDecision = 'approved' | 'rejected'
@@ -190,9 +191,34 @@ export async function wordsStanding(
   }
 }
 
-export const LIVE_STATE_MS = 2_000
+const LIVE_STATE_MS = 2_000
+const NEW_STATE_MS = 60_000
+// Why: a cold agent may take longer than one read; past this the owner is told.
+const NEW_STATE_READS = 3
 const PHONE_CHANGED = 'The card or the phone’s permission changed meanwhile.'
 const PHONE_CHANGED_UNSURE = `${PHONE_CHANGED} The chat may already have your words: look there before you answer again.`
+
+/** Where the words just sent stand. A phone's words in a busy chat's queue are followed until the chat
+ *  takes them or `holds` ends; the owner's own are left there. */
+export async function stateAfterSend(
+  deps: Pick<HqOwnerWordsDeps, 'state'>,
+  { attempt: { operationId, mode }, queued }: Sending,
+  sessionId: string,
+  holds: (() => boolean) | null
+): Promise<PermissionTurnState> {
+  const budget = mode === 'live' ? LIVE_STATE_MS : NEW_STATE_MS
+  let state = await deps.state(sessionId, operationId, budget)
+  for (let read = 1; state === 'waiting' && mode === 'new' && read < NEW_STATE_READS; read += 1) {
+    state = await deps.state(sessionId, operationId, budget)
+  }
+  if (holds && mode === 'live' && state === 'waiting') {
+    queued?.()
+    while (state === 'waiting' && holds()) {
+      state = await deps.state(sessionId, operationId, NEW_STATE_MS)
+    }
+  }
+  return state
+}
 
 /** Takes a sent message out of the chat's queue, unless the chat took it first. */
 export async function takeBack(

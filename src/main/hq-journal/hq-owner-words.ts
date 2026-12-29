@@ -12,9 +12,9 @@ import {
   hqOwnerWordsChatName,
   hqOwnerWordsPrompt,
   isHqCardButton,
-  LIVE_STATE_MS,
   readAttempt,
   recallWords,
+  stateAfterSend,
   takeBack,
   takesHqOwnerWords,
   type Attempt,
@@ -33,9 +33,6 @@ import { HQ_JOB_REPLY_SOURCE, hqJobReplyRows, hqOwnerAnswerRow } from './hq-jour
 const TRIES = 2
 // Why: right after a start the chats are still coming back.
 const TRIES_AFTER_START = 6
-const NEW_STATE_MS = 60_000
-// Why: a cold agent may take longer than one read; past this the owner is told.
-const NEW_STATE_READS = 3
 
 export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService {
   const { pulse } = deps
@@ -143,21 +140,7 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
         unsure = false
         continue
       }
-      const budget = mode === 'live' ? LIVE_STATE_MS : NEW_STATE_MS
-      let state = await deps.state(sessionId, operationId, budget)
-      for (
-        let read = 1;
-        state === 'waiting' && mode === 'new' && read < NEW_STATE_READS;
-        read += 1
-      ) {
-        state = await deps.state(sessionId, operationId, budget)
-      }
-      if (holds && mode === 'live' && state === 'waiting') {
-        sending.queued?.()
-        while (state === 'waiting' && holds()) {
-          state = await deps.state(sessionId, operationId, NEW_STATE_MS)
-        }
-      }
+      const state = await stateAfterSend(deps, sending, sessionId, holds)
       // Why only a chat that worked before: it takes its queue when its turn ends; a new one must start.
       if (state === 'accepted' || (!holds && state === 'waiting' && mode === 'live')) {
         return { ...sending, sessionId }
