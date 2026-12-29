@@ -12,6 +12,10 @@ import type { ClaudeHandoffOffers } from '../claude-handoff/claude-handoff-offer
 import { createClaudeLimitStops } from '../claude-limit-guard/claude-limit-stops'
 import { probeClaudeNetworkLink } from '../claude-limit-guard/claude-network-link-probe'
 import { resumeTerminal } from '../claude-limit-guard/claude-terminal-nudge'
+import {
+  claudeTerminalAccountId,
+  moveClaudeTerminalToActiveAccount
+} from '../claude-limit-guard/claude-terminal-account-follow'
 import { createClaudeNetworkStopsFile } from '../claude-limit-guard/claude-network-stops-file'
 import { setClaudeNativeFrameListener } from '../claude-limit-guard/claude-native-frame-tap'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
@@ -190,6 +194,14 @@ export function registerClaudeLimitGuardHandlers(
     now: Date.now,
     activeAccountId,
     resumeTerminal: (paneKey, prompt) => resumeTerminal(runtime, paneKey, prompt),
+    terminalAccountId: (paneKey) => claudeTerminalAccountId(runtime, paneKey, activeAccountId()),
+    moveTerminal: (paneKey) =>
+      moveClaudeTerminalToActiveAccount(
+        runtime,
+        paneKey,
+        store.getSettings().claudeAccountSwitchRunningSessions !== 'keep',
+        (message) => console.log('[claude-limit-guard]', message)
+      ),
     resumeNativeChat: resumeNativeChatOnRoutedAccount,
     nativeChatSubscription: (sessionId) => claudeChatSubscriptionIdOf(chats, sessionId),
     nativeChatOnOtherAccount,

@@ -1,0 +1,46 @@
+// Custom build (claude-limit-guard): what the stopped-agents list hears and what it may do.
+import type { ClaudeLimitStoppedAgent } from '../../shared/claude-limit-guard'
+import type { ClaudeNetworkLink, ClaudeNetworkStopsFile } from './claude-network-stops'
+
+export type ClaudeLimitHookEvent = {
+  paneKey: string
+  source?: string
+  worktreeId?: string
+  hookEventName?: string
+  stopFailureError?: string
+  toolAgentId?: string
+  isReplay?: boolean
+  providerSession?: { key: string; id: string }
+}
+
+/** `restarted`: on the new account, but its continue prompt was not confirmed; `stays`: not moved. */
+export type ClaudeTerminalMove = 'continued' | 'restarted' | 'stays'
+
+export type ClaudeLimitStopsDeps = {
+  now: () => number
+  activeAccountId: () => string | null
+  /** Esc + the continue prompt; `prompt` replaces the plain one (a network nudge names itself). */
+  resumeTerminal: (paneKey: string, prompt?: string) => Promise<boolean>
+  resumeNativeChat: (sessionId: string, prompt?: string) => Promise<boolean>
+  /** The subscription a native chat runs on; null for the base sign-in. */
+  nativeChatSubscription?: (sessionId: string) => string | null
+  onChanged: (stops: ClaudeLimitStoppedAgent[]) => void
+  /** Whether a stopped native chat's live child runs on another account than launches use now. */
+  nativeChatOnOtherAccount?: (sessionId: string) => Promise<boolean>
+  /** The account a native chat's live child spends (null: base sign-in); undefined when unknown. */
+  nativeChatAccountId?: (sessionId: string) => string | null | undefined
+  /** The account a terminal's Claude runs on (null: base sign-in); undefined when unknown. */
+  terminalAccountId?: (paneKey: string) => string | null | undefined
+  /** Restarts a terminal's Claude on the selected account and continues its work there. */
+  moveTerminal?: (paneKey: string) => Promise<ClaudeTerminalMove>
+  /** True when the stopped turn had written a handoff: that session moves on, it is not continued. */
+  checkHandoff?: (stop: ClaudeLimitStoppedAgent) => Promise<boolean>
+  /** Custom build (network auto-continue): the owner's switch; unset = on. */
+  networkContinueEnabled?: () => boolean
+  /** Calls `onNetworkTick` once after `delayMs`: when the network stop just recorded falls due. */
+  scheduleNetworkTick?: (delayMs: number) => void
+  /** The probe a native chat past its three nudges waits for; `scheduleProbe` calls `onNetworkProbe`. */
+  networkLink?: ClaudeNetworkLink
+  networkStopsFile?: ClaudeNetworkStopsFile
+  log?: (message: string) => void
+}
