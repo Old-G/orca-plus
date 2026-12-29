@@ -12,6 +12,7 @@ import {
 } from '../orca-plus/outgoing-approval/permission-turn-state'
 import { chatFolderGone } from '../orca-plus/waiting-replies/chat-folder-gone'
 import { submitNativeTurn } from '../orca-plus/waiting-replies/deliver-waiting-reply'
+import { mainProcessState } from '../startup/main-process-state'
 import { mintAgentSessionOperationId } from '../runtime/orchestration/mailbox/structured-pointer/structured-pointer-operation-id'
 import { createHqOwnerWords } from './hq-owner-words'
 import { refusalProof, wordsStanding } from './hq-owner-words-attempt'
@@ -27,6 +28,8 @@ import type { hqThreadPulse } from './hq-thread-pulse'
 const SENDER = 'hq-chat-send'
 const RETRY_MS = 10_000
 const READY_MS = 2_000
+/** Past this the pairings are not coming: their read failed, and the Mac's own words must still go. */
+const PAIRINGS_WAIT_MS = 60_000
 
 export function registerHqOwnerWords(
   store: Store,
@@ -114,8 +117,13 @@ export function registerHqOwnerWords(
   })
   provideHqOwnerWords(words)
 
+  const startedAt = Date.now()
   const ready = setInterval(() => {
-    if (getStructuredAgentSessionHost()) {
+    // Why the pairings too: without them a phone's saved note is refused for good.
+    const pairings =
+      mainProcessState.core.runtimeRpc?.getDeviceRegistry() ||
+      Date.now() - startedAt >= PAIRINGS_WAIT_MS
+    if (pairings && getStructuredAgentSessionHost()) {
       clearInterval(ready)
       words.resume()
     }
