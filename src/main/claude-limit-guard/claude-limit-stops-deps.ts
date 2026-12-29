@@ -13,14 +13,20 @@ export type ClaudeLimitHookEvent = {
   providerSession?: { key: string; id: string }
 }
 
-/** `restarted`: on the new account, its continue prompt not confirmed; `stays`: not moved; `gone`: closed. */
-export type ClaudeTerminalMove = 'continued' | 'restarted' | 'stays' | 'gone'
+/** `restarted`: on the new account, its continue prompt not confirmed; `stays`: not moved; `gone`: closed;
+ *  `held`: its input holds unsent text or cannot be read. */
+export type ClaudeTerminalMove = 'continued' | 'restarted' | 'stays' | 'gone' | 'held'
 
 export type ClaudeLimitStopsDeps = {
   now: () => number
   activeAccountId: () => string | null
-  /** Esc + the continue prompt; `prompt` replaces the plain one (a network nudge names itself). */
-  resumeTerminal: (paneKey: string, prompt?: string) => Promise<boolean>
+  /** Esc + the continue prompt; `prompt` replaces the plain one (a network nudge names itself).
+   *  `inputIsFree` is asked right before the prompt; a no returns 'held' with no prompt typed. */
+  resumeTerminal: (
+    paneKey: string,
+    prompt?: string,
+    inputIsFree?: () => Promise<boolean>
+  ) => Promise<boolean | 'held'>
   resumeNativeChat: (sessionId: string, prompt?: string) => Promise<boolean>
   /** The subscription a native chat runs on; null for the base sign-in. */
   nativeChatSubscription?: (sessionId: string) => string | null

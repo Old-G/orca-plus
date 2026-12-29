@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
+import { claudeAuthStopBellItem } from '../../shared/pulse-bell'
 import { createClaudeLimitStops } from './claude-limit-stops'
+import { resumeTerminal as typeContinue } from './claude-terminal-nudge'
 
 const PANE = 'tab-1:leaf-1'
 const limitStop = {
@@ -19,7 +21,7 @@ describe('claude terminals on the account a switch left', () => {
       draft: false
     }
     const lateFollows: (() => Promise<void>)[] = []
-    const resumeTerminal = vi.fn(async () => true)
+    const resumeTerminal = vi.fn(async (_paneKey: string): Promise<boolean | 'held'> => true)
     const moveTerminal = vi.fn(async (_paneKey: string) => move())
     const stops = createClaudeLimitStops({
       now: () => 1_000_000,
@@ -87,7 +89,7 @@ describe('claude terminals on the account a switch left', () => {
     stops.onHookStatus(authStop)
     stops.onHookStatus({ ...limitStop, paneKey: 'tab-2:leaf-1' })
     await switchTo('new')
-    expect(resumeTerminal.mock.calls).toEqual([['tab-2:leaf-1']])
+    expect(resumeTerminal.mock.calls.map((call) => call[0])).toEqual(['tab-2:leaf-1'])
     expect(stops.list().map((stop) => stop.key)).toEqual([PANE])
   })
 
@@ -98,7 +100,7 @@ describe('claude terminals on the account a switch left', () => {
     expect(resumeTerminal).not.toHaveBeenCalled()
     pane.account = 'old'
     await switchTo('old')
-    expect(resumeTerminal.mock.calls).toEqual([[PANE]])
+    expect(resumeTerminal.mock.calls.map((call) => call[0])).toEqual([PANE])
     expect(stops.list()).toEqual([])
   })
 
@@ -118,7 +120,7 @@ describe('claude terminals on the account a switch left', () => {
     const { stops, active, resumeTerminal, moveTerminal } = paneSetup(async () => outcome)
     stops.onHookStatus(authStop)
     active.id = 'new'
-    expect(await stops.resumeAuthStops()).toBe(1)
+    expect(await stops.resumeAuthStops()).toEqual({ resumed: 1, waiting: 0 })
     expect(moveTerminal).toHaveBeenCalledTimes(1)
     expect(resumeTerminal).not.toHaveBeenCalled()
 
@@ -145,15 +147,48 @@ describe('claude terminals on the account a switch left', () => {
     expect(stops.list()).toEqual([])
   })
 
-  it('a restarted pane whose prompt was refused waits while its input cannot be read', async () => {
+  it('types nothing while the input cannot be read, on a switch and on Continue', async () => {
     const { stops, pane, resumeTerminal, switchTo } = paneSetup(async () => 'restarted')
     pane.draft = null
     stops.onHookStatus(authStop)
     await switchTo('new')
-    expect(resumeTerminal).not.toHaveBeenCalled()
     pane.account = 'new'
-    await stops.resumeAuthStops()
-    expect(resumeTerminal).toHaveBeenCalledTimes(1)
+    expect(await stops.resumeAuthStops()).toEqual({ resumed: 0, waiting: 1 })
+    expect(resumeTerminal).not.toHaveBeenCalled()
+    expect(stops.list()).toEqual([expect.objectContaining({ key: PANE, inputHeld: true })])
+  })
+
+  it('Continue counts only the agents that went on, and the held one keeps its card', async () => {
+    const { stops, pane, resumeTerminal } = paneSetup(async () => 'stays')
+    resumeTerminal.mockImplementation(async (key) => (key === PANE ? 'held' : true))
+    stops.onHookStatus(authStop)
+    stops.onHookStatus({ ...authStop, paneKey: 'tab-2:leaf-1' })
+    expect(claudeAuthStopBellItem(stops.list()).body).not.toContain('unsent text')
+    expect(await stops.resumeAuthStops()).toEqual({ resumed: 1, waiting: 1 })
+    expect(stops.list().map((stop) => stop.key)).toEqual([PANE])
+    expect(claudeAuthStopBellItem(stops.list()).body).toContain('unsent text')
+
+    resumeTerminal.mockImplementation(async () => true)
+    pane.draft = false
+    expect(await stops.resumeAuthStops()).toEqual({ resumed: 1, waiting: 0 })
+    expect(stops.list()).toEqual([])
+  })
+
+  it('text typed while the Esc settles is never sent with the prompt', async () => {
+    vi.useFakeTimers()
+    try {
+      let draft = false
+      const sendTerminal = vi.fn(async (_handle: string, _input: { text: string }) => {})
+      const runtime = { getTerminalHandleForPaneKey: () => 'handle', sendTerminal }
+      const nudge = typeContinue(runtime as never, PANE, undefined, async () => !draft)
+      await vi.advanceTimersByTimeAsync(100)
+      draft = true
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(await nudge).toBe('held')
+      expect(sendTerminal.mock.calls.map((call) => call[1].text)).toEqual(['\x1b'])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('a pane refused on the old account after the switch follows it at once, only once', async () => {

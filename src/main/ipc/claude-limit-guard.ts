@@ -196,7 +196,8 @@ export function registerClaudeLimitGuardHandlers(
   const stops = createClaudeLimitStops({
     now: Date.now,
     activeAccountId,
-    resumeTerminal: (paneKey, prompt) => resumeTerminal(runtime, paneKey, prompt),
+    resumeTerminal: (paneKey, prompt, inputIsFree) =>
+      resumeTerminal(runtime, paneKey, prompt, inputIsFree),
     terminalAccountId: (paneKey) => claudeTerminalAccountId(runtime, paneKey, activeAccountId()),
     terminalHoldsDraft: (paneKey) => claudeTerminalHoldsDraft(runtime, paneKey),
     terminalIsOpen: (paneKey) => runtime.getTerminalHandleForPaneKey(paneKey) !== null,
@@ -301,9 +302,12 @@ export function registerClaudeLimitGuardHandlers(
     await mainProcessState.core.claudeRuntimeAuth
       ?.syncForCurrentSelection()
       .catch((error: unknown) => console.warn('[claude-limit-guard] re-sync failed:', error))
-    const resumed = await stops.resumeAuthStops()
-    console.log('[claude-limit-guard]', `continue after sign-in fix: ${resumed} agent(s)`)
-    return { resumed }
+    const outcome = await stops.resumeAuthStops()
+    console.log(
+      '[claude-limit-guard]',
+      `continue after sign-in fix: ${outcome.resumed} agent(s), ${outcome.waiting} still waiting`
+    )
+    return outcome
   })
   // Why: limit stops live in memory, so items the last run left open are stale.
   syncChatBell([])

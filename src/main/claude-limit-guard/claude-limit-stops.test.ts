@@ -279,7 +279,7 @@ describe('claude sign-in stops', () => {
     expect(resumeTerminal).not.toHaveBeenCalled()
 
     stops.onNativeFrame('chat-1', null, authFrame)
-    expect(await stops.resumeAuthStops()).toBe(2)
+    expect(await stops.resumeAuthStops()).toEqual({ resumed: 2, waiting: 0 })
     expect(resumeTerminal).toHaveBeenCalledWith(PANE)
     expect(resumeNativeChat).toHaveBeenCalledWith('chat-1')
     expect(stops.list()).toEqual([])
@@ -288,7 +288,7 @@ describe('claude sign-in stops', () => {
   it('Continue leaves limit stops alone', async () => {
     const { stops, resumeTerminal } = setup()
     stops.onHookStatus(limitStop)
-    expect(await stops.resumeAuthStops()).toBe(0)
+    expect(await stops.resumeAuthStops()).toEqual({ resumed: 0, waiting: 0 })
     expect(resumeTerminal).not.toHaveBeenCalled()
     expect(stops.list()).toHaveLength(1)
   })

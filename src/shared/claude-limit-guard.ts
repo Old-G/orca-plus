@@ -216,6 +216,8 @@ export type ClaudeLimitStoppedAgent = {
   sessionId?: string | null
   /** Custom build (claude-subscriptions): the subscription a native chat ran on; null = the base sign-in. */
   subscriptionId?: string | null
+  /** Not continued: its terminal holds unsent text, or its input cannot be read. */
+  inputHeld?: boolean
 }
 
 /** Managed-account switching rewrites only the base `~/.claude` sign-in, so it helps only stops made there. */
@@ -299,4 +301,13 @@ export function describeClaudeAccount(
   return sharesEmail && account.organizationName
     ? `${account.email} · ${account.organizationName}`
     : account.email
+}
+
+export function claudeUsageIsUnderLimit(limits: ProviderRateLimits): boolean {
+  if (limits.status !== 'ok' || (!limits.session && !limits.weekly)) {
+    return false
+  }
+  return [limits.session, limits.weekly].every(
+    (window) => !window || window.usedPercent < CLAUDE_LIMIT_SWITCH_THRESHOLD_PERCENT
+  )
 }
