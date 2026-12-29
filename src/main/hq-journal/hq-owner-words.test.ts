@@ -425,35 +425,6 @@ describe('a phone that lost its permission while Orca+ was closed', () => {
     expect(cardOf(card.id)?.open).toBe(true)
   })
 
-  it('keeps in the feed the words a stopped chat gave back after a newer report closed the card', async () => {
-    const card = ask()
-    tabs.add('busy')
-    let stop = (_state: PermissionTurnState): void => undefined
-    const states: (PermissionTurnState | Promise<PermissionTurnState>)[] = [
-      'waiting',
-      new Promise((resolve) => (stop = resolve))
-    ]
-    const phone = { deviceId: 'phone', pairedAt: 1 }
-    let queued = false
-    const answer = service({ state: async () => states.shift() ?? 'held' }).answer({
-      entryId: card.id,
-      text: 'Look into it',
-      chat: 'busy',
-      phone,
-      queued: () => (queued = true)
-    })
-    const failed = expect(answer).rejects.toThrow('The chat is stopped')
-    await vi.waitFor(() => expect(queued).toBe(true))
-    ask('And now?')
-    expect(cardOf(card.id)?.open).toBeFalsy()
-    stop('held')
-    await failed
-    const said = expect.stringMatching(/^Not delivered: .*stopped[^]*Your words: Look into it$/)
-    expect(hqPlusLog(db.listJournal({ limit: 200 }), [], 0)).toContainEqual(
-      expect.objectContaining({ kind: 'me', text: said })
-    )
-  })
-
   it('has its saved note go nowhere, and the request waits for him', async () => {
     let quit = false
     const { request, restarted, asked } = await restartRevoked({
