@@ -64,7 +64,7 @@ export type TerminalInput = {
   readScreenClearingBlockedTailForPty(ptyId: string, tailText: string): string | null
   /** Unsent text shown right now; false while the screen is behind its output. */
   composerHoldsUnsentText(ptyId: string): boolean
-  readUnsentText(ptyId: string): Promise<boolean | null>
+  readUnsentText(ptyId: string, composerMustShow?: boolean): Promise<boolean | null>
   /** The PTY a handle names right now, read without resolving or refusing the handle. */
   handlePtyId(handle: string): string | undefined
   sendTerminal: PluginHookedTerminalInput['send']
