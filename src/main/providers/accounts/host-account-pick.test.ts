@@ -1,4 +1,5 @@
 import * as rejectedSignIns from '../../claude-limit-guard/claude-rejected-sign-ins'
+import { publishClaudeStoppedFolders } from '../../claude-limit-guard/claude-stopped-folders'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -201,6 +202,22 @@ describe('host account pick provenance', () => {
     await refused('API key')
     read.mockRestore()
 
+    const folder = join(testState.dir, 'project')
+    mkdirSync(join(folder, '.claude'), { recursive: true })
+    const local = (content: object) =>
+      writeFileSync(join(folder, '.claude', 'settings.local.json'), JSON.stringify(content))
+    publishClaudeStoppedFolders(async () => [folder])
+    local({ env: { CLAUDE_CODE_USE_BEDROCK: '1' } })
+    await refused('API key')
+    local({})
+    const launchedWith = (args: string) =>
+      store.updateSettings({ agentDefaultArgs: { claude: args } })
+    launchedWith(`--settings '{"apiKeyHelper":"print-key"}'`)
+    await refused('API key')
+    launchedWith('--settings=missing.json')
+    await refused('API key')
+    launchedWith('')
+
     giveOwnClaudeFolder('b', { 'settings.json': { apiKeyHelper: 'print-key' } })
     await claude.selectAccount('b')
     expect(active()).toBe('b')
@@ -212,6 +229,7 @@ describe('host account pick provenance', () => {
     await afterLimit()
     expect(active()).toBe('b')
     expect(committed).toHaveBeenCalledTimes(1)
+    publishClaudeStoppedFolders(async () => [])
   })
 
   it('restores both fields on Claude select and Codex add rollbacks, and drops hostPick on Codex repairs', async () => {

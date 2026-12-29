@@ -1,12 +1,24 @@
+import { readFile } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
 import type { GlobalSettings } from '../../shared/settings/global-settings-types'
 import { nativeChatShellEnvironmentPolicy } from '../../shared/native-chat/settings/native-chat-shell-environment'
+import type { AgentLaunchProfileSettings } from '../../shared/agent-launch/choices/tui-agent-launch-defaults'
+import { structuredAgentCommandPlan } from '../../shared/agent-launch/startup/tui-agent-launch-command-override'
+import { expandHomeArgs } from '../../shared/shell/command-resolution/node-cli-command-resolution'
 import { overlayEnvironmentVariables } from '../../shared/shell/launch/environment-overlay'
 import { buildClaudeChildProcessEnv } from '../claude/child-process/claude-child-process-environment'
 import {
   withClaudeConfigDirEnv,
   withoutInheritedClaudeConfigDir
 } from '../claude/structured/launch/claude-config-dir-pin'
+import { claudeStoppedFoldersNow } from '../claude-limit-guard/claude-stopped-folders'
+import { structuredAgentConfiguredArgs } from '../native-chat/agent-launch/structured-agent-configured-args'
 import { claudeUsesNonSubscriptionAuth } from '../rate-limits/providers/claude/claude-non-subscription-auth'
+import {
+  parseClaudeSettings,
+  readClaudeSettingsFile,
+  type ClaudeSettingsFile
+} from '../rate-limits/providers/claude/claude-settings-proxy'
 import {
   structuredAgentSettingsEnv,
   type StructuredAgentLaunchEnvSettings
@@ -14,7 +26,12 @@ import {
 import { createStructuredAgentEnvironmentResolvers } from '../runtime/agent-session/environment/structured-agent-shell-environment'
 
 export type ClaudeLaunchEnvSettings = StructuredAgentLaunchEnvSettings &
-  Pick<GlobalSettings, 'nativeChatInheritShellEnvironment' | 'nativeChatShellEnvironmentVariables'>
+  Pick<
+    GlobalSettings,
+    'nativeChatInheritShellEnvironment' | 'nativeChatShellEnvironmentVariables'
+  > &
+  AgentLaunchProfileSettings &
+  Partial<Pick<GlobalSettings, 'agentCmdOverrides'>>
 
 /** What a Claude launch on this host starts from, before an account's folder is pinned. */
 export async function claudeHostLaunchEnv(
@@ -38,14 +55,66 @@ export function claudeChildEnvIn(home: string | null | undefined, env: Record<st
   })
 }
 
-/** Whether Claude launched in this account's folder would bill an API key; yes when it cannot tell. */
+/** The `--settings` Claude is launched with: Claude keeps the last. Throws when it cannot be read. */
+function launchSettingsArg(settings: ClaudeLaunchEnvSettings): string | undefined {
+  const command = settings.agentCmdOverrides?.claude?.trim()
+  const plan = command ? structuredAgentCommandPlan(command, process.platform) : undefined
+  if (plan === null) {
+    throw new Error('The configured Claude command cannot be read.')
+  }
+  const args = [
+    ...expandHomeArgs(plan?.prefixArgs ?? []),
+    ...expandHomeArgs(structuredAgentConfiguredArgs('claude', settings))
+  ]
+  let value: string | undefined
+  for (const [index, arg] of args.entries()) {
+    if (arg === '--settings') {
+      value = args[index + 1] ?? ''
+    } else if (arg.startsWith('--settings=')) {
+      value = arg.slice('--settings='.length)
+    }
+  }
+  return value
+}
+
+/** What a launch in `folder` lays over the account's own settings, weakest first. */
+async function launchSettingsIn(
+  folder: string | null,
+  arg: string | undefined
+): Promise<ClaudeSettingsFile[]> {
+  const layers = folder
+    ? await Promise.all(
+        ['settings.json', 'settings.local.json'].map((name) =>
+          readClaudeSettingsFile(join(folder, '.claude', name))
+        )
+      )
+    : []
+  if (arg !== undefined) {
+    const text = arg.trim().startsWith('{')
+      ? arg
+      : await readFile(folder ? resolve(folder, arg) : arg, 'utf8')
+    layers.push(parseClaudeSettings(text))
+  }
+  return layers
+}
+
+/** Whether Claude launched in this account's folder would bill an API key, alone or where an agent
+ *  that would continue on it runs; yes when it cannot tell. */
 export async function claudeHomeBillsApiKey(
   home: string,
   settings: ClaudeLaunchEnvSettings
 ): Promise<boolean> {
   try {
     const env = await claudeHostLaunchEnv(settings)
-    return await claudeUsesNonSubscriptionAuth(home, claudeChildEnvIn(home, env))
+    const childEnv = claudeChildEnvIn(home, env)
+    const arg = launchSettingsArg(settings)
+    const stoppedIn = await claudeStoppedFoldersNow()
+    const bills = await Promise.all(
+      (stoppedIn.length > 0 ? stoppedIn : [null]).map(async (folder) =>
+        claudeUsesNonSubscriptionAuth(home, childEnv, await launchSettingsIn(folder, arg))
+      )
+    )
+    return bills.includes(true)
   } catch (error) {
     console.warn('[claude-accounts] Could not tell how an account pays:', error)
     return true
