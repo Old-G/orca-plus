@@ -24,8 +24,7 @@ import { runPhoneCardPress } from './hq-plus-phone-press'
 
 const REPORT = 'updates/upstream-1.md'
 const CODEX = 'updates/codex-review-1.md'
-const settlePhoneSend = vi.fn(async () => {})
-const takePhoneSend = vi.fn<() => Promise<boolean>>()
+const sendPhoneDraft = vi.fn<(...args: unknown[]) => Promise<unknown>>()
 const markDone = vi.fn(async () => {})
 let feed: {
   entries: unknown[]
@@ -89,7 +88,7 @@ const send = { act: 'send', draftId: 'draft-1', title: 'message → #acme', body
 
 beforeEach(() => {
   vi.clearAllMocks()
-  takePhoneSend.mockReset().mockResolvedValue(true)
+  sendPhoneDraft.mockReset().mockResolvedValue({ ok: true })
   mocks.start.mockResolvedValue({ ok: true, delivered: Promise.resolve(true) })
   feed = {
     entries: [],
@@ -102,7 +101,7 @@ beforeEach(() => {
   vi.stubGlobal('api', {
     ...window.api,
     runtime: { call: readFeed },
-    outgoingApproval: { settlePhoneSend, takePhoneSend },
+    outgoingApproval: { sendPhoneDraft },
     pulseBell: { markDone, list: async () => [] }
   })
 })
@@ -122,23 +121,23 @@ it('finds the card of an MR or a letter that has no bell item and no journal ent
 it('sends the text main checked, for that draft only', async () => {
   feed.entries = [draft]
   expect(await press('j-draft', { ...send, draftId: 'draft-2' })).toMatch(/Nothing was done/)
-  expect(mocks.start).not.toHaveBeenCalled()
+  expect(sendPhoneDraft).not.toHaveBeenCalled()
   expect(await press('j-draft', send)).toBeNull()
-  expect(mocks.start).toHaveBeenCalledExactlyOnceWith(
+  expect(sendPhoneDraft).toHaveBeenCalledExactlyOnceWith(
+    'draft-1',
     'wt-hq',
     expect.stringMatching(/Куда: #acme[\s\S]*Hello$/),
     expect.any(String)
   )
-  expect(settlePhoneSend).toHaveBeenCalledExactlyOnceWith('draft-1')
+  // Main opens the chat and settles the draft: a chat opened here too would send it twice.
+  expect(mocks.start).not.toHaveBeenCalled()
 })
 
-it('sends nothing once the phone lost its permission while the card was read', async () => {
+it('says why the draft of an unpaired phone did not go', async () => {
   feed.entries = [draft]
-  takePhoneSend.mockResolvedValue(false)
-  expect(await press('j-draft', send)).toMatch(/Nothing was done/)
-  expect(readFeed).toHaveBeenCalledTimes(2)
+  sendPhoneDraft.mockResolvedValue({ ok: false, message: 'Nothing was sent' })
+  expect(await press('j-draft', send)).toBe('Nothing was sent')
   expect(mocks.start).not.toHaveBeenCalled()
-  expect(settlePhoneSend).not.toHaveBeenCalled()
 })
 
 it('a card the Mac is answering takes no press', async () => {
@@ -149,7 +148,7 @@ it('a card the Mac is answering takes no press', async () => {
     () => new Promise((resolve) => (finish = () => resolve({ ok: true })))
   )
   expect(await press('j-draft', send)).toMatch(/already being answered/)
-  expect(mocks.start).not.toHaveBeenCalled()
+  expect(sendPhoneDraft).not.toHaveBeenCalled()
   finish()
   await onMac
 })
@@ -166,8 +165,7 @@ it('does nothing on a card the Mac answered between the first read and the lock'
   expect(await press('j-draft', send)).toMatch(/already closed/)
   expect(readFeed).toHaveBeenCalledTimes(2)
   expect(onMac).not.toHaveBeenCalled()
-  expect(mocks.start).not.toHaveBeenCalled()
-  expect(settlePhoneSend).not.toHaveBeenCalled()
+  expect(sendPhoneDraft).not.toHaveBeenCalled()
 })
 
 it('Fix now runs on a Codex report only and says what is left', async () => {

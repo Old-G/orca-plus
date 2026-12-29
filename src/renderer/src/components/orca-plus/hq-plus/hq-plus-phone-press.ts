@@ -19,7 +19,7 @@ import { translate } from '@/i18n/i18n'
 import { useAppStore } from '@/store'
 import { findHqWorktreeId } from '../hq/hq-today-actions'
 import { answerHqCardOnce } from './hq-card-settling'
-import { hqPlusReportOf, sendHqPlusAgentDraft, type HqPlusResult } from './hq-plus-actions'
+import { hqPlusReportOf, sendHqPlusPhoneDraft, type HqPlusResult } from './hq-plus-actions'
 import { openHqPlusCardChat } from './hq-plus-card-chat'
 import { hqPlusChatCardOf } from './hq-plus-chat-card'
 import { runHqPlusCodexFix } from './hq-plus-codex-fix'
@@ -53,11 +53,7 @@ async function pressCard(card: HqPlusCard, press: HqDesktopCardAct): Promise<HqP
   if (press.act === 'send') {
     const { draftId, title, body } = press
     const own = card.type === 'approve' && !card.inbox && card.entry?.refId === draftId
-    const { takePhoneSend, settlePhoneSend } = window.api.outgoingApproval
-    // Why asked here: the owner may have revoked the phone while the card was read.
-    return own && (await takePhoneSend(draftId))
-      ? sendHqPlusAgentDraft({ ...card, title, body }, hqWorktreeId, settlePhoneSend)
-      : changed()
+    return own ? sendHqPlusPhoneDraft({ ...card, title, body }, draftId, hqWorktreeId) : changed()
   }
   const path = hqPlusReportOf(card)?.path
   return path && isHqCodexReview(path)

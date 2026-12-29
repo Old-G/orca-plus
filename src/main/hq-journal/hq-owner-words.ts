@@ -12,9 +12,10 @@ import {
   hqOwnerWordsChatName,
   hqOwnerWordsPrompt,
   isHqCardButton,
-  LIVE_STATE_MS,
   readAttempt,
+  letGo,
   recallWords,
+  stateAfterSend,
   takeBack,
   takesHqOwnerWords,
   type Attempt,
@@ -33,9 +34,6 @@ import { HQ_JOB_REPLY_SOURCE, hqJobReplyRows, hqOwnerAnswerRow } from './hq-jour
 const TRIES = 2
 // Why: right after a start the chats are still coming back.
 const TRIES_AFTER_START = 6
-const NEW_STATE_MS = 60_000
-// Why: a cold agent may take longer than one read; past this the owner is told.
-const NEW_STATE_READS = 3
 
 export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService {
   const { pulse } = deps
@@ -125,31 +123,31 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
         await deps.prepare(sessionId, hqOwnerWordsChatName(sending.entry))
       }
       const prompt = hqOwnerWordsPrompt(sending.entry, sending.words, outcome)
-      if (phone && !deps.phoneHolds(phone, sending.entry.refId ?? '')) {
+      const draftId = sending.entry.refId ?? ''
+      const holds = phone ? () => deps.phoneHolds(phone, draftId) : null
+      if (holds && !holds()) {
         await recallWords(deps, sessionId, operationId, unsure, tries)
         return { ...sending, sessionId }
       }
+      deps.onlyWhile(operationId, holds)
       const sent = await deps.deliver(sessionId, prompt, operationId)
       if (sent === 'unavailable') {
         continue
       }
       if (sent === 'refused') {
+        deps.onlyWhile(operationId, null)
         // Why a new id: this one is proven to have brought nothing, and one too old is refused for good.
         moved({ operationId: deps.newOperationId() })
         unsure = false
         continue
       }
-      const budget = mode === 'live' ? LIVE_STATE_MS : NEW_STATE_MS
-      let state = await deps.state(sessionId, operationId, budget)
-      for (
-        let read = 1;
-        state === 'waiting' && mode === 'new' && read < NEW_STATE_READS;
-        read += 1
-      ) {
-        state = await deps.state(sessionId, operationId, budget)
-      }
+      const state = await stateAfterSend(deps, sending, sessionId, holds)
       // Why only a chat that worked before: it takes its queue when its turn ends; a new one must start.
-      if (state === 'accepted' || (state === 'waiting' && mode === 'live')) {
+      if (state === 'accepted' || (!holds && state === 'waiting' && mode === 'live')) {
+        return { ...sending, sessionId }
+      }
+      if (holds && !holds()) {
+        await recallWords(deps, sessionId, operationId, true, tries)
         return { ...sending, sessionId }
       }
       if (state === 'held' || state === 'waiting') {
@@ -185,6 +183,7 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
       const taken = await send(first, tries, (next) => {
         sending = next
       })
+      deps.onlyWhile(taken.attempt.operationId, null)
       const { entry, words, attempt, sessionId } = taken
       if (attempt.outcome && entry.refId) {
         decided = deps.decide(entry.refId, attempt.outcome)
@@ -214,6 +213,7 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
         ...failuresClosed(sending.entry.id),
         failureRow(sending, reason, unsure)
       ])
+      await letGo(deps, sending.attempt, error)
       throw new Error(`Not delivered: ${reason}`)
     }
     const { outcome } = sending.attempt
@@ -255,7 +255,7 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
   }
 
   return {
-    async answer({ entryId, text, outcome, chat, phone }) {
+    async answer({ entryId, text, outcome, chat, phone, queued }) {
       const entry = pulse.getEntry(entryId)
       if (!entry) {
         throw new Error(`No journal entry ${entryId}.`)
@@ -307,7 +307,7 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
       const doubtful = attemptsOf(entry.id).some(
         (row) => readAttempt(row)?.operationId === attempt.operationId
       )
-      const sending = { entry, words, attempt, doubtful }
+      const sending = { entry, words, attempt, doubtful, queued }
       // Why before the launch: a quit while the chat starts must not lose his words.
       pulse.record([attemptRow(sending, 'open'), ...failuresClosed(entry.id)])
       return start(sending, TRIES)

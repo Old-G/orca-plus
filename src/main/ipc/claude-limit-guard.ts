@@ -12,6 +12,11 @@ import type { ClaudeHandoffOffers } from '../claude-handoff/claude-handoff-offer
 import { createClaudeLimitStops } from '../claude-limit-guard/claude-limit-stops'
 import { probeClaudeNetworkLink } from '../claude-limit-guard/claude-network-link-probe'
 import { resumeTerminal } from '../claude-limit-guard/claude-terminal-nudge'
+import {
+  claudeTerminalAccountId,
+  claudeTerminalHoldsDraft,
+  moveClaudeTerminalToActiveAccount
+} from '../claude-limit-guard/claude-terminal-account-follow'
 import { createClaudeNetworkStopsFile } from '../claude-limit-guard/claude-network-stops-file'
 import { setClaudeNativeFrameListener } from '../claude-limit-guard/claude-native-frame-tap'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
@@ -46,15 +51,17 @@ import { checkConnectorGapAfterSwitch } from '../claude-accounts/claude-connecto
 const SWITCH_SETTLE_MS = 3_000
 // Custom build (network auto-continue): a timer that fires a hair late still finds its stop due.
 const NETWORK_TICK_SLACK_MS = 1_000
+// Why: the refused turn must end first; a chat still in it takes no prompt.
+const LATE_FOLLOW_DELAY_MS = 5_000
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-function runNetworkStepAfter(delayMs: number, step: () => Promise<void>): void {
+function runStepAfter(delayMs: number, step: () => Promise<void>): void {
   setTimeout(() => {
     step().catch((error: unknown) =>
-      console.warn('[claude-limit-guard] network nudge failed:', error)
+      console.warn('[claude-limit-guard] delayed nudge failed:', error)
     )
   }, delayMs).unref()
 }
@@ -189,7 +196,20 @@ export function registerClaudeLimitGuardHandlers(
   const stops = createClaudeLimitStops({
     now: Date.now,
     activeAccountId,
-    resumeTerminal: (paneKey, prompt) => resumeTerminal(runtime, paneKey, prompt),
+    resumeTerminal: (paneKey, prompt, inputIsFree) =>
+      resumeTerminal(runtime, paneKey, prompt, inputIsFree),
+    terminalAccountId: (paneKey) => claudeTerminalAccountId(runtime, paneKey, activeAccountId()),
+    terminalHoldsDraft: (paneKey) => claudeTerminalHoldsDraft(runtime, paneKey),
+    terminalIsOpen: (paneKey) =>
+      runtime.parts.records.getTerminalHandleForPaneKey(paneKey) !== null,
+    scheduleLateFollow: (step) => runStepAfter(LATE_FOLLOW_DELAY_MS, step),
+    moveTerminal: (paneKey) =>
+      moveClaudeTerminalToActiveAccount(
+        runtime,
+        paneKey,
+        store.getSettings().claudeAccountSwitchRunningSessions !== 'keep',
+        (message) => console.log('[claude-limit-guard]', message)
+      ),
     resumeNativeChat: resumeNativeChatOnRoutedAccount,
     nativeChatSubscription: (sessionId) => claudeChatSubscriptionIdOf(chats, sessionId),
     nativeChatOnOtherAccount,
@@ -219,10 +239,10 @@ export function registerClaudeLimitGuardHandlers(
     },
     networkContinueEnabled: () => store.getSettings().claudeNetworkAutoContinue !== false,
     scheduleNetworkTick: (delayMs) =>
-      runNetworkStepAfter(delayMs + NETWORK_TICK_SLACK_MS, () => stops.onNetworkTick()),
+      runStepAfter(delayMs + NETWORK_TICK_SLACK_MS, () => stops.onNetworkTick()),
     networkLink: {
       probe: () => probeClaudeNetworkLink(),
-      scheduleProbe: (delayMs) => runNetworkStepAfter(delayMs, () => stops.onNetworkProbe())
+      scheduleProbe: (delayMs) => runStepAfter(delayMs, () => stops.onNetworkProbe())
     },
     networkStopsFile: createClaudeNetworkStopsFile(
       join(app.getPath('userData'), 'claude-network-stops.json')
@@ -283,9 +303,12 @@ export function registerClaudeLimitGuardHandlers(
     await mainProcessState.core.claudeRuntimeAuth
       ?.syncForCurrentSelection()
       .catch((error: unknown) => console.warn('[claude-limit-guard] re-sync failed:', error))
-    const resumed = await stops.resumeAuthStops()
-    console.log('[claude-limit-guard]', `continue after sign-in fix: ${resumed} agent(s)`)
-    return { resumed }
+    const outcome = await stops.resumeAuthStops()
+    console.log(
+      '[claude-limit-guard]',
+      `continue after sign-in fix: ${outcome.resumed} agent(s), ${outcome.waiting} still waiting`
+    )
+    return outcome
   })
   // Why: limit stops live in memory, so items the last run left open are stale.
   syncChatBell([])

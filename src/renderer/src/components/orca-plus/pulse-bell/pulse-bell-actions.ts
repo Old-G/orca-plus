@@ -248,12 +248,24 @@ export async function runPulseBellAction(
     }
   }
   if (item.kind === PULSE_BELL_KIND.claudeAuthStop && actionId === PULSE_BELL_ACTION.continue) {
-    const { resumed } = await window.api.claudeLimitGuard.continueAuthStops()
-    toast.success(
-      translate('auto.pulseBell.authStop.continued', 'Sent «продолжай» to {{count}} agent(s)', {
-        count: resumed
-      })
-    )
+    const { resumed, waiting } = await window.api.claudeLimitGuard.continueAuthStops()
+    if (resumed > 0 || waiting === 0) {
+      toast.success(
+        translate('auto.pulseBell.authStop.continued', 'Sent «продолжай» to {{count}} agent(s)', {
+          count: resumed
+        })
+      )
+    }
+    if (waiting > 0) {
+      const reason = translate(
+        'auto.pulseBell.authStop.waiting',
+        '{{count}} agent(s) not continued: the terminal holds unsent text, or its input cannot be read. Send or clear the text, then Continue.',
+        { count: waiting }
+      )
+      toast.warning(reason)
+      place?.say(reason)
+      return false
+    }
   }
   if (
     item.kind === PULSE_BELL_KIND.claudeLimit &&

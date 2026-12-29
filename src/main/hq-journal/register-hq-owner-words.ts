@@ -10,18 +10,25 @@ import {
   permissionTurnState,
   withdrawPermissionTurn
 } from '../orca-plus/outgoing-approval/permission-turn-state'
+import {
+  setSendCondition,
+  tookNoMessage
+} from '../native-chat/agent-session-wire/delivery/structured-agent-session-send-condition'
+import { closeHqNativeChat } from '../claude-handoff/claude-handoff-close-chat'
 import { chatFolderGone } from '../orca-plus/waiting-replies/chat-folder-gone'
 import { submitNativeTurn } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { mainProcessState } from '../startup/main-process-state'
 import { mintAgentSessionOperationId } from '../runtime/orchestration/mailbox/structured-pointer/structured-pointer-operation-id'
 import { createHqOwnerWords } from './hq-owner-words'
-import { refusalProof, wordsStanding } from './hq-owner-words-attempt'
+import { guardSavedNotes, refusalProof, wordsStanding } from './hq-owner-words-attempt'
 import {
   decideHqOwnerWordsDraft,
   phoneHoldsHqOwnerWordsDraft,
   provideHqOwnerWords,
+  providePhoneDraftChats,
   undecidedHqOwnerWordsDraft
 } from './hq-owner-words-registry'
+import type { HqOwnerWordsDeps } from './hq-owner-words-types'
 import type { hqThreadPulse } from './hq-thread-pulse'
 
 // Why this sender: permission-turn-state withdraws only what `hq-chat-send` sent.
@@ -57,32 +64,19 @@ export function registerHqOwnerWords(
   }
   const records = () => runtime.parts.host.openedAgentSessionRecordStore()
 
-  const words = createHqOwnerWords({
-    pulse,
-    successor: pulse.deliverySession,
-    openTabs: () => hqChatTabIds(store),
-    canStart: (sessionId) => {
-      const host = getStructuredAgentSessionHost()
-      return !host || !chatFolderGone(host, sessionId)
-    },
-    open: async (project) => {
-      const worktreeId = await workspaceFor(project)
-      const launched = await launchHqBackgroundChat(runtime, { kind: 'existing', worktreeId })
-      if (!launched.ok) {
-        throw new Error(`A new chat could not be started: ${launched.error}`)
-      }
-      return launched.sessionId
-    },
-    prepare: async (sessionId, name) => {
-      // Why: the name is written last, so a named chat is set up; its permission may be the owner's now.
-      if (records()?.getRecord(sessionId)?.conversationName?.trim()) {
-        return
-      }
-      await openHqChatWithFullAccess(sessionId, SENDER, { runtime, store })
-      await records()
-        ?.compareAndSetConversationName(sessionId, name, null)
-        .catch(() => null)
-    },
+  const openIn = async (worktreeId: string): Promise<string> => {
+    const launched = await launchHqBackgroundChat(runtime, { kind: 'existing', worktreeId })
+    if (!launched.ok) {
+      throw new Error(`A new chat could not be started: ${launched.error}`)
+    }
+    return launched.sessionId
+  }
+  const setName = async (sessionId: string, name: string): Promise<void> => {
+    await records()
+      ?.compareAndSetConversationName(sessionId, name, null)
+      .catch(() => null)
+  }
+  const chats = {
     deliver: async (sessionId, prompt, operationId) => {
       const host = getStructuredAgentSessionHost()
       if (!host?.deps.store.getRecord(sessionId)?.lease.runtimeFence) {
@@ -104,17 +98,63 @@ export function registerHqOwnerWords(
         const host = getStructuredAgentSessionHost()
         return host ? host.reads.sendAnswer(sessionId, operationId) : { kind: 'unreadable' }
       }),
-    decide: decideHqOwnerWordsDraft,
-    undecided: undecidedHqOwnerWordsDraft,
-    phoneHolds: phoneHoldsHqOwnerWordsDraft,
-    name: (sessionId) => records()?.getRecord(sessionId)?.conversationName?.trim() || null,
+    onlyWhile: setSendCondition,
+    closeUntouched: async (sessionId) => {
+      const host = getStructuredAgentSessionHost()
+      const worktreeId = host?.deps.store.getRecord(sessionId)?.location.workspaceId
+      return (
+        !!host &&
+        !!worktreeId &&
+        (await tookNoMessage((await host.conversation(sessionId)).journal)) &&
+        closeHqNativeChat(runtime, sessionId, worktreeId)
+      )
+    },
     newOperationId: () => mintAgentSessionOperationId(Date.now()),
-    now: Date.now,
     wait: () =>
       new Promise((resolve) => {
         setTimeout(resolve, RETRY_MS).unref?.()
       })
+  } satisfies Partial<HqOwnerWordsDeps>
+
+  providePhoneDraftChats({
+    ...chats,
+    openIn: async (worktreeId, name) => {
+      const sessionId = await openIn(worktreeId)
+      await setName(sessionId, name)
+      return sessionId
+    }
   })
+
+  const deps: HqOwnerWordsDeps = {
+    pulse,
+    successor: pulse.deliverySession,
+    openTabs: () => hqChatTabIds(store),
+    canStart: (sessionId) => {
+      const host = getStructuredAgentSessionHost()
+      return !host || !chatFolderGone(host, sessionId)
+    },
+    open: async (project) => openIn(await workspaceFor(project)),
+    prepare: async (sessionId, name) => {
+      // Why: the name is written last, so a named chat is set up; its permission may be the owner's now.
+      if (records()?.getRecord(sessionId)?.conversationName?.trim()) {
+        return
+      }
+      await openHqChatWithFullAccess(sessionId, SENDER, { runtime, store })
+      await setName(sessionId, name)
+    },
+    ...chats,
+    decide: decideHqOwnerWordsDraft,
+    undecided: undecidedHqOwnerWordsDraft,
+    phoneHolds: phoneHoldsHqOwnerWordsDraft,
+    name: (sessionId) => records()?.getRecord(sessionId)?.conversationName?.trim() || null,
+    now: Date.now
+  }
+  try {
+    guardSavedNotes(deps)
+  } catch (error) {
+    console.warn('[hq-owner-words] saved notes could not be read at start:', error)
+  }
+  const words = createHqOwnerWords(deps)
   provideHqOwnerWords(words)
 
   const startedAt = Date.now()

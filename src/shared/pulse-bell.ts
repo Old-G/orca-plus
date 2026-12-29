@@ -221,23 +221,32 @@ export function limitStoppedChatBellItem(chat: LimitStoppedChat): PulseBellInput
 }
 
 /** Agents whose turn the API cut on a rejected sign-in; Continue nudges them once it is fixed. */
-export function claudeAuthStopBellItem(stops: readonly { stoppedAt: number }[]): PulseBellInput {
+export function claudeAuthStopBellItem(
+  stops: readonly { stoppedAt: number; inputHeld?: boolean }[]
+): PulseBellInput {
   const firstAt = Math.min(...stops.map((stop) => stop.stoppedAt))
+  const dedupeKey = `claude-auth-stop:${firstAt}`
+  const held = stops.filter((stop) => stop.inputHeld).length
   return {
     kind: PULSE_BELL_KIND.claudeAuthStop,
     title:
       stops.length === 1
         ? 'An agent stopped: Claude rejected the sign-in'
         : `${stops.length} agents stopped: Claude rejected the sign-in`,
-    body: 'Sign in again (claude /login) or switch the account, then Continue.',
+    body:
+      held > 0
+        ? `${held} not continued: the terminal holds unsent text, or its input cannot be read. Send or clear the text, then Continue.`
+        : 'Sign in again (claude /login) or switch the account, then Continue.',
     urgency: 'urgent',
     refKind: 'claude-auth-stop',
-    refId: null,
+    // Why: an open card takes new words only when its ref changes and it names itself in `replaces`.
+    refId: held > 0 ? `held:${held}` : null,
+    replaces: dedupeKey,
     actions: [
       { id: PULSE_BELL_ACTION.continue, label: 'Continue' },
       { id: PULSE_BELL_ACTION.dismiss, label: 'Not now' }
     ],
-    dedupeKey: `claude-auth-stop:${firstAt}`
+    dedupeKey
   }
 }
 
