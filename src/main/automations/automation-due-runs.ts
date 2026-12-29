@@ -10,6 +10,7 @@ import {
 } from '../../shared/automation-once'
 import { scheduledStartRetryDue } from '../../shared/automations/scheduling/automation-start-retry'
 import { AutomationDispatchCancelledError } from './dispatch/automation-dispatch-cancelled-error'
+import { openClaudeSignInDebts } from './dispatch/claude-sign-in-catch-up'
 import { recordUnevaluableAutomation } from './dispatch/dispatch-refusal'
 import {
   retryScheduledStart,
@@ -42,7 +43,7 @@ export async function runDueAutomations(input: {
     const runs = runsByAutomation
       ? (runsByAutomation.get(automation.id) ?? [])
       : ctx.store.listAutomationRuns(automation.id)
-    if (automation.once && (await removeFinishedWait(ctx, automation.id, runs))) {
+    if (automation.once && (await removeFinishedWait(ctx, automation, runs))) {
       continue
     }
     if (!automation.enabled) {
@@ -105,19 +106,28 @@ function hasInFlightLaunch(runs: readonly Pick<ReadonlyAutomationRun, 'status'>[
 /** A wait goes once its one run has finished, however it ended; true when it went. */
 async function removeFinishedWait(
   ctx: AutomationTriggerRunContext,
-  automationId: string,
+  automation: Automation,
   prefetchedRuns?: readonly ReadonlyAutomationRun[]
 ): Promise<boolean> {
+  const automationId = automation.id
   const runs = prefetchedRuns ?? ctx.store.listAutomationRuns(automationId)
-  if (!ctx.once || hasInFlightLaunch(runs) || !onceRunFinished(runs)) {
+  if (
+    !ctx.once ||
+    hasInFlightLaunch(runs) ||
+    !onceRunFinished(runs) ||
+    // Custom build (sign-in-catch-up): it still has its one run to make.
+    openClaudeSignInDebts(automation, runs, Date.now()).length > 0
+  ) {
     return false
   }
   try {
     return await ctx.inLane(automationId, async () => {
-      if (!ctx.store.listAutomations().some((entry) => entry.id === automationId)) {
+      const current = ctx.store.listAutomations().find((entry) => entry.id === automationId)
+      if (!current) {
         return true
       }
-      if (!onceRunFinished(ctx.store.listAutomationRuns(automationId))) {
+      const fresh = ctx.store.listAutomationRuns(automationId)
+      if (!onceRunFinished(fresh) || openClaudeSignInDebts(current, fresh, Date.now()).length > 0) {
         return false
       }
       await ctx.once?.remove(automationId)

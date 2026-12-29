@@ -17,6 +17,9 @@ import {
   AGENT_HOOKS_REVIEW_BLOCKED_ERROR,
   createRuntimeAutomationRunTerminalObserver
 } from './observation/runtime-terminal-run-observer'
+import { withClaudeSignInRefusal } from './observation/claude-sign-in-refusal'
+import { claudeSignInFacts } from './dispatch/claude-sign-in-facts'
+import { createReleaseSignInPane } from './terminal-retention/claude-sign-in-run-pane'
 import { createRuntimeTerminalBlockedNotifier } from './observation/automation-run-owner-notice'
 import { bindBotAutomations, botAutomationServiceOptions } from './bot-automation-service-wiring'
 import { runtimeBotRunsNotLaunched } from '../bots/automations/bot-could-not-finish'
@@ -260,7 +263,18 @@ export function createRuntimeAutomationService(input: {
             return await observeRuntimeAutomationChatRun(runtime, run, automation, options.signal)
           }
         }
-        const observation = await observer.observeCompletion(handle, { ...options, run })
+        const signIn = claudeSignInFacts()
+        const accountId = signIn?.activeAccountId() ?? null
+        const observed = await observer.observeCompletion(handle, { ...options, run })
+        const observation =
+          signIn && run?.terminalPaneKey
+            ? await withClaudeSignInRefusal(
+                observed,
+                run,
+                accountId,
+                runtime.parts.agents.getAgentStatusRowsForPane(run.terminalPaneKey)
+              )
+            : observed
         if (options.run && observation.error === AGENT_HOOKS_REVIEW_BLOCKED_ERROR) {
           const markDispatchResult = service.markDispatchResult.bind(service)
           const blockedRun = options.run
@@ -284,6 +298,7 @@ export function createRuntimeAutomationService(input: {
       launch: launchTerminal,
       available: () => runtime.parts.window.canOpenRunTerminals()
     },
+    releaseSignInPane: createReleaseSignInPane(runtime),
     runTerminalRetention: (owner) => createRuntimeRunTerminalRetention(owner, store, runtime)
   })
   service.wakeGate.settled = () => automationSystemSettled()

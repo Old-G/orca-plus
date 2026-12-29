@@ -6,6 +6,10 @@ import type { RateLimitService } from '../../rate-limits/service/rate-limit-serv
 import { bindChatRoleLookupToRuntime } from '../../orca-plus/chat-roles/chat-role-env'
 import { getAppEnvironment } from '../../../shared/app-lifecycle/app-environment'
 import { registerHqPulseMirror } from '../../hq-pulse-mirror/register-hq-pulse-mirror'
+import {
+  claudeSignInFactsOf,
+  provideClaudeSignInFacts
+} from '../../automations/dispatch/claude-sign-in-facts'
 import { installClaudeBackgroundGate } from '../../claude-limit-guard/claude-background-gate-host'
 
 export function installOrcadOrcaPlusHost(
@@ -28,5 +32,16 @@ export function installOrcadOrcaPlusHost(
     userDataPath: environment.getPath('userData'),
     isPackaged: environment.isPackaged()
   })
-  registerCleanup(() => gate.stop())
+  // Custom build (sign-in-catch-up): the limit guard runs on the desktop only, so it holds no panes here.
+  provideClaudeSignInFacts(
+    claudeSignInFactsOf({
+      settings: () => store.getSettings(),
+      reading: () => rateLimits.usageReading('claude'),
+      heldPaneKeys: () => []
+    })
+  )
+  registerCleanup(() => {
+    provideClaudeSignInFacts(null)
+    gate.stop()
+  })
 }
