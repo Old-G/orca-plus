@@ -394,13 +394,13 @@ describe('a phone’s note a busy chat keeps in its queue', () => {
     expect(opened).toEqual([])
   })
 
-  it('holds up neither the Mac’s answer to the job’s next card nor the same press made again', async () => {
+  it('holds up neither the same press made again nor the Mac’s answer to the job’s next card, which follows it', async () => {
     const { words, press, done, end } = await queuedNote(ask())
     const again = vi.fn()
     void words.answer({ ...press, queued: again })
     await vi.waitFor(() => expect(again).toHaveBeenCalledOnce())
     const next = ask('Newer?')
-    await words.answer({ entryId: next.id, text: 'Go on', chat: 'busy' })
+    await words.answer({ entryId: next.id, text: 'Go on' })
     expect(cardOf(next.id)?.open).toBe(false)
     expect(sent.map((turn) => turn.chat)).toEqual(['busy', 'busy'])
     end()

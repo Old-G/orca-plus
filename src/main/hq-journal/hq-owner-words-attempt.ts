@@ -40,7 +40,7 @@ export type Sending = {
   attempt: Attempt
   doubtful: boolean
   /** Told once a busy chat holds a phone's words: they wait there, and the phone need not. */
-  queued?: () => void
+  queued?: (sessionId: string) => void
 }
 
 export const attemptKey = (a: Attempt): string =>
@@ -210,7 +210,7 @@ export async function stateAfterSend(
     state = await deps.state(sessionId, operationId, budget)
   }
   if (holds && mode === 'live' && state === 'waiting') {
-    queued?.()
+    queued?.(sessionId)
     while (state === 'waiting' && holds()) {
       state = await deps.state(sessionId, operationId, NEW_STATE_MS)
     }
