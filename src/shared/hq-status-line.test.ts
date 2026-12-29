@@ -39,7 +39,13 @@ it.each([
   ['I will check tomorrow at 11:00 a.m. The window opens at 09:00.', at(29, 11, 0)],
   ["I will check at 3:00 p.m. I won't check Slack.", at(28, 15, 0)],
   ['Will check 30.12 at 11:00 (MSK) after the window opens at 09:00', Date.UTC(2026, 11, 30, 8, 0)],
-  ['Will check 30.12 at 11:00 a.m. (UTC). It opens at 09:00', Date.UTC(2026, 11, 30, 11, 0)]
+  ['Will check 30.12 at 11:00 a.m. (UTC). It opens at 09:00', Date.UTC(2026, 11, 30, 11, 0)],
+  ['I will check tomorrow at 11:00 a.m. 09:00 is the deploy cutoff.', at(29, 11, 0)],
+  ['Will check 30.12 at 11:00 (MSK after the 09:00 rollout)', Date.UTC(2026, 11, 30, 8, 0)],
+  ['Will check at 11:00 (MSK) on 30.12', Date.UTC(2026, 11, 30, 8, 0)],
+  ['I will check at 3:00 p.m. tomorrow', at(29, 15, 0)],
+  ['I will check at 3:00 p.m. Not all is merged.', at(28, 15, 0)],
+  ['Проверка в 15:00 если не будет ответа', at(28, 15, 0)]
 ])('reads when a chat promised to check: %s', (text, expected) => {
   expect(checkAt(text)).toBe(expected)
 })
@@ -73,7 +79,13 @@ it.each([
   'The check at 15:00 is no longer needed',
   'Проверки в 15:00 не будет',
   'Будильник на 15:00 не ставлю',
-  'Обойдусь без проверки в 15:00'
+  'Обойдусь без проверки в 15:00',
+  'The check at 3:00 p.m. (UTC) is cancelled.',
+  'Check at 3:00 p.m. CANCELLED.',
+  'The check at 15:00 (UTC) is not needed',
+  'Проверка в 18:30 (МСК) отменена',
+  'Проверки в 18:30 (МСК) не будет',
+  'Will check at 15:00 (UTC) every day'
 ])('makes no promise of: %s', (text) => {
   expect(checkAt(text)).toBeNull()
 })

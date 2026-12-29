@@ -67,14 +67,14 @@ const NOT_PLANNED = stem(
   '\u0441\u043d\u044f\u043b|\u0441\u043d\u044f\u0442|\u043e\u0442\u043c\u0435\u043d|\u043f\u0440\u043e\u0448[\u0435\u0451]\u043b|\u043f\u0440\u043e\u0448\u043b|\u0431\u044b\u043b|\u043d\u0435 (?:\u0436\u0434\u0443|\u043f\u0440\u043e\u0432\u0435\u0440\u044e|\u043d\u0443\u0436)'
 )
 const NO_CHECK = stem(
-  '\u043f\u0440\u043e\u0432\u0435\u0440(?:\u043a\u0430|\u043a\u0438|\u043a\u0443|\u043e\u043a)(?!\\p{L})(?:\\s+\\S+){0,3}\\s+\u043d\u0435 \u0431\u0443\u0434|(?:\u0431\u0443\u0434\u0438\u043b\u044c\u043d\u0438\u043a|\u043f\u0440\u043e\u0432\u0435\u0440(?:\u043a\u0430|\u043a\u0438|\u043a\u0443|\u043e\u043a))(?!\\p{L})(?:\\s+\\S+){0,3}\\s+\u043d\u0435 (?:\u0441\u0442\u0430\u0432|\u0434\u0435\u043b\u0430)|\u043d\u0435 (?:\u0441\u0442\u0430\u0432|\u0434\u0435\u043b\u0430)\\p{L}*\\s+(?:\u0431\u0443\u0434\u0438\u043b\u044c\u043d\u0438\u043a|\u043f\u0440\u043e\u0432\u0435\u0440)|\u0431\u0435\u0437 (?:\u043f\u0440\u043e\u0432\u0435\u0440|\u0431\u0443\u0434\u0438\u043b\u044c\u043d\u0438\u043a)'
+  '\u043f\u0440\u043e\u0432\u0435\u0440(?:\u043a\u0430|\u043a\u0438|\u043a\u0443|\u043e\u043a)(?!\\p{L})(?:\\s+(?!\u0435\u0441\u043b\u0438|\u043f\u043e\u043a\u0430)\\S+){0,3}\\s+\u043d\u0435 \u0431\u0443\u0434|(?:\u0431\u0443\u0434\u0438\u043b\u044c\u043d\u0438\u043a|\u043f\u0440\u043e\u0432\u0435\u0440(?:\u043a\u0430|\u043a\u0438|\u043a\u0443|\u043e\u043a))(?!\\p{L})(?:\\s+(?!\u0435\u0441\u043b\u0438|\u043f\u043e\u043a\u0430)\\S+){0,3}\\s+\u043d\u0435 (?:\u0441\u0442\u0430\u0432|\u0434\u0435\u043b\u0430)|\u043d\u0435 (?:\u0441\u0442\u0430\u0432|\u0434\u0435\u043b\u0430)\\p{L}*\\s+(?:\u0431\u0443\u0434\u0438\u043b\u044c\u043d\u0438\u043a|\u043f\u0440\u043e\u0432\u0435\u0440)|\u0431\u0435\u0437 (?:\u043f\u0440\u043e\u0432\u0435\u0440|\u0431\u0443\u0434\u0438\u043b\u044c\u043d\u0438\u043a)'
 )
 // Why a list of words between: in "not merged, check at 15:00" the check still stands.
 const NO_CHECK_EN = word(
   "(?:won['\u2019]?t|don['\u2019]?t|can['\u2019]?t|cannot|not|never|no|no longer|without|skip(?:ped|ping|s)?|cancel(?:l?ed|l?ing|s)?)(?:\\s+(?:longer|need|going|be|have|to|do|doing|for|a|an|any|the|my|more|further|next|follow-?up))*\\s+check"
 )
 const CHECK_OFF_EN = word(
-  "check at\\s+[\\d:]+(?:\\s*[ap]m)?(?:\\s+(?:utc|gmt|msk))?\\s+(?:(?:is|was|has been|got)\\s+)?(?:cancell?ed|called off|off|skipped|no longer|not|isn['\u2019]?t|won['\u2019]?t|was|passed|ran|failed)"
+  "check at\\s+[\\d:]+(?:\\s*[ap]m)?(?:\\s+(?:utc|gmt|msk))?\\s+(?:(?:is|was|has been|got)\\s+)?(?:cancell?ed|called off|off|skipped|no longer|not (?:needed|required|happening|going)|isn['\u2019]?t|won['\u2019]?t|was|passed|ran|failed)"
 )
 // Why no date: which day it means cannot be told for sure.
 const REPEATS = stem(
@@ -217,17 +217,31 @@ function ownLines(text: string): string[] {
     .filter((line) => line && !line.startsWith('>'))
 }
 
-/** Why: a clause ends at a dot or a bracket, and "3:00 p.m. (UTC)" is one time; what follows it is not. */
+// Marks (private-use characters) of where a time as written ends: later times are not its check's.
+const SAME_SENTENCE = '\ue000'
+const NEXT_SENTENCE = '\ue001'
+
+/** How much of `after` belongs to the clock before it: half of the day, then the zone. */
+function clockTail(after: string): number {
+  const half = HALF_DAY.exec(after)?.[0].length ?? 0
+  const rest = after.slice(half)
+  return half + ((ZONE.exec(rest) ?? OTHER_ZONE.exec(rest))?.[0].length ?? 0)
+}
+
+/** Why: a clause ends at a dot or a bracket, and "3:00 p.m. (UTC) is cancelled" is one. */
 function wholeTimes(line: string): string {
   return line
     .replace(/(\d\s*[ap])\.\s?m(?:\.|(?!\p{L}))/giu, (all: string, time: string, from: number) => {
       const after = line.slice(from + all.length)
-      const ends = /^\s+\p{Lu}/u.test(after) && !ZONE.test(after) && !OTHER_ZONE.test(after)
-      return `${time}m${ends ? '.' : ''}`
+      const goesOn = /^\s*(?:$|[\p{Ll}(,;])/u.test(after) || clockTail(after) > 0
+      return `${time}m${goesOn ? '' : NEXT_SENTENCE}`
     })
-    .replace(/(:\d\d(?:\s*[ap]m)?)\s*\(([^()]*)\)/giu, (all, time: string, inside: string) =>
-      [HALF_DAY, ZONE, OTHER_ZONE].some((said) => said.test(inside)) ? `${time} ${inside};` : all
-    )
+    .replace(/(:\d\d(?:\s*[ap]m)?)\s*\(([^()]*)\)/giu, (all, time: string, inside: string) => {
+      const tail = clockTail(inside)
+      return tail > 0
+        ? `${time} ${inside.slice(0, tail)}${SAME_SENTENCE}${inside.slice(tail)} `
+        : all
+    })
 }
 
 function lastWords(text: string): string[] {
@@ -238,23 +252,29 @@ function lastWords(text: string): string[] {
     )
 }
 
-function saysNoCheck(clause: string): boolean {
+function saysNoCheck(sentence: string, clause: string): boolean {
   // Why: the "don't" of "Don't close: I will check at 14:05" is not about the check.
-  const said = afterKeepOpen(clause)
-  return [NOT_PLANNED, NO_CHECK, NO_CHECK_EN, CHECK_OFF_EN].some((none) => none.test(said))
+  const said = afterKeepOpen(sentence)
+  return (
+    [NOT_PLANNED, NO_CHECK, NO_CHECK_EN].some((none) => none.test(said)) ||
+    CHECK_OFF_EN.test(clause.replace(NEXT_SENTENCE, ' '))
+  )
 }
 
 /** The earliest check the chat promised in its last lines. */
 function promisedCheck(text: string, saidAt: number): { at: number; text: string } | null {
   let first: { at: number; text: string } | null = null
-  for (const clause of lastWords(text).flatMap((line) => line.split(CLAUSE_ENDS))) {
+  for (const part of lastWords(text).flatMap((line) => line.split(CLAUSE_ENDS))) {
+    const timed = part.split(SAME_SENTENCE)[0].split(NEXT_SENTENCE)[0]
+    const whole = part.replaceAll(SAME_SENTENCE, '')
+    const clause = whole.split(NEXT_SENTENCE)[0]
     const will = WILL.test(clause)
-    if ((!will && !PLANNED.test(clause)) || saysNoCheck(clause) || REPEATS.test(clause)) {
+    if ((!will && !PLANNED.test(clause)) || saysNoCheck(clause, whole) || REPEATS.test(clause)) {
       continue
     }
     const day = dayOf(clause)
-    for (const time of clause.matchAll(TIME)) {
-      const after = clause.slice(time.index + time[0].length)
+    for (const time of timed.matchAll(TIME)) {
+      const after = timed.slice(time.index + time[0].length)
       const clock = clockOf(Number(time[3]), Number(time[4]), after)
       const at = clock && momentOf(clock, day, saidAt, will)
       if (at !== null && (!first || at < first.at)) {
