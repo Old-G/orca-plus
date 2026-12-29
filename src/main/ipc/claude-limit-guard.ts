@@ -50,15 +50,17 @@ import { checkConnectorGapAfterSwitch } from '../claude-accounts/claude-connecto
 const SWITCH_SETTLE_MS = 3_000
 // Custom build (network auto-continue): a timer that fires a hair late still finds its stop due.
 const NETWORK_TICK_SLACK_MS = 1_000
+// Why: the refused turn must end first; a chat still in it takes no prompt.
+const LATE_FOLLOW_DELAY_MS = 5_000
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-function runNetworkStepAfter(delayMs: number, step: () => Promise<void>): void {
+function runStepAfter(delayMs: number, step: () => Promise<void>): void {
   setTimeout(() => {
     step().catch((error: unknown) =>
-      console.warn('[claude-limit-guard] network nudge failed:', error)
+      console.warn('[claude-limit-guard] delayed nudge failed:', error)
     )
   }, delayMs).unref()
 }
@@ -195,6 +197,8 @@ export function registerClaudeLimitGuardHandlers(
     activeAccountId,
     resumeTerminal: (paneKey, prompt) => resumeTerminal(runtime, paneKey, prompt),
     terminalAccountId: (paneKey) => claudeTerminalAccountId(runtime, paneKey, activeAccountId()),
+    terminalIsOpen: (paneKey) => runtime.getTerminalHandleForPaneKey(paneKey) !== null,
+    scheduleLateFollow: (step) => runStepAfter(LATE_FOLLOW_DELAY_MS, step),
     moveTerminal: (paneKey) =>
       moveClaudeTerminalToActiveAccount(
         runtime,
@@ -231,10 +235,10 @@ export function registerClaudeLimitGuardHandlers(
     },
     networkContinueEnabled: () => store.getSettings().claudeNetworkAutoContinue !== false,
     scheduleNetworkTick: (delayMs) =>
-      runNetworkStepAfter(delayMs + NETWORK_TICK_SLACK_MS, () => stops.onNetworkTick()),
+      runStepAfter(delayMs + NETWORK_TICK_SLACK_MS, () => stops.onNetworkTick()),
     networkLink: {
       probe: () => probeClaudeNetworkLink(),
-      scheduleProbe: (delayMs) => runNetworkStepAfter(delayMs, () => stops.onNetworkProbe())
+      scheduleProbe: (delayMs) => runStepAfter(delayMs, () => stops.onNetworkProbe())
     },
     networkStopsFile: createClaudeNetworkStopsFile(
       join(app.getPath('userData'), 'claude-network-stops.json')
