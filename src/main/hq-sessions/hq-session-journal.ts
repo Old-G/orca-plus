@@ -195,6 +195,7 @@ export function createHqSessionJournal(deps: Pick<HqSessionsDeps, 'pulse' | 'roo
       deps.pulse.list({
         kind: HQ_JOURNAL_KIND.chatReport,
         sessionId,
+        withoutOwnerCards: true,
         limit: 1
       })[0] ?? null,
     /** Report mode: what the dispatcher would do, once per key. */

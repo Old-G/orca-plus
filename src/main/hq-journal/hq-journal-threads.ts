@@ -255,7 +255,12 @@ export function createHqThreads(deps: HqThreadsDeps): HqThreads {
       const jobReads = unplaced && address.startsWith(HQ_JOB_THREAD_PREFIX)
       const seen = (workspace: string): boolean => jobReads || visible(scope, workspace)
       const entries = deps.pulse
-        .list({ address, oldestFirst: true, limit: HQ_JOURNAL_MAX_LIMIT })
+        .list({
+          address,
+          withoutUnsentWords: true,
+          oldestFirst: true,
+          limit: HQ_JOURNAL_MAX_LIMIT
+        })
         .filter((entry) => seen(entry.workspace))
       const sessions = deps.pulse
         .listSessionsByAddress(address)

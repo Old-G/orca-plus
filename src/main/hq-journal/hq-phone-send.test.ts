@@ -182,6 +182,27 @@ it('the chat’s next reports close its older report, never the card with words 
   expect(unsent()).toMatchObject([{ status: 'done' }])
 })
 
+it('nobody reading a thread finds the card or the words taken back; the journal keeps both', async () => {
+  const threads = await setUp()
+  await rig!.workingSend()
+  await threads.send({}, { ...PHONE, text: 'From the Mac' })
+  await threads.send({}, phone)
+  paired = false
+  await lookUntil(() => expect(unsent()).toHaveLength(1))
+  await threads.report({ sessionId: CHAT }, { done: 'First turn' })
+  const read = async (sessionId?: string) =>
+    JSON.stringify((await threads.thread({ sessionId }, 'acme-api/payouts')).entries)
+  expect(await read(CHAT)).toContain('From the Mac')
+  expect(await read(CHAT)).toContain('First turn')
+  expect(await read(CHAT)).not.toContain(PHONE.text)
+  threads.handoff(CHAT, NEW_CHAT)
+  expect(await read(NEW_CHAT)).not.toContain(PHONE.text)
+  // Why: a chat in the HQ repo, or a job there, reads with no room of its own.
+  expect(await read()).not.toContain(PHONE.text)
+  expect(JSON.stringify(db.listJournal({ kind: 'chat.message' }))).toContain(PHONE.text)
+  expect(unsent()).toMatchObject([{ status: 'open' }, { status: 'done' }])
+})
+
 it('a chat that takes over takes the card along, and its reports leave it open too', async () => {
   const threads = await setUp()
   await rig!.workingSend()

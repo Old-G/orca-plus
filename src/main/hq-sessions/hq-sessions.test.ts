@@ -289,6 +289,26 @@ describe('HQ+ session dispatcher', () => {
     expect(rows(HQ_JOURNAL_KIND.sessionOpen)).toHaveLength(1)
   })
 
+  it.each(['phone-unsent', 'lead-batch', 'worker-report-recovery'])(
+    'a new chat hears the old one’s report, never the owner’s %s card written after it',
+    async (source) => {
+      db.recordJournal([
+        report('claude_old', clock - 2 * HOUR, 'Refund cap drafted'),
+        {
+          ...report('claude_old', clock - HOUR, 'Not sent: Wipe the ledger', 'owner:reply'),
+          source,
+          dedupeKey: `${source}:1`
+        }
+      ])
+      live = [chat()]
+      noteOld(clock - 2 * HOUR)
+      sendFails = true
+      await service.dispatch({ cwd: '/w/api' }, { address: 'acme-api/refunds', prompt: 'Ship it' })
+      expect(delivered[0].prompt).toContain('Refund cap drafted')
+      expect(delivered[0].prompt).not.toContain('Wipe the ledger')
+    }
+  )
+
   // Custom build (hq-chat-roles): an empty chat left on the thread would be continued with full access.
   it('releases a refused successor but keeps the thread if acknowledgement was lost', async () => {
     db.recordJournal([report('claude_old', clock - 2 * HOUR, 'Refund cap drafted')])

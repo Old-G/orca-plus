@@ -1,11 +1,7 @@
 // Custom build (hq-plus-reports): a handoff's new chat takes over the old one's thread — its address,
 // role and open questions. Custom build (hq-handoff-parked, T7 25.11): also when the old chat had no
 // address; the parent link and the `session.handoff` row are what park it.
-import {
-  HQ_JOURNAL_KIND,
-  HQ_JOURNAL_MAX_LIMIT,
-  HQ_PHONE_UNSENT_SOURCE
-} from '../../shared/hq-journal'
+import { HQ_JOURNAL_KIND, HQ_JOURNAL_MAX_LIMIT, isHqUndeliveredCard } from '../../shared/hq-journal'
 import { journalEntryAsInput } from './hq-journal-adapters'
 import { carriedQuestion, DELIVERY_CARD_SOURCE } from './hq-current-report'
 import { hqCarryChatRole } from './hq-journal-chat-role'
@@ -91,7 +87,7 @@ export function hqHandOff(
           refId: toSessionId,
           replyTo: entry.id,
           // Why kept: the new chat's reports do not answer a message that did not go.
-          source: entry.source === HQ_PHONE_UNSENT_SOURCE ? entry.source : 'handoff',
+          source: isHqUndeliveredCard(entry) ? entry.source : 'handoff',
           dedupeKey: `${dedupeKey}:question:${entry.id}`
         })
       ),

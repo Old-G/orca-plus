@@ -12,6 +12,7 @@ import {
   HQ_JOURNAL_PART,
   HQ_JOURNAL_SYNC_WINDOW_MS
 } from './hq-journal-collect'
+import { hqPhoneUnsentRows } from './hq-phone-send'
 import { createHqJournalService, type HqJournalService } from './hq-journal-service'
 
 let hq: string
@@ -416,6 +417,41 @@ describe('HQ+ journal', () => {
     await expect(service.events({ sessionId: 'claude_kite', room: 'acme' })).rejects.toThrow(
       /only HQ\+/
     )
+  })
+
+  it('no reader of events gets words taken back from a phone, whatever it filters by', async () => {
+    const words = 'Refund everyone from the phone'
+    const to = {
+      workspace: 'acme',
+      project: 'acme-api',
+      address: 'acme-api/payouts',
+      sessionId: 'claude_api'
+    }
+    const sent = (id: string, title: string) => ({
+      ...to,
+      kind: 'chat.message',
+      at: clock,
+      personId: null,
+      title: `From HQ+: ${title}`,
+      body: title,
+      needs: 'nobody' as const,
+      status: 'done' as const,
+      replyTo: null,
+      refKind: null,
+      refId: null,
+      source: 'chat-send',
+      dedupeKey: `owner-send:${id}`
+    })
+    db.recordJournal([sent('op-1', 'Kept words'), sent('op-10', words)])
+    db.recordJournal(hqPhoneUnsentRows(to, words, null, null, 'op-10:look', clock))
+    for (const caller of [{ sessionId: 'claude_api' }, { sessionId: 'claude_hq', room: 'acme' }]) {
+      for (const filter of [{}, { kind: 'chat.message' }, { limit: 1, kind: 'chat.message' }]) {
+        const seen = JSON.stringify(await service.events({ ...caller, ...filter }))
+        expect(seen).not.toContain(words)
+        expect(seen).toContain('Kept words')
+      }
+    }
+    expect(JSON.stringify(await service.events({ sessionId: 'claude_hq' }))).not.toContain(words)
   })
 
   it('lets HQ+ read one room in full and records that it did', async () => {

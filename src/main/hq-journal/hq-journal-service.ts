@@ -232,7 +232,10 @@ export function createHqJournalService(deps: HqJournalServiceDeps): HqJournalSer
         text: request.text
       }
       if (scope.kind === 'overview' && !request.room) {
-        return { scope: 'overview', headers: deps.pulse.list(query).map(header) }
+        return {
+          scope: 'overview',
+          headers: deps.pulse.list({ ...query, withoutUnsentWords: true }).map(header)
+        }
       }
       if (scope.kind === 'room' && request.room && request.room !== scope.room) {
         throw new Error(
@@ -284,7 +287,7 @@ export function createHqJournalService(deps: HqJournalServiceDeps): HqJournalSer
         scope: 'room',
         room,
         roomName: roomName(roomSources, room),
-        entries: deps.pulse.list({ ...query, workspaces: [room] })
+        entries: deps.pulse.list({ ...query, workspaces: [room], withoutUnsentWords: true })
       }
     },
 
