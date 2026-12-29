@@ -35,7 +35,11 @@ it.each([
   ['If it is not merged I will check at 15:00', at(28, 15, 0)],
   ['I will not merge and will check at 15:00', at(28, 15, 0)],
   ['Проверю в 15:00 PR #7', at(28, 15, 0)],
-  ['Проверю в 15:00 (после сборки)', at(28, 15, 0)]
+  ['Проверю в 15:00 (после сборки)', at(28, 15, 0)],
+  ['I will check tomorrow at 11:00 a.m. The window opens at 09:00.', at(29, 11, 0)],
+  ["I will check at 3:00 p.m. I won't check Slack.", at(28, 15, 0)],
+  ['Will check 30.12 at 11:00 (MSK) after the window opens at 09:00', Date.UTC(2026, 11, 30, 8, 0)],
+  ['Will check 30.12 at 11:00 a.m. (UTC). It opens at 09:00', Date.UTC(2026, 11, 30, 11, 0)]
 ])('reads when a chat promised to check: %s', (text, expected) => {
   expect(checkAt(text)).toBe(expected)
 })

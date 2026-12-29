@@ -217,12 +217,16 @@ function ownLines(text: string): string[] {
     .filter((line) => line && !line.startsWith('>'))
 }
 
-/** Why: a clause ends at a dot or a bracket, and "3:00 p.m. (UTC)" is one time. */
+/** Why: a clause ends at a dot or a bracket, and "3:00 p.m. (UTC)" is one time; what follows it is not. */
 function wholeTimes(line: string): string {
   return line
-    .replace(/(\d\s*[ap])\.\s?m(?:\.|(?!\p{L}))/giu, '$1m')
+    .replace(/(\d\s*[ap])\.\s?m(?:\.|(?!\p{L}))/giu, (all: string, time: string, from: number) => {
+      const after = line.slice(from + all.length)
+      const ends = /^\s+\p{Lu}/u.test(after) && !ZONE.test(after) && !OTHER_ZONE.test(after)
+      return `${time}m${ends ? '.' : ''}`
+    })
     .replace(/(:\d\d(?:\s*[ap]m)?)\s*\(([^()]*)\)/giu, (all, time: string, inside: string) =>
-      [HALF_DAY, ZONE, OTHER_ZONE].some((said) => said.test(inside)) ? `${time} ${inside} ` : all
+      [HALF_DAY, ZONE, OTHER_ZONE].some((said) => said.test(inside)) ? `${time} ${inside};` : all
     )
 }
 
