@@ -38,6 +38,8 @@ export type Sending = {
   words: string
   attempt: Attempt
   doubtful: boolean
+  /** Told once a busy chat holds a phone's words: they wait there, and the phone need not. */
+  queued?: () => void
 }
 
 export const attemptKey = (a: Attempt): string =>

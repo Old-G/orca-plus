@@ -343,15 +343,14 @@ export async function finishHqPlusCard(card: HqPlusCard): Promise<HqPlusResult> 
 /** Custom build (hq-plus-side-blocks): an agent's own draft (no held call) — handed on or dropped. */
 export async function settleHqPlusAgentDraft(
   card: HqPlusCard,
-  outcome: 'approved' | 'rejected',
-  settle = (id: string) => window.api.outgoingApproval.settleAgentDraft(id, outcome)
+  outcome: 'approved' | 'rejected'
 ): Promise<HqPlusResult> {
   const id = card.entry?.refKind === 'draft' ? card.entry.refId : null
   if (!id) {
     return { ok: false, message: 'This card has no draft.' }
   }
   try {
-    await settle(id)
+    await window.api.outgoingApproval.settleAgentDraft(id, outcome)
     return { ok: true }
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : String(error) }
@@ -425,15 +424,12 @@ export async function answerHqPlusPermission(
   return sent.ok ? OK : sent
 }
 
-/** An HQ chat sends the agent's draft as written; its send still stops at the owner's Approve. */
-export async function sendHqPlusAgentDraft(
-  card: HqPlusCard,
-  hqWorktreeId: string | null,
-  settle?: (id: string) => Promise<void>
-): Promise<HqPlusResult> {
-  if (!hqWorktreeId) {
-    return { ok: false, message: 'The HQ workspace is not open in Orca.' }
-  }
+const noHqWorkspace: HqPlusResult = {
+  ok: false,
+  message: 'The HQ workspace is not open in Orca.'
+}
+
+function agentDraftErrand(card: HqPlusCard): { prompt: string; name: string } {
   const where = card.title.replace(/^Approve:\s*/, '').replace(/^message → /, '')
   const prompt = [
     `Отправь это сообщение ровно как есть, ничего не меняя. Куда: ${where}.`,
@@ -441,8 +437,37 @@ export async function sendHqPlusAgentDraft(
     '',
     card.body ?? ''
   ].join('\n')
-  const started = await startHqChatWithPrompt(hqWorktreeId, prompt, `Send · ${where}`.slice(0, 60))
-  return closeOnceChatHasText(started, () => settleHqPlusAgentDraft(card, 'approved', settle))
+  return { prompt, name: `Send · ${where}`.slice(0, 60) }
+}
+
+/** An HQ chat sends the agent's draft as written; its send still stops at the owner's Approve. */
+export async function sendHqPlusAgentDraft(
+  card: HqPlusCard,
+  hqWorktreeId: string | null
+): Promise<HqPlusResult> {
+  if (!hqWorktreeId) {
+    return noHqWorkspace
+  }
+  const { prompt, name } = agentDraftErrand(card)
+  const started = await startHqChatWithPrompt(hqWorktreeId, prompt, name)
+  return closeOnceChatHasText(started, () => settleHqPlusAgentDraft(card, 'approved'))
+}
+
+/** The same errand pressed on the phone. Main carries it: the phone may be unpaired on the way. */
+export async function sendHqPlusPhoneDraft(
+  card: HqPlusCard,
+  draftId: string,
+  hqWorktreeId: string | null
+): Promise<HqPlusResult> {
+  if (!hqWorktreeId) {
+    return noHqWorkspace
+  }
+  const { prompt, name } = agentDraftErrand(card)
+  try {
+    return await window.api.outgoingApproval.sendPhoneDraft(draftId, hqWorktreeId, prompt, name)
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : String(error) }
+  }
 }
 
 /** Why: a chat that opened may still miss its text, and a card closed by then takes the text with it. */
