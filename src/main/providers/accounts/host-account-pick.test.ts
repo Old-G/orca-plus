@@ -1,3 +1,4 @@
+import * as rejectedSignIns from '../../claude-limit-guard/claude-rejected-sign-ins'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -110,7 +111,7 @@ describe('host account pick provenance', () => {
     }
   )
 
-  it('an automatic pick is refused for an account paused while its sign-in was checked', async () => {
+  it('an automatic pick is refused for the system default, an account on it, a rejected one, and one paused meanwhile', async () => {
     writeDataFile({
       schemaVersion: 1,
       settings: { claudeManagedAccounts: [claudeAcct('a'), claudeAcct('b')] }
@@ -118,10 +119,36 @@ describe('host account pick provenance', () => {
     const store = createStore()
     const claude = makeClaude(store)
     await claude.selectAccount('a')
+    for (const onSystemDefault of ['b', null]) {
+      await expect(
+        claude.selectAccountForTarget(onSystemDefault, { runtime: 'host' }, true)
+      ).rejects.toThrow('system default')
+    }
+    expect(store.getSettings().activeClaudeManagedAccountId).toBe('a')
+    const ownFolder = join(testState.dir, 'claude-homes', 'b')
+    mkdirSync(ownFolder, { recursive: true })
+    writeFileSync(
+      join(ownFolder, '.claude.json'),
+      JSON.stringify({ oauthAccount: { emailAddress: claudeAcct('b').email } })
+    )
+    writeFileSync(
+      join(ownFolder, '.credentials.json'),
+      JSON.stringify({ claudeAiOauth: { accessToken: 'fixture-only' } })
+    )
     const picked = claude.selectAccountForTarget('b', { runtime: 'host' }, true)
     store.updateSettings({ pausedAccounts: { claude: ['b'] } })
     await expect(picked).rejects.toThrow('paused')
     expect(store.getSettings().activeClaudeManagedAccountId).toBe('a')
+
+    store.updateSettings({ pausedAccounts: { claude: [] } })
+    const rejected = vi
+      .spyOn(rejectedSignIns, 'claudeRejectedSignInsNow')
+      .mockReturnValue([{ accountId: 'b', at: 1 }])
+    await expect(claude.selectAccountForTarget('b', { runtime: 'host' }, true)).rejects.toThrow(
+      'rejected'
+    )
+    expect(store.getSettings().activeClaudeManagedAccountId).toBe('a')
+    rejected.mockRestore()
 
     await claude.selectAccountForTarget('b', { runtime: 'host' })
     expect(store.getSettings().activeClaudeManagedAccountId).toBe('b')

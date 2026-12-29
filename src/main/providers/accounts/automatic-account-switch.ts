@@ -77,6 +77,8 @@ type Deps = {
     | null
   hasRecoveredAfter?: (key: string, since: number, now: number) => boolean
   markSignedOut?: (accountId: string, signedOutAt: number) => Promise<void> | void
+  /** Usage ids of the accounts whose sign-in the provider refused. */
+  rejected?: () => ReadonlySet<string>
   launchEnv: () => NodeJS.ProcessEnv
   launchHome: (record: AgentSessionRecord) => Promise<AgentSessionAccountHome | null>
   hostLaunchHome?: () => Promise<AgentSessionAccountHome | null>
@@ -227,6 +229,7 @@ export async function switchAccountAfterLimit(
         resolveNextHostAccount({
           provider,
           settings: deps.settings(),
+          rejected: deps.rejected?.(),
           refused: (account) => lists[mode]((list) => list.has(account)),
           observations: obs,
           cooldowns: settings.accountCooldowns?.[provider],
@@ -280,7 +283,7 @@ export async function switchAccountAfterLimit(
       const rec = createManagedRollbackRecorder(
         provider,
         deps,
-        () => current() && deps.now() < deadlineAt,
+        () => current() && deps.now() < deadlineAt && !deps.rejected?.().has(next.candidate.id),
         superseded,
         next.renewed,
         () => provenManagedSwitchCooldown(provider, affected, handled, onward, now, payer, deps),

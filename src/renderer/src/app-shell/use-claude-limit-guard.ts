@@ -6,15 +6,14 @@ import {
   claudeLimitsAccountId,
   claudeLimitSwitchSuggestionKey,
   describeClaudeAccount,
-  shouldAutoSwitchClaudeAccount,
   suggestClaudeAccountSwitch,
   CLAUDE_LIMIT_SWITCH_THRESHOLD_PERCENT,
   type ClaudeLimitStoppedAgent,
   type ClaudeLimitSwitchSuggestion
 } from '../../../shared/claude-limit-guard'
 import {
-  claudeAccountsNotForAutoSwitch,
   claudeStopsOnSignIn,
+  nextClaudeLimitSwitch,
   nextClaudeSignInSwitch,
   withoutRejectedSignIns,
   type ClaudeRejectedSignIn
@@ -52,23 +51,44 @@ async function switchAccount(suggestion: ClaudeLimitSwitchSuggestion): Promise<v
   await switchClaudeAccountTo(suggestion.toAccountId)
 }
 
-async function autoSwitchAccount(
+async function switchWithoutAsking(
   settings: GlobalSettings | null,
-  suggestion: ClaudeLimitSwitchSuggestion,
-  stopped: number
+  to: string,
+  description: string
 ): Promise<void> {
-  await switchAccount(suggestion)
+  // Why local: the stops and the usage readings are this machine's, whatever the default host is.
+  const failure = await switchClaudeAccount(() =>
+    window.api.claudeAccounts.select({
+      accountId: to,
+      runtime: 'host',
+      wslDistro: null,
+      unlessPaused: true
+    })
+  )
+  if (failure !== null) {
+    return
+  }
   toast.success(
     translate('auto.claudeLimit.auto.title', 'Claude switched to {{account}}', {
-      account: accountLabel(settings, suggestion.toAccountId)
+      account: accountLabel(settings, to)
     }),
-    {
-      description: translate(
-        'auto.claudeLimit.auto.body',
-        '{{account}} hit its limit. Agents stopped on it: {{count}} — they continue now.',
-        { account: accountLabel(settings, suggestion.fromAccountId), count: stopped }
-      )
-    }
+    { description }
+  )
+}
+
+export function autoSwitchAccount(
+  settings: GlobalSettings | null,
+  { fromAccountId, toAccountId }: { fromAccountId: string | null; toAccountId: string },
+  stopped: number
+): Promise<void> {
+  return switchWithoutAsking(
+    settings,
+    toAccountId,
+    translate(
+      'auto.claudeLimit.auto.body',
+      '{{account}} hit its limit. Agents stopped on it: {{count}} — they continue now.',
+      { account: accountLabel(settings, fromAccountId), count: stopped }
+    )
   )
 }
 
@@ -110,35 +130,20 @@ function syncLimitBell(items: PulseBellInput[]): void {
     .catch((error: unknown) => console.warn('[pulse-bell] limit sync failed:', error))
 }
 
-export async function leaveRejectedSignIn(
+export function leaveRejectedSignIn(
   settings: GlobalSettings | null,
   from: string | null,
-  to: string | null,
+  to: string,
   stopped: number
 ): Promise<void> {
-  // Why local: the stops and the usage readings are this machine's, whatever the default host is.
-  const failure = await switchClaudeAccount(() =>
-    window.api.claudeAccounts.select({
-      accountId: to,
-      runtime: 'host',
-      wslDistro: null,
-      unlessPaused: true
-    })
-  )
-  if (failure !== null) {
-    return
-  }
-  toast.success(
-    translate('auto.claudeLimit.auto.title', 'Claude switched to {{account}}', {
-      account: accountLabel(settings, to)
-    }),
-    {
-      description: translate(
-        'auto.claudeLimit.auto.signInBody',
-        'Claude rejected the sign-in of {{account}}. Agents stopped on it: {{count}}.',
-        { account: accountLabel(settings, from), count: stopped }
-      )
-    }
+  return switchWithoutAsking(
+    settings,
+    to,
+    translate(
+      'auto.claudeLimit.auto.signInBody',
+      'Claude rejected the sign-in of {{account}}. Agents stopped on it: {{count}}.',
+      { account: accountLabel(settings, from), count: stopped }
+    )
   )
 }
 
@@ -148,19 +153,21 @@ function useClaudeSignInSwitch(input: {
   activeAccountId: string | null
   inactive: readonly InactiveAccountUsage[]
   rejected: readonly ClaudeRejectedSignIn[]
+  onSystemDefault: ReadonlySet<string> | null
   stoppedOnSignIn: number
   othersReadAt: number | null
   lastAutoSwitchAt: RefObject<number | null>
 }): void {
   const { settings, activeAccountId, inactive, rejected, stoppedOnSignIn } = input
-  const { othersReadAt, lastAutoSwitchAt } = input
+  const { onSystemDefault, othersReadAt, lastAutoSwitchAt } = input
   useEffect(() => {
     const now = Date.now()
     const next = nextClaudeSignInSwitch({
       activeAccountId,
       inactive,
       rejected,
-      excluded: claudeAccountsNotForAutoSwitch(settings ?? {}),
+      settings: settings ?? {},
+      onSystemDefault,
       stoppedOnSignIn,
       othersReadAt,
       lastAutoSwitchAt: lastAutoSwitchAt.current,
@@ -175,6 +182,7 @@ function useClaudeSignInSwitch(input: {
     activeAccountId,
     inactive,
     rejected,
+    onSystemDefault,
     stoppedOnSignIn,
     othersReadAt,
     lastAutoSwitchAt
@@ -197,6 +205,7 @@ export function useClaudeLimitGuard(): void {
     null
   const [stops, setStops] = useState<ClaudeLimitStoppedAgent[]>([])
   const [rejected, setRejected] = useState<ClaudeRejectedSignIn[]>([])
+  const [onSystemDefault, setOnSystemDefault] = useState<ReadonlySet<string> | null>(null)
   const [othersReadAt, setOthersReadAt] = useState<number | null>(null)
   const dismissedKeys = useRef(new Set<string>())
   const shownKey = useRef<string | null>(null)
@@ -242,6 +251,27 @@ export function useClaudeLimitGuard(): void {
         (window) => (window?.usedPercent ?? 0) >= CLAUDE_LIMIT_SWITCH_THRESHOLD_PERCENT
       ))
 
+  const savedAccounts = settings?.claudeManagedAccounts
+  useEffect(() => {
+    if (!hot) {
+      return
+    }
+    let current = true
+    window.api.claudeAccounts
+      .list()
+      .then((state) => state.accounts.filter((account) => account.runsOnSystemDefault))
+      // Main asks again before it switches.
+      .catch(() => [])
+      .then((sharing) => {
+        if (current) {
+          setOnSystemDefault(new Set(sharing.map((account) => account.id)))
+        }
+      })
+    return () => {
+      current = false
+    }
+  }, [hot, savedAccounts])
+
   // Why the start: a read begun before a rejection says nothing about the others since.
   const readOthers = useCallback(async () => {
     const startedAt = Date.now()
@@ -258,39 +288,53 @@ export function useClaudeLimitGuard(): void {
     return () => window.clearInterval(timer)
   }, [hot, readOthers])
 
-  const suggestion = useMemo(
+  const limit = useMemo(
     () =>
       hot && (activeLimits || stoppedOnActive > 0)
-        ? suggestClaudeAccountSwitch({
+        ? {
             activeAccountId,
             active: activeLimits,
-            inactive: withoutRejectedSignIns(inactive, rejected),
+            inactive,
+            rejected,
+            stoppedOnLimit: stoppedOnActive,
             // Why: judge the other accounts' freshness against the active reading's own clock.
-            now: activeLimits?.updatedAt ?? lastStopAt,
-            limitStopObserved: stoppedOnActive > 0
-          })
+            readingNow: activeLimits?.updatedAt ?? lastStopAt
+          }
         : null,
     [hot, activeLimits, activeAccountId, inactive, rejected, stoppedOnActive, lastStopAt]
+  )
+  // Why wider than an automatic switch: here the owner decides, and may take a paused account.
+  const suggestion = useMemo(
+    () =>
+      limit &&
+      suggestClaudeAccountSwitch({
+        ...limit,
+        inactive: withoutRejectedSignIns(limit.inactive, limit.rejected),
+        now: limit.readingNow,
+        limitStopObserved: limit.stoppedOnLimit > 0
+      }),
+    [limit]
   )
 
   useEffect(() => {
     // Custom build (claude-limit-guard): agents already stopped and the other account has room — no
     // reason to wait for a click. Main nudges the stopped agents once the switch lands.
     const now = Date.now()
-    if (
-      suggestion &&
-      shouldAutoSwitchClaudeAccount({
-        suggestion,
-        stoppedOnLimit: stoppedOnActive,
+    const next =
+      limit &&
+      nextClaudeLimitSwitch({
+        ...limit,
+        settings: settings ?? {},
+        onSystemDefault,
         lastAutoSwitchAt: lastAutoSwitchAt.current,
         now
       })
-    ) {
+    if (next) {
       lastAutoSwitchAt.current = now
       syncLimitBell([])
       toast.dismiss(TOAST_ID)
       shownKey.current = null
-      void autoSwitchAccount(settings, suggestion, stoppedOnActive)
+      void autoSwitchAccount(settings, next, stoppedOnActive)
       return
     }
     const key = suggestion ? claudeLimitSwitchSuggestionKey(suggestion) : null
@@ -381,7 +425,7 @@ export function useClaudeLimitGuard(): void {
         }
       }
     })
-  }, [suggestion, settings, stoppedOnActive])
+  }, [limit, suggestion, settings, onSystemDefault, stoppedOnActive])
 
   // Why after the limit's effect: the two share one cooldown, and a limit switch goes first.
   useClaudeSignInSwitch({
@@ -389,6 +433,7 @@ export function useClaudeLimitGuard(): void {
     activeAccountId,
     inactive,
     rejected,
+    onSystemDefault,
     stoppedOnSignIn,
     othersReadAt,
     lastAutoSwitchAt

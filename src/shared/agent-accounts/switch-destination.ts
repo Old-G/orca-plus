@@ -11,15 +11,20 @@ export type SwitchDestinationAccount = {
  *  Every automatic picker and every "a switch is possible" hint asks this one question. */
 export function switchDestinationBlock(
   account: SwitchDestinationAccount,
-  paused: ReadonlySet<string>
-): 'other-runtime' | 'paused' | undefined {
+  paused: ReadonlySet<string>,
+  /** Usage ids of the accounts whose sign-in the provider refused. */
+  rejected?: ReadonlySet<string>
+): 'other-runtime' | 'paused' | 'rejected' | undefined {
   if (
     (account.managedAuthRuntime ?? account.managedHomeRuntime) === 'wsl' ||
     (account.managedHomePath !== undefined && parseWslUncPath(account.managedHomePath))
   ) {
     return 'other-runtime'
   }
-  return paused.has(account.id) ? 'paused' : undefined
+  if (paused.has(account.id)) {
+    return 'paused'
+  }
+  return rejected?.has(account.id) ? 'rejected' : undefined
 }
 
 /** Whether any saved account other than the active one may take over. A paused active account

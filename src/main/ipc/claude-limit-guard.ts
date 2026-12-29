@@ -19,7 +19,8 @@ import {
 } from '../claude-limit-guard/claude-terminal-account-follow'
 import {
   createClaudeRejectedSignIns,
-  createClaudeRejectedSignInsFile
+  createClaudeRejectedSignInsFile,
+  publishClaudeRejectedSignIns
 } from '../claude-limit-guard/claude-rejected-sign-ins'
 import { createClaudeAuthStopCard } from '../claude-limit-guard/claude-auth-stop-card'
 import { createClaudeNetworkStopsFile } from '../claude-limit-guard/claude-network-stops-file'
@@ -209,6 +210,7 @@ export function registerClaudeLimitGuardHandlers(
     broadcast('claudeLimitGuard:rejectedSignInsChanged', signIns.list())
     syncChatBell(stops.list())
   })
+  publishClaudeRejectedSignIns(() => signIns.list())
   const authStopCard = createClaudeAuthStopCard({
     isOpen: () =>
       runtime.pulseListInbox(false, { kind: PULSE_BELL_KIND.claudeAuthStop }).length > 0,

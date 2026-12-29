@@ -224,7 +224,9 @@ export type ClaudeLimitStoppedAgent = {
 }
 
 /** Managed-account switching rewrites only the base `~/.claude` sign-in, so it helps only stops made there. */
-export function claudeLimitStopOnBaseSignIn(stop: ClaudeLimitStoppedAgent): boolean {
+export function claudeLimitStopOnBaseSignIn(
+  stop: Pick<ClaudeLimitStoppedAgent, 'subscriptionId'>
+): boolean {
   return !stop.subscriptionId || stop.subscriptionId === 'base'
 }
 

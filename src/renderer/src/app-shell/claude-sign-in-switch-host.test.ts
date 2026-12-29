@@ -18,24 +18,42 @@ vi.mock('@/store', () => ({
   }
 }))
 
-import { leaveRejectedSignIn, switchClaudeAccountTo } from './use-claude-limit-guard'
+import {
+  autoSwitchAccount,
+  leaveRejectedSignIn,
+  switchClaudeAccountTo
+} from './use-claude-limit-guard'
 
 beforeEach(() => {
   vi.clearAllMocks()
   vi.stubGlobal('window', { api: { claudeAccounts: { select: mocks.select } } })
 })
 
-it("a rejected sign-in changes this machine's account, never the one of the remote default host", async () => {
+const onLimit = (toAccountId: string) =>
+  autoSwitchAccount(null, { fromAccountId: 'a', toAccountId }, 1)
+
+it("a switch without the owner changes this machine's account, never the remote default host's", async () => {
   await switchClaudeAccountTo('b')
   expect(mocks.callRuntimeRpc).toHaveBeenCalledTimes(1)
   mocks.callRuntimeRpc.mockClear()
 
-  for (const to of ['b', null]) {
-    await leaveRejectedSignIn(null, 'a', to, 1)
+  for (const [to, leave] of [
+    ['b', () => leaveRejectedSignIn(null, 'a', 'b', 1)],
+    ['c', () => onLimit('c')]
+  ] as const) {
+    await leave()
     expect(mocks.select).toHaveBeenLastCalledWith(
       expect.objectContaining({ accountId: to, runtime: 'host', unlessPaused: true })
     )
   }
   expect(mocks.select).toHaveBeenCalledTimes(2)
   expect(mocks.callRuntimeRpc).not.toHaveBeenCalled()
+})
+
+it('says "switched" only once the switch went through', async () => {
+  mocks.select.mockRejectedValueOnce(new Error('paused'))
+  await onLimit('b')
+  expect(mocks.success).not.toHaveBeenCalled()
+  await onLimit('b')
+  expect(mocks.success).toHaveBeenCalledTimes(1)
 })

@@ -15,6 +15,17 @@ const ANSWER_COUNTS_AFTER_MS = 5 * 60_000
 /** When the account last signed in; null for a sign-in Orca does not date, undefined once removed. */
 export type ClaudeSignedInAt = (accountId: string | null) => number | null | undefined
 
+let rejectedNow: () => ClaudeRejectedSignIn[] = () => []
+
+/** For the switches made outside the guard. */
+export function claudeRejectedSignInsNow(): ClaudeRejectedSignIn[] {
+  return rejectedNow()
+}
+
+export function publishClaudeRejectedSignIns(list: () => ClaudeRejectedSignIn[]): void {
+  rejectedNow = list
+}
+
 export function createClaudeRejectedSignIns(deps: {
   signedInAt: ClaudeSignedInAt
   file?: ClaudeRejectedSignInsFile

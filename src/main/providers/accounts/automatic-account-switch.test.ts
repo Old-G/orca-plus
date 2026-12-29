@@ -423,3 +423,46 @@ it.each([true, false])(
     }
   }
 )
+
+it.each(['before', 'during the select'])(
+  'never commits to an account whose sign-in was refused %s',
+  async (when) => {
+    const root = mkdtempSync(join(tmpdir(), 'orca-refused-'))
+    try {
+      const { accounts, settings, transcriptPath } = makeCodexFixture(root, ['a', 'b', 'c'])
+      const rejected = new Set(when === 'before' ? ['b'] : [])
+      const moves: string[] = []
+      await switchAccountAfterLimit(
+        {
+          provider: 'codex',
+          cuts: [makeCut(accounts[0].managedHomePath, 'stop', NOW)],
+          isCurrent: () => true,
+          commitAtCut: (_, run) => run()
+        },
+        {
+          lane: MANAGED_ACCOUNT_LANES.codex,
+          settings: () => settings,
+          saveState: () => {},
+          rateLimits: null,
+          rejected: () => rejected,
+          launchEnv: () => ({}),
+          launchHome: async () => ({ variable: 'CODEX_HOME', path: accounts[0].managedHomePath }),
+          transcript: async () => transcriptPath,
+          canPrepare: () => true,
+          now: () => NOW,
+          select: async (id, commit) => {
+            if (when !== 'before') {
+              rejected.add(id)
+            }
+            commit(() => true)
+            moves.push(id)
+            return { activeAccountId: id }
+          }
+        }
+      )
+      expect(moves).toEqual(when === 'before' ? ['c'] : [])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }
+)
