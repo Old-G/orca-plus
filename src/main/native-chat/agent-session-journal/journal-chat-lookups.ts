@@ -2,7 +2,7 @@
 import type Database from '../../sqlite/sync-database'
 import type { AgentJournalRenderItem } from '../../../shared/agent-session/journal/agent-session-journal-types'
 import { hydrateJournalTextTail } from './text-tail/journal-text-tail'
-import { hqDid } from '../../../shared/hq-status-line'
+import { hqDid } from '../../../shared/hq-did'
 import { rootAssistantProse } from '../../../shared/agent-session/requests/structured-agent-session-assistant-prose'
 
 /** Custom build (hq-stopped-line, owner 22.12): the chats the owner typed in, at this computer or on a phone.

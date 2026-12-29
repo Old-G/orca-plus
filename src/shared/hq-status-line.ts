@@ -2,9 +2,8 @@
 // Headquarters: the check it promised is overdue, or it still waits. One rule for the Mac and the phone.
 // Why: \uXXXX keeps the orcad server bundle ASCII.
 import { hqClosingVerdict, hqSaysWaiting } from './hq-closing-line'
-import { leadSummaryBlock } from './agent-session/requests/lead-summary-pin'
-import { CAN_CLOSE_LINE, KEEP_OPEN_ANY } from './hq-closing-words'
-import { markdownCodeFenceRanges } from './markdown/markdown-html-comment-guard'
+import { KEEP_OPEN_ANY } from './hq-closing-words'
+import { ownLines } from './hq-did'
 
 const MIN = 60_000
 const HOUR = 60 * MIN
@@ -203,20 +202,6 @@ function momentOf(
   return !day && next - saidAt <= 12 * HOUR ? next : null
 }
 
-/** The answer's lines in its own words: no code blocks and no quotes. */
-function ownLines(text: string): string[] {
-  let prose = ''
-  let from = 0
-  for (const [start, end] of markdownCodeFenceRanges(text)) {
-    prose += `${text.slice(from, start)}\n`
-    from = end
-  }
-  return (prose + text.slice(from))
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line && !line.startsWith('>'))
-}
-
 // Marks (private-use characters) of where a time as written ends: later times are not its check's.
 const SAME_SENTENCE = '\ue000'
 const NEXT_SENTENCE = '\ue001'
@@ -283,21 +268,6 @@ function promisedCheck(text: string, saidAt: number): { at: number; text: string
     }
   }
   return first
-}
-
-const DID_MAX = 200
-
-/** Custom build (hq-closed-did, owner 27.12): what a closed chat did, by its answer's first line with words;
- *  null when it only says whether the chat can close. */
-export function hqDid(answer: string): string | null {
-  for (const raw of ownLines(answer)) {
-    // Why a limit: the Markdown pass on one huge line is slow. A lead's title line comes out empty.
-    const line = raw.startsWith('|') ? '' : leadSummaryBlock(raw.slice(0, 1_000))
-    if (line && !CAN_CLOSE_LINE.test(line) && line.search(KEEP_OPEN_ANY) !== 0) {
-      return line.length > DID_MAX ? `${line.slice(0, DID_MAX - 1)}\u2026` : line
-    }
-  }
-  return null
 }
 
 /** What a whole answer says of the chat's next step. One that says the chat can close says nothing. */

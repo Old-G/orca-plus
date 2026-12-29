@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
-import { hqDid, hqSaid, hqStatusLine } from './hq-status-line'
+import { hqDid } from './hq-did'
+import { hqSaid, hqStatusLine } from './hq-status-line'
 
 const MIN = 60_000
 const at = (day: number, hour: number, minute: number): number =>

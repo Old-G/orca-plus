@@ -1,5 +1,5 @@
 // Custom build (hq-closed-did, owner 27.12): what each closed chat of the day did, for its row on the Board.
-import { hqDid } from '../../shared/hq-status-line'
+import { hqDid } from '../../shared/hq-did'
 import { readLastAnswers } from './hq-stopped-lines'
 
 /** Read as an open chat's answer is: a last turn that was cut off or failed said nothing. */
