@@ -13,8 +13,8 @@ export type ClaudeLimitHookEvent = {
   providerSession?: { key: string; id: string }
 }
 
-/** `restarted`: on the new account, but its continue prompt was not confirmed; `stays`: not moved. */
-export type ClaudeTerminalMove = 'continued' | 'restarted' | 'stays'
+/** `restarted`: on the new account, its continue prompt not confirmed; `stays`: not moved; `gone`: closed. */
+export type ClaudeTerminalMove = 'continued' | 'restarted' | 'stays' | 'gone'
 
 export type ClaudeLimitStopsDeps = {
   now: () => number
@@ -31,6 +31,9 @@ export type ClaudeLimitStopsDeps = {
   nativeChatAccountId?: (sessionId: string) => string | null | undefined
   /** The account a terminal's Claude runs on (null: base sign-in); undefined when unknown. */
   terminalAccountId?: (paneKey: string) => string | null | undefined
+  terminalIsOpen?: (paneKey: string) => boolean
+  /** Runs `step` once the refused turn has settled. */
+  scheduleLateFollow?: (step: () => Promise<void>) => void
   /** Restarts a terminal's Claude on the selected account and continues its work there. */
   moveTerminal?: (paneKey: string) => Promise<ClaudeTerminalMove>
   /** True when the stopped turn had written a handoff: that session moves on, it is not continued. */
