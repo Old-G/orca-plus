@@ -8,6 +8,11 @@ import type { Store } from '../persistence/loading-store/store'
 import type { RateLimitService } from '../rate-limits/service/rate-limit-service'
 import { claudeBackgroundPauseNow } from '../claude-limit-guard/claude-background-gate'
 import { installClaudeBackgroundGate } from '../claude-limit-guard/claude-background-gate-host'
+import {
+  claudeSignInFactsOf,
+  provideClaudeSignInFacts
+} from '../automations/dispatch/claude-sign-in-facts'
+import { claudeLimitStoppedNow } from './claude-limit-guard'
 import type { ClaudeBackgroundPause } from '../../shared/claude-background-pause'
 import {
   CLAUDE_BACKGROUND_HELD_DIR,
@@ -61,6 +66,15 @@ export function registerClaudeBackgroundPause(store: Store, rateLimits: RateLimi
     // Why: markers left while the app was closed, or by a job held back after the last change.
     onRefresh: catchUpLaunchd
   })
+  // Custom build (sign-in-catch-up): automations turned away at the sign-in start again once it works.
+  provideClaudeSignInFacts(
+    claudeSignInFactsOf({
+      settings: () => store.getSettings(),
+      reading: () => rateLimits.usageReading('claude'),
+      heldPaneKeys: () =>
+        claudeLimitStoppedNow().flatMap((stop) => (stop.kind === 'terminal' ? [stop.key] : []))
+    })
+  )
   ipcMain.handle('claudeLimitGuard:backgroundPause', () => claudeBackgroundPauseNow())
   // The owner's «run anyway» / «pause again» on the HQ badge; the change reaches every window by broadcast.
   ipcMain.handle('claudeLimitGuard:setBackgroundPauseOverride', (_event, on: unknown) =>

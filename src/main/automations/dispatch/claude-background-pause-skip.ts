@@ -48,7 +48,7 @@ export async function skipForClaudeBackgroundPause(input: {
 
 // A run that started (or tried to), so the debt is paid; a failed launch counts, or a broken target
 // would retry on every tick.
-const SETTLES_CATCH_UP: ReadonlySet<AutomationRun['status']> = new Set([
+export const SETTLES_CATCH_UP: ReadonlySet<AutomationRun['status']> = new Set([
   'pending',
   'dispatching',
   'dispatched',
