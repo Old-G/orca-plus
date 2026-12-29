@@ -20,6 +20,7 @@ import {
   type JudgedRun,
   type IdleRunVerdict
 } from './automation-run-agent-evidence'
+import { RunWatchDeadline, type RunApprovalCards } from './automation-run-approval-hold'
 import { readProvenTerminalExit } from '../../runtime/terminal/wait/terminal-wait-results'
 
 const TERMINAL_SNAPSHOT_LIMIT = 2_000
@@ -33,10 +34,8 @@ const AGENT_START_DEADLINE_MS = 2 * 60 * 1000
 /** How long the agent's own `done` must stand before it settles a run whose screen never reads
  *  idle (a lost stream or an unknown idle screen, #34064); past any blocked verdict a screen gives. */
 const HELD_DONE_SETTLE_MS = 30_000
-/** Bound re-arming per observation; startup reconciliation can attach again. */
-const OBSERVE_DEADLINE_MS = 6 * 60 * 60 * 1000
 
-export type AutomationRunTerminalHost = {
+export type AutomationRunTerminalHost = Partial<RunApprovalCards> & {
   parts: {
     records: { getTerminalHandleForPaneKey(paneKey: string): string | null }
     input: {
@@ -116,10 +115,10 @@ async function settleIdlePane(
   judged: JudgedRun,
   runStartedAt: number,
   signal: AbortSignal,
-  deadlineAt: number
+  deadline: RunWatchDeadline
 ): Promise<AutomationRunCompletionObservation | null> {
   const idleTail = (await readTail(runtime, handle)).join('\n')
-  while (Date.now() < deadlineAt) {
+  while (!deadline.expired()) {
     const tail = await readTail(runtime, handle)
     if (tail.join('\n') !== idleTail) {
       return null
@@ -228,8 +227,18 @@ export function createRuntimeAutomationRunTerminalObserver(
     observeCompletion: async (handle, { signal, run }) => {
       const startedAt = Date.now()
       const runStartedAt = run?.startedAt ?? run?.dispatchedAt ?? startedAt
+      // Bounds re-arming per observation; startup reconciliation can attach again.
+      const deadline = new RunWatchDeadline(startedAt, runtime, run)
       if (!evidence || !run?.terminalPaneKey) {
-        return await observeTerminalRun(runtime, handle, signal, null, startedAt, runStartedAt)
+        return await observeTerminalRun(
+          runtime,
+          handle,
+          signal,
+          null,
+          startedAt,
+          runStartedAt,
+          deadline
+        )
       }
       let terminal = handle
       let watched = run
@@ -243,7 +252,8 @@ export function createRuntimeAutomationRunTerminalObserver(
             signal,
             judged,
             startedAt,
-            agentStartedAt
+            agentStartedAt,
+            deadline
           )
           // An account switch replaces the terminal, which can also end the watch with an error.
           await watch.catch(() => null)
@@ -269,7 +279,8 @@ async function observeTerminalRun(
   signal: AbortSignal,
   judged: JudgedRun | null,
   startedAt: number,
-  runStartedAt: number
+  runStartedAt: number,
+  deadline: RunWatchDeadline
 ): Promise<AutomationRunCompletionObservation> {
   // Without agent evidence, require a busy edge to exclude a previous run's idle state.
   if (!judged && (await isTuiIdleSatisfiedNow(runtime, handle, signal))) {
@@ -287,8 +298,7 @@ async function observeTerminalRun(
       }
     }
   }
-  const deadlineAt = startedAt + OBSERVE_DEADLINE_MS
-  while (Date.now() < deadlineAt) {
+  while (!deadline.expired()) {
     try {
       const wait = await runtime.parts.input.waitForTerminal(handle, {
         condition: 'tui-idle',
@@ -304,7 +314,7 @@ async function observeTerminalRun(
         judged,
         runStartedAt,
         signal,
-        deadlineAt
+        deadline
       )
       if (observation) {
         return observation

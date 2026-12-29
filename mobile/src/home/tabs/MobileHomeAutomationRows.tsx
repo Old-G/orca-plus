@@ -91,7 +91,7 @@ export const MobileHomeAutomationRunRow = memo(function MobileHomeAutomationRunR
   const t = useMobileTranslation()
   const intlLocale = intlLocaleFor(useMobileUiLocale())
   const { run } = props
-  const status = automationRunStatusLabel(run.status, t)
+  const status = automationRunStatusLabel(run, t)
   const reason = automationRunErrorText(run, t)
   return (
     <Pressable

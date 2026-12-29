@@ -22839,6 +22839,7 @@
           "runStatusPending": "В очереди",
           "runStatusDispatching": "Запускается",
           "runStatusDispatched": "Запущено",
+          "runStatusWaitingApprove": "Ждёт Approve",
           "runStatusCompleted": "Готово",
           "runStatusSkippedPrecheck": "Пропущено по предварительной проверке",
           "runStatusSkippedMissed": "Пропущено",

@@ -105,6 +105,10 @@ export const runSchema = z.looseObject({
   // Only their sources are read, so a malformed event still lists the run. Older hosts omit triggeredBy.
   event: z.object({ source: z.string() }).nullish().catch(undefined),
   triggeredBy: z.object({ source: z.string() }).nullish().catch(undefined),
+  waiting: z
+    .object({ approveCard: z.literal(true).optional() })
+    .optional()
+    .catch(undefined),
   // Display-only, so a newer host kind shows by its id instead of costing the run.
   runContext: z.object({ hostId: z.string(), repoId: z.string(), path: z.string() }).nullish()
 })

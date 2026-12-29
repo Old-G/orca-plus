@@ -15,7 +15,11 @@ import { automationRunOperationId } from '../launch/automation-run-operation'
 import type { AutomationRunCompletionObservation } from './run-completion-watcher'
 import { tuiAgentDisplayName } from '#shared/agent-launch/catalog/tui-agent-display-names'
 import { createAutomationChatRunNoticeWatcher } from './automation-chat-run-notice-watcher'
+import { RunWatchDeadline } from './automation-run-approval-hold'
 import { ownerNoticeDatabaseLoading, runtimeNoticeDeps } from './automation-run-owner-notice'
+
+/** A run past its limit at startup is judged only once its turn has been read. */
+const FIRST_READ_GRACE_MS = 60_000
 
 export type ObserveAutomationChatRunOptions = {
   automation?: Automation
@@ -72,6 +76,7 @@ export async function observeAutomationChatRun(
   return new Promise((resolve, reject) => {
     let release: (() => void) | undefined
     let stopTurnEnds: (() => void) | undefined
+    let deadline: ReturnType<typeof setTimeout> | undefined
     let settled = false
     let reading = false
     let dirty = false
@@ -105,14 +110,25 @@ export async function observeAutomationChatRun(
       }
     }
     const abort = (): void => finish(undefined, new Error('request_aborted'))
-    const deadline = setTimeout(
-      () =>
-        finish({
-          status: 'dispatch_failed',
-          ...automationRunFailure('agentNoResultWithin6h', { agent })
-        }),
-      Math.max(1, (run.dispatchedAt ?? run.createdAt) + 6 * 60 * 60 * 1000 - Date.now())
-    )
+    const watchLimit = new RunWatchDeadline(run.dispatchedAt ?? run.createdAt, runtime, run)
+    // A run queued behind another turn has no card of its own.
+    watchLimit.cardsSince = Infinity
+    const armDeadline = (minDelayMs = 1): void => {
+      deadline = setTimeout(
+        () => {
+          if (watchLimit.expired()) {
+            finish({
+              status: 'dispatch_failed',
+              ...automationRunFailure('agentNoResultWithin6h', { agent })
+            })
+          } else {
+            armDeadline()
+          }
+        },
+        Math.max(minDelayMs, watchLimit.nextCheckAt - Date.now())
+      )
+    }
+    armDeadline(FIRST_READ_GRACE_MS)
     const read = async (): Promise<void> => {
       if (settled) {
         return
@@ -161,6 +177,7 @@ export async function observeAutomationChatRun(
           if (submission) {
             const prevTurnItemId = turnItemId
             turnItemId = turnItem?.itemId ?? null
+            watchLimit.cardsSince = turnItem?.observedAt ?? Infinity
             if (!observation && turnItemId && turnItemId !== prevTurnItemId) {
               noticeWatcher?.onTurnChanged()
             }

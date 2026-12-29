@@ -17,7 +17,8 @@ export function formatAutomationRunWaitingDetail(
       ? terminalSafeLine(waiting.what).replaceAll(/\s+/g, ' ').trim()
       : ''
   const what = safeWhat ? `: ${safeWhat}` : ''
-  return `${WAITING_LABEL[waiting.on]}${since}${what}`
+  const label = waiting.approveCard ? 'waiting for Approve' : WAITING_LABEL[waiting.on]
+  return `${label}${since}${what}`
 }
 
 export function formatAutomationRunWaiting(

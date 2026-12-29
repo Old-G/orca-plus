@@ -21816,6 +21816,7 @@
           "runStatusPending": "En file d’attente",
           "runStatusDispatching": "Démarrage",
           "runStatusDispatched": "Lancée",
+          "runStatusWaitingApprove": "En attente d’Approve",
           "runStatusCompleted": "Terminée",
           "runStatusSkippedPrecheck": "Ignorée par pré-vérification",
           "runStatusSkippedMissed": "Ignorée",

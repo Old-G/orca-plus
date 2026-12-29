@@ -20838,6 +20838,7 @@
           "runStatusPending": "キュー待ち",
           "runStatusDispatching": "起動中",
           "runStatusDispatched": "起動済み",
+          "runStatusWaitingApprove": "Approve を待機中",
           "runStatusCompleted": "完了",
           "runStatusSkippedPrecheck": "事前チェックによりスキップ",
           "runStatusSkippedMissed": "スキップ済み",

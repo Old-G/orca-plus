@@ -1,6 +1,9 @@
 import React from 'react'
 import { cn } from '@/lib/class-names'
-import type { AutomationRunStatus } from '../../../../../shared/automations/history/automation-run'
+import type {
+  AutomationRunStatus,
+  AutomationRunWaiting
+} from '../../../../../shared/automations/history/automation-run'
 import { useTranslate } from '@/i18n/use-translate'
 import { getToneForAutomationRunStatus } from '../../../../../shared/automation-last-run'
 import { getAutomationRunStatusLabel } from '../automation-page-parts'
@@ -33,17 +36,19 @@ export function AutomationRunStatusDot({
 /** Dot + status word, the one way run status is drawn; a failure reads in red. */
 export function AutomationRunStatusLabel({
   status,
+  waiting,
   pill = false,
   className
 }: {
   status: AutomationRunStatus
+  waiting?: AutomationRunWaiting
   /** A soft-tinted pill for the run page header. */
   pill?: boolean
   className?: string
 }): React.JSX.Element {
   const t = useTranslate()
   const tone = getToneForAutomationRunStatus(status)
-  const label = getAutomationRunStatusLabel(status, t)
+  const label = getAutomationRunStatusLabel(status, t, waiting)
   return (
     <span
       title={label}

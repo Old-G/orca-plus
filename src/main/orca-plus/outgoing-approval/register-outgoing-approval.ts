@@ -50,6 +50,7 @@ import { postApprovedAsOwner } from './outgoing-owner-post'
 import { createOutgoingWorkPlans } from './outgoing-work'
 import { hqRouterChats } from '../../hq-today/hq-router-chats'
 import type { OrcaPlusAutoApprove } from '../../../shared/outgoing-approval/outgoing-auto-approve'
+import { createHeldRunNotices } from '../../automations/observation/automation-run-approval-hold'
 import { autoApproveBySettings } from './outgoing-auto-approve-journal'
 import { untaggedClickUpNudge } from './outgoing-untagged-nudge'
 
@@ -133,6 +134,16 @@ export function registerOutgoingApproval(
     contexts.set(draft.id, named)
     return named
   }
+  const noticeHeldRuns = createHeldRunNotices(
+    () => runtime.parts.host.requireStore().listAutomationRuns(),
+    (automationId) => {
+      const selector = runtime.parts.host.requireStore().automationChangeSelector(automationId)
+      runtime.parts.events.notifyAutomationsChanged({
+        reason: 'run',
+        ...(selector ? { selector } : {})
+      })
+    }
+  )
   const syncBell = (): void => {
     try {
       const pending = gate.pending()
@@ -149,6 +160,7 @@ export function registerOutgoingApproval(
         }
       }
       works.keep(live)
+      noticeHeldRuns(pending)
     } catch (error) {
       console.warn('[outgoing-approval] bell sync failed:', error)
     }

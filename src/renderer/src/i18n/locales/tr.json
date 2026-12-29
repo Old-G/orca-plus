@@ -21864,6 +21864,7 @@
           "runStatusPending": "Kuyrukta",
           "runStatusDispatching": "Başlatılıyor",
           "runStatusDispatched": "Başlatıldı",
+          "runStatusWaitingApprove": "Approve bekleniyor",
           "runStatusCompleted": "Tamamlandı",
           "runStatusSkippedPrecheck": "Ön kontrol nedeniyle atlandı",
           "runStatusSkippedMissed": "Atlandı",

@@ -43,7 +43,7 @@ const AutomationRunRow = memo(function AutomationRunRow(props: {
   const t = useMobileTranslation()
   const runStyles = useThemedStyles(runStylesSheet)
   const { run, time } = props
-  const status = automationRunStatusLabel(run.status, t)
+  const status = automationRunStatusLabel(run, t)
   const trigger =
     run.trigger === 'manual'
       ? t('automations.mobile.runNow', 'Run now')
