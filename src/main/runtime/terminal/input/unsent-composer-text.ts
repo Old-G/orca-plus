@@ -18,13 +18,19 @@ export type UnsentComposerTextHost = {
   getLastDrivingInputAt(ptyId: string): number | null
 }
 
-/** A provider frame names a composer only by its text; an empty Claude one is a bare `❯` row. */
+/** A provider frame names a composer only by its text; an empty Claude one is a bare `❯` row between frame lines. */
 function showsClaudeComposer(
   frame: Pick<RuntimeVisibleTerminalState, 'lines' | 'composerDraft'> | null
 ): boolean {
   return (
     frame !== null &&
-    (frame.composerDraft !== undefined || frame.lines.some((line) => /^\s*❯\s*$/u.test(line)))
+    (frame.composerDraft !== undefined ||
+      frame.lines.some(
+        (line, row) =>
+          /^\s*❯\s*$/u.test(line) &&
+          /─{3}/u.test(frame.lines[row - 1] ?? '') &&
+          /─{3}/u.test(frame.lines[row + 1] ?? '')
+      ))
   )
 }
 
@@ -72,9 +78,12 @@ export class UnsentComposerText {
       context,
       isAntigravity ? 'antigravity' : this.host.getPaneAgent(ptyId)
     )
-    return composerMustShow && !held && readTerminalComposerTypedText(context) === null
-      ? null
-      : held
+    if (!composerMustShow || held) {
+      return held
+    }
+    // Why 'normal': fullscreen Claude hides its caret without focus, which the reader trusts only there.
+    const typed = readTerminalComposerTypedText(context && { ...context, activeBuffer: 'normal' })
+    return typed === null ? null : typed !== ''
   }
 
   /** Unsent text shown right now; false while the screen is behind its output. */
