@@ -6,6 +6,7 @@ import type {
   AutomationRun,
   AutomationPrecheckResult
 } from '../../../shared/automations/history/automation-run'
+import { didAutomationPrecheckPass } from '../../../shared/automations/launch/automation-precheck'
 import { getRepoExecutionHostId } from '../../../shared/execution-host/execution-host'
 import { isWslUncPath } from '../../../shared/file-access/wsl-paths'
 import type { Store } from '../../persistence/loading-store/store'
@@ -280,6 +281,13 @@ export async function runAutomationRequestPrecheck(
   }
   if (run.trigger !== 'scheduled' || !automation.precheck) {
     return null
+  }
+  // Custom build (sign-in-catch-up): the turned-away run's precheck already did what it does once.
+  const passed = store
+    .listAutomationRuns(automationId)
+    .find((entry) => entry.id === run.rerun?.sourceRunId && entry.signInRefusal)?.precheckResult
+  if (passed?.command === automation.precheck.command && didAutomationPrecheckPass(passed)) {
+    return passed
   }
   const target = resolveTarget(automation)
   if (!target.ok) {

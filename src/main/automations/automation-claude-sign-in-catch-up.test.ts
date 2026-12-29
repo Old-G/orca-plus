@@ -11,6 +11,7 @@ import { withClaudeSignInRefusal } from './observation/claude-sign-in-refusal'
 import type { AutomationRunCompletionObservation } from './observation/run-completion-watcher'
 import type { AutomationServiceOptions } from './automation-service-options'
 import type { AgentStatusIpcPayload } from '../../shared/agent-status/contracts/agent-status-ipc-payload'
+import type * as PrecheckRunner from './dispatch/precheck-runner'
 import type { Automation } from '../../shared/automations/automation-definition'
 import type { AutomationRun } from '../../shared/automations/history/automation-run'
 import type { Store } from '../persistence/loading-store/store'
@@ -22,6 +23,26 @@ vi.mock('electron', () => ({
     encryptString: (plaintext: string) => Buffer.from(`encrypted:${plaintext}`, 'utf-8'),
     decryptString: (ciphertext: Buffer) => ciphertext.toString('utf-8').slice('encrypted:'.length)
   }
+}))
+
+const runPrecheck = vi.hoisted(() =>
+  vi.fn(async ({ precheck }: { precheck: { command: string } }) => ({
+    command: precheck.command,
+    exitCode: 0,
+    timedOut: false,
+    durationMs: 1,
+    stdout: '',
+    stderr: '',
+    stdoutTruncated: false,
+    stderrTruncated: false,
+    error: null,
+    startedAt: 1,
+    completedAt: 2
+  }))
+)
+vi.mock('./dispatch/precheck-runner', async (original) => ({
+  ...(await original<typeof PrecheckRunner>()),
+  runAutomationPrecheck: runPrecheck
 }))
 
 const WORKSPACE_ID = 'r1::/repo'
@@ -229,6 +250,19 @@ describe('catch-up of a run Claude turned away at the sign-in', () => {
     service.stop()
   })
 
+  it('does not run a precheck that already passed a second time', async () => {
+    const store = await setup()
+    runPrecheck.mockClear()
+    store.createAutomation({ ...daily, precheck: { command: 'claim-one', timeoutSeconds: 5 } })
+    const { service, launch } = started(store)
+    await tick('09:04:00')
+    switchToLiveAccount('10:00:30')
+    await ticks('10:01:00', '10:03:00', '10:04:00')
+    expect(launch).toHaveBeenCalledTimes(2)
+    expect(runPrecheck).toHaveBeenCalledTimes(1)
+    service.stop()
+  })
+
   it('keeps a one-time automation until its catch-up has run', async () => {
     const store = await setup()
     const automation = store.createAutomation(daily)
@@ -320,5 +354,12 @@ describe('catch-up of a run Claude turned away at the sign-in', () => {
     expect(
       owed(run('s1', 1, 'scheduled'), { ...run('m1', 2, 'manual'), signInRefusal: undefined })
     ).toEqual([])
+    const rerunOf = (source: string) => ({
+      ...run('m2', 3, 'manual'),
+      signInRefusal: undefined,
+      rerun: { sourceRunId: source, originalRunId: source }
+    })
+    expect(owed(run('s1', 1, 'scheduled'), rerunOf('older'))).toEqual(['s1'])
+    expect(owed(run('s1', 1, 'scheduled'), rerunOf('s1'))).toEqual([])
   })
 })
