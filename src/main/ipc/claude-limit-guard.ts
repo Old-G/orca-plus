@@ -9,6 +9,14 @@ import type { RateLimitService } from '../rate-limits/service/rate-limit-service
 import { agentHookServer } from '../agent-hooks/server/agent-hook-server'
 import { normalizeClaudeRuntimeSelection } from '../claude-accounts/selection/runtime-selection'
 import type { ClaudeHandoffOffers } from '../claude-handoff/claude-handoff-offers'
+import {
+  hasClaudeTranscript,
+  nativeChatOnOtherAccount,
+  nativeChatWorktreeId,
+  resumeNativeChat,
+  resumeNativeChatOnRoutedAccount,
+  routedClaudeConfigDir
+} from '../claude-limit-guard/claude-chat-resume'
 import { createClaudeLimitStops } from '../claude-limit-guard/claude-limit-stops'
 import { probeClaudeNetworkLink } from '../claude-limit-guard/claude-network-link-probe'
 import { resumeTerminal } from '../claude-limit-guard/claude-terminal-nudge'
@@ -16,22 +24,22 @@ import {
   claudeTerminalAccountId,
   moveClaudeTerminalToActiveAccount
 } from '../claude-limit-guard/claude-terminal-account-follow'
+import {
+  createClaudeRejectedSignIns,
+  createClaudeRejectedSignInsFile
+} from '../claude-limit-guard/claude-rejected-sign-ins'
 import { createClaudeNetworkStopsFile } from '../claude-limit-guard/claude-network-stops-file'
 import { setClaudeNativeFrameListener } from '../claude-limit-guard/claude-native-frame-tap'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
-import { readStructuredSessionGateFacts } from '../runtime/orchestration/mailbox/structured-pointer/structured-mailbox-pointer-host'
-import { mintAgentSessionOperationId } from '../runtime/orchestration/mailbox/structured-pointer/structured-pointer-operation-id'
-import { sendAgentTurn } from '../runtime/orchestration/turn-delivery/send-agent-turn'
 import { mainProcessState } from '../startup/main-process-state'
 import {
-  CLAUDE_LIMIT_CONTINUE_PROMPT,
   claudeLimitStopIsAuth,
   claudeLimitStopTabId,
   claudeLimitsAccountId,
+  describeClaudeAccount,
   type ClaudeLimitStoppedAgent
 } from '../../shared/claude-limit-guard'
-import type { AgentJournalMessageItem } from '../../shared/agent-session/journal/agent-session-journal-types'
-import { claudeAuthStopBellItem, PULSE_BELL_KIND } from '../../shared/pulse-bell'
+import { claudeAuthStopBellItems, PULSE_BELL_KIND } from '../../shared/pulse-bell'
 import {
   claudeChatSubscriptionIdOf,
   continueChatOnSubscription,
@@ -39,8 +47,6 @@ import {
   type ClaudeChatLimitContinueDeps
 } from '../claude-limit-guard/claude-chat-limit-continue'
 import { prepareClaudeSubscriptionHome } from '../claude-subscriptions/claude-subscription-home'
-import { resolveSessionFilePath } from '../native-chat/session-file-resolver'
-import { moveClaudeChatToRoutedAccount } from '../claude-limit-guard/claude-chat-account-follow'
 import { claudeSessionIdOf } from '../claude-handoff/claude-handoff-profile-files'
 import { claudeChatLaunchHome } from '../claude-limit-guard/claude-chat-launch-homes'
 import { claudeAccountIdOfHome } from '../claude-limit-guard/claude-chat-home-account'
@@ -50,106 +56,30 @@ import { checkConnectorGapAfterSwitch } from '../claude-accounts/claude-connecto
 const SWITCH_SETTLE_MS = 3_000
 // Custom build (network auto-continue): a timer that fires a hair late still finds its stop due.
 const NETWORK_TICK_SLACK_MS = 1_000
+// Why: the refused turn must end first; a chat still in it takes no prompt.
+const LATE_FOLLOW_DELAY_MS = 5_000
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-function runNetworkStepAfter(delayMs: number, step: () => Promise<void>): void {
+function runStepAfter(delayMs: number, step: () => Promise<void>): void {
   setTimeout(() => {
     step().catch((error: unknown) =>
-      console.warn('[claude-limit-guard] network nudge failed:', error)
+      console.warn('[claude-limit-guard] delayed nudge failed:', error)
     )
   }, delayMs).unref()
 }
 
-function broadcast(stops: ClaudeLimitStoppedAgent[]): void {
+function broadcast(
+  channel: 'claudeLimitGuard:stopsChanged' | 'claudeLimitGuard:rejectedSignInsChanged',
+  payload: unknown
+): void {
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) {
-      window.webContents.send('claudeLimitGuard:stopsChanged', stops)
+      window.webContents.send(channel, payload)
     }
   }
-}
-
-async function resumeNativeChat(
-  sessionId: string,
-  prompt: string = CLAUDE_LIMIT_CONTINUE_PROMPT
-): Promise<boolean> {
-  const host = getStructuredAgentSessionHost()
-  const fence = host?.deps.store.getRecord(sessionId)?.lease.runtimeFence
-  const gate = await readStructuredSessionGateFacts(sessionId)
-  // Why: a running turn means someone already resumed it; an unattached session cannot take input.
-  if (!host || !fence || !gate || gate.turnRunning) {
-    return false
-  }
-  const body: AgentJournalMessageItem = {
-    kind: 'message',
-    role: 'user',
-    blocks: [{ type: 'text', text: prompt }]
-  }
-  const outcome = await sendAgentTurn({
-    kind: 'structured-session',
-    host,
-    sessionId,
-    callerKey: `trusted-local:claude-limit-guard:${sessionId}`,
-    turn: {
-      body,
-      operationId: mintAgentSessionOperationId(Date.now()),
-      expectedRuntimeFence: fence,
-      delivery: 'now'
-    }
-  })
-  return outcome.kind !== 'refused'
-}
-
-async function hasClaudeTranscript(input: {
-  providerSessionId: string
-  claudeProjectsDir: string
-}): Promise<boolean> {
-  return (
-    (await resolveSessionFilePath('claude', input.providerSessionId, {
-      claudeProjectsDir: input.claudeProjectsDir
-    })) !== null
-  )
-}
-
-async function routedClaudeConfigDir(): Promise<string | null> {
-  return (
-    (await mainProcessState.core.claudeRuntimeAuth?.prepareForClaudeLaunch())?.configDir ?? null
-  )
-}
-
-async function nativeChatOnOtherAccount(sessionId: string): Promise<boolean> {
-  const live = claudeChatLaunchHome(sessionId)
-  const routed = live === undefined ? null : await routedClaudeConfigDir()
-  return routed !== null && live !== routed
-}
-
-/** Moves the chat to the account launches run in now, then sends the continue prompt. */
-async function resumeNativeChatOnRoutedAccount(
-  sessionId: string,
-  prompt?: string
-): Promise<boolean> {
-  const host = getStructuredAgentSessionHost()
-  if (host) {
-    await moveClaudeChatToRoutedAccount(
-      {
-        getRecord: (id) => host.deps.store.getRecord(id),
-        routedConfigDir: routedClaudeConfigDir,
-        launchHome: claudeChatLaunchHome,
-        switchAccountHome: host.lifetime.switchAccountHome,
-        hasTranscript: hasClaudeTranscript,
-        log: (message) => console.log('[claude-limit-guard]', message)
-      },
-      sessionId
-    )
-  }
-  return resumeNativeChat(sessionId, prompt)
-}
-
-function nativeChatWorktreeId(sessionId: string): string | null {
-  const tabs = getStructuredAgentSessionHost()?.listSessionTabs() ?? []
-  return tabs.find((tab) => tab.sessionId === sessionId)?.workspaceId ?? null
 }
 
 let stoppedNow: () => ClaudeLimitStoppedAgent[] = () => []
@@ -184,17 +114,40 @@ export function registerClaudeLimitGuardHandlers(
       )
       runtime.pulseSyncInboxKind(
         PULSE_BELL_KIND.claudeAuthStop,
-        authStops.length > 0 ? [claudeAuthStopBellItem(authStops)] : []
+        claudeAuthStopBellItems(authStops, signIns.list(), accountName)
       )
     } catch (error) {
       console.warn('[claude-limit-guard] chat limit bell sync failed:', error)
     }
   }
+  const accountName = (accountId: string | null): string => {
+    const accounts = store.getSettings().claudeManagedAccounts
+    const account = accounts.find((entry) => entry.id === accountId)
+    return account ? describeClaudeAccount(accounts, account) : 'System default'
+  }
+  const signIns = createClaudeRejectedSignIns({
+    signedInAt: (accountId) =>
+      accountId === null
+        ? null
+        : store.getSettings().claudeManagedAccounts.find((entry) => entry.id === accountId)
+            ?.lastAuthenticatedAt,
+    file: createClaudeRejectedSignInsFile(
+      join(app.getPath('userData'), 'claude-rejected-sign-ins.json')
+    ),
+    onChanged: () => {
+      broadcast('claudeLimitGuard:rejectedSignInsChanged', signIns.list())
+      syncChatBell(stops.list())
+    }
+  })
   const stops = createClaudeLimitStops({
     now: Date.now,
     activeAccountId,
     resumeTerminal: (paneKey, prompt) => resumeTerminal(runtime, paneKey, prompt),
     terminalAccountId: (paneKey) => claudeTerminalAccountId(runtime, paneKey, activeAccountId()),
+    terminalIsOpen: (paneKey) => runtime.getTerminalHandleForPaneKey(paneKey) !== null,
+    scheduleLateFollow: (step) => runStepAfter(LATE_FOLLOW_DELAY_MS, step),
+    onSignInRejected: (accountId, at) => signIns.reject(accountId, at, activeAccountId()),
+    onSignInAnswered: (accountId) => signIns.answered(accountId, Date.now()),
     moveTerminal: (paneKey) =>
       moveClaudeTerminalToActiveAccount(
         runtime,
@@ -210,7 +163,7 @@ export function registerClaudeLimitGuardHandlers(
       return home === undefined ? undefined : claudeAccountIdOfHome(home, chats.baseConfigDir())
     },
     onChanged: (current) => {
-      broadcast(current)
+      broadcast('claudeLimitGuard:stopsChanged', current)
       syncChatBell(current)
     },
     checkHandoff: async (stop) => {
@@ -231,10 +184,10 @@ export function registerClaudeLimitGuardHandlers(
     },
     networkContinueEnabled: () => store.getSettings().claudeNetworkAutoContinue !== false,
     scheduleNetworkTick: (delayMs) =>
-      runNetworkStepAfter(delayMs + NETWORK_TICK_SLACK_MS, () => stops.onNetworkTick()),
+      runStepAfter(delayMs + NETWORK_TICK_SLACK_MS, () => stops.onNetworkTick()),
     networkLink: {
       probe: () => probeClaudeNetworkLink(),
-      scheduleProbe: (delayMs) => runNetworkStepAfter(delayMs, () => stops.onNetworkProbe())
+      scheduleProbe: (delayMs) => runStepAfter(delayMs, () => stops.onNetworkProbe())
     },
     networkStopsFile: createClaudeNetworkStopsFile(
       join(app.getPath('userData'), 'claude-network-stops.json')
@@ -253,11 +206,13 @@ export function registerClaudeLimitGuardHandlers(
   let lastDir: string | null = null
   void routedClaudeConfigDir().then((dir) => (lastDir = dir))
   store.onSettingsChanged((_updates, settings) => {
+    signIns.refresh()
     const next = normalizeClaudeRuntimeSelection(settings).host
     if (next === lastActive) {
       return
     }
     lastActive = next
+    signIns.switchedTo(next)
     void (async () => {
       await delay(SWITCH_SETTLE_MS)
       await mainProcessState.core.claudeRuntimeAuth?.syncForCurrentSelection()
@@ -290,7 +245,9 @@ export function registerClaudeLimitGuardHandlers(
   })
 
   ipcMain.handle('claudeLimitGuard:list', () => stops.list())
+  ipcMain.handle('claudeLimitGuard:rejectedSignIns', () => signIns.list())
   ipcMain.handle('claudeLimitGuard:continueAuthStops', async () => {
+    signIns.clear()
     // Why: rewrites the CLI sign-in from the selected account, in case it was the stale one.
     await mainProcessState.core.claudeRuntimeAuth
       ?.syncForCurrentSelection()
@@ -299,6 +256,7 @@ export function registerClaudeLimitGuardHandlers(
     console.log('[claude-limit-guard]', `continue after sign-in fix: ${resumed} agent(s)`)
     return { resumed }
   })
+  signIns.refresh()
   // Why: limit stops live in memory, so items the last run left open are stale.
   syncChatBell([])
   ipcMain.handle(

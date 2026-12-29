@@ -249,11 +249,13 @@ export async function runPulseBellAction(
   }
   if (item.kind === PULSE_BELL_KIND.claudeAuthStop && actionId === PULSE_BELL_ACTION.continue) {
     const { resumed } = await window.api.claudeLimitGuard.continueAuthStops()
-    toast.success(
-      translate('auto.pulseBell.authStop.continued', 'Sent «продолжай» to {{count}} agent(s)', {
-        count: resumed
-      })
-    )
+    if (resumed > 0) {
+      toast.success(
+        translate('auto.pulseBell.authStop.continued', 'Sent «продолжай» to {{count}} agent(s)', {
+          count: resumed
+        })
+      )
+    }
   }
   if (
     item.kind === PULSE_BELL_KIND.claudeLimit &&

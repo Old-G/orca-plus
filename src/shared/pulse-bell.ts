@@ -1,4 +1,5 @@
 // Custom build (pulse-bell): what Orca+'s bell shows, and the inbox items its producers raise.
+import type { ClaudeRejectedSignIn } from './claude-rejected-sign-in'
 import type { ClaudeHandoffOffer } from './claude-handoff-file'
 import { HQ_DEFERRED_KIND } from './hq-morning-briefing'
 import type { PulseInboxInput } from './pulse-types'
@@ -221,24 +222,50 @@ export function limitStoppedChatBellItem(chat: LimitStoppedChat): PulseBellInput
 }
 
 /** Agents whose turn the API cut on a rejected sign-in; Continue nudges them once it is fixed. */
-export function claudeAuthStopBellItem(stops: readonly { stoppedAt: number }[]): PulseBellInput {
-  const firstAt = Math.min(...stops.map((stop) => stop.stoppedAt))
-  return {
-    kind: PULSE_BELL_KIND.claudeAuthStop,
-    title:
-      stops.length === 1
+export function claudeAuthStopBellItems(
+  stops: readonly { stoppedAt: number }[],
+  rejected: readonly ClaudeRejectedSignIn[],
+  accountName: (accountId: string | null) => string
+): PulseBellInput[] {
+  if (stops.length + rejected.length === 0) {
+    return []
+  }
+  const since =
+    rejected.length > 0
+      ? Math.max(...rejected.map((sign) => sign.at))
+      : Math.min(...stops.map((stop) => stop.stoppedAt))
+  const names = rejected.map((sign) => accountName(sign.accountId)).join(', ')
+  const moved = rejected.flatMap((sign) =>
+    sign.movedTo === undefined
+      ? []
+      : [`Work moved from ${accountName(sign.accountId)} to ${accountName(sign.movedTo)}.`]
+  )
+  const title =
+    stops.length === 0
+      ? `Claude rejected the sign-in of ${names}`
+      : stops.length === 1
         ? 'An agent stopped: Claude rejected the sign-in'
-        : `${stops.length} agents stopped: Claude rejected the sign-in`,
-    body: 'Sign in again (claude /login) or switch the account, then Continue.',
+        : `${stops.length} agents stopped: Claude rejected the sign-in`
+  const body =
+    moved.length > 0
+      ? [...moved, `Sign in to ${names} again (claude /login), then Continue.`].join(' ')
+      : 'Sign in again (claude /login) or switch the account, then Continue.'
+  const item: PulseBellInput = {
+    kind: PULSE_BELL_KIND.claudeAuthStop,
+    title,
+    body,
     urgency: 'urgent',
     refKind: 'claude-auth-stop',
-    refId: null,
+    // Why: an open card takes new words only when its ref changes.
+    refId: `${title}\n${body}`,
+    replaces: 'claude-auth-stop:',
     actions: [
       { id: PULSE_BELL_ACTION.continue, label: 'Continue' },
       { id: PULSE_BELL_ACTION.dismiss, label: 'Not now' }
     ],
-    dedupeKey: `claude-auth-stop:${firstAt}`
+    dedupeKey: `claude-auth-stop:${since}`
   }
+  return [item]
 }
 
 export type PulseBellPaneRef = { paneKey: string; tabId: string | null; worktreeId: string | null }

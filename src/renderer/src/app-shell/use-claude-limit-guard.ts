@@ -6,12 +6,16 @@ import {
   claudeLimitsAccountId,
   claudeLimitSwitchSuggestionKey,
   describeClaudeAccount,
-  shouldAutoSwitchClaudeAccount,
   suggestClaudeAccountSwitch,
   CLAUDE_LIMIT_SWITCH_THRESHOLD_PERCENT,
   type ClaudeLimitStoppedAgent,
   type ClaudeLimitSwitchSuggestion
 } from '../../../shared/claude-limit-guard'
+import {
+  nextClaudeAutoSwitch,
+  withoutRejectedSignIns,
+  type ClaudeRejectedSignIn
+} from '../../../shared/claude-rejected-sign-in'
 import type { GlobalSettings } from '../../../shared/settings/global-settings-types'
 import { translate } from '@/i18n/i18n'
 import { PULSE_BELL_ACTION, PULSE_BELL_KIND, type PulseBellInput } from '../../../shared/pulse-bell'
@@ -47,7 +51,8 @@ async function switchAccount(suggestion: ClaudeLimitSwitchSuggestion): Promise<v
 async function autoSwitchAccount(
   settings: GlobalSettings | null,
   suggestion: ClaudeLimitSwitchSuggestion,
-  stopped: number
+  stopped: number,
+  signInRejected: boolean
 ): Promise<void> {
   await switchAccount(suggestion)
   toast.success(
@@ -55,11 +60,17 @@ async function autoSwitchAccount(
       account: accountLabel(settings, suggestion.toAccountId)
     }),
     {
-      description: translate(
-        'auto.claudeLimit.auto.body',
-        '{{account}} hit its limit. Agents stopped on it: {{count}} — they continue now.',
-        { account: accountLabel(settings, suggestion.fromAccountId), count: stopped }
-      )
+      description: signInRejected
+        ? translate(
+            'auto.claudeLimit.auto.signInBody',
+            'Claude rejected the sign-in of {{account}}. Agents stopped on it: {{count}} — they continue now.',
+            { account: accountLabel(settings, suggestion.fromAccountId), count: stopped }
+          )
+        : translate(
+            'auto.claudeLimit.auto.body',
+            '{{account}} hit its limit. Agents stopped on it: {{count}} — they continue now.',
+            { account: accountLabel(settings, suggestion.fromAccountId), count: stopped }
+          )
     }
   )
 }
@@ -111,6 +122,7 @@ export function useClaudeLimitGuard(): void {
     settings?.activeClaudeManagedAccountId ??
     null
   const [stops, setStops] = useState<ClaudeLimitStoppedAgent[]>([])
+  const [rejected, setRejected] = useState<ClaudeRejectedSignIn[]>([])
   const dismissedKeys = useRef(new Set<string>())
   const shownKey = useRef<string | null>(null)
   const lastAutoSwitchAt = useRef<number | null>(null)
@@ -121,8 +133,13 @@ export function useClaudeLimitGuard(): void {
       return
     }
     const off = window.api.claudeLimitGuard.onStopsChanged(setStops)
+    const offRejected = window.api.claudeLimitGuard.onRejectedSignInsChanged(setRejected)
     void window.api.claudeLimitGuard.list().then(setStops)
-    return off
+    void window.api.claudeLimitGuard.rejectedSignIns().then(setRejected)
+    return () => {
+      off()
+      offRejected()
+    }
   }, [])
 
   // Why: right after a switch the reading can still belong to the previous account.
@@ -135,18 +152,17 @@ export function useClaudeLimitGuard(): void {
   }, [activeLimits, activeAccountId])
 
   // Why: a chat on another subscription gets its own continue item; switching here would not help it.
-  // A rejected sign-in is not a limit: it has its own bell item.
-  const stopsOnActive = stops.filter(
-    (stop) =>
-      stop.accountId === activeAccountId &&
-      claudeLimitStopOnBaseSignIn(stop) &&
-      !claudeLimitStopIsAuth(stop)
+  const baseStopsOnActive = stops.filter(
+    (stop) => stop.accountId === activeAccountId && claudeLimitStopOnBaseSignIn(stop)
   )
+  // Why: a rejected sign-in switches by itself too, but it is not a limit: its card is the bell item.
+  const stoppedOnSignIn = baseStopsOnActive.filter(claudeLimitStopIsAuth).length
+  const stopsOnActive = baseStopsOnActive.filter((stop) => !claudeLimitStopIsAuth(stop))
   const stoppedOnActive = stopsOnActive.length
   const lastStopAt = stopsOnActive.reduce((latest, stop) => Math.max(latest, stop.stoppedAt), 0)
   const hot =
     enabled &&
-    (stoppedOnActive > 0 ||
+    (stoppedOnActive + stoppedOnSignIn > 0 ||
       [activeLimits?.session, activeLimits?.weekly].some(
         (window) => (window?.usedPercent ?? 0) >= CLAUDE_LIMIT_SWITCH_THRESHOLD_PERCENT
       ))
@@ -169,33 +185,36 @@ export function useClaudeLimitGuard(): void {
         ? suggestClaudeAccountSwitch({
             activeAccountId,
             active: activeLimits,
-            inactive,
+            inactive: withoutRejectedSignIns(inactive, rejected),
             // Why: judge the other accounts' freshness against the active reading's own clock.
             now: activeLimits?.updatedAt ?? lastStopAt,
             limitStopObserved: stoppedOnActive > 0
           })
         : null,
-    [hot, activeLimits, activeAccountId, inactive, stoppedOnActive, lastStopAt]
+    [hot, activeLimits, activeAccountId, inactive, rejected, stoppedOnActive, lastStopAt]
   )
 
   useEffect(() => {
     // Custom build (claude-limit-guard): agents already stopped and the other account has room — no
     // reason to wait for a click. Main nudges the stopped agents once the switch lands.
     const now = Date.now()
-    if (
-      suggestion &&
-      shouldAutoSwitchClaudeAccount({
-        suggestion,
-        stoppedOnLimit: stoppedOnActive,
-        lastAutoSwitchAt: lastAutoSwitchAt.current,
-        now
-      })
-    ) {
+    const next = nextClaudeAutoSwitch({
+      activeAccountId,
+      inactive,
+      rejected: enabled ? rejected : [],
+      limitSuggestion: suggestion,
+      stoppedOnLimit: stoppedOnActive,
+      stoppedOnSignIn,
+      lastAutoSwitchAt: lastAutoSwitchAt.current,
+      now
+    })
+    if (next) {
       lastAutoSwitchAt.current = now
       syncLimitBell([])
       toast.dismiss(TOAST_ID)
       shownKey.current = null
-      void autoSwitchAccount(settings, suggestion, stoppedOnActive)
+      const stopped = next.signInRejected ? stoppedOnSignIn : stoppedOnActive
+      void autoSwitchAccount(settings, next.suggestion, stopped, next.signInRejected)
       return
     }
     const key = suggestion ? claudeLimitSwitchSuggestionKey(suggestion) : null
@@ -286,5 +305,14 @@ export function useClaudeLimitGuard(): void {
         }
       }
     })
-  }, [suggestion, settings, stoppedOnActive])
+  }, [
+    suggestion,
+    settings,
+    stoppedOnActive,
+    stoppedOnSignIn,
+    enabled,
+    activeAccountId,
+    inactive,
+    rejected
+  ])
 }
