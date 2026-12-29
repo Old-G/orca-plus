@@ -138,6 +138,8 @@ export type AutomationPrecheckResult = {
   error: string | null
   startedAt: number
   completedAt: number
+  /** Host and folder it ran in; older records omit it. */
+  place?: string
 }
 
 export type AutomationRunStarter = {
@@ -208,6 +210,8 @@ export type AutomationRun = {
   notStarted?: true
   /** A transient pre-start failure that its scheduler may retry with bounded backoff. */
   retryableStartFailure?: true
+  /** Custom build (sign-in-catch-up): Claude turned the run away at the sign-in. */
+  signInRefusal?: AutomationRunSignInRefusal
   /** Setup was skipped: the new workspace's branch has different setup than the automation approved. */
   setupSkippedReason?: AutomationRunSetupSkippedReason
   /** The skipped setup content, so it can be reviewed and approved for later runs. Older hosts omit it. */
@@ -219,6 +223,15 @@ export type AutomationRun = {
 /** What this version stores and sends, with the fields older hosts omit. */
 export type SentAutomationRun = AutomationRun &
   Required<Pick<AutomationRun, 'precheckResult' | 'terminalPaneKey' | 'terminalPtyId'>>
+
+export type AutomationRunSignInRefusal = {
+  /** The Claude account that was active; null is the system default. */
+  accountId: string | null
+  at: number
+  transcriptPath: string
+  /** No catch-up is owed: a model was called, or it cannot be proven that none was. */
+  settled?: true
+}
 
 export type AutomationRunSetupSkippedReason = 'setup-changed'
 
@@ -239,7 +252,7 @@ export type AutomationRunsPage = {
 
 export type AutomationDispatchResult = Pick<
   AutomationRun,
-  'handledInTurn' | 'notStarted' | 'retryableStartFailure'
+  'handledInTurn' | 'notStarted' | 'retryableStartFailure' | 'signInRefusal'
 > & {
   runId: string
   /** When set, the update requires the target run to belong to this automation. */

@@ -6,6 +6,7 @@ import type * as Launch from './launch/automation-launch'
 import type { AutomationRunTerminalObserver } from './observation/run-completion-watcher'
 import type { RunTerminalRetention } from './terminal-retention/run-terminal-retention'
 import type { AutomationService } from './automation-service'
+import type { ReleaseSignInPane } from './dispatch/claude-sign-in-catch-up'
 
 export type AutomationServiceOptions = {
   tickMs?: number
@@ -23,5 +24,7 @@ export type AutomationServiceOptions = {
   terminalObserver?: AutomationRunTerminalObserver
   isHostQuitting?: () => boolean
   onAutomationsChanged?: PublishAutomationsChanged
+  /** Custom build (sign-in-catch-up): frees a turned-away run's pane before the run starts again. */
+  releaseSignInPane?: ReleaseSignInPane
   runTerminalRetention?: (service: AutomationService) => RunTerminalRetention
 }
