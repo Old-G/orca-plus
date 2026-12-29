@@ -192,4 +192,28 @@ describe('an HQ+ answer on a closed turn', () => {
     sync([])
     expect(db.listInbox()).toHaveLength(1)
   })
+
+  it('a sign-in card already read is unread again for another account, not for each agent', () => {
+    const db = openDb()
+    const card = createClaudeAuthStopCard({
+      isOpen: () => db.listInbox().length > 0,
+      accountName: String
+    })
+    const sync = (stoppedAt: number[], rejected: { accountId: string; at: number }[]) => {
+      const stops = stoppedAt.map((at) => ({ stoppedAt: at }))
+      db.syncInboxKind('claude-auth-stop', card(stops, rejected))
+      const [open, ...others] = db.listInbox()
+      expect(others).toEqual([])
+      const unread = open?.readAt === null
+      db.markInboxRead(open?.id ?? '')
+      return unread
+    }
+    const a = { accountId: 'a', at: 5 }
+    const b = { accountId: 'b', at: 20 }
+    expect(sync([5], [a])).toBe(true)
+    expect(sync([5, 6], [a])).toBe(false)
+    expect(sync([5, 6, 20], [a, b])).toBe(true)
+    expect(sync([], [a, b])).toBe(false)
+    expect(sync([50], [a, b])).toBe(true)
+  })
 })

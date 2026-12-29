@@ -2,13 +2,16 @@
 import type { ClaudeRejectedSignIn } from '../../shared/claude-rejected-sign-in'
 import { claudeAuthStopBellItem, type PulseBellInput } from '../../shared/pulse-bell'
 
-/** The card keeps its key while it is open; closed by the owner, only a later refusal raises it again. */
+/** A new key raises the card anew: another account refused, or an agent stopped while none stood or
+ *  after the owner closed it. More agents of the same outage only change its words. */
 export function createClaudeAuthStopCard(deps: {
   isOpen: () => boolean
   accountName: (accountId: string | null) => string
 }) {
   let key: number | null = null
   let latest = 0
+  let latestRejection = 0
+  let stood = 0
   return (
     stops: readonly { stoppedAt: number; inputHeld?: boolean }[],
     rejected: readonly ClaudeRejectedSignIn[]
@@ -16,16 +19,19 @@ export function createClaudeAuthStopCard(deps: {
     if (stops.length + rejected.length === 0) {
       key = null
       latest = 0
+      latestRejection = 0
+      stood = 0
       return []
     }
-    const newest = Math.max(
-      ...stops.map((stop) => stop.stoppedAt),
-      ...rejected.map((sign) => sign.at)
-    )
-    if (key === null || (newest > latest && !deps.isOpen())) {
+    const rejection = Math.max(0, ...rejected.map((sign) => sign.at))
+    const newest = Math.max(rejection, ...stops.map((stop) => stop.stoppedAt))
+    const isNews = newest > latest && (rejection > latestRejection || stood === 0 || !deps.isOpen())
+    if (key === null || isNews) {
       key = newest
     }
     latest = Math.max(latest, newest)
+    latestRejection = Math.max(latestRejection, rejection)
+    stood = stops.length
     return [claudeAuthStopBellItem(stops, rejected, deps.accountName, key)]
   }
 }
