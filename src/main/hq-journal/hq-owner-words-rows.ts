@@ -41,11 +41,16 @@ export function hqOwnerWordsRows({
       failuresOf(card).some((note) => note.dedupeKey?.endsWith(':unsure')),
     failuresClosed: (card: string): HqJournalInput[] =>
       failuresOf(card).map((row) => journalEntryAsInput(row, { status: 'done' })),
-    failureRow: ({ entry, attempt }: Sending, reason: string, unsure: boolean): HqJournalInput =>
+    failureRow: (
+      { entry, words, attempt }: Sending,
+      reason: string,
+      unsure: boolean
+    ): HqJournalInput =>
       cardNote(entry, {
         at: now(),
         title: hqJournalTitle(`Not delivered: ${reason}`),
-        body: reason,
+        // Why his words: the phone clears its reply once they wait for the chat.
+        body: attempt.phone ? `${reason}\nYour words: ${words}` : reason,
         status: 'open',
         source: HQ_OWNER_WORDS_UNDELIVERED_SOURCE,
         dedupeKey: `${HQ_OWNER_WORDS_UNDELIVERED_SOURCE}:${attempt.operationId}:${now()}:${

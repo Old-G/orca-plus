@@ -419,6 +419,8 @@ describe('a phone that lost its permission while Orca+ was closed', () => {
     }
     service({ phoneHolds }).resume()
     await vi.waitFor(() => expect(cardOf(card.id)?.undelivered).toContain('permission changed'))
+    // The phone cleared them when they joined the queue.
+    expect(cardOf(card.id)?.undelivered).toContain('Your words: Look into it')
     expect([asked, sent]).toEqual([[phone], []])
     expect(cardOf(card.id)?.open).toBe(true)
   })
