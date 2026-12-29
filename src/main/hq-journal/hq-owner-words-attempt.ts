@@ -40,7 +40,7 @@ export type Sending = {
   attempt: Attempt
   doubtful: boolean
   /** Told once a busy chat holds a phone's words: they wait there, and the phone need not. */
-  queued?: (sessionId: string) => void
+  queued?: () => void
 }
 
 export const attemptKey = (a: Attempt): string =>
@@ -197,9 +197,9 @@ const PHONE_CHANGED = 'The card or the phone’s permission changed meanwhile.'
 const PHONE_CHANGED_UNSURE = `${PHONE_CHANGED} The chat may already have your words: look there before you answer again.`
 
 /** Where the words just sent stand. A phone's words in a busy chat's queue are followed until the chat
- *  takes them or `holds` ends; the owner's own are left there. */
+ *  takes them, is closed or `holds` ends; the owner's own are left there. */
 export async function stateAfterSend(
-  deps: Pick<HqOwnerWordsDeps, 'state'>,
+  deps: Pick<HqOwnerWordsDeps, 'state' | 'openTabs'>,
   { attempt: { operationId, mode }, queued }: Sending,
   sessionId: string,
   holds: (() => boolean) | null
@@ -210,8 +210,9 @@ export async function stateAfterSend(
     state = await deps.state(sessionId, operationId, budget)
   }
   if (holds && mode === 'live' && state === 'waiting') {
-    queued?.(sessionId)
-    while (state === 'waiting' && holds()) {
+    queued?.()
+    // Why the tab too: a closed chat's queue may never move.
+    while (state === 'waiting' && holds() && (deps.openTabs()?.has(sessionId) ?? true)) {
       state = await deps.state(sessionId, operationId, NEW_STATE_MS)
     }
   }

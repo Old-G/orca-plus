@@ -313,7 +313,10 @@ describe('a phone’s note a busy chat keeps in its queue', () => {
           conditions.delete(id)
         }
       },
-      state: async (_chat, id) => {
+      state: async (chat, id) => {
+        if (chat !== 'busy') {
+          return 'accepted'
+        }
         await new Promise((resolve) => setTimeout(resolve, 1))
         if (ended && took === null) {
           took = conditions.get(id)?.() ?? true
@@ -334,6 +337,7 @@ describe('a phone’s note a busy chat keeps in its queue', () => {
       done,
       conditions,
       end: () => (ended = true),
+      stop: () => (took = false),
       unpair: () => (allowed = false)
     }
   }
@@ -394,17 +398,48 @@ describe('a phone’s note a busy chat keeps in its queue', () => {
     expect(opened).toEqual([])
   })
 
-  it('holds up neither the same press made again nor the Mac’s answer to the job’s next card, which follows it', async () => {
+  it('has the same press made again wait with it, and the job’s next answer follow it', async () => {
     const { words, press, done, end } = await queuedNote(ask())
     const again = vi.fn()
     void words.answer({ ...press, queued: again })
     await vi.waitFor(() => expect(again).toHaveBeenCalledOnce())
     const next = ask('Newer?')
-    await words.answer({ entryId: next.id, text: 'Go on' })
-    expect(cardOf(next.id)?.open).toBe(false)
-    expect(sent.map((turn) => turn.chat)).toEqual(['busy', 'busy'])
+    const followed = words.answer({ entryId: next.id, text: 'Go on' })
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(sent).toHaveLength(1)
     end()
-    await done
+    await Promise.all([done, followed])
+    expect(sent.map((turn) => turn.chat)).toEqual(['busy', 'busy'])
+    expect(cardOf(next.id)?.open).toBe(false)
+  })
+
+  it.each([
+    { why: 'the chat was stopped', open: false },
+    { why: 'the chat was closed', open: false },
+    { why: 'the phone was unpaired', open: true }
+  ])('lets the job’s next answer go on or stay on its card when $why', async ({ why, open }) => {
+    const { request, words, done, stop, unpair } = await queuedNote(ask())
+    const next = ask('Newer?')
+    const told = vi.fn()
+    const press = { entryId: next.id, text: 'Go on', phone: PHONE, queued: told }
+    const followed = words.answer(press).catch(() => null)
+    await vi.waitFor(() => expect(told).toHaveBeenCalledOnce())
+    expect(cardOf(next.id)?.undelivered).toContain('Your words: Go on')
+    if (why === 'the chat was stopped') {
+      stop()
+    } else if (why === 'the chat was closed') {
+      tabs.delete('busy')
+    } else {
+      unpair()
+    }
+    await expect(done).rejects.toThrow('Not delivered')
+    await followed
+    expect(cardOf(request.id)?.undelivered).toContain('Your words: at night')
+    expect(cardOf(next.id)?.open).toBe(open)
+    expect(sent.map((turn) => turn.chat)).toEqual(open ? ['busy'] : ['busy', 'chat-1'])
+    if (open) {
+      expect(cardOf(next.id)?.undelivered).toContain('Your words: Go on')
+    }
   })
 })
 

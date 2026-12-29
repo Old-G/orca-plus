@@ -46,15 +46,12 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
       words: string
       outcome: HqOwnerDecision | null
       done: Promise<HqOwnerWordsResult>
-      /** Resolves once a phone's words wait in a busy chat's queue. */
+      /** Resolves once a phone's words wait in a busy chat's queue, or behind such words. */
       waits: Promise<void>
-      line: string
-      /** The chat whose queue that is. */
-      chat: string | null
     }
   >()
   // Why a line per job: its next card's words go to the chat the last ones opened.
-  const lines = new Map<string, Promise<unknown>>()
+  const lines = new Map<string, { done: Promise<unknown>; waits: Promise<void> }>()
 
   const live = (sessionId: string | null | undefined): string | null => {
     const now = sessionId ? deps.successor(sessionId) : null
@@ -63,17 +60,14 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
     return now && (!tabs || tabs.has(now)) && deps.canStart(now) ? now : null
   }
 
-  /** The chat that took the owner's last words on this job's cards, or has them in its queue. */
+  /** The chat that took the owner's last words on this job's cards. */
   const lastChatOf = (entry: HqJournalEntry): string | null =>
     entry.address && entry.kind === HQ_JOURNAL_KIND.jobReport
-      ? (live(
-          [...underWay.values()].findLast((run) => run.line === entry.address && run.chat)?.chat
-        ) ??
-        live(
+      ? live(
           pulse
             .list({ source: HQ_JOB_REPLY_SOURCE, address: entry.address })
             .find((answer) => answer.sessionId)?.sessionId
-        ))
+        )
       : null
 
   const plan = (
@@ -245,34 +239,26 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
     const waits = new Promise<void>((resolve) => {
       inQueue = resolve
     })
-    const queued = (sessionId: string): void => {
+    const queued = (): void => {
       // Why on the card now: the phone clears its reply, and the chat may take the words an hour later.
       pulse.record([...failuresClosed(entry.id), failureRow(asked, IN_QUEUE, false)])
-      run.chat = sessionId
       inQueue()
     }
     const sending = { ...asked, queued }
-    const done = (lines.get(line) ?? Promise.resolve())
+    const before = lines.get(line)
+    // Why the Mac's words too, without a note: a phone's behind them must hear that they wait.
+    before?.waits.then(asked.attempt.phone ? queued : inQueue).catch(() => null)
+    const done = (before?.done ?? Promise.resolve())
       .catch(() => null)
       .then(() => carry(sending, tries))
       .finally(() => {
         underWay.delete(entry.id)
-        if (lines.get(line) === ahead) {
+        if (lines.get(line)?.done === done) {
           lines.delete(line)
         }
       })
-    // Why not to the end: words in a chat's queue keep their place there, and that chat is known.
-    const ahead = Promise.race([done, waits]).catch(() => null)
-    lines.set(line, ahead)
-    const run = {
-      words,
-      outcome: asked.attempt.outcome,
-      done,
-      waits,
-      line,
-      chat: null as string | null
-    }
-    underWay.set(entry.id, run)
+    lines.set(line, { done, waits })
+    underWay.set(entry.id, { words, outcome: asked.attempt.outcome, done, waits })
     return done
   }
 
