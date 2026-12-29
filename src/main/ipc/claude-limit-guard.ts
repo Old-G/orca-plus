@@ -18,7 +18,6 @@ import {
   moveClaudeTerminalToActiveAccount
 } from '../claude-limit-guard/claude-terminal-account-follow'
 import {
-  claudeNamesOfOneLogin,
   createClaudeRejectedSignIns,
   createClaudeRejectedSignInsFile,
   publishClaudeRejectedSignIns
@@ -176,13 +175,11 @@ function createAccountSignIns(store: Store, onChanged: () => void) {
     },
     signIns: createClaudeRejectedSignIns({
       signedInAt: (accountId) => (accountId === null ? null : find(accountId)?.lastAuthenticatedAt),
-      otherNames: (accountId) =>
-        claudeNamesOfOneLogin(
-          accountId,
-          accounts(),
-          (id) =>
-            mainProcessState.core.claudeRuntimeAuth?.router.coveredBySystemDefault(id) ?? false
-        ),
+      loginOf: (accountId) => {
+        const router = mainProcessState.core.claudeRuntimeAuth?.router
+        return router ? router.loginOf(accountId) : accountId
+      },
+      accountIds: () => accounts().map((entry) => entry.id),
       file: createClaudeRejectedSignInsFile(
         join(app.getPath('userData'), 'claude-rejected-sign-ins.json')
       ),

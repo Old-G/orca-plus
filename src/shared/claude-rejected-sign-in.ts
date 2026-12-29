@@ -21,17 +21,15 @@ import {
 import { readPausedAccountIds, type PausedAccounts } from './settings/paused-accounts'
 
 export type ClaudeRejectedSignIn = {
-  /** Null: the system default sign-in. */
+  /** Whose login was refused; null: the system default's. */
   accountId: string | null
   at: number
   /** Where the work went since; absent while no other account was selected. */
   movedTo?: string | null
   /** When the selection last changed since the rejection; saved, so a restart keeps the pause. */
   switchedAt?: number
-  /** The other names of the refused login: the system default and the accounts running on it. */
-  otherNames?: (string | null)[]
-  /** Refused while it ran on the system default's login, which its own sign-in does not repair. */
-  onSystemDefault?: true
+  /** Every account that runs on this login now; computed, never saved. */
+  names?: (string | null)[]
 }
 
 const TARGET_READING_MAX_AGE_MS = 15 * 60_000
@@ -44,7 +42,7 @@ function selectableId(usageId: string): string | null {
 export function rejectedClaudeUsageIds(rejected: readonly ClaudeRejectedSignIn[]): Set<string> {
   return new Set(
     rejected
-      .flatMap((sign) => [sign.accountId, ...(sign.otherNames ?? [])])
+      .flatMap((sign) => sign.names ?? [sign.accountId])
       .map((id) => id ?? HOST_SYSTEM_DEFAULT_USAGE_IDS.claude)
   )
 }
@@ -153,7 +151,7 @@ export function nextClaudeSignInSwitch(input: {
     input.lastAutoSwitchAt ?? -Infinity,
     ...rejected.map((sign) => sign.switchedAt ?? -Infinity)
   )
-  const own = rejected.find((sign) => sign.accountId === activeAccountId)
+  const own = rejected.find((sign) => (sign.names ?? [sign.accountId]).includes(activeAccountId))
   if (
     !own ||
     input.stoppedOnSignIn === 0 ||

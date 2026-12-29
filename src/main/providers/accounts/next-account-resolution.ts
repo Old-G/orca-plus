@@ -279,10 +279,6 @@ export async function resolveNextHostAccount(input: {
     if (candidateKey === sourceKey) {
       continue
     }
-    if (input.rejected?.has(candidateKey)) {
-      skip(account, 'notSignedIn')
-      continue
-    }
     currentHome ??=
       (await canonicalPath(activeAccount.home)) ??
       normalizeRuntimePathForComparison(activeAccount.home)

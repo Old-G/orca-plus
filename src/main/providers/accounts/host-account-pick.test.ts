@@ -131,7 +131,7 @@ describe('host account pick provenance', () => {
     await expect(claude.selectAccountForTarget('b', { runtime: 'host' }, true)).rejects.toThrow(
       'rejected'
     )
-    rejected.mockReturnValue([{ accountId: 'b', at: 1, otherNames: [null] }])
+    rejected.mockReturnValue([{ accountId: null, at: 1, names: [null, 'b'] }])
     await expect(claude.selectAccountForTarget(null, { runtime: 'host' }, true)).rejects.toThrow(
       'rejected'
     )
