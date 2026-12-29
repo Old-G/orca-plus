@@ -24,20 +24,30 @@ function pane(over: {
 }) {
   const closeTerminal = vi.fn(async () => ({}))
   const release = createReleaseSignInPane({
-    getAgentStatusRowsForPane: () => [
-      {
-        state: over.state ?? 'done',
-        providerSession: { transcriptPath: over.transcriptPath ?? '/home/b/projects/p/s1.jsonl' }
-      }
-    ],
-    getTerminalHandleForPaneKey: () => 'handle',
-    getTerminalPtyIdForHandle: () => over.ptyId ?? 'pty-1',
-    getPtyLivenessVerdict: () => null,
-    readTerminalClientUse: () => over.use ?? 'unused',
-    getWorkspaceSessionForWorktree: () => ({
-      unifiedTabs: { 'wt-1': [{ id: 'tab-1', ...(over.focused ? { lastFocusedAt: 5 } : {}) }] }
-    }),
-    closeTerminal
+    parts: {
+      agents: {
+        getAgentStatusRowsForPane: () => [
+          {
+            state: over.state ?? 'done',
+            providerSession: {
+              transcriptPath: over.transcriptPath ?? '/home/b/projects/p/s1.jsonl'
+            }
+          }
+        ]
+      },
+      records: {
+        getTerminalHandleForPaneKey: () => 'handle',
+        getTerminalPtyIdForHandle: () => over.ptyId ?? 'pty-1'
+      },
+      ptyHost: { getPtyLivenessVerdict: () => null },
+      views: { readTerminalClientUse: () => over.use ?? 'unused' },
+      sessions: {
+        getWorkspaceSessionForWorktree: () => ({
+          unifiedTabs: { 'wt-1': [{ id: 'tab-1', ...(over.focused ? { lastFocusedAt: 5 } : {}) }] }
+        })
+      },
+      tabClose: { closeTerminal }
+    }
   } as unknown as Parameters<typeof createReleaseSignInPane>[0])
   return { release, closeTerminal }
 }

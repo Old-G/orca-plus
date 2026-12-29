@@ -272,7 +272,7 @@ export function createRuntimeAutomationService(input: {
                 observed,
                 run,
                 accountId,
-                runtime.getAgentStatusRowsForPane(run.terminalPaneKey)
+                runtime.parts.agents.getAgentStatusRowsForPane(run.terminalPaneKey)
               )
             : observed
         if (options.run && observation.error === AGENT_HOOKS_REVIEW_BLOCKED_ERROR) {

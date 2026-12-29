@@ -9,14 +9,16 @@ import { claudeSignInFacts } from '../dispatch/claude-sign-in-facts'
 import { runOwnHandle, type RunOwnHandleRuntime } from './runtime-run-terminal-retention'
 import { runTabWasFocused } from './run-terminal-workspace-session'
 
-type SignInPaneRuntime = RunOwnHandleRuntime &
-  Pick<
-    OrcaRuntimeService,
-    | 'getAgentStatusRowsForPane'
-    | 'getWorkspaceSessionForWorktree'
-    | 'readTerminalClientUse'
-    | 'closeTerminal'
-  >
+type RuntimeParts = OrcaRuntimeService['parts']
+
+type SignInPaneRuntime = RunOwnHandleRuntime & {
+  parts: {
+    agents: Pick<RuntimeParts['agents'], 'getAgentStatusRowsForPane'>
+    sessions: Parameters<typeof runTabWasFocused>[0]
+    views: Pick<RuntimeParts['views'], 'readTerminalClientUse'>
+    tabClose: Pick<RuntimeParts['tabClose'], 'closeTerminal'>
+  }
+}
 
 export function createReleaseSignInPane(runtime: SignInPaneRuntime): ReleaseSignInPane {
   return async (readonlyRun) => {
@@ -25,7 +27,7 @@ export function createReleaseSignInPane(runtime: SignInPaneRuntime): ReleaseSign
     if (!paneKey || !signInRefusal) {
       return 'clear'
     }
-    const rows = runtime
+    const rows = runtime.parts.agents
       .getAgentStatusRowsForPane(paneKey)
       .filter((row) => !row.providerSessionOnly)
     if (rows.some((row) => row.state !== 'done')) {
@@ -48,12 +50,12 @@ export function createReleaseSignInPane(runtime: SignInPaneRuntime): ReleaseSign
     if (
       !handle ||
       !ptyId ||
-      runTabWasFocused(runtime, run) ||
-      runtime.readTerminalClientUse(ptyId) !== 'unused'
+      runTabWasFocused(runtime.parts.sessions, run) ||
+      runtime.parts.views.readTerminalClientUse(ptyId) !== 'unused'
     ) {
       return 'wait'
     }
-    await runtime.closeTerminal(handle)
+    await runtime.parts.tabClose.closeTerminal(handle)
     return 'clear'
   }
 }
