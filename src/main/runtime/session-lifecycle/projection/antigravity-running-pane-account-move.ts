@@ -249,7 +249,7 @@ export class AntigravityRunningPaneMoves {
         { agent: 'antigravity', providerSession: session },
         async () =>
           (await this.stillMoves(ptyId, session)) &&
-          !(keepsUnsentText && (await this.restarts.readUnsentText(ptyId)) === true),
+          !(keepsUnsentText && (await this.restarts.readUnsentText(ptyId, 'antigravity')) === true),
         () => wanted() && !(keepsUnsentText && this.restarts.composerHoldsUnsentText(ptyId))
       )
       if (r.ok) {

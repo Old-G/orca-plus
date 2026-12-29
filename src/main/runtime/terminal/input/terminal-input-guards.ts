@@ -30,7 +30,8 @@ export function createTerminalInputGuards({
       prefersProvider: (ptyId) => screens.prefersProviderSnapshot(ptyId),
       getOutputSequence: (ptyId) => output.getPtyOutputSequence(ptyId),
       getPaneAgent: (ptyId) => agents.getPaneTerminalAgent(ptyId),
-      getLastDrivingInputAt: (ptyId) => records.terminalRunFacts.readLastDrivingInputAt(ptyId)
+      getLastDrivingInputAt: (ptyId) => records.terminalRunFacts.readLastDrivingInputAt(ptyId),
+      knowsNothingTyped: (ptyId) => records.terminalRunFacts.knowsNothingTyped(ptyId)
     },
     screens.terminalScreens,
     screens.trustedScreens,

@@ -229,6 +229,10 @@ export class TerminalInputPart implements TerminalInput {
     return this.unsentComposerText.read(ptyId, composerMustShow)
   }
 
+  readUnsentTextBeforeRestart(ptyId: string, agent: TerminalAgent): Promise<boolean | null> {
+    return this.unsentComposerText.readBeforeRestart(ptyId, agent)
+  }
+
   hasUnexpectedLaunchComposerText(
     ptyId: string,
     readScreen?: () => readonly string[] | null

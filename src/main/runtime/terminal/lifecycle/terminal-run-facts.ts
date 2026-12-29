@@ -202,6 +202,15 @@ export class TerminalRunFactsRegister {
     return this.personTypingByPtyId.has(ptyId)
   }
 
+  /** No text waits for an Enter, and none can predate what main recorded: it started the process
+   *  or saw typing since attaching. */
+  knowsNothingTyped(ptyId: string): boolean {
+    return (
+      !this.isPersonTyping(ptyId) &&
+      (this.readProcessStartedAt(ptyId) !== null || this.readLastTypedInputAt(ptyId) !== null)
+    )
+  }
+
   /** Attaches the launch options to the run main just committed for this incarnation. */
   noteLaunchSessionOptions(
     ptyId: string,

@@ -4,6 +4,7 @@ import type { PaneRestartWorker } from '../../terminal/lifecycle/pane-restart-wo
 import { NATIVE_CHAT_USAGE_LIMIT_CONTINUE_MESSAGE } from '../../../../shared/native-chat/transcript/continuation/native-chat-usage-limit-cut'
 import { awaitWithinDeadline } from '../../../../shared/concurrency/promise-timeout-fallback'
 import type { AgentPhase } from '../../../../shared/agent-status/lifecycle/agent-transitions'
+import type { TuiAgent } from '../../../../shared/agent-launch/catalog/tui-agent'
 import type {
   ForegroundRefusal,
   AutomaticSwitchProvider,
@@ -27,7 +28,7 @@ export type AutomaticPaneMoveDeps = {
     pty: RuntimePtyWorktreeRecord
   ) => AgentPaneRestartRefusal | typeof UNSENT_INPUT | null
   /** Whether the prompt holds unsent text once its screen has caught up; null, which still moves, when unreadable. */
-  readUnsentText?: (ptyId: string) => Promise<boolean | null>
+  readUnsentText?: (ptyId: string, agent: TuiAgent) => Promise<boolean | null>
   onHeldForUnsentText?: (
     provider: AutomaticSwitchProvider,
     pane: AutomaticSwitchTerminalPane
@@ -251,7 +252,7 @@ export class AutomaticPaneMover {
               return false
             }
           }
-          if (await this.deps.readUnsentText?.(pane.pty.ptyId)) {
+          if (await this.deps.readUnsentText?.(pane.pty.ptyId, pane.agent)) {
             refusal = UNSENT_INPUT
             return false
           }
