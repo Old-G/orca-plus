@@ -12,7 +12,13 @@ import {
 } from './automation-offline-wsl-project-text'
 import type { MobileAutomationRun } from './automation-reply-schema'
 
-export function automationRunStatusLabel(status: string, t: Translate): string {
+export function automationRunStatusLabel(
+  { status, waiting }: Pick<MobileAutomationRun, 'status' | 'waiting'>,
+  t: Translate
+): string {
+  if (waiting?.approveCard) {
+    return t('automations.mobile.waitingApprove', 'Waiting for Approve')
+  }
   const runStatusLabels: Record<string, string> = {
     pending: t('automations.mobile.pending', 'Pending'),
     dispatching: t('automations.mobile.starting', 'Starting'),

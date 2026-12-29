@@ -7,6 +7,7 @@ import { PulseDb } from '../../orca-plus/pulse/pulse-db'
 import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
 import type { AgentTurnStatusRow } from '../../runtime/agent-state-rules/agent-turn-idle-verdict'
 import { automationRunOperationId } from '../launch/automation-run-operation'
+import { createHeldRunNotices } from './automation-run-approval-hold'
 import { attachAutomationRunWaiting } from './automation-run-waiting'
 import type { AutomationRunCompletionObservation } from './run-completion-watcher'
 import { observeAutomationChatRun } from './runtime-chat-run-observer'
@@ -134,10 +135,7 @@ function watchChat(signal: AbortSignal, source: object) {
     journalReads: async () => ({ requestFailure: async () => ({ submissions: [], items: [] }) }),
     currentWork: async () => ({ working: () => !done, hasActionablePrompt: () => false }),
     subscribeTurnCompletions: () => () => {},
-    observeConversationPublications: (
-      _id: string,
-      observer: { next: (hint: unknown) => void }
-    ) => {
+    observeConversationPublications: (_id: string, observer: { next: (hint: unknown) => void }) => {
       publish = (hint) => observer.next({ journal: null, source: 'local', ...Object(hint) })
       queueMicrotask(() => publish({ kind: 'snapshot' }))
       return () => {}
@@ -323,3 +321,44 @@ for (const kind of ['terminal', 'chat'] as const) {
     expect(await waitingOf(runOf(kind))).toBeUndefined()
   })
 }
+
+it('open run lists are told when a card starts and stops holding a live run, once each', () => {
+  let runs = [runOf('chat')]
+  const told: string[] = []
+  const sync = createHeldRunNotices(
+    () => runs,
+    (automationId) => told.push(automationId)
+  )
+  holdCard({ agentSessionId: 'chat-9' })
+  sync(db.listDrafts('pending'))
+  expect(told).toEqual([])
+
+  const card = ownCard('chat')
+  sync(db.listDrafts('pending'))
+  sync(db.listDrafts('pending'))
+  expect(told).toEqual(['auto-1'])
+
+  approve(card)
+  sync(db.listDrafts('pending'))
+  expect(told).toEqual(['auto-1', 'auto-1'])
+
+  runs = [{ ...runOf('chat'), status: 'completed' }]
+  ownCard('chat')
+  sync(db.listDrafts('pending'))
+  expect(told).toHaveLength(2)
+})
+
+it('of two cards, the later decision sets the limit, not the later card', async () => {
+  const seen = watch('chat')
+  const slow = ownCard('chat')
+  await until(1)
+  const quick = ownCard('chat')
+  await until(7)
+  approve(quick)
+  await until(14)
+  approve(slow)
+  await until(19.9)
+  expect(seen.settled).toBeUndefined()
+  await until(20.1)
+  expect(seen.settled?.status).toBe('dispatch_failed')
+})

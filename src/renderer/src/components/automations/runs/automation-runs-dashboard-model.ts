@@ -25,6 +25,7 @@ export type AutomationRunsDashboardRun = AutomationRunWorkspaceRecord &
     | 'createdAt'
     | 'rerun'
     | 'status'
+    | 'waiting'
     | 'trigger'
     | 'runNumber'
     | 'workspaceId'
@@ -54,6 +55,7 @@ export function projectAutomationRunsDashboardRun(run: AutomationRun): Automatio
     createdAt: run.createdAt,
     rerun: run.rerun,
     status: run.status,
+    waiting: run.waiting,
     trigger: run.trigger,
     runNumber: run.runNumber,
     workspaceId: run.workspaceId,

@@ -22291,6 +22291,7 @@
           "runStatusPending": "Queued",
           "runStatusDispatching": "Starting",
           "runStatusDispatched": "Launched",
+          "runStatusWaitingApprove": "Waiting for Approve",
           "runStatusCompleted": "Done",
           "runStatusSkippedPrecheck": "Precheck skipped",
           "runStatusSkippedMissed": "Skipped",

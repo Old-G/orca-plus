@@ -24,6 +24,8 @@ export type AutomationRunWaiting = {
   on: AutomationRunWaitingOn
   since: number
   what?: string
+  /** An Approve card holds the run. Older hosts omit it. */
+  approveCard?: true
 }
 
 /** The error a cancelled run records; a later completion of its agent does not replace it. */

@@ -18777,6 +18777,7 @@
           "runStatusPending": "Na fila",
           "runStatusDispatching": "Iniciando",
           "runStatusDispatched": "Iniciada",
+          "runStatusWaitingApprove": "Aguardando Approve",
           "runStatusCompleted": "Concluída",
           "runStatusSkippedPrecheck": "Ignorada pela pré-verificação",
           "runStatusSkippedMissed": "Ignorada",

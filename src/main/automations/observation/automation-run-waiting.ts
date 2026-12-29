@@ -13,6 +13,7 @@ import type {
 import type { AddedReplyField } from '#shared/rpc-contract/added-reply-field'
 import { ellipsizeCodeUnits } from '#shared/text/surrogate-safe-text-slice'
 import { getStructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-registry'
+import { pendingRunCard, type RunApprovalCards } from './automation-run-approval-hold'
 import { WORKER_MODEL_WAIT_MS } from '../../runtime/orchestration/workers/turn-stops/worker-model-wait-report'
 
 const WAITING_WHAT_MAX_CHARS = 160
@@ -53,6 +54,7 @@ export type AutomationRunWaitingTerminals = {
 
 export type AutomationRunWaitingDeps = {
   terminals?: AutomationRunWaitingTerminals
+  approvals?: Partial<RunApprovalCards>
   getChatHost?: () => AutomationRunWaitingChatHost | null
   now?: () => number
   quietMs?: number
@@ -176,6 +178,16 @@ export async function deriveAutomationRunWaiting(
 ): Promise<AutomationRunWaiting | undefined> {
   if (isFinalAutomationRunStatus(run.status)) {
     return undefined
+  }
+  const card = pendingRunCard(deps.approvals, run)
+  if (card) {
+    const what = cleanWhat(card.title ?? undefined)
+    return {
+      on: 'permission',
+      since: card.createdAt,
+      ...(what ? { what } : {}),
+      approveCard: true
+    }
   }
   try {
     return run.sessionKind === 'chat'

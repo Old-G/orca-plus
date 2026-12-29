@@ -272,7 +272,7 @@ export const AUTOMATION_METHODS = [
       params,
       { runtime, requestId }
     ): Promise<RpcResultByMethod['automation.runs']> => {
-      const waitingDeps = { terminals: runtime }
+      const waitingDeps = { terminals: runtime, approvals: runtime }
       if (params.runId !== undefined) {
         if (!params.automationId) {
           throw new Error('A run id requires an automation id.')

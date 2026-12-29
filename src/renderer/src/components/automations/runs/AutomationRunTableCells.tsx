@@ -5,7 +5,8 @@ import { LIST_TABLE_SPAN_TRACKS_CLASS } from '@/lib/list-interaction/list-table-
 import { useIntlLocale, useTranslate } from '@/i18n/use-translate'
 import type {
   AutomationRun,
-  AutomationRunStatus
+  AutomationRunStatus,
+  AutomationRunWaiting
 } from '../../../../../shared/automations/history/automation-run'
 import type { Worktree } from '../../../../../shared/worktree/types'
 import {
@@ -83,6 +84,7 @@ export const AutomationRunTableCells = React.memo(function AutomationRunTableCel
       ) : null}
       <AutomationRunResultCell
         status={run.status}
+        waiting={run.waiting}
         precheckSkipDetail={
           automationName === undefined
             ? getAutomationPrecheckSkipDetail(run)
@@ -147,9 +149,11 @@ function AutomationRunIdentityCell(
 
 function AutomationRunResultCell({
   status,
+  waiting,
   precheckSkipDetail
 }: {
   status: AutomationRunStatus
+  waiting?: AutomationRunWaiting
   precheckSkipDetail: AutomationPrecheckSkipDetail | null
 }): React.JSX.Element {
   const t = useTranslate()
@@ -159,7 +163,7 @@ function AutomationRunResultCell({
   const label = (
     <div className="flex min-w-0 justify-start">
       {/* Shrink so a long translation truncates instead of overflowing into Workspace. */}
-      <AutomationRunStatusLabel status={status} className="shrink" />
+      <AutomationRunStatusLabel status={status} waiting={waiting} className="shrink" />
     </div>
   )
   if (!detail) {

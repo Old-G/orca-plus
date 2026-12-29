@@ -15,6 +15,7 @@ import { automationRunOperationId } from '../launch/automation-run-operation'
 import type { AutomationRunCompletionObservation } from './run-completion-watcher'
 import { tuiAgentDisplayName } from '#shared/agent-launch/catalog/tui-agent-display-names'
 import { createAutomationChatRunNoticeWatcher } from './automation-chat-run-notice-watcher'
+import { RunWatchDeadline } from './automation-run-approval-hold'
 import { ownerNoticeDatabaseLoading, runtimeNoticeDeps } from './automation-run-owner-notice'
 
 export type ObserveAutomationChatRunOptions = {
@@ -72,6 +73,7 @@ export async function observeAutomationChatRun(
   return new Promise((resolve, reject) => {
     let release: (() => void) | undefined
     let stopTurnEnds: (() => void) | undefined
+    let deadline: ReturnType<typeof setTimeout> | undefined
     let settled = false
     let reading = false
     let dirty = false
@@ -105,14 +107,23 @@ export async function observeAutomationChatRun(
       }
     }
     const abort = (): void => finish(undefined, new Error('request_aborted'))
-    const deadline = setTimeout(
-      () =>
-        finish({
-          status: 'dispatch_failed',
-          ...automationRunFailure('agentNoResultWithin6h', { agent })
-        }),
-      Math.max(1, (run.dispatchedAt ?? run.createdAt) + 6 * 60 * 60 * 1000 - Date.now())
-    )
+    const watchLimit = new RunWatchDeadline(run.dispatchedAt ?? run.createdAt, runtime, run)
+    const armDeadline = (): void => {
+      deadline = setTimeout(
+        () => {
+          if (watchLimit.expired()) {
+            finish({
+              status: 'dispatch_failed',
+              ...automationRunFailure('agentNoResultWithin6h', { agent })
+            })
+          } else {
+            armDeadline()
+          }
+        },
+        Math.max(1, watchLimit.nextCheckAt - Date.now())
+      )
+    }
+    armDeadline()
     const read = async (): Promise<void> => {
       if (settled) {
         return
