@@ -30,8 +30,8 @@ export type Attempt = {
   phone?: HqPhonePress
 }
 
-/** `seal` binds the press to the permission it had and the request it saw. */
-export type HqPhonePress = { deviceId: string; pairedAt: number; seal: string }
+/** `seal` binds the press to the permission it had and the request it saw; an answer that decides nothing has none. */
+export type HqPhonePress = { deviceId: string; pairedAt: number; seal?: string }
 
 /** `doubtful`: an earlier run may have handed these words over already. */
 export type Sending = {
@@ -44,7 +44,7 @@ export type Sending = {
 }
 
 export const attemptKey = (a: Attempt): string =>
-  `${HQ_OWNER_WORDS_SOURCE}:${JSON.stringify([a.card, a.operationId, a.mode, a.sessionId, a.outcome, a.row, ...(a.phone ? [a.phone.deviceId, a.phone.pairedAt, a.phone.seal] : [])])}`
+  `${HQ_OWNER_WORDS_SOURCE}:${JSON.stringify([a.card, a.operationId, a.mode, a.sessionId, a.outcome, a.row, ...(a.phone ? [a.phone.deviceId, a.phone.pairedAt, ...(a.phone.seal === undefined ? [] : [a.phone.seal])] : [])])}`
 
 export function readAttempt(entry: HqJournalEntry | undefined): Attempt | null {
   try {
@@ -67,10 +67,8 @@ export function readAttempt(entry: HqJournalEntry | undefined): Attempt | null {
           sessionId: typeof sessionId === 'string' ? sessionId : null,
           outcome: outcome === 'approved' || outcome === 'rejected' ? outcome : null,
           row,
-          ...(typeof deviceId === 'string' &&
-          typeof pairedAt === 'number' &&
-          typeof seal === 'string'
-            ? { phone: { deviceId, pairedAt, seal } }
+          ...(typeof deviceId === 'string' && typeof pairedAt === 'number'
+            ? { phone: { deviceId, pairedAt, ...(typeof seal === 'string' ? { seal } : {}) } }
             : {})
         }
       : null

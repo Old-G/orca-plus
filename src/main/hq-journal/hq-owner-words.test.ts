@@ -402,6 +402,29 @@ describe('a phone that lost its permission while Orca+ was closed', () => {
     expect(cardOf(request.id)?.open).toBe(true)
   })
 
+  it('has its answer to a job go nowhere either, a phone known by its pairing alone', async () => {
+    const card = ask()
+    const phone = { deviceId: 'phone', pairedAt: 1 }
+    let quit = false
+    const prepare = () => {
+      quit = true
+      return new Promise<void>(() => {})
+    }
+    void service({ prepare }).answer({ entryId: card.id, text: 'Look into it', phone })
+    await vi.waitFor(() => expect(quit).toBe(true))
+    const asked: unknown[] = []
+    const phoneHolds = (pressed: unknown) => {
+      asked.push(pressed)
+      return false
+    }
+    service({ phoneHolds }).resume()
+    await vi.waitFor(() => expect(cardOf(card.id)?.undelivered).toContain('permission changed'))
+    // The phone cleared them when they joined the queue.
+    expect(cardOf(card.id)?.undelivered).toContain('Your words: Look into it')
+    expect([asked, sent]).toEqual([[phone], []])
+    expect(cardOf(card.id)?.open).toBe(true)
+  })
+
   it('has its saved note go nowhere, and the request waits for him', async () => {
     let quit = false
     const { request, restarted, asked } = await restartRevoked({

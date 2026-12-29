@@ -223,6 +223,16 @@ function withPairedParent(
   return paired ? device : null
 }
 
+/** The row of that very pairing while it can still sign in; pairing the same phone anew is another one. */
+export function findPairing(
+  devices: readonly DeviceEntry[],
+  deviceId: string,
+  pairedAt: number
+): DeviceEntry | null {
+  const device = devices.find((row) => row.deviceId === deviceId)
+  return device?.pairedAt === pairedAt ? withPairedParent(device, devices) : null
+}
+
 export function findTokenDevice(
   devices: readonly DeviceEntry[],
   token: string,

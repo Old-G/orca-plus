@@ -269,7 +269,7 @@ export const HQ_PROJECTS_METHODS = [
     share: 'not-shared',
     params: HqReportDecisionsParams,
     handler: async (params, context) => {
-      assertOwnerPress(context)
+      const { holds } = assertOwnerPress(context)
       // Why: the same lock as the report's card, whichever of the two is pressed first.
       const item = context.runtime
         .pulseListInbox(false, { kind: HQ_REPORT_BELL_KIND })
@@ -277,6 +277,7 @@ export const HQ_PROJECTS_METHODS = [
       return runHqReportDecisionsOnDesktop(
         params.path,
         params.text,
+        holds,
         item ? `inbox:${item.id}` : undefined
       )
     }
@@ -431,8 +432,8 @@ export const HQ_PROJECTS_METHODS = [
     share: 'not-shared',
     params: HqRequestOnDesktopParams,
     handler: async (params, context) => {
-      assertOwnerPress(context)
-      return runHqRequestOnDesktop(params.id, params.action)
+      const { holds } = assertOwnerPress(context)
+      return runHqRequestOnDesktop(params.id, params.action, holds)
     }
   }),
   defineMethod({
@@ -443,7 +444,7 @@ export const HQ_PROJECTS_METHODS = [
     share: 'not-shared',
     params: HqBellActionOnDesktopParams,
     handler: async (params, context) => {
-      assertOwnerPress(context)
+      const { holds } = assertOwnerPress(context)
       const item = context.runtime.pulseGetInboxItem(params.itemId)
       if (!item) {
         return { ok: false, error: 'This bell item is gone.' }
@@ -452,7 +453,7 @@ export const HQ_PROJECTS_METHODS = [
       if (item.kind === OUTGOING_APPROVAL_BELL_KIND) {
         return { ok: false, error: 'Approve this on your Mac.' }
       }
-      return runHqBellActionOnDesktop(item.id, params.actionId)
+      return runHqBellActionOnDesktop(item.id, params.actionId, holds)
     }
   }),
   defineMethod({

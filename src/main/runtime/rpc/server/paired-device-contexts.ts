@@ -23,13 +23,18 @@ import { createPairingDirectEndpointsReader } from './pairing/network/pairing-di
 import type { PairedDeviceAdmin } from './pairing/paired-device-admin'
 import { pairedThroughComputer } from './pairing/paired-device-typist'
 import type { PairingNotices } from './pairing/pairing-notices'
-import { boardPhone, registerSocketDeviceKey } from './runtime-rpc-device-key-registration'
+import {
+  boardPhone,
+  phonePaired,
+  registerSocketDeviceKey
+} from './runtime-rpc-device-key-registration'
 import { exchangeSocketPairingTicket } from './runtime-rpc-pairing-ticket-exchange'
 import { effectiveStagedReplyCapabilities } from './runtime-rpc-staged-replies'
 
 export type PairedDeviceContext = Pick<
   RpcDispatchStreamingOptions,
   | 'pairedDeviceHeldByOneClient'
+  | 'pressedPhone'
   | 'updateClientCapabilities'
   | 'deviceSelf'
   | 'renewPhonePass'
@@ -78,6 +83,15 @@ export class PairedDeviceContexts {
         device,
         (id) => this.host.identity.deviceRegistry?.getDevice(id) ?? null
       ),
+      pressedPhone:
+        device.scope === 'mobile'
+          ? {
+              deviceId: device.deviceId,
+              pairedAt: device.pairedAt,
+              stillPaired: () =>
+                phonePaired(this.host.identity.deviceRegistry, device.deviceId, device.pairedAt)
+            }
+          : undefined,
       updateClientCapabilities:
         authenticatedSocket && device.scope === 'mobile'
           ? (next) => {

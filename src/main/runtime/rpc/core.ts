@@ -171,6 +171,8 @@ export type RpcContext = {
   pairedDeviceParentId?: string
   // It came through a paired computer, relayed or by its code: only that computer's unchecked claim says whose it is.
   pairedThroughComputer?: boolean
+  // Custom build (hq-phone-press): the phone that calls, and whether that pairing still stands when its press runs.
+  pressedPhone?: { deviceId: string; pairedAt: number; stillPaired: () => boolean }
   // Host-assigned transport identity; absent means the caller could not be established.
   caller?: RpcCallerIdentity
   // Set only by the in-process plugin host: the plugin a call acts for, kept as provenance.

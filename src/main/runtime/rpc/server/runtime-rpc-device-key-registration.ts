@@ -6,7 +6,7 @@ import {
   sanitizeDeviceLabel,
   verifyDeviceProof
 } from '../../../../shared/remote-runtime/pairing/device-key-proof'
-import type { DeviceEntry } from './pairing/device-entry'
+import { findPairing, type DeviceEntry } from './pairing/device-entry'
 import type { DeviceRegistry } from './pairing/device-registry'
 import type { AuthenticatedMobileSocket } from '../mobile/mobile-socket-wiring'
 
@@ -66,14 +66,25 @@ const isBoardPhone = (device: DeviceEntry): boolean =>
   !device.delegatedBrowser &&
   device.lastSeenAt > 0
 
+const pairingNow = (
+  registry: DeviceRegistry | null | undefined,
+  deviceId: string,
+  pairedAt: number
+): DeviceEntry | null =>
+  registry ? findPairing(registry.listDevices({ fresh: true }), deviceId, pairedAt) : null
+
 /** Whether the phone of a press that waited is still paired, by the same pairing; false with no list. */
+export const phonePaired = (...pairing: Parameters<typeof pairingNow>): boolean =>
+  pairingNow(...pairing)?.scope === 'mobile'
+
+/** The same of a phone that may answer Feed approvals. */
 export function boardPhonePaired(
   registry: DeviceRegistry | null | undefined,
   deviceId: string,
   pairedAt: number
 ): boolean {
-  const device = registry?.listDevices({ fresh: true }).find((row) => row.deviceId === deviceId)
-  return !!device && device.pairedAt === pairedAt && isBoardPhone(device)
+  const device = pairingNow(registry, deviceId, pairedAt)
+  return !!device && isBoardPhone(device)
 }
 
 export function boardPhone(registry: DeviceRegistry, socket: AuthenticatedMobileSocket) {
