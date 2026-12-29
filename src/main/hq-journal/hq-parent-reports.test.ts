@@ -1,6 +1,7 @@
 import { afterEach, describe, it, expect } from 'vitest'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import { createHqParentReports } from './hq-parent-reports'
+import { hqPhoneUnsentRows } from './hq-phone-send'
 import { createHqThreads, type HqThreadsDeps } from './hq-journal-threads'
 
 const databases: PulseDb[] = []
@@ -107,6 +108,29 @@ describe('reports to supervising chats', () => {
       db.listJournal({ kind: 'chat.message', sessionId: 'parent' }).map((row) => row.replyTo)
     ).toEqual([entry.id])
     expect(db.getJournalEntry(entry.id)?.status).toBe('done')
+  })
+
+  it('delivers a worker’s DONE and its question while a message that did not go waits on the owner', async () => {
+    const { db, threads, relay, start, sent } = setup()
+    await start()
+    const [card] = hqPhoneUnsentRows(
+      { workspace: 'home', project: 'acme', address: null, sessionId: 'child' },
+      'Ship it',
+      null,
+      null,
+      'op-1',
+      50
+    )
+    db.recordJournal([card])
+    await threads.report({ sessionId: 'child' }, { done: 'MR !19', ask: 'Release?' })
+    await relay.flush()
+    expect(sent).toHaveLength(1)
+    expect(sent[0].prompt).toContain('Release?')
+    await threads.report({ sessionId: 'child' }, { done: 'DONE: MR !19 merged' })
+    await relay.flush()
+    expect(sent).toHaveLength(2)
+    expect(sent[1].prompt).toContain('MR !19 merged')
+    expect(db.listJournal({ dedupeKey: card.dedupeKey ?? undefined })[0].status).toBe('open')
   })
 
   it('keeps a closed parent asleep, retries a refused delivery with the same id and records only acceptance', async () => {

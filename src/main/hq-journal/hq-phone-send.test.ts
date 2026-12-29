@@ -177,6 +177,21 @@ it('the chat’s next reports close its older report, never the card with words 
   expect(unsent()).toMatchObject([{ status: 'open', body: PHONE.text }])
   const open = db.listJournal({ sessionId: CHAT, kind: 'chat.report', status: 'open' })
   expect(open.filter((row) => row.source !== HQ_PHONE_UNSENT_SOURCE)).toEqual([])
+  const [card] = unsent()
+  await threads.send({}, { ...PHONE, replyTo: card.id })
+  expect(unsent()).toMatchObject([{ status: 'done' }])
+})
+
+it('a chat that takes over takes the card along, and its reports leave it open too', async () => {
+  const threads = await setUp()
+  await rig!.workingSend()
+  await threads.send({}, phone)
+  paired = false
+  await lookUntil(() => expect(unsent()).toHaveLength(1))
+  threads.handoff(CHAT, NEW_CHAT)
+  await threads.report({ sessionId: NEW_CHAT }, { done: 'Went on' })
+  const open = db.listJournal({ needs: 'owner', status: 'open' })
+  expect(open).toMatchObject([{ sessionId: NEW_CHAT, body: PHONE.text }])
 })
 
 it('the same words from the Mac go, and do not carry the unpaired phone’s', async () => {
