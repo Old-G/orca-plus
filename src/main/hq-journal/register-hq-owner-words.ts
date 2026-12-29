@@ -20,7 +20,7 @@ import { submitNativeTurn } from '../orca-plus/waiting-replies/deliver-waiting-r
 import { mainProcessState } from '../startup/main-process-state'
 import { mintAgentSessionOperationId } from '../runtime/orchestration/mailbox/structured-pointer/structured-pointer-operation-id'
 import { createHqOwnerWords } from './hq-owner-words'
-import { refusalProof, wordsStanding } from './hq-owner-words-attempt'
+import { guardSavedNotes, refusalProof, wordsStanding } from './hq-owner-words-attempt'
 import {
   decideHqOwnerWordsDraft,
   phoneHoldsHqOwnerWordsDraft,
@@ -125,7 +125,7 @@ export function registerHqOwnerWords(
     }
   })
 
-  const words = createHqOwnerWords({
+  const deps: HqOwnerWordsDeps = {
     pulse,
     successor: pulse.deliverySession,
     openTabs: () => hqChatTabIds(store),
@@ -148,7 +148,13 @@ export function registerHqOwnerWords(
     phoneHolds: phoneHoldsHqOwnerWordsDraft,
     name: (sessionId) => records()?.getRecord(sessionId)?.conversationName?.trim() || null,
     now: Date.now
-  })
+  }
+  try {
+    guardSavedNotes(deps)
+  } catch (error) {
+    console.warn('[hq-owner-words] saved notes could not be read at start:', error)
+  }
+  const words = createHqOwnerWords(deps)
   provideHqOwnerWords(words)
 
   const startedAt = Date.now()

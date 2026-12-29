@@ -233,6 +233,20 @@ export async function takeBack(
   return state === 'accepted' ? 'accepted' : 'unsure'
 }
 
+/** A restarted Orca+ may let a saved phone's note out of a chat's queue before `resume` gets to it. */
+export function guardSavedNotes(
+  deps: Pick<HqOwnerWordsDeps, 'onlyWhile' | 'phoneHolds' | 'pulse'>
+): void {
+  for (const row of deps.pulse.list({ source: HQ_OWNER_WORDS_SOURCE, status: 'open' })) {
+    const attempt = readAttempt(row)
+    const phone = attempt?.phone
+    if (attempt && phone) {
+      const draftId = deps.pulse.getEntry(attempt.card)?.refId ?? ''
+      deps.onlyWhile(attempt.operationId, () => deps.phoneHolds(phone, draftId))
+    }
+  }
+}
+
 /** After words that did not go: an unsure text keeps its condition, as it may still go; a chat opened for
  *  a phone's words is closed when that phone lost its permission. */
 export async function letGo(

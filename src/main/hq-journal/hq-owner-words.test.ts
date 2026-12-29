@@ -8,7 +8,7 @@ import type { PermissionTurnState } from '../orca-plus/outgoing-approval/outgoin
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import { hqJobRow } from './hq-journal-jobs'
 import { createHqOwnerWords } from './hq-owner-words'
-import { refusalProof, wordsStanding } from './hq-owner-words-attempt'
+import { guardSavedNotes, refusalProof, wordsStanding } from './hq-owner-words-attempt'
 import type { HqOwnerWordsDeps } from './hq-owner-words-types'
 
 // Custom build (hq-owner-words, T44): his answers to a job's card were written down and nobody read them.
@@ -385,6 +385,22 @@ describe('a phone that lost its permission while Orca+ was closed', () => {
     })
     return { request, restarted, asked }
   }
+
+  it('has its saved note refused by a chat that gets to it before Orca+ takes it up again', async () => {
+    const { request } = await restartRevoked({ prepare: () => new Promise(() => {}) })
+    const conditions = new Map<string, (() => boolean) | null>()
+    guardSavedNotes({
+      pulse: {
+        getEntry: (id) => db.getJournalEntry(id),
+        list: (query) => db.listJournal(query),
+        record: (inputs) => db.recordJournal(inputs)
+      },
+      onlyWhile: (id, holds) => conditions.set(id, holds),
+      phoneHolds: (_phone, draftId) => draftId !== 'draft-1'
+    })
+    expect([...conditions.values()].map((holds) => holds?.())).toEqual([false])
+    expect(cardOf(request.id)?.open).toBe(true)
+  })
 
   it('has its saved note go nowhere, and the request waits for him', async () => {
     let quit = false
