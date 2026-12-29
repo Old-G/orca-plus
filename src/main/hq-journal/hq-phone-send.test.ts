@@ -1,7 +1,13 @@
 import { afterEach, expect, it, vi } from 'vitest'
+import type { AgentJournalTypedBy } from '#shared/agent-session/journal/agent-journal-typed-by'
+import { textOfBlocks } from '../native-chat/auto-effort/launch-briefs'
 import { setStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
-import { HOST_TEST_SESSION as CHAT } from '../native-chat/agent-session-wire/host/testing/structured-agent-session-host-test-data.test-fixture'
 import {
+  HOST_TEST_SESSION as CHAT,
+  hostTestOperationId
+} from '../native-chat/agent-session-wire/host/testing/structured-agent-session-host-test-data.test-fixture'
+import {
+  QUEUED_RIG_CALLER,
   createQueuedMessageTestRig,
   type QueuedMessageTestRig
 } from '../native-chat/agent-session-wire/host/testing/structured-agent-session-queued-message-rig.test-fixture'
@@ -219,23 +225,70 @@ it('a worker’s held report does not go with a phone’s message, so taking tha
   expect(heard()).not.toContain(PHONE.text)
 })
 
-it('words the owner edited in the queue come back as edited', async () => {
+/** Saves an edit of the one queued message, as the Mac's window or a phone would. */
+async function edit(
+  by: AgentJournalTypedBy,
+  change: { text?: string; images?: { type: 'image-ref'; path: string }[] }
+) {
+  const [{ messageId }] = await rig!.drafts()
+  const card = (await rig!.journal().queuedMessages.get(messageId))!
+  const fields = {
+    messageId,
+    expectedBodyFingerprint: card.fingerprint,
+    text: textOfBlocks(card.body),
+    ...change
+  }
+  const saved = await rig!.host.queued.queuedMessageUpdate(QUEUED_RIG_CALLER, {
+    ...fields,
+    typedBy: by,
+    envelope: rig!.envelope(fields, 'agentSession.queuedMessageUpdate', hostTestOperationId())
+  })
+  return saved.ok ? saved.value.status : saved.refusal
+}
+const MAC = { by: 'host' } as const
+const OTHER_PHONE = { by: 'device', deviceId: 'phone-2' } as const
+const PICTURE = { type: 'image-ref', path: '/tmp/plan.png' } as const
+
+it.each([
+  ['a picture instead of the words', { text: '', images: [PICTURE] }, PICTURE.path],
+  ['words added', { text: `${PHONE.text}, on Monday` }, 'on Monday']
+])('changed on the Mac, it is the Mac’s message and goes: %s', async (_what, change, seen) => {
+  const threads = await setUp()
+  const running = await rig!.workingSend()
+  await threads.send({}, phone)
+  expect(await edit(MAC, change)).toBe('updated')
+  paired = false
+  looks.splice(0).forEach((look) => look())
+  await rig!.settleAccepted(running, 'running')
+  await eventually(() => expect(heard()).toContain(seen))
+  expect(unsent()).toEqual([])
+})
+
+it('opened on the Mac and saved unchanged, it is still the phone’s', async () => {
   const threads = await setUp()
   await rig!.workingSend()
   await threads.send({}, phone)
-  const queued = rig!.journal().queuedMessages
-  const [{ messageId }] = await rig!.drafts()
-  const card = (await queued.get(messageId))!
-  expect(
-    await queued.update({
-      messageId,
-      text: 'Ship it on Monday',
-      expectedBodyFingerprint: card.fingerprint
-    })
-  ).toMatchObject({ status: 'updated' })
+  expect(await edit(MAC, {})).toBe('unchanged')
   paired = false
-  await lookUntil(() => expect(unsent()).toMatchObject([{ body: 'Ship it on Monday' }]))
+  await lookUntil(() => expect(unsent()).toMatchObject([{ body: PHONE.text }]))
+  expect(await rig!.drafts()).toEqual([])
 })
+
+it.each([
+  [{ text: 'Ship it on Monday' }, 'Ship it on Monday'],
+  [{ text: '', images: [PICTURE] }, PHONE.text]
+])(
+  'changed on a phone, it is still taken back, with words on its card: %j',
+  async (change, body) => {
+    const threads = await setUp()
+    await rig!.workingSend()
+    await threads.send({}, phone)
+    expect(await edit(OTHER_PHONE, change)).toBe('updated')
+    paired = false
+    await lookUntil(() => expect(unsent()).toMatchObject([{ body }]))
+    expect(await rig!.drafts()).toEqual([])
+  }
+)
 
 it('a long message comes back whole, on as many cards as it takes', async () => {
   const threads = await setUp()

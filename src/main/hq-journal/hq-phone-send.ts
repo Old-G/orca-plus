@@ -22,12 +22,13 @@ export type HqPhoneSendDeps = {
     validate: () => void,
     operationId: string
   ) => Promise<boolean>
-  /** What the chat asks right before the text goes to its agent; null: nothing any more. */
-  onlyWhile: (operationId: string, holds: (() => boolean) | null) => void
+  /** What the chat asks right before the text goes to its agent; null: nothing any more. `onHostEdit`:
+   *  the owner changed the queued text on the Mac. */
+  onlyWhile: (operationId: string, holds: (() => boolean) | null, onHostEdit?: () => void) => void
   standing: (sessionId: string, operationId: string) => Promise<WordsStanding>
   /** Takes a text the agent has not got out of the chat's queue. */
   withdraw: (sessionId: string, operationId: string) => Promise<boolean>
-  /** The queued text as it stands, with the owner's edits; null when the chat has none. */
+  /** The queued text as it stands, with any edits; null when the chat has none. */
   queuedText: (sessionId: string, operationId: string) => Promise<string | null>
   wait: () => Promise<void>
 }
@@ -38,7 +39,7 @@ export type HqPhoneSend = {
   /** False, with nothing sent, once the phone is unpaired. */
   deliver: (sessionId: string, prompt: string, validate?: () => void) => Promise<boolean>
   /** After the send is written down: `unsent` runs once if the unpaired phone's text did not go, with
-   *  what the owner had made of it in the queue. */
+   *  what an edit had made of it in the queue. A text changed on the Mac is the Mac's: it goes. */
   follow: (unsent: (edited: string | null) => void) => void
 }
 
@@ -54,12 +55,18 @@ export function createHqPhoneSend(deps: HqPhoneSendDeps, stillPaired: () => bool
       throw new Error(UNPAIRED)
     }
   }
-  const pending: { sessionId: string; operationId: string; prompt: string }[] = []
+  type Sent = { sessionId: string; operationId: string; prompt: string; fromMac: boolean }
+  const pending: Sent[] = []
 
   /** Whether the agent got it; asks until the chat can say. */
-  const settled = async (sessionId: string, operationId: string): Promise<boolean> => {
+  const settled = async (sent: Sent): Promise<boolean> => {
+    const { sessionId, operationId } = sent
     for (;;) {
       const now = await deps.standing(sessionId, operationId)
+      if (sent.fromMac) {
+        deps.onlyWhile(operationId, null)
+        return true
+      }
       const out =
         now === 'none' ||
         (now !== 'accepted' && !holds() && (await deps.withdraw(sessionId, operationId)))
@@ -77,7 +84,14 @@ export function createHqPhoneSend(deps: HqPhoneSendDeps, stillPaired: () => bool
       const operationId = deps.newOperationId()
       let refused = false
       let lapsed = false
-      deps.onlyWhile(operationId, holds)
+      const sent: Sent = { sessionId, operationId, prompt, fromMac: false }
+      deps.onlyWhile(
+        operationId,
+        () => sent.fromMac || holds(),
+        () => {
+          sent.fromMac = true
+        }
+      )
       const admit = (): void => {
         refused = true
         validate?.()
@@ -99,12 +113,12 @@ export function createHqPhoneSend(deps: HqPhoneSendDeps, stillPaired: () => bool
         if (refused || (!taken && (await deps.standing(sessionId, operationId)) === 'none')) {
           deps.onlyWhile(operationId, null)
         } else {
-          pending.push({ sessionId, operationId, prompt })
+          pending.push(sent)
         }
       }
     },
     follow(unsent) {
-      void Promise.all(pending.map((one) => settled(one.sessionId, one.operationId)))
+      void Promise.all(pending.map(settled))
         .then(async (got) => {
           if (!unpaired || got.includes(true)) {
             return
@@ -113,7 +127,8 @@ export function createHqPhoneSend(deps: HqPhoneSendDeps, stillPaired: () => bool
           for (const one of pending) {
             // Why after the withdrawal: no edit can come any more.
             const text = await deps.queuedText(one.sessionId, one.operationId).catch(() => null)
-            edited = text !== null && text !== one.prompt ? text : edited
+            // Why not an empty one: a picture alone leaves no words, and the card must say something.
+            edited = text && text !== one.prompt ? text : edited
           }
           unsent(edited)
         })
