@@ -1,9 +1,13 @@
 import type { ClaudeLimitStoppedAgent } from '../../shared/claude-limit-guard'
+import type { ClaudeRejectedSignIn } from '../../shared/claude-rejected-sign-in'
 import type { ClaudeBackgroundPause } from '../../shared/claude-background-pause'
 
 export type ClaudeLimitGuardApi = {
   list: () => Promise<ClaudeLimitStoppedAgent[]>
   onStopsChanged: (callback: (stops: ClaudeLimitStoppedAgent[]) => void) => () => void
+  /** Accounts whose sign-in the API rejected and nobody fixed yet. */
+  rejectedSignIns: () => Promise<ClaudeRejectedSignIn[]>
+  onRejectedSignInsChanged: (callback: (rejected: ClaudeRejectedSignIn[]) => void) => () => void
   /** Nudges the agents stopped on a rejected sign-in, after re-applying the selected account;
    *  `waiting`: still stopped, e.g. over unsent text. */
   continueAuthStops: () => Promise<{ resumed: number; waiting: number }>

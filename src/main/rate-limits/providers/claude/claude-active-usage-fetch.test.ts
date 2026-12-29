@@ -9,8 +9,13 @@ import { RateLimitService } from '../../service/rate-limit-service'
 import { fetchActiveClaudeRateLimits } from './claude-active-usage-fetch'
 import { clearClaudeUsageAdmissionForTests } from './claude-usage-admission'
 
+const login = vi.hoisted(() => ({ fields: {} as Record<string, unknown> }))
 vi.mock('./claude-oauth-credentials', () => ({
-  readClaudeOAuthCredentials: async () => ({ token: 'token', source: 'credentials-file' }),
+  readClaudeOAuthCredentials: async () => ({
+    token: 'token',
+    source: 'credentials-file',
+    ...login.fields
+  }),
   resolveClaudeOAuthCredentialReadOptions: () => undefined
 }))
 
@@ -49,6 +54,7 @@ beforeEach(() => {
 
 afterEach(() => {
   clearClaudeUsageAdmissionForTests()
+  login.fields = {}
   setPlatform(realPlatform)
   vi.restoreAllMocks()
   vi.unstubAllEnvs()
@@ -133,4 +139,25 @@ it.each([12, 90, 100])('sends only the plain usage read on a refresh at %i%%', a
   } finally {
     service.stop()
   }
+})
+
+it('a lapsed login names the end of its sign-in, on the first read and on a held one', async () => {
+  writeSettings(join(configDir, 'settings.json'), {})
+  setMainHttpClient({
+    fetch: async () => Response.json({ error: { message: 'expired' } }, { status: 401 }),
+    proxySession: () => null
+  })
+  const read = () =>
+    fetchActiveClaudeRateLimits({
+      authPreparation: { configDir, envPatch: {}, provenance: 'system' }
+    })
+  const loginExpiresAt = Date.now() + 86_400_000
+  login.fields = { hasRefreshableCredentials: true, refreshTokenExpiresAt: loginExpiresAt }
+  expect((await read()).usageMetadata).toMatchObject({ failureKind: 'stale-token', loginExpiresAt })
+  expect((await read()).usageMetadata).toMatchObject({ failureKind: 'stale-token', loginExpiresAt })
+
+  login.fields = { hasRefreshableCredentials: true }
+  const undated = (await read()).usageMetadata
+  expect(undated?.failureKind).toBe('stale-token')
+  expect(undated?.loginExpiresAt).toBeUndefined()
 })

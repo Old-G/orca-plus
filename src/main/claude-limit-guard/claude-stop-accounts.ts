@@ -79,6 +79,26 @@ export function createClaudeStopAccounts(options: {
     ofTerminal: (paneKey: string) => accountOf('terminal', paneKey),
     ofNativeChat: (sessionId: string) => accountOf('native-chat', sessionId),
 
+    withKnownAccount(stop: ClaudeLimitStoppedAgent): ClaudeLimitStoppedAgent {
+      return claudeLimitStopIsAuth(stop) && knownAccount(stop.kind, stop.key) === undefined
+        ? { ...stop, accountUnknown: true }
+        : stop
+    },
+
+    noteRejection(stop: ClaudeLimitStoppedAgent): void {
+      const own = knownAccount(stop.kind, stop.key)
+      if (own !== undefined && claudeLimitStopIsAuth(stop) && claudeLimitStopOnBaseSignIn(stop)) {
+        deps.onSignInRejected?.(own, stop.stoppedAt)
+      }
+    },
+
+    noteAnswer(kind: ClaudeLimitStoppedAgent['kind'], key: string): void {
+      const own = deps.onSignInAnswered && knownAccount(kind, key)
+      if (own !== undefined) {
+        deps.onSignInAnswered?.(own)
+      }
+    },
+
     async followSwitch(
       due: readonly ClaudeLimitStoppedAgent[],
       activeAccountId: string | null

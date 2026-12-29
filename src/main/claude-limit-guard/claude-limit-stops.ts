@@ -53,8 +53,11 @@ export function createClaudeLimitStops(deps: ClaudeLimitStopsDeps) {
   const handedOff = async (stop: ClaudeLimitStoppedAgent): Promise<boolean> =>
     (await deps.checkHandoff?.(stop).catch(() => false)) === true
 
-  const record = (stop: ClaudeLimitStoppedAgent): void => {
+  const record = (stopped: ClaudeLimitStoppedAgent): void => {
+    const stop = accounts.withKnownAccount(stopped)
     stops.set(stopId(stop.kind, stop.key), stop)
+    // Why: before the stop is published, or the switch would be weighed without the rejection.
+    accounts.noteRejection(stop)
     deps.log?.(
       `${stop.kind} ${stop.key} ${claudeLimitStopIsAuth(stop) ? 'stopped: sign-in rejected' : 'stopped on a usage limit'}`
     )
@@ -226,6 +229,9 @@ export function createClaudeLimitStops(deps: ClaudeLimitStopsDeps) {
         forget(id)
         network.answered(id)
       }
+      if (event.hookEventName === 'Stop') {
+        accounts.noteAnswer('terminal', event.paneKey)
+      }
       if (TERMINAL_PROGRESS_EVENTS.has(event.hookEventName ?? '')) {
         network.progress(id)
       }
@@ -265,6 +271,7 @@ export function createClaudeLimitStops(deps: ClaudeLimitStopsDeps) {
         return
       }
       if (isClaudeProgressFrame(frame)) {
+        accounts.noteAnswer('native-chat', sessionId)
         forget(id)
         network.progress(id)
       } else if (isClaudeSentMessageFrame(frame)) {

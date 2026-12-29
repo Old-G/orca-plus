@@ -131,6 +131,7 @@ function mergeWithPrevious(
       // Error kind and attempt belong to this failure, not an older snapshot.
       failureKind: fresh.usageMetadata?.failureKind,
       refreshNeedsGhSetup: fresh.usageMetadata?.refreshNeedsGhSetup,
+      loginExpiresAt: fresh.usageMetadata?.loginExpiresAt,
       attemptedAccount: fresh.usageMetadata?.attemptedAccount,
       authFailureAccount: fresh.usageMetadata?.authFailureAccount,
       lastSuccessfulSource:

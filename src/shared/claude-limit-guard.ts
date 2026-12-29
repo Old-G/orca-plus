@@ -135,7 +135,8 @@ function mostUsedWindow(
   return windows[0] ?? null
 }
 
-function freePercent(limits: ProviderRateLimits): number | null {
+/** What is left of the tighter window; null when no window was read. */
+export function claudeFreePercent(limits: ProviderRateLimits): number | null {
   const worst = mostUsedWindow(limits)
   return worst ? Math.max(0, 100 - worst.data.usedPercent) : null
 }
@@ -166,7 +167,7 @@ export function suggestClaudeAccountSwitch(input: {
   const others = input.inactive.filter((entry) => entry.accountId !== input.activeAccountId)
   const read = (entry: InactiveAccountUsage): number | null =>
     entry.rateLimits?.status === 'ok' && input.now - entry.updatedAt <= INACTIVE_USAGE_MAX_AGE_MS
-      ? freePercent(entry.rateLimits)
+      ? claudeFreePercent(entry.rateLimits)
       : null
   const known = others
     .map((entry) => ({ accountId: entry.accountId, free: read(entry) }))
@@ -210,6 +211,8 @@ export type ClaudeLimitStoppedAgent = {
   key: string
   worktreeId: string | null
   accountId: string | null
+  /** A sign-in stop only: `accountId` is a guess, e.g. for a terminal on a remote host. */
+  accountUnknown?: true
   stoppedAt: number
   resetsAt: number | null
   /** Claude session id, when known; for native chats it is the key. */
@@ -285,7 +288,9 @@ export function claudeActiveFreePercent(
   limits: ProviderRateLimits | null | undefined,
   activeAccountId: string | null
 ): number | null {
-  return limits && claudeLimitsAccountId(limits) === activeAccountId ? freePercent(limits) : null
+  return limits && claudeLimitsAccountId(limits) === activeAccountId
+    ? claudeFreePercent(limits)
+    : null
 }
 
 type ClaudeAccountIdentity = { id: string; email: string; organizationName?: string | null }

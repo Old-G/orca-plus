@@ -225,6 +225,9 @@ function usageErrorResult(
       ...metadata,
       failureKind,
       attemptedSources: ['oauth'],
+      ...(failureKind === 'stale-token' && credentials.refreshTokenExpiresAt !== undefined
+        ? { loginExpiresAt: credentials.refreshTokenExpiresAt }
+        : {}),
       ...(retryAtMs !== undefined ? { retryAtMs } : {})
     }
   )

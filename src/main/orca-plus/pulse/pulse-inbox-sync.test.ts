@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { claudeAuthStopBellItem } from '../../../shared/pulse-bell'
+import { createClaudeAuthStopCard } from '../../claude-limit-guard/claude-auth-stop-card'
 import { onPulseChanged } from './pulse-change-events'
 import { PulseDb } from './pulse-db'
 import { INBOX_GONE_ACTION } from './pulse-inbox'
@@ -143,5 +144,76 @@ describe('an HQ+ answer on a closed turn', () => {
     expect(held?.id).toBe(first?.id)
     expect(held?.body).toContain('unsent text')
     expect(held?.actions.map((action) => action.id)).toContain('continue')
+  })
+
+  it('the sign-in card outlives the stopped agents and says, in place, where the work went', () => {
+    const db = openDb()
+    const name = (id: string | null) => `${id}@example.com`
+    const sync = (stops: { stoppedAt: number }[], movedTo?: string) =>
+      db.syncInboxKind('claude-auth-stop', [
+        claudeAuthStopBellItem(stops, [{ accountId: 'a', at: 5, movedTo }], name)
+      ])
+    sync([{ stoppedAt: 5 }])
+    const [first] = db.listInbox()
+    expect(first?.body).toContain('a@example.com')
+    expect(sync([], 'b')).toEqual({ raised: 0, closed: 0 })
+    const [moved] = db.listInbox()
+    expect(moved?.id).toBe(first?.id)
+    expect(moved?.body).toContain('a@example.com to b@example.com')
+    expect(moved?.body).not.toContain('Not continued')
+    sync([{ stoppedAt: 5 }], 'b')
+    expect(db.listInbox()[0]?.body).toContain('Not continued yet: 1.')
+  })
+
+  it('after "Not now" the sign-in card comes back for a later refusal only', () => {
+    const db = openDb()
+    const card = createClaudeAuthStopCard({
+      isOpen: () => db.listInbox().length > 0,
+      accountName: String
+    })
+    const sync = (stoppedAt: number[]) =>
+      db.syncInboxKind(
+        'claude-auth-stop',
+        card(
+          stoppedAt.map((at) => ({ stoppedAt: at })),
+          [{ accountId: 'a', at: 5, movedTo: 'b' }]
+        )
+      )
+    sync([5])
+    sync([5, 6])
+    const [first, ...others] = db.listInbox()
+    expect(others).toEqual([])
+    db.markInboxDone(first?.id ?? '', 'dismiss')
+    sync([6])
+    sync([])
+    expect(db.listInbox()).toEqual([])
+    sync([50])
+    expect(db.listInbox()).toHaveLength(1)
+    sync([])
+    expect(db.listInbox()).toHaveLength(1)
+  })
+
+  it('a sign-in card already read is unread again for another account, not for each agent', () => {
+    const db = openDb()
+    const card = createClaudeAuthStopCard({
+      isOpen: () => db.listInbox().length > 0,
+      accountName: String
+    })
+    const sync = (stoppedAt: number[], rejected: { accountId: string; at: number }[]) => {
+      const stops = stoppedAt.map((at) => ({ stoppedAt: at }))
+      db.syncInboxKind('claude-auth-stop', card(stops, rejected))
+      const [open, ...others] = db.listInbox()
+      expect(others).toEqual([])
+      const unread = open?.readAt === null
+      db.markInboxRead(open?.id ?? '')
+      return unread
+    }
+    const a = { accountId: 'a', at: 5 }
+    const b = { accountId: 'b', at: 20 }
+    expect(sync([5], [a])).toBe(true)
+    expect(sync([5, 6], [a])).toBe(false)
+    expect(sync([5, 6, 20], [a, b])).toBe(true)
+    expect(sync([], [a, b])).toBe(false)
+    expect(sync([50], [a, b])).toBe(true)
   })
 })

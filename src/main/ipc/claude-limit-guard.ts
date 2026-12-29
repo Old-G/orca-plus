@@ -17,6 +17,11 @@ import {
   claudeTerminalHoldsDraft,
   moveClaudeTerminalToActiveAccount
 } from '../claude-limit-guard/claude-terminal-account-follow'
+import {
+  createClaudeRejectedSignIns,
+  createClaudeRejectedSignInsFile
+} from '../claude-limit-guard/claude-rejected-sign-ins'
+import { createClaudeAuthStopCard } from '../claude-limit-guard/claude-auth-stop-card'
 import { createClaudeNetworkStopsFile } from '../claude-limit-guard/claude-network-stops-file'
 import { setClaudeNativeFrameListener } from '../claude-limit-guard/claude-native-frame-tap'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
@@ -29,10 +34,11 @@ import {
   claudeLimitStopIsAuth,
   claudeLimitStopTabId,
   claudeLimitsAccountId,
+  describeClaudeAccount,
   type ClaudeLimitStoppedAgent
 } from '../../shared/claude-limit-guard'
 import type { AgentJournalMessageItem } from '../../shared/agent-session/journal/agent-session-journal-types'
-import { claudeAuthStopBellItem, PULSE_BELL_KIND } from '../../shared/pulse-bell'
+import { PULSE_BELL_KIND } from '../../shared/pulse-bell'
 import {
   claudeChatSubscriptionIdOf,
   continueChatOnSubscription,
@@ -66,10 +72,13 @@ function runStepAfter(delayMs: number, step: () => Promise<void>): void {
   }, delayMs).unref()
 }
 
-function broadcast(stops: ClaudeLimitStoppedAgent[]): void {
+function broadcast(
+  channel: 'claudeLimitGuard:stopsChanged' | 'claudeLimitGuard:rejectedSignInsChanged',
+  payload: unknown
+): void {
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) {
-      window.webContents.send('claudeLimitGuard:stopsChanged', stops)
+      window.webContents.send(channel, payload)
     }
   }
 }
@@ -155,6 +164,24 @@ function nativeChatWorktreeId(sessionId: string): string | null {
   return tabs.find((tab) => tab.sessionId === sessionId)?.workspaceId ?? null
 }
 
+function createAccountSignIns(store: Store, onChanged: () => void) {
+  const accounts = () => store.getSettings().claudeManagedAccounts
+  const find = (accountId: string | null) => accounts().find((entry) => entry.id === accountId)
+  return {
+    accountName: (accountId: string | null): string => {
+      const account = find(accountId)
+      return account ? describeClaudeAccount(accounts(), account) : 'System default'
+    },
+    signIns: createClaudeRejectedSignIns({
+      signedInAt: (accountId) => (accountId === null ? null : find(accountId)?.lastAuthenticatedAt),
+      file: createClaudeRejectedSignInsFile(
+        join(app.getPath('userData'), 'claude-rejected-sign-ins.json')
+      ),
+      onChanged
+    })
+  }
+}
+
 let stoppedNow: () => ClaudeLimitStoppedAgent[] = () => []
 
 /** Custom build (hq-handoff-auto): the agents stopped on a limit or a rejected sign-in now. */
@@ -178,6 +205,15 @@ export function registerClaudeLimitGuardHandlers(
     getRecord: (sessionId) =>
       getStructuredAgentSessionHost()?.deps.store.getRecord(sessionId) ?? null
   }
+  const { signIns, accountName } = createAccountSignIns(store, () => {
+    broadcast('claudeLimitGuard:rejectedSignInsChanged', signIns.list())
+    syncChatBell(stops.list())
+  })
+  const authStopCard = createClaudeAuthStopCard({
+    isOpen: () =>
+      runtime.pulseListInbox(false, { kind: PULSE_BELL_KIND.claudeAuthStop }).length > 0,
+    accountName
+  })
   const syncChatBell = (current: ClaudeLimitStoppedAgent[]): void => {
     const authStops = current.filter(claudeLimitStopIsAuth)
     try {
@@ -187,7 +223,7 @@ export function registerClaudeLimitGuardHandlers(
       )
       runtime.pulseSyncInboxKind(
         PULSE_BELL_KIND.claudeAuthStop,
-        authStops.length > 0 ? [claudeAuthStopBellItem(authStops)] : []
+        authStopCard(authStops, signIns.list())
       )
     } catch (error) {
       console.warn('[claude-limit-guard] chat limit bell sync failed:', error)
@@ -202,6 +238,8 @@ export function registerClaudeLimitGuardHandlers(
     terminalHoldsDraft: (paneKey) => claudeTerminalHoldsDraft(runtime, paneKey),
     terminalIsOpen: (paneKey) =>
       runtime.parts.records.getTerminalHandleForPaneKey(paneKey) !== null,
+    onSignInRejected: (accountId, at) => signIns.reject(accountId, at, activeAccountId()),
+    onSignInAnswered: (accountId) => signIns.answered(accountId, Date.now()),
     scheduleLateFollow: (step) => runStepAfter(LATE_FOLLOW_DELAY_MS, step),
     moveTerminal: (paneKey) =>
       moveClaudeTerminalToActiveAccount(
@@ -218,7 +256,7 @@ export function registerClaudeLimitGuardHandlers(
       return home === undefined ? undefined : claudeAccountIdOfHome(home, chats.baseConfigDir())
     },
     onChanged: (current) => {
-      broadcast(current)
+      broadcast('claudeLimitGuard:stopsChanged', current)
       syncChatBell(current)
     },
     checkHandoff: async (stop) => {
@@ -261,11 +299,13 @@ export function registerClaudeLimitGuardHandlers(
   let lastDir: string | null = null
   void routedClaudeConfigDir().then((dir) => (lastDir = dir))
   store.onSettingsChanged((_updates, settings) => {
+    signIns.refresh()
     const next = normalizeClaudeRuntimeSelection(settings).host
     if (next === lastActive) {
       return
     }
     lastActive = next
+    signIns.switchedTo(next, Date.now())
     void (async () => {
       await delay(SWITCH_SETTLE_MS)
       await mainProcessState.core.claudeRuntimeAuth?.syncForCurrentSelection()
@@ -298,7 +338,9 @@ export function registerClaudeLimitGuardHandlers(
   })
 
   ipcMain.handle('claudeLimitGuard:list', () => stops.list())
+  ipcMain.handle('claudeLimitGuard:rejectedSignIns', () => signIns.list())
   ipcMain.handle('claudeLimitGuard:continueAuthStops', async () => {
+    signIns.clear()
     // Why: rewrites the CLI sign-in from the selected account, in case it was the stale one.
     await mainProcessState.core.claudeRuntimeAuth
       ?.syncForCurrentSelection()
@@ -308,8 +350,10 @@ export function registerClaudeLimitGuardHandlers(
       '[claude-limit-guard]',
       `continue after sign-in fix: ${outcome.resumed} agent(s), ${outcome.waiting} still waiting`
     )
+    syncChatBell(stops.list())
     return outcome
   })
+  signIns.refresh()
   // Why: limit stops live in memory, so items the last run left open are stale.
   syncChatBell([])
   ipcMain.handle(
