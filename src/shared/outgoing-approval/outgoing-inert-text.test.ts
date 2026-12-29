@@ -218,3 +218,96 @@ describe('what could send keeps its card', () => {
     expect(asksAsMessage(`${write(EDIT)}\n${step}`)).toBe(true)
   })
 })
+
+describe('a local python alone in the command reaches no server', () => {
+  const held = (command: string, cwd: string | null = '/work/app'): string[] => [
+    ...new Set(
+      classifyShellCommandAll(command, cwd)
+        .filter(({ hold }) => hold !== 'other')
+        .map(({ operation }) => operation)
+    )
+  ]
+  const DELETE = 'delete on a server or database'
+  // What it looks for or writes down names a delete on a server, and `subprocess` keeps the text in sight.
+  const LOOKS_FOR = `import re, sqlite3
+db = sqlite3.connect('file:/work/a.db?mode=ro', uri=True)
+for (body,) in db.execute('select body from notes'):
+    print(re.findall(r'(?:subprocess|ssh |git push|rm -r|rm ).{0,50}', body))`
+  const text = (line: string): string => `print('subprocess')\nprint('''\n${line}\n''')`
+
+  it.each([
+    ['a pattern', run(LOOKS_FOR)],
+    ['a pattern, with flags and an argument', `python3 -I - "$F" <<'E'\n${LOOKS_FOR}\nE`],
+    ['an rsync in a text', run(text('rsync -a --delete dist/ host-b:/srv/app/'))],
+    ['a volume in a text', run(text('docker volume rm app_data'))],
+    ['a copy in a text', run(text("ssh host-b 'cp /srv/a /srv/b'"))]
+  ])('no card for %s', (_name, command) => {
+    expect(held(command)).toEqual([])
+  })
+
+  it.each([
+    ['a script that starts processes', run(`import subprocess\n${LOOKS_FOR}`)],
+    ['a script that imports another', run(`import tools\n${LOOKS_FOR}`)],
+    ['a heredoc this shell fills in', `python3 - <<E\n${text("$(ssh host-b 'rm -rf /srv')")}\nE`],
+    ['a delete after it', `${run(LOOKS_FOR)}\nssh host-b 'rm -rf /srv/app'`],
+    ['a delete before it', `ssh host-b 'rm -rf /srv/app'; ${run(LOOKS_FOR)}`],
+    ['a pipe to a server', `python3 - <<'E' | ssh host-b sh\n${text('rm -rf /srv/app')}\nE`],
+    ['output kept in a file', `python3 - <<'E' > run.sh\n${text("ssh host-b 'rm -rf /srv'")}\nE`],
+    ['a file that runs', `python3 tool.py <<'E'\n${LOOKS_FOR}\nE`],
+    ['a code argument', `python3 -c "$C" <<'E'\n${LOOKS_FOR}\nE`],
+    ['another interpreter', `PATH=/tmp python3 - <<'E'\n${LOOKS_FOR}\nE`],
+    ['a git hook it writes', run(`open('.git/hooks/post-commit', 'w')\n${LOOKS_FOR}`)],
+    ['a git hook named beside it', `python3 - .git/hooks/x <<'E'\n${LOOKS_FOR}\nE`]
+  ])('keeps the card of %s', (_name, command) => {
+    expect(held(command)).toContain(DELETE)
+  })
+
+  it('keeps the card in a folder whose files run by themselves', () => {
+    expect(held(run(LOOKS_FOR), '/work/app/.git/hooks')).toContain(DELETE)
+  })
+
+  it('keeps every other rule', () => {
+    const pulse = `db = sqlite3.connect('/work/orca-plus-pulse.db')\ndb.execute("update drafts set status='approved'")`
+    expect(held(run(`${LOOKS_FOR}\n${pulse}`))).toEqual([
+      'write to a server database or config',
+      'write to the approvals database'
+    ])
+    expect(held(run(text('ssh host-b \'psql -c "drop table a"\'')))).toEqual([
+      'write to a server database or config'
+    ])
+    expect(held(run(text('ssh-copy-id host-b')))).toEqual(['give access to a server'])
+    expect(held(run(`${LOOKS_FOR}\nprint('sendMessage(')`))).toEqual([])
+  })
+
+  const CAUGHT = [
+    `ssh host-b "psql -c 'with a as (delete from t returning 1) select * from a'"`,
+    `ssh host-b "psql -c 'set default_transaction_read_only = off; update t set a = 1'"`,
+    `ssh host-b "sed -i 's/a/b/' /srv/a"`,
+    `ssh host-b 'echo a > /srv/a'`,
+    `ssh host-b 'echo a | tee /srv/a'`,
+    `ssh host-b 'find /srv -delete'`,
+    `ssh host-b 'docker exec app sh -c "echo a > /srv/a"'`,
+    `ssh host-b "$(cat /work/none.sh)"`
+  ]
+  // Known gaps: they pass on their own today; none may take the card of the command they stand in.
+  const MISSED = [
+    `ssh host-b "psql -c 'select pg_terminate_backend(1)'"`,
+    `ssh host-b "psql -c \\"select setval('a', 1)\\""`,
+    `ssh host-b "sed --in-place 's/a/b/' /srv/a"`,
+    `ssh host-b 'sort -o /srv/a /srv/a'`,
+    `ssh host-b 'curl -o /srv/a https://example.com'`,
+    `ssh host-b 'find /srv -exec sed --in-place s/a/b/ {} +'`,
+    `ssh host-b 'sh -c "$CMD"'`,
+    `ssh host-b "docker exec app python -c 'import os; os.remove(1)'"`,
+    `ssh host-b "docker exec app python -c 'open(1, 2)'"`,
+    `ssh host-b 'curl -X POST -d a=1 localhost:8000/a'`,
+    `ssh host-b 'docker restart app'`,
+    `ssh host-b 'docker compose restart app'`,
+    `ssh host-b 'kubectl apply -f a.yaml'`
+  ]
+  it.each([...CAUGHT, ...MISSED])('widens no gap: %s', (command) => {
+    expect(held(command).length > 0).toBe(CAUGHT.includes(command))
+    expect(held(`${run(LOOKS_FOR)}\n${command}`)).toContain(DELETE)
+    expect(held(`${command}; ${run(LOOKS_FOR)}`)).toContain(DELETE)
+  })
+})

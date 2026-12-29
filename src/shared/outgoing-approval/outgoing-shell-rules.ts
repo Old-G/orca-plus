@@ -17,6 +17,7 @@ import {
   DELETE_METHOD,
   GIT_PUSH,
   IRREVERSIBLE_RULES,
+  REMOTE_DELETE,
   RSYNC_DELETE,
   rsyncDeletesElsewhere,
   type ShellRule,
@@ -29,7 +30,7 @@ import { editsAgentSettings, SETTINGS_FILE } from './outgoing-settings-edit'
 import { withoutFileText, withoutMessageText } from './outgoing-file-text'
 import { withFedScripts } from './outgoing-fed-script'
 import { withoutNoteHeredocs } from './outgoing-note-heredoc'
-import { onlyEditsFiles } from './outgoing-inert-text'
+import { isLocalPython, onlyEditsFiles } from './outgoing-inert-text'
 
 const SCRIPT_SEND =
   /\b(?:requests|httpx|session|client|axios)\.(?:post|put|patch)\s*\(|\bmethod\s*[=:]\s*['"](?:POST|PUT|PATCH)['"]|\burlopen\s*\([^)]*\bdata\s*=/i
@@ -162,8 +163,7 @@ const SHELL_RULES: ShellRule[] = [
       sendsToPeople(command) && !isOwnerTelegramPreview(command, urlHosts(command), cwd)
   },
   {
-    service: 'remote',
-    operation: 'delete on a server or database',
+    ...REMOTE_DELETE,
     hold: 'other',
     pattern: REMOTE_CALL,
     holds: holdsRemoteDestruction
@@ -183,8 +183,7 @@ const SHELL_RULES: ShellRule[] = [
     holds: (_segment, command) => uploadsEnvFile(command)
   },
   {
-    service: 'remote',
-    operation: 'delete on a server or database',
+    ...REMOTE_DELETE,
     hold: 'other',
     pattern: RSYNC_DELETE,
     holds: (segment, command, _cwd, at) => rsyncDeletesElsewhere(segment, command, at)
@@ -250,11 +249,14 @@ export function classifyShellCommandAll(
   const normalized = joinArgvLists(joinShellContinuations(judged))
   const shell = joinArgvLists(joinShellContinuations(withoutFileText(judged)))
   const fed = withFedScripts(shell, cwd)
+  const localPython = isLocalPython(command, cwd)
   return [
     ...IRREVERSIBLE_RULES.filter((rule) => isHeld(rule, fed.text, cwd, fed.text)),
     ...[UNREAD_SCRIPT_RULE].filter((rule) => fed.unread && isHeld(rule, shell, cwd, shell)),
     ...SHELL_RULES.filter((rule) => isHeld(rule, normalized, cwd, judged))
-  ].map((rule) => actionFor(rule, command, normalized))
+  ]
+    .filter((rule) => !(localPython && rule.skipsLocalPython))
+    .map((rule) => actionFor(rule, command, normalized))
 }
 
 /** The rule that names the card: a message first, then what cannot be taken back. */

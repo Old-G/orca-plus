@@ -11,8 +11,11 @@ it('a long pipe or a long rsync word is judged in linear time', () => {
   }
 })
 
-it.each(['cat a ', '< a ', '|', '\n', '"', '$('])('judges 56 KB of %j within a second', (part) => {
-  const start = performance.now()
-  classifyShellCommandAll(part.repeat(56_000 / part.length))
-  expect(performance.now() - start).toBeLessThan(1000)
-})
+it.each(["python3 <<'E'\nE\n", 'cat a ', '< a ', '|', '\n', '"', '$('])(
+  'judges 56 KB of %j within a second',
+  (part) => {
+    const start = performance.now()
+    classifyShellCommandAll(part.repeat(56_000 / part.length))
+    expect(performance.now() - start).toBeLessThan(1000)
+  }
+)

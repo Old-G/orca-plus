@@ -27,6 +27,8 @@ export type ShellRule = {
   hostScope?: 'segment' | 'command'
   /** Narrows a match: only matched commands this accepts are held. */
   holds?: (segment: string, command: string, cwd: string | null, at: number, raw: string) => boolean
+  /** Has nothing to judge in a command that is one local python (`isLocalPython`). */
+  skipsLocalPython?: boolean
 }
 
 export const DELETE_METHOD = String.raw`['"]?DELETE\b`
@@ -51,7 +53,11 @@ export function rsyncDeletesElsewhere(call: string, shell: string, at: number): 
   )
 }
 
-const REMOTE_DELETE = { service: 'remote', operation: 'delete on a server or database' }
+export const REMOTE_DELETE = {
+  service: 'remote',
+  operation: 'delete on a server or database',
+  skipsLocalPython: true
+}
 const REMOTE_WRITE = { service: 'remote', operation: 'write to a server database or config' }
 
 /** What nobody has read runs on a host off the owner's list (`FedScripts.unread`). */
@@ -149,6 +155,7 @@ export const IRREVERSIBLE_RULES: ShellRule[] = [
     service: 'remote',
     operation: 'write to a server off the list',
     hold: 'prod',
+    skipsLocalPython: true,
     pattern: /^/,
     holds: (_segment, shell) => changesForeignHost(shell)
   },

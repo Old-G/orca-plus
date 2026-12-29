@@ -172,6 +172,26 @@ const isHarmlessScript = (text: string): boolean =>
   isInertPython(text) && !RUNS_BY_ITSELF.test(text)
 
 /**
+ * AP1: the whole command is one `python3` here that runs its own heredoc and reaches only files and a local
+ * database: a delete on a server it names is a text it looks for or writes down.
+ */
+export function isLocalPython(command: string, cwd: string | null): boolean {
+  if (!/^\s*python3\s/.test(command) || RUNS_BY_ITSELF.test(cwd ?? '')) {
+    return false
+  }
+  const [step, ...others] = stepsOf(command) ?? []
+  return (
+    others.length === 0 &&
+    step?.words[0] === 'python3' &&
+    step.writes.length === 0 &&
+    step.body !== null &&
+    runsItsHeredoc(step.words) &&
+    !step.words.some((word) => RUNS_BY_ITSELF.test(word)) &&
+    isHarmlessScript(step.body)
+  )
+}
+
+/**
  * Whether the command can send nothing: every send it names stands in a Python text that only edits files,
  * and every other step only reads. `command` still has its line breaks and argument lists as typed.
  */
