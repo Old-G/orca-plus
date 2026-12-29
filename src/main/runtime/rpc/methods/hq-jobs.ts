@@ -40,7 +40,7 @@ export const HQ_JOB_METHODS = [
     params: HqJobReplyParams,
     handler: async (params, context) => {
       // Why: an answer is the owner's; only his own window or paired phone gives it, never the CLI or a chat.
-      assertOwnerCaller(
+      const { phone, holds } = assertOwnerCaller(
         context,
         "Only the owner answers a job's card, from HQ+ on the Mac or the phone."
       )
@@ -52,7 +52,18 @@ export const HQ_JOB_METHODS = [
       if (!words) {
         throw new Error('HQ+ is still starting; nothing was sent. Try again in a moment.')
       }
-      return words.answer(params)
+      if (!holds()) {
+        throw new Error('This phone is no longer paired with the Mac. Nothing was sent.')
+      }
+      if (!phone) {
+        return words.answer(params)
+      }
+      // Why not to the end: a busy chat may take the words an hour later; until then they show on the card.
+      return new Promise<unknown>((resolve, reject) => {
+        const queued = () =>
+          resolve({ address: null, recorded: { added: 0, settled: 0, moved: 0 } })
+        words.answer({ ...params, phone, queued }).then(resolve, reject)
+      })
     }
   })
 ]

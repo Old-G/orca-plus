@@ -7,6 +7,8 @@ import {
   HQ_JOURNAL_MAX_LIMIT,
   HQ_JOURNAL_STATUSES,
   HQ_JOURNAL_UNASSIGNED,
+  HQ_OWNER_WORDS_SOURCE,
+  HQ_OWNER_WORDS_UNDELIVERED_SOURCE,
   hqJournalMatches,
   hqJournalBody,
   hqJournalTitle,
@@ -193,9 +195,18 @@ function placeInTransaction(
 function settleSupersededInTransaction(core: PulseCore, input: HqJournalInput): number {
   const older = core.db
     .prepare(
-      "SELECT * FROM journal WHERE kind = ? AND ref_id = ? AND status = 'open' AND dedupe_key != ?"
+      // Why not one with the owner's words on their way or not delivered: they show only on that open card.
+      `SELECT * FROM journal WHERE kind = ? AND ref_id = ? AND status = 'open' AND dedupe_key != ?
+       AND NOT EXISTS (SELECT 1 FROM journal words
+         WHERE words.ref_id = journal.id AND words.status = 'open' AND words.source IN (?, ?))`
     )
-    .all(input.kind, input.refId, input.dedupeKey)
+    .all(
+      input.kind,
+      input.refId,
+      input.dedupeKey,
+      HQ_OWNER_WORDS_SOURCE,
+      HQ_OWNER_WORDS_UNDELIVERED_SOURCE
+    )
     .map(toEntry)
   for (const entry of older) {
     settleInTransaction(core, entry, 'done')
@@ -206,7 +217,8 @@ function settleSupersededInTransaction(core: PulseCore, input: HqJournalInput): 
 /**
  * Writes what the sources report now, in one transaction: a new dedupe key adds a row; a known one
  * follows its source's room as `placement` allows, and moves its status only from open to done or
- * dropped. A `supersedes` row then settles the older open rows of its kind and ref.
+ * dropped. A `supersedes` row then settles the older open rows of its kind and ref, but for a card that
+ * still holds the owner's words.
  */
 export function recordJournal(
   core: PulseCore,
