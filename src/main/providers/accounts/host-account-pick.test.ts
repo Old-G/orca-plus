@@ -228,12 +228,12 @@ describe('host account pick provenance', () => {
     await refused('API key')
     local({})
 
-    let open = true
+    let restarts = true
     const stop = { worktreeId: 'w', accountId: 'a', stoppedAt: 0, resetsAt: null }
     const stopped = (kind: 'terminal' | 'native-chat', workspace: () => Promise<string | null>) =>
       publishClaudeStoppedFolders(() =>
         claudeFoldersToContinue([{ ...stop, kind, key: 'k' }], {
-          terminalIsOpen: () => open,
+          terminalWouldRestart: () => restarts,
           chat: () => ({ workspaceId: 'w' }),
           localFolder: workspace
         })
@@ -246,7 +246,7 @@ describe('host account pick provenance', () => {
     await fromWindow()
     expect(active()).toBe('b')
     await claude.selectAccount('a')
-    open = false
+    restarts = false
     stopped('terminal', async () => folder)
     await fromWindow()
     expect(active()).toBe('b')

@@ -16,6 +16,7 @@ import { resumeTerminal } from '../claude-limit-guard/claude-terminal-nudge'
 import {
   claudeTerminalAccountId,
   claudeTerminalHoldsDraft,
+  claudeTerminalWouldRestart,
   moveClaudeTerminalToActiveAccount
 } from '../claude-limit-guard/claude-terminal-account-follow'
 import {
@@ -199,8 +200,7 @@ export function claudeLimitStoppedNow(): ClaudeLimitStoppedAgent[] {
 
 function stoppedFolderDeps(runtime: OrcaRuntimeService): ClaudeStoppedFolderDeps {
   return {
-    terminalIsOpen: (paneKey) =>
-      runtime.parts.records.getTerminalHandleForPaneKey(paneKey) !== null,
+    terminalWouldRestart: (paneKey) => claudeTerminalWouldRestart(runtime, paneKey),
     chat: (sessionId) => {
       const record = getStructuredAgentSessionHost()?.deps.store.getRecord(sessionId)
       return record

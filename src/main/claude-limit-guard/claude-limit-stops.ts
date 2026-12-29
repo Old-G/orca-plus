@@ -209,6 +209,11 @@ export function createClaudeLimitStops(deps: ClaudeLimitStopsDeps) {
       const sessionId =
         event.providerSession?.key === 'session_id' ? event.providerSession.id : null
       if (event.hookEventName === 'SessionEnd') {
+        const stop = stops.get(id)
+        if (stop) {
+          stop.ended = true
+          publish()
+        }
         network.left(id, null)
       } else if (sessionId) {
         network.left(id, sessionId)
@@ -329,7 +334,8 @@ export function createClaudeLimitStops(deps: ClaudeLimitStopsDeps) {
       { withoutOwner = false }: { withoutOwner?: boolean } = {}
     ): Promise<void> {
       const onBase = [...stops.values()].filter(
-        (stop) => claudeLimitStopOnBaseSignIn(stop) && !(withoutOwner && stop.denied)
+        (stop) =>
+          claudeLimitStopOnBaseSignIn(stop) && !(withoutOwner && (stop.denied || stop.ended))
       )
       // Why: a stop records the selection at the stop, but a chat's child keeps the account it spawned on.
       const runsElsewhere = await Promise.all(

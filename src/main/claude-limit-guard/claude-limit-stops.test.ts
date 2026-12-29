@@ -4,6 +4,7 @@ import {
   isClaudeAuthStopFrame,
   isClaudeLimitStopFrame
 } from './claude-limit-stops'
+import { claudeFoldersToContinue } from './claude-stopped-folders'
 import type { ClaudeNetworkStopsSaved } from './claude-network-stops'
 import type { ProviderRateLimits } from '../../shared/agent-usage/rate-limits/rate-limit-types'
 import type { ClaudeLimitStoppedAgent } from '../../shared/claude-limit-guard'
@@ -84,6 +85,24 @@ describe('claude limit stops', () => {
     stops.onHookStatus(limitStop)
     stops.onHookStatus({ paneKey: PANE, source: 'claude', hookEventName: 'UserPromptSubmit' })
     expect(stops.list()).toEqual([])
+  })
+
+  it('a terminal Claude quit in holds back no switch without the owner, and only theirs continues it', async () => {
+    const { stops, resumeTerminal } = setup()
+    const folders = () =>
+      claudeFoldersToContinue(stops.list(), {
+        terminalWouldRestart: () => true,
+        chat: () => undefined,
+        localFolder: async () => null
+      })
+    stops.onHookStatus(limitStop)
+    await expect(folders()).rejects.toThrow('saved arguments')
+    stops.onHookStatus({ paneKey: PANE, source: 'claude', hookEventName: 'SessionEnd' })
+    await expect(folders()).resolves.toEqual([])
+    await stops.onAccountChanged('personal', { withoutOwner: true })
+    expect(resumeTerminal).not.toHaveBeenCalled()
+    await stops.onAccountChanged('personal')
+    expect(resumeTerminal).toHaveBeenCalledTimes(1)
   })
 
   it('nudges only agents stopped on another account after a switch', async () => {

@@ -216,6 +216,8 @@ export type ClaudeLimitStoppedAgent = {
   /** A sign-in stop only: refused for its rights or on the way, with a sign-in that still stands as
    *  far as is known. Nothing the owner did not ask for moves or continues it. */
   denied?: true
+  /** A terminal only: Claude quit in it since. Only a switch the owner made continues it. */
+  ended?: true
   stoppedAt: number
   resetsAt: number | null
   /** Claude session id, when known; for native chats it is the key. */

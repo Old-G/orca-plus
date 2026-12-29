@@ -7,7 +7,7 @@ import {
 type StoppedChat = { launchDirectory?: string | null; workspaceId: string | null }
 
 export type ClaudeStoppedFolderDeps = {
-  terminalIsOpen: (paneKey: string) => boolean
+  terminalWouldRestart: (paneKey: string) => boolean
   /** Undefined once the chat is gone. */
   chat: (sessionId: string) => StoppedChat | undefined
   /** Null for a workspace on another host; throws when it cannot be found. */
@@ -22,10 +22,10 @@ export async function claudeFoldersToContinue(
 ): Promise<string[]> {
   const folders = await Promise.all(
     stops
-      .filter((stop) => claudeLimitStopOnBaseSignIn(stop) && !stop.denied)
+      .filter((stop) => claudeLimitStopOnBaseSignIn(stop) && !stop.denied && !stop.ended)
       .map(async (stop) => {
         if (stop.kind === 'terminal') {
-          if (!deps.terminalIsOpen(stop.key)) {
+          if (!deps.terminalWouldRestart(stop.key)) {
             return null
           }
           // Why: it starts again with the arguments and environment saved in its pane, unread here.
