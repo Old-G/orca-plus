@@ -233,6 +233,22 @@ export async function takeBack(
   return state === 'accepted' ? 'accepted' : 'unsure'
 }
 
+/** After words that did not go: an unsure text keeps its condition, as it may still go; a chat opened for
+ *  a phone's words is closed when that phone lost its permission. */
+export async function letGo(
+  deps: Pick<HqOwnerWordsDeps, 'onlyWhile' | 'closeUntouched'>,
+  { operationId, mode, sessionId }: Attempt,
+  error: unknown
+): Promise<void> {
+  if (!(error instanceof NotDelivered) || error.unsure) {
+    return
+  }
+  deps.onlyWhile(operationId, null)
+  if (error.message === PHONE_CHANGED && mode === 'new' && sessionId) {
+    await deps.closeUntouched(sessionId).catch(() => null)
+  }
+}
+
 /** For words that may no longer go; `sent`: an earlier try may have sent them. Resolves once the chat is
  *  known to have them, throws when they are taken back or never came. Waits while they are being handed
  *  over, as a request freed then could get a second answer; `tries` counts only the reads on which the

@@ -20,6 +20,7 @@ let db: PulseDb
 let clock: number
 let ids: number
 let opened: string[]
+let closed: string[]
 let tabs: Set<string>
 let sent: { chat: string; prompt: string; id: string }[]
 let state: (chat: string, id: string) => PermissionTurnState
@@ -52,6 +53,7 @@ function service(change: Partial<HqOwnerWordsDeps> = {}) {
       return 'taken'
     },
     onlyWhile: () => {},
+    closeUntouched: async (chat) => closed.push(chat),
     state: async (chat, id) => state(chat, id),
     withdraw: async () => true,
     standing: async () => 'none',
@@ -117,6 +119,7 @@ beforeEach(() => {
   clock = Date.now()
   ids = 0
   opened = []
+  closed = []
   tabs = new Set(['other'])
   sent = []
   state = () => 'accepted'
@@ -265,6 +268,27 @@ it('a note whose phone lost its permission while the chat was opening goes nowhe
   expect([sent, decided]).toEqual([[], []])
   expect(cardOf(request.id)?.open).toBe(true)
   expect(words.deciding('draft-1')).toBe(false)
+  expect([opened, closed]).toEqual([['chat-1'], ['chat-1']])
+})
+
+it.each([
+  { why: 'the agent did not start', standing: 'none' as const, holds: true },
+  { why: 'nobody knows whether the chat has the note', standing: 'unknown' as const, holds: false }
+])('the chat opened for a phone’s note stays when $why', async ({ standing, holds }) => {
+  const request = askPermission()
+  let allowed = true
+  state = () => {
+    allowed = holds
+    return 'held'
+  }
+  const words = service({
+    phoneHolds: () => allowed,
+    withdraw: async () => standing === 'none',
+    standing: async () => standing
+  })
+  const press = { entryId: request.id, text: 'at night', outcome: 'approved' as const }
+  await expect(words.answer({ ...press, phone: PHONE })).rejects.toThrow('Not delivered')
+  expect([opened, closed]).toEqual([['chat-1'], []])
 })
 
 describe('a phone’s note a busy chat keeps in its queue', () => {
@@ -321,7 +345,7 @@ describe('a phone’s note a busy chat keeps in its queue', () => {
     unpair()
     end()
     await expect(done).rejects.toThrow('permission changed')
-    expect([decided, opened]).toEqual([[], []])
+    expect([decided, opened, closed]).toEqual([[], [], []])
     expect(cardOf(request.id)?.open).toBe(true)
     expect(cardOf(request.id)?.undelivered).toContain('permission changed')
     expect([words.deciding('draft-1'), conditions.size]).toEqual([false, 0])

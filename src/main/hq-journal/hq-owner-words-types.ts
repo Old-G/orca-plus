@@ -53,6 +53,8 @@ export type HqOwnerWordsDeps = {
   ) => Promise<'taken' | 'refused' | 'unsure' | 'unavailable'>
   /** Has the chat take that message only while `holds`, asked as it takes it; null: no condition. */
   onlyWhile: (operationId: string, holds: (() => boolean) | null) => void
+  /** Closes a chat opened for a phone's words that never came, unless it took some message. */
+  closeUntouched: (sessionId: string) => Promise<unknown>
   state: (sessionId: string, operationId: string, budgetMs: number) => Promise<PermissionTurnState>
   withdraw: (sessionId: string, operationId: string) => Promise<boolean>
   /** What the chat's host says of a message sent earlier; reads only. */

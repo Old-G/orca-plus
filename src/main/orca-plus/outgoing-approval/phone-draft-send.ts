@@ -10,12 +10,17 @@ import { settleAgentDraft } from './outgoing-permission-delivery'
 
 export type PhoneDraftChats = Pick<
   HqOwnerWordsDeps,
-  'deliver' | 'onlyWhile' | 'state' | 'withdraw' | 'standing' | 'newOperationId' | 'wait'
+  | 'deliver'
+  | 'onlyWhile'
+  | 'closeUntouched'
+  | 'state'
+  | 'withdraw'
+  | 'standing'
+  | 'newOperationId'
+  | 'wait'
 > & {
   /** Opens an empty, named chat in that workspace, beside the owner's work; throws with the reason. */
   openIn: (worktreeId: string, name: string) => Promise<string>
-  /** Closes a chat that got nothing. */
-  close: (sessionId: string, worktreeId: string) => Promise<unknown>
 }
 
 export type PhoneDraft = { draftId: string; worktreeId: string; prompt: string; name: string }
@@ -69,7 +74,7 @@ async function handOver(
   const operationId = chats.newOperationId()
   const nothingSent = async (): Promise<string> => {
     chats.onlyWhile(operationId, null)
-    await chats.close(sessionId, worktreeId).catch(() => null)
+    await chats.closeUntouched(sessionId).catch(() => null)
     return holds() ? NOT_TAKEN : CHANGED
   }
   chats.onlyWhile(operationId, holds)

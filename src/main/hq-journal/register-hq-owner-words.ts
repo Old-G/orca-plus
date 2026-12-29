@@ -10,7 +10,10 @@ import {
   permissionTurnState,
   withdrawPermissionTurn
 } from '../orca-plus/outgoing-approval/permission-turn-state'
-import { setSendCondition } from '../native-chat/agent-session-wire/delivery/structured-agent-session-send-condition'
+import {
+  setSendCondition,
+  tookNoMessage
+} from '../native-chat/agent-session-wire/delivery/structured-agent-session-send-condition'
 import { closeHqNativeChat } from '../claude-handoff/claude-handoff-close-chat'
 import { chatFolderGone } from '../orca-plus/waiting-replies/chat-folder-gone'
 import { submitNativeTurn } from '../orca-plus/waiting-replies/deliver-waiting-reply'
@@ -96,6 +99,16 @@ export function registerHqOwnerWords(
         return host ? host.reads.sendAnswer(sessionId, operationId) : { kind: 'unreadable' }
       }),
     onlyWhile: setSendCondition,
+    closeUntouched: async (sessionId) => {
+      const host = getStructuredAgentSessionHost()
+      const worktreeId = host?.deps.store.getRecord(sessionId)?.location.workspaceId
+      return (
+        !!host &&
+        !!worktreeId &&
+        (await tookNoMessage((await host.conversation(sessionId)).journal)) &&
+        closeHqNativeChat(runtime, sessionId, worktreeId)
+      )
+    },
     newOperationId: () => mintAgentSessionOperationId(Date.now()),
     wait: () =>
       new Promise((resolve) => {
@@ -109,8 +122,7 @@ export function registerHqOwnerWords(
       const sessionId = await openIn(worktreeId)
       await setName(sessionId, name)
       return sessionId
-    },
-    close: (sessionId, worktreeId) => closeHqNativeChat(runtime, sessionId, worktreeId)
+    }
   })
 
   const words = createHqOwnerWords({

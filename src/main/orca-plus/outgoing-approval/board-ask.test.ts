@@ -55,7 +55,7 @@ function draftChat(on: { open?: () => void; taking?: () => void; taken?: () => v
       on.open?.()
       return 'chat-new'
     },
-    close: async () => log.push('closed'),
+    closeUntouched: async () => log.push('closed'),
     newOperationId: () => 'op',
     onlyWhile: (_id, next) => {
       holds = next
