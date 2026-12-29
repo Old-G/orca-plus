@@ -63,7 +63,7 @@ export type ClaudeAccountSettings = Pick<
 >
 
 export type ClaudeAccountStore = {
-  getSettings: () => ClaudeAccountSettings
+  getSettings: () => ClaudeAccountSettings & Partial<Pick<GlobalSettings, 'pausedAccounts'>>
   updateSettings: (
     patch: Partial<ClaudeAccountSettings>,
     options?: { notifyListeners?: boolean }
