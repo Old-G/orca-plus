@@ -66,6 +66,16 @@ const PLANNED = word(
 const NOT_PLANNED = stem(
   '\u0441\u043d\u044f\u043b|\u0441\u043d\u044f\u0442|\u043e\u0442\u043c\u0435\u043d|\u043f\u0440\u043e\u0448[\u0435\u0451]\u043b|\u043f\u0440\u043e\u0448\u043b|\u0431\u044b\u043b|\u043d\u0435 (?:\u0436\u0434\u0443|\u043f\u0440\u043e\u0432\u0435\u0440\u044e|\u043d\u0443\u0436)'
 )
+const NO_CHECK = stem(
+  '\u043f\u0440\u043e\u0432\u0435\u0440(?:\u043a\u0430|\u043a\u0438|\u043a\u0443|\u043e\u043a)(?!\\p{L})(?:\\s+(?!\u0435\u0441\u043b\u0438|\u043f\u043e\u043a\u0430)\\S+){0,3}\\s+\u043d\u0435 \u0431\u0443\u0434|(?:\u0431\u0443\u0434\u0438\u043b\u044c\u043d\u0438\u043a|\u043f\u0440\u043e\u0432\u0435\u0440(?:\u043a\u0430|\u043a\u0438|\u043a\u0443|\u043e\u043a))(?!\\p{L})(?:\\s+(?!\u0435\u0441\u043b\u0438|\u043f\u043e\u043a\u0430)\\S+){0,3}\\s+\u043d\u0435 (?:\u0441\u0442\u0430\u0432|\u0434\u0435\u043b\u0430)|\u043d\u0435 (?:\u0441\u0442\u0430\u0432|\u0434\u0435\u043b\u0430)\\p{L}*\\s+(?:\u0431\u0443\u0434\u0438\u043b\u044c\u043d\u0438\u043a|\u043f\u0440\u043e\u0432\u0435\u0440)|\u0431\u0435\u0437 (?:\u043f\u0440\u043e\u0432\u0435\u0440|\u0431\u0443\u0434\u0438\u043b\u044c\u043d\u0438\u043a)'
+)
+// Why a list of words between: in "not merged, check at 15:00" the check still stands.
+const NO_CHECK_EN = word(
+  "(?:won['\u2019]?t|don['\u2019]?t|can['\u2019]?t|cannot|not|never|no|no longer|without|skip(?:ped|ping|s)?|cancel(?:l?ed|l?ing|s)?)(?:\\s+(?:longer|need|going|be|have|to|do|doing|for|a|an|any|the|my|more|further|next|follow-?up))*\\s+check"
+)
+const CHECK_OFF_EN = word(
+  "check at\\s+[\\d:]+(?:\\s*[ap]m)?(?:\\s+(?:utc|gmt|msk))?\\s+(?:(?:is|was|has been|got)\\s+)?(?:cancell?ed|called off|off|skipped|no longer|not (?:needed|required|happening|going)|isn['\u2019]?t|won['\u2019]?t|was|passed|ran|failed)"
+)
 // Why no date: which day it means cannot be told for sure.
 const REPEATS = stem(
   '\u0435\u0436\u0435\u0434\u043d\u0435\u0432\u043d|\u043a\u0430\u0436\u0434|\u043f\u043e\u043d\u0435\u0434\u0435\u043b\u044c\u043d\u0438\u043a|\u0432\u0442\u043e\u0440\u043d\u0438\u043a|\u0441\u0440\u0435\u0434[\u0430\u0443\u044b](?!\\p{L})|\u0447\u0435\u0442\u0432\u0435\u0440\u0433|\u043f\u044f\u0442\u043d\u0438\u0446|\u0441\u0443\u0431\u0431\u043e\u0442|\u0432\u043e\u0441\u043a\u0440\u0435\u0441\u0435\u043d|every|daily|(?:mon|tues|wednes|thurs|fri|satur|sun)day'
@@ -91,9 +101,17 @@ const DAY_MONTH = new RegExp(
 const DAY_DOT_MONTH = /(?<![\d.:])(\d{1,2})\.(\d{2})(?![\d:])/
 const CLOCK = '([01]?\\d|2[0-3]):([0-5]\\d)(?![\\d:])'
 const TIME = new RegExp(
-  `(?<![\\d:.])(?:${CLOCK}\\s*[\u2013\u2014-]\\s*)?${CLOCK}(\\s*(?:\u043f\u043e\\s+)?(?:\u041c\u0421\u041a|MSK))?`,
+  `(?<![\\d:.+]|(?:UTC|GMT)\\s?[\u2212-])(?:${CLOCK}\\s*[\u2013\u2014-]\\s*)?${CLOCK}`,
   'giu'
 )
+const HALF_DAY =
+  /^\s*(?:(am|\u0443\u0442\u0440\u0430)|(pm|\u0432\u0435\u0447\u0435\u0440\u0430)|(\u0434\u043d\u044f)|(\u043d\u043e\u0447\u0438))(?!\p{L})/iu
+const ZONE =
+  /^\s*(?:\u043f\u043e\s+)?(?:(\u043c\u0441\u043a|msk|\u043c\u043e\u0441\u043a\u0432\u0435|\u043c\u043e\u0441\u043a\u043e\u0432\u0441\u043a\u043e\u043c\u0443 \u0432\u0440\u0435\u043c\u0435\u043d\u0438|moscow time)|utc|gmt|z)(?!\p{L})(?:\s?([+\u2212-])(\d{1,2})(?::?([0-5]\d))?(?!\d))?/iu
+const BARE_OFFSET = /^([+\u2212])(\d{2}):?([0-5]\d)(?!\d)/u
+/** A zone that is named but not one we can count: a short name like IST means several. */
+const OTHER_ZONE =
+  /^\s*(?:[A-Z]{1,4}T(?![\p{L}\d])|[A-Z]\p{L}+\/[A-Z]|(?!Local|Your|My)[A-Z]\p{L}+(?:\s[A-Z]\p{L}+)?\s+time(?!\p{L})|\u043f\u043e\s+[\u0410-\u042f\u0401]\p{Ll}|\u043f\u043e\s+(?!\u043c\u0435\u0441\u0442\u043d|\u043d\u0430\u0448|\u0442\u0432\u043e|\u043c\u043e)\p{L}+\s+\u0432\u0440\u0435\u043c\u0435\u043d\u0438)/u
 const CLAUSE_ENDS = /[,;()]|\s\u2014\s|[.!?\u2026](?=\s|$)/
 
 type Day = { offset: number } | { month: number; date: number } | null
@@ -118,19 +136,58 @@ function dayOf(clause: string): Day {
     : null
 }
 
+type Clock = {
+  hour: number
+  minute: number
+  /** Minutes ahead of UTC; null for this computer's own time. */
+  zone: number | null
+}
+
+const MOSCOW = 180
+const MAX_OFFSET_HOURS = 14
+
+function offsetOf(sign: string | undefined, hours = '0', minutes = '0'): number {
+  const ahead = Number(hours) > MAX_OFFSET_HOURS ? 0 : Number(hours) * 60 + Number(minutes)
+  return sign === '+' ? ahead : -ahead
+}
+
+/** A clock with what is written right after it; null when that names a zone we cannot count. */
+function clockOf(hour: number, minute: number, after: string): Clock | null {
+  const half = HALF_DAY.exec(after)
+  const rest = half ? after.slice(half[0].length) : after
+  const [, morning, evening, day, night] = half ?? []
+  if (hour === 12 && (morning || night)) {
+    hour = 0
+  } else if (hour < 12 && (evening || (day && hour < 7) || (night && hour > 8))) {
+    hour += 12
+  }
+  const zone = ZONE.exec(rest)
+  if (zone) {
+    return { hour, minute, zone: (zone[1] ? MOSCOW : 0) + offsetOf(zone[2], zone[3], zone[4]) }
+  }
+  const bare = BARE_OFFSET.exec(rest)
+  if (bare) {
+    return { hour, minute, zone: offsetOf(bare[1], bare[2], bare[3]) }
+  }
+  return OTHER_ZONE.test(rest) ? null : { hour, minute, zone: null }
+}
+
 /** The moment `hour:minute` means in an answer given at `saidAt`; null when it is not a coming one. */
 function momentOf(
-  { hour, minute, moscow }: { hour: number; minute: number; moscow: boolean },
+  { hour, minute, zone }: Clock,
   day: Day,
   saidAt: number,
   justGone: boolean
 ): number | null {
-  const local = new Date(moscow ? saidAt + 3 * HOUR : saidAt)
-  const [year, month, date] = moscow
-    ? [local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()]
-    : [local.getFullYear(), local.getMonth(), local.getDate()]
+  const local = new Date(zone === null ? saidAt : saidAt + zone * MIN)
+  const [year, month, date] =
+    zone === null
+      ? [local.getFullYear(), local.getMonth(), local.getDate()]
+      : [local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()]
   const on = (y: number, m: number, d: number): number =>
-    moscow ? Date.UTC(y, m, d, hour - 3, minute) : new Date(y, m, d, hour, minute).getTime()
+    zone === null
+      ? new Date(y, m, d, hour, minute).getTime()
+      : Date.UTC(y, m, d, hour, minute) - zone * MIN
   const comes = (at: number): boolean => at > saidAt || (justGone && saidAt - at <= HOUR)
   if (day && 'month' in day) {
     const at = on(year, day.month, day.date)
@@ -160,24 +217,66 @@ function ownLines(text: string): string[] {
     .filter((line) => line && !line.startsWith('>'))
 }
 
+// Marks (private-use characters) of where a time as written ends: later times are not its check's.
+const SAME_SENTENCE = '\ue000'
+const NEXT_SENTENCE = '\ue001'
+
+/** How much of `after` belongs to the clock before it: half of the day, then the zone. */
+function clockTail(after: string): number {
+  const half = HALF_DAY.exec(after)?.[0].length ?? 0
+  const rest = after.slice(half)
+  return half + ((ZONE.exec(rest) ?? OTHER_ZONE.exec(rest))?.[0].length ?? 0)
+}
+
+/** Why: a clause ends at a dot or a bracket, and "3:00 p.m. (UTC) is cancelled" is one. */
+function wholeTimes(line: string): string {
+  return line
+    .replace(/(\d\s*[ap])\.\s?m(?:\.|(?!\p{L}))/giu, (all: string, time: string, from: number) => {
+      const after = line.slice(from + all.length)
+      const goesOn = /^\s*(?:$|[\p{Ll}(,;])/u.test(after) || clockTail(after) > 0
+      return `${time}m${goesOn ? '' : NEXT_SENTENCE}`
+    })
+    .replace(/(:\d\d(?:\s*[ap]m)?)\s*\(([^()]*)\)/giu, (all, time: string, inside: string) => {
+      const tail = clockTail(inside)
+      return tail > 0
+        ? `${time} ${inside.slice(0, tail)}${SAME_SENTENCE}${inside.slice(tail)} `
+        : all
+    })
+}
+
 function lastWords(text: string): string[] {
   return ownLines(text)
     .slice(-LAST_LINES)
-    .map((line) => line.replace(/`[^`]*`|\u00ab[^\u00bb]*\u00bb/g, ' ').replace(/[*_`]/g, ''))
+    .map((line) =>
+      wholeTimes(line.replace(/`[^`]*`|\u00ab[^\u00bb]*\u00bb/g, ' ').replace(/[*_`]/g, ''))
+    )
+}
+
+function saysNoCheck(sentence: string, clause: string): boolean {
+  // Why: the "don't" of "Don't close: I will check at 14:05" is not about the check.
+  const said = afterKeepOpen(sentence)
+  return (
+    [NOT_PLANNED, NO_CHECK, NO_CHECK_EN].some((none) => none.test(said)) ||
+    CHECK_OFF_EN.test(clause.replace(NEXT_SENTENCE, ' '))
+  )
 }
 
 /** The earliest check the chat promised in its last lines. */
 function promisedCheck(text: string, saidAt: number): { at: number; text: string } | null {
   let first: { at: number; text: string } | null = null
-  for (const clause of lastWords(text).flatMap((line) => line.split(CLAUSE_ENDS))) {
+  for (const part of lastWords(text).flatMap((line) => line.split(CLAUSE_ENDS))) {
+    const timed = part.split(SAME_SENTENCE)[0].split(NEXT_SENTENCE)[0]
+    const whole = part.replaceAll(SAME_SENTENCE, '')
+    const clause = whole.split(NEXT_SENTENCE)[0]
     const will = WILL.test(clause)
-    if ((!will && !PLANNED.test(clause)) || NOT_PLANNED.test(clause) || REPEATS.test(clause)) {
+    if ((!will && !PLANNED.test(clause)) || saysNoCheck(clause, whole) || REPEATS.test(clause)) {
       continue
     }
     const day = dayOf(clause)
-    for (const [, , , hour, minute, moscow] of clause.matchAll(TIME)) {
-      const time = { hour: Number(hour), minute: Number(minute), moscow: !!moscow }
-      const at = momentOf(time, day, saidAt, will)
+    for (const time of timed.matchAll(TIME)) {
+      const after = timed.slice(time.index + time[0].length)
+      const clock = clockOf(Number(time[3]), Number(time[4]), after)
+      const at = clock && momentOf(clock, day, saidAt, will)
       if (at !== null && (!first || at < first.at)) {
         first = { at, text: afterKeepOpen(clause).trim() }
       }

@@ -2,6 +2,7 @@
 import type Database from '../../sqlite/sync-database'
 import type { AgentJournalRenderItem } from '../../../shared/agent-session/journal/agent-session-journal-types'
 import { hydrateJournalTextTail } from './text-tail/journal-text-tail'
+import { hqDid } from '../../../shared/hq-status-line'
 import { rootAssistantProse } from '../../../shared/agent-session/requests/structured-agent-session-assistant-prose'
 
 /** Custom build (hq-stopped-line, owner 22.12): the chats the owner typed in, at this computer or on a phone.
@@ -39,7 +40,14 @@ export function readOwnerOpenedChats(
   })
 }
 
-export type JournalLastAnswer = { text: string; at: number }
+export type JournalLastAnswer = {
+  text: string
+  at: number
+  /** What the same turn said before, when `text` only says whether the chat can close. */
+  before?: string
+}
+
+const TURN_LOOK_BACK = 20
 
 /** Custom build (hq-stopped-line): each chat's last answer, whole: its status keeps 200 characters of it.
  *  As there, a chat whose last message got no answer has none. One in `open` keeps the answer of its last
@@ -50,7 +58,7 @@ export function readLastAnswers(
   open: readonly string[]
 ): [sessionId: string, answer: JournalLastAnswer][] {
   const newest = (what: string) =>
-    db.prepare(`SELECT c.epoch,i.payload_json,i.sequence FROM journal_chat_state c
+    db.prepare(`SELECT c.epoch,i.payload_json,i.sequence,i.item_id,i.turn_item_id FROM journal_chat_state c
     JOIN journal_items i ON i.session_id=c.session_id AND i.epoch=c.epoch
     WHERE c.session_id=? AND i.hidden=0 AND i.root=1 AND ${what}
     ORDER BY i.sequence DESC,i.sequence_index DESC,i.ordinal DESC LIMIT 1`)
@@ -60,6 +68,12 @@ export function readLastAnswers(
       WHERE t.session_id=i.session_id AND t.epoch=i.epoch AND t.item_id=i.turn_item_id
         AND (t.lifecycle_state<>'completed' OR json_extract(t.payload_json,'$.body.outcome')='failure'))`)
   const asked = newest('i.prompt=1')
+  const inTurn = db.prepare(`SELECT i.payload_json FROM journal_items i
+    WHERE i.session_id=? AND i.epoch=? AND i.turn_item_id=? AND i.item_id<>?
+      AND i.hidden=0 AND i.root=1 AND ${prose}
+    ORDER BY i.sequence DESC,i.sequence_index DESC,i.ordinal DESC LIMIT ${TURN_LOOK_BACK}`)
+  const textOf = (id: string, epoch: string, item: AgentJournalRenderItem) =>
+    rootAssistantProse(hydrateJournalTextTail(db, [id, epoch], item)).trim()
   const kept = new Set(open)
   return sessionIds.flatMap((id): [string, JournalLastAnswer][] => {
     const answer = (kept.has(id) ? stands : answered).get(id)
@@ -68,9 +82,18 @@ export function readLastAnswers(
       return []
     }
     const item: AgentJournalRenderItem = JSON.parse(String(answer.payload_json))
-    const text = rootAssistantProse(
-      hydrateJournalTextTail(db, [id, String(answer.epoch)], item)
-    ).trim()
-    return text ? [[id, { text, at: item.observedAt }]] : []
+    const epoch = String(answer.epoch)
+    const text = textOf(id, epoch, item)
+    if (!text) {
+      return []
+    }
+    const before =
+      answer.turn_item_id !== null && hqDid(text) === null
+        ? inTurn
+            .all(id, epoch, answer.turn_item_id, answer.item_id)
+            .map((row) => textOf(id, epoch, JSON.parse(String(row.payload_json))))
+            .find((said) => hqDid(said) !== null)
+        : undefined
+    return [[id, { text, at: item.observedAt, ...(before ? { before } : {}) }]]
   })
 }
