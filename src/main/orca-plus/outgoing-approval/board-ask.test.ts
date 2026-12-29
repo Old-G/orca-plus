@@ -14,7 +14,12 @@ import { NativeTurnRejectedError } from '../waiting-replies/deliver-waiting-repl
 import { sendPhoneDraft, type PhoneDraftChats } from './phone-draft-send'
 import { phonePressHolds, type PhonePaired } from './board-phone'
 import { admitPhoneSend, answerBoardPhone } from './board-review'
-import { runHqCardPressOnDesktop, setHqDesktopSender } from '../../hq-today/hq-request-on-desktop'
+import {
+  claimHqPress,
+  dropClaimedHqPresses,
+  runHqCardPressOnDesktop,
+  setHqDesktopSender
+} from '../../hq-today/hq-request-on-desktop'
 import { OutgoingApprovalGate } from './outgoing-approval-gate'
 import { createPermissionCourier, type PermissionCourier } from './outgoing-permission-delivery'
 import { NO_OUTGOING_APPROVAL_OPTIONS } from '../../../shared/outgoing-approval/outgoing-approval-options'
@@ -426,6 +431,15 @@ describe("a chat's go-ahead request answered from the phone", () => {
         // Permission given anew is another one.
         expect((await sendDraft(early, empty)).ok).toBe(false)
       }
+
+      // The window reloaded and let the card go: he may send it from the Mac, so this text must not come too.
+      setHqDesktopSender((_channel, sent) => claimHqPress((sent as { id: string }).id))
+      const reloaded = await pressed()
+      setHqDesktopSender(() => true)
+      const dropped = draftChat({ taking: dropClaimedHqPresses })
+      expect((await sendDraft(reloaded, dropped)).ok).toBe(false)
+      expect(dropped.log).toEqual(['open', 'closed'])
+      expect(db.getDraft(reloaded)?.status).toBe('pending')
 
       // Revoked once the chat has the text: left pending, the draft would be sent a second time.
       const handed = await pressed()

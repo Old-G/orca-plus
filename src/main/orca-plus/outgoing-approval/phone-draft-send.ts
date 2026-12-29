@@ -44,9 +44,12 @@ export async function sendPhoneDraft(
   draft: PhoneDraft
 ): Promise<PhoneDraftResult> {
   const { draftId } = draft
-  const phone = hqDraftSend(draftId)?.phone
-  const holds = (): boolean => !!phone && phoneStillHolds(db, phone, paired)
-  // Why the set too: a window that reloaded lets the card go while its text is still on the way.
+  const press = hqDraftSend(draftId)
+  const phone = press?.phone
+  const permitted = (): boolean => !!phone && phoneStillHolds(db, phone, paired)
+  // Why the press too: a window that reloaded let the card go, and its owner may send it anew.
+  const holds = (): boolean => hqDraftSend(draftId) === press && permitted()
+  // Why the set too: the card pressed again after a reload, its first text not yet accounted for.
   if (!holds() || sending.has(draftId)) {
     return { ok: false, message: CHANGED }
   }
@@ -57,7 +60,7 @@ export async function sendPhoneDraft(
       return { ok: false, message: failed }
     }
     // Why also after a revoke: the chat has the text, and a draft left pending would be sent twice.
-    settleAgentDraft(db, draftId, 'approved', undefined, holds() ? phone : undefined)
+    settleAgentDraft(db, draftId, 'approved', undefined, permitted() ? phone : undefined)
     return { ok: true }
   } finally {
     sending.delete(draftId)
