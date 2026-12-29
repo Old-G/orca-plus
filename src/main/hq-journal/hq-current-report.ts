@@ -1,6 +1,7 @@
 import {
   HQ_JOURNAL_KIND,
   HQ_JOURNAL_REPORT_SOURCE,
+  HQ_PHONE_UNSENT_SOURCE,
   type HqJournalEntry,
   type HqJournalInput,
   type HqJournalQuery
@@ -10,6 +11,10 @@ import type { HqThreadsDeps } from './hq-journal-threads'
 import { statusOf } from './hq-report-notice'
 
 export const DELIVERY_CARD_SOURCE = 'worker-report-recovery'
+
+/** The owner's cards about a delivery are rows of the same chat and kind, but never the chat's own words. */
+export const isChatsOwnReport = (row: Pick<HqJournalEntry, 'source'>): boolean =>
+  row.source !== DELIVERY_CARD_SOURCE && row.source !== HQ_PHONE_UNSENT_SOURCE
 export const REPORT_DELIVERY_KIND = 'chat.report-delivery'
 
 export const carriedQuestionKey = (reportId: string) => `worker-report:carried:${reportId}`
@@ -29,11 +34,10 @@ export function carriedQuestion(row: HqJournalEntry, reportId: string, at: numbe
 }
 
 export function currentReport(pulse: Pick<HqThreadsDeps['pulse'], 'list'>, child: string) {
-  // A delivery card is a row of the same chat and kind, but never the chat's own words.
   const own = (query: Partial<HqJournalQuery>) =>
     pulse
       .list({ sessionId: child, kind: HQ_JOURNAL_KIND.chatReport, limit: 16, ...query })
-      .filter((row) => row.source !== DELIVERY_CARD_SOURCE)
+      .filter(isChatsOwnReport)
   const recent = own({}).slice(0, 2)
   const question = own({ needs: 'owner', status: 'open' })[0]
   // A stop summary must not replace the question its worker just sent.
@@ -68,7 +72,7 @@ export function previousReportAt(
       kind: HQ_JOURNAL_KIND.chatReport,
       limit: 200
     })
-    .filter((row) => row.source !== DELIVERY_CARD_SOURCE)
+    .filter(isChatsOwnReport)
   const index = rows.findIndex((row) => row.id === report.id)
   return index === -1 ? report.at - 1 : (rows[index + 1]?.at ?? 0)
 }

@@ -30,6 +30,7 @@ import { hqHandOff } from './hq-journal-handoff'
 import type { HqLeadBatch } from './hq-lead-batch'
 import { createHqSend, HQ_JOURNAL_OFF as JOURNAL_OFF, hqRoomOf as roomOf } from './hq-journal-send'
 import type { HqSendOnClosed } from './hq-journal-send-live'
+import type { HqPhoneSendDeps } from './hq-phone-send'
 import type { HqLeadOfAsk, HqLeadSuccessorAsk } from './hq-lead-of'
 import type { HqLeadResult } from '../../shared/hq-lead-of'
 
@@ -89,7 +90,11 @@ export type HqThreadsDeps = {
     sessionId: string
     work: string
     from: string | null
+    /** Hands the new chat its first turn instead of the dispatcher's own delivery. */
+    deliver?: (sessionId: string, prompt: string) => Promise<boolean>
   }) => Promise<string | null>
+  /** Custom build (hq-phone-press): how a phone's message goes, and is taken back once it is unpaired. */
+  phoneSend?: HqPhoneSendDeps
 }
 
 export type HqThreads = {
@@ -107,6 +112,8 @@ export type HqThreads = {
       exact?: boolean
       /** With `exact`: one delivery however often it is retried; the journal keeps one row for it. */
       operationId?: string
+      /** Custom build (hq-phone-press): sent from a phone; whether it is still paired, asked until the chat takes it. */
+      phonePaired?: () => boolean
     }
   ) => Promise<HqChatSendResult>
   /** Custom build (hq-lead-of, A1): the Lead of the caller's plan, or of `plan`. */

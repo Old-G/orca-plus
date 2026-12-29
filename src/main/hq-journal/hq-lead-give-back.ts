@@ -34,7 +34,7 @@ function noticeText(address: string, prompts: string[]): string {
 }
 
 /** A row holds a limited body; a longer message takes several, so its end is not lost. */
-function partsOf(prompt: string): { body: string; key: unknown[] }[] {
+export function partsOf(prompt: string): { body: string; key: unknown[] }[] {
   const parts: { body: string; key: unknown[] }[] = []
   for (let at = 0; at < prompt.length; at += HQ_JOURNAL_BODY_MAX) {
     parts.push({ body: prompt.slice(at, at + HQ_JOURNAL_BODY_MAX), key: [prompt, at] })

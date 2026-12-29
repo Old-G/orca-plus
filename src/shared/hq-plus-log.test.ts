@@ -193,6 +193,28 @@ describe('hqPlusLog', () => {
     })
   })
 
+  it('keeps a message that did not go as a card through the chat’s next turns, until the owner closes it', () => {
+    const shown = (status: HqJournalEntry['status']) =>
+      hqPlusLog(
+        [
+          row({
+            id: 'unsent',
+            at: NOW - 2 * HOUR,
+            sessionId: 's1',
+            needs: 'owner:reply',
+            status,
+            source: 'phone-unsent',
+            body: 'Ship it'
+          }),
+          row({ at: NOW - HOUR, sessionId: 's1', body: 'Done: next turn' })
+        ],
+        [],
+        DAY_START
+      ).find((item) => item.id === 'unsent')
+    expect(shown('open')).toMatchObject({ kind: 'card', open: true })
+    expect(shown('done')).not.toMatchObject({ kind: 'card', open: true })
+  })
+
   it("shows a job's question or lesson as a card, the rest as a quiet line, and takes its answer", () => {
     const job = (over: Partial<HqJournalEntry>) =>
       row({

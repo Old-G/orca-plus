@@ -157,13 +157,14 @@ export const HQ_JOURNAL_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: ChatSendParams,
-    handler: async (params) => {
+    handler: async (params, { pressedPhone }) => {
       const result = await threads().send(callerOf(params), {
         address: params.address,
         text: params.text,
         replyTo: params.replyTo,
         onClosed: params.onClosed,
-        exact: params.exact
+        exact: params.exact,
+        phonePaired: pressedPhone?.stillPaired
       })
       // Custom build (owner 10.12): an agent passed a ClickUp / mail / GitLab / Slack item on — a card.
       void hqChatSendSourceCard(params, result.sessionId)
