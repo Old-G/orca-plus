@@ -94,7 +94,10 @@ const sendDraft = (
   paired: PhonePaired = () => true
 ) => sendPhoneDraft(db, paired, chats, { draftId, worktreeId: 'wt', prompt: 'p', name: 'n' })
 
+const unpaired = new Set<string>()
+
 beforeEach(() => {
+  unpaired.clear()
   db = new PulseDb(':memory:')
   gate = new OutgoingApprovalGate({ db: () => db, holdMs: 10 })
   sends = []
@@ -113,6 +116,9 @@ beforeEach(() => {
     },
     state: async () => 'rejected',
     withdraw: async () => true,
+    standing: async () => 'none',
+    onlyWhile: () => undefined,
+    phoneMay: ({ deviceId }) => !unpaired.has(deviceId),
     deciding: (id) => id === deciding,
     wait: async () => undefined
   })

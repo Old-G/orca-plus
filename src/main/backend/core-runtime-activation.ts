@@ -37,6 +37,7 @@ import {
   commitOrcadCandidateWithHealth,
   orcadCandidateUncommitted
 } from '../orcad/host-lifecycle/orcad-supervisor-channel'
+import { guardSavedAnswersAtStart } from '../orca-plus/outgoing-approval/permission-phone'
 import { installOrcadOrcaPlusHost } from '../orcad/host-runtime/orcad-orca-plus-host'
 import { installOrcadConnectorHost } from '../orcad/orcad-orca-account'
 import {
@@ -317,6 +318,8 @@ export async function activateBackendRuntime(
   const bindHost = resolveOrcadBindHost(host.options.bind)
   const rpc = createOrcadRuntimeRpcServer(runtime, runtimeUserDataPath, host.options, bindHost)
   pairedEnvironments.bindRpc(rpc)
+  // Custom build (phone-permission): this host's chats take no message before its server starts.
+  guardSavedAnswersAtStart(() => rpc)
   runtime.parts.tabs.setAgentSenderPeerKey(() => rpc.getE2EEPublicKey())
   // Stop RPC before cleanup can tear down writers and runtime state.
   registerCleanup(() => rpc.stop())

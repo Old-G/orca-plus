@@ -55,7 +55,15 @@ export type OutgoingSentContext = {
   permissionDeliveryId?: string
   /** Custom build (agent-permission): the answer as first sent, note included; a retry sends it again. */
   permissionText?: string
+  /** Custom build (phone-permission): the phone that gave the answer; the chat gets it only while this
+   *  pairing and grant stand. The same answer pressed on the Mac clears it. */
+  permissionPhone?: PermissionPhone
+  /** Custom build (phone-permission): that phone lost its permission before the chat took the answer;
+   *  «phone-unsure» when the chat may have it all the same. */
+  permissionStopped?: 'phone' | 'phone-unsure'
 }
+
+export type PermissionPhone = { deviceId: string; pairedAt: number; grant: string }
 
 export type OutgoingSentExtras = {
   worktreeId?: string | null
@@ -116,6 +124,16 @@ export function parseOutgoingSentContext(json: string | null): OutgoingSentConte
   return readOutgoingSentContext(value)
 }
 
+function permissionPhone(value: unknown): PermissionPhone | null {
+  if (!value || typeof value !== 'object') {
+    return null
+  }
+  const deviceId = text(Reflect.get(value, 'deviceId'))
+  const grant = text(Reflect.get(value, 'grant'))
+  const pairedAt: unknown = Reflect.get(value, 'pairedAt')
+  return deviceId && grant && typeof pairedAt === 'number' ? { deviceId, pairedAt, grant } : null
+}
+
 export function readOutgoingSentContext(value: unknown): OutgoingSentContext | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return null
@@ -125,6 +143,8 @@ export function readOutgoingSentContext(value: unknown): OutgoingSentContext | n
   const answerText = field('permissionText')
   const deliveryState = field('permissionDelivery')
   const failures = Reflect.get(value, 'permissionFailures')
+  const phone = permissionPhone(Reflect.get(value, 'permissionPhone'))
+  const stopped = field('permissionStopped')
   return {
     service: field('service'),
     operation: field('operation'),
@@ -153,6 +173,8 @@ export function readOutgoingSentContext(value: unknown): OutgoingSentContext | n
       : {}),
     ...(typeof failures === 'number' && failures > 0 ? { permissionFailures: failures } : {}),
     ...(deliveryId ? { permissionDeliveryId: deliveryId } : {}),
-    ...(answerText ? { permissionText: answerText } : {})
+    ...(answerText ? { permissionText: answerText } : {}),
+    ...(phone ? { permissionPhone: phone } : {}),
+    ...(stopped === 'phone' || stopped === 'phone-unsure' ? { permissionStopped: stopped } : {})
   }
 }

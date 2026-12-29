@@ -12,7 +12,9 @@ import {
   getPhoneDraftChats,
   provideHqOwnerWordsDrafts
 } from '../../hq-journal/hq-owner-words-registry'
+import { wordsStanding } from '../../hq-journal/hq-owner-words-attempt'
 import { createPermissionCourier, settleAgentDraft } from './outgoing-permission-delivery'
+import { guardAnswer, phoneMayAnswer } from './permission-phone'
 import { permissionTurnState, withdrawPermissionTurn } from './permission-turn-state'
 
 const RETRY_MS = 20_000
@@ -38,6 +40,13 @@ export function registerPermissionAnswer(
     },
     state: permissionTurnState,
     withdraw: withdrawPermissionTurn,
+    standing: (sessionId, operationId) =>
+      wordsStanding(async () => {
+        const host = getStructuredAgentSessionHost()
+        return host ? host.reads.sendAnswer(sessionId, operationId) : { kind: 'unreadable' }
+      }),
+    onlyWhile: guardAnswer,
+    phoneMay: phoneMayAnswer(pulseDb, () => mainProcessState.core.runtimeRpc),
     deciding: (draftId) => getHqOwnerWords()?.deciding(draftId) ?? false,
     wait: () => new Promise((resolve) => setTimeout(resolve, RETRY_MS))
   })

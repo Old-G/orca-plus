@@ -205,6 +205,16 @@ export function listUndeliveredPermissions(core: PulseCore): PulseDecision[] {
     .map(toDecision)
 }
 
+/** Custom build (phone-permission): answers a phone gave that their chats have not taken yet. */
+export function listPhonePermissions(core: PulseCore): PulseDecision[] {
+  return core.db
+    .prepare(
+      `SELECT * FROM decisions WHERE kind = 'approval' AND context LIKE '%"permissionPhone":%'`
+    )
+    .all()
+    .map(toDecision)
+}
+
 /** Newest first, at most `limit`. */
 export function listDecisions(
   core: PulseCore,

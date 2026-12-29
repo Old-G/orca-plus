@@ -14,6 +14,7 @@ import type {
   BoardRequest,
   BoardResult
 } from '../../../shared/rpc-contract/hq-board-params'
+import { permissionStoppedNote } from '../../hq-journal/hq-journal-permission'
 import type { HqPhonePress } from '../../hq-journal/hq-owner-words-attempt'
 import type { PhoneDecision } from '../pulse/pulse-decisions'
 import type { PulseDb } from '../pulse/pulse-db'
@@ -89,7 +90,7 @@ function readAsk(ctx: PhoneContext, draftId: string, expires: number, open: () =
     draftId: draft.id,
     room: null,
     title: pulseDraftTitle(draft),
-    body: draft.body,
+    body: `${ask.kind === 'again' ? permissionStoppedNote(last?.sentContext) : ''}${draft.body}`,
     target: '',
     thread: null,
     editable: false,
@@ -159,7 +160,7 @@ export async function answerBoardAsk(
   const { reply } = request
   const proof = proofOf(read.phone, draft)
   if (ask.kind === 'again' && reply.action === 'again') {
-    service.answer(draft.id, 'again', '')
+    service.answer(draft.id, 'again', '', proof)
     return { kind: 'saved' }
   }
   if (ask.kind === 'draft' && reply.action === 'drop') {
