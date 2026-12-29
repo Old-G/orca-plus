@@ -2,6 +2,8 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
+import type { InactiveAccountUsage } from '../../shared/agent-usage/rate-limits/rate-limit-types'
+import { nextClaudeSignInSwitch } from '../../shared/claude-rejected-sign-in'
 import {
   createClaudeRejectedSignIns,
   createClaudeRejectedSignInsFile
@@ -69,15 +71,54 @@ describe('claude rejected sign-ins', () => {
     try {
       const file = createClaudeRejectedSignInsFile(join(folder, 'rejected.json'))
       const deps = { signedInAt: () => 1, file, onChanged: vi.fn() }
-      createClaudeRejectedSignIns(deps).reject('a', 100, 'a')
+      const at = 1_000 * 60_000
+      createClaudeRejectedSignIns(deps).reject('a', at, 'a')
       const restarted = createClaudeRejectedSignIns(deps)
-      restarted.answered('a', 100 + 60_000)
+      restarted.answered('a', at + 60_000)
       restarted.switchedTo(null)
       expect(createClaudeRejectedSignIns(deps).list()).toEqual([
-        { accountId: 'a', at: 100, movedTo: null }
+        { accountId: 'a', at, movedTo: null }
       ])
     } finally {
       rmSync(folder, { recursive: true, force: true })
     }
+  })
+
+  it('the next account refuses too: ten minutes later the work goes to the third, never back', () => {
+    const { rejected } = setup()
+    const start = 1_000 * 60_000
+    const waiting = (accountId: string): InactiveAccountUsage => ({
+      accountId,
+      updatedAt: 1,
+      isFetching: false,
+      rateLimits: {
+        provider: 'claude',
+        session: null,
+        weekly: null,
+        updatedAt: 1,
+        error: 'waits',
+        status: 'error',
+        usageMetadata: { failureKind: 'stale-token', loginExpiresAt: start * 2 }
+      }
+    })
+    const next = (activeAccountId: string, lastAutoSwitchAt: number | null, now: number) =>
+      nextClaudeSignInSwitch({
+        activeAccountId,
+        inactive: ['a', 'b', 'c'].filter((id) => id !== activeAccountId).map(waiting),
+        rejected: rejected.list(),
+        stoppedOnSignIn: 1,
+        othersReadAt: now,
+        lastAutoSwitchAt,
+        now
+      })?.toAccountId
+    rejected.reject('a', start, 'a')
+    expect(next('a', null, start)).toBe('b')
+    rejected.switchedTo('b')
+    rejected.reject('b', start + 60_000, 'b')
+    expect(next('b', start, start + 9 * 60_000)).toBeUndefined()
+    expect(next('b', start, start + 10 * 60_000)).toBe('c')
+    rejected.switchedTo('c')
+    rejected.reject('c', start + 11 * 60_000, 'c')
+    expect(next('c', start + 10 * 60_000, start + 60 * 60_000)).toBeUndefined()
   })
 })
