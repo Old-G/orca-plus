@@ -368,7 +368,7 @@ it('renews the shared System default mark for a covered login', async () => {
   )
 })
 
-it('never moves to an account whose sign-in was rejected', async () => {
+it('never moves to an account whose sign-in was rejected, nor to one on the system default', async () => {
   const ids = ['a', 'b', 'covered', 'c']
   await withClaudeAccounts(ids, ids, async ({ homeOf, settings }) => {
     const pick = (rejected: string[]) =>
@@ -385,8 +385,7 @@ it('never moves to an account whose sign-in was rejected', async () => {
         now: NOW
       })
     await expect(pick([])).resolves.toMatchObject({ id: 'b' })
-    await expect(pick(['b'])).resolves.toMatchObject({ id: 'covered' })
-    await expect(pick(['b', 'covered'])).resolves.toMatchObject({ id: 'c' })
-    await expect(pick(['b', 'covered', 'c'])).resolves.toBeUndefined()
+    await expect(pick(['b'])).resolves.toMatchObject({ id: 'c' })
+    await expect(pick(['b', 'c'])).resolves.toBeUndefined()
   })
 })

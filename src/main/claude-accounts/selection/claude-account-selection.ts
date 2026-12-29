@@ -28,10 +28,7 @@ import {
   type ClaudeAccountSelectionTarget
 } from './runtime-selection'
 import { readPausedAccountIds } from '../../../shared/settings/paused-accounts'
-import {
-  HOST_SYSTEM_DEFAULT_USAGE_IDS,
-  hostSystemDefaultUsageId
-} from '../../../shared/agent-accounts/host-system-default-usage'
+import { hostSystemDefaultUsageId } from '../../../shared/agent-accounts/host-system-default-usage'
 import { switchDestinationBlock } from '../../../shared/agent-accounts/switch-destination'
 import { rejectedClaudeUsageIds } from '../../../shared/claude-rejected-sign-in'
 import { claudeRejectedSignInsNow } from '../../claude-limit-guard/claude-rejected-sign-ins'
@@ -256,6 +253,7 @@ export class ClaudeAccountSelection {
     unlessPaused?: boolean
   ): Promise<ClaudeRateLimitAccountsState> {
     let effectiveTarget = target
+    let onSystemDefault = accountId === null
     if (accountId !== null) {
       const account = this.requireAccount(accountId)
       const accountTarget = getClaudeSelectionTargetForAccount(account)
@@ -274,14 +272,19 @@ export class ClaudeAccountSelection {
         throw new Error(CLAUDE_ACCOUNT_NEEDS_SIGN_IN_MESSAGE)
       }
       effectiveTarget = accountTarget
+      onSystemDefault = runsOnSystemDefault === true
     }
     beforeCommit?.()
     const previous = this.store.getSettings()
     // Why here: it may have been paused or refused while its sign-in was being checked.
+    if (unlessPaused && onSystemDefault) {
+      throw new Error('Automatic switching never moves to the system default sign-in.')
+    }
     const block =
       unlessPaused &&
+      accountId !== null &&
       switchDestinationBlock(
-        { id: accountId ?? HOST_SYSTEM_DEFAULT_USAGE_IDS.claude },
+        { id: accountId },
         readPausedAccountIds(previous, 'claude'),
         rejectedClaudeUsageIds(claudeRejectedSignInsNow())
       )

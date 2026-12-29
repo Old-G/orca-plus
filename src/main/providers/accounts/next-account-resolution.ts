@@ -279,6 +279,10 @@ export async function resolveNextHostAccount(input: {
     if (candidateKey === sourceKey) {
       continue
     }
+    // The system default's sign-in has several names, and a refusal is known by one.
+    if (input.rejected && login.covered) {
+      continue
+    }
     currentHome ??=
       (await canonicalPath(activeAccount.home)) ??
       normalizeRuntimePathForComparison(activeAccount.home)

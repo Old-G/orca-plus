@@ -166,12 +166,6 @@ export class ClaudeProfileRouter {
     return Boolean(saved && systemDefault && isSameClaudeLogin(saved, systemDefault))
   }
 
-  /** Whose login the account runs on: its own id, or null for this machine's System default. */
-  loginOf(accountId: string | null): string | null {
-    const insideWsl = accountId && this.savedAccount(accountId)?.managedAuthRuntime === 'wsl'
-    return accountId && !insideWsl && this.coveredBySystemDefault(accountId) ? null : accountId
-  }
-
   savedAccount(accountId: string): ClaudeManagedAccount | undefined {
     return findClaudeAccount(this.args.getSettings(), accountId)
   }

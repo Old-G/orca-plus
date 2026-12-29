@@ -175,11 +175,6 @@ function createAccountSignIns(store: Store, onChanged: () => void) {
     },
     signIns: createClaudeRejectedSignIns({
       signedInAt: (accountId) => (accountId === null ? null : find(accountId)?.lastAuthenticatedAt),
-      loginOf: (accountId) => {
-        const router = mainProcessState.core.claudeRuntimeAuth?.router
-        return router ? router.loginOf(accountId) : accountId
-      },
-      accountIds: () => accounts().map((entry) => entry.id),
       file: createClaudeRejectedSignInsFile(
         join(app.getPath('userData'), 'claude-rejected-sign-ins.json')
       ),

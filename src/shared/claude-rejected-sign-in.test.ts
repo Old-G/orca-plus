@@ -64,6 +64,7 @@ function target(
     inactive,
     rejected: rejectedIds.map((accountId) => ({ accountId, at: REJECTED_AT })),
     settings: {},
+    onSystemDefault: new Set(),
     stoppedOnSignIn: 1,
     othersReadAt: NOW,
     lastAutoSwitchAt: null,
@@ -93,6 +94,7 @@ function limitTarget(
     inactive,
     rejected: [],
     settings: SETTINGS,
+    onSystemDefault: new Set(),
     stoppedOnLimit: 1,
     readingNow: NOW,
     lastAutoSwitchAt: null,
@@ -165,7 +167,6 @@ describe('switching away from a rejected sign-in', () => {
 
   it('knows the system default sign-in, which usage lists under its own key', () => {
     const systemDefault = reading('claude-system-default', 5)
-    expect(target([systemDefault])).toBeNull()
     expect(
       withoutRejectedSignIns([systemDefault, reading('b', 5)], [{ accountId: null, at: 1 }])
     ).toEqual([reading('b', 5)])
@@ -180,11 +181,20 @@ describe('switching away from a usage limit', () => {
     expect(limitTarget([reading('b', 5), reading('c', 5)])).toBeUndefined()
   })
 
-  it('selects the system default by its real id, and never a rejected one', () => {
-    const systemDefault = reading('claude-system-default', 5)
-    expect(limitTarget([systemDefault])).toBeNull()
-    expect(limitTarget([systemDefault], { rejected: [{ accountId: null, at: 1 }] })).toBeUndefined()
-  })
+  it.each([
+    ['a limit', limitTarget],
+    ['a rejected sign-in', target]
+  ])(
+    'after %s goes only to an account with a sign-in of its own, never to the system default or an account on it',
+    (_cause, pick) => {
+      const all = [reading('claude-system-default', 5), reading('e', 10), reading('d', 20)]
+      expect(pick(all, { onSystemDefault: new Set(['e']) })).toBe('d')
+      expect(pick(all, { onSystemDefault: new Set(['d', 'e']) })).toBeUndefined()
+      // Not known yet who runs on it: wait.
+      expect(pick(all, { onSystemDefault: null })).toBeUndefined()
+      expect(pick(all)).toBe('e')
+    }
+  )
 
   it('still needs a stopped agent, a target read as having room, and ten minutes', () => {
     const spare = [reading('d', 20)]

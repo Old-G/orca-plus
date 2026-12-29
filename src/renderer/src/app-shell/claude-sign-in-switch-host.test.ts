@@ -29,7 +29,7 @@ beforeEach(() => {
   vi.stubGlobal('window', { api: { claudeAccounts: { select: mocks.select } } })
 })
 
-const onLimit = (toAccountId: string | null) =>
+const onLimit = (toAccountId: string) =>
   autoSwitchAccount(null, { fromAccountId: 'a', toAccountId }, 1)
 
 it("a switch without the owner changes this machine's account, never the remote default host's", async () => {
@@ -39,16 +39,14 @@ it("a switch without the owner changes this machine's account, never the remote 
 
   for (const [to, leave] of [
     ['b', () => leaveRejectedSignIn(null, 'a', 'b', 1)],
-    [null, () => leaveRejectedSignIn(null, 'a', null, 1)],
-    ['b', () => onLimit('b')],
-    [null, () => onLimit(null)]
+    ['c', () => onLimit('c')]
   ] as const) {
     await leave()
     expect(mocks.select).toHaveBeenLastCalledWith(
       expect.objectContaining({ accountId: to, runtime: 'host', unlessPaused: true })
     )
   }
-  expect(mocks.select).toHaveBeenCalledTimes(4)
+  expect(mocks.select).toHaveBeenCalledTimes(2)
   expect(mocks.callRuntimeRpc).not.toHaveBeenCalled()
 })
 

@@ -28,17 +28,12 @@ export function publishClaudeRejectedSignIns(list: () => ClaudeRejectedSignIn[])
 
 export function createClaudeRejectedSignIns(deps: {
   signedInAt: ClaudeSignedInAt
-  /** The one answer to whose login an account runs on: its own id, or null for the system default's.
-   *  A refusal is stored, lifted and looked up by it, never by the name it arrived under. */
-  loginOf: (accountId: string | null) => string | null
-  accountIds: () => readonly string[]
   file?: ClaudeRejectedSignInsFile
   onChanged: () => void
 }) {
   const rejected = new Map<string | null, ClaudeRejectedSignIn>()
   const lastRefusedAt = new Map<string | null, number>()
-  for (const saved of deps.file?.load() ?? []) {
-    const sign = { ...saved, accountId: deps.loginOf(saved.accountId) }
+  for (const sign of deps.file?.load() ?? []) {
     rejected.set(sign.accountId, sign)
     lastRefusedAt.set(sign.accountId, sign.at)
   }
@@ -49,22 +44,12 @@ export function createClaudeRejectedSignIns(deps: {
   }
 
   return {
-    list: (): ClaudeRejectedSignIn[] => {
-      if (rejected.size === 0) {
-        return []
-      }
-      const logins = [null, ...deps.accountIds()].map((id) => ({ id, login: deps.loginOf(id) }))
-      return [...rejected.values()].map((sign) => ({
-        ...sign,
-        names: logins.filter(({ login }) => login === sign.accountId).map(({ id }) => id)
-      }))
-    },
+    list: (): ClaudeRejectedSignIn[] => [...rejected.values()],
 
-    reject(name: string | null, at: number, activeAccountId: string | null): void {
-      const accountId = deps.loginOf(name)
+    reject(accountId: string | null, at: number, activeAccountId: string | null): void {
       lastRefusedAt.set(accountId, at)
       const known = rejected.get(accountId)
-      const active = accountId === deps.loginOf(activeAccountId)
+      const active = accountId === activeAccountId
       // Why: selected again and refused again is a new rejection; an agent left behind is the old one.
       if (known && !(active && (known.switchedAt ?? 0) > known.at)) {
         return
@@ -79,9 +64,8 @@ export function createClaudeRejectedSignIns(deps: {
     },
 
     switchedTo(accountId: string | null, at: number): void {
-      const login = deps.loginOf(accountId)
       for (const sign of rejected.values()) {
-        const movedTo = sign.accountId === login ? undefined : accountId
+        const movedTo = sign.accountId === accountId ? undefined : accountId
         rejected.set(sign.accountId, { ...sign, switchedAt: at, movedTo })
       }
       if (rejected.size > 0) {
@@ -90,11 +74,7 @@ export function createClaudeRejectedSignIns(deps: {
     },
 
     /** The API answered an agent on this account. */
-    answered(name: string | null, at: number): void {
-      if (rejected.size === 0) {
-        return
-      }
-      const accountId = deps.loginOf(name)
+    answered(accountId: string | null, at: number): void {
       if (
         at - (lastRefusedAt.get(accountId) ?? 0) >= ANSWER_COUNTS_AFTER_MS &&
         rejected.delete(accountId)

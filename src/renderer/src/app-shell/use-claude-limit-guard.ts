@@ -53,7 +53,7 @@ async function switchAccount(suggestion: ClaudeLimitSwitchSuggestion): Promise<v
 
 async function switchWithoutAsking(
   settings: GlobalSettings | null,
-  to: string | null,
+  to: string,
   description: string
 ): Promise<void> {
   // Why local: the stops and the usage readings are this machine's, whatever the default host is.
@@ -78,7 +78,7 @@ async function switchWithoutAsking(
 
 export function autoSwitchAccount(
   settings: GlobalSettings | null,
-  { fromAccountId, toAccountId }: { fromAccountId: string | null; toAccountId: string | null },
+  { fromAccountId, toAccountId }: { fromAccountId: string | null; toAccountId: string },
   stopped: number
 ): Promise<void> {
   return switchWithoutAsking(
@@ -133,7 +133,7 @@ function syncLimitBell(items: PulseBellInput[]): void {
 export function leaveRejectedSignIn(
   settings: GlobalSettings | null,
   from: string | null,
-  to: string | null,
+  to: string,
   stopped: number
 ): Promise<void> {
   return switchWithoutAsking(
@@ -153,12 +153,13 @@ function useClaudeSignInSwitch(input: {
   activeAccountId: string | null
   inactive: readonly InactiveAccountUsage[]
   rejected: readonly ClaudeRejectedSignIn[]
+  onSystemDefault: ReadonlySet<string> | null
   stoppedOnSignIn: number
   othersReadAt: number | null
   lastAutoSwitchAt: RefObject<number | null>
 }): void {
   const { settings, activeAccountId, inactive, rejected, stoppedOnSignIn } = input
-  const { othersReadAt, lastAutoSwitchAt } = input
+  const { onSystemDefault, othersReadAt, lastAutoSwitchAt } = input
   useEffect(() => {
     const now = Date.now()
     const next = nextClaudeSignInSwitch({
@@ -166,6 +167,7 @@ function useClaudeSignInSwitch(input: {
       inactive,
       rejected,
       settings: settings ?? {},
+      onSystemDefault,
       stoppedOnSignIn,
       othersReadAt,
       lastAutoSwitchAt: lastAutoSwitchAt.current,
@@ -180,6 +182,7 @@ function useClaudeSignInSwitch(input: {
     activeAccountId,
     inactive,
     rejected,
+    onSystemDefault,
     stoppedOnSignIn,
     othersReadAt,
     lastAutoSwitchAt
@@ -202,6 +205,7 @@ export function useClaudeLimitGuard(): void {
     null
   const [stops, setStops] = useState<ClaudeLimitStoppedAgent[]>([])
   const [rejected, setRejected] = useState<ClaudeRejectedSignIn[]>([])
+  const [onSystemDefault, setOnSystemDefault] = useState<ReadonlySet<string> | null>(null)
   const [othersReadAt, setOthersReadAt] = useState<number | null>(null)
   const dismissedKeys = useRef(new Set<string>())
   const shownKey = useRef<string | null>(null)
@@ -246,6 +250,27 @@ export function useClaudeLimitGuard(): void {
       [activeLimits?.session, activeLimits?.weekly].some(
         (window) => (window?.usedPercent ?? 0) >= CLAUDE_LIMIT_SWITCH_THRESHOLD_PERCENT
       ))
+
+  const savedAccounts = settings?.claudeManagedAccounts
+  useEffect(() => {
+    if (!hot) {
+      return
+    }
+    let current = true
+    window.api.claudeAccounts
+      .list()
+      .then((state) => state.accounts.filter((account) => account.runsOnSystemDefault))
+      // Main asks again before it switches.
+      .catch(() => [])
+      .then((sharing) => {
+        if (current) {
+          setOnSystemDefault(new Set(sharing.map((account) => account.id)))
+        }
+      })
+    return () => {
+      current = false
+    }
+  }, [hot, savedAccounts])
 
   // Why the start: a read begun before a rejection says nothing about the others since.
   const readOthers = useCallback(async () => {
@@ -300,6 +325,7 @@ export function useClaudeLimitGuard(): void {
       nextClaudeLimitSwitch({
         ...limit,
         settings: settings ?? {},
+        onSystemDefault,
         lastAutoSwitchAt: lastAutoSwitchAt.current,
         now
       })
@@ -399,7 +425,7 @@ export function useClaudeLimitGuard(): void {
         }
       }
     })
-  }, [limit, suggestion, settings, stoppedOnActive])
+  }, [limit, suggestion, settings, onSystemDefault, stoppedOnActive])
 
   // Why after the limit's effect: the two share one cooldown, and a limit switch goes first.
   useClaudeSignInSwitch({
@@ -407,6 +433,7 @@ export function useClaudeLimitGuard(): void {
     activeAccountId,
     inactive,
     rejected,
+    onSystemDefault,
     stoppedOnSignIn,
     othersReadAt,
     lastAutoSwitchAt
