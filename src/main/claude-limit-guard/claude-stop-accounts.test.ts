@@ -13,7 +13,11 @@ const limitStop = {
 describe('claude terminals on the account a switch left', () => {
   function paneSetup(move: () => Promise<'continued' | 'restarted' | 'stays'>) {
     const active = { id: 'old' }
-    const pane: { account: string | undefined; open: boolean } = { account: 'old', open: true }
+    const pane: { account: string | undefined; open: boolean; draft: boolean | null } = {
+      account: 'old',
+      open: true,
+      draft: false
+    }
     const lateFollows: (() => Promise<void>)[] = []
     const resumeTerminal = vi.fn(async () => true)
     const moveTerminal = vi.fn(async (_paneKey: string) => move())
@@ -24,6 +28,7 @@ describe('claude terminals on the account a switch left', () => {
       resumeNativeChat: vi.fn(async () => true),
       onChanged: vi.fn(),
       terminalAccountId: () => pane.account,
+      terminalHoldsDraft: async () => pane.draft,
       terminalIsOpen: () => pane.open,
       moveTerminal,
       scheduleLateFollow: (step) => lateFollows.push(step)
@@ -122,6 +127,33 @@ describe('claude terminals on the account a switch left', () => {
     await stops.resumeAuthStops()
     expect(resumeTerminal).toHaveBeenCalledTimes(1)
     expect(stops.list()).toEqual([])
+  })
+
+  it('never types over unsent text: the stop waits, on a switch and on Continue', async () => {
+    const { stops, pane, resumeTerminal, switchTo } = paneSetup(async () => 'restarted')
+    pane.draft = true
+    stops.onHookStatus(authStop)
+    await switchTo('new')
+    pane.account = 'new'
+    await stops.resumeAuthStops()
+    expect(resumeTerminal).not.toHaveBeenCalled()
+    expect(stops.list()).toHaveLength(1)
+
+    pane.draft = false
+    await stops.resumeAuthStops()
+    expect(resumeTerminal).toHaveBeenCalledTimes(1)
+    expect(stops.list()).toEqual([])
+  })
+
+  it('a restarted pane whose prompt was refused waits while its input cannot be read', async () => {
+    const { stops, pane, resumeTerminal, switchTo } = paneSetup(async () => 'restarted')
+    pane.draft = null
+    stops.onHookStatus(authStop)
+    await switchTo('new')
+    expect(resumeTerminal).not.toHaveBeenCalled()
+    pane.account = 'new'
+    await stops.resumeAuthStops()
+    expect(resumeTerminal).toHaveBeenCalledTimes(1)
   })
 
   it('a pane refused on the old account after the switch follows it at once, only once', async () => {

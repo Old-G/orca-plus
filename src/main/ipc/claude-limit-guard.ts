@@ -14,6 +14,7 @@ import { probeClaudeNetworkLink } from '../claude-limit-guard/claude-network-lin
 import { resumeTerminal } from '../claude-limit-guard/claude-terminal-nudge'
 import {
   claudeTerminalAccountId,
+  claudeTerminalHoldsDraft,
   moveClaudeTerminalToActiveAccount
 } from '../claude-limit-guard/claude-terminal-account-follow'
 import { createClaudeNetworkStopsFile } from '../claude-limit-guard/claude-network-stops-file'
@@ -197,6 +198,7 @@ export function registerClaudeLimitGuardHandlers(
     activeAccountId,
     resumeTerminal: (paneKey, prompt) => resumeTerminal(runtime, paneKey, prompt),
     terminalAccountId: (paneKey) => claudeTerminalAccountId(runtime, paneKey, activeAccountId()),
+    terminalHoldsDraft: (paneKey) => claudeTerminalHoldsDraft(runtime, paneKey),
     terminalIsOpen: (paneKey) => runtime.getTerminalHandleForPaneKey(paneKey) !== null,
     scheduleLateFollow: (step) => runStepAfter(LATE_FOLLOW_DELAY_MS, step),
     moveTerminal: (paneKey) =>

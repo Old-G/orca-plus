@@ -31,6 +31,8 @@ export type ClaudeLimitStopsDeps = {
   nativeChatAccountId?: (sessionId: string) => string | null | undefined
   /** The account a terminal's Claude runs on (null: base sign-in); undefined when unknown. */
   terminalAccountId?: (paneKey: string) => string | null | undefined
+  /** Whether the prompt holds unsent text; null when its screen cannot be read. */
+  terminalHoldsDraft?: (paneKey: string) => Promise<boolean | null>
   terminalIsOpen?: (paneKey: string) => boolean
   /** Runs `step` once the refused turn has settled. */
   scheduleLateFollow?: (step: () => Promise<void>) => void
