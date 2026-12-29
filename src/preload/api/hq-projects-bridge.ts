@@ -2,6 +2,17 @@ import { ipcRenderer } from 'electron'
 import type { HqDesktopPress } from '../../shared/rpc-contract/hq-projects-params'
 import type { PreloadApi } from '../api-types'
 
+/** The main process counts a press until this window takes it: its phone may be unpaired meanwhile. */
+const onHandedPress = <T>(channel: string, listener: (request: T) => void): (() => void) => {
+  const handler = (_event: unknown, sent: { pressId: string; request: T }): void =>
+    void ipcRenderer
+      .invoke('hqProjects:claimPress', sent.pressId)
+      .then((mine: boolean) => mine && listener(sent.request))
+      .catch((cause: unknown) => console.warn('[hq-phone-press]', cause))
+  ipcRenderer.on(channel, handler)
+  return () => ipcRenderer.removeListener(channel, handler)
+}
+
 type HqDesktopPressSent = { id: string; key: string; press: HqDesktopPress }
 
 export const hqProjectsApi = {
@@ -34,12 +45,7 @@ export const hqProjectsApi = {
   chatRoles: (sessionIds) => ipcRenderer.invoke('hqProjects:chatRoles', sessionIds),
   draftClickUpReply: (ref) => ipcRenderer.invoke('hqProjects:draftClickUpReply', ref),
   sendClickUpReply: (reply) => ipcRenderer.invoke('hqProjects:sendClickUpReply', reply),
-  onRunRequest: (listener) => {
-    const handler = (_event: unknown, request: { id: string; action: 'do' | 'answer' }): void =>
-      listener(request)
-    ipcRenderer.on('hqProjects:runRequest', handler)
-    return () => ipcRenderer.removeListener('hqProjects:runRequest', handler)
-  },
+  onRunRequest: (listener) => onHandedPress('hqProjects:runRequest', listener),
   autoEffortKeyStatus: () => ipcRenderer.invoke('hqProjects:autoEffortKeyStatus'),
   onReopenChat: (listener) => {
     const handler = (_event: unknown, request: { sessionId: string; worktreeId: string }): void =>
@@ -47,11 +53,7 @@ export const hqProjectsApi = {
     ipcRenderer.on('hqProjects:reopenChat', handler)
     return () => ipcRenderer.removeListener('hqProjects:reopenChat', handler)
   },
-  onAskHq: (listener) => {
-    const handler = (_event: unknown, request: { text: string }): void => listener(request)
-    ipcRenderer.on('hqProjects:askHq', handler)
-    return () => ipcRenderer.removeListener('hqProjects:askHq', handler)
-  },
+  onAskHq: (listener) => onHandedPress('hqProjects:askHq', listener),
   onPress: (listener) => {
     const run = async ({ id, key, press }: HqDesktopPressSent): Promise<void> => {
       if (!(await ipcRenderer.invoke('hqProjects:claimPress', id))) {

@@ -17,6 +17,7 @@ import {
 import { closeHqNativeChat } from '../claude-handoff/claude-handoff-close-chat'
 import { chatFolderGone } from '../orca-plus/waiting-replies/chat-folder-gone'
 import { submitNativeTurn } from '../orca-plus/waiting-replies/deliver-waiting-reply'
+import { phonePaired } from '../runtime/rpc/server/runtime-rpc-device-key-registration'
 import { mainProcessState } from '../startup/main-process-state'
 import { mintAgentSessionOperationId } from '../runtime/orchestration/mailbox/structured-pointer/structured-pointer-operation-id'
 import { createHqOwnerWords } from './hq-owner-words'
@@ -145,7 +146,14 @@ export function registerHqOwnerWords(
     ...chats,
     decide: decideHqOwnerWordsDraft,
     undecided: undecidedHqOwnerWordsDraft,
-    phoneHolds: phoneHoldsHqOwnerWordsDraft,
+    phoneHolds: (phone, draftId) =>
+      phone.seal === undefined
+        ? phonePaired(
+            mainProcessState.core.runtimeRpc?.getDeviceRegistry(),
+            phone.deviceId,
+            phone.pairedAt
+          )
+        : phoneHoldsHqOwnerWordsDraft(phone, draftId),
     name: (sessionId) => records()?.getRecord(sessionId)?.conversationName?.trim() || null,
     now: Date.now
   }

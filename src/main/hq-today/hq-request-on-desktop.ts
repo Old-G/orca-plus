@@ -23,11 +23,31 @@ type Run = { ok: true } | { ok: false; error: string }
 
 const NO_WINDOW: Run = { ok: false, error: 'Orca+ has no open window on the Mac to run this in.' }
 
-export function runHqRequestOnDesktop(id: string, action: HqRequestDesktopAction): Run {
+/** Whether a press still counts, asked as the window takes it: its phone may be unpaired by then. */
+type Holds = () => boolean
+
+/** Presses the phone was already told went on; they wait for the window with no answer owed. */
+const handed = new Map<string, Holds>()
+
+function handOver(channel: string, request: object, holds: Holds): Run {
+  const pressId = randomUUID()
+  handed.set(pressId, holds)
+  if (sender?.(channel, { pressId, request })) {
+    return { ok: true }
+  }
+  handed.delete(pressId)
+  return NO_WINDOW
+}
+
+export function runHqRequestOnDesktop(
+  id: string,
+  action: HqRequestDesktopAction,
+  holds: Holds
+): Run {
   if (holdRequest(id)) {
     return { ok: false, error: 'Review this incoming request on your Mac.' }
   }
-  return sender?.('hqProjects:runRequest', { id, action }) ? { ok: true } : NO_WINDOW
+  return handOver('hqProjects:runRequest', { id, action }, holds)
 }
 
 // Why: a window still loading may take a press late, after the phone was told nothing happened.
@@ -41,6 +61,10 @@ const NOT_TAKEN: Run = {
   ok: false,
   error: 'The Mac window did not answer. Nothing was done — try again.'
 }
+const UNPAIRED: Run = {
+  ok: false,
+  error: 'This phone is no longer paired with the Mac. Nothing was done.'
+}
 const RUNNING: Run = { ok: false, error: 'This card is already being answered on the Mac.' }
 const UNCONFIRMED: Run = {
   ok: false,
@@ -50,6 +74,7 @@ const UNCONFIRMED: Run = {
 type Pressed = {
   key: string
   phone?: PhoneDecision
+  holds: Holds
   claimed: boolean
   claim: () => void
   answer: (run: Run) => void
@@ -63,6 +88,7 @@ function pressOnDesktop(
   key: string,
   press: HqDesktopPress,
   answerWaitMs: number,
+  holds: Holds,
   phone?: PhoneDecision
 ): Promise<Run> {
   if ([...presses.values()].some((other) => other.key === key)) {
@@ -77,6 +103,7 @@ function pressOnDesktop(
     presses.set(id, {
       key,
       phone,
+      holds,
       claimed: false,
       claim: () => {
         clearTimeout(timer)
@@ -94,10 +121,19 @@ function pressOnDesktop(
   })
 }
 
-/** The window asks before it runs a press; false when it is too late or already taken. */
+/** The window asks before it runs a press; false when it is too late, already taken or its phone is unpaired. */
 export function claimHqPress(id: string): boolean {
+  const waiting = handed.get(id)
+  if (waiting) {
+    handed.delete(id)
+    return waiting()
+  }
   const pressed = presses.get(id)
   if (!pressed || pressed.claimed) {
+    return false
+  }
+  if (!pressed.holds()) {
+    pressed.answer(UNPAIRED)
     return false
   }
   pressed.claimed = true
@@ -126,23 +162,28 @@ export function dropClaimedHqPresses(): void {
 export function runHqReportDecisionsOnDesktop(
   path: string,
   text: string,
+  holds: Holds,
   key = `report:${path}`
 ): Promise<Run> {
-  return pressOnDesktop(key, { kind: 'report', path, text }, CHAT_ANSWER_WAIT_MS)
+  return pressOnDesktop(key, { kind: 'report', path, text }, CHAT_ANSWER_WAIT_MS, holds)
 }
 
 /** Custom build (hq-plus-phone): HQ+'s «Write to HQ» on the phone, for the Ask HQ chat in the window. */
-export function runHqAskOnDesktop(text: string): Run {
-  return sender?.('hqProjects:askHq', { text }) ? { ok: true } : NO_WINDOW
+export function runHqAskOnDesktop(text: string, holds: Holds): Run {
+  return handOver('hqProjects:askHq', { text }, holds)
 }
 
-export async function runHqBellActionOnDesktop(itemId: string, actionId: string): Promise<Run> {
+export async function runHqBellActionOnDesktop(
+  itemId: string,
+  actionId: string,
+  holds: Holds
+): Promise<Run> {
   if (heldInboxAction(itemId)) {
     return { ok: false, error: 'Review this incoming request on your Mac.' }
   }
   // Why its own key: «To chat» decides nothing, so a decision at work must not hold it.
   const key = actionId === HQ_PLUS_TO_CHAT ? `to-chat:inbox:${itemId}` : `inbox:${itemId}`
-  return pressOnDesktop(key, { kind: 'bell', itemId, actionId }, BELL_ANSWER_WAIT_MS)
+  return pressOnDesktop(key, { kind: 'bell', itemId, actionId }, BELL_ANSWER_WAIT_MS, holds)
 }
 
 /** Custom build (hq-phone-press): a card's own button, found by its id in the window. `phone`: what a
@@ -150,6 +191,7 @@ export async function runHqBellActionOnDesktop(itemId: string, actionId: string)
 export async function runHqCardPressOnDesktop(
   card: string,
   act: HqDesktopCardAct,
+  holds: Holds,
   phone?: PhoneDecision
 ): Promise<Run> {
   if (card.startsWith('inbox:') && heldInboxAction(card.slice('inbox:'.length))) {
@@ -157,7 +199,7 @@ export async function runHqCardPressOnDesktop(
   }
   const key =
     act.act === 'send' ? draftKey(act.draftId) : act.act === 'to-chat' ? `to-chat:${card}` : card
-  return pressOnDesktop(key, { kind: 'card', card, ...act }, CHAT_ANSWER_WAIT_MS, phone)
+  return pressOnDesktop(key, { kind: 'card', card, ...act }, CHAT_ANSWER_WAIT_MS, holds, phone)
 }
 
 const draftKey = (draftId: string): string => `draft:${draftId}`

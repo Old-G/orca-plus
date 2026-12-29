@@ -388,7 +388,7 @@ describe("a chat's go-ahead request answered from the phone", () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     try {
       const act = { act: 'send', draftId: id, title: shown.title, body: shown.body } as const
-      const sending = runHqCardPressOnDesktop('journal:1', act)
+      const sending = runHqCardPressOnDesktop('journal:1', act, () => true)
       expect(await press(shown, { action: 'drop' })).toBe('changed')
       await vi.advanceTimersByTimeAsync(5_000)
       expect((await sending).ok).toBe(false)
@@ -412,6 +412,7 @@ describe("a chat's go-ahead request answered from the phone", () => {
       void runHqCardPressOnDesktop(
         `journal:${id}`,
         { act: 'send', draftId: id, title, body },
+        () => true,
         admitted.phone
       )
       return id
@@ -508,6 +509,7 @@ describe("a chat's go-ahead request answered from the phone", () => {
         void runHqCardPressOnDesktop(
           `journal:${id}`,
           { act: 'send', draftId: id, title, body },
+          () => true,
           admitted.phone
         )
         return id

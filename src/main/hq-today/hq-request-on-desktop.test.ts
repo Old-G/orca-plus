@@ -9,27 +9,32 @@ import {
   settleHqPress
 } from './hq-request-on-desktop'
 
+const PAIRED = () => true
+
 afterEach(() => setHqDesktopSender(null))
 
 describe('a phone request run on the Mac', () => {
   it('hands Do to the window, and says so when no window can take it', () => {
-    expect(runHqRequestOnDesktop('C1:1', 'do')).toEqual({
+    expect(runHqRequestOnDesktop('C1:1', 'do', PAIRED)).toEqual({
       ok: false,
       error: 'Orca+ has no open window on the Mac to run this in.'
     })
     const send = vi.fn(() => true)
     setHqDesktopSender(send)
-    expect(runHqRequestOnDesktop('C1:1', 'do')).toEqual({ ok: true })
-    expect(send).toHaveBeenCalledWith('hqProjects:runRequest', { id: 'C1:1', action: 'do' })
+    expect(runHqRequestOnDesktop('C1:1', 'do', PAIRED)).toEqual({ ok: true })
+    expect(send).toHaveBeenCalledWith('hqProjects:runRequest', {
+      pressId: expect.any(String),
+      request: { id: 'C1:1', action: 'do' }
+    })
     setHqDesktopSender(() => false)
-    expect(runHqRequestOnDesktop('C1:1', 'answer').ok).toBe(false)
+    expect(runHqRequestOnDesktop('C1:1', 'answer', PAIRED).ok).toBe(false)
   })
 })
 
 describe('a phone press the window takes before it runs it', () => {
   let ids: string[] = []
-  const bell = () => runHqBellActionOnDesktop('i1', 'done')
-  const report = () => runHqReportDecisionsOnDesktop('updates/x.md', '1 yes', 'inbox:r1')
+  const bell = () => runHqBellActionOnDesktop('i1', 'done', PAIRED)
+  const report = () => runHqReportDecisionsOnDesktop('updates/x.md', '1 yes', PAIRED, 'inbox:r1')
 
   beforeEach(() => {
     vi.useFakeTimers()
@@ -84,7 +89,7 @@ describe('a phone press the window takes before it runs it', () => {
 
   it('«To chat» goes past a decision still at work', () => {
     void bell()
-    void runHqBellActionOnDesktop('i1', 'to-chat')
+    void runHqBellActionOnDesktop('i1', 'to-chat', PAIRED)
     expect(ids).toHaveLength(2)
   })
 

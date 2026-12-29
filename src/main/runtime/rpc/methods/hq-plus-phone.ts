@@ -18,8 +18,8 @@ export const HQ_PLUS_PHONE_METHODS = [
     share: 'not-shared',
     params: HqAskOnDesktopParams,
     handler: async (params, context) => {
-      assertOwnerPress(context)
-      return runHqAskOnDesktop(params.text)
+      const { holds } = assertOwnerPress(context)
+      return runHqAskOnDesktop(params.text, holds)
     }
   }),
   // Custom build (hq-phone-press): Send via HQ, To chat and Fix now, as on the Mac's card.
@@ -31,9 +31,9 @@ export const HQ_PLUS_PHONE_METHODS = [
     share: 'not-shared',
     params: HqPressCardParams,
     handler: async (params, context) => {
-      assertOwnerPress(context)
+      const { holds } = assertOwnerPress(context)
       if (params.press !== 'send') {
-        return runHqCardPressOnDesktop(params.card, { act: params.press })
+        return runHqCardPressOnDesktop(params.card, { act: params.press }, holds)
       }
       const { draftId, card } = params
       const admitted = admitPhoneSend(context, params)
@@ -41,6 +41,7 @@ export const HQ_PLUS_PHONE_METHODS = [
         ? runHqCardPressOnDesktop(
             card,
             { act: 'send', draftId, title: admitted.title, body: admitted.body },
+            holds,
             admitted.phone
           )
         : admitted
