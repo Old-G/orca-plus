@@ -3,6 +3,7 @@
 // In memory: a restarted Orca+ no longer knows which phone a queued message came from.
 import {
   HQ_JOURNAL_KIND,
+  HQ_PHONE_UNSENT_SOURCE,
   hqJournalTitle,
   type HqJournalEntry,
   type HqJournalInput
@@ -10,7 +11,6 @@ import {
 import { partsOf } from './hq-lead-give-back'
 import type { WordsStanding } from './hq-owner-words-attempt'
 
-export const HQ_PHONE_UNSENT_SOURCE = 'phone-unsent'
 const UNPAIRED = 'This phone is no longer paired with the Mac. Nothing was sent.'
 
 export type HqPhoneSendDeps = {

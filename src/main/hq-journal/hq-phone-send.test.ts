@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
+import { HQ_PHONE_UNSENT_SOURCE } from '#shared/hq-journal'
 import type { AgentJournalTypedBy } from '#shared/agent-session/journal/agent-journal-typed-by'
 import { textOfBlocks } from '../native-chat/auto-effort/launch-briefs'
 import { setStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
@@ -19,7 +20,6 @@ import {
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import { createHqThreads, type HqThreadsDeps } from './hq-journal-threads'
 import { createHqLeadBatch, type HqLeadBatch } from './hq-lead-batch'
-import { HQ_PHONE_UNSENT_SOURCE } from './hq-phone-send'
 import { ownerTextInChat } from './register-hq-owner-words'
 
 // Custom build (hq-phone-press): a chat takes a phone's message minutes after the press; one from a phone
@@ -163,6 +163,20 @@ it('a chat still busy gives the message back at the next look', async () => {
   paired = false
   await lookUntil(() => expect(unsent()).toHaveLength(1))
   expect(await rig!.drafts()).toEqual([])
+})
+
+it('the chat’s next reports close its older report, never the card with words that did not go', async () => {
+  const threads = await setUp()
+  await rig!.workingSend()
+  await threads.send({}, phone)
+  paired = false
+  await lookUntil(() => expect(unsent()).toHaveLength(1))
+  await threads.report({ sessionId: CHAT }, { done: 'First turn' })
+  await threads.report({ sessionId: CHAT }, { done: 'Second turn', ask: 'Ship it?' })
+  await threads.report({ sessionId: CHAT }, { done: 'Third turn' })
+  expect(unsent()).toMatchObject([{ status: 'open', body: PHONE.text }])
+  const open = db.listJournal({ sessionId: CHAT, kind: 'chat.report', status: 'open' })
+  expect(open.filter((row) => row.source !== HQ_PHONE_UNSENT_SOURCE)).toEqual([])
 })
 
 it('the same words from the Mac go, and do not carry the unpaired phone’s', async () => {
