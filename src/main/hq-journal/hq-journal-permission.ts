@@ -12,7 +12,7 @@ import { draftJournal, type HqJournalPlacer } from './hq-journal-adapters'
  *  the phone, as Send again repeats it and the card cuts a long text; then why the answer stopped. */
 export function permissionStoppedNote(context: OutgoingSentContext | null | undefined): string {
   const why =
-    'Your decision is saved, but the phone you gave it from is unpaired or may no longer answer'
+    'Your decision is saved, but the phone it was sent from is unpaired or may no longer answer'
   const reason = {
     phone: `${why}, so the chat did not get it.`,
     'phone-unsure': `${why}. The chat may already have the decision: look there before you send it again.`

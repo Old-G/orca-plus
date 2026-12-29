@@ -10982,7 +10982,7 @@
     "requestHint": "Note for the agent, sent with Approve or Reject…",
     "requestTo": "asking chat — with Approve / Reject, or alone with →",
     "requestToNew": "a chat that will do it — with Approve / Reject, or alone with →",
-    "againTitle": "The chat did not take your answer",
+    "againTitle": "The chat has not confirmed your answer",
     "again": "Send again",
     "againSaid": "The asking chat gets the answer you already gave",
     "againApproved": "The asking chat gets your answer once more: approved",

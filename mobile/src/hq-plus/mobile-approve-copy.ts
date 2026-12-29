@@ -109,7 +109,7 @@ export function mobileApproveWords(t: Translate, locale: string): MobileApproveW
         'approveCard.requestToNew',
         'a chat that will do it — with Approve / Reject, or alone with →'
       ),
-      againTitle: t('approveCard.againTitle', 'The chat did not take your answer'),
+      againTitle: t('approveCard.againTitle', 'The chat has not confirmed your answer'),
       again: t('approveCard.again', 'Send again'),
       againSaid: t('approveCard.againSaid', 'The asking chat gets the answer you already gave'),
       againApproved: t(
