@@ -34,6 +34,7 @@ import { HQ_JOB_REPLY_SOURCE, hqJobReplyRows, hqOwnerAnswerRow } from './hq-jour
 const TRIES = 2
 // Why: right after a start the chats are still coming back.
 const TRIES_AFTER_START = 6
+const IN_QUEUE = 'The chat is busy. It takes your words when its turn ends.'
 
 export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService {
   const { pulse } = deps
@@ -41,7 +42,13 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
     hqOwnerWordsRows(deps)
   const underWay = new Map<
     string,
-    { words: string; outcome: HqOwnerDecision | null; done: Promise<HqOwnerWordsResult> }
+    {
+      words: string
+      outcome: HqOwnerDecision | null
+      done: Promise<HqOwnerWordsResult>
+      /** Resolves once a phone's words wait in a busy chat's queue. */
+      waits: Promise<void>
+    }
   >()
   // Why a line per job: its next card's words go to the chat the last ones opened.
   const lines = new Map<string, Promise<unknown>>()
@@ -225,20 +232,32 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
     return result
   }
 
-  const start = (sending: Sending, tries: number): Promise<HqOwnerWordsResult> => {
-    const { entry, words } = sending
+  const start = (asked: Sending, tries: number): Promise<HqOwnerWordsResult> => {
+    const { entry, words } = asked
     const line = entry.address ?? entry.id
+    let inQueue = (): void => undefined
+    const waits = new Promise<void>((resolve) => {
+      inQueue = resolve
+    })
+    const queued = (): void => {
+      // Why on the card now: the phone clears its reply, and the chat may take the words an hour later.
+      pulse.record([...failuresClosed(entry.id), failureRow(asked, IN_QUEUE, false)])
+      inQueue()
+    }
+    const sending = { ...asked, queued }
     const done = (lines.get(line) ?? Promise.resolve())
       .catch(() => null)
       .then(() => carry(sending, tries))
       .finally(() => {
         underWay.delete(entry.id)
-        if (lines.get(line) === done) {
+        if (lines.get(line) === ahead) {
           lines.delete(line)
         }
       })
-    lines.set(line, done)
-    underWay.set(entry.id, { words, outcome: sending.attempt.outcome, done })
+    // Why not to the end: words in a chat's queue keep their place there, and that chat is known.
+    const ahead = Promise.race([done, waits]).catch(() => null)
+    lines.set(line, ahead)
+    underWay.set(entry.id, { words, outcome: asked.attempt.outcome, done, waits })
     return done
   }
 
@@ -275,6 +294,7 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
       const running = underWay.get(entry.id)
       if (running) {
         if (running.words === words && running.outcome === decision) {
+          void running.waits.then(queued)
           return running.done
         }
         throw new Error('Your earlier answer to this card is still on its way.')
@@ -307,10 +327,12 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
       const doubtful = attemptsOf(entry.id).some(
         (row) => readAttempt(row)?.operationId === attempt.operationId
       )
-      const sending = { entry, words, attempt, doubtful, queued }
+      const sending = { entry, words, attempt, doubtful }
       // Why before the launch: a quit while the chat starts must not lose his words.
       pulse.record([attemptRow(sending, 'open'), ...failuresClosed(entry.id)])
-      return start(sending, TRIES)
+      const done = start(sending, TRIES)
+      void underWay.get(entry.id)?.waits.then(queued)
+      return done
     },
     deciding(draftId) {
       // Why the saved rows: words the last run left are his decision too, before the start takes them up.

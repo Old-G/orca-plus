@@ -8,6 +8,8 @@ import {
   dropClaimedHqPresses,
   setHqDesktopSender
 } from '../../../hq-today/hq-request-on-desktop'
+import { provideHqOwnerWords } from '../../../hq-journal/hq-owner-words-registry'
+import type { HqOwnerWords } from '../../../hq-journal/hq-owner-words-types'
 import type { OrcaRuntimeService } from '../../orca-runtime'
 import { noClientBrowserPages } from '../testing/no-client-browser-pages.test-fixtures'
 import { DECLARED_RPC_CALLERS } from '../callers/declared-rpc-callers.generated'
@@ -15,6 +17,7 @@ import { RpcDispatcher } from '../dispatcher'
 import { PairedDeviceContexts } from '../server/paired-device-contexts'
 import { DeviceRegistry } from '../server/pairing/device-registry'
 import { phonePaired } from '../server/runtime-rpc-device-key-registration'
+import { HQ_JOB_METHODS } from './hq-jobs'
 import { HQ_PLUS_PHONE_METHODS } from './hq-plus-phone'
 import { HQ_PROJECTS_METHODS } from './hq-projects'
 
@@ -29,6 +32,7 @@ const inWindow = (answer: Promise<unknown>): Pressed => ({
   answer,
   ran: () => claimHqPress(sent[0])
 })
+let words: HqOwnerWords[] = []
 
 const WAITS: Record<string, Path[]> = {
   'hqProjects.askHqOnDesktop': [{ params: { text: 'How is it going?' }, run: inWindow }],
@@ -43,6 +47,18 @@ const WAITS: Record<string, Path[]> = {
   'hqProjects.pressCardOnDesktop': [
     { params: { press: 'to-chat', card: 'job:1' }, run: inWindow },
     { params: { press: 'fix-now', card: 'job:1' }, run: inWindow }
+  ],
+  'hq.jobReply': [
+    {
+      params: { entryId: 'e1', text: 'Look into it' },
+      run: (answer) => ({
+        answer,
+        ran: () => {
+          const { phone } = words[0]
+          return !!phone && phonePaired(registry, phone.deviceId, phone.pairedAt)
+        }
+      })
+    }
   ]
 }
 
@@ -50,7 +66,7 @@ const WAITS: Record<string, Path[]> = {
 const ELSEWHERE = ['hq.boardReview']
 
 /** Waits, and a phone unpaired meanwhile is not asked about yet. */
-const OPEN = ['hq.jobReply', 'hq.sendCardToProject', 'hq.sendCardToProjects', 'chat.send']
+const OPEN = ['hq.sendCardToProject', 'hq.sendCardToProjects', 'chat.send']
 
 /** Reads, or is done by the time the phone hears back. */
 const AT_ONCE =
@@ -88,7 +104,7 @@ function press(method: string, params: unknown): Promise<unknown> {
   }
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: these handlers read only the members above.
   const runtime = host as unknown as OrcaRuntimeService
-  const methods = [...HQ_PLUS_PHONE_METHODS, ...HQ_PROJECTS_METHODS]
+  const methods = [...HQ_PLUS_PHONE_METHODS, ...HQ_PROJECTS_METHODS, ...HQ_JOB_METHODS]
   return new RpcDispatcher({ runtime, methods }).dispatch(
     { id: randomUUID(), authToken: '', method, params },
     {
@@ -105,15 +121,26 @@ beforeEach(() => {
   const { deviceId, pairedAt } = registry.addDevice('Phone', 'mobile')
   phone = { deviceId, pairedAt }
   sent = []
+  words = []
   setHqDesktopSender((_channel, payload) => {
     const of = Object(payload)
     sent.push(String(Reflect.get(of, 'pressId') ?? Reflect.get(of, 'id')))
     return true
   })
+  provideHqOwnerWords({
+    answer: (asked) => {
+      words.push(asked)
+      asked.queued?.()
+      return new Promise(() => {})
+    },
+    deciding: () => false,
+    resume: () => {}
+  })
 })
 afterEach(() => {
   dropClaimedHqPresses()
   setHqDesktopSender(null)
+  provideHqOwnerWords(null)
   rmSync(dir, { recursive: true, force: true })
 })
 
@@ -131,7 +158,7 @@ describe.each(
 )('$method $params', ({ method, params, run }) => {
   const start = async () => {
     const pressed = run(press(method, params))
-    await vi.waitFor(() => expect(sent.length).toBe(1))
+    await vi.waitFor(() => expect(sent.length + words.length).toBe(1))
     return pressed
   }
 

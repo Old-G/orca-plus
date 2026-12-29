@@ -2,7 +2,11 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { HQ_OWNER_WORDS_SOURCE, type HqJournalEntry } from '../../shared/hq-journal'
+import {
+  HQ_OWNER_WORDS_SOURCE,
+  HQ_OWNER_WORDS_UNDELIVERED_SOURCE,
+  type HqJournalEntry
+} from '../../shared/hq-journal'
 import { hqPlusLog, type HqPlusCard } from '../../shared/hq-plus-log'
 import type { PermissionTurnState } from '../orca-plus/outgoing-approval/outgoing-permission-delivery'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
@@ -293,8 +297,7 @@ it.each([
 
 describe('a phone’s note a busy chat keeps in its queue', () => {
   /** The chat's turn ends once `end` is called; the chat then asks the note's condition, as the host does. */
-  async function queuedNote() {
-    const request = askPermission()
+  async function queuedNote(request = askPermission(), outcome?: 'approved') {
     tabs.add('busy')
     let allowed = true
     let ended = false
@@ -320,19 +323,14 @@ describe('a phone’s note a busy chat keeps in its queue', () => {
       withdraw: async () => took !== true,
       standing: async () => (took ? 'accepted' : 'none')
     })
-    const done = words.answer({
-      entryId: request.id,
-      text: 'at night',
-      outcome: 'approved',
-      chat: 'busy',
-      phone: PHONE,
-      queued
-    })
+    const press = { entryId: request.id, text: 'at night', outcome, chat: 'busy', phone: PHONE }
+    const done = words.answer({ ...press, queued })
     done.catch(() => {})
     await vi.waitFor(() => expect(queued).toHaveBeenCalledOnce())
     return {
       request,
       words,
+      press,
       done,
       conditions,
       end: () => (ended = true),
@@ -341,7 +339,10 @@ describe('a phone’s note a busy chat keeps in its queue', () => {
   }
 
   it('is taken back once the phone is unpaired, and the request waits for him', async () => {
-    const { request, words, done, conditions, unpair, end } = await queuedNote()
+    const { request, words, done, conditions, unpair, end } = await queuedNote(
+      askPermission(),
+      'approved'
+    )
     unpair()
     end()
     await expect(done).rejects.toThrow('permission changed')
@@ -352,7 +353,7 @@ describe('a phone’s note a busy chat keeps in its queue', () => {
   })
 
   it('settles the request once the chat takes it, not while it waits', async () => {
-    const { request, done, conditions, end, unpair } = await queuedNote()
+    const { request, done, conditions, end, unpair } = await queuedNote(askPermission(), 'approved')
     expect(decided).toEqual([])
     expect(cardOf(request.id)?.open).toBe(true)
     end()
@@ -362,6 +363,60 @@ describe('a phone’s note a busy chat keeps in its queue', () => {
     expect([sent.length, conditions.size]).toEqual([1, 0])
     expect(cardOf(request.id)?.open).toBe(false)
   })
+
+  it.each([
+    ['a request', askPermission, 'approved' as const],
+    ['a job', ask, undefined]
+  ])('shows on the card of %s while it waits, and no longer once taken', async (_, card, by) => {
+    const { request, done, end } = await queuedNote(card(), by)
+    expect(cardOf(request.id)).toMatchObject({
+      open: true,
+      undelivered: expect.stringContaining('Your words: at night')
+    })
+    end()
+    await done
+    expect(cardOf(request.id)?.open).toBe(false)
+    expect(db.listJournal({ source: HQ_OWNER_WORDS_UNDELIVERED_SOURCE, status: 'open' })).toEqual(
+      []
+    )
+  })
+
+  it("keeps a job's card open through its newer reports, on its way and after it failed", async () => {
+    const { request, done, unpair, end } = await queuedNote(ask())
+    ask('Newer?')
+    expect(cardOf(request.id)?.open).toBe(true)
+    unpair()
+    end()
+    await expect(done).rejects.toThrow('permission changed')
+    ask('Newest?')
+    expect(cardOf(request.id)?.open).toBe(true)
+    expect(cardOf(request.id)?.undelivered).toContain('Your words: at night')
+    expect(opened).toEqual([])
+  })
+
+  it('holds up neither the Mac’s answer to the job’s next card nor the same press made again', async () => {
+    const { words, press, done, end } = await queuedNote(ask())
+    const again = vi.fn()
+    void words.answer({ ...press, queued: again })
+    await vi.waitFor(() => expect(again).toHaveBeenCalledOnce())
+    const next = ask('Newer?')
+    await words.answer({ entryId: next.id, text: 'Go on', chat: 'busy' })
+    expect(cardOf(next.id)?.open).toBe(false)
+    expect(sent.map((turn) => turn.chat)).toEqual(['busy', 'busy'])
+    end()
+    await done
+  })
+})
+
+it('a job’s answer from the phone that a stopped chat gave back stays on its card', async () => {
+  const card = ask()
+  tabs.add('stopped')
+  state = () => 'held'
+  const press = { entryId: card.id, text: 'Look into it', chat: 'stopped', phone: PHONE }
+  await expect(service().answer(press)).rejects.toThrow('stopped')
+  ask('Newer?')
+  expect(cardOf(card.id)?.open).toBe(true)
+  expect(cardOf(card.id)?.undelivered).toContain('Your words: Look into it')
 })
 
 describe('a phone that lost its permission while Orca+ was closed', () => {
