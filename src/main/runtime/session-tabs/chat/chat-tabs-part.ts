@@ -1,4 +1,5 @@
 import type { AgentSessionExecutionLocation } from '#shared/agent-session/lifecycle/agent-session-record'
+import type { AgentChatFocusOutcome } from '#shared/agent-conversations/agent-chat-focus'
 import type { Bot } from '#shared/bot-types'
 import { structuredAgentSessionHostTabId } from '#shared/agent-session/view/structured-agent-session-host-tab-id'
 import type { RefusedPaneResume } from '#shared/agent-status/contracts/agent-status-ipc-payload'
@@ -21,7 +22,10 @@ import type { FocusEditorTabOptions } from '../../client/events/runtime-notifier
 import type { ConversationInOtherTerminal } from '../../terminal/launch/conversation-in-other-terminal'
 import type { MobileChatForkCreation } from '../../terminal/launch/mobile-terminal-chat-fork-create'
 import type { PersonChatTabs } from '../person/person-chat-tabs'
-import { resolveRuntimeLocalStructuredSessionSnapshotDestination } from '../restoration/mobile-session-structured-alias-merge'
+import {
+  resolveLocalStructuredSessionSnapshotKey,
+  resolveRuntimeLocalStructuredSessionSnapshotDestination
+} from '../restoration/mobile-session-structured-alias-merge'
 import { createChatLaunchControls } from './chat-launch-controls'
 import { createChatTabControls } from './chat-tab-controls'
 import { holdChatTabPlace } from './chat-tab-place-hold'
@@ -230,6 +234,32 @@ export class ChatTabsPart implements ChatTabs {
         tabId
       )
     }
+  }
+
+  /** Custom build (agent-focus): the window shows the chat and answers what it did; rejects with
+   *  `renderer_unavailable` when no window is open, or when none shows this workspace. */
+  focusAgentChatInHostWindow(
+    worktreeId: string,
+    sessionId: string,
+    /** Custom build (handoff-on-screen): show it only in this chat's place. */
+    inPlaceOf?: string
+  ): Promise<AgentChatFocusOutcome> {
+    const { sessions, tabs, window } = this.deps
+    // A record can spell the path differently from the key the window lists its tabs under.
+    const windowKey = resolveLocalStructuredSessionSnapshotKey(
+      tabs.mobileSessionTabsByWorktree,
+      (id) => sessions.workspaceSessions.tryGetHostId(id),
+      worktreeId
+    )
+    const notifier = window.windowNotifierFor(windowKey)
+    if (!notifier?.focusAgentChat) {
+      return Promise.reject(new Error('renderer_unavailable'))
+    }
+    return notifier.focusAgentChat({
+      worktreeId: windowKey,
+      sessionId,
+      ...(inPlaceOf ? { inPlaceOf } : {})
+    })
   }
 
   resolveLocalStructuredSessionSnapshotWorktreeId(worktreeId: string): string {
