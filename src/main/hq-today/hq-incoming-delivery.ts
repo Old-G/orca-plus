@@ -207,7 +207,7 @@ export function incomingDelivery(host: IncomingHost) {
         if (!chat || !emptyJournalRefusal) {
           return false
         }
-        const response = await native.sendAnswer(chat, operation).catch(() => null)
+        const response = await native.reads.sendAnswer(chat, operation).catch(() => null)
         return response?.kind === 'absent' && native === getStructuredAgentSessionHost()
       }
       const unsent = (): IncomingReviewResult =>

@@ -67,7 +67,7 @@ it('its turn holds the chat before its status says so, and so do its subagents',
   expect(await hold()).toBe(0)
   children.mockRestore()
   await rig.workingSend()
-  vi.spyOn(host, 'readStatusSummary').mockReturnValue(null)
+  vi.spyOn(host, 'readStatusSummary').mockReturnValue(undefined)
   expect(await hold()).toBe(0)
 })
 

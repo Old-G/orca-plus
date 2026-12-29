@@ -40,7 +40,7 @@ beforeEach(() => {
       },
       isWorkspaceGone: (workspaceId: string) => gone && workspaceId === WORKTREE
     },
-    agentRunning: () => running,
+    reads: { agentRunning: () => running },
     send: async () => {
       sends += 1
       return { ok: true, value: { clientMessageId: 'm1', submission } }

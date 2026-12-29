@@ -4,12 +4,7 @@ import type { PersistedUIState } from '../../orca-profiles/persisted-ui-state-ty
 import type { PairedUiState } from '../../remote-runtime/pairing/pairing-local-ui-fields'
 import type { MayLack } from '../older-host-reply'
 
-type NewerUiField =
-  | 'activeView'
-  | 'projectOrderBy'
-  | 'rightSidebarExplorerView'
-  | 'rightSidebarOpen'
-  | 'rightSidebarTab'
+type NewerUiField = 'activeView' | 'projectOrderBy' | 'rightSidebarExplorerView' | 'rightSidebarTab'
 
 /** `hideWorkspacesFromOtherDevices` goes only to the host's own phone. */
 export type HostUiReply = {

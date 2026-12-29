@@ -73,7 +73,7 @@ async function readContextUsage(
   if (!host) {
     return null
   }
-  const read = host
+  const read = host.mutations
     .readOptions(sessionId)
     .then((options) =>
       options.contextUsage

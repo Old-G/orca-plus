@@ -95,14 +95,14 @@ export function registerHqOwnerWords(
       if (outcome.kind !== 'refused') {
         return 'taken'
       }
-      return refusalProof(async () => host.sendAnswer(sessionId, operationId))
+      return refusalProof(async () => host.reads.sendAnswer(sessionId, operationId))
     },
     state: permissionTurnState,
     withdraw: withdrawPermissionTurn,
     standing: (sessionId, operationId) =>
       wordsStanding(async () => {
         const host = getStructuredAgentSessionHost()
-        return host ? host.sendAnswer(sessionId, operationId) : { kind: 'unreadable' }
+        return host ? host.reads.sendAnswer(sessionId, operationId) : { kind: 'unreadable' }
       }),
     decide: decideHqOwnerWordsDraft,
     undecided: undecidedHqOwnerWordsDraft,

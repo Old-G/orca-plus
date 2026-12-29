@@ -38,7 +38,8 @@ export function nativeStamp(id: string, worktree: string, background = false) {
   if (
     !host ||
     !record?.lease.runtimeFence ||
-    (!host.isSessionTabVisible(id) && !(background && host.deps.store.isSessionInBackground(id))) ||
+    (!host.tabs.isSessionTabVisible(id) &&
+      !(background && host.deps.store.isSessionInBackground(id))) ||
     !isNativeLocalLocation(record.location)
   ) {
     return null

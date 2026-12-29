@@ -144,7 +144,7 @@ async function resumeNativeChatOnRoutedAccount(
 }
 
 function nativeChatWorktreeId(sessionId: string): string | null {
-  const tabs = getStructuredAgentSessionHost()?.listSessionTabs() ?? []
+  const tabs = getStructuredAgentSessionHost()?.tabs.listSessionTabs() ?? []
   return tabs.find((tab) => tab.sessionId === sessionId)?.workspaceId ?? null
 }
 

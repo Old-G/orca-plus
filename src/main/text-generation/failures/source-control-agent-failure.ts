@@ -110,13 +110,13 @@ const EMPTY_RESULT_FAILURES = {
   'jira-issue-summary': ['emptyJiraSummary', 'emptyJiraSummaryWithDetail']
 } as const
 
-const UNCODED_EMPTY_RESULT_NAMES = {
+const UNCODED_EMPTY_RESULT_NAMES: Partial<Record<TextGenerationOperation, string>> = {
   'branch-name': 'branch name',
   'conversation-name': 'chat name',
   'dictation-cleanup': 'cleanup',
   'bot-suggestions': 'answer',
   'prompt-suggestion': 'prompt suggestion'
-} as const
+}
 
 export function emptyResultFailure(
   operation: TextGenerationOperation,
@@ -124,14 +124,13 @@ export function emptyResultFailure(
   detail?: string | null
 ): TextGenerationFailureFields {
   if (
-    operation === 'branch-name' ||
-    operation === 'conversation-name' ||
-    operation === 'dictation-cleanup' ||
-    operation === 'bot-suggestions' ||
-    operation === 'prompt-suggestion'
+    operation !== 'commit-message' &&
+    operation !== 'pull-request-fields' &&
+    operation !== 'jira-issue-summary'
   ) {
     // Background rename failures are stored as English rename errors, outside the coded result path.
-    const name = UNCODED_EMPTY_RESULT_NAMES[operation]
+    // Custom build: HQ's own operations have no name of their own here.
+    const name = UNCODED_EMPTY_RESULT_NAMES[operation] ?? 'answer'
     return {
       error: detail
         ? `${label} returned an empty ${name}. CLI output: ${detail}`

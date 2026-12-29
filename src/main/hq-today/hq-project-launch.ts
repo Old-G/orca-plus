@@ -37,7 +37,7 @@ function unsavedLead(repoId: string, saved: (sessionId: string) => boolean): Cha
   if (!chat) {
     return null
   }
-  const closed = getStructuredAgentSessionHost()?.getSessionTabId?.(chat.sessionId) === null
+  const closed = getStructuredAgentSessionHost()?.tabs.getSessionTabId?.(chat.sessionId) === null
   if (closed || saved(chat.sessionId)) {
     openedLeads.delete(repoId)
     return null

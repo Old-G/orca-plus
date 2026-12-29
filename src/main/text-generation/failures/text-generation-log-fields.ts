@@ -9,7 +9,20 @@ const OPERATION_LOG_NAME = Object.freeze({
   'conversation-name': 'conversation-name',
   'bot-suggestions': 'bot-suggestions',
   'dictation-cleanup': 'dictation-cleanup',
-  'prompt-suggestion': 'prompt-suggestion'
+  'prompt-suggestion': 'prompt-suggestion',
+  // Custom build (hq)
+  'hq-task-questions': 'hq-task-questions',
+  'hq-clickup-reply': 'hq-clickup-reply',
+  'hq-voice-rewrite': 'hq-voice-rewrite',
+  'hq-mr-watch': 'hq-mr-watch',
+  'hq-feed-posts': 'hq-feed-posts',
+  'hq-clickup-triage': 'hq-clickup-triage',
+  'hq-slack-intake': 'hq-slack-intake',
+  'hq-ledger-guess': 'hq-ledger-guess',
+  'hq-in-work': 'hq-in-work',
+  'hq-ledger-draft': 'hq-ledger-draft',
+  'hq-ledger-promises': 'hq-ledger-promises',
+  'hq-reply-routing': 'hq-reply-routing'
 } as const) satisfies Readonly<Record<TextGenerationOperation, string>>
 
 function isLoggedOperation(value: string): value is TextGenerationOperation {

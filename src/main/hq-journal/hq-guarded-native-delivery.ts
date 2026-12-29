@@ -43,12 +43,12 @@ export function guardedNativeDelivery(
         return false
       }
       const fence = host.deps.store.getRecord(sessionId)?.lease.runtimeFence
-      if (!fence || !host.isSessionTabVisible(sessionId)) {
+      if (!fence || !host.tabs.isSessionTabVisible(sessionId)) {
         return false
       }
       const check = () => {
         validate()
-        if (!host.isSessionTabVisible(sessionId)) {
+        if (!host.tabs.isSessionTabVisible(sessionId)) {
           throw new Error('The supervising chat is closed.')
         }
       }

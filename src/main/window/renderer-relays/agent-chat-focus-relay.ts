@@ -1,25 +1,25 @@
 // Custom build (agent-focus): asks the window to show one chat, then raises the window.
-import { app, type BrowserWindow } from 'electron'
-
 import type {
   AgentChatFocusOutcome,
   AgentChatFocusReply,
   AgentChatFocusTarget
 } from '../../../shared/agent-conversations/agent-chat-focus'
-import { focusExistingMainWindow } from '../activation/focus-existing-window'
 import { fullAppWindows } from '../app-window-registry'
 import { requestRendererReply } from './renderer-reply-request'
+import type { RendererRelayWindow, RendererReplySource } from './renderer-reply-source'
 
 // A chat that comes back from History waits on the host's reveal and the tab refresh, 5 s each.
 const AGENT_CHAT_FOCUS_TIMEOUT_MS = 20_000
 
 function askWindow(
-  window: BrowserWindow,
-  target: AgentChatFocusTarget
+  window: RendererRelayWindow,
+  target: AgentChatFocusTarget,
+  replySource: RendererReplySource
 ): Promise<AgentChatFocusReply> {
   return requestRendererReply<AgentChatFocusReply>(window, {
     requestChannel: 'ui:focusAgentChat',
     replyChannel: 'ui:agentChatFocusReply',
+    replySource,
     payload: target,
     timeoutMs: AGENT_CHAT_FOCUS_TIMEOUT_MS,
     timeoutError: 'agent_chat_focus_timeout'
@@ -29,10 +29,11 @@ function askWindow(
 /** Custom build (handoff-on-screen, T24): each window that shows `inPlaceOf` shows the chat instead; none
  *  is raised, since nobody asked for it by hand. Every window, as HQ shows any workspace's chat. */
 export async function showAgentChatInPlace(
-  target: AgentChatFocusTarget
+  target: AgentChatFocusTarget,
+  replySource: RendererReplySource
 ): Promise<AgentChatFocusOutcome> {
   const replies = await Promise.all(
-    fullAppWindows().map(({ window }) => askWindow(window, target).catch(() => null))
+    fullAppWindows().map(({ window }) => askWindow(window, target, replySource).catch(() => null))
   )
   const shown = replies.find((reply) => reply?.ok === true)
   return shown?.ok
@@ -42,19 +43,15 @@ export async function showAgentChatInPlace(
 
 /** Shows the chat in the window, then raises the window; rejects when the window cannot answer. */
 export async function focusAgentChatInWindow(
-  mainWindow: BrowserWindow,
-  target: AgentChatFocusTarget
+  mainWindow: RendererRelayWindow,
+  target: AgentChatFocusTarget,
+  replySource: RendererReplySource,
+  raiseWindow: () => void
 ): Promise<AgentChatFocusOutcome> {
-  const reply = await askWindow(mainWindow, target)
+  const reply = await askWindow(mainWindow, target, replySource)
   if (!reply.ok) {
     return { ok: false, failure: reply.failure }
   }
-  focusExistingMainWindow({
-    app,
-    getWindow: () => mainWindow,
-    // Reveal only the answering window; never construct a replacement.
-    canOpenWindow: () => false,
-    openWindow: () => mainWindow
-  })
+  raiseWindow()
   return { ok: true, where: reply.where, tabId: reply.tabId, reopened: reply.reopened }
 }

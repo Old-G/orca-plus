@@ -42,7 +42,7 @@ it('closes a chat by any id form the phone sends', async () => {
 
   expect(await closeFrom(r, `structured-agent-session-${C}`)).toMatchObject(CLOSED)
   expect(await r.hostChats()).toEqual([B, O])
-  expect(r.host.isSessionTabVisible(C)).toBe(false)
+  expect(r.host.tabs.isSessionTabVisible(C)).toBe(false)
 
   expect(await closeFrom(r, `agent-session:${B}`)).toMatchObject(CLOSED)
   expect(await r.hostChats()).toEqual([O])

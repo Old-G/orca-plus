@@ -3,10 +3,7 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import {
-  collectLocalizationCandidates,
-  findNewCandidates
-} from '../../../../../../config/scripts/localization/source-extraction/audit-localization-coverage.mjs'
+import { collectLocalizationCandidates, findNewCandidates } from './audit-localization-coverage.mjs'
 
 const root = process.cwd()
 const file = 'src/renderer/src/components/orca-plus/secret-put/SecretPutDialog.tsx'

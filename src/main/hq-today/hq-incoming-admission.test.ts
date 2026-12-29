@@ -21,8 +21,8 @@ it('allows a new Board decision only after the real queue refuses the write with
   bindIncomingHold({ active: () => true, held: store.held })
   try {
     await rig.workingSend()
-    await rig.host.setSessionTabVisibility(session, true)
-    expect(rig.host.isSessionTabVisible(session)).toBe(true)
+    await rig.host.tabs.setSessionTabVisibility(session, true)
+    expect(rig.host.tabs.isSessionTabVisible(session)).toBe(true)
     for (let i = 0; i < 4; i++) {
       expect(await rig.send('x'.repeat(200000), 'queue-if-active').result).toMatchObject({
         ok: true
@@ -46,7 +46,7 @@ it('allows a new Board decision only after the real queue refuses the write with
       kind: 'refused',
       refusal: { details: { reason: 'queueTooLarge' } }
     })
-    expect(await rig.host.sendAnswer(session, operation)).toEqual({ kind: 'absent' })
+    expect(await rig.host.reads.sendAnswer(session, operation)).toEqual({ kind: 'absent' })
     expect(await rig.store.readCommandReceipt({ kind: 'global' }, operation)).toEqual({
       verdict: 'absent'
     })
@@ -78,7 +78,7 @@ it('allows a new Board decision only after the real queue refuses the write with
     const result = await incomingDelivery(host).send(snapshot, route, 'Test', 0, () => true)
     const prior = store.status(item.id)!
     expect(store.fingerprint(prior.operation)).toBeTruthy()
-    expect(await rig.host.sendAnswer(session, prior.operation)).toEqual({ kind: 'absent' })
+    expect(await rig.host.reads.sendAnswer(session, prior.operation)).toEqual({ kind: 'absent' })
     expect(await rig.drafts()).toEqual(before)
     expect(result.kind).toBe('rejected')
     expect(store.prior(keys)).toBeNull()

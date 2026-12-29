@@ -67,7 +67,7 @@ async function withdrawDraft(
   const request = envelope(host, { sessionId }, 'agentSession.queuedMessageDelete', fields)
   const result =
     request &&
-    (await host
+    (await host.queued
       .queuedMessageDelete(
         { callerKey: `trusted-local:hq-slack-intake:${sessionId}` },
         { envelope: request, ...fields }

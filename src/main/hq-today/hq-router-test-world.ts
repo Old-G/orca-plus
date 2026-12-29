@@ -119,7 +119,7 @@ export function world() {
     resolvedAt: null
   })
   const host = {
-    getSessionTabId: (sessionId: string) => hostTabs.get(sessionId) ?? null,
+    tabs: { getSessionTabId: (sessionId: string) => hostTabs.get(sessionId) ?? null },
     waitForSendSettlement: async (_chat: string, id: string) => ({
       value: { clientMessageId: id, submission: submission(id, state.settled) }
     }),

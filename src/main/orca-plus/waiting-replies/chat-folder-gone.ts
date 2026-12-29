@@ -10,16 +10,18 @@ import type { StructuredSessionTurnOutcome } from '../../runtime/orchestration/t
 
 /** By Orca's saved catalog, not the disk: an unplugged drive or an unreachable host is not «gone». */
 export function chatFolderGone(
-  host: Pick<StructuredAgentSessionHost, 'deps' | 'agentRunning'>,
+  host: Pick<StructuredAgentSessionHost, 'deps' | 'reads'>,
   sessionId: string
 ): boolean {
-  return mailStartBlock(host, sessionId) === 'launchFolderMissing' && !host.agentRunning(sessionId)
+  return (
+    mailStartBlock(host, sessionId) === 'launchFolderMissing' && !host.reads.agentRunning(sessionId)
+  )
 }
 
 /** Whether a start would find the chat's folder on this Mac now; an unplugged drive says no. A chat on
  *  another host, or one whose agent runs, is left to the host. */
 export async function chatFolderReachable(
-  host: Pick<StructuredAgentSessionHost, 'deps' | 'agentRunning'>,
+  host: Pick<StructuredAgentSessionHost, 'deps' | 'reads'>,
   sessionId: string
 ): Promise<boolean> {
   const record = host.deps.store.getRecord(sessionId)
@@ -29,7 +31,7 @@ export async function chatFolderReachable(
     !resolveWorkspacePath ||
     record.location.executionHostId !== LOCAL_EXECUTION_HOST_ID ||
     record.location.wslDistro ||
-    host.agentRunning(sessionId)
+    host.reads.agentRunning(sessionId)
   ) {
     return true
   }

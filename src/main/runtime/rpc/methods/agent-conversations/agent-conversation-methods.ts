@@ -77,7 +77,7 @@ export const AGENT_CONVERSATION_METHODS = [
     share: 'not-shared',
     params: AgentFocusParams,
     handler: async (params, { runtime }): Promise<AgentFocusResult> =>
-      focusAgentConversation(runtime, await resolveAgentConversation(runtime, params.id))
+      focusAgentConversation(runtime, await resolveAgentConversation(runtime.parts.host, params.id))
   }),
   defineMethod({
     name: 'agent.read',

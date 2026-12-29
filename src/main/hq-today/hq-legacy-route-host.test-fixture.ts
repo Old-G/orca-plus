@@ -113,8 +113,10 @@ export function registryMock() {
     }
   }
   const host = {
-    isSessionTabVisible: () => true,
-    getSessionTabId: (sessionId: string) => capture.hostTabs.get(sessionId) ?? null,
+    tabs: {
+      isSessionTabVisible: () => true,
+      getSessionTabId: (sessionId: string) => capture.hostTabs.get(sessionId) ?? null
+    },
     deps: {
       journalDatabase: {
         readers: {
@@ -175,20 +177,22 @@ export function registryMock() {
         })
       }
     },
-    queuedMessageDelete: async (_caller: unknown, request: { messageId: string }) => {
-      if (capture.withdraw === 'fails') {
-        throw new Error('lost connection')
+    queued: {
+      queuedMessageDelete: async (_caller: unknown, request: { messageId: string }) => {
+        if (capture.withdraw === 'fails') {
+          throw new Error('lost connection')
+        }
+        capture.withdrawn.push(request.messageId)
+        const deleted =
+          capture.withdraw === 'deleted' ||
+          (capture.withdraw === 'dispatched-once' && capture.withdrawn.length > 1)
+        return deleted
+          ? { ok: true, value: { deleted: true, messageId: request.messageId } }
+          : {
+              ok: true,
+              value: { deleted: false, messageId: request.messageId, disposition: 'dispatched' }
+            }
       }
-      capture.withdrawn.push(request.messageId)
-      const deleted =
-        capture.withdraw === 'deleted' ||
-        (capture.withdraw === 'dispatched-once' && capture.withdrawn.length > 1)
-      return deleted
-        ? { ok: true, value: { deleted: true, messageId: request.messageId } }
-        : {
-            ok: true,
-            value: { deleted: false, messageId: request.messageId, disposition: 'dispatched' }
-          }
     },
     // Like the real wait: a closed chat's journal is unloaded, so the call throws before any promise.
     waitForSendSettlement: (session: string, messageId: string) => {

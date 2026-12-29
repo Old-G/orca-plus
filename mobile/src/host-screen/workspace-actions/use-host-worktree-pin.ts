@@ -25,7 +25,7 @@ export function useHostWorktreePin(args: {
     | 'setWorktrees'
     | 'worktrees'
   >
-}): (item: Worktree) => void {
+}): { isRowPinned: (row: Worktree) => boolean; togglePin: (item: Worktree) => void } {
   const { client, clientForRow, hostId, onRowTaken } = args
   const {
     pinnedIds,
@@ -65,7 +65,7 @@ export function useHostWorktreePin(args: {
     [onRowTaken, pinnedIds]
   )
 
-  return useCallback(
+  const togglePin = useCallback(
     (item: Worktree) => {
       const writePin = (rowClient: RpcClient, isPinned: boolean) =>
         void worktreePinWrite
@@ -124,4 +124,5 @@ export function useHostWorktreePin(args: {
       setLastKnownWorktrees
     ]
   )
+  return { isRowPinned, togglePin }
 }

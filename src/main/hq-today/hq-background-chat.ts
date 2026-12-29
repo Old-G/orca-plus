@@ -145,7 +145,7 @@ async function setHqChatPermission(
     return false
   }
   const fields = { key: AGENT_CHAT_PERMISSION_MODE_OPTION_ID, value: mode }
-  const result = await host
+  const result = await host.mutations
     .setOption(
       { callerKey: `trusted-local:${caller}:${sessionId}` },
       {
@@ -231,7 +231,8 @@ async function hqChatGateEffective(
     // --setting-sources and passes its own, so the check reads what Claude really gets.
     const configuredArgs = claudeDiscoveryArgs(
       claudeDiscoveryOptions({
-        configuredArgs: structuredAgentConfiguredArgs('claude', settings)
+        configuredArgs: structuredAgentConfiguredArgs('claude', settings),
+        homePath: env.HOME ?? env.USERPROFILE
       })
     )
     return await outgoingGateEffective(

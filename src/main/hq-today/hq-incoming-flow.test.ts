@@ -20,7 +20,7 @@ import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 
 vi.mock('../native-chat/agent-session-wire/host/structured-agent-session-registry', () => {
   const host = {
-    isSessionTabVisible: () => true,
+    tabs: { isSessionTabVisible: () => true },
     journalReads: async (session: string) => ({
       submissionBody: async (id: string) =>
         src.bodyMissing || id !== src.observed || session !== 'chat' ? null : message(src.settled)

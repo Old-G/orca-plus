@@ -34,6 +34,7 @@ export const PHONE_SENDS_REFUSED_OFFLINE: ReadonlySet<string> = new Set(
       sendRunAgain session.start takeOver update`,
     'bots.composio': 'add connect declineKey disconnect eventsByHand setKey setUpEvents',
     'bots.connect': 'start',
+    'bots.connection': 'set',
     'bots.github': 'setDefaultBot unlink',
     'bots.googleSetup': 'answer start',
     'bots.groups': 'create delete newThread reorder send stop update',
@@ -113,6 +114,7 @@ export const PHONE_SENDS_THAT_MAY_WAIT: ReadonlyMap<string, string> = new Map([
   ...waits('marks a card done after its answer already landed', { pulse: 'markInboxDone' }),
   ...waits('records what the owner has already seen', {
     agentActivity: 'setRead',
+    agentSession: 'acknowledgeAttention',
     'bots.items.owner': 'opened',
     'bots.upNext': 'seen',
     hq: 'askSeen stoppedSeen',
@@ -139,6 +141,9 @@ export const PHONE_SENDS_THAT_MAY_WAIT: ReadonlyMap<string, string> = new Map([
     browser: 'screencast.ack',
     'speech.dictation': 'chunk finish setup start',
     terminal: 'ackOutput openInputSession'
+  }),
+  ...waits('renews the phone pass by itself, not a tap of the owner', {
+    pairing: 'renewPhonePass'
   }),
   ...waits('finishes a sign-in whose one-time code would be lost', {
     accounts: 'hostSignInSubmitCode',

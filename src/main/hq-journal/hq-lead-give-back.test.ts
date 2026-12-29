@@ -191,8 +191,8 @@ beforeEach(async () => {
       isWorkspaceGone: (workspaceId: string) =>
         [...gone].some((sessionId) => workspaceOf(sessionId) === workspaceId)
     },
-    agentRunning: (sessionId: string) => running.has(sessionId),
-    isSessionTabVisible: (sessionId: string) => tabs.has(sessionId),
+    reads: { agentRunning: (sessionId: string) => running.has(sessionId) },
+    tabs: { isSessionTabVisible: (sessionId: string) => tabs.has(sessionId) },
     readStatusSummary: () => null,
     send: async (
       caller: { callerKey: string },

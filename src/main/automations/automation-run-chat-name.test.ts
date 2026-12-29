@@ -5,7 +5,7 @@ describe('nameAutomationRunChat (custom build)', () => {
   it('names a fresh run chat after the run', async () => {
     const setMobileSessionTabProps = vi.fn(async () => ({ updated: true as const }))
     await nameAutomationRunChat(
-      { setMobileSessionTabProps },
+      { parts: { tabEdits: { setMobileSessionTabProps } } },
       {
         worktreeId: 'wt-1',
         outcome: { kind: 'structured', sessionId: 's', handle: 'h', tabId: 'tab-1' }
@@ -23,12 +23,12 @@ describe('nameAutomationRunChat (custom build)', () => {
       throw new Error('window owns the layout')
     })
     await nameAutomationRunChat(
-      { setMobileSessionTabProps },
+      { parts: { tabEdits: { setMobileSessionTabProps } } },
       { worktreeId: 'wt-1', outcome: { kind: 'terminal', handle: 'h' } },
       'Run'
     )
     await nameAutomationRunChat(
-      { setMobileSessionTabProps },
+      { parts: { tabEdits: { setMobileSessionTabProps } } },
       { worktreeId: 'wt-1', outcome: { kind: 'structured', sessionId: 's', handle: 'h' } },
       'Run'
     )
@@ -36,7 +36,7 @@ describe('nameAutomationRunChat (custom build)', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     await expect(
       nameAutomationRunChat(
-        { setMobileSessionTabProps },
+        { parts: { tabEdits: { setMobileSessionTabProps } } },
         {
           worktreeId: 'wt-1',
           outcome: { kind: 'structured', sessionId: 's', handle: 'h', tabId: 't' }

@@ -87,7 +87,7 @@ const READS: Record<string, string> = {
   'mcpServers.signIn': 'wait',
   'mobileRelay.hosts': 'list worktrees',
   mobileRelay: 'projectSections',
-  'mobileWeb.bundle': 'brotliRange chunk localeCatalog manifest range',
+  'mobileWeb.bundle': 'brotliRange chunk localeCatalog manifest packStream range',
   nativeChat: 'readSession subscribe',
   notifications: 'getMissedSince subscribe',
   'orcaAccount.signIn': 'wait',

@@ -62,7 +62,7 @@ export async function withdrawPermissionTurn(
   const request = host && envelope(host, { sessionId }, 'agentSession.queuedMessageDelete', fields)
   const result =
     request &&
-    (await host
+    (await host.queued
       .queuedMessageDelete(
         { callerKey: `trusted-local:hq-chat-send:${sessionId}` },
         { envelope: request, ...fields }

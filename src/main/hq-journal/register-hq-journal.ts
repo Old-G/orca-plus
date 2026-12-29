@@ -84,13 +84,13 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
   // person's answer, a restart notice) gets its tab back in the sidebar if it was closed.
   provideNativeChatTabReveal({
     tabShown: (sessionId) =>
-      getStructuredAgentSessionHost()?.isSessionTabVisible(sessionId) ?? true,
+      getStructuredAgentSessionHost()?.tabs.isSessionTabVisible(sessionId) ?? true,
     reveal: async (sessionId) => {
       const host = getStructuredAgentSessionHost()
       if (!host) {
         throw new Error('No chat host on this Mac.')
       }
-      return host.revealSession(sessionId)
+      return host.reads.revealSession(sessionId)
     },
     // The chat's own stamp names whose Home the tab comes back to; a chat for no one gets none.
     publish: async (tab) => {

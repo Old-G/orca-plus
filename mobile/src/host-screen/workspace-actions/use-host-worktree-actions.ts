@@ -148,7 +148,13 @@ export function useHostWorktreeActions(args: {
     state
   })
   const rowWrites = useHostWorktreeRowWrites({ clientForRow, state })
-  const togglePin = useHostWorktreePin({ client, clientForRow, hostId, onRowTaken, state })
+  const { isRowPinned, togglePin } = useHostWorktreePin({
+    client,
+    clientForRow,
+    hostId,
+    onRowTaken,
+    state
+  })
 
   const handleRemoveHost = useCallback(async () => {
     if (!hostId) {
