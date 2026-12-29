@@ -227,11 +227,15 @@ export class ClaudeAccountService {
 
   selectAccountForTarget(
     accountId: string | null,
-    target?: ClaudeAccountSelectionTarget
+    target?: ClaudeAccountSelectionTarget,
+    unlessPaused?: boolean
   ): Promise<ClaudeRateLimitAccountsState> {
     this.supersedePendingLogin()
     return this.mutateAccounts(
-      () => this.trackSelection(() => this.selection.select(accountId, target)),
+      () =>
+        this.trackSelection(() =>
+          this.selection.select(accountId, target, undefined, unlessPaused)
+        ),
       'select'
     )
   }

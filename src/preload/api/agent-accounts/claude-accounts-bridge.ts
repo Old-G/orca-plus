@@ -24,6 +24,7 @@ export const claudeAccountsApi = {
     accountId: string | null
     runtime?: 'host' | 'wsl'
     wslDistro?: string | null
+    unlessPaused?: boolean
   }) => ipcRenderer.invoke('claudeAccounts:select', args),
   moveUnheldRunningSessions: (args: {
     change: ClaudeHostSelectionChange

@@ -211,6 +211,8 @@ export type ClaudeLimitStoppedAgent = {
   key: string
   worktreeId: string | null
   accountId: string | null
+  /** A sign-in stop only: `accountId` is a guess, e.g. for a terminal on a remote host. */
+  accountUnknown?: true
   stoppedAt: number
   resetsAt: number | null
   /** Claude session id, when known; for native chats it is the key. */

@@ -79,6 +79,8 @@ export type ClaudeAccountsApi = {
     accountId: string | null
     runtime?: 'host' | 'wsl'
     wslDistro?: string | null
+    /** Automatic switches: refused for an account paused from them by the time it would apply. */
+    unlessPaused?: boolean
   }) => Promise<ClaudeRateLimitAccountsState>
   /** This desktop's host moves the running Claude terminals its window doesn't hold. */
   moveUnheldRunningSessions?: (args: {

@@ -6,8 +6,11 @@ import { isClaudeUsageWaitingForClaude } from './agent-usage/status-copy/usage-w
 import { HOST_SYSTEM_DEFAULT_USAGE_IDS } from './agent-accounts/host-system-default-usage'
 import {
   claudeFreePercent,
+  claudeLimitStopIsAuth,
+  claudeLimitStopOnBaseSignIn,
   CLAUDE_LIMIT_AUTO_SWITCH_COOLDOWN_MS,
-  CLAUDE_LIMIT_SWITCH_THRESHOLD_PERCENT
+  CLAUDE_LIMIT_SWITCH_THRESHOLD_PERCENT,
+  type ClaudeLimitStoppedAgent
 } from './claude-limit-guard'
 import { readPausedAccountIds, type PausedAccounts } from './settings/paused-accounts'
 
@@ -33,6 +36,20 @@ export function withoutRejectedSignIns(
   return inactive.filter(
     (entry) => !rejected.some((sign) => sign.accountId === selectableId(entry.accountId))
   )
+}
+
+/** Agents a switch of this machine's account would help; one on a remote host is not among them. */
+export function claudeStopsOnSignIn(
+  stops: readonly ClaudeLimitStoppedAgent[],
+  activeAccountId: string | null
+): number {
+  return stops.filter(
+    (stop) =>
+      claudeLimitStopIsAuth(stop) &&
+      claudeLimitStopOnBaseSignIn(stop) &&
+      !stop.accountUnknown &&
+      stop.accountId === activeAccountId
+  ).length
 }
 
 /** Accounts no switch may pick by itself: paused by the owner, or signed in inside WSL. */

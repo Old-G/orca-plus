@@ -110,6 +110,23 @@ describe('host account pick provenance', () => {
     }
   )
 
+  it('an automatic pick is refused for an account paused while its sign-in was checked', async () => {
+    writeDataFile({
+      schemaVersion: 1,
+      settings: { claudeManagedAccounts: [claudeAcct('a'), claudeAcct('b')] }
+    })
+    const store = createStore()
+    const claude = makeClaude(store)
+    await claude.selectAccount('a')
+    const picked = claude.selectAccountForTarget('b', { runtime: 'host' }, true)
+    store.updateSettings({ pausedAccounts: { claude: ['b'] } })
+    await expect(picked).rejects.toThrow('paused')
+    expect(store.getSettings().activeClaudeManagedAccountId).toBe('a')
+
+    await claude.selectAccountForTarget('b', { runtime: 'host' })
+    expect(store.getSettings().activeClaudeManagedAccountId).toBe('b')
+  })
+
   it('restores both fields on Claude select and Codex add rollbacks, and drops hostPick on Codex repairs', async () => {
     const [homeA, acctA] = seedCodex('a')
     const [, acctB] = seedCodex('b')

@@ -27,6 +27,7 @@ import {
   setSelectedClaudeAccountIdForTarget,
   type ClaudeAccountSelectionTarget
 } from './runtime-selection'
+import { readPausedAccountIds } from '../../../shared/settings/paused-accounts'
 import { hostSystemDefaultUsageId } from '../../../shared/agent-accounts/host-system-default-usage'
 import { CLAUDE_ACCOUNT_NEEDS_SIGN_IN_MESSAGE } from '../../../shared/agent-accounts/claude/claude-sign-in-link'
 import {
@@ -245,7 +246,8 @@ export class ClaudeAccountSelection {
   async select(
     accountId: string | null,
     target?: ClaudeAccountSelectionTarget,
-    beforeCommit?: () => void
+    beforeCommit?: () => void,
+    unlessPaused?: boolean
   ): Promise<ClaudeRateLimitAccountsState> {
     let effectiveTarget = target
     if (accountId !== null) {
@@ -269,6 +271,10 @@ export class ClaudeAccountSelection {
     }
     beforeCommit?.()
     const previous = this.store.getSettings()
+    // Why here: the owner may have paused it while its sign-in was being checked.
+    if (unlessPaused && accountId && readPausedAccountIds(previous, 'claude').has(accountId)) {
+      throw new Error('That Claude account is paused from automatic switching.')
+    }
     const outgoingAccountId = getSelectedClaudeAccountIdForTarget(previous, effectiveTarget)
     const nextSelection = setSelectedClaudeAccountIdForTarget(
       normalizeClaudeRuntimeSelection(previous),

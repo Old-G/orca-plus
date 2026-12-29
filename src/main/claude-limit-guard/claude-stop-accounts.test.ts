@@ -1,9 +1,24 @@
 import { describe, expect, it, vi } from 'vitest'
+import type { InactiveAccountUsage } from '../../shared/agent-usage/rate-limits/rate-limit-types'
 import { claudeAuthStopBellItem } from '../../shared/pulse-bell'
+import { claudeStopsOnSignIn, nextClaudeSignInSwitch } from '../../shared/claude-rejected-sign-in'
 import { createClaudeLimitStops } from './claude-limit-stops'
 import { resumeTerminal as typeContinue } from './claude-terminal-nudge'
 
 const PANE = 'tab-1:leaf-1'
+const spare: InactiveAccountUsage = {
+  accountId: 'spare',
+  updatedAt: 2,
+  isFetching: false,
+  rateLimits: {
+    provider: 'claude',
+    session: { usedPercent: 5, windowMinutes: 300, resetsAt: null, resetDescription: null },
+    weekly: null,
+    updatedAt: 2,
+    error: null,
+    status: 'ok'
+  }
+}
 const limitStop = {
   paneKey: PANE,
   source: 'claude',
@@ -94,6 +109,29 @@ describe('claude terminals on the account a switch left', () => {
     await switchTo('new')
     expect(resumeTerminal.mock.calls.map((call) => call[0])).toEqual(['tab-2:leaf-1'])
     expect(stops.list().map((stop) => stop.key)).toEqual([PANE])
+  })
+
+  it('a chat refused on a remote host never changes the account of this machine', () => {
+    const { stops, pane } = paneSetup(async () => 'stays')
+    const target = () =>
+      nextClaudeSignInSwitch({
+        activeAccountId: 'old',
+        inactive: [spare],
+        rejected: [{ accountId: 'old', at: 1 }],
+        excluded: new Set(),
+        stoppedOnSignIn: claudeStopsOnSignIn(stops.list(), 'old'),
+        othersReadAt: 3,
+        lastAutoSwitchAt: null,
+        now: 3
+      })
+    pane.account = undefined
+    stops.onHookStatus({ ...authStop, paneKey: 'remote-tab:leaf-1' })
+    expect(stops.list()).toHaveLength(1)
+    expect(target()).toBeNull()
+
+    pane.account = 'old'
+    stops.onHookStatus(authStop)
+    expect(target()).toEqual({ toAccountId: 'spare' })
   })
 
   it('a sign-in stop on account A continues when A is selected again', async () => {

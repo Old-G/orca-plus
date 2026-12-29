@@ -53,7 +53,8 @@ export function createClaudeLimitStops(deps: ClaudeLimitStopsDeps) {
   const handedOff = async (stop: ClaudeLimitStoppedAgent): Promise<boolean> =>
     (await deps.checkHandoff?.(stop).catch(() => false)) === true
 
-  const record = (stop: ClaudeLimitStoppedAgent): void => {
+  const record = (stopped: ClaudeLimitStoppedAgent): void => {
+    const stop = accounts.withKnownAccount(stopped)
     stops.set(stopId(stop.kind, stop.key), stop)
     // Why: before the stop is published, or the switch would be weighed without the rejection.
     accounts.noteRejection(stop)

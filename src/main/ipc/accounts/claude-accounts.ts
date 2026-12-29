@@ -41,9 +41,12 @@ export function registerClaudeAccountIpcHandlers(
   )
   ipc.handle(
     'claudeAccounts:select',
-    (_event, args: { accountId: string | null } & ClaudeAccountSelectionTarget) =>
+    (
+      _event,
+      args: { accountId: string | null; unlessPaused?: boolean } & ClaudeAccountSelectionTarget
+    ) =>
       args.runtime
-        ? claudeAccounts.selectAccountForTarget(args.accountId, args)
+        ? claudeAccounts.selectAccountForTarget(args.accountId, args, args.unlessPaused)
         : claudeAccounts.selectAccount(args.accountId)
   )
   ipc.handle(

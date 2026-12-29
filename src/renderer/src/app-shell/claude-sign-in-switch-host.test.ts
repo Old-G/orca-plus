@@ -1,0 +1,41 @@
+import { beforeEach, expect, it, vi } from 'vitest'
+
+const mocks = vi.hoisted(() => ({
+  callRuntimeRpc: vi.fn(async () => ({})),
+  select: vi.fn(async () => ({})),
+  success: vi.fn()
+}))
+
+vi.mock('sonner', () => ({ toast: { success: mocks.success, error: vi.fn() } }))
+vi.mock('@/runtime/rpc/calls/runtime-rpc-call', () => ({ callRuntimeRpc: mocks.callRuntimeRpc }))
+vi.mock('@/store', () => ({
+  useAppStore: {
+    getState: () => ({
+      settings: { activeRuntimeEnvironmentId: 'server-1' },
+      fetchSettings: async () => {},
+      recordFeatureInteraction: () => {}
+    })
+  }
+}))
+
+import { leaveRejectedSignIn, switchClaudeAccountTo } from './use-claude-limit-guard'
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  vi.stubGlobal('window', { api: { claudeAccounts: { select: mocks.select } } })
+})
+
+it("a rejected sign-in changes this machine's account, never the one of the remote default host", async () => {
+  await switchClaudeAccountTo('b')
+  expect(mocks.callRuntimeRpc).toHaveBeenCalledTimes(1)
+  mocks.callRuntimeRpc.mockClear()
+
+  for (const to of ['b', null]) {
+    await leaveRejectedSignIn(null, 'a', to, 1)
+    expect(mocks.select).toHaveBeenLastCalledWith(
+      expect.objectContaining({ accountId: to, runtime: 'host', unlessPaused: true })
+    )
+  }
+  expect(mocks.select).toHaveBeenCalledTimes(2)
+  expect(mocks.callRuntimeRpc).not.toHaveBeenCalled()
+})
