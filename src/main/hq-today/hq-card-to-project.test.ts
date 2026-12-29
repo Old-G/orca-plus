@@ -67,7 +67,12 @@ const rpc = async (method: string, params: unknown, caller: RpcCallerIdentity = 
   const dispatcher = new RpcDispatcher({ runtime, methods: HQ_CARD_TO_PROJECT_METHODS })
   const response = await dispatcher.dispatch(
     { id: '1', authToken: '', method, params },
-    { caller, clientKind: 'mobile', pairedThroughComputer: false }
+    {
+      caller,
+      clientKind: 'mobile',
+      pairedThroughComputer: false,
+      pressedPhone: { deviceId: 'phone', pairedAt: 1, stillPaired: () => true }
+    }
   )
   if (!response.ok) {
     throw new Error(response.error.message)

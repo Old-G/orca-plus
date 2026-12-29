@@ -13,6 +13,7 @@ import { readHqIntake, type HqIntake } from '../../shared/hq-slack-intake'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { projectLeadStates } from './hq-project-lead-states'
+import { joinPress, type SendPresses } from './hq-send-presses'
 import { isSelection, sendToProject, type SendToProjectCard } from './hq-send-to-project'
 
 /** Well under the phone's 30 s: opening a lead may take longer, and silence would read as a failure. */
@@ -20,7 +21,8 @@ const ANSWER_MS = 12_000
 const KEPT_MS = 15 * 60_000
 
 export type HqCardToProject = {
-  send: (slug: unknown, chosen: unknown) => Promise<HqSendToProjectResult>
+  /** `holds`: whether this press still counts, asked again as a chat takes the card. */
+  send: (slug: unknown, chosen: unknown, holds: () => boolean) => Promise<HqSendToProjectResult>
   states: (slugs: unknown, chosen: unknown) => Promise<HqProjectLeadState[]>
 }
 
@@ -29,9 +31,18 @@ type Refused = Extract<HqSendToProjectResult, { state: 'refused' }>
 /** `words`: those the chat got; null when they are not known, as after the ordinary Send. */
 type Answer = { result: HqSendToProjectResult; words: string | null }
 type Outcome = Answer & { at: number; rows: string[] }
-type Job = { project: string; check: boolean; words: string; done: Promise<Answer> }
+type Job = {
+  project: string
+  check: boolean
+  words: string
+  presses: SendPresses
+  done: Promise<Answer>
+}
 
 const wordsOf = ({ note, text }: Chosen) => JSON.stringify([note?.trim() ?? '', text ?? null])
+/** What one press asks for: only the same one again may stand in for it. */
+export const pressOf = (slug: string, chosen: Chosen): string =>
+  JSON.stringify([slug, chosen.lead ?? null, wordsOf(chosen)])
 const isRefused = (one: HqSendToProjectResult | undefined): one is Refused =>
   one?.state === 'refused'
 
@@ -107,18 +118,24 @@ export function cardToProjectActions(
     key: string,
     slug: string,
     chosen: Chosen,
-    card: HqIntake
+    card: HqIntake,
+    presses: SendPresses
   ): Promise<Answer> => {
     const before = outcomeOf(key)
     const rows = before?.rows ?? cards.rows(chosen)
     let words = before?.words ?? null
     const ask = (one: Chosen): Promise<HqSendToProjectResult> =>
-      sendToProject(runtime, store, cards, slug, one, () => (words = wordsOf(one))).catch(
-        (error: unknown) => {
-          console.warn('[hq-router] a card was not sent to its project:', error)
-          return hqSendToProjectStop('error')
-        }
-      )
+      sendToProject(
+        runtime,
+        store,
+        { ...cards, presses },
+        slug,
+        one,
+        () => (words = wordsOf(one))
+      ).catch((error: unknown) => {
+        console.warn('[hq-router] a card was not sent to its project:', error)
+        return hqSendToProjectStop('error')
+      })
     let result = await ask(chosen)
     if (isRefused(result) && !chosen.check && before?.result.state === 'waiting') {
       // Why: a stop met on the way says nothing of the message a chat may already hold.
@@ -138,17 +155,27 @@ export function cardToProjectActions(
     return { result, words }
   }
 
-  const start = (key: string, slug: string, chosen: Chosen, card: HqIntake): Job => {
+  const start = (
+    key: string,
+    slug: string,
+    chosen: Chosen,
+    card: HqIntake,
+    presses: SendPresses
+  ): Job => {
     const prior = running.get(key)
     const work = async (): Promise<Answer> => {
       // Why: a check sends nothing, so a press that meets one still has its own send to make.
       const found = await prior?.done
-      return found && !isRefused(found.result) ? found : run(key, slug, chosen, card)
+      // Why again for one that waits: this press may have to count for the message in the chat's queue.
+      return found && !isRefused(found.result) && found.result.state !== 'waiting'
+        ? found
+        : run(key, slug, chosen, card, presses)
     }
     const job: Job = {
       project: slug,
       check: !!chosen.check,
       words: wordsOf(chosen),
+      presses,
       done: work()
         .catch((error: unknown) => {
           console.warn('[hq-router] a card sent to its project has no answer:', error)
@@ -165,7 +192,7 @@ export function cardToProjectActions(
   }
 
   return {
-    send: async (slug, chosen) => {
+    send: async (slug, chosen, holds) => {
       const card = isSelection(chosen) ? readHqIntake(chosen.refId) : null
       if (typeof slug !== 'string' || !slug || !isSelection(chosen) || !card) {
         return hqSendToProjectStop('gone')
@@ -173,7 +200,11 @@ export function cardToProjectActions(
       const key = `${chosen.id}\0${hqIntakeContent(card)}`
       const other = running.get(key)
       const joined = other && (chosen.check || !other.check) ? other : undefined
-      const job = joined ?? start(key, slug, chosen, card)
+      const presses = { what: pressOf(slug, chosen), holds: [holds] }
+      if (!chosen.check) {
+        joinPress(joined?.presses, presses)
+      }
+      const job = joined ?? start(key, slug, chosen, card, presses)
       let timer: NodeJS.Timeout | undefined
       const late = new Promise<Answer>((resolve) => {
         timer = setTimeout(

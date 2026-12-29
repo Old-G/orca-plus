@@ -28,6 +28,7 @@ const STOPS = {
   permission: { text: 'Auto mode could not be set on the new chat' },
   changed: { text: 'the message or its destination changed meanwhile' },
   'chat-closed': { text: 'the HQ chat closed meanwhile', retry: true },
+  'phone-unpaired': { text: 'the phone that sent it is no longer paired with the Mac' },
   refused: { text: 'the chat did not take the message', retry: true },
   'new-chat-refused': { text: 'the new chat did not take the message' },
   rejected: { text: 'the chat gave the message back' },

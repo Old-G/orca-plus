@@ -158,7 +158,7 @@ export function registerHqOwnerWords(
     now: Date.now
   }
   try {
-    guardSavedNotes(deps)
+    guardSavedNotes(deps, () => mainProcessState.core.runtimeRpc?.pairedDevicesSettled() ?? false)
   } catch (error) {
     console.warn('[hq-owner-words] saved notes could not be read at start:', error)
   }

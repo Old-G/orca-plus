@@ -60,7 +60,8 @@ export function intakeFailure(
   status: 'pending' | 'rejected' | 'remote' | 'routed',
   waitingFor?: string,
   /** Hears the reason too: the card that comes back carries it after the toast is gone. */
-  say?: (reason: string) => void
+  say?: (reason: string) => void,
+  why?: string
 ): Sent {
   if (status === 'pending') {
     const reason = translate(
@@ -82,7 +83,8 @@ export function intakeFailure(
     return NOT_SENT
   }
   const reason =
-    status === 'remote'
+    why ??
+    (status === 'remote'
       ? translate(
           'auto.hqRoute.remoteUnavailable',
           'New chats for these messages require a local workspace. Choose a local project in this room.'
@@ -90,7 +92,7 @@ export function intakeFailure(
       : translate(
           'auto.hqRoute.firstTurnRejected',
           'The chat did not accept the message. The card is still open.'
-        )
+        ))
   toast.error(reason)
   say?.(reason)
   return NOT_SENT

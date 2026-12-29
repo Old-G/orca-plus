@@ -62,6 +62,8 @@ export type PulseBellApi = {
     HqWaitingReplyPassResult & {
       /** `routed`: the router's own send was taken; the card says so, no choice of the owner's. */
       intakeStatus?: 'pending' | 'rejected' | 'routed'
+      /** Why the chat gave the message back, when that is known. */
+      why?: string
       waitingFor?: string
       /** A pending send whose repeat with `check` only reads where it stands. */
       canCheck?: true

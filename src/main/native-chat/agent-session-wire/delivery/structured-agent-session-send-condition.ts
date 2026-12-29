@@ -4,7 +4,8 @@ import type { SqlAgentSessionJournal } from '../../agent-session-journal/store/j
 
 const conditions = new Map<string, () => boolean>()
 
-/** `messageId`: the send's own id, also its queued card's. Null lets the text go like any other. */
+/** `messageId`: the send's own id, also its queued card's. Null lets the text go like any other.
+ *  `holds` throws while it cannot tell: a queued card then waits, and is not taken out. */
 export function setSendCondition(messageId: string, holds: (() => boolean) | null): void {
   if (holds) {
     conditions.set(messageId, holds)
@@ -12,6 +13,11 @@ export function setSendCondition(messageId: string, holds: (() => boolean) | nul
     conditions.delete(messageId)
   }
 }
+
+export const hasSendConditions = (): boolean => conditions.size > 0
+
+/** Whether a queued card may never go any more. Throws while its condition cannot be read. */
+export const sendLapsed = (messageId: string): boolean => conditions.get(messageId)?.() === false
 
 /** Whether every condition on the texts this submission carries holds; ask right before the handover.
  *  A queue gives its card a new submission id, and «Send all» puts several cards into one. */

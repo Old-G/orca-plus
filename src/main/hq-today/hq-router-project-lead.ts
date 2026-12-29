@@ -8,6 +8,7 @@ import { intakeTurn } from './hq-intake-turn'
 import { canReceiveProjectIntake, projectChats } from './hq-project-launch'
 import { projectLeadPrompt, withProjectLead } from './hq-project-lead'
 import type { HeldLead } from './hq-project-lead-held'
+import type { SendPresses } from './hq-send-presses'
 import { projectLeadStop } from './hq-project-lead-stop'
 import type { hqRouterAdmission } from './hq-router-guard'
 import {
@@ -52,6 +53,7 @@ export function placeWithProjectLead({
     has: (chat: string) => boolean
     /** The one he picked among several leads. */
     lead?: string
+    presses?: SendPresses
   }
   /** Throws once the message, its project or the workspace is no longer what was decided on. */
   requireCurrent: () => void
@@ -125,7 +127,9 @@ export function placeWithProjectLead({
         card,
         scope: admission.scope,
         prompt: instruction,
-        ...(owner ? { owner: true, carried: owner.carried } : { settleReceipt: true }),
+        ...(owner
+          ? { owner: true, carried: owner.carried, presses: owner.presses }
+          : { settleReceipt: true }),
         validate,
         discardUnused: leads.discard,
         target:

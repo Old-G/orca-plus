@@ -22,6 +22,8 @@ import {
   type Words
 } from './hq-card-part-words'
 import { checkOwnerDelivery } from './hq-intake-delivery'
+import { pressOf } from './hq-card-to-project'
+import { joinPress, joinTurn, type SendPresses } from './hq-send-presses'
 import { canLaunchIntake, showTurnBadges } from './hq-intake-turn'
 import {
   cardStop,
@@ -56,7 +58,7 @@ export function cardPartsActions(
   cards: SendToProjectCard
 ) {
   const records = () => runtime.pulseIntake().parts
-  const running = new Map<string, Promise<void>>()
+  const running = new Map<string, { done: Promise<void>; presses: SendPresses }>()
   const settling = new Map<string, Promise<Sent | null>>()
   const jobOf = ({ operation }: Split, { slug }: CardPart) => `${operation}\0${slug}`
 
@@ -65,9 +67,10 @@ export function cardPartsActions(
     const split = card && records().of(card)
     return split ? { split, card: pressedLines(card, split) } : null
   }
+  const turnOf = (card: HqIntake, part: CardPart) =>
+    runtime.pulseIntake().turns.lookup({ ...card, splitPart: part.slug })
   const inFlight = (card: HqIntake, split: Split, part: CardPart): boolean =>
-    running.has(jobOf(split, part)) ||
-    !!runtime.pulseIntake().turns.lookup({ ...card, splitPart: part.slug })
+    running.has(jobOf(split, part)) || !!turnOf(card, part)
 
   const view = (chosen: Chosen): HqCardParts | null => {
     const found = read(chosen)
@@ -127,7 +130,8 @@ export function cardPartsActions(
   const sendPart = async (
     chosen: Chosen,
     found: { card: HqIntake; split: Split },
-    part: CardPart
+    part: CardPart,
+    presses: SendPresses
   ) => {
     const { split } = found
     const { operation } = split
@@ -144,6 +148,7 @@ export function cardPartsActions(
       store,
       {
         ...cards,
+        presses,
         current: () => {
           const now = mine()
           return now && { ...now.card, splitPart: slug }
@@ -249,7 +254,8 @@ export function cardPartsActions(
         const carried = carriedBy(part)
         const result = await checkOwnerDelivery(runtime, one, undefined, undefined, carried)
         if (result?.state === 'rejected') {
-          const error = 'cut' in result ? HQ_PART_CUT : hqSendToProjectStop('rejected').error
+          const why = 'unpaired' in result ? 'phone-unpaired' : 'rejected'
+          const error = 'cut' in result ? HQ_PART_CUT : hqSendToProjectStop(why).error
           records().stop(split.operation, part.slug, JSON.stringify({ error } satisfies Stop))
         }
       })
@@ -259,7 +265,12 @@ export function cardPartsActions(
 
   return {
     check,
-    send: async (rawSlugs: unknown, chosen: unknown): Promise<HqSendToProjectsResult> => {
+    /** `holds`: whether this press still counts, asked again as each lead takes its part. */
+    send: async (
+      rawSlugs: unknown,
+      chosen: unknown,
+      holds: () => boolean
+    ): Promise<HqSendToProjectsResult> => {
       const slugs = slugsOf(rawSlugs)
       const card = isSelection(chosen) ? cards.current(chosen) : null
       if (!isSelection(chosen) || !slugs) {
@@ -286,13 +297,20 @@ export function cardPartsActions(
         .filter((part) => slugs.includes(part.slug.toLowerCase()) && !part.chat)
         .map((part) => {
           const key = jobOf(split, part)
+          const presses = { what: pressOf(part.slug, chosen), holds: [holds] }
           const prior = running.get(key)
-          if (prior || inFlight(found.card, split, part)) {
-            return prior
+          if (prior) {
+            joinPress(prior.presses, presses)
+            return prior.done
           }
-          const job = sendPart(chosen, found, part).finally(() => running.delete(key))
-          running.set(key, job)
-          return job
+          const turn = turnOf(found.card, part)
+          if (turn) {
+            joinTurn(turn.operation, presses)
+            return undefined
+          }
+          const done = sendPart(chosen, found, part, presses).finally(() => running.delete(key))
+          running.set(key, { done, presses })
+          return done
         })
       let timer: NodeJS.Timeout | undefined
       const late = new Promise<null>((resolve) => {
