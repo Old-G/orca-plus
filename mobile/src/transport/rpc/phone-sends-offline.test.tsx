@@ -263,7 +263,7 @@ it('a pin tapped without a link says why and draws nothing', async () => {
       } as never
     })
   )
-  act(() => pin()(row as never))
+  act(() => pin().togglePin(row as never))
   reconnect()
   await settle()
   expect(setActionError).toHaveBeenCalledExactlyOnceWith(SEND_OFFLINE)
