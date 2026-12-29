@@ -9,8 +9,8 @@ export async function closedChatsDid(
 ): Promise<Record<string, string>> {
   const answers = await read(sessionIds, sessionIds)
   return Object.fromEntries(
-    [...answers].flatMap(([id, { text }]) => {
-      const did = hqDid(text)
+    [...answers].flatMap(([id, { text, before }]) => {
+      const did = hqDid(before ?? text)
       return did ? [[id, did] as const] : []
     })
   )
