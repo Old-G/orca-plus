@@ -12,6 +12,8 @@ const CLAUDE_EMPTY = capture('claude-2-1-316-default-unlabelled-empty')
 const CLAUDE_DRAFT = capture('claude-2-1-316-default-unlabelled-middle')
 // Claude paints its suggestion dim, right of the caret.
 const CLAUDE_SUGGESTION = `${CLAUDE_EMPTY}\x1b7\x1b[2mrun the tests again\x1b[22m\x1b8`
+// Fullscreen Claude without focus: the alternate buffer, the caret no longer painted inverse.
+const blurredFullscreen = (screen: string) => `\x1b[?1049h${screen.replaceAll('\x1b[7m', '')}`
 // Codex drops its footer under a draft taller than its composer and marks the hidden top with a dim arrow.
 const CODEX_TALL_DRAFT =
   '\x1b[?25h\x1b[H\x1b[2J\x1b[10;1H\x1b[1m›\x1b[22m fourth line\x1b[10;97H\x1b[2m↑\x1b[22m' +
@@ -182,6 +184,8 @@ it('says nothing about unsent text where no Claude composer shows, when asked fo
     ['draft', 'claude', CLAUDE_DRAFT],
     ['empty', 'claude', CLAUDE_EMPTY],
     ['suggestion', 'claude', CLAUDE_SUGGESTION],
+    ['blurred-empty', 'claude', blurredFullscreen(CLAUDE_EMPTY)],
+    ['blurred-draft', 'claude', blurredFullscreen(CLAUDE_DRAFT)],
     ['menu', 'claude', capture('claude-2-1-316-startup-mcp-server-wrapped')],
     ['api-key', 'claude', capture('claude-2-1-316-startup-api-key')],
     ['no-composer', 'claude', 'plain output\r\n']
@@ -195,6 +199,8 @@ it('says nothing about unsent text where no Claude composer shows, when asked fo
     ['draft', true],
     ['empty', false],
     ['suggestion', false],
+    ['blurred-empty', false],
+    ['blurred-draft', true],
     ['menu', null],
     ['api-key', null],
     ['no-composer', null],
