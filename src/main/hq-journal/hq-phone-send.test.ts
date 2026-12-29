@@ -27,6 +27,8 @@ let db: PulseDb
 let paired: boolean
 let batch: HqLeadBatch
 let timers: (() => void)[]
+/** The next looks at where a phone's message stands. */
+let looks: (() => void)[]
 
 async function setUp(over: Partial<HqThreadsDeps> = {}) {
   rig = await createQueuedMessageTestRig()
@@ -34,6 +36,7 @@ async function setUp(over: Partial<HqThreadsDeps> = {}) {
   db = new PulseDb(':memory:')
   paired = true
   timers = []
+  looks = []
   batch = createHqLeadBatch({
     busy: () => false,
     flush: async (_held, prompt) => hqChatSendDelivery(CHAT, prompt),
@@ -66,12 +69,12 @@ async function setUp(over: Partial<HqThreadsDeps> = {}) {
   return createHqThreads({
     enabled: () => true,
     scope: async (caller) =>
-      caller.sessionId
+      caller.sessionId || caller.cwd
         ? {
             kind: 'room',
             room: 'acme',
             project: 'acme-api',
-            sessionId: caller.sessionId,
+            sessionId: caller.sessionId ?? null,
             worktreeId: null
           }
         : { kind: 'overview', sessionId: null, worktreeId: null },
@@ -97,7 +100,7 @@ async function setUp(over: Partial<HqThreadsDeps> = {}) {
     phoneSend: {
       ...ownerTextInChat,
       deliver: hqPhoneSendDelivery,
-      wait: () => new Promise((resolve) => setTimeout(resolve, 5))
+      wait: () => new Promise((resolve) => void looks.push(resolve))
     },
     ...over
   })
@@ -114,6 +117,11 @@ afterEach(async () => {
 const phone = { ...PHONE, phonePaired: () => paired }
 const heard = (): string => JSON.stringify(rig!.dispatch.mock.calls)
 const unsent = () => db.listJournal({ source: HQ_PHONE_UNSENT_SOURCE })
+const lookUntil = (seen: () => void) =>
+  vi.waitFor(() => {
+    looks.splice(0).forEach((look) => look())
+    seen()
+  })
 
 it.each([false, true])('a busy chat queued it, the phone still paired: %s', async (still) => {
   const threads = await setUp()
@@ -128,7 +136,8 @@ it.each([false, true])('a busy chat queued it, the phone still paired: %s', asyn
     expect(unsent()).toEqual([])
     return
   }
-  await vi.waitFor(() =>
+  expect(heard()).not.toContain(PHONE.text)
+  await lookUntil(() =>
     expect(unsent()).toMatchObject([
       {
         title: `Not sent, the phone was unpaired: ${PHONE.text}`,
@@ -139,7 +148,15 @@ it.each([false, true])('a busy chat queued it, the phone still paired: %s', asyn
       }
     ])
   )
-  expect(heard()).not.toContain(PHONE.text)
+})
+
+it('a chat still busy gives the message back at the next look', async () => {
+  const threads = await setUp()
+  await rig!.workingSend()
+  await threads.send({}, phone)
+  paired = false
+  await lookUntil(() => expect(unsent()).toHaveLength(1))
+  expect(await rig!.drafts()).toEqual([])
 })
 
 it('the same words from the Mac go, and do not carry the unpaired phone’s', async () => {
@@ -149,7 +166,7 @@ it('the same words from the Mac go, and do not carry the unpaired phone’s', as
   await threads.send({}, PHONE)
   paired = false
   await rig!.settleAccepted(running, 'running')
-  await vi.waitFor(() => expect(unsent()).toHaveLength(1))
+  await lookUntil(() => expect(unsent()).toHaveLength(1))
   await eventually(() => expect(heard().split(PHONE.text)).toHaveLength(2))
 })
 
@@ -193,8 +210,17 @@ it('a worker’s report that went to the Lead with a phone’s message still arr
   expect(timers).toHaveLength(0)
   paired = false
   await rig!.settleAccepted(running, 'running')
-  await vi.waitFor(() => expect(timers).toHaveLength(1))
+  await lookUntil(() => expect(timers).toHaveLength(1))
   timers[0]()
   await eventually(() => expect(heard()).toContain('DONE: payouts report'))
   expect(heard()).not.toContain(PHONE.text)
+})
+
+it('a phone that names no HQ folder is not held with other chats’ messages', async () => {
+  const threads = await setUp()
+  db.chats.setRole({ sessionId: CHAT, role: 'lead', at: 1 })
+  await rig!.workingSend()
+  const sent = await threads.send({ cwd: '/elsewhere' }, phone)
+  expect(sent.heldUntil).toBeUndefined()
+  expect(await rig!.drafts()).toMatchObject([{ state: 'waiting' }])
 })

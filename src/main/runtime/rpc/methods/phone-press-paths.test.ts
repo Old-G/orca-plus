@@ -151,7 +151,7 @@ beforeEach(() => {
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: chat.send calls only this member.
   provideHqThreads({
     send: (_caller, message) => send(null, null, message.phonePaired!)
-  } as HqThreads)
+  } as unknown as HqThreads)
   provideHqCardToProject({ send, states: async () => [] })
   provideHqCardParts({ send, check: async () => null, leave: async () => null })
   setHqDesktopSender((_channel, payload) => {
