@@ -6,7 +6,7 @@ import { mainProcessState } from '../../startup/main-process-state'
 import type { PulseDb } from '../pulse/pulse-db'
 import { phonePressHolds, type PhonePaired } from './board-phone'
 import type { BoardAskHost } from './board-ask'
-import { sendPhoneDraft } from './phone-draft-send'
+import { isPhoneDraftSending, sendPhoneDraft } from './phone-draft-send'
 import {
   getHqOwnerWords,
   getPhoneDraftChats,
@@ -78,6 +78,10 @@ export function registerPermissionAnswer(
       courier.answer(id, outcome, text)
       return true
     }
+  )
+  ipcMain.handle(
+    'outgoingApproval:phoneDraftSending',
+    (_event, id: unknown) => typeof id === 'string' && isPhoneDraftSending(id)
   )
   // Custom build (hq-phone-press): the window found the card; the text goes from here (phone-draft-send).
   ipcMain.handle(

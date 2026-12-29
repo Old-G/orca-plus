@@ -11,7 +11,12 @@ import { boardPhonePaired } from '../../runtime/rpc/server/runtime-rpc-device-ke
 import { permissionJournal } from '../../hq-journal/hq-journal-permission'
 import { PulseDb } from '../pulse/pulse-db'
 import { NativeTurnRejectedError } from '../waiting-replies/deliver-waiting-reply'
-import { sendPhoneDraft, type PhoneDraftChats } from './phone-draft-send'
+import {
+  isDraftSending,
+  isPhoneDraftSending,
+  sendPhoneDraft,
+  type PhoneDraftChats
+} from './phone-draft-send'
 import { phonePressHolds, type PhonePaired } from './board-phone'
 import { admitPhoneSend, answerBoardPhone } from './board-review'
 import {
@@ -51,7 +56,9 @@ let words: ReturnType<typeof vi.fn>
 let deciding: string | null
 
 /** A new chat that asks the text's condition as it takes it, as the chat host does. */
-function draftChat(on: { open?: () => void; taking?: () => void; taken?: () => void } = {}) {
+function draftChat(
+  on: { open?: () => void; taking?: () => void; taken?: () => void; queued?: true } = {}
+) {
   const log: string[] = []
   let holds: (() => boolean) | null = null
   const chats: PhoneDraftChats = {
@@ -75,7 +82,7 @@ function draftChat(on: { open?: () => void; taking?: () => void; taken?: () => v
       on.taken?.()
       return 'accepted'
     },
-    withdraw: async () => false,
+    withdraw: async () => on.queued === true,
     standing: async () => 'none',
     wait: async () => {}
   }
@@ -436,10 +443,24 @@ describe("a chat's go-ahead request answered from the phone", () => {
       setHqDesktopSender((_channel, sent) => claimHqPress((sent as { id: string }).id))
       const reloaded = await pressed()
       setHqDesktopSender(() => true)
-      const dropped = draftChat({ taking: dropClaimedHqPresses })
+      const locks: boolean[] = []
+      const dropped = draftChat({
+        taking: () => {
+          dropClaimedHqPresses()
+          locks.push(isPhoneDraftSending(reloaded), isDraftSending(reloaded))
+        }
+      })
       expect((await sendDraft(reloaded, dropped)).ok).toBe(false)
       expect(dropped.log).toEqual(['open', 'closed'])
       expect(db.getDraft(reloaded)?.status).toBe('pending')
+      expect([...locks, isDraftSending(reloaded)]).toEqual([true, true, false])
+
+      // A queue outlives a restart, and the phone's permission is not asked there.
+      const behind = await pressed()
+      const busy = draftChat({ queued: true })
+      expect((await sendDraft(behind, busy)).ok).toBe(false)
+      expect(busy.log).toEqual(['open', 'closed'])
+      expect(db.getDraft(behind)?.status).toBe('pending')
 
       // Revoked once the chat has the text: left pending, the draft would be sent a second time.
       const handed = await pressed()

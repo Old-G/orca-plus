@@ -14,7 +14,6 @@ import type {
   BoardRequest,
   BoardResult
 } from '../../../shared/rpc-contract/hq-board-params'
-import { isHqDraftSending } from '../../hq-today/hq-request-on-desktop'
 import type { HqPhonePress } from '../../hq-journal/hq-owner-words-attempt'
 import type { PhoneDecision } from '../pulse/pulse-decisions'
 import type { PulseDb } from '../pulse/pulse-db'
@@ -27,6 +26,7 @@ import {
   type AdmittedPhone,
   type PhoneContext
 } from './board-phone'
+import { isDraftSending } from './phone-draft-send'
 
 export type BoardAskHost = {
   db: () => PulseDb
@@ -164,7 +164,7 @@ export async function answerBoardAsk(
   }
   if (ask.kind === 'draft' && reply.action === 'drop') {
     // Why: an HQ chat is being handed this text; dropped now, it would go out all the same.
-    if (isHqDraftSending(draft.id)) {
+    if (isDraftSending(draft.id)) {
       return CHANGED
     }
     service.answer(draft.id, 'rejected', '', proof)
