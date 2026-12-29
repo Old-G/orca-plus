@@ -228,8 +228,9 @@ describe('runPulseBellAction', () => {
     expect(mocks.toastSuccess).not.toHaveBeenCalled()
     expect(mocks.markDone).not.toHaveBeenCalled()
 
+    // An agent refused meanwhile lives in the same row: only main, which knows the stops, closes it.
     expect(await runPulseBellAction(item, 'continue', { say })).toBe(true)
-    expect(mocks.markDone).toHaveBeenCalledWith('item-1', 'continue')
+    expect(mocks.markDone).not.toHaveBeenCalled()
   })
 
   it('only closes an item of an unknown kind', async () => {

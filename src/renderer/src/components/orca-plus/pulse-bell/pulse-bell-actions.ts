@@ -266,6 +266,8 @@ export async function runPulseBellAction(
       place?.say(reason)
       return false
     }
+    // Why: main closes the card once nothing is stopped; an agent refused meanwhile shares its row.
+    return true
   }
   if (
     item.kind === PULSE_BELL_KIND.claudeLimit &&

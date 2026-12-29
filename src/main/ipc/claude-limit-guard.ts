@@ -347,6 +347,7 @@ export function registerClaudeLimitGuardHandlers(
       '[claude-limit-guard]',
       `continue after sign-in fix: ${outcome.resumed} agent(s), ${outcome.waiting} still waiting`
     )
+    syncChatBell(stops.list())
     return outcome
   })
   signIns.refresh()

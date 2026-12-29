@@ -106,6 +106,7 @@ describe('claude rejected sign-ins', () => {
         activeAccountId,
         inactive: ['a', 'b', 'c'].filter((id) => id !== activeAccountId).map(waiting),
         rejected: rejected.list(),
+        excluded: new Set(),
         stoppedOnSignIn: 1,
         othersReadAt: now,
         lastAutoSwitchAt,

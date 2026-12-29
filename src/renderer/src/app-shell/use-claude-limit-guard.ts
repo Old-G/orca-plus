@@ -13,11 +13,13 @@ import {
   type ClaudeLimitSwitchSuggestion
 } from '../../../shared/claude-limit-guard'
 import {
+  claudeAccountsNotForAutoSwitch,
   nextClaudeSignInSwitch,
   withoutRejectedSignIns,
   type ClaudeRejectedSignIn
 } from '../../../shared/claude-rejected-sign-in'
 import type { InactiveAccountUsage } from '../../../shared/agent-usage/rate-limits/rate-limit-types'
+import type { RuntimeClientTarget } from '../../../shared/remote-runtime/host-catalog/runtime-client-target'
 import type { GlobalSettings } from '../../../shared/settings/global-settings-types'
 import { translate } from '@/i18n/i18n'
 import { PULSE_BELL_ACTION, PULSE_BELL_KIND, type PulseBellInput } from '../../../shared/pulse-bell'
@@ -72,10 +74,21 @@ async function autoSwitchAccount(
 
 /** Custom build (pulse-bell): the bell's "Switch account" runs the same switch as the card.
  *  Resolves with why it did not switch, or null. */
-export async function switchClaudeAccountTo(accountId: string | null): Promise<string | null> {
+export async function switchClaudeAccountTo(
+  accountId: string,
+  host?: RuntimeClientTarget
+): Promise<string | null>
+export async function switchClaudeAccountTo(
+  accountId: string | null,
+  host: RuntimeClientTarget
+): Promise<string | null>
+export async function switchClaudeAccountTo(
+  accountId: string | null,
+  host?: RuntimeClientTarget
+): Promise<string | null> {
   const { settings, fetchSettings, recordFeatureInteraction } = useAppStore.getState()
   try {
-    await selectClaudeProviderAccount(defaultScopeHost(settings), {
+    await selectClaudeProviderAccount(host ?? defaultScopeHost(settings), {
       accountId,
       runtime: 'host',
       wslDistro: null
@@ -108,7 +121,8 @@ async function leaveRejectedSignIn(
   to: string | null,
   stopped: number
 ): Promise<void> {
-  if ((await switchClaudeAccountTo(to)) !== null) {
+  // Why local: the stops and the usage readings are this machine's, whatever the default host is.
+  if ((await switchClaudeAccountTo(to, { kind: 'local' })) !== null) {
     return
   }
   toast.success(
@@ -118,7 +132,7 @@ async function leaveRejectedSignIn(
     {
       description: translate(
         'auto.claudeLimit.auto.signInBody',
-        'Claude rejected the sign-in of {{account}}. Agents stopped on it: {{count}} — they continue now.',
+        'Claude rejected the sign-in of {{account}}. Agents stopped on it: {{count}}. The bell shows any that did not continue.',
         { account: accountLabel(settings, from), count: stopped }
       )
     }
@@ -143,6 +157,7 @@ function useClaudeSignInSwitch(input: {
       activeAccountId,
       inactive,
       rejected,
+      excluded: claudeAccountsNotForAutoSwitch(settings ?? {}),
       stoppedOnSignIn,
       othersReadAt,
       lastAutoSwitchAt: lastAutoSwitchAt.current,

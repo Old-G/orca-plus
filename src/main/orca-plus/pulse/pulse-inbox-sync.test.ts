@@ -159,5 +159,8 @@ describe('an HQ+ answer on a closed turn', () => {
     const [moved] = db.listInbox()
     expect(moved?.id).toBe(first?.id)
     expect(moved?.body).toContain('a@example.com to b@example.com')
+    expect(moved?.body).not.toContain('Not continued')
+    sync([{ stoppedAt: 5 }], 'b')
+    expect(db.listInbox()[0]?.body).toContain('Not continued yet: 1.')
   })
 })

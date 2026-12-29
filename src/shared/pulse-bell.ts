@@ -232,12 +232,14 @@ export function claudeAuthStopBellItem(
   const moved = rejected.flatMap((sign) =>
     sign.movedTo === undefined
       ? []
-      : [`Work moved from ${accountName(sign.accountId)} to ${accountName(sign.movedTo)}.`]
+      : [`Claude switched from ${accountName(sign.accountId)} to ${accountName(sign.movedTo)}.`]
   )
   const held = stops.filter((stop) => stop.inputHeld).length
   const signIn = `Sign in${names && ` to ${names}`} again (claude /login)`
   const body = [
     ...moved,
+    // Why: a switch alone does not prove that a stopped agent went on.
+    ...(moved.length > 0 && stops.length > 0 ? [`Not continued yet: ${stops.length}.`] : []),
     held > 0
       ? `${held} not continued: the terminal holds unsent text, or its input cannot be read. Send or clear the text, then Continue.`
       : moved.length > 0

@@ -1,4 +1,5 @@
 // Custom build (claude-limit-guard): accounts whose sign-in the API rejected, and where to go from one.
+import type { ClaudeManagedAccount } from './agent-accounts/managed-account-types'
 import type { InactiveAccountUsage } from './agent-usage/rate-limits/rate-limit-types'
 import { withoutResetWindows } from './agent-usage/rate-limits/without-reset-windows'
 import { isClaudeUsageWaitingForClaude } from './agent-usage/status-copy/usage-waiting-for-cli'
@@ -8,6 +9,7 @@ import {
   CLAUDE_LIMIT_AUTO_SWITCH_COOLDOWN_MS,
   CLAUDE_LIMIT_SWITCH_THRESHOLD_PERCENT
 } from './claude-limit-guard'
+import { readPausedAccountIds, type PausedAccounts } from './settings/paused-accounts'
 
 export type ClaudeRejectedSignIn = {
   /** Null: the system default sign-in. */
@@ -33,6 +35,20 @@ export function withoutRejectedSignIns(
   )
 }
 
+/** Accounts no switch may pick by itself: paused by the owner, or signed in inside WSL. */
+export function claudeAccountsNotForAutoSwitch(settings: {
+  claudeManagedAccounts?: readonly Pick<ClaudeManagedAccount, 'id' | 'managedAuthRuntime'>[]
+  pausedAccounts?: PausedAccounts
+}): Set<string> {
+  const excluded = readPausedAccountIds(settings, 'claude')
+  for (const account of settings.claudeManagedAccounts ?? []) {
+    if (account.managedAuthRuntime === 'wsl') {
+      excluded.add(account.id)
+    }
+  }
+  return excluded
+}
+
 function hasRoom(entry: InactiveAccountUsage, now: number): boolean {
   const free = entry.rateLimits && claudeFreePercent(withoutResetWindows(entry.rateLimits, now))
   return (free ?? 100) > 100 - CLAUDE_LIMIT_SWITCH_THRESHOLD_PERCENT
@@ -53,6 +69,8 @@ export function nextClaudeSignInSwitch(input: {
   activeAccountId: string | null
   inactive: readonly InactiveAccountUsage[]
   rejected: readonly ClaudeRejectedSignIn[]
+  /** See `claudeAccountsNotForAutoSwitch`. */
+  excluded: ReadonlySet<string>
   stoppedOnSignIn: number
   /** When the last finished read of the other accounts began. */
   othersReadAt: number | null
@@ -69,8 +87,8 @@ export function nextClaudeSignInSwitch(input: {
   ) {
     return null
   }
-  const candidates = withoutRejectedSignIns(input.inactive, rejected).filter((entry) =>
-    hasRoom(entry, now)
+  const candidates = withoutRejectedSignIns(input.inactive, rejected).filter(
+    (entry) => !input.excluded.has(entry.accountId) && hasRoom(entry, now)
   )
   const readable = candidates
     .filter(

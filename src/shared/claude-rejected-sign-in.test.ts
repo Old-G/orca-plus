@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { InactiveAccountUsage } from './agent-usage/rate-limits/rate-limit-types'
-import { nextClaudeSignInSwitch, withoutRejectedSignIns } from './claude-rejected-sign-in'
+import {
+  claudeAccountsNotForAutoSwitch,
+  nextClaudeSignInSwitch,
+  withoutRejectedSignIns
+} from './claude-rejected-sign-in'
 
 const MINUTE = 60_000
 const REJECTED_AT = 1_000 * MINUTE
@@ -59,6 +63,7 @@ function target(
     activeAccountId: 'a',
     inactive,
     rejected: rejectedIds.map((accountId) => ({ accountId, at: REJECTED_AT })),
+    excluded: new Set<string>(),
     stoppedOnSignIn: 1,
     othersReadAt: NOW,
     lastAutoSwitchAt: null,
@@ -111,6 +116,19 @@ describe('switching away from a rejected sign-in', () => {
     expect(target([reading('b', 5), reading('c', 50)], { rejectedIds })).toBe('c')
     expect(target([waiting('b', ALIVE), waiting('c', ALIVE)], { rejectedIds })).toBe('c')
     expect(target([waiting('b', ALIVE)], { rejectedIds })).toBeUndefined()
+  })
+
+  it('skips an account the owner paused, or one signed in inside WSL, for the next best', () => {
+    const excluded = claudeAccountsNotForAutoSwitch({
+      claudeManagedAccounts: [
+        { id: 'b' },
+        { id: 'c', managedAuthRuntime: 'wsl' },
+        { id: 'd', managedAuthRuntime: 'host' }
+      ],
+      pausedAccounts: { claude: ['b'], codex: ['d'] }
+    })
+    expect(target([reading('b', 5), reading('c', 5), reading('d', 50)], { excluded })).toBe('d')
+    expect(target([waiting('b', ALIVE), waiting('c', ALIVE)], { excluded })).toBeUndefined()
   })
 
   it('needs a stopped agent and leaves ten minutes between switches', () => {
