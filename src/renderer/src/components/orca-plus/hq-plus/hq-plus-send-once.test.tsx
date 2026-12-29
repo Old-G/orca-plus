@@ -67,7 +67,7 @@ beforeEach(() => {
   markDone.mockClear()
   vi.stubGlobal('api', {
     ...window.api,
-    outgoingApproval: { settleAgentDraft },
+    outgoingApproval: { settleAgentDraft, phoneDraftSending: async () => false },
     pulseBell: { markDone, list: async () => [] }
   })
 })

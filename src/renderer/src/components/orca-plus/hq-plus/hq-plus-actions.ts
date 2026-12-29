@@ -448,6 +448,10 @@ export async function sendHqPlusAgentDraft(
   if (!hqWorktreeId) {
     return noHqWorkspace
   }
+  const draftId = card.entry?.refKind === 'draft' ? card.entry.refId : null
+  if (draftId && (await window.api.outgoingApproval.phoneDraftSending(draftId))) {
+    return { ok: false, message: 'Your phone is sending this card now. Look again in a minute.' }
+  }
   const { prompt, name } = agentDraftErrand(card)
   const started = await startHqChatWithPrompt(hqWorktreeId, prompt, name)
   return closeOnceChatHasText(started, () => settleHqPlusAgentDraft(card, 'approved'))

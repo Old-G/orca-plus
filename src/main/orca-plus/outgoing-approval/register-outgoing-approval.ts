@@ -27,6 +27,7 @@ import {
 import { describeOutgoingDraft, type OutgoingContextSources } from './outgoing-approval-context'
 import { OutgoingApprovalGate } from './outgoing-approval-gate'
 import { settleAgentDraft } from './outgoing-permission-delivery'
+import { refuseWhilePhoneSends } from './phone-draft-send'
 import { registerPermissionAnswer } from './register-permission-answer'
 import { bindOwnCalls, isOwnGateDraft, runOwnCall } from './outgoing-own-calls'
 import { bindOutgoingGateEndpoint } from './outgoing-gate-endpoint'
@@ -321,6 +322,7 @@ export function registerOutgoingApproval(
     if (typeof id !== 'string' || (outcome !== 'approved' && outcome !== 'rejected')) {
       throw new Error('outgoingApproval:settleAgentDraft needs a draft id and approved or rejected')
     }
+    refuseWhilePhoneSends(id)
     settleAgentDraft(pulseDb(), id, outcome)
   })
 

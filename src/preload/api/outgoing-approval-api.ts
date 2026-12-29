@@ -18,6 +18,8 @@ export type OutgoingApprovalApi = {
   options: (draftId: string) => Promise<OutgoingApprovalOptions>
   /** Custom build (hq-plus-side-blocks): settles a draft an agent added by hand (no held call). */
   settleAgentDraft: (draftId: string, outcome: 'approved' | 'rejected') => Promise<void>
+  /** A phone's «Send via HQ» on this draft is on its way; asked before the Mac sends it too. */
+  phoneDraftSending: (draftId: string) => Promise<boolean>
   /** Custom build (hq-phone-press): the phone's «Send via HQ» — a new chat in that workspace takes the
    *  draft while the phone keeps its permission, then the draft is settled. */
   sendPhoneDraft: (
