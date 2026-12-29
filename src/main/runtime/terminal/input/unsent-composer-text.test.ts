@@ -192,9 +192,9 @@ it('says nothing about unsent text where no Claude composer shows, when asked fo
   ])
   const unshown = ['unshown-draft', 'unshown-empty', 'unshown-menu']
   for (const ptyId of unshown) {
-    panes.registerPty(ptyId, 'wt-1')
+    panes.parts.registry.registerPty(ptyId, 'wt-1')
   }
-  const read = async (ptyId: string) => [ptyId, await panes.readUnsentText(ptyId, true)]
+  const read = async (ptyId: string) => [ptyId, await panes.parts.input.readUnsentText(ptyId, true)]
   expect(await Promise.all([...shown, ...unshown].map(read))).toEqual([
     ['draft', true],
     ['empty', false],
@@ -208,7 +208,7 @@ it('says nothing about unsent text where no Claude composer shows, when asked fo
     ['unshown-empty', false],
     ['unshown-menu', null]
   ])
-  expect(await panes.readUnsentText('no-composer')).toBe(false)
+  expect(await panes.parts.input.readUnsentText('no-composer')).toBe(false)
 })
 
 it('keeps text typed while a terminal waits for the host to restart it, unless a person chose to', async () => {

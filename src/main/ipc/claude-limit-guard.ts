@@ -200,7 +200,8 @@ export function registerClaudeLimitGuardHandlers(
       resumeTerminal(runtime, paneKey, prompt, inputIsFree),
     terminalAccountId: (paneKey) => claudeTerminalAccountId(runtime, paneKey, activeAccountId()),
     terminalHoldsDraft: (paneKey) => claudeTerminalHoldsDraft(runtime, paneKey),
-    terminalIsOpen: (paneKey) => runtime.getTerminalHandleForPaneKey(paneKey) !== null,
+    terminalIsOpen: (paneKey) =>
+      runtime.parts.records.getTerminalHandleForPaneKey(paneKey) !== null,
     scheduleLateFollow: (step) => runStepAfter(LATE_FOLLOW_DELAY_MS, step),
     moveTerminal: (paneKey) =>
       moveClaudeTerminalToActiveAccount(

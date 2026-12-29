@@ -179,7 +179,12 @@ describe('claude terminals on the account a switch left', () => {
     try {
       let draft = false
       const sendTerminal = vi.fn(async (_handle: string, _input: { text: string }) => {})
-      const runtime = { getTerminalHandleForPaneKey: () => 'handle', sendTerminal }
+      const runtime = {
+        parts: {
+          records: { getTerminalHandleForPaneKey: () => 'handle' },
+          input: { sendTerminal }
+        }
+      }
       const nudge = typeContinue(runtime as never, PANE, undefined, async () => !draft)
       await vi.advanceTimersByTimeAsync(100)
       draft = true
