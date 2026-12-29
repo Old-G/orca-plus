@@ -71,6 +71,8 @@ import { projectReceiptPass } from './hq-project-receipts'
 import { hqRouterNote } from './hq-router-note'
 import { startHqSlackVoice } from './hq-slack-voice'
 import { routerRepo } from './hq-router-scope'
+import { MAC_PRESS, restoreTurns } from './hq-send-presses'
+import { savedPhonePaired } from './saved-phone-paired'
 import { cardPartsActions } from './hq-card-parts'
 import type { SendToProjectCard } from './hq-send-to-project'
 import { hqSendRefusal } from '../../shared/hq-send-to-project'
@@ -1329,16 +1331,21 @@ export function registerHqSlackIntake(
   const cardToProject = cardToProjectActions(runtime, store, projectCard)
   const cardParts = cardPartsActions(runtime, store, projectCard)
   ipcMain.handle('hqIntake:sendToProjects', (_event, slugs: unknown, chosen: unknown) =>
-    cardParts.send(slugs, chosen, () => true)
+    cardParts.send(slugs, chosen, MAC_PRESS)
   )
   ipcMain.handle('hqIntake:cardParts', (_event, chosen: unknown) => cardParts.check(chosen))
   ipcMain.handle('hqIntake:leaveCardPart', (_event, slug: unknown, chosen: unknown) =>
     cardParts.leave(slug, chosen)
   )
+  try {
+    restoreTurns(runtime.pulseIntake().turns, savedPhonePaired)
+  } catch (error) {
+    console.warn('[hq-router] cards sent from phones could not be read at start:', error)
+  }
   provideHqCardToProject(cardToProject)
   provideHqCardParts(cardParts)
   ipcMain.handle('hqIntake:sendToProject', (_event, slug: unknown, chosen: unknown) =>
-    cardToProject.send(slug, chosen, () => true)
+    cardToProject.send(slug, chosen, MAC_PRESS)
   )
   ipcMain.handle('hqIntake:projectLeadStates', (_event, slugs: unknown, chosen: unknown) =>
     cardToProject.states(slugs, chosen)

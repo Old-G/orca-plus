@@ -22,6 +22,7 @@ import { AgentSessionJournalError } from '../../agent-session-journal/writing/jo
 import type { AgentSessionRecord } from '../../../../shared/agent-session/lifecycle/agent-session-record'
 import { isBotGroupMemberSession } from '../../../../shared/bots/groups/bot-group'
 import { liftStructuredQueueRestartHold } from './structured-agent-session-queued-pause'
+import { hasSendConditions, sendLapsed } from './structured-agent-session-send-condition'
 import { admitQueuedMessage, settleRefusedQueuedCard } from './structured-agent-session-queued-mail'
 import type { AgentJournalMessageItem } from '../../../../shared/agent-session/journal/agent-session-journal-types'
 export { maybeQueueStructuredAgentSessionSend } from './structured-agent-session-send-admission'
@@ -128,9 +129,20 @@ export class StructuredAgentSessionQueuedMessageDrain {
     }
     // A guarded host claims only the card its guard passed, asked within the claim's lane.
     let refused: { error: unknown; command: boolean } | undefined
-    const admit: JournalAutomaticAdmit | undefined = this.deps.assertQueuedMessageAllowed
+    // Custom build (phone-admit): refused at the handover instead, the card would come back and be taken again.
+    let lapsed = false
+    const guarded = !!this.deps.assertQueuedMessageAllowed || hasSendConditions()
+    const admit: JournalAutomaticAdmit | undefined = guarded
       ? (card) => {
           try {
+            try {
+              lapsed = sendLapsed(card.messageId)
+            } catch (error) {
+              throw new QueuedMessageAdmissionUnavailableError(error)
+            }
+            if (lapsed) {
+              return false
+            }
             const switchesAgent =
               !!card.targetSelection &&
               (this.deps.isProviderSwitchReleased?.() ?? isAgentSessionProviderSwitchReleased()) &&
@@ -178,6 +190,11 @@ export class StructuredAgentSessionQueuedMessageDrain {
       this.retries.delete(session)
     }
     if (result.kind === 'needs-admission') {
+      if (lapsed) {
+        await journal.queuedMessages.withdraw([result.messageId])
+        this.schedule(sessionId)
+        return
+      }
       if (refused?.error instanceof QueuedMessageAdmissionUnavailableError) {
         const delay = Math.min((retry?.delay ?? 25) * 2, 30_000)
         const timer = setTimeout(() => {

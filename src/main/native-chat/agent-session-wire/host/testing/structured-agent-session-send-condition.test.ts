@@ -63,13 +63,34 @@ it.each([false, true])('a text a busy chat kept in its queue, phone paired: %s',
   holds = paired
   await rig.settleAccepted(running, 'running')
   await eventually(async () => {
-    expect((await rig!.handoff(id))?.dispatchState).toBe(paired ? 'pending' : 'rejected')
     expect(dispatched()).toHaveLength(paired ? 2 : 1)
+    expect(await rig!.drafts()).toEqual([])
   })
   if (!paired) {
-    await rig.deleteQueued(id)
-    expect(await rig.drafts()).toEqual([])
+    await rig.send('from the Mac', 'queue-if-active').result
+    await eventually(() => expect(dispatched()).toHaveLength(2))
+    expect(await rig.handoff(id)).toBeUndefined()
   }
+})
+
+it('a queued text waits while its condition cannot be read, then goes', async () => {
+  rig = await createQueuedMessageTestRig()
+  const running = await rig.workingSend()
+  let known = false
+  const { id, result } = rig.send('from the phone', 'queue-if-active')
+  only(id, () => {
+    if (!known) {
+      throw new Error('the pairings are not read yet')
+    }
+    return true
+  })
+  await result
+  await rig.settleAccepted(running, 'running')
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  expect(await rig.drafts()).toMatchObject([{ messageId: id, state: 'waiting' }])
+  expect(dispatched()).toHaveLength(1)
+  known = true
+  await eventually(() => expect(dispatched()).toHaveLength(2))
 })
 
 it('a text the chat already took stays taken', async () => {

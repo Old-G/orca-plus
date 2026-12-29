@@ -22,6 +22,7 @@ import {
   type Words
 } from './hq-card-part-words'
 import { checkOwnerDelivery } from './hq-intake-delivery'
+import type { OwnerPress } from '../runtime/rpc/callers/rpc-caller-owner'
 import { pressOf } from './hq-card-to-project'
 import { joinPress, joinTurn, type SendPresses } from './hq-send-presses'
 import { canLaunchIntake, showTurnBadges } from './hq-intake-turn'
@@ -265,11 +266,11 @@ export function cardPartsActions(
 
   return {
     check,
-    /** `holds`: whether this press still counts, asked again as each lead takes its part. */
+    /** `press`: asked again whether it still counts as each lead takes its part. */
     send: async (
       rawSlugs: unknown,
       chosen: unknown,
-      holds: () => boolean
+      press: OwnerPress
     ): Promise<HqSendToProjectsResult> => {
       const slugs = slugsOf(rawSlugs)
       const card = isSelection(chosen) ? cards.current(chosen) : null
@@ -297,7 +298,7 @@ export function cardPartsActions(
         .filter((part) => slugs.includes(part.slug.toLowerCase()) && !part.chat)
         .map((part) => {
           const key = jobOf(split, part)
-          const presses = { what: pressOf(part.slug, chosen), holds: [holds] }
+          const presses = { what: pressOf(part.slug, chosen), by: [press] }
           const prior = running.get(key)
           if (prior) {
             joinPress(prior.presses, presses)
@@ -305,7 +306,7 @@ export function cardPartsActions(
           }
           const turn = turnOf(found.card, part)
           if (turn) {
-            joinTurn(turn.operation, presses)
+            joinTurn(runtime.pulseIntake().turns, turn.operation, presses)
             return undefined
           }
           const done = sendPart(chosen, found, part, presses).finally(() => running.delete(key))

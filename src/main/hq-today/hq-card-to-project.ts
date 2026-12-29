@@ -12,6 +12,7 @@ import {
 import { readHqIntake, type HqIntake } from '../../shared/hq-slack-intake'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
+import type { OwnerPress } from '../runtime/rpc/callers/rpc-caller-owner'
 import { projectLeadStates } from './hq-project-lead-states'
 import { joinPress, type SendPresses } from './hq-send-presses'
 import { isSelection, sendToProject, type SendToProjectCard } from './hq-send-to-project'
@@ -21,8 +22,8 @@ const ANSWER_MS = 12_000
 const KEPT_MS = 15 * 60_000
 
 export type HqCardToProject = {
-  /** `holds`: whether this press still counts, asked again as a chat takes the card. */
-  send: (slug: unknown, chosen: unknown, holds: () => boolean) => Promise<HqSendToProjectResult>
+  /** `press`: asked again whether it still counts as a chat takes the card. */
+  send: (slug: unknown, chosen: unknown, press: OwnerPress) => Promise<HqSendToProjectResult>
   states: (slugs: unknown, chosen: unknown) => Promise<HqProjectLeadState[]>
 }
 
@@ -192,7 +193,7 @@ export function cardToProjectActions(
   }
 
   return {
-    send: async (slug, chosen, holds) => {
+    send: async (slug, chosen, press) => {
       const card = isSelection(chosen) ? readHqIntake(chosen.refId) : null
       if (typeof slug !== 'string' || !slug || !isSelection(chosen) || !card) {
         return hqSendToProjectStop('gone')
@@ -200,7 +201,7 @@ export function cardToProjectActions(
       const key = `${chosen.id}\0${hqIntakeContent(card)}`
       const other = running.get(key)
       const joined = other && (chosen.check || !other.check) ? other : undefined
-      const presses = { what: pressOf(slug, chosen), holds: [holds] }
+      const presses = { what: pressOf(slug, chosen), by: [press] }
       if (!chosen.check) {
         joinPress(joined?.presses, presses)
       }
