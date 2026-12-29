@@ -117,6 +117,7 @@ export function startHqInWork(store: Store, runtime: OrcaRuntimeService): () => 
             .pulseListJournal({
               kind: 'chat.report',
               sessionId,
+              withoutOwnerCards: true,
               oldestFirst: true,
               limit: MAX_REPORTS
             })

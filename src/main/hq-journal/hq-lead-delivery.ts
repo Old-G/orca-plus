@@ -2,6 +2,7 @@ import {
   HQ_JOURNAL_ALL_ROOMS,
   HQ_JOURNAL_BODY_MAX,
   HQ_JOURNAL_KIND,
+  HQ_LEAD_BATCH_SOURCE,
   hqJournalTitle,
   type HqJournalEntry
 } from '../../shared/hq-journal'
@@ -13,7 +14,6 @@ import { hqSessionClosed } from '../../shared/hq-sessions'
 import type { RelayDeps } from './hq-parent-reports'
 import type { HqDeliverDeps } from './hq-journal-send-live'
 
-const LEAD_BATCH_SOURCE = 'lead-batch'
 type HqLeadPulse = Pick<
   HqThreadsDeps['pulse'],
   'getSession' | 'listSessionsByAddress' | 'liveSessionOf' | 'deliverySession'
@@ -149,7 +149,7 @@ export function hqLeadBatchGiveUp(
   const sessionId = hqLeadBatchSession(deps.pulse, held)
   const session = deps.pulse.getSession(sessionId)
   const workspace = session?.workspace ?? HQ_JOURNAL_ALL_ROOMS
-  const dedupeKey = `${LEAD_BATCH_SOURCE}:${held.sessionId}:${held.address}:${held.since}`
+  const dedupeKey = `${HQ_LEAD_BATCH_SOURCE}:${held.sessionId}:${held.address}:${held.since}`
   // Why: a batch given up twice (a crash before the save) adds no row, so nothing would hold the texts.
   const known = deps.pulse.list({ dedupeKey, limit: 1 }).length > 0
   const older = known
@@ -157,7 +157,7 @@ export function hqLeadBatchGiveUp(
     : linesToFold(
         deps.pulse.list({
           address: held.address,
-          source: LEAD_BATCH_SOURCE,
+          source: HQ_LEAD_BATCH_SOURCE,
           status: 'open',
           workspaces: [workspace]
         }),
@@ -183,7 +183,7 @@ export function hqLeadBatchGiveUp(
       replyTo: null,
       refKind: 'session',
       refId: sessionId,
-      source: LEAD_BATCH_SOURCE,
+      source: HQ_LEAD_BATCH_SOURCE,
       dedupeKey
     },
     ...older.map((line) => journalEntryAsInput(line, { status: 'done' }))

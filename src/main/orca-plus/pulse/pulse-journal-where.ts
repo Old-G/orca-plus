@@ -1,6 +1,10 @@
 // Custom build (pulse-main-stalls): listJournal's filters as a WHERE clause, out of pulse-journal.ts.
 import type { SqliteBindings } from '../../sqlite/sqlite-statement'
-import { HQ_JOURNAL_NEEDS_PARTIES, type HqJournalQuery } from '../../../shared/hq-journal'
+import {
+  HQ_JOURNAL_NEEDS_PARTIES,
+  HQ_OWNER_CARD_SOURCES,
+  type HqJournalQuery
+} from '../../../shared/hq-journal'
 
 /** `null` when the query can match nothing (an empty room list). */
 export function journalWhere(query: HqJournalQuery): { sql: string; args: SqliteBindings } | null {
@@ -54,6 +58,12 @@ export function journalWhere(query: HqJournalQuery): { sql: string; args: Sqlite
       where.push(`${column} = ?`)
       args.push(value)
     }
+  }
+  if (query.withoutOwnerCards) {
+    where.push(
+      `(source IS NULL OR source NOT IN (${HQ_OWNER_CARD_SOURCES.map(() => '?').join(', ')}))`
+    )
+    args.push(...HQ_OWNER_CARD_SOURCES)
   }
   if (query.kind) {
     const family = query.kind.endsWith('*') ? query.kind.slice(0, -1) : null

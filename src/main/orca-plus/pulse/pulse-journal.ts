@@ -9,7 +9,7 @@ import {
   HQ_JOURNAL_UNASSIGNED,
   HQ_OWNER_WORDS_SOURCE,
   HQ_OWNER_WORDS_UNDELIVERED_SOURCE,
-  HQ_PHONE_UNSENT_SOURCE,
+  HQ_UNDELIVERED_CARD_SOURCES,
   hqJournalMatches,
   hqJournalBody,
   hqJournalTitle,
@@ -197,9 +197,9 @@ function settleSupersededInTransaction(core: PulseCore, input: HqJournalInput): 
   const older = core.db
     .prepare(
       // Why not one with the owner's words on their way or not delivered: they show only on that open card.
-      // Nor a message that did not go: it waits for the owner, and a chat's report does not answer it.
+      // Nor messages that did not go: they wait for the owner, and a chat's report does not answer them.
       `SELECT * FROM journal WHERE kind = ? AND ref_id = ? AND status = 'open' AND dedupe_key != ?
-       AND source IS NOT ?
+       AND (source IS NULL OR source NOT IN (${HQ_UNDELIVERED_CARD_SOURCES.map(() => '?').join(', ')}))
        AND NOT EXISTS (SELECT 1 FROM journal words
          WHERE words.ref_id = journal.id AND words.status = 'open' AND words.source IN (?, ?))`
     )
@@ -207,7 +207,7 @@ function settleSupersededInTransaction(core: PulseCore, input: HqJournalInput): 
       input.kind,
       input.refId,
       input.dedupeKey,
-      HQ_PHONE_UNSENT_SOURCE,
+      ...HQ_UNDELIVERED_CARD_SOURCES,
       HQ_OWNER_WORDS_SOURCE,
       HQ_OWNER_WORDS_UNDELIVERED_SOURCE
     )

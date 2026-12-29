@@ -212,7 +212,12 @@ export function createHqContextService(deps: HqContextDeps): HqContextService {
       waitings: deps.pulse.listWaitings().filter((waiting) => same(waiting.project, project)),
       agreements: agreements(project),
       sessions: deps.pulse.listSessionsByProject(project),
-      reports: deps.pulse.list({ kind: HQ_JOURNAL_KIND.chatReport, project, limit: 3 }),
+      reports: deps.pulse.list({
+        kind: HQ_JOURNAL_KIND.chatReport,
+        project,
+        withoutOwnerCards: true,
+        limit: 3
+      }),
       conversations: deps.pulse.listOpenConversations?.(project) ?? [],
       personName: (id) => (id ? (names.get(id) ?? null) : null),
       people,

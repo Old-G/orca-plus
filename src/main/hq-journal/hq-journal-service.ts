@@ -32,6 +32,7 @@ import {
   type HqCallerScope,
   type HqRoomSources
 } from './hq-journal-rooms'
+import { hqWithoutUnsentWords } from './hq-phone-send'
 
 const PLACING_TTL_MS = 60_000
 const SYNC_DEBOUNCE_MS = 2_000
@@ -280,11 +281,12 @@ export function createHqJournalService(deps: HqJournalServiceDeps): HqJournalSer
           }
         ])
       }
+      const entries = deps.pulse.list({ ...query, workspaces: [room] })
       return {
         scope: 'room',
         room,
         roomName: roomName(roomSources, room),
-        entries: deps.pulse.list({ ...query, workspaces: [room] })
+        entries: scope.kind === 'room' ? hqWithoutUnsentWords(entries) : entries
       }
     },
 

@@ -49,6 +49,24 @@ export const HQ_OWNER_WORDS_UNDELIVERED_SOURCE = 'hq-owner-words-undelivered'
 
 /** Custom build (hq-phone-press): the owner's card with a message that did not go; its text is nowhere else. */
 export const HQ_PHONE_UNSENT_SOURCE = 'phone-unsent'
+/** Custom build (hq-lead-batch): the owner's card with messages no Lead took. */
+export const HQ_LEAD_BATCH_SOURCE = 'lead-batch'
+/** The owner's card about a worker's report nobody took. */
+export const HQ_DELIVERY_CARD_SOURCE = 'worker-report-recovery'
+
+/** Custom build (hq-owner-cards, VP9): cards with messages that did not go. Only the owner closes them (or a
+ *  newer card that takes their messages over): the chat's next report or turn does not answer them. */
+export const HQ_UNDELIVERED_CARD_SOURCES: readonly string[] = [
+  HQ_PHONE_UNSENT_SOURCE,
+  HQ_LEAD_BATCH_SOURCE
+]
+/** Rows of a chat's reports that are the owner's cards, never the chat's own words. */
+export const HQ_OWNER_CARD_SOURCES: readonly string[] = [
+  ...HQ_UNDELIVERED_CARD_SOURCES,
+  HQ_DELIVERY_CARD_SOURCE
+]
+export const isHqUndeliveredCard = (row: { source: string | null }): boolean =>
+  row.source !== null && HQ_UNDELIVERED_CARD_SOURCES.includes(row.source)
 
 /** Who moves next: `nobody`, the owner (`owner:decide|approve|reply`), an agent (`agent:<address>`,
  *  `agent:new`) or a person (`person:<id>`). */
@@ -137,6 +155,8 @@ export type HqJournalQuery = {
   address?: string
   sessionId?: string
   source?: string
+  /** Custom build (hq-owner-cards): only what chats said, without the owner's cards. */
+  withoutOwnerCards?: boolean
   /** Custom build (pulse-hot-indexes): the one row written under this key. */
   dedupeKey?: string
   /** Custom build (hq-fix-now-p1-only): rows pointing at this ref, e.g. one Codex report's findings. */

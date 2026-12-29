@@ -1,7 +1,8 @@
 import {
+  HQ_DELIVERY_CARD_SOURCE,
   HQ_JOURNAL_KIND,
   HQ_JOURNAL_REPORT_SOURCE,
-  HQ_PHONE_UNSENT_SOURCE,
+  HQ_OWNER_CARD_SOURCES,
   type HqJournalEntry,
   type HqJournalInput,
   type HqJournalQuery
@@ -10,11 +11,11 @@ import { journalEntryAsInput } from './hq-journal-adapters'
 import type { HqThreadsDeps } from './hq-journal-threads'
 import { statusOf } from './hq-report-notice'
 
-export const DELIVERY_CARD_SOURCE = 'worker-report-recovery'
+export const DELIVERY_CARD_SOURCE = HQ_DELIVERY_CARD_SOURCE
 
-/** The owner's cards about a delivery are rows of the same chat and kind, but never the chat's own words. */
+/** The owner's cards are rows of the same chat and kind, but never the chat's own words. */
 export const isChatsOwnReport = (row: Pick<HqJournalEntry, 'source'>): boolean =>
-  row.source !== DELIVERY_CARD_SOURCE && row.source !== HQ_PHONE_UNSENT_SOURCE
+  row.source === null || !HQ_OWNER_CARD_SOURCES.includes(row.source)
 export const REPORT_DELIVERY_KIND = 'chat.report-delivery'
 
 export const carriedQuestionKey = (reportId: string) => `worker-report:carried:${reportId}`

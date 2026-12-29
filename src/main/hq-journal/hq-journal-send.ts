@@ -19,7 +19,7 @@ import type { HqThreads, HqThreadsDeps } from './hq-journal-threads'
 import { hqLeadBatchSession } from './hq-lead-delivery'
 import { hqLeadBatchPrompt, hqLeadUrgent } from './hq-lead-batch'
 import { hqLeadPassedOnLine, hqLeadSuccessorOf } from './hq-lead-successor'
-import { createHqPhoneSend, hqPhoneUnsentRows } from './hq-phone-send'
+import { createHqPhoneSend, HQ_OWNER_SEND_KEY, hqPhoneUnsentRows } from './hq-phone-send'
 import {
   hqColdChat,
   hqNotTakenText,
@@ -256,6 +256,7 @@ export function createHqSend(
         ? null
         : await hqColdChat(deps, target.sessionId, prompt, scope.sessionId, phone?.deliver)
     const deliveredTo = cold ?? target.sessionId
+    const sendId = operationId ?? randomUUID()
     const unsent = (edited: string | null): void => {
       const to = { workspace: target.workspace, project: target.project, address }
       deps.pulse.record(
@@ -264,7 +265,7 @@ export function createHqSend(
           message.text,
           edited,
           quoted,
-          randomUUID(),
+          `${sendId}:${randomUUID()}`,
           deps.now()
         )
       )
@@ -336,8 +337,8 @@ export function createHqSend(
     const parentHint = tookOver ? originalTarget : addressedLead ? 'current' : null
     const stamp = parentHint ? `lead:${encodeURIComponent(parentHint)}:` : ''
     const dedupeKey = scope.sessionId
-      ? `chat-send:${scope.sessionId}:${stamp}${operationId ?? randomUUID()}`
-      : `owner-send:${operationId ?? randomUUID()}`
+      ? `chat-send:${scope.sessionId}:${stamp}${sendId}`
+      : `${HQ_OWNER_SEND_KEY}${sendId}`
     deps.pulse.record([
       {
         workspace: target.workspace,

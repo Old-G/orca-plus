@@ -30,7 +30,7 @@ import { hqHandOff } from './hq-journal-handoff'
 import type { HqLeadBatch } from './hq-lead-batch'
 import { createHqSend, HQ_JOURNAL_OFF as JOURNAL_OFF, hqRoomOf as roomOf } from './hq-journal-send'
 import type { HqSendOnClosed } from './hq-journal-send-live'
-import type { HqPhoneSendDeps } from './hq-phone-send'
+import { hqWithoutUnsentWords, type HqPhoneSendDeps } from './hq-phone-send'
 import type { HqLeadOfAsk, HqLeadSuccessorAsk } from './hq-lead-of'
 import type { HqLeadResult } from '../../shared/hq-lead-of'
 
@@ -263,7 +263,11 @@ export function createHqThreads(deps: HqThreadsDeps): HqThreads {
       if (entries.length === 0 && sessions.length === 0) {
         throw new Error(`No thread ${address} in this chat's room.`)
       }
-      return { address, entries, sessions }
+      return {
+        address,
+        entries: scope.kind === 'room' ? hqWithoutUnsentWords(entries) : entries,
+        sessions
+      }
     },
 
     send: createHqSend(deps, addressFor),

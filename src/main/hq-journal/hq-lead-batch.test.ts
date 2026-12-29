@@ -38,7 +38,8 @@ const SCOPES: Record<string, HqCallerScope> = {
   claude_lead: ROOM('claude_lead'),
   claude_plain: ROOM('claude_plain'),
   claude_w1: ROOM('claude_w1'),
-  claude_w2: ROOM('claude_w2')
+  claude_w2: ROOM('claude_w2'),
+  claude_heir: ROOM('claude_heir')
 }
 
 /** Runs every timer due by `clock + ms`, in order, like the event loop would. */
@@ -384,6 +385,56 @@ describe('Lead batch', () => {
       giveUp(2, ['b'.repeat(3_000)])
       expect(open().map((row) => row.body?.length)).toEqual([3_000, 3_000])
     })
+  })
+
+  it('the card with held messages outlives the Lead’s reports and its handoff, until the owner answers', async () => {
+    const giveUp = (since: number, prompt: string) =>
+      hqLeadBatchGiveUp(
+        {
+          pulse: {
+            getSession: (id) => db.getSession(id),
+            listSessionsByAddress: (address) => db.listSessionsByAddress(address),
+            record: (inputs) => db.recordJournal(inputs),
+            list: (query) => db.listJournal(query)
+          },
+          now: () => clock
+        },
+        {
+          address: lead(),
+          sessionId: 'claude_lead',
+          prompts: [prompt],
+          since,
+          dueAt: since,
+          tries: 3
+        },
+        prompt
+      )
+    const card = () => db.listJournal({ source: 'lead-batch', status: 'open' })
+    const questions = () =>
+      db.listJournal({ sessionId: 'claude_lead', source: 'chat-report', status: 'open' })
+    await threads.report({ sessionId: 'claude_lead' }, { done: 'Asked', ask: 'Ship it?' })
+    clock += 1_000
+    giveUp(1, 'DONE · T1')
+    clock += 1_000
+    await threads.report({ sessionId: 'claude_lead' }, { done: 'Next turn' })
+    expect(questions()).toEqual([])
+    expect(card()).toMatchObject([{ body: 'DONE · T1' }])
+    const shown = hqPlusLog(db.listJournal({ limit: 100 }), [], 0)
+    expect(shown.find((item) => item.id === card()[0].id)).toMatchObject({
+      kind: 'card',
+      open: true
+    })
+
+    threads.handoff('claude_lead', 'claude_heir')
+    clock += 1_000
+    await threads.report({ sessionId: 'claude_heir' }, { done: 'Went on' })
+    expect(card()).toMatchObject([{ sessionId: 'claude_heir', body: 'DONE · T1' }])
+    giveUp(2, 'DONE · T2')
+    expect(card()).toMatchObject([{ body: 'DONE · T1\n\nDONE · T2' }])
+
+    const { id, address } = card()[0]
+    await threads.send({}, { address: address ?? '', text: 'Seen', replyTo: id })
+    expect(card()).toEqual([])
   })
 
   it('puts the held ones back when an urgent message cannot be delivered', async () => {

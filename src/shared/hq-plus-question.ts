@@ -1,6 +1,6 @@
 // Custom build (hq-plus-ui, DQ1): which question an unsent answer was typed for. A chat may ask something
 // else meanwhile, and the words must not answer that by themselves.
-import { HQ_PHONE_UNSENT_SOURCE } from './hq-journal'
+import { isHqUndeliveredCard } from './hq-journal'
 import type { HqPlusCard, HqPlusLogItem } from './hq-plus-log'
 import { hqPlusQuestionOf, type HqPlusTranslate } from './hq-plus-card-words'
 
@@ -33,7 +33,7 @@ export function hqPlusQuestionIds(card: HqPlusCard | null): readonly string[] {
       card.id,
       ...(inbox ? [`inbox:${inbox.id}`] : []),
       ...(entry?.refKind === 'inbox' && entry.refId ? [`inbox:${entry.refId}`] : []),
-      ...((entry?.source === 'handoff' || entry?.source === HQ_PHONE_UNSENT_SOURCE) && entry.replyTo
+      ...(entry && (entry.source === 'handoff' || isHqUndeliveredCard(entry)) && entry.replyTo
         ? [entry.replyTo]
         : [])
     ])
