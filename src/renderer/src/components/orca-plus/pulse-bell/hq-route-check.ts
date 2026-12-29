@@ -17,7 +17,7 @@ export async function checkHqRouteDelivery(chosen: HqIntakeSelection): Promise<S
       : NOT_SENT
   }
   if (result.intakeStatus) {
-    return intakeFailure(result.intakeStatus, result.waitingFor)
+    return intakeFailure(result.intakeStatus, result.waitingFor, undefined, result.why)
   }
   toast.info(
     translate(

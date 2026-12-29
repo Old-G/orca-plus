@@ -9,7 +9,7 @@ import { defineMethod, type RpcContext } from '../core'
 
 function ownerActions(context: RpcContext) {
   // Why: the press is the owner's word, which passes a lead's mode; the CLI and chats have no such word.
-  assertOwnerCaller(
+  const { holds } = assertOwnerCaller(
     context,
     'Only the owner sends a card to a project, from HQ+ on the Mac or the phone.'
   )
@@ -17,7 +17,7 @@ function ownerActions(context: RpcContext) {
   if (!actions) {
     throw new Error('HQ+ is still starting; nothing was sent. Try again in a moment.')
   }
-  return actions
+  return { actions, holds }
 }
 
 export const HQ_CARD_TO_PROJECT_METHODS = [
@@ -28,7 +28,10 @@ export const HQ_CARD_TO_PROJECT_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: HqSendCardToProjectParams,
-    handler: async ({ slug, ...chosen }, context) => ownerActions(context).send(slug, chosen)
+    handler: async ({ slug, ...chosen }, context) => {
+      const { actions, holds } = ownerActions(context)
+      return actions.send(slug, chosen, holds)
+    }
   }),
   defineMethod({
     name: 'hq.projectLeadStates',
@@ -37,6 +40,7 @@ export const HQ_CARD_TO_PROJECT_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: HqProjectLeadStatesParams,
-    handler: async ({ slugs, ...chosen }, context) => ownerActions(context).states(slugs, chosen)
+    handler: async ({ slugs, ...chosen }, context) =>
+      ownerActions(context).actions.states(slugs, chosen)
   })
 ]

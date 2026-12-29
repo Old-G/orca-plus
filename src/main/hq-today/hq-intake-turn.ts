@@ -7,6 +7,7 @@ import {
   readHqIntake,
   type HqIntake
 } from '../../shared/hq-slack-intake'
+import { guardTurn, joinTurn, releaseTurn, type SendPresses } from './hq-send-presses'
 import { hqDmParts, hqJoinDm } from '../../shared/hq-dm-burst'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
@@ -25,7 +26,13 @@ type Outcome =
   | ({ state: 'accepted'; admitted: HqIntake; recovered: boolean } & Destination)
   /** `submitted`: by this very request, not an earlier send it found. */
   /** `cut`: the chat took a project's part of a card without all of its messages. */
-  | ({ state: 'pending' | 'rejected'; submitted?: true; cut?: true } & Partial<Destination>)
+  /** `unpaired`: it came from a phone that is no longer paired. */
+  | ({
+      state: 'pending' | 'rejected'
+      submitted?: true
+      cut?: true
+      unpaired?: true
+    } & Partial<Destination>)
   /** `stopped`: what the last check threw; absent when the chat itself refused. */
   | ({ state: 'refused'; stopped?: unknown } & Partial<Destination>)
 
@@ -36,6 +43,8 @@ type Request = {
   target: string | (() => Promise<Destination | null>)
   prompt: string
   owner?: boolean
+  /** Whose presses these are; none: nothing about the send can lapse. */
+  presses?: SendPresses
   /** Every send of the router's own sets it: its receipt settles it, never as the owner's choice. */
   settleReceipt?: boolean
   /** What a recovered turn of several messages really carried; null: it cannot be read now. */
@@ -145,11 +154,13 @@ export async function runIntakeTurn(
       const reply = await host.recover(prior).catch(() => undefined)
       const state = reply === null ? 'rejected' : dispatchResult(reply)
       if (state === 'pending') {
+        joinTurn(prior.operation, request.presses)
         return { state, sessionId: prior.chat }
       }
+      const unpaired = releaseTurn(prior.operation)
       if (state === 'rejected') {
         store.forget(prior.operation)
-        return { state, sessionId: prior.chat }
+        return { state, sessionId: prior.chat, ...(unpaired ? { unpaired } : {}) }
       }
       if (prior.legacy) {
         return { state: 'pending', sessionId: prior.chat }
@@ -204,6 +215,7 @@ export async function runIntakeTurn(
     if (!store.claim(card, turn, request.settleReceipt)) {
       return { state: 'pending' }
     }
+    guardTurn(operation, request.presses)
     let stopped: unknown
     const current = () => {
       try {
@@ -221,6 +233,7 @@ export async function runIntakeTurn(
       store.message(operation, message)
     }
     const state = reply === null ? 'refused' : dispatchResult(reply)
+    const unpaired = state !== 'pending' && releaseTurn(operation)
     if (state === 'accepted' && card.splitPart) {
       store.acknowledge(operation, card, { chat: where.sessionId, scope })
     } else if (state !== 'pending') {
@@ -236,7 +249,7 @@ export async function runIntakeTurn(
       ? { ...where, state, stopped }
       : state === 'pending'
         ? { ...where, state, submitted: true }
-        : { ...where, state }
+        : { ...where, state, ...(state === 'rejected' && unpaired ? { unpaired } : {}) }
   } finally {
     keys.forEach((key) => busy.delete(key))
   }

@@ -22,6 +22,7 @@ import {
   type RouterAdmission
 } from './hq-router-guard'
 import { placeWithProjectLead } from './hq-router-project-lead'
+import { stillPressed, type SendPresses } from './hq-send-presses'
 import { HqRouterStopError } from './hq-router-start-result'
 
 type Accepted = { sessionId: string; admitted: HqIntake; tabId?: string }
@@ -36,7 +37,7 @@ export type SendToProjectCard = {
   earlier: (
     chosen: HqIntakeSelection,
     card: HqIntake
-  ) => Promise<{ state: string; sessionId?: string } | null | undefined>
+  ) => Promise<{ state: string; sessionId?: string; unpaired?: true } | null | undefined>
   others: (
     chosen: HqIntakeSelection,
     admit: (card: HqIntake) => Promise<RouterAdmission | null>
@@ -64,6 +65,8 @@ export type SendToProjectCard = {
   rowState: (id: string) => 'open' | 'sent' | 'closed'
   /** One project's part of a card sent to several: what its lead is told of the rest. */
   mark?: string
+  /** Who asked for this send: a phone may be unpaired by the time a chat takes it. */
+  presses?: SendPresses
   /** That part's words as they were at the first press: a repeat brings the same. */
   prompt?: string
 }
@@ -224,7 +227,7 @@ export async function sendToProject(
     return !earlier
       ? hqSendToProjectStop('no-record')
       : earlier.state === 'refused' || earlier.state === 'rejected'
-        ? hqSendToProjectStop(earlier.state)
+        ? hqSendToProjectStop(earlier.unpaired ? 'phone-unpaired' : earlier.state)
         : waiting(earlier.sessionId)
   }
   const project = await projectFor(runtime, store, cards, slug, chosen, card)
@@ -250,6 +253,7 @@ export async function sendToProject(
         prompt: forward,
         carried: cards.carried(),
         lead: chosen.lead,
+        presses: cards.presses,
         // Why not with a note or edited text: those words are new to the lead.
         has: (chat) =>
           !chosen.note?.trim() && chosen.text === undefined && cards.has(chosen, card, chat)
@@ -259,6 +263,9 @@ export async function sendToProject(
         took = { chat, started, recovered: chat.recovered, finished }
       },
       requireCurrent: () => {
+        if (cards.presses && !stillPressed(cards.presses)) {
+          throw new HqRouterStopError('phone-unpaired')
+        }
         try {
           for (const one of [admission, ...others]) {
             requireCurrentRoute(one, current)
@@ -288,7 +295,7 @@ export async function sendToProject(
     if (already) {
       return taken({ sessionId: already }, false, projectOf(already))
     }
-    if (placed.refused === 'rejected') {
+    if (placed.refused === 'rejected' || placed.refused === 'phone-unpaired') {
       cards.returned(card)
     }
     const refused = hqSendToProjectStop(cards.current(chosen) ? placed.refused : 'gone')

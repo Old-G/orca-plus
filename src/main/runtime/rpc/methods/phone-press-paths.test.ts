@@ -8,6 +8,10 @@ import {
   dropClaimedHqPresses,
   setHqDesktopSender
 } from '../../../hq-today/hq-request-on-desktop'
+import {
+  provideHqCardParts,
+  provideHqCardToProject
+} from '../../../hq-today/hq-card-to-project-registry'
 import { provideHqOwnerWords } from '../../../hq-journal/hq-owner-words-registry'
 import type { HqOwnerWords } from '../../../hq-journal/hq-owner-words-types'
 import type { OrcaRuntimeService } from '../../orca-runtime'
@@ -17,6 +21,8 @@ import { RpcDispatcher } from '../dispatcher'
 import { PairedDeviceContexts } from '../server/paired-device-contexts'
 import { DeviceRegistry } from '../server/pairing/device-registry'
 import { phonePaired } from '../server/runtime-rpc-device-key-registration'
+import { HQ_CARD_PARTS_METHODS } from './hq-card-parts'
+import { HQ_CARD_TO_PROJECT_METHODS } from './hq-card-to-project'
 import { HQ_JOB_METHODS } from './hq-jobs'
 import { HQ_PLUS_PHONE_METHODS } from './hq-plus-phone'
 import { HQ_PROJECTS_METHODS } from './hq-projects'
@@ -33,6 +39,9 @@ const inWindow = (answer: Promise<unknown>): Pressed => ({
   ran: () => claimHqPress(sent[0])
 })
 let words: HqOwnerWords[] = []
+/** What the send of a card asks as a project's lead takes it. */
+let cardHolds: (() => boolean)[] = []
+const toLead = (answer: Promise<unknown>): Pressed => ({ answer, ran: () => cardHolds[0]() })
 
 const WAITS: Record<string, Path[]> = {
   'hqProjects.askHqOnDesktop': [{ params: { text: 'How is it going?' }, run: inWindow }],
@@ -47,6 +56,10 @@ const WAITS: Record<string, Path[]> = {
   'hqProjects.pressCardOnDesktop': [
     { params: { press: 'to-chat', card: 'job:1' }, run: inWindow },
     { params: { press: 'fix-now', card: 'job:1' }, run: inWindow }
+  ],
+  'hq.sendCardToProject': [{ params: { slug: 'store', id: 'i1', refId: 'r1' }, run: toLead }],
+  'hq.sendCardToProjects': [
+    { params: { slugs: ['store', 'exporter'], id: 'i1', refId: 'r1' }, run: toLead }
   ],
   'hq.jobReply': [
     {
@@ -66,7 +79,7 @@ const WAITS: Record<string, Path[]> = {
 const ELSEWHERE = ['hq.boardReview']
 
 /** Waits, and a phone unpaired meanwhile is not asked about yet. */
-const OPEN = ['hq.sendCardToProject', 'hq.sendCardToProjects', 'chat.send']
+const OPEN = ['chat.send']
 
 /** Reads, or is done by the time the phone hears back. */
 const AT_ONCE =
@@ -104,7 +117,13 @@ function press(method: string, params: unknown): Promise<unknown> {
   }
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: these handlers read only the members above.
   const runtime = host as unknown as OrcaRuntimeService
-  const methods = [...HQ_PLUS_PHONE_METHODS, ...HQ_PROJECTS_METHODS, ...HQ_JOB_METHODS]
+  const methods = [
+    ...HQ_PLUS_PHONE_METHODS,
+    ...HQ_PROJECTS_METHODS,
+    ...HQ_JOB_METHODS,
+    ...HQ_CARD_TO_PROJECT_METHODS,
+    ...HQ_CARD_PARTS_METHODS
+  ]
   return new RpcDispatcher({ runtime, methods }).dispatch(
     { id: randomUUID(), authToken: '', method, params },
     {
@@ -122,6 +141,13 @@ beforeEach(() => {
   phone = { deviceId, pairedAt }
   sent = []
   words = []
+  cardHolds = []
+  const send = (_to: unknown, _chosen: unknown, holds: () => boolean) => {
+    cardHolds.push(holds)
+    return new Promise<never>(() => {})
+  }
+  provideHqCardToProject({ send, states: async () => [] })
+  provideHqCardParts({ send, check: async () => null, leave: async () => null })
   setHqDesktopSender((_channel, payload) => {
     const of = Object(payload)
     sent.push(String(Reflect.get(of, 'pressId') ?? Reflect.get(of, 'id')))
@@ -141,6 +167,8 @@ afterEach(() => {
   dropClaimedHqPresses()
   setHqDesktopSender(null)
   provideHqOwnerWords(null)
+  provideHqCardToProject(null)
+  provideHqCardParts(null)
   rmSync(dir, { recursive: true, force: true })
 })
 
@@ -158,7 +186,7 @@ describe.each(
 )('$method $params', ({ method, params, run }) => {
   const start = async () => {
     const pressed = run(press(method, params))
-    await vi.waitFor(() => expect(sent.length + words.length).toBe(1))
+    await vi.waitFor(() => expect(sent.length + words.length + cardHolds.length).toBe(1))
     return pressed
   }
 

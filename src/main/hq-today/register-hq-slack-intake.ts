@@ -73,6 +73,7 @@ import { startHqSlackVoice } from './hq-slack-voice'
 import { routerRepo } from './hq-router-scope'
 import { cardPartsActions } from './hq-card-parts'
 import type { SendToProjectCard } from './hq-send-to-project'
+import { hqSendRefusal } from '../../shared/hq-send-to-project'
 import { cardToProjectActions } from './hq-card-to-project'
 import { provideHqCardParts, provideHqCardToProject } from './hq-card-to-project-registry'
 import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
@@ -956,6 +957,7 @@ export function registerHqSlackIntake(
                 ok: false,
                 reason: 'no-chat',
                 intakeStatus: earlier.state,
+                ...('unpaired' in earlier ? { why: hqSendRefusal('phone-unpaired').error } : {}),
                 canCheck: true,
                 waitingFor: earlier.sessionId
               }
@@ -1327,7 +1329,7 @@ export function registerHqSlackIntake(
   const cardToProject = cardToProjectActions(runtime, store, projectCard)
   const cardParts = cardPartsActions(runtime, store, projectCard)
   ipcMain.handle('hqIntake:sendToProjects', (_event, slugs: unknown, chosen: unknown) =>
-    cardParts.send(slugs, chosen)
+    cardParts.send(slugs, chosen, () => true)
   )
   ipcMain.handle('hqIntake:cardParts', (_event, chosen: unknown) => cardParts.check(chosen))
   ipcMain.handle('hqIntake:leaveCardPart', (_event, slug: unknown, chosen: unknown) =>
@@ -1336,7 +1338,7 @@ export function registerHqSlackIntake(
   provideHqCardToProject(cardToProject)
   provideHqCardParts(cardParts)
   ipcMain.handle('hqIntake:sendToProject', (_event, slug: unknown, chosen: unknown) =>
-    cardToProject.send(slug, chosen)
+    cardToProject.send(slug, chosen, () => true)
   )
   ipcMain.handle('hqIntake:projectLeadStates', (_event, slugs: unknown, chosen: unknown) =>
     cardToProject.states(slugs, chosen)

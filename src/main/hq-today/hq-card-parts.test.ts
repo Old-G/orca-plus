@@ -597,11 +597,13 @@ type Transport = {
   caller?: RpcCallerIdentity
   clientKind?: 'mobile' | 'runtime'
   pairedThroughComputer?: boolean
+  pressedPhone?: { deviceId: string; pairedAt: number; stillPaired: () => boolean }
 }
 const HIS_PHONE: Transport = {
   caller: phoneCaller,
   clientKind: 'mobile',
-  pairedThroughComputer: false
+  pairedThroughComputer: false,
+  pressedPhone: { deviceId: 'phone', pairedAt: 1, stillPaired: () => true }
 }
 /** `claims`: who the device and this host are signed in as; null while that is unknown. */
 const rpc = async (

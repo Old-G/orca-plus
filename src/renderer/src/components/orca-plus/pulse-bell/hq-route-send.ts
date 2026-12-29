@@ -33,6 +33,7 @@ export type HqSendResult =
       ok: false
       reason: 'gone' | 'no-chat' | 'chat-closed'
       intakeStatus?: 'pending' | 'rejected' | 'routed'
+      why?: string
       canCheck?: true
       waitingFor?: string
       /** The closed chat can no longer be opened; the reopening has told why. */

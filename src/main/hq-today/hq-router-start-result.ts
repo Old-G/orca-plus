@@ -56,6 +56,9 @@ export function hqRouterUnsettled(
   if (result.state === 'refused' && result.stopped !== undefined) {
     return hqRouterRefusal(result.stopped)
   }
+  if (result.state === 'rejected' && result.unpaired) {
+    return { refused: 'phone-unpaired' }
+  }
   return {
     refused: result.state === 'rejected' ? 'rejected' : launched ? 'new-chat-refused' : 'refused'
   }
