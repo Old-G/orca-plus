@@ -54,6 +54,7 @@ export type HqSessionsService = {
     sessionId: string
     work: string
     from: string | null
+    deliver?: HqSessionsDeps['deliver']
   }) => Promise<string | null>
   /**
    * Custom build (pulse-wake, C2): a closed chat that asked to be woken by an answer (`--wake`) gets a new
@@ -259,7 +260,7 @@ export function createHqSessions(deps: HqSessionsDeps): HqSessionsService {
           return null
         }
         const done = await carryOut(
-          deps,
+          request.deliver ? { ...deps, deliver: request.deliver } : deps,
           journal,
           deps.dispatcherCaller(),
           {

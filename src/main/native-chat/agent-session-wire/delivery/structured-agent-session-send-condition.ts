@@ -3,16 +3,29 @@
 import type { SqlAgentSessionJournal } from '../../agent-session-journal/store/journal-sql-store'
 
 const conditions = new Map<string, () => boolean>()
+const hostEdits = new Map<string, () => void>()
 
 /** `messageId`: the send's own id, also its queued card's. Null lets the text go like any other.
- *  `holds` throws while it cannot tell: a queued card then waits, and is not taken out. */
-export function setSendCondition(messageId: string, holds: (() => boolean) | null): void {
+ *  `holds` throws while it cannot tell: a queued card then waits, and is not taken out.
+ *  `onHostEdit`: told when the queued card was changed at this computer's own window. */
+export function setSendCondition(
+  messageId: string,
+  holds: (() => boolean) | null,
+  onHostEdit?: () => void
+): void {
+  if (holds && onHostEdit) {
+    hostEdits.set(messageId, onHostEdit)
+  } else {
+    hostEdits.delete(messageId)
+  }
   if (holds) {
     conditions.set(messageId, holds)
   } else {
     conditions.delete(messageId)
   }
 }
+
+export const noteHostEdit = (messageId: string): void => hostEdits.get(messageId)?.()
 
 export const hasSendConditions = (): boolean => conditions.size > 0
 

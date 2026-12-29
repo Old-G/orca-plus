@@ -153,9 +153,10 @@ export async function hqColdChat(
   deps: Pick<HqThreadsDeps, 'coldHandoff'>,
   sessionId: string,
   work: string,
-  from: string | null
+  from: string | null,
+  deliver?: (sessionId: string, prompt: string) => Promise<boolean>
 ): Promise<string | null> {
-  return (await deps.coldHandoff?.({ sessionId, work, from }).catch(() => null)) ?? null
+  return (await deps.coldHandoff?.({ sessionId, work, from, deliver }).catch(() => null)) ?? null
 }
 
 /** «28.11 19:47»: when a quoted entry was written. */

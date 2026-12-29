@@ -5,6 +5,7 @@ import { getRepoMainWorktreeId } from '../../shared/worktree/id'
 import { listHqProjectPages } from '../hq-project-pages/hq-project-pages'
 import { hqChatTabIds } from '../hq-sessions/hq-session-live'
 import { launchHqBackgroundChat, openHqChatWithFullAccess } from '../hq-today/hq-background-chat'
+import { textOfBlocks } from '../native-chat/auto-effort/launch-briefs'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import {
   permissionTurnState,
@@ -38,6 +39,27 @@ const RETRY_MS = 10_000
 const READY_MS = 2_000
 /** Past this the pairings are not coming: their read failed, and the Mac's own words must still go. */
 const PAIRINGS_WAIT_MS = 60_000
+
+/** A text sent to a chat for the owner, by the id it was sent under. */
+export const ownerTextInChat = {
+  withdraw: withdrawPermissionTurn,
+  standing: (sessionId: string, operationId: string) =>
+    wordsStanding(async () => {
+      const host = getStructuredAgentSessionHost()
+      return host ? host.reads.sendAnswer(sessionId, operationId) : { kind: 'unreadable' }
+    }),
+  onlyWhile: setSendCondition,
+  queuedText: async (sessionId: string, operationId: string) => {
+    const opened = await getStructuredAgentSessionHost()?.conversation(sessionId)
+    const card = await opened?.journal.queuedMessages.get(operationId)
+    return card ? textOfBlocks(card.body) : null
+  },
+  newOperationId: () => mintAgentSessionOperationId(Date.now()),
+  wait: () =>
+    new Promise<void>((resolve) => {
+      setTimeout(resolve, RETRY_MS).unref?.()
+    })
+}
 
 export function registerHqOwnerWords(
   store: Store,
@@ -93,13 +115,7 @@ export function registerHqOwnerWords(
       return refusalProof(async () => host.reads.sendAnswer(sessionId, operationId))
     },
     state: permissionTurnState,
-    withdraw: withdrawPermissionTurn,
-    standing: (sessionId, operationId) =>
-      wordsStanding(async () => {
-        const host = getStructuredAgentSessionHost()
-        return host ? host.reads.sendAnswer(sessionId, operationId) : { kind: 'unreadable' }
-      }),
-    onlyWhile: setSendCondition,
+    ...ownerTextInChat,
     closeUntouched: async (sessionId) => {
       const host = getStructuredAgentSessionHost()
       const worktreeId = host?.deps.store.getRecord(sessionId)?.location.workspaceId
@@ -109,12 +125,7 @@ export function registerHqOwnerWords(
         (await tookNoMessage((await host.conversation(sessionId)).journal)) &&
         closeHqNativeChat(runtime, sessionId, worktreeId)
       )
-    },
-    newOperationId: () => mintAgentSessionOperationId(Date.now()),
-    wait: () =>
-      new Promise((resolve) => {
-        setTimeout(resolve, RETRY_MS).unref?.()
-      })
+    }
   } satisfies Partial<HqOwnerWordsDeps>
 
   providePhoneDraftChats({

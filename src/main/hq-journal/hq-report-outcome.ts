@@ -7,6 +7,7 @@ import {
   carriedQuestionKey,
   currentReport,
   DELIVERY_CARD_SOURCE,
+  isChatsOwnReport,
   REPORT_DELIVERY_KIND as PENDING
 } from './hq-current-report'
 import { journalEntryAsInput } from './hq-journal-adapters'
@@ -70,7 +71,7 @@ export function createHqReportOutcome(deps: Pick<RelayDeps, 'pulse' | 'now'>) {
       })
       .some(
         (row) =>
-          row.source !== DELIVERY_CARD_SOURCE &&
+          isChatsOwnReport(row) &&
           row.id !== report.id &&
           row.at >= report.at &&
           hqReportStatus(row.body) === 'done'
@@ -93,7 +94,7 @@ export function createHqReportOutcome(deps: Pick<RelayDeps, 'pulse' | 'now'>) {
         .list({ sessionId: heir, kind: HQ_JOURNAL_KIND.chatReport, limit: 16 })
         .some(
           (row) =>
-            row.source !== DELIVERY_CARD_SOURCE &&
+            isChatsOwnReport(row) &&
             row.source !== 'handoff' &&
             row.at >= report.at &&
             (asks(row) || hqReportStatus(row.body) === 'done')

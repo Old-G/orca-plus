@@ -5,6 +5,7 @@ import {
   HQ_JOURNAL_KIND,
   HQ_JOURNAL_REPORT_SOURCE,
   HQ_OWNER_WORDS_UNDELIVERED_SOURCE,
+  HQ_PHONE_UNSENT_SOURCE,
   type HqJournalEntry
 } from './hq-journal'
 import type { PulseInboxItem } from './pulse-types'
@@ -263,7 +264,9 @@ function chatActivity(
   }
   return (entry) => {
     const sessionId = entry.sessionId
-    if (!sessionId) {
+    // Why: the chat never got that message, so its turns do not answer the card.
+    const unsent = entry.source === HQ_PHONE_UNSENT_SOURCE && entry.status === 'open'
+    if (!sessionId || unsent) {
       return null
     }
     if ((handedOff.get(sessionId) ?? 0) > entry.at) {

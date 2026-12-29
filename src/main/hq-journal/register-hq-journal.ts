@@ -13,7 +13,7 @@ import { registerHqParentReports } from './register-hq-parent-reports'
 import { registerHqBoard } from './register-hq-board'
 import { hqThreadPulse } from './hq-thread-pulse'
 import { createHqThreads, provideHqThreads } from './hq-journal-threads'
-import { registerHqOwnerWords } from './register-hq-owner-words'
+import { ownerTextInChat, registerHqOwnerWords } from './register-hq-owner-words'
 import { registerHqLeadBatch } from './register-hq-lead-batch'
 import { registerHqSessions } from '../hq-sessions/register-hq-sessions'
 import { registerHqChatEventsRetention } from './hq-chat-events-retention'
@@ -27,7 +27,10 @@ import { createHqLeadOf, createHqLeadSuccessor, hqReadPlanTexts } from './hq-lea
 import { createHqTaskLock, provideHqTaskLock } from './hq-task-lock'
 import { appPlanMeeter, registerHqTaskEvents } from './register-hq-task-events'
 import { hqChatTabIds } from '../hq-sessions/hq-session-live'
-import { hqChatSendDelivery } from '../orca-plus/waiting-replies/deliver-waiting-reply'
+import {
+  hqChatSendDelivery,
+  hqPhoneSendDelivery
+} from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { provideNativeChatTabReveal } from '../orca-plus/waiting-replies/native-chat-tab-reveal'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import { runHqReopenChatOnDesktop } from '../hq-today/hq-request-on-desktop'
@@ -240,6 +243,7 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
       coldHandoff: async (request) => (await getHqSessions()?.coldHandoff(request)) ?? null,
       sessionName: (sessionId) => record(sessionId)?.conversationName?.trim() || null,
       now: Date.now,
+      phoneSend: { ...ownerTextInChat, deliver: hqPhoneSendDelivery },
       leadBatch
     })
   )
