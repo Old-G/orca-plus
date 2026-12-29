@@ -13,6 +13,7 @@ import {
   provideHqCardToProject
 } from '../../../hq-today/hq-card-to-project-registry'
 import { provideHqOwnerWords } from '../../../hq-journal/hq-owner-words-registry'
+import { provideHqThreads, type HqThreads } from '../../../hq-journal/hq-journal-threads'
 import type { HqOwnerWords } from '../../../hq-journal/hq-owner-words-types'
 import type { OrcaRuntimeService } from '../../orca-runtime'
 import { noClientBrowserPages } from '../testing/no-client-browser-pages.test-fixtures'
@@ -24,6 +25,7 @@ import { phonePaired } from '../server/runtime-rpc-device-key-registration'
 import { HQ_CARD_PARTS_METHODS } from './hq-card-parts'
 import { HQ_CARD_TO_PROJECT_METHODS } from './hq-card-to-project'
 import { HQ_JOB_METHODS } from './hq-jobs'
+import { HQ_JOURNAL_METHODS } from './hq-journal'
 import { HQ_PLUS_PHONE_METHODS } from './hq-plus-phone'
 import { HQ_PROJECTS_METHODS } from './hq-projects'
 
@@ -61,6 +63,8 @@ const WAITS: Record<string, Path[]> = {
   'hq.sendCardToProjects': [
     { params: { slugs: ['store', 'exporter'], id: 'i1', refId: 'r1' }, run: toLead }
   ],
+  // Whether the chat then asks: hq-phone-send.test.ts.
+  'chat.send': [{ params: { address: 'acme-api/payouts', text: 'Go on' }, run: toLead }],
   'hq.jobReply': [
     {
       params: { entryId: 'e1', text: 'Look into it' },
@@ -77,9 +81,6 @@ const WAITS: Record<string, Path[]> = {
 
 /** Waits too, and is checked by its own test: board-ask.test.ts. */
 const ELSEWHERE = ['hq.boardReview']
-
-/** Waits, and a phone unpaired meanwhile is not asked about yet. */
-const OPEN = ['chat.send']
 
 /** Reads, or is done by the time the phone hears back. */
 const AT_ONCE =
@@ -121,6 +122,7 @@ function press(method: string, params: unknown): Promise<unknown> {
     ...HQ_PLUS_PHONE_METHODS,
     ...HQ_PROJECTS_METHODS,
     ...HQ_JOB_METHODS,
+    ...HQ_JOURNAL_METHODS,
     ...HQ_CARD_TO_PROJECT_METHODS,
     ...HQ_CARD_PARTS_METHODS
   ]
@@ -146,6 +148,10 @@ beforeEach(() => {
     cardHolds.push(holds)
     return new Promise<never>(() => {})
   }
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: chat.send calls only this member.
+  provideHqThreads({
+    send: (_caller, message) => send(null, null, message.phonePaired!)
+  } as HqThreads)
   provideHqCardToProject({ send, states: async () => [] })
   provideHqCardParts({ send, check: async () => null, leave: async () => null })
   setHqDesktopSender((_channel, payload) => {
@@ -167,6 +173,7 @@ afterEach(() => {
   dropClaimedHqPresses()
   setHqDesktopSender(null)
   provideHqOwnerWords(null)
+  provideHqThreads(null)
   provideHqCardToProject(null)
   provideHqCardParts(null)
   rmSync(dir, { recursive: true, force: true })
@@ -176,9 +183,7 @@ it('every HQ method a phone may call says whether its press waits', () => {
   const open = Object.entries(DECLARED_RPC_CALLERS).flatMap(([name, { phone: may }]) =>
     may !== 'refused' && /^(hq|hqProjects|pulse|chat)\./.test(name) ? [name] : []
   )
-  expect(open.toSorted()).toEqual(
-    [...Object.keys(WAITS), ...ELSEWHERE, ...OPEN, ...AT_ONCE].toSorted()
-  )
+  expect(open.toSorted()).toEqual([...Object.keys(WAITS), ...ELSEWHERE, ...AT_ONCE].toSorted())
 })
 
 describe.each(

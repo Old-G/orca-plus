@@ -17,8 +17,9 @@ import { journalEntryAsInput } from './hq-journal-adapters'
 import type { HqCallerScope } from './hq-journal-rooms'
 import type { HqThreads, HqThreadsDeps } from './hq-journal-threads'
 import { hqLeadBatchSession } from './hq-lead-delivery'
-import { hqLeadBatchPrompt, hqLeadUrgent } from './hq-lead-batch'
+import { hqLeadBatchPrompt, hqLeadUrgent, type HqLeadHeld } from './hq-lead-batch'
 import { hqLeadPassedOnLine, hqLeadSuccessorOf } from './hq-lead-successor'
+import { createHqPhoneSend, hqPhoneUnsentRow } from './hq-phone-send'
 import {
   hqColdChat,
   hqNotTakenText,
@@ -119,6 +120,19 @@ export function createHqSend(
       throw new Error('An exact send needs a session id.')
     }
     const operationId = exact ? message.operationId : undefined
+    if (message.phonePaired && !deps.phoneSend) {
+      throw new Error('Sending from a phone is not available on this host.')
+    }
+    const phone =
+      message.phonePaired && deps.phoneSend
+        ? createHqPhoneSend(deps.phoneSend, message.phonePaired)
+        : null
+    const mayGo = phone
+      ? () => {
+          validate?.()
+          phone.check()
+        }
+      : validate
     const asked = exact
       ? message.address.trim()
       : await hqSendAddress(message.address.trim(), scope.sessionId, deps.leadOf)
@@ -227,6 +241,8 @@ export function createHqSend(
       // Why (T15): a held batch needs an open tab; sent now, it reopens a closed Lead.
       deps.openTabs?.()?.has(target.sessionId) !== false &&
       !ownerTyping &&
+      // Why: held with other chats' messages, a phone's could not be taken out again.
+      !phone &&
       scope.sessionId !== target.sessionId &&
       // Why folderGone (T38): sent now, it is refused and its sender knows at once.
       !(hqLeadUrgent(message.text) || batch.folderGone(target.sessionId))
@@ -238,35 +254,55 @@ export function createHqSend(
     const cold =
       batch || validate || exact
         ? null
-        : await hqColdChat(deps, target.sessionId, prompt, scope.sessionId)
+        : await hqColdChat(deps, target.sessionId, prompt, scope.sessionId, phone?.deliver)
     const deliveredTo = cold ?? target.sessionId
+    /** Other chats' messages that went with a phone's: they go again if it is taken back. */
+    let tookAlong: HqLeadHeld | null = null
+    const unsent = (): void => {
+      if (tookAlong) {
+        batch?.restore(tookAlong)
+      }
+      const to = { workspace: target.workspace, project: target.project, address }
+      deps.pulse.record([
+        hqPhoneUnsentRow(
+          { ...to, sessionId: deliveredTo },
+          message.text,
+          quoted,
+          randomUUID(),
+          deps.now()
+        )
+      ])
+    }
     if (batch && hold) {
       held = batch.hold(address, target.sessionId, prompt, scope.sessionId)
     } else if (!cold) {
       const prior = batch?.take(address) ?? null
       const outgoing = prior ? hqLeadBatchPrompt([...prior.prompts, prompt], prior.since) : prompt
       const sent = await deliverOrReopen(
-        deps,
+        phone ? { ...deps, deliver: phone.deliver } : deps,
         target,
         outgoing,
         closedMode === 'revive',
-        validate,
+        mayGo,
         operationId
       ).catch((error: unknown) => {
         if (prior) {
           batch?.restore(prior)
         }
+        phone?.follow(unsent)
         throw error
       })
       reopened = sent.reopened
       worktreeId = sent.worktreeId
       if (sent.taken && prior) {
         batch?.delivered(prior)
+        tookAlong = prior
       }
       if (!sent.taken) {
         if (prior) {
           batch?.restore(prior)
         }
+        phone?.follow(unsent)
         throw new HqNotDeliveredError(
           byId && !known && !worktreeId
             ? `No open chat ${to}; \`orca hq sessions --json\` lists the chats.`
@@ -337,6 +373,7 @@ export function createHqSend(
         at: deps.now()
       })
     }
+    phone?.follow(unsent)
     const entry = deps.pulse.list({ dedupeKey, limit: 1 })[0]
     if (!entry) {
       throw new Error('The message was delivered but not recorded.')

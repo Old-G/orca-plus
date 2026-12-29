@@ -134,8 +134,17 @@ export async function hqChatSendDelivery(
     }
     return deliverAcceptedToNativeChat(sessionId, prompt, 'hq-chat-send', operationId, validate)
   }
-  const newId = mintAgentSessionOperationId(Date.now())
-  const sent = await sendToChat(sessionId, prompt, 'hq-chat-send', newId, validate)
+  return hqPhoneSendDelivery(sessionId, prompt, validate, mintAgentSessionOperationId(Date.now()))
+}
+
+/** The same for a caller that follows the turn by its id: queued counts as taken. */
+export async function hqPhoneSendDelivery(
+  sessionId: string,
+  prompt: string,
+  validate: (() => void) | undefined,
+  operationId: string
+): Promise<boolean> {
+  const sent = await sendToChat(sessionId, prompt, 'hq-chat-send', operationId, validate)
   if (sent === 'folder-gone') {
     throw chatFolderGoneError()
   }
