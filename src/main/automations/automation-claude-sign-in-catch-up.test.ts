@@ -5,8 +5,12 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { TICK_MS, tickAt } from './testing/automation-service-tick.test-fixture'
 import { AutomationService } from './automation-service'
-import { openClaudeSignInDebts } from './dispatch/claude-sign-in-catch-up'
-import { provideClaudeSignInFacts } from './dispatch/claude-sign-in-facts'
+import {
+  claudeAutomationIdsSignedInHere,
+  claudeSignInRestored,
+  openClaudeSignInDebts
+} from './dispatch/claude-sign-in-catch-up'
+import { claudeSignInFacts, provideClaudeSignInFacts } from './dispatch/claude-sign-in-facts'
 import { withClaudeSignInRefusal } from './observation/claude-sign-in-refusal'
 import type { AutomationRunCompletionObservation } from './observation/run-completion-watcher'
 import type { AutomationServiceOptions } from './automation-service-options'
@@ -331,6 +335,19 @@ describe('catch-up of a run Claude turned away at the sign-in', () => {
     await ticks('10:32:00', '10:34:00', '10:35:00', '10:40:00')
     expect(launch).toHaveBeenCalledTimes(3)
     service.stop()
+  })
+
+  it.each([
+    ['local', true],
+    ['ssh', false]
+  ] as const)('a run completed on a %s host proves the sign-in here: %s', (host, proven) => {
+    const ids = claudeAutomationIdsSignedInHere([
+      { id: 'other', agentId: 'claude', executionTargetType: host }
+    ])
+    const done = { automationId: 'other', status: 'completed', launchedAt: 2 } as AutomationRun
+    expect(
+      claudeSignInRestored({ accountId: 'dead', at: 1 }, [done], ids, claudeSignInFacts()!)
+    ).toBe(proven)
   })
 
   it('waits while the guard still leads the pane, and takes the next scheduled run as the catch-up', async () => {

@@ -79,6 +79,18 @@ export function openClaudeSignInDebts(
   )
 }
 
+/** Automations whose completed run proves this machine's Claude sign-in. */
+export function claudeAutomationIdsSignedInHere(
+  automations: readonly Pick<Automation, 'id' | 'agentId' | 'executionTargetType'>[]
+): Set<string> {
+  return new Set(
+    automations
+      // Why: an SSH run signs in on its own host.
+      .filter((entry) => entry.agentId === 'claude' && entry.executionTargetType !== 'ssh')
+      .map((entry) => entry.id)
+  )
+}
+
 /** Whether the active Claude account is known to work since `refused`. */
 export function claudeSignInRestored(
   refused: Pick<AutomationRunSignInRefusal, 'accountId' | 'at'>,
@@ -167,12 +179,7 @@ export class ClaudeSignInCatchUp {
       claudeSignInRestored(
         { accountId: debt.signInRefusal.accountId, at },
         ctx.store.listAutomationRuns(),
-        new Set(
-          ctx.store
-            .listAutomations()
-            .filter((entry) => entry.agentId === 'claude')
-            .map((entry) => entry.id)
-        ),
+        claudeAutomationIdsSignedInHere(ctx.store.listAutomations()),
         facts
       )
     if (!restored(debt.signInRefusal.at)) {
