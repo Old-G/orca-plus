@@ -4,8 +4,9 @@ import type { ClaudeBackgroundPause } from '../../shared/claude-background-pause
 export type ClaudeLimitGuardApi = {
   list: () => Promise<ClaudeLimitStoppedAgent[]>
   onStopsChanged: (callback: (stops: ClaudeLimitStoppedAgent[]) => void) => () => void
-  /** Nudges the agents stopped on a rejected sign-in, after re-applying the selected account. */
-  continueAuthStops: () => Promise<{ resumed: number }>
+  /** Nudges the agents stopped on a rejected sign-in, after re-applying the selected account;
+   *  `waiting`: still stopped, e.g. over unsent text. */
+  continueAuthStops: () => Promise<{ resumed: number; waiting: number }>
   /** Custom build (claude-subscriptions): the same chat continues on another subscription. */
   continueOnSubscription: (args: {
     sessionId: string

@@ -23688,7 +23688,8 @@
         "moveFailed": "The chat could not continue there"
       },
       "authStop": {
-        "continued": "Sent «продолжай» to {{count}} agent(s)"
+        "continued": "Sent «продолжай» to {{count}} agent(s)",
+        "waiting": "{{count}} agent(s) not continued: the terminal holds unsent text, or its input cannot be read. Send or clear the text, then Continue."
       }
     },
     "hq": {

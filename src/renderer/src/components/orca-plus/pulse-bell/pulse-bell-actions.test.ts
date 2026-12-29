@@ -23,13 +23,18 @@ const mocks = vi.hoisted(() => ({
   continueOnSubscription: vi.fn(
     async (): Promise<{ ok: true } | { ok: false; reason: string }> => ({ ok: true })
   ),
+  continueAuthStops: vi.fn(async () => ({ resumed: 1, waiting: 0 })),
   toastError: vi.fn(),
+  toastSuccess: vi.fn(),
+  toastWarning: vi.fn(),
   openHqScreen: vi.fn(),
   list: vi.fn(async (): Promise<PulseInboxItem[]> => []),
   state: storeState()
 }))
 
-vi.mock('sonner', () => ({ toast: { error: mocks.toastError } }))
+vi.mock('sonner', () => ({
+  toast: { error: mocks.toastError, success: mocks.toastSuccess, warning: mocks.toastWarning }
+}))
 
 vi.mock('@/app-shell/use-claude-handoff-offers', () => ({
   launchClaudeHandoffOffer: mocks.launchClaudeHandoffOffer
@@ -78,7 +83,10 @@ beforeEach(() => {
   vi.stubGlobal('window', {
     api: {
       claudeHandoff: { dismiss: mocks.dismiss },
-      claudeLimitGuard: { continueOnSubscription: mocks.continueOnSubscription },
+      claudeLimitGuard: {
+        continueOnSubscription: mocks.continueOnSubscription,
+        continueAuthStops: mocks.continueAuthStops
+      },
       pulseBell: { list: mocks.list, markRead: mocks.markRead, markDone: mocks.markDone }
     }
   })
@@ -209,6 +217,19 @@ describe('runPulseBellAction', () => {
     await runPulseBellAction(bellItem('claude-chat-limit', ref), 'continue-on:work')
     expect(mocks.toastError).toHaveBeenCalledWith(expect.any(String), { description: 'busy' })
     expect(mocks.markDone).not.toHaveBeenCalled()
+  })
+
+  it('keeps the sign-in card while an agent still waits, and never says it was sent', async () => {
+    const say = vi.fn()
+    const item = bellItem('claude-auth-stop', null)
+    mocks.continueAuthStops.mockResolvedValueOnce({ resumed: 0, waiting: 1 })
+    expect(await runPulseBellAction(item, 'continue', { say })).toBe(false)
+    expect(say).toHaveBeenCalledTimes(1)
+    expect(mocks.toastSuccess).not.toHaveBeenCalled()
+    expect(mocks.markDone).not.toHaveBeenCalled()
+
+    expect(await runPulseBellAction(item, 'continue', { say })).toBe(true)
+    expect(mocks.markDone).toHaveBeenCalledWith('item-1', 'continue')
   })
 
   it('only closes an item of an unknown kind', async () => {

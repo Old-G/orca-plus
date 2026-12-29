@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { claudeAuthStopBellItem } from '../../../shared/pulse-bell'
 import { onPulseChanged } from './pulse-change-events'
 import { PulseDb } from './pulse-db'
 import { INBOX_GONE_ACTION } from './pulse-inbox'
@@ -129,5 +130,18 @@ describe('an HQ+ answer on a closed turn', () => {
     expect(same?.createdAt).toBeGreaterThan(first?.createdAt ?? 0)
     db.markInboxDone(first?.id ?? '', 'reply-skip')
     expect(db.syncInboxKind('hq-waiting-reply', [reply('3.0', 'Also')]).raised).toBe(1)
+  })
+
+  it('an open sign-in card says its terminal holds unsent text, in place, and stays open', () => {
+    const db = openDb()
+    const sync = (inputHeld: boolean) =>
+      db.syncInboxKind('claude-auth-stop', [claudeAuthStopBellItem([{ stoppedAt: 5, inputHeld }])])
+    sync(false)
+    const [first] = db.listInbox()
+    expect(sync(true)).toEqual({ raised: 0, closed: 0 })
+    const [held] = db.listInbox()
+    expect(held?.id).toBe(first?.id)
+    expect(held?.body).toContain('unsent text')
+    expect(held?.actions.map((action) => action.id)).toContain('continue')
   })
 })

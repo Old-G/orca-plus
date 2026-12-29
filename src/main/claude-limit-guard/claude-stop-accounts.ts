@@ -11,7 +11,7 @@ type Move = () => Promise<ClaudeTerminalMove>
 export function createClaudeStopAccounts(options: {
   deps: ClaudeLimitStopsDeps
   isStillStopped: (stop: ClaudeLimitStoppedAgent) => boolean
-  resume: (stop: ClaudeLimitStoppedAgent, move?: Move) => Promise<void>
+  resume: (stop: ClaudeLimitStoppedAgent, move?: Move) => Promise<boolean>
 }) {
   const { deps, isStillStopped, resume } = options
   // Why: a stop during a switch still settling is taken on by the switch itself.
@@ -41,36 +41,41 @@ export function createClaudeStopAccounts(options: {
   }
 
   // Why: the nudge is Esc, text and Enter; over the owner's unsent text it would lose or send it.
-  const mayType = async (stop: ClaudeLimitStoppedAgent, before: string | null | undefined) => {
-    const draft = (await deps.terminalHoldsDraft?.(stop.key)) ?? null
-    // A restarted pane that refused its prompt may be held by typing, so there it must be readable.
-    const restarted = before !== undefined && before !== deps.activeAccountId()
-    return draft === null ? !restarted || !deps.terminalHoldsDraft : !draft
+  const mayType = async (stop: ClaudeLimitStoppedAgent): Promise<boolean> => {
+    if (!deps.terminalHoldsDraft) {
+      return true
+    }
+    const draft = await deps.terminalHoldsDraft(stop.key).catch(() => null)
+    // A limit stop of an unknown pane is nudged unread, as it always was.
+    return draft === null
+      ? !claudeLimitStopIsAuth(stop) && knownAccount('terminal', stop.key) === undefined
+      : !draft
   }
 
   // Why: one restart at a time, and a switch made meanwhile takes on a pane the earlier one left.
-  let terminalMoves: Promise<void> = Promise.resolve()
+  let terminalMoves: Promise<unknown> = Promise.resolve()
   const follow = (
     stop: ClaudeLimitStoppedAgent,
     whenItStays: ClaudeTerminalMove = 'stays'
-  ): Promise<void> => {
+  ): Promise<boolean> => {
     if (stop.kind !== 'terminal' || !deps.terminalAccountId) {
       return resume(stop)
     }
-    terminalMoves = terminalMoves.then(async () => {
-      if (isStillStopped(stop)) {
-        await resume(stop, async () => {
-          const before = knownAccount('terminal', stop.key)
+    const followed = terminalMoves.then(
+      async () =>
+        isStillStopped(stop) &&
+        (await resume(stop, async () => {
           const outcome = await moveToActive(stop)
           const moved = outcome === 'stays' ? whenItStays : outcome
-          return moved === 'restarted' && !(await mayType(stop, before)) ? 'stays' : moved
-        })
-      }
-    })
-    return terminalMoves
+          return moved === 'restarted' && !(await mayType(stop)) ? 'held' : moved
+        }))
+    )
+    terminalMoves = followed
+    return followed
   }
 
   return {
+    mayType,
     ofTerminal: (paneKey: string) => accountOf('terminal', paneKey),
     ofNativeChat: (sessionId: string) => accountOf('native-chat', sessionId),
 
@@ -84,8 +89,11 @@ export function createClaudeStopAccounts(options: {
     },
 
     /** The owner says the sign-in is fixed: a terminal that cannot move is nudged where it is. */
-    async followOrNudge(due: readonly ClaudeLimitStoppedAgent[]): Promise<void> {
-      await Promise.all(due.map((stop) => follow(stop, 'restarted')))
+    async followOrNudge(
+      due: readonly ClaudeLimitStoppedAgent[]
+    ): Promise<{ resumed: number; waiting: number }> {
+      const went = await Promise.all(due.map((stop) => follow(stop, 'restarted')))
+      return { resumed: went.filter(Boolean).length, waiting: due.filter(isStillStopped).length }
     },
 
     /** Refused on an account the switch already left: no later switch may come, so follow it now. */

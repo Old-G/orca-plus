@@ -11,8 +11,9 @@ const ESC_SETTLE_MS = 400
 export async function resumeTerminal(
   runtime: OrcaRuntimeService,
   paneKey: string,
-  networkPrompt?: string
-): Promise<boolean> {
+  networkPrompt?: string,
+  inputIsFree?: () => Promise<boolean>
+): Promise<boolean | 'held'> {
   const handle = runtime.getTerminalHandleForPaneKey(paneKey)
   if (!handle) {
     return false
@@ -26,6 +27,10 @@ export async function resumeTerminal(
   await new Promise((resolve) => setTimeout(resolve, ESC_SETTLE_MS))
   if (!(await mayType())) {
     return false
+  }
+  // Why: the owner may have typed while the Esc settled.
+  if (inputIsFree && !(await inputIsFree())) {
+    return 'held'
   }
   const text = networkPrompt ?? CLAUDE_LIMIT_CONTINUE_PROMPT
   await runtime.sendTerminal(handle, { text, enter: true }, { inputKind: 'driving' })

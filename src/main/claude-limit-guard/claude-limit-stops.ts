@@ -2,7 +2,7 @@
 // sign-in, and the one nudge (Esc + a continue prompt) each gets once another account is active, the
 // limit lifted, or the owner fixed the sign-in.
 import {
-  CLAUDE_LIMIT_SWITCH_THRESHOLD_PERCENT,
+  claudeUsageIsUnderLimit,
   claudeLimitStopIsAuth,
   claudeLimitStopOnBaseSignIn,
   type ClaudeLimitStopReason,
@@ -43,15 +43,6 @@ const HOOK_STOP_REASONS: Readonly<Record<string, ClaudeLimitStopReason>> = {
   authentication_failed: 'auth'
 }
 
-function isUnderThreshold(limits: ProviderRateLimits): boolean {
-  if (limits.status !== 'ok' || (!limits.session && !limits.weekly)) {
-    return false
-  }
-  return [limits.session, limits.weekly].every(
-    (window) => !window || window.usedPercent < CLAUDE_LIMIT_SWITCH_THRESHOLD_PERCENT
-  )
-}
-
 export function createClaudeLimitStops(deps: ClaudeLimitStopsDeps) {
   const stops = new Map<string, ClaudeLimitStoppedAgent>()
   const lastReliefResumeAt = new Map<string, number>()
@@ -87,15 +78,22 @@ export function createClaudeLimitStops(deps: ClaudeLimitStopsDeps) {
     }
   }
 
+  const hold = (stop: ClaudeLimitStoppedAgent): false => {
+    deps.log?.(`${stop.kind} ${stop.key} holds unsent text or cannot be read; still stopped`)
+    stop.inputHeld = true
+    publish()
+    return false
+  }
+
   const resume = async (
     stop: ClaudeLimitStoppedAgent,
     from: Map<string, ClaudeLimitStoppedAgent> = stops,
     prompt?: string,
     move?: () => Promise<ClaudeTerminalMove>
-  ): Promise<void> => {
+  ): Promise<boolean> => {
     const id = stopId(stop.kind, stop.key)
     if (resuming.has(id)) {
-      return
+      return false
     }
     resuming.add(id)
     try {
@@ -105,11 +103,11 @@ export function createClaudeLimitStops(deps: ClaudeLimitStopsDeps) {
         if (from.get(id) === stop) {
           drop(from, id)
         }
-        return
+        return false
       }
       if (prompt !== undefined && from.get(id) !== stop) {
         // Someone wrote while the handoff was being checked.
-        return
+        return false
       }
       const moved = await move?.()
       if (moved === 'gone') {
@@ -117,32 +115,44 @@ export function createClaudeLimitStops(deps: ClaudeLimitStopsDeps) {
         if (from.get(id) === stop) {
           drop(from, id)
         }
-        return
+        return false
+      }
+      if (moved === 'held') {
+        return hold(stop)
       }
       if (moved === 'stays') {
         // Why: "continue" on the account that stopped it only stops it again; the next switch retries.
         deps.log?.(`${stop.kind} ${stop.key} is not on the new account yet; still stopped`)
-        return
+        return false
       }
       if (moved && from.get(id) !== stop) {
         // Its restart already took the prompt.
-        return
+        return true
       }
       if (moved === 'continued') {
         deps.log?.(`${stop.kind} ${stop.key} continued on the new account`)
         drop(from, id)
-        return
+        return true
       }
       // Why: a limit or sign-in nudge keeps the plain prompt; only a network nudge names itself.
       const resume = stop.kind === 'terminal' ? deps.resumeTerminal : deps.resumeNativeChat
-      const sent = prompt === undefined ? await resume(stop.key) : await resume(stop.key, prompt)
+      const sent = move
+        ? await deps.resumeTerminal(stop.key, prompt, () => accounts.mayType(stop))
+        : prompt === undefined
+          ? await resume(stop.key)
+          : await resume(stop.key, prompt)
+      if (sent === 'held') {
+        return hold(stop)
+      }
       deps.log?.(`${stop.kind} ${stop.key} ${sent ? 'nudged to continue' : 'could not be nudged'}`)
       // Why: a pane or session that no longer exists will never need the nudge.
       if (from.get(id) === stop) {
         drop(from, id)
       }
+      return sent
     } catch (error) {
       deps.log?.(`${stop.kind} ${stop.key} nudge failed: ${String(error)}`)
+      return false
     } finally {
       resuming.delete(id)
     }
@@ -292,12 +302,11 @@ export function createClaudeLimitStops(deps: ClaudeLimitStopsDeps) {
     },
 
     /** The owner fixed the sign-in (or says it is fixed): agents stopped on a rejected one continue. */
-    async resumeAuthStops(): Promise<number> {
+    async resumeAuthStops(): Promise<{ resumed: number; waiting: number }> {
       const due = [...stops.values()].filter(
         (stop) => claudeLimitStopIsAuth(stop) && claudeLimitStopOnBaseSignIn(stop)
       )
-      await accounts.followOrNudge(due)
-      return due.length
+      return accounts.followOrNudge(due)
     },
 
     /** Custom build (network auto-continue): nudges the network stops now due. */
@@ -313,7 +322,7 @@ export function createClaudeLimitStops(deps: ClaudeLimitStopsDeps) {
     /** The active account has room again (window reset): agents stopped on it continue once. */
     async onActiveUsage(activeAccountId: string | null, limits: ProviderRateLimits): Promise<void> {
       const now = deps.now()
-      if (!isUnderThreshold(limits)) {
+      if (!claudeUsageIsUnderLimit(limits)) {
         return
       }
       const due = [...stops.values()].filter((stop) => {
