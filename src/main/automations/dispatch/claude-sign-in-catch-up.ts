@@ -46,8 +46,11 @@ function settlesSignInDebt(run: ReadonlyAutomationRun, debt: ReadonlyAutomationR
   ) {
     return false
   }
-  if (run.rerun?.sourceRunId === debt.id) {
-    return true
+  // Why: a rerun keeps the date and event of the run it repeats, so it pays only for that one.
+  if (run.rerun) {
+    return [run.rerun.sourceRunId, run.rerun.originalRunId].some(
+      (id) => id === debt.id || id === debt.rerun?.originalRunId
+    )
   }
   // Why: each event is work of its own; scheduled runs of one automation stand for each other.
   return debt.trigger === 'event'
