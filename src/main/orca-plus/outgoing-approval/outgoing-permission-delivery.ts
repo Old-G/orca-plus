@@ -303,7 +303,7 @@ export function createPermissionCourier(deps: PermissionCourierDeps): Permission
       if (
         fromPhone &&
         outcome !== 'again' &&
-        false
+        !samePermissionAnswer(text, known.context.permissionText ?? '')
       ) {
         throw new Error('This request was already answered from a phone in other words.')
       }
