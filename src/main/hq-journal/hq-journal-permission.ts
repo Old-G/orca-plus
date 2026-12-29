@@ -8,18 +8,23 @@ import type { OutgoingSentContext } from '../../shared/outgoing-approval/outgoin
 import type { PulseDecision, PulseDraft } from '../../shared/pulse-types'
 import { draftJournal, type HqJournalPlacer } from './hq-journal-adapters'
 
-/** Custom build (phone-permission): why a saved answer came back, in the card's own words. */
+/** Custom build (phone-permission): over the card of an answer that came back. A phone's own words, as
+ *  Send again repeats them for whoever presses it, and why they stopped when that phone may not answer. */
 export function permissionStoppedNote(context: OutgoingSentContext | null | undefined): string {
   const why =
     'Your decision is saved, but the phone you gave it from is unpaired or may no longer answer'
-  switch (context?.permissionStopped) {
-    case 'phone':
-      return `${why}, so the chat did not get it.\n\n`
-    case 'phone-unsure':
-      return `${why}. The chat may already have the decision: look there before you send it again.\n\n`
-    default:
-      return ''
+  const reason = {
+    phone: `${why}, so the chat did not get it.`,
+    'phone-unsure': `${why}. The chat may already have the decision: look there before you send it again.`
   }
+  const stopped = context?.permissionStopped
+  return [
+    stopped ? reason[stopped] : '',
+    context?.permissionPhone ? `Answer from the phone:\n${context.permissionText ?? ''}` : ''
+  ]
+    .filter(Boolean)
+    .map((part) => `${part}\n\n`)
+    .join('')
 }
 
 /** Custom build (agent-permission): a draft's card and, once the asking chat did not take the owner's

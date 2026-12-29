@@ -243,13 +243,17 @@ describe("a chat's go-ahead request answered from the phone", () => {
     await vi.waitFor(() => expect(delivery(id)).toBe('failed'))
     refused = false
     const again = await look(id)
-    expect(again.body).toBe('docker compose restart web')
+    expect(again.body).toBe(
+      'Answer from the phone:\nApproved by owner\nRequest: Restart the shop\n\ndocker compose restart web'
+    )
     unpaired.add('phone')
     expect(await press(again, { action: 'again' })).toBe('saved')
     await vi.waitFor(() => expect(delivery(id)).toBe('failed'))
     expect(sends).toHaveLength(1)
     const next = await look(id, phone('tablet'))
-    expect(next.body).toMatch(/^Your decision is saved.*did not get it\.\n\ndocker compose/s)
+    expect(next.body).toMatch(
+      /^Your decision is saved.*did not get it\.\n\nAnswer from the phone:.*docker compose/s
+    )
     expect(await press(next, { action: 'again' }, phone('tablet'))).toBe('saved')
     await vi.waitFor(() => expect(delivery(id)).toBe('delivered'))
     expect(sends).toHaveLength(2)

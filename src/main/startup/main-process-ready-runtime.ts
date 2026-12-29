@@ -263,6 +263,11 @@ export async function initializeReadyRuntimeServices(): Promise<void> {
     await refuseRealtimeSchedulingUnderZeroRtTime()
   }
   await Promise.all([codexRolloutReady, bunAotReady, nodeTerminalsReady])
+  // Custom build (phone-permission): with a window and in `orca serve`; orcad does it by its own server.
+  // Before the runtime: a chat's queue may go on as soon as the chat is back.
+  const { guardSavedAnswersAtStart } =
+    await import('../orca-plus/outgoing-approval/permission-phone')
+  guardSavedAnswersAtStart(() => state.core.runtimeRpc)
   await composeDesktopCore(state.core, {
     store,
     paths: {
@@ -282,8 +287,4 @@ export async function initializeReadyRuntimeServices(): Promise<void> {
   // HQ/runs in every mode, `orca serve` too — it used to start only with the first window.
   const { registerHqPulseMirror } = await import('../hq-pulse-mirror/register-hq-pulse-mirror')
   registerHqPulseMirror(store)
-  // Custom build (phone-permission): with a window and in `orca serve`; orcad does it by its own server.
-  const { guardSavedAnswersAtStart } =
-    await import('../orca-plus/outgoing-approval/permission-phone')
-  guardSavedAnswersAtStart(() => state.core.runtimeRpc)
 }

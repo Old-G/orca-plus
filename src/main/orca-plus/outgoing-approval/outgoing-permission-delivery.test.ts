@@ -272,7 +272,9 @@ describe('an answer given on a phone', () => {
     expect(db.getDraft(id)?.status).toBe('approved')
     const [card] = asking(id)
     expect(card?.source).toBe('agent-permission-resend')
-    expect(card?.body).toMatch(/decision is saved.*did not get it.\n\nDeploy$/s)
+    expect(card?.body).toMatch(
+      /decision is saved.*did not get it.\n\nAnswer from the phone:\nApproved by owner\n\nDeploy$/s
+    )
   })
 
   it('the switch turned off, and on again, does not let the earlier answer go', async () => {
@@ -377,6 +379,38 @@ describe('an answer given on a phone', () => {
     expect(sendLapsed(idOf(id))).toBe(false)
     settles('accepted')
     await vi.waitFor(() => expect(delivery(id)).toBe('delivered'))
+  })
+
+  it('pressed on the Mac in other words, it still depends on the phone', async () => {
+    const id = ask()
+    const one = courier()
+    const busy = later<PermissionTurnState>()
+    refusal = new NativeTurnQueuedError('queued')
+    states = [busy.promise]
+    const noted = `${YES}\nOwner's note: on production too`
+    one.answer(id, 'approved', noted, proof(id))
+    await vi.waitFor(() => expect(sends).toHaveLength(1))
+    expect(() => one.answer(id, 'approved', YES)).toThrow(/from a phone in other words/)
+    unpair()
+    expect(sendLapsed(idOf(id))).toBe(true)
+    busy.resolve('waiting')
+    await vi.waitFor(() => expect(delivery(id)).toBe('failed'))
+    // Send again repeats the phone's words, so its card shows them.
+    expect(asking(id)[0]?.body).toContain('on production too')
+    expect(() => one.answer(id, 'approved', YES)).toThrow(/from a phone in other words/)
+    expect(sends).toHaveLength(1)
+  })
+
+  it('before the server is up, a saved answer waits', async () => {
+    const { id } = await queued()
+    guardSavedAnswers(
+      db,
+      phoneMayAnswer(
+        () => db,
+        () => null
+      )
+    )
+    expect(() => sendLapsed(idOf(id))).toThrow(/not read yet/)
   })
 
   it('a restart keeps the guard, with no courier to help: `orca serve` has none', async () => {

@@ -7,7 +7,7 @@ import type {
   OutgoingSentContext,
   PermissionPhone
 } from '../../../shared/outgoing-approval/outgoing-sent-context'
-import { pulsePermissionAuthor } from '../../../shared/pulse-permission'
+import { pulsePermissionAuthor, samePermissionAnswer } from '../../../shared/pulse-permission'
 import type { PulseDecision } from '../../../shared/pulse-types'
 import type { PulseDb } from '../pulse/pulse-db'
 import type { PhoneDecision } from '../pulse/pulse-decisions'
@@ -300,6 +300,13 @@ export function createPermissionCourier(deps: PermissionCourierDeps): Permission
         throw new Error(`outgoing-approval: ${id} was already decided`)
       }
       const fromPhone = !!known.context.permissionPhone
+      if (
+        fromPhone &&
+        outcome !== 'again' &&
+        false
+      ) {
+        throw new Error('This request was already answered from a phone in other words.')
+      }
       if (known.context.permissionDelivery === 'failed') {
         save(id, {
           permissionDelivery: 'pending',

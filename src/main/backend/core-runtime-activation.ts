@@ -242,6 +242,9 @@ export async function activateBackendRuntime(
   profileShutdown.paneGrids = runtime.parts.views
   profileShutdown.browserMetadata = runtime.parts.browser
   profileShutdown.paintLedger = runtime.parts.output
+  // Custom build (phone-permission): before any chat opens; its queue may go on at once.
+  let startedRpc: ReturnType<typeof createOrcadRuntimeRpcServer> | null = null
+  guardSavedAnswersAtStart(() => startedRpc)
   runtime.parts.chats.beginStructuredAgentSessionStartupOpen(
     chatJournal.maintenanceAfter,
     chatJournal.open
@@ -318,8 +321,7 @@ export async function activateBackendRuntime(
   const bindHost = resolveOrcadBindHost(host.options.bind)
   const rpc = createOrcadRuntimeRpcServer(runtime, runtimeUserDataPath, host.options, bindHost)
   pairedEnvironments.bindRpc(rpc)
-  // Custom build (phone-permission): this host's chats take no message before its server starts.
-  guardSavedAnswersAtStart(() => rpc)
+  startedRpc = rpc
   runtime.parts.tabs.setAgentSenderPeerKey(() => rpc.getE2EEPublicKey())
   // Stop RPC before cleanup can tear down writers and runtime state.
   registerCleanup(() => rpc.stop())
