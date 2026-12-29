@@ -32,6 +32,7 @@ import {
 } from './dispatch/dispatch-refusal'
 import type { RunTerminalRetention } from './terminal-retention/run-terminal-retention'
 import { AutomationWakeGate } from './dispatch/automation-wake-settle'
+import { ClaudeSignInCatchUp } from './dispatch/claude-sign-in-catch-up'
 import { owesClaudeBackgroundCatchUp } from './dispatch/claude-background-pause-skip'
 import {
   claudeBackgroundAdmits,
@@ -69,6 +70,7 @@ export class AutomationService {
   /** Other schedules on this tick, such as bots' Look around; called while the scheduler runs. */
   onTick: (() => void) | null = null
   private readonly runs: CancellableRunWriter
+  private readonly signInCatchUp: ClaudeSignInCatchUp
   private readonly completionWatcher: AutomationRunCompletionWatcher | null
   /** Desktop automation traffic holds this lease to defer queued external probes. */
   externalProbePriority: (<T>(run: () => T) => T) | null = null
@@ -90,6 +92,7 @@ export class AutomationService {
           isHostQuitting: opts.isHostQuitting
         })
       : null
+    this.signInCatchUp = new ClaudeSignInCatchUp(opts.releaseSignInPane)
     this.runTerminalRetention = opts.runTerminalRetention?.(this) ?? null
   }
 
@@ -272,6 +275,7 @@ export class AutomationService {
       this.restartCatchUp = null
       await settleRestartCatchUp(catchUp, pass)
       await runDueAutomations(pass)
+      await this.signInCatchUp.run(pass)
     }).catch((error: unknown) => console.error('[automations] scheduler pass failed', error))
   }
 

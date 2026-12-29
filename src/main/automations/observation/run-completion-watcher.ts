@@ -14,6 +14,7 @@ export type AutomationRunCompletionObservation = {
   blockedReason?: string
   outputSnapshot?: AutomationRunOutputSnapshot | null
   error?: string | null
+  signInRefusal?: AutomationRun['signInRefusal']
 } & AutomationRunFailureCodeFields
 
 export type AutomationRunTerminalObserver = {
@@ -202,7 +203,8 @@ export class AutomationRunCompletionWatcher {
       error: observation.error ?? null,
       errorCode: observation.errorCode ?? null,
       errorParams: observation.errorParams ?? null,
-      providerDetail: observation.providerDetail ?? null
+      providerDetail: observation.providerDetail ?? null,
+      ...(observation.signInRefusal ? { signInRefusal: observation.signInRefusal } : {})
     }
     await this.markDispatchResult(result, (accepted) => {
       if (
