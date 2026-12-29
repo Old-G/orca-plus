@@ -251,14 +251,17 @@ const PICTURE = { type: 'image-ref', path: '/tmp/plan.png' } as const
 
 it.each([
   ['a picture instead of the words', { text: '', images: [PICTURE] }, PICTURE.path],
-  ['words added', { text: `${PHONE.text}, on Monday` }, 'on Monday']
-])('changed on the Mac, it is the Mac’s message and goes: %s', async (_what, change, seen) => {
+  ['words added', { text: `${PHONE.text}, on Monday` }, 'on Monday'],
+  ['taken before the next look', { text: `${PHONE.text}, on Monday` }, 'on Monday']
+])('changed on the Mac, it is the Mac’s message and goes: %s', async (what, change, seen) => {
   const threads = await setUp()
   const running = await rig!.workingSend()
   await threads.send({}, phone)
   expect(await edit(MAC, change)).toBe('updated')
   paired = false
-  looks.splice(0).forEach((look) => look())
+  if (what !== 'taken before the next look') {
+    looks.splice(0).forEach((look) => look())
+  }
   await rig!.settleAccepted(running, 'running')
   await eventually(() => expect(heard()).toContain(seen))
   expect(unsent()).toEqual([])
