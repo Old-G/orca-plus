@@ -137,7 +137,10 @@ function watchChat(signal: AbortSignal, source: object, turnStartedAt: number | 
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: only the host reads the observer calls
   setStructuredAgentSessionHost({
     reads: {
-      automationRun: async () => chatSnapshot(messageId, done, turnStartedAt),
+      automationRun: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 1_000))
+        return chatSnapshot(messageId, done, turnStartedAt)
+      },
       queuedSendAnswer: async () => null
     },
     journalReads: async () => ({ requestFailure: async () => ({ submissions: [], items: [] }) }),
