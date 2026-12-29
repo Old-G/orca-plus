@@ -137,24 +137,6 @@ export function createHqPhoneSend(deps: HqPhoneSendDeps, stillPaired: () => bool
   }
 }
 
-/** The dedupe key of the owner's own message, before its send id. */
-export const HQ_OWNER_SEND_KEY = 'owner-send:'
-
-/** What an agent may read of a thread: neither the card with an unpaired phone's words nor the message row
- *  those words were written down in before they were taken back. */
-export function hqWithoutUnsentWords(entries: readonly HqJournalEntry[]): HqJournalEntry[] {
-  const cards = entries.filter((entry) => entry.source === HQ_PHONE_UNSENT_SOURCE)
-  const unsent = new Set(cards.map((card) => card.dedupeKey?.split(':')[1]))
-  return entries.filter(
-    (entry) =>
-      entry.source !== HQ_PHONE_UNSENT_SOURCE &&
-      !(
-        entry.dedupeKey?.startsWith(HQ_OWNER_SEND_KEY) &&
-        unsent.has(entry.dedupeKey.slice(HQ_OWNER_SEND_KEY.length))
-      )
-  )
-}
-
 /** The owner's cards with the words that did not go: the phone that wrote them can no longer show them.
  *  `edited`: the whole queued text, when the owner changed it there. */
 export function hqPhoneUnsentRows(

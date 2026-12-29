@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto'
 import {
   HQ_JOURNAL_ALL_ROOMS,
   HQ_JOURNAL_KIND,
+  HQ_OWNER_SEND_KEY,
   hqJournalTitle,
   type HqSession
 } from '../../shared/hq-journal'
@@ -19,7 +20,7 @@ import type { HqThreads, HqThreadsDeps } from './hq-journal-threads'
 import { hqLeadBatchSession } from './hq-lead-delivery'
 import { hqLeadBatchPrompt, hqLeadUrgent } from './hq-lead-batch'
 import { hqLeadPassedOnLine, hqLeadSuccessorOf } from './hq-lead-successor'
-import { createHqPhoneSend, HQ_OWNER_SEND_KEY, hqPhoneUnsentRows } from './hq-phone-send'
+import { createHqPhoneSend, hqPhoneUnsentRows } from './hq-phone-send'
 import {
   hqColdChat,
   hqNotTakenText,

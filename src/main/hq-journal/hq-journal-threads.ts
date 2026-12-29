@@ -30,7 +30,7 @@ import { hqHandOff } from './hq-journal-handoff'
 import type { HqLeadBatch } from './hq-lead-batch'
 import { createHqSend, HQ_JOURNAL_OFF as JOURNAL_OFF, hqRoomOf as roomOf } from './hq-journal-send'
 import type { HqSendOnClosed } from './hq-journal-send-live'
-import { hqWithoutUnsentWords, type HqPhoneSendDeps } from './hq-phone-send'
+import type { HqPhoneSendDeps } from './hq-phone-send'
 import type { HqLeadOfAsk, HqLeadSuccessorAsk } from './hq-lead-of'
 import type { HqLeadResult } from '../../shared/hq-lead-of'
 
@@ -255,7 +255,12 @@ export function createHqThreads(deps: HqThreadsDeps): HqThreads {
       const jobReads = unplaced && address.startsWith(HQ_JOB_THREAD_PREFIX)
       const seen = (workspace: string): boolean => jobReads || visible(scope, workspace)
       const entries = deps.pulse
-        .list({ address, oldestFirst: true, limit: HQ_JOURNAL_MAX_LIMIT })
+        .list({
+          address,
+          withoutUnsentWords: true,
+          oldestFirst: true,
+          limit: HQ_JOURNAL_MAX_LIMIT
+        })
         .filter((entry) => seen(entry.workspace))
       const sessions = deps.pulse
         .listSessionsByAddress(address)
@@ -263,11 +268,7 @@ export function createHqThreads(deps: HqThreadsDeps): HqThreads {
       if (entries.length === 0 && sessions.length === 0) {
         throw new Error(`No thread ${address} in this chat's room.`)
       }
-      return {
-        address,
-        entries: scope.kind === 'room' ? hqWithoutUnsentWords(entries) : entries,
-        sessions
-      }
+      return { address, entries, sessions }
     },
 
     send: createHqSend(deps, addressFor),

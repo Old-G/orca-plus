@@ -49,6 +49,8 @@ export const HQ_OWNER_WORDS_UNDELIVERED_SOURCE = 'hq-owner-words-undelivered'
 
 /** Custom build (hq-phone-press): the owner's card with a message that did not go; its text is nowhere else. */
 export const HQ_PHONE_UNSENT_SOURCE = 'phone-unsent'
+/** The dedupe key of the owner's own message, before its send id; its card's is `phone-unsent:<send id>:…`. */
+export const HQ_OWNER_SEND_KEY = 'owner-send:'
 /** Custom build (hq-lead-batch): the owner's card with messages no Lead took. */
 export const HQ_LEAD_BATCH_SOURCE = 'lead-batch'
 /** The owner's card about a worker's report nobody took. */
@@ -157,6 +159,9 @@ export type HqJournalQuery = {
   source?: string
   /** Custom build (hq-owner-cards): only what chats said, without the owner's cards. */
   withoutOwnerCards?: boolean
+  /** Custom build (hq-owner-cards): what `orca hq` prints, so any agent may read it: neither the card with an
+   *  unpaired phone's words nor the message row they were written down in before they were taken back. */
+  withoutUnsentWords?: boolean
   /** Custom build (pulse-hot-indexes): the one row written under this key. */
   dedupeKey?: string
   /** Custom build (hq-fix-now-p1-only): rows pointing at this ref, e.g. one Codex report's findings. */

@@ -182,7 +182,7 @@ it('the chat’s next reports close its older report, never the card with words 
   expect(unsent()).toMatchObject([{ status: 'done' }])
 })
 
-it('a chat reading its thread finds neither the card nor the words taken back; the owner does', async () => {
+it('nobody reading a thread finds the card or the words taken back; the journal keeps both', async () => {
   const threads = await setUp()
   await rig!.workingSend()
   await threads.send({}, { ...PHONE, text: 'From the Mac' })
@@ -197,7 +197,10 @@ it('a chat reading its thread finds neither the card nor the words taken back; t
   expect(await read(CHAT)).not.toContain(PHONE.text)
   threads.handoff(CHAT, NEW_CHAT)
   expect(await read(NEW_CHAT)).not.toContain(PHONE.text)
-  expect(await read()).toContain(PHONE.text)
+  // Why: a chat in the HQ repo, or a job there, reads with no room of its own.
+  expect(await read()).not.toContain(PHONE.text)
+  expect(JSON.stringify(db.listJournal({ kind: 'chat.message' }))).toContain(PHONE.text)
+  expect(unsent()).toMatchObject([{ status: 'open' }, { status: 'done' }])
 })
 
 it('a chat that takes over takes the card along, and its reports leave it open too', async () => {

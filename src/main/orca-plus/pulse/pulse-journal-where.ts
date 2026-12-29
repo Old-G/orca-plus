@@ -3,6 +3,8 @@ import type { SqliteBindings } from '../../sqlite/sqlite-statement'
 import {
   HQ_JOURNAL_NEEDS_PARTIES,
   HQ_OWNER_CARD_SOURCES,
+  HQ_OWNER_SEND_KEY,
+  HQ_PHONE_UNSENT_SOURCE,
   type HqJournalQuery
 } from '../../../shared/hq-journal'
 
@@ -64,6 +66,17 @@ export function journalWhere(query: HqJournalQuery): { sql: string; args: Sqlite
       `(source IS NULL OR source NOT IN (${HQ_OWNER_CARD_SOURCES.map(() => '?').join(', ')}))`
     )
     args.push(...HQ_OWNER_CARD_SOURCES)
+  }
+  if (query.withoutUnsentWords) {
+    const sendId = `substr(journal.dedupe_key, ${HQ_OWNER_SEND_KEY.length + 1})`
+    // Why here, before the limit: a reader of one kind or one page never sees the card next to its message.
+    where.push(
+      `source IS NOT ? AND NOT EXISTS (SELECT 1 FROM journal card
+         WHERE substr(journal.dedupe_key, 1, ${HQ_OWNER_SEND_KEY.length}) = ?
+         AND card.dedupe_key >= ? || ${sendId} || ':' AND card.dedupe_key < ? || ${sendId} || ';')`
+    )
+    const card = `${HQ_PHONE_UNSENT_SOURCE}:`
+    args.push(HQ_PHONE_UNSENT_SOURCE, HQ_OWNER_SEND_KEY, card, card)
   }
   if (query.kind) {
     const family = query.kind.endsWith('*') ? query.kind.slice(0, -1) : null

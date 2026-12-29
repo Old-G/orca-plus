@@ -32,7 +32,6 @@ import {
   type HqCallerScope,
   type HqRoomSources
 } from './hq-journal-rooms'
-import { hqWithoutUnsentWords } from './hq-phone-send'
 
 const PLACING_TTL_MS = 60_000
 const SYNC_DEBOUNCE_MS = 2_000
@@ -233,7 +232,10 @@ export function createHqJournalService(deps: HqJournalServiceDeps): HqJournalSer
         text: request.text
       }
       if (scope.kind === 'overview' && !request.room) {
-        return { scope: 'overview', headers: deps.pulse.list(query).map(header) }
+        return {
+          scope: 'overview',
+          headers: deps.pulse.list({ ...query, withoutUnsentWords: true }).map(header)
+        }
       }
       if (scope.kind === 'room' && request.room && request.room !== scope.room) {
         throw new Error(
@@ -281,12 +283,11 @@ export function createHqJournalService(deps: HqJournalServiceDeps): HqJournalSer
           }
         ])
       }
-      const entries = deps.pulse.list({ ...query, workspaces: [room] })
       return {
         scope: 'room',
         room,
         roomName: roomName(roomSources, room),
-        entries: scope.kind === 'room' ? hqWithoutUnsentWords(entries) : entries
+        entries: deps.pulse.list({ ...query, workspaces: [room], withoutUnsentWords: true })
       }
     },
 
