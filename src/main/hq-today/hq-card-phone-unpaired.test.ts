@@ -1,10 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { add, call, chosenOf, commands, db, open, send, tabs } from './oge-actions.test-fixture'
 import type { HqProjectSelection } from '../../shared/hq-send-to-project'
-import {
-  sendConditionOf,
-  setSendCondition
-} from '../native-chat/agent-session-wire/delivery/structured-agent-session-send-condition'
+import { sendConditionOf } from '../native-chat/agent-session-wire/delivery/structured-agent-session-send-condition'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { RpcDispatcher } from '../runtime/rpc/dispatcher'
 import { HQ_CARD_PARTS_METHODS } from '../runtime/rpc/methods/hq-card-parts'
@@ -12,7 +9,6 @@ import { HQ_CARD_TO_PROJECT_METHODS } from '../runtime/rpc/methods/hq-card-to-pr
 import { noClientBrowserPages } from '../runtime/rpc/testing/no-client-browser-pages.test-fixtures'
 import { provideHqCardParts, provideHqCardToProject } from './hq-card-to-project-registry'
 import { capture } from './hq-legacy-route-host.test-fixture'
-import { restoreTurns } from './hq-send-presses'
 
 // Custom build (hq-phone-press): a card sent from a phone must not reach a project's lead once that phone is
 // unpaired, unless the owner pressed the very same thing elsewhere too.
@@ -257,41 +253,4 @@ it.each<{ press: Over | null; goes: boolean }>([
     })
     expect(open()).toEqual([id])
   }
-})
-
-/** The conditions live in memory: a new run has only what the first one wrote down. */
-const restart = (isPaired: () => boolean) => {
-  capture.operations.slice(sentBefore).forEach((one) => setSendCondition(one, null))
-  restoreTurns(commands.pulseIntake().turns, isPaired)
-}
-
-it.each<{ also: string; press: Over | null; goes: boolean }>([
-  { also: 'nothing', press: null, goes: false },
-  { also: 'the same', press: {}, goes: true },
-  { also: 'other words', press: { note: 'today' }, goes: false }
-])('queued from a phone, the Mac pressed $also, Orca+ restarted, unpaired', async (one) => {
-  busyLeads()
-  const id = add(1)
-  await phone(id)
-  await (one.press && mac(id, one.press))
-  restart(() => paired)
-  expect(await letThrough()).toEqual([true])
-  paired = false
-  expect(await letThrough()).toEqual([one.goes])
-  if (!one.goes) {
-    capture.settlement = 'returned'
-    expect(await mac(id, { check: true })).toMatchObject({ reason: 'phone-unpaired' })
-    expect(open()).toEqual([id])
-    expect(commands.pulseIntake().turns.pressed()).toEqual([])
-  }
-})
-
-it('after a restart the same press on the Mac carries the queued card', async () => {
-  busyLeads()
-  const id = add(1)
-  await phone(id)
-  restart(() => paired)
-  await mac(id)
-  restart(() => false)
-  expect(await letThrough()).toEqual([true])
 })

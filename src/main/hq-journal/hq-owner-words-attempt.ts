@@ -232,16 +232,23 @@ export async function takeBack(
   return state === 'accepted' ? 'accepted' : 'unsure'
 }
 
-/** A restarted Orca+ may let a saved phone's note out of a chat's queue before `resume` gets to it. */
+/** A restarted Orca+ may let a saved phone's note out of a chat's queue before `resume` gets to it.
+ *  `phonesSettled`: whether the paired phones were read, or never will be. Until then the note waits. */
 export function guardSavedNotes(
-  deps: Pick<HqOwnerWordsDeps, 'onlyWhile' | 'phoneHolds' | 'pulse'>
+  deps: Pick<HqOwnerWordsDeps, 'onlyWhile' | 'phoneHolds' | 'pulse'>,
+  phonesSettled: () => boolean
 ): void {
   for (const row of deps.pulse.list({ source: HQ_OWNER_WORDS_SOURCE, status: 'open' })) {
     const attempt = readAttempt(row)
     const phone = attempt?.phone
     if (attempt && phone) {
       const draftId = deps.pulse.getEntry(attempt.card)?.refId ?? ''
-      deps.onlyWhile(attempt.operationId, () => deps.phoneHolds(phone, draftId))
+      deps.onlyWhile(attempt.operationId, () => {
+        if (!phonesSettled()) {
+          throw new Error('The paired phones are not read yet.')
+        }
+        return deps.phoneHolds(phone, draftId)
+      })
     }
   }
 }

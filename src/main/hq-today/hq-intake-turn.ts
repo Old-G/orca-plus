@@ -154,7 +154,7 @@ export async function runIntakeTurn(
       const reply = await host.recover(prior).catch(() => undefined)
       const state = reply === null ? 'rejected' : dispatchResult(reply)
       if (state === 'pending') {
-        joinTurn(store, prior.operation, request.presses)
+        joinTurn(prior.operation, request.presses)
         return { state, sessionId: prior.chat }
       }
       const unpaired = releaseTurn(prior.operation)
@@ -212,10 +212,10 @@ export async function runIntakeTurn(
     }
     const operation = mintAgentSessionOperationId(Date.now())
     const turn = { operation, message: operation, chat: where.sessionId, scope }
-    const press = () => guardTurn(store, operation, request.presses)
-    if (!store.claim(card, turn, request.settleReceipt, press)) {
+    if (!store.claim(card, turn, request.settleReceipt)) {
       return { state: 'pending' }
     }
+    guardTurn(operation, request.presses)
     let stopped: unknown
     const current = () => {
       try {

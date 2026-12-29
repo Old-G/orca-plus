@@ -10,7 +10,6 @@ CREATE TABLE IF NOT EXISTS hq_intake_turns (
   chat TEXT NOT NULL, scope TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS hq_project_turns (operation TEXT PRIMARY KEY);
-CREATE TABLE IF NOT EXISTS hq_turn_presses (operation TEXT PRIMARY KEY, press TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS hq_legacy_intake_skips (
   thread TEXT NOT NULL, operation TEXT NOT NULL, PRIMARY KEY(thread,operation)
 );
@@ -177,22 +176,6 @@ export function intakeTurns(core: () => PulseCore) {
         .db.prepare('UPDATE hq_intake_turns SET message=? WHERE operation=?')
         .run(message, operation)
     },
-    /** Which phones a turn on its way came from; null once it needs none of them. */
-    press(operation: string, press: string | null) {
-      const c = core()
-      if (press === null) {
-        c.db.prepare('DELETE FROM hq_turn_presses WHERE operation=?').run(operation)
-      } else {
-        c.db.prepare('INSERT OR REPLACE INTO hq_turn_presses VALUES(?,?)').run(operation, press)
-      }
-    },
-    pressed: () =>
-      core()
-        .db.prepare(
-          'SELECT * FROM hq_turn_presses WHERE operation IN (SELECT operation FROM hq_intake_turns)'
-        )
-        .all()
-        .map((row) => ({ operation: text(row, 'operation'), press: text(row, 'press') })),
     skipLegacy(card: HqIntake) {
       const c = core()
       c.transaction(() => skipLegacyInTransaction(c, card))
@@ -223,7 +206,6 @@ export function intakeTurns(core: () => PulseCore) {
         ) {
           c.db.prepare('DELETE FROM hq_legacy_intake_skips WHERE operation=?').run(operation)
           c.db.prepare('DELETE FROM hq_project_turns WHERE operation=?').run(operation)
-          c.db.prepare('DELETE FROM hq_turn_presses WHERE operation=?').run(operation)
         }
       })
     },
@@ -232,7 +214,6 @@ export function intakeTurns(core: () => PulseCore) {
       c.transaction(() => {
         c.db.prepare('DELETE FROM hq_legacy_intake_skips WHERE operation=?').run(operation)
         c.db.prepare('DELETE FROM hq_project_turns WHERE operation=?').run(operation)
-        c.db.prepare('DELETE FROM hq_turn_presses WHERE operation=?').run(operation)
         c.db.prepare('DELETE FROM hq_intake_turns WHERE operation=?').run(operation)
       })
     }

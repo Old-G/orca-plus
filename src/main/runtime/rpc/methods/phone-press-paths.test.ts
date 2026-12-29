@@ -21,7 +21,6 @@ import { RpcDispatcher } from '../dispatcher'
 import { PairedDeviceContexts } from '../server/paired-device-contexts'
 import { DeviceRegistry } from '../server/pairing/device-registry'
 import { phonePaired } from '../server/runtime-rpc-device-key-registration'
-import type { OwnerPress } from '../callers/rpc-caller-owner'
 import { HQ_CARD_PARTS_METHODS } from './hq-card-parts'
 import { HQ_CARD_TO_PROJECT_METHODS } from './hq-card-to-project'
 import { HQ_JOB_METHODS } from './hq-jobs'
@@ -143,8 +142,8 @@ beforeEach(() => {
   sent = []
   words = []
   cardHolds = []
-  const send = (_to: unknown, _chosen: unknown, press: OwnerPress) => {
-    cardHolds.push(press.holds)
+  const send = (_to: unknown, _chosen: unknown, holds: () => boolean) => {
+    cardHolds.push(holds)
     return new Promise<never>(() => {})
   }
   provideHqCardToProject({ send, states: async () => [] })

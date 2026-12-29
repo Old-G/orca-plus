@@ -476,19 +476,27 @@ describe('a phone that lost its permission while Orca+ was closed', () => {
     return { request, restarted, asked }
   }
 
-  it('has its saved note refused by a chat that gets to it before Orca+ takes it up again', async () => {
+  it('has its saved note wait for the paired phones to be read, or to fail to, then refused', async () => {
     const { request } = await restartRevoked({ prepare: () => new Promise(() => {}) })
     const conditions = new Map<string, (() => boolean) | null>()
-    guardSavedNotes({
-      pulse: {
-        getEntry: (id) => db.getJournalEntry(id),
-        list: (query) => db.listJournal(query),
-        record: (inputs) => db.recordJournal(inputs)
+    let settled = false
+    guardSavedNotes(
+      {
+        pulse: {
+          getEntry: (id) => db.getJournalEntry(id),
+          list: (query) => db.listJournal(query),
+          record: (inputs) => db.recordJournal(inputs)
+        },
+        onlyWhile: (id, holds) => conditions.set(id, holds),
+        // As with a list that never loaded: no phone is known.
+        phoneHolds: () => false
       },
-      onlyWhile: (id, holds) => conditions.set(id, holds),
-      phoneHolds: (_phone, draftId) => draftId !== 'draft-1'
-    })
-    expect([...conditions.values()].map((holds) => holds?.())).toEqual([false])
+      () => settled
+    )
+    const [holds] = conditions.values()
+    expect(() => holds?.()).toThrow('not read yet')
+    settled = true
+    expect(holds?.()).toBe(false)
     expect(cardOf(request.id)?.open).toBe(true)
   })
 

@@ -19,7 +19,6 @@ import { chatFolderGone } from '../orca-plus/waiting-replies/chat-folder-gone'
 import { submitNativeTurn } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { phonePaired } from '../runtime/rpc/server/runtime-rpc-device-key-registration'
 import { mainProcessState } from '../startup/main-process-state'
-import { pairingsNow } from '../hq-today/saved-phone-paired'
 import { mintAgentSessionOperationId } from '../runtime/orchestration/mailbox/structured-pointer/structured-pointer-operation-id'
 import { createHqOwnerWords } from './hq-owner-words'
 import { guardSavedNotes, refusalProof, wordsStanding } from './hq-owner-words-attempt'
@@ -159,10 +158,7 @@ export function registerHqOwnerWords(
     now: Date.now
   }
   try {
-    guardSavedNotes({
-      ...deps,
-      phoneHolds: (phone, draftId) => !!pairingsNow() && deps.phoneHolds(phone, draftId)
-    })
+    guardSavedNotes(deps, () => mainProcessState.core.runtimeRpc?.pairedDevicesSettled() ?? false)
   } catch (error) {
     console.warn('[hq-owner-words] saved notes could not be read at start:', error)
   }

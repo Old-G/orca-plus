@@ -13,12 +13,12 @@ const OWNER_ONLY =
   'Only the owner sends a card to several projects, from HQ+ on the Mac or a phone.'
 
 function ownerParts(context: RpcContext) {
-  const press = assertOwnerCaller(context, OWNER_ONLY)
+  const { holds } = assertOwnerCaller(context, OWNER_ONLY)
   const parts = getHqCardParts()
   if (!parts) {
     throw new Error('HQ+ is still starting; nothing was sent. Try again in a moment.')
   }
-  return { parts, press }
+  return { parts, holds }
 }
 
 export const HQ_CARD_PARTS_METHODS = [
@@ -30,8 +30,8 @@ export const HQ_CARD_PARTS_METHODS = [
     share: 'not-shared',
     params: HqSendCardToProjectsParams,
     handler: async ({ slugs, ...chosen }, context) => {
-      const { parts, press } = ownerParts(context)
-      return parts.send(slugs, chosen, press)
+      const { parts, holds } = ownerParts(context)
+      return parts.send(slugs, chosen, holds)
     }
   }),
   defineMethod({
