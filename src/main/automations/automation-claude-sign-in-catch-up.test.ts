@@ -263,6 +263,26 @@ describe('catch-up of a run Claude turned away at the sign-in', () => {
     service.stop()
   })
 
+  it.each([
+    ['command', { precheck: { command: 'claim-two', timeoutSeconds: 5 } }],
+    ['workspace', { workspaceId: 'r1::/repo-2' }]
+  ])('leaves the run to the owner when its %s changed after the precheck', async (_name, edit) => {
+    const store = await setup()
+    runPrecheck.mockClear()
+    const automation = store.createAutomation({
+      ...daily,
+      precheck: { command: 'claim-one', timeoutSeconds: 5 }
+    })
+    const { service, launch } = started(store)
+    await tick('09:04:00')
+    store.updateAutomation(automation.id, edit)
+    switchToLiveAccount('10:00:30')
+    await ticks('10:01:00', '10:03:00', '10:04:00')
+    expect(launch).toHaveBeenCalledTimes(1)
+    expect(runPrecheck).toHaveBeenCalledTimes(1)
+    service.stop()
+  })
+
   it('keeps a one-time automation until its catch-up has run', async () => {
     const store = await setup()
     const automation = store.createAutomation(daily)

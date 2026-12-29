@@ -22,6 +22,7 @@ import {
   CLAUDE_BACKGROUND_CATCH_UP_UNLESS_DUE_WITHIN_MS,
   SETTLES_CATCH_UP
 } from './claude-background-pause-skip'
+import { refusedRunPrecheck } from './claude-sign-in-precheck'
 import { claudeSignInFacts, type ClaudeSignInFacts } from './claude-sign-in-facts'
 
 // Why: right after a switch the limit guard types «continue» into the same pane; it goes first.
@@ -203,7 +204,13 @@ export class ClaudeSignInCatchUp {
       return
     }
     // Why: an automation that cannot start now stays owed; a refusal row would erase the debt.
-    if (await ctx.describeRefusal(ctx.resolveTarget(pass.captureTarget(listed)))) {
+    const captured = pass.captureTarget(listed)
+    const place = ctx.resolveTarget(captured)
+    if (await ctx.describeRefusal(place)) {
+      return
+    }
+    if (place.ok && refusedRunPrecheck(captured, place.cwd, debt) === 'changed') {
+      await this.giveUp(ctx, debt)
       return
     }
     if (!pass.isActive()) {

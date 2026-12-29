@@ -138,6 +138,8 @@ export type AutomationPrecheckResult = {
   error: string | null
   startedAt: number
   completedAt: number
+  /** Host and folder it ran in; older records omit it. */
+  place?: string
 }
 
 export type AutomationRunStarter = {

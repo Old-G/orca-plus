@@ -97,7 +97,8 @@ export function normalizeAutomationPrecheckResult(
     stderrTruncated: value.stderrTruncated === true,
     error: typeof value.error === 'string' && value.error.trim() ? value.error : null,
     startedAt,
-    completedAt
+    completedAt,
+    ...(typeof value.place === 'string' ? { place: value.place } : {})
   }
 }
 
