@@ -5,6 +5,7 @@ import { getRepoMainWorktreeId } from '../../shared/worktree/id'
 import { listHqProjectPages } from '../hq-project-pages/hq-project-pages'
 import { hqChatTabIds } from '../hq-sessions/hq-session-live'
 import { launchHqBackgroundChat, openHqChatWithFullAccess } from '../hq-today/hq-background-chat'
+import { textOfBlocks } from '../native-chat/auto-effort/launch-briefs'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import {
   permissionTurnState,
@@ -48,6 +49,11 @@ export const ownerTextInChat = {
       return host ? host.reads.sendAnswer(sessionId, operationId) : { kind: 'unreadable' }
     }),
   onlyWhile: setSendCondition,
+  queuedText: async (sessionId: string, operationId: string) => {
+    const opened = await getStructuredAgentSessionHost()?.conversation(sessionId)
+    const card = await opened?.journal.queuedMessages.get(operationId)
+    return card ? textOfBlocks(card.body) : null
+  },
   newOperationId: () => mintAgentSessionOperationId(Date.now()),
   wait: () =>
     new Promise<void>((resolve) => {

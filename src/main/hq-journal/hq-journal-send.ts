@@ -17,9 +17,9 @@ import { journalEntryAsInput } from './hq-journal-adapters'
 import type { HqCallerScope } from './hq-journal-rooms'
 import type { HqThreads, HqThreadsDeps } from './hq-journal-threads'
 import { hqLeadBatchSession } from './hq-lead-delivery'
-import { hqLeadBatchPrompt, hqLeadUrgent, type HqLeadHeld } from './hq-lead-batch'
+import { hqLeadBatchPrompt, hqLeadUrgent } from './hq-lead-batch'
 import { hqLeadPassedOnLine, hqLeadSuccessorOf } from './hq-lead-successor'
-import { createHqPhoneSend, hqPhoneUnsentRow } from './hq-phone-send'
+import { createHqPhoneSend, hqPhoneUnsentRows } from './hq-phone-send'
 import {
   hqColdChat,
   hqNotTakenText,
@@ -256,27 +256,24 @@ export function createHqSend(
         ? null
         : await hqColdChat(deps, target.sessionId, prompt, scope.sessionId, phone?.deliver)
     const deliveredTo = cold ?? target.sessionId
-    /** Other chats' messages that went with a phone's: they go again if it is taken back. */
-    let tookAlong: HqLeadHeld | null = null
-    const unsent = (): void => {
-      if (tookAlong) {
-        batch?.restore(tookAlong)
-      }
+    const unsent = (edited: string | null): void => {
       const to = { workspace: target.workspace, project: target.project, address }
-      deps.pulse.record([
-        hqPhoneUnsentRow(
+      deps.pulse.record(
+        hqPhoneUnsentRows(
           { ...to, sessionId: deliveredTo },
           message.text,
+          edited,
           quoted,
           randomUUID(),
           deps.now()
         )
-      ])
+      )
     }
     if (batch && hold) {
       held = batch.hold(address, target.sessionId, prompt, scope.sessionId)
     } else if (!cold) {
-      const prior = batch?.take(address) ?? null
+      // Why not with a phone's: taking its message back would take other chats' reports too.
+      const prior = phone ? null : (batch?.take(address) ?? null)
       const outgoing = prior ? hqLeadBatchPrompt([...prior.prompts, prompt], prior.since) : prompt
       const sent = await deliverOrReopen(
         phone ? { ...deps, deliver: phone.deliver } : deps,
@@ -296,7 +293,6 @@ export function createHqSend(
       worktreeId = sent.worktreeId
       if (sent.taken && prior) {
         batch?.delivered(prior)
-        tookAlong = prior
       }
       if (!sent.taken) {
         if (prior) {

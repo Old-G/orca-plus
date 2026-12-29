@@ -197,7 +197,7 @@ it('a new chat opened for a cold one does not take an unpaired phone’s words',
   expect(heard()).not.toContain(PHONE.text)
 })
 
-it('a worker’s report that went to the Lead with a phone’s message still arrives', async () => {
+it('a worker’s held report does not go with a phone’s message, so taking that back leaves it alone', async () => {
   const threads = await setUp()
   db.chats.setRole({ sessionId: CHAT, role: 'lead', at: 1 })
   const running = await rig!.workingSend()
@@ -207,13 +207,45 @@ it('a worker’s report that went to the Lead with a phone’s message still arr
   )
   expect(report.heldUntil).toBeDefined()
   await threads.send({}, phone)
-  expect(timers).toHaveLength(0)
+  const [{ messageId }] = await rig!.drafts()
+  const queued = await rig!.journal().queuedMessages.get(messageId)
+  expect(JSON.stringify(queued)).not.toContain('DONE: payouts report')
+  expect(batch.undelivered()).toMatchObject([{ sessionId: CHAT }])
   paired = false
   await rig!.settleAccepted(running, 'running')
-  await lookUntil(() => expect(timers).toHaveLength(1))
+  await lookUntil(() => expect(unsent()).toHaveLength(1))
   timers[0]()
   await eventually(() => expect(heard()).toContain('DONE: payouts report'))
   expect(heard()).not.toContain(PHONE.text)
+})
+
+it('words the owner edited in the queue come back as edited', async () => {
+  const threads = await setUp()
+  await rig!.workingSend()
+  await threads.send({}, phone)
+  const queued = rig!.journal().queuedMessages
+  const [{ messageId }] = await rig!.drafts()
+  const card = (await queued.get(messageId))!
+  expect(
+    await queued.update({
+      messageId,
+      text: 'Ship it on Monday',
+      expectedBodyFingerprint: card.fingerprint
+    })
+  ).toMatchObject({ status: 'updated' })
+  paired = false
+  await lookUntil(() => expect(unsent()).toMatchObject([{ body: 'Ship it on Monday' }]))
+})
+
+it('a long message comes back whole, on as many cards as it takes', async () => {
+  const threads = await setUp()
+  await rig!.workingSend()
+  const text = `${'a'.repeat(5_000)}the end`
+  await threads.send({}, { ...phone, text })
+  paired = false
+  await lookUntil(() => expect(unsent()).toHaveLength(2))
+  const byPart = unsent().sort((a, b) => a.title.localeCompare(b.title))
+  expect(byPart.map((card) => card.body).join('')).toBe(text)
 })
 
 it('a phone that names no HQ folder is not held with other chats’ messages', async () => {

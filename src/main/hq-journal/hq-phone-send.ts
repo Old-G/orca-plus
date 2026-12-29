@@ -7,6 +7,7 @@ import {
   type HqJournalEntry,
   type HqJournalInput
 } from '../../shared/hq-journal'
+import { partsOf } from './hq-lead-give-back'
 import type { WordsStanding } from './hq-owner-words-attempt'
 
 export const HQ_PHONE_UNSENT_SOURCE = 'phone-unsent'
@@ -26,6 +27,8 @@ export type HqPhoneSendDeps = {
   standing: (sessionId: string, operationId: string) => Promise<WordsStanding>
   /** Takes a text the agent has not got out of the chat's queue. */
   withdraw: (sessionId: string, operationId: string) => Promise<boolean>
+  /** The queued text as it stands, with the owner's edits; null when the chat has none. */
+  queuedText: (sessionId: string, operationId: string) => Promise<string | null>
   wait: () => Promise<void>
 }
 
@@ -34,8 +37,9 @@ export type HqPhoneSend = {
   check: () => void
   /** False, with nothing sent, once the phone is unpaired. */
   deliver: (sessionId: string, prompt: string, validate?: () => void) => Promise<boolean>
-  /** After the send is written down: `unsent` runs once if the unpaired phone's text did not go. */
-  follow: (unsent: () => void) => void
+  /** After the send is written down: `unsent` runs once if the unpaired phone's text did not go, with
+   *  what the owner had made of it in the queue. */
+  follow: (unsent: (edited: string | null) => void) => void
 }
 
 export function createHqPhoneSend(deps: HqPhoneSendDeps, stillPaired: () => boolean): HqPhoneSend {
@@ -50,7 +54,7 @@ export function createHqPhoneSend(deps: HqPhoneSendDeps, stillPaired: () => bool
       throw new Error(UNPAIRED)
     }
   }
-  const pending: { sessionId: string; operationId: string }[] = []
+  const pending: { sessionId: string; operationId: string; prompt: string }[] = []
 
   /** Whether the agent got it; asks until the chat can say. */
   const settled = async (sessionId: string, operationId: string): Promise<boolean> => {
@@ -95,46 +99,60 @@ export function createHqPhoneSend(deps: HqPhoneSendDeps, stillPaired: () => bool
         if (refused || (!taken && (await deps.standing(sessionId, operationId)) === 'none')) {
           deps.onlyWhile(operationId, null)
         } else {
-          pending.push({ sessionId, operationId })
+          pending.push({ sessionId, operationId, prompt })
         }
       }
     },
     follow(unsent) {
       void Promise.all(pending.map((one) => settled(one.sessionId, one.operationId)))
-        .then((got) => {
-          if (unpaired && !got.includes(true)) {
-            unsent()
+        .then(async (got) => {
+          if (!unpaired || got.includes(true)) {
+            return
           }
+          let edited: string | null = null
+          for (const one of pending) {
+            // Why after the withdrawal: no edit can come any more.
+            const text = await deps.queuedText(one.sessionId, one.operationId).catch(() => null)
+            edited = text !== null && text !== one.prompt ? text : edited
+          }
+          unsent(edited)
         })
         .catch((error: unknown) => console.warn('[hq-phone-send] follow failed:', error))
     }
   }
 }
 
-/** The owner's card with the words that did not go: the phone that wrote them can no longer show it. */
-export function hqPhoneUnsentRow(
+/** The owner's cards with the words that did not go: the phone that wrote them can no longer show them.
+ *  `edited`: the whole queued text, when the owner changed it there. */
+export function hqPhoneUnsentRows(
   to: Pick<HqJournalEntry, 'workspace' | 'project' | 'address' | 'sessionId'>,
   text: string,
+  edited: string | null,
   quoted: Pick<HqJournalEntry, 'title'> | null,
   operationId: string,
   at: number
-): HqJournalInput {
-  return {
-    workspace: to.workspace,
-    kind: HQ_JOURNAL_KIND.chatReport,
-    at,
-    project: to.project,
-    address: to.address,
-    sessionId: to.sessionId,
-    personId: null,
-    title: hqJournalTitle(`Not sent, the phone was unpaired: ${text}`),
-    body: quoted ? `> ${quoted.title}\n\n${text}` : text,
-    needs: 'owner:reply',
-    status: 'open',
-    replyTo: null,
-    refKind: 'session',
-    refId: to.sessionId,
-    source: HQ_PHONE_UNSENT_SOURCE,
-    dedupeKey: `${HQ_PHONE_UNSENT_SOURCE}:${operationId}`
-  }
+): HqJournalInput[] {
+  const words = edited ?? (quoted ? `> ${quoted.title}\n\n${text}` : text)
+  const parts = partsOf(words)
+  return parts.map(({ body }, index) => {
+    const part = parts.length > 1 ? ` (${index + 1}/${parts.length})` : ''
+    return {
+      workspace: to.workspace,
+      kind: HQ_JOURNAL_KIND.chatReport,
+      at,
+      project: to.project,
+      address: to.address,
+      sessionId: to.sessionId,
+      personId: null,
+      title: hqJournalTitle(`Not sent, the phone was unpaired${part}: ${text}`),
+      body,
+      needs: 'owner:reply',
+      status: 'open',
+      replyTo: null,
+      refKind: 'session',
+      refId: to.sessionId,
+      source: HQ_PHONE_UNSENT_SOURCE,
+      dedupeKey: `${HQ_PHONE_UNSENT_SOURCE}:${operationId}:${index}`
+    }
+  })
 }
