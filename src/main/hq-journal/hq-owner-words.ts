@@ -37,7 +37,7 @@ const TRIES_AFTER_START = 6
 
 export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService {
   const { pulse } = deps
-  const { attemptRow, attemptsOf, unsureOf, failuresClosed, failureRow, change } =
+  const { attemptRow, attemptsOf, unsureOf, failuresClosed, failureRows, change } =
     hqOwnerWordsRows(deps)
   const underWay = new Map<
     string,
@@ -211,7 +211,7 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
       pulse.record([
         attemptRow(sending, 'dropped'),
         ...failuresClosed(sending.entry.id),
-        failureRow(sending, reason, unsure)
+        ...failureRows(sending, reason, unsure)
       ])
       await letGo(deps, sending.attempt, error)
       throw new Error(`Not delivered: ${reason}`)
