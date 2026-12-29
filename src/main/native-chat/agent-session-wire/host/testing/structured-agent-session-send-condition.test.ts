@@ -1,5 +1,8 @@
 import { afterEach, expect, it } from 'vitest'
-import { setSendCondition } from '../../delivery/structured-agent-session-send-condition'
+import {
+  setSendCondition,
+  tookNoMessage
+} from '../../delivery/structured-agent-session-send-condition'
 import { batchRequest, openBatchTurn } from './structured-agent-session-queue-batch.test-fixture'
 import {
   createQueuedMessageTestRig,
@@ -45,6 +48,7 @@ it.each([
       expect((await rig!.submission(id))?.dispatchState).toBe(state)
       expect(dispatched().filter((sent) => sent === id)).toHaveLength(times)
     })
+    expect(await tookNoMessage(rig.journal())).toBe(!paired)
   }
 )
 
@@ -80,6 +84,7 @@ it('a text the chat already took stays taken', async () => {
   await rig.settleAccepted(id, 'taken')
   await eventually(async () => expect((await rig!.submission(id))?.dispatchState).toBe('accepted'))
   expect(dispatched()).toEqual([id])
+  expect(await tookNoMessage(rig.journal())).toBe(false)
 })
 
 it('«Send all» does not carry a text whose phone is unpaired', async () => {

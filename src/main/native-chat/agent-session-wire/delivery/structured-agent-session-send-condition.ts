@@ -37,3 +37,17 @@ export async function sendConditionOf(
       }
     })
 }
+
+/** Whether this chat has taken no message and none is on its way to the agent. */
+export async function tookNoMessage(
+  journal: Pick<SqlAgentSessionJournal, 'reads'>
+): Promise<boolean> {
+  // Why in this order: one accepted between the reads is then in the second.
+  const unsettled = await journal.reads.input({ kind: 'unsettled-submissions' })
+  const accepted = await journal.reads.input({ kind: 'accepted-submissions' })
+  // Why the state too: a recorded text the agent was refused is in that list as well.
+  return (
+    unsettled.submissions.length === 0 &&
+    !accepted.submissions.some((send) => send.dispatchState === 'accepted')
+  )
+}

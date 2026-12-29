@@ -13,6 +13,7 @@ import {
   hqOwnerWordsPrompt,
   isHqCardButton,
   readAttempt,
+  letGo,
   recallWords,
   stateAfterSend,
   takeBack,
@@ -207,14 +208,12 @@ export function createHqOwnerWords(deps: HqOwnerWordsDeps): HqOwnerWordsService 
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)
       const unsure = !(error instanceof NotDelivered) || error.unsure
-      if (!unsure) {
-        deps.onlyWhile(sending.attempt.operationId, null)
-      }
       pulse.record([
         attemptRow(sending, 'dropped'),
         ...failuresClosed(sending.entry.id),
         failureRow(sending, reason, unsure)
       ])
+      await letGo(deps, sending.attempt, error)
       throw new Error(`Not delivered: ${reason}`)
     }
     const { outcome } = sending.attempt
