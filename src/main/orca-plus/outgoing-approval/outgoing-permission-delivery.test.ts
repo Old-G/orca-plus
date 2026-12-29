@@ -272,9 +272,7 @@ describe('an answer given on a phone', () => {
     expect(db.getDraft(id)?.status).toBe('approved')
     const [card] = asking(id)
     expect(card?.source).toBe('agent-permission-resend')
-    expect(card?.body).toMatch(
-      /decision is saved.*did not get it.\n\nAnswer from the phone:\nApproved by owner\n\nDeploy$/s
-    )
+    expect(card?.body).toMatch(/decision is saved.*did not get it.\n\nDeploy$/s)
   })
 
   it('the switch turned off, and on again, does not let the earlier answer go', async () => {
@@ -369,48 +367,38 @@ describe('an answer given on a phone', () => {
     expect(delivery(id)).toBe('failed')
   })
 
-  it('the same answer pressed on the Mac meanwhile carries it, also after a restart', async () => {
-    const { id, one, settles } = await queued()
-    one.answer(id, 'approved', YES)
-    unpair()
-    expect(sendLapsed(idOf(id))).toBe(false)
-    setSendCondition(idOf(id), null)
-    guardSavedAnswers(db, phoneMay())
-    expect(sendLapsed(idOf(id))).toBe(false)
-    settles('accepted')
-    await vi.waitFor(() => expect(delivery(id)).toBe('delivered'))
-  })
-
-  it('pressed on the Mac in other words, it still depends on the phone', async () => {
-    const id = ask()
+  it("the card on the Mac cannot confirm a phone's answer, only send it again with its note shown", async () => {
+    const title = 'x'.repeat(6000)
+    const id = db.addDraft({
+      kind: 'other',
+      title,
+      body: 'Deploy',
+      target: 'chat-1',
+      source: 'permission'
+    }).record.id
     const one = courier()
     const busy = later<PermissionTurnState>()
     refusal = new NativeTurnQueuedError('queued')
     states = [busy.promise]
-    const noted = `${YES}\nOwner's note: on production too`
-    one.answer(id, 'approved', noted, proof(id))
+    const said = `${YES}\nRequest: ${title}\nOwner's note: on production too`
+    one.answer(id, 'approved', said, { ...proof(id), note: 'on production too' })
     await vi.waitFor(() => expect(sends).toHaveLength(1))
-    expect(() => one.answer(id, 'approved', YES)).toThrow(/from a phone in other words/)
+    for (const text of [said, YES]) {
+      expect(() => one.answer(id, 'approved', text)).toThrow(/already answered from a phone/)
+    }
     unpair()
     expect(sendLapsed(idOf(id))).toBe(true)
     busy.resolve('waiting')
     await vi.waitFor(() => expect(delivery(id)).toBe('failed'))
-    // Send again repeats the phone's words, so its card shows them.
-    expect(asking(id)[0]?.body).toContain('on production too')
-    expect(() => one.answer(id, 'approved', YES)).toThrow(/from a phone in other words/)
-    expect(sends).toHaveLength(1)
-  })
-
-  it('before the server is up, a saved answer waits', async () => {
-    const { id } = await queued()
-    guardSavedAnswers(
-      db,
-      phoneMayAnswer(
-        () => db,
-        () => null
-      )
+    expect(asking(id)[0]?.body).toMatch(
+      /^Note from the phone:\non production too\n\nYour decision is saved/
     )
-    expect(() => sendLapsed(idOf(id))).toThrow(/not read yet/)
+    expect(() => one.answer(id, 'approved', said)).toThrow(/already answered from a phone/)
+    expect(sends).toHaveLength(1)
+    refusal = null
+    one.answer(id, 'again', '')
+    await vi.waitFor(() => expect(delivery(id)).toBe('delivered'))
+    expect(sends.at(-1)?.[0]).toBe(said)
   })
 
   it('a restart keeps the guard, with no courier to help: `orca serve` has none', async () => {

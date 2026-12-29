@@ -7,7 +7,7 @@ import type {
   OutgoingSentContext,
   PermissionPhone
 } from '../../../shared/outgoing-approval/outgoing-sent-context'
-import { pulsePermissionAuthor, samePermissionAnswer } from '../../../shared/pulse-permission'
+import { pulsePermissionAuthor } from '../../../shared/pulse-permission'
 import type { PulseDecision } from '../../../shared/pulse-types'
 import type { PulseDb } from '../pulse/pulse-db'
 import type { PhoneDecision } from '../pulse/pulse-decisions'
@@ -41,6 +41,9 @@ const phoneOf = ({ deviceId, pairedAt, grant }: PhoneDecision): PermissionPhone 
   grant
 })
 
+/** `note`: the owner's own words typed on that phone. */
+export type PhoneAnswer = PhoneDecision & { note?: string }
+
 type Delivery = { decisionId: string; author: string; context: OutgoingSentContext }
 
 function undelivered(decision: PulseDecision | null): Delivery | null {
@@ -61,7 +64,7 @@ export function settleAgentDraft(
   id: string,
   outcome: 'approved' | 'rejected',
   text?: string,
-  phone?: PhoneDecision
+  phone?: PhoneAnswer
 ): void {
   const draft = pulse.getDraft(id)
   if (!draft || draft.call || draft.status !== 'pending') {
@@ -74,7 +77,7 @@ export function settleAgentDraft(
         permissionDelivery: 'pending',
         permissionDeliveryId: newDeliveryId(),
         permissionText: text,
-        ...(phone ? { permissionPhone: phoneOf(phone) } : {})
+        ...(phone ? { permissionPhone: phoneOf(phone), permissionNote: phone.note } : {})
       })
     : null
   pulse.decideDraft(id, outcome, undefined, context, phone)
@@ -110,7 +113,7 @@ export type PermissionCourier = {
     id: string,
     outcome: 'approved' | 'rejected' | 'again',
     text: string,
-    phone?: PhoneDecision
+    phone?: PhoneAnswer
   ) => void
   /** After a start: carries on the answers the last run did not finish. */
   resume: () => void
@@ -135,7 +138,7 @@ export function createPermissionCourier(deps: PermissionCourierDeps): Permission
   const current = (draftId: string): Delivery | null =>
     undelivered(decisionOf(deps.pulse(), draftId))
 
-  // Why read anew: the Mac may confirm the answer while it is on its way.
+  // Why read anew: the saved answer may have changed while this one was on its way.
   const save = (draftId: string, change: Partial<OutgoingSentContext>): void => {
     const now = current(draftId)
     if (now) {
@@ -245,15 +248,6 @@ export function createPermissionCourier(deps: PermissionCourierDeps): Permission
       if (mayGo() === false) {
         continue
       }
-      if (
-        state === 'rejected' &&
-        context.permissionPhone &&
-        !current(draftId)?.context.permissionPhone
-      ) {
-        // Why: the queue dropped the phone's send just before the Mac confirmed the same answer.
-        renew(id)
-        continue
-      }
       if (state === 'unknown' && left > 0) {
         left -= 1
         await deps.wait()
@@ -300,12 +294,9 @@ export function createPermissionCourier(deps: PermissionCourierDeps): Permission
         throw new Error(`outgoing-approval: ${id} was already decided`)
       }
       const fromPhone = !!known.context.permissionPhone
-      if (
-        fromPhone &&
-        outcome !== 'again' &&
-        !samePermissionAnswer(text, known.context.permissionText ?? '')
-      ) {
-        throw new Error('This request was already answered from a phone in other words.')
+      if (fromPhone && outcome !== 'again') {
+        // Why: this press does not show the phone's own words; the card with Send again does.
+        throw new Error('This request was already answered from a phone.')
       }
       if (known.context.permissionDelivery === 'failed') {
         save(id, {
@@ -315,10 +306,6 @@ export function createPermissionCourier(deps: PermissionCourierDeps): Permission
         })
         start(id, TRIES, { takeBack: true, fromPhone })
         return
-      }
-      if (fromPhone && !phone) {
-        // Why: pressed on the Mac too, so the answer no longer depends on the phone.
-        save(id, { permissionPhone: undefined })
       }
       start(id, TRIES)
     },

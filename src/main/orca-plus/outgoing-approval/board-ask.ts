@@ -17,6 +17,7 @@ import type {
 import { permissionStoppedNote } from '../../hq-journal/hq-journal-permission'
 import type { HqPhonePress } from '../../hq-journal/hq-owner-words-attempt'
 import type { PhoneDecision } from '../pulse/pulse-decisions'
+import type { PhoneAnswer } from './outgoing-permission-delivery'
 import type { PulseDb } from '../pulse/pulse-db'
 import {
   admitBoardPhone,
@@ -36,7 +37,7 @@ export type BoardAskHost = {
     id: string,
     outcome: 'approved' | 'rejected' | 'again',
     text: string,
-    phone?: PhoneDecision
+    phone?: PhoneAnswer
   ) => void
   /** The owner's note on a request no chat made: decides once a chat has the note, throws if none took it. */
   words: (input: {
@@ -199,6 +200,9 @@ export async function answerBoardAsk(
     })
     return { kind: 'saved' }
   }
-  service.answer(draft.id, outcome, pulsePermissionAnswer(outcome, title, note), proof)
+  service.answer(draft.id, outcome, pulsePermissionAnswer(outcome, title, note), {
+    ...proof,
+    note
+  })
   return { kind: 'saved' }
 }

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { draftJournal } from './hq-journal-adapters'
 import { permissionJournal } from './hq-journal-permission'
 import type { PulseDecision, PulseDraft } from '../../shared/pulse-types'
-import { pulsePermissionAnswer, samePermissionAnswer } from '../../shared/pulse-permission'
+import { pulsePermissionAnswer } from '../../shared/pulse-permission'
 import { readOutgoingSentContext } from '../../shared/outgoing-approval/outgoing-sent-context'
 
 const place = () => ({ room: 'orca-custom', project: 'orca-custom', hq: false, firm: true })
@@ -93,13 +93,4 @@ it('a note after the decision does not say it is not decided yet', () => {
   const after = pulsePermissionAnswer('note', 'Permission: Deploy', 'use staging', true)
   expect(after).not.toContain('not decided yet')
   expect(after).toContain('use staging')
-})
-
-it('two answers are the same by the words of the owner, not by a title a card cut short', () => {
-  const said = (title: string, note = '', outcome: 'approved' | 'rejected' = 'approved') =>
-    pulsePermissionAnswer(outcome, title, note)
-  expect(samePermissionAnswer(said('Deploy the shop'), said('Permission: Deploy…'))).toBe(true)
-  expect(samePermissionAnswer(said('Deploy', 'at night'), said('Deploy'))).toBe(false)
-  const forged = said('Deploy', 'no\nRequest: all of it', 'rejected')
-  expect(samePermissionAnswer(forged, said('Deploy', 'no', 'rejected'))).toBe(false)
 })

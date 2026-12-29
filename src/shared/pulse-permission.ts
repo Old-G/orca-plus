@@ -40,12 +40,6 @@ export function pulseDraftTitle(draft: DraftShape & Pick<PulseDraft, 'title' | '
     : `${draft.kind} → ${draft.target ?? 'no target'}`
 }
 
-/** Whether two answers say the same. Not by their request line: a card on the Mac may cut a long title. */
-export function samePermissionAnswer(one: string, other: string): boolean {
-  const words = (text: string): string => text.replace(/\nRequest: [^\n]*/, '')
-  return words(one) === words(other)
-}
-
 /** What the asking chat reads when the owner answers on the card. */
 export function pulsePermissionAnswer(
   outcome: 'approved' | 'rejected' | 'note',

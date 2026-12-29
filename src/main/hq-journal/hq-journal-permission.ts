@@ -8,8 +8,8 @@ import type { OutgoingSentContext } from '../../shared/outgoing-approval/outgoin
 import type { PulseDecision, PulseDraft } from '../../shared/pulse-types'
 import { draftJournal, type HqJournalPlacer } from './hq-journal-adapters'
 
-/** Custom build (phone-permission): over the card of an answer that came back. A phone's own words, as
- *  Send again repeats them for whoever presses it, and why they stopped when that phone may not answer. */
+/** Custom build (phone-permission): over the card of an answer that came back. First the note typed on
+ *  the phone, as Send again repeats it and the card cuts a long text; then why the answer stopped. */
 export function permissionStoppedNote(context: OutgoingSentContext | null | undefined): string {
   const why =
     'Your decision is saved, but the phone you gave it from is unpaired or may no longer answer'
@@ -19,8 +19,8 @@ export function permissionStoppedNote(context: OutgoingSentContext | null | unde
   }
   const stopped = context?.permissionStopped
   return [
-    stopped ? reason[stopped] : '',
-    context?.permissionPhone ? `Answer from the phone:\n${context.permissionText ?? ''}` : ''
+    context?.permissionNote ? `Note from the phone:\n${context.permissionNote}` : '',
+    stopped ? reason[stopped] : ''
   ]
     .filter(Boolean)
     .map((part) => `${part}\n\n`)
