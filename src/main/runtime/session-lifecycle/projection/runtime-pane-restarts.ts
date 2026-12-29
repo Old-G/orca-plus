@@ -30,7 +30,7 @@ import type { OrcaRuntimeWithMobileTerminals as MobileTerminals } from '../../te
 /** Restarts agents in the terminals they run in, so each picks up a new account or MCP server list. */
 export abstract class RuntimePaneRestarts extends OrcaRuntimeWithMobileSessionTabActivation {
   abstract composerHoldsUnsentText(ptyId: string): boolean
-  abstract readUnsentText(ptyId: string): Promise<boolean | null>
+  abstract readUnsentText(ptyId: string, composerMustShow?: boolean): Promise<boolean | null>
   abstract capturePaneRestartWorker(pane: AutomaticSwitchTerminalPane): PaneRestartWorker
   abstract restartAgentPaneInPlace(
     ...args: Parameters<AgentPaneRestarts['restart']>

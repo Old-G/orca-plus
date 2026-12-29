@@ -189,7 +189,7 @@ export abstract class OrcaRuntimeWithTerminalScreenGuards extends OrcaRuntimeWit
     return this.unsentComposerText.isHeld(ptyId)
   }
 
-  readUnsentText(ptyId: string): Promise<boolean | null> {
-    return this.unsentComposerText.read(ptyId)
+  readUnsentText(ptyId: string, composerMustShow = false): Promise<boolean | null> {
+    return this.unsentComposerText.read(ptyId, composerMustShow)
   }
 }

@@ -52,5 +52,5 @@ export async function claudeTerminalHoldsDraft(
 ): Promise<boolean | null> {
   const terminal = runtime.getAutomaticSwitchRuntime().adapters.get('claude')?.terminal
   const pane = terminal?.paneForKey?.(paneKey)
-  return pane ? runtime.readUnsentText(pane.pty.ptyId) : null
+  return pane ? runtime.readUnsentText(pane.pty.ptyId, true) : null
 }
