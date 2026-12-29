@@ -22,8 +22,7 @@ export async function hqIntakeThreadOf(
   const links = new Set<string>()
   const read: string[] = []
   for (const message of messages) {
-    const typed = message.text.trim()
-    const words = (typed || (message.voice ?? '')).trim()
+    const words = [message.text.trim(), message.voice ?? ''].filter(Boolean).join('\n').trim()
     const said = words.replace(/\s+/g, ' ')
     if (!said) {
       continue
@@ -40,12 +39,15 @@ export async function hqIntakeThreadOf(
     // Why a voice line whole: the chat cannot open the thread and hear the rest.
     const mine = own.includes(message.ts)
     if (mine) {
-      read.push(message.ts)
+      // Why not an unheard clip: the card may have saved its words earlier.
+      if (message.voice !== '') {
+        read.push(message.ts)
+      }
       // Why indented: code keeps its lines, and none of them can pass for another person's.
       lines.push({ said: `${who}: ${words.replace(/\r?\n/g, '\n  ')}`, own: true })
       continue
     }
-    const cut = typed !== '' && said.length > LINE_MAX
+    const cut = !message.voice && said.length > LINE_MAX
     lines.push({ said: `${who}: ${cut ? `${said.slice(0, LINE_MAX - 1)}…` : said}`, own: false })
   }
   // Why the root stays: it is the request; the middle of a long talk is what goes.

@@ -92,6 +92,54 @@ describe('hqIntakeThreadOf', () => {
     ])
   })
 
+  // Codex 28.12: a caption that only tags someone hid the words, and the card's saved copy went with them.
+  it('tells a voice message whose caption only tags people by its words, beside the tags', async () => {
+    const clip = (content?: string) => ({
+      id: 'F1',
+      mimetype: 'audio/mp4',
+      ...(content
+        ? { transcription: { status: 'complete', preview: { content, has_more: false } } }
+        : {})
+    })
+    const said = (ts: string, text: string, ...files: unknown[]) => ({
+      ts,
+      user: 'U_ANN',
+      text,
+      ...(files.length ? { files } : {})
+    })
+    const long = `Need it by Friday ${'and more '.repeat(150)}end`
+    vi.stubGlobal('fetch', async () =>
+      Response.json({
+        ok: true,
+        messages: [
+          said('1.0', '<@U_OWNER>', clip('Check the invoice')),
+          said('1.1', '<@U_OWNER> <@U_BOB|bob>', clip(long)),
+          said('1.2', '<!here>', clip('The site is down')),
+          said('1.3', '<@U_OWNER> see the clip', clip('Not told')),
+          said('1.4', '<@U_OWNER>'),
+          said('1.5', '<@U_OWNER>', clip())
+        ]
+      })
+    )
+    const name = async () => 'Ann'
+    const api = createSlackLedgerApi('xoxp-test', 'U_OWNER', name, async () => false)
+    const read = (await api.thread?.('C0ACME', '1.0', false)) ?? []
+    const own = ['1.0', '1.3', '1.4', '1.5']
+    expect(await hqIntakeThreadOf(read, 'U_OWNER', name, own)).toEqual({
+      lines: [
+        'Ann: <@U_OWNER>\n  Check the invoice\n  :voice_message:',
+        `Ann: <@U_OWNER> <@U_BOB|bob> ${long} :voice_message:`,
+        'Ann: <!here> The site is down :voice_message:',
+        'Ann: <@U_OWNER> see the clip',
+        'Ann: <@U_OWNER>',
+        'Ann: <@U_OWNER>'
+      ],
+      links: [],
+      // Not 1.5: nothing was heard now, so the words the card saved earlier must stay.
+      read: ['1.0', '1.3', '1.4']
+    })
+  })
+
   it('says which messages of the card it holds, and keeps their lines as typed', async () => {
     const thread = await hqIntakeThreadOf(
       [

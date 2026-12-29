@@ -6,6 +6,7 @@ import {
   sanitizeDeviceLabel,
   verifyDeviceProof
 } from '../../../../shared/remote-runtime/pairing/device-key-proof'
+import type { DeviceEntry } from './pairing/device-entry'
 import type { DeviceRegistry } from './pairing/device-registry'
 import type { AuthenticatedMobileSocket } from '../mobile/mobile-socket-wiring'
 
@@ -58,6 +59,23 @@ export function registerSocketDeviceKey(
   return { deviceId: entry.deviceId, credentialRevision: entry.credentialRevision ?? 0 }
 }
 
+const isBoardPhone = (device: DeviceEntry): boolean =>
+  device.scope === 'mobile' &&
+  !device.parentDeviceId &&
+  !device.ephemeral &&
+  !device.delegatedBrowser &&
+  device.lastSeenAt > 0
+
+/** Whether the phone of a press that waited is still paired, by the same pairing; false with no list. */
+export function boardPhonePaired(
+  registry: DeviceRegistry | null | undefined,
+  deviceId: string,
+  pairedAt: number
+): boolean {
+  const device = registry?.listDevices({ fresh: true }).find((row) => row.deviceId === deviceId)
+  return !!device && device.pairedAt === pairedAt && isBoardPhone(device)
+}
+
 export function boardPhone(registry: DeviceRegistry, socket: AuthenticatedMobileSocket) {
   return () => {
     const auth = socket.device
@@ -65,14 +83,7 @@ export function boardPhone(registry: DeviceRegistry, socket: AuthenticatedMobile
       return null
     }
     const live = registry.resolveAuthenticatedPrincipal(auth)
-    if (
-      !live ||
-      live.scope !== 'mobile' ||
-      live.parentDeviceId ||
-      live.ephemeral ||
-      live.delegatedBrowser ||
-      live.lastSeenAt <= 0
-    ) {
+    if (!live || !isBoardPhone(live)) {
       return null
     }
     return {

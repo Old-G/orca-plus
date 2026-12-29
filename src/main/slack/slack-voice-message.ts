@@ -54,6 +54,9 @@ function transcriptionNote(file: Record<string, unknown>): string {
   return `${status}, file_access ${asString(file.file_access) ?? 'absent'}`
 }
 
+/** What Slack writes for a tagged person, group or channel: a caption of these alone says nothing. */
+const TAGS = /<(?:@|!(?:here|channel|everyone|subteam\^))[^>]*>/g
+
 /** File names of a message and, when all it holds is voice, what Slack heard in it as the message's
  *  text. A heard file leaves the names: from there on the message is its text. */
 export function slackMessageVoice(message: Record<string, unknown>): {
@@ -65,7 +68,7 @@ export function slackMessageVoice(message: Record<string, unknown>): {
   note: string | null
 } {
   const files = (Array.isArray(message.files) ? message.files : []).map(asSlackRecord)
-  const typed = (asString(message.text) ?? '').replace(/<@[^>]+>/g, '').trim()
+  const typed = (asString(message.text) ?? '').replace(TAGS, '').trim()
   const attached = Array.isArray(message.attachments) && message.attachments.length > 0
   const withVoice = files.some(isAudio)
   const voiceOnly = !typed && !attached && files.length > 0 && files.every(isAudio)
