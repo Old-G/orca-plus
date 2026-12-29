@@ -187,11 +187,12 @@ describe('host account pick provenance', () => {
 
     store.updateSettings({ automaticAccountSwitching: true })
     const signedIn = { oauthAccount: { emailAddress: 'b@example.test' } }
-    for (const files of [
+    const billing: Record<string, object>[] = [
       { 'settings.json': { apiKeyHelper: 'print-key' } },
       { 'settings.json': { env: { ANTHROPIC_API_KEY: 'fixture-only' } } },
       { '.claude.json': { ...signedIn, primaryApiKey: 'fixture-only' } }
-    ]) {
+    ]
+    for (const files of billing) {
       giveOwnClaudeFolder('b', files)
       await refused('API key')
     }
