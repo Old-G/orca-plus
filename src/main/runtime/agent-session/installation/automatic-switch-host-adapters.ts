@@ -7,6 +7,8 @@ import { followAgyHostMove } from '../../../providers/accounts/automatic-antigra
 import type { OrderedAccountProvider } from '../../../../shared/agent-accounts/provider-account-order'
 import type { AgentSessionRecord } from '../../../../shared/agent-session/lifecycle/agent-session-record'
 import type { AgentSessionAccountHome } from '../../../../shared/agent-session/lifecycle/accounts/agent-session-account-home'
+import { rejectedClaudeUsageIds } from '../../../../shared/claude-rejected-sign-in'
+import { claudeRejectedSignInsNow } from '../../../claude-limit-guard/claude-rejected-sign-ins'
 import { withTimeoutResult } from '../../../../shared/concurrency/promise-timeout-fallback'
 import { roomReadingAt } from '../../../../shared/settings/account-fallback-cooldowns'
 import {
@@ -196,6 +198,10 @@ export function createHostAutomaticSwitchAdapters(
                 : undefined,
               markSignedOut: (id, signedOutAt) => selection.markAccountSignedOut(id, signedOutAt),
               now: Date.now,
+              rejected:
+                provider === 'claude'
+                  ? () => rejectedClaudeUsageIds(claudeRejectedSignInsNow())
+                  : undefined,
               launchEnv: () => ({
                 ...process.env,
                 ...deps.structuredAgentLaunchEnv(provider, deps.settings())

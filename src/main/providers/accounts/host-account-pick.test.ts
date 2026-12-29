@@ -1,3 +1,4 @@
+import * as rejectedSignIns from '../../claude-limit-guard/claude-rejected-sign-ins'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -122,6 +123,16 @@ describe('host account pick provenance', () => {
     store.updateSettings({ pausedAccounts: { claude: ['b'] } })
     await expect(picked).rejects.toThrow('paused')
     expect(store.getSettings().activeClaudeManagedAccountId).toBe('a')
+
+    store.updateSettings({ pausedAccounts: { claude: [] } })
+    const rejected = vi
+      .spyOn(rejectedSignIns, 'claudeRejectedSignInsNow')
+      .mockReturnValue([{ accountId: 'b', at: 1 }])
+    await expect(claude.selectAccountForTarget('b', { runtime: 'host' }, true)).rejects.toThrow(
+      'rejected'
+    )
+    expect(store.getSettings().activeClaudeManagedAccountId).toBe('a')
+    rejected.mockRestore()
 
     await claude.selectAccountForTarget('b', { runtime: 'host' })
     expect(store.getSettings().activeClaudeManagedAccountId).toBe('b')

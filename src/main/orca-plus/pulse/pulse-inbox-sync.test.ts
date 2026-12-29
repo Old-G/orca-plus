@@ -216,4 +216,33 @@ describe('an HQ+ answer on a closed turn', () => {
     expect(sync([], [a, b])).toBe(false)
     expect(sync([50], [a, b])).toBe(true)
   })
+  it('a read sign-in card is unread again, once, for refusals of no known account', () => {
+    const db = openDb()
+    const card = createClaudeAuthStopCard({
+      isOpen: () => db.listInbox().length > 0,
+      accountName: String
+    })
+    const minute = 60_000
+    const known = { stoppedAt: minute }
+    const remote = (stoppedAt: number) => ({ stoppedAt, accountUnknown: true as const })
+    const sync = (...stops: { stoppedAt: number; accountUnknown?: true }[]) => {
+      db.syncInboxKind('claude-auth-stop', card(stops, [{ accountId: 'a', at: minute }]))
+      const [open, ...others] = db.listInbox()
+      expect(others).toEqual([])
+      const unread = open?.readAt === null
+      db.markInboxRead(open?.id ?? '')
+      return unread
+    }
+    expect(sync(known)).toBe(true)
+    expect(sync(known, { stoppedAt: 9 * minute })).toBe(false)
+    const first = [known, remote(10 * minute)]
+    expect(sync(...first)).toBe(true)
+    expect(sync(...first)).toBe(false)
+    const burst = [...first, remote(10 * minute + 1_000), remote(10 * minute + 50_000)]
+    expect(sync(...burst)).toBe(false)
+    expect(sync(...burst, remote(30 * minute))).toBe(true)
+    expect(sync(...burst, remote(30 * minute))).toBe(false)
+    const onSubscription = { stoppedAt: 50 * minute, subscriptionId: 'extra' }
+    expect(sync(...burst, onSubscription)).toBe(true)
+  })
 })

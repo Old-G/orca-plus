@@ -118,7 +118,7 @@ describe('claude terminals on the account a switch left', () => {
         activeAccountId: 'old',
         inactive: [spare],
         rejected: [{ accountId: 'old', at: 1 }],
-        excluded: new Set(),
+        settings: {},
         stoppedOnSignIn: claudeStopsOnSignIn(stops.list(), 'old'),
         othersReadAt: 3,
         lastAutoSwitchAt: null,

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { InactiveAccountUsage } from './agent-usage/rate-limits/rate-limit-types'
 import {
-  claudeAccountsNotForAutoSwitch,
+  nextClaudeLimitSwitch,
   nextClaudeSignInSwitch,
   withoutRejectedSignIns
 } from './claude-rejected-sign-in'
@@ -63,7 +63,7 @@ function target(
     activeAccountId: 'a',
     inactive,
     rejected: rejectedIds.map((accountId) => ({ accountId, at: REJECTED_AT })),
-    excluded: new Set<string>(),
+    settings: {},
     stoppedOnSignIn: 1,
     othersReadAt: NOW,
     lastAutoSwitchAt: null,
@@ -73,6 +73,33 @@ function target(
 }
 
 const ALIVE = NOW + 1_000 * MINUTE
+
+const SETTINGS = {
+  claudeManagedAccounts: [
+    { id: 'b' },
+    { id: 'c', managedAuthRuntime: 'wsl' as const },
+    { id: 'd', managedAuthRuntime: 'host' as const }
+  ],
+  pausedAccounts: { claude: ['b'], codex: ['d'] }
+}
+
+function limitTarget(
+  inactive: InactiveAccountUsage[],
+  over: Partial<Parameters<typeof nextClaudeLimitSwitch>[0]> = {}
+): string | null | undefined {
+  return nextClaudeLimitSwitch({
+    activeAccountId: 'a',
+    active: null,
+    inactive,
+    rejected: [],
+    settings: SETTINGS,
+    stoppedOnLimit: 1,
+    readingNow: NOW,
+    lastAutoSwitchAt: null,
+    now: NOW,
+    ...over
+  })?.toAccountId
+}
 
 describe('switching away from a rejected sign-in', () => {
   it('goes to the account read since the rejection that has the most room', () => {
@@ -119,16 +146,9 @@ describe('switching away from a rejected sign-in', () => {
   })
 
   it('skips an account the owner paused, or one signed in inside WSL, for the next best', () => {
-    const excluded = claudeAccountsNotForAutoSwitch({
-      claudeManagedAccounts: [
-        { id: 'b' },
-        { id: 'c', managedAuthRuntime: 'wsl' },
-        { id: 'd', managedAuthRuntime: 'host' }
-      ],
-      pausedAccounts: { claude: ['b'], codex: ['d'] }
-    })
-    expect(target([reading('b', 5), reading('c', 5), reading('d', 50)], { excluded })).toBe('d')
-    expect(target([waiting('b', ALIVE), waiting('c', ALIVE)], { excluded })).toBeUndefined()
+    const settings = SETTINGS
+    expect(target([reading('b', 5), reading('c', 5), reading('d', 50)], { settings })).toBe('d')
+    expect(target([waiting('b', ALIVE), waiting('c', ALIVE)], { settings })).toBeUndefined()
   })
 
   it('needs a stopped agent and leaves ten minutes between switches', () => {
@@ -149,5 +169,29 @@ describe('switching away from a rejected sign-in', () => {
     expect(
       withoutRejectedSignIns([systemDefault, reading('b', 5)], [{ accountId: null, at: 1 }])
     ).toEqual([reading('b', 5)])
+  })
+})
+
+describe('switching away from a usage limit', () => {
+  it('skips a paused, a WSL and a rejected account for the next best', () => {
+    const all = [reading('b', 5), reading('c', 5), reading('d', 20), reading('e', 50)]
+    expect(limitTarget(all)).toBe('d')
+    expect(limitTarget(all, { rejected: [{ accountId: 'd', at: 1 }] })).toBe('e')
+    expect(limitTarget([reading('b', 5), reading('c', 5)])).toBeUndefined()
+  })
+
+  it('selects the system default by its real id, and never a rejected one', () => {
+    const systemDefault = reading('claude-system-default', 5)
+    expect(limitTarget([systemDefault])).toBeNull()
+    expect(limitTarget([systemDefault], { rejected: [{ accountId: null, at: 1 }] })).toBeUndefined()
+  })
+
+  it('still needs a stopped agent, a target read as having room, and ten minutes', () => {
+    const spare = [reading('d', 20)]
+    expect(limitTarget(spare, { stoppedOnLimit: 0 })).toBeUndefined()
+    expect(limitTarget([waiting('d', ALIVE)])).toBeUndefined()
+    expect(limitTarget([reading('d', 99)])).toBeUndefined()
+    expect(limitTarget(spare, { lastAutoSwitchAt: NOW - 10 * MINUTE + 1 })).toBeUndefined()
+    expect(limitTarget(spare, { lastAutoSwitchAt: NOW - 10 * MINUTE })).toBe('d')
   })
 })

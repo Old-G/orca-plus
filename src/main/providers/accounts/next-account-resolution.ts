@@ -140,6 +140,8 @@ export async function resolveNextHostAccount(input: {
   launchEnv: NodeJS.ProcessEnv
   activeAccount: { id: string | null; home: string; coveredBySystemDefault?: boolean }
   refused?: (id: string | null) => boolean
+  /** Usage ids of the accounts whose sign-in the provider refused. */
+  rejected?: ReadonlySet<string>
   affectedChats: readonly RecoveryHistorySubject[]
   skipHistoryCheck?: boolean
   /** Set once the caller records `renewed` when it selects; otherwise those accounts stay cooling down. */
@@ -245,12 +247,16 @@ export async function resolveNextHostAccount(input: {
 
   for (const account of candidates) {
     input.assertCurrent?.()
-    const block = switchDestinationBlock(account, paused)
+    const block = switchDestinationBlock(account, paused, input.rejected)
     if (block === 'other-runtime' || (provider === 'claude' && router === undefined)) {
       continue
     }
     if (block === 'paused') {
       skip(account, 'paused')
+      continue
+    }
+    if (block === 'rejected') {
+      skip(account, 'notSignedIn')
       continue
     }
     if (account.signedOutAt !== undefined && account.lastAuthenticatedAt <= account.signedOutAt) {
@@ -271,6 +277,10 @@ export async function resolveNextHostAccount(input: {
     }
     const candidateKey = hostCooldownAccountKey(provider, account.id, login.covered)
     if (candidateKey === sourceKey) {
+      continue
+    }
+    if (input.rejected?.has(candidateKey)) {
+      skip(account, 'notSignedIn')
       continue
     }
     currentHome ??=

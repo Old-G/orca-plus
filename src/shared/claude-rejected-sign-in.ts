@@ -1,13 +1,19 @@
 // Custom build (claude-limit-guard): accounts whose sign-in the API rejected, and where to go from one.
 import type { ClaudeManagedAccount } from './agent-accounts/managed-account-types'
-import type { InactiveAccountUsage } from './agent-usage/rate-limits/rate-limit-types'
+import type {
+  InactiveAccountUsage,
+  ProviderRateLimits
+} from './agent-usage/rate-limits/rate-limit-types'
 import { withoutResetWindows } from './agent-usage/rate-limits/without-reset-windows'
 import { isClaudeUsageWaitingForClaude } from './agent-usage/status-copy/usage-waiting-for-cli'
 import { HOST_SYSTEM_DEFAULT_USAGE_IDS } from './agent-accounts/host-system-default-usage'
+import { switchDestinationBlock } from './agent-accounts/switch-destination'
 import {
   claudeFreePercent,
   claudeLimitStopIsAuth,
   claudeLimitStopOnBaseSignIn,
+  shouldAutoSwitchClaudeAccount,
+  suggestClaudeAccountSwitch,
   CLAUDE_LIMIT_AUTO_SWITCH_COOLDOWN_MS,
   CLAUDE_LIMIT_SWITCH_THRESHOLD_PERCENT,
   type ClaudeLimitStoppedAgent
@@ -30,14 +36,18 @@ function selectableId(usageId: string): string | null {
   return usageId === HOST_SYSTEM_DEFAULT_USAGE_IDS.claude ? null : usageId
 }
 
+/** The refused sign-ins, named as usage names accounts. */
+export function rejectedClaudeUsageIds(rejected: readonly ClaudeRejectedSignIn[]): Set<string> {
+  return new Set(rejected.map((sign) => sign.accountId ?? HOST_SYSTEM_DEFAULT_USAGE_IDS.claude))
+}
+
 /** A usage reading does not repair a rejected sign-in, so such an account is never a target. */
 export function withoutRejectedSignIns(
   inactive: readonly InactiveAccountUsage[],
   rejected: readonly ClaudeRejectedSignIn[]
 ): InactiveAccountUsage[] {
-  return inactive.filter(
-    (entry) => !rejected.some((sign) => sign.accountId === selectableId(entry.accountId))
-  )
+  const ids = rejectedClaudeUsageIds(rejected)
+  return inactive.filter((entry) => !ids.has(entry.accountId))
 }
 
 /** Agents a switch of this machine's account would help; one on a remote host is not among them. */
@@ -54,18 +64,52 @@ export function claudeStopsOnSignIn(
   ).length
 }
 
-/** Accounts no switch may pick by itself: paused by the owner, or signed in inside WSL. */
-export function claudeAccountsNotForAutoSwitch(settings: {
+type AutoSwitchSettings = {
   claudeManagedAccounts?: readonly Pick<ClaudeManagedAccount, 'id' | 'managedAuthRuntime'>[]
   pausedAccounts?: PausedAccounts
-}): Set<string> {
-  const excluded = readPausedAccountIds(settings, 'claude')
-  for (const account of settings.claudeManagedAccounts ?? []) {
-    if (account.managedAuthRuntime === 'wsl') {
-      excluded.add(account.id)
-    }
-  }
-  return excluded
+}
+
+/** The accounts a switch may pick without the owner, whatever started it. */
+function claudeAutoSwitchTargets(
+  inactive: readonly InactiveAccountUsage[],
+  settings: AutoSwitchSettings,
+  rejected: readonly ClaudeRejectedSignIn[]
+): InactiveAccountUsage[] {
+  const paused = readPausedAccountIds(settings, 'claude')
+  const refused = rejectedClaudeUsageIds(rejected)
+  return inactive.filter(({ accountId: id }) => {
+    const account = settings.claudeManagedAccounts?.find((entry) => entry.id === id) ?? { id }
+    return switchDestinationBlock(account, paused, refused) === undefined
+  })
+}
+
+/** Where to continue once agents stopped on the active account's limit, without asking; null = stay. */
+export function nextClaudeLimitSwitch(input: {
+  activeAccountId: string | null
+  /** Null when no reading of the active account exists yet. */
+  active: ProviderRateLimits | null
+  inactive: readonly InactiveAccountUsage[]
+  rejected: readonly ClaudeRejectedSignIn[]
+  settings: AutoSwitchSettings
+  stoppedOnLimit: number
+  /** The active reading's own clock, which the other readings are judged by. */
+  readingNow: number
+  lastAutoSwitchAt: number | null
+  now: number
+}): { fromAccountId: string | null; toAccountId: string | null } | null {
+  const suggestion = suggestClaudeAccountSwitch({
+    activeAccountId: input.activeAccountId,
+    active: input.active,
+    inactive: claudeAutoSwitchTargets(input.inactive, input.settings, input.rejected),
+    now: input.readingNow,
+    limitStopObserved: input.stoppedOnLimit > 0
+  })
+  return suggestion && shouldAutoSwitchClaudeAccount({ ...input, suggestion })
+    ? {
+        fromAccountId: suggestion.fromAccountId,
+        toAccountId: selectableId(suggestion.toAccountId)
+      }
+    : null
 }
 
 function hasRoom(entry: InactiveAccountUsage, now: number): boolean {
@@ -88,8 +132,7 @@ export function nextClaudeSignInSwitch(input: {
   activeAccountId: string | null
   inactive: readonly InactiveAccountUsage[]
   rejected: readonly ClaudeRejectedSignIn[]
-  /** See `claudeAccountsNotForAutoSwitch`. */
-  excluded: ReadonlySet<string>
+  settings: AutoSwitchSettings
   stoppedOnSignIn: number
   /** When the last finished read of the other accounts began. */
   othersReadAt: number | null
@@ -110,8 +153,8 @@ export function nextClaudeSignInSwitch(input: {
   ) {
     return null
   }
-  const candidates = withoutRejectedSignIns(input.inactive, rejected).filter(
-    (entry) => !input.excluded.has(entry.accountId) && hasRoom(entry, now)
+  const candidates = claudeAutoSwitchTargets(input.inactive, input.settings, rejected).filter(
+    (entry) => hasRoom(entry, now)
   )
   const readable = candidates
     .filter(

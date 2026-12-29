@@ -28,7 +28,13 @@ import {
   type ClaudeAccountSelectionTarget
 } from './runtime-selection'
 import { readPausedAccountIds } from '../../../shared/settings/paused-accounts'
-import { hostSystemDefaultUsageId } from '../../../shared/agent-accounts/host-system-default-usage'
+import {
+  HOST_SYSTEM_DEFAULT_USAGE_IDS,
+  hostSystemDefaultUsageId
+} from '../../../shared/agent-accounts/host-system-default-usage'
+import { switchDestinationBlock } from '../../../shared/agent-accounts/switch-destination'
+import { rejectedClaudeUsageIds } from '../../../shared/claude-rejected-sign-in'
+import { claudeRejectedSignInsNow } from '../../claude-limit-guard/claude-rejected-sign-ins'
 import { CLAUDE_ACCOUNT_NEEDS_SIGN_IN_MESSAGE } from '../../../shared/agent-accounts/claude/claude-sign-in-link'
 import {
   accountHoldsNoLogin,
@@ -271,9 +277,20 @@ export class ClaudeAccountSelection {
     }
     beforeCommit?.()
     const previous = this.store.getSettings()
-    // Why here: the owner may have paused it while its sign-in was being checked.
-    if (unlessPaused && accountId && readPausedAccountIds(previous, 'claude').has(accountId)) {
-      throw new Error('That Claude account is paused from automatic switching.')
+    // Why here: it may have been paused or refused while its sign-in was being checked.
+    const block =
+      unlessPaused &&
+      switchDestinationBlock(
+        { id: accountId ?? HOST_SYSTEM_DEFAULT_USAGE_IDS.claude },
+        readPausedAccountIds(previous, 'claude'),
+        rejectedClaudeUsageIds(claudeRejectedSignInsNow())
+      )
+    if (block) {
+      throw new Error(
+        block === 'rejected'
+          ? 'Claude rejected the sign-in of that account.'
+          : 'That Claude account is paused from automatic switching.'
+      )
     }
     const outgoingAccountId = getSelectedClaudeAccountIdForTarget(previous, effectiveTarget)
     const nextSelection = setSelectedClaudeAccountIdForTarget(
