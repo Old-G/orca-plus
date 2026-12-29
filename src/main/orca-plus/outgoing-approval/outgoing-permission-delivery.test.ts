@@ -275,6 +275,18 @@ describe('an answer given on a phone', () => {
     expect(card?.body).toMatch(/decision is saved.*did not get it.\n\nDeploy$/s)
   })
 
+  it('the switch turned off, and on again, does not let the earlier answer go', async () => {
+    const { id, settles } = await queued()
+    const first = idOf(id)
+    db.boardGrant('phone', 1, false)
+    expect(sendLapsed(first)).toBe(true)
+    db.boardGrant('phone', 1, true)
+    expect(sendLapsed(first)).toBe(true)
+    settles('waiting')
+    await vi.waitFor(() => expect(contextOf(id)?.permissionStopped).toBe('phone'))
+    expect(sends).toHaveLength(1)
+  })
+
   it('unpaired before it goes at all: nothing is sent', async () => {
     const id = ask()
     const pressed = proof(id)
