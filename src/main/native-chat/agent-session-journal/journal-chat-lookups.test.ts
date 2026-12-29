@@ -28,7 +28,8 @@ function wrote(
     hidden = false,
     text = 'hello',
     sequence = 1,
-    turn
+    turn,
+    inTurnOf
   }: {
     role?: 'user' | 'assistant'
     epoch?: string
@@ -37,13 +38,15 @@ function wrote(
     sequence?: number
     /** Its turn's own row, as that turn ended. */
     turn?: Partial<AgentJournalTurnLifecycle> & Pick<AgentJournalTurnLifecycle, 'state'>
+    /** The sequence of the message that wrote this one's turn. */
+    inTurnOf?: number
   } = {}
 ) {
   db.prepare(
     `INSERT OR IGNORE INTO journal_chat_state(session_id,workspace_id,epoch,last_sequence,highest_fence)
       VALUES(?,'workspace',?,1,1)`
   ).run(sessionId, epoch)
-  const turnItemId = `${sessionId}-${sequence}-turn`
+  const turnItemId = `${sessionId}-${inTurnOf ?? sequence}-turn`
   const write = (item: AgentJournalRenderItem) =>
     runJournalTransaction(db, () =>
       writeJournalDomainCurrentItem(db, { sessionId, epoch }, { item, hidden, ownerFence: 1 })
@@ -70,7 +73,7 @@ function wrote(
       blocks: [{ type: 'text', text }],
       ...(typedBy ? { typedBy } : {})
     },
-    turnScope: turn ? { kind: 'turn', turnItemId } : { kind: 'thread' }
+    turnScope: turn || inTurnOf ? { kind: 'turn', turnItemId } : { kind: 'thread' }
   })
 }
 
@@ -174,4 +177,23 @@ it('a closed chat whose last turn was cut off tells the answer before it, one wi
   expect(await closedChatsDid(['cut', 'silent', 'unknown'], read)).toEqual({
     cut: 'Merged the fix.'
   })
+})
+
+it('a chat that closes in a message of its own still tells what that turn did', async () => {
+  const assistant = { role: 'assistant' } as const
+  const well = { state: 'completed', outcome: 'success' } as const
+  const closing = 'Чат можно закрывать'
+  wrote('apart', undefined, { ...assistant, text: 'Looking', turn: well })
+  wrote('apart', undefined, { ...assistant, sequence: 2, text: 'Merged the fix.', inTurnOf: 1 })
+  wrote('apart', undefined, { ...assistant, sequence: 3, text: closing, inTurnOf: 1 })
+  wrote('other-turn', undefined, { ...assistant, text: 'An older answer', turn: well })
+  wrote('other-turn', { by: 'host' }, { sequence: 2 })
+  wrote('other-turn', undefined, { ...assistant, sequence: 3, text: closing, turn: well })
+
+  const ids = ['apart', 'other-turn']
+  const read = async (of: readonly string[], open: readonly string[]) =>
+    new Map(readLastAnswers(db, of, open))
+  expect(await closedChatsDid(ids, read)).toEqual({ apart: 'Merged the fix.' })
+  // What the chat waits for is still read from its last words alone.
+  expect(readLastAnswers(db, ids, ids).map(([, { text }]) => text)).toEqual([closing, closing])
 })
