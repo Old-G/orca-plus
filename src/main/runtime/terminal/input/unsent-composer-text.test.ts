@@ -3,7 +3,9 @@ import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { ClaudeAccountSelectionChange } from '../../../../shared/agent-accounts/managed-account-types'
 import type { TuiAgent } from '../../../../shared/agent-launch/catalog/tui-agent'
+import type { AutomaticSwitchTerminalAdapter } from '../../../providers/accounts/automatic-switch-adapter'
 import { OrcaRuntimeService } from '../../orca-runtime'
+import { createUnsentTextPaneMover } from '../../session-lifecycle/projection/unsent-text-pane-mover'
 
 const capture = (name: string): string =>
   readFileSync(join(__dirname, '../../__fixtures__', `${name}.txt`), 'utf8')
@@ -211,6 +213,90 @@ it('says nothing about unsent text where no Claude composer shows, when asked fo
   expect(await panes.parts.input.readUnsentText('no-composer')).toBe(false)
 })
 
+it('restarts a Claude terminal by itself only once its composer shows no unsent text', async () => {
+  const panes = await runtimeShowing([
+    ['draft', 'claude', CLAUDE_DRAFT],
+    ['empty', 'claude', CLAUDE_EMPTY],
+    ['suggestion', 'claude', CLAUDE_SUGGESTION],
+    ['blurred-draft', 'claude', blurredFullscreen(CLAUDE_DRAFT)],
+    ['blurred-empty', 'claude', blurredFullscreen(CLAUDE_EMPTY)],
+    ['menu', 'claude', capture('claude-2-1-316-startup-mcp-server-wrapped')],
+    ['mid-frame', 'claude', `${CLAUDE_EMPTY}\x1b[?2026h`]
+  ])
+  const paneMover = createUnsentTextPaneMover(panes.parts.input, () => null, {
+    isSwitchingEnabled: () => true,
+    phaseOf: () => 'done',
+    restartRefusalBeforeStop: () => null,
+    restartAgentPaneInPlace: async (ptyId, _session, stillCurrent, beforeStop) =>
+      (await stillCurrent()) && beforeStop(panes.parts.records.ptysById.get(ptyId)!)
+        ? { ok: true, ptyId: `${ptyId}-next` }
+        : { ok: false, reason: 'busy' }
+  })
+  const terminal: AutomaticSwitchTerminalAdapter = {
+    agents: ['claude'],
+    resumes: true,
+    hostAccount: () => 'b',
+    panes: async () => [],
+    paneAccount: () => 'a'
+  }
+  const move = async (ptyId: string) => {
+    const result = await paneMover.movePane('claude', terminal, {
+      agent: 'claude',
+      pty: panes.parts.records.ptysById.get(ptyId)!,
+      paneKey: ptyId,
+      session: { key: 'session_id', id: ptyId }
+    })
+    return [ptyId, result.moved ? 'moved' : result.reason]
+  }
+  expect(await Promise.all(shown.map(move))).toEqual([
+    ['draft', 'unsent_input'],
+    ['empty', 'moved'],
+    ['suggestion', 'moved'],
+    ['blurred-draft', 'unsent_input'],
+    ['blurred-empty', 'moved'],
+    ['menu', 'unsent_input'],
+    ['mid-frame', 'unsent_input']
+  ])
+
+  // Claude's own limit menu hides the composer: only input known to be sent lets it move.
+  const facts = panes.parts.records.terminalRunFacts
+  facts.recordInput('menu', 'driving', 'half a thought')
+  expect(await move('menu')).toEqual(['menu', 'unsent_input'])
+  facts.recordInput('menu', 'driving', '\r')
+  expect(await move('menu')).toEqual(['menu', 'moved'])
+
+  await panes.show('blurred-draft', 'claude', blurredFullscreen(CLAUDE_EMPTY))
+  expect(await move('blurred-draft')).toEqual(['blurred-draft', 'moved'])
+})
+
+it('leaves drafts in unfocused fullscreen Claude out of the restarts an account switch plans', async () => {
+  const panes = await runtimeShowing([
+    ['blurred-draft', 'claude', blurredFullscreen(CLAUDE_DRAFT)],
+    ['blurred-empty', 'claude', blurredFullscreen(CLAUDE_EMPTY)],
+    ['menu', 'claude', capture('claude-2-1-316-startup-mcp-server-wrapped')]
+  ])
+  for (const ptyId of shown) {
+    panes.runClaudeConversation(ptyId, 'a')
+  }
+  panes.showSelectedClaudeAccount('b')
+  const told: (readonly string[] | undefined)[] = []
+  const accountSelectedElsewhere = (_agent: string, change: { unsentPtyIds?: readonly string[] }) =>
+    void told.push(change.unsentPtyIds)
+  panes.parts.window.setNotifier({ accountSelectedElsewhere } as never)
+  await panes.selectClaudeElsewhere(A_TO_B)
+  await vi.waitFor(() => expect(told).toEqual([['blurred-draft', 'menu']]))
+
+  const restarted: string[] = []
+  vi.spyOn(panes.parts.restarts, 'restartAgentPaneInPlace').mockImplementation(async (ptyId) => {
+    restarted.push(ptyId)
+    return { ok: false, reason: 'busy' }
+  })
+  expect(
+    await panes.parts.usageLimits.moveRunningClaudePanes({ ...A_TO_B, runningSessions: 'restart' })
+  ).toEqual({ restarting: 1, notMoved: 2 })
+  await vi.waitFor(() => expect(restarted).toEqual(['blurred-empty']))
+})
+
 it('keeps text typed while a terminal waits for the host to restart it, unless a person chose to', async () => {
   const panes = await runtimeShowing([
     ['typed', 'claude', CLAUDE_EMPTY],
@@ -230,10 +316,10 @@ it('keeps text typed while a terminal waits for the host to restart it, unless a
   )
 
   await panes.parts.usageLimits.moveRunningClaudePanes({ ...A_TO_B, runningSessions: 'restart' })
-  // The plan read both prompts as empty, so one unreadable by now still moves as announced.
+  // An unreadable prompt may hold text typed since the plan read it as empty.
   const switched = [
     ['typed', false],
-    ['mid-frame', true]
+    ['mid-frame', false]
   ]
   await vi.waitFor(() => expect(wouldStop).toEqual(switched))
   // Under Ask, the switch leaves the same terminals running until a person answers.

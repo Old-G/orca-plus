@@ -32,7 +32,7 @@ export function createAccountPaneMoves({
     getAccountsWithFolders: () => host.accounts.getClaudeAccountsSnapshot('folders'),
     hasNoWindow,
     getNotifier: () => window.notifier,
-    readUnsentText: (ptyId) => input.readUnsentText(ptyId),
+    readUnsentText: (ptyId) => input.readUnsentTextBeforeRestart(ptyId, 'claude'),
     runsClaude: (ptyId) => agents.getPaneTerminalAgent(ptyId) === 'claude'
   })
   const antigravity = new AntigravityRunningPaneMoves(runningAgentPanes, agentPaneRestarts, {

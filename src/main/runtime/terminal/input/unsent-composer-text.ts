@@ -16,6 +16,8 @@ export type UnsentComposerTextHost = {
   getOutputSequence(ptyId: string): number
   getPaneAgent(ptyId: string): TerminalAgent | null
   getLastDrivingInputAt(ptyId: string): number | null
+  /** Every key since the process started or since a recorded Enter is known, and none is unsent. */
+  knowsNothingTyped(ptyId: string): boolean
 }
 
 /** A provider frame names a composer only by its text; an empty Claude one is a bare `❯` row between frame lines. */
@@ -78,17 +80,17 @@ export class UnsentComposerText {
     ) {
       return null
     }
-    const context = state.emulator.getCursorLineContext()
-    const held = agentComposerHoldsUnsentText(
-      context,
-      isAntigravity ? 'antigravity' : this.host.getPaneAgent(ptyId)
-    )
-    if (!composerMustShow || held) {
-      return held
-    }
+    const agent = isAntigravity ? 'antigravity' : this.host.getPaneAgent(ptyId)
+    const cursor = state.emulator.getCursorLineContext()
     // Why 'normal': fullscreen Claude hides its caret without focus, which the reader trusts only there.
-    const typed = readTerminalComposerTypedText(context && { ...context, activeBuffer: 'normal' })
-    return typed === null ? null : typed !== ''
+    const context: typeof cursor =
+      cursor && (composerMustShow || agent === 'claude')
+        ? { ...cursor, activeBuffer: 'normal' }
+        : cursor
+    const held = agentComposerHoldsUnsentText(context, agent)
+    return composerMustShow && !held && readTerminalComposerTypedText(context) === null
+      ? null
+      : held
   }
 
   /** Unsent text shown right now; false while the screen is behind its output. */
@@ -108,5 +110,14 @@ export class UnsentComposerText {
     } catch {
       return null
     }
+  }
+
+  /** `read` for a restart no person chose. Claude's own usage-limit menu hides its composer, so what
+   *  the screen can't tell the recorded input decides; with no proof the prompt is empty, it isn't. */
+  async readBeforeRestart(ptyId: string, agent: TerminalAgent): Promise<boolean | null> {
+    if (agent !== 'claude') {
+      return this.read(ptyId)
+    }
+    return (await this.read(ptyId, true)) ?? !this.host.knowsNothingTyped(ptyId)
   }
 }

@@ -43,7 +43,7 @@ export class PaneRestartsPart implements PaneRestarts {
     this.agentPaneRestarts = {
       refusalBeforeStop: (pty) => this.paneRestartAdmission.refusalBeforeStop(pty),
       restart: (...args) => this.restartAgentPaneInPlace(...args),
-      readUnsentText: (ptyId) => deps.input.readUnsentText(ptyId),
+      readUnsentText: (ptyId, agent) => deps.input.readUnsentTextBeforeRestart(ptyId, agent),
       composerHoldsUnsentText: (ptyId) => deps.input.composerHoldsUnsentText(ptyId)
     }
     this.inPlaceRestarts = new InPlacePaneRestarts(

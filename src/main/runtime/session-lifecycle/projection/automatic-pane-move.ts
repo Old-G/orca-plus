@@ -27,7 +27,7 @@ export type AutomaticPaneMoveDeps = {
     pty: RuntimePtyWorktreeRecord
   ) => AgentPaneRestartRefusal | typeof UNSENT_INPUT | null
   /** Whether the prompt holds unsent text once its screen has caught up; null, which still moves, when unreadable. */
-  readUnsentText?: (ptyId: string) => Promise<boolean | null>
+  readUnsentText?: (ptyId: string, provider: AutomaticSwitchProvider) => Promise<boolean | null>
   onHeldForUnsentText?: (
     provider: AutomaticSwitchProvider,
     pane: AutomaticSwitchTerminalPane
@@ -251,7 +251,7 @@ export class AutomaticPaneMover {
               return false
             }
           }
-          if (await this.deps.readUnsentText?.(pane.pty.ptyId)) {
+          if (await this.deps.readUnsentText?.(pane.pty.ptyId, provider)) {
             refusal = UNSENT_INPUT
             return false
           }

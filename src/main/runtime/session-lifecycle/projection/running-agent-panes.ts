@@ -28,6 +28,6 @@ export type RunningAgentPanes = {
 export type AgentPaneRestarts = {
   refusalBeforeStop(pty: RuntimePtyWorktreeRecord): string | null
   restart: PaneRestarts['restartAgentPaneInPlace']
-  readUnsentText(ptyId: string): Promise<boolean | null>
+  readUnsentText(ptyId: string, agent: TuiAgent): Promise<boolean | null>
   composerHoldsUnsentText(ptyId: string): boolean
 }

@@ -156,7 +156,7 @@ export class ClaudeRunningPaneMoves {
         this.restarts.refusalBeforeStop(pane.pty) !== null ||
         (policy === 'restart' &&
           keepsUnsentText &&
-          (await this.restarts.readUnsentText(pane.pty.ptyId)) !== false)
+          (await this.restarts.readUnsentText(pane.pty.ptyId, 'claude')) !== false)
       ) {
         notMoved += 1
         continue
@@ -300,9 +300,11 @@ export class ClaudeRunningPaneMoves {
         { agent: 'claude', providerSession: session },
         async () => {
           const moves = await this.stillMoves(restarting, session, attempt > 0)
-          // The switch already said this restarts, so only text surely typed since holds it.
+          // The switch already said this restarts, so only text typed since, or that may be, holds it.
           heldForUnsentText =
-            moves && keepsUnsentText && (await this.restarts.readUnsentText(restarting)) === true
+            moves &&
+            keepsUnsentText &&
+            (await this.restarts.readUnsentText(restarting, 'claude')) === true
           return moves && !heldForUnsentText
         },
         () => {
