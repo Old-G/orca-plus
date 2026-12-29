@@ -393,7 +393,8 @@ it('never moves to an account whose sign-in was rejected, nor to one on the syst
 it('passes over an account that would bill an API key, and asks no one while the setting is off', async () => {
   const ids = ['a', 'b', 'c']
   await withClaudeAccounts(ids, ids, async ({ homeOf, settings }) => {
-    const pick = (automaticAccountSwitching: true | undefined) =>
+    const terminal = { accountHome: { variable: 'CLAUDE_CONFIG_DIR' as const, path: homeOf('a') } }
+    const pick = (automaticAccountSwitching: true | undefined, stopped = [terminal].slice(1)) =>
       selectNextHostAccount({
         provider: 'claude',
         settings: { ...settings, automaticAccountSwitching },
@@ -403,11 +404,12 @@ it('passes over an account that would bill an API key, and asks no one while the
         activeAccount: { id: 'a', home: homeOf('a') },
         rejected: new Set(),
         billsApiKey: async (home) => home === homeOf('b'),
-        affectedChats: [],
+        affectedChats: stopped,
         skipHistoryCheck: true,
         now: NOW
       })
     await expect(pick(true)).resolves.toMatchObject({ id: 'c' })
     await expect(pick(undefined)).resolves.toBeUndefined()
+    await expect(pick(true, [terminal])).resolves.toBeUndefined()
   })
 })

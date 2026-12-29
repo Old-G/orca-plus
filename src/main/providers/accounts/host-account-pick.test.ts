@@ -1,5 +1,8 @@
 import * as rejectedSignIns from '../../claude-limit-guard/claude-rejected-sign-ins'
-import { publishClaudeStoppedFolders } from '../../claude-limit-guard/claude-stopped-folders'
+import {
+  claudeFoldersToContinue,
+  publishClaudeStoppedFolders
+} from '../../claude-limit-guard/claude-stopped-folders'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -191,7 +194,8 @@ describe('host account pick provenance', () => {
     const billing: Record<string, object>[] = [
       { 'settings.json': { apiKeyHelper: 'print-key' } },
       { 'settings.json': { env: { ANTHROPIC_API_KEY: 'fixture-only' } } },
-      { '.claude.json': { ...signedIn, primaryApiKey: 'fixture-only' } }
+      { '.claude.json': { ...signedIn, primaryApiKey: 'fixture-only' } },
+      { 'settings.json': [] }
     ]
     for (const files of billing) {
       giveOwnClaudeFolder('b', files)
@@ -216,7 +220,38 @@ describe('host account pick provenance', () => {
     await refused('API key')
     launchedWith('--settings=missing.json')
     await refused('API key')
+    writeFileSync(join(homeState.homeDir, 'plain.json'), '{}')
+    launchedWith('--settings ~/plain.json')
+    await refused('API key')
     launchedWith('')
+    writeFileSync(join(folder, '.claude', 'settings.local.json'), '{ "env": ')
+    await refused('API key')
+    local({})
+
+    let open = true
+    const stop = { worktreeId: 'w', accountId: 'a', stoppedAt: 0, resetsAt: null }
+    const stopped = (kind: 'terminal' | 'native-chat', workspace: () => Promise<string | null>) =>
+      publishClaudeStoppedFolders(() =>
+        claudeFoldersToContinue([{ ...stop, kind, key: 'k' }], {
+          terminalIsOpen: () => open,
+          chat: () => ({ workspaceId: 'w' }),
+          localFolder: workspace
+        })
+      )
+    stopped('terminal', async () => folder)
+    await refused('API key')
+    stopped('native-chat', () => Promise.reject(new Error('no workspace')))
+    await refused('API key')
+    stopped('native-chat', async () => folder)
+    await fromWindow()
+    expect(active()).toBe('b')
+    await claude.selectAccount('a')
+    open = false
+    stopped('terminal', async () => folder)
+    await fromWindow()
+    expect(active()).toBe('b')
+    await claude.selectAccount('a')
+    publishClaudeStoppedFolders(async () => [folder])
 
     giveOwnClaudeFolder('b', { 'settings.json': { apiKeyHelper: 'print-key' } })
     await claude.selectAccount('b')

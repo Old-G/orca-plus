@@ -23,7 +23,11 @@ import {
   createClaudeRejectedSignInsFile,
   publishClaudeRejectedSignIns
 } from '../claude-limit-guard/claude-rejected-sign-ins'
-import { publishClaudeStoppedFolders } from '../claude-limit-guard/claude-stopped-folders'
+import {
+  claudeFoldersToContinue,
+  publishClaudeStoppedFolders,
+  type ClaudeStoppedFolderDeps
+} from '../claude-limit-guard/claude-stopped-folders'
 import { createClaudeAuthStopCard } from '../claude-limit-guard/claude-auth-stop-card'
 import { createClaudeNetworkStopsFile } from '../claude-limit-guard/claude-network-stops-file'
 import { setClaudeNativeFrameListener } from '../claude-limit-guard/claude-native-frame-tap'
@@ -35,7 +39,6 @@ import { mainProcessState } from '../startup/main-process-state'
 import {
   CLAUDE_LIMIT_CONTINUE_PROMPT,
   claudeLimitStopIsAuth,
-  claudeLimitStopOnBaseSignIn,
   claudeLimitStopTabId,
   claudeLimitsAccountId,
   describeClaudeAccount,
@@ -194,33 +197,21 @@ export function claudeLimitStoppedNow(): ClaudeLimitStoppedAgent[] {
   return stoppedNow()
 }
 
-/** Folders of this machine that a switch without the owner would continue agents in. */
-async function stoppedClaudeFolders(
-  runtime: OrcaRuntimeService,
-  stops: readonly ClaudeLimitStoppedAgent[]
-): Promise<string[]> {
-  const folders = await Promise.all(
-    stops
-      .filter((stop) => claudeLimitStopOnBaseSignIn(stop) && !stop.denied)
-      .map(async (stop) => {
-        const chat =
-          stop.kind === 'native-chat'
-            ? getStructuredAgentSessionHost()?.deps.store.getRecord(stop.key)
-            : null
-        if (chat?.launchDirectory) {
-          return chat.launchDirectory
-        }
-        const workspaceId = chat?.location.workspaceId ?? stop.worktreeId
-        // Why null: an agent whose workspace is gone, or on another host, does not continue here.
-        const target = workspaceId
-          ? await runtime.parts.commands
-              .resolveRuntimeFileTarget(`id:${workspaceId}`)
-              .catch(() => null)
-          : null
-        return target?.executionHostId === LOCAL_EXECUTION_HOST_ID ? target.worktree.path : null
-      })
-  )
-  return [...new Set(folders.filter((folder) => folder !== null))]
+function stoppedFolderDeps(runtime: OrcaRuntimeService): ClaudeStoppedFolderDeps {
+  return {
+    terminalIsOpen: (paneKey) =>
+      runtime.parts.records.getTerminalHandleForPaneKey(paneKey) !== null,
+    chat: (sessionId) => {
+      const record = getStructuredAgentSessionHost()?.deps.store.getRecord(sessionId)
+      return record
+        ? { launchDirectory: record.launchDirectory, workspaceId: record.location.workspaceId }
+        : undefined
+    },
+    localFolder: async (workspaceId) => {
+      const target = await runtime.parts.commands.resolveRuntimeFileTarget(`id:${workspaceId}`)
+      return target.executionHostId === LOCAL_EXECUTION_HOST_ID ? target.worktree.path : null
+    }
+  }
 }
 
 export function registerClaudeLimitGuardHandlers(
@@ -324,7 +315,9 @@ export function registerClaudeLimitGuardHandlers(
   })
 
   stoppedNow = () => stops.list()
-  publishClaudeStoppedFolders(() => stoppedClaudeFolders(runtime, stops.list()))
+  publishClaudeStoppedFolders(() =>
+    claudeFoldersToContinue(stops.list(), stoppedFolderDeps(runtime))
+  )
   agentHookServer.subscribeEnrichedStatus((event) => stops.onHookStatus(event))
   setClaudeNativeFrameListener((sessionId, frame) =>
     stops.onNativeFrame(sessionId, nativeChatWorktreeId(sessionId), frame)

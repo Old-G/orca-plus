@@ -144,7 +144,8 @@ export async function resolveNextHostAccount(input: {
   refused?: (id: string | null) => boolean
   /** Usage ids of the accounts whose sign-in the provider refused. */
   rejected?: ReadonlySet<string>
-  /** Claude only: whether launches in this account's folder would bill an API key. */
+  /** Claude only: whether launches in this account's folder would bill an API key. Given, no account
+   *  is a target while a terminal is among the affected. */
   billsApiKey?: (home: string) => Promise<boolean>
   affectedChats: readonly RecoveryHistorySubject[]
   skipHistoryCheck?: boolean
@@ -218,7 +219,9 @@ export async function resolveNextHostAccount(input: {
       input.billsApiKey &&
       claudeAutomaticSwitchBlock(account, settings, input.rejected ?? new Set(), {
         runsOnSystemDefault: login.covered,
-        billsApiKey: await input.billsApiKey(login.home)
+        // Why: a terminal starts again with its own saved arguments, which nothing has checked.
+        billsApiKey:
+          input.affectedChats.some((chat) => !chat.record) || (await input.billsApiKey(login.home))
       })
     ) {
       return undefined

@@ -1,22 +1,22 @@
 import { readFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { isAbsolute, join, resolve } from 'node:path'
 import type { GlobalSettings } from '../../shared/settings/global-settings-types'
 import { nativeChatShellEnvironmentPolicy } from '../../shared/native-chat/settings/native-chat-shell-environment'
 import type { AgentLaunchProfileSettings } from '../../shared/agent-launch/choices/tui-agent-launch-defaults'
 import { structuredAgentCommandPlan } from '../../shared/agent-launch/startup/tui-agent-launch-command-override'
-import { expandHomeArgs } from '../../shared/shell/command-resolution/node-cli-command-resolution'
 import { overlayEnvironmentVariables } from '../../shared/shell/launch/environment-overlay'
 import { buildClaudeChildProcessEnv } from '../claude/child-process/claude-child-process-environment'
 import {
   withClaudeConfigDirEnv,
   withoutInheritedClaudeConfigDir
 } from '../claude/structured/launch/claude-config-dir-pin'
+import { claudeManagedSettingsFile } from '../claude/configuration/claude-managed-settings-file'
+import { isFileMissing } from '../../shared/errors/errno-code'
 import { claudeStoppedFoldersNow } from '../claude-limit-guard/claude-stopped-folders'
 import { structuredAgentConfiguredArgs } from '../native-chat/agent-launch/structured-agent-configured-args'
 import { claudeUsesNonSubscriptionAuth } from '../rate-limits/providers/claude/claude-non-subscription-auth'
 import {
   parseClaudeSettings,
-  readClaudeSettingsFile,
   type ClaudeSettingsFile
 } from '../rate-limits/providers/claude/claude-settings-proxy'
 import {
@@ -62,10 +62,7 @@ function launchSettingsArg(settings: ClaudeLaunchEnvSettings): string | undefine
   if (plan === null) {
     throw new Error('The configured Claude command cannot be read.')
   }
-  const args = [
-    ...expandHomeArgs(plan?.prefixArgs ?? []),
-    ...expandHomeArgs(structuredAgentConfiguredArgs('claude', settings))
-  ]
+  const args = [...(plan?.prefixArgs ?? []), ...structuredAgentConfiguredArgs('claude', settings)]
   let value: string | undefined
   for (const [index, arg] of args.entries()) {
     if (arg === '--settings') {
@@ -77,6 +74,20 @@ function launchSettingsArg(settings: ClaudeLaunchEnvSettings): string | undefine
   return value
 }
 
+/** Empty when missing. Throws when it is there but cannot be read, for it may hold a key. */
+async function settingsFileOrNone(path: string): Promise<ClaudeSettingsFile> {
+  let text: string
+  try {
+    text = await readFile(path, 'utf8')
+  } catch (error) {
+    if (isFileMissing(error)) {
+      return { env: {} }
+    }
+    throw error
+  }
+  return parseClaudeSettings(text)
+}
+
 /** What a launch in `folder` lays over the account's own settings, weakest first. */
 async function launchSettingsIn(
   folder: string | null,
@@ -85,15 +96,19 @@ async function launchSettingsIn(
   const layers = folder
     ? await Promise.all(
         ['settings.json', 'settings.local.json'].map((name) =>
-          readClaudeSettingsFile(join(folder, '.claude', name))
+          settingsFileOrNone(join(folder, '.claude', name))
         )
       )
     : []
   if (arg !== undefined) {
-    const text = arg.trim().startsWith('{')
-      ? arg
-      : await readFile(folder ? resolve(folder, arg) : arg, 'utf8')
-    layers.push(parseClaudeSettings(text))
+    const inline = arg.trim().startsWith('{')
+    // Why: `~` is the launched process's home and a relative path its folder, neither known here.
+    if (!inline && (arg.startsWith('~') || (!folder && !isAbsolute(arg)))) {
+      throw new Error('The --settings file of a Claude launch cannot be told.')
+    }
+    layers.push(
+      parseClaudeSettings(inline ? arg : await readFile(resolve(folder ?? '/', arg), 'utf8'))
+    )
   }
   return layers
 }
@@ -107,6 +122,14 @@ export async function claudeHomeBillsApiKey(
   try {
     const env = await claudeHostLaunchEnv(settings)
     const childEnv = claudeChildEnvIn(home, env)
+    // Why: the check below reads a broken file as an empty one.
+    await Promise.all(
+      [
+        join(home, 'settings.json'),
+        join(home, '.claude.json'),
+        claudeManagedSettingsFile(childEnv)
+      ].map(settingsFileOrNone)
+    )
     const arg = launchSettingsArg(settings)
     const stoppedIn = await claudeStoppedFoldersNow()
     const bills = await Promise.all(

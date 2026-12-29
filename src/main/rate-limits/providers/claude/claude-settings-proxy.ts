@@ -42,15 +42,15 @@ export async function readClaudeSettingsFile(path: string): Promise<ClaudeSettin
   }
 }
 
-/** Throws when the text is no JSON. */
+/** Throws when the text is no settings file. */
 export function parseClaudeSettings(text: string): ClaudeSettingsFile {
-  const settings = settingsSchema.safeParse(JSON.parse(withoutByteOrderMark(text))).data
+  const settings = settingsSchema.parse(JSON.parse(withoutByteOrderMark(text)))
   const env = Object.fromEntries(
-    Object.entries(settings?.env ?? {}).filter(
+    Object.entries(settings.env ?? {}).filter(
       (entry): entry is [string, string] => typeof entry[1] === 'string'
     )
   )
-  return { env, apiKeyHelper: settings?.apiKeyHelper }
+  return { env, apiKeyHelper: settings.apiKeyHelper }
 }
 
 // Windows env names are case-insensitive, so a later layer's HTTPS_PROXY replaces an earlier https_proxy.

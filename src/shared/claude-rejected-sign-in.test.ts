@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ClaudeSwitchTargetFacts } from './claude-automatic-switch'
+import { suggestClaudeAccountSwitch } from './claude-limit-guard'
 import type { InactiveAccountUsage } from './agent-usage/rate-limits/rate-limit-types'
 import {
   nextClaudeLimitSwitch,
@@ -242,5 +243,19 @@ describe('what an automatic switch asks first', () => {
     expect(target(room, billed)).toBe('e')
     expect(limitTarget(room, { facts: new Map() })).toBeUndefined()
     expect(target(room, { facts: new Map() })).toBeUndefined()
+  })
+
+  it('leaves the owner the card with the manual switch when no account may be taken without them', () => {
+    const unproven = facts({ d: { billsApiKey: true }, e: { billsApiKey: true } })
+    expect(limitTarget(room, { facts: unproven })).toBeUndefined()
+    expect(
+      suggestClaudeAccountSwitch({
+        activeAccountId: 'a',
+        active: null,
+        inactive: room,
+        now: NOW,
+        limitStopObserved: true
+      })?.toAccountId
+    ).toBe('d')
   })
 })
