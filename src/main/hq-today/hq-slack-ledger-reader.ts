@@ -34,7 +34,7 @@ export type HqSlackLedgerMessage = {
   user: string | null
   /** Plain text, links and mentions made readable. */
   text: string
-  /** What was heard in a message that is all voice; its `text` is empty. */
+  /** Set when the message is all voice: what was heard, or '' for nothing. Its `text` holds tags at most. */
   voice?: string
   /** Slack's markup, for whom it mentions. */
   rawText: string

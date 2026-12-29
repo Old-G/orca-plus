@@ -176,14 +176,14 @@ export function createSlackLedgerApi(
     }
     const user = asString(entry.user)
     const raw = asString(entry.text) ?? ''
-    const { spoken } = slackMessageVoice(entry)
+    const { voiceOnly, spoken } = slackMessageVoice(entry)
     return {
       channel,
       ts,
       threadTs: asString(entry.thread_ts) ?? threadTs,
       user,
       text: ledgerText(entry),
-      ...(spoken ? { voice: spoken } : {}),
+      ...(voiceOnly ? { voice: spoken ?? '' } : {}),
       rawText: raw,
       permalink: null,
       dm,
