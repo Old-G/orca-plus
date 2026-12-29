@@ -1,8 +1,10 @@
 import { ipcMain } from 'electron'
 import { getHqThreads } from '../../hq-journal/hq-journal-threads'
 import { getStructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-registry'
+import { boardPhonePaired } from '../../runtime/rpc/server/runtime-rpc-device-key-registration'
+import { mainProcessState } from '../../startup/main-process-state'
 import type { PulseDb } from '../pulse/pulse-db'
-import { phonePressHolds } from './board-phone'
+import { phonePressHolds, type PhonePaired } from './board-phone'
 import { takePhoneSend, settlePhoneSend, type BoardAskHost } from './board-ask'
 import {
   getHqOwnerWords,
@@ -12,6 +14,9 @@ import { createPermissionCourier, settleAgentDraft } from './outgoing-permission
 import { permissionTurnState, withdrawPermissionTurn } from './permission-turn-state'
 
 const RETRY_MS = 20_000
+
+const paired: PhonePaired = (deviceId, pairedAt) =>
+  boardPhonePaired(mainProcessState.core.runtimeRpc?.getDeviceRegistry(), deviceId, pairedAt)
 
 export function registerPermissionAnswer(
   pulseDb: () => PulseDb
@@ -38,7 +43,7 @@ export function registerPermissionAnswer(
   // Custom build (hq-owner-words): a request no chat made is decided once a chat has the owner's note.
   provideHqOwnerWordsDrafts({
     undecided: (draftId) => pulseDb().getDraft(draftId)?.status === 'pending',
-    phoneHolds: (phone, draftId) => phonePressHolds(pulseDb(), phone, draftId),
+    phoneHolds: (phone, draftId) => phonePressHolds(pulseDb(), phone, draftId, paired),
     decide: (draftId, outcome) => {
       if (pulseDb().getDraft(draftId)?.status === 'pending') {
         settleAgentDraft(pulseDb(), draftId, outcome)
@@ -75,13 +80,13 @@ export function registerPermissionAnswer(
   // Custom build (hq-phone-press): a draft the phone sends is settled under the phone's permission.
   ipcMain.handle(
     'outgoingApproval:takePhoneSend',
-    (_event, id: unknown) => typeof id === 'string' && takePhoneSend(pulseDb(), id)
+    (_event, id: unknown) => typeof id === 'string' && takePhoneSend(pulseDb(), id, paired)
   )
   ipcMain.handle('outgoingApproval:settlePhoneSend', (_event, id: unknown) => {
     if (typeof id !== 'string') {
       throw new Error('outgoingApproval:settlePhoneSend needs a draft id')
     }
-    settlePhoneSend(pulseDb(), id)
+    settlePhoneSend(pulseDb(), id, paired)
   })
   return {
     answer: courier.answer,

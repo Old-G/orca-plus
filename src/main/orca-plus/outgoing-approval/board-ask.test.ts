@@ -1,6 +1,13 @@
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { boardResult, HqBoardReviewParams } from '../../../shared/rpc-contract/hq-board-params'
 import type { PulseDraftInput } from '../../../shared/pulse-types'
+import { removeTreeSync } from '../../../shared/file-write/windows-transient-lock-removal'
+import { DeviceRegistry } from '../../runtime/rpc/server/pairing/device-registry'
+import { DEVICE_REGISTRY_FILENAME } from '../../runtime/rpc/server/pairing/mobile-pairing-files'
+import { boardPhonePaired } from '../../runtime/rpc/server/runtime-rpc-device-key-registration'
 import { permissionJournal } from '../../hq-journal/hq-journal-permission'
 import { PulseDb } from '../pulse/pulse-db'
 import { NativeTurnRejectedError } from '../waiting-replies/deliver-waiting-reply'
@@ -259,7 +266,7 @@ describe("a chat's go-ahead request answered from the phone", () => {
     })
     // As the journal keeps it over a restart.
     const saved = JSON.parse(JSON.stringify(words.mock.calls[0][0].phone))
-    const holds = (): boolean => phonePressHolds(db, saved, id)
+    const holds = (): boolean => phonePressHolds(db, saved, id, () => true)
     expect(holds()).toBe(true)
     db.boardGrant('phone', 1, false)
     expect(holds()).toBe(false)
@@ -361,30 +368,30 @@ describe("a chat's go-ahead request answered from the phone", () => {
     }
     try {
       const sent = await pressed()
-      expect(takePhoneSend(db, sent)).toBe(true)
-      settlePhoneSend(db, sent)
+      expect(takePhoneSend(db, sent, () => true)).toBe(true)
+      settlePhoneSend(db, sent, () => true)
       expect(db.getDraft(sent)?.status).toBe('approved')
       expect(db.decidedOnPhone(sent)).toBe(true)
 
       // Revoked once the chat has the text: left pending, the draft would be sent a second time.
       const handed = await pressed()
-      expect(takePhoneSend(db, handed)).toBe(true)
+      expect(takePhoneSend(db, handed, () => true)).toBe(true)
       db.boardGrant('phone', 1, false)
-      settlePhoneSend(db, handed)
+      settlePhoneSend(db, handed, () => true)
       expect(db.getDraft(handed)?.status).toBe('approved')
 
       db.boardGrant('phone', 1, true)
       const stale = await pressed()
       db.boardGrant('phone', 1, false)
-      expect(takePhoneSend(db, stale)).toBe(false)
-      expect(() => settlePhoneSend(db, stale)).toThrow('no phone')
+      expect(takePhoneSend(db, stale, () => true)).toBe(false)
+      expect(() => settlePhoneSend(db, stale, () => true)).toThrow('no phone')
       // Permission given anew is another one.
       db.boardGrant('phone', 1, true)
-      expect(takePhoneSend(db, stale)).toBe(false)
+      expect(takePhoneSend(db, stale, () => true)).toBe(false)
 
       const idle = add({ kind: 'message', target: '#acme', source: 'agent', title: null })
-      expect(takePhoneSend(db, idle)).toBe(false)
-      expect(() => settlePhoneSend(db, idle)).toThrow()
+      expect(takePhoneSend(db, idle, () => true)).toBe(false)
+      expect(() => settlePhoneSend(db, idle, () => true)).toThrow()
       for (const id of [stale, idle]) {
         expect(db.getDraft(id)?.status).toBe('pending')
       }
@@ -392,6 +399,91 @@ describe("a chat's go-ahead request answered from the phone", () => {
       await vi.advanceTimersByTimeAsync(5_000)
       vi.useRealTimers()
       setHqDesktopSender(null)
+    }
+  })
+
+  // Codex 28.12: only the Feed switch was asked, and unpairing a phone leaves that switch as it was.
+  it('a press that waited does nothing once its phone is unpaired, over a restart too', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'orca-board-phone-'))
+    setHqDesktopSender(() => true)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      let registry: DeviceRegistry | null = new DeviceRegistry(dir)
+      const pair = () => {
+        const { deviceId } = registry!.addDevice('phone', 'mobile')
+        registry!.updateLastSeen(deviceId)
+        const { pairedAt } = registry!.getDevice(deviceId)!
+        db.boardGrant(deviceId, pairedAt, true)
+        return { deviceId, pairedAt }
+      }
+      const { deviceId, pairedAt } = pair()
+      const paired = (id: string, at: number) => boardPhonePaired(registry, id, at)
+      const ctx = phone(deviceId, {
+        deviceSelf: { currentBoardPhone: () => ({ deviceId, pairedAt, revision: 0 }) }
+      })
+      const pressed = async () => {
+        const id = add({ kind: 'message', target: '#acme', source: 'agent', title: null })
+        const admitted = admitPhoneSend(ctx, await look(id, ctx), service)
+        if (!admitted.ok) {
+          throw new Error(admitted.error)
+        }
+        const { title, body } = admitted
+        void runHqCardPressOnDesktop(
+          `journal:${id}`,
+          { act: 'send', draftId: id, title, body },
+          admitted.phone
+        )
+        return id
+      }
+      const noted = add({ target: null })
+      journal(noted)
+      await press(await look(noted, ctx), { action: 'approve', note: 'at night' }, ctx)
+      const saved = JSON.parse(JSON.stringify(words.mock.calls[0][0].phone))
+      const holds = (): boolean => phonePressHolds(db, saved, noted, paired)
+
+      const sent = await pressed()
+      expect(takePhoneSend(db, sent, paired)).toBe(true)
+      expect(holds()).toBe(true)
+      registry = new DeviceRegistry(dir)
+      expect(holds()).toBe(true)
+      expect(paired(deviceId, pairedAt + 1)).toBe(false)
+
+      const waiting = await pressed()
+      registry.removeDevice(deviceId)
+      expect(db.boardGrant(deviceId, pairedAt)).not.toBeNull()
+      expect(takePhoneSend(db, waiting, paired)).toBe(false)
+      expect(holds()).toBe(false)
+      // The chat has this text already: left pending, the draft would be sent a second time.
+      settlePhoneSend(db, sent, paired)
+      expect(db.getDraft(sent)?.status).toBe('approved')
+      expect(db.decidedOnPhone(sent)).toBe(false)
+
+      pair()
+      expect([takePhoneSend(db, waiting, paired), holds()]).toEqual([false, false])
+      registry = new DeviceRegistry(dir)
+      expect([takePhoneSend(db, waiting, paired), holds()]).toEqual([false, false])
+      expect(db.getDraft(waiting)?.status).toBe('pending')
+    } finally {
+      await vi.advanceTimersByTimeAsync(5_000)
+      vi.useRealTimers()
+      setHqDesktopSender(null)
+      removeTreeSync(dir)
+    }
+  })
+
+  it('counts no phone as paired while the list of pairings cannot be read', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'orca-board-phone-'))
+    try {
+      const { deviceId } = new DeviceRegistry(dir).addDevice('phone', 'mobile')
+      const registry = new DeviceRegistry(dir)
+      registry.updateLastSeen(deviceId)
+      const { pairedAt } = registry.getDevice(deviceId)!
+      expect(boardPhonePaired(registry, deviceId, pairedAt)).toBe(true)
+      expect(boardPhonePaired(null, deviceId, pairedAt)).toBe(false)
+      writeFileSync(join(dir, DEVICE_REGISTRY_FILENAME), '{')
+      expect(boardPhonePaired(new DeviceRegistry(dir), deviceId, pairedAt)).toBe(false)
+    } finally {
+      removeTreeSync(dir)
     }
   })
 })

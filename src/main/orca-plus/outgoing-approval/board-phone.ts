@@ -52,12 +52,17 @@ export function boardPassHolds(
   return token === request.token && request.expires > now && request.expires <= now + BOARD_PASS_MS
 }
 
+/** Whether this phone is paired now, by this very pairing: unpairing it leaves its Feed switch on. */
+export type PhonePaired = (deviceId: string, pairedAt: number) => boolean
+
 /** Whether what the phone was admitted with still stands, for a press that waited since. */
 export function phoneStillHolds(
   db: PulseDb,
-  { deviceId, pairedAt, grant, expected }: PhoneDecision
+  { deviceId, pairedAt, grant, expected }: PhoneDecision,
+  paired: PhonePaired
 ): boolean {
   return (
+    paired(deviceId, pairedAt) &&
     db.boardGrant(deviceId, pairedAt) === grant &&
     isDeepStrictEqual(db.getDraft(expected.id), expected)
   )
@@ -76,7 +81,15 @@ export const phonePress = ({
   expected
 }: PhoneDecision): HqPhonePress => ({ deviceId, pairedAt, seal: sealOf(grant, expected) })
 
-export function phonePressHolds(db: PulseDb, press: HqPhonePress, draftId: string): boolean {
+export function phonePressHolds(
+  db: PulseDb,
+  press: HqPhonePress,
+  draftId: string,
+  paired: PhonePaired
+): boolean {
+  if (!paired(press.deviceId, press.pairedAt)) {
+    return false
+  }
   const grant = db.boardGrant(press.deviceId, press.pairedAt)
   const draft = db.getDraft(draftId)
   return !!grant && !!draft && sealOf(grant, draft) === press.seal
