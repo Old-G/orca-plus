@@ -529,7 +529,7 @@ PIN=$(git --git-dir="$WORK/upstream.git" rev-parse main)
 upstream_commit other.txt "ci-4" "upstream: newer than the pin"
 BEFORE_DISPATCHES=$(dispatches)
 ci_run SYNC_UPSTREAM="$PIN" SYNC_GUARD_ACCEPT="$WORK/accept.md" "$SYNC" --ci-verify
-check "T38 the fix is sent without the newer upstream" '[ "$RC" = 0 ] && [ "$(dispatches)" -gt "$BEFORE_DISPATCHES" ] && ! (cd "$WORK/fork" && git merge-base --is-ancestor upstream/main custom)'
+check "T38 the fix is sent without the newer upstream" '[ "$RC" = 0 ] && [ "$(dispatches)" -gt "$BEFORE_DISPATCHES" ] && ! (cd "$WORK/fork" && git merge-base --is-ancestor "$(git --git-dir="$WORK/upstream.git" rev-parse main)" custom 2>/dev/null)'
 ci_run SYNC_UPSTREAM=no-such-commit "$SYNC" --ci-verify
 check "T38 an unknown commit → exit 3" '[ "$RC" = 3 ]'
 

@@ -604,8 +604,12 @@ if [ "$MODE" = start ]; then
   OLD_CUSTOM=$(git rev-parse "refs/heads/$CUSTOM")
   OLD_UPSTREAM=$(git rev-parse --verify -q "$UPSTREAM_REF" || true)
 
-  git fetch --no-tags --quiet "$REMOTE" "+refs/heads/$REMOTE_BRANCH:$UPSTREAM_REF" >>"$GIT_LOG" 2>&1 \
-    || fail 3 "git fetch $REMOTE не удался (см. $GIT_LOG)"
+  # A pinned commit we already have needs no network: a resend stops only for reasons of its own.
+  if [ -z "${SYNC_UPSTREAM:-}" ] \
+    || ! git merge-base --is-ancestor "$SYNC_UPSTREAM" "$UPSTREAM_REF" 2>/dev/null; then
+    git fetch --no-tags --quiet "$REMOTE" "+refs/heads/$REMOTE_BRANCH:$UPSTREAM_REF" >>"$GIT_LOG" 2>&1 \
+      || fail 3 "git fetch $REMOTE не удался (см. $GIT_LOG)"
+  fi
   NEW_UPSTREAM=$(git rev-parse "$UPSTREAM_REF")
   if [ -n "${SYNC_UPSTREAM:-}" ]; then
     NEW_UPSTREAM=$(git rev-parse --verify -q "$SYNC_UPSTREAM^{commit}") \
