@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { indexAccountUsageObservations } from '../../../shared/agent-usage/rate-limits/account-usage-observations'
 import type { ProviderRateLimits } from '../../../shared/agent-usage/rate-limits/rate-limit-types'
 import { getDefaultSettings } from '../../../shared/orca-profiles/constants'
@@ -457,5 +457,53 @@ it('a host with no window reads the project settings of the chats it would move'
     await expect(pick(() => Promise.reject(new Error('gone')))).resolves.toBeUndefined()
     const elsewhere = { ...record, location: { ...record.location, wslDistro: 'Ubuntu' } }
     await expect(pick(async () => folder, elsewhere)).resolves.toBeUndefined()
+  })
+})
+
+it('any managed settings source that bills something else keeps an account out of a switch', async () => {
+  const ids = ['a', 'b']
+  await withClaudeAccounts(ids, ids, async ({ homeOf, settings, systemHome }) => {
+    const managed = join(systemHome, '..', 'managed')
+    const dropIns = join(managed, 'managed-settings.d')
+    const remote = join(homeOf('b'), 'remote-settings.json')
+    await mkdir(dropIns, { recursive: true })
+    vi.stubEnv('CLAUDE_CODE_MANAGED_SETTINGS_PATH', managed)
+    try {
+      const bills = () => claudeHomeBillsApiKey(homeOf('b'), settings)
+      const bedrock = (value: string) => JSON.stringify({ env: { CLAUDE_CODE_USE_BEDROCK: value } })
+      await expect(bills()).resolves.toBe(false)
+      await writeFile(join(managed, 'managed-settings.json'), bedrock('0'))
+      await writeFile(join(dropIns, '10-billing.json'), bedrock('1'))
+      await expect(bills()).resolves.toBe(true)
+      await writeFile(join(dropIns, '10-billing.json'), '{"apiKeyHelper":"print-key"}')
+      await expect(bills()).resolves.toBe(true)
+      await writeFile(join(dropIns, '10-billing.json'), '{ broken')
+      await expect(bills()).resolves.toBe(true)
+      await writeFile(join(dropIns, '10-billing.json'), '{"env":{"NOTE":"1"}}')
+      await expect(bills()).resolves.toBe(false)
+      await writeFile(remote, bedrock('1'))
+      await expect(bills()).resolves.toBe(true)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+})
+
+it('a --settings file named from the project is read where the moved chats run', async () => {
+  const ids = ['a', 'b']
+  await withClaudeAccounts(ids, ids, async ({ homeOf, settings, systemHome }) => {
+    const folder = join(systemHome, '..', 'project')
+    await mkdir(folder, { recursive: true })
+    settings.agentDefaultArgs = { ...settings.agentDefaultArgs, claude: '--settings ./team.json' }
+    const bills = (folders: string[]) =>
+      claudeHomeBillsApiKey(homeOf('b'), settings, async () => folders)
+    await writeFile(join(folder, 'team.json'), '{"env":{"NOTE":"1"}}')
+    await expect(bills([folder])).resolves.toBe(false)
+    await expect(bills([])).resolves.toBe(true)
+    await writeFile(join(folder, 'team.json'), '{"apiKeyHelper":"print-key"}')
+    await expect(bills([folder])).resolves.toBe(true)
+    await writeFile(join(folder, 'team.json'), '{}')
+    await writeFile(join(homeOf('b'), 'settings.json'), '{"apiKeyHelper":"print-key"}')
+    await expect(bills([folder])).resolves.toBe(true)
   })
 })

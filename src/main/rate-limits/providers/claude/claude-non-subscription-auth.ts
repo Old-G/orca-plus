@@ -44,33 +44,34 @@ export async function claudeUsesNonSubscriptionAuth(
   configDir?: string,
   launchEnv?: Record<string, string>,
   /** The project's settings and the launch's own, weakest first. */
-  launchSettings: readonly ClaudeSettingsFile[] = []
+  launchSettings: readonly ClaudeSettingsFile[] = [],
+  /** Administrator sources, in no known order: any that bills on its own counts. */
+  managedSources: readonly ClaudeSettingsFile[] = []
 ): Promise<boolean> {
   const { configEnv, shellEnv, user, managed, hasKey } = await readClaudeAuthSources(
     configDir,
     launchEnv
   )
-  if (hasKey || launchSettings.some((settings) => isSet(settings.apiKeyHelper))) {
+  if (
+    hasKey ||
+    [...launchSettings, ...managedSources].some((settings) => isSet(settings.apiKeyHelper))
+  ) {
     return true
   }
   // Claude layers settings env over its launch env, managed settings last.
-  const effective = new Map<string, unknown>()
-  for (const env of [
+  const effective = layered([
     launchEnv ? {} : process.env,
     shellEnv,
     user.env,
     ...launchSettings.map((settings) => settings.env),
     managed.env
-  ]) {
-    for (const [key, value] of Object.entries(env)) {
-      // Windows env names ignore case.
-      effective.set(process.platform === 'win32' ? key.toUpperCase() : key, value)
-    }
-  }
-  for (const name of BILLING_ENV) {
-    const value = effective.get(name)
-    if (typeof value === 'string' && (await inUse(name, value))) {
-      return true
+  ])
+  for (const env of [effective, ...managedSources.map((settings) => layered([settings.env]))]) {
+    for (const name of BILLING_ENV) {
+      const value = env.get(name)
+      if (typeof value === 'string' && (await inUse(name, value))) {
+        return true
+      }
     }
   }
   return false
@@ -83,6 +84,17 @@ export async function claudeUsesNonSubscriptionAuth(
     const env = await withoutRejectedClaudeApiKey({ ...configEnv, ANTHROPIC_API_KEY: value })
     return isSet(env.ANTHROPIC_API_KEY)
   }
+}
+
+function layered(envs: readonly object[]): Map<string, unknown> {
+  const layers = new Map<string, unknown>()
+  for (const env of envs) {
+    for (const [key, value] of Object.entries(env)) {
+      // Windows env names ignore case.
+      layers.set(process.platform === 'win32' ? key.toUpperCase() : key, value)
+    }
+  }
+  return layers
 }
 
 function isSet(value: unknown): boolean {

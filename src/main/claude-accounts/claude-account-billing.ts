@@ -10,7 +10,7 @@ import {
   withClaudeConfigDirEnv,
   withoutInheritedClaudeConfigDir
 } from '../claude/structured/launch/claude-config-dir-pin'
-import { claudeManagedSettingsFile } from '../claude/configuration/claude-managed-settings-file'
+import { readClaudeManagedPolicyTexts } from '../claude/configuration/claude-managed-policy-sources'
 import { isFileMissing } from '../../shared/errors/errno-code'
 import { claudeStoppedFoldersNow } from '../claude-limit-guard/claude-stopped-folders'
 import { structuredAgentConfiguredArgs } from '../native-chat/agent-launch/structured-agent-configured-args'
@@ -88,6 +88,21 @@ async function settingsFileOrNone(path: string): Promise<ClaudeSettingsFile> {
   return parseClaudeSettings(text)
 }
 
+/** Every administrator source, the policy the account's organization sent to `home` too. */
+async function managedSourcesOf(
+  home: string,
+  childEnv: Record<string, string>
+): Promise<ClaudeSettingsFile[]> {
+  const remote = join(home, 'remote-settings.json')
+  const [texts, sent] = await Promise.all([
+    readClaudeManagedPolicyTexts(childEnv),
+    settingsFileOrNone(remote)
+  ])
+  return [...texts.map(parseClaudeSettings), sent]
+}
+
+const isInlineSettings = (arg: string): boolean => arg.trim().startsWith('{')
+
 /** What a launch in `folder` lays over the account's own settings, weakest first. */
 async function launchSettingsIn(
   folder: string | null,
@@ -101,7 +116,7 @@ async function launchSettingsIn(
       )
     : []
   if (arg !== undefined) {
-    const inline = arg.trim().startsWith('{')
+    const inline = isInlineSettings(arg)
     // Why: `~` is the launched process's home and a relative path its folder, neither known here.
     if (!inline && (arg.startsWith('~') || (!folder && !isAbsolute(arg)))) {
       throw new Error('The --settings file of a Claude launch cannot be told.')
@@ -126,22 +141,23 @@ export async function claudeHomeBillsApiKey(
     const childEnv = claudeChildEnvIn(home, env)
     // Why: the check below reads a broken file as an empty one.
     await Promise.all(
-      [
-        join(home, 'settings.json'),
-        join(home, '.claude.json'),
-        claudeManagedSettingsFile(childEnv)
-      ].map(settingsFileOrNone)
+      [join(home, 'settings.json'), join(home, '.claude.json')].map(settingsFileOrNone)
     )
+    const managed = await managedSourcesOf(home, childEnv)
     const arg = launchSettingsArg(settings)
-    // Why null too: later chats start on this account in any folder, not only where the stopped ones ran.
-    const folders = new Set([
-      null,
-      ...(await claudeStoppedFoldersNow()),
-      ...((await movedIn?.()) ?? [])
-    ])
+    const folders = new Set([...(await claudeStoppedFoldersNow()), ...((await movedIn?.()) ?? [])])
+    // Why: a file named from the project is read in the folders known; without one it cannot be told.
+    const readInFolders =
+      arg !== undefined && !isInlineSettings(arg) && !isAbsolute(arg) && folders.size > 0
     const bills = await Promise.all(
-      [...folders].map(async (folder) =>
-        claudeUsesNonSubscriptionAuth(home, childEnv, await launchSettingsIn(folder, arg))
+      // Why null too: later chats start on this account in any folder, not only where the stopped ones ran.
+      [null, ...folders].map(async (folder) =>
+        claudeUsesNonSubscriptionAuth(
+          home,
+          childEnv,
+          await launchSettingsIn(folder, folder === null && readInFolders ? undefined : arg),
+          managed
+        )
       )
     )
     return bills.includes(true)
