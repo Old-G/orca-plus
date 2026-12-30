@@ -764,6 +764,8 @@ it('nothing goes to a Lead, a sender or the journal while the HQ+ journal is off
   await eventually(onDisk, (held) => held[0]?.returning === 'not-taken' && sent.length === 1)
   journalOn = false
   failWrites = false
+  // The last write of the queue file is real disk time.
+  await new Promise((resolve) => realSetTimeout(resolve, 100))
   const { tries } = (await expectOnDisk(1))[0]
   await startOrca()
   await throughHours(3)
