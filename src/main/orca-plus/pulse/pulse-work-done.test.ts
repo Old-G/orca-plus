@@ -160,14 +160,14 @@ const phoneOf = (deviceId: string, claim: string | null, host: string | null = '
   ).pairedThroughComputer,
   runtime: {
     parts: {
+      bots: { getConnectorCloud: () => ({ signedInAccount: () => host }) },
       host: {
         pairedDeviceAccount: (id: string) =>
           pairedDeviceTypistOf(id, deviceOf, null, () =>
             claim ? { id: claim, name: claim } : null
           )
       }
-    },
-    getConnectorCloud: () => ({ signedInAccount: () => host })
+    }
   }
 })
 
@@ -196,8 +196,10 @@ it('a paired computer and a phone behind it give none of the owner’s words, wh
       clientKind: 'runtime',
       deviceSelf: { orcaAccount: () => (claim ? { id: claim } : null) },
       runtime: {
-        parts: { host: { pairedDeviceAccount: (_id: string, account: unknown) => account } },
-        getConnectorCloud: () => ({ signedInAccount: () => 'ann' })
+        parts: {
+          bots: { getConnectorCloud: () => ({ signedInAccount: () => 'ann' }) },
+          host: { pairedDeviceAccount: (_id: string, account: unknown) => account }
+        }
       },
       ...phone
     }

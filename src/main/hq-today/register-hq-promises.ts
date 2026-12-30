@@ -47,7 +47,8 @@ export function startHqPromises(store: Store, runtime: OrcaRuntimeService): void
               {
                 settings: store.getSettings(),
                 cwd: hqPath,
-                getAgentEnvResolvers: () => runtime.getCommitMessageAgentEnvironmentResolvers()
+                getAgentEnvResolvers: () =>
+                  runtime.parts.host.accounts.getCommitMessageAgentEnvironment()
               }
             )
           : Promise.resolve({ ok: false as const, error: 'No HQ folder is set.' })

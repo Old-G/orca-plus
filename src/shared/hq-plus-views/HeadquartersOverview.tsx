@@ -1,6 +1,6 @@
 // Custom build (hq-plus-views): the Headquarters overview — the asks, then the projects with their works — as
 // plain markup in Tailwind classes. The Mac and the phone page draw this same file.
-import { useMemo, useState, type JSX, type ReactNode } from 'react'
+import { Fragment, useMemo, useState, type JSX, type ReactNode } from 'react'
 import type { HeadquartersCard, HeadquartersSection } from '../hq-headquarters'
 import {
   OVERVIEW_STATUSES,
@@ -25,6 +25,7 @@ import {
   summaryLine,
   type HeadquartersWords
 } from './headquarters-copy'
+import { HeadquartersSubagents, type HeadquartersSubagentsView } from './HeadquartersSubagents'
 import { hqPlusClasses } from './hq-plus-look'
 
 const marks = [
@@ -46,6 +47,8 @@ type Props = {
   now: number
   words: HeadquartersWords
   icons: HeadquartersIcons
+  /** Custom build (feed-subagents): absent on the phone. */
+  subagents?: HeadquartersSubagentsView
 }
 type Shown = Props & { visibleAsks: OverviewAsk[] }
 
@@ -237,7 +240,19 @@ function Project({
         </span>
       </button>
       {shown.map((card) => (
-        <WorkRow key={card.workId} card={card} open={open} {...props} />
+        <Fragment key={card.workId}>
+          <WorkRow card={card} open={open} {...props} />
+          {props.subagents && (
+            <HeadquartersSubagents
+              card={card}
+              view={props.subagents}
+              onPick={props.onPick}
+              now={props.now}
+              words={words}
+              icons={icons}
+            />
+          )}
+        </Fragment>
       ))}
     </section>
   )

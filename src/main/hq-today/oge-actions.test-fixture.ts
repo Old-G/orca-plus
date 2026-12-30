@@ -217,8 +217,11 @@ beforeEach(async () => {
   capture.sent = 'accepted'
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the pulse commands are all these handlers read of the runtime.
   const runtime = Object.assign(commands, {
-    parts: { host: { getRuntimeId: () => 'runtime-test' }, browser: noClientBrowserPages },
-    getSubscriptionRegistrationVersion: () => 0
+    parts: {
+      events: { subscriptions: { getRegistrationVersion: () => 0 } },
+      host: { getRuntimeId: () => 'runtime-test' },
+      browser: noClientBrowserPages
+    }
   }) as unknown as OrcaRuntimeService
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: settings and one repo are all they read of the store.
   const store = {

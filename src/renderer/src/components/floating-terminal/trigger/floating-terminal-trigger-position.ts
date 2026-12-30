@@ -17,10 +17,10 @@ export type FloatingTerminalTriggerPosition = {
   top: number
 }
 
-export type FloatingTerminalAnchorX = 'left' | 'right'
-export type FloatingTerminalAnchorY = 'top' | 'bottom'
+type FloatingTerminalAnchorX = 'left' | 'right'
+type FloatingTerminalAnchorY = 'top' | 'bottom'
 
-export type FloatingTerminalAnchoredTriggerPosition = {
+type FloatingTerminalAnchoredTriggerPosition = {
   anchorX: FloatingTerminalAnchorX
   anchorY: FloatingTerminalAnchorY
   offsetX: number
@@ -132,7 +132,7 @@ export function keepFloatingTerminalTriggerClear(
   return clampFloatingTerminalTriggerPosition({ left: position.left, top: clear ?? spots[0] })
 }
 
-export function hasUsableFloatingTerminalTriggerViewport(): boolean {
+function hasUsableFloatingTerminalTriggerViewport(): boolean {
   const viewport = getViewport()
   return (
     viewport.width >= TRIGGER_SIZE + DRAG_MARGIN * 2 &&
@@ -196,7 +196,7 @@ export function resolveFloatingTerminalTriggerPosition(
   )
 }
 
-export function parseFloatingTerminalTriggerPosition(
+function parseFloatingTerminalTriggerPosition(
   serialized: string | null
 ): FloatingTerminalTriggerCommittedPosition | null {
   if (!serialized) {

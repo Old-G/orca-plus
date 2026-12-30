@@ -81,7 +81,7 @@ type ChatProps = AskProps & {
 
 type ChatPick = { label: string; detail?: string; token: string }
 
-export type ResolvedChatAsk =
+type ResolvedChatAsk =
   | {
       kind: 'approval'
       fence: number

@@ -140,7 +140,7 @@ export function registerHqRouting(
         {
           settings: store.getSettings(),
           cwd: hq,
-          getAgentEnvResolvers: () => runtime.getCommitMessageAgentEnvironmentResolvers()
+          getAgentEnvResolvers: () => runtime.parts.host.accounts.getCommitMessageAgentEnvironment()
         }
       )
       return result.ok ? result.text : null

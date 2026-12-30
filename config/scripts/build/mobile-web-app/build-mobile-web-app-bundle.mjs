@@ -31,6 +31,7 @@ import { HAIRLINE_PLUGIN_NAME, hairlineDevicePixelPlugin } from './hairline-devi
 import { hqPlusStylesPlugin, hqPlusStylesShim } from './hq-plus-styles-plugin.mjs'
 import {
   catalogKeyFilter,
+  englishRuntimeScopePlugin,
   localeCatalogScopePlugin,
   pageCatalogKeyEvidence,
   readLocaleCatalogs
@@ -258,6 +259,7 @@ export function mobileWebAppBuildOptions(routes, catalogKeep = null) {
     },
     plugins: [
       ...(catalogKeep ? [localeCatalogScopePlugin(localeCatalogDir, catalogKeep)] : []),
+      englishRuntimeScopePlugin(mobileDir),
       routeManifestPlugin(renderMobileWebAppRouteManifest(routes), routes),
       lucideBarrelPlugin,
       expoTypeGlobalsPlugin,

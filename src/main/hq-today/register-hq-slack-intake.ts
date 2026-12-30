@@ -413,7 +413,8 @@ export function registerHqSlackIntake(
                 {
                   settings: store.getSettings(),
                   cwd: hqPath,
-                  getAgentEnvResolvers: () => runtime.getCommitMessageAgentEnvironmentResolvers()
+                  getAgentEnvResolvers: () =>
+                    runtime.parts.host.accounts.getCommitMessageAgentEnvironment()
                 }
               )
             : { ok: false, error: 'No HQ folder is set.' }
