@@ -5,6 +5,8 @@ import type { OrcaRuntimeService } from '../../orca-runtime'
 import { PulseDb } from '../../../orca-plus/pulse/pulse-db'
 import { RuntimePulseCommands } from '../../runtime-pulse-commands'
 import { RpcDispatcher } from '../dispatcher'
+import type { RpcCallerIdentity } from '../callers/rpc-caller-identity'
+import { HQ_FEED_METHOD } from './hq-feed-method'
 import { PULSE_METHODS } from './pulse'
 import { noClientBrowserPages } from '../testing/no-client-browser-pages.test-fixtures'
 
@@ -240,6 +242,41 @@ describe('pulse RPC methods', () => {
       expect(seen).toContain('"permissionDelivery":"failed"')
     }
     expect(JSON.stringify(commands.pulseListDecisions(5))).toContain('Only after payroll, failed')
+  })
+
+  it('the owner’s feed, with words no chat was given, answers a person and no agent', async () => {
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: `setup` serves another method list; the feed's own reads are the ones below.
+    const runtime = {
+      parts: {
+        browser: noClientBrowserPages,
+        host: {
+          getRuntimeId: () => 'runtime-test',
+          requireStore: () => ({ getSettings: () => ({}) })
+        }
+      },
+      getSubscriptionRegistrationVersion: () => 0,
+      pulseListJournal: () => [],
+      pulseReadInbox: async () => [],
+      pulseListLedgerFeed: () => null,
+      pulseListSessionsByAddress: () => [],
+      pulseChats: () => ({ handoffsBehind: () => [] })
+    } as unknown as OrcaRuntimeService
+    const feed = new RpcDispatcher({ runtime, methods: [HQ_FEED_METHOD] })
+    const ask = (caller: RpcCallerIdentity) =>
+      feed.dispatch({ id: randomUUID(), authToken: '', method: 'hq.feed', params: {} }, { caller })
+    for (const agent of [
+      { kind: 'local-cli' },
+      { kind: 'paired-device', deviceId: 'd1', agent: true }
+    ] as const) {
+      expect(await ask(agent)).toMatchObject({ ok: false })
+    }
+    for (const person of [
+      { kind: 'desktop' },
+      { kind: 'paired-device', deviceId: 'd1' }
+    ] as const) {
+      const answer = await ask(person)
+      expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true })
+    }
   })
 
   it('the event feed names a journal row, not its words: a room reads those', async () => {

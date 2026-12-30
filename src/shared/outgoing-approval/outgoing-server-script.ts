@@ -33,6 +33,19 @@ const codeOf = (text: string): string => text.replace(NOT_RUN, '').replace(COMME
 
 const TAKES_VALUE = /^(?:-[dit]*[ewu]|--(?:env|env-file|workdir|user|detach-keys))$/
 
+// The quote closes in the middle of a word that goes on: `'a'\''b'`, `'a'"$X"'b'`.
+const JOINED = /^(['"])(?:\\.|"[^"]*"|'[^']*'|[^\s;&|()<>'"\\])+\1/
+
+/** The engine call here; to the end of the text where quotes leave its own end unsure. */
+function callAt(shell: string, keys: string[], at: number): string {
+  const end = endOfCall(shell, keys, at)
+  const call = shell.slice(at, end)
+  const unsure =
+    [/\\"/g, /\\'/g].some((quote) => (call.match(quote)?.length ?? 0) % 2 === 1) ||
+    JOINED.test(shell.slice(end - 1))
+  return unsure ? shell.slice(at) : call
+}
+
 /** Only `exec` names a container that surely is the one listed: a `run` or a compose service may be any. */
 function runsInProbe(head: string, options: string): boolean {
   if (/compose|\srun$/.test(head)) {
@@ -97,7 +110,7 @@ export function runsWritingScript(shell: string): boolean {
   const keys = contextKeys(shell)
   const onServer = serverPlaces(shell, keys)
   const working = found.flatMap(({ index, 0: scanned, 1: verb }) => {
-    const call = shell.slice(index, endOfCall(shell, keys, index))
+    const call = callAt(shell, keys, index)
     const head = verb ? scanned : VERB_HEAD.exec(call)?.[0]
     if (
       !head ||
