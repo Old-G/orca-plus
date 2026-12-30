@@ -1,4 +1,6 @@
 import { isIncomingReview } from './hq-incoming-review'
+import { hqDmParts } from './hq-dm-burst-parts'
+import { hqCaseAsks } from './hq-one-case-news'
 import { HQ_INTAKE_KIND, readHqIntake, type HqIntake } from './hq-slack-intake'
 import type { PulseInboxItem } from './pulse-types'
 
@@ -20,7 +22,17 @@ export function hqAnsweredByHand(card: HqIntake): boolean {
   )
 }
 
-/** The same for a bell row: one held for the owner's review is never quiet. */
+/** What the person wrote or edited since his answer, when that makes the quiet line a card again. */
+export function hqAnsweredNews(before: HqIntake | null, now: HqIntake): string | null {
+  if (!before || now.ownerAnswered || now.sent || now.taken || !hqAnsweredByHand(before)) {
+    return null
+  }
+  const known = new Map(hqDmParts(before).map((part) => [part.ts, part.text]))
+  const news = hqDmParts(now).filter((part) => known.get(part.ts) !== part.text && hqCaseAsks(part))
+  return news.map((part) => part.text.trim()).join('\n') || null
+}
+
+/** hqAnsweredByHand for a bell row: one held for the owner's review is never quiet. */
 export function hqBellAnsweredByHand(
   item: Pick<PulseInboxItem, 'kind' | 'refId' | 'doneAt' | 'actions'>
 ): boolean {

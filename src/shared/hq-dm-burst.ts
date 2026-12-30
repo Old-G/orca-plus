@@ -245,7 +245,7 @@ export function hqFoldDmBursts<T extends HqDmBurstDraft>(
       const owned = shown ? null : hqDmOwnerTalk(burst, talk, now)
       if (owned === 'answered') {
         dropped.push({ burst, reason: 'owner_talk' })
-      } else if (owned && owned !== 'spoke') {
+      } else if (owned && typeof owned === 'object') {
         waiting.push({ burst, until: owned.until })
       } else {
         const card = hqJoinDm(burst)
@@ -254,11 +254,13 @@ export function hqFoldDmBursts<T extends HqDmBurstDraft>(
           (line) => line.ownerSpoke || hqUnheardVoice(line) || hqCutVoice(line.text)
         )
         out.push(
-          owned === 'spoke'
+          owned
             ? {
                 ...card,
                 ownerSpoke: true,
-                ...(unsure ? {} : { ownerAnswered: [card.ts, ...(card.more ?? [])] })
+                ...(owned === 'replied' && !unsure
+                  ? { ownerAnswered: [card.ts, ...(card.more ?? [])] }
+                  : {})
               }
             : card
         )

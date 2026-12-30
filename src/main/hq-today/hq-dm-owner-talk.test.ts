@@ -97,6 +97,7 @@ async function poll(
     quiet: cards
       .filter((card) => hqAnsweredByHand(readHqIntake(JSON.stringify(card))!))
       .map((card) => card.text),
+    raises: items.flatMap((item) => (item.raise ? [item.raise] : [])),
     raised: () => new Map(cards.map((card) => [hqIntakeKey(card), JSON.stringify(card)]))
   }
 }
@@ -259,6 +260,17 @@ describe('a card he answered by hand is a quiet line', () => {
     expect(await poll(300 * MIN, [], [], store)).toMatchObject({ manual: [true], quiet: [] })
   })
 
+  it('his words under it are no answer: a question back, another task, a picture', async () => {
+    const hers = [ann(0, 'отчёт пустой по DEV-100, посмотри')]
+    for (const text of ['ты на созвон идёшь?', 'DEV-200 уже выкатили', '[file]', ':eyes:']) {
+      const got = await poll(11 * MIN, hers, [hi, [40, text]])
+      expect(got).toMatchObject({ manual: [true], quiet: [] })
+    }
+    // A question beside the answer takes nothing back.
+    const both = await poll(11 * MIN, hers, [hi, answer, [50, 'ты на созвон идёшь?']])
+    expect(both.quiet).toHaveLength(1)
+  })
+
   it('a voice message nobody heard beside it keeps the card whole', async () => {
     // What the search leaves on a line with an unheard voice next to it.
     const beside = [ann(0, 'отчёт пустой', { ownerSpoke: true })]
@@ -278,9 +290,18 @@ describe('a card he answered by hand is a quiet line', () => {
     const hers = [ann(0, 'отчёт пустой')]
     const first = await poll(11 * MIN, hers, [hi, answer])
     const joined = await poll(12 * MIN, [...hers, ann(100, 'и договор тоже')], [], first)
-    expect(joined).toMatchObject({ texts: ['отчёт пустой\nи договор тоже'], quiet: [] })
+    expect(joined).toMatchObject({
+      texts: ['отчёт пустой\nи договор тоже'],
+      quiet: [],
+      raises: ['и договор тоже']
+    })
     const edited = await poll(12 * MIN, [ann(0, 'отчёт пустой, посмотри')], [], first)
-    expect(edited).toMatchObject({ texts: ['отчёт пустой, посмотри'], quiet: [] })
+    expect(edited).toMatchObject({
+      texts: ['отчёт пустой, посмотри'],
+      quiet: [],
+      raises: ['отчёт пустой, посмотри']
+    })
+    expect((await poll(12 * MIN, hers, [], first)).raises).toEqual([])
   })
 
   it('a card a chat has, or gave back, is not a quiet line', async () => {

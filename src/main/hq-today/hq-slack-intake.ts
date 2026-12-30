@@ -12,6 +12,7 @@ import { hqTriageCandidate } from './hq-router-triage'
 import { prepareDirectRequests } from './hq-slack-request-follow-up'
 import { hqIsExternalChannel } from '../../shared/hq-intake-external'
 import { hqWordsToSend } from '../../shared/hq-meeting-summary'
+import { hqAnsweredNews } from '../../shared/hq-answered-by-hand'
 import { hqCaseNews } from '../../shared/hq-one-case-news'
 import {
   hqReadRequests,
@@ -943,15 +944,17 @@ export async function pollHqSlackIntake(
   hqKeepLiveAiCards(cards, raised, live, handled)
   hqKeepLiveExternalCards(cards, live, handled, deps.now())
   const items = [
-    ...[...cards.entries()].map(([key, intake]) =>
-      upgraded.has(key)
-        ? {
-            ...hqIntakeBellItem(intake),
-            replaces: key,
-            raise: hqCaseNews(readHqIntake(raised.get(key) ?? null), intake)
-          }
-        : hqIntakeBellItem(intake)
-    ),
+    ...[...cards.entries()].map(([key, intake]) => {
+      if (!upgraded.has(key)) {
+        return hqIntakeBellItem(intake)
+      }
+      const before = readHqIntake(raised.get(key) ?? null)
+      return {
+        ...hqIntakeBellItem(intake),
+        replaces: key,
+        raise: hqCaseNews(before, intake) ?? hqAnsweredNews(before, intake)
+      }
+    }),
     ...routedLedger.map((intake) => hqIntakeBellItem(intake))
   ]
   deps.sync(HQ_INTAKE_KIND, items, seen)
