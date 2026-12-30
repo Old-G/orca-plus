@@ -9,6 +9,7 @@ import {
 import { deleteHold, movesMoney, worstHold } from './outgoing-hold-class'
 import { clickUpChatInput, clickUpOperatorHold } from './outgoing-clickup-operator-rules'
 import { clickUpCommentToAPerson, rewritesClickUpTaskText } from './outgoing-clickup-text-rules'
+import { isQuietAct, namesAudience } from './outgoing-mcp-audience'
 import { writesSql } from './outgoing-remote-write'
 
 // Why: local or private-only servers — the IDE bridge, browser automation (not covered in v1)
@@ -21,7 +22,17 @@ const EXEMPT_SERVERS = [
 ]
 
 // Why: matched as whole name tokens, so `get_task_comments` or `download_task_attachment` stay reads.
-const MESSAGE_TOKENS = new Set(['send', 'reply', 'forward', 'schedule', 'notify', 'invite', 'hand'])
+const MESSAGE_TOKENS = new Set([
+  'send',
+  'reply',
+  'respond',
+  'forward',
+  'schedule',
+  'notify',
+  'invite',
+  'share',
+  'hand'
+])
 
 const DELETE_TOKENS = new Set([
   'delete',
@@ -52,15 +63,19 @@ const READ_LEADS = new Set([
   'get',
   'list',
   'lookup',
+  'preview',
   'query',
   'read',
   'resolve',
   'search',
   'show',
+  'suggest',
   'view'
 ])
 
 const BODY_KEYS = [
+  // First: the words sent with a file; its `title` is only the file's name.
+  'initial_comment',
   'message',
   'text',
   'comment_text',
@@ -127,9 +142,10 @@ export function classifyMcpCall(name: McpToolName, input: unknown): OutgoingActi
     return null
   }
   // Review 22.12: a gateway is judged as the tools it names; the worst of all names the card.
+  const inner = innerCalls(name, input)
   const calls = [
-    classifyOwnCall(name, input, service, tokens, verbs, writesDatabase),
-    ...innerCalls(name, input).map((call) => {
+    classifyOwnCall(name, input, service, tokens, verbs, writesDatabase, inner.length > 0),
+    ...inner.map((call) => {
       const action = classifyMcpCall(call.name, call.input)
       // Why no field: the card can edit only what the outer call holds itself.
       return action && { ...action, editField: null }
@@ -174,14 +190,21 @@ function classifyOwnCall(
   service: string,
   tokens: string[],
   verbs: string[],
-  writesDatabase: boolean
+  writesDatabase: boolean,
+  handsOver: boolean
 ): OutgoingAction | null {
   const holds: OutgoingHoldClass[] = writesDatabase ? ['prod'] : []
   if (verbs.some((token) => DELETE_TOKENS.has(token))) {
     holds.push(deleteHold(verbs))
   }
   if (
-    messagesAPerson(name.server, verbs, input) ||
+    messagesAPerson(name, verbs) ||
+    // Why not a gateway's own: the fields belong to the tool it names. The operator tool has its own rules.
+    (!handsOver &&
+      name.tool !== 'clickup_execute_operator' &&
+      !verbs.includes('draft') &&
+      !isQuietAct(verbs) &&
+      namesAudience(input)) ||
     rewritesClickUpTaskText(name.server, name.tool, input) ||
     clickUpCommentToAPerson(name.server, name.tool, input)
   ) {
@@ -215,38 +238,35 @@ function classifyOwnCall(
   }
 }
 
-/** A draft is not sent; a ticket comment reaches the customer only when public; an event only with attendees. */
-function messagesAPerson(server: string, verbs: string[], input: unknown): boolean {
+/** The name alone says it writes to a person; a draft is not sent. */
+function messagesAPerson({ server, tool }: McpToolName, verbs: string[]): boolean {
   if (verbs.includes('draft') && !/^send,draft\b/.test(verbs.join())) {
     return false
   }
   if (
     verbs.some((token) => MESSAGE_TOKENS.has(token)) ||
     // Why with its object: `slack_post_message` writes to people, `post_invoice` does not.
-    (verbs.includes('post') && verbs.some((token) => /^(?:message|dm|chat|thread)$/.test(token)))
+    (verbs.includes('post') && verbs.some((token) => /^(?:message|dm|chat|thread)$/.test(token))) ||
+    (verbs.includes('request') && verbs.includes('access'))
   ) {
     return true
   }
-  const writes = verbs.includes('create') || verbs.includes('update')
-  if (/clickup/i.test(server) && verbs.includes('update') && isChatMessage(verbs)) {
-    return true
-  }
-  if (/zoho/i.test(server) && writes && verbs.includes('comment')) {
-    return readField(input, 'isPublic') === true
-  }
-  if (writes && verbs.includes('event')) {
-    const attendees = readField(input, 'attendees')
-    return Array.isArray(attendees) && attendees.length > 0
-  }
-  return false
+  return (
+    (/clickup/i.test(server) && verbs.includes('update') && isChatMessage(verbs)) ||
+    // Why by the server: a comment on a Slack list goes to its followers, and no field names them.
+    (/slack/i.test(`${server} ${tool}`) && verbs.includes('comment') && !isQuietAct(verbs))
+  )
 }
 
 function isChatMessage(verbs: string[]): boolean {
   return verbs.includes('chat') && verbs.includes('message')
 }
 
+// Why by name too: a second account's server is named by the owner, its tools still start with the service.
+const SERVICES = new Set(['slack', 'clickup', 'gmail', 'zoho', 'telegram', 'gitlab', 'github'])
+
 function isServiceToken(token: string, service: string): boolean {
-  return service.toLowerCase().replace(/\s+/g, '').startsWith(token)
+  return SERVICES.has(token) || service.toLowerCase().replace(/\s+/g, '').startsWith(token)
 }
 
 function draftKindFor(service: string, tokens: string[]): PulseDraftKind {
