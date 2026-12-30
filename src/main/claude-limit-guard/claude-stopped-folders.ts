@@ -1,4 +1,7 @@
 // Custom build (claude-limit-guard): where the agents a switch would continue run, for the switch itself.
+import type { AgentSessionRecord } from '../../shared/agent-session/lifecycle/agent-session-record'
+import { LOCAL_EXECUTION_HOST_ID } from '../../shared/execution-host/execution-host'
+import { agentSessionPinnedLaunchDirectory } from '../runtime/agent-session/records/agent-session-record-launch-directory'
 import {
   claudeLimitStopOnBaseSignIn,
   type ClaudeLimitStoppedAgent
@@ -46,6 +49,27 @@ export async function claudeFoldersToContinue(
       })
   )
   return [...new Set(folders.filter((folder) => folder !== null))]
+}
+
+/** Folders the chats a switch moves would continue in, on a host with no window to list its stopped
+ *  agents. Throws when it cannot tell. */
+export async function claudeChatFolders(
+  chats: readonly { record?: Pick<AgentSessionRecord, 'launchDirectory' | 'location'> }[],
+  resolveWorkspacePath: (workspaceId: string) => Promise<string>
+): Promise<string[]> {
+  const folders = await Promise.all(
+    chats.map(async ({ record }) => {
+      if (!record) {
+        throw new Error('A stopped Claude terminal starts again with its own saved arguments.')
+      }
+      const { executionHostId, wslDistro, workspaceId } = record.location
+      if (executionHostId !== LOCAL_EXECUTION_HOST_ID || wslDistro !== null) {
+        throw new Error('The folder of a stopped Claude chat is not on this machine.')
+      }
+      return agentSessionPinnedLaunchDirectory(record) ?? (await resolveWorkspacePath(workspaceId))
+    })
+  )
+  return [...new Set(folders)]
 }
 
 let foldersNow: () => Promise<string[]> = async () => []

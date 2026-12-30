@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { readOutgoingSentContext } from '../../../../shared/outgoing-approval/outgoing-sent-context'
 import type { OrcaRuntimeService } from '../../orca-runtime'
 import { PulseDb } from '../../../orca-plus/pulse/pulse-db'
 import { RuntimePulseCommands } from '../../runtime-pulse-commands'
@@ -28,7 +29,7 @@ function setup() {
     pulseAddDraft: commands.pulseAddDraft.bind(commands),
     pulseReadDrafts: commands.pulseReadDrafts.bind(commands),
     pulseLogDecision: commands.pulseLogDecision.bind(commands),
-    pulseListDecisions: commands.pulseListDecisions.bind(commands),
+    pulseListDecisions: (limit?: number) => commands.pulseListDecisions(limit),
     pulseAddInboxItem: commands.pulseAddInboxItem.bind(commands),
     pulseListInbox: commands.pulseListInbox.bind(commands),
     pulseGetInboxItem: commands.pulseGetInboxItem.bind(commands),
@@ -215,6 +216,27 @@ describe('pulse RPC methods', () => {
     expect(await call('pulse.listDecisions', { limit: 5 })).toMatchObject([
       { kind: 'decision', title: 'Ship Monday' }
     ])
+  })
+
+  it('an answer the asking chat has not got yet is not read out with its decision', async () => {
+    const { call, commands } = setup()
+    const words = { permissionText: 'Approved: only staging', permissionNote: 'only staging' }
+    const listed = async (permissionDelivery: string) => {
+      const [decision] = commands.pulseListDecisions()
+      const sentContext = readOutgoingSentContext({ ...words, permissionDelivery })
+      vi.spyOn(commands, 'pulseListDecisions').mockReturnValueOnce([{ ...decision, sentContext }])
+      const snapshot = await commands.pulseSnapshotOffMain()
+      vi.spyOn(commands, 'pulseSnapshotOffMain').mockResolvedValueOnce({
+        ...snapshot,
+        decisions: [{ ...decision, sentContext }]
+      })
+      const read = await Promise.all(['pulse.listDecisions', 'pulse.snapshot'].map((m) => call(m)))
+      return read.map((answer) => JSON.stringify(answer).includes('only staging'))
+    }
+    await call('pulse.logDecision', { title: 'Ship Monday', source: 'agent' })
+    expect(await listed('failed')).toEqual([false, false])
+    expect(await listed('pending')).toEqual([false, false])
+    expect(await listed('delivered')).toEqual([true, true])
   })
 
   it('rejects bad params before they reach the database', async () => {

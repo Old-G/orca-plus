@@ -127,7 +127,11 @@ const THANKS =
 
 /** Only thanks or a greeting: it answers no question, whatever was asked before it. */
 export function hqDmOnlyThanks(text: string): boolean {
-  const words = text.toLowerCase().match(/:[a-z0-9_+-]+:|[\p{L}\p{N}]+/gu) ?? []
+  const plain = text
+    .replace(MENTION, ' ')
+    .toLowerCase()
+    .replace(/\b(thanks|thank you|thx) a (?:lot|ton|bunch)\b/g, '$1')
+  const words = plain.match(/:[a-z0-9_+-]+:|[\p{L}\p{N}]+/gu) ?? []
   const said = words.filter((word) => !word.startsWith(':'))
   return said.length > 0 && said.every((word) => THANKS.test(word))
 }

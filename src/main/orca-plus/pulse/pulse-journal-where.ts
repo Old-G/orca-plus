@@ -1,6 +1,7 @@
 // Custom build (pulse-main-stalls): listJournal's filters as a WHERE clause, out of pulse-journal.ts.
 import type { SqliteBindings } from '../../sqlite/sqlite-statement'
 import {
+  HQ_JOURNAL_KIND,
   HQ_JOURNAL_NEEDS_PARTIES,
   HQ_OWNER_CARD_SOURCES,
   HQ_OWNER_SEND_KEY,
@@ -77,6 +78,9 @@ export function journalWhere(query: HqJournalQuery): { sql: string; args: Sqlite
     )
     const card = `${HQ_PHONE_UNSENT_SOURCE}:`
     args.push(HQ_PHONE_UNSENT_SOURCE, HQ_OWNER_SEND_KEY, card, card)
+    // Why by key: the row keeps the owner's note in its body after its source moves on.
+    where.push('(dedupe_key IS NULL OR dedupe_key NOT GLOB ?)')
+    args.push(`${HQ_JOURNAL_KIND.approveRequest}:*:resend:*`)
   }
   if (query.kind) {
     const family = query.kind.endsWith('*') ? query.kind.slice(0, -1) : null

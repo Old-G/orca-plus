@@ -226,6 +226,17 @@ describe('host account pick provenance', () => {
     launchedWith('')
     writeFileSync(join(folder, '.claude', 'settings.local.json'), '{ "env": ')
     await refused('API key')
+    // A host with no window publishes no stopped agents: the chats it moves say where they run.
+    publishClaudeStoppedFolders(async () => [])
+    await vi.waitFor(() => expect(claude.accountMutationIdle()).toBe(true))
+    for (const movedIn of [async () => [folder], () => Promise.reject(new Error('unknown'))]) {
+      await expect(claude.selectHostAccountIfIdle('b', committed, movedIn)).rejects.toThrow(
+        'API key'
+      )
+      await vi.waitFor(() => expect(claude.accountMutationIdle()).toBe(true))
+    }
+    expect(committed).not.toHaveBeenCalled()
+    publishClaudeStoppedFolders(async () => [folder])
     local({})
 
     let restarts = true

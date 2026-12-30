@@ -33,10 +33,16 @@ function answers(reply: string, asked: string): boolean {
   )
 }
 
-/** Words of his that may settle it, a promise too. Not a question back, a picture, or another task. */
+/** Words of his that may settle it, a promise too. Not thanks alone, a question back, a picture, or
+ *  another task. */
 function told(reply: string, asked: string): boolean {
   const said = reply.replace('[file]', ' ').replace(/https?:\/\/\S+|:[a-z0-9_+-]+:/gi, ' ')
-  return /\p{L}/u.test(said) && !hqDmQuestion(reply) && !hqDmRefConflict(asked, reply)
+  return (
+    /\p{L}/u.test(said) &&
+    !hqDmQuestion(reply) &&
+    !hqDmOnlyThanks(reply) &&
+    !hqDmRefConflict(asked, reply)
+  )
 }
 
 const inPlace = (line: HqDmTalkLine, root: string | null): boolean =>

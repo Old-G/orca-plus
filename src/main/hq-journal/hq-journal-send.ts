@@ -113,7 +113,7 @@ export function createHqSend(
     return { to, byId, known, placed, target, key: (byId ? known?.address : to) ?? to }
   }
 
-  return guardOwnerReplies(deps, async (scope, message, validate) => {
+  return guardOwnerReplies(deps, async (scope, message, validate, settling) => {
     const onClosed = message.onClosed ?? 'revive'
     // Why (Codex 19.12, P1): an owner's go-ahead answers the chat that asked, not whoever took its work.
     const exact = message.exact === true
@@ -288,7 +288,7 @@ export function createHqSend(
         if (prior) {
           batch?.restore(prior)
         }
-        phone?.follow(unsent)
+        void phone?.follow(unsent)
         throw error
       })
       reopened = sent.reopened
@@ -300,7 +300,7 @@ export function createHqSend(
         if (prior) {
           batch?.restore(prior)
         }
-        phone?.follow(unsent)
+        void phone?.follow(unsent)
         throw new HqNotDeliveredError(
           byId && !known && !worktreeId
             ? `No open chat ${to}; \`orca hq sessions --json\` lists the chats.`
@@ -359,7 +359,7 @@ export function createHqSend(
         source: SEND_SOURCE,
         dedupeKey
       },
-      ...(ownerAnswers ? [journalEntryAsInput(quoted, { status: 'done' })] : [])
+      ...(ownerAnswers && !phone ? [journalEntryAsInput(quoted, { status: 'done' })] : [])
     ])
     // Custom build (hq-plus-chat-tree): a chat that hands another chat work is its parent in HQ+'s
     // «By work» tree, unless it already has one; the owner typing in HQ+ is no chat.
@@ -371,7 +371,15 @@ export function createHqSend(
         at: deps.now()
       })
     }
-    phone?.follow(unsent)
+    // Why only once it arrived: a phone unpaired before that takes its answer back, and the question waits on.
+    const settled = phone?.follow(unsent, () => {
+      if (ownerAnswers) {
+        deps.pulse.record([journalEntryAsInput(quoted, { status: 'done' })])
+      }
+    })
+    if (settled) {
+      settling?.(settled)
+    }
     const entry = deps.pulse.list({ dedupeKey, limit: 1 })[0]
     if (!entry) {
       throw new Error('The message was delivered but not recorded.')

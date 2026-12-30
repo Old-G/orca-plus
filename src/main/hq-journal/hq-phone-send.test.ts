@@ -362,3 +362,33 @@ it('a phone that names no HQ folder is not held with other chats’ messages', a
   expect(sent.heldUntil).toBeUndefined()
   expect(await rig!.drafts()).toMatchObject([{ state: 'waiting' }])
 })
+
+it.each([true, false])(
+  'a question closes once the chat has the phone’s answer, the phone still paired: %s',
+  async (still) => {
+    const threads = await setUp()
+    const { entry } = await threads.report({ sessionId: CHAT }, { done: 'Built', ask: 'Ship it?' })
+    const question = () => db.getJournalEntry(entry.id)?.status
+    const running = await rig!.workingSend()
+    const answer = { ...phone, replyTo: entry.id }
+    await threads.send({}, answer)
+    expect(question()).toBe('open')
+    await expect(threads.send({}, { ...answer, text: 'Again' })).rejects.toThrow('already being')
+    if (still) {
+      await rig!.settleAccepted(running, 'running')
+      await eventually(() => expect(heard()).toContain(PHONE.text))
+      const taken = rig!.dispatch.mock.calls.find((call) =>
+        JSON.stringify(call).includes(PHONE.text)
+      )!
+      await rig!.settleAccepted(taken[0].clientMessageId, 'answer')
+      await lookUntil(() => expect(question()).toBe('done'))
+      expect(unsent()).toEqual([])
+      return
+    }
+    paired = false
+    await lookUntil(() => expect(unsent()).toHaveLength(1))
+    expect(question()).toBe('open')
+    await threads.send({}, { ...PHONE, replyTo: entry.id })
+    expect(question()).toBe('done')
+  }
+)

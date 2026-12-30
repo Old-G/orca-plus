@@ -203,7 +203,9 @@ type SendMessage = Parameters<HqThreads['send']>[1]
 type DeliverMessage = (
   scope: HqCallerScope,
   message: SendMessage,
-  validate?: () => void
+  validate?: () => void,
+  /** Given the promise of a phone's answer still on its way to the chat. */
+  settling?: (arrival: Promise<void>) => void
 ) => ReturnType<HqThreads['send']>
 
 // Pin a Board answer to the question, including across a restore or an overlapping phone tap.
@@ -261,10 +263,18 @@ export function guardOwnerReplies(deps: HqThreadsDeps, send: DeliverMessage): Hq
     }
     validate()
     pending.add(entry.id)
+    let arrival: Promise<void> | undefined
     try {
-      return await send(scope, { ...message, address: id }, validate)
+      return await send(scope, { ...message, address: id }, validate, (coming) => {
+        arrival = coming
+      })
     } finally {
-      pending.delete(entry.id)
+      const release = (): void => void pending.delete(entry.id)
+      if (arrival) {
+        void arrival.finally(release)
+      } else {
+        release()
+      }
     }
   }
 }

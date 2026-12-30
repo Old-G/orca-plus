@@ -235,10 +235,20 @@ export class ClaudeAccountService {
     )
   }
 
-  selectHostAccountIfIdle(accountId: string, beforeCommit: (stillIdle: () => boolean) => void) {
+  selectHostAccountIfIdle(
+    accountId: string,
+    beforeCommit: (stillIdle: () => boolean) => void,
+    movedIn?: () => Promise<readonly string[]>
+  ) {
     return this.mutations.automaticSwitchIfIdle((stillIdle) =>
       this.trackSelection(() =>
-        this.selection.select(accountId, { runtime: 'host' }, () => beforeCommit(stillIdle))
+        this.selection.select(
+          accountId,
+          { runtime: 'host' },
+          () => beforeCommit(stillIdle),
+          undefined,
+          movedIn
+        )
       )
     )
   }

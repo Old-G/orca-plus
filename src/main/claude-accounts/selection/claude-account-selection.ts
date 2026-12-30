@@ -267,7 +267,8 @@ export class ClaudeAccountSelection {
     accountId: string | null,
     target?: ClaudeAccountSelectionTarget,
     beforeCommit?: () => void,
-    unlessPaused?: boolean
+    unlessPaused?: boolean,
+    movedIn?: () => Promise<readonly string[]>
   ): Promise<ClaudeRateLimitAccountsState> {
     let effectiveTarget = target
     const automatic = unlessPaused === true || beforeCommit !== undefined
@@ -294,7 +295,7 @@ export class ClaudeAccountSelection {
       }
       effectiveTarget = accountTarget
       if (automatic) {
-        facts = await this.targetFacts(home, runsOnSystemDefault)
+        facts = await this.targetFacts(home, runsOnSystemDefault, movedIn)
       }
     }
     // Why after every await: it may have been paused or refused, or switching turned off, meanwhile.
@@ -341,14 +342,15 @@ export class ClaudeAccountSelection {
 
   private async targetFacts(
     home: string | undefined,
-    runsOnSystemDefault: boolean | undefined
+    runsOnSystemDefault: boolean | undefined,
+    movedIn?: () => Promise<readonly string[]>
   ): Promise<ClaudeSwitchTargetFacts> {
     return {
       runsOnSystemDefault: runsOnSystemDefault === true,
       billsApiKey:
         home !== undefined &&
         !runsOnSystemDefault &&
-        (await claudeHomeBillsApiKey(home, this.store.getSettings()))
+        (await claudeHomeBillsApiKey(home, this.store.getSettings(), movedIn))
     }
   }
 

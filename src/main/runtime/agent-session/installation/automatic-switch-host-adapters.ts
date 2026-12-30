@@ -8,6 +8,7 @@ import type { OrderedAccountProvider } from '../../../../shared/agent-accounts/p
 import type { AgentSessionRecord } from '../../../../shared/agent-session/lifecycle/agent-session-record'
 import type { AgentSessionAccountHome } from '../../../../shared/agent-session/lifecycle/accounts/agent-session-account-home'
 import { rejectedClaudeUsageIds } from '../../../../shared/claude-rejected-sign-in'
+import { claudeChatFolders } from '../../../claude-limit-guard/claude-stopped-folders'
 import { claudeRejectedSignInsNow } from '../../../claude-limit-guard/claude-rejected-sign-ins'
 import { withTimeoutResult } from '../../../../shared/concurrency/promise-timeout-fallback'
 import { roomReadingAt } from '../../../../shared/settings/account-fallback-cooldowns'
@@ -204,10 +205,12 @@ export function createHostAutomaticSwitchAdapters(
                   : undefined,
               billsApiKey:
                 provider === 'claude'
-                  ? async (home) =>
+                  ? async (home, chats) =>
                       (
                         await import('../../../claude-accounts/claude-account-billing')
-                      ).claudeHomeBillsApiKey(home, store.getSettings())
+                      ).claudeHomeBillsApiKey(home, store.getSettings(), () =>
+                        claudeChatFolders(chats, deps.resolveWorkspacePath)
+                      )
                   : undefined,
               launchEnv: () => ({
                 ...process.env,
@@ -226,7 +229,10 @@ export function createHostAutomaticSwitchAdapters(
                 return recovery.transcriptPath
               },
               canPrepare: selection.accountMutationIdle,
-              select: (id, beforeCommit) => selection.selectHostAccountIfIdle(id, beforeCommit)
+              select: (id, beforeCommit, chats) =>
+                selection.selectHostAccountIfIdle(id, beforeCommit, () =>
+                  claudeChatFolders(chats, deps.resolveWorkspacePath)
+                )
             }
           )
         } finally {

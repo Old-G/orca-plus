@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { draftJournal } from './hq-journal-adapters'
 import { permissionJournal } from './hq-journal-permission'
+import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import type { PulseDecision, PulseDraft } from '../../shared/pulse-types'
 import { pulsePermissionAnswer } from '../../shared/pulse-permission'
 import { readOutgoingSentContext } from '../../shared/outgoing-approval/outgoing-sent-context'
@@ -83,6 +84,25 @@ describe('a permission decision not yet delivered', () => {
       ['done', 'agent-permission'],
       ['done', 'agent-permission-sending']
     ])
+  })
+
+  it('a phone’s note is on the owner’s card, and agents never read it, sent again or not', () => {
+    const db = new PulseDb(':memory:')
+    const record = (context: Record<string, unknown>) =>
+      db.recordJournal(permissionJournal(asked, place, decided(context)))
+    const failed = {
+      permissionFailures: 1,
+      permissionNote: 'only staging',
+      permissionStopped: 'phone'
+    }
+    for (const permissionDelivery of ['failed', 'pending']) {
+      record({ ...failed, permissionDelivery })
+      expect(JSON.stringify(db.listJournal({}))).toContain('only staging')
+      expect(db.listJournal({ withoutUnsentWords: true })).toMatchObject([
+        { title: 'Permission: Deploy flowbridge', body: asked.body }
+      ])
+    }
+    db.close()
   })
 })
 

@@ -117,7 +117,9 @@ async function launchSettingsIn(
  *  that would continue on it runs; yes when it cannot tell. */
 export async function claudeHomeBillsApiKey(
   home: string,
-  settings: ClaudeLaunchEnvSettings
+  settings: ClaudeLaunchEnvSettings,
+  /** Where the chats this switch moves run, beside the stopped agents the window knows. */
+  movedIn?: () => Promise<readonly string[]>
 ): Promise<boolean> {
   try {
     const env = await claudeHostLaunchEnv(settings)
@@ -131,7 +133,9 @@ export async function claudeHomeBillsApiKey(
       ].map(settingsFileOrNone)
     )
     const arg = launchSettingsArg(settings)
-    const stoppedIn = await claudeStoppedFoldersNow()
+    const stoppedIn = [
+      ...new Set([...(await claudeStoppedFoldersNow()), ...((await movedIn?.()) ?? [])])
+    ]
     const bills = await Promise.all(
       (stoppedIn.length > 0 ? stoppedIn : [null]).map(async (folder) =>
         claudeUsesNonSubscriptionAuth(home, childEnv, await launchSettingsIn(folder, arg))
