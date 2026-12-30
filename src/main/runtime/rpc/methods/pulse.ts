@@ -32,7 +32,10 @@ import {
   PulseUpsertPersonParams
 } from '../../../../shared/rpc-contract/pulse-params'
 import { OUTGOING_APPROVAL_BELL_KIND } from '../../../../shared/outgoing-approval/outgoing-approval-bell'
-import { withoutUndeliveredAnswer } from '../../../../shared/outgoing-approval/outgoing-sent-context'
+import {
+  decisionForAgents,
+  eventForAgents
+} from '../../../../shared/outgoing-approval/outgoing-undelivered-answer'
 import { HQ_WAITING_REPLY_KIND } from '../../../../shared/hq-waiting-reply-bell'
 
 // Custom build (pulse): records behind Orca+'s headquarters views. No method here approves a
@@ -47,7 +50,8 @@ export const PULSE_METHODS = [
     params: null,
     handler: async (_params, { runtime }) => {
       await ensureHqPersonAliases()
-      return runtime.pulseSnapshotOffMain()
+      const snapshot = await runtime.pulseSnapshotOffMain()
+      return { ...snapshot, decisions: snapshot.decisions.map(decisionForAgents) }
     }
   }),
   defineMethod({
@@ -57,7 +61,10 @@ export const PULSE_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: PulseEventsParams,
-    handler: async (params, { runtime }) => runtime.pulseEvents(params.afterSeq, params.limit)
+    handler: async (params, { runtime }) => {
+      const { events, latestSeq } = runtime.pulseEvents(params.afterSeq, params.limit)
+      return { events: events.map(eventForAgents), latestSeq }
+    }
   }),
   defineMethod({
     name: 'pulse.feed',
@@ -241,7 +248,7 @@ export const PULSE_METHODS = [
     share: 'not-shared',
     params: PulseListDecisionsParams,
     handler: async (params, { runtime }) =>
-      runtime.pulseListDecisions(params?.limit).map(withoutUndeliveredAnswer)
+      runtime.pulseListDecisions(params?.limit).map(decisionForAgents)
   }),
   defineMethod({
     name: 'pulse.addInboxItem',

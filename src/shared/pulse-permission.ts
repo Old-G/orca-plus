@@ -12,6 +12,9 @@ export const HQ_PERMISSION_JOURNAL_SOURCE = 'agent-permission'
 export const HQ_PERMISSION_SENDING_SOURCE = 'agent-permission-sending'
 /** Decided, but the chat did not take the answer; the card offers only to send it again. */
 export const HQ_PERMISSION_RESEND_SOURCE = 'agent-permission-resend'
+/** In the dedupe key of every card that asks to send an answer again. Its source changes as the answer
+ *  goes out and comes back; this and the note in its body stay. */
+export const HQ_PERMISSION_RESEND_KEY = ':resend:'
 
 type DraftShape = Pick<PulseDraft, 'kind' | 'source' | 'target' | 'call'>
 

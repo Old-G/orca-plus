@@ -38,6 +38,10 @@ afterEach(() => {
 const LONG = Array.from({ length: 40 }, (_, i) => `--label note${i}=value${i}`).join(' ')
 
 const HELD = [
+  `ssh myserver 'docker compose ${LONG} --project-directory "/srv/a&b" run app python x.py --apply'`,
+  `ssh myserver 'docker compose --project-directory "/srv/a&b" exec app python x.py --apply'`,
+  `ssh myserver 'docker --label "a;b|c" exec -e APPLY=1 api python x.py'`,
+  `ssh myserver 'docker compose \\\n  -f prod.yml \\\n  exec app python x.py --apply'`,
   `ssh myserver 'docker ${LONG} exec -e APPLY=1 api python /tmp/x.py'`,
   `ssh myserver 'docker compose ${LONG} run app python x.py --apply'`,
   `ssh myserver 'docker ${LONG} exec -i api python -' < /w/send.py`,
@@ -112,6 +116,8 @@ it.each([
   `ssh myserver 'docker exec -unode api-check python x.py --apply'`,
   `docker --config /w/cfg run -c 512 -e APPLY=1 api python x.py`,
   `ssh myserver 'docker exec -i api python -' <<'EOF'\n# e.g. timeout 60 docker exec -e APPLY=1 api python x.py\nprint(1)\nEOF`,
+  `ssh myserver 'docker --label "a;b" exec -e APPLY=1 api-check python x.py'`,
+  `ssh myserver 'docker ps; python3 report.py --apply'`,
   `APPLY=1 python3 x.py; ssh myserver 'docker logs api'`,
   `ssh myserver 'docker ${LONG} exec -e APPLY=1 api-check python x.py'`,
   `ssh myserver 'docker ${LONG} exec -e DRY=1 api python x.py'`,

@@ -4,10 +4,11 @@ import { isProbeContainer } from './outgoing-remote-own-rules'
 import { endOfCall, MAX_CALLS, serverPlaces } from './outgoing-remote-scope'
 import { contextKeys } from './outgoing-shell-words'
 
-// Why the last branch: options longer than the scan prove no absence of a verb; LONG_HEAD looks on.
+// Why the verb is optional: long options or a quoted `&` stop the scan, which proves no absence of one;
+// VERB_HEAD then looks through the whole call, whose end is found by its quotes.
 const ENGINE_CALL =
-  /(?<![\w.-])(?:docker|podman|nerdctl)(?:-compose)?\s(?:(?:[^\n;|&]{0,400}?\s)?(exec|run)(?=\s)|(?=[^\n;|&]{401}))/g
-const LONG_HEAD = /^[^\n;|&]*?\s(?:exec|run)(?=\s)/
+  /(?<![\w.-])(?:docker|podman|nerdctl)(?:-compose)?\s(?:(?:[^\n;|&]{0,400}?\s)?(exec|run)(?=\s))?/g
+const VERB_HEAD = /^[\s\S]*?\s(?:exec|run)(?=\s)/
 // An option before the verb that names another machine, however its value is spelled.
 const ENGINE_ELSEWHERE = /\s(?:-H|-c|-r|--host|--context|--connection|--url|--remote)/
 const ENGINE_BY_ENV = /\bCONTAINER_(?:HOST|CONNECTION)=/
@@ -97,7 +98,7 @@ export function runsWritingScript(shell: string): boolean {
   const onServer = serverPlaces(shell, keys)
   const working = found.flatMap(({ index, 0: scanned, 1: verb }) => {
     const call = shell.slice(index, endOfCall(shell, keys, index))
-    const head = verb ? scanned : LONG_HEAD.exec(call)?.[0]
+    const head = verb ? scanned : VERB_HEAD.exec(call)?.[0]
     if (
       !head ||
       !(onServer(index) || ENGINE_ELSEWHERE.test(head) || ENGINE_BY_ENV.test(shell)) ||

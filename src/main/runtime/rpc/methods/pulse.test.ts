@@ -223,7 +223,7 @@ describe('pulse RPC methods', () => {
     const answer = (permissionDelivery: 'pending' | 'failed' | 'delivered') => {
       const words = `Only after payroll, ${permissionDelivery}`
       const { id } = commands.pulseLogDecision({ title: permissionDelivery, source: 'owner' })
-      open[0].setDecisionContext(id, {
+      open[0].setDecisionContextNotified(id, {
         ...readOutgoingSentContext({ chatName: 'Payouts' })!,
         permissionDelivery,
         permissionText: `Approved. ${words}`,
@@ -233,11 +233,47 @@ describe('pulse RPC methods', () => {
     answer('pending')
     answer('failed')
     answer('delivered')
-    const seen = JSON.stringify(await call('pulse.listDecisions', { limit: 5 }))
-    expect(seen).not.toMatch(/payroll, (?:pending|failed)/)
-    expect(seen).toContain('Only after payroll, delivered')
-    expect(seen).toContain('"permissionDelivery":"failed"')
+    for (const method of ['pulse.listDecisions', 'pulse.snapshot', 'pulse.events']) {
+      const seen = JSON.stringify(await call(method, method === 'pulse.snapshot' ? undefined : {}))
+      expect(seen).not.toMatch(/payroll, (?:pending|failed)/)
+      expect(seen).toContain('Only after payroll, delivered')
+      expect(seen).toContain('"permissionDelivery":"failed"')
+    }
     expect(JSON.stringify(commands.pulseListDecisions(5))).toContain('Only after payroll, failed')
+  })
+
+  it('the event feed names a journal row, not its words: a room reads those', async () => {
+    const { call } = setup()
+    await call('pulse.logDecision', { title: 'Ship Monday', source: 'agent' })
+    open[0].recordJournal([
+      {
+        workspace: 'acme',
+        kind: 'chat.message',
+        project: null,
+        address: null,
+        sessionId: null,
+        personId: null,
+        title: 'From HQ+: Only after payroll',
+        body: 'Only after payroll',
+        needs: 'owner:reply',
+        status: 'open',
+        replyTo: null,
+        refKind: null,
+        refId: null,
+        source: 'phone-unsent',
+        dedupeKey: 'phone-unsent:op-1'
+      }
+    ])
+    const feed = await call('pulse.events', {})
+    expect(JSON.stringify(feed)).not.toContain('Only after payroll')
+    expect(feed).toMatchObject({
+      events: expect.arrayContaining([
+        expect.objectContaining({
+          kind: 'journal.added',
+          payload: expect.objectContaining({ workspace: 'acme', source: 'phone-unsent' })
+        })
+      ])
+    })
   })
 
   it('rejects bad params before they reach the database', async () => {
