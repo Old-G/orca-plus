@@ -1,5 +1,5 @@
-// Custom build (phone-permission): what `pulse.events` shows of an answer its asking chat does not have. Any
-// agent may call it; `withoutUnsentPermissionWords` does the same for a decision.
+// Custom build (phone-permission): what the pulse RPCs show of an answer its asking chat does not have. Any
+// agent may call them; the owner's own card reads the database, not these.
 import type { PulseEvent } from '../pulse-types'
 
 function without<T extends object>(value: T, ...keys: string[]): T {
