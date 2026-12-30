@@ -43,7 +43,7 @@ it('counts a sent message once and gives the slot back when the chat closes', as
   await rig.host.send(REST_TEST_CALLER, restTestSend('secret words'))
   await vi.waitFor(() => expect(rig.adapter.dispatch).toHaveBeenCalledOnce(), WAIT)
   expect(workSlots.busy()).toBe(1)
-  await rig.host.close(SESSION)
+  await rig.host.close(SESSION, 'user-close')
   await vi.waitFor(() => expect(workSlots.busy()).toBe(0), WAIT)
   expect(log.filter((r) => r.event === 'busy')).toHaveLength(1)
   expect(JSON.stringify(log)).not.toContain('secret')
