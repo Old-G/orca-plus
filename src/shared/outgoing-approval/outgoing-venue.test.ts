@@ -133,6 +133,43 @@ describe('outgoing venue', () => {
     ).toBeNull()
   })
 
+  it('knows nobody when the held call reaches more people than it mentions', () => {
+    const toTask = '[@Ann](#user_mention#81344) ready?'
+    const toSlack = '<@U0ANNLEE1> ready?'
+    const whom = (service: string, target: string, text: string, input = {}) =>
+      outgoingAddressee(
+        draft(service, service === 'Slack' ? 'send message' : 'create comment', target, input),
+        text,
+        { people, slackDmPeer }
+      )
+    expect(whom('ClickUp', 'DEV-1', toTask, { entity_id: 'DEV-1', entity_type: 'task' })).toEqual(
+      ann
+    )
+    for (const input of [{ assignee: 9 }, { notify_all: true }, { reply_to_id: '7' }]) {
+      expect(whom('ClickUp', 'DEV-1', toTask, input)).toBeNull()
+    }
+    const channel = 'C0AAAAAAAAA'
+    expect(whom('Slack', channel, toSlack, { channel_id: channel })).toEqual(ann)
+    expect(whom('Slack', channel, toSlack, { thread_ts: '1.1' })).toBeNull()
+    expect(whom('Slack', channel, `<!here> ${toSlack}`)).toBeNull()
+    expect(whom('Slack', 'U0ANNLEE1', 'Ready?', { thread_ts: '1.1' })).toEqual(ann)
+  })
+
+  it('takes a mention inside code for no mention at all, and rewrites none there', () => {
+    const whom = (service: string, target: string, text: string) =>
+      outgoingAddressee(
+        draft(service, service === 'Slack' ? 'send message' : 'create comment', target),
+        text,
+        { people, slackDmPeer }
+      )
+    for (const text of ['see `<@U0ANNLEE1>`', 'see:\n    <@U0ANNLEE1>', 'see \\<@U0ANNLEE1>']) {
+      expect(whom('Slack', 'C0AAAAAAAAA', text)).toBeNull()
+      expect(whom('Slack', 'U0ANNLEE1', text)).toBeNull()
+    }
+    expect(whom('ClickUp', 'DEV-1', '`[@Ann](#user_mention#81344)`')).toBeNull()
+    expect(whom('Slack', 'U0ANNLEE1', 'run `make`')).toEqual(ann)
+  })
+
   it('writes the moved text itself: one mention or one task link, the words untouched', () => {
     const toTask = { to: 'clickup' as const, task }
     const toSlack = { to: 'slack' as const, task }

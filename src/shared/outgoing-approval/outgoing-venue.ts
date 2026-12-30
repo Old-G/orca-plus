@@ -62,6 +62,16 @@ const CLICKUP_MENTION = /\[@?([^\]]*)\]\(#user_mention#(\d+)\)/g
 const ANY_CLICKUP_MENTION = /#\w*mention#[\w-]*/g
 const mentionOf = (clickupUserId: string): string => `#user_mention#${clickupUserId}`
 
+// Why a closed list: any other field (assignee, notify_all, the comment it answers) may bring in people
+// the text does not name.
+const SOURCE_FIELDS = {
+  slack: new Set(['channel_id', 'message', 'thread_ts', 'reply_broadcast']),
+  clickup: new Set(['entity_id', 'entity_type', 'comment_text', 'workspace_id'])
+}
+// Why: written as code or escaped, a mention calls nobody.
+const LITERAL_TEXT = /[`\\]|^(?: {4}|\t)/m
+const SLACK_GROUP_MENTION = /<!/
+
 /** Whom the owner sends to by moving `text`; null unless the call names exactly one known person. */
 export function outgoingAddressee(
   draft: PulseDraft,
@@ -73,11 +83,22 @@ export function outgoingAddressee(
   const mentioned = slack
     ? [...text.matchAll(SLACK_MENTION)].map((match) => match[1])
     : (text.match(ANY_CLICKUP_MENTION) ?? [])
+  const fields = Object.keys(draft.call?.toolInput ?? {})
+  const known = SOURCE_FIELDS[slack ? 'slack' : 'clickup']
+  if (
+    fields.some((field) => !known.has(field)) ||
+    (mentioned.length > 0 && LITERAL_TEXT.test(text))
+  ) {
+    return null
+  }
   let ids = [...new Set(mentioned)]
   if (slack && /^[UW][A-Z0-9]+$/.test(target)) {
     ids = [target]
   } else if (slack && /^D[A-Z0-9]+$/.test(target)) {
     ids = [slackDmPeer(target) ?? '']
+  } else if (slack && (fields.includes('thread_ts') || SLACK_GROUP_MENTION.test(text))) {
+    // Why: in a channel a thread is read by whoever is in it, and <!here> calls everyone.
+    return null
   }
   const person = people.find(
     (one) =>
