@@ -214,7 +214,7 @@ function joinShellContinuations(command: string): string {
   return command.replace(/\\\r?\n/g, ' ')
 }
 
-const ARGV_CALL = /(?:["']|\/)(?:ssh|scp|rsync|docker|kubectl|git|psql|mysql|curl)["']\s*,/
+const ARGV_CALL = /(?:["']|\/)(?:ssh|scp|rsync|docker|podman|nerdctl|kubectl|git|psql|mysql|curl)["']\s*,/
 
 /** Why: a script hands a call over as a list, `["ssh", "host-a", "rm -rf x"]`; joined, it reads as the shell's. */
 function joinArgvLists(command: string): string {

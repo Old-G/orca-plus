@@ -632,6 +632,7 @@ describe('podman is read as docker', () => {
     'podman -c prod rm -f app',
     'podman-remote system prune -af',
     'nerdctl -H tcp://h:2375 system prune -af',
+    `python3 -c 'import subprocess; subprocess.run(["podman","-c","prod","system","prune","-af"])'`,
     'docker -c prod system prune -af'
   ])('on another machine keeps a card: %s', (command) => {
     expect(bash(command)).toBe('card')
