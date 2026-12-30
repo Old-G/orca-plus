@@ -1,10 +1,7 @@
 import { structuredAgentSessionChildOwesWakeUp } from '../recovery/structured-agent-session-outgrown-child'
 import { unchangedStructuredAgentSessionChild } from '../termination/structured-agent-session-unchanged-child'
 import { waitForPromiseWithSignal } from '../../../../shared/concurrency/abort-signal-reason'
-import type {
-  AgentJournalItemBody,
-  AgentJournalSubmission
-} from '../../../../shared/agent-session/journal/agent-session-journal-types'
+import type { AgentJournalSubmission } from '../../../../shared/agent-session/journal/agent-session-journal-types'
 import type { UnsentSendHold } from '../../agent-session-journal/queued-messages/journal-unsent-send-hold'
 import type { AgentChatPermissionChoice } from '../../../../shared/agent-launch/permissions/agent-chat-permission-mode'
 import type { StructuredAgentSessionStartFlights } from '../startup/structured-agent-session-start-flight'
@@ -123,11 +120,7 @@ export type StructuredAgentSessionDeliveryLoopDeps = {
 }
 
 export type StructuredAgentSessionWorkSlots = {
-  granted: (
-    sessionId: string,
-    submission: AgentJournalSubmission,
-    body: AgentJournalItemBody | null
-  ) => void
+  granted: (sessionId: string) => void
   parked: (sessionId: string) => void
 }
 

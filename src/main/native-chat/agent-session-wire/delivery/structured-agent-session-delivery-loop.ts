@@ -36,7 +36,7 @@ import { structuredAgentSessionEndedChildFailure } from '../termination/structur
 import { waitsForCodexTurnOptions } from '../options/structured-agent-session-message-options'
 import { sameProviderChild } from '../host/structured-agent-session-provider-child'
 import { DeliveryProgress } from './structured-agent-session-delivery-progress'
-import { selectableStructuredInput } from './structured-agent-session-input-selection'
+import { selectableStructuredSubmission } from './structured-agent-session-input-selection'
 
 type Prepared =
   | 'stop'
@@ -203,13 +203,12 @@ export class StructuredAgentSessionDeliveryLoop {
     }
     // Commands block while their child lives; ended command commits wake delivery again.
     const work = await this.deps.currentWork(sessionId)
-    const input = await selectableStructuredInput(session.journal, work)
-    const oldest = input?.submission
+    const oldest = await selectableStructuredSubmission(session.journal, work)
     if (!oldest || (session.child && work && structuredAgentSessionCommandRunning(work))) {
       return this.stop(sessionId)
     }
     followRestartSelection(session, oldest)
-    this.deps.workSlots?.granted(sessionId, oldest, input.body)
+    this.deps.workSlots?.granted(sessionId)
     if (this.deps.startFlights?.get(sessionId)) {
       return { start: await progress.claim(sessionId, this.deps, oldest) }
     }

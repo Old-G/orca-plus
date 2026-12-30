@@ -2,10 +2,6 @@
 // limit of 8. It only watches: no chat is held, and nothing it throws reaches a delivery.
 import { join } from 'node:path'
 import type { AgentSessionStatusEvent } from '../../../shared/agent-session/agent-session-wire'
-import type {
-  AgentJournalItemBody,
-  AgentJournalSubmission
-} from '../../../shared/agent-session/journal/agent-session-journal-types'
 import type { StructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-host'
 import { createLocalFileSink, type LocalFileSink } from '../../observability/local-file-sink'
 import { getLogsDirectory } from '../../observability/logs-directory'
@@ -16,7 +12,6 @@ import {
   type WorkSlotChatKind,
   type WorkSlotRecord
 } from './work-slot-counter'
-import { openedByOwner, typedByOwner } from './owner-openings'
 
 const LIMIT = 8
 const TICK_MS = 30_000
@@ -51,18 +46,6 @@ function kindOf(sessionId: string, automationChat: (id: string) => boolean): Wor
     return role === 'lead' || role === 'sublead' ? 'lead' : 'worker'
   }
   return isIntakeChat(sessionId) || automationChat(sessionId) ? 'auto' : 'own'
-}
-
-/** By the host's stamp, which a queued message keeps, never by `origin`; one without proof waits like any other. */
-function writtenByOwner(
-  sessionId: string,
-  origin: AgentJournalSubmission['origin'],
-  body: AgentJournalItemBody | null
-): boolean {
-  if (body?.kind !== 'message' || body.from) {
-    return false
-  }
-  return body.typedBy ? typedByOwner(body.typedBy) : origin === 'client' && openedByOwner(sessionId)
 }
 
 export function createWorkSlots(deps: {
@@ -105,14 +88,7 @@ export function createWorkSlots(deps: {
   return {
     busy: () => counter.busy,
     delivery: {
-      granted: (
-        sessionId: string,
-        { origin }: Pick<AgentJournalSubmission, 'origin'>,
-        body: AgentJournalItemBody | null
-      ) =>
-        guarded(() =>
-          counter.granted(sessionId, writtenByOwner(sessionId, origin, body) ? 'owner' : 'queue')
-        ),
+      granted: (sessionId: string) => guarded(() => counter.granted(sessionId)),
       parked: (sessionId: string) =>
         guarded(() => {
           counter.parked(sessionId)

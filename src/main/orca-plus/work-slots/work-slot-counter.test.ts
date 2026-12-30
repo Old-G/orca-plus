@@ -20,20 +20,15 @@ function counter(limit = 8) {
   const working = (id: string, on: boolean) => slots.observe(id, on)
   /** A whole turn started from the queue. */
   const begin = (id: string) => {
-    slots.granted(id, 'queue')
+    slots.granted(id)
     working(id, true)
     slots.parked(id)
   }
   const names = new Map(
-    [
-      'a',
-      'b',
-      'c',
-      'warm',
-      'self',
-      'mine',
-      ...Array.from({ length: 9 }, (_, i) => `c${i + 1}`)
-    ].map((id) => [chatTag(id), id])
+    ['a', 'b', 'c', 'warm', ...Array.from({ length: 9 }, (_, i) => `c${i + 1}`)].map((id) => [
+      chatTag(id),
+      id
+    ])
   )
   const waits = (mode: 'hard' | 'soft') =>
     log.flatMap((r) =>
@@ -45,7 +40,7 @@ function counter(limit = 8) {
 describe('who holds a work slot', () => {
   it('a granted chat holds one slot before its turn, and still one while the turn runs', () => {
     const { slots, begin } = counter()
-    slots.granted('a', 'queue')
+    slots.granted('a')
     expect(slots.busy).toBe(1)
     begin('a')
     expect(slots.busy).toBe(1)
@@ -53,7 +48,7 @@ describe('who holds a work slot', () => {
 
   it('keeps the slot between parking and a late working status, without a free/busy flicker', () => {
     const { slots, log, at, working } = counter()
-    slots.granted('a', 'queue')
+    slots.granted('a')
     slots.parked('a')
     at(1_000, () => working('a', false)) // An old row republished in the gap.
     expect(slots.busy).toBe(1)
@@ -65,7 +60,7 @@ describe('who holds a work slot', () => {
 
   it('a start that failed gives the slot back', () => {
     const { slots, at } = counter()
-    slots.granted('a', 'queue')
+    slots.granted('a')
     slots.parked('a')
     at(2_000, () => {})
     expect(slots.busy).toBe(0)
@@ -73,9 +68,9 @@ describe('who holds a work slot', () => {
 
   it('a new grant in the gap is not released by the old one', () => {
     const { slots, at } = counter()
-    slots.granted('a', 'queue')
+    slots.granted('a')
     slots.parked('a')
-    at(1_000, () => slots.granted('a', 'queue'))
+    at(1_000, () => slots.granted('a'))
     at(30_000, () => {})
     expect(slots.busy).toBe(1)
   })
@@ -89,7 +84,7 @@ describe('who holds a work slot', () => {
 
   it('a closed chat frees the slot even while granted', () => {
     const { slots } = counter()
-    slots.granted('a', 'queue')
+    slots.granted('a')
     slots.closed('a')
     expect(slots.busy).toBe(0)
   })
@@ -141,42 +136,13 @@ describe('who would wait under a limit', () => {
     expect(waits('hard')).toEqual([['b', 3 * MIN, 'slot']])
   })
 
-  it("the owner's message and a turn the agent opened itself never wait but take a slot", () => {
-    const { slots, at, begin, working, waits } = counter(1)
-    begin('a')
-    slots.granted('mine', 'owner')
-    working('self', true)
-    begin('b')
-    at(1 * MIN, () => working('a', false))
-    expect(waits('hard')).toEqual([]) // Two others still hold more than the limit.
-    slots.closed('mine')
-    at(2 * MIN, () => working('self', false))
-    expect(waits('hard')).toEqual([['b', 2 * MIN, 'slot']])
-  })
-
-  it("the owner's message lets a waiting chat through", () => {
-    const { slots, at, begin, waits } = counter(1)
-    begin('a')
-    begin('b')
-    at(1 * MIN, () => slots.granted('b', 'owner'))
-    expect(waits('hard')).toEqual([['b', 1 * MIN, 'owner']])
-  })
-
   it('a warm chat whose status says working before its message is granted still waits', () => {
     const { slots, at, begin, working, waits } = counter(1)
     begin('a')
     working('warm', true)
-    at(100, () => slots.granted('warm', 'queue'))
+    at(100, () => slots.granted('warm'))
     at(1 * MIN, () => working('a', false))
-    expect(waits('hard')).toEqual([['warm', 1 * MIN - 100, 'slot']])
-  })
-
-  it('a turn the agent opened takes a slot until it ends', () => {
-    const { at, begin, working, waits } = counter(1)
-    working('self', true)
-    at(1 * MIN, () => begin('b'))
-    at(2 * MIN, () => working('self', false))
-    expect(waits('hard')).toEqual([['b', 1 * MIN, 'slot']])
+    expect(waits('hard')).toEqual([['warm', 1 * MIN, 'slot']])
   })
 })
 

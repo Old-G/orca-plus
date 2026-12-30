@@ -52,8 +52,6 @@ import {
 import { readClaudeSubscriptionSettings } from '../../../../claude-subscriptions/claude-subscription-settings-source'
 import { assignClaudeSubscriptionToSession } from '../../../../claude-subscriptions/claude-subscription-session-assignments'
 import { createKeepingChatRole } from './agent-launch-chat-role'
-import { noteOwnerOpening } from '../../../../orca-plus/work-slots/owner-openings'
-import { typedByOf } from '../../callers/rpc-caller-typed-by'
 import { noteLaunchBrief, textOfBlocks } from '../../../../native-chat/auto-effort/launch-briefs'
 
 /** `--subscription` for a Claude launch; an id this host has no subscription for is refused, not
@@ -137,9 +135,6 @@ export function agentLaunchSurfaceFactory(
       // Custom build (chat-auto-effort): only a person's window opens a chat with the person's own message.
       if (firstMessage && !isPersonRpcCaller(context)) {
         noteLaunchBrief(sessionId, firstMessage.body)
-      }
-      if (firstMessage) {
-        noteOwnerOpening(sessionId, () => typedByOf(context))
       }
       // Custom build (hq-chat-roles): kept before the process starts; a refused create puts it back.
       const created = await createKeepingChatRole(

@@ -1,9 +1,7 @@
 // Custom build (work-slots): replays the real turns as if only `limit` chats could work at once.
 // Nothing is held back in life; a chat that would have waited is shifted here by its wait.
 
-/** `queue`: would wait for a slot. `owner`: the person's own message. `self`: a turn the agent opened. */
-export type WorkSlotStart = 'queue' | 'owner' | 'self'
-export type WorkSlotWaitEnd = 'slot' | 'deadline' | 'owner'
+export type WorkSlotWaitEnd = 'slot' | 'deadline'
 
 type LimitedChat = {
   since: number
@@ -28,15 +26,14 @@ export class WorkSlotLimit {
     private readonly events: WorkSlotLimitEvents
   ) {}
 
-  start(id: string, source: WorkSlotStart, now: number): void {
+  start(id: string, now: number): void {
     this.advance(now)
     const known = this.chats.get(id)
     if (known) {
       known.runningSince ??= now
-      this.ownerCame(id, source, now)
       return
     }
-    const waits = source === 'queue' && (this.held() >= this.limit || this.waiting().length > 0)
+    const waits = this.held() >= this.limit || this.waiting().length > 0
     this.chats.set(id, {
       since: now,
       admittedAt: waits ? null : now,
@@ -45,13 +42,6 @@ export class WorkSlotLimit {
     })
     if (waits) {
       this.events.queued(id, this.waiting().length)
-    }
-  }
-
-  ownerCame(id: string, source: WorkSlotStart, now: number): void {
-    const chat = this.chats.get(id)
-    if (source === 'owner' && chat?.admittedAt === null) {
-      this.admit(id, chat, now, 'owner')
     }
   }
 

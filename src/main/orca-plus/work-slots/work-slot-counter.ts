@@ -1,19 +1,14 @@
 // Custom build (work-slots): which chats work right now. A slot is taken when a message is granted to
 // a chat, before its turn exists, and held while a turn runs without an open question.
 import { createHash } from 'node:crypto'
-import {
-  WorkSlotLimit,
-  type WorkSlotLimitEvents,
-  type WorkSlotStart,
-  type WorkSlotWaitEnd
-} from './work-slot-limit'
+import { WorkSlotLimit, type WorkSlotLimitEvents, type WorkSlotWaitEnd } from './work-slot-limit'
 
 export type WorkSlotChatKind = 'lead' | 'worker' | 'auto' | 'own'
 type Mode = 'hard' | 'soft'
 
 /** No texts, names or paths: `chat` is the start of the SHA-256 of its session id. */
 export type WorkSlotRecord =
-  | { event: 'start'; limit: number; softWaitMs: number }
+  | { event: 'start'; limit: number; softWaitMs: number; note: string }
   | { event: 'busy' | 'free'; chat: string; kind: WorkSlotChatKind; working: number }
   | { event: 'queue'; mode: Mode; chat: string; kind: WorkSlotChatKind; waiting: number }
   | {
@@ -27,14 +22,15 @@ export type WorkSlotRecord =
 
 /** The status feed is asynchronous: a parked delivery outruns the `working` it caused. */
 export const GRANT_LINGER_MS = 2_000
-/** The feed says `working` for a message not granted yet too; past this the agent began on its own. */
-const SELF_START_MS = 5_000
 const SOFT_WAIT_MS = 5 * 60_000
 
 /** Not the id's own start: every member of a bot room shares it. */
 export function chatTag(sessionId: string): string {
   return createHash('sha256').update(sessionId).digest('hex').slice(0, 8)
 }
+
+/** Any chat that begins to work waits, whoever caused it. */
+const WAITS_NOTE = "waits are an upper bound: the owner's own messages are inside, about 7%"
 
 export type WorkSlotCounterDeps = {
   limit: number
@@ -48,8 +44,6 @@ export class WorkSlotCounter {
   private readonly grants = new Map<string, number | null>()
   private readonly turns = new Set<string>()
   private readonly working = new Set<string>()
-  /** Working since then, with no grant that would say why. */
-  private readonly unexplained = new Map<string, number>()
   private readonly limits: WorkSlotLimit[]
 
   constructor(private readonly deps: WorkSlotCounterDeps) {
@@ -57,16 +51,16 @@ export class WorkSlotCounter {
       new WorkSlotLimit(deps.limit, Infinity, this.limitEvents('hard')),
       new WorkSlotLimit(deps.limit, SOFT_WAIT_MS, this.limitEvents('soft'))
     ]
-    deps.record({ event: 'start', limit: deps.limit, softWaitMs: SOFT_WAIT_MS })
+    deps.record({ event: 'start', limit: deps.limit, softWaitMs: SOFT_WAIT_MS, note: WAITS_NOTE })
   }
 
   get busy(): number {
     return this.working.size
   }
 
-  granted(id: string, source: WorkSlotStart): void {
+  granted(id: string): void {
     this.grants.set(id, null)
-    this.settle(id, source)
+    this.settle(id)
   }
 
   parked(id: string): void {
@@ -90,13 +84,13 @@ export class WorkSlotCounter {
         this.grants.delete(id)
       }
     }
-    this.settle(id, 'self')
+    this.settle(id)
   }
 
   closed(id: string): void {
     this.grants.delete(id)
     this.turns.delete(id)
-    this.settle(id, 'self')
+    this.settle(id)
   }
 
   closeAll(): void {
@@ -108,38 +102,23 @@ export class WorkSlotCounter {
     for (const [id, expiresAt] of this.grants) {
       if (expiresAt !== null && expiresAt <= now) {
         this.grants.delete(id)
-        this.settle(id, 'self')
-      }
-    }
-    for (const [id, since] of this.unexplained) {
-      if (since + SELF_START_MS <= now) {
-        this.explain(id, 'self', now)
+        this.settle(id)
       }
     }
     this.limits.forEach((limit) => limit.advance(now))
   }
 
-  private settle(id: string, source: WorkSlotStart): void {
+  private settle(id: string): void {
     const now = this.deps.now()
     const works = this.grants.has(id) || this.turns.has(id)
     if (works === this.working.has(id)) {
-      if (source !== 'self' && this.unexplained.has(id)) {
-        this.explain(id, source, now)
-      } else {
-        this.limits.forEach((limit) => limit.ownerCame(id, source, now))
-      }
       return
     }
     if (works) {
       this.working.add(id)
-      if (source === 'self') {
-        this.unexplained.set(id, now)
-      } else {
-        this.explain(id, source, now)
-      }
+      this.limits.forEach((limit) => limit.start(id, now))
     } else {
       this.working.delete(id)
-      this.unexplained.delete(id)
       this.limits.forEach((limit) => limit.stop(id, now))
     }
     this.deps.record({
@@ -147,11 +126,6 @@ export class WorkSlotCounter {
       ...this.chat(id),
       working: this.working.size
     })
-  }
-
-  private explain(id: string, source: WorkSlotStart, now: number): void {
-    this.unexplained.delete(id)
-    this.limits.forEach((limit) => limit.start(id, source, now))
   }
 
   private limitEvents(mode: Mode): WorkSlotLimitEvents {
