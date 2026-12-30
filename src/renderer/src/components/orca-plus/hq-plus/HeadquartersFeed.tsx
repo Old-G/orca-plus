@@ -137,7 +137,7 @@ export function HeadquartersFeed({
   current: string | null
   drafts: ReadonlyMap<string, string>
   /** Custom build (feed-subagents) */
-  subagents?: Omit<HeadquartersSubagentsView, 'more'>
+  subagents?: HeadquartersSubagentsView['bySession']
   onPick: (card: HeadquartersCard, trigger: HTMLButtonElement) => void
   collapsed: boolean
   onMenu?: () => void
@@ -314,7 +314,7 @@ export function HeadquartersFeed({
             drafts={drafts}
             subagents={
               subagents && {
-                ...subagents,
+                bySession: subagents,
                 more: (n) =>
                   translate('auto.headquartersOverview.moreSubagents', '{{n}} more', { n })
               }
