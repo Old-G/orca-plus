@@ -214,7 +214,8 @@ function joinShellContinuations(command: string): string {
   return command.replace(/\\\r?\n/g, ' ')
 }
 
-const ARGV_CALL = /(?:["']|\/)(?:ssh|scp|rsync|docker|podman|nerdctl|kubectl|git|psql|mysql|curl)["']\s*,/
+const ARGV_CALL =
+  /(?:["']|\/)(?:ssh|scp|rsync|docker|podman|nerdctl|kubectl|git|psql|mysql|curl)["']\s*,/
 
 /** Why: a script hands a call over as a list, `["ssh", "host-a", "rm -rf x"]`; joined, it reads as the shell's. */
 function joinArgvLists(command: string): string {
@@ -250,13 +251,21 @@ export function classifyShellCommandAll(
   // Owner 22.12: a note's text is judged as data, never as commands; the card still shows the whole call.
   const judged = withoutNoteHeredocs(command)
   const normalized = joinArgvLists(joinShellContinuations(judged))
-  const shell = asDocker(joinArgvLists(joinShellContinuations(withoutFileText(judged))))
-  const { text, unread } = withFedScripts(shell, cwd)
-  const fed = { text: asDocker(text), unread }
+  const shell = joinArgvLists(joinShellContinuations(withoutFileText(judged)))
+  const fed = withFedScripts(shell, cwd)
+  // Why both: podman may also be a folder or a host here, so the second reading only adds to the first.
+  const readings = (text: string): string[] => [...new Set([text, asDocker(text)])]
+  const unread = readings(shell).filter(
+    (text) => (text === shell ? fed : withFedScripts(text, cwd)).unread
+  )
   const held = [
-    ...IRREVERSIBLE_RULES.filter((rule) => isHeld(rule, fed.text, cwd, fed.text)),
-    ...[UNREAD_SCRIPT_RULE].filter((rule) => fed.unread && isHeld(rule, shell, cwd, shell)),
-    ...SHELL_RULES.filter((rule) => isHeld(rule, normalized, cwd, judged))
+    ...IRREVERSIBLE_RULES.filter((rule) =>
+      readings(fed.text).some((text) => isHeld(rule, text, cwd, text))
+    ),
+    ...[UNREAD_SCRIPT_RULE].filter((rule) => unread.some((text) => isHeld(rule, text, cwd, text))),
+    ...SHELL_RULES.filter((rule) =>
+      readings(normalized).some((text) => isHeld(rule, text, cwd, judged))
+    )
   ]
   // Why not for 'other': those only leave a line in the journal, and the hook never sent them all.
   const reaches = held.some(({ hold }) => hold !== 'other') && reachesOutgoingGate(command)

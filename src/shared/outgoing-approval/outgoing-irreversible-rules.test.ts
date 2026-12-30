@@ -600,7 +600,11 @@ describe('an excuse covers only the steps in its own text', () => {
     written(`sqlite3 -readonly '${PULSE}' "select 1"`, APPROVE),
     written("grep -rn 'UPDATE orders' src", UPDATE),
     written('Q="select 1"', 'psql -h db.example.com -c "$Q"'),
-    written('D=/tmp/x', 'rsync -a --delete src/ "$D"')
+    written('D=/tmp/x', 'rsync -a --delete src/ "$D"'),
+    // A label in the SQL opens nothing.
+    `node -e "new DatabaseSync('${PULSE}').exec(\\"UPDATE drafts SET body='mode=ro'\\")"`,
+    `python3 -c "sqlite3.connect('${PULSE}').execute(\\"UPDATE drafts SET body='mode=ro'\\")"`,
+    `sqlite3 -readonly '${PULSE}' "select 1"; node -e "new DatabaseSync('${PULSE}').exec(\\"UPDATE drafts SET body='readOnly: true'\\")"`
   ])('keeps a card: %s', (command) => {
     expect(bash(command, MAIN)).toBe('card')
   })
@@ -636,6 +640,13 @@ describe('podman is read as docker', () => {
     'docker -c prod system prune -af'
   ])('on another machine keeps a card: %s', (command) => {
     expect(bash(command)).toBe('card')
+  })
+
+  it('a folder or a host of that name stays itself', () => {
+    setPushBranchReader((_cwd, folder) => (folder === 'docker' ? 'me/feature' : 'custom'))
+    expect(bash('git -C podman push --force')).toBe('card')
+    setRemoteNoApprove({ hosts: ['docker'], rmPaths: ['~/work_*'] })
+    expect(bash("ssh podman 'rm -rf ~/work_old'")).toBe('card')
   })
 
   it.each([

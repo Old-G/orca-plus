@@ -16,7 +16,7 @@ const SERVER_CALL = new RegExp(
 export const MAX_CALLS = 100
 const OTHER_NAME = /(?<![\w.-])(?:podman|nerdctl)(-remote)?(?=(?:-compose)?\s)/g
 
-/** Podman and nerdctl take Docker's commands, so every rule here knows one name (GC2). */
+/** Podman and nerdctl take Docker's commands, so the rules know one name; judge the text as written too. */
 export function asDocker(command: string): string {
   return command.replace(OTHER_NAME, (_name, remote) => (remote ? 'docker --remote' : 'docker'))
 }

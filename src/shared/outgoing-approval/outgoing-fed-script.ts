@@ -29,10 +29,10 @@ const STDIN = new RegExp(
 const FROM_PROCESS = /(?<![<>])<\s*<\(/g
 const SUBSTITUTED = /(?<!\\)(?:\$\(|\x60)\s*(?:cat\s|<)([^()\x60\n;|&]*)/g
 const CAT = /(?<![\w./-])cat\s/
-const RUNS_ELSEWHERE = /(?<![\w./-])(?:ssh|docker|kubectl)\s/
+const RUNS_ELSEWHERE = /(?<![\w./-])(?:ssh|docker|podman|nerdctl|kubectl)\s/
 // Why a lookahead: a match must not swallow the next pipe.
 const PIPED_ELSEWHERE =
-  /\|(?=[^\S\n]*(?:\w+=[^\s;&]*[^\S\n]+|sudo[^\S\n]+)*(?:ssh|docker|kubectl)[^\S\n])/g
+  /\|(?=[^\S\n]*(?:\w+=[^\s;&]*[^\S\n]+|sudo[^\S\n]+)*(?:ssh|docker|podman|nerdctl|kubectl)[^\S\n])/g
 const ASSIGNED = /(?:^|[\s;&|(])(\w+)=["']?$/
 const FOLDER_CHANGE = /(?:^|[\n;&|(])\s*(?:cd|pushd)\s+([^\n;&|)]*)/g
 
