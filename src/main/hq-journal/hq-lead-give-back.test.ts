@@ -573,8 +573,7 @@ it('an unreadable receipt sends nothing anywhere and asks the owner', async () =
     await advance(30_000)
   }
   await expectOnDisk(0)
-  expect(textsTo('w1')).toEqual([])
-  expect(sent.length).toBeLessThanOrEqual(1)
+  expect(sent).toEqual([])
   expect(cards()).toHaveLength(1)
   expect(cards()[0].body).toContain('DONE · one')
 })
@@ -593,4 +592,32 @@ it('a queue a day old still goes back to its sender', async () => {
   await expectOnDisk(0)
   expect(textsTo('w1')).toHaveLength(1)
   expect(cards()).toEqual([])
+})
+
+it('a restart halfway through a return keeps it a return, though a successor is there by then', async () => {
+  await report('w1', 'DONE · one')
+  tabs.delete(LEAD)
+  failWrites = true
+  await throughAllTries()
+  await eventually(onDisk, (held) => held[0]?.returning === 'not-taken' && sent.length === 1)
+  note('lead-2', LEAD_ADDRESS, LEAD)
+  tabs.add('lead-2')
+  failWrites = false
+  await startOrca()
+  await advance(HOUR)
+  await expectOnDisk(0)
+  expect(sent.map((item) => item.sessionId)).toEqual(['w1'])
+  expect(notDelivered()).toHaveLength(1)
+})
+
+it('a return that failed after the sender took it is settled: no Lead gets the message later', async () => {
+  await report('w1', 'DONE · one')
+  tabs.delete(LEAD)
+  failAfter.add('w1')
+  await throughAllTries()
+  await expectOnDisk(0)
+  tabs.add(LEAD)
+  await advance(HOUR)
+  expect(sent.map((item) => item.sessionId)).toEqual(['w1'])
+  expect(notDelivered()).toHaveLength(1)
 })

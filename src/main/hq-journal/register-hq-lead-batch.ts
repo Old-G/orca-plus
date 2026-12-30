@@ -42,7 +42,6 @@ export function registerHqLeadBatch(
   delivery: BatchDelivery & Pick<HqThreadsDeps, 'pulse'>
 ): HqLeadBatch {
   const threadPulse = delivery.pulse
-  const native = guardedNativeDelivery('hq-chat-send')
   const folderGone = (sessionId: string): boolean => {
     const host = getStructuredAgentSessionHost()
     return !!host && chatFolderGone(host, sessionId)
@@ -58,6 +57,7 @@ export function registerHqLeadBatch(
     console.warn('[hq-lead-batch]', message)
     writeHqLogFile('hq-lead-batch.log', `${new Date().toISOString()} ${message}\n`)
   }
+  const native = guardedNativeDelivery('hq-chat-send', log)
   // null until the chat host is up: without it the receipt store cannot be read.
   const admitted = async (held: HqLeadHeld): Promise<boolean | null> => {
     if (!getStructuredAgentSessionHost()) {
