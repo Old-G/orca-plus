@@ -34,7 +34,9 @@ export async function carryOutHqDispatch(
   journal: HqSessionJournal,
   caller: HqCaller,
   decision: HqDispatchDecision,
-  work: string
+  work: string,
+  /** The chat that asked for the work; none when the owner did. */
+  askedBy: string | null = caller.sessionId ?? null
 ): Promise<HqDispatchDone> {
   const project = decision.address.split('/')[0] ?? ''
   const workspace = await deps.roomOf(project)
@@ -52,7 +54,7 @@ export async function carryOutHqDispatch(
           needs: `agent:${decision.address}`,
           status: 'open',
           refKind: 'session',
-          refId: caller.sessionId ?? null,
+          refId: askedBy,
           dedupeKey
         }),
         body: work
@@ -108,7 +110,7 @@ export async function carryOutHqDispatch(
   }
   opening.add(decision.address)
   try {
-    return await openHqChat(deps, journal, decision, work, workspace, project)
+    return await openHqChat(deps, journal, decision, work, workspace, project, askedBy)
   } finally {
     opening.delete(decision.address)
   }
@@ -120,7 +122,8 @@ async function openHqChat(
   decision: Extract<HqDispatchDecision, { kind: 'new' }>,
   work: string,
   workspace: string,
-  project: string
+  project: string,
+  askedBy: string | null
 ): Promise<HqDispatchDone> {
   const seed = decision.seedFrom ? deps.pulse.getSession(decision.seedFrom) : null
   // HX T1 (Codex r1): no new chat on the thread while the old one's subagents run — their results land there.
@@ -155,6 +158,15 @@ async function openHqChat(
       at
     }
   ])
+  // Why (TR1): with no chat before it, only this link says an agent, not the owner, started the chat.
+  if (askedBy && !decision.seedFrom) {
+    deps.pulse.linkChat?.({
+      sessionId: launched.sessionId,
+      parentSessionId: askedBy,
+      via: 'launch',
+      at
+    })
+  }
   // Once delivery starts, an exception is not proof that the agent missed the turn.
   let sending = false
   try {

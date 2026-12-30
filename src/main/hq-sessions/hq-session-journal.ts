@@ -51,6 +51,13 @@ export type HqSessionsDeps = {
     getSession: (sessionId: string) => HqSession | null
     /** Custom build (hq-chat-roles): a chat that could not be prepared gives its thread back. */
     releaseAddress: (sessionId: string, address: string, at: number) => boolean
+    /** TR1: the chat that dispatched work to a new thread started its chat. */
+    linkChat?: (input: {
+      sessionId: string
+      parentSessionId: string
+      via: 'launch'
+      at: number
+    }) => void
   }
   /** HX T1 (owner 10.12): why a chat may not close now (its subagents still run); the host's roster when absent. */
   subagentsHold?: (sessionId: string) => string | null
