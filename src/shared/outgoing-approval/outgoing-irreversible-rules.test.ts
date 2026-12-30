@@ -640,7 +640,7 @@ describe('podman is read as docker', () => {
   it.each([
     'podman system prune -af',
     'podman logs -c app',
-    'podman exec app sh -c "ls"',
+    'podman exec app sh -c "alembic downgrade base"',
     `docker --version\nsh -c 'docker system prune -af'`
   ])('on this one keeps none: %s', (command) => {
     expect(bash(command)).not.toBe('card')
