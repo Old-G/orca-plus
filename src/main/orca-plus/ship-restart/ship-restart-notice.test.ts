@@ -166,6 +166,14 @@ describe('runShipRestartNotice', () => {
     expect(h.marker()).toBeNull()
   })
 
+  it('A9: asks a chat to check what is gone, never says its work was cut off', () => {
+    const prompt = restartAlarmsPrompt('abc')
+    expect(prompt).toContain('`abc`')
+    expect(prompt).toContain('если их больше нет')
+    expect(prompt).toContain('SendMessage')
+    expect(prompt).not.toMatch(/оборван|сняты/)
+  })
+
   it('A9: retries only the chats that did not take it, then drops the marker', async () => {
     const marker = JSON.stringify({
       sha: 'abc',
