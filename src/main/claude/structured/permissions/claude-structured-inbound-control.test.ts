@@ -70,17 +70,27 @@ describe('Claude permission requests in a read-only session (#56822)', () => {
 
 // Custom build (send-gate): the owner's own gate asks before something goes out to people.
 describe('Claude permission requests in Full access', () => {
-  function askInFullAccess(decisionReason?: string) {
+  /** One request as Claude writes it on the wire; the SDK hands on only `decision_reason`. */
+  function askInFullAccess(reasons: Record<string, string>, kept = false) {
     const emit = vi.fn()
-    const { handlers } = claudeLaunchPermissions(
+    const { handlers, liveFullAccess } = claudeLaunchPermissions(
       { sessionId: 's1', prompts: new ClaudePromptRegistry(), emit },
-      { options: { extraArgs: { 'dangerously-skip-permissions': null } }, providerSessionId: 'p1' }
+      {
+        options: kept ? {} : { extraArgs: { 'dangerously-skip-permissions': null } },
+        providerSessionId: 'p1'
+      }
     )
+    const observe = kept ? handlers.onReattach?.() : handlers.onStdout
+    liveFullAccess.picked(true)
     const frames = [
-      { type: 'system', subtype: 'init', session_id: 'p1' },
-      { type: 'control_request', request_id: 'r1', request: { subtype: 'can_use_tool' } }
+      { type: 'system', subtype: 'status', session_id: 'p1', permissionMode: 'bypassPermissions' },
+      {
+        type: 'control_request',
+        request_id: 'r1',
+        request: { subtype: 'can_use_tool', ...reasons }
+      }
     ]
-    handlers.onStdout?.(frames.map((frame) => `${JSON.stringify(frame)}\n`).join(''))
+    observe?.(frames.map((frame) => `${JSON.stringify(frame)}\n`).join(''))
     const result = handlers.canUseTool?.(
       'Bash',
       { command: 'echo SEND' },
@@ -88,20 +98,33 @@ describe('Claude permission requests in Full access', () => {
         signal: new AbortController().signal,
         requestId: 'r1',
         toolUseID: 't1',
-        ...(decisionReason ? { decisionReason } : {})
+        ...(reasons.decision_reason ? { decisionReason: reasons.decision_reason } : {})
       }
     )
     return { result, prompted: emit.mock.calls.some(([event]) => event.type === 'prompt') }
   }
 
-  it("shows the person the send gate's ask", () => {
-    expect(askInFullAccess('[send-gate] To Ann: hello').prompted).toBe(true)
+  it.each([false, true])("shows the person the send gate's ask (kept agent: %s)", (kept) => {
+    const gate = '[send-gate] To Ann: hello'
+    expect(askInFullAccess({ decision_reason: gate }, kept).prompted).toBe(true)
+    // An ask rule or a safety check that asks too takes the reason; the hook's moves aside.
+    expect(askInFullAccess({ hook_ask_reason: gate }, kept).prompted).toBe(true)
+    expect(
+      askInFullAccess({ decision_reason: 'A check asks', hook_ask_reason: gate }, kept).prompted
+    ).toBe(true)
   })
 
-  it.each([undefined, 'A hook asks', 'See [send-gate]'])('approves %s itself', async (reason) => {
-    const { result, prompted } = askInFullAccess(reason)
-    expect(prompted).toBe(false)
-    expect(await result).toMatchObject({ behavior: 'allow', toolUseID: 't1' })
+  it.each([
+    {},
+    { decision_reason: 'A hook asks' },
+    { decision_reason: 'See [send-gate]' },
+    { hook_ask_reason: 'A hook asks' }
+  ])('approves %j itself', async (reasons) => {
+    for (const kept of [false, true]) {
+      const { result, prompted } = askInFullAccess(reasons, kept)
+      expect(prompted).toBe(false)
+      expect(await result).toMatchObject({ behavior: 'allow', toolUseID: 't1' })
+    }
   })
 })
 

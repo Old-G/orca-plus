@@ -57,9 +57,6 @@ export type ClaudePermissionCallbackDeps = {
 /** Questions and plan approval need the user's answer, not a permission; Full access never answers them. */
 const USER_ANSWERED_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode'])
 
-/** Starts the reason of a hook that asks the owner before something is sent to people. */
-const OWNER_GATE_REASON = '[send-gate]'
-
 /** The SDK forwards the CLI's flag for tools whose card is the person's answer, though its type omits it. */
 function needsUserAnswer(toolName: string, options: Parameters<CanUseTool>[2]): boolean {
   return (
@@ -171,10 +168,8 @@ export function buildClaudePermissionCallbacks(deps: ClaudePermissionCallbackDep
         ...echoed
       })
     }
-    // Full access approves Claude's own asks too (ask rules, ask-answering hooks, built-in safety checks),
-    // except the owner's own send gate.
-    const ownerGate = options.decisionReason?.startsWith(OWNER_GATE_REASON) ?? false
-    if (fullAccess && toolName && !ownerGate && !needsUserAnswer(toolName, options)) {
+    // Full access approves Claude's own asks too (ask rules, ask-answering hooks, built-in safety checks).
+    if (fullAccess && toolName && !needsUserAnswer(toolName, options)) {
       return Promise.resolve({ behavior: 'allow', updatedInput: input, ...echoed })
     }
     const promptPerson = (): Promise<PermissionResult | null> =>
