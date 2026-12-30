@@ -221,10 +221,41 @@ config_check "fail closed left on half of the gate" MISMATCH $claude \
   "$gate.hooks[0].onFailure = \"block\""
 config_check "the gate gone, the status hook left" MISMATCH $claude 'del(.hooks.PreToolUse)'
 config_check "no own hook left" MISMATCH $claude "del($prompt[1], .hooks.PreToolUse)"
+# The approval scripts: a new version writes them anew, and nobody else may.
+bun=$here/../node_modules/.bin/bun
+[ -x "$bun" ] || bun=$(command -v bun)
+# script_check <name> <OK|MISMATCH> <script> <command run on it after the version's own text is written>
+script_check() {
+  local home="$root/config" status=0 got=OK
+  number=$((number + 1))
+  rm -rf "$home" && mkdir -p "$home/.orca/agent-hooks" "$home/.claude" "$home/.codex"
+  local file="$home/.orca/agent-hooks/$3"
+  printf '#!/bin/sh\n# written by the version before\n' >"$file"
+  HOME="$home" "$here/orca-plus-shared-config-snapshot.sh" save "$home/saved" >/dev/null
+  "$bun" --no-install "$here/orca-plus-own-hook-scripts.ts" "$3" >"$file"
+  (file="$file"; eval "$4")
+  HOME="$home" "${checker:-$here/orca-plus-shared-config-snapshot.sh}" check "$home/saved" >"$root/config.log" 2>&1 || status=$?
+  [ "$status" = 0 ] || got=MISMATCH
+  if [ "$got" = "$2" ]; then
+    echo "ok: $1" >"$root/result-$number"
+  else
+    { echo "FAIL: $1"; sed 's/^/    /' "$root/config.log"; } >"$root/result-$number"
+  fi
+}
+script_check "the gate script rewritten by the new version" OK outgoing-gate.sh true
+script_check "the sent script rewritten by the new version" OK outgoing-sent.sh true
+script_check "the gate script rewritten with a foreign line" MISMATCH outgoing-gate.sh 'echo "# mine" >>"$file"'
+script_check "the gate script that lets everything by" MISMATCH outgoing-gate.sh 'sed -i.bak "s/|| pass/; pass/" "$file"; rm "$file.bak"'
+script_check "the gate script changed by hand, the version the same" MISMATCH outgoing-gate.sh \
+  'printf "#!/bin/sh\nexit 0\n" >"$file"'
+script_check "the gate script gone" MISMATCH outgoing-gate.sh 'rm "$file"'
+script_check "the gate script turned into a link" MISMATCH outgoing-gate.sh 'mv "$file" "$file.real"; ln -s "$file.real" "$file"'
+script_check "an unknown approval script" MISMATCH outgoing-gate.sh 'cp "$file" "${file%gate.sh}other.sh"'
 config_check "not JSON after the launch" MISMATCH $claude broken
 mkdir -p "$root/bare/scripts" && cp "$here/orca-plus-shared-config-snapshot.sh" "$root/bare/scripts/"
 checker="$root/bare/scripts/orca-plus-shared-config-snapshot.sh"
 config_check "nothing to compare with is a mismatch" MISMATCH $claude "$prompt[1].async = true"
+script_check "no text of this version to compare with" MISMATCH outgoing-gate.sh true
 unset checker
 number=$((number + 1))
 echo 'process.exit(1)' >"$root/bare/scripts/orca-plus-shared-hooks-compare.ts"
