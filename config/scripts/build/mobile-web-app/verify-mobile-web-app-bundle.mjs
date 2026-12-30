@@ -46,8 +46,9 @@ export function mobileWebAppBundleMaxAssets(
 // fetched only for the active language, never before the first route. Code keeps its own fence.
 // 4.5 MiB covers the 10 translated locale chunks: ~4.11 MiB as of 2026-12-11, ~3.73 MiB once each was
 // scoped to the keys the page's own modules name (mobile-web-locale-catalog-scope.mjs).
+// +0.25 MiB for the words of the app's own screens (Home, Settings), at 4,807,360 bytes (2026-12-28).
 export const MOBILE_WEB_APP_BUNDLE_MAX_CATALOG_CHUNKS = 10
-export const MOBILE_WEB_APP_BUNDLE_MAX_CATALOG_BYTES = 4.5 * 1024 * 1024
+export const MOBILE_WEB_APP_BUNDLE_MAX_CATALOG_BYTES = 4.75 * 1024 * 1024
 // A budget, not a frame limit: the host sends a catalog as plain JSON in one reply (gzipped when the phone
 // reads compressed frames) under the 4 MiB REMOTE_RUNTIME_MAX_OUTBOUND_JSON_BYTES. This keeps the first-paint
 // read short and the page's gzipped stored copy under DEVICE_STORE_MAX_VALUE_LENGTH.
@@ -67,9 +68,10 @@ export const MOBILE_WEB_APP_HOST_CATALOG_MAX_BYTES = 1024 * 1024
 // +240 KiB of room at 12,700,609 while the compiler's memo-cache cost is trimmed (2026-11-28);
 // +32 KiB when main reached 12,960,875 after message replies (#42650) crossed the 12,959,744 fence (2026-12-04);
 // +128 KiB for the teammate shared-agent screens (~70 KB) on top of that.
-// Custom build (hq-mobile, hq-plus-phone): plus 384 KiB for the phone's HQ and HQ+ screens and chats: 13,466,236 bytes
-// here against 12,804,279 on main (29.12); main alone grew 337 KB since the last sync.
-export const MOBILE_WEB_APP_BUNDLE_MAX_EAGER_BYTES = 12 * 1024 * 1024 + 528 * 1024 + 384 * 1024
+// +64 KiB when main reached 13,137,419, ~20 KB more than two hours before (2026-12-30).
+// +256 KiB when main crossed it at 13,191,402, with ~35 phone fixes of ~4 KB each in review (2026-12-30).
+// Custom build (hq-mobile, hq-plus-phone): plus 512 KiB for the phone's HQ and HQ+ screens and chats (662 KB over main on 29.12).
+export const MOBILE_WEB_APP_BUNDLE_MAX_EAGER_BYTES = 12 * 1024 * 1024 + 848 * 1024 + 512 * 1024
 // What only the app's own screens (Home, Settings) load; phones fetch it once per page update.
 export const MOBILE_WEB_APP_BUNDLE_MAX_APP_BYTES = 1024 * 1024
 export const MOBILE_WEB_APP_BUNDLE_MAX_ON_DEMAND_BYTES = 1024 * 1024
@@ -150,29 +152,41 @@ export function mobileWebAppBundleBudgetBytes(manifest) {
 // Custom build (hq-mobile, hq-plus-phone): the sweep carries HQ's route (row added in the 28.11 sync).
 export const MOBILE_WEB_APP_BUNDLE_SCRIPT_SWEEP = [
   ['./_layout.tsx', 4],
-  ['./h/[hostId]/[...page].tsx', 6],
-  ['./h/[hostId]/accounts.tsx', 8],
-  ['./h/[hostId]/agent-history/[worktreeId].tsx', 11],
-  ['./h/[hostId]/automations.tsx', 14],
-  ['./h/[hostId]/edit.tsx', 16],
-  ['./h/[hostId]/files/[worktreeId].tsx', 26],
-  ['./h/[hostId]/files/preview/[worktreeId].tsx', 35],
-  ['./h/[hostId]/group/[groupId].tsx', 44],
-  ['./h/[hostId]/history/[worktreeId].tsx', 45],
-  // Custom build (hq-mobile): HQ's route; re-measured 26.12 after the upstream sync (our HQ code shares chunks with main's routes).
-  ['./h/[hostId]/hq.tsx', 55],
-  ['./h/[hostId]/index.tsx', 68],
-  ['./h/[hostId]/items/[worktreeId].tsx', 69],
-  ['./h/[hostId]/mcp.tsx', 73],
-  ['./h/[hostId]/new-workspace.tsx', 75],
-  ['./h/[hostId]/pr/[worktreeId].tsx', 76],
-  ['./h/[hostId]/review/[worktreeId].tsx', 89],
-  ['./h/[hostId]/session/[worktreeId].tsx', 81],
-  ['./h/[hostId]/shared/[environmentId]/[sessionId].tsx', 89],
-  ['./h/[hostId]/shared/[environmentId]/index.tsx', 93],
-  ['./h/[hostId]/source-control/[worktreeId].tsx', 96],
-  ['./h/[hostId]/tasks.tsx', 103],
-  ['./h/_layout.tsx', 106]
+  ['./about.tsx', 6],
+  ['./appearance-settings.tsx', 8],
+  ['./browser-settings.tsx', 10],
+  ['./h/[hostId]/[...page].tsx', 12],
+  ['./h/[hostId]/accounts.tsx', 14],
+  ['./h/[hostId]/agent-history/[worktreeId].tsx', 19],
+  ['./h/[hostId]/automations.tsx', 22],
+  ['./h/[hostId]/edit.tsx', 23],
+  ['./h/[hostId]/files/[worktreeId].tsx', 32],
+  ['./h/[hostId]/files/preview/[worktreeId].tsx', 42],
+  ['./h/[hostId]/group/[groupId].tsx', 51],
+  ['./h/[hostId]/history/[worktreeId].tsx', 52],
+  // Custom build (hq-mobile): HQ's route; rows after it are upstream's 31.12 numbers plus our 26.12 extra, not re-measured.
+  ['./h/[hostId]/hq.tsx', 62],
+  ['./h/[hostId]/index.tsx', 74],
+  ['./h/[hostId]/items/[worktreeId].tsx', 75],
+  ['./h/[hostId]/mcp.tsx', 75],
+  ['./h/[hostId]/new-workspace.tsx', 81],
+  ['./h/[hostId]/pr/[worktreeId].tsx', 83],
+  ['./h/[hostId]/review/[worktreeId].tsx', 93],
+  ['./h/[hostId]/session/[worktreeId].tsx', 89],
+  ['./h/[hostId]/shared/[environmentId]/[sessionId].tsx', 98],
+  ['./h/[hostId]/shared/[environmentId]/index.tsx', 103],
+  ['./h/[hostId]/source-control/[worktreeId].tsx', 105],
+  ['./h/[hostId]/tasks.tsx', 115],
+  ['./h/_layout.tsx', 117],
+  ['./host-settings.tsx', 118],
+  ['./index.tsx', 132],
+  ['./native-chat-settings.tsx', 133],
+  ['./notifications.tsx', 135],
+  ['./settings.tsx', 137],
+  ['./terminal-font-settings.tsx', 141],
+  ['./terminal-keys.tsx', 142],
+  ['./terminal-settings.tsx', 144],
+  ['./voice-settings.tsx', 145]
 ]
 
 const sweptScripts = MOBILE_WEB_APP_BUNDLE_SCRIPT_SWEEP.map(([, scripts]) => scripts)

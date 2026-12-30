@@ -10,6 +10,7 @@ import {
 } from '#shared/agent-usage/rate-limits/claude-statusline-rate-limits'
 import { parseClaudeStatusLineContextWindow } from '#shared/claude-statusline-context-window'
 import { isValidPaneKey } from '../panes/pane-cache-keys'
+import { classifyClaudeTerminalAuthFailure } from '../../../claude/structured/journal/claude-auth-error-classification'
 import type { PaneKeyAliases } from '../panes/pane-key-aliases'
 import type { StatusPersistence } from '../persistence/status-persistence'
 import type { HookStatusRows } from '../rows/hook-status-rows'
@@ -60,7 +61,9 @@ export class ClaudeStatusLineIngest {
       row.payload.agentType === 'claude' &&
       (row.payload.mainAgent?.state ?? row.payload.state) === 'done' &&
       sessionId &&
-      row.providerSession?.id === sessionId
+      row.providerSession?.id === sessionId &&
+      // A turn refused for having no plan read no usage, so the numbers are older than its end.
+      classifyClaudeTerminalAuthFailure(row.payload.mainAgent?.failure) !== 'noSubscription'
     ) {
       statusLineEvent.turnEndedAt = row.turnEndedAt ?? row.payload.turnCompletedAt
     }

@@ -79,7 +79,7 @@ export function hqExternalCardDepsFor(
         {
           settings: store.getSettings(),
           cwd: hqPath,
-          getAgentEnvResolvers: () => runtime.getCommitMessageAgentEnvironmentResolvers()
+          getAgentEnvResolvers: () => runtime.parts.host.accounts.getCommitMessageAgentEnvironment()
         }
       )
       return result.ok ? result.text : null

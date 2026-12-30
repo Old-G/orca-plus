@@ -111,8 +111,11 @@ function contextOfPhone() {
 
 function press(method: string, params: unknown): Promise<unknown> {
   const host = {
-    parts: { host: { getRuntimeId: () => 'runtime-test' }, browser: noClientBrowserPages },
-    getSubscriptionRegistrationVersion: () => 0,
+    parts: {
+      events: { subscriptions: { getRegistrationVersion: () => 0 } },
+      host: { getRuntimeId: () => 'runtime-test' },
+      browser: noClientBrowserPages
+    },
     pulseListInbox: () => [],
     pulseGetInboxItem: (id: string) => ({ id, kind: 'hq-job' })
   }

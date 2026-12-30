@@ -28,7 +28,7 @@ registerUpdaterService({
   isNativeUpdateInstallUnderWay: () => updater.isNativeUpdateInstallUnderWay(),
   applyTeamPolicyBeforeQuit: () => updater.applyTeamPolicyBeforeQuit(),
   recordInstallOnQuit: () => updater.recordInstallOnQuit(),
-  applyAutomaticUpdatesSetting: () => updater.applyAutomaticUpdatesSetting()
+  applyAutomaticUpdatesSetting
 })
 
 export function resolveUpdateInstallMode(isServeMode: boolean): UpdateInstallMode {
@@ -80,6 +80,10 @@ export function checkForUpdatesFromMenu(options?: UpdateCheckOptions): void {
 }
 
 export function applyAutomaticUpdatesSetting(): void {
+  // Why: it downloads an offer by itself now, and quitting installs it.
+  if (ORCA_PLUS_STOCK_UPDATES_DISABLED) {
+    return
+  }
   updater.applyAutomaticUpdatesSetting()
 }
 

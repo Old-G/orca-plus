@@ -16,6 +16,7 @@ import {
   fileExplorerPasteShortcutLabel,
   requestFileExplorerPaste
 } from './file-explorer-paste-bridge'
+import { focusAfterMenuClose } from './focus-after-menu-close'
 
 /** Targets creation and paste at the displayed directory while keeping workspace operations rooted at the worktree. */
 export function FileExplorerBackgroundMenu({
@@ -58,7 +59,11 @@ export function FileExplorerBackgroundMenu({
         sideOffset={0}
         align="start"
         onPointerUpCapture={preventSecondaryMenuSelection}
-        onCloseAutoFocus={(e) => e.preventDefault()}
+        onCloseAutoFocus={(e) =>
+          focusAfterMenuClose(e, () =>
+            document.querySelector<HTMLElement>('[data-orca-explorer-shell]')
+          )
+        }
       >
         <DropdownMenuItem onSelect={() => onStartNew('file', worktreePath, displayDepth)}>
           <FilePlus />

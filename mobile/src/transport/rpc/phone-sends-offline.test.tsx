@@ -38,7 +38,7 @@ import {
   MobileBotCardSendContext
 } from '../../session/native-chat/transcript/bot-cards/mobile-bot-card-host'
 import { useMobileBotOfferAnswer } from '../../session/native-chat/transcript/bot-cards/use-mobile-bot-offer-answer'
-import { useHostWorktreePin } from '../../host-screen/workspace-actions/use-host-worktree-pin'
+import { useHostWorktreeRowWrites } from '../../host-screen/workspace-actions/use-host-worktree-row-writes'
 import { useMobileFilePreviewSave } from '../../files/preview/use-mobile-file-preview-save'
 import { captureMobileFileMutationOwnership } from '../../files/mutation-ownership/mobile-file-mutation-ownership'
 import { forkMobileStructuredAgentSession } from '../../session/native-chat/agent-session/mobile-structured-agent-session-launch'
@@ -248,22 +248,19 @@ it('a pin tapped without a link says why and draws nothing', async () => {
   const draw = vi.fn()
   const row = { worktreeId: 'wt-1', isPinned: false }
   const pin = await mount(() =>
-    useHostWorktreePin({
-      client,
+    useHostWorktreeRowWrites({
       clientForRow: () => client,
       hostId: 'host-1',
       state: {
-        pinnedIds: new Set(),
-        worktrees: [row],
         setActionError,
         setLastKnownWorktrees: draw,
-        setPinnedIds: draw,
         setServerWorkspaces: draw,
         setWorktrees: draw
-      } as never
+      } as never,
+      updateLocalPins: draw
     })
   )
-  act(() => pin().togglePin(row as never))
+  act(() => pin().setWorktreePin(row as never, true, false))
   reconnect()
   await settle()
   expect(setActionError).toHaveBeenCalledExactlyOnceWith(SEND_OFFLINE)

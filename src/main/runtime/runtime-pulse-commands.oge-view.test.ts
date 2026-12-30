@@ -82,8 +82,11 @@ afterEach(async () => {
 
 it('the phone and the Mac read the same view', async () => {
   const host = {
-    parts: { host: { getRuntimeId: () => 'runtime-test' }, browser: noClientBrowserPages },
-    getSubscriptionRegistrationVersion: () => 0,
+    parts: {
+      events: { subscriptions: { getRegistrationVersion: () => 0 } },
+      host: { getRuntimeId: () => 'runtime-test' },
+      browser: noClientBrowserPages
+    },
     pulseSnapshotOffMain: () => commands.pulseSnapshotOffMain(),
     pulseReadInbox: commands.pulseReadInbox.bind(commands),
     pulseGetSeenInboxItem: commands.pulseGetSeenInboxItem.bind(commands)

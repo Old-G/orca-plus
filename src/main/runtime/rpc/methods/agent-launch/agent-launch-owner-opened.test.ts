@@ -6,8 +6,10 @@ it('marks a chat started with its text from his phone, and nobody else', () => {
   const marked = (caller: object | undefined, claim: string | null, prompt: object | null = {}) => {
     const opened: unknown[] = []
     const runtime = {
-      parts: { host: { pairedDeviceAccount: () => (claim ? { id: claim } : null) } },
-      getConnectorCloud: () => ({ signedInAccount: () => 'ann' }),
+      parts: {
+        bots: { getConnectorCloud: () => ({ signedInAccount: () => 'ann' }) },
+        host: { pairedDeviceAccount: () => (claim ? { id: claim } : null) }
+      },
       pulseChatEvents: () => ({ opened: (id: string, his: boolean) => opened.push([id, his]) })
     }
     noteOwnerOpenedByDevice(

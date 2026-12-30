@@ -256,7 +256,7 @@ export function applyNativeChatSessionOptionSettingsMutation(
   return null
 }
 
-export function updateNativeChatSessionOptionDefaults(args: {
+function updateNativeChatSessionOptionDefaults(args: {
   persisted: PersistedNativeChatSessionOptions | null | undefined
   agent: AgentType
   modelId: string

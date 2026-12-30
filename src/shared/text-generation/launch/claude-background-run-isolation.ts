@@ -125,7 +125,7 @@ export async function runClaudeBackgroundAttempts<T>(input: {
   return input.run(false)
 }
 
-export type ClaudeGenerationAttempt = {
+type ClaudeGenerationAttempt = {
   strictMcp: boolean
   legacyToolPolicy: boolean
   omitEffort: boolean

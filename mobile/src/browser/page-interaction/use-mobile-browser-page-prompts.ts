@@ -12,7 +12,7 @@ import type {
 import { browserPagePromptAnswer } from './mobile-browser-command-operations'
 import { SEND_OFFLINE, isSendRefusedOffline } from '../../transport/rpc/phone-send-policy'
 
-export type MobileBrowserPagePromptRequest = BrowserPagePromptRequest<BrowserStreamedPagePromptKind>
+type MobileBrowserPagePromptRequest = BrowserPagePromptRequest<BrowserStreamedPagePromptKind>
 
 export type MobileBrowserPagePromptState = {
   request: MobileBrowserPagePromptRequest

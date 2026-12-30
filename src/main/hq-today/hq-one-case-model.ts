@@ -50,7 +50,8 @@ export function hqCaseModel(store: Store, runtime: OrcaRuntimeService): HqCaseMo
           {
             settings,
             cwd: hqPath,
-            getAgentEnvResolvers: () => runtime.getCommitMessageAgentEnvironmentResolvers()
+            getAgentEnvResolvers: () =>
+              runtime.parts.host.accounts.getCommitMessageAgentEnvironment()
           }
         ),
       FALLBACK_MS
