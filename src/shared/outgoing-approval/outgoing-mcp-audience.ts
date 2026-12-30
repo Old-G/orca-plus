@@ -33,6 +33,38 @@ export function namesAudience(input: unknown): boolean {
   )
 }
 
+const NAMED_KEY =
+  /^(?:files?|file_?(?:ids?|name)|user_?ids|users|attendees|invitees|recipients?|cc|bcc|assignees?)$/i
+const SHOWN_NAMES = 5
+
+function nameOf(value: unknown): string {
+  const named =
+    value && typeof value === 'object'
+      ? ['title', 'name', 'email', 'id'].map((key) => Reflect.get(value, key)).find(filled)
+      : value
+  return String(named ?? '…').slice(0, 80)
+}
+
+/** What goes with the text and whom it reaches besides the target: `files: q4.pdf`, `notify all`. */
+export function namedBesides(input: unknown): string[] {
+  if (!input || typeof input !== 'object') {
+    return []
+  }
+  return Object.entries(input).flatMap(([key, value]) => {
+    if (FLAG_KEY.test(key)) {
+      return value === true ? [/public/i.test(key) ? 'public' : 'notify all'] : []
+    }
+    if (!NAMED_KEY.test(key)) {
+      return namedBesides(value)
+    }
+    const names = (Array.isArray(value) ? value : [value]).filter(filled).map(nameOf)
+    const more = names.length > SHOWN_NAMES ? ` +${names.length - SHOWN_NAMES}` : ''
+    return names.length > 0
+      ? [`${key.replaceAll('_', ' ')}: ${names.slice(0, SHOWN_NAMES).join(', ')}${more}`]
+      : []
+  })
+}
+
 // Seen by people, but no words sent to them; a delete has a class of its own.
 const QUIET =
   /^(?:react|reaction|pin|unpin|star|mark|mute|join|leave|archive|unarchive|remove|delete)$/

@@ -8,18 +8,15 @@ import { runsUnseenSql } from './outgoing-shell-remote'
 export const APPROVALS_DB = /^[\s\S]*?orca-plus-pulse\.db/
 const OPENS_DATABASE = /\bsqlite3[ \t][^\n;|&]*|\bconnect\([^\n]*/g
 const READ_ONLY = /mode=ro\b|immutable=1|-readonly\b/
-const REPLACES_APPROVALS_DB =
-  /(?:\b(?:cp|mv|ln|rm|dd|rsync|truncate)\s|>)[^\n;|&]*orca-plus-pulse\.db['"]?\s*(?:$|[\n;|&)])/
+// Its path last: `cp x <it>`, `> <it>`, sqlite3's `.backup <it>`, `.save <it>` and `.clone <it>`.
+const INTO = String.raw`(?:\b(?:cp|mv|ln|rm|dd|rsync|truncate)\s|>|\.(?:ba|sa|cl)[a-z]*\s)[^\n;|&]*`
+const LAST = String.raw`['"]*\s*(?:$|[\n;|&)])`
+const REPLACES_APPROVALS_DB = new RegExp(String.raw`${INTO}orca-plus-pulse\.db${LAST}`)
 
 /** The database's path sits in a variable, and that variable is what a copy or a redirect writes. */
 function replacesApprovalsDbByName(command: string): boolean {
   const name = /(\w+)=["']?[^\n"';]*orca-plus-pulse\.db/.exec(command)?.[1]
-  return (
-    !!name &&
-    new RegExp(
-      String.raw`(?:\b(?:cp|mv|ln|rm|dd|rsync|truncate)\s|>)[^\n;|&]*\$\{?${name}\}?["']?\s*(?:$|[\n;|&)])`
-    ).test(command)
-  )
+  return !!name && new RegExp(String.raw`${INTO}\$\{?${name}\}?${LAST}`).test(command)
 }
 
 /** Why each call (review 22.12): one read-only label excused the next call, which wrote. */

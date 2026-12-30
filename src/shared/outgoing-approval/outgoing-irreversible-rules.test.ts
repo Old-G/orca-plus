@@ -174,6 +174,9 @@ const IRREVERSIBLE = [
   `sqlite3 orca-plus-pulse.db < fix.sql`,
   `sqlite3 orca-plus-pulse.db ".restore /tmp/old.db"`,
   `cp /tmp/old.db "$DIR/orca-plus-pulse.db"`,
+  `sqlite3 /tmp/old.db ".backup '$DIR/orca-plus-pulse.db'"`,
+  `sqlite3 /tmp/old.db ".save main /w/orca-plus-pulse.db"`,
+  `DB=/w/orca-plus-pulse.db; sqlite3 /tmp/old.db ".backup '$DB'"`,
   // A migration by any tool.
   `ssh host-a 'docker exec app php artisan migrate --force'`,
   `ssh host-a 'cd /srv/app && npx drizzle-kit migrate'`,
@@ -324,6 +327,8 @@ const PASSES = [
   `ssh host-a 'cd /srv/app && php artisan migrate:status; ls migrations'`,
   `sqlite3 -readonly orca-plus-pulse.db ".schema" | grep "CREATE TABLE drafts"`,
   `cp orca-plus-pulse.db* /tmp/probe-1/`,
+  `sqlite3 orca-plus-pulse.db ".backup '/tmp/probe-1/p.db'"; ls /tmp/probe-1`,
+  `DB=/w/orca-plus-pulse.db; sqlite3 -readonly "$DB" ".backup '$D/pulse.db'"`,
   `grep -rn "docker compose\\|ssh \\|psql" docs/*.md | head; ps aux | grep -E "tunnel|ssh host-b"`,
   `cat > src/a.test.ts <<'EOF'\nrun("ssh host-a rm -rf /srv/app; docker --context prod compose down -v")\nEOF\ngit add src/a.test.ts`,
   `python3 - <<'EOF'\npath.write_text("ssh host-a psql -c 'DELETE FROM t'")\nEOF`,

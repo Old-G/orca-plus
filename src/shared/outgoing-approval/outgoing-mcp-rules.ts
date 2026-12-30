@@ -1,11 +1,7 @@
 // Custom build (outgoing-approval): which MCP tool calls message a person or delete something for good.
 // Every other write passes (owner's call, 02.10.2026).
 import type { PulseDraftKind } from '../pulse-types'
-import {
-  MAX_OUTGOING_BODY_LENGTH,
-  type OutgoingAction,
-  type OutgoingHoldClass
-} from './outgoing-action'
+import { shownText, type OutgoingAction, type OutgoingHoldClass } from './outgoing-action'
 import { deleteHold, movesMoney, worstHold } from './outgoing-hold-class'
 import { clickUpChatInput, clickUpOperatorHold } from './outgoing-clickup-operator-rules'
 import { clickUpCommentToAPerson, rewritesClickUpTaskText } from './outgoing-clickup-text-rules'
@@ -233,8 +229,7 @@ function classifyOwnCall(
     target: chat
       ? readTarget(chat, ['parent_message_id', 'message_id', ...TARGET_KEYS])
       : readTarget(input),
-    body: body.slice(0, MAX_OUTGOING_BODY_LENGTH),
-    editField: bodyKey ?? null
+    ...shownText(body, bodyKey ?? null)
   }
 }
 

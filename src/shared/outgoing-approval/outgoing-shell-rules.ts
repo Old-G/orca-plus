@@ -2,7 +2,7 @@
 // Everything else an agent runs — pushes, merges, deploys, API writes — passes (owner's call, 02.10.2026);
 // since 17.10 also /tmp cleanups over ssh, ssh control calls, loopback databases and lease pushes to a
 // feature branch (gate-narrow).
-import { MAX_OUTGOING_BODY_LENGTH, type OutgoingAction } from './outgoing-action'
+import { shownText, type OutgoingAction } from './outgoing-action'
 import { curlRewritesClickUpTaskText } from './outgoing-clickup-text-rules'
 import { isOwnerTelegramPreview } from './outgoing-owner-telegram-rules'
 import {
@@ -233,8 +233,7 @@ function actionFor(rule: ShellRule, command: string, normalized: string): Outgoi
     draftKind,
     hold: rule.hold,
     target: firstRemoteHost(normalized),
-    body: command.slice(0, MAX_OUTGOING_BODY_LENGTH),
-    editField: 'command'
+    ...shownText(command, 'command')
   }
 }
 
