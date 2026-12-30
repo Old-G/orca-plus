@@ -160,6 +160,7 @@ beforeEach(async () => {
     busy: () => false,
     flush: async () => false,
     giveUp: () => {},
+    giveBack: async () => ({ refused: null, unsettled: null }),
     load: async () => saved,
     save: async (held) => {
       saved = held

@@ -109,6 +109,7 @@ beforeEach(async () => {
     busy: () => false,
     flush: (held, prompt) => hqDeliverLeadBatch(delivery, held, prompt),
     giveUp: () => {},
+    giveBack: async () => ({ refused: null, unsettled: null }),
     load: async () => [],
     save: async () => {},
     now: () => clock,
