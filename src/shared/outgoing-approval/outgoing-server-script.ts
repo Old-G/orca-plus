@@ -6,7 +6,12 @@ import { contextKeys } from './outgoing-shell-words'
 
 const ENGINE_CALL =
   /(?<![\w.-])(?:docker|podman|nerdctl)(?:-compose)?\s(?:[^\n;|&]{0,400}?\s)?(exec|run)(?=\s)/g
-const INTERPRETER = /(?:^|[\s;&|('"/])(?:python[\d.]*|node|tsx|bun)(?=[\s'"\\]|$)/
+// An option before the verb that names another machine, however its value is spelled.
+const ENGINE_ELSEWHERE = /\s(?:-H|-c|-r|--host|--context|--connection|--url|--remote)/
+const ENGINE_BY_ENV = /\bCONTAINER_(?:HOST|CONNECTION)=/
+const INTERPRETER =
+  /(?:^|[\s;&|('"/])(?:(?:python[\d.]*|node|tsx|bun)|[\w./-]*\.(?:py|[cm]?[jt]s))(?=[\s'"\\]|$)/
+const SHELL = /(?:^|[\s;&|('"/])(?:ba|da|z)?sh(?=[\s'"\\]|$)/
 // The test tasks' own clean-up undoes only what a test made.
 const CLEANS_TESTS =
   /(?:^|[\s;&|('"/])(?:python[\d.]*|node|tsx|bun)\s(?:-\S+\s+)*[\w./-]*\be2e_cleanup(?:\.\w+)?(?![\w-])/
@@ -18,25 +23,25 @@ const WRITE_OPTION = /(?<![\w-])--apply(?![\w-])/
 const PASSED_ENV =
   /(?<![\w-])(?:-[a-zA-Z]*e[=\s]?|--env[=\s])\s*["']?(APPLY|DRY|DRY_RUN|MODE)["']?(?=\s)/g
 const WRITE_ARGUMENT = /(?<![\w.])dry(?:_run)?\s*=\s*False\b/
-const NOT_RUN = /"""[\s\S]*?"""|'''[\s\S]*?'''|#[^\n]*|\bdef\s+\w+\s*\([^)]*\)/g
+// Why no quote before the `#`: inside a string it starts no comment.
+const COMMENT = /^([^'"#\n]*)#[^\n]*/gm
+const NOT_RUN = /"""[\s\S]*?"""|'''[\s\S]*?'''|\bdef\s+\w+\s*\([^)]*\)/g
+const codeOf = (text: string): string => text.replace(NOT_RUN, '').replace(COMMENT, '$1')
 
-const TAKES_VALUE =
-  /^(?:-[ditqP]*[ewuvpmlhc]|--(?:env|env-file|workdir|user|index|detach-keys|name|network|volume|mount|memory|cpus|entrypoint|label|publish|platform|pull|add-host|hostname))$/
+const TAKES_VALUE = /^(?:-[dit]*[ewu]|--(?:env|env-file|workdir|user|detach-keys))$/
 
-/** The container of an `exec`, the `--name` of a `run` before its image; null when the text hides it. */
-function containerOf(options: string, verb: string): string | null {
-  const words = options.match(/(?:"[^"]*"|'[^']*'|\\.|[^\s"'\\])+/g) ?? []
-  const plain = (word = ''): string | null => /^["']?([\w.-]+)["']?$/.exec(word)?.[1] ?? null
-  for (let i = 0; i < words.length; i++) {
-    if (!words[i].startsWith('-')) {
-      return verb === 'exec' ? plain(words[i]) : null
-    }
-    if (verb === 'run' && /^--name(?:=|$)/.test(words[i])) {
-      return plain(words[i].slice('--name='.length) || words[i + 1])
-    }
-    i += TAKES_VALUE.test(words[i]) ? 1 : 0
+/** Only `exec` names a container that surely is the one listed: a `run` or a compose service may be any. */
+function runsInProbe(head: string, options: string): boolean {
+  if (/compose|\srun$/.test(head)) {
+    return false
   }
-  return null
+  const words = options.match(/(?:"[^"]*"|'[^']*'|\\.|[^\s"'\\])+/g) ?? []
+  let i = 0
+  while (words[i]?.startsWith('-')) {
+    i += TAKES_VALUE.test(words[i]) ? 2 : 1
+  }
+  const name = /^["']?([\w.-]+)["']?$/.exec(words[i] ?? '')?.[1]
+  return name !== undefined && isProbeContainer(name)
 }
 
 /** The call's own text with a flag to write, the clean-up of tests aside. */
@@ -50,7 +55,7 @@ function saysWrite(call: string, before: string): boolean {
   return (
     WRITE_ENV.test(own) ||
     WRITE_OPTION.test(own.slice(own.search(INTERPRETER))) ||
-    WRITE_ARGUMENT.test(own.replace(NOT_RUN, '')) ||
+    WRITE_ARGUMENT.test(codeOf(own)) ||
     [...own.matchAll(PASSED_ENV)].some(([, name]) =>
       [...before.matchAll(new RegExp(String.raw`(?<![\w$])${name}=\S*`, 'g'))].some(([set]) =>
         WRITE_ENV.test(set)
@@ -59,31 +64,47 @@ function saysWrite(call: string, before: string): boolean {
   )
 }
 
-// What may stand before the engine at the start of a shell's step; each word is read one way, so it stays linear.
-const STEP_START =
-  /(?:^|[\n;&|(])[ \t]*(?:(?:do|then|else|if|while|until|!|\{|time|nohup|exec|command|env(?:[ \t]+-\w+)*|sudo(?:[ \t]+-u[ \t]+[\w.-]+|[ \t]+-(?!u[ \t])\S+)*|nice(?:[ \t]+-n[ \t]*\d+)?|timeout(?:[ \t]+-\S+(?:[ \t]+[A-Z]+)?)*(?:[ \t]+[\d.]+[smhd]?){1,2}|xargs(?:[ \t]+-\S+)*|[A-Za-z_]\w*=\S*)[ \t]+)*(?:[\w./]*\/)?$/
+/**
+ * Whether the text here is data a script reads, not steps a shell runs: a script's own notes quote the call
+ * that starts it. Everything else counts as run, so no wrapper before the engine hides it.
+ */
+function isScriptData(shell: string, keys: string[], at: number): boolean {
+  const opened = /(?:^|,)<'?(\d+)(?=,|$)/.exec(keys[at] ?? '')
+  if (!opened) {
+    return false
+  }
+  const start = shell.lastIndexOf('\n', Number(opened[1])) + 1
+  const line = shell.slice(start, shell.indexOf('\n', start))
+  // A fed file has no caller on its own line, so the command around the heredocs says who reads it.
+  const reader = line.startsWith(': <<')
+    ? [...shell].filter((_ch, i) => !(keys[i] ?? '').includes('<')).join('')
+    : line
+  return INTERPRETER.test(reader) && !SHELL.test(reader)
+}
 
 export function runsWritingScript(shell: string): boolean {
   const found = [...shell.matchAll(ENGINE_CALL)]
   if (found.length === 0 || !INTERPRETER.test(shell)) {
     return false
   }
-  const keys = contextKeys(shell)
-  const onServer = serverPlaces(shell, keys)
-  const inDocument = (at: number): boolean => (keys[at] ?? '').includes('<')
-  const calls = found.filter(
-    ({ index }) =>
-      onServer(index) &&
-      // Why: a script's own notes quote the call that runs it; a shell runs what starts a step.
-      (!inDocument(index) || STEP_START.test(shell.slice(Math.max(0, index - 200), index)))
-  )
-  if (calls.length > MAX_CALLS) {
+  if (found.length > MAX_CALLS) {
     return saysWrite(shell, shell)
   }
-  const working = calls.flatMap(({ index, 0: head, 1: verb }) => {
+  const keys = contextKeys(shell)
+  const onServer = serverPlaces(shell, keys)
+  const working = found.flatMap(({ index, 0: head }) => {
+    const line = shell.slice(shell.lastIndexOf('\n', index) + 1, index)
+    if (
+      !(onServer(index) || ENGINE_ELSEWHERE.test(head) || ENGINE_BY_ENV.test(shell)) ||
+      /(?:^|\s)#/.test(line) ||
+      isScriptData(shell, keys, index)
+    ) {
+      return []
+    }
     const call = shell.slice(index, endOfCall(shell, keys, index))
-    const name = containerOf(call.slice(head.length), verb)
-    return INTERPRETER.test(call) && !(name && isProbeContainer(name)) ? [{ call, index }] : []
+    return INTERPRETER.test(call) && !runsInProbe(head, call.slice(head.length))
+      ? [{ call, index }]
+      : []
   })
   if (working.some(({ call, index }) => saysWrite(call, shell.slice(0, index)))) {
     return true
@@ -92,10 +113,11 @@ export function runsWritingScript(shell: string): boolean {
   return (
     working.some(({ call }) => !CLEANS_TESTS.test(call)) &&
     WRITE_ARGUMENT.test(
-      [...shell]
-        .map((ch, at) => (ch === '\n' || inDocument(at) ? ch : ' '))
-        .join('')
-        .replace(NOT_RUN, '')
+      codeOf(
+        [...shell]
+          .map((ch, i) => (ch === '\n' || (keys[i] ?? '').includes('<') ? ch : ' '))
+          .join('')
+      )
     )
   )
 }

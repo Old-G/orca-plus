@@ -56,7 +56,23 @@ const HELD = [
   `docker --config /w/cfg --context prod exec -e APPLY=1 api python /tmp/x.py`,
   `ssh myserver 'docker run --rm -e APPLY=1 api-image python /app/x.py --name api-check'`,
   `ssh myserver 'docker exec -unode api python x-check --apply'`,
-  ...['timeout 60', 'timeout -k 5 60s', 'env A=1', 'sudo -u app env', 'nohup', 'if ! ', 'X=1'].map(
+  `ssh myserver 'docker run --rm --name api-check --name api -e APPLY=1 api-image python x.py'`,
+  `ssh myserver 'docker compose exec -T api-check python x.py --apply'`,
+  `docker --config "/w/my cfg" --context prod exec -e APPLY=1 api python /tmp/x.py`,
+  `docker -Hssh://me@myserver exec -e APPLY=1 api python /tmp/x.py`,
+  `ssh myserver 'docker exec api /app/fix.py --apply'`,
+  `ssh myserver 'docker exec -i api python -' <<'EOF'\nrun("see #12", dry=False)\nEOF`,
+  ...[
+    'env --chdir /w',
+    'sudo --user app',
+    'timeout 60',
+    'timeout -k 5 60s',
+    'env A=1',
+    'sudo -u app env',
+    'nohup',
+    'if ! ',
+    'X=1'
+  ].map(
     (wrapper) =>
       `ssh myserver bash <<'EOF'\ncd ~/api\n${wrapper} docker exec -e APPLY=1 api python /tmp/x.py\nEOF`
   ),
@@ -82,7 +98,6 @@ it.each([
   `podman exec -e APPLY=1 api python x.py`,
   `ssh myserver 'docker exec -unode api-check python x.py --apply'`,
   `docker --config /w/cfg run -c 512 -e APPLY=1 api python x.py`,
-  `ssh myserver 'docker run --rm --name api-check -e APPLY=1 api-image python x.py'`,
   `ssh myserver 'docker exec -i api python -' <<'EOF'\n# e.g. timeout 60 docker exec -e APPLY=1 api python x.py\nprint(1)\nEOF`,
   `APPLY=1 python3 x.py; ssh myserver 'docker logs api'`
 ])('passes %s', (command) => {

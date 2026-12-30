@@ -2,7 +2,7 @@
 // a variable and the SQL in a file, and neither shows in the call itself. Only a call read whole counts, any
 // other shape keeps the card. Answer a finding by a shorter list, never by reading more shell.
 import { readFileAt } from './outgoing-fed-script'
-import { contextKeys, reboundElsewhere } from './outgoing-shell-words'
+import { COMPOUND, contextKeys, reboundElsewhere } from './outgoing-shell-words'
 
 // Text the shell hands on as typed: no variable, no command inside.
 const VISIBLE = String.raw`(?:"(?:[^"\\$\x60]|\\["\\$\x60]|\$(?![\w({!@*#?$-]))*"|'[^']*')`
@@ -15,7 +15,7 @@ const CALL = new RegExp(
 )
 const MAX_CALLS = 50
 const ASSIGNED =
-  /(?<=^|[\n;]|&&)[ \t]*([A-Za-z_]\w*)=(?:"([^"\\\x60\n]*)"|'([^'$\n]*)'|([^\s"'\\\x60;&|()<>]+))[ \t]*(?=$|[\n;]|&&)/g
+  /(?<=^|(?<!&&|\|)[ \t]*[\n;])[ \t]*([A-Za-z_]\w*)=(?:"([^"\\\x60\n]*)"|'([^'$\n]*)'|([^\s"'\\\x60;&|()<>]+))[ \t]*(?=$|[\n;]|&&)/g
 const READ_ONLY_DB =
   /^file:(?:\$(?:HOME|PWD)(?=\/)|\$\{(?:HOME|PWD)\}(?=\/))?[^?#$"]+\?mode=ro(?:&immutable=1)?$/
 // Why these with `mode=ro` (GA1): it covers the main database alone; each of them opens or writes another.
@@ -67,6 +67,8 @@ function runsOnce(command: string, call: RegExpMatchArray): boolean {
 function standsWhereRead(before: string, file: string): boolean {
   return (
     !/^["']~/.test(file) &&
+    // Why: `..` after a symlink is another folder to the shell than to whoever checks the file.
+    !/\.\.(?:[/"\s;&]|$)/.test(`${before}${file}`) &&
     (/^["']?(?:[/~]|\$(?!\{?PWD))/.test(file) ||
       !/\b(?:cd|pushd|popd)\b/.test(
         before.replace(/^\s*cd[ \t]+(?!["']~)[^\n;&|()<>]+(?:;|&&|\n)/, '')
@@ -96,6 +98,8 @@ export function withoutProvenReads(command: string, cwd: string | null): string 
     if (
       /^[^?#]+\?mode=ro(?:&immutable=1)?$/.test(value) &&
       keys[at] === '' &&
+      // What runs before it is plain, so it surely is set when the call comes.
+      !COMPOUND.test(command.slice(0, at)) &&
       !values.has(match[1]) &&
       !reboundElsewhere(command, match[1])
     ) {

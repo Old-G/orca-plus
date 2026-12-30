@@ -7,12 +7,9 @@ import { contextKeys } from './outgoing-shell-words'
 export const SSH_WORD = String.raw`ssh(?=\s)(?!\s+(?:\S*[^\x20-\x7e\s]|[\w.@-]+[:,](?:\s|$)))`
 export const SSH_CALL = new RegExp(String.raw`(?:^|[\s;&|(\x60{"'/]|\$\()${SSH_WORD}\s+`, 'g')
 
-// An engine's own options that take a value as a word of its own, before the one that names the machine; bounded to stay linear.
-const ENGINE_VALUE = String.raw`(?:--(?:config|log-level|tls(?:cacert|cert|key)|root|runroot|identity|file|project-name|project-directory|env-file|profile)|-[lfp])\s`
-const ENGINE_OPTIONS = String.raw`(?:${ENGINE_VALUE}\s*\S+\s+|(?!${ENGINE_VALUE})-{1,2}[\w-]+(?:=\S+)?\s+){0,20}?`
-// Why kubectl and an engine elsewhere: what they are given runs on that machine too.
+// Why kubectl and a Docker engine elsewhere: what they are given runs on that machine too.
 const SERVER_CALL = new RegExp(
-  String.raw`(?:^|[\s;&|(\x60{"'/]|\$\()(?:${SSH_WORD}|kubectl(?=\s)|docker(?:-compose)?\s+${ENGINE_OPTIONS}(?:-H|--host|--context|-c)(?=[\s=])|podman\s+${ENGINE_OPTIONS}(?:--connection|-c|--url|--remote|-r)(?=[\s=]))`,
+  String.raw`(?:^|[\s;&|(\x60{"'/]|\$\()(?:${SSH_WORD}|kubectl(?=\s)|docker(?:-compose)?\s+(?:-{1,2}[\w-]+(?:=\S+)?\s+)*?(?:-H|--host|--context|-c)(?=[\s=]))`,
   'g'
 )
 // What runs in a container here; bounded, so a long line of engine names stays cheap to read.
@@ -20,14 +17,13 @@ const CONTAINER_CALL =
   /(?:^|[\s;&|(\x60{"'/])(?:docker|podman|nerdctl)(?:-compose)?\s(?:[^\n;|&]{0,400}?\s)?(?:exec|run|create)(?=\s)/g
 // Why: every call is followed to its end; past this many the whole command counts as run on a server.
 export const MAX_CALLS = 100
-const ENGINE_ELSEWHERE =
-  /\b(?:DOCKER_(?:HOST|CONTEXT)|CONTAINER_(?:HOST|CONNECTION))=|\bdocker\s+context\s+use\b/
+const ENGINE_ELSEWHERE = /\bDOCKER_(?:HOST|CONTEXT)=|\bdocker\s+context\s+use\b/
 
 /** A cluster or a Docker engine elsewhere is called: which machine that is, the text does not say. */
 export function callsOtherEngine(command: string): boolean {
   return (
     ENGINE_ELSEWHERE.test(command) ||
-    [...command.matchAll(SERVER_CALL)].some(([call]) => /kubectl|docker|podman/.test(call))
+    [...command.matchAll(SERVER_CALL)].some(([call]) => /kubectl|docker/.test(call))
   )
 }
 
@@ -81,7 +77,7 @@ export function serverPlaces(
   containers = false
 ): (at: number) => boolean {
   const calls = [...command.matchAll(SERVER_CALL)].map(
-    (call) => call.index + call[0].search(/ssh|kubectl|docker|podman/)
+    (call) => call.index + call[0].search(/ssh|kubectl|docker/)
   )
   const inside = containers
     ? [...command.matchAll(CONTAINER_CALL)].map(({ index }) => index + 1)

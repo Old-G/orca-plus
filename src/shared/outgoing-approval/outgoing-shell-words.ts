@@ -234,7 +234,8 @@ const LITERAL_VALUE = /^(["']?)([^\s'"$`\\;&|()<>{}*?[\]~]+)\1/
 const SHELL_OWNED =
   /^(?:_|PWD|OLDPWD|REPLY|IFS|HOME|PATH|CDPATH|ENV|BASH_ENV|SHELLOPTS|BASHOPTS|PS4|RANDOM|SECONDS|LINENO)$/
 // Why: what runs before a literal setting must be plain commands, so the setting surely runs here.
-const COMPOUND = /[{}()`]|<<|\b(?:if|then|else|elif|do|while|until|for|case|select|function)\b/
+export const COMPOUND =
+  /[{}()`]|<<|\b(?:if|then|else|elif|do|while|until|for|case|select|function)\b/
 
 /**
  * Whether a shell outside this context expands `$X` first: a double quote, backquote or unquoted heredoc

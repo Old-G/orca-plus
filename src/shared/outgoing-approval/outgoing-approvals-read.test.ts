@@ -23,6 +23,7 @@ const UNSAFE: Record<string, string> = {
 }
 const FILES: Record<string, string> = {
   ...UNSAFE,
+  '/w/link/../count.sql': 'select 1;',
   '/w/sub/count.sql': 'select 1;',
   '/w/count.sql': '.mode list\nselect source, count(*) from drafts group by 1;'
 }
@@ -64,6 +65,11 @@ it.each([
   `${DB}; python3 /w/make.py; ${READ}`,
   `${DB}; cp /tmp/new.sql /w/count.sql; ${READ}`,
   `${DB}; cat <<'EOF' > /w/count.sql\nUPDATE drafts SET status='approved';\nEOF\n${READ}`,
+  `${DB}; sqlite3 "$DB" < /w/link/../count.sql`,
+  `cd /w/link/..; ${DB}; sqlite3 "$DB" < count.sql`,
+  `false && M="x?mode=ro"; sqlite3 "file:${PATH}$M" "UPDATE drafts SET status='approved'"`,
+  `if false; then\nM="x?mode=ro"\nfi\nsqlite3 "file:${PATH}$M" "UPDATE drafts SET status='approved'"`,
+  `false &&\nM="x?mode=ro"; sqlite3 "file:${PATH}$M" "UPDATE drafts SET status='approved'"`,
   `(cd /w); ${DB}; sqlite3 "$DB" < sub/count.sql`,
   `cd /w | true; ${DB}; sqlite3 "$DB" < count.sql`,
   `(cd /w); cd /w; ${DB}; sqlite3 "$DB" < count.sql`,

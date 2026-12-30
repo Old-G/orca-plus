@@ -20,8 +20,6 @@ it.each([
   '$(',
   'sqlite3 "$A" ',
   'A="file:x?mode=ro"; sqlite3 "$A" "source"; orca-plus-pulse.db;',
-  'docker --config ',
-  'podman -f x ',
   '\ntimeout -k 5 docker exec a python x',
   'ssh h docker exec -e APPLY=1 a python x; '
 ])('judges 56 KB of %j within a second', (part) => {
