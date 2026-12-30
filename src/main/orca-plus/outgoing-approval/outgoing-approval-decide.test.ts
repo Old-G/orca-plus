@@ -370,6 +370,51 @@ describe('a message moved to the other service always gets a card', () => {
     }
   })
 
+  const CURL = 'curl -X POST https://api.clickup.com/api/v2/task/DEV-18114/comment'
+  const untagged: [string, Record<string, unknown>][] = [
+    [COMMENT, { entity_id: 'DEV-18114', comment_text: text }],
+    ['mcp__clickup__clickup_create_task_comment', { task_id: 'DEV-18114', comment_text: text }],
+    [
+      'mcp__gateway__call',
+      { server: 'clickup', tool: 'clickup_create_comment', arguments: { comment_text: text } }
+    ],
+    ['Bash', { command: `${CURL} -d '{"comment_text":"-dev Is it done?"}'` }],
+    ['Bash', { command: `git push --force origin feature && ${CURL} -d @comment.json` }]
+  ]
+
+  it.each(untagged)('a comment that tags nobody waits on a card too (%s %o)', (tool, input) => {
+    let hold = true
+    const { start } = openGate(() => hold)
+    const { gate, send, move } = start()
+    expect(send(tool, input).state).toBe('pass')
+    move(SLACK, slack)
+    expect(send(tool, input).state).toBe('pending')
+    hold = false
+    expect(send(tool, input).state).toBe('pending')
+    expect(gate.pendingCards()).toHaveLength(2)
+    expect(send(tool, input, { agentSessionId: 'chat-2', sessionId: 's2' }).state).toBe('pass')
+  })
+
+  it('shows that comment whole on its card, and what only reads or resolves still passes', () => {
+    const { start } = openGate(() => true)
+    const { gate, send, move } = start()
+    move(SLACK, slack)
+    send(...untagged[0])
+    expect(gate.pendingCards()[0]).toMatchObject({
+      kind: 'clickup-comment',
+      target: 'DEV-18114',
+      body: text,
+      call: { editField: 'comment_text', toolInput: untagged[0][1] }
+    })
+    for (const [tool, input] of [
+      ['mcp__clickup__clickup_get_task_comments', { task_id: 'DEV-18114' }],
+      ['mcp__clickup__clickup_update_comment', { comment_id: '1', resolved: true }],
+      ['Bash', { command: 'curl https://api.clickup.com/api/v2/task/DEV-18114/comment' }]
+    ] as const) {
+      expect(send(tool, input).state).toBe('pass')
+    }
+  })
+
   it('leaves the rule and the switch as they were in every other chat', () => {
     let hold = true
     const { db, start } = openGate(() => hold)

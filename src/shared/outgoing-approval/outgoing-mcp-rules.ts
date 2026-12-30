@@ -152,7 +152,7 @@ export function classifyMcpCall(name: McpToolName, input: unknown): OutgoingActi
 }
 
 /** The tools an input names, at any depth, each with what it is given. */
-function innerCalls(
+export function innerCalls(
   outer: McpToolName,
   input: unknown
 ): { name: McpToolName; input: Record<string, unknown> }[] {
