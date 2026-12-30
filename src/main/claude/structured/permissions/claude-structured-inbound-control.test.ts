@@ -68,6 +68,43 @@ describe('Claude permission requests in a read-only session (#56822)', () => {
   })
 })
 
+// Custom build (send-gate): the owner's own gate asks before something goes out to people.
+describe('Claude permission requests in Full access', () => {
+  function askInFullAccess(decisionReason?: string) {
+    const emit = vi.fn()
+    const { handlers } = claudeLaunchPermissions(
+      { sessionId: 's1', prompts: new ClaudePromptRegistry(), emit },
+      { options: { extraArgs: { 'dangerously-skip-permissions': null } }, providerSessionId: 'p1' }
+    )
+    const frames = [
+      { type: 'system', subtype: 'init', session_id: 'p1' },
+      { type: 'control_request', request_id: 'r1', request: { subtype: 'can_use_tool' } }
+    ]
+    handlers.onStdout?.(frames.map((frame) => `${JSON.stringify(frame)}\n`).join(''))
+    const result = handlers.canUseTool?.(
+      'Bash',
+      { command: 'echo SEND' },
+      {
+        signal: new AbortController().signal,
+        requestId: 'r1',
+        toolUseID: 't1',
+        ...(decisionReason ? { decisionReason } : {})
+      }
+    )
+    return { result, prompted: emit.mock.calls.some(([event]) => event.type === 'prompt') }
+  }
+
+  it("shows the person the send gate's ask", () => {
+    expect(askInFullAccess('[send-gate] To Ann: hello').prompted).toBe(true)
+  })
+
+  it.each([undefined, 'A hook asks', 'See [send-gate]'])('approves %s itself', async (reason) => {
+    const { result, prompted } = askInFullAccess(reason)
+    expect(prompted).toBe(false)
+    expect(await result).toMatchObject({ behavior: 'allow', toolUseID: 't1' })
+  })
+})
+
 describe('Claude reads of the shared attachment store (#53896)', () => {
   it("gives Claude every upload folder the chat claims, never the store or another chat's", async () => {
     const root = join(tmpdir(), 'agent-session-attachments')
