@@ -2,8 +2,11 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { HQ_OWNER_WORDS_SOURCE, HQ_OWNER_WORDS_UNDELIVERED_SOURCE } from '../../shared/hq-journal'
 import { agentFinishedBellItem } from '../../shared/pulse-bell'
 import { chatPaneKey } from '../../shared/agent-session/view/chat-pane-address'
+import { readOutgoingSentContext } from '../../shared/outgoing-approval/outgoing-sent-context'
+import { HQ_PERMISSION_RESEND_SOURCE } from '../../shared/pulse-permission'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import {
   HQ_BELL_FULL_MS,
@@ -13,6 +16,7 @@ import {
   HQ_JOURNAL_SYNC_WINDOW_MS
 } from './hq-journal-collect'
 import { hqPhoneUnsentRows } from './hq-phone-send'
+import { permissionJournal } from './hq-journal-permission'
 import { createHqJournalService, type HqJournalService } from './hq-journal-service'
 
 let hq: string
@@ -452,6 +456,88 @@ describe('HQ+ journal', () => {
       }
     }
     expect(JSON.stringify(await service.events({ sessionId: 'claude_hq' }))).not.toContain(words)
+  })
+
+  it('no reader of events gets the note of an answer a phone could not deliver; the retry card keeps it', async () => {
+    const note = 'Only after the payroll run'
+    const { record: draft } = db.addDraft({
+      kind: 'other',
+      title: 'Deploy payouts',
+      body: 'Run the deploy',
+      target: 'claude_api',
+      source: 'permission'
+    })
+    const decision = db.logDecision({ title: 'Deploy payouts', source: 'owner' })
+    const place = () => ({ room: 'acme', project: 'acme-api', hq: false, firm: true })
+    const sync = (permissionDelivery: 'pending' | 'failed', permissionFailures: number) =>
+      db.recordJournal(
+        permissionJournal(draft, place, {
+          ...decision,
+          outcome: 'approved',
+          draftId: draft.id,
+          sentContext: readOutgoingSentContext({
+            agentSessionId: 'claude_api',
+            permissionDelivery,
+            permissionFailures,
+            permissionNote: note,
+            permissionStopped: 'phone'
+          })
+        }).map((row) => ({ ...row, address: 'acme-api/payouts' }))
+      )
+    const ownerWords = (source: string, status: 'open' | 'dropped' | 'done', body: string) => ({
+      workspace: 'acme',
+      project: 'acme-api',
+      address: 'acme-api/payouts',
+      sessionId: 'claude_api',
+      kind: 'chat.message',
+      at: clock,
+      personId: null,
+      title: `Words: ${body}`,
+      body,
+      needs: 'nobody' as const,
+      status,
+      replyTo: null,
+      refKind: null,
+      refId: null,
+      source,
+      dedupeKey: `${source}:${status}`
+    })
+    db.recordJournal([
+      ownerWords(HQ_OWNER_WORDS_SOURCE, 'open', note),
+      ownerWords(HQ_OWNER_WORDS_SOURCE, 'dropped', note),
+      ownerWords(HQ_OWNER_WORDS_UNDELIVERED_SOURCE, 'open', note),
+      ownerWords(HQ_OWNER_WORDS_SOURCE, 'done', 'Words the chat has')
+    ])
+    const filters = [{}, { needs: 'owner' }, { kind: 'approve.*' }, { text: 'payroll' }]
+    // The card is sent again and comes back again; its row keeps the note under another source each time.
+    for (const [delivery, failures] of [
+      ['failed', 1],
+      ['pending', 1],
+      ['failed', 2]
+    ] as const) {
+      sync(delivery, failures)
+      for (const caller of [
+        { sessionId: 'claude_api' },
+        { sessionId: 'claude_hq', room: 'acme' },
+        { sessionId: 'claude_hq' }
+      ]) {
+        for (const filter of filters) {
+          expect(JSON.stringify(await service.events({ ...caller, ...filter }))).not.toContain(note)
+        }
+      }
+    }
+    expect(JSON.stringify(await service.events({ sessionId: 'claude_api' }))).toContain(
+      'Words the chat has'
+    )
+    expect(JSON.stringify(await service.events({ sessionId: 'claude_api' }))).toContain(
+      'Permission: Deploy payouts'
+    )
+    const inThread = db.listJournal({ address: 'acme-api/payouts', withoutUnsentWords: true })
+    expect(inThread).toHaveLength(2)
+    expect(JSON.stringify(inThread)).not.toContain(note)
+    expect(db.listJournal({ source: HQ_PERMISSION_RESEND_SOURCE })).toMatchObject([
+      { status: 'open', body: expect.stringContaining(note) }
+    ])
   })
 
   it('lets HQ+ read one room in full and records that it did', async () => {

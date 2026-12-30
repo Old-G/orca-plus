@@ -4,10 +4,11 @@ import { isProbeContainer } from './outgoing-remote-own-rules'
 import { endOfCall, MAX_CALLS, serverPlaces } from './outgoing-remote-scope'
 import { contextKeys } from './outgoing-shell-words'
 
-// The scan of the options is bounded; a call that outruns it matches with no verb, and nothing excuses it.
+// Why the verb is optional: long options or a quoted `&` stop the scan, which proves no absence of one;
+// VERB_HEAD then looks through the whole call, whose end is found by its quotes.
 const ENGINE_CALL =
-  /(?<![\w.-])(?:docker|podman|nerdctl)(?:-compose)?\s(?:(?:[^\n;|&]{0,400}?\s)?(exec|run)(?=\s)|(?=[^\n;|&]{400}))/g
-const RUNS = /\s(?:exec|run)\s/
+  /(?<![\w.-])(?:docker|podman|nerdctl)(?:-compose)?\s(?:(?:[^\n;|&]{0,400}?\s)?(exec|run)(?=\s))?/g
+const VERB_HEAD = /^[\s\S]*?\s(?:exec|run)(?=\s)/
 // An option before the verb that names another machine, however its value is spelled.
 const ENGINE_ELSEWHERE = /\s(?:-H|-c|-r|--host|--context|--connection|--url|--remote)/
 const ENGINE_BY_ENV = /\bCONTAINER_(?:HOST|CONNECTION)=/
@@ -31,6 +32,17 @@ const NOT_RUN = /"""[\s\S]*?"""|'''[\s\S]*?'''|\bdef\s+\w+\s*\([^)]*\)/g
 const codeOf = (text: string): string => text.replace(NOT_RUN, '').replace(COMMENT, '$1')
 
 const TAKES_VALUE = /^(?:-[dit]*[ewu]|--(?:env|env-file|workdir|user|detach-keys))$/
+
+// More follows the closing quote (`'a'\''b'`, `"a" b`: ssh joins them), unless it only closes an outer quote.
+const JOINED = /^['"](?!["']?[ \t]*(?:\d?[\r\n;&|()<>]|$))/
+
+/** The engine call here; to the end of the text where quotes leave its own end unsure. */
+function callAt(shell: string, keys: string[], at: number): string {
+  const end = endOfCall(shell, keys, at)
+  const call = shell.slice(at, end)
+  const unsure = /\\["']/.test(call) || JOINED.test(shell.slice(end - 1))
+  return unsure ? shell.slice(at) : call
+}
 
 /** Only `exec` names a container that surely is the one listed: a `run` or a compose service may be any. */
 function runsInProbe(head: string, options: string): boolean {
@@ -95,20 +107,19 @@ export function runsWritingScript(shell: string): boolean {
   }
   const keys = contextKeys(shell)
   const onServer = serverPlaces(shell, keys)
-  const working = found.flatMap(({ index, 0: head, 1: verb }) => {
-    const call = shell.slice(index, endOfCall(shell, keys, index))
+  const working = found.flatMap(({ index, 0: scanned, 1: verb }) => {
+    const call = callAt(shell, keys, index)
+    const head = verb ? scanned : VERB_HEAD.exec(call)?.[0]
     if (
-      !(
-        onServer(index) ||
-        ENGINE_ELSEWHERE.test(verb ? head : call) ||
-        ENGINE_BY_ENV.test(shell)
-      ) ||
+      !head ||
+      !(onServer(index) || ENGINE_ELSEWHERE.test(head) || ENGINE_BY_ENV.test(shell)) ||
       isScriptData(shell, keys, index)
     ) {
       return []
     }
-    const works = verb ? !runsInProbe(head, call.slice(head.length)) : RUNS.test(call)
-    return works && INTERPRETER.test(call) ? [{ call, index }] : []
+    return INTERPRETER.test(call) && !runsInProbe(head, call.slice(head.length))
+      ? [{ call, index }]
+      : []
   })
   if (working.some(({ call, index }) => saysWrite(call, shell.slice(0, index)))) {
     return true

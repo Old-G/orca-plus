@@ -159,8 +159,9 @@ export type HqJournalQuery = {
   source?: string
   /** Custom build (hq-owner-cards): only what chats said, without the owner's cards. */
   withoutOwnerCards?: boolean
-  /** Custom build (hq-owner-cards): what `orca hq` prints, so any agent may read it: neither the card with an
-   *  unpaired phone's words nor the message row they were written down in before they were taken back. */
+  /** Custom build (hq-owner-cards): what `orca hq` prints, so any agent may read it: neither a card with an
+   *  unpaired phone's words (a message or the note of a permission) nor the message row they were written
+   *  down in before they were taken back. */
   withoutUnsentWords?: boolean
   /** Custom build (pulse-hot-indexes): the one row written under this key. */
   dedupeKey?: string

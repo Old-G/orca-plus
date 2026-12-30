@@ -21,7 +21,8 @@ it.each([
   '$(',
   'sqlite3 "$A" ',
   'A="file:x?mode=ro"; sqlite3 "$A" "source"; orca-plus-pulse.db;',
-  '\ntimeout -k 5 docker exec a python x'
+  '\ntimeout -k 5 docker exec a python x',
+  'docker a '
 ])('judges 56 KB of %j within a second', (part) => {
   const start = performance.now()
   classifyShellCommandAll(part.repeat(56_000 / part.length))
@@ -34,4 +35,20 @@ it('looks for a writing script in 56 KB of calls in linear time', () => {
   const start = performance.now()
   expect(runsWritingScript(command)).toBe(false)
   expect(performance.now() - start).toBeLessThan(500)
+})
+
+it('looks for the verb behind 56 KB of options in linear time', () => {
+  const calls = `ssh h docker ${'a '.repeat(280)}python; `.repeat(95)
+  const unsure = `ssh h "docker \\"a; python b" 'c'"$D"; `.repeat(95)
+  const joined = `ssh h 'docker a'${"\\''b'".repeat(9000)} python`
+  for (const command of [
+    calls,
+    `ssh h docker ${'python a '.repeat(6200)}`,
+    `${unsure}${' python a'.repeat(5800)}`,
+    joined
+  ]) {
+    const start = performance.now()
+    expect(runsWritingScript(command)).toBe(false)
+    expect(performance.now() - start).toBeLessThan(500)
+  }
 })

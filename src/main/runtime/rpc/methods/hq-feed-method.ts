@@ -5,6 +5,7 @@ import { readBoardLabels } from '../../../hq-today/hq-board-labels'
 import { resolveProjectIdentity } from '../../../../shared/hq-project-key'
 import { PULSE_BELL_KIND, readPulseBellSessionId } from '../../../../shared/pulse-bell'
 import { defineMethod } from '../core'
+import { isPersonRpcCaller } from '../callers/rpc-caller-identity'
 import {
   HqChatOpenedParams,
   HqClosedDidParams,
@@ -98,7 +99,12 @@ export const HQ_FEED_METHOD = defineMethod({
   permission: 'workspace',
   share: 'not-shared',
   params: HqFeedParams,
-  handler: async (params, { runtime }) => {
+  handler: async (params, context) => {
+    // Why: the owner's cards hold words no chat was given; agents read `orca hq events`, which leaves them out.
+    if (!isPersonRpcCaller(context)) {
+      throw new Error('hq.feed is the owner’s screen. Read the journal with `orca hq events`.')
+    }
+    const { runtime } = context
     if (params.headquarters) {
       const { room, board } = params.headquarters
       const root = runtime.parts.host.requireStore().getSettings().hqPath
@@ -266,7 +272,7 @@ export const HQ_FEED_METHOD = defineMethod({
         ? HQ_FEED_NO_LEDGER
         : runtime.pulseListLedgerFeed(params.since ?? Date.now() - HQ_PLUS_FEED_WINDOW_MS)
     }
-    // Why: without `delta` (the phone, the CLI, an older screen) the answer is the whole feed as before.
+    // Why: without `delta` (the phone, an older screen) the answer is the whole feed as before.
     return params.delta === undefined ? result : { delta: deltas.encode(result, params.delta) }
   }
 })

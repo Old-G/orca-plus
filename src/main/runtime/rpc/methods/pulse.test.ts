@@ -5,6 +5,8 @@ import type { OrcaRuntimeService } from '../../orca-runtime'
 import { PulseDb } from '../../../orca-plus/pulse/pulse-db'
 import { RuntimePulseCommands } from '../../runtime-pulse-commands'
 import { RpcDispatcher } from '../dispatcher'
+import type { RpcCallerIdentity } from '../callers/rpc-caller-identity'
+import { HQ_FEED_METHOD } from './hq-feed-method'
 import { PULSE_METHODS } from './pulse'
 import { noClientBrowserPages } from '../testing/no-client-browser-pages.test-fixtures'
 
@@ -216,6 +218,99 @@ describe('pulse RPC methods', () => {
     expect(await call('pulse.listDecisions', { limit: 5 })).toMatchObject([
       { kind: 'decision', title: 'Ship Monday' }
     ])
+  })
+
+  it('decisions list no words of an answer the asking chat did not get', async () => {
+    const { call, commands } = setup()
+    const answer = (permissionDelivery: 'pending' | 'failed' | 'delivered') => {
+      const words = `Only after payroll, ${permissionDelivery}`
+      const { id } = commands.pulseLogDecision({ title: permissionDelivery, source: 'owner' })
+      open[0].setDecisionContextNotified(id, {
+        ...readOutgoingSentContext({ chatName: 'Payouts' })!,
+        permissionDelivery,
+        permissionText: `Approved. ${words}`,
+        permissionNote: words
+      })
+    }
+    answer('pending')
+    answer('failed')
+    answer('delivered')
+    for (const method of ['pulse.listDecisions', 'pulse.snapshot', 'pulse.events']) {
+      const seen = JSON.stringify(await call(method, method === 'pulse.snapshot' ? undefined : {}))
+      expect(seen).not.toMatch(/payroll, (?:pending|failed)/)
+      expect(seen).toContain('Only after payroll, delivered')
+      expect(seen).toContain('"permissionDelivery":"failed"')
+    }
+    expect(JSON.stringify(commands.pulseListDecisions(5))).toContain('Only after payroll, failed')
+  })
+
+  it('the owner’s feed, with words no chat was given, answers a person and no agent', async () => {
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: `setup` serves another method list; the feed's own reads are the ones below.
+    const runtime = {
+      parts: {
+        browser: noClientBrowserPages,
+        host: {
+          getRuntimeId: () => 'runtime-test',
+          requireStore: () => ({ getSettings: () => ({}) })
+        }
+      },
+      getSubscriptionRegistrationVersion: () => 0,
+      pulseListJournal: () => [],
+      pulseReadInbox: async () => [],
+      pulseListLedgerFeed: () => null,
+      pulseListSessionsByAddress: () => [],
+      pulseChats: () => ({ handoffsBehind: () => [] })
+    } as unknown as OrcaRuntimeService
+    const feed = new RpcDispatcher({ runtime, methods: [HQ_FEED_METHOD] })
+    const ask = (caller: RpcCallerIdentity) =>
+      feed.dispatch({ id: randomUUID(), authToken: '', method: 'hq.feed', params: {} }, { caller })
+    for (const agent of [
+      { kind: 'local-cli' },
+      { kind: 'paired-device', deviceId: 'd1', agent: true }
+    ] as const) {
+      expect(await ask(agent)).toMatchObject({ ok: false })
+    }
+    for (const person of [
+      { kind: 'desktop' },
+      { kind: 'paired-device', deviceId: 'd1' }
+    ] as const) {
+      const answer = await ask(person)
+      expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true })
+    }
+  })
+
+  it('the event feed names a journal row, not its words: a room reads those', async () => {
+    const { call } = setup()
+    await call('pulse.logDecision', { title: 'Ship Monday', source: 'agent' })
+    open[0].recordJournal([
+      {
+        workspace: 'acme',
+        kind: 'chat.message',
+        project: null,
+        address: null,
+        sessionId: null,
+        personId: null,
+        title: 'From HQ+: Only after payroll',
+        body: 'Only after payroll',
+        needs: 'owner:reply',
+        status: 'open',
+        replyTo: null,
+        refKind: null,
+        refId: null,
+        source: 'phone-unsent',
+        dedupeKey: 'phone-unsent:op-1'
+      }
+    ])
+    const feed = await call('pulse.events', {})
+    expect(JSON.stringify(feed)).not.toContain('Only after payroll')
+    expect(feed).toMatchObject({
+      events: expect.arrayContaining([
+        expect.objectContaining({
+          kind: 'journal.added',
+          payload: expect.objectContaining({ workspace: 'acme', source: 'phone-unsent' })
+        })
+      ])
+    })
   })
 
   it('an answer the asking chat has not got yet is not read out with its decision', async () => {

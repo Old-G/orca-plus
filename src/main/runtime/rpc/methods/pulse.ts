@@ -32,6 +32,7 @@ import {
   PulseUpsertPersonParams
 } from '../../../../shared/rpc-contract/pulse-params'
 import { OUTGOING_APPROVAL_BELL_KIND } from '../../../../shared/outgoing-approval/outgoing-approval-bell'
+import { eventForAgents } from '../../../../shared/outgoing-approval/outgoing-undelivered-answer'
 import { HQ_WAITING_REPLY_KIND } from '../../../../shared/hq-waiting-reply-bell'
 import { withoutUnsentPermissionWords } from '../../../../shared/pulse-permission'
 
@@ -58,7 +59,10 @@ export const PULSE_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: PulseEventsParams,
-    handler: async (params, { runtime }) => runtime.pulseEvents(params.afterSeq, params.limit)
+    handler: async (params, { runtime }) => {
+      const { events, latestSeq } = runtime.pulseEvents(params.afterSeq, params.limit)
+      return { events: events.map(eventForAgents), latestSeq }
+    }
   }),
   defineMethod({
     name: 'pulse.feed',
