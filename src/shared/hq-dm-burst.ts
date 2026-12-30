@@ -245,11 +245,25 @@ export function hqFoldDmBursts<T extends HqDmBurstDraft>(
       const owned = shown ? null : hqDmOwnerTalk(burst, talk, now)
       if (owned === 'answered') {
         dropped.push({ burst, reason: 'owner_talk' })
-      } else if (owned && owned !== 'spoke') {
+      } else if (owned && typeof owned === 'object') {
         waiting.push({ burst, until: owned.until })
       } else {
         const card = hqJoinDm(burst)
-        out.push(owned === 'spoke' ? { ...card, ownerSpoke: true } : card)
+        // Why: a line read late, or beside a voice message nobody heard, may have more to answer.
+        const unsure = burst.some(
+          (line) => line.ownerSpoke || hqUnheardVoice(line) || hqCutVoice(line.text)
+        )
+        out.push(
+          owned
+            ? {
+                ...card,
+                ownerSpoke: true,
+                ...(owned === 'replied' && !unsure
+                  ? { ownerAnswered: [card.ts, ...(card.more ?? [])] }
+                  : {})
+              }
+            : card
+        )
       }
     }
   }

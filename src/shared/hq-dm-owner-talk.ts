@@ -33,18 +33,24 @@ function answers(reply: string, asked: string): boolean {
   )
 }
 
+/** Words of his that may settle it, a promise too. Not a question back, a picture, or another task. */
+function told(reply: string, asked: string): boolean {
+  const said = reply.replace('[file]', ' ').replace(/https?:\/\/\S+|:[a-z0-9_+-]+:/gi, ' ')
+  return /\p{L}/u.test(said) && !hqDmQuestion(reply) && !hqDmRefConflict(asked, reply)
+}
+
 const inPlace = (line: HqDmTalkLine, root: string | null): boolean =>
   line.root === root || line.ts === root
 
 /** While the owner writes in a DM himself, a message waits for his answer. `until`: ask again then, when
  *  all he said is in. `answered`: a plain question he answered. `spoke`: he wrote back under anything else
- *  — words cannot tell whether that settled it, so he gets a card and the router leaves it alone. Null:
- *  the usual way. */
+ *  — words cannot tell whether that settled it, so he gets a card and the router leaves it alone;
+ *  `replied` when he told them something, so the card is a quiet line. Null: the usual way. */
 export function hqDmOwnerTalk(
   burst: readonly HqDmBurstDraft[],
   talk: readonly HqDmTalkLine[] | undefined,
   now: number
-): { until: number } | 'answered' | 'spoke' | null {
+): { until: number } | 'answered' | 'replied' | 'spoke' | null {
   if (!talk || !burst.length) {
     return null
   }
@@ -79,7 +85,13 @@ export function hqDmOwnerTalk(
   if (!replies.length) {
     return null
   }
+  // Why: he answered the words as they stood; ones edited since are still open.
+  const edited = Math.max(...burst.map((line) => line.dmEditedAt ?? 0))
+  const current = replies.filter((line) => line.at > edited)
   const said = burst.map((line) => line.text).join('\n')
   const question = hqDmQuestion(said) && !asks(burst)
-  return question && replies.some((line) => answers(line.text, said)) ? 'answered' : 'spoke'
+  if (question && current.some((line) => answers(line.text, said))) {
+    return 'answered'
+  }
+  return current.some((line) => told(line.text, said)) ? 'replied' : 'spoke'
 }

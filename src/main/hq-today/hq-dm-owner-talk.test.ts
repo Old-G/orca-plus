@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { HqDmTalkLine } from '../../shared/hq-dm-burst'
-import { hqIntakeKey, type HqIntake } from '../../shared/hq-slack-intake'
+import { hqAnsweredByHand } from '../../shared/hq-answered-by-hand'
+import { hqIntakeKey, readHqIntake, type HqIntake } from '../../shared/hq-slack-intake'
 import type { PulseBellInput } from '../../shared/pulse-bell'
 import { hqDmTalkFiles } from './hq-dm-owner-talk-store'
 import type { HqIntakeAnswer } from './hq-intake-answers'
@@ -92,7 +93,12 @@ async function poll(
   return {
     texts: cards.map((card) => card.text),
     wakes,
-    manual: cards.map((card) => !!card.ownerSpoke)
+    manual: cards.map((card) => !!card.ownerSpoke),
+    quiet: cards
+      .filter((card) => hqAnsweredByHand(readHqIntake(JSON.stringify(card))!))
+      .map((card) => card.text),
+    raises: items.flatMap((item) => (item.raise ? [item.raise] : [])),
+    raised: () => new Map(cards.map((card) => [hqIntakeKey(card), JSON.stringify(card)]))
   }
 }
 
@@ -210,7 +216,7 @@ describe('a DM the owner is answering himself', () => {
       { channel: 'D0ANN01', authorSlackId: 'UANN', at: hers.at, ts: hers.ts, threadTs: ROOT }
     ]
     for (const now of [1, 11 * MIN]) {
-      expect(await poll(now, [hers], [[-30, 'привет']], { answers })).toEqual({
+      expect(await poll(now, [hers], [[-30, 'привет']], { answers })).toMatchObject({
         manual: [],
         texts: [],
         wakes: []
@@ -226,6 +232,155 @@ describe('a DM the owner is answering himself', () => {
       [20, 'да']
     ]
     expect(await texts(11 * MIN, [shown], owner, { raised })).toHaveLength(1)
+  })
+})
+
+describe('a card he answered by hand is a quiet line', () => {
+  const hi: Line = [-30, 'привет']
+  const answer: Line = [40, 'да, сделаю']
+
+  it('stays quiet while nothing new comes, also when his words left the search', async () => {
+    const hers = [ann(0, 'отчёт пустой')]
+    const first = await poll(11 * MIN, hers, [hi, answer])
+    expect(first.quiet).toEqual(['отчёт пустой'])
+    expect((await poll(12 * MIN, hers, [], first)).quiet).toEqual(['отчёт пустой'])
+    expect((await poll(13 * MIN, [], [], first)).quiet).toEqual(['отчёт пустой'])
+  })
+
+  it('a file he answered is quiet too', async () => {
+    const hers = [ann(0, 'новый макет', { files: ['a.png'] })]
+    expect((await poll(11 * MIN, hers, [hi, answer])).quiet).toEqual(['новый макет'])
+  })
+
+  it('no answer seen: read late, or back from a wait the search lost', async () => {
+    const late = [ann(0, 'отчёт пустой', { ownerSpoke: true })]
+    expect(await poll(11 * MIN, late, [])).toMatchObject({ manual: [true], quiet: [] })
+    const store = { ownerTalk: hqDmTalkFiles(dir), slackAccount: () => 'ann' }
+    await poll(MIN, [ann(0, 'отчёт пустой')], [hi], store)
+    expect(await poll(300 * MIN, [], [], store)).toMatchObject({ manual: [true], quiet: [] })
+  })
+
+  it('his words under it are no answer: a question back, another task, a picture', async () => {
+    const hers = [ann(0, 'отчёт пустой по DEV-100, посмотри')]
+    for (const text of ['ты на созвон идёшь?', 'DEV-200 уже выкатили', '[file]', ':eyes:']) {
+      const got = await poll(11 * MIN, hers, [hi, [40, text]])
+      expect(got).toMatchObject({ manual: [true], quiet: [] })
+    }
+    // A question beside the answer takes nothing back.
+    const both = await poll(11 * MIN, hers, [hi, answer, [50, 'ты на созвон идёшь?']])
+    expect(both.quiet).toHaveLength(1)
+  })
+
+  it('a voice message nobody heard beside it keeps the card whole', async () => {
+    // What the search leaves on a line with an unheard voice next to it.
+    const beside = [ann(0, 'отчёт пустой', { ownerSpoke: true })]
+    expect((await poll(11 * MIN, beside, [hi, answer])).quiet).toEqual([])
+    const inside = [ann(0, 'отчёт пустой'), ann(20, '', { files: ['voice.m4a'] })]
+    expect((await poll(11 * MIN, inside, [hi, answer])).quiet).toEqual([])
+  })
+
+  it('only the message he answered is quiet, not the next one', async () => {
+    const hers = [ann(0, 'отчёт пустой'), ann(60, 'посмотри договор')]
+    const got = await poll(15 * MIN, hers, [hi, [30, 'да, сделаю']])
+    expect(got.texts).toEqual(['отчёт пустой', 'посмотри договор'])
+    expect(got.quiet).toEqual(['отчёт пустой'])
+  })
+
+  it('a new line or an edit in the card makes it whole again', async () => {
+    const hers = [ann(0, 'отчёт пустой')]
+    const first = await poll(11 * MIN, hers, [hi, answer])
+    const joined = await poll(12 * MIN, [...hers, ann(100, 'и договор тоже')], [], first)
+    expect(joined).toMatchObject({
+      texts: ['отчёт пустой\nи договор тоже'],
+      quiet: [],
+      raises: ['и договор тоже']
+    })
+    const edited = await poll(12 * MIN, [ann(0, 'отчёт пустой, посмотри')], [], first)
+    expect(edited).toMatchObject({
+      texts: ['отчёт пустой, посмотри'],
+      quiet: [],
+      raises: ['отчёт пустой, посмотри']
+    })
+    expect((await poll(12 * MIN, hers, [], first)).raises).toEqual([])
+  })
+
+  it.each([
+    ['a changed link', 'вот отчёт', { links: ['https://a.example/2'] }, 'https://a.example/2'],
+    ['a changed file', 'вот отчёт', { files: ['b.pdf'] }, 'b.pdf'],
+    ['words and a link', 'вот новый отчёт', { links: ['https://a.example/2'] }, 'вот новый отчёт']
+  ])('%s after his answer raises the card again', async (_what, text, over, raise) => {
+    const was = { links: ['https://a.example/1'], files: ['a.pdf'] }
+    const first = await poll(11 * MIN, [ann(0, 'вот отчёт', was)], [hi, answer])
+    expect(first.quiet).toEqual(['вот отчёт'])
+    const now = [ann(0, text, { ...was, ...over })]
+    expect(await poll(12 * MIN, now, [], first)).toMatchObject({ quiet: [], raises: [raise] })
+  })
+
+  it('a new file without words after his answer raises the card again', async () => {
+    const hers = [ann(0, 'отчёт пустой')]
+    const first = await poll(11 * MIN, hers, [hi, answer])
+    const joined = [...hers, ann(100, '', { files: ['b.pdf'] })]
+    expect(await poll(12 * MIN, joined, [], first)).toMatchObject({ quiet: [], raises: ['b.pdf'] })
+  })
+
+  describe('the request was edited while it waited for its card', () => {
+    const open = () => ({ ownerTalk: hqDmTalkFiles(dir), slackAccount: () => 'ann' })
+    const was = ann(0, 'отчёт пустой', { links: ['https://a.example/1'], files: ['a.pdf'] })
+
+    it.each([
+      ['words', { text: 'отчёт пустой, посмотри договор' }],
+      ['a link', { links: ['https://a.example/2'] }],
+      ['a file', { files: ['b.pdf'] }]
+    ])('%s after his answer: the card is whole, also over a restart', async (_what, over) => {
+      const now = [{ ...was, ...over }]
+      await poll(MIN, [was], [hi, answer], open())
+      await poll(2 * MIN, now, [hi, answer], open())
+      expect(await poll(11 * MIN, now, [hi, answer], open())).toMatchObject({
+        texts: [now[0].text],
+        manual: [true],
+        quiet: []
+      })
+    })
+
+    it('seen only when the card is due', async () => {
+      await poll(9 * MIN, [was], [hi, answer], open())
+      const now = [{ ...was, text: 'посмотри договор' }]
+      expect((await poll(11 * MIN, now, [hi, answer], open())).quiet).toEqual([])
+    })
+
+    it('a plain question he answered, edited into another, is not dropped', async () => {
+      await poll(MIN, [ann(0, 'ты на созвоне?')], [hi, [40, 'да']], open())
+      const now = [ann(0, 'договор у Боба?')]
+      expect(await texts(11 * MIN, now, [hi, [40, 'да']], open())).toEqual(['договор у Боба?'])
+    })
+
+    it('before his answer: he answered the new words', async () => {
+      const now = [{ ...was, text: 'отчёт пустой, посмотри' }]
+      await poll(20 / 60, [was], [hi], open())
+      await poll(MIN, now, [hi], open())
+      const got = await poll(11 * MIN, now, [hi, [2 * MIN, 'да, сделаю']], open())
+      expect(got.quiet).toEqual(['отчёт пустой, посмотри'])
+      expect(JSON.stringify([...got.raised().values()])).not.toContain('dmEditedAt')
+    })
+  })
+
+  it('a card a chat has, or gave back, is not a quiet line', async () => {
+    const { raised } = await poll(11 * MIN, [ann(0, 'отчёт пустой')], [hi, answer])
+    const card = readHqIntake([...raised().values()][0])!
+    expect(hqAnsweredByHand(card)).toBe(true)
+    const chat = { chat: 'c1', title: 'Reports', at: 1 }
+    for (const over of [
+      { sent: chat },
+      { taken: { chat: 'c1' } },
+      { deliveryPending: true },
+      { waitingReview: [] },
+      { aiVia: 'reply' },
+      { notMine: [chat] },
+      { venue: 'channel' },
+      { more: ['another line'] }
+    ]) {
+      expect(hqAnsweredByHand({ ...card, ...over } as HqIntake)).toBe(false)
+    }
   })
 })
 

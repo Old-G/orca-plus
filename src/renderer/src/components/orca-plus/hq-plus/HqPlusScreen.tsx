@@ -44,7 +44,11 @@ import {
   type HqPlusProjectChatInput
 } from '../../../../../shared/hq-plus-project-lines'
 import type { HqPlusMapChatState } from '../../../../../shared/hq-plus-map'
-import { hqPlusNeedsOwner, type HqPlusBadge } from '../../../../../shared/hq-plus-kinds'
+import {
+  hqPlusIsFyi,
+  hqPlusNeedsOwner,
+  type HqPlusBadge
+} from '../../../../../shared/hq-plus-kinds'
 import type { HqLiveSession } from '../../../../../shared/hq-sessions'
 import { hqChatOfKey, type HqChatItem } from '../hq/hq-chat-list'
 import { useNow } from '@/lib/window-activity/use-now'
@@ -1005,8 +1009,8 @@ export function HqPlusScreen({
   }, [wide])
   // Why: a line hidden by the chips brings the whole feed back before the scroll.
   const goToFeedItem = (goId: string, item: HqPlusLogItem | undefined): void => {
-    // Why: a chat's turn is its chat's row in the project card (the row opens on the flash), and an FYI
-    // line shows only under the FYI chip.
+    // Why: a chat's turn is its chat's row in the project card (the row opens on the flash), and a line
+    // «All» leaves out shows only under the FYI chip.
     const chatLine = projectFeed.cards
       .flatMap((card) => card.chats)
       .map((chat) => hqPlusProjectChatLine(chat))
@@ -1020,8 +1024,7 @@ export function HqPlusScreen({
     if (chatLine && feedFilter !== 'all') {
       changeFeedFilter('all')
     } else if (!chatLine && item && !feedItems.some((shownItem) => shownItem.id === id)) {
-      const fyi = projectFeed.cards.some((card) => card.fyi.some((line) => line.id === id))
-      changeFeedFilter(fyi ? 'fyi' : 'all')
+      changeFeedFilter(hqPlusIsFyi(item) ? 'fyi' : 'all')
     }
     flashFeedItem(id)
   }

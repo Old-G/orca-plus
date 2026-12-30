@@ -67,7 +67,7 @@ export function hqpPhoneColumn(input: {
 }): HqpPhoneColumn {
   const queue = hqPlusInboxQueue(input.dock)
   const shown = new Set(queue.stream.flatMap((row) => idsOf(hqpColumnCard(row))))
-  const part = (id: 'approve' | 'asks' | 'notes'): HqPlusInboxRow[] =>
+  const part = (id: 'approve' | 'asks' | 'notes' | 'window'): HqPlusInboxRow[] =>
     queue.stream.filter((row) => hqPlusInboxInPart(row, id))
   const column: HqpPhoneColumn = {
     queue,
@@ -75,7 +75,7 @@ export function hqpPhoneColumn(input: {
     approve: part('approve'),
     asks: part('asks'),
     notes: part('notes'),
-    feed: []
+    feed: part('window')
   }
   const settled = hqpSettledSince(input.day, shown)
   for (const card of input.open) {

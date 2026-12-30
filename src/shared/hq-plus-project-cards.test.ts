@@ -1,3 +1,4 @@
+import { hqPlusInboxQueue } from './hq-plus-inbox'
 import { describe, expect, it } from 'vitest'
 import type { HqJournalEntry } from './hq-journal'
 import type { HqPlusCard, HqPlusLogItem } from './hq-plus-log'
@@ -323,6 +324,42 @@ describe('hqPlusProjectFeed — the chips', () => {
       ['acme-api', 1]
     ])
     expect(feed.counts).toEqual({ approve: 0, asks: 0, move: 1, wait: 1, fyi: 2 })
+  })
+
+  it('All: a card he answered by hand is a line in the feed, counted nowhere as waiting', () => {
+    const answered = card({
+      id: 'a1',
+      project: null,
+      inbox: inbox(
+        'hq-intake',
+        JSON.stringify({
+          channel: 'D1',
+          ts: '1.1',
+          author: 'Ann',
+          venue: 'dm',
+          via: 'mention',
+          directRequest: true,
+          text: 'the report is empty',
+          at: 1,
+          ownerSpoke: true,
+          ownerAnswered: ['1.1']
+        })
+      )
+    })
+    const feed = hqPlusProjectFeed({
+      ...input({
+        items: [answered, fyiThread('f1', 'acme-web', NOW)],
+        waits: [],
+        chats: [],
+        entries: []
+      }),
+      filter: 'all'
+    })
+    expect(feed.counts).toMatchObject({ move: 0, fyi: 2 })
+    expect(feed.fyi.map((row) => row.slug)).toEqual(['acme-web'])
+    expect(
+      hqPlusInboxQueue(feed).stream.map((row) => [row.type, 'line' in row && row.line.id])
+    ).toEqual([['fyi', 'a1']])
   })
 
   it('Your move shows only the lines on the owner', () => {

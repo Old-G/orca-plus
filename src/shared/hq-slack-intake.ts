@@ -110,8 +110,12 @@ export type HqIntake = {
   dmParts?: HqDmPart[]
   /** First observation of this DM message, independent of Slack search delay. */
   dmSeenAt?: number
+  /** When a poll saw this waiting message changed: only his words after that answer it. */
+  dmEditedAt?: number
   /** The owner already wrote back under this DM himself: only he sends it anywhere. */
   ownerSpoke?: true
+  /** The messages of this card his own words stand under; one that is not here is not answered. */
+  ownerAnswered?: string[]
   /** Unclear words in a thread already handled: the card asks, and no chat is started for it. */
   noStart?: true
   /** When the last of them was said, ms. */
@@ -324,6 +328,11 @@ function readDmSeenAt(raw: object): { dmSeenAt?: number } {
   return Number.isSafeInteger(dmSeenAt) && dmSeenAt >= 0 ? { dmSeenAt } : {}
 }
 
+function readDmEditedAt(raw: object): { dmEditedAt?: number } {
+  const dmEditedAt = Reflect.get(raw, 'dmEditedAt')
+  return Number.isSafeInteger(dmEditedAt) && dmEditedAt >= 0 ? { dmEditedAt } : {}
+}
+
 function readDmParts(raw: object, ts: string): { dmParts?: HqDmPart[] } {
   const parts = Reflect.get(raw, 'dmParts')
   if (!Array.isArray(parts)) {
@@ -418,8 +427,12 @@ export function readHqIntake(refId: string | null): HqIntake | null {
       : {}),
     ...(text(raw, 'sourceScope') ? { sourceScope: text(raw, 'sourceScope') ?? '' } : {}),
     ...readDmSeenAt(raw),
+    ...readDmEditedAt(raw),
     ...(Reflect.get(raw, 'byHand') === true ? { byHand: true as const } : {}),
     ...(Reflect.get(raw, 'ownerSpoke') === true ? { ownerSpoke: true as const } : {}),
+    ...(strings(raw, 'ownerAnswered').length > 0
+      ? { ownerAnswered: strings(raw, 'ownerAnswered') }
+      : {}),
     ...(Reflect.get(raw, 'noStart') === true ? { noStart: true as const } : {}),
     ...(text(raw, 'sourceAccount') ? { sourceAccount: text(raw, 'sourceAccount') ?? '' } : {}),
     ...(Reflect.get(raw, 'deliveryPending') === true ? { deliveryPending: true as const } : {}),

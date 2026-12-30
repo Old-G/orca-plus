@@ -139,7 +139,9 @@ export function HqPlusProjectFeed({
   }
   const inboxCount = (() => {
     const queue = hqPlusInboxQueue(feed)
-    return queue.approve.length + queue.asks.length + queue.moves.length + queue.fyi.length
+    const waiting = queue.approve.length + queue.asks.length + queue.moves.length
+    // Why: on «All» the FYI lines are what he answered by hand, and nothing there waits.
+    return filter === 'all' ? waiting : waiting + queue.fyi.length
   })()
   const tabs = (
     <HqPlusFeedTabs
@@ -185,7 +187,9 @@ export function HqPlusProjectFeed({
       >
         {filter === 'all' && feed.fyi.length > 0 ? (
           <button type="button" className="hqpc-fyi" onClick={() => onFilter('fyi')}>
-            <span className="hqpc-lab">FYI · {feed.counts.fyi}</span>
+            <span className="hqpc-lab">
+              FYI · {feed.fyi.reduce((sum, row) => sum + row.count, 0)}
+            </span>
             {feed.fyi.map((row) => (
               <span key={row.slug}>
                 <b>{row.slug}</b> · {row.count > 1 ? `${row.count}` : row.what}

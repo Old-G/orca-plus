@@ -6,6 +6,7 @@ import {
   orcaPlusQuietHours,
   type OrcaPlusQuietHours
 } from '../../../shared/orca-plus-quiet-hours'
+import { hqBellAnsweredByHand } from '../../../shared/hq-answered-by-hand'
 import type { PulseInboxItem } from '../../../shared/pulse-types'
 import { isQuietBellItem } from '../../../shared/notifications/owner-attention-rule'
 import { readDesktopAwayState } from '../../notifications/desktop-away-state'
@@ -36,13 +37,15 @@ export function registerWebPush(
     // Unknown presence counts as away, like the native phone app's pushes.
     isOwnerAtMac: () => readDesktopAwayState(powerMonitor) === false,
     isQuietHour: () => isOrcaPlusQuietHour(orcaPlusQuietHours(readSettings()), new Date()),
-    openBellCount: () => runtime.pulseListSeenInbox().length,
+    openBellCount: () =>
+      runtime.pulseListSeenInbox().filter((item) => !hqBellAnsweredByHand(item)).length,
     now: Date.now
   })
   setWebPushService(service)
 
   // Custom build (quiet-notifications, Codex 22.12): reports and finished turns that need nobody stay in the bell.
   const isQuiet = (item: PulseInboxItem): boolean =>
+    hqBellAnsweredByHand(item) ||
     isQuietBellItem(item, { ownerNames: readSettings().notifications?.ownerNames ?? [] })
   const startedAt = Date.now()
   let seq: number | null = null

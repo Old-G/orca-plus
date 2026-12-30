@@ -17,7 +17,9 @@ export type HqDmBurstDraft = Pick<
   | 'more'
   | 'dmParts'
   | 'dmSeenAt'
+  | 'dmEditedAt'
   | 'ownerSpoke'
+  | 'ownerAnswered'
   | 'lastAt'
 > & {
   /** The owner's own messages seen in this DM, with their thread root (null: top level); not drafts. */
@@ -88,7 +90,13 @@ export function hqHasJoined(card: Pick<HqIntake, 'dmParts'>): boolean {
 }
 
 export function hqJoinDm<T extends HqDmBurstDraft>(burst: T[]): T {
-  const { ownerReplies: _owner, talk: _talk, joined: _joined, ...head } = burst[0]
+  const {
+    ownerReplies: _owner,
+    talk: _talk,
+    joined: _joined,
+    dmEditedAt: _edited,
+    ...head
+  } = burst[0]
   if (burst.length === 1) {
     return head as unknown as T
   }

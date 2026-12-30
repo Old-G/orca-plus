@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { HqPlusCard } from '../../../../../shared/hq-plus-log'
 import { hqPlusActivityRows, hqPlusActivityText } from '../../../../../shared/hq-plus-activity'
+import { hqPlusProjectFeed } from '../../../../../shared/hq-plus-project-cards'
 import { HQ_INTAKE_KIND, HQ_NOTE_CARD_KEY_PREFIX } from '../../../../../shared/hq-slack-intake'
 import { MobileBoardColumn } from '../../../../../../mobile/src/hq-plus/MobileBoardColumn'
 import { MobileHqPlusTop } from '../../../../../../mobile/src/hq-plus/MobileHqPlusTop'
@@ -85,6 +86,40 @@ it('the phone board column uses the same blocks as the Mac', () => {
   expect(blocks(phone)).toEqual(blocks(mac))
   fireEvent.click([...phone.querySelectorAll('.hqpi-strip button')][2])
   expect(phone.querySelector('.hqpc-today')?.textContent).toContain('The export runs nightly now.')
+})
+
+it('a card he answered by hand is one feed line on the phone, not an ask', () => {
+  const answered = cardOf('answered', {
+    type: 'bell',
+    inbox: {
+      id: 'bell-answered',
+      kind: HQ_INTAKE_KIND,
+      doneAt: null,
+      actions: [],
+      refId: JSON.stringify({
+        channel: 'D1',
+        ts: '1.1',
+        author: 'Ann',
+        venue: 'dm',
+        via: 'mention',
+        directRequest: true,
+        text: 'the report is empty',
+        at: 1,
+        ownerAnswered: ['1.1']
+      })
+    } as never
+  })
+  const dock = hqPlusProjectFeed({
+    items: [answered],
+    waits: [],
+    chats: [],
+    entries: [],
+    since: 0,
+    filter: 'all'
+  })
+  const column = hqpPhoneColumn({ dock, open: [answered] })
+  expect(column.feed.map(hqpColumnRowId)).toEqual(['answered'])
+  expect([...column.asks, ...column.notes, ...column.approve]).toEqual([])
 })
 
 it('every open card of the old phone Inbox stands in one block, once', () => {

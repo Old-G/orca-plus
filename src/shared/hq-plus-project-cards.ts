@@ -2,6 +2,7 @@
 // on the owner as one line per conversation (the line opens to the card itself), whom we wait for, what
 // was done today (sent, deleted, pushed, merged, shipped) and the project's open chats. The desktop's
 // feed, the Map's panel and the phone build their cards here, so all three show the same card.
+import { hqBellAnsweredByHand } from './hq-answered-by-hand'
 import { placeHqPlusRows } from './hq-plus-incoming'
 import type { HqJournalEntry } from './hq-journal'
 import type { HqPlusLogItem } from './hq-plus-log'
@@ -66,7 +67,8 @@ export type HqPlusProjectFeed = {
   cards: HqPlusProjectCard[]
   /** For the chips: lines on the owner, waits on people, FYI lines. */
   counts: { approve: number; asks: number; move: number; wait: number; fyi: number }
-  /** «All» folds FYI into one row at the bottom: the projects and their newest line. */
+  /** «All» folds FYI into one row at the bottom: the projects and their newest line. What the owner
+   *  answered by hand is not in it: «All» shows that line itself. */
   fyi: { slug: string; count: number; what: string }[]
 }
 
@@ -203,12 +205,18 @@ export function hqPlusProjectCards(input: HqPlusProjectInput): HqPlusProjectCard
  *  chat — the chats are the owner's work, a finished one too (owner, 01.11). */
 function inAll(card: HqPlusProjectCard): boolean {
   return (
+    card.shown.fyi ||
     card.approve.length > 0 ||
     card.you.length > 0 ||
     card.waits > 0 ||
     card.today.length > 0 ||
     card.chats.length > 0
   )
+}
+
+/** An open card he answered by hand: quiet, and still a line of the feed. */
+function answeredLines(lines: readonly HqPlusProjectLine[]): HqPlusProjectLine[] {
+  return lines.filter((line) => line.card.inbox && hqBellAnsweredByHand(line.card.inbox))
 }
 
 function shownBy(filter: HqPlusProjectFilter): HqPlusProjectCard['shown'] {
@@ -248,9 +256,13 @@ export function hqPlusProjectFeed(
     fyi: all.reduce((sum, card) => sum + card.fyi.length, 0)
   }
   const fyi = all
-    .filter((card) => card.fyi.length > 0)
-    .sort((a, b) => b.fyi[0].at - a.fyi[0].at)
-    .map((card) => ({ slug: card.slug, count: card.fyi.length, what: card.fyi[0].what }))
+    .map((card) => {
+      const answered = new Set(answeredLines(card.fyi))
+      return { slug: card.slug, lines: card.fyi.filter((line) => !answered.has(line)) }
+    })
+    .filter((card) => card.lines.length > 0)
+    .sort((a, b) => b.lines[0].at - a.lines[0].at)
+    .map(({ slug, lines }) => ({ slug, count: lines.length, what: lines[0].what }))
   const query = input.search?.query.trim().toLocaleLowerCase() ?? ''
   const cards = all
     .flatMap((card): HqPlusProjectCard[] => {
@@ -282,6 +294,11 @@ export function hqPlusProjectFeed(
         next.chatHits.length === 0
       ) {
         return []
+      }
+      if (input.filter === 'all') {
+        next.fyi = answeredLines(next.fyi)
+        next.shown = { ...shown, fyi: next.fyi.length > 0 }
+        next.compact = next.compact && next.fyi.length === 0
       }
       const keep =
         input.filter === 'all'

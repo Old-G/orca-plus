@@ -8,6 +8,7 @@ import { switchHqToCode } from './hq-chat-actions'
 import { openHqScreen } from './hq-view'
 import { useHqPopupsGoToFeed } from '../hq-plus/hq-plus-popups'
 import { usePulseBellInbox } from '../pulse-bell/use-pulse-bell-inbox'
+import { hqBellAnsweredByHand } from '../../../../../shared/hq-answered-by-hand'
 import { HQ_PLUS_CARD_KINDS } from '../../../../../shared/hq-plus-log'
 
 // Why: the titlebar is a window-drag region; controls in it must opt out to take clicks.
@@ -19,7 +20,10 @@ export function HqModeSwitch(): React.JSX.Element {
   const toFeed = useHqPopupsGoToFeed()
   const inbox = usePulseBellInbox()
   const unread = toFeed
-    ? inbox.filter((item) => item.readAt === null && HQ_PLUS_CARD_KINDS.has(item.kind)).length
+    ? inbox.filter(
+        (item) =>
+          item.readAt === null && HQ_PLUS_CARD_KINDS.has(item.kind) && !hqBellAnsweredByHand(item)
+      ).length
     : 0
   const showUnread = unread > 0 && !inHq
   return (

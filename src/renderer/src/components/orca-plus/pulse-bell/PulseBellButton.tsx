@@ -5,6 +5,7 @@ import {
 } from '../../../../../shared/hq-incoming-review'
 import React, { useState } from 'react'
 import { Inbox, TriangleAlert } from 'lucide-react'
+import { hqBellAnsweredByHand } from '../../../../../shared/hq-answered-by-hand'
 import { hqIntakeShownWhole } from '../../../../../shared/hq-intake-content'
 import type { PulseInboxItem } from '../../../../../shared/pulse-types'
 import { Button } from '@/components/ui/button'
@@ -137,7 +138,8 @@ export function PulseBellButton(): React.JSX.Element | null {
   const [open, setOpen] = useState(false)
   // Custom build (hq-pinned-counts): what HQ counts beside its pinned items is not counted twice here.
   const unread = items.filter(
-    (item) => item.readAt === null && !HQ_PAGE_BELL_KINDS.includes(item.kind)
+    (item) =>
+      item.readAt === null && !HQ_PAGE_BELL_KINDS.includes(item.kind) && !hqBellAnsweredByHand(item)
   )
   const urgentUnread = unread.some((item) => item.urgency === 'urgent')
   const label = translate('auto.pulseBell.title', 'Inbox')

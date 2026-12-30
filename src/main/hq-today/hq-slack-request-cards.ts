@@ -37,8 +37,17 @@ export function hqDirectVersion(draft: HqIntakeDraft): string {
 }
 
 export function hqDirectCard(draft: HqIntakeDraft, prev?: HqIntake): HqIntake {
-  const { ownerReplies: _owner, talk: _talk, route: _route, noChat: _placement, ...message } = draft
+  const {
+    ownerReplies: _owner,
+    talk: _talk,
+    route: _route,
+    noChat: _placement,
+    ownerAnswered,
+    ...message
+  } = draft
   const same = prev && hqDirectVersion(prev) === hqDirectVersion(draft)
+  // Why: he answered the words as they stood; an edit or a new line opens the card again.
+  const answered = !prev || same ? (ownerAnswered ?? prev?.ownerAnswered) : undefined
   return {
     ...message,
     repoId: null,
@@ -50,7 +59,8 @@ export function hqDirectCard(draft: HqIntakeDraft, prev?: HqIntake): HqIntake {
     ...(same && prev.route ? { route: prev.route } : {}),
     ...(same && prev.noChat ? { noChat: prev.noChat } : {}),
     ...(prev?.notMine ? { notMine: prev.notMine } : {}),
-    ...(prev?.ownerSpoke ? { ownerSpoke: true as const } : {})
+    ...(prev?.ownerSpoke ? { ownerSpoke: true as const } : {}),
+    ...(answered ? { ownerAnswered: answered } : {})
   }
 }
 
@@ -172,6 +182,16 @@ export function hqReadRequests(
     const draft = seen.get(key)
     if (draft && hqDirectVersion(draft) === version) {
       closed.members.add(key)
+    }
+  }
+  // Why: Slack's search does not say when a message was edited; the words the last poll kept do.
+  for (const { card } of talk?.held ?? []) {
+    const key = hqIntakeKey(card)
+    const draft = seen.get(key)
+    const words = (from: HqIntakeDraft) => JSON.stringify([from.text, from.links, from.files])
+    const dmEditedAt = draft && words(draft) !== words(card) ? observedAt : card.dmEditedAt
+    if (draft && dmEditedAt) {
+      seen.set(key, { ...draft, dmEditedAt })
     }
   }
   const resting = (talk?.held ?? []).filter(({ until, card }) => {
