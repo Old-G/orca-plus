@@ -50,7 +50,7 @@ describe('outgoingApprovalHead', () => {
     }
     expect(
       head({ channel_id: 'C0AAAAAAAAA', files: [{ id: 'F1', title: 'q4.pdf' }, { id: 'F2' }] })
-    ).toContain(' · files: q4.pdf, F2 · from ')
+    ).toContain(' · files: F1 q4.pdf, F2 · from')
     expect(head({ assignee: 7, notify_all: true })).toContain(' · assignee: 7 · notify all · from ')
     expect(head({ body: { isPublic: true, content: 'Hi' } })).toContain(' · public · from ')
     expect(head({ attendees: [{ email: 'ann@example.com' }] })).toContain(

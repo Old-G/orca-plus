@@ -36,13 +36,13 @@ export function namesAudience(input: unknown): boolean {
 const NAMED_KEY =
   /^(?:files?|file_?(?:ids?|name)|comment_?id|user_?ids|users|attendees|invitees|recipients?|cc|bcc|assignees?)$/i
 
-function nameOf(value: unknown): string {
-  const named =
-    value && typeof value === 'object'
-      ? ['title', 'name', 'email', 'id'].map((key) => Reflect.get(value, key)).find(filled)
-      : value
-  return String(named ?? '…')
-}
+/** Its id and its title both: a title is only what the agent called it. */
+const nameOf = (value: unknown): string =>
+  value && typeof value === 'object'
+    ? Object.values(value)
+        .filter((part) => typeof part === 'string' || typeof part === 'number')
+        .join(' ')
+    : String(value)
 
 /** What goes with the text and whom it reaches besides the target: `files: q4.pdf`, `notify all`. */
 export function namedBesides(input: unknown): string[] {

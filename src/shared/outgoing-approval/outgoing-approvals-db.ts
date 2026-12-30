@@ -16,8 +16,8 @@ const DOT_COPIES = String.raw`\.(?:ba|sa|cl)[a-z]*(?=\s)`
  */
 const writesOver = (path: string): RegExp =>
   new RegExp(
-    String.raw`${COPIES}(?:(?!${COPIES})[^\n;|&])*${path}['"]?(?:\s*(?:$|[\n;|&)])|\s+\d?[<>])` +
-      String.raw`|${DOT_COPIES}(?:(?!${DOT_COPIES})(?:\s"|[^\n;|&"]))*${path}(?![\w./-])`
+    String.raw`${COPIES}(?:(?!${COPIES})[^\n;|&])*${path}['"\\]*(?:\s*(?:$|[\n;|&)])|\s+\d?[<>])` +
+      String.raw`|${DOT_COPIES}(?:(?!${DOT_COPIES})[^\n;|&])*${path}(?![\w./-])`
   )
 const REPLACES_APPROVALS_DB = writesOver(String.raw`orca-plus-pulse\.db`)
 

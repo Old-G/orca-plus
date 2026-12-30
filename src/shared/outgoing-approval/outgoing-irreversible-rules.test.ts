@@ -178,6 +178,8 @@ const IRREVERSIBLE = [
   `sqlite3 /tmp/old.db ".save main /w/orca-plus-pulse.db"`,
   `sqlite3 /tmp/old.db ".backup '/w/a b/orca-plus-pulse.db'" >/tmp/log 2>&1`,
   `sqlite3 /tmp/old.db '.backup "/w/a b/orca-plus-pulse.db"' '.quit'`,
+  `sqlite3 /tmp/old.db ".backup \\"/w/a b/orca-plus-pulse.db\\"" 2>&1`,
+  `bash -c "cp /tmp/old.db '/w/a b/orca-plus-pulse.db'"`,
   `DB=/w/orca-plus-pulse.db; sqlite3 /tmp/old.db ".backup '$DB'" 2>/dev/null`,
   `cp /tmp/old.db "$DIR/orca-plus-pulse.db" 2>/dev/null`,
   `DB=/w/orca-plus-pulse.db; sqlite3 /tmp/old.db ".backup '$DB'"`,
