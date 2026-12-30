@@ -31,7 +31,9 @@ function setup() {
     workspaceOf: () => 'wt-1',
     moved,
     decisions: (limit: number) => db.listDecisions({ kind: 'approval', limit }),
-    waitings: () => db.listWaitings()
+    waitings: () => db.listWaitings(),
+    people: () => db.listPeople(),
+    slackDmPeer: (channel: string) => db.slackDmPeerId(channel)
   }
   const submit = (toolName: string, toolInput: Record<string, unknown>, toolUseId: string) => {
     const reply = gate.submit({
@@ -127,28 +129,127 @@ describe('decideOutgoingCall', () => {
     })
   })
 
-  it('moves a Slack message to the task, and lets the agent comment through once', async () => {
-    const { db, gate, deps, submit } = setup()
-    const id = submit(
-      'mcp__claude_ai_Slack__slack_send_message',
-      { channel_id: 'C0AAAAAAAAA', message: text },
-      't1'
-    )
-    expect(decideOutgoingCall(deps, id, 'approved', undefined, { moveTo: 'clickup' }).outcome).toBe(
-      'rejected'
-    )
-    const told = hookOutput(await gate.wait(id))
-    expect(told.permissionDecision).toBe('deny')
-    expect(told.permissionDecisionReason).toContain('entity_id DEV-18114')
-    expect(db.listDecisions()[0]?.sentContext?.movedTo).toBe('clickup')
+  const SLACK_SEND = 'mcp__claude_ai_Slack__slack_send_message'
+  const COMMENT = 'mcp__claude_ai_ClickUp__clickup_create_comment'
 
-    const commentId = submit(
-      'mcp__claude_ai_ClickUp__clickup_create_comment',
-      { entity_id: 'DEV-18114', comment_text: `[@Петя](#user_mention#81344), ${text}` },
-      't2'
-    )
-    const comment = gate.pending().find((held) => held.id === commentId)
-    expect(comment && deps.moved.take(comment)).toBe(true)
+  /** A held call moved by the owner: what the agent is told, and whether its next call needs no card. */
+  async function moveCall(
+    from: { tool: string; input: Record<string, unknown> },
+    to: 'clickup' | 'slack',
+    edited?: string
+  ) {
+    const { db, gate, moved, deps, submit } = setup()
+    db.upsertPerson({ name: 'Ann Lee', slackUserId: 'U0ANNLEE1', clickupUserId: '81344' })
+    db.upsertPerson({ name: 'Bob', slackUserId: 'U0BOBBOB1', clickupUserId: '999' })
+    const id = submit(from.tool, from.input, 't1')
+    decideOutgoingCall(deps, id, edited === undefined ? 'approved' : 'edited', edited, {
+      moveTo: to
+    })
+    const told = String(hookOutput(await gate.wait(id)).permissionDecisionReason)
+    const passes = (tool: string, input: Record<string, unknown>): boolean => {
+      const next = submit(tool, input, `t-${Math.random()}`)
+      const held = gate.pending().find((draft) => draft.id === next)
+      return Boolean(held && moved.take(held))
+    }
+    return { told, passes }
+  }
+  const pay =
+    'The total is 100 dollars, do not send it before Friday, please confirm the note today'
+  const toTask = (body: string, input: Record<string, unknown> = {}) => ({
+    entity_id: 'DEV-18114',
+    comment_text: body,
+    ...input
+  })
+  const annAsked = `[@Ann Lee](#user_mention#81344) ${pay}`
+
+  it('moves a Slack message to the task, and lets that very comment through once', async () => {
+    const from = { tool: SLACK_SEND, input: { channel_id: 'U0ANNLEE1', message: pay } }
+    const { told, passes } = await moveCall(from, 'clickup')
+    expect(told).toContain('entity_id DEV-18114')
+    expect(told).toContain(`"""\n${annAsked}\n"""`)
+    expect(passes(COMMENT, toTask(annAsked, { entity_type: 'task' }))).toBe(true)
+    expect(passes(COMMENT, toTask(annAsked))).toBe(false)
+  })
+
+  it('cards a moved comment that mentions anyone but the chosen person', async () => {
+    const from = { tool: SLACK_SEND, input: { channel_id: 'U0ANNLEE1', message: pay } }
+    const { passes } = await moveCall(from, 'clickup')
+    expect(passes(COMMENT, toTask(`[@Bob](#user_mention#999) ${pay}`))).toBe(false)
+    expect(passes(COMMENT, toTask(`${annAsked} [@Bob](#user_mention#999)`))).toBe(false)
+    expect(passes(COMMENT, toTask(annAsked, { notify_all: true }))).toBe(false)
+    expect(passes(COMMENT, toTask(annAsked, { assignee: '999' }))).toBe(false)
+    expect(passes(COMMENT, toTask(annAsked, { entity_type: 'list' }))).toBe(false)
+    expect(passes(COMMENT, toTask(annAsked, { entity_id: 'DEV-2' }))).toBe(false)
+  })
+
+  it('cards a moved text with any word changed, dropped or moved', async () => {
+    const from = { tool: SLACK_SEND, input: { channel_id: 'U0ANNLEE1', message: pay } }
+    const { passes } = await moveCall(from, 'clickup')
+    for (const [was, now] of [
+      ['100', '900'],
+      ['do not send', 'do send'],
+      ['before Friday, please confirm', 'please confirm before Friday,'],
+      ['100 dollars', '-100 dollars'],
+      ['today', 'today. Thanks']
+    ]) {
+      expect(passes(COMMENT, toTask(annAsked.replace(was, now)))).toBe(false)
+    }
+  })
+
+  it('moves a comment to the DM of the one person it mentions, and to no other DM', async () => {
+    const from = {
+      tool: COMMENT,
+      input: { entity_id: 'DEV-18114', comment_text: `[@Ann](#user_mention#81344), ${pay}` }
+    }
+    const { told, passes } = await moveCall(from, 'slack')
+    const message = `Ann, ${pay}\n${task.url}`
+    expect(told).toContain(message)
+    expect(told).toContain('U0ANNLEE1')
+    expect(passes(SLACK_SEND, { channel_id: 'U0BOBBOB1', message })).toBe(false)
+    expect(passes(SLACK_SEND, { channel_id: 'D0BOBBOB1', message })).toBe(false)
+    expect(passes(SLACK_SEND, { channel_id: 'U0ANNLEE1', message, thread_ts: '1.1' })).toBe(false)
+    expect(passes(SLACK_SEND, { channel_id: 'U0ANNLEE1', message })).toBe(true)
+  })
+
+  it('gives the next message its own card when the move names no single person', async () => {
+    const channel = { channel_id: 'C0AAAAAAAAA' }
+    for (const input of [
+      { ...channel, message: pay },
+      { ...channel, message: `<@U0ANNLEE1> <@U0BOBBOB1> ${pay}` },
+      { channel_id: 'U0STRANGER', message: pay },
+      { channel_id: 'D0UNKNOWN1', message: pay }
+    ]) {
+      const { told, passes } = await moveCall({ tool: SLACK_SEND, input }, 'clickup')
+      expect(told).toContain('its own Approve card')
+      expect(passes(COMMENT, toTask(`[@Ann Lee](#user_mention#81344) ${input.message}`))).toBe(
+        false
+      )
+    }
+  })
+
+  it('takes the person a channel message mentions as the one it was for', async () => {
+    const input = { channel_id: 'C0AAAAAAAAA', message: `Hi <@U0ANNLEE1>, ${pay}` }
+    const { passes } = await moveCall({ tool: SLACK_SEND, input }, 'clickup')
+    expect(passes(COMMENT, toTask(`Hi [@Ann Lee](#user_mention#81344), ${pay}`))).toBe(true)
+  })
+
+  it('moves the edited text, and refuses a move of an erased one', async () => {
+    const from = { tool: SLACK_SEND, input: { channel_id: 'U0ANNLEE1', message: pay } }
+    const { passes } = await moveCall(from, 'clickup', 'Is it done?')
+    expect(passes(COMMENT, toTask(annAsked))).toBe(false)
+    expect(passes(COMMENT, toTask('[@Ann Lee](#user_mention#81344) Is it done?'))).toBe(true)
+
+    const { db, gate, moved, deps, submit } = setup()
+    const id = submit(SLACK_SEND, from.input, 't-erased')
+    const add = vi.spyOn(moved, 'add')
+    for (const erased of ['', ' \n', undefined]) {
+      expect(() => decideOutgoingCall(deps, id, 'edited', erased, { moveTo: 'clickup' })).toThrow(
+        'no text'
+      )
+    }
+    expect(add).not.toHaveBeenCalled()
+    expect(gate.pending().map((held) => held.id)).toEqual([id])
+    expect(db.listDecisions()).toEqual([])
   })
 
   it('moves a long message whole, and never one the card shows only the start of', async () => {

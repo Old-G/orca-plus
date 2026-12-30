@@ -1,10 +1,7 @@
 // Custom build (outgoing-venue): a message the owner moved to ClickUp or Slack was already approved
-// there, so the agent's next call from the same chat that carries the same text to the chosen place —
-// that task, or a DM — goes without a second card, once, and only for a few minutes.
-import {
-  carriesMovedText,
-  type MovedTextAllowance
-} from '../../../shared/outgoing-approval/outgoing-venue'
+// there, so the one call that carries it — the text Orca+ wrote, to the person and task he chose, with
+// nothing beside it — goes without a second card, once, from the same chat, for a few minutes.
+import { parseMcpToolName } from '../../../shared/outgoing-approval/outgoing-mcp-rules'
 import type { PulseDraft } from '../../../shared/pulse-types'
 
 // Why: the agent sends the moved text in its next step; a stale pass must not approve a later call.
@@ -13,31 +10,37 @@ const MOVE_WINDOW_MS = 10 * 60_000
 type MovedApproval = {
   agentSessionId: string
   to: 'clickup' | 'slack'
+  /** The final text, mention or task link included. */
   text: string
+  /** The ids the chosen place goes by: the task's own, or the person's Slack id. */
+  places: readonly string[]
   until: number
-  /** The task ids a moved comment may go to; a moved Slack message goes to a DM only. */
-  taskIds: readonly string[]
-  allowed: MovedTextAllowance
 }
 
-const SLACK_DM = /^[UD][A-Z0-9]{6,}$/
+// Why a closed list: a field not here (notify_all, assignee, a thread) reaches people he did not choose.
+const CALLS = {
+  clickup: { tool: 'clickup_create_comment', place: 'entity_id', text: 'comment_text' },
+  slack: { tool: 'slack_send_message', place: 'channel_id', text: 'message' }
+} as const
 
-function reachesChosenPlace(entry: MovedApproval, draft: PulseDraft): boolean {
-  const target = draft.target?.trim() ?? ''
-  return entry.to === 'clickup' ? entry.taskIds.includes(target) : SLACK_DM.test(target)
-}
+const sameText = (one: string): string => one.replace(/\r\n/g, '\n').trim()
 
-function goesTo(draft: PulseDraft): 'clickup' | 'slack' | null {
-  const call = draft.call
-  if (!call) {
-    return null
+function carriesOut(entry: MovedApproval, draft: PulseDraft): boolean {
+  const { tool, place, text } = CALLS[entry.to]
+  const name = draft.call && parseMcpToolName(draft.call.toolName)
+  if (!draft.call || name?.tool !== tool || !name.server.toLowerCase().includes(entry.to)) {
+    return false
   }
-  if (/clickup/i.test(call.service) && /\bcomment\b/.test(call.operation)) {
-    return 'clickup'
-  }
-  return /slack/i.test(call.service) && /\b(send|reply|schedule)\b/.test(call.operation)
-    ? 'slack'
-    : null
+  const { [place]: where, [text]: said, ...rest } = draft.call.toolInput
+  return (
+    typeof where === 'string' &&
+    entry.places.includes(where) &&
+    typeof said === 'string' &&
+    sameText(said) === sameText(entry.text) &&
+    Object.entries(rest).every(
+      ([key, value]) => entry.to === 'clickup' && key === 'entity_type' && value === 'task'
+    )
+  )
 }
 
 export class MovedApprovals {
@@ -57,13 +60,8 @@ export class MovedApprovals {
         this.moved.splice(index, 1)
       }
     }
-    const to = goesTo(draft)
     const index = this.moved.findIndex(
-      (entry) =>
-        entry.agentSessionId === draft.call?.agentSessionId &&
-        entry.to === to &&
-        reachesChosenPlace(entry, draft) &&
-        carriesMovedText(entry.text, draft.body, entry.allowed)
+      (entry) => entry.agentSessionId === draft.call?.agentSessionId && carriesOut(entry, draft)
     )
     if (index === -1) {
       return false

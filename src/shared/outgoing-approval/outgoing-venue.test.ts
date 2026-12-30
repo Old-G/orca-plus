@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest'
 import type { PulseDecision, PulseDraft, PulseWaiting } from '../pulse-types'
 import { outgoingSentContext } from './outgoing-sent-context'
 import {
-  carriesMovedText,
+  outgoingAddressee,
   outgoingMove,
-  outgoingMoveReason,
+  outgoingMovedText,
   outgoingThreadChoices
 } from './outgoing-venue'
 
@@ -110,39 +110,38 @@ describe('outgoing venue', () => {
     expect(outgoingMove(draft('git', 'force or delete push', 'origin'), task)).toBeNull()
   })
 
-  it('tells the agent where to send the same text, quoted', () => {
-    const reason = outgoingMoveReason({ to: 'clickup', task }, 'Эталоны готовы?')
-    expect(reason).toContain('entity_id DEV-18114')
-    expect(reason).toContain('"""\nЭталоны готовы?\n"""')
-    expect(outgoingMoveReason({ to: 'slack', task }, 'x')).toContain(task.url)
+  const ann = { name: 'Ann [QA]', slackUserId: 'U0ANNLEE1', clickupUserId: '81344' }
+  const people = [ann, { name: 'Bob', slackUserId: 'U0BOBBOB1', clickupUserId: null }]
+  const slackDmPeer = (channel: string) => (channel === 'D0ANNLEE1' ? 'U0ANNLEE1' : null)
+
+  it('knows whom a moved message is for only by exactly one known person', () => {
+    const whom = (service: string, target: string, text = 'Ready?') =>
+      outgoingAddressee(
+        draft(service, service === 'Slack' ? 'send message' : 'create comment', target),
+        text,
+        { people, slackDmPeer }
+      )
+    expect(whom('Slack', 'U0ANNLEE1')).toEqual(ann)
+    expect(whom('Slack', 'D0ANNLEE1', '<@U0BOBBOB1> is away')).toEqual(ann)
+    expect(whom('Slack', 'D0STRANGE1', '<@U0ANNLEE1> ready?')).toBeNull()
+    expect(whom('Slack', 'U0ANNLEE1, U0BOBBOB1')).toBeNull()
+    expect(whom('Slack', 'U0BOBBOB1')).toBeNull()
+    expect(whom('ClickUp', 'DEV-1', '[@Ann](#user_mention#81344)?')).toEqual(ann)
+    expect(whom('ClickUp', 'DEV-1', '[@QA](#user_group_mention#81344)?')).toBeNull()
+    expect(
+      whom('ClickUp', 'DEV-1', '[@Ann](#user_mention#81344) [@Bob](#user_mention#9)')
+    ).toBeNull()
   })
 
-  it('recognises the moved text with a mention added, not another message', () => {
-    const moved = 'Петя, эталоны T3-D1 готовы, глянь пожалуйста до пятницы?'
-    const clickUp = { mentions: true, links: [] }
-    expect(carriesMovedText(moved, `[@Петя](#user_mention#81344), ${moved}`, clickUp)).toBe(true)
-    expect(carriesMovedText(moved, 'Лиза, удали, пожалуйста, базу', clickUp)).toBe(false)
-    expect(carriesMovedText(moved, `${moved}\n${'и ещё много текста '.repeat(20)}`, clickUp)).toBe(
-      false
+  it('writes the moved text itself: one mention or one task link, the words untouched', () => {
+    const toTask = { to: 'clickup' as const, task }
+    const toSlack = { to: 'slack' as const, task }
+    expect(outgoingMovedText(toTask, 'Ready?', ann)).toBe('[@Ann QA](#user_mention#81344) Ready?')
+    expect(outgoingMovedText(toTask, '[@Bob](#user_mention#9) ready?', ann)).toBeNull()
+    expect(outgoingMovedText(toSlack, '[@Ann](#user_mention#81344), ready?', ann)).toBe(
+      `Ann, ready?\n${task.url}`
     )
-  })
-
-  it('lets no link through that the owner did not approve', () => {
-    const moved = 'Петя, эталоны готовы: https://docs.example.com/t3'
-    const clickUp = { mentions: true, links: [] }
-    expect(carriesMovedText(moved, `${moved} https://evil.example.com/x`, clickUp)).toBe(false)
-    expect(carriesMovedText(moved, `[@Петя](https://evil.example.com), ${moved}`, clickUp)).toBe(
-      false
-    )
-    expect(
-      carriesMovedText(moved, `[@Петя](#user_mention#1), ${moved}`, { mentions: false, links: [] })
-    ).toBe(false)
-    expect(
-      carriesMovedText(moved, `${moved}\nЗадача: ${task.url}`, {
-        mentions: false,
-        links: [task.url]
-      })
-    ).toBe(true)
+    expect(outgoingMovedText(toSlack, `Ready? ${task.url}`, ann)).toBe(`Ready? ${task.url}`)
   })
 
   it("lists this chat's recent threads in the channel for a new top-level message", () => {

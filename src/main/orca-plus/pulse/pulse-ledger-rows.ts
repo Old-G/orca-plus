@@ -121,6 +121,23 @@ export function slackPeerName(core: PulseCore, id: string): string | null {
   return person(String(row.author_id)) ?? realName(row.author, String(row.author_id))
 }
 
+/** Custom build (outgoing-venue): the member id on the other side of a DM (`D…`); null when nobody or
+ *  more than one has written there, since a moved message must not go to the wrong person. */
+export function slackDmPeerId(core: PulseCore, channel: string): string | null {
+  if (!/^D[A-Z0-9]+$/.test(channel)) {
+    return null
+  }
+  const rows = core.db
+    .prepare(
+      `SELECT DISTINCT m.author_id AS id FROM conversation_messages m
+         JOIN conversations c ON c.id = m.conversation_id
+       WHERE c.key LIKE ? AND m.direction = 'in' AND m.ts NOT LIKE 'req:%'
+         AND COALESCE(m.author_id, '') NOT IN ('', '-1') LIMIT 2`
+    )
+    .all(`slack:${channel}:%`)
+  return rows.length === 1 ? String(rows[0].id) : null
+}
+
 /** Why: the Slack reader keeps the member id as the author when it could not name them. */
 function realName(author: unknown, authorId: string): string | null {
   const name = author == null ? '' : String(author).trim()

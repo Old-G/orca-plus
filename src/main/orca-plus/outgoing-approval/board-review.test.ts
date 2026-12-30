@@ -184,6 +184,7 @@ function desk(
     moved: new MovedApprovals(),
     decisions: (limit: number) => db.listDecisions({ kind: 'approval', limit }),
     waitings: () => db.listWaitings(),
+    people: () => db.listPeople(),
     workPlan: () => works,
     saveRule: (rule: unknown) => void rules.push(rule)
   }
@@ -324,7 +325,8 @@ describe('the phone decides what the Mac card shows', () => {
 
   it('a move to the task sends nothing itself and is recorded once', async () => {
     const { db, gate, deps, hold, preview, press } = desk()
-    const id = hold()
+    db.upsertPerson({ name: 'Ann', slackUserId: 'U0ANNLEE1', clickupUserId: '81344' })
+    const id = hold({ message: '<@U0ANNLEE1> are the exports ready?' })
     const shown = preview(id)
     const reply = { action: 'approve', choice: { moveTo: 'clickup' } }
     expect(press(shown, reply)).toBe('saved')

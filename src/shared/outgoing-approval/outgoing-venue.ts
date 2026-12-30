@@ -3,7 +3,7 @@
 // offered on the card for the owner to pick. Nothing moves on its own.
 import { readInputString } from './outgoing-action'
 import type { OutgoingTaskRef } from './outgoing-footer'
-import type { PulseDecision, PulseDraft, PulseWaiting } from '../pulse-types'
+import type { PulseDecision, PulseDraft, PulsePerson, PulseWaiting } from '../pulse-types'
 import { parseSlackThreadRef } from '../hq-waiting-replies'
 
 export type OutgoingMove =
@@ -48,17 +48,93 @@ function quoted(text: string): string {
   return `"""\n${text.replaceAll('"""', '"​""')}\n"""`
 }
 
-/** What the agent is told instead of running the call: send the same text where the owner chose. */
-export function outgoingMoveReason(move: OutgoingMove, text: string): string {
+/** The one person a moved message is for, with the id it is sent to on each side. */
+export type OutgoingAddressee = { name: string; slackUserId: string; clickupUserId: string }
+
+type AddresseeSources = {
+  people: readonly Pick<PulsePerson, 'name' | 'slackUserId' | 'clickupUserId'>[]
+  /** Whose DM a `D…` channel is; null when that is not certain. */
+  slackDmPeer: (channelId: string) => string | null
+}
+
+const SLACK_MENTION = /<@([UW][A-Z0-9]+)(?:\|[^>]*)?>/g
+const CLICKUP_MENTION = /\[@?([^\]]*)\]\(#user_mention#(\d+)\)/g
+const ANY_CLICKUP_MENTION = /#\w*mention#[\w-]*/g
+const mentionOf = (clickupUserId: string): string => `#user_mention#${clickupUserId}`
+
+/** Whom the owner sends to by moving `text`; null unless the call names exactly one known person. */
+export function outgoingAddressee(
+  draft: PulseDraft,
+  text: string,
+  { people, slackDmPeer }: AddresseeSources
+): OutgoingAddressee | null {
+  const slack = isSlackMessage(draft)
+  const target = draft.target?.trim() ?? ''
+  const mentioned = slack
+    ? [...text.matchAll(SLACK_MENTION)].map((match) => match[1])
+    : (text.match(ANY_CLICKUP_MENTION) ?? [])
+  let ids = [...new Set(mentioned)]
+  if (slack && /^[UW][A-Z0-9]+$/.test(target)) {
+    ids = [target]
+  } else if (slack && /^D[A-Z0-9]+$/.test(target)) {
+    ids = [slackDmPeer(target) ?? '']
+  }
+  const person = people.find(
+    (one) =>
+      (slack ? one.slackUserId : one.clickupUserId && mentionOf(one.clickupUserId)) === ids[0]
+  )
+  return ids.length === 1 && person?.slackUserId && person.clickupUserId
+    ? { name: person.name, slackUserId: person.slackUserId, clickupUserId: person.clickupUserId }
+    : null
+}
+
+/** The approved text as it goes to the new place, whole: Orca+ adds the mention or the task link
+ *  itself, so the agent has nothing to change. Null when it would also call somebody else. */
+export function outgoingMovedText(
+  move: OutgoingMove,
+  text: string,
+  to: OutgoingAddressee
+): string | null {
+  if (move.to === 'slack') {
+    const said = text.replace(CLICKUP_MENTION, '$1')
+    const link = move.task?.url
+    return link && !said.includes(link) ? `${said.trimEnd()}\n${link}` : said
+  }
+  const mention = `[@${to.name.replace(/[[\]()]/g, '')}](${mentionOf(to.clickupUserId)})`
+  const said = text.replace(SLACK_MENTION, (raw, id: string) =>
+    id === to.slackUserId ? mention : raw
+  )
+  const called = said.match(ANY_CLICKUP_MENTION) ?? []
+  if (called.some((one) => one !== mentionOf(to.clickupUserId))) {
+    return null
+  }
+  return called.length > 0 ? said : `${mention} ${said}`
+}
+
+const NO_CARD =
+  'Change nothing in it: only this exact text goes without a second Approve. The text:'
+const OWN_CARD =
+  'Orca+ could not tell for certain whom it is for, so your message gets its own Approve card. The text:'
+
+/** What the agent is told instead of running the call: send the text where the owner chose. With
+ *  `ready` the text is final and passes without a card; without it the agent addresses it itself. */
+export function outgoingMoveReason(
+  move: OutgoingMove,
+  text: string,
+  ready: { to: OutgoingAddressee; text: string } | null
+): string {
   if (move.to === 'clickup') {
     const where = move.task.url ? `${move.task.id} (${move.task.url})` : move.task.id
     return [
       `The user chose to ask this in ClickUp task ${where} instead of Slack. Do not send the Slack message.`,
-      `Post the text below as a comment on that task with clickup_create_comment (entity_id ${move.task.id})`,
-      'and @mention the person it was for as [@Name](#user_mention#<their ClickUp user id from',
-      'clickup_resolve_assignees>). Change nothing else in the text. Orca+ lets that comment through',
-      'without a second Approve. The text:',
-      quoted(text)
+      `Post the text below as a comment on that task with clickup_create_comment (entity_id ${move.task.id}, entity_type task, comment_text and no other field).`,
+      ...(ready
+        ? [NO_CARD]
+        : [
+            'Add an @mention of the person it was for as [@Name](#user_mention#<their ClickUp user id from',
+            `clickup_resolve_assignees>). Change nothing else in the text. ${OWN_CARD}`
+          ]),
+      quoted(ready?.text ?? text)
     ].join('\n')
   }
   const about = move.task
@@ -66,77 +142,16 @@ export function outgoingMoveReason(move: OutgoingMove, text: string): string {
     : ''
   return [
     'The user chose to send this in Slack instead of a ClickUp comment. Do not post the comment.',
-    `Send the text below as a Slack DM to the person it was for (their user id from slack_search_users).${about}`,
-    'Change nothing else in the text. Orca+ lets that message through without a second Approve. The text:',
-    quoted(text)
+    ...(ready
+      ? [
+          `Send the text below with slack_send_message (channel_id ${ready.to.slackUserId}, message and no other field). ${NO_CARD}`
+        ]
+      : [
+          `Send the text below as a Slack DM to the person it was for (their user id from slack_search_users).${about}`,
+          `Change nothing else in the text. ${OWN_CARD}`
+        ]),
+    quoted(ready?.text ?? text)
   ].join('\n')
-}
-
-export type MovedTextAllowance = {
-  /** ClickUp @mentions (`[@Name](#user_mention#id)`) the agent was told to add. */
-  mentions: boolean
-  /** Links the agent was told to add, such as the task link. */
-  links: readonly string[]
-}
-
-const MENTION_TARGET = /^#user_mention#\d+$/
-// Why: a moved message carries the approved words; a few more (a greeting, «по задаче») are fine.
-const EXTRA_WORDS_MIN = 6
-const EXTRA_WORDS_SHARE = 0.15
-
-/** Every URL and markdown link target in the text, trailing punctuation dropped. */
-function links(text: string): string[] {
-  const targets = [...text.matchAll(/\]\(([^)\s]*)\)/g)].map((match) => match[1])
-  const urls = [...text.matchAll(/https?:\/\/[^\s<>()[\]]+/g)].map((match) => match[0])
-  return [...targets, ...urls].map((link) => link.replace(/[.,;:!?]+$/, ''))
-}
-
-function words(text: string): string[] {
-  return text
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/https?:\/\/\S+/g, ' ')
-    .toLowerCase()
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter((word) => word.length > 1)
-}
-
-/**
- * True when a new call carries the moved text and nothing it was not approved with: nearly all its
- * words, a few extra at most, and no link but the approved text's own and the allowed ones.
- */
-export function carriesMovedText(
-  moved: string,
-  candidate: string,
-  allowed: MovedTextAllowance
-): boolean {
-  const approvedLinks = new Set(links(moved))
-  const strayLink = links(candidate).some(
-    (link) =>
-      !approvedLinks.has(link) &&
-      !allowed.links.includes(link) &&
-      !(allowed.mentions && MENTION_TARGET.test(link))
-  )
-  const want = words(moved)
-  if (strayLink || want.length === 0) {
-    return false
-  }
-  const pool = new Map<string, number>()
-  for (const word of words(candidate)) {
-    pool.set(word, (pool.get(word) ?? 0) + 1)
-  }
-  let found = 0
-  for (const word of want) {
-    const left = pool.get(word) ?? 0
-    if (left > 0) {
-      pool.set(word, left - 1)
-      found += 1
-    }
-  }
-  const extra = [...pool.values()].reduce((sum, left) => sum + left, 0)
-  return (
-    found / want.length >= 0.9 &&
-    extra <= Math.max(EXTRA_WORDS_MIN, Math.ceil(want.length * EXTRA_WORDS_SHARE))
-  )
 }
 
 function said(text: string | null): string {

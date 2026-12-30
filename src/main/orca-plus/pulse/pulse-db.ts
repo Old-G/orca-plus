@@ -52,7 +52,7 @@ import { approvalSendConfirmed, recordAgentSend, type HqAgentSend } from './puls
 import { hqSentPlaceKey, recordSentInLedger } from './pulse-outbox'
 import { setConversationChat, setConversationChatIfNone } from './pulse-ledger-chat'
 import { pulseAttribution } from './pulse-attribution-api'
-import { slackPeerName, slackSourceMessage } from './pulse-ledger-rows'
+import { slackDmPeerId, slackPeerName, slackSourceMessage } from './pulse-ledger-rows'
 import { listOpenLedgerConversations } from './pulse-ledger-open'
 import {
   closeLedgerConversation,
@@ -278,6 +278,11 @@ export class PulseDb {
   /** Custom build (approve-slack-names): a Slack member or DM id named from the ledger. */
   slackPeerName(id: string): string | null {
     return slackPeerName(this.core, id)
+  }
+
+  /** Custom build (outgoing-venue): the member id behind a DM, only when it is certain. */
+  slackDmPeerId(channel: string): string | null {
+    return slackDmPeerId(this.core, channel)
   }
 
   /** Custom build (hq-approve-source): the Slack line a held reply answers. */

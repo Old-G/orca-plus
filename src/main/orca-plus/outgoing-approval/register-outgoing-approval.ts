@@ -234,6 +234,8 @@ export function registerOutgoingApproval(
     moved,
     decisions: (limit) => pulseDb().listDecisions({ kind: 'approval', limit }),
     waitings: () => pulseDb().listWaitings(),
+    people: () => pulseDb().listPeople(),
+    slackDmPeer: (channel) => pulseDb().slackDmPeerId(channel),
     workPlan: works.planOf,
     // Custom build (slack-owner-post): an approved Slack send goes out as the owner.
     ownerPost: (decided, release) => postApprovedAsOwner(decided, release, { record: recordSent }),
