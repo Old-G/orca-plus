@@ -510,12 +510,12 @@ describe('HQ+ journal', () => {
     ])
     const filters = [{}, { needs: 'owner' }, { kind: 'approve.*' }, { text: 'payroll' }]
     // The card is sent again and comes back again; its row keeps the note under another source each time.
-    for (const step of [
+    for (const [delivery, failures] of [
       ['failed', 1],
       ['pending', 1],
       ['failed', 2]
     ] as const) {
-      sync(...step)
+      sync(delivery, failures)
       for (const caller of [
         { sessionId: 'claude_api' },
         { sessionId: 'claude_hq', room: 'acme' },
