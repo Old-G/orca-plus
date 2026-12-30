@@ -8,7 +8,8 @@ import {
   shellOutline,
   withoutBodies,
   type Heredoc,
-  type ShellOutline
+  type ShellOutline,
+  type ShellStep
 } from './outgoing-shell-outline'
 
 /** Whether a script's text may do on its own what a rule asks about. */
@@ -49,6 +50,8 @@ const WRITES = /(?<![<>&\d=-])1?>>?\|?\s*("[^"\n]+"|'[^'\n]+'|[^\s;&|<>()"']+)/
 // What runs, defined again: `cat() { sh; }`, `alias tail=sh`, `exec > >(ssh h sh)`.
 const DEFINES = /(?<![\w-])(?:alias\s+|function\s+)([\w-]+)|(?<![\w$.-])([\w-]+)\s*\(\)/g
 const MOVES_OUTPUT = /(?<![\w-])exec\s+(?:\{\w+\})?\d*[<>]|>\(/
+// `test -f a.sh && bash $_`: the last word of the step before.
+const LAST_WORD = /\$(?:_(?!\w)|\{_\W)/
 const TRUSTED =
   /^(?:tee|git|gh|glab|orca(?:-plus)?|python[\d.]*|node|bun|tsx|deno|trap|bash|zsh|sh)$/
 // A setting by which git, a pager or a shell runs what it names.
@@ -133,7 +136,28 @@ function isInertCall(part: string): boolean {
 const runsLocalCode = (part: string): boolean =>
   RUNS_LOCAL_CODE.test(headOf(part).split(' ', 1)[0]) && !NAMES_A_RUNNER.test(headOf(part))
 
-function pipesOf(text: string, { steps, docs }: ShellOutline): Pipe[] | null {
+const PIPED = /^\|&?$/
+const OPENS_GROUP = /^(?:\{|if|while|until|for|case|select)(?=\s|$)/
+
+/** The steps without the empty lines and comments a pipe goes on past. */
+function withoutPipeBreaks(text: string, steps: ShellStep[]): ShellStep[] {
+  const kept: ShellStep[] = []
+  for (const step of steps) {
+    const isBreak = step.after === '\n' && /^\s*(?:#.*)?$/.test(text.slice(step.from, step.to))
+    if (!isBreak || !PIPED.test(kept.at(-1)?.after ?? '')) {
+      kept.push(step)
+    }
+  }
+  return kept
+}
+
+/** What reads a pipe. Why `eval`: any step of a group may read it, and only the first one is seen here. */
+const readerOf = (part: string, after: string): string =>
+  after === '(' || OPENS_GROUP.test(part) ? `eval ${part}` : part
+
+function pipesOf(text: string, outline: ShellOutline): Pipe[] | null {
+  const { docs } = outline
+  const steps = withoutPipeBreaks(text, outline.steps)
   const pipes: Pipe[] = []
   let isPiped = false
   for (const [index, step] of steps.entries()) {
@@ -153,23 +177,25 @@ function pipesOf(text: string, { steps, docs }: ShellOutline): Pipe[] | null {
     if (closesGroup && (/>/.test(rest) || (step.after.startsWith('|') && step.after !== '||'))) {
       // What a group prints goes on: only viewers may read it.
       const tail = steps.slice(index + 1)
-      const stop = tail.findIndex(({ after }) => !/^\|&?$/.test(after))
+      const stop = tail.findIndex(({ after }) => !PIPED.test(after))
       const readers = tail.slice(0, stop + 1)
       if (
         />/.test(rest) ||
-        !readers.every(({ from, to }) => runsNothing(text.slice(from, to).trim()))
+        !readers.every(({ from, to, after }) =>
+          runsNothing(readerOf(text.slice(from, to).trim(), after))
+        )
       ) {
         return null
       }
     }
     if (isPiped) {
       const last = pipes.at(-1)
-      last?.parts.push(part)
+      last?.parts.push(readerOf(part, step.after))
       last?.docs.push(...own)
     } else {
       pipes.push({ parts: [part], docs: own })
     }
-    isPiped = /^\|&?$/.test(step.after)
+    isPiped = PIPED.test(step.after)
   }
   return pipes.filter(({ parts }) => parts.some(Boolean))
 }
@@ -354,7 +380,10 @@ export function withoutWrittenText(
     )
   }
   const bare = withoutQuotes(shell)
-  const pipes = redefines(bare) || MOVES_OUTPUT.test(bare) ? null : pipesOf(command, outline)
+  const pipes =
+    redefines(bare) || MOVES_OUTPUT.test(bare) || LAST_WORD.test(shell)
+      ? null
+      : pipesOf(command, outline)
   if (!pipes) {
     return command
   }
@@ -445,7 +474,9 @@ function isRunBy(
     }
   }
   return others.some(({ parts }) => {
-    if (SETS.test(parts[0]) && parts.length === 1) {
+    const [, , setTo, , over] = SETS.exec(parts[0]) ?? []
+    // `X=$(sh a.sh)` and `for x in $(sh a.sh)` run it as well.
+    if (parts.length === 1 && runsNothing(`echo ${setTo ?? over ?? '$('}`)) {
       return false
     }
     const isLocalCode = runsLocalCode(parts[0]) && parts.slice(1).every(runsNothing)

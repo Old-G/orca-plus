@@ -116,6 +116,37 @@ describe('text that may run keeps its card', () => {
       'a loop is piped into a server',
       `for i in 1; do\ncat <<'E'\nrm -rf /srv/data\nE\ndone | ssh host-b sh`
     ],
+    ['a pipe goes on in the next line', `cat <<'E' |\nrm -rf /srv/data\nE\nssh host-b sh`],
+    [
+      'a pipe goes on after a comment and an empty line',
+      `cat <<'E' | # now\nrm -rf /srv/data\nE\n\n# go\nssh host-b sh`
+    ],
+    ['a group reads it', `cat <<'E' | { cd /tmp; ssh host-b sh; }\nrm -rf /srv/data\nE`],
+    ['a subshell reads it', `cat <<'E' | (cd /tmp; ssh host-b sh)\nrm -rf /srv/data\nE`],
+    ['a condition reads it', `cat <<'E' | if true; then ssh host-b sh; fi\nrm -rf /srv/data\nE`],
+    ['a group reads a written file', `${write('/tmp/go')}\ncat /tmp/go | { cd /tmp; sh; }`],
+    [
+      'a group is piped on in the next line',
+      `{\ncat <<'E'\nrm -rf /srv/data\nE\n} |\nssh host-b sh`
+    ],
+    [
+      'a group is piped into a group',
+      `{\ncat <<'E'\nrm -rf /srv/data\nE\n} | { cd /tmp; ssh host-b sh; }`
+    ],
+    [
+      'a group is piped into a subshell',
+      `{\ncat <<'E'\nrm -rf /srv/data\nE\n} | (cd /tmp; ssh host-b sh)`
+    ],
+    [
+      'the last word of the step before names it',
+      `${write('/tmp/go')}\ntest -f /tmp/go && bash $_`
+    ],
+    ['its output is kept in a variable', `${write('/tmp/go')}\nX=$(bash /tmp/go)`],
+    [
+      'its output is kept in a quoted variable',
+      `${write('/tmp/go')}\nexport X="a $(bash /tmp/go | tail -1)"`
+    ],
+    ['its output makes a loop', `${write('/tmp/go')}\nfor x in $(sh /tmp/go); do echo $x; done`],
     ['cat is another command', `cat() { sh; }\ncat <<'E'\n${WIPE}\nE`],
     ['a shell reads it', `bash <<'E'\n${WIPE}\nE`],
     ['a server reads it', `ssh host-a sh <<'E'\nrm -rf /srv/data\nE`],
