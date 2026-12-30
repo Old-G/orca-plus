@@ -365,7 +365,6 @@ const withSubagents = (width: number, shown: boolean) =>
                       'release',
                       ['Read the logs', 'Measure', 'Draft', 'Check', 'Tests'].map((name, at) => ({
                         id: name,
-                        session: 'release',
                         name: at
                           ? name
                           : 'Read the logs of the last three releases and list errors',
@@ -378,7 +377,6 @@ const withSubagents = (width: number, shown: boolean) =>
                       [
                         {
                           id: 'q',
-                          session: 'search',
                           name: 'Compare the queries',
                           state: 'going' as const,
                           startedAt: minutesAgo(75)

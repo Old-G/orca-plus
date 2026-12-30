@@ -29,12 +29,10 @@ export function headquartersSubagents(
     if (chat.kind !== 'chat' || !chat.card?.subagents?.length) {
       continue
     }
-    const session = chat.tab.entityId
     bySession.set(
-      session,
+      chat.tab.entityId,
       chat.card.subagents.map((subagent) => ({
         id: subagent.id,
-        session,
         name: subagent.name,
         state: stateOf(subagent),
         startedAt: startOf(chat, subagent.id)

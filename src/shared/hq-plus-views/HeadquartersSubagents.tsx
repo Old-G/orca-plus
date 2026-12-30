@@ -10,8 +10,6 @@ const SHOWN = 3
 
 export type HeadquartersSubagent = {
   id: string
-  /** The chat it works in. */
-  session: string
   name: string
   state: 'needs' | 'going' | 'done' | 'quiet'
   startedAt?: number
@@ -37,9 +35,9 @@ export function HeadquartersSubagents({
   words: HeadquartersWords
   icons: HeadquartersIcons
 }): JSX.Element | null {
-  const sessions = new Set(card.lead ? [card.lead, ...card.members] : card.members)
-  const all = [...sessions].flatMap((session) => view.bySession.get(session) ?? [])
-  if (!all.length) {
+  // The lead's only: that is the chat a press opens.
+  const all = card.lead ? view.bySession.get(card.lead) : undefined
+  if (!all?.length) {
     return null
   }
   // One that waits for the owner is never the one hidden under «more».
@@ -54,7 +52,7 @@ export function HeadquartersSubagents({
         const tone = headquartersTones[item.state === 'done' ? 'quiet' : item.state]
         return (
           <button
-            key={`${item.session}/${item.id}`}
+            key={item.id}
             type="button"
             title={item.name}
             onClick={(event) => onPick(card, event.currentTarget)}

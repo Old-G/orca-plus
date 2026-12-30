@@ -106,3 +106,18 @@ it('a press on a subagent opens its chat, as the row does', () => {
   fireEvent.click(getByText('Order cancellation'))
   expect(onPick.mock.calls.map(([picked]) => picked)).toEqual([card, card])
 })
+
+it("a work row lists its lead chat's subagents only, since a press opens the lead chat", () => {
+  const view = render(
+    <HeadquartersFeed
+      cards={[{ ...card, lead: 'lead', members: ['lead', 'a'] }]}
+      current={null}
+      notice={null}
+      collapsed
+      drafts={new Map()}
+      subagents={headquartersSubagents([chat(working('A'))])}
+      onPick={() => {}}
+    />
+  )
+  expect(view.queryByTitle('A')).toBeNull()
+})
