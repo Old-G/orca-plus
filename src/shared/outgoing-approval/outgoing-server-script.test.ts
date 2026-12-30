@@ -34,7 +34,16 @@ afterEach(() => {
   setScriptReader(() => null)
 })
 
+// Why: options longer than the scan for the verb looks through.
+const LONG = Array.from({ length: 40 }, (_, i) => `--label note${i}=value${i}`).join(' ')
+
 const HELD = [
+  `ssh myserver 'docker ${LONG} exec -e APPLY=1 api python /tmp/x.py'`,
+  `ssh myserver 'docker compose ${LONG} run app python x.py --apply'`,
+  `ssh myserver 'docker ${LONG} exec -i api python -' < /w/send.py`,
+  `podman ${LONG} --connection prod exec -e APPLY=1 api python /tmp/x.py`,
+  `ssh myserver 'docker ${LONG} ps; docker exec -e APPLY=1 api python x.py'`,
+  `ssh myserver 'docker ${LONG} exec -e APPLY=1 api-check python x.py; docker ${LONG} exec -e APPLY=1 api python x.py'`,
   `ssh myserver 'docker exec -i -e APPLY=1 -w /app api python -' < /w/plan.py 2>&1 | tail`,
   `ssh me@myserver "docker exec -e 'APPLY=1' api python3 /tmp/x.py"`,
   `ssh myserver 'docker exec -i --env DRY=0 api python -' < /w/plan.py`,
@@ -103,7 +112,12 @@ it.each([
   `ssh myserver 'docker exec -unode api-check python x.py --apply'`,
   `docker --config /w/cfg run -c 512 -e APPLY=1 api python x.py`,
   `ssh myserver 'docker exec -i api python -' <<'EOF'\n# e.g. timeout 60 docker exec -e APPLY=1 api python x.py\nprint(1)\nEOF`,
-  `APPLY=1 python3 x.py; ssh myserver 'docker logs api'`
+  `APPLY=1 python3 x.py; ssh myserver 'docker logs api'`,
+  `ssh myserver 'docker ${LONG} exec -e APPLY=1 api-check python x.py'`,
+  `ssh myserver 'docker ${LONG} exec -e DRY=1 api python x.py'`,
+  `docker ${LONG} exec -e APPLY=1 api python x.py`,
+  `ssh myserver 'docker ${LONG} logs api | python3 report.py --apply'`,
+  `ssh myserver 'docker ${LONG} logs python.py --apply'`
 ])('passes %s', (command) => {
   expect(keepsCard(command)).toBe(false)
 })
