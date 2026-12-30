@@ -14,7 +14,6 @@ import {
   type HqSession
 } from '../../shared/hq-journal'
 import { HQ_SEND_TO_LEAD } from '../../shared/hq-lead-of'
-import { hqAskedAgain, hqStillAsked } from './hq-current-report'
 import { journalEntryAsInput } from './hq-journal-adapters'
 import type { HqCallerScope } from './hq-journal-rooms'
 import type { HqThreads, HqThreadsDeps } from './hq-journal-threads'
@@ -259,25 +258,18 @@ export function createHqSend(
         : await hqColdChat(deps, target.sessionId, prompt, scope.sessionId, phone?.deliver)
     const deliveredTo = cold ?? target.sessionId
     const sendId = operationId ?? randomUUID()
-    let answered: string | null = null
     const unsent = (edited: string | null): void => {
       const to = { workspace: target.workspace, project: target.project, address }
-      const question = answered ? deps.pulse.getEntry(answered) : null
-      const at = deps.now()
-      const key = `${sendId}:${randomUUID()}`
-      deps.pulse.record([
-        ...(question && hqStillAsked(deps.pulse, question)
-          ? [hqAskedAgain(question, `chat-ask-again:${key}`, at)]
-          : []),
-        ...hqPhoneUnsentRows(
+      deps.pulse.record(
+        hqPhoneUnsentRows(
           { ...to, sessionId: deliveredTo },
           message.text,
           edited,
           quoted,
-          key,
-          at
+          `${sendId}:${randomUUID()}`,
+          deps.now()
         )
-      ])
+      )
     }
     if (batch && hold) {
       held = batch.hold(address, target.sessionId, prompt, scope.sessionId)
@@ -369,7 +361,6 @@ export function createHqSend(
       },
       ...(ownerAnswers ? [journalEntryAsInput(quoted, { status: 'done' })] : [])
     ])
-    answered = ownerAnswers ? quoted.id : null
     // Custom build (hq-plus-chat-tree): a chat that hands another chat work is its parent in HQ+'s
     // «By work» tree, unless it already has one; the owner typing in HQ+ is no chat.
     if (!cold && scope.sessionId && scope.sessionId !== target.sessionId) {

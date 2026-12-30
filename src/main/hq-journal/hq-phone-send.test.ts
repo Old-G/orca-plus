@@ -94,8 +94,7 @@ async function setUp(over: Partial<HqThreadsDeps> = {}) {
       listPeople: () => db.listPeople(),
       upsertPerson: (input) => db.upsertPerson(input),
       roleOf: (id) => db.chats.roleOf(id),
-      setRole: (input) => db.chats.setRole(input),
-      deliverySession: (id) => db.chats.deliverySession(id)
+      setRole: (input) => db.chats.setRole(input)
     },
     sessionName: () => null,
     sessionWorkspace: () => 'r-api::/w/api',
@@ -364,51 +363,17 @@ it('a phone that names no HQ folder is not held with other chats’ messages', a
   expect(await rig!.drafts()).toMatchObject([{ state: 'waiting' }])
 })
 
-const questions = () =>
-  db
-    .listJournal({ sessionId: CHAT, needs: 'owner', status: 'open' })
-    .filter((row) => !unsentRow(row))
-const unsentRow = (row: { source: string | null }) => row.source === HQ_PHONE_UNSENT_SOURCE
-
-it('the phone’s answer closes the question; taken back unsent, the question is asked again', async () => {
+it('a question answered from a phone comes back as one card, with the question and the words', async () => {
   const threads = await setUp()
   const { entry } = await threads.report({ sessionId: CHAT }, { done: 'Built', ask: 'Ship it?' })
   await rig!.workingSend()
-  const answer = { ...phone, replyTo: entry.id }
-  await threads.send({}, answer)
-  expect(questions()).toEqual([])
-  await expect(threads.send({}, { ...answer, text: 'Again' })).rejects.toThrow('question')
+  await threads.send({}, { ...phone, replyTo: entry.id })
   paired = false
   await lookUntil(() => expect(unsent()).toHaveLength(1))
-  const { title, body, needs } = entry
-  expect(questions()).toMatchObject([{ title, body, needs, replyTo: entry.id }])
-  await threads.send({}, { ...PHONE, replyTo: questions()[0].id })
-  expect(questions()).toEqual([])
+  const open = () => db.listJournal({ needs: 'owner', status: 'open' })
+  expect(open()).toMatchObject([
+    { sessionId: CHAT, needs: 'owner:reply', body: `> Built — Ship it?\n\n${PHONE.text}` }
+  ])
+  await threads.send({}, { ...PHONE, replyTo: open()[0].id })
+  expect(open()).toEqual([])
 })
-
-it.each(['the chat took it', 'changed on the Mac', 'the chat reported again', 'handed off'])(
-  'a question answered from a phone stays closed: %s',
-  async (what) => {
-    const threads = await setUp()
-    const { entry } = await threads.report({ sessionId: CHAT }, { done: 'Built', ask: 'Ship it?' })
-    const running = await rig!.workingSend()
-    await threads.send({}, { ...phone, replyTo: entry.id })
-    if (what === 'the chat took it') {
-      await rig!.settleAccepted(running, 'running')
-      await eventually(() => expect(heard()).toContain(PHONE.text))
-    } else if (what === 'changed on the Mac') {
-      expect(await edit(MAC, { text: `${PHONE.text}, on Monday` })).toBe('updated')
-    } else if (what === 'handed off') {
-      threads.handoff(CHAT, NEW_CHAT)
-    } else {
-      await threads.report({ sessionId: CHAT }, { done: 'Went on' })
-    }
-    paired = false
-    const lost = what === 'handed off' || what === 'the chat reported again'
-    await lookUntil(() => expect(unsent()).toHaveLength(lost ? 1 : 0))
-    await new Promise((resolve) => setTimeout(resolve, 20))
-    looks.splice(0).forEach((look) => look())
-    expect(questions()).toEqual([])
-    expect(db.getJournalEntry(entry.id)?.status).toBe('done')
-  }
-)

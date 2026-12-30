@@ -445,6 +445,14 @@ it('a host with no window reads the project settings of the chats it would move'
     await expect(pick(async () => folder)).resolves.toMatchObject({ id: 'b' })
     await local({ apiKeyHelper: 'print-key' })
     await expect(pick(async () => folder)).resolves.toBeUndefined()
+    // The switch changes the account of every later chat, not only of the ones it moves.
+    const profile = join(homeOf('b'), 'settings.json')
+    const bedrock = (value: string) => JSON.stringify({ env: { CLAUDE_CODE_USE_BEDROCK: value } })
+    await writeFile(profile, bedrock('1'))
+    await local({ env: { CLAUDE_CODE_USE_BEDROCK: '0' } })
+    await expect(pick(async () => folder)).resolves.toBeUndefined()
+    await writeFile(profile, '{}')
+    await expect(pick(async () => folder)).resolves.toMatchObject({ id: 'b' })
     await local({})
     await expect(pick(() => Promise.reject(new Error('gone')))).resolves.toBeUndefined()
     const elsewhere = { ...record, location: { ...record.location, wslDistro: 'Ubuntu' } }

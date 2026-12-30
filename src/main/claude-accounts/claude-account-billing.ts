@@ -133,11 +133,14 @@ export async function claudeHomeBillsApiKey(
       ].map(settingsFileOrNone)
     )
     const arg = launchSettingsArg(settings)
-    const stoppedIn = [
-      ...new Set([...(await claudeStoppedFoldersNow()), ...((await movedIn?.()) ?? [])])
-    ]
+    // Why null too: later chats start on this account in any folder, not only where the stopped ones ran.
+    const folders = new Set([
+      null,
+      ...(await claudeStoppedFoldersNow()),
+      ...((await movedIn?.()) ?? [])
+    ])
     const bills = await Promise.all(
-      (stoppedIn.length > 0 ? stoppedIn : [null]).map(async (folder) =>
+      [...folders].map(async (folder) =>
         claudeUsesNonSubscriptionAuth(home, childEnv, await launchSettingsIn(folder, arg))
       )
     )
