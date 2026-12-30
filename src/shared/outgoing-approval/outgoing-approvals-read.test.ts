@@ -70,6 +70,8 @@ it.each([
   `false && M="x?mode=ro"; sqlite3 "file:${PATH}$M" "UPDATE drafts SET status='approved'"`,
   `if false; then\nM="x?mode=ro"\nfi\nsqlite3 "file:${PATH}$M" "UPDATE drafts SET status='approved'"`,
   `false &&\nM="x?mode=ro"; sqlite3 "file:${PATH}$M" "UPDATE drafts SET status='approved'"`,
+  `D='/w/link/..'; ${DB}; sqlite3 "$DB" < $D/count.sql`,
+  `false &&\n# later\nM="x?mode=ro"; sqlite3 "file:${PATH}$M" "UPDATE drafts SET status='approved'"`,
   `(cd /w); ${DB}; sqlite3 "$DB" < sub/count.sql`,
   `cd /w | true; ${DB}; sqlite3 "$DB" < count.sql`,
   `(cd /w); cd /w; ${DB}; sqlite3 "$DB" < count.sql`,

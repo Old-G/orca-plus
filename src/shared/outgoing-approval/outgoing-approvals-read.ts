@@ -68,7 +68,7 @@ function standsWhereRead(before: string, file: string): boolean {
   return (
     !/^["']~/.test(file) &&
     // Why: `..` after a symlink is another folder to the shell than to whoever checks the file.
-    !/\.\.(?:[/"\s;&]|$)/.test(`${before}${file}`) &&
+    !`${before}${file}`.includes('..') &&
     (/^["']?(?:[/~]|\$(?!\{?PWD))/.test(file) ||
       !/\b(?:cd|pushd|popd)\b/.test(
         before.replace(/^\s*cd[ \t]+(?!["']~)[^\n;&|()<>]+(?:;|&&|\n)/, '')
@@ -110,10 +110,14 @@ export function withoutProvenReads(command: string, cwd: string | null): string 
   for (const call of calls) {
     const [all, flags, quoted, plain, sql, file, outputs] = call
     const at = call.index + all.indexOf('sqlite3')
-    const database = (quoted ?? plain).replace(/\$(?:(\w+)|\{(\w+)\})/g, (text, a, b) => {
-      const known = values.get(a ?? b)
-      return known && known.at < at ? known.value : text
-    })
+    // Why the name alone: left unset, it opens an empty database, while a path with its end missing is writable.
+    const database = (quoted ?? plain).replace(
+      /^(file:)?\$(?:(\w+)|\{(\w+)\})$/,
+      (text, scheme, a, b) => {
+        const known = values.get(a ?? b)
+        return known && known.at < at ? (scheme ?? '') + known.value : text
+      }
+    )
     const texts = `${flags} ${sql}`.match(new RegExp(VISIBLE, 'g')) ?? []
     const before = command.slice(0, call.index)
     const body =

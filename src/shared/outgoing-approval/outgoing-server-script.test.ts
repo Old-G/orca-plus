@@ -15,6 +15,7 @@ const AUTONOMY = [
 
 const FILES: Record<string, string> = {
   '/w/plan.py': `"""Dry-run unless APPLY=1. dry=False writes."""\ndef run(cfg, dry=False):\n    # dry=False\n    pass\nrun(1, dry=True)`,
+  '/w/maintain.sh': 'cd /srv/api\ndocker exec -e APPLY=1 api python fix.py',
   '/w/send.py': 'import app\napp.run(cfg, client, dry=False)'
 }
 
@@ -77,6 +78,8 @@ const HELD = [
       `ssh myserver bash <<'EOF'\ncd ~/api\n${wrapper} docker exec -e APPLY=1 api python /tmp/x.py\nEOF`
   ),
   `ssh myserver 'python3 --version; bash -s' <<'EOF'\ndocker exec -e APPLY=1 api python x.py\nEOF`,
+  `ssh myserver < /w/maintain.sh; ssh myserver 'docker exec api python check.py'`,
+  `ssh myserver 'NOTE="ticket #123"; docker exec -e APPLY=1 api python x.py'`,
   // One excused call excuses no other.
   `ssh myserver 'docker exec app python -m tools.e2e_cleanup --apply; docker exec -e APPLY=1 api python x.py'`,
   `ssh myserver 'docker exec app sh -c "python -m tools.e2e_cleanup --apply; python fix.py --apply"'`,
@@ -100,7 +103,6 @@ it.each([
   `ssh myserver 'docker exec -unode api-check python x.py --apply'`,
   `docker --config /w/cfg run -c 512 -e APPLY=1 api python x.py`,
   `ssh myserver 'docker exec -i api python -' <<'EOF'\n# e.g. timeout 60 docker exec -e APPLY=1 api python x.py\nprint(1)\nEOF`,
-  `ssh myserver bash <<'EOF'\n# docker exec -e APPLY=1 api python x.py\ndocker exec api python x.py\nEOF`,
   `APPLY=1 python3 x.py; ssh myserver 'docker logs api'`
 ])('passes %s', (command) => {
   expect(keepsCard(command)).toBe(false)

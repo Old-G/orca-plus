@@ -79,7 +79,11 @@ function isScriptData(shell: string, keys: string[], at: number): boolean {
   const reader = line.startsWith(': <<')
     ? [...shell].filter((_ch, i) => !(keys[i] ?? '').includes('<')).join('')
     : line
-  return INTERPRETER.test(reader) && !SHELL.test(reader)
+  return (
+    !SHELL.test(reader) &&
+    reader.split(/[\n;]|&&/).every((step) => !/\bssh\b/.test(step) || INTERPRETER.test(step)) &&
+    INTERPRETER.test(reader)
+  )
 }
 
 export function runsWritingScript(shell: string): boolean {
@@ -93,10 +97,8 @@ export function runsWritingScript(shell: string): boolean {
   const keys = contextKeys(shell)
   const onServer = serverPlaces(shell, keys)
   const working = found.flatMap(({ index, 0: head }) => {
-    const line = shell.slice(shell.lastIndexOf('\n', index) + 1, index)
     if (
       !(onServer(index) || ENGINE_ELSEWHERE.test(head) || ENGINE_BY_ENV.test(shell)) ||
-      /(?:^|\s)#/.test(line) ||
       isScriptData(shell, keys, index)
     ) {
       return []
