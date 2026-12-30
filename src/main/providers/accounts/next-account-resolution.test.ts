@@ -1,6 +1,8 @@
+import { execFile, execFileSync } from 'node:child_process'
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { inspect } from 'node:util'
 import { expect, it, vi } from 'vitest'
 import { indexAccountUsageObservations } from '../../../shared/agent-usage/rate-limits/account-usage-observations'
 import type { ProviderRateLimits } from '../../../shared/agent-usage/rate-limits/rate-limit-types'
@@ -542,6 +544,51 @@ it('any settings source that bills on its own, or cannot be read, keeps an accou
     }
   })
 })
+
+it('a broken settings file keeps its key out of the log', async () => {
+  await withClaudeAccounts(['b'], ['b'], async ({ homeOf, settings }) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      await writeFile(
+        join(homeOf('b'), 'remote-settings.json'),
+        '{"env":{"ANTHROPIC_API_KEY":fixtureOnlyKey}}'
+      )
+      await expect(claudeHomeBillsApiKey(homeOf('b'), settings)).resolves.toBe(true)
+      expect(warn).toHaveBeenCalled()
+      expect(inspect(warn.mock.calls)).not.toContain('fixtureOnly')
+    } finally {
+      warn.mockRestore()
+    }
+  })
+})
+
+it.skipIf(process.platform === 'win32')(
+  'a named pipe in place of a settings file declines the account instead of hanging the switch',
+  async () => {
+    await withClaudeAccounts(['b'], ['b'], async ({ homeOf, settings }) => {
+      const named = join(homeOf('b'), 'team.json')
+      const claude = `--settings ${named}`
+      const withArgs = { ...settings, agentDefaultArgs: { ...settings.agentDefaultArgs, claude } }
+      for (const [file, launch] of [
+        [join(homeOf('b'), 'remote-settings.json'), settings],
+        [named, withArgs]
+      ] as const) {
+        execFileSync('mkfifo', [file])
+        // A writer that comes late frees a reader stuck on the pipe, so a failure ends the test.
+        const writer = setTimeout(
+          () => execFile('sh', ['-c', 'echo "{}" > "$1"', 'sh', file]),
+          2_000
+        )
+        try {
+          await expect(claudeHomeBillsApiKey(homeOf('b'), launch), file).resolves.toBe(true)
+        } finally {
+          clearTimeout(writer)
+          await rm(file)
+        }
+      }
+    })
+  }
+)
 
 it('a Windows --settings path with no drive names another file on another drive', () => {
   const fixed = (path: string) => isSameFileInEveryFolder(path, 'win32')
