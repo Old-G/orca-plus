@@ -323,12 +323,14 @@ function strings(raw: object, key: string): string[] {
   return Array.isArray(value) ? value.filter((entry) => typeof entry === 'string') : []
 }
 
-function readDmTime<K extends 'dmSeenAt' | 'dmEditedAt'>(
-  raw: object,
-  key: K
-): { [P in K]?: number } {
-  const at = Reflect.get(raw, key)
-  return Number.isSafeInteger(at) && at >= 0 ? ({ [key]: at } as { [P in K]?: number }) : {}
+function readDmSeenAt(raw: object): { dmSeenAt?: number } {
+  const dmSeenAt = Reflect.get(raw, 'dmSeenAt')
+  return Number.isSafeInteger(dmSeenAt) && dmSeenAt >= 0 ? { dmSeenAt } : {}
+}
+
+function readDmEditedAt(raw: object): { dmEditedAt?: number } {
+  const dmEditedAt = Reflect.get(raw, 'dmEditedAt')
+  return Number.isSafeInteger(dmEditedAt) && dmEditedAt >= 0 ? { dmEditedAt } : {}
 }
 
 function readDmParts(raw: object, ts: string): { dmParts?: HqDmPart[] } {
@@ -361,7 +363,7 @@ function readDmParts(raw: object, ts: string): { dmParts?: HqDmPart[] } {
       ts: ids[i],
       ...(more.length ? { more } : {}),
       at: part.at,
-      ...readDmTime(part, 'dmSeenAt'),
+      ...readDmSeenAt(part),
       length: part.length,
       links: strings(part, 'links'),
       files: strings(part, 'files'),
@@ -424,8 +426,8 @@ export function readHqIntake(refId: string | null): HqIntake | null {
       ? { waitingReview: strings(raw, 'waitingReview') }
       : {}),
     ...(text(raw, 'sourceScope') ? { sourceScope: text(raw, 'sourceScope') ?? '' } : {}),
-    ...readDmTime(raw, 'dmSeenAt'),
-    ...readDmTime(raw, 'dmEditedAt'),
+    ...readDmSeenAt(raw),
+    ...readDmEditedAt(raw),
     ...(Reflect.get(raw, 'byHand') === true ? { byHand: true as const } : {}),
     ...(Reflect.get(raw, 'ownerSpoke') === true ? { ownerSpoke: true as const } : {}),
     ...(strings(raw, 'ownerAnswered').length > 0
