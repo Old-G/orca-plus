@@ -1,6 +1,6 @@
 // Custom build (GC1): the text a command only writes to a file, a commit or a chat runs nowhere, whatever
 // commands it quotes. Decided for each heredoc apart: where its text goes, and whether a later step may run
-// it. The lists name what is known to run nothing; a step off them that names the file keeps the text.
+// it. The lists name what is known to run nothing; any step off them keeps the text.
 import { withoutMessageText } from './outgoing-file-text'
 import { isInertPython } from './outgoing-inert-python'
 import { RUNS_BY_ITSELF } from './outgoing-inert-text'
@@ -59,7 +59,6 @@ const NAMES_A_PROGRAM = /(?:^|\s)(?:GIT_\w+|\w*PAGER|\w*EDITOR|BASH_ENV|ENV|LESS
 const STARTS_BY_ITSELF = /LaunchAgents|LaunchDaemons|\.git\/hooks|\.husky/
 const RUNS_INSIDE = /(?<!\\)(?:\$\(|\x60)/
 const TIME_STAMP = /\$\(date\b[^()\n\x60]*\)/g
-const SCRIPT_EXTENSION = /\.(?:sh|bash|zsh|sql|py|[cm]?[jt]s|command)$/
 
 type Pipe = {
   /** The steps of the pipe, their words with one space between and no heredoc bodies. */
@@ -67,7 +66,6 @@ type Pipe = {
   docs: Heredoc[]
 }
 
-const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const unquoted = (text: string): string => text.replace(/["']/g, '')
 const baseOf = (path: string): string => path.split('/').at(-1) ?? path
 
@@ -200,30 +198,27 @@ function pipesOf(text: string, outline: ShellOutline): Pipe[] | null {
   return pipes.filter(({ parts }) => parts.some(Boolean))
 }
 
-/** Where a written text may be found again: a file, by its path, or a variable of this shell. */
-type Target = { path: string; variable: string | null }
 type Written = {
   doc: Heredoc
   body: string
   pipe: Pipe
-  targets: Target[]
+  /** Where the text may be found again: files, by their paths, and `$X` of this shell. */
+  targets: string[]
   /** `python3 -` runs the body here; what it writes is not known. */
   runner: 'python' | 'node' | null
-  /** What the runner is given: `python3 - "$OUT"`. */
-  given: string
 }
 
-function targetOf(typed: string): Target | null {
+function targetOf(typed: string): string | null {
   const path = unquoted(typed)
   const whole = /^\$\{?(\w+)\}?$/.exec(path)?.[1] ?? null
   const name = baseOf(path)
-  // `prof-$n.ts`: a name made up in part is looked for by its pattern, and needs an ending of its own.
+  // `prof-$n.ts`: a name made up in part needs an ending of its own, or its kind is not known.
   const isKnown = whole
     ? !/^\d+$/.test(whole)
     : name !== '' &&
       !/[*?[\x60(]/.test(name) &&
       (!name.includes('$') || /\w\.\w+$/.test(name) || /\}\.\w+$/.test(name))
-  return isKnown && !path.startsWith('/dev/') ? { path, variable: whole } : null
+  return isKnown && !path.startsWith('/dev/') ? path : null
 }
 
 /** This shell runs something inside the body while it writes it. */
@@ -236,7 +231,7 @@ function writtenBy(text: string, doc: Heredoc, pipe: Pipe): Written | null {
   if (expands(text, doc)) {
     return null
   }
-  const written = { doc, body, pipe, targets: [], runner: null, given: '' }
+  const written = { doc, body, pipe, targets: [], runner: null }
   const index = pipe.parts.findIndex((part) => part.includes('<<'))
   const part = pipe.parts[index]
   if (index !== 0 || (part.match(/<<(?!<)/g) ?? []).length !== 1) {
@@ -251,7 +246,7 @@ function writtenBy(text: string, doc: Heredoc, pipe: Pipe): Written | null {
     }
     const set = /^(?:export )?([A-Za-z_]\w*)="?\$\(\s*cat <<\S+ ?\)"?$/.exec(head)?.[1]
     if (set) {
-      return { ...written, targets: [{ path: `$${set}`, variable: set }] }
+      return { ...written, targets: [`$${set}`] }
     }
     const isOnly = (head.match(/\$\(|\x60/g) ?? []).length === 1
     return RECORDS.test(head) && isOnly && isShown ? written : null
@@ -279,7 +274,7 @@ function writtenBy(text: string, doc: Heredoc, pipe: Pipe): Written | null {
   }
   const read = /^(?:IFS= ?)?read (?:-r |-d '' |-d "" |-rd '' )+(\w+)$/.exec(call)
   if (read) {
-    return { ...written, targets: [{ path: `$${read[1]}`, variable: read[1] }] }
+    return { ...written, targets: [`$${read[1]}`] }
   }
   if (RECORDS.test(`${call} `)) {
     return { ...written, targets }
@@ -287,66 +282,7 @@ function writtenBy(text: string, doc: Heredoc, pipe: Pipe): Written | null {
   const [name, ...rest] = call.split(' ')
   const runner = PYTHON.test(name) ? 'python' : NODE.test(name) ? 'node' : null
   const first = rest.findIndex((word) => !/^-[IBusSE]+$/.test(word))
-  return runner && (first === -1 || rest[first] === '-')
-    ? { ...written, targets, runner, given: rest.slice(first + 1).join(' ') }
-    : null
-}
-
-/** The word stands in the text as a whole name, not as a part of a longer one; `$n` in it is any text. */
-function names(text: string, word: string): boolean {
-  const name = word
-    .split(/\$\{?\w+\}?/)
-    .map(escaped)
-    .join(String.raw`[^\s/]*`)
-  return new RegExp(String.raw`(?<![\w.-])${name}(?![\w-]|\.\w)`).test(text)
-}
-
-const variableIn = (variable: string): RegExp =>
-  new RegExp(String.raw`\$(?:${variable}(?!\w)|\{${variable}\W)`)
-
-/** A pattern (`*.sh`, `fix?`) in the text that this name fits. */
-function fitsPattern(text: string, name: string): boolean {
-  return (text.match(/[^\s;&|()<>"'=\x60/]*[*?[][^\s;&|()<>"'\x60/]*/g) ?? []).some((pattern) => {
-    const re = pattern
-      .split(/(\*+|\?|\[[^\]]*\])/)
-      .map((bit, i) => (i % 2 ? (bit[0] === '*' ? '.*' : '.') : escaped(bit)))
-      .join('')
-    return new RegExp(`^${re}$`).test(name)
-  })
-}
-
-/** The folder the file is in, whole: `scp -r $D h:`, `find /tmp/x`, but not `$D/other`. */
-function takesFolder(text: string, path: string): boolean {
-  const folders = path.split('/').slice(0, -1)
-  const isWhole = (folder: string): boolean =>
-    new RegExp(
-      String.raw`(?<![\w./-])["']?${escaped(folder)}["']?/*(?:\.|\*+)?(?=["'\s:;)]|$)`
-    ).test(text)
-  return (
-    folders.some((_part, i) => {
-      const folder = folders.slice(0, i + 1).join('/')
-      return folder.length > 1 && isWhole(folder)
-    }) ||
-    (/^(?:\S*\/)?(?:scp|rsync|tar|zip|docker|find|cp|mv|ln|xargs)(?= )/.test(headOf(text)) &&
-      /(?<=\s)\.{1,2}\/?(?=\s|$)/.test(text))
-  )
-}
-
-/** What the variable is set to in this command, by any assignment; null when a loop or a read sets it. */
-function valuesOf(shell: string, variable: string): string[] | null {
-  if (
-    new RegExp(
-      String.raw`(?<![\w-])(?:for|select|read|mapfile|readarray|getopts|printf -v)\s(?:[^\n;|&]*\s)?${variable}(?!\w)`
-    ).test(shell)
-  ) {
-    return null
-  }
-  const set = new RegExp(
-    String.raw`(?<![\w$./-])${variable}=("[^"\n]*"|'[^'\n]*'|(?:\$\([^()\n]*\)|[^\s;&|)])*)`,
-    'g'
-  )
-  const values = [...shell.matchAll(set)].map(([, value]) => unquoted(value))
-  return values.length > 0 ? values : null
+  return runner && (first === -1 || rest[first] === '-') ? { ...written, targets, runner } : null
 }
 
 /** The command without every heredoc body that nothing here can run; `mayAct` keeps a script that acts itself. */
@@ -390,154 +326,82 @@ export function withoutWrittenText(
   const found = pipes.flatMap((pipe) =>
     pipe.docs.flatMap((doc) => writtenBy(command, doc, pipe) ?? [])
   )
-  const dropped = new Set(found.filter((text) => !isRunBy(text, pipes, shell, cwd, mayAct)))
-  // What a kept text names may be run by it, so it stays as well.
-  for (let size = -1; size !== dropped.size;) {
-    size = dropped.size
-    const kept = outline.docs.filter((doc) => ![...dropped].some((text) => text.doc === doc))
-    const bodies = kept.map(({ from, to }) => command.slice(from, to)).join('\n')
-    for (const text of dropped) {
-      if (text.targets.some((target) => isNamedIn(bodies, target, shell))) {
-        dropped.delete(text)
-      }
-    }
-  }
-  return without([...dropped].map(({ doc }) => doc))
+  // A step that only writes runs nothing; what a script it holds may do is judged with that script.
+  const rest = pipes.filter((pipe) => !found.some((text) => text.pipe === pipe))
+  const dropped = found.filter((text) => !mayBeRun(text, rest, shell, cwd, mayAct))
+  // Why all or none: a kept script may run another text of this command, by any spelling of its path.
+  const isAnyKept = dropped.length < outline.docs.length
+  return without(dropped.filter((text) => !isAnyKept || !isFound(text)).map(({ doc }) => doc))
 }
 
-function isNamedIn(text: string, { path, variable }: Target, shell: string): boolean {
-  if (variable) {
-    const values = valuesOf(shell, variable)
-    return (
-      values === null ||
-      variableIn(variable).test(text) ||
-      // A temporary file and a text (`X=$(cat <<'E'`) are found by the variable alone.
-      values
-        .filter((value) => !/^\$\((?:mktemp\b[^()]*|cat <<.*)\)?$/.test(value))
-        .some(
-          (value) =>
-            /[$\x60(]/.test(baseOf(value)) ||
-            isNamedIn(text, { path: value, variable: null }, shell)
-        )
-    )
-  }
-  return names(text, baseOf(path)) || fitsPattern(text, baseOf(path)) || takesFolder(text, path)
-}
+/** A later step can find the text: in a file, in a variable, or where a script put it. */
+const isFound = ({ targets, runner }: Written): boolean => targets.length > 0 || runner !== null
 
-function isRunBy(
-  { body, pipe, targets, runner, given }: Written,
+/** Why no look at names: a shell spells one path in many ways, so a step off the lists may run any written text. */
+function mayBeRun(
+  written: Written,
   pipes: Pipe[],
   shell: string,
   cwd: string | null,
   mayAct: ScriptJudge
 ): boolean {
+  const { body, targets, runner } = written
   // Of an agent's own folder only the hooks and the settings start anything.
   const placeOf = (path: string): string =>
     (/^[/~$]/.test(path) ? path : `${cwd ?? ''}/${path}`).replace(
       /(?:\.claude|claude-profiles)\/(?!hooks|settings)/g,
       ''
     )
-  if (targets.some(({ path }) => RUNS_BY_ITSELF.test(placeOf(path)))) {
+  // `cd .git/hooks` or `F=~/bin/x` may be a part of the path; a program called from a bin folder is not.
+  const isWhole = targets.every((path) => /^\/[^$\\]*$/.test(path))
+  const around = isWhole
+    ? ''
+    : placeOf(
+        shell
+          .replace(/["'\\]/g, '')
+          .replace(/(^|[\n;&|(])\s*[^\s=;&|()]*bin\/[\w.-]+(?= )/g, '$1 ')
+          .replaceAll('=', ' ')
+      )
+  if ([...targets.map(placeOf), around].some((place) => RUNS_BY_ITSELF.test(place))) {
     return true
   }
   if (runner && mayAct(body, runner === 'python')) {
     return true
   }
-  const isCode = targets.length > 0 && targets.every(({ path }) => CODE_FILE.test(path))
-  const others = pipes.filter((other) => other !== pipe)
-  // A test runner or a build may load a file that no step names.
-  if (
-    isCode &&
-    others.some(({ parts }) => parts.some(runsLocalCode)) &&
-    mayAct(body, targets[0].path.endsWith('.py'))
-  ) {
-    return true
+  if (!isFound(written)) {
+    return false
   }
-  const isRan = (text: string): boolean => targets.some((target) => isNamedIn(text, target, shell))
-  // The shell's own names of the text, and those a step sets to it: `G=$F`, `for f in a.sh b.sh`.
-  const wroteMore =
-    runner !== null ||
-    (isCode && others.some(({ parts }) => parts.some((part) => runsLocalCode(part) && isRan(part))))
-  const aliases = new Set(targets.flatMap(({ variable }) => variable ?? []))
-  for (let size = -1; size !== aliases.size;) {
-    size = aliases.size
-    for (const { parts } of others) {
-      const [, set, setTo, loop, over] = SETS.exec(parts[0]) ?? []
-      const value = setTo ?? over ?? ''
-      if (
-        isRan(value) ||
-        usesAny(value, aliases) ||
-        (wroteMore && mayBeWrittenBy(body, given, value))
-      ) {
-        aliases.add(set ?? loop)
-      }
-    }
-  }
-  return others.some(({ parts }) => {
+  const isCode = targets.length > 0 && targets.every((path) => CODE_FILE.test(path))
+  const isHarmless = ({ parts }: Pipe): boolean => {
     const [, , setTo, , over] = SETS.exec(parts[0]) ?? []
-    // `X=$(sh a.sh)` and `for x in $(sh a.sh)` run it as well.
-    if (parts.length === 1 && runsNothing(`echo ${setTo ?? over ?? '$('}`)) {
-      return false
-    }
+    return (
+      parts.every(runsNothing) ||
+      // `X=$(sh a.sh)` and `for x in $(sh a.sh)` run it as well.
+      (parts.length === 1 && runsNothing(`echo ${setTo ?? over ?? '$('}`))
+    )
+  }
+  const others = pipes.filter((other) => !isHarmless(other))
+  return others.some(({ parts }) => {
     const isLocalCode = runsLocalCode(parts[0]) && parts.slice(1).every(runsNothing)
-    const prints = parts.map((part) => withoutOutput(part))
-    if (prints.every(runsNothing)) {
-      // What it shows goes into a file: only the text itself, copied, may be run from there.
-      const text = prints.join(' | ')
-      return prints.join() !== parts.join() && (isRan(text) || usesAny(text, aliases))
-    }
-    const text = parts.join(' | ')
-    const isNamed = isRan(text) || usesAny(text, aliases)
+    const isWriting = parts.some((part) => withoutOutput(part) !== part)
     if (isLocalCode) {
-      const [out] = WRITES.exec(withoutQuotes(parts[0].replace(QUIET, ' '))) ?? []
-      const output = out ? targetOf(out.replace(/^[^>]*>+\|?\s*/, '')) : null
-      const isPassedOn =
-        output !== null &&
-        others.some(
-          (next) =>
-            next.parts !== parts &&
-            !next.parts.every(runsNothing) &&
-            isNamedIn(next.parts.join(' | '), output, shell)
-        )
-      return isNamed && ((targets.length > 0 && !isCode) || isPassedOn)
+      // A test runner or a build may load a file that no step names; what it prints another step may run.
+      return isCode
+        ? mayAct(body, targets[0].endsWith('.py')) || (isWriting && others.length > 1)
+        : targets.length > 0
     }
-    // A script that ran may have written what a later step runs.
-    return isNamed || (wroteMore && mayBeWrittenBy(body, given, text))
+    return true
   })
 }
 
 const SETS =
   /^(?:export |local )?([A-Za-z_]\w*)=("[^"\x60]*"|'[^']*'|(?:\$\([^()\x60]*\)|\\.|[^\s\x60;&|])*)$|^for (\w+) in (.*)$/
-const usesAny = (text: string, names: Set<string>): boolean =>
-  [...names].some((name) => variableIn(name).test(text))
 
 /** The step without the file its output goes to. */
 function withoutOutput(part: string): string {
   const quiet = part.replace(QUIET, ' ')
   const out = WRITES.exec(withoutQuotes(quiet))
   return out && quiet.includes(out[0]) ? quiet.replace(out[0], ' ') : part
-}
-
-/** A file this step takes has its name in the script's text, or the script makes such names up. */
-function mayBeWrittenBy(body: string, given: string, text: string): boolean {
-  const paths = text.match(/[^\s"'\x60;&|()<>=:,]+/g) ?? []
-  const files = paths.map(baseOf)
-  return (
-    paths.some((path) => /^[/~].*\w/.test(path) && body.includes(path)) ||
-    (/^\S*\//.test(headOf(text)) && names(body, baseOf(headOf(text).split(' ', 1)[0]))) ||
-    [...given.matchAll(/\$\{?(\w+)/g)].some(([, name]) => variableIn(name).test(text)) ||
-    [...given.matchAll(/[^\s"'$]+/g)].some(
-      ([word]) => /\w/.test(word) && names(text, baseOf(word))
-    ) ||
-    files.some((file) => {
-      const extension = SCRIPT_EXTENSION.exec(file)?.[0]
-      return (
-        (/\w\.\w/.test(file) && names(body, file)) ||
-        (extension !== undefined &&
-          new RegExp(String.raw`[}\s'"%s*]${escaped(extension)}(?!\w)`).test(body))
-      )
-    })
-  )
 }
 
 // Why: a script that starts processes may run the command it quotes, and one that names another

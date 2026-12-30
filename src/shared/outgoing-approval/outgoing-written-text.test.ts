@@ -12,16 +12,16 @@ const write = (file: string, body = WIPE): string => `cat > ${file} <<'E'\n${bod
 
 describe('text a command only writes asks nothing, whatever else the command does', () => {
   it.each([
-    ['a test beside a look at a server', `${write('src/a.test.ts')}\n${LOOK}`],
-    ['two files', `${write('src/a.ts')}\n${write('docs/b.md')}\n${LOOK}`],
+    ['a test beside a look at git', `${write('src/a.test.ts')}\ngit diff | head; bash -n run.sh`],
+    ['two files', `${write('src/a.ts')}\n${write('docs/b.md')}\nsh -n run.sh`],
     [
       'a test that is run',
       `${write('src/a.test.ts')}\nnode run-vitest.mjs src/a.test.ts | tail -5`
     ],
-    ['a script nobody runs', `${write('/tmp/fix.sh')}\nbash -n /tmp/fix.sh; ${LOOK}`],
+    ['a script nobody runs', `${write('/tmp/fix.sh')}\nbash -n /tmp/fix.sh`],
     [
       'an edit by python',
-      `python3 - <<'E'\np='src/a.ts'\ns=open(p).read()\nopen(p,'w').write(s.replace("x", """${WIPE}"""))\nE\n${LOOK}`
+      `python3 - <<'E'\np='src/a.ts'\ns=open(p).read()\nopen(p,'w').write(s.replace("x", """${WIPE}"""))\nE\nbash -n run.sh`
     ],
     ['a commit', `git commit -q -F - <<'E'\nfix: ${WIPE}\nE\n${LOOK}`],
     ['a commit from a substitution', `git commit -m "$(cat <<'E'\nit's ${WIPE}\nE\n)"; ${LOOK}`],
@@ -29,7 +29,7 @@ describe('text a command only writes asks nothing, whatever else the command doe
       'a brief for a chat',
       `${write('$D/b.md')}\norca agent launch --prompt "$(cat $D/b.md)"; ${LOOK}`
     ],
-    ['a comment with an apostrophe', `# don't\n${write('src/a.ts')}\n${LOOK}`],
+    ['a comment with an apostrophe', `# don't\n${write('src/a.ts')}\nbash -n run.sh`],
     ['a temporary folder', `D=$(mktemp -d)\n${write('$D/a.md')}\nrm -rf $D; ${LOOK}`]
   ])('%s', (_name, command) => {
     expect(asks(command)).toBe(false)
@@ -37,6 +37,16 @@ describe('text a command only writes asks nothing, whatever else the command doe
 })
 
 describe('text that may run keeps its card', () => {
+  // The cost of not looking at names: a step that may run any file asks, though it runs another.
+  it.each([
+    ['a file', write('src/a.ts')],
+    ['a script', write('/tmp/fix.sh')],
+    ['an edit by python', `python3 - <<'E'\nopen('src/a.ts','w').write("${WIPE}")\nE`]
+  ])('%s beside a look at a server', (_name, text) => {
+    expect(asks(LOOK)).toBe(false)
+    expect(asks(`${text}\n${LOOK}`)).toBe(true)
+  })
+
   const F = '/tmp/x/fix.sh'
   it.each([
     `bash ${F}`,
@@ -156,6 +166,62 @@ describe('text that may run keeps its card', () => {
     expect(asks(command)).toBe(true)
   })
 
+  // Review 30.12: the shell spells one path in many ways, so no name is looked for.
+  it.each([
+    ['"/tmp/my go"', 'bash /tmp/my\\ go'],
+    ['/tmp/my\\ go', 'bash "/tmp/my go"'],
+    ['/tmp/go.sh', 'bash /tmp/g\\o.sh'],
+    ['/tmp/go.sh', 'bash /tmp/go".sh"'],
+    ['/tmp/go.sh', 'bash /tmp/g"o".sh'],
+    ['/tmp/go.sh', "bash $'/tmp/go.sh'"],
+    ['/tmp/go.sh', 'bash /tmp/{go,x}.sh'],
+    ['/tmp/go.sh', 'N=go; bash /tmp/$N.sh'],
+    ['/tmp/go.sh', 'bash /tmp/go.sh'],
+    ['/tmp/go.sh', 'python3 run.py /tmp/g\\o.sh']
+  ])('written to %s, then %s', (file, runs) => {
+    expect(asks(`${write(file)}\n${runs}`)).toBe(true)
+  })
+
+  it.each([
+    ['/tmp/my go', 'bash /tmp/my\\ go'],
+    ['/tmp/go.sh', 'bash /tmp/g\\o.sh'],
+    ['/tmp/go.sh', 'bash /tmp/{go,x}.sh']
+  ])('python writes %s, then %s', (file, runs) => {
+    expect(asks(`python3 - <<'E'\nopen('${file}','w').write("${WIPE}")\nE\n${runs}`)).toBe(true)
+  })
+
+  it.each([
+    ['F=.git/hooks/pre-push', '$F'],
+    ['cd .git/hooks', 'pre-push'],
+    ['D=~/Library/LaunchAgents', '$D/x.sh'],
+    ['cd .git', 'h\\ooks/pre-push']
+  ])('%s, then written to %s, which starts by itself', (before, file) => {
+    expect(asks(`${before}\n${write(file)}\nbash -n run.sh`)).toBe(true)
+  })
+
+  const PRINTS = write('/tmp/b.py', `print("${WIPE}")`)
+  it.each([
+    ['a hook by its whole path', write('/work/app/.git/hooks/pre-push')],
+    [
+      'python that starts it itself',
+      `python3 - <<'E'\nimport subprocess\nsubprocess.run("${WIPE}", shell=True)\nE`
+    ],
+    [
+      'code that starts it, run by node',
+      `${write('/tmp/a.mjs', `import { execSync } from 'node:child_process'\nexecSync("${WIPE}")`)}\nnode /tmp/a.mjs`
+    ],
+    [
+      'code that prints it into a file other code takes',
+      `${PRINTS}\npython3 /tmp/b.py > /tmp/go\npython3 run.py /tmp/go`
+    ],
+    [
+      'code that a kept script runs',
+      `${PRINTS}\n${write('/tmp/a.mjs', `import { execSync } from 'node:child_process'\nexecSync('python3 /tmp/b".py" | sh')`)}\nnode /tmp/a.mjs`
+    ]
+  ])('beside a check that runs nothing: %s', (_name, command) => {
+    expect(asks(`${command}\nbash -n run.sh`)).toBe(true)
+  })
+
   it('a send in a script that is run is still a message', () => {
     expect(asks(`${write('/tmp/a.mjs', SEND)}\nnode /tmp/a.mjs`)).toBe(true)
     expect(asks(`node - <<'E'\n${SEND}\nE`)).toBe(true)
@@ -196,7 +262,7 @@ describe('a server call in a substitution makes only itself a server', () => {
   })
 })
 
-describe('the written text changes no answer about the step beside it', () => {
+describe('the written text hides nothing about the step beside it', () => {
   beforeAll(() =>
     setRemoteNoApprove({
       hosts: ['host-a'],
@@ -271,10 +337,21 @@ describe('the written text changes no answer about the step beside it', () => {
     ]
   ]
 
-  it.each(SHAPES)('%s asks nothing with it and without it', (_name, text, step) => {
+  // Decided 30.12: a text the step might run is judged, so these six ask once more than they need to.
+  const ASKS_BESIDE_TEXT = new Set([
+    'an archive put on the own server',
+    'probes copied into the own container',
+    'a probe run and removed',
+    'a stand brought up',
+    'a stand rehearsed',
+    'an own script started'
+  ])
+
+  it.each(SHAPES)('%s asks nothing alone, with the text only by the rule', (name, text, step) => {
     expect(held(step)).toEqual([])
-    expect(held(`${text}\n${step}`)).toEqual([])
-    expect(held(`${step}\n${text}`)).toEqual([])
+    for (const command of [`${text}\n${step}`, `${step}\n${text}`]) {
+      expect(held(command).length > 0).toBe(ASKS_BESIDE_TEXT.has(name))
+    }
   })
 
   const FORBIDDEN: [string, string][] = [
