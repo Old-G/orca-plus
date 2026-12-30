@@ -14,6 +14,7 @@ import {
   type HqSession
 } from '../../shared/hq-journal'
 import { HQ_SEND_TO_LEAD } from '../../shared/hq-lead-of'
+import { hqAskedAgain, hqStillAsked } from './hq-current-report'
 import { journalEntryAsInput } from './hq-journal-adapters'
 import type { HqCallerScope } from './hq-journal-rooms'
 import type { HqThreads, HqThreadsDeps } from './hq-journal-threads'
@@ -113,7 +114,7 @@ export function createHqSend(
     return { to, byId, known, placed, target, key: (byId ? known?.address : to) ?? to }
   }
 
-  return guardOwnerReplies(deps, async (scope, message, validate, settling) => {
+  return guardOwnerReplies(deps, async (scope, message, validate) => {
     const onClosed = message.onClosed ?? 'revive'
     // Why (Codex 19.12, P1): an owner's go-ahead answers the chat that asked, not whoever took its work.
     const exact = message.exact === true
@@ -258,18 +259,25 @@ export function createHqSend(
         : await hqColdChat(deps, target.sessionId, prompt, scope.sessionId, phone?.deliver)
     const deliveredTo = cold ?? target.sessionId
     const sendId = operationId ?? randomUUID()
+    let answered: string | null = null
     const unsent = (edited: string | null): void => {
       const to = { workspace: target.workspace, project: target.project, address }
-      deps.pulse.record(
-        hqPhoneUnsentRows(
+      const question = answered ? deps.pulse.getEntry(answered) : null
+      const at = deps.now()
+      const key = `${sendId}:${randomUUID()}`
+      deps.pulse.record([
+        ...(question && hqStillAsked(deps.pulse, question)
+          ? [hqAskedAgain(question, `chat-ask-again:${key}`, at)]
+          : []),
+        ...hqPhoneUnsentRows(
           { ...to, sessionId: deliveredTo },
           message.text,
           edited,
           quoted,
-          `${sendId}:${randomUUID()}`,
-          deps.now()
+          key,
+          at
         )
-      )
+      ])
     }
     if (batch && hold) {
       held = batch.hold(address, target.sessionId, prompt, scope.sessionId)
@@ -288,7 +296,7 @@ export function createHqSend(
         if (prior) {
           batch?.restore(prior)
         }
-        void phone?.follow(unsent)
+        phone?.follow(unsent)
         throw error
       })
       reopened = sent.reopened
@@ -300,7 +308,7 @@ export function createHqSend(
         if (prior) {
           batch?.restore(prior)
         }
-        void phone?.follow(unsent)
+        phone?.follow(unsent)
         throw new HqNotDeliveredError(
           byId && !known && !worktreeId
             ? `No open chat ${to}; \`orca hq sessions --json\` lists the chats.`
@@ -359,8 +367,9 @@ export function createHqSend(
         source: SEND_SOURCE,
         dedupeKey
       },
-      ...(ownerAnswers && !phone ? [journalEntryAsInput(quoted, { status: 'done' })] : [])
+      ...(ownerAnswers ? [journalEntryAsInput(quoted, { status: 'done' })] : [])
     ])
+    answered = ownerAnswers ? quoted.id : null
     // Custom build (hq-plus-chat-tree): a chat that hands another chat work is its parent in HQ+'s
     // «By work» tree, unless it already has one; the owner typing in HQ+ is no chat.
     if (!cold && scope.sessionId && scope.sessionId !== target.sessionId) {
@@ -371,15 +380,7 @@ export function createHqSend(
         at: deps.now()
       })
     }
-    // Why only once it arrived: a phone unpaired before that takes its answer back, and the question waits on.
-    const settled = phone?.follow(unsent, () => {
-      if (ownerAnswers) {
-        deps.pulse.record([journalEntryAsInput(quoted, { status: 'done' })])
-      }
-    })
-    if (settled) {
-      settling?.(settled)
-    }
+    phone?.follow(unsent)
     const entry = deps.pulse.list({ dedupeKey, limit: 1 })[0]
     if (!entry) {
       throw new Error('The message was delivered but not recorded.')

@@ -39,9 +39,8 @@ export type HqPhoneSend = {
   /** False, with nothing sent, once the phone is unpaired. */
   deliver: (sessionId: string, prompt: string, validate?: () => void) => Promise<boolean>
   /** After the send is written down: `unsent` runs once if the unpaired phone's text did not go, with
-   *  what an edit had made of it in the queue. A text changed on the Mac is the Mac's: it goes.
-   *  `arrived` runs once if the chat took it. Resolves when either is known. */
-  follow: (unsent: (edited: string | null) => void, arrived?: () => void) => Promise<void>
+   *  what an edit had made of it in the queue. A text changed on the Mac is the Mac's: it goes. */
+  follow: (unsent: (edited: string | null) => void) => void
 }
 
 export function createHqPhoneSend(deps: HqPhoneSendDeps, stillPaired: () => boolean): HqPhoneSend {
@@ -118,14 +117,10 @@ export function createHqPhoneSend(deps: HqPhoneSendDeps, stillPaired: () => bool
         }
       }
     },
-    follow(unsent, arrived) {
-      return Promise.all(pending.map(settled))
+    follow(unsent) {
+      void Promise.all(pending.map(settled))
         .then(async (got) => {
-          if (got.includes(true) || (got.length === 0 && !unpaired)) {
-            arrived?.()
-            return
-          }
-          if (!unpaired) {
+          if (!unpaired || got.includes(true)) {
             return
           }
           let edited: string | null = null

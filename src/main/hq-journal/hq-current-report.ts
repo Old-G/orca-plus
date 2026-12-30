@@ -62,6 +62,33 @@ export function currentReport(pulse: Pick<HqThreadsDeps['pulse'], 'list'>, child
   return { recent, latest: question ?? last }
 }
 
+/** Whether an answered question is still the last word of its chat: no later report, no chat after it. */
+export function hqStillAsked(
+  pulse: Pick<HqThreadsDeps['pulse'], 'list' | 'deliverySession' | 'liveSessionOf'>,
+  question: HqJournalEntry
+): boolean {
+  const id = question.sessionId
+  if (!id || currentReport(pulse, id).recent[0]?.id !== question.id) {
+    return false
+  }
+  const continued = (pulse.deliverySession ?? pulse.liveSessionOf)?.(id)
+  return continued === undefined || continued === id
+}
+
+/** The question again, its answer taken back unsent. A new row, since a closed one never opens; marked as
+ *  a handoff marks its copy, so readers know it for the same question. */
+export function hqAskedAgain(row: HqJournalEntry, dedupeKey: string, at: number): HqJournalInput {
+  return journalEntryAsInput(row, {
+    at,
+    body: row.body,
+    links: row.links,
+    status: 'open',
+    replyTo: row.id,
+    source: 'handoff',
+    dedupeKey
+  })
+}
+
 /** The chat's own report before this one: what it sent to a Lead since then belongs to this report. */
 export function previousReportAt(
   pulse: Pick<HqThreadsDeps['pulse'], 'list'>,

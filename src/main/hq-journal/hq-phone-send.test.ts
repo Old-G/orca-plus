@@ -94,7 +94,8 @@ async function setUp(over: Partial<HqThreadsDeps> = {}) {
       listPeople: () => db.listPeople(),
       upsertPerson: (input) => db.upsertPerson(input),
       roleOf: (id) => db.chats.roleOf(id),
-      setRole: (input) => db.chats.setRole(input)
+      setRole: (input) => db.chats.setRole(input),
+      deliverySession: (id) => db.chats.deliverySession(id)
     },
     sessionName: () => null,
     sessionWorkspace: () => 'r-api::/w/api',
@@ -363,32 +364,51 @@ it('a phone that names no HQ folder is not held with other chats’ messages', a
   expect(await rig!.drafts()).toMatchObject([{ state: 'waiting' }])
 })
 
-it.each([true, false])(
-  'a question closes once the chat has the phone’s answer, the phone still paired: %s',
-  async (still) => {
+const questions = () =>
+  db
+    .listJournal({ sessionId: CHAT, needs: 'owner', status: 'open' })
+    .filter((row) => !unsentRow(row))
+const unsentRow = (row: { source: string | null }) => row.source === HQ_PHONE_UNSENT_SOURCE
+
+it('the phone’s answer closes the question; taken back unsent, the question is asked again', async () => {
+  const threads = await setUp()
+  const { entry } = await threads.report({ sessionId: CHAT }, { done: 'Built', ask: 'Ship it?' })
+  await rig!.workingSend()
+  const answer = { ...phone, replyTo: entry.id }
+  await threads.send({}, answer)
+  expect(questions()).toEqual([])
+  await expect(threads.send({}, { ...answer, text: 'Again' })).rejects.toThrow('question')
+  paired = false
+  await lookUntil(() => expect(unsent()).toHaveLength(1))
+  const { title, body, needs } = entry
+  expect(questions()).toMatchObject([{ title, body, needs, replyTo: entry.id }])
+  await threads.send({}, { ...PHONE, replyTo: questions()[0].id })
+  expect(questions()).toEqual([])
+})
+
+it.each(['the chat took it', 'changed on the Mac', 'the chat reported again', 'handed off'])(
+  'a question answered from a phone stays closed: %s',
+  async (what) => {
     const threads = await setUp()
     const { entry } = await threads.report({ sessionId: CHAT }, { done: 'Built', ask: 'Ship it?' })
-    const question = () => db.getJournalEntry(entry.id)?.status
     const running = await rig!.workingSend()
-    const answer = { ...phone, replyTo: entry.id }
-    await threads.send({}, answer)
-    expect(question()).toBe('open')
-    await expect(threads.send({}, { ...answer, text: 'Again' })).rejects.toThrow('already being')
-    if (still) {
+    await threads.send({}, { ...phone, replyTo: entry.id })
+    if (what === 'the chat took it') {
       await rig!.settleAccepted(running, 'running')
       await eventually(() => expect(heard()).toContain(PHONE.text))
-      const taken = rig!.dispatch.mock.calls.find((call) =>
-        JSON.stringify(call).includes(PHONE.text)
-      )!
-      await rig!.settleAccepted(taken[0].clientMessageId, 'answer')
-      await lookUntil(() => expect(question()).toBe('done'))
-      expect(unsent()).toEqual([])
-      return
+    } else if (what === 'changed on the Mac') {
+      expect(await edit(MAC, { text: `${PHONE.text}, on Monday` })).toBe('updated')
+    } else if (what === 'handed off') {
+      threads.handoff(CHAT, NEW_CHAT)
+    } else {
+      await threads.report({ sessionId: CHAT }, { done: 'Went on' })
     }
     paired = false
-    await lookUntil(() => expect(unsent()).toHaveLength(1))
-    expect(question()).toBe('open')
-    await threads.send({}, { ...PHONE, replyTo: entry.id })
-    expect(question()).toBe('done')
+    const lost = what === 'handed off' || what === 'the chat reported again'
+    await lookUntil(() => expect(unsent()).toHaveLength(lost ? 1 : 0))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    looks.splice(0).forEach((look) => look())
+    expect(questions()).toEqual([])
+    expect(db.getJournalEntry(entry.id)?.status).toBe('done')
   }
 )
