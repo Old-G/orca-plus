@@ -14,7 +14,10 @@ import {
   activeCooldownKeys,
   clearFallbackCooldownsAfterReadings
 } from '../../../shared/settings/account-fallback-cooldowns'
-import { claudeHomeBillsApiKey } from '../../claude-accounts/claude-account-billing'
+import {
+  claudeHomeBillsApiKey,
+  isSameFileInEveryFolder
+} from '../../claude-accounts/claude-account-billing'
 import { claudeChatFolders } from '../../claude-limit-guard/claude-stopped-folders'
 import { resolveNextHostAccount, selectNextHostAccount } from './next-account-resolution'
 
@@ -494,11 +497,21 @@ it('any settings source that bills on its own, or cannot be read, keeps an accou
       const main = join(managed, 'managed-settings.json')
       await writeFile(main, '{"env":{"CLAUDE_CODE_USE_BEDROCK":"0"}}')
       await expect(bills()).resolves.toBe(false)
+      // Orca drops a key declined in Claude only from the launch env, never from a file.
+      await writeFile(
+        claudeStateFile(homeOf('b'), root),
+        JSON.stringify({
+          oauthAccount: { emailAddress: 'b@example.test' },
+          customApiKeyResponses: { rejected: ['fixture-declined-key-0001'.slice(-20)] }
+        })
+      )
+      await expect(bills()).resolves.toBe(false)
       const shapes = [
         bedrock,
         { settings: bedrock },
         { Settings: bedrock },
         { apiKeyHelper: 'print-key' },
+        { env: { ANTHROPIC_API_KEY: 'fixture-declined-key-0001' } },
         { policyHelper: { path: '/w/helper' } },
         { env: { ANTHROPIC_CUSTOM_HEADERS: 'Authorization: Bearer fixture-only' } }
       ].map((shape) => JSON.stringify(shape))
@@ -528,4 +541,12 @@ it('any settings source that bills on its own, or cannot be read, keeps an accou
       vi.unstubAllEnvs()
     }
   })
+})
+
+it('a Windows --settings path with no drive names another file on another drive', () => {
+  const fixed = (path: string) => isSameFileInEveryFolder(path, 'win32')
+  expect(['C:\\w\\team.json', '\\\\host\\w\\team.json'].map(fixed)).toEqual([true, true])
+  expect(['\\team.json', '/team.json', 'C:team.json', 'team.json'].map(fixed)).toEqual(
+    Array(4).fill(false)
+  )
 })

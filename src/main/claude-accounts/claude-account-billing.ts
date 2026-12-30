@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { isAbsolute, join } from 'node:path'
+import { join, posix } from 'node:path'
 import { z } from 'zod'
 import type { GlobalSettings } from '../../shared/settings/global-settings-types'
 import { nativeChatShellEnvironmentPolicy } from '../../shared/native-chat/settings/native-chat-shell-environment'
@@ -12,6 +12,7 @@ import {
   withoutInheritedClaudeConfigDir
 } from '../claude/structured/launch/claude-config-dir-pin'
 import { readClaudeManagedPolicyTexts } from '../claude/configuration/claude-managed-policy-sources'
+import { isWindowsAbsolutePathLike } from '../../shared/file-access/cross-platform-path'
 import { isFileMissing } from '../../shared/errors/errno-code'
 import { parseJsonWithoutByteOrderMark } from '../../shared/text/byte-order-mark'
 import { resolveClaudeGitTrustRoot } from '../claude/configuration/claude-git-trust-root'
@@ -97,13 +98,18 @@ async function projectSettingsFiles(folder: string): Promise<string[]> {
   )
 }
 
+/** Why not `isAbsolute` alone: Windows counts a path with no drive as absolute, on whatever drive a chat runs. */
+export function isSameFileInEveryFolder(path: string, platform = process.platform): boolean {
+  return platform === 'win32' ? isWindowsAbsolutePathLike(path) : posix.isAbsolute(path)
+}
+
 async function launchSettingsText(settings: ClaudeLaunchEnvSettings): Promise<string | null> {
   const arg = launchSettingsArg(settings)
   if (arg === undefined || arg.trim().startsWith('{')) {
     return arg ?? null
   }
   // Why: every chat reads such a file in its own folder, the idle ones the switch moves too.
-  if (!isAbsolute(arg)) {
+  if (!isSameFileInEveryFolder(arg)) {
     throw new Error('The --settings file of a Claude launch cannot be told.')
   }
   return readFile(arg, 'utf8')
@@ -143,7 +149,13 @@ async function settingsBill(text: string, childEnv: Record<string, string>): Pro
   const parsed = settingsSchema.parse(parseJsonWithoutByteOrderMark(text))
   const bills = await Promise.all(
     [parsed, parsed.settings, parsed.Settings].map(
-      async (part) => Boolean(part?.apiKeyHelper) || (await envBills(part?.env ?? {}, childEnv))
+      async (part) =>
+        Boolean(part?.apiKeyHelper) ||
+        // Why even a declined one: Orca drops it from the launch env, not from a file.
+        Object.entries(part?.env ?? {}).some(
+          ([name, value]) => name.toUpperCase() === 'ANTHROPIC_API_KEY' && value
+        ) ||
+        (await envBills(part?.env ?? {}, childEnv))
     )
   )
   return bills.includes(true)
