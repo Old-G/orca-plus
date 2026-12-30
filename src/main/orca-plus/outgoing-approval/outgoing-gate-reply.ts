@@ -76,14 +76,27 @@ export function preToolUse(
   }
 }
 
-/** Why: a card stored before every text was shown whole keeps only its start. */
-export function isClipped(call: OutgoingDraftCall, body: string): boolean {
+/** Why: a card stored before every text was shown whole keeps only its start, with or without a note that says so. */
+function isClipped(call: OutgoingDraftCall, body: string): boolean {
+  if (body.length < MAX_OUTGOING_BODY_LENGTH) {
+    return false
+  }
   const original = call.editField ? call.toolInput[call.editField] : null
   return (
-    typeof original === 'string' &&
-    original.length > MAX_OUTGOING_BODY_LENGTH &&
-    original.slice(0, MAX_OUTGOING_BODY_LENGTH) === body
+    /\n\[\d+ more characters are not shown\]$/.test(body) ||
+    (typeof original === 'string' &&
+      original.length > MAX_OUTGOING_BODY_LENGTH &&
+      original.slice(0, MAX_OUTGOING_BODY_LENGTH) === body)
   )
+}
+
+/** Throws when `text`, what the owner saw, is only the start of the call. */
+export function refuseClipped(call: OutgoingDraftCall, text: string): void {
+  if (isClipped(call, text)) {
+    throw new Error(
+      'This card shows only the start of the action. Reject it and let the agent send it again.'
+    )
+  }
 }
 
 /** The input the approved call runs with: the original, or with the edited text in its field. */

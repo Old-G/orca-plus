@@ -101,6 +101,8 @@ async function managedSourcesOf(
   return [...texts.map(parseClaudeSettings), sent]
 }
 
+const isInlineSettings = (arg: string): boolean => arg.trim().startsWith('{')
+
 /** What a launch in `folder` lays over the account's own settings, weakest first. */
 async function launchSettingsIn(
   folder: string | null,
@@ -114,7 +116,7 @@ async function launchSettingsIn(
       )
     : []
   if (arg !== undefined) {
-    const inline = arg.trim().startsWith('{')
+    const inline = isInlineSettings(arg)
     // Why: `~` is the launched process's home and a relative path its folder, neither known here.
     if (!inline && (arg.startsWith('~') || (!folder && !isAbsolute(arg)))) {
       throw new Error('The --settings file of a Claude launch cannot be told.')
@@ -143,15 +145,19 @@ export async function claudeHomeBillsApiKey(
     )
     const managed = await managedSourcesOf(home, childEnv)
     const arg = launchSettingsArg(settings)
-    // Why null too: later chats start on this account in any folder, not only where the stopped ones ran.
-    const folders = new Set([
-      null,
-      ...(await claudeStoppedFoldersNow()),
-      ...((await movedIn?.()) ?? [])
-    ])
+    const folders = new Set([...(await claudeStoppedFoldersNow()), ...((await movedIn?.()) ?? [])])
+    // Why: a file named from the project is read in the folders known; without one it cannot be told.
+    const readInFolders =
+      arg !== undefined && !isInlineSettings(arg) && !isAbsolute(arg) && folders.size > 0
     const bills = await Promise.all(
-      [...folders].map(async (folder) =>
-        claudeUsesNonSubscriptionAuth(home, childEnv, await launchSettingsIn(folder, arg), managed)
+      // Why null too: later chats start on this account in any folder, not only where the stopped ones ran.
+      [null, ...folders].map(async (folder) =>
+        claudeUsesNonSubscriptionAuth(
+          home,
+          childEnv,
+          await launchSettingsIn(folder, folder === null && readInFolders ? undefined : arg),
+          managed
+        )
       )
     )
     return bills.includes(true)

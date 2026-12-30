@@ -488,3 +488,22 @@ it('any managed settings source that bills something else keeps an account out o
     }
   })
 })
+
+it('a --settings file named from the project is read where the moved chats run', async () => {
+  const ids = ['a', 'b']
+  await withClaudeAccounts(ids, ids, async ({ homeOf, settings, systemHome }) => {
+    const folder = join(systemHome, '..', 'project')
+    await mkdir(folder, { recursive: true })
+    settings.agentDefaultArgs = { ...settings.agentDefaultArgs, claude: '--settings ./team.json' }
+    const bills = (folders: string[]) =>
+      claudeHomeBillsApiKey(homeOf('b'), settings, async () => folders)
+    await writeFile(join(folder, 'team.json'), '{"env":{"NOTE":"1"}}')
+    await expect(bills([folder])).resolves.toBe(false)
+    await expect(bills([])).resolves.toBe(true)
+    await writeFile(join(folder, 'team.json'), '{"apiKeyHelper":"print-key"}')
+    await expect(bills([folder])).resolves.toBe(true)
+    await writeFile(join(folder, 'team.json'), '{}')
+    await writeFile(join(homeOf('b'), 'settings.json'), '{"apiKeyHelper":"print-key"}')
+    await expect(bills([folder])).resolves.toBe(true)
+  })
+})

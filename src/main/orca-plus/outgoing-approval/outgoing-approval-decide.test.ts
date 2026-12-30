@@ -151,6 +151,34 @@ describe('decideOutgoingCall', () => {
     expect(comment && deps.moved.take(comment)).toBe(true)
   })
 
+  it('moves a long message whole, and never one the card shows only the start of', async () => {
+    const { db, gate, deps, submit } = setup()
+    const message = `${'x'.repeat(20_100)} the end`
+    const input = { channel_id: 'C0AAAAAAAAA', message }
+    const id = submit('mcp__claude_ai_Slack__slack_send_message', input, 't-long')
+    const { call } = gate.pending()[0]
+    decideOutgoingCall(deps, id, 'approved', undefined, { moveTo: 'clickup' })
+    expect(hookOutput(await gate.wait(id)).permissionDecisionReason).toContain(message)
+    const start = message.slice(0, 20_000)
+    for (const [body, editField] of [
+      [start, 'message'],
+      [`${start}\n[108 more characters are not shown]`, null]
+    ] as const) {
+      const { record } = db.addDraft({
+        kind: 'message',
+        target: 'C0AAAAAAAAA',
+        body,
+        source: 'gate',
+        call: { ...call!, editField }
+      })
+      const decide = (choice: { moveTo?: 'clickup' }) => () =>
+        decideOutgoingCall(deps, record.id, 'approved', undefined, choice)
+      expect(decide({ moveTo: 'clickup' })).toThrow('only the start')
+      expect(decide({})).toThrow('only the start')
+      expect(db.getDraft(record.id)?.status).toBe('pending')
+    }
+  })
+
   it('holds a message back and tells the agent what the owner wants changed', async () => {
     const { gate, deps, submit } = setup()
     const id = submit(
