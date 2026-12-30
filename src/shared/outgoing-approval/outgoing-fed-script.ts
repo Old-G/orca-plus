@@ -168,6 +168,17 @@ function pathOf(shell: string, { file, at }: Feed): string | null {
   return folders.length === 1 && /^[^\s$*?[\\]+$/.test(folder) ? `${folder}/${path}` : null
 }
 
+/** The text of a file one step reads, by the path the step names; null when the path or the file is unsure. */
+export function readFileAt(
+  shell: string,
+  file: string,
+  at: number,
+  cwd: string | null
+): string | null {
+  const path = pathOf(shell, { file: file.replace(/^\$PWD\//, ''), at, onServer: false })
+  return path === null ? null : readScript(cwd, path)
+}
+
 /** Whether this command writes the file before it feeds it: by a heredoc alone, so its text is in sight. */
 function writtenHere(shell: string, { file, at }: Feed): 'seen' | 'unsure' | 'no' {
   const name = file.split('/').at(-1) ?? file

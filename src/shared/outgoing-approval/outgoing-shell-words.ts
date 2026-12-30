@@ -294,7 +294,7 @@ export function bindingsIn(command: string, keys: string[]): Map<string, Binding
   return bindings
 }
 
-function reboundElsewhere(command: string, name: string): boolean {
+export function reboundElsewhere(command: string, name: string): boolean {
   const assignments = command.match(new RegExp(String.raw`(?<![\w$./-])${name}\+?=`, 'g')) ?? []
   return (
     assignments.length !== 1 ||

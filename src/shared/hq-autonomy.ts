@@ -281,10 +281,13 @@ export type HqRemoteNoApprove = {
   hosts: string[]
   /** Folders `rm -r` may remove there; a trailing `*` is a prefix. */
   rmPaths: string[]
+  /** Containers of the agent's own probes; a trailing or leading `*` matches any text. */
+  containers?: string[]
 }
 
 const REMOTE_LIST_KEYS = {
   hosts: 'hosts',
+  containers: 'containers',
   rm_paths: 'rmPaths'
 } as const
 
@@ -298,7 +301,7 @@ function readList(value: string): string[] {
 }
 
 /**
- * The `remote_no_approve:` block: `hosts` and `rm_paths` as comma-separated lists. `containers`,
+ * The `remote_no_approve:` block: `hosts`, `rm_paths` and `containers` as comma-separated lists.
  * `container_rm_paths` and `mktemp` of older files are ignored: those deletes no longer ask (owner 22.12).
  */
 export function parseHqRemoteNoApprove(text: string | null): HqRemoteNoApprove {

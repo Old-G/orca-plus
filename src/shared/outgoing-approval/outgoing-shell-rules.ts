@@ -195,7 +195,7 @@ const SHELL_RULES: ShellRule[] = [
     operation: 'write to the approvals database',
     hold: 'prod',
     pattern: APPROVALS_DB,
-    holds: (_segment, command) => writesApprovalsDb(command)
+    holds: (_segment, command, cwd) => writesApprovalsDb(command, cwd)
   },
   {
     service: 'shell',

@@ -11,7 +11,17 @@ it('a long pipe or a long rsync word is judged in linear time', () => {
   }
 })
 
-it.each(['cat a ', '< a ', '|', '\n', '"', '$('])('judges 56 KB of %j within a second', (part) => {
+it.each([
+  'cat a ',
+  '< a ',
+  '|',
+  '\n',
+  '"',
+  '$(',
+  'sqlite3 "$A" ',
+  'A="file:x?mode=ro"; sqlite3 "$A" "source"; orca-plus-pulse.db;',
+  'ssh h docker exec -e APPLY=1 a python x; '
+])('judges 56 KB of %j within a second', (part) => {
   const start = performance.now()
   classifyShellCommandAll(part.repeat(56_000 / part.length))
   expect(performance.now() - start).toBeLessThan(1000)

@@ -147,7 +147,7 @@ describe('HQ autonomy levels', () => {
 })
 
 describe('HQ remote_no_approve', () => {
-  it('reads hosts and rm paths from comma lists, older keys aside', () => {
+  it('reads hosts, rm paths and containers from comma lists, older keys aside', () => {
     const text = [
       'default: 1',
       'projects:',
@@ -162,7 +162,8 @@ describe('HQ remote_no_approve', () => {
     ].join('\n')
     expect(parseHqRemoteNoApprove(text)).toEqual({
       hosts: ['myserver'],
-      rmPaths: ['~/shadow_*', '/tmp/*']
+      rmPaths: ['~/shadow_*', '/tmp/*'],
+      containers: ['api-check', '*-shadow']
     })
     expect(parseHqAutonomy(text).projects).toEqual({ 'acme-api': 3 })
   })
