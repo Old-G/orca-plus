@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { approveByStandingRule } from './outgoing-standing-rule-flow'
+import { autoApproveBySettings } from './outgoing-auto-approve-journal'
+import { approveByStandingRule, standingRuleLookup } from './outgoing-standing-rule-flow'
 import { PulseDb } from '../pulse/pulse-db'
 import { OutgoingApprovalGate, type GateReply } from './outgoing-approval-gate'
 import {
@@ -272,6 +273,120 @@ describe('decideOutgoingCall', () => {
     expect(() =>
       decideOutgoingCall(withWork, odd, 'approved', undefined, { workId: 'cccccccc-0000' })
     ).toThrow(/cannot be bound/)
+  })
+})
+
+describe('a message moved to the other service always gets a card', () => {
+  const SLACK = 'mcp__claude_ai_Slack__slack_send_message'
+  const COMMENT = 'mcp__claude_ai_ClickUp__clickup_create_comment'
+  const slack = { channel_id: 'D0AAAAAAAAA', message: text }
+  const comment = { entity_id: 'DEV-18114', comment_text: `[@Ann](#user_mention#81344), ${text}` }
+  type Chat = { agentSessionId: string | null; sessionId: string }
+  const ORCA_CHAT: Chat = { agentSessionId: 'chat-1', sessionId: 's1' }
+  const TERMINAL: Chat = { agentSessionId: null, sessionId: 's-terminal' }
+
+  function openGate(holdMessages: () => boolean) {
+    const db = new PulseDb(':memory:')
+    open.push(db)
+    let calls = 0
+    // Why a function: a second gate on the same database is Orca+ after a restart.
+    const start = () => {
+      const gate = new OutgoingApprovalGate({
+        db: () => db,
+        holdMs: 10,
+        standingRule: standingRuleLookup(() => db),
+        autoApprove: autoApproveBySettings(
+          () => ({ orcaPlusAutoApprove: { holdMessages: holdMessages() } }),
+          (call) => db.chatMovedMessage(call)
+        )
+      })
+      const send = (toolName: string, toolInput: Record<string, unknown>, chat = ORCA_CHAT) =>
+        gate.submit({
+          hook: {
+            session_id: chat.sessionId,
+            cwd: '/p/acme-agents',
+            hook_event_name: 'PreToolUse',
+            tool_name: toolName,
+            tool_input: toolInput,
+            tool_use_id: `call-${(calls += 1)}`
+          },
+          agent: 'claude',
+          paneKey: null,
+          agentSessionId: chat.agentSessionId
+        })
+      const move = (toolName: string, input: Record<string, unknown>, chat = ORCA_CHAT) => {
+        const held = send(toolName, input, chat)
+        if (held.state !== 'pending') {
+          throw new Error(`expected a card, got ${held.state}`)
+        }
+        const deps = {
+          gate,
+          context: () => ({ task }),
+          workspaceOf: () => null,
+          decisions: () => [],
+          waitings: () => []
+        }
+        const moveTo = toolName === SLACK ? 'clickup' : 'slack'
+        decideOutgoingCall(deps, held.id, 'approved', undefined, { moveTo })
+      }
+      return { gate, send, move }
+    }
+    return { db, start }
+  }
+
+  const alwaysForTask = {
+    service: 'ClickUp',
+    operation: 'create comment',
+    target: 'DEV-18114',
+    draftId: 'd0'
+  }
+
+  it.each([ORCA_CHAT, TERMINAL])('«Always for this» does not send it (%o)', (chat) => {
+    const { db, start } = openGate(() => true)
+    db.outgoingRules.add(alwaysForTask)
+    const { gate, send, move } = start()
+    move(SLACK, slack, chat)
+    send(COMMENT, comment, chat)
+    expect(gate.pendingCards()).toHaveLength(1)
+    const restarted = start()
+    // Why: an Orca chat keeps its id when Claude resumes it under a new session.
+    const resumed = chat.agentSessionId ? { ...chat, sessionId: 's-resumed' } : chat
+    restarted.send(COMMENT, comment, resumed)
+    expect(restarted.gate.pendingCards()).toHaveLength(2)
+  })
+
+  it('switched-off message cards do not send it, in either direction', () => {
+    for (const [from, input, to, moved] of [
+      [SLACK, slack, COMMENT, comment],
+      [COMMENT, comment, SLACK, slack]
+    ] as const) {
+      let hold = true
+      const { start } = openGate(() => hold)
+      const { send, move } = start()
+      move(from, input)
+      hold = false
+      expect(send(to, moved).state).toBe('pending')
+      expect(send('Bash', { command: 'gh pr merge 1' }).state).toBe('pass')
+    }
+  })
+
+  it('leaves the rule and the switch as they were in every other chat', () => {
+    let hold = true
+    const { db, start } = openGate(() => hold)
+    db.outgoingRules.add(alwaysForTask)
+    const { gate, send, move } = start()
+    move(SLACK, slack)
+    move(SLACK, slack, TERMINAL)
+    for (const other of [
+      { agentSessionId: 'chat-2', sessionId: 's2' },
+      { agentSessionId: null, sessionId: 's3' }
+    ]) {
+      send(COMMENT, comment, other)
+    }
+    expect(gate.pending()).toHaveLength(2)
+    expect(gate.pendingCards()).toEqual([])
+    hold = false
+    expect(send(COMMENT, comment, { agentSessionId: 'chat-2', sessionId: 's2' }).state).toBe('pass')
   })
 })
 

@@ -66,6 +66,7 @@ import { PulseCore, type PulseClock } from './pulse-core'
 import { pulseRetention } from './pulse-retention'
 import {
   decideDraft,
+  chatMovedMessage,
   listDecisions,
   listPhonePermissions,
   listUndeliveredPermissions,
@@ -428,6 +429,9 @@ export class PulseDb {
   }
   listDecisions(options?: PulseDecisionListOptions) {
     return listDecisions(this.core, options)
+  }
+  chatMovedMessage(call: Parameters<typeof chatMovedMessage>[1]) {
+    return chatMovedMessage(this.core, call)
   }
   listPhonePermissions() {
     return listPhonePermissions(this.core)

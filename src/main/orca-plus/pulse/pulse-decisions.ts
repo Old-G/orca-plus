@@ -11,6 +11,7 @@ import {
   parseOutgoingSentContext,
   type OutgoingSentContext
 } from '../../../shared/outgoing-approval/outgoing-sent-context'
+import type { OutgoingDraftCall } from '../../../shared/outgoing-approval/outgoing-action'
 import type { PulseCore } from './pulse-core'
 import { recordSentInLedger } from './pulse-outbox'
 import { isDeepStrictEqual } from 'node:util'
@@ -213,6 +214,29 @@ export function listPhonePermissions(core: PulseCore): PulseDecision[] {
     )
     .all()
     .map(toDecision)
+}
+
+/** Custom build (outgoing-venue): whether the owner ever moved a message of the chat this call comes from. */
+export function chatMovedMessage(
+  core: PulseCore,
+  call: Pick<OutgoingDraftCall, 'agentSessionId' | 'sessionId'>
+): boolean {
+  return core.db
+    .prepare(
+      `SELECT * FROM decisions WHERE kind = 'approval' AND context LIKE '%"movedTo":"%' ORDER BY rowid DESC`
+    )
+    .all()
+    .map(toDecision)
+    .some(({ sentContext, draftId }) => {
+      if (!sentContext?.movedTo) {
+        return false
+      }
+      const from = draftId ? getDraft(core, draftId)?.call : null
+      return (
+        (call.agentSessionId !== null && sentContext.agentSessionId === call.agentSessionId) ||
+        (call.sessionId !== null && from?.sessionId === call.sessionId)
+      )
+    })
 }
 
 /** Newest first, at most `limit`. */

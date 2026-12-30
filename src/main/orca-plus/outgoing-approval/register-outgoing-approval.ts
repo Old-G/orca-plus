@@ -210,7 +210,7 @@ export function registerOutgoingApproval(
     nudge: untaggedClickUpNudge(() => pulseDb().listPeople()),
     // Custom build (HX T2c): the owner's «Always for this» rules.
     standingRule: standingRuleLookup(pulseDb),
-    autoApprove: autoApproveBySettings(readSettings)
+    autoApprove: autoApproveBySettings(readSettings, (call) => pulseDb().chatMovedMessage(call))
   })
   bindOwnCalls({ db: pulseDb, onChanged: describeThenSync })
   // Custom build (hq-request-ledger): every message a call sent, held or not, into the ledger.

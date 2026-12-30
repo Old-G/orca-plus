@@ -141,11 +141,10 @@ export class OutgoingApprovalGate {
     }
     this.lastSeen.set(record.id, this.now())
     if (created) {
-      const rule = this.ruleFor({
-        ...action,
-        entityType: toolInput.entity_type,
-        threadTs: toolInput.thread_ts
-      })
+      const rule = this.ruleFor(
+        { ...action, entityType: toolInput.entity_type, threadTs: toolInput.thread_ts },
+        call
+      )
       if (rule) {
         this.ruled.set(record.id, rule)
       }
@@ -302,9 +301,14 @@ export class OutgoingApprovalGate {
   }
 
   /** A rule lookup that fails keeps the card: the owner decides as usual. */
-  private ruleFor(action: StandingRuleAction): OutgoingStandingRule | null {
+  private ruleFor(
+    action: StandingRuleAction,
+    call: OutgoingDraftCall
+  ): OutgoingStandingRule | null {
     try {
-      return this.deps.standingRule?.(action) ?? null
+      const rule = this.deps.standingRule?.(action) ?? null
+      // Why: a rule names the task or channel; whom a moved message tags is the agent's pick.
+      return rule && !this.deps.db().chatMovedMessage(call) ? rule : null
     } catch (error) {
       console.warn(
         '[outgoing-approval] standing rule lookup failed; the call keeps its card:',

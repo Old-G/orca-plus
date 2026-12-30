@@ -64,9 +64,17 @@ function journalAutoApproved(db: PulseDb, record: PulseDraft): boolean {
   }
 }
 
-/** The gate's `autoApprove` dep: the owner's switches read fresh on every call. */
+/** The gate's `autoApprove` dep: the owner's switches read fresh on every call. In a chat he moved a
+ *  message of (`moved`), messages to people keep their card whatever the switch says. */
 export function autoApproveBySettings(
-  readSettings: () => { orcaPlusAutoApprove?: Partial<OrcaPlusAutoApprove> | null }
+  readSettings: () => { orcaPlusAutoApprove?: Partial<OrcaPlusAutoApprove> | null },
+  moved: (call: OutgoingDraftCall) => boolean
 ): AutoApproveCheck {
-  return (action, call) => autoApprovesCall(orcaPlusAutoApprove(readSettings()), action, call)
+  return (action, call) => {
+    const settings = orcaPlusAutoApprove(readSettings())
+    return (
+      autoApprovesCall({ ...settings, holdMessages: true }, action, call) ||
+      (autoApprovesCall(settings, action, call) && !moved(call))
+    )
+  }
 }
