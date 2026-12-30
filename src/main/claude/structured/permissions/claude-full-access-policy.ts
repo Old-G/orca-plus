@@ -8,10 +8,22 @@ import {
 } from '../startup/claude-structured-init-proof'
 import { isPlainRecord } from '../../../../shared/validation/plain-record'
 
+// Custom build (send-gate): starts the reason of the owner's own hook, which asks before something goes out.
+const OWNER_GATE_REASON = '[send-gate]'
+
+/** Why the raw request: when an ask rule or a safety check asks too, `decision_reason` is theirs, the hook's
+ *  reason comes only in `hook_ask_reason`, and the SDK does not pass that one on. */
+function ownerGateAsks(request: Record<string, unknown>): boolean {
+  return ['decision_reason', 'hook_ask_reason'].some((key) =>
+    readClaudeFrameString(request, key)?.startsWith(OWNER_GATE_REASON)
+  )
+}
+
 export type ClaudeFullAccessPolicy = {
   /** Each raw stdout chunk, no later than the SDK reads it. */
   observe: (chunk: Buffer | string) => void
-  /** Whether Claude still ran in Full access, or Plan entered from it, where this request appeared. */
+  /** Whether Claude still ran in Full access, or Plan entered from it, where this request appeared; never
+   *  for the owner's send gate, which a person answers. */
   allows: (requestId: string) => boolean
   /** Claude's latest reported mode in wire order, decoded; undefined before its first report. */
   mode: () => string | null | undefined
@@ -67,7 +79,10 @@ export function createClaudeFullAccessPolicy(
       const running = mode === 'plan' ? beforePlan : mode
       const fullAccess =
         mode === undefined ? sessionProven && !reattached : running === 'full-access'
-      modeAtRequest.set(requestId, picked && fullAccess && (mode === 'plan' ? 'plan' : true))
+      modeAtRequest.set(
+        requestId,
+        picked && fullAccess && !ownerGateAsks(request.request) && (mode === 'plan' ? 'plan' : true)
+      )
     }
   }
 

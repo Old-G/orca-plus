@@ -67,12 +67,14 @@ export function shipRestartPrompt(sha: string): string {
   return `Orca+ перезапущена на \`${sha}\` — проверь, что выкатка встала`
 }
 
-/** A9: for a chat the restart cut off — its alarms and background commands are gone. */
+/** A9: for a chat that waited or worked at the restart. Subagents usually outlive it, so the chat checks
+ *  what is gone instead of starting everything again. */
 export function restartAlarmsPrompt(sha: string): string {
   return (
-    `Orca+ перезапущена на \`${sha}\` (выкатка). ScheduleWakeup, Monitor и фоновые команды этого чата ` +
-    'сняты, ход в работе оборван. Ждал чего-то — поставь будильник заново; ход не закончен — продолжи; ' +
-    'нечего ждать — ответь одной строкой.'
+    `Orca+ перезапущена на \`${sha}\`. Проверь, живо ли то, чего ждёшь: будильник, Monitor и фоновую ` +
+    'команду поставь заново, если их больше нет. Субагенты обычно продолжают сами; прерванного продолжи ' +
+    'по id через SendMessage, заново не запускай. Ход не закончен — продолжи; ждать нечего — ответь ' +
+    'одной строкой.'
   )
 }
 
