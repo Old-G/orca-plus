@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { RpcContext } from '../../core'
 import { agentLaunchSurfaceFactory } from './agent-launch-surfaces'
 import { DESKTOP_RPC_CALLER, LOCAL_CLI_RPC_CALLER } from '../../callers/rpc-caller-identity'
+import { openedByOwner } from '../../../../orca-plus/work-slots/owner-openings'
 import { isLaunchBrief } from '../../../../native-chat/auto-effort/launch-briefs'
 
 describe('agentLaunchSurfaceFactory launch briefs', () => {
@@ -27,5 +28,7 @@ describe('agentLaunchSurfaceFactory launch briefs', () => {
     expect(await opens(LOCAL_CLI_RPC_CALLER, 'from-the-cli')).toBe(true)
     expect(await opens(undefined, 'from-the-app')).toBe(true)
     expect(await opens(DESKTOP_RPC_CALLER, 'from-the-window')).toBe(false)
+    expect(openedByOwner('from-the-window')).toBe(true)
+    expect(openedByOwner('from-the-cli')).toBe(false)
   })
 })

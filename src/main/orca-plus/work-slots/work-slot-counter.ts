@@ -113,7 +113,7 @@ export class WorkSlotCounter {
     }
     for (const [id, since] of this.unexplained) {
       if (since + SELF_START_MS <= now) {
-        this.explain(id, 'self', now, since)
+        this.explain(id, 'self', now)
       }
     }
     this.limits.forEach((limit) => limit.advance(now))
@@ -149,9 +149,9 @@ export class WorkSlotCounter {
     })
   }
 
-  private explain(id: string, source: WorkSlotStart, now: number, since = now): void {
+  private explain(id: string, source: WorkSlotStart, now: number): void {
     this.unexplained.delete(id)
-    this.limits.forEach((limit) => limit.start(id, source, now, since))
+    this.limits.forEach((limit) => limit.start(id, source, now))
   }
 
   private limitEvents(mode: Mode): WorkSlotLimitEvents {

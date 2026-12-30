@@ -171,7 +171,7 @@ describe('who would wait under a limit', () => {
     expect(waits('hard')).toEqual([['warm', 1 * MIN - 100, 'slot']])
   })
 
-  it('a turn the agent opened holds its slot from its real start', () => {
+  it('a turn the agent opened takes a slot until it ends', () => {
     const { at, begin, working, waits } = counter(1)
     working('self', true)
     at(1 * MIN, () => begin('b'))
