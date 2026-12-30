@@ -304,6 +304,25 @@ describe('a card he answered by hand is a quiet line', () => {
     expect((await poll(12 * MIN, hers, [], first)).raises).toEqual([])
   })
 
+  it.each([
+    ['a changed link', 'вот отчёт', { links: ['https://a.example/2'] }, 'https://a.example/2'],
+    ['a changed file', 'вот отчёт', { files: ['b.pdf'] }, 'b.pdf'],
+    ['words and a link', 'вот новый отчёт', { links: ['https://a.example/2'] }, 'вот новый отчёт']
+  ])('%s after his answer raises the card again', async (_what, text, over, raise) => {
+    const was = { links: ['https://a.example/1'], files: ['a.pdf'] }
+    const first = await poll(11 * MIN, [ann(0, 'вот отчёт', was)], [hi, answer])
+    expect(first.quiet).toEqual(['вот отчёт'])
+    const now = [ann(0, text, { ...was, ...over })]
+    expect(await poll(12 * MIN, now, [], first)).toMatchObject({ quiet: [], raises: [raise] })
+  })
+
+  it('a new file without words after his answer raises the card again', async () => {
+    const hers = [ann(0, 'отчёт пустой')]
+    const first = await poll(11 * MIN, hers, [hi, answer])
+    const joined = [...hers, ann(100, '', { files: ['b.pdf'] })]
+    expect(await poll(12 * MIN, joined, [], first)).toMatchObject({ quiet: [], raises: ['b.pdf'] })
+  })
+
   it('a card a chat has, or gave back, is not a quiet line', async () => {
     const { raised } = await poll(11 * MIN, [ann(0, 'отчёт пустой')], [hi, answer])
     const card = readHqIntake([...raised().values()][0])!

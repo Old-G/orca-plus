@@ -27,9 +27,17 @@ export function hqAnsweredNews(before: HqIntake | null, now: HqIntake): string |
   if (!before || now.ownerAnswered || now.sent || now.taken || !hqAnsweredByHand(before)) {
     return null
   }
-  const known = new Map(hqDmParts(before).map((part) => [part.ts, part.text]))
-  const news = hqDmParts(now).filter((part) => known.get(part.ts) !== part.text && hqCaseAsks(part))
-  return news.map((part) => part.text.trim()).join('\n') || null
+  const known = new Map(hqDmParts(before).map((part) => [part.ts, part]))
+  const news = hqDmParts(now).flatMap((part) => {
+    const was = known.get(part.ts)
+    const brought = [
+      ...part.links.filter((link) => !was?.links.includes(link)),
+      ...part.files.filter((file) => !was?.files.includes(file))
+    ]
+    const words = was?.text === part.text ? '' : part.text.trim()
+    return hqCaseAsks(part) ? [words || brought.join('\n')] : []
+  })
+  return news.filter(Boolean).join('\n') || null
 }
 
 /** hqAnsweredByHand for a bell row: one held for the owner's review is never quiet. */
