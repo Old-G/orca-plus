@@ -8,7 +8,7 @@ import { contextKeys } from './outgoing-shell-words'
 
 // Not `create`: it starts nothing.
 const RUNS_HEAD = /^[\s\S]*?\s(?:exec|run)(?=\s)/
-const ENGINE = /docker|podman|nerdctl/
+const ENGINE = /docker/
 const INTERPRETER =
   /(?:^|[\s;&|('"/])(?:(?:python[\d.]*|node|tsx|bun)|[\w./-]*\.(?:py|[cm]?[jt]s))(?=[\s'"\\]|$)/
 const SHELL = /(?:^|[\s;&|('"/])(?:ba|da|z)?sh(?=[\s'"\\]|$)/

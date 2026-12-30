@@ -28,6 +28,7 @@ import { reachesOutgoingGate } from './outgoing-gate-words'
 import { envAccessRule } from './outgoing-remote-read'
 import { editsAgentSettings, SETTINGS_FILE } from './outgoing-settings-edit'
 import { withoutFileText, withoutMessageText } from './outgoing-file-text'
+import { asDocker } from './outgoing-remote-scope'
 import { withFedScripts } from './outgoing-fed-script'
 import { withoutNoteHeredocs } from './outgoing-note-heredoc'
 import { onlyEditsFiles } from './outgoing-inert-text'
@@ -249,8 +250,9 @@ export function classifyShellCommandAll(
   // Owner 22.12: a note's text is judged as data, never as commands; the card still shows the whole call.
   const judged = withoutNoteHeredocs(command)
   const normalized = joinArgvLists(joinShellContinuations(judged))
-  const shell = joinArgvLists(joinShellContinuations(withoutFileText(judged)))
-  const fed = withFedScripts(shell, cwd)
+  const shell = asDocker(joinArgvLists(joinShellContinuations(withoutFileText(judged))))
+  const { text, unread } = withFedScripts(shell, cwd)
+  const fed = { text: asDocker(text), unread }
   const held = [
     ...IRREVERSIBLE_RULES.filter((rule) => isHeld(rule, fed.text, cwd, fed.text)),
     ...[UNREAD_SCRIPT_RULE].filter((rule) => fed.unread && isHeld(rule, shell, cwd, shell)),

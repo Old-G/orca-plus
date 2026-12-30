@@ -1,8 +1,9 @@
 // Custom build (approve-short-list, lead 22.12): a local file whose text runs on a server or in a container —
 // `ssh h bash -s < fix.sh`, `cat fix.sh | ssh h sh`, `ssh h "$(cat fix.sh)"`. It is judged as if it were typed
 // into the command; what cannot be read is unread, and on a host off the owner's list that keeps a card.
+import { isWithin } from './outgoing-own-text'
 import { endOfCall, MAX_CALLS, serverPlaces, SSH_CALL } from './outgoing-remote-scope'
-import { bindingsIn, contextKeys } from './outgoing-shell-words'
+import { bindingsIn, contextKeys, keysOf } from './outgoing-shell-words'
 
 /** The text of a file on this machine, or null: no such file, not text, too long, another machine's path. */
 export type ScriptReader = (cwd: string | null, path: string) => string | null
@@ -28,10 +29,10 @@ const STDIN = new RegExp(
 const FROM_PROCESS = /(?<![<>])<\s*<\(/g
 const SUBSTITUTED = /(?<!\\)(?:\$\(|\x60)\s*(?:cat\s|<)([^()\x60\n;|&]*)/g
 const CAT = /(?<![\w./-])cat\s/
-const RUNS_ELSEWHERE = /(?<![\w./-])(?:ssh|docker|podman|nerdctl|kubectl)\s/
+const RUNS_ELSEWHERE = /(?<![\w./-])(?:ssh|docker|kubectl)\s/
 // Why a lookahead: a match must not swallow the next pipe.
 const PIPED_ELSEWHERE =
-  /\|(?=[^\S\n]*(?:\w+=[^\s;&]*[^\S\n]+|sudo[^\S\n]+)*(?:ssh|docker|podman|nerdctl|kubectl)[^\S\n])/g
+  /\|(?=[^\S\n]*(?:\w+=[^\s;&]*[^\S\n]+|sudo[^\S\n]+)*(?:ssh|docker|kubectl)[^\S\n])/g
 const ASSIGNED = /(?:^|[\s;&|(])(\w+)=["']?$/
 const FOLDER_CHANGE = /(?:^|[\n;&|(])\s*(?:cd|pushd)\s+([^\n;&|)]*)/g
 
@@ -150,17 +151,30 @@ function feedsIn(shell: string): Feed[] {
   return feeds
 }
 
+/** Every folder change before a step, and those it follows: one in a note or a subshell moves nobody else. */
+function foldersBefore(shell: string, at: number): { all: string[]; seen: string[] } {
+  const moves = [...shell.slice(0, at).matchAll(FOLDER_CHANGE)]
+  const to = (move: RegExpExecArray): string => move[1].trim()
+  const keys = keysOf(shell)
+  return {
+    all: moves.map(to),
+    seen: moves
+      .filter((move) => isWithin(keys, at, move.index + move[0].search(/cd|pushd/)))
+      .map(to)
+  }
+}
+
 /** The file's path from where the agent stands, or null when the text hides it. */
 function pathOf(shell: string, { file, at }: Feed): string | null {
   const set = /^\$(?:(\w+)|\{(\w+)\})(?=\/|$)/.exec(file)
   const name = set?.[1] ?? set?.[2]
-  const value = name && bindingsIn(shell, contextKeys(shell)).get(name)
+  const value = name && bindingsIn(shell, keysOf(shell)).get(name)
   const start = name === 'HOME' ? '~' : value && value.at < at ? value.value : null
   const path = set && start ? start + file.slice(set[0].length) : file
   if (/[$*?[\\]/.test(path)) {
     return null
   }
-  const folders = [...shell.slice(0, at).matchAll(FOLDER_CHANGE)].map(([, to]) => to.trim())
+  const folders = foldersBefore(shell, at).seen
   if (/^[/~]/.test(path) || folders.length === 0) {
     return path
   }
@@ -205,8 +219,10 @@ export function withFedScripts(shell: string, cwd: string | null): FedScripts {
     if (body !== null) {
       bodies.push(body)
     }
+    const { all, seen } = foldersBefore(shell, feed.at)
+    const isSure = written !== 'unsure' && (all.length < 2 || all.length === seen.length)
     // Why unsure too: what an earlier step makes of the file is not what is on the disk now.
-    unread ||= feed.onServer && (body === null || written === 'unsure')
+    unread ||= feed.onServer && (body === null || !isSure)
   }
   return {
     text: [...bodies.map((body) => `: <<'FED_SCRIPT'\n${body}\nFED_SCRIPT\n`), shell].join(''),

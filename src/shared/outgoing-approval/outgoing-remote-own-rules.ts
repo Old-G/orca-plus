@@ -2,8 +2,10 @@
 // server — the owner's hosts and work folders from HQ autonomy.yaml `remote_no_approve`, and temp paths.
 import type { HqRemoteNoApprove } from '../hq-autonomy'
 import { namesLocalPlaces } from './outgoing-local-places'
+import { seenFrom } from './outgoing-own-text'
 import {
   callsOtherEngine,
+  localContainers,
   serverPlaces,
   serverText,
   SSH_CALL,
@@ -51,7 +53,7 @@ const DRY_RUN = /^(?:-[a-zA-Z]*n[a-zA-Z]*|--dry-run|--list-only)$/
  * a variable alone.
  */
 export function sendsToServer(command: string): boolean {
-  return [...command.matchAll(COPY_CALL)].some(([call]) => {
+  return [...command.matchAll(COPY_CALL)].some(({ 0: call, index }) => {
     const words = call
       .replace(/\s#.*$|\d?[<>]+&?\s*\S*/g, ' ')
       .trim()
@@ -66,7 +68,8 @@ export function sendsToServer(command: string): boolean {
         /^["']?\$/.test(last) &&
         (!words[0].endsWith('rsync') ||
           SETS_ADDRESS.test(command) ||
-          !namesLocalPlaces(last, command))
+          !namesLocalPlaces(last, command) ||
+          !namesLocalPlaces(last, seenFrom(command, index)))
       )
     }
     return (
@@ -150,7 +153,7 @@ const DATABASE_FILE = /\.(?:db|sqlite3?|mdb|rdb)\b/
 // Why: what was moved, linked or mounted under a temp name goes with it (security review, 04.11), and
 // xargs hands `rm` more names than the text shows.
 const MOVES_DATA =
-  /(?:^|[\s;&|('"/])(?:mv|ln|mount|xargs)\s|\b(?:docker|podman|nerdctl)\s[^\n;|&]*\b(?:run|create)\s[^\n;|&]*\s(?:-v|--volume|--mount)[=\s]/
+  /(?:^|[\s;&|('"/])(?:mv|ln|mount|xargs)\s|\bdocker\s[^\n;|&]*\b(?:run|create)\s[^\n;|&]*\s(?:-v|--volume|--mount)[=\s]/
 
 /**
  * Something on a server or in a container is deleted for good: a folder (`rm -r`, `find … -delete`) or a database file that is
@@ -167,14 +170,18 @@ export function removesServerData(command: string): boolean {
     return false
   }
   const bindings = bindingsIn(command, keys)
+  // Why not in a container here: the list is about folders on the owner's servers, whoever else is called.
   const listed = goesOnlyToOwnHosts(command)
+  const isLocal = listed ? localContainers(command, keys) : null
   const moved = MOVES_DATA.test(serverText(command, true))
   const isOwn = (word: Word): boolean => {
     const path = resolve(word, bindings, keys)
     const text = typeof path === 'string' ? path : word.text
     return (
       path === MKTEMP ||
-      (!HIDDEN.test(text) && (TEMP_PATH.test(text) || (listed && path !== null && isListed(text))))
+      (!HIDDEN.test(text) &&
+        (TEMP_PATH.test(text) ||
+          (!isLocal?.(word.at) && listed && path !== null && isListed(text))))
     )
   }
   return removals.some(({ index: at, 0: tool }) => {

@@ -7,32 +7,69 @@ import { contextKeys } from './outgoing-shell-words'
 export const SSH_WORD = String.raw`ssh(?=\s)(?!\s+(?:\S*[^\x20-\x7e\s]|[\w.@-]+[:,](?:\s|$)))`
 export const SSH_CALL = new RegExp(String.raw`(?:^|[\s;&|(\x60{"'/]|\$\()${SSH_WORD}\s+`, 'g')
 
-// Why kubectl and a Docker engine elsewhere: what they are given runs on that machine too.
+// Why kubectl: what it is given runs on another machine too. A Docker engine elsewhere: namesOtherEngine.
 const SERVER_CALL = new RegExp(
-  String.raw`(?:^|[\s;&|(\x60{"'/]|\$\()(?:${SSH_WORD}|kubectl(?=\s)|docker(?:-compose)?\s+(?:-{1,2}[\w-]+(?:=\S+)?\s+)*?(?:-H|--host|--context|-c)(?=[\s=]))`,
+  String.raw`(?:^|[\s;&|(\x60{"'/]|\$\()(?:${SSH_WORD}|kubectl(?=\s))`,
   'g'
 )
 // Why: every call is followed to its end; past this many the whole command counts as run on a server.
 export const MAX_CALLS = 100
+const OTHER_NAME = /(?<![\w.-])(?:podman|nerdctl)(-remote)?(?=(?:-compose)?\s)/g
+
+/** Podman and nerdctl take Docker's commands, so every rule here knows one name (GC2). */
+export function asDocker(command: string): string {
+  return command.replace(OTHER_NAME, (_name, remote) => (remote ? 'docker --remote' : 'docker'))
+}
+
 // Why anywhere after the engine's name (review 30.12): a rule that first looked for where the options end lost the
 // one behind a quoted `run`, three fixes in a row.
 const ENGINE_ELSEWHERE =
-  /\b(?:DOCKER_(?:HOST|CONTEXT)|CONTAINER_(?:HOST|CONNECTION))=|\bdocker\s+context\s+use\b/
-const ENGINE_NAME = /(?<![\w.-])(?:docker|podman|nerdctl)(?:-compose)?\s/
+  /\b(?:DOCKER_(?:HOST|CONTEXT)|CONTAINER_(?:HOST|CONNECTION))=|\bdocker\s+(?:context\s+use|system\s+connection\s+default)\b/
+const ENGINE_NAME = /(?<![\w.-])docker(?:-compose)?(?=\s)/g
 const ENGINE_OPTION =
   /\s(?:--(?:context|connection|url|host|remote)(?=[=\s])|-H\s*=?["']?(?:ssh|tcp|https?):)/
 
+const SHORT_OPTION = /^-[Dv]*[cH]/
+const NEXT_WORD = /[ \t]+((?:"(?:[^"\\]|\\.)*"|'[^']*'|\\.|[^\s"'\\;&|<>()])+)/y
+// Why a limit: a long line of options is read again from every engine named in it.
+const MAX_OPTIONS = 60
+
+/**
+ * `-c` or `-H` before the verb: after it, `sh -c` and `curl -H` mean something else. A word right after an
+ * option may be its value, so the verb is the first that is not.
+ */
+function hasShortOption(command: string, from: number): boolean {
+  NEXT_WORD.lastIndex = from
+  let afterOption = false
+  for (let count = 0; count < MAX_OPTIONS; count++) {
+    const word = NEXT_WORD.exec(command)?.[1].replace(/["'\\]/g, '')
+    const isOption = !!word?.startsWith('-')
+    if (word === undefined || (!isOption && !afterOption)) {
+      return false
+    }
+    if (SHORT_OPTION.test(word)) {
+      return true
+    }
+    afterOption = isOption && !word.includes('=')
+  }
+  return true
+}
+
 /** A container engine on another machine may be what is called: an option or a setting names one. */
 export function namesOtherEngine(command: string): boolean {
-  const at = command.search(ENGINE_NAME)
-  return ENGINE_ELSEWHERE.test(command) || (at >= 0 && ENGINE_OPTION.test(command.slice(at)))
+  const names = [...command.matchAll(ENGINE_NAME)]
+  return (
+    ENGINE_ELSEWHERE.test(command) ||
+    (names.length > 0 && ENGINE_OPTION.test(command.slice(names[0].index))) ||
+    names.some(({ 0: name, index }) => hasShortOption(command, index + name.length))
+  )
 }
 
 /** A cluster or a Docker engine elsewhere is called: which machine that is, the text does not say. */
 export function callsOtherEngine(command: string): boolean {
   return (
     namesOtherEngine(command) ||
-    [...command.matchAll(SERVER_CALL)].some(([call]) => /kubectl|docker/.test(call))
+    [...command.matchAll(SERVER_CALL)].some(([call]) => call.includes('kubectl'))
   )
 }
 
@@ -58,7 +95,7 @@ export function endOfCall(command: string, keys: string[], from: number): number
   return end
 }
 
-const CONTAINER_CALL = /(?<![\w.-])(?:docker|podman|nerdctl)(?:-compose)?\s/g
+const CONTAINER_CALL = /(?<![\w.-])docker(?:-compose)?\s/g
 // Why looked for in the whole call: options run long, and a quoted `&` or `;` ends nothing.
 const VERB_HEAD = /^[\s\S]*?\s(?:exec|run|create)(?=\s)/
 
@@ -93,6 +130,20 @@ export function containerCalls(
   })
 }
 
+// Words that may stand before a command in its own step.
+const STEP_START =
+  /(?:^|[\n;&|(])\s*(?:(?:do|then|else|if|while|!|\{|time|sudo|env|exec|nohup|timeout\s+\S+|\w+=\S*)\s+)*(?:[\w./-]*\/)?$/
+
+/** Whether the text at an index is what a container on this machine runs: no ssh, variable or function before it. */
+export function localContainers(command: string, keys: string[]): (at: number) => boolean {
+  const calls = (containerCalls(command, keys) ?? []).filter(
+    ({ at }) =>
+      /^(?:\(\d+(?:,|$))*$/.test(keys[at] ?? '') &&
+      STEP_START.test(command.slice(Math.max(0, at - 300), at))
+  )
+  return (index) => calls.some(({ at, call }) => at <= index && index < at + call.length)
+}
+
 /** Where the call's text starts: what a pipe feeds it (`echo 'rm -r x' | ssh h sh`) runs there too. */
 function startOfCall(command: string, keys: string[], from: number): number {
   let start = from
@@ -121,7 +172,7 @@ export function serverPlaces(
   containers = false
 ): (at: number) => boolean {
   const calls = [...command.matchAll(SERVER_CALL)].map(
-    (call) => call.index + call[0].search(/ssh|kubectl|docker/)
+    (call) => call.index + call[0].search(/ssh|kubectl/)
   )
   const inside = containers ? containerCalls(command, keys) : []
   if (
