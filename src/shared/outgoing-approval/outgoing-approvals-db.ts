@@ -9,7 +9,8 @@ import { runsUnseenSql } from './outgoing-shell-remote'
 export const APPROVALS_DB = /^[\s\S]*?orca-plus-pulse\.db/
 // Why to the call's own bracket: a label in the SQL after it opens nothing.
 const OPENS_DATABASE = /\bsqlite3[ \t][^\n;|&]*|\bconnect\((?:[^()\n]|\([^()\n]*\))*/g
-const OPENS_WRITABLE = /\bDatabaseSync\((?!(?:[^(){}\n]|\([^()\n]*\))*,\s*\{\s*readOnly:\s*true\b)/
+// Why never a read: its options can undo each other, so no text of them proves it.
+const NODE_OPENS = /\bDatabaseSync\(/
 const READ_ONLY = /mode=ro\b|immutable=1|-readonly\b/
 const COPIES = String.raw`(?:\b(?:cp|mv|ln|rm|dd|rsync|truncate)\s|>)`
 const DOT_COPIES = String.raw`\.(?:ba|sa|cl)[a-z]*(?=\s)`
@@ -34,9 +35,7 @@ function replacesApprovalsDbByName(command: string): boolean {
 function onlyReadsDatabases(command: string): boolean {
   const isLabelled = (text: string): boolean => {
     const calls = text.match(OPENS_DATABASE) ?? []
-    return (
-      !OPENS_WRITABLE.test(text) && calls.length > 0 && calls.every((call) => READ_ONLY.test(call))
-    )
+    return !NODE_OPENS.test(text) && calls.length > 0 && calls.every((call) => READ_ONLY.test(call))
   }
   if (!isLabelled(command)) {
     return false

@@ -153,7 +153,7 @@ const DATABASE_FILE = /\.(?:db|sqlite3?|mdb|rdb)\b/
 // Why: what was moved, linked or mounted under a temp name goes with it (security review, 04.11), and
 // xargs hands `rm` more names than the text shows.
 const MOVES_DATA =
-  /(?:^|[\s;&|('"/])(?:mv|ln|mount|xargs)\s|\bdocker\s[^\n;|&]*\b(?:run|create)\s[^\n;|&]*\s(?:-v|--volume|--mount)[=\s]/
+  /(?:^|[\s;&|('"/])(?:mv|ln|mount|xargs)\s|\b(?:docker|podman(?:-remote)?|nerdctl)\s[^\n;|&]*\b(?:run|create)\s[^\n;|&]*\s(?:-v|--volume|--mount)[=\s]/
 
 /**
  * Something on a server or in a container is deleted for good: a folder (`rm -r`, `find … -delete`) or a database file that is

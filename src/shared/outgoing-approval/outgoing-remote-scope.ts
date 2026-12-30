@@ -14,18 +14,15 @@ const SERVER_CALL = new RegExp(
 )
 // Why: every call is followed to its end; past this many the whole command counts as run on a server.
 export const MAX_CALLS = 100
-const OTHER_NAME = /(?<![\w.-])(?:podman|nerdctl)(-remote)?(?=(?:-compose)?\s)/g
-
-/** Podman and nerdctl take Docker's commands, so the rules know one name; judge the text as written too. */
-export function asDocker(command: string): string {
-  return command.replace(OTHER_NAME, (_name, remote) => (remote ? 'docker --remote' : 'docker'))
-}
+// Podman and nerdctl take Docker's commands, so the rules know them by one name.
+const ENGINE = String.raw`(?:docker|podman(?:-remote)?|nerdctl)`
 
 // Why anywhere after the engine's name (review 30.12): a rule that first looked for where the options end lost the
 // one behind a quoted `run`, three fixes in a row.
-const ENGINE_ELSEWHERE =
-  /\b(?:DOCKER_(?:HOST|CONTEXT)|CONTAINER_(?:HOST|CONNECTION))=|\bdocker\s+(?:context\s+use|system\s+connection\s+default)\b/
-const ENGINE_NAME = /(?<![\w.-])docker(?:-compose)?(?=\s)/g
+const ENGINE_ELSEWHERE = new RegExp(
+  String.raw`\b(?:DOCKER_(?:HOST|CONTEXT)|CONTAINER_(?:HOST|CONNECTION))=|\b${ENGINE}\s+(?:context\s+use|system\s+connection\s+default)\b|(?<![\w.-])podman-remote\s`
+)
+const ENGINE_NAME = new RegExp(String.raw`(?<![\w.-])${ENGINE}(?:-compose)?(?=\s)`, 'g')
 const ENGINE_OPTION =
   /\s(?:--(?:context|connection|url|host|remote)(?=[=\s])|-H\s*=?["']?(?:ssh|tcp|https?):)/
 
@@ -95,7 +92,7 @@ export function endOfCall(command: string, keys: string[], from: number): number
   return end
 }
 
-const CONTAINER_CALL = /(?<![\w.-])docker(?:-compose)?\s/g
+const CONTAINER_CALL = new RegExp(String.raw`(?<![\w.-])${ENGINE}(?:-compose)?\s`, 'g')
 // Why looked for in the whole call: options run long, and a quoted `&` or `;` ends nothing.
 const VERB_HEAD = /^[\s\S]*?\s(?:exec|run|create)(?=\s)/
 

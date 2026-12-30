@@ -18,7 +18,7 @@ export const REMOTE_CALL = new RegExp(
 
 // Why: run on another machine or database, these cannot be taken back.
 const REMOTE_DESTRUCTION =
-  /\brm\s+(?:--?[\w-]+\s+)*?(?:-[a-z]*[rf]|--recursive|--force)|\b(?:DROP\s+(?:TABLE|DATABASE|SCHEMA)|TRUNCATE|DELETE\s+FROM)\b|\bdocker\s+(?:volume\s+rm|system\s+prune|(?:container\s+)?rm\s+(?:--?[\w-]+\s+)*?(?:-[a-z]*f|--force))\b|\bdropDatabase\s*\(/i
+  /\brm\s+(?:--?[\w-]+\s+)*?(?:-[a-z]*[rf]|--recursive|--force)|\b(?:DROP\s+(?:TABLE|DATABASE|SCHEMA)|TRUNCATE|DELETE\s+FROM)\b|\b(?:docker|podman(?:-remote)?|nerdctl)\s+(?:volume\s+rm|system\s+prune|(?:container\s+)?rm\s+(?:--?[\w-]+\s+)*?(?:-[a-z]*f|--force))\b|\bdropDatabase\s*\(/i
 // What a database client drops or overwrites without a word of SQL.
 const DROPS_DATA =
   /\bdropDatabase\s*\(|\b(?:pg_restore|mongorestore|dropdb|dropuser)\b|\bflush(?:all|db)\b|\bredis-cli\b[^\n;|&]*\s(?:(?:get)?del|unlink|(?:get|m)?set(?:ex|nx|range)?|getex|append|(?:in|de)cr\w*|p?expire\w*|rename(?:nx)?|restore|[lr](?:push|pop)x?|l(?:rem|set|trim|insert|move)|[sz](?:add|rem\w*|pop\w*|move)|h(?:m?set(?:nx)?|del|incrby\w*)|x(?:add|del|trim)|eval\w*|shutdown|swapdb)\b/i
@@ -185,7 +185,7 @@ export function writesServerDatabase(shell: string): boolean {
 // Why wider than a file write (review r2, 22.12): on a host off the list a checkout, an unpacked archive or a
 // stopped service is a change too. What this misses still passes, as everything unknown does.
 const CHANGES_MACHINE =
-  /\bgit\s(?:[^\n;|&]*?\s)?(?:reset|clean|checkout|switch|restore|pull|merge|rebase|stash|apply)(?![\w-])|\bdocker\b[^\n;|&]*?\s(?:up|down|rm|rmi|stop|kill|build|load|prune|cp)\b|\b(?:systemctl|service|launchctl)\s(?![^\n;|&]*\b(?:status|is-\w+|show|cat|list[\w-]*)\b)|\btar\s+-?-?[a-z]*x|(?<![\w./-])(?:unzip|mkdir|chmod|chown|touch|user(?:add|del|mod)|passwd|reboot|shutdown|p?kill|killall|make)\s|\b(?:apt(?:-get)?|yum|dnf|apk|brew|pip3?|npm|pnpm|yarn|bun|snap)\s(?:[^\n;|&]*?\s)?(?:install|ci|add|remove|upgrade|run|purge|uninstall)\b/
+  /\bgit\s(?:[^\n;|&]*?\s)?(?:reset|clean|checkout|switch|restore|pull|merge|rebase|stash|apply)(?![\w-])|\b(?:docker|podman(?:-remote)?|nerdctl)\b[^\n;|&]*?\s(?:up|down|rm|rmi|stop|kill|build|load|prune|cp)\b|\b(?:systemctl|service|launchctl)\s(?![^\n;|&]*\b(?:status|is-\w+|show|cat|list[\w-]*)\b)|\btar\s+-?-?[a-z]*x|(?<![\w./-])(?:unzip|mkdir|chmod|chown|touch|user(?:add|del|mod)|passwd|reboot|shutdown|p?kill|killall|make)\s|\b(?:apt(?:-get)?|yum|dnf|apk|brew|pip3?|npm|pnpm|yarn|bun|snap)\s(?:[^\n;|&]*?\s)?(?:install|ci|add|remove|upgrade|run|purge|uninstall)\b/
 
 // Why any pipe: what `… | ssh h` reads lands on that server.
 const PIPED_TO_SERVER = /\|\s*(?:[^\s|]*\/)?ssh\s/

@@ -83,7 +83,7 @@ const FOLDER_CHANGE = /(?:^|[\n;&|({'"])\s*(?:cd|pushd)\s+("[^"]*"|'[^']*'|[^\s;
 const BRANCH_CHANGE =
   /\bgit\b[^\n;|&]*\s(?:checkout(?!\s+--\s)|switch|worktree|symbolic-ref|branch\s+-\w*[mMcC])\b/
 // Why: a push run on a server or in a container sends the branch checked out there.
-const RUNS_ELSEWHERE = /\b(?:ssh|docker|kubectl)\s/
+const RUNS_ELSEWHERE = /\b(?:ssh|docker|podman(?:-remote)?|nerdctl|kubectl)\s/
 const EVERY_BRANCH = /^(?:--(?:all|branches|mirror|prune|tags|delete)|-[a-zA-Z]*d[a-zA-Z]*)$/
 
 /** The branch a push without a name sends; null when the text moves it or hides the folder. */

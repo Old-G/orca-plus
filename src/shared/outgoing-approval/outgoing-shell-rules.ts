@@ -28,7 +28,6 @@ import { reachesOutgoingGate } from './outgoing-gate-words'
 import { envAccessRule } from './outgoing-remote-read'
 import { editsAgentSettings, SETTINGS_FILE } from './outgoing-settings-edit'
 import { withoutFileText, withoutMessageText } from './outgoing-file-text'
-import { asDocker } from './outgoing-remote-scope'
 import { withFedScripts } from './outgoing-fed-script'
 import { withoutNoteHeredocs } from './outgoing-note-heredoc'
 import { onlyEditsFiles } from './outgoing-inert-text'
@@ -215,7 +214,7 @@ function joinShellContinuations(command: string): string {
 }
 
 const ARGV_CALL =
-  /(?:["']|\/)(?:ssh|scp|rsync|docker|podman|nerdctl|kubectl|git|psql|mysql|curl)["']\s*,/
+  /(?:["']|\/)(?:ssh|scp|rsync|docker|podman(?:-remote)?|nerdctl|kubectl|git|psql|mysql|curl)["']\s*,/
 
 /** Why: a script hands a call over as a list, `["ssh", "host-a", "rm -rf x"]`; joined, it reads as the shell's. */
 function joinArgvLists(command: string): string {
@@ -253,19 +252,10 @@ export function classifyShellCommandAll(
   const normalized = joinArgvLists(joinShellContinuations(judged))
   const shell = joinArgvLists(joinShellContinuations(withoutFileText(judged)))
   const fed = withFedScripts(shell, cwd)
-  // Why both: podman may also be a folder or a host here, so the second reading only adds to the first.
-  const readings = (text: string): string[] => [...new Set([text, asDocker(text)])]
-  const unread = readings(shell).filter(
-    (text) => (text === shell ? fed : withFedScripts(text, cwd)).unread
-  )
   const held = [
-    ...IRREVERSIBLE_RULES.filter((rule) =>
-      readings(fed.text).some((text) => isHeld(rule, text, cwd, text))
-    ),
-    ...[UNREAD_SCRIPT_RULE].filter((rule) => unread.some((text) => isHeld(rule, text, cwd, text))),
-    ...SHELL_RULES.filter((rule) =>
-      readings(normalized).some((text) => isHeld(rule, text, cwd, judged))
-    )
+    ...IRREVERSIBLE_RULES.filter((rule) => isHeld(rule, fed.text, cwd, fed.text)),
+    ...[UNREAD_SCRIPT_RULE].filter((rule) => fed.unread && isHeld(rule, shell, cwd, shell)),
+    ...SHELL_RULES.filter((rule) => isHeld(rule, normalized, cwd, judged))
   ]
   // Why not for 'other': those only leave a line in the journal, and the hook never sent them all.
   const reaches = held.some(({ hold }) => hold !== 'other') && reachesOutgoingGate(command)
