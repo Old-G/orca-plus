@@ -44,6 +44,8 @@ const HELD = [
   `ssh myserver 'docker compose --project-directory '\\''/srv/a&b'\\'' exec app python x.py --apply'`,
   `ssh myserver 'docker compose --project-directory '"'"'/srv/a&b'"'"' exec app python x.py --apply'`,
   `ssh myserver 'docker compose -p '"$P"' exec app python x.py --apply'`,
+  `ssh myserver "docker compose --label \\"{\\\\\\"a\\\\\\":\\\\\\"x&y\\\\\\"}\\" exec app python x.py --apply"`,
+  `ssh myserver "docker exec api" python x.py --apply`,
   `ssh myserver 'docker compose -p '$(id -u)' exec app python x.py --apply'`,
   `ssh myserver 'docker compose -p '"$(cat "p q")"' exec app python x.py --apply'`,
   `ssh myserver 'docker exec -e NOTE='"$P"' -e APPLY=1 api python x.py'`,
@@ -130,6 +132,7 @@ it.each([
   `ssh myserver "docker logs \\"api\\"; python3 report.py --apply"`,
   `ssh myserver "docker exec -e NOTE=\\"a;b\\" -e APPLY=1 api-check python x.py"`,
   `ssh myserver 'docker exec api python x.py'; python3 report.py --apply`,
+  `ssh myserver 'docker exec api python x.py' 2>&1 | tail; python3 report.py --apply`,
   `ssh myserver 'docker exec api python x.py'>out.txt; python3 report.py --apply`,
   `bash -c "ssh myserver 'docker exec api python x.py'" && python3 report.py --apply`,
   `APPLY=1 python3 x.py; ssh myserver 'docker logs api'`,
@@ -138,7 +141,7 @@ it.each([
   `docker ${LONG} exec -e APPLY=1 api python x.py`,
   `ssh myserver 'docker ${LONG} logs api | python3 report.py --apply'`,
   `ssh myserver 'docker ${LONG} logs python.py --apply'`,
-  `ssh myserver 'docker ${LONG} logs python.py --apply' exec x`
+  `ssh myserver 'docker ${LONG} logs python.py --apply'; exec x`
 ])('passes %s', (command) => {
   expect(keepsCard(command)).toBe(false)
 })

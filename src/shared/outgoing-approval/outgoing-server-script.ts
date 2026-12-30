@@ -33,16 +33,14 @@ const codeOf = (text: string): string => text.replace(NOT_RUN, '').replace(COMME
 
 const TAKES_VALUE = /^(?:-[dit]*[ewu]|--(?:env|env-file|workdir|user|detach-keys))$/
 
-// The word goes on past its closing quote (`'a'\''b'`, `'a'$X'b'`), unless that only closes an outer quote.
-const JOINED = /^['"](?!["']?(?:[\s;&|()<>]|$))/
+// More follows the closing quote (`'a'\''b'`, `"a" b`: ssh joins them), unless it only closes an outer quote.
+const JOINED = /^['"](?!["']?[ \t]*(?:\d?[\r\n;&|()<>]|$))/
 
 /** The engine call here; to the end of the text where quotes leave its own end unsure. */
 function callAt(shell: string, keys: string[], at: number): string {
   const end = endOfCall(shell, keys, at)
   const call = shell.slice(at, end)
-  const unsure =
-    [/\\"/g, /\\'/g].some((quote) => (call.match(quote)?.length ?? 0) % 2 === 1) ||
-    JOINED.test(shell.slice(end - 1))
+  const unsure = /\\["']/.test(call) || JOINED.test(shell.slice(end - 1))
   return unsure ? shell.slice(at) : call
 }
 
