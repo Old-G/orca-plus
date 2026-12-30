@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useLocalSearchParams } from 'expo-router'
 import { useRouteHandoff } from '../navigation/route-handoff'
-import { ITEM_ONLY_PARAM, STANDALONE_SESSION_PARAM } from '../navigation/host-stack-navigation'
+import { ITEM_ONLY_PARAM } from '../navigation/host-stack-navigation'
 import { HQ_ORIGIN_PARAM, HQ_PANE_PARAM, hqChatPaneOf } from '../navigation/hq-chat-route'
 import { HOST_DOCK_MIN_WIDTH } from '../storage/preferences'
 import { useForceReconnect } from '../transport/connection/host-client-hooks'
@@ -37,7 +37,6 @@ export function useMobileSessionFoundation() {
     warning: createdWarning,
     [CREATED_SETUP_UPDATE_PARAM]: setupParam,
     [CREATED_HOST_WARNING_PARAM]: hostWarningParam,
-    [STANDALONE_SESSION_PARAM]: standaloneParam,
     [ITEM_ONLY_PARAM]: itemOnlyParam,
     [HQ_ORIGIN_PARAM]: from,
     [HQ_PANE_PARAM]: hqPane
@@ -49,7 +48,6 @@ export function useMobileSessionFoundation() {
     warning?: string
     [CREATED_SETUP_UPDATE_PARAM]?: string
     [CREATED_HOST_WARNING_PARAM]?: string
-    [STANDALONE_SESSION_PARAM]?: string
     [ITEM_ONLY_PARAM]?: string
     [HQ_ORIGIN_PARAM]?: string
     [HQ_PANE_PARAM]?: string
@@ -96,7 +94,7 @@ export function useMobileSessionFoundation() {
     // A chat opened from HQ+ says it is closed and offers Back instead.
     bounce: (id) => {
       if (hqChatPane === null) {
-        router.replace(hostRouteWithNotice(id, 'worktree-missing'))
+        router.dismissTo(hostRouteWithNotice(id, 'worktree-missing'))
       }
     }
   })
@@ -151,7 +149,6 @@ export function useMobileSessionFoundation() {
       isFolderWorkspaceRoute,
       isFloatingWorkspaceRoute,
       router,
-      standalone: standaloneParam === '1',
       itemOnly: itemOnlyParam === '1',
       hqChatPane,
       initialCreateWarning

@@ -153,7 +153,11 @@ export function registerPulseBell(
   const ownerAlerts = createOwnerAlerts({
     startedAt: Date.now(),
     listOpen: (since) => runtime.pulseListInbox(false, { kinds: OWNER_ALERT_KINDS, since }),
-    notify: (notice) => runtime.dispatchOwnerNotice(notice, store.getSettings().notifications),
+    notify: (notice) =>
+      runtime.parts.events.mobileNotifications.dispatchOwnerNotice(
+        notice,
+        store.getSettings().notifications
+      ),
     isQuiet: () => isOrcaPlusQuietHour(orcaPlusQuietHours(store.getSettings()), new Date()),
     now: Date.now
   })
@@ -377,7 +381,8 @@ export function registerPulseBell(
             {
               settings: store.getSettings(),
               cwd: hqPath,
-              getAgentEnvResolvers: () => runtime.getCommitMessageAgentEnvironmentResolvers()
+              getAgentEnvResolvers: () =>
+                runtime.parts.host.accounts.getCommitMessageAgentEnvironment()
             }
           )
         : { ok: false, error: 'No HQ folder is set.' }

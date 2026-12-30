@@ -22,6 +22,8 @@ export type HqPlusBoardChatReads = {
   /** The chat's whole newest answer; null while unread. */
   replyOf: (item: HqChatItem) => string | null
   summaryOf: (item: HqChatItem) => LeadSummary | undefined
+  /** Extra names the owner is called by, from the notification settings. */
+  ownerNames?: readonly string[]
 }
 
 export function hqPlusBoardWireRoom({
@@ -54,7 +56,7 @@ export function hqPlusBoardWireRoom({
     const { item, depth, children } = row
     const reply = reads.replyOf(item)
     const leadSummary = lead ? reads.summaryOf(item) : undefined
-    const state = hqPlusChatState(item, now, reply)
+    const state = hqPlusChatState(item, now, reply, reads.ownerNames)
     const { chip, under, ask, last, mr, urgency } = hqPlusRowText({
       item,
       lead,
@@ -90,7 +92,7 @@ export function hqPlusBoardWireRoom({
       live: state.live,
       ...(urgency ? { urgent: urgency } : {}),
       // By the whole answer, which the fold rule does not read: a blocked or waiting chat stays in sight.
-      foldable: foldable && !urgency && !state.waitingFor,
+      foldable: foldable && !urgency && !state.waitingFor && !state.asksOwner,
       placedAt: item.placedAt,
       at: item.sortAt || 0
     }

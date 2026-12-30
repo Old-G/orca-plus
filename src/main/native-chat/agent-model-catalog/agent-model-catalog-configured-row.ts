@@ -1,5 +1,5 @@
-import type { AgentSessionModelOption } from '../../../shared/agent-session/options/model-catalog/agent-session-model-option'
-import { listedModelDescribing } from '../../../shared/agent-session/options/model-catalog/structured-agent-session-listed-model'
+import type { AgentSessionModelOption } from '#shared/agent-session/options/model-catalog/agent-session-model-option'
+import { listedModelDescribing } from '#shared/agent-session/options/model-catalog/structured-agent-session-listed-model'
 import { findModelRowByIdentity } from './agent-model-row-identity'
 
 /** null effort means config sets none; absent means a session pick obscured config. */

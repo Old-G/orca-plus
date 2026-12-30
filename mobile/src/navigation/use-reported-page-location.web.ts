@@ -1,3 +1,4 @@
+import { STANDALONE_SESSION_PARAM } from '../session/session-pane-intent'
 import { useEffect } from 'react'
 import { useGlobalSearchParams, useSegments } from 'expo-router'
 import { usePageBridgeClient } from '../transport/connection/client-context.web'
@@ -5,7 +6,6 @@ import { firstParam, readWorkspaceRouteExecutionHost } from './route-param-reade
 import { workspaceRouteHref } from './workspace-execution-host'
 import { workspacePeerHref } from './workspace-peer-route'
 import { stringifyRouteHref } from './route-href'
-import { STANDALONE_SESSION_PARAM } from './host-stack-navigation'
 import { useWorkspacePeerRouteSupport } from './use-workspace-peer-route-support.web'
 import { hqChatPaneOf, hqChatQuery } from './hq-chat-route'
 

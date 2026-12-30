@@ -1,15 +1,16 @@
 // This host's link to the Orca Cloud connector, as whichever Orca account it is signed in to.
+import { listsTeams } from '#shared/connector-cloud-features'
 import { connectorOutboundBody } from './connector-item-links'
 import { previewTriggerOmissions } from './connector-trigger-preview'
 import { connectorAccountName } from './connector-token-mint'
 import type { z } from 'zod'
-import type { ConnectorCloudStatus } from '../../shared/bots/connectors/connector-cloud-status'
+import type { ConnectorCloudStatus } from '#shared/bots/connectors/connector-cloud-status'
 import {
   connectorStopNeedsSignIn,
   SIGNED_OUT,
   type ConnectorResult
 } from './connector-cloud-request'
-import { ConnectorPollClient } from './connector-poll-client'
+import { ConnectorPollClient } from './polling/connector-poll-client'
 import { ConnectorAccountTransport, type ConnectorCallOptions } from './connector-transport'
 import { ConnectorTurnEvents } from './connector-turn-events'
 import { ConnectorReach } from './connector-reach'
@@ -18,7 +19,7 @@ import { postConnectorOutboxReply } from './connector-replies'
 import type {
   ConnectorCloudFeature,
   ConnectorConversation
-} from '../../shared/connectors/connector-cloud-contract'
+} from '#shared/connectors/connector-cloud-contract'
 import { InviteWake } from './connector-invite-wake'
 import { connectorBotListFacts, type ConnectorBotListFacts } from './connector-bot-list-facts'
 
@@ -126,6 +127,12 @@ export class ConnectorCloud {
       this.holds[hold]--
       this.reconcile()
     }
+  }
+
+  /** Which of these shares the cloud holds, waiting a short time for it to take them; signed out, none. */
+  async sharesHeld(shareIds: readonly string[]): Promise<string[]> {
+    this.reconcile()
+    return (await this.client?.sharesHeld(shareIds)) ?? []
   }
 
   /** The desktop signed in, switched accounts or refreshed its sign-in. */
@@ -343,6 +350,9 @@ export class ConnectorCloud {
   /** What the cloud's last hello answer listed; null until one arrives or while no client runs. */
   readonly cloudFeatures = (): ReadonlySet<string> | null => this.client?.cloudFeatures ?? null
 
+  /** Asks the cloud now what it offers, rather than at the next hello. */
+  readonly refreshCloudFeatures = (): void => this.client?.sayAgain()
+
   /** Whether this host currently holds an active connector hello. */
   readonly hasActiveHello = (): boolean => this.client?.hasActiveHello() === true
 
@@ -361,7 +371,8 @@ export class ConnectorCloud {
       ? connectorRefResolver(
           this,
           new AbortController().signal,
-          features.has('places' satisfies ConnectorCloudFeature)
+          features.has('places' satisfies ConnectorCloudFeature),
+          () => listsTeams(this.cloudFeatures())
         )
       : null
   }

@@ -77,13 +77,11 @@ describe('HqCommandDictation', () => {
     expect(controls).toEqual(['start', 'stop'])
   })
 
-  it('is off, and says where to turn it on, while voice dictation is not set up', () => {
+  it('stays on while voice dictation is not set up: a press opens its setup', () => {
     mocks.voice = null
     renderWithBox()
-    const button = screen.getByRole('button', {
-      name: 'Turn on voice dictation in Settings → Voice'
-    })
-    expect(button.hasAttribute('disabled')).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Dictate the command' }))
+    expect(controls).toEqual(['toggle'])
   })
 
   it('offers Stop while dictation runs', () => {

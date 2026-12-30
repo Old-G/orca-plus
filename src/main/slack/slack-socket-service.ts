@@ -215,7 +215,7 @@ function createService(store: Store, runtime: OrcaRuntimeService): SlackSocket {
           if (identity) {
             runtime.pulseIntake().receive(identity, envelope.payload, undefined, (workId) => {
               const key = `hq-work:${workId}`
-              runtime.dispatchOwnerNotice(
+              runtime.parts.events.mobileNotifications.dispatchOwnerNotice(
                 {
                   id: key,
                   paneKey: key,

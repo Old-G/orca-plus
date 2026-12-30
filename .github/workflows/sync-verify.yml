@@ -1,7 +1,7 @@
 name: Sync verify
 
-# Verifies a rebased feature stack before it replaces the published branch.
-# scripts/sync-upstream.sh --ci-verify rebases on the owner's machine, pushes the stack to
+# Verifies our branch with a new upstream merged in, before it replaces the published branch.
+# scripts/sync-upstream.sh --ci-verify merges on the owner's machine, pushes the result to
 # sync/<timestamp> and dispatches this workflow from that branch (the stack runs its own verifier;
 # GitHub lists the workflow from the default branch), so the heavy checks (typecheck, build, full Vitest)
 # run here instead of on that machine. When every check passes and `promote` is on, the workflow
@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       branch:
-        description: Branch holding the rebased stack (sync/...).
+        description: Branch holding the merged stack (sync/...).
         required: true
         type: string
       expect_target:

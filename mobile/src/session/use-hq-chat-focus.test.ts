@@ -6,18 +6,18 @@ import type { MobileSessionTab } from './tabs/mobile-session-tabs'
 import { useHqChatFocus, type HqChatAsk, type HqChatFocus } from './use-hq-chat-focus'
 
 const LEAF = 'f47ac10b-58cc-4372-a567-0e02b2c3d479'
-const terminal = (id: string): MobileSessionTab => ({
+const terminal = (id: string, leafId: string): MobileSessionTab => ({
   type: 'terminal',
-  id: `${id}::${LEAF}`,
+  id: `${id}::${leafId}`,
   title: id,
   parentTabId: id,
-  leafId: LEAF,
+  leafId,
   status: 'ready',
   terminal: `${id}-term`,
   isActive: false
 })
-const chat = terminal('chat')
-const neighbour = terminal('neighbour')
+const chat = terminal('chat', LEAF)
+const neighbour = terminal('neighbour', 'a3bb189e-8bf9-4888-9912-ace4e6543002')
 const tapped = hqChatPaneOf(
   Object.fromEntries(new URLSearchParams(hqChatQuery(`chat:${LEAF}`))) as Record<string, string>
 )
@@ -144,7 +144,7 @@ it('an open the Mac never answered is asked for again and is not called closed',
 })
 
 it('a linked chat closed on the Mac brings the tapped chat back', () => {
-  const linked = terminal('linked')
+  const linked = terminal('linked', '0b0f3a6e-52d1-4c07-9a43-7d1f2c5e8b90')
   render(tapped, [neighbour, chat, linked], chat)
   expect(render(tapped, [neighbour, chat, linked], linked)).toBe('chat')
   expect(render(tapped, [neighbour, chat], neighbour)).toBe('loading')
@@ -168,7 +168,7 @@ it('continuing a terminal in chat stays on the screen and shows the new chat', a
   expect(render(tapped, [neighbour], neighbour)).toBe('loading')
   expect(leave).not.toHaveBeenCalled()
 
-  const next = terminal('next')
+  const next = terminal('next', LEAF)
   expect(render(`next:${LEAF}`, [neighbour, next], next)).toBe('chat')
 })
 

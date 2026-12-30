@@ -142,7 +142,7 @@ function ledgerGuess(
         {
           settings: store.getSettings(),
           cwd: hq,
-          getAgentEnvResolvers: () => runtime.getCommitMessageAgentEnvironmentResolvers()
+          getAgentEnvResolvers: () => runtime.parts.host.accounts.getCommitMessageAgentEnvironment()
         }
       )
   })
@@ -297,7 +297,7 @@ export function registerHqMailIntake(store: Store, runtime: OrcaRuntimeService):
         {
           settings: store.getSettings(),
           cwd: hq,
-          getAgentEnvResolvers: () => runtime.getCommitMessageAgentEnvironmentResolvers()
+          getAgentEnvResolvers: () => runtime.parts.host.accounts.getCommitMessageAgentEnvironment()
         }
       )
       return result.ok ? result.text : null

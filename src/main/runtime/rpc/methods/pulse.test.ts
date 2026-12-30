@@ -19,8 +19,11 @@ function setup() {
     return db
   })
   const host = {
-    parts: { host: { getRuntimeId: () => 'runtime-test' }, browser: noClientBrowserPages },
-    getSubscriptionRegistrationVersion: () => 0,
+    parts: {
+      events: { subscriptions: { getRegistrationVersion: () => 0 } },
+      host: { getRuntimeId: () => 'runtime-test' },
+      browser: noClientBrowserPages
+    },
     pulseSnapshotOffMain: () => commands.pulseSnapshotOffMain(),
     pulseEvents: (afterSeq?: number, limit?: number) => commands.pulseEvents(afterSeq, limit),
     pulseUpsertPerson: commands.pulseUpsertPerson.bind(commands),
@@ -91,13 +94,13 @@ describe('pulse RPC methods', () => {
     const known = { 'chat-1': { location: { workspaceId: 'wt-1' } } } as Record<string, unknown>
     const host = {
       parts: {
+        events: { subscriptions: { getRegistrationVersion: () => 0 } },
         browser: noClientBrowserPages,
         host: {
           getRuntimeId: () => 'runtime-test',
           openedAgentSessionRecordStore: () => ({ getRecord: (id: string) => known[id] })
         }
       },
-      getSubscriptionRegistrationVersion: () => 0,
       pulseAddWaiting: commands.pulseAddWaiting.bind(commands),
       pulseGetSession: () => null,
       pulseListSessionsByAddress: () => [],
@@ -141,13 +144,13 @@ describe('pulse RPC methods', () => {
       const live: Record<string, string> = { 'chat-old': 'chat-new' }
       const host = {
         parts: {
+          events: { subscriptions: { getRegistrationVersion: () => 0 } },
           browser: noClientBrowserPages,
           host: {
             getRuntimeId: () => 'runtime-test',
             openedAgentSessionRecordStore: () => ({ getRecord: (id: string) => known[id] })
           }
         },
-        getSubscriptionRegistrationVersion: () => 0,
         pulseAddWaiting: commands.pulseAddWaiting.bind(commands),
         pulseListWaitings: commands.pulseListWaitings.bind(commands),
         pulseGetSession: () => null,
@@ -248,13 +251,13 @@ describe('pulse RPC methods', () => {
     // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: `setup` serves another method list; the feed's own reads are the ones below.
     const runtime = {
       parts: {
+        events: { subscriptions: { getRegistrationVersion: () => 0 } },
         browser: noClientBrowserPages,
         host: {
           getRuntimeId: () => 'runtime-test',
           requireStore: () => ({ getSettings: () => ({}) })
         }
       },
-      getSubscriptionRegistrationVersion: () => 0,
       pulseListJournal: () => [],
       pulseReadInbox: async () => [],
       pulseListLedgerFeed: () => null,

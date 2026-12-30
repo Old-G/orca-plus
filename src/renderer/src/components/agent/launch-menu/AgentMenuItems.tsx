@@ -4,8 +4,8 @@ import { AgentInstallOffers } from '@/components/agent/AgentInstallOffers'
 import {
   isAgentMenuZeroReady,
   listAgentMenuRows
-} from '../../../../../shared/agent-launch/picker/agent-launch-picker-listing'
-import React from 'react'
+} from '#shared/agent-launch/picker/agent-launch-picker-listing'
+import React, { useRef, useState } from 'react'
 import { TabAgentSurfaceChoiceRow } from './TabAgentSurfaceChoiceRow'
 import { OpenAgentSettingsMenuItem } from './OpenAgentSettingsMenuItem'
 import {
@@ -18,13 +18,17 @@ import { useAgentMenuShortcutLabels } from './agent-menu-shortcut-labels'
 import type {
   AgentPickerDraft,
   AgentPickerEntry
-} from '../../../../../shared/agent-launch/picker/agent-launch-picker'
-import type { TuiAgent } from '../../../../../shared/agent-launch/catalog/tui-agent'
+} from '#shared/agent-launch/picker/agent-launch-picker'
+import type { TuiAgent } from '#shared/agent-launch/catalog/tui-agent'
+import { isTuiAgent } from '#shared/agent-launch/catalog/tui-agent-config'
 import {
   agentMenuRowReady,
   type NewTabAgentMenuRow
-} from '../../../../../shared/agent-launch/picker/agent-launch-picker-rows'
-import type { AgentPickerInventorySource } from '../agent-picker-inventory-source'
+} from '#shared/agent-launch/picker/agent-launch-picker-rows'
+import {
+  createAgentPickerInventorySource,
+  type AgentPickerInventorySource
+} from '../agent-picker-inventory-source'
 import { useTranslate } from '@/i18n/use-translate'
 import { useUiLanguageRevision } from '@/i18n/use-ui-language-revision'
 import { AgentMenuLoadingRows } from './AgentMenuLoadingRows'
@@ -66,9 +70,9 @@ function QuickLaunchAgentMenuItemsInner(props: QuickLaunchAgentMenuItemsProps): 
 export function ProjectedAgentMenuItems({
   disabled = false,
   prompt,
-  model,
+  model: latestModel,
   runLaunch,
-  pickerInventory,
+  pickerInventory: latestInventory,
   onSelectPickerAgent,
   hidePickerSearch,
   worktreeId
@@ -90,6 +94,17 @@ export function ProjectedAgentMenuItems({
 }): React.JSX.Element {
   const claudeSubscriptionChoices = useClaudeSubscriptionMenuChoices(worktreeId)
   const t = useTranslate()
+  // Agents that become listable push "Agent settings…" down: not while the pointer is on it.
+  const [held, setHeld] = useState<{
+    model: NewTabAgentMenuModel
+    pickerInventory: AgentPickerInventorySource | undefined
+  } | null>(null)
+  const { model, pickerInventory } = held ?? {
+    model: latestModel,
+    pickerInventory: latestInventory
+  }
+  const release = (): void => setHeld(null)
+  const releaseTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const shortcutLabels = useAgentMenuShortcutLabels(prompt === undefined ? model : undefined)
   if (model.state === 'loading') {
     // Why: rows fill in once when every answer is known, instead of reshuffling under the pointer.
@@ -112,6 +127,12 @@ export function ProjectedAgentMenuItems({
   } = model
   const detectionError = needsServerUpdate || (detectedIds === null && detectionFailed)
   const zeroReady = isAgentMenuZeroReady(model)
+  const hold = (): void => {
+    if (!held && hostUnavailableReason) {
+      const entries = latestInventory?.getSnapshot()
+      setHeld({ model, pickerInventory: entries && createAgentPickerInventorySource(entries) })
+    }
+  }
   return (
     <>
       {detectionError || (!zeroReady && rows.length === 0) ? (
@@ -174,7 +195,8 @@ export function ProjectedAgentMenuItems({
               </DropdownMenuItem>
             )
           }
-          const shortcutLabel = agentMenuRowReady(row) ? shortcutLabels?.get(agent) : undefined
+          const shortcutLabel =
+            agentMenuRowReady(row) && isTuiAgent(agent) ? shortcutLabels?.get(agent) : undefined
           const pendingReason = terminalPendingReason(model.terminalPending, row, t)
           const subscriptionChoices = agent === 'claude' ? claudeSubscriptionChoices : null
           const rowContent = (
@@ -242,7 +264,25 @@ export function ProjectedAgentMenuItems({
           )
         })
       )}
-      <OpenAgentSettingsMenuItem />
+      <div
+        // A mouse the menu opened under sends enter without focus, so blur could not release it.
+        onPointerEnter={(event) => {
+          clearTimeout(releaseTimer.current)
+          if (event.pointerType !== 'mouse') {
+            hold()
+          }
+        }}
+        onPointerMove={hold}
+        // A tap sends leave before its click, which must still land here.
+        onPointerLeave={(event) =>
+          event.pointerType === 'mouse'
+            ? release()
+            : void (releaseTimer.current = setTimeout(release, 300))
+        }
+        onBlur={release}
+      >
+        <OpenAgentSettingsMenuItem />
+      </div>
     </>
   )
 }
@@ -254,7 +294,9 @@ function otherSurfaceRow(
 ): NewTabAgentMenuRow | null {
   const { agent, executionHostId } = row
   if (row.kind === 'chat') {
-    return detectedIds?.includes(agent) ? { kind: 'cli', agent, executionHostId } : null
+    return isTuiAgent(agent) && detectedIds?.includes(agent)
+      ? { kind: 'cli', agent, executionHostId }
+      : null
   }
   return row.kind === 'cli' && row.chat ? { kind: 'chat', agent, executionHostId } : null
 }

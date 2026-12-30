@@ -43,8 +43,11 @@ describe('webPush RPC methods', () => {
   })
 
   const host = {
-    parts: { host: { getRuntimeId: () => 'runtime-test' }, browser: noClientBrowserPages },
-    getSubscriptionRegistrationVersion: () => 0
+    parts: {
+      events: { subscriptions: { getRegistrationVersion: () => 0 } },
+      host: { getRuntimeId: () => 'runtime-test' },
+      browser: noClientBrowserPages
+    }
   }
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the dispatcher reads only the two ids above; webPush.* use the provided service, not the runtime.
   const runtime = host as unknown as OrcaRuntimeService

@@ -1,8 +1,8 @@
 import {
   overlayEnvironmentVariables,
   readEnvironmentVariable
-} from '../../../../shared/shell/launch/environment-overlay'
-import type { HqChatRole } from '../../../../shared/hq-chat-role'
+} from '#shared/shell/launch/environment-overlay'
+import type { HqChatRole } from '#shared/hq-chat-role'
 
 const CLAUDE_ARTIFACT_ENV = 'CLAUDE_CODE_ARTIFACT'
 

@@ -64,7 +64,7 @@ export function VaultGroupHeader({
   return (
     <button
       type="button"
-      className="flex h-8 w-full items-center gap-1.5 border-b border-sidebar-border bg-sidebar-accent/60 px-3 text-left text-xs font-medium text-foreground transition-colors hover:bg-sidebar-accent"
+      className="flex h-8 w-full items-center gap-1.5 px-3 text-left text-xs font-medium text-foreground transition-colors hover:bg-sidebar-accent"
       onClick={onToggle}
       aria-expanded={!collapsed}
     >
@@ -222,6 +222,7 @@ export function VaultHostScopeMenu({
 export function VaultViewMenu({
   searching = false,
   agents,
+  availableAgents = AI_VAULT_AGENTS,
   group,
   hideEmptySessions,
   hideAutomatedSessions,
@@ -237,6 +238,7 @@ export function VaultViewMenu({
 }: {
   searching?: boolean
   agents: readonly AiVaultAgent[]
+  availableAgents?: readonly AiVaultAgent[]
   group: AiVaultGroup
   hideEmptySessions: boolean
   hideAutomatedSessions?: boolean
@@ -251,7 +253,7 @@ export function VaultViewMenu({
   onReset: () => void
 }): React.JSX.Element {
   const t = useTranslate()
-  const allAgentsSelected = agents.length === AI_VAULT_AGENTS.length
+  const allAgentsSelected = availableAgents.every((agent) => agents.includes(agent))
   const noAgentsSelected = agents.length === 0
 
   return (
@@ -325,7 +327,7 @@ export function VaultViewMenu({
             </DropdownMenuItem>
           </div>
         </div>
-        {AI_VAULT_AGENTS.map((agent) => (
+        {availableAgents.map((agent) => (
           <DropdownMenuCheckboxItem
             key={agent}
             checked={agents.includes(agent)}

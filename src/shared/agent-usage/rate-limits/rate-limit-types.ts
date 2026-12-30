@@ -102,6 +102,8 @@ export type UsageRateLimitMetadata = {
   refreshNeedsGhSetup?: boolean
   credentialSource?: string
   authProvenance?: string
+  /** Grok: the login behind a reading or an expired sign-in, only compared and never shown. Older hosts omit it. */
+  loginIdentity?: string
   lastSuccessfulSource?: UsageRateLimitSource
   /** Unix ms timestamp before which usage refetches should not be attempted (from HTTP Retry-After). */
   retryAtMs?: number
@@ -123,6 +125,8 @@ export type UsageRateLimitMetadata = {
   signedOutAt?: number
   /** Claude `stale-token` only: when the sign-in itself ends; absent when the login does not say. */
   loginExpiresAt?: number
+  /** Claude: when the plan was refused, on a reading that only repeats that answer; not shown. */
+  planRefusedAt?: number
   /** Claude/Codex/Muse: this login bills an API key or custom endpoint, so it has no plan windows. */
   apiKeyBilling?: true
   /** Antigravity: chats on this host sign in with this, so they bill Google Cloud per use; the

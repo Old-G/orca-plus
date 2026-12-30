@@ -60,6 +60,7 @@ function Publisher(): null {
   const colorFor = useHqProjectColor()
   const repos = useAppStore((state) => state.repos)
   const generatedTitles = useAppStore((state) => state.settings?.tabAutoGenerateTitle === true)
+  const ownerNames = useAppStore((state) => state.settings?.notifications?.ownerNames)
   const hqWorktreeId = useAppStore((state) =>
     findHqWorktreeId(state.settings?.hqPath, state.repos, state.worktreesByRepo)
   )
@@ -97,7 +98,8 @@ function Publisher(): null {
     const reads = {
       titleOf: (item: HqChatItem) => titleOf(item, generatedTitles),
       replyOf: (item: HqChatItem) => chats.reply(chatSession(item)),
-      summaryOf: (item: HqChatItem) => chats.summary(chatSession(item))
+      summaryOf: (item: HqChatItem) => chats.summary(chatSession(item)),
+      ownerNames
     }
     return [null, ...spaces.map((space) => space.slug)].flatMap((room) => {
       const links = read.links.get(room)
@@ -107,7 +109,7 @@ function Publisher(): null {
       const board = hqPlusBoardOf({ ...shared, room, links })
       return [hqPlusBoardWireRoom({ room, ...board, reads, now })]
     })
-  }, [items, spaces, pages, drafts, colorFor, repos, generatedTitles, hqWorktreeId])
+  }, [items, spaces, pages, drafts, colorFor, repos, generatedTitles, ownerNames, hqWorktreeId])
 
   // Why joined: typing on in a field already named here sends nothing.
   const draftIds = [...sessionDrafts.keys()].sort().slice(0, HQ_BOARD_DRAFTS).join('\n')

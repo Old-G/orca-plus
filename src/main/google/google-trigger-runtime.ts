@@ -2,7 +2,7 @@
 import { access } from 'node:fs/promises'
 import type { AutomationService } from '../automations/automation-service'
 import type { Store } from '../persistence/loading-store/store'
-import type { OrcaRuntimeService } from '../runtime/orca-runtime'
+import type { RuntimeAutomationCommands } from '../runtime/integrations/automations/runtime-automation-commands'
 import { googleTriggerStatePath } from './google-trigger-state-path'
 import type { RetirableGoogleTriggerChecker } from './google-trigger-retire'
 // Custom build (google-disconnect-forget)
@@ -33,7 +33,7 @@ function hasEnabledGoogleRule(store: Pick<Store, 'listAutomations' | 'getBots'>)
 export function bindGoogleTriggersToAutomations(
   service: Pick<AutomationService, 'onTick' | 'stop'>,
   store: Pick<Store, 'listAutomations' | 'getBots' | 'forgetAutomationRunGoogleEvents'>,
-  runtime: Pick<OrcaRuntimeService, 'runAutomationForEvent'>
+  runtime: { parts: { commands: { automations: Pick<RuntimeAutomationCommands, 'runForEvent'> } } }
 ): void {
   let checker: RetirableGoogleTriggerChecker | null = null
   let loading: Promise<RetirableGoogleTriggerChecker> | null = null
@@ -69,8 +69,8 @@ export function bindGoogleTriggersToAutomations(
                 ),
               defaultAccount: readGoogleDefaultAccount,
               api: (account) => googleApi(account),
-              runForEvent: (automationId, event) =>
-                runtime.runAutomationForEvent(automationId, event),
+              runForEvent: (automationId, event, skip) =>
+                runtime.parts.commands.automations.runForEvent(automationId, event, skip),
               readState: () => readGoogleTriggerState(),
               writeState: (state) => writeGoogleTriggerState(state),
               now: () => Date.now(),

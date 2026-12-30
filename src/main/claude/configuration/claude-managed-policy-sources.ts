@@ -1,7 +1,8 @@
-import { readdir, readFile, stat } from 'node:fs/promises'
+import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { isDefinitiveAbsence } from '#shared/errors/definitive-filesystem-absence'
+import { readNodeFileWithinLimit } from '#shared/file-content/node-bounded-file-reader'
 import { parseWslUncPath } from '#shared/file-access/wsl-paths'
 import { loadWindowsNativeRegistry } from '../../windows/windows-native-registry'
 import { blockedWslDistroForPath } from '../../wsl/filesystem/wsl-unc-access-gate'
@@ -34,11 +35,10 @@ export async function readClaudeSettingsText(file: string): Promise<string | nul
   ) {
     throw new Error(`Claude settings are inside WSL: ${file}`)
   }
-  const info = await absentAsNull(stat(file))
-  if (info && (!info.isFile() || info.size > MAX_CLAUDE_POLICY_BYTES)) {
-    throw new Error(`Unreadable Claude settings: ${file}`)
-  }
-  return info && absentAsNull(readFile(file, 'utf8'))
+  const read = await absentAsNull(
+    readNodeFileWithinLimit(file, MAX_CLAUDE_POLICY_BYTES, { regularFileOnly: true })
+  )
+  return read && read.buffer.toString('utf8')
 }
 
 export async function claudeSettingsFileMatches(
