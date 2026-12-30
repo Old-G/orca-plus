@@ -111,7 +111,7 @@ function startOfCall(command: string, keys: string[], from: number): number {
 
 /**
  * Whether the text at an index runs on a server: in an ssh, kubectl or remote Docker call up to its end,
- * or in a heredoc (withoutFileText left only those something runs). In `ssh h true; rm -rf dist` the rm
+ * or in a heredoc (withoutWrittenText left only those something runs). In `ssh h true; rm -rf dist` the rm
  * runs here, and so it does beside a plain `$(ssh h …)`. A call inside a quote may be fed to another shell, so then
  * everything counts.
  * `containers`: a container on this machine counts as a server, its data is as lost.

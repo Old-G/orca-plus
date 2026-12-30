@@ -64,7 +64,7 @@ export const UNREAD_SCRIPT_RULE: ShellRule = {
   holds: (_segment, shell) => !goesOnlyToOwnHosts(shell)
 }
 
-/** Judged on the command without the text it only writes (`withoutFileText`). */
+/** Judged on the command without the text it only writes (`withoutWrittenText`). */
 export const IRREVERSIBLE_RULES: ShellRule[] = [
   {
     service: 'git',
