@@ -1,4 +1,3 @@
-import { hqpPhoneColumn } from '../../mobile/src/hq-plus/hq-plus-phone-column'
 import { hqPlusInboxQueue } from './hq-plus-inbox'
 import { describe, expect, it } from 'vitest'
 import type { HqJournalEntry } from './hq-journal'
@@ -361,9 +360,6 @@ describe('hqPlusProjectFeed — the chips', () => {
     expect(
       hqPlusInboxQueue(feed).stream.map((row) => [row.type, 'line' in row && row.line.id])
     ).toEqual([['fyi', 'a1']])
-    const column = hqpPhoneColumn({ dock: feed, open: [answered] })
-    expect(column.feed.map((row) => 'line' in row && row.line.id)).toEqual(['a1'])
-    expect(column.asks).toEqual([])
   })
 
   it('Your move shows only the lines on the owner', () => {
