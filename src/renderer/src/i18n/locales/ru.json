@@ -4072,6 +4072,7 @@
       "draft": "Черновик",
       "progress": "Закрыто шагов {{finished}} из {{total}}",
       "total": "Всего {{n}}",
+      "moreSubagents": "ещё {{n}}",
       "projects": "Проекты",
       "decisions": "Решения",
       "goals": "Цели",
