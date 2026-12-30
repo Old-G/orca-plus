@@ -6,6 +6,7 @@ import { journalEntryAsInput, type HqJournalPlacer } from '../hq-journal/hq-jour
 import { parseHqAutonomy } from '../../shared/hq-autonomy'
 import { hqFindingKey, hqReviewedCommits, planHqCodexFix } from './hq-routing-codex-fix'
 import { parseHqRouting } from './hq-routing-rules'
+import type { HqFixerStart } from './hq-fixer-start'
 import { createHqRouting, type HqRoutingService } from './hq-routing'
 
 const REPORT_NAME = 'codex-review-2026-10-24T18-50.md'
@@ -62,7 +63,7 @@ let free: number | null
 let limitFails: boolean
 let workspaceGone: boolean
 let files: Record<string, string>
-let starts: Record<string, { state: 'started' | 'failed' | 'pending'; prompt: string | null }>
+let starts: Record<string, HqFixerStart>
 let onOpenMr: boolean | null
 let refused: string[]
 let inMr: string[]
@@ -731,8 +732,22 @@ describe('HQ+ routing: Codex findings to a fixing chat', () => {
       db.releaseJournalAddress(ids, 'acme-api/codex-fix-2026-10-24')
     }
     const result = await fixNow()
-    expect(result.startFailed).toEqual([])
+    // Codex 31.12: nobody holds the finding, so the report must not close.
+    expect(result.startFailed).toMatchObject([{ state: 'returned', sessionId: 'claude_fix1' }])
     expect(result.working).toEqual([])
+  })
+
+  it('a reply to another message is not a start on the task', async () => {
+    clock = at(10, 0)
+    onDeliver = (sessionId) => {
+      const task = delivered.at(-1)?.prompt ?? ''
+      starts[sessionId] = { state: 'started', prompt: task, firstAnswered: false }
+    }
+    const result = await fixNow()
+    expect(result.working).toEqual([])
+    expect(result.startFailed?.map((item) => item.state)).toEqual(['unconfirmed'])
+    starts.claude_fix1 = { ...starts.claude_fix1, firstAnswered: true }
+    expect((await fixNow()).startFailed).toEqual([])
   })
 
   it('Fix now says at once that the chat it opened did not start', async () => {

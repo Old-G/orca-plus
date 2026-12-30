@@ -589,8 +589,8 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
     const waitedFor = [
       ...result.actions.filter((action) => !action.note && !action.starting),
       ...(result.startFailed ?? [])
-    ].flatMap(({ project, address, sessionId }) =>
-      sessionId ? [{ project, address, sessionId }] : []
+    ].flatMap(({ project, address, sessionId, findings }) =>
+      sessionId ? [{ project, address, sessionId, findings }] : []
     )
     if (!fixerStart || !hqPath) {
       return result
@@ -628,10 +628,27 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
         }
         // Why asked again: a chat whose findings went back to routing leaves the list without a start.
         if ((await fixerStart(chat.sessionId).catch(() => null))?.state === 'started') {
-          working.set(chat.sessionId, chat)
+          const { project, address, sessionId } = chat
+          working.set(sessionId, { project, address, sessionId })
         }
       }
-      return { ...result, startFailed: unanswered, working: [...working.values()] }
+      // Why: a pass that ran meanwhile may have given a finding back; closing the report would lose it.
+      const loose = new Set(
+        hqAwaitingChat(reportRows(report))
+          .filter((row) => (hqFindingLevel(row) ?? 9) <= HQ_FIX_MAX_LEVEL)
+          .map((row) => row.id)
+      )
+      const returned = waitedFor.flatMap((chat): HqRouteStartFailed[] => {
+        const findings = chat.findings.filter((id) => loose.delete(id))
+        return findings.length > 0
+          ? [{ ...chat, findings, attempts: 0, state: 'returned', nextAt: null }]
+          : []
+      })
+      return {
+        ...result,
+        startFailed: [...unanswered, ...returned],
+        working: [...working.values()]
+      }
     } catch (error) {
       // Why: the chats are open whatever this look says.
       deps.log(

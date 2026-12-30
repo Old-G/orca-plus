@@ -95,7 +95,8 @@ export type HqRouteStartFailed = {
   findings: string[]
   /** Retries made so far. */
   attempts: number
-  state: 'retried' | 'waiting' | 'due' | 'gave_up' | 'unconfirmed'
+  /** `returned`: while «Fix now» waited, the pass took these findings back; no chat has them. */
+  state: 'retried' | 'waiting' | 'due' | 'gave_up' | 'unconfirmed' | 'returned'
   /** When the next retry may go; null once it gave up. */
   nextAt: number | null
   /** `unconfirmed` whose start did fail: its project fell to level 0, so the task is not sent again. */

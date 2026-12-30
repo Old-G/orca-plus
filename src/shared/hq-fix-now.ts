@@ -58,6 +58,8 @@ function whyNotStarted(item: HqRouteStartFailed): string {
       return 'autonomy 0, the task is not sent again'
     case 'gave_up':
       return 'no retries left, open it and send the task again'
+    case 'returned':
+      return 'press Fix now again'
     case 'retried':
       return 'the task was sent again'
     default:
