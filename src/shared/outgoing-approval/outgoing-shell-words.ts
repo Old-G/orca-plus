@@ -200,15 +200,6 @@ export function contextKeys(text: string): string[] {
         }
         i = last - 1
       }
-    } else if (
-      ch === '#' &&
-      /[\s;&|(]/.test(text[i - 1] ?? '\n') &&
-      !stack.some((open) => QUOTE.test(open[0]))
-    ) {
-      // A comment opens no quote: `# don't`.
-      while (i + 1 < text.length && text[i + 1] !== '\n') {
-        keys[++i] = key
-      }
     } else if (doc) {
       const tabs = doc[1] === '-' ? '\\t*' : ''
       heredocs.push({
@@ -235,18 +226,6 @@ export function contextKeys(text: string): string[] {
     }
   }
   return keys
-}
-
-/** This shell runs the text at `at`: it is in no quote, heredoc or backquote but a `$(…)`'s own. */
-export function runsHere(command: string, key: string): boolean {
-  const opens = key ? key.split(',') : []
-  return opens.every((open, i) => {
-    const quoted = open[0] === '"' && opens[i + 1]?.[0] === '('
-    return (
-      quoted ||
-      (open[0] === '(' && (opens[i - 1]?.[0] !== '"' || command[Number(open.slice(1)) - 1] === '$'))
-    )
-  })
 }
 
 const MKTEMP_VALUE = /^"?(?:\$\(mktemp\b[^()$`'";&|\n]*\)|`mktemp\b[^()$`'";&|\n]*`)"?/
