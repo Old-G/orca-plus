@@ -357,6 +357,7 @@ describe('chat links', () => {
     for (const storedOnly of [false, true]) {
       expect(d.chats.list(undefined, undefined, storedOnly).links).toEqual([])
     }
+    d.chatEvents.opened('told', false, 9)
     expect(['peer', 'told'].map((id) => d.chats.isAgentOpened(id))).toEqual([false, false])
   })
 

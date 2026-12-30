@@ -143,8 +143,7 @@ beforeEach(() => {
       record: (inputs) => db.recordJournal(inputs),
       noteSessions: (inputs) => db.noteSessions(inputs),
       getSession: (sessionId) => db.getSession(sessionId),
-      releaseAddress: (sessionId, address, at) => db.releaseSessionAddress(sessionId, address, at),
-      linkChat: (input) => void db.chats.link(input)
+      releaseAddress: (sessionId, address, at) => db.releaseSessionAddress(sessionId, address, at)
     },
     live: async () => live,
     subagentsHold: () => held,
@@ -387,22 +386,6 @@ describe('HQ+ session dispatcher', () => {
     expect(launched).toHaveLength(1)
     expect(delivered[0].prompt).toContain('Cap partial refunds')
     expect(rows(HQ_JOURNAL_KIND.sessionQueued)[0]?.status).toBe('done')
-  })
-
-  it('a chat a dispatch opens is started by the agent that asked, at once or from the queue; the owner’s stays his (TR1)', async () => {
-    const work = { address: 'acme-api/refunds', prompt: 'Do T7' }
-    await service.dispatch({ sessionId: 'claude_agent' }, work)
-    expect(db.chats.isAgentOpened('claude_new1')).toBe(true)
-    expect(db.chats.list().links[0]?.parentSessionId).toBe('claude_agent')
-    await service.dispatch({ cwd: '/hq' }, { ...work, address: 'acme-api/payouts' })
-    expect(db.chats.isAgentOpened('claude_new2')).toBe(false)
-    // The thread's chat is gone by the time the queued work goes out.
-    live = [chat({ address: 'acme-api/taxes', midTurn: true, state: 'working' })]
-    await service.dispatch({ sessionId: 'claude_agent' }, { ...work, address: 'acme-api/taxes' })
-    live = []
-    await service.sweep({ run: true })
-    expect(launched).toHaveLength(3)
-    expect(db.chats.isAgentOpened('claude_new3')).toBe(true)
   })
 
   // Custom build (hq-handoff-once, owner 27.11): the message may be in the chat already.

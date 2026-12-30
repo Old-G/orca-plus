@@ -333,14 +333,16 @@ export function pulseChats(core: () => PulseCore) {
     ): HqChatLinksResult => listChatLinks(core(), leadTitleRoom, board, storedOnly),
     titles: (leadTitleRoom: string | null, board?: BoardLabels) =>
       listChatTitles(core(), leadTitleRoom, board),
-    /** Custom build (quiet-notifications): another agent launched this chat. */
+    /** Custom build (quiet-notifications): another agent launched this chat, or its dispatch opened it.
+     *  Why the asking chat: what the router or a night run opened still rings. */
     isAgentOpened: (sessionId: string): boolean =>
       !!core()
         .db.prepare(
           "SELECT 1 AS one FROM chat_links WHERE session_id = ? AND via = 'launch' UNION ALL " +
-            'SELECT 1 FROM sessions WHERE session_id = ? AND parent_session_id IS NOT NULL'
+            'SELECT 1 FROM sessions WHERE session_id = ? AND parent_session_id IS NOT NULL UNION ALL ' +
+            "SELECT 1 FROM chat_events WHERE session_id = ? AND kind = 'opened' AND other_session_id IS NOT NULL"
         )
-        .get(sessionId, sessionId),
+        .get(sessionId, sessionId, sessionId),
     launchLinks: (): HqChatLink[] => listChatLaunchLinks(core()),
     recordedLaunches: (): HqChatLink[] => listRecordedLaunches(core()),
     setRole: (input: Parameters<typeof setChatRole>[1]): void => setChatRole(core(), input),

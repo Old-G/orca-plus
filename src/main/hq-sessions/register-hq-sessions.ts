@@ -149,7 +149,8 @@ export function registerHqSessions(
       getSession: (sessionId) => runtime.pulseGetSession(sessionId),
       releaseAddress: (sessionId, address, at) =>
         runtime.pulseReleaseSessionAddress(sessionId, address, at),
-      linkChat: (input) => void runtime.pulseChats().link(input)
+      openedByChat: (sessionId, askedBy, at) =>
+        runtime.pulseChatEvents().opened(sessionId, false, at, askedBy)
     },
     live: async (addresses = []) => {
       const now = Date.now()

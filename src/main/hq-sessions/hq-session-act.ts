@@ -158,15 +158,6 @@ async function openHqChat(
       at
     }
   ])
-  // Why (TR1): with no chat before it, only this link says an agent, not the owner, started the chat.
-  if (askedBy && !decision.seedFrom) {
-    deps.pulse.linkChat?.({
-      sessionId: launched.sessionId,
-      parentSessionId: askedBy,
-      via: 'launch',
-      at
-    })
-  }
   // Once delivery starts, an exception is not proof that the agent missed the turn.
   let sending = false
   try {
@@ -201,6 +192,11 @@ async function openHqChat(
       deps.pulse.releaseAddress(launched.sessionId, decision.address, deps.now())
     }
     throw error
+  } finally {
+    // Why (TR1): a launch link would make the asking chat its Lead and it that chat's handoff.
+    if (sending && askedBy && !decision.seedFrom) {
+      deps.pulse.openedByChat?.(launched.sessionId, askedBy, at)
+    }
   }
   const dedupeKey = `${HQ_JOURNAL_KIND.sessionOpen}:${launched.sessionId}`
   deps.pulse.record([
