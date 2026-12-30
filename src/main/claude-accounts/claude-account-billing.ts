@@ -1,4 +1,3 @@
-import { readFile } from 'node:fs/promises'
 import { join, posix } from 'node:path'
 import { z } from 'zod'
 import type { GlobalSettings } from '../../shared/settings/global-settings-types'
@@ -11,9 +10,12 @@ import {
   withClaudeConfigDirEnv,
   withoutInheritedClaudeConfigDir
 } from '../claude/structured/launch/claude-config-dir-pin'
-import { readClaudeManagedPolicyTexts } from '../claude/configuration/claude-managed-policy-sources'
+import {
+  readClaudeManagedPolicyTexts,
+  readClaudeSettingsText
+} from '../claude/configuration/claude-managed-policy-sources'
 import { isWindowsAbsolutePathLike } from '../../shared/file-access/cross-platform-path'
-import { isFileMissing } from '../../shared/errors/errno-code'
+import { errnoCodeOrUnknown } from '../../shared/errors/errno-code'
 import { parseJsonWithoutByteOrderMark } from '../../shared/text/byte-order-mark'
 import { resolveClaudeGitTrustRoot } from '../claude/configuration/claude-git-trust-root'
 import { claudeCustomHeadersCarryCredential } from '../claude/structured/startup/claude-structured-init-proof'
@@ -78,18 +80,6 @@ function launchSettingsArg(settings: ClaudeLaunchEnvSettings): string | undefine
   return value
 }
 
-/** Null when missing. Throws when it is there but cannot be read, for it may hold a key. */
-async function textOrNone(path: string): Promise<string | null> {
-  try {
-    return await readFile(path, 'utf8')
-  } catch (error) {
-    if (isFileMissing(error)) {
-      return null
-    }
-    throw error
-  }
-}
-
 /** The files Claude reads for a project; a worktree's local settings live at the main checkout's root. */
 async function projectSettingsFiles(folder: string): Promise<string[]> {
   const roots = new Set([folder, (await resolveClaudeGitTrustRoot(folder)) ?? folder])
@@ -112,7 +102,11 @@ async function launchSettingsText(settings: ClaudeLaunchEnvSettings): Promise<st
   if (!isSameFileInEveryFolder(arg)) {
     throw new Error('The --settings file of a Claude launch cannot be told.')
   }
-  return readFile(arg, 'utf8')
+  const text = await readClaudeSettingsText(arg)
+  if (text === null) {
+    throw new Error('The --settings file of a Claude launch is missing.')
+  }
+  return text
 }
 
 const settingsPart = z.object({
@@ -180,10 +174,10 @@ export async function claudeHomeBillsApiKey(
       ...(await Promise.all(folders.map(projectSettingsFiles))).flat()
     ])
     const texts = await Promise.all([
-      ...[...files].map(textOrNone),
+      ...[...files].map((file) => readClaudeSettingsText(file)),
       launchSettingsText(settings),
       // Why: the check of the account below reads a broken file as an empty one.
-      textOrNone(join(home, '.claude.json'))
+      readClaudeSettingsText(join(home, '.claude.json'))
     ])
     const sources = [...texts, ...(await readClaudeManagedPolicyTexts(childEnv))]
     const bills = await Promise.all([
@@ -193,7 +187,11 @@ export async function claudeHomeBillsApiKey(
     ])
     return bills.includes(true)
   } catch (error) {
-    console.warn('[claude-accounts] Could not tell how an account pays:', error)
+    // Why the code alone: a parse error quotes the settings text around it, keys included.
+    console.warn(
+      '[claude-accounts] Could not tell how an account pays, error code:',
+      errnoCodeOrUnknown(error)
+    )
     return true
   }
 }
