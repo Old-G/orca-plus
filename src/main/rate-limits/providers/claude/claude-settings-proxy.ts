@@ -13,6 +13,7 @@ import {
 } from '#shared/network/network-proxy'
 import { resolveTuiAgentLaunchEnv } from '#shared/agent-launch/choices/tui-agent-launch-defaults'
 import type { GlobalSettings } from '#shared/settings/global-settings-types'
+import { MAX_CLAUDE_CONFIG_BYTES } from '../../../claude/configuration/claude-global-config'
 import { claudeManagedSettingsFile } from '../../../claude/configuration/claude-managed-settings-file'
 
 const settingsSchema = lazyZodSchema(() =>
@@ -36,7 +37,7 @@ export type ClaudeUsageProxySettings = NetworkProxySettings & {
 /** The string env and apiKeyHelper of a Claude settings file; empty when missing or unreadable. */
 export async function readClaudeSettingsFile(path: string): Promise<ClaudeSettingsFile> {
   try {
-    const { buffer } = await readNodeFileWithinLimit(path, Number.MAX_SAFE_INTEGER, {
+    const { buffer } = await readNodeFileWithinLimit(path, MAX_CLAUDE_CONFIG_BYTES, {
       regularFileOnly: true
     })
     return parseClaudeSettings(buffer.toString('utf8'))

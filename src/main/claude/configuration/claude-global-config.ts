@@ -5,6 +5,9 @@ import { readEnvironmentVariable } from '#shared/shell/launch/environment-overla
 import { parseJsonWithoutByteOrderMark } from '#shared/text/byte-order-mark'
 import { isPlainRecord } from '#shared/validation/plain-record'
 
+/** Far above any real file: the reader allocates the whole size at once. */
+export const MAX_CLAUDE_CONFIG_BYTES = 64 * 1024 * 1024
+
 /** The global config a local Claude child launched with this env reads; null when missing or unreadable. */
 export async function readClaudeGlobalConfig(
   env: Record<string, string>,
@@ -19,7 +22,7 @@ export async function readClaudeGlobalConfig(
     style
   })
   try {
-    const { buffer } = await readNodeFileWithinLimit(configFile, Number.MAX_SAFE_INTEGER, {
+    const { buffer } = await readNodeFileWithinLimit(configFile, MAX_CLAUDE_CONFIG_BYTES, {
       regularFileOnly: true
     })
     const parsed: unknown = parseJsonWithoutByteOrderMark(buffer.toString('utf8'))
