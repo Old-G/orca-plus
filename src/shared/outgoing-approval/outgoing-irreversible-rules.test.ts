@@ -348,7 +348,55 @@ const PASSES = [
   'D=$(mktemp -d); rsync -a src/ "$D"'
 ]
 
+// GA2: the hook asks the server only about commands with a known word, so a rule is as good as that list.
+const BY_WORD_ALONE = [
+  'tofu destroy',
+  'pulumi destroy',
+  'az vm delete -n vm-1',
+  'doctl compute droplet delete 1',
+  'hcloud server delete 1',
+  'heroku apps:destroy app',
+  'netlify sites:delete 1',
+  'wrangler delete',
+  'nerdctl volume rm data',
+  `nerdctl run --rm -v data:/d alpine rm -rf /d`,
+  `mariadb -h db.example.com -e "UPDATE t SET a=1"`,
+  `mongosh db.example.com/app --eval "db.t.drop()"`,
+  `redis-cli -h cache.example.com flushall`,
+  `pg_restore -h db.example.com -d prod --clean dump`,
+  `dropuser -h db.example.com app`,
+  `. ./.env.production; npx prisma migrate deploy`,
+  `python3 -c 'import smtplib; s = smtplib.SMTP(h); s.send(b)'`,
+  `node -e 'bot.sendMessage(1, "hi")'`,
+  `python3 -c 'app.client.chat_postEphemeral(channel="C1", text="hi")'`,
+  `node -e 'pay.payouts.create({ amount: 1 })'`,
+  `node -e 'pay.transfers.create({ amount: 1 })'`,
+  `gh\trepo\tdelete acme/app --yes`,
+  `aws\\\n s3 rm s3://bucket --recursive`,
+  `sqlite3 orca-plus-pulse.db "DELETE FROM drafts"`,
+  `DB="$HOME/x/orca-plus-pulse.db"; sqlite3 "$DB" "INSERT INTO roles VALUES (1)"`
+]
+
+const DATABASE_READS = [
+  `DB="$HOME/x/orca-plus-pulse.db"; sqlite3 -header "$DB" "select body b, source from journal where at < 5"`,
+  `sqlite3 orca-plus-pulse.db "select kind, source from journal limit 5"`,
+  `psql -h db.example.com -c "select id, source from orders"`
+]
+
 describe('the approval gate', () => {
+  it('a rule the hook has no word for holds nothing, so every rule has one', () => {
+    expect(BY_WORD_ALONE.filter((command) => bash(command) !== 'card')).toEqual([])
+  })
+
+  it('a column named source reads no file', () => {
+    expect(DATABASE_READS.filter((command) => bash(command) === 'card')).toEqual([])
+    const runsFile = [
+      `mysql -h db.example.com app -e "source /tmp/fix.sql"`,
+      `mariadb -h db.example.com app -e "SOURCE /tmp/fix.sql"`
+    ]
+    expect(runsFile.filter((command) => bash(command) !== 'card')).toEqual([])
+  })
+
   it('only messages to people and the irreversible list keep a card', () => {
     const held = [
       ...IRREVERSIBLE.map((command) => [command, bash(command)]),
@@ -386,7 +434,10 @@ describe('the approval gate', () => {
       `docker exec -i app sh <<'EOF'\nrm -rf /data\nEOF`,
       `echo 'rm -rf /data' | docker exec -i app sh`,
       `docker run --rm -v data:/d alpine sh -c 'cd /d && rm -rf x'`,
-      `docker run --rm -v data:/tmp/d alpine rm -rf /tmp/d/x`
+      `docker run --rm -v data:/tmp/d alpine rm -rf /tmp/d/x`,
+      `docker compose -f "a&b.yml" exec db rm -rf /data`,
+      `docker compose --project-directory '/srv/a;b' run --rm db rm -rf /data`,
+      `podman --label "x|y" exec app find /data -delete`
     ]
     expect(held.filter((command) => bash(command) !== 'card')).toEqual([])
     const passes = [
@@ -394,7 +445,10 @@ describe('the approval gate', () => {
       `docker exec app ls /data; rm -rf dist`,
       `rm -rf dist && docker compose exec app npm test`,
       `V=$(docker run --rm node:22 node -v); rm -rf dist`,
-      `bash -c "docker exec app ls"; rm -rf dist`
+      `bash -c "docker exec app ls"; rm -rf dist`,
+      `docker compose -f "a&b.yml" logs db; rm -rf dist`,
+      `docker compose -f "a&b.yml" exec db ls /data; rm -rf dist`,
+      `docker logs app; exec rm -rf dist`
     ]
     expect(passes.filter((command) => bash(command) === 'card')).toEqual([])
   })

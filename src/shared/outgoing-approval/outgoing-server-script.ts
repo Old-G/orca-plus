@@ -1,14 +1,10 @@
 // Custom build (GA1/AP4, owner 30.12: «да на все три»): a script run in a working container on a server with a
 // flag that says "write for real". Only the flag counts: calls that write in the script's text held 17 reads in 25 days.
 import { isProbeContainer } from './outgoing-remote-own-rules'
-import { endOfCall, MAX_CALLS, serverPlaces } from './outgoing-remote-scope'
+import { containerCalls, serverPlaces } from './outgoing-remote-scope'
 import { contextKeys } from './outgoing-shell-words'
 
-// Why the verb is optional: long options or a quoted `&` stop the scan, which proves no absence of one;
-// VERB_HEAD then looks through the whole call, whose end is found by its quotes.
-const ENGINE_CALL =
-  /(?<![\w.-])(?:docker|podman|nerdctl)(?:-compose)?\s(?:(?:[^\n;|&]{0,400}?\s)?(exec|run)(?=\s))?/g
-const VERB_HEAD = /^[\s\S]*?\s(?:exec|run)(?=\s)/
+const ENGINE = /docker|podman|nerdctl/
 // An option before the verb that names another machine, however its value is spelled.
 const ENGINE_ELSEWHERE = /\s(?:-H|-c|-r|--host|--context|--connection|--url|--remote)/
 const ENGINE_BY_ENV = /\bCONTAINER_(?:HOST|CONNECTION)=/
@@ -32,17 +28,6 @@ const NOT_RUN = /"""[\s\S]*?"""|'''[\s\S]*?'''|\bdef\s+\w+\s*\([^)]*\)/g
 const codeOf = (text: string): string => text.replace(NOT_RUN, '').replace(COMMENT, '$1')
 
 const TAKES_VALUE = /^(?:-[dit]*[ewu]|--(?:env|env-file|workdir|user|detach-keys))$/
-
-// More follows the closing quote (`'a'\''b'`, `"a" b`: ssh joins them), unless it only closes an outer quote.
-const JOINED = /^['"](?!["']?[ \t]*(?:\d?[\r\n;&|()<>]|$))/
-
-/** The engine call here; to the end of the text where quotes leave its own end unsure. */
-function callAt(shell: string, keys: string[], at: number): string {
-  const end = endOfCall(shell, keys, at)
-  const call = shell.slice(at, end)
-  const unsure = /\\["']/.test(call) || JOINED.test(shell.slice(end - 1))
-  return unsure ? shell.slice(at) : call
-}
 
 /** Only `exec` names a container that surely is the one listed: a `run` or a compose service may be any. */
 function runsInProbe(head: string, options: string): boolean {
@@ -98,20 +83,18 @@ function isScriptData(shell: string, keys: string[], at: number): boolean {
 }
 
 export function runsWritingScript(shell: string): boolean {
-  const found = [...shell.matchAll(ENGINE_CALL)]
-  if (found.length === 0 || !INTERPRETER.test(shell)) {
+  if (!ENGINE.test(shell) || !INTERPRETER.test(shell)) {
     return false
   }
-  if (found.length > MAX_CALLS) {
+  const keys = contextKeys(shell)
+  const found = containerCalls(shell, keys)
+  if (found === null) {
     return saysWrite(shell, shell)
   }
-  const keys = contextKeys(shell)
   const onServer = serverPlaces(shell, keys)
-  const working = found.flatMap(({ index, 0: scanned, 1: verb }) => {
-    const call = callAt(shell, keys, index)
-    const head = verb ? scanned : VERB_HEAD.exec(call)?.[0]
+  const working = found.flatMap(({ at: index, head, call }) => {
     if (
-      !head ||
+      head.endsWith('create') ||
       !(onServer(index) || ENGINE_ELSEWHERE.test(head) || ENGINE_BY_ENV.test(shell)) ||
       isScriptData(shell, keys, index)
     ) {

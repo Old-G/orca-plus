@@ -95,9 +95,12 @@ const RUNS_SQL =
 const SQL_CLIENT = String.raw`\b(?:psql|mysql|mariadb|sqlite3|mongosh?|redis-cli|clickhouse(?:-client)?|cqlsh|sqlcmd)\b`
 // What a client runs from a file: its text is judged only when this command writes that file too.
 const SQL_FILE = new RegExp(
-  String.raw`${SQL_CLIENT}(?:(?:(?!\b(?:select|SELECT)\b)[^\n;|&])*?<(?!<)\s*|[^\n;|&]*?(?:\$\(cat\s+|\s(?:-\w*f|--file)[=\s]+|[\s'"](?:source|SOURCE)\s+|\\i\s+|\.(?:read|restore|import)\s+))['"]?([^\s'";|&)<>]+)`,
+  String.raw`${SQL_CLIENT}(?:(?:(?!\b(?:select|SELECT)\b)[^\n;|&])*?<(?!<)\s*|[^\n;|&]*?(?:\$\(cat\s+|\s(?:-\w*f|--file)[=\s]+|\\i\s+|\.(?:read|restore|import)\s+))['"]?([^\s'";|&)<>]+)`,
   'g'
 )
+// Why these clients alone: to any other, `source` is a column.
+const SQL_SOURCE =
+  /\b(?:mysql|mariadb|cqlsh)\b[^\n;|&]*?[\s'"](?:source|SOURCE)\s+['"]?([^\s'";|&)<>]+)/g
 // What a pipe feeds a client is read only from an echo or a heredoc; a client that has its own statement
 // or a filter that names one (`| grep mysql`) reads no SQL there.
 const SQL_PIPE = new RegExp(
@@ -135,7 +138,7 @@ export function runsUnseenSql(command: string): boolean {
   ) {
     return true
   }
-  return [...shell.matchAll(SQL_FILE)].some(([, file]) => {
+  return [...shell.matchAll(SQL_FILE), ...shell.matchAll(SQL_SOURCE)].some(([, file]) => {
     const name = file.split('/').at(-1) ?? file
     return (
       !/^(?:-|null)$/.test(name) &&
