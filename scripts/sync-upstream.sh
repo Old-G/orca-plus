@@ -389,6 +389,8 @@ published_is_kept() {
   published=$(git rev-parse -q --verify "refs/remotes/$PUBLISH_REMOTE/$PUBLISH_BRANCH" || true)
   [ -n "$published" ] || return 0
   git merge-base --is-ancestor "$published" "refs/heads/$CUSTOM" && return 0
+  [ "${KEPT_SAID:-0}" = 0 ] || return 1
+  KEPT_SAID=1
   say "В $PUBLISH_REMOTE/$PUBLISH_BRANCH есть коммиты, которых нет в $CUSTOM:"
   git log -n 20 --format='  %h %s' "refs/heads/$CUSTOM..$published" | tee -a "$REPORT"
   say "Влей их (git merge $PUBLISH_REMOTE/$PUBLISH_BRANCH) и запусти снова."
@@ -481,6 +483,11 @@ guard_against_published() {
   local published keep_base=$OLD_BASE keep_custom=$OLD_CUSTOM
   published=$(git rev-parse -q --verify "refs/remotes/$PUBLISH_REMOTE/$PUBLISH_BRANCH" || true)
   [ -n "$published" ] && [ "$published" != "$(git rev-parse "refs/heads/$CUSTOM")" ] || return 0
+  # Why before the guard: it would list that missing work as lost and ask to explain it away.
+  if ! published_is_kept; then
+    PUBLISH_BLOCKED=1
+    return 0
+  fi
   OLD_BASE=$(git merge-base "$published" "refs/heads/$MIRROR")
   OLD_CUSTOM=$published
   run_guard "refs/heads/$CUSTOM" || PUBLISH_BLOCKED=1

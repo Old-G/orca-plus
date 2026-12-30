@@ -530,6 +530,15 @@ upstream_commit other.txt "ci-4" "upstream: newer than the pin"
 BEFORE_DISPATCHES=$(dispatches)
 ci_run SYNC_UPSTREAM="$PIN" SYNC_GUARD_ACCEPT="$WORK/accept.md" "$SYNC" --ci-verify
 check "T38 the fix is sent without the newer upstream" '[ "$RC" = 0 ] && [ "$(dispatches)" -gt "$BEFORE_DISPATCHES" ] && ! (cd "$WORK/fork" && git merge-base --is-ancestor "$(git --git-dir="$WORK/upstream.git" rev-parse main)" custom 2>/dev/null)'
+PUB=$(git --git-dir="$WORK/published.git" rev-parse custom)
+LATER=$(cd "$WORK/fork" && git commit-tree -p "$PUB" -m "merged on the fork" "$PUB^{tree}")
+(cd "$WORK/fork" && git push -q origin "$LATER:refs/heads/custom" && git fetch -q origin)
+BEFORE_DISPATCHES=$(dispatches)
+ci_run SYNC_UPSTREAM="$PIN" SYNC_GUARD_ACCEPT="$WORK/accept.md" "$SYNC" --ci-verify
+check "T37 --ci-verify: the fork's custom moved on → exit 5, named, nothing sent, no guard report left" '[ "$RC" = 5 ] && [ "$(dispatches)" = "$BEFORE_DISPATCHES" ] && printf "%s" "$OUT" | grep -q "merged on the fork" && [ ! -f "$WORK/fork/.git/custom-sync/guard-blocked" ]'
+(cd "$WORK/fork" && git checkout -q custom && g merge -q --no-edit origin/custom && git checkout -q main)
+ci_run SYNC_UPSTREAM="$PIN" SYNC_GUARD_ACCEPT="$WORK/accept.md" "$SYNC" --ci-verify
+check "T37 merged in → sent" '[ "$RC" = 0 ] && [ "$(dispatches)" -gt "$BEFORE_DISPATCHES" ]'
 ci_run SYNC_UPSTREAM=no-such-commit "$SYNC" --ci-verify
 check "T38 an unknown commit → exit 3" '[ "$RC" = 3 ]'
 
