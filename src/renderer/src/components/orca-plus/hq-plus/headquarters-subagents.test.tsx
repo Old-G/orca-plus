@@ -1,29 +1,30 @@
 // @vitest-environment happy-dom
 
-import { cleanup, fireEvent, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, renderHook } from '@testing-library/react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { HeadquartersCard } from '../../../../../shared/hq-headquarters'
 import type { HqChatItem } from '../hq/hq-chat-list'
 
 const NOW = Date.UTC(2026, 0, 10, 12)
-const mocks = vi.hoisted(() => ({ rows: [] as unknown[], open: vi.fn() }))
+const mocks = vi.hoisted(() => ({ rows: [] as unknown[] }))
 vi.mock('@/lib/window-activity/use-now', () => ({ useNow: () => Date.UTC(2026, 0, 10, 12) }))
 vi.mock('@/store', () => ({
   useAppStore: {
     getState: () => ({ agentStatusByPaneKey: { projection: { list: () => mocks.rows } } })
   }
 }))
-vi.mock('@/lib/agent-session/navigation/native-chat-open-subagent', () => ({
-  openNativeChatSubagent: mocks.open
-}))
 
 import { HeadquartersFeed } from './HeadquartersFeed'
-import { headquartersSubagents, showHeadquartersSubagent } from './headquarters-subagents'
+import {
+  openNativeChatSubagent,
+  useNativeChatOpenSubagent
+} from '@/lib/agent-session/navigation/native-chat-open-subagent'
+import { headquartersSubagents, useHeadquartersSubagentPress } from './headquarters-subagents'
 
 afterEach(() => {
   cleanup()
-  mocks.open.mockClear()
+  openNativeChatSubagent('pane', null)
 })
 
 const card: HeadquartersCard = {
@@ -62,6 +63,7 @@ const chat = (...subagents: { name: string; dotState: string; failed?: true }[])
     kind: 'chat',
     worktreeId: 'w',
     tab: { entityId: 'a' },
+    key: 'chat-a',
     card: { paneKey: 'pane', subagents: subagents.map((item) => ({ id: item.name, ...item })) }
   } as unknown as HqChatItem
 }
@@ -104,15 +106,44 @@ it('asks for the owner only where a subagent waits, not where one failed', () =>
   expect(rows(both)).toEqual(['A9m', 'B9m'])
 })
 
+/** The panel shows `item` all along; a press answers through the real store of open subagents. */
+const pressing = (item: HqChatItem) => {
+  const show = vi.fn()
+  const seen = vi.fn()
+  const { result } = renderHook(() => ({
+    press: useHeadquartersSubagentPress(item, show, seen),
+    open: useNativeChatOpenSubagent('pane')?.agentId
+  }))
+  return { result, show, seen }
+}
+
 it('a press opens the subagent inside its chat', () => {
   const item = chat(working('A'))
   const onOpen = vi.fn()
   const { getByTitle } = render(feed(item, onOpen))
   fireEvent.click(getByTitle('A'))
   expect(onOpen.mock.calls[0][0]).toMatchObject({ id: 'A', session: 'a' })
-  showHeadquartersSubagent(item, 'A')
-  expect(mocks.open).toHaveBeenCalledWith('pane', 'agent-A')
+  const { result, show } = pressing(item)
+  act(() => result.current.press(item, 'A'))
+  expect(show).toHaveBeenCalledWith(item)
+  expect(result.current.open).toBe('agent-A')
+})
+
+it('a chat under its subagent is read only once the subagent is closed', () => {
+  const item = chat(working('A'))
+  const { result, seen } = pressing(item)
+  act(() => result.current.press(item, 'A'))
+  expect(seen).not.toHaveBeenCalled()
+  act(() => openNativeChatSubagent('pane', null))
+  expect(seen).toHaveBeenCalledExactlyOnceWith(item)
+})
+
+it('a subagent that has just ended leaves its chat, which is read at once', () => {
+  const item = chat(working('A'))
   mocks.rows = []
-  showHeadquartersSubagent(item, 'A')
-  expect(mocks.open).toHaveBeenCalledTimes(1)
+  const { result, show, seen } = pressing(item)
+  act(() => result.current.press(item, 'A'))
+  expect(result.current.open).toBeUndefined()
+  expect(show).toHaveBeenCalledWith(item)
+  expect(seen).toHaveBeenCalledExactlyOnceWith(item)
 })

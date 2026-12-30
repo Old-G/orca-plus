@@ -48,7 +48,7 @@ import {
 import { HeadquartersWorkBar } from '../../../../../shared/hq-plus-views/HeadquartersCheckpoint'
 import { WorkCheckpoint } from './HeadquartersCheckpoint'
 import { clearEndedLine } from './headquarters-selection'
-import { headquartersSubagents, showHeadquartersSubagent } from './headquarters-subagents'
+import { headquartersSubagents, useHeadquartersSubagentPress } from './headquarters-subagents'
 import { useDirectChat } from './use-direct-chat'
 
 import '../../../../../shared/hq-plus-views/hq-plus.css'
@@ -183,16 +183,23 @@ export function HeadquartersScreen({
     setDetails(false)
     acknowledgeHqChat(hqPlusChatOfSession(chats, card.lead) ?? undefined)
   }
-  const viewChat = (item: HqChatItem) => {
+  const showChat = (item: HqChatItem) => {
     hqChatPicked()
     setDirect(item.key)
     setDetails(false)
+  }
+  const chatSeen = (item: HqChatItem) => {
     clearEndedLine(
       cards.find((card) => item.kind === 'chat' && card.lead === item.tab.entityId),
       data.reload
     )
     acknowledgeHqChat(item)
   }
+  const viewChat = (item: HqChatItem) => {
+    showChat(item)
+    chatSeen(item)
+  }
+  const openSubagent = useHeadquartersSubagentPress(chat, showChat, chatSeen)
   useEffect(() => {
     setShownHqChat(chat ?? null)
     return () => setShownHqChat(null)
@@ -243,8 +250,7 @@ export function HeadquartersScreen({
                 const item = hqPlusChatOfSession(chats, subagent.session)
                 if (item) {
                   opener.current = trigger
-                  viewChat(item)
-                  showHeadquartersSubagent(item, subagent.id)
+                  openSubagent(item, subagent.id)
                 }
               }
             }}

@@ -1,6 +1,10 @@
 // Custom build (feed-subagents): the subagents of the open chats for the Headquarters rows.
+import { useEffect, useRef } from 'react'
 import { useAppStore } from '@/store'
-import { openNativeChatSubagent } from '@/lib/agent-session/navigation/native-chat-open-subagent'
+import {
+  openNativeChatSubagent,
+  useNativeChatOpenSubagent
+} from '@/lib/agent-session/navigation/native-chat-open-subagent'
 import type { DashboardCardSubagent } from '../../../../../shared/agent-status/presentation/dashboard-snapshot'
 import type { HeadquartersSubagent } from '../../../../../shared/hq-plus-views/HeadquartersSubagents'
 import type { HqChatItem } from '../hq/hq-chat-list'
@@ -47,10 +51,31 @@ export function headquartersSubagents(
   return bySession
 }
 
-/** Shows the subagent inside its chat; one that has just ended leaves the chat itself on screen. */
-export function showHeadquartersSubagent(chat: HqChatItem, id: string): void {
-  const agentId = rowOf(chat, id)?.childRow?.providerId
-  if (chat.card && agentId) {
-    openNativeChatSubagent(chat.card.paneKey, agentId)
+/**
+ * Opens a subagent inside its chat. The subagent covers the chat, so the chat counts as seen only when the
+ * subagent is closed; one that has just ended leaves the chat itself on screen, seen at once.
+ */
+export function useHeadquartersSubagentPress(
+  shown: HqChatItem | null | undefined,
+  show: (chat: HqChatItem) => void,
+  seen: (chat: HqChatItem) => void
+): (chat: HqChatItem, id: string) => void {
+  const covered = useRef<string | null>(null)
+  const open = useNativeChatOpenSubagent(shown?.card?.paneKey ?? '')
+  useEffect(() => {
+    if (shown && !open && covered.current === shown.key) {
+      covered.current = null
+      seen(shown)
+    }
+  }, [shown, open, seen])
+  return (chat, id) => {
+    const agentId = rowOf(chat, id)?.childRow?.providerId
+    show(chat)
+    if (chat.card && agentId) {
+      covered.current = chat.key
+      openNativeChatSubagent(chat.card.paneKey, agentId)
+    } else {
+      seen(chat)
+    }
   }
 }
