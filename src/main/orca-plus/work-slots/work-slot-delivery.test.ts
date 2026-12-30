@@ -38,10 +38,15 @@ async function chat(record: (entry: WorkSlotRecord) => void) {
 it('counts a sent message once and gives the slot back when the chat closes', async () => {
   const log: WorkSlotRecord[] = []
   const { rig, workSlots } = await chat((entry) => log.push(entry))
+  // An agent still taking the message: one that took it and began no turn is idle again.
+  let gone: (error: Error) => void = () => {}
+  rig.adapter.dispatch.mockReturnValueOnce(new Promise((_, reject) => (gone = reject)))
   await rig.host.send(REST_TEST_CALLER, restTestSend('secret words'))
   await vi.waitFor(() => expect(rig.adapter.dispatch).toHaveBeenCalledOnce(), WAIT)
   expect(workSlots.busy()).toBe(1)
-  await rig.host.close(SESSION, 'user-close')
+  const closed = rig.host.close(SESSION, 'user-close')
+  gone(new Error('the agent exited'))
+  await closed
   await vi.waitFor(() => expect(workSlots.busy()).toBe(0), WAIT)
   expect(log.filter((r) => r.event === 'busy')).toHaveLength(1)
   expect(JSON.stringify(log)).not.toContain('secret')
