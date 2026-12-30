@@ -33,8 +33,8 @@ const codeOf = (text: string): string => text.replace(NOT_RUN, '').replace(COMME
 
 const TAKES_VALUE = /^(?:-[dit]*[ewu]|--(?:env|env-file|workdir|user|detach-keys))$/
 
-// The quote closes in the middle of a word that goes on: `'a'\''b'`, `'a'"$X"'b'`.
-const JOINED = /^(['"])(?:\\.|"[^"]*"|'[^']*'|[^\s;&|()<>'"\\])+\1/
+// The word goes on past its closing quote (`'a'\''b'`, `'a'$X'b'`), unless that only closes an outer quote.
+const JOINED = /^['"](?!["']?(?:[\s;&|()<>]|$))/
 
 /** The engine call here; to the end of the text where quotes leave its own end unsure. */
 function callAt(shell: string, keys: string[], at: number): string {
