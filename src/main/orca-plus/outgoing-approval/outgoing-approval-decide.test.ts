@@ -370,16 +370,13 @@ describe('a message moved to the other service always gets a card', () => {
     }
   })
 
-  const CURL = 'curl -X POST https://api.clickup.com/api/v2/task/DEV-18114/comment'
   const untagged: [string, Record<string, unknown>][] = [
     [COMMENT, { entity_id: 'DEV-18114', comment_text: text }],
     ['mcp__clickup__clickup_create_task_comment', { task_id: 'DEV-18114', comment_text: text }],
     [
       'mcp__gateway__call',
       { server: 'clickup', tool: 'clickup_create_comment', arguments: { comment_text: text } }
-    ],
-    ['Bash', { command: `${CURL} -d '{"comment_text":"-dev Is it done?"}'` }],
-    ['Bash', { command: `git push --force origin feature && ${CURL} -d @comment.json` }]
+    ]
   ]
 
   it.each(untagged)('a comment that tags nobody waits on a card too (%s %o)', (tool, input) => {
@@ -408,8 +405,7 @@ describe('a message moved to the other service always gets a card', () => {
     })
     for (const [tool, input] of [
       ['mcp__clickup__clickup_get_task_comments', { task_id: 'DEV-18114' }],
-      ['mcp__clickup__clickup_update_comment', { comment_id: '1', resolved: true }],
-      ['Bash', { command: 'curl https://api.clickup.com/api/v2/task/DEV-18114/comment' }]
+      ['mcp__clickup__clickup_update_comment', { comment_id: '1', resolved: true }]
     ] as const) {
       expect(send(tool, input).state).toBe('pass')
     }

@@ -142,7 +142,7 @@ export class OutgoingApprovalGate {
         output: preToolUse('deny', 'The action changed. Submit a new request for review.')
       }
     }
-    // Why: a command may hold the comment beside something the settings let through.
+    // Why: a gateway call may hold the comment beside something the settings let through.
     const autoApprove = movedComment ? undefined : this.deps.autoApprove
     if (passesAutoApproved(this.deps.db(), autoApprove, action, call, record, created)) {
       return { state: 'pass' }

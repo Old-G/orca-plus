@@ -32,7 +32,7 @@ import { withFedScripts } from './outgoing-fed-script'
 import { withoutNoteHeredocs } from './outgoing-note-heredoc'
 import { onlyEditsFiles } from './outgoing-inert-text'
 
-export const SCRIPT_SEND =
+const SCRIPT_SEND =
   /\b(?:requests|httpx|session|client|axios)\.(?:post|put|patch)\s*\(|\bmethod\s*[=:]\s*['"](?:POST|PUT|PATCH)['"]|\burlopen\s*\([^)]*\bdata\s*=/i
 
 // Why: services whose only job is delivering a message to a person; a path pins the multi-purpose ones.
