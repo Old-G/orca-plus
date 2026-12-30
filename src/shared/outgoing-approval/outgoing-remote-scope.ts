@@ -54,16 +54,18 @@ const WORD =
 
 /** The call up to its verb, which no option's value is; where that is unsure, up to the first word that reads as one. */
 function headOf(call: string, verbs: readonly string[]): string | undefined {
+  const looks = [...call.matchAll(new RegExp(String.raw`\s(?:${verbs.join('|')})(?=\s)`, 'g'))]
+  const ends = looks.map(({ 0: word, index }) => index + word.length)
+  const last = ends.at(-1) ?? 0
   let before = ''
-  for (const { 0: word, index } of call.matchAll(WORD)) {
-    const end = index + word.length
+  for (const { 0: word, index } of call.slice(0, last).matchAll(WORD)) {
     // Why: `--config run` names a value, `-D run` a verb, and the option does not say which.
-    if (verbs.includes(word) && !/^-[^=]*$/.test(before) && /\s/.test(call[end] ?? '')) {
-      return call.slice(0, end)
+    if (verbs.includes(word) && !/^-[^=]*$/.test(before) && ends.includes(index + word.length)) {
+      return call.slice(0, index + word.length)
     }
     before = word
   }
-  return new RegExp(String.raw`^[\s\S]*?\s(?:${verbs.join('|')})(?=\s)`).exec(call)?.[0]
+  return last ? call.slice(0, ends[0]) : undefined
 }
 
 // More follows the closing quote (`'a'\''b'`, `"a" b`: ssh joins them), unless it only closes an outer quote.
