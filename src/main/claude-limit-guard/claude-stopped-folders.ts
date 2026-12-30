@@ -48,13 +48,17 @@ export async function claudeFoldersToContinue(
   return [...new Set(folders.filter((folder) => folder !== null))]
 }
 
-let foldersNow: () => Promise<string[]> = async () => []
+let foldersNow: (() => Promise<string[]>) | null = null
 
-/** `claudeFoldersToContinue` of the agents stopped now. */
-export function claudeStoppedFoldersNow(): Promise<string[]> {
+/** `claudeFoldersToContinue` of the agents stopped now. Throws where nothing keeps that list: a host
+ *  without a window (`orcad`) still continues chats, and their folders may hold a paid API key. */
+export async function claudeStoppedFoldersNow(): Promise<string[]> {
+  if (!foldersNow) {
+    throw new Error('This host does not track which Claude chats a switch would continue.')
+  }
   return foldersNow()
 }
 
-export function publishClaudeStoppedFolders(list: () => Promise<string[]>): void {
+export function publishClaudeStoppedFolders(list: (() => Promise<string[]>) | null): void {
   foldersNow = list
 }

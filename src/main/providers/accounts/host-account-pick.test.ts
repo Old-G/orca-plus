@@ -60,6 +60,7 @@ describe('host account pick provenance', () => {
     homeState.homeDir = mkdtempSync(join(tmpdir(), 'orca-host-pick-home-'))
     previousUserDataPath = process.env.ORCA_USER_DATA_PATH
     process.env.ORCA_USER_DATA_PATH = testState.dir
+    publishClaudeStoppedFolders(async () => [])
     mkdirSync(join(homeState.homeDir, '.codex'), { recursive: true })
   })
 
@@ -190,6 +191,10 @@ describe('host account pick provenance', () => {
     await refused('turned off')
 
     store.updateSettings({ automaticAccountSwitching: true })
+    // A host without a window publishes no list, so nothing here knows what the stopped chats run with.
+    publishClaudeStoppedFolders(null)
+    await refused('API key')
+    publishClaudeStoppedFolders(async () => [])
     const signedIn = { oauthAccount: { emailAddress: 'b@example.test' } }
     const billing: Record<string, object>[] = [
       { 'settings.json': { apiKeyHelper: 'print-key' } },
@@ -264,7 +269,6 @@ describe('host account pick provenance', () => {
     await afterLimit()
     expect(active()).toBe('b')
     expect(committed).toHaveBeenCalledTimes(1)
-    publishClaudeStoppedFolders(async () => [])
   })
 
   it('restores both fields on Claude select and Codex add rollbacks, and drops hostPick on Codex repairs', async () => {
