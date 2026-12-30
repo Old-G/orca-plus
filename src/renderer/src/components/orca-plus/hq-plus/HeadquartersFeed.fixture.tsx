@@ -341,6 +341,66 @@ export const failed = defineFixture({
   )
 })
 
+/** Custom build (feed-subagents): one working, five with one that asks, and a chat without any. */
+const withSubagents = (width: number, shown: boolean) =>
+  defineFixture({
+    width,
+    render: () => (
+      <div className="hq-plus" style={{ display: 'block', height: 'auto' }}>
+        <div className="flex h-[540px] bg-background text-foreground">
+          <HeadquartersFeed
+            cards={[
+              row('release', 'Autumn release', 2, { chatOpen: true, next: 'Collecting reports' }),
+              row('search', 'Search page', 5, { chatOpen: true, project: 'Site' }),
+              row('footer', 'Fix the footer', 9, { chatOpen: true, project: 'Help' })
+            ]}
+            current={null}
+            notice={null}
+            collapsed
+            drafts={new Map()}
+            subagents={
+              shown
+                ? {
+                    bySession: new Map([
+                      [
+                        'release',
+                        ['Read the logs', 'Measure', 'Draft', 'Check', 'Tests'].map((name, at) => ({
+                          id: name,
+                          session: 'release',
+                          name: at
+                            ? name
+                            : 'Read the logs of the last three releases and list errors',
+                          state: at === 3 ? ('needs' as const) : ('going' as const),
+                          startedAt: minutesAgo(at * 4 + 1)
+                        }))
+                      ],
+                      [
+                        'search',
+                        [
+                          {
+                            id: 'q',
+                            session: 'search',
+                            name: 'Compare the queries',
+                            state: 'going' as const,
+                            startedAt: minutesAgo(75)
+                          }
+                        ]
+                      ]
+                    ]),
+                    onOpen: () => {}
+                  }
+                : undefined
+            }
+            onPick={() => {}}
+          />
+        </div>
+      </div>
+    )
+  })
+export const subagentsBefore = withSubagents(1160, false)
+export const subagents = withSubagents(1160, true)
+export const subagentsNarrow = withSubagents(390, true)
+
 const ended: HeadquartersCard = {
   ...eventCard,
   plan: null,

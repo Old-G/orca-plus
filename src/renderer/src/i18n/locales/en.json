@@ -3952,6 +3952,7 @@
       "draft": "Draft",
       "progress": "{{finished}} of {{total}} steps closed",
       "total": "{{n}} total",
+      "moreSubagents": "{{n}} more",
       "projects": "Projects",
       "decisions": "Decisions",
       "goals": "Goals",
