@@ -108,7 +108,7 @@ function stepsOf(text: string): Step[] | null {
 }
 
 // Places whose files something else runs by itself.
-const RUNS_BY_ITSELF =
+export const RUNS_BY_ITSELF =
   /(?:^|[/'"\s])(?:\.git|\.githooks|\.husky|\.claude|claude-profiles|LaunchAgents|LaunchDaemons|\.?bin|\.(?:zshrc|zshenv|zprofile|zlogin|bashrc|bash_profile|bash_login|profile|envrc|gitconfig))(?:[/'"\s]|$)|\bcrontabs?\b|\/cron|(?:site|user)customize|\.pth\b/i
 
 const READS = new Set(['ls', 'cat', 'head', 'tail', 'grep', 'wc', 'cut', 'echo', 'cd', 'mkdir'])

@@ -27,10 +27,11 @@ import { APPROVALS_DB, writesApprovalsDb } from './outgoing-approvals-db'
 import { reachesOutgoingGate } from './outgoing-gate-words'
 import { envAccessRule } from './outgoing-remote-read'
 import { editsAgentSettings, SETTINGS_FILE } from './outgoing-settings-edit'
-import { withoutFileText, withoutMessageText } from './outgoing-file-text'
+import { withoutMessageText } from './outgoing-file-text'
 import { withFedScripts } from './outgoing-fed-script'
 import { withoutNoteHeredocs } from './outgoing-note-heredoc'
 import { onlyEditsFiles } from './outgoing-inert-text'
+import { mayRunCommands, mayWriteDatabase, withoutWrittenText } from './outgoing-written-text'
 
 const SCRIPT_SEND =
   /\b(?:requests|httpx|session|client|axios)\.(?:post|put|patch)\s*\(|\bmethod\s*[=:]\s*['"](?:POST|PUT|PATCH)['"]|\burlopen\s*\([^)]*\bdata\s*=/i
@@ -245,15 +246,21 @@ export function classifyShellCommandAll(
   if (!command?.trim()) {
     return []
   }
-  // Owner 22.12: a note's text is judged as data, never as commands; the card still shows the whole call.
+  // Owner 22.12: what the command only writes is data, never commands; the card still shows the whole call.
+  const read = (text: string): string => joinArgvLists(joinShellContinuations(text))
+  // Why messages keep the narrower reading: a send is asked about even where only an odd flag could run it.
   const judged = withoutNoteHeredocs(command)
-  const normalized = joinArgvLists(joinShellContinuations(judged))
-  const shell = joinArgvLists(joinShellContinuations(withoutFileText(judged)))
+  const normalized = read(judged)
+  const shell = withoutMessageText(read(withoutWrittenText(judged, cwd, mayRunCommands)))
   const fed = withFedScripts(shell, cwd)
   const held = [
     ...IRREVERSIBLE_RULES.filter((rule) => isHeld(rule, fed.text, cwd, fed.text)),
     ...[UNREAD_SCRIPT_RULE].filter((rule) => fed.unread && isHeld(rule, shell, cwd, shell)),
-    ...SHELL_RULES.filter((rule) => isHeld(rule, normalized, cwd, judged))
+    ...SHELL_RULES.filter((rule) => {
+      const isDatabase = rule.pattern === APPROVALS_DB && APPROVALS_DB.test(normalized)
+      const text = isDatabase ? read(withoutWrittenText(judged, cwd, mayWriteDatabase)) : normalized
+      return isHeld(rule, text, cwd, judged)
+    })
   ]
   // Why not for 'other': those only leave a line in the journal, and the hook never sent them all.
   const reaches = held.some(({ hold }) => hold !== 'other') && reachesOutgoingGate(command)

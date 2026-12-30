@@ -1,6 +1,6 @@
 // Custom build (remote-own-work, security review 02.11): where a step of a command runs — on a server or
 // on this machine — and which host an ssh call names.
-import { contextKeys } from './outgoing-shell-words'
+import { contextKeys, runsHere } from './outgoing-shell-words'
 
 // Why not every `ssh`: in «ssh — see the skill» or «ssh host: docker logs» it is a word, no host is
 // spelled with a dash, a comma or letters outside ASCII.
@@ -100,7 +100,8 @@ function startOfCall(command: string, keys: string[], from: number): number {
 /**
  * Whether the text at an index runs on a server: in an ssh, kubectl or remote Docker call up to its end,
  * or in a heredoc (withoutFileText left only those something runs). In `ssh h true; rm -rf dist` the rm
- * runs here. A call inside a quote or `$(…)` may be fed to another shell, so then everything counts.
+ * runs here, and so it does beside a plain `$(ssh h …)`. A call inside a quote may be fed to another shell, so then
+ * everything counts.
  * `containers`: a container on this machine counts as a server, its data is as lost.
  */
 export function serverPlaces(
@@ -114,7 +115,7 @@ export function serverPlaces(
   const inside = containers ? containerCalls(command, keys) : []
   if (
     ENGINE_ELSEWHERE.test(command) ||
-    calls.some((at) => keys[at]) ||
+    calls.some((at) => !runsHere(command, keys[at])) ||
     inside === null ||
     calls.length + inside.length > MAX_CALLS
   ) {

@@ -2,7 +2,7 @@
 // a variable and the SQL in a file, and neither shows in the call itself. Only a call read whole counts, any
 // other shape keeps the card. Answer a finding by a shorter list, never by reading more shell.
 import { readFileAt } from './outgoing-fed-script'
-import { COMPOUND, contextKeys, reboundElsewhere } from './outgoing-shell-words'
+import { COMPOUND, contextKeys, runsHere, reboundElsewhere } from './outgoing-shell-words'
 
 // Text the shell hands on as typed: no variable, no command inside.
 const VISIBLE = String.raw`(?:"(?:[^"\\$\x60]|\\["\\$\x60]|\$(?![\w({!@*#?$-]))*"|'[^']*')`
@@ -32,18 +32,6 @@ function onlyReads(sql: string): boolean {
 }
 
 const unquoted = (text: string): string => text.replace(/^(["'])([\s\S]*)\1$/, '$2')
-
-/** This shell runs the text at `at`: it is in no quote, heredoc or backquote but a `$(…)`'s own. */
-function runsHere(command: string, key: string): boolean {
-  const opens = key ? key.split(',') : []
-  return opens.every((open, i) => {
-    const quoted = open[0] === '"' && opens[i + 1]?.[0] === '('
-    return (
-      quoted ||
-      (open[0] === '(' && (opens[i - 1]?.[0] !== '"' || command[Number(open.slice(1)) - 1] === '$'))
-    )
-  })
-}
 
 // Why: a step before the call may write the file, and what is on the disk now is then not what runs.
 function onlyTalks(before: string): boolean {
