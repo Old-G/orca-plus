@@ -112,6 +112,27 @@ const HELD = [
   `ssh myserver 'python3 --version; bash -s' <<'EOF'\ndocker exec -e APPLY=1 api python x.py\nEOF`,
   `ssh myserver < /w/maintain.sh; ssh myserver 'docker exec api python check.py'`,
   `ssh myserver 'NOTE="ticket #123"; docker exec -e APPLY=1 api python x.py'`,
+  // A verb inside an option's value hides nothing: no rule asks where the call runs (review 30.12).
+  ...[
+    `--config "/w/a run b" --context prod`,
+    `--log-level "a run b" --url ssh://root@prod/x.sock`,
+    `--root "/w/my exec dir" --connection prod`,
+    `--config /w/my\\ run\\ x --context prod`,
+    `--config exec --context prod`
+  ].flatMap((options) => [
+    `docker ${options} exec -e APPLY=1 api python /tmp/x.py`,
+    `podman ${options} exec -e APPLY=1 api python /tmp/x.py`
+  ]),
+  `bash -c "docker --config \\"/w/my run x\\" --context prod exec -e APPLY=1 api python x.py"`,
+  `ssh myserver 'docker -D run evil sh exec api-check python x.py --apply'`,
+  // The same call on this machine, and a probe behind options.
+  `docker exec -e APPLY=1 api python x.py`,
+  `docker ${LONG_OPTION} exec -e APPLY=1 api python x.py`,
+  `podman exec -e APPLY=1 api python x.py`,
+  `docker --config /w/cfg run -c 512 -e APPLY=1 api python x.py`,
+  `ssh myserver 'docker --label "a;b" exec -e APPLY=1 api-check python x.py'`,
+  `ssh myserver 'docker ${LONG} exec -e APPLY=1 api-check python x.py'`,
+  `docker ${LONG} exec -e APPLY=1 api python x.py`,
   // One excused call excuses no other.
   `ssh myserver 'docker exec app python -m tools.e2e_cleanup --apply; docker exec -e APPLY=1 api python x.py'`,
   `ssh myserver 'docker exec app sh -c "python -m tools.e2e_cleanup --apply; python fix.py --apply"'`,
@@ -130,15 +151,10 @@ it.each([
   `ssh myserver 'docker exec -e APPLY=1 api-mcp-check python x.py; docker exec -i api-shadow python - --apply' < /w/x.py`,
   `ssh myserver 'docker compose exec -T app python -m tools.e2e_cleanup --ts 1.2 --apply 2>&1 | tail -5'`,
   `ssh myserver 'docker exec api python manage.py check --no-apply'`,
-  `docker exec -e APPLY=1 api python x.py`,
   `ssh myserver 'docker create -e APPLY=1 api python x.py'`,
-  `docker ${LONG_OPTION} exec -e APPLY=1 api python x.py`,
   `ssh myserver 'docker ${LONG_OPTION} logs api'; APPLY=1 python x.py`,
-  `podman exec -e APPLY=1 api python x.py`,
   `ssh myserver 'docker exec -unode api-check python x.py --apply'`,
-  `docker --config /w/cfg run -c 512 -e APPLY=1 api python x.py`,
   `ssh myserver 'docker exec -i api python -' <<'EOF'\n# e.g. timeout 60 docker exec -e APPLY=1 api python x.py\nprint(1)\nEOF`,
-  `ssh myserver 'docker --label "a;b" exec -e APPLY=1 api-check python x.py'`,
   `ssh myserver 'docker ps; python3 report.py --apply'`,
   `ssh myserver "docker logs \\"api\\"; python3 report.py --apply"`,
   `ssh myserver "docker exec -e NOTE=\\"a;b\\" -e APPLY=1 api-check python x.py"`,
@@ -147,9 +163,7 @@ it.each([
   `ssh myserver 'docker exec api python x.py'>out.txt; python3 report.py --apply`,
   `bash -c "ssh myserver 'docker exec api python x.py'" && python3 report.py --apply`,
   `APPLY=1 python3 x.py; ssh myserver 'docker logs api'`,
-  `ssh myserver 'docker ${LONG} exec -e APPLY=1 api-check python x.py'`,
   `ssh myserver 'docker ${LONG} exec -e DRY=1 api python x.py'`,
-  `docker ${LONG} exec -e APPLY=1 api python x.py`,
   `ssh myserver 'docker ${LONG} logs api | python3 report.py --apply'`,
   `ssh myserver 'docker ${LONG} logs python.py --apply'`,
   `ssh myserver 'docker ${LONG} logs python.py --apply'; exec x`

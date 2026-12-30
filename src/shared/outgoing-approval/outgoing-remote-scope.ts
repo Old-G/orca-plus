@@ -14,12 +14,24 @@ const SERVER_CALL = new RegExp(
 )
 // Why: every call is followed to its end; past this many the whole command counts as run on a server.
 export const MAX_CALLS = 100
-const ENGINE_ELSEWHERE = /\bDOCKER_(?:HOST|CONTEXT)=|\bdocker\s+context\s+use\b/
+// Why anywhere after the engine's name (review 30.12): a rule that first looked for where the options end lost the
+// one behind a quoted `run`, three fixes in a row.
+const ENGINE_ELSEWHERE =
+  /\b(?:DOCKER_(?:HOST|CONTEXT)|CONTAINER_(?:HOST|CONNECTION))=|\bdocker\s+context\s+use\b/
+const ENGINE_NAME = /(?<![\w.-])(?:docker|podman|nerdctl)(?:-compose)?\s/
+const ENGINE_OPTION =
+  /\s(?:--(?:context|connection|url|host|remote)(?=[=\s])|-H\s*=?["']?(?:ssh|tcp|https?):)/
+
+/** A container engine on another machine may be what is called: an option or a setting names one. */
+export function namesOtherEngine(command: string): boolean {
+  const at = command.search(ENGINE_NAME)
+  return ENGINE_ELSEWHERE.test(command) || (at >= 0 && ENGINE_OPTION.test(command.slice(at)))
+}
 
 /** A cluster or a Docker engine elsewhere is called: which machine that is, the text does not say. */
 export function callsOtherEngine(command: string): boolean {
   return (
-    ENGINE_ELSEWHERE.test(command) ||
+    namesOtherEngine(command) ||
     [...command.matchAll(SERVER_CALL)].some(([call]) => /kubectl|docker/.test(call))
   )
 }
@@ -113,7 +125,7 @@ export function serverPlaces(
   )
   const inside = containers ? containerCalls(command, keys) : []
   if (
-    ENGINE_ELSEWHERE.test(command) ||
+    namesOtherEngine(command) ||
     calls.some((at) => keys[at]) ||
     inside === null ||
     calls.length + inside.length > MAX_CALLS
