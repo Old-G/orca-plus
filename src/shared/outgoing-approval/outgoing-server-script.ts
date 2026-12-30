@@ -79,11 +79,8 @@ function isScriptData(shell: string, keys: string[], at: number): boolean {
   const reader = line.startsWith(': <<')
     ? [...shell].filter((_ch, i) => !(keys[i] ?? '').includes('<')).join('')
     : line
-  return (
-    !SHELL.test(reader) &&
-    reader.split(/[\n;]|&&/).every((step) => !/\bssh\b/.test(step) || INTERPRETER.test(step)) &&
-    INTERPRETER.test(reader)
-  )
+  const steps = reader.split(/[\n;]|&&/).filter((step) => /\bssh\b/.test(step))
+  return [reader, ...steps].every((step) => INTERPRETER.test(step) && !SHELL.test(step))
 }
 
 export function runsWritingScript(shell: string): boolean {
