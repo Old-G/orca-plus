@@ -2,8 +2,12 @@
 // limit of 8. It only watches: no chat is held, and nothing it throws reaches a delivery.
 import { join } from 'node:path'
 import type { AgentSessionStatusEvent } from '../../../shared/agent-session/agent-session-wire'
-import type { AgentJournalSubmission } from '../../../shared/agent-session/journal/agent-session-journal-types'
+import type {
+  AgentJournalItemBody,
+  AgentJournalSubmission
+} from '../../../shared/agent-session/journal/agent-session-journal-types'
 import type { StructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-host'
+import { isLaunchBrief, textOfBlocks } from '../../native-chat/auto-effort/launch-briefs'
 import { createLocalFileSink, type LocalFileSink } from '../../observability/local-file-sink'
 import { getLogsDirectory } from '../../observability/logs-directory'
 import { chatRoleOfSession, isIntakeChat } from '../chat-roles/chat-role-env'
@@ -49,6 +53,23 @@ function kindOf(sessionId: string, automationChat: (id: string) => boolean): Wor
   return isIntakeChat(sessionId) || automationChat(sessionId) ? 'auto' : 'own'
 }
 
+/** Whether the person wrote it, by the host's stamp, which a queued message keeps; `origin` does not say. */
+function writtenByOwner(
+  sessionId: string,
+  origin: AgentJournalSubmission['origin'],
+  body: AgentJournalItemBody | null
+): boolean {
+  if (body?.kind !== 'message' || body.from) {
+    return false
+  }
+  const { typedBy } = body
+  if (typedBy) {
+    return typedBy.by === 'host' || (typedBy.by === 'device' && typedBy.own !== false)
+  }
+  // A chat opened together with its text has no stamp; the launch noted the ones no person opened.
+  return origin === 'client' && !isLaunchBrief(sessionId, textOfBlocks(body))
+}
+
 export function createWorkSlots(deps: {
   record: (entry: WorkSlotRecord) => void
   automationChat: (sessionId: string) => boolean
@@ -89,14 +110,13 @@ export function createWorkSlots(deps: {
   return {
     busy: () => counter.busy,
     delivery: {
-      granted: (sessionId: string, submission: Pick<AgentJournalSubmission, 'origin' | 'source'>) =>
+      granted: (
+        sessionId: string,
+        { origin }: Pick<AgentJournalSubmission, 'origin'>,
+        body: AgentJournalItemBody | null
+      ) =>
         guarded(() =>
-          counter.granted(
-            sessionId,
-            submission.origin === 'client' && submission.source?.kind !== 'agent'
-              ? 'owner'
-              : 'queue'
-          )
+          counter.granted(sessionId, writtenByOwner(sessionId, origin, body) ? 'owner' : 'queue')
         ),
       parked: (sessionId: string) =>
         guarded(() => {

@@ -14,6 +14,8 @@ import type {
   AgentSessionStatusEvent,
   AgentSessionStatusSummary
 } from '../../../shared/agent-session/agent-session-wire'
+import type { AgentJournalMessageItem } from '../../../shared/agent-session/journal/agent-session-journal-types'
+import { noteLaunchBrief } from '../../native-chat/auto-effort/launch-briefs'
 import { awakeClock, createWorkSlots } from './work-slots'
 import type { WorkSlotRecord } from './work-slot-counter'
 
@@ -105,4 +107,58 @@ it('does not count the time the computer slept', () => {
   expect(now()).toBe(20_000)
   raw += 8 * 60 * 60_000
   expect(now()).toBe(80_000)
+})
+
+/** Whether a chat would queue behind eight busy ones for this message. */
+function queues(
+  sessionId: string,
+  origin: 'client' | 'host',
+  fields: Partial<AgentJournalMessageItem>
+): boolean {
+  const log: WorkSlotRecord[] = []
+  const { delivery } = createWorkSlots({
+    record: (entry) => log.push(entry),
+    automationChat: () => false
+  })
+  const body: AgentJournalMessageItem = {
+    kind: 'message',
+    role: 'user',
+    blocks: [{ type: 'text', text: 'do it' }],
+    ...fields
+  }
+  for (let n = 0; n < 8; n++) {
+    delivery.granted(`busy-${n}`, { origin: 'host' }, body)
+  }
+  delivery.granted(sessionId, { origin }, body)
+  return log.some((r) => r.event === 'queue')
+}
+
+it('only a message the person wrote goes past the queue, whatever origin its send has', () => {
+  // The person's own: typed in the window or on their phone, also when it waited behind a turn.
+  expect(queues('typed', 'client', { typedBy: { by: 'host' } })).toBe(false)
+  expect(queues('from-queue', 'host', { typedBy: { by: 'host' } })).toBe(false)
+  expect(queues('phone', 'host', { typedBy: { by: 'device', deviceId: 'd' } })).toBe(false)
+  // A chat opened together with its text has no stamp on it.
+  expect(queues('opened', 'client', {})).toBe(false)
+
+  noteLaunchBrief('launched', { blocks: [{ type: 'text', text: 'do it' }] as never })
+  expect(queues('launched', 'client', {})).toBe(true)
+  expect(queues('agent-cli', 'client', { typedBy: { by: 'agent' } })).toBe(true)
+  expect(
+    queues('teammate', 'client', { typedBy: { by: 'device', deviceId: 'd', own: false } })
+  ).toBe(true)
+  expect(queues('orca', 'host', {})).toBe(true)
+})
+
+it('hands the counter the message itself, with who typed it', async () => {
+  const granted = vi.fn()
+  rig = await createRestTestRig({ workSlots: { granted, parked: () => {} } })
+  await rig.host.attach(REST_TEST_CALLER, hostTestAttachParams(null))
+  const sent = restTestSend('hello')
+  await rig.host.send(REST_TEST_CALLER, {
+    ...sent,
+    body: { ...sent.body, typedBy: { by: 'host' } }
+  })
+  await vi.waitFor(() => expect(granted).toHaveBeenCalled(), WAIT)
+  expect(granted.mock.calls[0]?.[2]).toMatchObject({ typedBy: { by: 'host' } })
 })

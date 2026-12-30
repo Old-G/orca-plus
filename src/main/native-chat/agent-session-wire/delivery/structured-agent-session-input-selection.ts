@@ -1,4 +1,7 @@
-import type { AgentJournalSubmission } from '#shared/agent-session/journal/agent-session-journal-types'
+import type {
+  AgentJournalItemBody,
+  AgentJournalSubmission
+} from '#shared/agent-session/journal/agent-session-journal-types'
 import type { SqlAgentSessionJournal as AgentSessionJournal } from '../../agent-session-journal/store/journal-sql-store'
 import type { StructuredAgentSessionObservedWork } from '../observations/structured-agent-session-observed-work'
 import { pendingPromptsAllUnanswerableHere } from '#shared/agent-session/requests/prompts/agent-session-approval-subject'
@@ -12,14 +15,25 @@ export async function selectedStructuredSubmission(
   return (await journal.reads.input({ kind: 'first-queued' })).submission
 }
 
+type SelectionWork = Pick<
+  StructuredAgentSessionObservedWork,
+  'actionablePrompts' | 'hasActionablePrompt'
+> | null
+
 export async function selectableStructuredSubmission(
   journal: AgentSessionJournal,
-  work: Pick<
-    StructuredAgentSessionObservedWork,
-    'actionablePrompts' | 'hasActionablePrompt'
-  > | null,
+  work: SelectionWork,
   currentInput?: string
 ): Promise<AgentJournalSubmission | undefined> {
+  return (await selectableStructuredInput(journal, work, currentInput))?.submission
+}
+
+/** The submission with the message it was judged by. */
+export async function selectableStructuredInput(
+  journal: AgentSessionJournal,
+  work: SelectionWork,
+  currentInput?: string
+): Promise<{ submission: AgentJournalSubmission; body: AgentJournalItemBody | null } | undefined> {
   const submission =
     (await selectedStructuredSubmission(journal)) ??
     (currentInput ? await journal.reads.submission(currentInput) : undefined)
@@ -41,5 +55,5 @@ export async function selectableStructuredSubmission(
   ) {
     return undefined
   }
-  return submission
+  return { submission, body: body ?? null }
 }
