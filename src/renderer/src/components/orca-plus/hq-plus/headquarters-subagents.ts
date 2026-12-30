@@ -8,6 +8,7 @@ import {
 import type { DashboardCardSubagent } from '../../../../../shared/agent-status/presentation/dashboard-snapshot'
 import type { HeadquartersSubagent } from '../../../../../shared/hq-plus-views/HeadquartersSubagents'
 import type { HqChatItem } from '../hq/hq-chat-list'
+import { onHqTabRequested } from '../hq/hq-view'
 
 function stateOf({ dotState, failed }: DashboardCardSubagent): HeadquartersSubagent['state'] {
   if (dotState === 'working') {
@@ -52,30 +53,58 @@ export function headquartersSubagents(
 }
 
 /**
- * Opens a subagent inside its chat. The subagent covers the chat, so the chat counts as seen only when the
- * subagent is closed; one that has just ended leaves the chat itself on screen, seen at once.
+ * Opens a subagent inside its chat, and `uncover` shows the chat itself again. The subagent covers the chat, so
+ * the chat counts as seen only when the subagent is closed; one that has just ended leaves the chat on screen.
  */
-export function useHeadquartersSubagentPress(
+export function useHeadquartersSubagents(
   shown: HqChatItem | null | undefined,
   show: (chat: HqChatItem) => void,
   seen: (chat: HqChatItem) => void
-): (chat: HqChatItem, id: string) => void {
-  const covered = useRef<string | null>(null)
-  const open = useNativeChatOpenSubagent(shown?.card?.paneKey ?? '')
+): { press: (chat: HqChatItem, id: string) => void; uncover: (chat: HqChatItem | null) => void } {
+  const covered = useRef(new Set<string>()).current
+  const shownKey = shown?.key
+  const paneKey = shown?.card?.paneKey ?? ''
+  const open = useNativeChatOpenSubagent(paneKey)
   useEffect(() => {
-    if (shown && !open && covered.current === shown.key) {
-      covered.current = null
+    if (shown && !open && covered.delete(shown.key)) {
       seen(shown)
     }
-  }, [shown, open, seen])
-  return (chat, id) => {
-    const agentId = rowOf(chat, id)?.childRow?.providerId
-    show(chat)
-    if (chat.card && agentId) {
-      covered.current = chat.key
-      openNativeChatSubagent(chat.card.paneKey, agentId)
-    } else {
-      seen(chat)
+  }, [covered, shown, open, seen])
+  // Why: whoever opens the chat next (its row, the picker, the bell) marks it seen, so it must not come back
+  // covered. Only a subagent opened from here is closed; the reader's own stays, as in any chat.
+  useEffect(() => {
+    if (!shownKey || !paneKey) {
+      return
+    }
+    const close = () => {
+      if (covered.delete(shownKey)) {
+        openNativeChatSubagent(paneKey, null)
+      }
+    }
+    const stop = onHqTabRequested(close)
+    return () => {
+      stop()
+      close()
+    }
+  }, [covered, shownKey, paneKey])
+  const uncover = (chat: HqChatItem | null) => {
+    if (chat?.card) {
+      covered.delete(chat.key)
+      openNativeChatSubagent(chat.card.paneKey, null)
+    }
+  }
+  return {
+    uncover,
+    press: (chat, id) => {
+      const agentId = rowOf(chat, id)?.childRow?.providerId
+      show(chat)
+      if (chat.card && agentId) {
+        covered.add(chat.key)
+        openNativeChatSubagent(chat.card.paneKey, agentId)
+      } else {
+        uncover(chat)
+        seen(chat)
+      }
     }
   }
 }

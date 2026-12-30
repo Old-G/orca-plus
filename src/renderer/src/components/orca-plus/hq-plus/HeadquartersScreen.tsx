@@ -48,7 +48,7 @@ import {
 import { HeadquartersWorkBar } from '../../../../../shared/hq-plus-views/HeadquartersCheckpoint'
 import { WorkCheckpoint } from './HeadquartersCheckpoint'
 import { clearEndedLine } from './headquarters-selection'
-import { headquartersSubagents, useHeadquartersSubagentPress } from './headquarters-subagents'
+import { headquartersSubagents, useHeadquartersSubagents } from './headquarters-subagents'
 import { useDirectChat } from './use-direct-chat'
 
 import '../../../../../shared/hq-plus-views/hq-plus.css'
@@ -175,14 +175,6 @@ export function HeadquartersScreen({
     setDirect(null)
     setFocus(false)
   }
-  const choose = (card: HeadquartersCard) => {
-    hqChatPicked()
-    setDirect(null)
-    setSelection(selectCard(card))
-    clearEndedLine(card, data.reload)
-    setDetails(false)
-    acknowledgeHqChat(hqPlusChatOfSession(chats, card.lead) ?? undefined)
-  }
   const showChat = (item: HqChatItem) => {
     hqChatPicked()
     setDirect(item.key)
@@ -195,11 +187,22 @@ export function HeadquartersScreen({
     )
     acknowledgeHqChat(item)
   }
+  const subagentView = useHeadquartersSubagents(chat, showChat, chatSeen)
+  const choose = (card: HeadquartersCard) => {
+    hqChatPicked()
+    setDirect(null)
+    setSelection(selectCard(card))
+    clearEndedLine(card, data.reload)
+    setDetails(false)
+    const lead = hqPlusChatOfSession(chats, card.lead)
+    subagentView.uncover(lead)
+    acknowledgeHqChat(lead ?? undefined)
+  }
   const viewChat = (item: HqChatItem) => {
     showChat(item)
+    subagentView.uncover(item)
     chatSeen(item)
   }
-  const openSubagent = useHeadquartersSubagentPress(chat, showChat, chatSeen)
   useEffect(() => {
     setShownHqChat(chat ?? null)
     return () => setShownHqChat(null)
@@ -250,7 +253,7 @@ export function HeadquartersScreen({
                 const item = hqPlusChatOfSession(chats, subagent.session)
                 if (item) {
                   opener.current = trigger
-                  openSubagent(item, subagent.id)
+                  subagentView.press(item, subagent.id)
                 }
               }
             }}

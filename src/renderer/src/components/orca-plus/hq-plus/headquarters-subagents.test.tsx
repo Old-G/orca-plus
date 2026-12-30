@@ -11,7 +11,12 @@ const mocks = vi.hoisted(() => ({ rows: [] as unknown[] }))
 vi.mock('@/lib/window-activity/use-now', () => ({ useNow: () => Date.UTC(2026, 0, 10, 12) }))
 vi.mock('@/store', () => ({
   useAppStore: {
-    getState: () => ({ agentStatusByPaneKey: { projection: { list: () => mocks.rows } } })
+    getState: () => ({
+      agentStatusByPaneKey: { projection: { list: () => mocks.rows } },
+      activeView: 'hq',
+      setActiveView: () => {},
+      setSidebarOpen: () => {}
+    })
   }
 }))
 
@@ -20,7 +25,8 @@ import {
   openNativeChatSubagent,
   useNativeChatOpenSubagent
 } from '@/lib/agent-session/navigation/native-chat-open-subagent'
-import { headquartersSubagents, useHeadquartersSubagentPress } from './headquarters-subagents'
+import { openHqScreen } from '../hq/hq-view'
+import { headquartersSubagents, useHeadquartersSubagents } from './headquarters-subagents'
 
 afterEach(() => {
   cleanup()
@@ -106,15 +112,18 @@ it('asks for the owner only where a subagent waits, not where one failed', () =>
   expect(rows(both)).toEqual(['A9m', 'B9m'])
 })
 
-/** The panel shows `item` all along; a press answers through the real store of open subagents. */
+/** The panel shows `item`; a press answers through the real store of open subagents. */
 const pressing = (item: HqChatItem) => {
   const show = vi.fn()
   const seen = vi.fn()
-  const { result } = renderHook(() => ({
-    press: useHeadquartersSubagentPress(item, show, seen),
-    open: useNativeChatOpenSubagent('pane')?.agentId
-  }))
-  return { result, show, seen }
+  const { result, rerender, unmount } = renderHook(
+    ({ shown }: { shown: HqChatItem | null }) => ({
+      ...useHeadquartersSubagents(shown, show, seen),
+      open: useNativeChatOpenSubagent('pane')?.agentId
+    }),
+    { initialProps: { shown: item as HqChatItem | null } }
+  )
+  return { result, rerender, unmount, show, seen }
 }
 
 it('a press opens the subagent inside its chat', () => {
@@ -140,10 +149,39 @@ it('a chat under its subagent is read only once the subagent is closed', () => {
 
 it('a subagent that has just ended leaves its chat, which is read at once', () => {
   const item = chat(working('A'))
-  mocks.rows = []
   const { result, show, seen } = pressing(item)
+  act(() => result.current.press(item, 'A'))
+  mocks.rows = []
   act(() => result.current.press(item, 'A'))
   expect(result.current.open).toBeUndefined()
   expect(show).toHaveBeenCalledWith(item)
   expect(seen).toHaveBeenCalledExactlyOnceWith(item)
+})
+
+it('a chat left under its subagent comes back uncovered, and still unread', () => {
+  const item = chat(working('A'))
+  const { result, rerender, seen } = pressing(item)
+  act(() => result.current.press(item, 'A'))
+  rerender({ shown: null })
+  expect(result.current.open).toBeUndefined()
+  rerender({ shown: item })
+  expect(seen).not.toHaveBeenCalled()
+})
+
+it('the bell or the row of the covered chat shows the chat itself', () => {
+  const item = chat(working('A'))
+  const { result } = pressing(item)
+  act(() => result.current.press(item, 'A'))
+  act(() => openHqScreen('chats'))
+  expect(result.current.open).toBeUndefined()
+  act(() => result.current.press(item, 'A'))
+  act(() => result.current.uncover(item))
+  expect(result.current.open).toBeUndefined()
+})
+
+it('a subagent the reader opened inside the chat stays when the chat is left', () => {
+  const { result, rerender } = pressing(chat(working('A')))
+  act(() => openNativeChatSubagent('pane', 'agent-A'))
+  rerender({ shown: null })
+  expect(result.current.open).toBe('agent-A')
 })
