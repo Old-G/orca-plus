@@ -24,6 +24,7 @@ import { HQ_SLACK_REQUEST_BELL_KIND } from './hq-slack-request-bell'
 import { OUTGOING_APPROVAL_BELL_KIND } from './outgoing-approval/outgoing-approval-bell'
 import { HQ_WAITING_REPLY_KIND, readHqWaitingReplyRef } from './hq-waiting-reply-bell'
 import { HQ_REPORT_BELL_KIND } from './hq-reports'
+import { hqFixNowDone } from './hq-fix-now'
 import { parseHqPlusReport, type HqPlusReport } from './hq-plus-screen'
 import { HQ_REMIND_KIND } from './hq-remind'
 import { HQ_CHAT_EFFORT_KIND, HQ_OWNER_DECISION_KIND } from './hq-ladder'
@@ -147,7 +148,9 @@ function whereOfItem(item: PulseInboxItem): Where {
   return {
     ...NOWHERE,
     project: refProject(item.refId),
-    sessionId: readPulseBellSessionId(item.refId)
+    // Owner 31.12: a report «Fix now» took opens the chat that fixes it.
+    sessionId:
+      readPulseBellSessionId(item.refId) ?? hqFixNowDone(item.doneAction)?.sessionId ?? null
   }
 }
 

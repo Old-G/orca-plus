@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HQ_JOURNAL_KIND } from '../../shared/hq-journal'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import { codexReviewJournal } from '../hq-journal/hq-journal-codex-review'
@@ -66,6 +66,10 @@ let starts: Record<string, { state: 'started' | 'failed' | 'pending'; prompt: st
 let onOpenMr: boolean | null
 let refused: string[]
 let inMr: string[]
+let naps: number
+let onDeliver: (sessionId: string) => void
+let whileWaiting: (nap: number) => void
+let launchGate: Promise<void> | null
 
 beforeEach(() => {
   db = new PulseDb(':memory:')
@@ -80,6 +84,10 @@ beforeEach(() => {
   onOpenMr = null
   refused = []
   inMr = []
+  naps = 0
+  onDeliver = () => {}
+  whileWaiting = () => {}
+  launchGate = null
   const rooms: Record<string, string> = { 'Acme API': 'acme-api', Kite: 'kite' }
   db.recordJournal(
     codexReviewJournal(REPORT_NAME, REPORT, ({ project }) => ({
@@ -116,6 +124,7 @@ beforeEach(() => {
         return { ok: false, error: launchError }
       }
       launched.push(target)
+      await launchGate
       return {
         ok: true,
         sessionId: `claude_fix${launched.length}`,
@@ -129,6 +138,7 @@ beforeEach(() => {
         return false
       }
       delivered.push({ sessionId, prompt })
+      onDeliver(sessionId)
       return true
     },
     freePercent: () => free,
@@ -142,6 +152,11 @@ beforeEach(() => {
         unlanded: [],
         main: 'origin/main'
       }
+    },
+    sleep: async (ms) => {
+      clock += ms
+      naps += 1
+      whileWaiting(naps)
     },
     now: () => clock,
     log: () => {}
@@ -674,5 +689,122 @@ describe('HQ+ routing: Codex findings to a fixing chat', () => {
     const blocked = await routing.run({ manual: true, report: `updates/${REPORT_NAME}` })
     expect(blocked.startFailed?.map((item) => item.state)).toEqual(['unconfirmed'])
     expect(delivered).toHaveLength(1)
+  })
+
+  const fixNow = () => routing.run({ manual: true, report: `updates/${REPORT_NAME}` })
+  const session = (id: string) => ({
+    project: 'acme-api',
+    address: 'acme-api/codex-fix-2026-10-24',
+    sessionId: id
+  })
+
+  // Owner 31.12: the card said «start not confirmed» while the chat it had opened was already working.
+  it('Fix now waits for the chat it opened and says it works', async () => {
+    clock = at(10, 0)
+    whileWaiting = (nap) => {
+      starts.claude_fix1 = { state: nap < 3 ? 'pending' : 'started', prompt: 'x' }
+    }
+    const result = await fixNow()
+    expect(naps).toBe(3)
+    expect(result.working).toEqual([session('claude_fix1')])
+    expect(result.startFailed).toEqual([])
+  })
+
+  it('Fix now gives a silent chat back as unconfirmed, and the next press opens no second one', async () => {
+    clock = at(10, 0)
+    const first = await fixNow()
+    expect(first.working).toEqual([])
+    expect(first.startFailed?.map((item) => item.state)).toEqual(['unconfirmed'])
+    expect(naps).toBeLessThanOrEqual(30)
+    starts.claude_fix1 = { state: 'started', prompt: 'x' }
+    const second = await fixNow()
+    expect(launched).toHaveLength(1)
+    expect(delivered).toHaveLength(1)
+    expect(second.handled).toMatchObject([{ sessionId: 'claude_fix1' }])
+  })
+
+  it('a silent chat whose findings went back to routing is not called working', async () => {
+    clock = at(10, 0)
+    whileWaiting = () => {
+      const held = findings().filter((finding) => finding.address !== null)
+      const ids = held.map((finding) => finding.id)
+      db.releaseJournalAddress(ids, 'acme-api/codex-fix-2026-10-24')
+    }
+    const result = await fixNow()
+    expect(result.startFailed).toEqual([])
+    expect(result.working).toEqual([])
+  })
+
+  it('Fix now says at once that the chat it opened did not start', async () => {
+    clock = at(10, 0)
+    starts.claude_fix1 = { state: 'failed', prompt: 'x' }
+    const result = await fixNow()
+    expect(naps).toBe(0)
+    expect(result.working).toEqual([])
+    expect(result.startFailed?.map((item) => item.state)).toEqual(['waiting'])
+  })
+
+  it('Fix now tells a failed start in a project at level 0 from a chat still starting', async () => {
+    clock = at(10, 0)
+    await fixNow()
+    starts.claude_fix1 = { state: 'failed', prompt: 'x' }
+    files['/hq/autonomy.yaml'] = 'default: 0\n'
+    naps = 0
+    const result = await fixNow()
+    expect(result.startFailed).toMatchObject([{ state: 'unconfirmed', failed: true }])
+    expect(naps).toBe(0)
+  })
+
+  it('a chat sent its task again and answering is working, not lost from the result', async () => {
+    clock = at(10, 0)
+    await fixNow()
+    starts.claude_fix1 = { state: 'failed', prompt: 'x' }
+    clock = at(10, 10)
+    onDeliver = (sessionId) => {
+      starts[sessionId] = { state: 'pending', prompt: 'x' }
+    }
+    whileWaiting = () => {
+      starts.claude_fix1 = { state: 'started', prompt: 'x' }
+    }
+    const result = await fixNow()
+    expect(delivered).toHaveLength(2)
+    expect(result.working).toEqual([session('claude_fix1')])
+    expect(result.startFailed).toEqual([])
+  })
+
+  it('waiting for a start does not hold the five-minute pass', async () => {
+    clock = at(10, 0)
+    let timerPass: unknown = null
+    whileWaiting = (nap) => {
+      if (nap === 1) {
+        timerPass = routing.run()
+      }
+      starts.claude_fix1 = { state: 'started', prompt: 'x' }
+    }
+    const result = await fixNow()
+    expect(result.working).toHaveLength(1)
+    expect(await timerPass).not.toHaveProperty('working')
+  })
+
+  it('a launch slower than two minutes is «starting», and a second press does not repeat it', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      clock = at(10, 0)
+      let open = (): void => {}
+      launchGate = new Promise((resolve) => {
+        open = resolve
+      })
+      const pressed = fixNow()
+      await vi.advanceTimersByTimeAsync(121_000)
+      const first = await pressed
+      expect(first.actions.find((item) => item.project === 'acme-api')?.starting).toBe(true)
+      expect(first.working).toEqual([])
+      const second = await fixNow()
+      expect(second.actions.find((item) => item.project === 'acme-api')?.starting).toBe(true)
+      expect(launched).toHaveLength(1)
+      open()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

@@ -179,7 +179,8 @@ export async function hqRetryStartFailed(
           findings: ids,
           attempts: retries.get(sessionId)?.length ?? 0,
           state: 'unconfirmed',
-          nextAt: null
+          nextAt: null,
+          ...(start?.state === 'failed' ? { failed: true } : {})
         })
       }
       continue

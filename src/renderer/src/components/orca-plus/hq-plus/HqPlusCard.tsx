@@ -68,7 +68,7 @@ import { HqPlusText } from './HqPlusText'
 import { HqPlusBrainLink } from './HqPlusBrainLink'
 import { hqPlusSettleKey } from '../../../../../shared/hq-plus-settled'
 import { HqPlusComposer } from './HqPlusComposer'
-import { HQ_FIX_NOW_DONE_PREFIX } from '../../../../../shared/hq-fix-now'
+import { hqFixNowDone } from '../../../../../shared/hq-fix-now'
 import { useHqPlusDraftLink } from './use-hq-plus-draft-link'
 import type { HqPlusLinkClick } from './hq-plus-link-open'
 import type { HqPlusChatRef } from './HqPlusChatName'
@@ -143,8 +143,9 @@ export function hqPlusDoneLabel(done: HqPlusDone): string {
       : translate('auto.hqPlus.done.closed', 'closed')
   }
   // Custom build (hq-fix-now-all): «Fix now» keeps what it opened and what was already handled.
-  if (done.action?.startsWith(HQ_FIX_NOW_DONE_PREFIX)) {
-    return done.action.slice(HQ_FIX_NOW_DONE_PREFIX.length)
+  const fixNow = hqFixNowDone(done.action)
+  if (fixNow) {
+    return fixNow.text
   }
   const known = done.action ? DONE_ACTION[done.action] : undefined
   const label = known
