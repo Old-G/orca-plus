@@ -267,19 +267,16 @@ describe('MCP call details', () => {
     ).toMatchObject({ body: 'Ann, here it is', editField: 'initial_comment', target: 'C012345678' })
   })
 
-  it('a call longer than the card says so and cannot be edited, so approving runs it whole', () => {
-    const tail = '; ssh host-a rm -rf /srv/app'
-    const long = [
-      classifyOutgoingToolCall('Bash', { command: 'echo x;'.repeat(3000) + tail }),
+  it('a long call is on the card whole', () => {
+    const command = `${'echo x;'.repeat(3000)}; ssh host-a rm -rf /srv/app`
+    const message = 'x'.repeat(20_100)
+    expect(classifyOutgoingToolCall('Bash', { command })?.body).toBe(command)
+    expect(
       classifyOutgoingToolCall('mcp__claude_ai_Slack__slack_send_message', {
         channel_id: 'C012345678',
-        message: 'x'.repeat(20_100)
+        message
       })
-    ]
-    for (const action of long) {
-      expect(action?.editField).toBeNull()
-      expect(action?.body).toMatch(/\d+ more characters are not shown/)
-    }
+    ).toMatchObject({ body: message, editField: 'message' })
   })
 
   it('passes local, browser and private-doc servers', () => {

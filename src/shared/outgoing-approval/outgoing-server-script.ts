@@ -1,15 +1,14 @@
-// Custom build (GA1/AP4, owner 30.12: «да на все три»): a script run in a working container on a server with a
-// flag that says "write for real". Only the flag counts: calls that write in the script's text held 17 reads in 25 days.
+// Custom build (GA1/AP4, owner 30.12: «да на все три»): a script run in a working container with a flag that says
+// "write for real". Only the flag counts: calls that write in the script's text held 17 reads in 25 days.
+// Why on any machine (GC1, 30.12): what named the machine could stand where the rule did not look, and local
+// calls with such a flag are rare.
 import { isProbeContainer } from './outgoing-remote-own-rules'
-import { containerCalls, serverPlaces } from './outgoing-remote-scope'
+import { containerCalls } from './outgoing-remote-scope'
 import { contextKeys } from './outgoing-shell-words'
 
 // Not `create`: it starts nothing.
 const RUNS_HEAD = /^[\s\S]*?\s(?:exec|run)(?=\s)/
 const ENGINE = /docker|podman|nerdctl/
-// An option before the verb that names another machine, however its value is spelled.
-const ENGINE_ELSEWHERE = /\s(?:-H|-c|-r|--host|--context|--connection|--url|--remote)/
-const ENGINE_BY_ENV = /\bCONTAINER_(?:HOST|CONNECTION)=/
 const INTERPRETER =
   /(?:^|[\s;&|('"/])(?:(?:python[\d.]*|node|tsx|bun)|[\w./-]*\.(?:py|[cm]?[jt]s))(?=[\s'"\\]|$)/
 const SHELL = /(?:^|[\s;&|('"/])(?:ba|da|z)?sh(?=[\s'"\\]|$)/
@@ -31,9 +30,12 @@ const codeOf = (text: string): string => text.replace(NOT_RUN, '').replace(COMME
 
 const TAKES_VALUE = /^(?:-[dit]*[ewu]|--(?:env|env-file|workdir|user|detach-keys))$/
 
-/** Only `exec` names a container that surely is the one listed: a `run` or a compose service may be any. */
+/**
+ * Only a plain `docker exec` names a container that surely is the one listed: a `run` or a compose service may be
+ * any, and an option before the verb may hold a word that reads as one.
+ */
 function runsInProbe(head: string, options: string): boolean {
-  if (/compose|\srun$/.test(head)) {
+  if (!/^\w+\s+exec$/.test(head)) {
     return false
   }
   const words = options.match(/(?:"[^"]*"|'[^']*'|\\.|[^\s"'\\])+/g) ?? []
@@ -93,17 +95,12 @@ export function runsWritingScript(shell: string): boolean {
   if (found === null) {
     return saysWrite(shell, shell)
   }
-  const onServer = serverPlaces(shell, keys)
   const working = found.flatMap(({ at: index, head, call }) => {
-    if (
-      !(onServer(index) || ENGINE_ELSEWHERE.test(head) || ENGINE_BY_ENV.test(shell)) ||
-      isScriptData(shell, keys, index)
-    ) {
-      return []
-    }
-    return INTERPRETER.test(call) && !runsInProbe(head, call.slice(head.length))
-      ? [{ call, index }]
-      : []
+    const isWorking =
+      INTERPRETER.test(call) &&
+      !isScriptData(shell, keys, index) &&
+      !runsInProbe(head, call.slice(head.length))
+    return isWorking ? [{ call, index }] : []
   })
   if (working.some(({ call, index }) => saysWrite(call, shell.slice(0, index)))) {
     return true

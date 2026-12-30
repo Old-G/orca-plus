@@ -31,7 +31,7 @@ import {
 import { GATE_OWN_FINGERPRINT, type OutgoingApprovalGate } from './outgoing-approval-gate'
 import type { MovedApprovals } from './outgoing-moved-approvals'
 
-import { outgoingNoteReason } from './outgoing-gate-reply'
+import { outgoingNoteReason, refuseClipped } from './outgoing-gate-reply'
 export { outgoingNoteReason } from './outgoing-gate-reply'
 
 const RECENT_DECISIONS = 200
@@ -186,6 +186,9 @@ export function decideOutgoingCall(
   const workId = work?.id ?? null
   const threadTs = move || recorded === 'rejected' ? null : (choice.threadTs ?? null)
   const movedText = move && draft ? (editedText?.trim() ? editedText : draft.body) : null
+  if (draft?.call && movedText !== null) {
+    refuseClipped(draft.call, movedText)
+  }
   // Why not Orca+'s own calls: runOwnCall posts those, and no hook waits for them.
   const ownerPost =
     deps.ownerPost &&

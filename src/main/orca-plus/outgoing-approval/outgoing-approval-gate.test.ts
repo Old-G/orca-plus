@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { holdOwnCall } from './outgoing-own-calls'
 import { PulseDb } from '../pulse/pulse-db'
 import { OutgoingApprovalGate, type GateReply } from './outgoing-approval-gate'
-import { approvedToolInput } from './outgoing-gate-reply'
 import { matchStandingRule } from '../../../shared/outgoing-approval/outgoing-standing-rules'
 
 const open: PulseDb[] = []
@@ -37,14 +36,14 @@ function setup(options: { holdMs?: number; abandonAfterMs?: number } = {}) {
   }
 }
 
-function slackHook(toolUseId = 'toolu_1') {
+function slackHook(toolUseId = 'toolu_1', message = 'Привет, Анна') {
   return {
     hook: {
       session_id: 'sess-1',
       cwd: '/repo',
       hook_event_name: 'PreToolUse',
       tool_name: 'mcp__claude_ai_Slack__slack_send_message',
-      tool_input: { channel_id: 'D1', message: 'Привет, Анна' },
+      tool_input: { channel_id: 'D1', message },
       tool_use_id: toolUseId
     },
     agent: 'claude',
@@ -271,13 +270,30 @@ describe('OutgoingApprovalGate', () => {
     })
   })
 
-  it('runs a long call whole when its draft was stored with a clipped text to edit', () => {
-    const { gate, db } = setup()
-    const draft = db.getDraft(pendingId(gate.submit(slackHook())))!
+  it('a long call the card shows whole runs as it came', async () => {
+    const { gate } = setup()
     const message = 'x'.repeat(20_100)
-    const call = { ...draft.call!, toolInput: { channel_id: 'D1', message } }
-    expect(approvedToolInput({ ...draft, body: message.slice(0, 20_000) }, call)).toBeNull()
-    expect(approvedToolInput({ ...draft, body: 'short' }, call)).toEqual({
+    const id = pendingId(gate.submit(slackHook('toolu_1', message)))
+    gate.decide(id, 'approved')
+    const released = output(await gate.wait(id))
+    expect(released.permissionDecision).toBe('allow')
+    expect(released.updatedInput).toBeUndefined()
+  })
+
+  it('a card stored with a clipped text is not approved as it is: the owner did not see its end', async () => {
+    const { gate, db } = setup()
+    const message = 'x'.repeat(20_100)
+    const call = db.getDraft(pendingId(gate.submit(slackHook())))!.call!
+    const { record } = db.addDraft({
+      kind: 'message',
+      body: message.slice(0, 20_000),
+      source: 'gate',
+      call: { ...call, toolInput: { channel_id: 'D1', message } }
+    })
+    expect(() => gate.decide(record.id, 'approved')).toThrow('only the start')
+    expect(() => gate.decide(record.id, 'edited', record.body)).toThrow('only the start')
+    gate.decide(record.id, 'edited', 'short')
+    expect(output(await gate.wait(record.id)).updatedInput).toEqual({
       channel_id: 'D1',
       message: 'short'
     })
