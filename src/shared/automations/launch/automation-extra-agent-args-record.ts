@@ -1,3 +1,4 @@
+import { isTuiAgent } from '../../agent-launch/catalog/tui-agent-config'
 import { automationCanonicalLaunchSetup } from './automation-canonical-launch-setup'
 import { automationLaunchInputs } from './automation-launch-choices'
 import type { Automation } from '../automation-definition'
@@ -35,7 +36,7 @@ export const AUTOMATION_NARROWED_TOOLS_STAY_IN_TERMINAL =
 export function narrowsAutomationTools(
   automation: Pick<Automation, 'agentId' | 'extraAgentArgs'>
 ): boolean {
-  if (!hasExtraAgentArgs(automation.extraAgentArgs)) {
+  if (!isTuiAgent(automation.agentId) || !hasExtraAgentArgs(automation.extraAgentArgs)) {
     return false
   }
   const parsed = parseExtraAgentArgs({
@@ -61,6 +62,9 @@ export function assertAutomationExtraAgentArgs(
     | 'launchSetup'
   >
 ): void {
+  if (!isTuiAgent(automation.agentId)) {
+    return
+  }
   // Why (Codex 03.11): a chat would drop the narrowing and run with the tools the job excluded.
   if (automation.surface === 'chat' && narrowsAutomationTools(automation)) {
     throw new Error(AUTOMATION_NARROWED_TOOLS_STAY_IN_TERMINAL)
@@ -70,7 +74,8 @@ export function assertAutomationExtraAgentArgs(
   const consumed =
     setup.surface === 'chat'
       ? Object.keys(views.chatSessionOptions ?? {}).length > 0
-      : setup.agentArgs !== undefined || Object.keys(views.sessionOptions ?? {}).length > 0
+      : // Cleared arguments are stored as null and carry nothing a reused session lacks.
+        Boolean(setup.agentArgs) || Object.keys(views.sessionOptions ?? {}).length > 0
   if (automation.reuseSession && consumed) {
     throw new Error('Agent launch settings require a fresh session for every run.')
   }

@@ -6,7 +6,7 @@ import {
   readClaudePermissionMode,
   readClaudeReportedPermissionMode
 } from '../startup/claude-structured-init-proof'
-import { isPlainRecord } from '../../../../shared/validation/plain-record'
+import { isPlainRecord } from '#shared/validation/plain-record'
 
 // Custom build (send-gate): starts the reason of the owner's own hook, which asks before something goes out.
 const OWNER_GATE_REASON = '[send-gate]'

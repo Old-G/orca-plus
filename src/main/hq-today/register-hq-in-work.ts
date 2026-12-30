@@ -130,7 +130,8 @@ export function startHqInWork(store: Store, runtime: OrcaRuntimeService): () => 
             {
               settings: store.getSettings(),
               cwd: hqPath,
-              getAgentEnvResolvers: () => runtime.getCommitMessageAgentEnvironmentResolvers()
+              getAgentEnvResolvers: () =>
+                runtime.parts.host.accounts.getCommitMessageAgentEnvironment()
             }
           ),
         noteChecked: (sessionId, ids) =>

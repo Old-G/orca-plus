@@ -1,12 +1,12 @@
 import { afterDiffModelEdit } from './diff-section-bom-history'
-import { pathSpellingMatcher } from '../../../../../../shared/git/status/git-path-decoration'
+import { pathSpellingMatcher } from '#shared/git/status/git-path-decoration'
 import { lazyWorktreeHostFoldsUnicodeSpellings } from '@/runtime/hosts/platform/worktree-host-folds-unicode-spellings'
 import { NO_RESOURCE_EVIDENCE } from '@/lib/workspace/ownership/workspace-copy-owner'
 import { useDiffCommentView } from '../../../diff-comments/use-diff-comment-owner'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { DiffOnMount } from '@monaco-editor/react'
 import type { editor as monacoEditor } from 'monaco-editor'
-import { detectLanguage } from '../../../../../../shared/editor-language/editor-language-detect'
+import { detectLanguage } from '#shared/editor-language/editor-language-detect'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { useEditorTypography } from '@/lib/editor/appearance/use-editor-typography'
 import { useDiffCommentDecorator } from '../../../diff-comments/useDiffCommentDecorator'
@@ -34,6 +34,7 @@ import {
   diffSectionSavedContent,
   isEditableDiffSection
 } from './diff-section-types'
+import { currentGitDiscardCount } from '../../autosave/editor-autosave-holds'
 import { isEditorContentAtBaseline } from '../../model-lifetime/buffer-text/editor-content-dirty-state'
 import { appStoreActions } from '@/store/actions'
 import { useMonacoLspForDiff } from '../../use-monaco-lsp-for-diff'
@@ -295,6 +296,7 @@ export const DiffSectionItem = memo(function DiffSectionItem({
         return
       }
       const version = model.getAlternativeVersionId()
+      const typedAtGitDiscardCount = currentGitDiscardCount()
       setSections((prev) => {
         let changed = false
         const next = prev.map((s, i) => {
@@ -330,6 +332,7 @@ export const DiffSectionItem = memo(function DiffSectionItem({
             modifiedContent: current,
             bom,
             dirty,
+            typedAtGitDiscardCount,
             largeDiffRenderLimit: getLiveDiffSectionRenderLimit({
               section: s,
               modifiedEditor: modified,
@@ -376,12 +379,12 @@ export const DiffSectionItem = memo(function DiffSectionItem({
         trailingContent={renderHeaderTrailingContent?.(section, index)}
       />
 
-      {section.saveConflict && (
+      <Collapse open={Boolean(section.saveConflict)}>
         <DiffSectionSaveConflictBar
           onReload={() => retrySection(index)}
           onOverwrite={() => void handleSectionSaveRef.current(index, 'overwrite')}
         />
-      )}
+      </Collapse>
       <Collapse open={!section.collapsed}>
         <DiffSectionBody
           key={modelPathBase}

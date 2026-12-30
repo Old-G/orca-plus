@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import type { ClaudeAccountSelectionChange } from '../../../../shared/agent-accounts/managed-account-types'
-import type { TuiAgent } from '../../../../shared/agent-launch/catalog/tui-agent'
+import type { ClaudeAccountSelectionChange } from '#shared/agent-accounts/managed-account-types'
+import type { TuiAgent } from '#shared/agent-launch/catalog/tui-agent'
 import type { AutomaticSwitchTerminalAdapter } from '../../../providers/accounts/automatic-switch-adapter'
 import { OrcaRuntimeService } from '../../orca-runtime'
 import { createUnsentTextPaneMover } from '../../session-lifecycle/projection/unsent-text-pane-mover'
@@ -16,6 +16,9 @@ const CLAUDE_DRAFT = capture('claude-2-1-316-default-unlabelled-middle')
 const CLAUDE_SUGGESTION = `${CLAUDE_EMPTY}\x1b7\x1b[2mrun the tests again\x1b[22m\x1b8`
 // Fullscreen Claude without focus: the alternate buffer, the caret no longer painted inverse.
 const blurredFullscreen = (screen: string) => `\x1b[?1049h${screen.replaceAll('\x1b[7m', '')}`
+// Claude 2.1.358 full-screen and unfocused, so without a native cursor or a painted caret.
+const RULE = '─'.repeat(100)
+const CLAUDE_SHELL = `\x1b[?1049h\x1b[?25l${RULE}\r\n!\u00a0rm -rf bui\x1b7\r\n${RULE}\r\n\r\n  ! for shell mode\x1b8`
 // Codex drops its footer under a draft taller than its composer and marks the hidden top with a dim arrow.
 const CODEX_TALL_DRAFT =
   '\x1b[?25h\x1b[H\x1b[2J\x1b[10;1H\x1b[1m›\x1b[22m fourth line\x1b[10;97H\x1b[2m↑\x1b[22m' +
@@ -155,6 +158,12 @@ it('counts only text a person typed as unsent, whatever else the composer shows'
       'codex',
       '\x1b[1m!\x1b[0m ls -la\x1b7\r\n\r\n  gpt-5.4 default · ~\r\n  Shell mode\x1b8'
     ],
+    [
+      'codex-shell-empty',
+      'codex',
+      '\x1b[1m!\x1b[0m \x1b7\r\n\r\n  gpt-5.4 default · ~\r\n  Shell mode\x1b8'
+    ],
+    ['claude-shell', 'claude', CLAUDE_SHELL],
     ['codex-tall-draft', 'codex', CODEX_TALL_DRAFT],
     ['codex-placeholder', 'codex', capture('codex-0-137-0-rotating-placeholder')],
     ['agy-draft', 'antigravity', capture('antigravity-1-4-11-draft-with-background-task')],
@@ -169,10 +178,17 @@ it('counts only text a person typed as unsent, whatever else the composer shows'
     'codex-ruled-tall',
     'codex-filled-full',
     'codex-shell',
+    'codex-shell-empty',
+    'claude-shell',
     'codex-tall-draft',
     'agy-draft'
   ])
-  expect(panes.parts.screens.readCaughtUpComposerTypedText('codex-shell')).toBe('!ls -la')
+  const shells = ['codex-shell', 'codex-shell-empty', 'claude-shell']
+  expect(shells.map((ptyId) => panes.parts.screens.readCaughtUpComposerTypedText(ptyId))).toEqual([
+    '!ls -la',
+    '!',
+    '!rm -rf bui'
+  ])
   // Part of a draft must not pass for the whole.
   const partial = ['codex-ruled-tall', 'codex-filled-full']
   expect(partial.map((ptyId) => panes.parts.screens.readCaughtUpComposerTypedText(ptyId))).toEqual([
@@ -282,7 +298,10 @@ it('leaves drafts in unfocused fullscreen Claude out of the restarts an account 
   const told: (readonly string[] | undefined)[] = []
   const accountSelectedElsewhere = (_agent: string, change: { unsentPtyIds?: readonly string[] }) =>
     void told.push(change.unsentPtyIds)
-  panes.parts.window.setNotifier({ accountSelectedElsewhere } as never)
+  panes.parts.window.setNotifier({
+    accountSelectedElsewhere,
+    sleepingMailChanged: vi.fn()
+  } as never)
   await panes.selectClaudeElsewhere(A_TO_B)
   await vi.waitFor(() => expect(told).toEqual([['blurred-draft', 'menu']]))
 

@@ -59,7 +59,7 @@ export function markdownCodeFenceRanges(markdown: string): [number, number][] {
 }
 
 /** Escape excessive unclosed openers so the parser cannot rescan the same prose quadratically. */
-export function guardMarkdownHtmlComments(
+function guardMarkdownHtmlComments(
   markdown: string,
   offset?: number
 ): { markdown: string; offset: number | undefined } {

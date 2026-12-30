@@ -3,9 +3,9 @@ import { cn } from '@/lib/class-names'
 import type {
   AutomationRunStatus,
   AutomationRunWaiting
-} from '../../../../../shared/automations/history/automation-run'
+} from '#shared/automations/history/automation-run'
 import { useTranslate } from '@/i18n/use-translate'
-import { getToneForAutomationRunStatus } from '../../../../../shared/automation-last-run'
+import { getToneForAutomationRunStatus } from '#shared/automation-last-run'
 import { getAutomationRunStatusLabel } from '../automation-page-parts'
 
 /** A run's outcome at a glance; the status word next to it carries the meaning. */

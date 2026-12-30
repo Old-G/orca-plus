@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Self-test for scripts/sync-upstream.sh against a throwaway fake upstream (no network, no pnpm).
 #
-#   T1 clean upstream change           → exit 0, custom rebased on the new upstream
-#   T2 conflicting upstream change     → exit 1, report names the file and the feature, rebase paused
+#   T1 clean upstream change           → exit 0, the new upstream merged into custom, our commit keeps its hash
+#   T2 conflicting upstream change     → exit 1, report names the file and the feature, merge paused
 #   T3 manual resolve + --continue     → exit 0, resolution recorded by rerere
 #   T4 same conflict again (replay)    → exit 0 without a human, rerere reapplies the resolution
-#   T5 new conflict in --unattended    → exit 1, rebase aborted, custom untouched
+#   T5 new conflict in --unattended    → exit 1, merge aborted, custom untouched
 #   T6 failing checks in --unattended  → exit 2, custom rolled back
 #   T7 local commit on the main mirror → exit 3
 #   T8–T11 sync-upstream-tests.sh triage with a fake vitest: flaky passes on retry, only known
@@ -25,6 +25,11 @@
 #   T25 a promotion the workflow made refreshes the lease; an unrelated remote move does not
 #   T26 a resent stack (nothing new upstream) runs the guard against the published one first
 #       and an earlier unexplained guard finding still blocks it
+#   T36 a second sync over a merge is another merge: no hash of ours changes
+#   T37 the fork's custom has a commit ours lacks → exit 5, nothing sent; merged in → sent
+#   T38 SYNC_UPSTREAM pins the upstream commit: a resend pulls in nothing newer
+#   T40 checks upstream brought are turned off by file name, ours stay, a refusing gh fails nothing
+#   T39 a merge in progress stops the wrapper and a new sync
 #   T27–T31 wrapper: a red run rolls local custom back (not if it moved or is open in another
 #       worktree), a lost run is not taken for red, a check-only green run does not claim publication
 #   T20–T22 scheduled wrapper: runs only every SYNC_EVERY_DAYS, hands a stop to an agent via the
@@ -34,6 +39,12 @@ set -euo pipefail
 SYNC="$(cd "$(dirname "$0")" && pwd)/sync-upstream.sh"
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/sync-upstream-test.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT
+
+# No test may reach the real GitHub; those that need gh put their own stub in front.
+mkdir -p "$WORK/no-gh"
+printf '#!/bin/sh\nexit 1\n' >"$WORK/no-gh/gh"
+chmod +x "$WORK/no-gh/gh"
+export PATH="$WORK/no-gh:$PATH"
 
 PASS=0
 FAIL=0
@@ -77,6 +88,7 @@ git config user.email test@example.com
 git checkout -q -b custom
 printf 'line1\nline2 FEATURE\nline3\n' >app.txt
 g commit -qam "custom(demo): tweak line2" -m "Custom-Feature: demo-feature"
+FEATURE=$(git rev-parse HEAD)
 git checkout -q main
 cd - >/dev/null
 
@@ -86,7 +98,8 @@ sync_run --skip-checks
 check "exit 0" '[ "$RC" = 0 ]'
 check "custom contains new upstream" '(cd "$WORK/fork" && git merge-base --is-ancestor upstream/main custom)'
 check "main mirrors upstream" '[ "$(cd "$WORK/fork" && git rev-parse main)" = "$(cd "$WORK/fork" && git rev-parse upstream/main)" ]'
-check "feature listed in report" 'printf "%s" "$OUT" | grep -q "\[demo-feature\] custom(demo): tweak line2"'
+check "our commit keeps its hash" '(cd "$WORK/fork" && git merge-base --is-ancestor "$FEATURE" custom && [ "$(git rev-list --merges --count upstream/main..custom)" = 1 ])'
+check "report says the merge is done" 'printf "%s" "$OUT" | grep -q "## OK — custom обновлён до upstream"'
 check "returned to original branch" '[ "$(cd "$WORK/fork" && git branch --show-current)" = main ]'
 
 echo "T2 conflicting upstream change"
@@ -96,9 +109,11 @@ upstream_commit app.txt $'line1\nline2 UPSTREAM\nline3' "upstream: rewrite line2
 sync_run --skip-checks
 check "exit 1" '[ "$RC" = 1 ]'
 check "report names the file" 'printf "%s" "$OUT" | grep -q -- "- app.txt"'
-check "report names the feature" 'printf "%s" "$OUT" | grep -q "Фича:   demo-feature"'
+check "report names the feature" 'printf "%s" "$OUT" | grep -q "наш .*\[demo-feature\] custom(demo): tweak line2"'
 check "report names the upstream commit" 'printf "%s" "$OUT" | grep -q "upstream: rewrite line2"'
-check "rebase left in progress" '[ -d "$WORK/fork/.git/rebase-merge" ]'
+check "merge left in progress" '[ -f "$WORK/fork/.git/MERGE_HEAD" ]'
+sync_run --skip-checks
+check "T39 a new sync refuses while it is → exit 3" '[ "$RC" = 3 ] && printf "%s" "$OUT" | grep -q "merge уже идёт"'
 
 echo "T3 manual resolve + --continue"
 (cd "$WORK/fork" && printf 'line1\nline2 UPSTREAM+FEATURE\nline3\n' >app.txt && git add app.txt)
@@ -125,7 +140,7 @@ BEFORE=$(cd "$WORK/fork" && git rev-parse custom)
 upstream_commit app.txt $'line1\nline2 UPSTREAM v2\nline3' "upstream: rewrite line2 again"
 sync_run --skip-checks --unattended
 check "exit 1" '[ "$RC" = 1 ]'
-check "no rebase left behind" '[ ! -d "$WORK/fork/.git/rebase-merge" ]'
+check "no merge left behind" '[ ! -f "$WORK/fork/.git/MERGE_HEAD" ]'
 check "custom untouched" '[ "$(cd "$WORK/fork" && git rev-parse custom)" = "$BEFORE" ]'
 check "back on original branch" '[ "$(cd "$WORK/fork" && git branch --show-current)" = main ]'
 
@@ -212,7 +227,8 @@ g init -q -b custom "$S"
 S=$(cd "$S" && pwd) # Why: TMPDIR may end in "/"; the wrapper matches the dev process by its pwd path
 mkdir -p "$S/scripts"
 cp "$SCHED" "$S/scripts/"
-cp "$(dirname "$SCHED")/sync-upstream-agent-brief.md" "$(dirname "$SCHED")/sync-upstream-rollback.sh" "$S/scripts/"
+cp "$(dirname "$SCHED")/sync-upstream-agent-brief.md" "$(dirname "$SCHED")/sync-upstream-rollback.sh" \
+  "$(dirname "$SCHED")/sync-upstream-workflows.sh" "$S/scripts/"
 printf '#!/usr/bin/env bash\necho "stub sync $*"; mkdir -p .git/custom-sync; echo "## OK — stub" >.git/custom-sync/last-report.md; exit ${STUB_CODE:-0}\n' \
   >"$S/scripts/sync-upstream.sh"
 chmod +x "$S/scripts/"*.sh
@@ -271,6 +287,10 @@ touch "$S/.git/custom-sync/state"
 sched_run
 check "T15b sync in progress (state file) → skip" '[ "$RC" = 0 ] && printf "%s" "$OUT" | grep -q "skip: a sync is already in progress"'
 rm -f "$S/.git/custom-sync/state"
+(cd "$S" && git rev-parse HEAD >.git/MERGE_HEAD)
+sched_run
+check "T39 merge in progress → skip" '[ "$RC" = 0 ] && printf "%s" "$OUT" | grep -q "skip: a merge is in progress"'
+rm -f "$S/.git/MERGE_HEAD"
 SYNC_AGENT=0 STUB_CODE=2 sched_run
 check "T16 clean → runs --unattended, returns its code" '[ "$RC" = 2 ] && printf "%s" "$OUT" | grep -q "stub sync --unattended"'
 check "T16 scheduled run hands the checks to GitHub" 'printf "%s" "$OUT" | grep -q "stub sync --unattended --ci-verify"'
@@ -309,7 +329,7 @@ SYNC_CHECKS_CMD=true sync_run --publish
 check "T18 exit 4" '[ "$RC" = 4 ]'
 check "T18 foreign commit kept" '[ "$(git --git-dir="$WORK/published.git" rev-parse custom)" = "$FOREIGN" ]'
 check "T18 mirror still follows upstream" '[ "$(git --git-dir="$WORK/published.git" rev-parse main)" = "$(cd "$WORK/fork" && git rev-parse upstream/main)" ]'
-check "T18 custom rebased, not rolled back" '[ "$(cd "$WORK/fork" && git rev-parse custom)" != "$PRE_T18_CUSTOM" ] && (cd "$WORK/fork" && git merge-base --is-ancestor upstream/main custom)'
+check "T18 upstream merged, not rolled back" '[ "$(cd "$WORK/fork" && git rev-parse custom)" != "$PRE_T18_CUSTOM" ] && (cd "$WORK/fork" && git merge-base --is-ancestor upstream/main custom)'
 
 echo "T19 guard: a resolution that drops our line"
 (cd "$WORK/fork" && git checkout -q custom && printf 'feature-b keeps this line\n' >>other.txt \
@@ -330,18 +350,22 @@ accept_lines >>"$WORK/accept.md"
 awk '{ printf "%s\r\n", $0 }' "$WORK/accept.md" >"$WORK/accept.tmp" && mv "$WORK/accept.tmp" "$WORK/accept.md"
 (cd "$WORK/fork" && git fetch -q origin)
 SYNC_GUARD_ACCEPT="$WORK/accept.md" sync_run --publish
-check "T19 explained → exit 0" '[ "$RC" = 0 ]'
 check "T19 explanation in the report" 'printf "%s" "$OUT" | grep -q "upstream took over other.txt"'
-(cd "$WORK/fork" && git checkout -q custom && printf 'feature-c keeps this one too\n' >c.txt \
-  && git add c.txt && g commit -qm "custom(demo-c): another file" -m "Custom-Feature: demo-c" \
-  && git checkout -q main)
+check "T37 --publish: the fork has a commit ours lacks → exit 5, not overwritten" '[ "$RC" = 5 ] && printf "%s" "$OUT" | grep -q "someone else" && [ "$(git --git-dir="$WORK/published.git" rev-parse custom)" = "$FOREIGN" ]'
+(cd "$WORK/fork" && git checkout -q custom && g merge -q --no-edit origin/custom && git checkout -q main)
+SYNC_GUARD_ACCEPT="$WORK/accept.md" sync_run --publish
+check "T19 explained → exit 0" '[ "$RC" = 0 ]'
+(cd "$WORK/fork" && git checkout -q custom && printf 'feature-c keeps this one too\n' >>other.txt \
+  && g commit -qam "custom(demo-c): another line" -m "Custom-Feature: demo-c" && git checkout -q main)
 BEFORE=$(cd "$WORK/fork" && git rev-parse custom)
-# Upstream takes our exact change, then drops it: the rebase skips our commit as already upstream.
-(cd "$WORK/up-work" && printf 'feature-c keeps this one too\n' >c.txt && git add c.txt \
-  && g commit -qm "upstream: take demo-c" && git rm -q c.txt && g commit -qm "upstream: drop it" \
-  && g push -q origin main)
+# A hand resolution drops our line; rerere remembers it, so the same conflict met again drops it alone.
+upstream_commit other.txt "upstream-rewrites-other" "upstream: rewrite other again"
+sync_run --skip-checks
+(cd "$WORK/fork" && printf 'upstream-rewrites-other\n' >other.txt && git add other.txt)
+sync_run --continue --skip-checks
+(cd "$WORK/fork" && git update-ref refs/heads/custom "$BEFORE" && rm -f .git/custom-sync/guard-blocked)
 SYNC_CHECKS_CMD=true sync_run --unattended
-check "T19 --unattended: a silently dropped feature → exit 5" '[ "$RC" = 5 ] && printf "%s" "$OUT" | grep -q "demo-c"'
+check "T19 --unattended: a silently dropped line → exit 5" '[ "$RC" = 5 ] && printf "%s" "$OUT" | grep -q "demo-c"'
 check "T19 --unattended: rolled back" '[ "$(cd "$WORK/fork" && git rev-parse custom)" = "$BEFORE" ]'
 check "T19 --unattended: the report on the discarded stack blocks nothing later" '[ ! -f "$WORK/fork/.git/custom-sync/guard-blocked" ]'
 
@@ -359,8 +383,9 @@ export GH_LOG="$WORK/gh.log"
 : >"$GH_LOG"
 (cd "$WORK/fork" && git fetch -q origin)
 OLD_PUB=$(git --git-dir="$WORK/published.git" rev-parse custom)
-printf "demo-c: upstream took it and dropped it (test)\n" >>"$WORK/accept.md"
-upstream_commit other.txt "ci-1" "upstream: before ci verify"
+printf "demo-c: upstream rewrote the file on purpose (test)\n" >>"$WORK/accept.md"
+# Another file, so the conflict above stays the one rerere knows.
+upstream_commit ci.txt "ci-1" "upstream: before ci verify"
 OLD_LOCAL=$(cd "$WORK/fork" && git rev-parse custom)
 t23_run() {
   set +e
@@ -434,6 +459,7 @@ echo "T25 a confirmed promotion refreshes the lease"
 ci_run "$SYNC" --ci-verify
 PROMOTED=$(cd "$WORK/fork" && git rev-parse custom)
 check "T25 dispatched" '[ "$RC" = 0 ] && grep -q "^[^ ]* 4242 $PROMOTED " "$WORK/fork/.git/custom-sync/ci-run"'
+check "T36 a sync over earlier merges adds one more merge, every old commit stays" '(cd "$WORK/fork" && git merge-base --is-ancestor "$BEFORE" custom && [ "$(git rev-list --merges --count "$BEFORE..custom" --not upstream/main)" = 1 ])'
 # The workflow moves the fork's custom; the local tracking ref still shows the old head.
 git --git-dir="$WORK/published.git" update-ref refs/heads/custom "$PROMOTED"
 BEFORE_DISPATCHES=$(dispatches)
@@ -504,6 +530,26 @@ printf 'guard-accept 0123456789abcdef\n' >>"$WORK/accept.md"
 ci_run SYNC_GUARD_ACCEPT="$WORK/accept.md" "$SYNC" --ci-verify
 check "T34 accepted by its fingerprint → dispatched" '[ "$RC" = 0 ] && [ "$(dispatches)" -gt "$BEFORE_DISPATCHES" ] && [ ! -f "$WORK/fork/.git/custom-sync/guard-blocked" ]'
 
+echo "T38 SYNC_UPSTREAM pins the upstream commit"
+PIN=$(git --git-dir="$WORK/upstream.git" rev-parse main)
+(cd "$WORK/fork" && git checkout -q custom && printf 'fix\n' >t38.txt && git add t38.txt \
+  && g commit -qm "custom(demo-f): a fix after a red run" -m "Custom-Feature: demo-f" && git checkout -q main)
+upstream_commit other.txt "ci-4" "upstream: newer than the pin"
+BEFORE_DISPATCHES=$(dispatches)
+ci_run SYNC_UPSTREAM="$PIN" SYNC_GUARD_ACCEPT="$WORK/accept.md" "$SYNC" --ci-verify
+check "T38 the fix is sent without the newer upstream" '[ "$RC" = 0 ] && [ "$(dispatches)" -gt "$BEFORE_DISPATCHES" ] && ! (cd "$WORK/fork" && git merge-base --is-ancestor "$(git --git-dir="$WORK/upstream.git" rev-parse main)" custom 2>/dev/null)'
+PUB=$(git --git-dir="$WORK/published.git" rev-parse custom)
+LATER=$(cd "$WORK/fork" && git commit-tree -p "$PUB" -m "merged on the fork" "$PUB^{tree}")
+(cd "$WORK/fork" && git push -q origin "$LATER:refs/heads/custom" && git fetch -q origin)
+BEFORE_DISPATCHES=$(dispatches)
+ci_run SYNC_UPSTREAM="$PIN" SYNC_GUARD_ACCEPT="$WORK/accept.md" "$SYNC" --ci-verify
+check "T37 --ci-verify: the fork's custom moved on → exit 5, named, nothing sent, no guard report left" '[ "$RC" = 5 ] && [ "$(dispatches)" = "$BEFORE_DISPATCHES" ] && printf "%s" "$OUT" | grep -q "merged on the fork" && [ ! -f "$WORK/fork/.git/custom-sync/guard-blocked" ]'
+(cd "$WORK/fork" && git checkout -q custom && g merge -q --no-edit origin/custom && git checkout -q main)
+ci_run SYNC_UPSTREAM="$PIN" SYNC_GUARD_ACCEPT="$WORK/accept.md" "$SYNC" --ci-verify
+check "T37 merged in → sent" '[ "$RC" = 0 ] && [ "$(dispatches)" -gt "$BEFORE_DISPATCHES" ]'
+ci_run SYNC_UPSTREAM=no-such-commit "$SYNC" --ci-verify
+check "T38 an unknown commit → exit 3" '[ "$RC" = 3 ]'
+
 echo "T27–T29 scheduled wrapper after the GitHub run"
 mkdir -p "$WORK/gh-sched"
 cat >"$WORK/gh-sched/gh" <<'STUB'
@@ -567,6 +613,42 @@ STUB_WATCH_RC=0 STUB_CI_RUN="o/r 79 $MOVED $S_OLD false $S_OLD" wrap_run
 check "T29 green check-only run → no claim of publication" '[ "$RC" = 0 ] && ! tail -1 "$S/.git/custom-sync/scheduled.log" | grep -q "опубликован" && tail -1 "$S/.git/custom-sync/scheduled.log" | grep -q "только проверка"'
 STUB_WATCH_RC=0 STUB_CI_RUN="o/r 80 $MOVED $S_OLD true $S_OLD" wrap_run
 check "T29 green promoting run → published" 'tail -1 "$S/.git/custom-sync/scheduled.log" | grep -q "опубликован в custom"'
+check "T40 the wrapper turns upstream's checks off once promoted, a refusing gh fails nothing" '[ "$RC" = 0 ] && grep -q "Проверки upstream не выключены\|Проверки upstream: выключено" "$S/.git/custom-sync/scheduled.log"'
+
+echo "T40 checks upstream brought"
+mkdir -p "$WORK/gh-wf"
+cat >"$WORK/gh-wf/gh" <<'STUB'
+#!/usr/bin/env bash
+case "$1 $2" in
+  api*) [ "${STUB_LIST_RC:-0}" = 0 ] || exit 1
+    filter=""; while [ $# -gt 0 ]; do [ "$1" = --jq ] && filter=$2; shift; done
+    printf '%s' '{"workflows":[
+      {"id":1,"state":"active","path":".github/workflows/sync-verify.yml"},
+      {"id":2,"state":"active","path":".github/workflows/branch-check.yml"},
+      {"id":3,"state":"active","path":".github/workflows/hourly-upstream.yml"},
+      {"id":4,"state":"disabled_manually","path":".github/workflows/old-upstream.yml"},
+      {"id":5,"state":"active","path":"dynamic/dependabot/dependabot-updates"},
+      {"id":6,"state":"active","path":".github/workflows/wsl-upstream.yml"}]}' | jq -r "$filter" ;;
+  "workflow disable") echo "$3 $5" >>"$WF_LOG"; exit "${STUB_OFF_RC:-0}" ;;
+esac
+STUB
+chmod +x "$WORK/gh-wf/gh"
+export WF_LOG="$WORK/wf.log"
+wf_run() {
+  set +e
+  : >"$WF_LOG"
+  OUT=$(cd "$S" && PATH="$WORK/gh-wf:$PATH" bash scripts/sync-upstream-workflows.sh o/r 2>&1)
+  RC=$?
+  set -e
+}
+wf_run
+check "T40 only the new foreign checks go off, ours and built-in ones stay" '[ "$RC" = 0 ] && [ "$(cat "$WF_LOG")" = "$(printf "3 o/r\n6 o/r")" ] && printf "%s" "$OUT" | grep -q "выключено 2"'
+STUB_OFF_RC=1 wf_run
+check "T40 a refused switch-off is a line, not a failure" '[ "$RC" = 0 ] && printf "%s" "$OUT" | grep -q "Не выключилась проверка upstream: hourly-upstream.yml"'
+STUB_LIST_RC=1 wf_run
+check "T40 no list from GitHub → nothing touched, exit 0" '[ "$RC" = 0 ] && [ ! -s "$WF_LOG" ] && printf "%s" "$OUT" | grep -q "не выключены"'
+KEPT=$(sed -n '/^KEEP="/,/^"/p' "$S/scripts/sync-upstream-workflows.sh" | grep '\.yml$')
+check "T40 this checkout's own sync checks are on the keep list" 'printf "%s" "$KEPT" | grep -qx sync-verify.yml && printf "%s" "$KEPT" | grep -qx branch-check.yml'
 
 echo
 echo "passed: $PASS  failed: $FAIL"

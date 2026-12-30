@@ -614,14 +614,14 @@ const rpc = async (
 ) => {
   const runtime = Object.assign(Object.create(commands), {
     parts: {
+      bots: { getConnectorCloud: () => ({ signedInAccount: () => claims.host }) },
       host: {
         getRuntimeId: () => 'runtime-test',
         pairedDeviceAccount: () =>
           claims.device ? { id: claims.device, name: claims.device } : null
       },
       browser: noClientBrowserPages
-    },
-    getConnectorCloud: () => ({ signedInAccount: () => claims.host })
+    }
     // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the pulse commands and the two accounts are all these handlers read.
   }) as unknown as OrcaRuntimeService
   const dispatcher = new RpcDispatcher({

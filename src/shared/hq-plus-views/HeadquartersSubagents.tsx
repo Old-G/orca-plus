@@ -10,8 +10,6 @@ const SHOWN = 3
 
 export type HeadquartersSubagent = {
   id: string
-  /** The chat it works in. */
-  session: string
   name: string
   state: 'needs' | 'going' | 'done' | 'quiet'
   startedAt?: number
@@ -19,25 +17,27 @@ export type HeadquartersSubagent = {
 export type HeadquartersSubagentsView = {
   bySession: ReadonlyMap<string, readonly HeadquartersSubagent[]>
   more: (n: number) => string
-  onOpen: (subagent: HeadquartersSubagent, trigger: HTMLButtonElement) => void
 }
 
 export function HeadquartersSubagents({
   card,
   view,
+  onPick,
   now,
   words,
   icons
 }: {
   card: HeadquartersCard
   view: HeadquartersSubagentsView
+  /** The row's own press: a subagent is entered from its chat. */
+  onPick: (card: HeadquartersCard, trigger: HTMLButtonElement) => void
   now: number
   words: HeadquartersWords
   icons: HeadquartersIcons
 }): JSX.Element | null {
-  const sessions = new Set(card.lead ? [card.lead, ...card.members] : card.members)
-  const all = [...sessions].flatMap((session) => view.bySession.get(session) ?? [])
-  if (!all.length) {
+  // The lead's only: that is the chat a press opens.
+  const all = card.lead ? view.bySession.get(card.lead) : undefined
+  if (!all?.length) {
     return null
   }
   // One that waits for the owner is never the one hidden under «more».
@@ -52,10 +52,10 @@ export function HeadquartersSubagents({
         const tone = headquartersTones[item.state === 'done' ? 'quiet' : item.state]
         return (
           <button
-            key={`${item.session}/${item.id}`}
+            key={item.id}
             type="button"
             title={item.name}
-            onClick={(event) => view.onOpen(item, event.currentTarget)}
+            onClick={(event) => onPick(card, event.currentTarget)}
             className={hqPlusClasses(
               'flex w-full min-w-0 items-center gap-1.5 rounded-md px-1 py-0.5 pr-2 text-left transition-colors hover:bg-accent',
               headquartersFocus

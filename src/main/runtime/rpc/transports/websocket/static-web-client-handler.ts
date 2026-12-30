@@ -3,7 +3,7 @@ import { stat } from 'node:fs/promises'
 import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http'
 import { basename, extname, isAbsolute, posix, relative, resolve, sep } from 'node:path'
 import { createGzip } from 'node:zlib'
-import { readBundledWebClientFiles } from '../../../../../shared/web-client/bundled-web-client-manifest'
+import { readBundledWebClientFiles } from '#shared/web-client/bundled-web-client-manifest'
 
 // Custom build (pwa): the manifest and service worker sit beside the page so they share its scope.
 const STATIC_WEB_PWA_ROOT_FILES = ['/manifest.webmanifest', '/sw.js']

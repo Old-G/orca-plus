@@ -246,6 +246,7 @@ function Project({
             <HeadquartersSubagents
               card={card}
               view={props.subagents}
+              onPick={props.onPick}
               now={props.now}
               words={words}
               icons={icons}

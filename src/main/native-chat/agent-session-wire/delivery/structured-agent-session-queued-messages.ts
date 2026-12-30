@@ -23,7 +23,12 @@ import type { AgentSessionRecord } from '../../../../shared/agent-session/lifecy
 import { isBotGroupMemberSession } from '../../../../shared/bots/groups/bot-group'
 import { liftStructuredQueueRestartHold } from './structured-agent-session-queued-pause'
 import { hasSendConditions, sendLapsed } from './structured-agent-session-send-condition'
-import { admitQueuedMessage, settleRefusedQueuedCard } from './structured-agent-session-queued-mail'
+import { isOrchestrationMessage } from '#shared/agent-session/journal/agent-session-message-source'
+import {
+  admitQueuedMessage,
+  hasQueuedAgentMail,
+  settleRefusedQueuedCard
+} from './structured-agent-session-queued-mail'
 import type { AgentJournalMessageItem } from '../../../../shared/agent-session/journal/agent-session-journal-types'
 export { maybeQueueStructuredAgentSessionSend } from './structured-agent-session-send-admission'
 
@@ -43,6 +48,8 @@ export type QueuedMessageDrainDeps = {
   keptAgentPending?: (sessionId: string) => Promise<boolean>
   submissionReceipt?: (sessionId: string) => JournalOperationReceipt
   queuedAgentMessageOwed?: StructuredAgentSessionHostDeps['queuedAgentMessageOwed']
+  /** Agent mail in this chat waits for its stopped distro; `run` is called once it may go. */
+  agentMailWaits?: (sessionId: string, run: () => void) => Promise<boolean>
   onMessageAdmitted?: StructuredAgentSessionHostDeps['onMessageAdmitted']
   /** Whether this start has carried on what a restart cut, so a group's waiting posts may go on. */
   restartContinued?: () => boolean
@@ -127,6 +134,9 @@ export class StructuredAgentSessionQueuedMessageDrain {
     if (isBotGroupMemberSession(sessionId) && this.deps.restartContinued?.()) {
       await liftStructuredQueueRestartHold(journal, fence)
     }
+    const mailWaits =
+      (await hasQueuedAgentMail(journal.queuedMessages)) &&
+      (await this.deps.agentMailWaits?.(sessionId, () => this.schedule(sessionId)))
     // A guarded host claims only the card its guard passed, asked within the claim's lane.
     let refused: { error: unknown; command: boolean } | undefined
     // Custom build (phone-admit): refused at the handover instead, the card would come back and be taken again.
@@ -172,7 +182,10 @@ export class StructuredAgentSessionQueuedMessageDrain {
         }
         return selection
       },
-      (source) => this.deps.queuedAgentMessageOwed?.(sessionId, source) ?? 'owed',
+      (source) => {
+        const owed = this.deps.queuedAgentMessageOwed?.(sessionId, source) ?? 'owed'
+        return owed === 'owed' && mailWaits && isOrchestrationMessage(source) ? 'unavailable' : owed
+      },
       this.deps.submissionReceipt?.(sessionId),
       admit,
       async () => {

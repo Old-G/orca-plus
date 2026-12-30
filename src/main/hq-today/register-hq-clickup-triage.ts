@@ -121,7 +121,8 @@ export function registerHqClickUpTriage(
             {
               settings: store.getSettings(),
               cwd: hq,
-              getAgentEnvResolvers: () => runtime.getCommitMessageAgentEnvironmentResolvers()
+              getAgentEnvResolvers: () =>
+                runtime.parts.host.accounts.getCommitMessageAgentEnvironment()
             }
           ),
         now: Date.now
