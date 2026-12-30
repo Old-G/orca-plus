@@ -1,5 +1,6 @@
 import { execFile, execFileSync } from 'node:child_process'
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
+import * as fsPromises from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { inspect } from 'node:util'
@@ -22,6 +23,10 @@ import {
 } from '../../claude-accounts/claude-account-billing'
 import { claudeChatFolders } from '../../claude-limit-guard/claude-stopped-folders'
 import { resolveNextHostAccount, selectNextHostAccount } from './next-account-resolution'
+
+vi.mock('node:fs/promises', async (importOriginal) => ({
+  ...(await importOriginal<typeof fsPromises>())
+}))
 
 const NOW = 1_800_000_000_000
 const HOUR = 60 * 60_000
@@ -566,14 +571,11 @@ it.skipIf(process.platform === 'win32')(
   'a named pipe in place of a settings file declines the account instead of hanging the switch',
   async () => {
     await withClaudeAccounts(['b'], ['b'], async ({ homeOf, settings }) => {
+      const remote = join(homeOf('b'), 'remote-settings.json')
       const named = join(homeOf('b'), 'team.json')
       const claude = `--settings ${named}`
       const withArgs = { ...settings, agentDefaultArgs: { ...settings.agentDefaultArgs, claude } }
-      for (const [file, launch] of [
-        [join(homeOf('b'), 'remote-settings.json'), settings],
-        [named, withArgs]
-      ] as const) {
-        execFileSync('mkfifo', [file])
+      const declines = async (file: string, launch = settings) => {
         // A writer that comes late frees a reader stuck on the pipe, so a failure ends the test.
         const writer = setTimeout(
           () => execFile('sh', ['-c', 'echo "{}" > "$1"', 'sh', file]),
@@ -585,6 +587,30 @@ it.skipIf(process.platform === 'win32')(
           clearTimeout(writer)
           await rm(file)
         }
+      }
+      execFileSync('mkfifo', [remote])
+      await declines(remote)
+      execFileSync('mkfifo', [named])
+      await declines(named, withArgs)
+
+      // The pipe takes the file's place right after its type was checked.
+      await writeFile(remote, '{}')
+      const { stat } = fsPromises
+      let swapped = false
+      const spy = vi.spyOn(fsPromises, 'stat').mockImplementation(async (path, options) => {
+        const info = await stat(path, options)
+        if (path === remote && !swapped) {
+          swapped = true
+          await rm(remote)
+          execFileSync('mkfifo', [remote])
+        }
+        return info
+      })
+      try {
+        await declines(remote)
+        expect(swapped).toBe(true)
+      } finally {
+        spy.mockRestore()
       }
     })
   }

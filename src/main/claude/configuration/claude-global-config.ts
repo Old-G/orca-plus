@@ -1,6 +1,6 @@
-import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { resolveClaudeGlobalConfigFileAsync } from './claude-folder-trust-file-async'
+import { readNodeFileWithinLimit } from '#shared/file-content/node-bounded-file-reader'
 import { readEnvironmentVariable } from '#shared/shell/launch/environment-overlay'
 import { parseJsonWithoutByteOrderMark } from '#shared/text/byte-order-mark'
 import { isPlainRecord } from '#shared/validation/plain-record'
@@ -19,7 +19,10 @@ export async function readClaudeGlobalConfig(
     style
   })
   try {
-    const parsed: unknown = parseJsonWithoutByteOrderMark(await readFile(configFile, 'utf8'))
+    const { buffer } = await readNodeFileWithinLimit(configFile, Number.MAX_SAFE_INTEGER, {
+      regularFileOnly: true
+    })
+    const parsed: unknown = parseJsonWithoutByteOrderMark(buffer.toString('utf8'))
     return isPlainRecord(parsed) ? parsed : null
   } catch {
     return null

@@ -1,7 +1,7 @@
-import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { lazyZodSchema } from '#shared/schema/lazy-zod-schema'
+import { readNodeFileWithinLimit } from '#shared/file-content/node-bounded-file-reader'
 import { withoutByteOrderMark } from '#shared/text/byte-order-mark'
 import {
   buildConfiguredProxyEnv,
@@ -36,7 +36,10 @@ export type ClaudeUsageProxySettings = NetworkProxySettings & {
 /** The string env and apiKeyHelper of a Claude settings file; empty when missing or unreadable. */
 export async function readClaudeSettingsFile(path: string): Promise<ClaudeSettingsFile> {
   try {
-    return parseClaudeSettings(await readFile(path, 'utf8'))
+    const { buffer } = await readNodeFileWithinLimit(path, Number.MAX_SAFE_INTEGER, {
+      regularFileOnly: true
+    })
+    return parseClaudeSettings(buffer.toString('utf8'))
   } catch {
     return { env: {} }
   }
