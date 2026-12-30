@@ -32,6 +32,7 @@ import {
   PulseUpsertPersonParams
 } from '../../../../shared/rpc-contract/pulse-params'
 import { OUTGOING_APPROVAL_BELL_KIND } from '../../../../shared/outgoing-approval/outgoing-approval-bell'
+import { withoutUndeliveredAnswer } from '../../../../shared/outgoing-approval/outgoing-sent-context'
 import { HQ_WAITING_REPLY_KIND } from '../../../../shared/hq-waiting-reply-bell'
 
 // Custom build (pulse): records behind Orca+'s headquarters views. No method here approves a
@@ -239,7 +240,8 @@ export const PULSE_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: PulseListDecisionsParams,
-    handler: async (params, { runtime }) => runtime.pulseListDecisions(params?.limit)
+    handler: async (params, { runtime }) =>
+      runtime.pulseListDecisions(params?.limit).map(withoutUndeliveredAnswer)
   }),
   defineMethod({
     name: 'pulse.addInboxItem',

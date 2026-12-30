@@ -7,6 +7,7 @@ import {
   HQ_PHONE_UNSENT_SOURCE,
   type HqJournalQuery
 } from '../../../shared/hq-journal'
+import { HQ_PERMISSION_RESEND_SOURCE } from '../../../shared/pulse-permission'
 
 /** `null` when the query can match nothing (an empty room list). */
 export function journalWhere(query: HqJournalQuery): { sql: string; args: SqliteBindings } | null {
@@ -71,12 +72,12 @@ export function journalWhere(query: HqJournalQuery): { sql: string; args: Sqlite
     const sendId = `substr(journal.dedupe_key, ${HQ_OWNER_SEND_KEY.length + 1})`
     // Why here, before the limit: a reader of one kind or one page never sees the card next to its message.
     where.push(
-      `source IS NOT ? AND NOT EXISTS (SELECT 1 FROM journal card
+      `source IS NOT ? AND source IS NOT ? AND NOT EXISTS (SELECT 1 FROM journal card
          WHERE substr(journal.dedupe_key, 1, ${HQ_OWNER_SEND_KEY.length}) = ?
          AND card.dedupe_key >= ? || ${sendId} || ':' AND card.dedupe_key < ? || ${sendId} || ';')`
     )
     const card = `${HQ_PHONE_UNSENT_SOURCE}:`
-    args.push(HQ_PHONE_UNSENT_SOURCE, HQ_OWNER_SEND_KEY, card, card)
+    args.push(HQ_PHONE_UNSENT_SOURCE, HQ_PERMISSION_RESEND_SOURCE, HQ_OWNER_SEND_KEY, card, card)
   }
   if (query.kind) {
     const family = query.kind.endsWith('*') ? query.kind.slice(0, -1) : null

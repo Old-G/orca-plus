@@ -66,6 +66,18 @@ export type OutgoingSentContext = {
   permissionStopped?: 'phone' | 'phone-unsure'
 }
 
+/** What an agent may read of a decision: no words of an answer its asking chat does not have. */
+export function withoutUndeliveredAnswer<T extends { sentContext: OutgoingSentContext | null }>(
+  decision: T
+): T {
+  const context = decision.sentContext
+  if (!context?.permissionDelivery || context.permissionDelivery === 'delivered') {
+    return decision
+  }
+  const { permissionText: _text, permissionNote: _note, ...sentContext } = context
+  return { ...decision, sentContext }
+}
+
 export type PermissionPhone = { deviceId: string; pairedAt: number; grant: string }
 
 export type OutgoingSentExtras = {

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { afterEach, describe, expect, it } from 'vitest'
+import { readOutgoingSentContext } from '../../../../shared/outgoing-approval/outgoing-sent-context'
 import type { OrcaRuntimeService } from '../../orca-runtime'
 import { PulseDb } from '../../../orca-plus/pulse/pulse-db'
 import { RuntimePulseCommands } from '../../runtime-pulse-commands'
@@ -215,6 +216,28 @@ describe('pulse RPC methods', () => {
     expect(await call('pulse.listDecisions', { limit: 5 })).toMatchObject([
       { kind: 'decision', title: 'Ship Monday' }
     ])
+  })
+
+  it('decisions list no words of an answer the asking chat did not get', async () => {
+    const { call, commands } = setup()
+    const answer = (permissionDelivery: 'pending' | 'failed' | 'delivered') => {
+      const words = `Only after payroll, ${permissionDelivery}`
+      const { id } = commands.pulseLogDecision({ title: permissionDelivery, source: 'owner' })
+      open[0].setDecisionContext(id, {
+        ...readOutgoingSentContext({ chatName: 'Payouts' })!,
+        permissionDelivery,
+        permissionText: `Approved. ${words}`,
+        permissionNote: words
+      })
+    }
+    answer('pending')
+    answer('failed')
+    answer('delivered')
+    const seen = JSON.stringify(await call('pulse.listDecisions', { limit: 5 }))
+    expect(seen).not.toMatch(/payroll, (?:pending|failed)/)
+    expect(seen).toContain('Only after payroll, delivered')
+    expect(seen).toContain('"permissionDelivery":"failed"')
+    expect(JSON.stringify(commands.pulseListDecisions(5))).toContain('Only after payroll, failed')
   })
 
   it('rejects bad params before they reach the database', async () => {
