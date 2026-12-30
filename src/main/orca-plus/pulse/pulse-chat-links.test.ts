@@ -20,6 +20,14 @@ afterEach(() => {
 const link = (sessionId: string, parentSessionId: string, at = 1) =>
   ({ sessionId, parentSessionId, via: 'launch', at }) as const
 
+/** The row a build before TR1 wrote for every first message between two chats. */
+const storedMessageLink = (d: PulseDb, sessionId: string, parentSessionId: string, at = 1): void =>
+  void d['core'].db
+    .prepare(
+      "INSERT INTO chat_links (session_id, parent_session_id, via, at) VALUES (?, ?, 'send', ?)"
+    )
+    .run(sessionId, parentSessionId, at)
+
 describe('chat pins', () => {
   it('a pin is its own flag: set, kept once, taken back, never a role', () => {
     const d = db()
@@ -307,7 +315,7 @@ describe('chat links', () => {
     })
   })
 
-  it('reads a chat send recorded before links were written as a link from the sending chat', () => {
+  it('a message makes no parent, written now, stored by an older build or read from the journal (TR1)', () => {
     const d = db()
     const base = {
       agent: 'claude',
@@ -344,8 +352,24 @@ describe('chat links', () => {
         dedupeKey: null
       }
     ])
-    expect(d.chats.list().links).toEqual([
-      { sessionId: 'kid', parentSessionId: 'brain', via: 'send', at: 5 }
+    storedMessageLink(d, 'peer', 'brain')
+    d.chats.link({ ...link('told', 'brain'), via: 'send' })
+    for (const storedOnly of [false, true]) {
+      expect(d.chats.list(undefined, undefined, storedOnly).links).toEqual([])
+    }
+    expect(['peer', 'told'].map((id) => d.chats.isAgentOpened(id))).toEqual([false, false])
+  })
+
+  it('a message first does not take the place of the launch, nor block one the other way (TR1)', () => {
+    const d = db()
+    d.chats.link({ ...link('kid', 'stranger', 1), via: 'send' })
+    d.chats.link({ ...link('lead', 'kid', 2), via: 'send' })
+    expect(d.chats.link(link('kid', 'lead', 3))).toBe(true)
+    storedMessageLink(d, 'lead2', 'kid2')
+    expect(d.chats.link(link('kid2', 'lead2', 4))).toBe(true)
+    expect(d.chats.list().links.map((row) => [row.sessionId, row.parentSessionId])).toEqual([
+      ['kid2', 'lead2'],
+      ['kid', 'lead']
     ])
   })
 
@@ -370,18 +394,8 @@ describe('chat links', () => {
       { ...base, sessionId: 'sendmoved', address: 'acme/sendmoved' }
     ])
     d.chats.link(link('a', 'brain', 2))
-    d.chats.link({
-      sessionId: 'sendmoved',
-      parentSessionId: 'brain',
-      via: 'send',
-      at: 2
-    })
-    d.chats.link({
-      sessionId: 'b',
-      parentSessionId: 'brain',
-      via: 'send',
-      at: 3
-    })
+    storedMessageLink(d, 'sendmoved', 'brain', 2)
+    storedMessageLink(d, 'b', 'brain', 3)
     d.chats.link(link('moved', 'brain', 4))
     d.chats.moveLead({
       chat: 'acme/moved',
@@ -426,11 +440,15 @@ describe('chat links', () => {
       ['moved', 'lead2']
     ])
     expect(d.chats.launchLinks()).toEqual(fromList)
-    // The phone board's cheap read: every link and Lead move but the one only the journal scan finds.
+    // A move names the Lead of a chat nobody launched too; a message alone names none (TR1).
     const { links: stored, moved } = d.chats.list(undefined, undefined, true)
     expect(moved?.sort()).toEqual(['acme/moved', 'acme/sendmoved', 'moved', 'sendmoved'])
-    expect(stored.map((row) => row.sessionId).sort()).toEqual(['a', 'b', 'moved', 'sendmoved'])
-    expect(stored).toEqual(d.chats.list().links.filter((row) => row.sessionId !== 'kid'))
+    expect(stored.map((row) => [row.sessionId, row.parentSessionId]).sort()).toEqual([
+      ['a', 'brain'],
+      ['moved', 'lead2'],
+      ['sendmoved', 'lead2']
+    ])
+    expect(stored).toEqual(d.chats.list().links)
   })
 
   it('launchLinks: a chat that continues a launched chat is launched by the same chat, a link of its own wins (C5)', () => {
@@ -470,12 +488,7 @@ describe('chat links', () => {
     d.chats.link(link('one', 'lead', 2))
     d.chats.link(link('own', 'other', 3))
     // Chat two only got a message from the Lead — no launch link.
-    d.chats.link({
-      sessionId: 'two',
-      parentSessionId: 'lead',
-      via: 'send',
-      at: 4
-    })
+    storedMessageLink(d, 'two', 'stranger', 4)
     const byId = new Map(d.chats.launchLinks().map((row) => [row.sessionId, row.parentSessionId]))
     expect(byId.get('two')).toBe('lead')
     expect(byId.get('three')).toBe('lead')

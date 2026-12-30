@@ -50,12 +50,10 @@ function session(c: PulseCore, id: string, at: number): void {
 }
 const role = (c: PulseCore, id: string, r: string): void =>
   void c.db.prepare('INSERT INTO chat_roles (session_id, role, at) VALUES (?, ?, 1)').run(id, r)
-const link = (c: PulseCore, id: string, parent: string): void =>
+const link = (c: PulseCore, id: string, parent: string, via = 'launch'): void =>
   void c.db
-    .prepare(
-      "INSERT INTO chat_links (session_id, parent_session_id, via, at) VALUES (?, ?, 'launch', 1)"
-    )
-    .run(id, parent)
+    .prepare('INSERT INTO chat_links (session_id, parent_session_id, via, at) VALUES (?, ?, ?, 1)')
+    .run(id, parent, via)
 
 describe('router graph: tasks', () => {
   it('names a task by the first chat of its handoff chain', () => {
@@ -74,6 +72,15 @@ describe('router graph: tasks', () => {
     expect(ownerTaskOf(c, 'ask')).toBe('p1')
     expect(ownerTaskOf(c, 'w')).toBe('w')
     expect(ownerTaskOf(c, 'inbox')).toBe('inbox')
+  })
+  it('a message from a Lead makes a chat neither its task nor its worker (TR1)', () => {
+    const c = core()
+    session(c, 'mine', 1)
+    session(c, 'L1', 1)
+    role(c, 'L1', 'lead')
+    link(c, 'mine', 'L1', 'send')
+    expect(ownerTaskOf(c, 'mine')).toBe('mine')
+    expect(leadOfChat(c, 'mine')).toBeNull()
   })
 })
 

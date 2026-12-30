@@ -124,7 +124,7 @@ export function ownerTaskOf(core: PulseCore, sessionId: string): string {
     return task
   }
   const parent = core.db
-    .prepare('SELECT parent_session_id FROM chat_links WHERE session_id = ?')
+    .prepare("SELECT parent_session_id FROM chat_links WHERE session_id = ? AND via = 'launch'")
     .get(task)
   return parent ? taskOfChat(core, String(parent.parent_session_id)) : task
 }

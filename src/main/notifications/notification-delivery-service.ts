@@ -65,7 +65,7 @@ export type NotificationDeliveryDependencies = {
   isBotSession?: (request: NotificationDispatchRequest) => boolean
   /** Custom build (slack-notifications): posts agent updates to Slack; absent when not wired. */
   dispatchSlackNotification?: (request: NotificationDispatchRequest) => void
-  /** Custom build (quiet-notifications): another agent started or fed the chat behind this session id. */
+  /** Custom build (quiet-notifications): another agent started the chat behind this session id. */
   isAgentOpenedChat?: (sessionId: string) => boolean
   /** True when the screen is locked or the user has been idle; undefined when unknown. */
   isDesktopAway?: () => boolean | undefined
