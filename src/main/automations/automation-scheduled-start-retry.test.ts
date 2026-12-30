@@ -288,6 +288,7 @@ describe('a recurring run whose agent fails to start', () => {
         store,
         runs,
         wakeGateDelayMs: 0,
+        isActive: () => true,
         once: null,
         inLane: (_id, operation) => operation(),
         resolveTarget: (row) => resolveAutomationRunTarget(store, row),

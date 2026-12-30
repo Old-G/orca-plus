@@ -254,7 +254,10 @@ export function registerNotificationHandlers(
           { createNotificationChatFacts },
           { getSlackNotificationChannel }
         ]) => {
-          const slackChannel = getSlackNotificationChannel(store, runtime)
+          const slackChannel = getSlackNotificationChannel(
+            'getWorktreeMeta' in store ? store : { getWorktreeMeta: () => undefined },
+            runtime
+          )
           return createService({
             readNotificationSettings: () => store.getSettings().notifications,
             findActiveWindow: (request) =>

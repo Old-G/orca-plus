@@ -213,7 +213,7 @@ export class ClaudeSignInCatchUp {
     // Why: an automation that cannot start now stays owed; a refusal row would erase the debt.
     const captured = pass.captureTarget(listed)
     const place = ctx.resolveTarget(captured)
-    if (await ctx.describeRefusal(place)) {
+    if (await ctx.describeRefusal(place, captured, 'scheduled')) {
       return
     }
     if (place.ok && refusedRunPrecheck(captured, place.cwd, debt) === 'changed') {

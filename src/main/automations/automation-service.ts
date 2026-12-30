@@ -375,7 +375,7 @@ export class AutomationService {
     const target = this.resolveTarget(automation)
     // Why: an automation that cannot start now stays owed; a refusal row would erase the debt.
     if (
-      await describeScheduledTickRefusal(this.store, {
+      await describeAdmissionRefusal(this.store, automation, 'scheduled', {
         target,
         canDispatch: canDispatchTo(
           { repo: Boolean(this.availableLauncher()), bot: Boolean(this.opts.botDispatcher) },

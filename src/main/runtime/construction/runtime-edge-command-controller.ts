@@ -57,17 +57,15 @@ type EmulatorHost = ConstructorParameters<typeof RuntimeEmulatorCommands>[0]
 const BROWSER_COMMAND_NAMES = Object.keys(browserCommandArguments).filter(isBrowserCommandName)
 
 // Why: ClickUp commands are small and eager; upstream's lazy binders only cover Jira/emulator.
-function bindPrefixedMethods<T extends object>(
-  instance: T,
-  prefix: string
-): Partial<PublicMethods<T>> {
+function bindPrefixedMethods<T extends object>(instance: T, prefix: string): PublicMethods<T> {
   const bound: Record<string, unknown> = {}
   for (const name of Object.getOwnPropertyNames(Object.getPrototypeOf(instance))) {
     if (name.startsWith(prefix)) {
       bound[name] = (instance[name as keyof T] as (...args: unknown[]) => unknown).bind(instance)
     }
   }
-  return bound as Partial<PublicMethods<T>>
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: every public method of both command classes starts with its prefix.
+  return bound as PublicMethods<T>
 }
 
 function bindBrowserMethods<T extends object, Name extends keyof T>(

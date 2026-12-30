@@ -26,7 +26,7 @@ export type WindowRelayLists = {
 }
 
 type NotifierMethod = keyof RuntimeNotifier
-type RelayArgs<M extends NotifierMethod> = Parameters<RuntimeNotifier[M]>
+type RelayArgs<M extends NotifierMethod> = Parameters<NonNullable<RuntimeNotifier[M]>>
 
 /** `host`: a host-wide event with no workspace, forwarded untouched. `notice`: a fact the window
  *  mirrors; dropped for a teammate's target, as no window shows it. `act`: the window changes its

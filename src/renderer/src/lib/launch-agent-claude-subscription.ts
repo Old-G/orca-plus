@@ -28,7 +28,7 @@ export function withPickedSubscription<
 }
 
 export function structuredArgs(
-  agent: TuiAgent,
+  agent: string,
   subscriptionId: string | undefined
 ): { claudeSubscriptionId?: string } {
   return agent === 'claude' && subscriptionId ? { claudeSubscriptionId: subscriptionId } : {}

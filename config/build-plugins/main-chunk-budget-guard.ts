@@ -164,8 +164,9 @@ const ORCA_PLUS_WORKER_CLOSURE_ALLOWANCE = 16 * 1024
 // the zod-desktop chunk the journal reader loads; upstream reaches that parser only on demand.
 const ORCA_PLUS_WORKER_CLOSURE_EXTRA: Readonly<Record<string, number>> = {
   'journal-sql-reader-entry': 96 * 1024,
-  // 29.12 sync: upstream's own growth plus the chat titles and automated sessions it reads (+822 bytes).
-  'session-scanner-service-entry': 8 * 1024
+  // Upstream's own growth plus the chat titles and automated sessions it reads (29.12 sync: +822 bytes,
+  // 31.12 sync: 1,084,600 bytes in all).
+  'session-scanner-service-entry': 24 * 1024
 }
 
 function orcaPlusWorkerClosureBudget(workerName: string, budgetBytes: number): number {
