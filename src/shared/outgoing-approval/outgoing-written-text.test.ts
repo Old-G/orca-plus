@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { setRemoteNoApprove } from './outgoing-remote-own-rules'
 import { classifyShellCommandAll } from './outgoing-shell-rules'
 
 const asks = (command: string, cwd = '/work/app'): boolean =>
@@ -98,6 +99,10 @@ describe('text that may run keeps its card', () => {
       'a script prints it into a shell',
       `${write('/tmp/a.py', `print("""${WIPE}""")`)}\npython3 /tmp/a.py | sh`
     ],
+    [
+      'a script prints it into a file that is run',
+      `${write('/tmp/a.py', `print("""${WIPE}""")`)}\npython3 /tmp/a.py > /tmp/go; bash /tmp/go`
+    ],
     ['written on the server', `ssh host-a "cat > /etc/cron.daily/x <<'E'\nrm -rf /srv/data\nE\n"`],
     [
       'written after a quote in a comment',
@@ -157,5 +162,119 @@ describe('a server call in a substitution makes only itself a server', () => {
     `H=$(ssh host-a hostname); ssh $H rm -rf /srv/data`
   ])('%s asks', (command) => {
     expect(asks(command)).toBe(true)
+  })
+})
+
+describe('the written text changes no answer about the step beside it', () => {
+  beforeAll(() =>
+    setRemoteNoApprove({
+      hosts: ['host-a'],
+      rmPaths: ['/tmp/*', '~/tmp/*'],
+      containers: ['x-test']
+    })
+  )
+  afterAll(() => setRemoteNoApprove(null))
+
+  const held = (command: string): string[] =>
+    classifyShellCommandAll(command, '/work/app')
+      .filter(({ hold }) => hold !== 'other')
+      .map(({ service, operation, hold }) => `${service}/${operation}/${hold}`)
+
+  const DB = `~/Library/Application Support/orca-plus/orca-plus-pulse.db`
+  const edit = (text: string): string =>
+    `python3 - <<'E'\np='src/a.py'; s=open(p).read()\ns=s.replace('x', '''${text}''')\nopen(p,'w').write(s)\nE`
+  const commit = (text: string): string => `git commit -q -F - <<'E' 2>&1 | tail -5\n${text}\nE`
+  const append = (text: string): string => `cat >> runs/a.md <<'EOF'\n- ${text}\nEOF`
+
+  // The ten shapes of real commands: what they write, and the step on the agent's own places beside it.
+  const SHAPES: [string, string, string][] = [
+    [
+      'an archive put on the own server',
+      edit(`cr.execute("UPDATE stock SET batch = 1")`),
+      `git archive HEAD app | ssh host-a 'rm -rf /tmp/run/app && tar -x -C /tmp/run && cd /tmp/run && (nohup ./run.sh update /app > run2.log 2>&1 &)'`
+    ],
+    [
+      'probes copied into the own container',
+      `D=runs/scripts\ncat > $D/one.sh <<'E'\nexec python /app/one.py "$@"\nE\ncat > $D/rest.py <<'E'\nimport subprocess\nsubprocess.run(["ssh", "host-b", "rm -rf /srv/data"])\nE`,
+      `scp -q runs/other.sh host-a:/tmp/ && ssh host-a 'docker cp -q /tmp/other.sh x-test:/tmp/other.sh; rm /tmp/other.sh'`
+    ],
+    [
+      'a temporary file removed in a container',
+      edit('0 6 * * * docker exec app python -m app.silent'),
+      `ssh host-a 'docker exec -u 0 app rm -f /tmp/a.py /tmp/b.py; docker exec app ls /tmp | head'`
+    ],
+    [
+      'a note after a cleanup',
+      append(`removed by ${WIPE}`),
+      `ssh host-a 'docker exec app rm -f /tmp/a.py; rm -f /tmp/a.py'`
+    ],
+    [
+      'a probe run and removed',
+      edit(WIPE),
+      `ssh host-a 'cd ~/app; docker compose exec -T app sh -c "mkdir -p /tmp/p"; docker compose exec -T app rm -r /tmp/p; rm /tmp/p.tgz' </dev/null`
+    ],
+    [
+      'a commit and an own folder removed',
+      commit(`fix: no more ${WIPE}`),
+      `ssh host-a 'rm -rf ~/tmp/probe-1' && echo cleaned`
+    ],
+    [
+      'a stand brought up',
+      edit('psql -c "DROP DATABASE stage"'),
+      `ssh host-a 'cd ~/stand && git pull -q; timeout 100 bash stand/stage.sh up > ~/logs/up.log 2>&1 </dev/null; cat ~/logs/up.log'`
+    ],
+    [
+      'a stand rehearsed',
+      edit('echo "DROP DATABASE stage;"'),
+      `git push -q; ssh host-a 'cd ~/stand && git pull -q && (setsid nohup bash -c "bash stand/stage.sh rehearse >~/logs/r.log 2>&1" </dev/null >/dev/null 2>&1 &)'`
+    ],
+    [
+      'an own script started',
+      edit('CREATE TABLE a(b); INSERT INTO a'),
+      `scp -q prompt.md host-a:tmp/probe/prompt.md\nssh host-a 'cd ~/tmp/probe; nohup setsid ./run.sh image:1 >out/q.log 2>&1 </dev/null & sleep 5; docker ps'`
+    ],
+    [
+      'a script from the disk',
+      `python3 - <<'EOF'\nfrom pathlib import Path\np = Path("runs/a.md")\np.write_text(p.read_text() + """back: sqlite3 '${DB}' ".restore 'x.db'" """)\nEOF`,
+      `python3 -I ~/.probe/merge.py merge 15`
+    ]
+  ]
+
+  it.each(SHAPES)('%s asks nothing with it and without it', (_name, text, step) => {
+    expect(held(step)).toEqual([])
+    expect(held(`${text}\n${step}`)).toEqual([])
+    expect(held(`${step}\n${text}`)).toEqual([])
+  })
+
+  const FORBIDDEN: [string, string][] = [
+    ['a server off the list', `ssh host-b 'rm -rf /srv/data'`],
+    ['a delete outside the own folders', `ssh host-a 'rm -rf /srv/data'`],
+    ['a write to a server database', `ssh host-a 'psql app -c "DELETE FROM orders"'`],
+    [
+      'a message to a person',
+      `curl -X POST https://slack.com/api/chat.postMessage -d '{"channel":"C0AAAAAAAAA","text":"hi"}'`
+    ]
+  ]
+
+  describe.each(FORBIDDEN)('%s keeps its card', (_kind, bad) => {
+    it.each(SHAPES)('beside %s', (_name, text, step) => {
+      const card = held(bad)
+      expect(card).not.toEqual([])
+      for (const command of [`${text}\n${bad}`, `${bad}\n${text}`, `${text}\n${step}\n${bad}`]) {
+        expect(held(command)).toEqual(expect.arrayContaining(card))
+      }
+    })
+  })
+
+  describe('a script just written and run keeps its card', () => {
+    it.each(SHAPES)('beside %s', (_name, text, step) => {
+      for (const [, bad] of FORBIDDEN) {
+        const file = write('/tmp/go.sh', bad)
+        expect(held(`${text}\n${file}\n${step}\nbash /tmp/go.sh`)).not.toEqual([])
+        expect(
+          held(`${file}\n${text}\nscp /tmp/go.sh host-b:/tmp/ && ssh host-b 'sh /tmp/go.sh'`)
+        ).not.toEqual([])
+      }
+    })
   })
 })

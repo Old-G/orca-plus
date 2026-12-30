@@ -56,6 +56,10 @@ const IRREVERSIBLE = [
   `docker --config "/w/a run b" --context prod exec app alembic upgrade head`,
   `podman --log-level debug --connection prod exec app alembic upgrade head`,
   `DOCKER_HOST=ssh://host-b docker compose down --volumes`,
+  // A setting alone names the other engine; on this machine the same calls ask nothing.
+  `DOCKER_HOST=ssh://host-b docker system prune -af`,
+  `CONTAINER_HOST=ssh://host-b podman rm -f app`,
+  `docker context use prod; docker rm -f app`,
   `ssh host-a 'docker logs app | grep -v INFO; docker rm -fv app'`,
   // Folders on a server that are neither temporary nor listed.
   `ssh host-a 'rm -rf /srv/app'`,

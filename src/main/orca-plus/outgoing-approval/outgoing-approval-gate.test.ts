@@ -2,6 +2,10 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { holdOwnCall } from './outgoing-own-calls'
 import { PulseDb } from '../pulse/pulse-db'
 import { OutgoingApprovalGate, type GateReply } from './outgoing-approval-gate'
+import {
+  outgoingApprovalBellItem,
+  splitOutgoingApprovalBody
+} from '../../../shared/outgoing-approval/outgoing-approval-bell'
 import { matchStandingRule } from '../../../shared/outgoing-approval/outgoing-standing-rules'
 
 const open: PulseDb[] = []
@@ -278,6 +282,20 @@ describe('OutgoingApprovalGate', () => {
     const released = output(await gate.wait(id))
     expect(released.permissionDecision).toBe('allow')
     expect(released.updatedInput).toBeUndefined()
+  })
+
+  it('a long command is on the card to its last word, and its edited text runs whole', async () => {
+    const { gate, db } = setup()
+    const command = `ssh host-a 'rm -rf /srv/data' # ${'x'.repeat(60_000)} the end`
+    const { hook, ...rest } = slackHook()
+    const id = pendingId(
+      gate.submit({ ...rest, hook: { ...hook, tool_name: 'Bash', tool_input: { command } } })
+    )
+    const { body } = outgoingApprovalBellItem(db.getDraft(id)!)
+    expect(splitOutgoingApprovalBody(body ?? null).text).toBe(command)
+    const edited = `${command}, edited`
+    gate.decide(id, 'edited', edited)
+    expect(output(await gate.wait(id)).updatedInput).toEqual({ command: edited })
   })
 
   it('a card stored with a clipped text is not approved as it is: the owner did not see its end', async () => {
