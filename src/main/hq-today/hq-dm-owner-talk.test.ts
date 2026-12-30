@@ -323,6 +323,47 @@ describe('a card he answered by hand is a quiet line', () => {
     expect(await poll(12 * MIN, joined, [], first)).toMatchObject({ quiet: [], raises: ['b.pdf'] })
   })
 
+  describe('the request was edited while it waited for its card', () => {
+    const open = () => ({ ownerTalk: hqDmTalkFiles(dir), slackAccount: () => 'ann' })
+    const was = ann(0, 'отчёт пустой', { links: ['https://a.example/1'], files: ['a.pdf'] })
+
+    it.each([
+      ['words', { text: 'отчёт пустой, посмотри договор' }],
+      ['a link', { links: ['https://a.example/2'] }],
+      ['a file', { files: ['b.pdf'] }]
+    ])('%s after his answer: the card is whole, also over a restart', async (_what, over) => {
+      const now = [{ ...was, ...over }]
+      await poll(MIN, [was], [hi, answer], open())
+      await poll(2 * MIN, now, [hi, answer], open())
+      expect(await poll(11 * MIN, now, [hi, answer], open())).toMatchObject({
+        texts: [now[0].text],
+        manual: [true],
+        quiet: []
+      })
+    })
+
+    it('seen only when the card is due', async () => {
+      await poll(9 * MIN, [was], [hi, answer], open())
+      const now = [{ ...was, text: 'посмотри договор' }]
+      expect((await poll(11 * MIN, now, [hi, answer], open())).quiet).toEqual([])
+    })
+
+    it('a plain question he answered, edited into another, is not dropped', async () => {
+      await poll(MIN, [ann(0, 'ты на созвоне?')], [hi, [40, 'да']], open())
+      const now = [ann(0, 'договор у Боба?')]
+      expect(await texts(11 * MIN, now, [hi, [40, 'да']], open())).toEqual(['договор у Боба?'])
+    })
+
+    it('before his answer: he answered the new words', async () => {
+      const now = [{ ...was, text: 'отчёт пустой, посмотри' }]
+      await poll(20 / 60, [was], [hi], open())
+      await poll(MIN, now, [hi], open())
+      const got = await poll(11 * MIN, now, [hi, [2 * MIN, 'да, сделаю']], open())
+      expect(got.quiet).toEqual(['отчёт пустой, посмотри'])
+      expect(JSON.stringify([...got.raised().values()])).not.toContain('dmEditedAt')
+    })
+  })
+
   it('a card a chat has, or gave back, is not a quiet line', async () => {
     const { raised } = await poll(11 * MIN, [ann(0, 'отчёт пустой')], [hi, answer])
     const card = readHqIntake([...raised().values()][0])!

@@ -184,6 +184,16 @@ export function hqReadRequests(
       closed.members.add(key)
     }
   }
+  // Why: Slack's search does not say when a message was edited; the words the last poll kept do.
+  for (const { card } of talk?.held ?? []) {
+    const key = hqIntakeKey(card)
+    const draft = seen.get(key)
+    const words = (from: HqIntakeDraft) => JSON.stringify([from.text, from.links, from.files])
+    const dmEditedAt = draft && words(draft) !== words(card) ? observedAt : card.dmEditedAt
+    if (draft && dmEditedAt) {
+      seen.set(key, { ...draft, dmEditedAt })
+    }
+  }
   const resting = (talk?.held ?? []).filter(({ until, card }) => {
     const key = hqIntakeKey(card)
     if (seen.has(key) || carded.has(key) || marked.has(key)) {

@@ -85,10 +85,13 @@ export function hqDmOwnerTalk(
   if (!replies.length) {
     return null
   }
+  // Why: he answered the words as they stood; ones edited since are still open.
+  const edited = Math.max(...burst.map((line) => line.dmEditedAt ?? 0))
+  const current = replies.filter((line) => line.at > edited)
   const said = burst.map((line) => line.text).join('\n')
   const question = hqDmQuestion(said) && !asks(burst)
-  if (question && replies.some((line) => answers(line.text, said))) {
+  if (question && current.some((line) => answers(line.text, said))) {
     return 'answered'
   }
-  return replies.some((line) => told(line.text, said)) ? 'replied' : 'spoke'
+  return current.some((line) => told(line.text, said)) ? 'replied' : 'spoke'
 }

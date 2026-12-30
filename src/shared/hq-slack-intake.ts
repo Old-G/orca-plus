@@ -110,6 +110,8 @@ export type HqIntake = {
   dmParts?: HqDmPart[]
   /** First observation of this DM message, independent of Slack search delay. */
   dmSeenAt?: number
+  /** When a poll saw this waiting message changed: only his words after that answer it. */
+  dmEditedAt?: number
   /** The owner already wrote back under this DM himself: only he sends it anywhere. */
   ownerSpoke?: true
   /** The messages of this card his own words stand under; one that is not here is not answered. */
@@ -321,9 +323,12 @@ function strings(raw: object, key: string): string[] {
   return Array.isArray(value) ? value.filter((entry) => typeof entry === 'string') : []
 }
 
-function readDmSeenAt(raw: object): { dmSeenAt?: number } {
-  const dmSeenAt = Reflect.get(raw, 'dmSeenAt')
-  return Number.isSafeInteger(dmSeenAt) && dmSeenAt >= 0 ? { dmSeenAt } : {}
+function readDmTime<K extends 'dmSeenAt' | 'dmEditedAt'>(
+  raw: object,
+  key: K
+): { [P in K]?: number } {
+  const at = Reflect.get(raw, key)
+  return Number.isSafeInteger(at) && at >= 0 ? ({ [key]: at } as { [P in K]?: number }) : {}
 }
 
 function readDmParts(raw: object, ts: string): { dmParts?: HqDmPart[] } {
@@ -356,7 +361,7 @@ function readDmParts(raw: object, ts: string): { dmParts?: HqDmPart[] } {
       ts: ids[i],
       ...(more.length ? { more } : {}),
       at: part.at,
-      ...readDmSeenAt(part),
+      ...readDmTime(part, 'dmSeenAt'),
       length: part.length,
       links: strings(part, 'links'),
       files: strings(part, 'files'),
@@ -419,7 +424,8 @@ export function readHqIntake(refId: string | null): HqIntake | null {
       ? { waitingReview: strings(raw, 'waitingReview') }
       : {}),
     ...(text(raw, 'sourceScope') ? { sourceScope: text(raw, 'sourceScope') ?? '' } : {}),
-    ...readDmSeenAt(raw),
+    ...readDmTime(raw, 'dmSeenAt'),
+    ...readDmTime(raw, 'dmEditedAt'),
     ...(Reflect.get(raw, 'byHand') === true ? { byHand: true as const } : {}),
     ...(Reflect.get(raw, 'ownerSpoke') === true ? { ownerSpoke: true as const } : {}),
     ...(strings(raw, 'ownerAnswered').length > 0
