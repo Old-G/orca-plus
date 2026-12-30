@@ -117,7 +117,8 @@ it.each([
   `ssh myserver 'docker ${LONG} exec -e DRY=1 api python x.py'`,
   `docker ${LONG} exec -e APPLY=1 api python x.py`,
   `ssh myserver 'docker ${LONG} logs api | python3 report.py --apply'`,
-  `ssh myserver 'docker ${LONG} logs python.py --apply'`
+  `ssh myserver 'docker ${LONG} logs python.py --apply'`,
+  `ssh myserver 'docker ${LONG} logs python.py --apply' exec x`
 ])('passes %s', (command) => {
   expect(keepsCard(command)).toBe(false)
 })
