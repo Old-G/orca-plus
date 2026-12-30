@@ -22,6 +22,7 @@ import { sameAccountHome } from '../../native-chat/agent-session-wire/recovery/s
 import {
   initialSwitchStop,
   hasClaudeNonSubscriptionSettingsEnv,
+  type RecoveryHistorySubject,
   type RecoveryTranscriptReader
 } from './account-recovery-history'
 import { recordManagedSourceCooldowns } from './automatic-switch-source-recording'
@@ -79,8 +80,8 @@ type Deps = {
   markSignedOut?: (accountId: string, signedOutAt: number) => Promise<void> | void
   /** Usage ids of the accounts whose sign-in the provider refused. */
   rejected?: () => ReadonlySet<string>
-  /** Claude only: whether launches in this account's folder would bill an API key. */
-  billsApiKey?: (home: string) => Promise<boolean>
+  /** Claude only: whether launches of `chats` in this account's folder would bill an API key. */
+  billsApiKey?: (home: string, chats: readonly RecoveryHistorySubject[]) => Promise<boolean>
   launchEnv: () => NodeJS.ProcessEnv
   launchHome: (record: AgentSessionRecord) => Promise<AgentSessionAccountHome | null>
   hostLaunchHome?: () => Promise<AgentSessionAccountHome | null>
@@ -88,7 +89,8 @@ type Deps = {
   canPrepare: () => boolean
   select: (
     id: string,
-    beforeCommit: (stillIdle: () => boolean) => void
+    beforeCommit: (stillIdle: () => boolean) => void,
+    chats: readonly RecoveryHistorySubject[]
   ) => Promise<{ activeAccountId: string | null } | undefined> | undefined
   now: () => number
 }
@@ -297,7 +299,7 @@ export async function switchAccountAfterLimit(
       const sameHost = () => deps.lane.hostId(deps.settings()) === id
       let selectP: Promise<{ activeAccountId: string | null } | undefined> | undefined
       try {
-        selectP = deps.select(next.candidate.id, rec.beforeCommit)
+        selectP = deps.select(next.candidate.id, rec.beforeCommit, affected.map(recoverySubject))
         const sel = selectP ? await boundedSwitchAwait(selectP, deadlineAt, deps.now) : undefined
         settled = true
         moved = sel?.activeAccountId === next.candidate.id

@@ -362,3 +362,18 @@ it('a phone that names no HQ folder is not held with other chats’ messages', a
   expect(sent.heldUntil).toBeUndefined()
   expect(await rig!.drafts()).toMatchObject([{ state: 'waiting' }])
 })
+
+it('a question answered from a phone comes back as one card, with the question and the words', async () => {
+  const threads = await setUp()
+  const { entry } = await threads.report({ sessionId: CHAT }, { done: 'Built', ask: 'Ship it?' })
+  await rig!.workingSend()
+  await threads.send({}, { ...phone, replyTo: entry.id })
+  paired = false
+  await lookUntil(() => expect(unsent()).toHaveLength(1))
+  const open = () => db.listJournal({ needs: 'owner', status: 'open' })
+  expect(open()).toMatchObject([
+    { sessionId: CHAT, needs: 'owner:reply', body: `> Built — Ship it?\n\n${PHONE.text}` }
+  ])
+  await threads.send({}, { ...PHONE, replyTo: open()[0].id })
+  expect(open()).toEqual([])
+})

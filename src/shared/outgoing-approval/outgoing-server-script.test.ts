@@ -34,7 +34,14 @@ afterEach(() => {
   setScriptReader(() => null)
 })
 
+const LONG_OPTION = `--config ${'/very/long/path'.repeat(30)}`
+
 const HELD = [
+  // More options before the verb than the scan reads.
+  `ssh myserver 'docker ${LONG_OPTION} exec -e APPLY=1 api python x.py'`,
+  `ssh myserver 'docker ${LONG_OPTION} run --rm -e APPLY=1 api-image python x.py'`,
+  `docker ${LONG_OPTION} --context prod exec -e APPLY=1 api python x.py`,
+  `ssh myserver 'docker compose \\\n  -f a.yml \\\n  exec -T -e APPLY=1 app python x.py'`,
   `ssh myserver 'docker exec -i -e APPLY=1 -w /app api python -' < /w/plan.py 2>&1 | tail`,
   `ssh me@myserver "docker exec -e 'APPLY=1' api python3 /tmp/x.py"`,
   `ssh myserver 'docker exec -i --env DRY=0 api python -' < /w/plan.py`,
@@ -99,6 +106,8 @@ it.each([
   `ssh myserver 'docker compose exec -T app python -m tools.e2e_cleanup --ts 1.2 --apply 2>&1 | tail -5'`,
   `ssh myserver 'docker exec api python manage.py check --no-apply'`,
   `docker exec -e APPLY=1 api python x.py`,
+  `docker ${LONG_OPTION} exec -e APPLY=1 api python x.py`,
+  `ssh myserver 'docker ${LONG_OPTION} logs api'; APPLY=1 python x.py`,
   `podman exec -e APPLY=1 api python x.py`,
   `ssh myserver 'docker exec -unode api-check python x.py --apply'`,
   `docker --config /w/cfg run -c 512 -e APPLY=1 api python x.py`,

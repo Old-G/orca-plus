@@ -22,7 +22,7 @@ export function hqAnsweredByHand(card: HqIntake): boolean {
   )
 }
 
-/** What the person wrote or edited since his answer, when that makes the quiet line a card again. */
+/** What the person wrote, edited or took away since his answer, when that makes the quiet line a card again. */
 export function hqAnsweredNews(before: HqIntake | null, now: HqIntake): string | null {
   if (!before || now.ownerAnswered || now.sent || now.taken || !hqAnsweredByHand(before)) {
     return null
@@ -35,7 +35,12 @@ export function hqAnsweredNews(before: HqIntake | null, now: HqIntake): string |
       ...part.files.filter((file) => !was?.files.includes(file))
     ]
     const words = was?.text === part.text ? '' : part.text.trim()
-    return hqCaseAsks(part) ? [words || brought.join('\n')] : []
+    const gone = [
+      ...(was?.links.filter((link) => !part.links.includes(link)) ?? []),
+      ...(was?.files.filter((file) => !part.files.includes(file)) ?? [])
+    ]
+    const said = hqCaseAsks(part) ? words || brought.join('\n') : ''
+    return [said || (gone.length > 0 ? `Removed: ${gone.join(', ')}` : '')]
   })
   return news.filter(Boolean).join('\n') || null
 }
