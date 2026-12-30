@@ -59,17 +59,22 @@ export function hqOpenChatOf(deps: HqOpenChatDeps, id: string): string | null {
   return pulse.recordedChain?.(id)?.findLast((chat) => open.has(chat)) ?? end
 }
 
-/** LB1: who gets a message for `target` — the Lead its plan names now, unless only `target`'s own chain is open. */
+/**
+ * LB1: who gets a message for `target` — the Lead its plan names now, unless only `target`'s own chain is
+ * open. `recordedOnly`: a chat known by its thread alone does not count, as it may be a stranger there.
+ */
 export async function hqRecipientOf(
   deps: Parameters<typeof hqLeadSuccessorOf>[0] & HqOpenChatDeps,
   target: string,
-  from: string | null
+  from: string | null,
+  recordedOnly = false
 ): Promise<{ sessionId: string | null; tookOver: HqLeadResult | null }> {
   const own = hqOpenChatOf(deps, target)
-  const tookOver =
+  const successor =
     (await hqLeadSuccessorOf(deps, { sessionId: target }, from)) ??
     // Why again (Codex 22.12): the plan can name the Lead by its chat after a handoff.
     (own && own !== target ? await hqLeadSuccessorOf(deps, { sessionId: own }, from) : null)
+  const tookOver = recordedOnly && successor?.byThreadOnly ? null : successor
   const next = tookOver && hqOpenChatOf(deps, tookOver.sessionId)
   const open = deps.openTabs?.()
   return next && (!open || open.has(next) || !own || !open.has(own))

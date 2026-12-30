@@ -43,6 +43,7 @@ export function hqReassignedLead(
     const onThread = address ? deps.listSessionsByAddress(address)[0]?.sessionId : undefined
     const start = next.sessionId || onThread || next.lead
     let sessionId = deps.liveSessionOf?.(start) ?? start
+    let byThreadOnly = false
     const thread = deps.getSession(sessionId)?.address ?? address
     // Why: a Lead relaunched on its thread without a recorded handoff; its one open chat leads now.
     if (open && !open.has(sessionId) && thread) {
@@ -55,10 +56,11 @@ export function hqReassignedLead(
       ].filter((id) => open.has(id))
       if (ends.length === 1) {
         sessionId = ends[0]
+        byThreadOnly = true
       }
     }
     const names = [...new Set([next.lead, ...namesOf(sessionId, thread)])]
-    return { lead: next.lead, sessionId, address: thread, names, plan: planOf(names) }
+    return { lead: next.lead, sessionId, address: thread, names, plan: planOf(names), byThreadOnly }
   }
   let names = namesOf(ask.sessionId, ask.address)
   const seen = new Set(names)
@@ -88,6 +90,7 @@ export function hqReassignedLead(
     plan: found.plan?.file ?? '',
     address: found.address,
     sessionId: found.sessionId,
-    open: open ? open.has(found.sessionId) : null
+    open: open ? open.has(found.sessionId) : null,
+    ...(found.byThreadOnly ? { byThreadOnly: true } : {})
   }
 }

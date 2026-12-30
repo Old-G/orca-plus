@@ -168,7 +168,12 @@ export function createHqSend(
     // Custom build (hq-handoff-parked, T7 25.11): a chat that handed off is parked — what is sent to it
     // goes to the chat that continues it, the end of its handoff chain. A brief, a plan or a Lead's
     // relay still names the old chat by its session id, and a closed one was even brought back for it.
-    const live = exact ? spot.target.sessionId : openChatOf(spot.target.sessionId)
+    // Why not openChatOf for the owner: a Lead handover moves the team, never the owner's answer to its chat.
+    const live = exact
+      ? spot.target.sessionId
+      : ownerAimed
+        ? deliverySession(deps.pulse, spot.target.sessionId)
+        : openChatOf(spot.target.sessionId)
     const successor =
       !exact &&
       live !== spot.target.sessionId &&

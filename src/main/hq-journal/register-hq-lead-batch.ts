@@ -70,7 +70,9 @@ export function registerHqLeadBatch(
       return null
     }
   }
+  const paused = (): boolean => delivery.enabled?.() === false
   const leadBatch = createHqLeadBatch({
+    paused,
     busy: (held) => working(hqLeadBatchSession(threadPulse, held, delivery.openTabs)),
     flush: async (held, prompt) => {
       const before = await admitted(held)
@@ -97,6 +99,7 @@ export function registerHqLeadBatch(
           pulse: threadPulse,
           openTabs: delivery.openTabs,
           working,
+          paused,
           // Unknown tabs count as open: trying again is safer than giving up on the sender.
           canTake: (id) => delivery.openTabs?.()?.has(id) !== false && !folderGone(id),
           now: Date.now

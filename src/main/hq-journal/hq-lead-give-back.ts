@@ -28,6 +28,8 @@ type GiveBackDeps = Required<Pick<RelayDeps, 'receipt' | 'deliver'>> & {
   canTake: (sessionId: string) => boolean
   /** The chat is in a turn or waits on a prompt. */
   working: (sessionId: string) => boolean
+  /** The HQ+ journal is switched off. */
+  paused?: () => boolean
   now: () => number
 }
 
@@ -102,8 +104,8 @@ async function returnToSender(
   }
   try {
     const taken = await deps.deliver(target, noticeText(held.address, prompts, why), id, () => {
-      if (current() !== target) {
-        throw new Error('The sender was handed off meanwhile.')
+      if (deps.paused?.() || current() !== target) {
+        throw new Error('The sender was handed off meanwhile, or the HQ+ journal is off.')
       }
     })
     if (taken) {
@@ -116,6 +118,9 @@ async function returnToSender(
     if (admitted) {
       return admitted.sessionId
     }
+  }
+  if (deps.paused?.()) {
+    throw new SenderRefusedError('The HQ+ journal is off.')
   }
   const now = current()
   if (now && deps.canTake(now) && (!last || deps.working(now))) {

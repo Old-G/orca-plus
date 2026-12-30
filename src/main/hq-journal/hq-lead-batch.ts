@@ -68,6 +68,8 @@ export type HqLeadBatchDeps = {
   settleMs?: number
   /** True while the chat on the batch's thread is in a turn or waits on a prompt. */
   busy: (held: HqLeadHeld) => boolean
+  /** The HQ+ journal is switched off: everything waits, nothing counts as a try. */
+  paused?: () => boolean
   /** Delivers the joined prompt to the open chat that has the Lead's work. */
   flush: (held: HqLeadHeld, prompt: string) => Promise<HqLeadFlush>
   /** Hands the messages back to their senders; with `last`, one that refuses again keeps only a journal row. */
@@ -139,12 +141,19 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
     started = resolve
   })
 
-  let writes = Promise.resolve()
-  const save = (): void => {
+  let writes: Promise<unknown> = Promise.resolve()
+  /** False when the file was not written. */
+  const save = (): Promise<boolean> => {
     const snapshot = structuredClone([...held.values(), ...inFlight, ...unverified, ...returning])
-    writes = writes
+    const written = writes
       .then(() => deps.save(snapshot))
-      .catch((error: unknown) => deps.log(`could not save held messages: ${String(error)}`))
+      .then(() => true)
+      .catch((error: unknown) => {
+        deps.log(`could not save held messages: ${String(error)}`)
+        return false
+      })
+    writes = written
+    return written
   }
 
   const arm = (address: string, ms: number): void => {
@@ -164,6 +173,10 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
     timers.delete(address)
     const batch = held.get(address)
     if (!batch) {
+      return
+    }
+    if (deps.paused?.()) {
+      arm(address, windowMs)
       return
     }
     // Why the cap: a status stuck on «working» must not keep a report forever; past it the
@@ -210,9 +223,12 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
       returning: result === 'folder-gone' ? 'folder-gone' : 'not-taken'
     }
     returning.add(back)
-    save()
     // Why before any sender is told: a restart must not hand a Lead what its sender has back.
-    await writes
+    if (!(await save())) {
+      returning.delete(back)
+      restore({ ...batch, dueAt }, batch)
+      return
+    }
     await sendBack(back, true)
   }
 
@@ -245,6 +261,10 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
     deps.schedule(
       () => {
         returning.delete(batch)
+        if (deps.paused?.()) {
+          keepReturning({ ...batch, dueAt: deps.now() + windowMs })
+          return
+        }
         const next = { ...batch, tries: batch.tries + 1, dueAt: deps.now() + windowMs }
         returning.add(next)
         void sendBack(next)
@@ -295,6 +315,10 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
   // Why check all first: restore() writes the file; a write between lookups would drop the
   // batches not checked yet if Orca+ crashed meanwhile.
   const recover = async (): Promise<void> => {
+    if (deps.paused?.()) {
+      armRecheck()
+      return
+    }
     const pending = [...unverified]
     const keep: HqLeadHeld[] = []
     const unknown: HqLeadHeld[] = []
@@ -346,7 +370,9 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
       const queued = held.get(address)
       return (
         (!queued || eligible(queued)) &&
-        [...inFlight, ...unverified].every((item) => item.address !== address || eligible(item))
+        [...inFlight, ...unverified, ...returning].every(
+          (item) => item.address !== address || eligible(item)
+        )
       )
     },
     folderGone: (sessionId) => deps.folderGone?.(sessionId) ?? false,

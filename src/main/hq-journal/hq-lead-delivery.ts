@@ -10,6 +10,7 @@ import { journalEntryAsInput } from './hq-journal-adapters'
 import type { HqThreadsDeps } from './hq-journal-threads'
 import type { HqLeadFlush, HqLeadHeld } from './hq-lead-batch'
 import { hqLeadPassedOnLine, hqOpenChatOf, hqRecipientOf } from './hq-lead-successor'
+import { partsOf } from './hq-lead-give-back'
 import type { RelayDeps } from './hq-parent-reports'
 import type { HqDeliverDeps } from './hq-journal-send-live'
 
@@ -73,7 +74,8 @@ export async function hqDeliverLeadBatch(
   const { sessionId, tookOver } = await hqRecipientOf(
     deps,
     linked ? held.sessionId : onThread,
-    null
+    null,
+    true
   )
   if (!sessionId) {
     return refused('several chats continue its Lead')
@@ -156,7 +158,13 @@ export function hqLeadBatchGiveUp(
         }),
         prompt
       )
+  const note =
+    prompt.length > HQ_JOURNAL_BODY_MAX
+      ? 'Only the start; the full text is in this thread’s history.\n\n'
+      : ''
   const count = older.reduce((sum, line) => sum + heldCount(line.title), held.prompts.length)
+  // Why: a row's body is cut at its limit, and these rows are the last copy of a long message.
+  const parts = prompt.length > HQ_JOURNAL_BODY_MAX ? partsOf(prompt) : []
   // One record call is one transaction: the older lines close only with their messages in the new one.
   deps.pulse.record([
     {
@@ -170,7 +178,7 @@ export function hqLeadBatchGiveUp(
       sessionId,
       personId: null,
       title: hqJournalTitle(`Check ${count} held messages for ${held.address} before resending`),
-      body: [...older.map((line) => line.body), prompt].filter(Boolean).join('\n\n'),
+      body: note + [...older.map((line) => line.body), prompt].filter(Boolean).join('\n\n'),
       needs: 'owner:reply',
       status: 'open',
       replyTo: null,
@@ -179,6 +187,26 @@ export function hqLeadBatchGiveUp(
       source: HQ_LEAD_BATCH_SOURCE,
       dedupeKey
     },
+    ...parts.map((part, index) => ({
+      workspace,
+      kind: HQ_JOURNAL_KIND.chatMessage,
+      at: deps.now(),
+      project: session?.project ?? 'hq',
+      address: held.address,
+      sessionId,
+      personId: null,
+      title: hqJournalTitle(
+        `Held messages for ${held.address}, full text, part ${index + 1} of ${parts.length}`
+      ),
+      body: part.body,
+      needs: 'nobody',
+      status: 'dropped' as const,
+      replyTo: null,
+      refKind: 'session' as const,
+      refId: sessionId,
+      source: HQ_LEAD_BATCH_SOURCE,
+      dedupeKey: `${dedupeKey}:part-${index + 1}`
+    })),
     ...older.map((line) => journalEntryAsInput(line, { status: 'done' }))
   ])
 }
