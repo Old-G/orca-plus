@@ -13,24 +13,26 @@ const CLEANS_TESTS =
 
 // Why a value from a variable counts: the text does not say it is a dry run.
 const WRITE_ENV =
-  /(?<![\w$-])["']?(?:APPLY=\\?["']?(?:1|true|yes|\$)|DRY(?:_RUN)?=\\?["']?(?:0|false|no|\$)|MODE=\\?["']?(?:add|remove))(?!\w*-)/i
+  /(?<![\w$-])(?:-[a-zA-Z]*e)?["']?(?:APPLY=\\?["']?(?:1|true|yes|\$)|DRY(?:_RUN)?=\\?["']?(?:0|false|no|\$)|MODE=\\?["']?(?:add|remove))(?!\w*-)/i
 const WRITE_OPTION = /(?<![\w-])--apply(?![\w-])/
-const PASSED_ENV = /(?:-e|--env)[=\s]\s*["']?(APPLY|DRY|DRY_RUN|MODE)["']?(?=\s)/g
+const PASSED_ENV =
+  /(?<![\w-])(?:-[a-zA-Z]*e[=\s]?|--env[=\s])\s*["']?(APPLY|DRY|DRY_RUN|MODE)["']?(?=\s)/g
 const WRITE_ARGUMENT = /(?<![\w.])dry(?:_run)?\s*=\s*False\b/
 const NOT_RUN = /"""[\s\S]*?"""|'''[\s\S]*?'''|#[^\n]*|\bdef\s+\w+\s*\([^)]*\)/g
 
 const TAKES_VALUE =
-  /^(?:-[a-zA-Z]*[ewuvpmlhc]|--(?:env|env-file|workdir|user|index|detach-keys|name|network|volume|mount|memory|cpus|entrypoint|label|publish|platform|pull|add-host|hostname))$/
+  /^(?:-[ditqP]*[ewuvpmlhc]|--(?:env|env-file|workdir|user|index|detach-keys|name|network|volume|mount|memory|cpus|entrypoint|label|publish|platform|pull|add-host|hostname))$/
 
-/** The container of an `exec`, the `--name` of a `run`; null when the text hides it. */
+/** The container of an `exec`, the `--name` of a `run` before its image; null when the text hides it. */
 function containerOf(options: string, verb: string): string | null {
   const words = options.match(/(?:"[^"]*"|'[^']*'|\\.|[^\s"'\\])+/g) ?? []
-  if (verb === 'run') {
-    return /\s--name[=\s]\s*["']?([\w.-]+)/.exec(options)?.[1] ?? null
-  }
+  const plain = (word = ''): string | null => /^["']?([\w.-]+)["']?$/.exec(word)?.[1] ?? null
   for (let i = 0; i < words.length; i++) {
     if (!words[i].startsWith('-')) {
-      return /^["']?([\w.-]+)["']?$/.exec(words[i])?.[1] ?? null
+      return verb === 'exec' ? plain(words[i]) : null
+    }
+    if (verb === 'run' && /^--name(?:=|$)/.test(words[i])) {
+      return plain(words[i].slice('--name='.length) || words[i + 1])
     }
     i += TAKES_VALUE.test(words[i]) ? 1 : 0
   }
@@ -57,6 +59,10 @@ function saysWrite(call: string, before: string): boolean {
   )
 }
 
+// What may stand before the engine at the start of a shell's step; each word is read one way, so it stays linear.
+const STEP_START =
+  /(?:^|[\n;&|(])[ \t]*(?:(?:do|then|else|if|while|until|!|\{|time|nohup|exec|command|env(?:[ \t]+-\w+)*|sudo(?:[ \t]+-u[ \t]+[\w.-]+|[ \t]+-(?!u[ \t])\S+)*|nice(?:[ \t]+-n[ \t]*\d+)?|timeout(?:[ \t]+-\S+(?:[ \t]+[A-Z]+)?)*(?:[ \t]+[\d.]+[smhd]?){1,2}|xargs(?:[ \t]+-\S+)*|[A-Za-z_]\w*=\S*)[ \t]+)*(?:[\w./]*\/)?$/
+
 export function runsWritingScript(shell: string): boolean {
   const found = [...shell.matchAll(ENGINE_CALL)]
   if (found.length === 0 || !INTERPRETER.test(shell)) {
@@ -69,8 +75,7 @@ export function runsWritingScript(shell: string): boolean {
     ({ index }) =>
       onServer(index) &&
       // Why: a script's own notes quote the call that runs it; a shell runs what starts a step.
-      (!inDocument(index) ||
-        /(?:^|[\n;&|(])[ \t]*(?:sudo\s+)?$/.test(shell.slice(Math.max(0, index - 200), index)))
+      (!inDocument(index) || STEP_START.test(shell.slice(Math.max(0, index - 200), index)))
   )
   if (calls.length > MAX_CALLS) {
     return saysWrite(shell, shell)

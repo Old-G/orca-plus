@@ -95,12 +95,15 @@ describe('outgoing gate prefilter', () => {
     expect(new RegExp(OUTGOING_GATE_BASH_PREFILTER).test(bashHook(command))).toBe(true)
   })
 
-  it.each(['python send_slack.py', 'rm -rf data', 'docker volume rm db', 'MAIL_TO=x ./run'])(
-    'lets the server see %s',
-    (command) => {
-      expect(new RegExp(OUTGOING_GATE_BASH_PREFILTER, 'i').test(bashHook(command))).toBe(true)
-    }
-  )
+  it.each([
+    'python send_slack.py',
+    'rm -rf data',
+    'docker volume rm db',
+    'podman volume rm db',
+    'MAIL_TO=x ./run'
+  ])('lets the server see %s', (command) => {
+    expect(new RegExp(OUTGOING_GATE_BASH_PREFILTER, 'i').test(bashHook(command))).toBe(true)
+  })
 
   it('stays quiet for an everyday command', () => {
     expect(new RegExp(OUTGOING_GATE_BASH_PREFILTER).test(bashHook('ls -la src'))).toBe(false)

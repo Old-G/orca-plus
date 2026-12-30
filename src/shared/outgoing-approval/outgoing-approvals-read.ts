@@ -52,6 +52,28 @@ function onlyTalks(before: string): boolean {
     .replace(/2>&1|[12]?>>?[ \t]*\/dev\/null(?![\w/])/g, '')
   return !/[<>\x60]/.test(steps) && steps.split(/[\n;&|()]/).every((step) => TALKS.test(step))
 }
+// Why: a later step of a loop, or one beside a call in the background, may write the file first too.
+function runsOnce(command: string, call: RegExpMatchArray): boolean {
+  const end = (call.index ?? 0) + call[0].length
+  const before = command.slice(0, call.index)
+  const count = (word: RegExp): number => (before.match(word) ?? []).length
+  return (
+    !/^&(?!&)/.test(command.slice(end)) &&
+    count(/(?<![\w-])do(?![\w-])/g) <= count(/(?<![\w-])done(?![\w-])/g)
+  )
+}
+
+// Why: a `cd` in a subshell or a pipe moves nobody, so a relative path counts after one leading `cd` alone.
+function standsWhereRead(before: string, file: string): boolean {
+  return (
+    !/^["']~/.test(file) &&
+    (/^["']?(?:[/~]|\$(?!\{?PWD))/.test(file) ||
+      !/\b(?:cd|pushd|popd)\b/.test(
+        before.replace(/^\s*cd[ \t]+(?!["']~)[^\n;&|()<>]+(?:;|&&|\n)/, '')
+      ))
+  )
+}
+
 const TALKS =
   /^[\s"$]*(?:(?:do|then)\s+)*(?:(?:(?:rtk\s+(?:bypass|proxy)\s+)?(?:\/usr\/bin\/)?(?:cd|echo|true|date|pwd|cat|head|tail|cut|wc|ls|grep)|for\s+\w+\s+in|done)(?=[\s"]|$)|\w+=\S*[\s"]*$|$)/
 
@@ -82,15 +104,19 @@ export function withoutProvenReads(command: string, cwd: string | null): string 
   }
   const cuts = [...values.values()].map(({ at, end }) => ({ at, end }))
   for (const call of calls) {
-    const [all, flags, quoted, plain, sql, file] = call
+    const [all, flags, quoted, plain, sql, file, outputs] = call
     const at = call.index + all.indexOf('sqlite3')
     const database = (quoted ?? plain).replace(/\$(?:(\w+)|\{(\w+)\})/g, (text, a, b) => {
       const known = values.get(a ?? b)
       return known && known.at < at ? known.value : text
     })
     const texts = `${flags} ${sql}`.match(new RegExp(VISIBLE, 'g')) ?? []
+    const before = command.slice(0, call.index)
     const body =
-      file && onlyTalks(cutOut(command.slice(0, call.index), cuts))
+      file &&
+      runsOnce(command, call) &&
+      standsWhereRead(before, file) &&
+      onlyTalks(cutOut(before, cuts))
         ? readFileAt(command, unquoted(file), command.indexOf('<', at), cwd)
         : null
     if (
@@ -100,7 +126,8 @@ export function withoutProvenReads(command: string, cwd: string | null): string 
       (!file || (body !== null && onlyReads(body))) &&
       texts.every((text) => !/^["']\s*-/.test(text) && onlyReads(unquoted(text)))
     ) {
-      cuts.push({ at: call.index, end: call.index + all.length })
+      // Why its output stays: it may land in the file a later call reads.
+      cuts.push({ at: call.index, end: call.index + all.trimEnd().length - outputs.length })
     }
   }
   return cuts.length > values.size ? cutOut(command, cuts).replace(SEARCH, ' true ') : null

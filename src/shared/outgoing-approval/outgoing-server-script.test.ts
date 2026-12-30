@@ -47,6 +47,19 @@ const HELD = [
   `ssh myserver 'docker exec -i api python -' <<'EOF'\nrun(cfg, dry=False)\nEOF`,
   `ssh myserver bash <<'EOF'\ncd ~/api\ndocker exec -e APPLY=1 api python /tmp/x.py\nEOF`,
   `ssh myserver 'docker run --rm -e APPLY=1 api-image python /app/x.py'`,
+  `ssh myserver 'docker exec -eAPPLY=1 api python /tmp/x.py'`,
+  `ssh myserver "docker exec -ie'DRY=0' api python /tmp/x.py"`,
+  `ssh myserver 'APPLY=1; export APPLY; docker exec -eAPPLY api python /tmp/x.py'`,
+  `podman --connection prod exec -e APPLY=1 api python /tmp/x.py`,
+  `podman --url ssh://me@myserver/run/podman.sock exec -e APPLY=1 api python /tmp/x.py`,
+  `CONTAINER_HOST=ssh://me@myserver podman exec -e APPLY=1 api python /tmp/x.py`,
+  `docker --config /w/cfg --context prod exec -e APPLY=1 api python /tmp/x.py`,
+  `ssh myserver 'docker run --rm -e APPLY=1 api-image python /app/x.py --name api-check'`,
+  `ssh myserver 'docker exec -unode api python x-check --apply'`,
+  ...['timeout 60', 'timeout -k 5 60s', 'env A=1', 'sudo -u app env', 'nohup', 'if ! ', 'X=1'].map(
+    (wrapper) =>
+      `ssh myserver bash <<'EOF'\ncd ~/api\n${wrapper} docker exec -e APPLY=1 api python /tmp/x.py\nEOF`
+  ),
   // One excused call excuses no other.
   `ssh myserver 'docker exec app python -m tools.e2e_cleanup --apply; docker exec -e APPLY=1 api python x.py'`,
   `ssh myserver 'docker exec app sh -c "python -m tools.e2e_cleanup --apply; python fix.py --apply"'`,
@@ -66,6 +79,10 @@ it.each([
   `ssh myserver 'docker compose exec -T app python -m tools.e2e_cleanup --ts 1.2 --apply 2>&1 | tail -5'`,
   `ssh myserver 'docker exec api python manage.py check --no-apply'`,
   `docker exec -e APPLY=1 api python x.py`,
+  `podman exec -e APPLY=1 api python x.py`,
+  `docker --config /w/cfg run -c 512 -e APPLY=1 api python x.py`,
+  `ssh myserver 'docker run --rm --name api-check -e APPLY=1 api-image python x.py'`,
+  `ssh myserver 'docker exec -i api python -' <<'EOF'\n# e.g. timeout 60 docker exec -e APPLY=1 api python x.py\nprint(1)\nEOF`,
   `APPLY=1 python3 x.py; ssh myserver 'docker logs api'`
 ])('passes %s', (command) => {
   expect(keepsCard(command)).toBe(false)

@@ -23,6 +23,7 @@ const UNSAFE: Record<string, string> = {
 }
 const FILES: Record<string, string> = {
   ...UNSAFE,
+  '/w/sub/count.sql': 'select 1;',
   '/w/count.sql': '.mode list\nselect source, count(*) from drafts group by 1;'
 }
 
@@ -37,6 +38,7 @@ it.each([
   `cd /w; ${DB}; cat count.sql | head -3; sqlite3 "$DB" < $PWD/count.sql | awk -F'|' '$3!=1'`,
   `${DB}; sqlite3 -line "$DB" "select source,status from journal"; sqlite3 "$DB" ".schema" | grep -iE "create table"`,
   `P="${PATH}?mode=ro"; sqlite3 "file:$P" "select status,source from journal"`,
+  `${DB}; ${READ} 2>/dev/null; ${READ} > /tmp/out.txt 2>&1`,
   `${DB}; N=$(sqlite3 "$DB" < /w/count.sql); echo "$N"`
 ])('a proven read of the approvals database passes: %s', (command) => {
   expect(keepsCard(command)).toBe(false)
@@ -62,6 +64,14 @@ it.each([
   `${DB}; python3 /w/make.py; ${READ}`,
   `${DB}; cp /tmp/new.sql /w/count.sql; ${READ}`,
   `${DB}; cat <<'EOF' > /w/count.sql\nUPDATE drafts SET status='approved';\nEOF\n${READ}`,
+  `(cd /w); ${DB}; sqlite3 "$DB" < sub/count.sql`,
+  `cd /w | true; ${DB}; sqlite3 "$DB" < count.sql`,
+  `(cd /w); cd /w; ${DB}; sqlite3 "$DB" < count.sql`,
+  `(D=/w); ${DB}; sqlite3 "$DB" < $D/count.sql`,
+  `${DB}; sqlite3 "$DB" "select body from drafts" > /w/count.sql; ${READ}`,
+  `${DB}; sqlite3 "$DB" "select body from drafts" 1>>/w/count.sql 2>&1; ${READ}`,
+  `${DB}; for i in 1 2; do ${READ}; cp /tmp/new.sql /w/count.sql; done`,
+  `${DB}; ${READ} & cp /tmp/new.sql /w/count.sql`,
   `${DB}; sqlite3 "$DB" "$SQL" < /w/count.sql`,
   `${DB}; ${READ}; sqlite3 "$DB" "ATTACH 'file:/x/orca-plus-pulse.db' AS w"`,
   `${DB}; ${READ}; sqlite3 "$DB" -cmd ".shell /w/x.sh" "select 1"`,
