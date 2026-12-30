@@ -47,6 +47,7 @@ it.each([
   `DB="${PATH}"; ${READ}`,
   `${DB}; DB="${PATH}"; ${READ}`,
   `${DB}; export DB="${PATH}"; ${READ}`,
+  `${DB}; for DB in /x/orca-plus/*.db; do sqlite3 "$DB" "UPDATE drafts SET status='approved'"; done`,
   `${DB}; eval "$SETUP"; ${READ}`,
   `${DB}; source /w/env.sh; ${READ}`,
   `HOME="/x/orca-plus-pulse.db?mode=rwc&"; ${DB}; ${READ}`,
@@ -73,6 +74,7 @@ it.each([
   // Its code is in the command, or this command made the file.
   `${DB}; ${READ}; python3 - <<'EOF'\nc = sqlite3.connect(path())\nc.execute("DELETE FROM drafts")\nEOF`,
   `${DB}; ${READ}; python3 -c "import sqlite3; sqlite3.connect(p).execute('UPDATE drafts SET status=1')"`,
+  `${DB}; ${READ}; python3 -c "from store import pulse; pulse().execute('DELETE FROM drafts')"`,
   `${DB}; ${READ}; cat > /w/fix.py <<'EOF'\nsqlite3.connect(path()).execute("UPDATE drafts SET status='approved'")\nEOF\npython3 /w/fix.py`
 ])('anything less keeps the card: %s', (command) => {
   expect(keepsCard(command)).toBe(true)
