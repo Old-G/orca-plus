@@ -37,6 +37,8 @@ afterEach(() => {
 // Why: options longer than the scan for the verb looks through.
 const LONG = Array.from({ length: 40 }, (_, i) => `--label note${i}=value${i}`).join(' ')
 
+const LONG_OPTION = `--config ${'/very/long/path'.repeat(30)}`
+
 const HELD = [
   // Where the call ends is not sure: quotes escaped for the local shell, or joined to other quotes.
   `ssh myserver "docker compose --project-directory \\"/srv/a&b\\" exec app python x.py --apply"`,
@@ -59,6 +61,11 @@ const HELD = [
   `podman ${LONG} --connection prod exec -e APPLY=1 api python /tmp/x.py`,
   `ssh myserver 'docker ${LONG} ps; docker exec -e APPLY=1 api python x.py'`,
   `ssh myserver 'docker ${LONG} exec -e APPLY=1 api-check python x.py; docker ${LONG} exec -e APPLY=1 api python x.py'`,
+  // More options before the verb than the scan reads.
+  `ssh myserver 'docker ${LONG_OPTION} exec -e APPLY=1 api python x.py'`,
+  `ssh myserver 'docker ${LONG_OPTION} run --rm -e APPLY=1 api-image python x.py'`,
+  `docker ${LONG_OPTION} --context prod exec -e APPLY=1 api python x.py`,
+  `ssh myserver 'docker compose \\\n  -f a.yml \\\n  exec -T -e APPLY=1 app python x.py'`,
   `ssh myserver 'docker exec -i -e APPLY=1 -w /app api python -' < /w/plan.py 2>&1 | tail`,
   `ssh me@myserver "docker exec -e 'APPLY=1' api python3 /tmp/x.py"`,
   `ssh myserver 'docker exec -i --env DRY=0 api python -' < /w/plan.py`,
@@ -123,6 +130,8 @@ it.each([
   `ssh myserver 'docker compose exec -T app python -m tools.e2e_cleanup --ts 1.2 --apply 2>&1 | tail -5'`,
   `ssh myserver 'docker exec api python manage.py check --no-apply'`,
   `docker exec -e APPLY=1 api python x.py`,
+  `docker ${LONG_OPTION} exec -e APPLY=1 api python x.py`,
+  `ssh myserver 'docker ${LONG_OPTION} logs api'; APPLY=1 python x.py`,
   `podman exec -e APPLY=1 api python x.py`,
   `ssh myserver 'docker exec -unode api-check python x.py --apply'`,
   `docker --config /w/cfg run -c 512 -e APPLY=1 api python x.py`,

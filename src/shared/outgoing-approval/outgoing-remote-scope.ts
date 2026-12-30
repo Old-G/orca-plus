@@ -12,9 +12,10 @@ const SERVER_CALL = new RegExp(
   String.raw`(?:^|[\s;&|(\x60{"'/]|\$\()(?:${SSH_WORD}|kubectl(?=\s)|docker(?:-compose)?\s+(?:-{1,2}[\w-]+(?:=\S+)?\s+)*?(?:-H|--host|--context|-c)(?=[\s=]))`,
   'g'
 )
-// What runs in a container here; bounded, so a long line of engine names stays cheap to read.
+// What runs in a container here; bounded, so a long line of engine names stays cheap to read. A call whose
+// options outrun the bound matches with no verb: its whole text says what it is.
 const CONTAINER_CALL =
-  /(?:^|[\s;&|(\x60{"'/])(?:docker|podman|nerdctl)(?:-compose)?\s(?:[^\n;|&]{0,400}?\s)?(?:exec|run|create)(?=\s)/g
+  /(?:^|[\s;&|(\x60{"'/])(?:docker|podman|nerdctl)(?:-compose)?\s(?:(?:[^\n;|&]{0,400}?\s)?(exec|run|create)(?=\s)|(?=[^\n;|&]{400}))/g
 // Why: every call is followed to its end; past this many the whole command counts as run on a server.
 export const MAX_CALLS = 100
 const ENGINE_ELSEWHERE = /\bDOCKER_(?:HOST|CONTEXT)=|\bdocker\s+context\s+use\b/
@@ -80,7 +81,7 @@ export function serverPlaces(
     (call) => call.index + call[0].search(/ssh|kubectl|docker/)
   )
   const inside = containers
-    ? [...command.matchAll(CONTAINER_CALL)].map(({ index }) => index + 1)
+    ? [...command.matchAll(CONTAINER_CALL)].map(({ index, 1: verb }) => ({ at: index + 1, verb }))
     : []
   if (
     ENGINE_ELSEWHERE.test(command) ||
@@ -89,7 +90,11 @@ export function serverPlaces(
   ) {
     return () => true
   }
-  const spans = [...calls, ...inside].map((at) => [
+  const run = inside.filter(
+    ({ at, verb }) =>
+      verb || /\s(?:exec|run|create)\s/.test(command.slice(at, endOfCall(command, keys, at)))
+  )
+  const spans = [...calls, ...run.map(({ at }) => at)].map((at) => [
     startOfCall(command, keys, at),
     endOfCall(command, keys, at)
   ])

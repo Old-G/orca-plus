@@ -21,9 +21,8 @@ import { earliestOtherCoolingDownAccountResetAt } from '../../runtime/agent-sess
 import { makeReading, retryCases } from './automatic-switch.test-fixture'
 import { resolveNextHostAccount } from './next-account-resolution'
 import * as fbCd from '../../../shared/settings/account-fallback-cooldowns'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type * as telemetryClient from '../../telemetry/client'
-import { publishClaudeStoppedFolders } from '../../claude-limit-guard/claude-stopped-folders'
 import { installClaudeProfileRouter } from '../../claude-accounts/profiles/routing/claude-profile-installed-router'
 import * as resume from '../../codex/history/resume/codex-resume-account-eligibility'
 import { HOST_TEST_SESSION as SESSION } from '../../native-chat/agent-session-wire/host/testing/structured-agent-session-host-test-data.test-fixture'
@@ -55,9 +54,6 @@ let open: Awaited<ReturnType<typeof createRenewalRig>> | undefined
 
 const start = async (...args: Parameters<typeof createRenewalRig>) =>
   (open = await createRenewalRig(...args))
-
-// Why: only a host that lists its stopped chats moves Claude on by itself.
-beforeEach(() => publishClaudeStoppedFolders(async () => []))
 
 afterEach(async () => {
   await open?.dispose()

@@ -2,7 +2,7 @@
 // write) with `orca pulse draft add --kind permission`. Codex has no gate hook, so this is its Approve.
 // Stored as kind 'other' (the drafts table checks kind) with source 'permission' and the asking chat's
 // session id as target; the owner's Approve / Reject goes back to that chat, nothing is sent anywhere.
-import type { PulseDraft } from './pulse-types'
+import type { PulseDecision, PulseDraft } from './pulse-types'
 
 export const PULSE_PERMISSION_SOURCE = 'permission'
 
@@ -12,9 +12,16 @@ export const HQ_PERMISSION_JOURNAL_SOURCE = 'agent-permission'
 export const HQ_PERMISSION_SENDING_SOURCE = 'agent-permission-sending'
 /** Decided, but the chat did not take the answer; the card offers only to send it again. */
 export const HQ_PERMISSION_RESEND_SOURCE = 'agent-permission-resend'
-/** In the dedupe key of every card that asks to send an answer again. Its source changes as the answer
- *  goes out and comes back; this and the note in its body stay. */
-export const HQ_PERMISSION_RESEND_KEY = ':resend:'
+
+/** A decision as agents may read it: no words of the owner's answer until the chat has them. */
+export function withoutUnsentPermissionWords(decision: PulseDecision): PulseDecision {
+  const context = decision.sentContext
+  if (!context?.permissionDelivery || context.permissionDelivery === 'delivered') {
+    return decision
+  }
+  const { permissionText: _text, permissionNote: _note, ...sentContext } = context
+  return { ...decision, sentContext }
+}
 
 type DraftShape = Pick<PulseDraft, 'kind' | 'source' | 'target' | 'call'>
 

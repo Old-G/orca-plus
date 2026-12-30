@@ -1,6 +1,7 @@
 // Custom build (pulse-main-stalls): listJournal's filters as a WHERE clause, out of pulse-journal.ts.
 import type { SqliteBindings } from '../../sqlite/sqlite-statement'
 import {
+  HQ_JOURNAL_KIND,
   HQ_JOURNAL_NEEDS_PARTIES,
   HQ_OWNER_CARD_SOURCES,
   HQ_OWNER_SEND_KEY,
@@ -9,10 +10,6 @@ import {
   HQ_PHONE_UNSENT_SOURCE,
   type HqJournalQuery
 } from '../../../shared/hq-journal'
-import {
-  HQ_PERMISSION_JOURNAL_SOURCE,
-  HQ_PERMISSION_RESEND_KEY
-} from '../../../shared/pulse-permission'
 
 /** `null` when the query can match nothing (an empty room list). */
 export function journalWhere(query: HqJournalQuery): { sql: string; args: SqliteBindings } | null {
@@ -79,8 +76,6 @@ export function journalWhere(query: HqJournalQuery): { sql: string; args: Sqlite
     where.push(
       `source IS NOT ? AND source IS NOT ?
          AND NOT (source IS ? AND status IS NOT 'done')
-         AND NOT (substr(ifnull(source, ''), 1, ${HQ_PERMISSION_JOURNAL_SOURCE.length}) = ?
-           AND instr(ifnull(dedupe_key, ''), ?) > 0)
          AND NOT EXISTS (SELECT 1 FROM journal card
          WHERE substr(journal.dedupe_key, 1, ${HQ_OWNER_SEND_KEY.length}) = ?
          AND card.dedupe_key >= ? || ${sendId} || ':' AND card.dedupe_key < ? || ${sendId} || ';')`
@@ -90,12 +85,13 @@ export function journalWhere(query: HqJournalQuery): { sql: string; args: Sqlite
       HQ_PHONE_UNSENT_SOURCE,
       HQ_OWNER_WORDS_UNDELIVERED_SOURCE,
       HQ_OWNER_WORDS_SOURCE,
-      HQ_PERMISSION_JOURNAL_SOURCE,
-      HQ_PERMISSION_RESEND_KEY,
       HQ_OWNER_SEND_KEY,
       card,
       card
     )
+    // Why by key: the row keeps the owner's note in its body after its source moves on.
+    where.push('(dedupe_key IS NULL OR dedupe_key NOT GLOB ?)')
+    args.push(`${HQ_JOURNAL_KIND.approveRequest}:*:resend:*`)
   }
   if (query.kind) {
     const family = query.kind.endsWith('*') ? query.kind.slice(0, -1) : null

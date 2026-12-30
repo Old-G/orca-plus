@@ -14,6 +14,8 @@ import {
   activeCooldownKeys,
   clearFallbackCooldownsAfterReadings
 } from '../../../shared/settings/account-fallback-cooldowns'
+import { claudeHomeBillsApiKey } from '../../claude-accounts/claude-account-billing'
+import { claudeChatFolders } from '../../claude-limit-guard/claude-stopped-folders'
 import { resolveNextHostAccount, selectNextHostAccount } from './next-account-resolution'
 
 const NOW = 1_800_000_000_000
@@ -411,5 +413,49 @@ it('passes over an account that would bill an API key, and asks no one while the
     await expect(pick(true)).resolves.toMatchObject({ id: 'c' })
     await expect(pick(undefined)).resolves.toBeUndefined()
     await expect(pick(true, [terminal])).resolves.toBeUndefined()
+  })
+})
+
+it('a host with no window reads the project settings of the chats it would move', async () => {
+  const ids = ['a', 'b']
+  await withClaudeAccounts(ids, ids, async ({ homeOf, settings, systemHome }) => {
+    const folder = join(systemHome, '..', 'project')
+    await mkdir(join(folder, '.claude'), { recursive: true })
+    const local = (content: object) =>
+      writeFile(join(folder, '.claude', 'settings.local.json'), JSON.stringify(content))
+    const record = agentSessionRecordFixture({ sessionId: 'cut-chat' })
+    const pick = (resolveWorkspacePath: () => Promise<string>, chat = record) =>
+      selectNextHostAccount({
+        provider: 'claude',
+        settings: { ...settings, automaticAccountSwitching: true },
+        observations: undefined,
+        cooldowns: undefined,
+        launchEnv: {},
+        activeAccount: { id: 'a', home: homeOf('a') },
+        rejected: new Set(),
+        billsApiKey: (home, chats) =>
+          claudeHomeBillsApiKey(home, settings, () =>
+            claudeChatFolders(chats, resolveWorkspacePath)
+          ),
+        affectedChats: [{ record: chat }],
+        skipHistoryCheck: true,
+        now: NOW
+      })
+    await local({})
+    await expect(pick(async () => folder)).resolves.toMatchObject({ id: 'b' })
+    await local({ apiKeyHelper: 'print-key' })
+    await expect(pick(async () => folder)).resolves.toBeUndefined()
+    // The switch changes the account of every later chat, not only of the ones it moves.
+    const profile = join(homeOf('b'), 'settings.json')
+    const bedrock = (value: string) => JSON.stringify({ env: { CLAUDE_CODE_USE_BEDROCK: value } })
+    await writeFile(profile, bedrock('1'))
+    await local({ env: { CLAUDE_CODE_USE_BEDROCK: '0' } })
+    await expect(pick(async () => folder)).resolves.toBeUndefined()
+    await writeFile(profile, '{}')
+    await expect(pick(async () => folder)).resolves.toMatchObject({ id: 'b' })
+    await local({})
+    await expect(pick(() => Promise.reject(new Error('gone')))).resolves.toBeUndefined()
+    const elsewhere = { ...record, location: { ...record.location, wslDistro: 'Ubuntu' } }
+    await expect(pick(async () => folder, elsewhere)).resolves.toBeUndefined()
   })
 })

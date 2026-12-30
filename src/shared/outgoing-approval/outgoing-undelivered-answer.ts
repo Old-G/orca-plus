@@ -1,6 +1,6 @@
-// Custom build (phone-permission): what the pulse RPCs show of an answer its asking chat does not have. Any
-// agent may call them; the owner's own card reads the database, not these.
-import type { PulseDecision, PulseEvent } from '../pulse-types'
+// Custom build (phone-permission): what `pulse.events` shows of an answer its asking chat does not have. Any
+// agent may call it; `withoutUnsentPermissionWords` does the same for a decision.
+import type { PulseEvent } from '../pulse-types'
 
 function without<T extends object>(value: T, ...keys: string[]): T {
   const rest = { ...value }
@@ -19,11 +19,6 @@ function withoutWords<T>(context: T): T {
     ? without(context, 'permissionText', 'permissionNote')
     : context
 }
-
-export const decisionForAgents = (decision: PulseDecision): PulseDecision => ({
-  ...decision,
-  sentContext: withoutWords(decision.sentContext)
-})
 
 /** Why no words of any journal row: they are read through `orca hq events`, which keeps to the caller's
  *  room and leaves out what was taken back. */

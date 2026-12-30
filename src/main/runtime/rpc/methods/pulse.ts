@@ -32,11 +32,9 @@ import {
   PulseUpsertPersonParams
 } from '../../../../shared/rpc-contract/pulse-params'
 import { OUTGOING_APPROVAL_BELL_KIND } from '../../../../shared/outgoing-approval/outgoing-approval-bell'
-import {
-  decisionForAgents,
-  eventForAgents
-} from '../../../../shared/outgoing-approval/outgoing-undelivered-answer'
+import { eventForAgents } from '../../../../shared/outgoing-approval/outgoing-undelivered-answer'
 import { HQ_WAITING_REPLY_KIND } from '../../../../shared/hq-waiting-reply-bell'
+import { withoutUnsentPermissionWords } from '../../../../shared/pulse-permission'
 
 // Custom build (pulse): records behind Orca+'s headquarters views. No method here approves a
 // draft or reports its delivery — see pulse-params.ts.
@@ -51,7 +49,7 @@ export const PULSE_METHODS = [
     handler: async (_params, { runtime }) => {
       await ensureHqPersonAliases()
       const snapshot = await runtime.pulseSnapshotOffMain()
-      return { ...snapshot, decisions: snapshot.decisions.map(decisionForAgents) }
+      return { ...snapshot, decisions: snapshot.decisions.map(withoutUnsentPermissionWords) }
     }
   }),
   defineMethod({
@@ -248,7 +246,7 @@ export const PULSE_METHODS = [
     share: 'not-shared',
     params: PulseListDecisionsParams,
     handler: async (params, { runtime }) =>
-      runtime.pulseListDecisions(params?.limit).map(decisionForAgents)
+      runtime.pulseListDecisions(params?.limit).map(withoutUnsentPermissionWords)
   }),
   defineMethod({
     name: 'pulse.addInboxItem',

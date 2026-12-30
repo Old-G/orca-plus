@@ -146,7 +146,7 @@ export async function resolveNextHostAccount(input: {
   rejected?: ReadonlySet<string>
   /** Claude only: whether launches in this account's folder would bill an API key. Given, no account
    *  is a target while a terminal is among the affected. */
-  billsApiKey?: (home: string) => Promise<boolean>
+  billsApiKey?: (home: string, chats: readonly RecoveryHistorySubject[]) => Promise<boolean>
   affectedChats: readonly RecoveryHistorySubject[]
   skipHistoryCheck?: boolean
   /** Set once the caller records `renewed` when it selects; otherwise those accounts stay cooling down. */
@@ -221,7 +221,8 @@ export async function resolveNextHostAccount(input: {
         runsOnSystemDefault: login.covered,
         // Why: a terminal starts again with its own saved arguments, which nothing has checked.
         billsApiKey:
-          input.affectedChats.some((chat) => !chat.record) || (await input.billsApiKey(login.home))
+          input.affectedChats.some((chat) => !chat.record) ||
+          (await input.billsApiKey(login.home, input.affectedChats))
       })
     ) {
       return undefined

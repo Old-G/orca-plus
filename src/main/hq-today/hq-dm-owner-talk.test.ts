@@ -260,12 +260,22 @@ describe('a card he answered by hand is a quiet line', () => {
     expect(await poll(300 * MIN, [], [], store)).toMatchObject({ manual: [true], quiet: [] })
   })
 
-  it('his words under it are no answer: a question back, another task, a picture', async () => {
+  const THANKS = ['Thanks', 'thanks a lot!', 'Спасибо большое', 'спасибо <@U0BOB>']
+
+  it('his words under it are no answer: a question back, another task, a picture, thanks', async () => {
     const hers = [ann(0, 'отчёт пустой по DEV-100, посмотри')]
-    for (const text of ['ты на созвон идёшь?', 'DEV-200 уже выкатили', '[file]', ':eyes:']) {
+    for (const text of [
+      'ты на созвон идёшь?',
+      'DEV-200 уже выкатили',
+      '[file]',
+      ':eyes:',
+      ...THANKS
+    ]) {
       const got = await poll(11 * MIN, hers, [hi, [40, text]])
       expect(got).toMatchObject({ manual: [true], quiet: [] })
     }
+    const promised = await poll(11 * MIN, hers, [hi, [40, 'Спасибо, сделаю']])
+    expect(promised.quiet).toHaveLength(1)
     // A question beside the answer takes nothing back.
     const both = await poll(11 * MIN, hers, [hi, answer, [50, 'ты на созвон идёшь?']])
     expect(both.quiet).toHaveLength(1)
@@ -307,6 +317,8 @@ describe('a card he answered by hand is a quiet line', () => {
   it.each([
     ['a changed link', 'вот отчёт', { links: ['https://a.example/2'] }, 'https://a.example/2'],
     ['a changed file', 'вот отчёт', { files: ['b.pdf'] }, 'b.pdf'],
+    ['a removed file', 'вот отчёт', { files: [] }, 'Removed: a.pdf'],
+    ['a removed link', 'вот отчёт', { links: [] }, 'Removed: https://a.example/1'],
     ['words and a link', 'вот новый отчёт', { links: ['https://a.example/2'] }, 'вот новый отчёт']
   ])('%s after his answer raises the card again', async (_what, text, over, raise) => {
     const was = { links: ['https://a.example/1'], files: ['a.pdf'] }

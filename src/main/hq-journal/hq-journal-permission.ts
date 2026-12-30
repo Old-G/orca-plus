@@ -1,7 +1,6 @@
 import type { HqJournalInput } from '../../shared/hq-journal'
 import {
   HQ_PERMISSION_JOURNAL_SOURCE,
-  HQ_PERMISSION_RESEND_KEY,
   HQ_PERMISSION_RESEND_SOURCE,
   HQ_PERMISSION_SENDING_SOURCE
 } from '../../shared/pulse-permission'
@@ -47,7 +46,7 @@ export function permissionJournal(
   }
   const resend = (nth: number): HqJournalInput => ({
     ...card,
-    dedupeKey: `${card.dedupeKey}${HQ_PERMISSION_RESEND_KEY}${nth}`
+    dedupeKey: `${card.dedupeKey}:resend:${nth}`
   })
   return [
     card,
