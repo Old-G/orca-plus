@@ -3,7 +3,6 @@ import { routeHqIntake } from '../../hq-today/hq-router'
 import { PulseDb } from '../pulse/pulse-db'
 import { OutgoingApprovalGate, type GateReply } from './outgoing-approval-gate'
 import { decideOutgoingCall, type OutgoingDecideDeps } from './outgoing-approval-decide'
-import { MovedApprovals } from './outgoing-moved-approvals'
 import { postApprovedAsOwner } from './outgoing-owner-post'
 import { recordOutgoingSent } from './outgoing-sent-recorder'
 import type { slackOwnerSend } from '../../slack/slack-owner-actions'
@@ -35,7 +34,6 @@ function setup(send: Send) {
     gate,
     context: () => ({ chatName: 'W · export' }),
     workspaceOf: () => 'wt-1',
-    moved: new MovedApprovals(),
     decisions: (limit) => db.listDecisions({ kind: 'approval', limit }),
     waitings: () => db.listWaitings(),
     workPlan: () => ({

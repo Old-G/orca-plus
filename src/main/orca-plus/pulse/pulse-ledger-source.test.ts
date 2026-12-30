@@ -122,16 +122,6 @@ describe('slackPeerName (approve-slack-names)', () => {
     expect(db.slackPeerName('U0CAROL')).toBeNull()
   })
 
-  it('knows whose DM it is only while one person has written there', () => {
-    const db = openDb()
-    const said = { key: 'slack:D0BOB:1700000000.000100', author: 'Bob', authorId: 'U0BOB' }
-    db.ingestLedgerSignal(signal(said))
-    expect(db.slackDmPeerId('D0BOB')).toBe('U0BOB')
-    expect(db.slackDmPeerId('D0NONE')).toBeNull()
-    db.ingestLedgerSignal(signal({ ...said, ts: '1700000009.000100', authorId: 'U0EVE' }))
-    expect(db.slackDmPeerId('D0BOB')).toBeNull()
-  })
-
   it('names a DM by whoever wrote in it, and nothing for a channel', () => {
     const db = openDb()
     db.ingestLedgerSignal(

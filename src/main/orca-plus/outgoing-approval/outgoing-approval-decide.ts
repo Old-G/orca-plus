@@ -10,12 +10,9 @@ import type {
 import type { OutgoingWorkPlan } from './outgoing-work'
 import type { PhoneDecision } from '../pulse/pulse-decisions'
 import { outgoingToPerson } from '../../../shared/outgoing-approval/outgoing-footer'
-import { parseClickUpTaskReference } from '../../../shared/clickup-task-reference'
 import { outgoingSentContext } from '../../../shared/outgoing-approval/outgoing-sent-context'
 import {
-  outgoingAddressee,
   outgoingMove,
-  outgoingMovedText,
   outgoingMoveReason,
   outgoingThreadChoices
 } from '../../../shared/outgoing-approval/outgoing-venue'
@@ -23,7 +20,6 @@ import type {
   PulseApprovalOutcome,
   PulseDecision,
   PulseDraft,
-  PulsePerson,
   PulseWaiting
 } from '../../../shared/pulse-types'
 import { isSlackOwnerPostable } from '../../../shared/outgoing-approval/outgoing-slack-owner-post'
@@ -32,7 +28,6 @@ import {
   type StandingRuleAction
 } from '../../../shared/outgoing-approval/outgoing-standing-rules'
 import { GATE_OWN_FINGERPRINT, type OutgoingApprovalGate } from './outgoing-approval-gate'
-import type { MovedApprovals } from './outgoing-moved-approvals'
 
 import { outgoingNoteReason, refuseClipped } from './outgoing-gate-reply'
 export { outgoingNoteReason } from './outgoing-gate-reply'
@@ -49,12 +44,8 @@ export type OutgoingDecideDeps = {
     sessionId: string | null
     cwd: string | null
   }) => string | null
-  moved: MovedApprovals
   decisions: (limit: number) => PulseDecision[]
   waitings: () => PulseWaiting[]
-  /** Who a moved message is for, by their ids on both sides; without these a move gets a new card. */
-  people?: () => PulsePerson[]
-  slackDmPeer?: (channelId: string) => string | null
   now?: () => number
   /** Custom build (router v2 T1): the works the card offers for a call, the same for one card. */
   workPlan?: (draft: PulseDraft) => OutgoingWorkPlan | null
@@ -198,15 +189,6 @@ export function decideOutgoingCall(
   if (draft?.call && movedText !== null) {
     refuseClipped(draft.call, movedText)
   }
-  const addressee =
-    draft && movedText !== null
-      ? outgoingAddressee(draft, movedText, {
-          people: deps.people?.() ?? [],
-          slackDmPeer: deps.slackDmPeer ?? (() => null)
-        })
-      : null
-  const finalText =
-    move && movedText !== null && addressee ? outgoingMovedText(move, movedText, addressee) : null
   // Why not Orca+'s own calls: runOwnCall posts those, and no hook waits for them.
   const ownerPost =
     deps.ownerPost &&
@@ -238,11 +220,7 @@ export function decideOutgoingCall(
       ...(ownerPost ? { post: (decided: PulseDraft) => ownerPost(decided, { threadTs }) } : {}),
       denyReason:
         move && movedText !== null
-          ? outgoingMoveReason(
-              move,
-              movedText,
-              addressee && finalText !== null ? { to: addressee, text: finalText } : null
-            )
+          ? outgoingMoveReason(move, movedText)
           : recorded === 'rejected' && choice.note
             ? outgoingNoteReason(choice.note)
             : null
@@ -262,20 +240,6 @@ export function decideOutgoingCall(
     offersStandingRule(draft)
   ) {
     saveStandingRule(deps, draft)
-  }
-  const agentSessionId = draft?.call?.agentSessionId
-  if (move && addressee && finalText !== null && agentSessionId) {
-    // Why: a comment may name the task by its custom id or by the id its link carries.
-    const linkedId = move.task?.url ? parseClickUpTaskReference(move.task.url)?.id : null
-    deps.moved.add({
-      agentSessionId,
-      to: move.to,
-      text: finalText,
-      places:
-        move.to === 'clickup'
-          ? [move.task.id, ...(linkedId ? [linkedId] : [])]
-          : [addressee.slackUserId]
-    })
   }
   return { decided, outcome: recorded }
 }
