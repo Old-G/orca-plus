@@ -298,7 +298,10 @@ it('leaves drafts in unfocused fullscreen Claude out of the restarts an account 
   const told: (readonly string[] | undefined)[] = []
   const accountSelectedElsewhere = (_agent: string, change: { unsentPtyIds?: readonly string[] }) =>
     void told.push(change.unsentPtyIds)
-  panes.parts.window.setNotifier({ accountSelectedElsewhere } as never)
+  panes.parts.window.setNotifier({
+    accountSelectedElsewhere,
+    sleepingMailChanged: vi.fn()
+  } as never)
   await panes.selectClaudeElsewhere(A_TO_B)
   await vi.waitFor(() => expect(told).toEqual([['blurred-draft', 'menu']]))
 
