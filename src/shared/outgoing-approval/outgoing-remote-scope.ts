@@ -7,9 +7,9 @@ import { contextKeys } from './outgoing-shell-words'
 export const SSH_WORD = String.raw`ssh(?=\s)(?!\s+(?:\S*[^\x20-\x7e\s]|[\w.@-]+[:,](?:\s|$)))`
 export const SSH_CALL = new RegExp(String.raw`(?:^|[\s;&|(\x60{"'/]|\$\()${SSH_WORD}\s+`, 'g')
 
-// An engine's own options that take a value as a word of its own, before the one that names the machine.
+// An engine's own options that take a value as a word of its own, before the one that names the machine; bounded to stay linear.
 const ENGINE_VALUE = String.raw`(?:--(?:config|log-level|tls(?:cacert|cert|key)|root|runroot|identity|file|project-name|project-directory|env-file|profile)|-[lfp])\s`
-const ENGINE_OPTIONS = String.raw`(?:${ENGINE_VALUE}+\S+\s+|(?!${ENGINE_VALUE})-{1,2}[\w-]+(?:=\S+)?\s+)*?`
+const ENGINE_OPTIONS = String.raw`(?:${ENGINE_VALUE}\s*\S+\s+|(?!${ENGINE_VALUE})-{1,2}[\w-]+(?:=\S+)?\s+){0,20}?`
 // Why kubectl and an engine elsewhere: what they are given runs on that machine too.
 const SERVER_CALL = new RegExp(
   String.raw`(?:^|[\s;&|(\x60{"'/]|\$\()(?:${SSH_WORD}|kubectl(?=\s)|docker(?:-compose)?\s+${ENGINE_OPTIONS}(?:-H|--host|--context|-c)(?=[\s=])|podman\s+${ENGINE_OPTIONS}(?:--connection|-c|--url|--remote|-r)(?=[\s=]))`,

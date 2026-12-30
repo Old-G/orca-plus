@@ -80,6 +80,7 @@ it.each([
   `ssh myserver 'docker exec api python manage.py check --no-apply'`,
   `docker exec -e APPLY=1 api python x.py`,
   `podman exec -e APPLY=1 api python x.py`,
+  `ssh myserver 'docker exec -unode api-check python x.py --apply'`,
   `docker --config /w/cfg run -c 512 -e APPLY=1 api python x.py`,
   `ssh myserver 'docker run --rm --name api-check -e APPLY=1 api-image python x.py'`,
   `ssh myserver 'docker exec -i api python -' <<'EOF'\n# e.g. timeout 60 docker exec -e APPLY=1 api python x.py\nprint(1)\nEOF`,
