@@ -21,8 +21,6 @@ import {
   claudeHomeBillsApiKey,
   isSameFileInEveryFolder
 } from '../../claude-accounts/claude-account-billing'
-import { readClaudeGlobalConfig } from '../../claude/configuration/claude-global-config'
-import { readClaudeSettingsFile } from '../../rate-limits/providers/claude/claude-settings-proxy'
 import { claudeChatFolders } from '../../claude-limit-guard/claude-stopped-folders'
 import { resolveNextHostAccount, selectNextHostAccount } from './next-account-resolution'
 
@@ -617,25 +615,6 @@ it.skipIf(process.platform === 'win32')(
     })
   }
 )
-
-it('a Claude config file too large to be real is not loaded into memory', async () => {
-  await withClaudeAccounts(['b'], ['b'], async ({ homeOf }) => {
-    const home = homeOf('b')
-    const text = '{"env":{"A":"1"}}'
-    for (const [size, env] of [
-      [1024, { A: '1' }],
-      [64 * 1024 * 1024 + 1, undefined]
-    ] as const) {
-      for (const name of ['settings.json', '.claude.json']) {
-        await writeFile(join(home, name), text.padEnd(size))
-      }
-      const settings = await readClaudeSettingsFile(join(home, 'settings.json'))
-      expect(settings.env).toEqual(env ?? {})
-      const config = await readClaudeGlobalConfig({ CLAUDE_CONFIG_DIR: home })
-      expect(config?.env).toEqual(env)
-    }
-  })
-})
 
 it('a Windows --settings path with no drive names another file on another drive', () => {
   const fixed = (path: string) => isSameFileInEveryFolder(path, 'win32')

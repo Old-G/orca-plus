@@ -1,7 +1,7 @@
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { lazyZodSchema } from '#shared/schema/lazy-zod-schema'
-import { readNodeFileWithinLimit } from '#shared/file-content/node-bounded-file-reader'
 import { withoutByteOrderMark } from '#shared/text/byte-order-mark'
 import {
   buildConfiguredProxyEnv,
@@ -13,7 +13,6 @@ import {
 } from '#shared/network/network-proxy'
 import { resolveTuiAgentLaunchEnv } from '#shared/agent-launch/choices/tui-agent-launch-defaults'
 import type { GlobalSettings } from '#shared/settings/global-settings-types'
-import { MAX_CLAUDE_CONFIG_BYTES } from '../../../claude/configuration/claude-global-config'
 import { claudeManagedSettingsFile } from '../../../claude/configuration/claude-managed-settings-file'
 
 const settingsSchema = lazyZodSchema(() =>
@@ -37,10 +36,7 @@ export type ClaudeUsageProxySettings = NetworkProxySettings & {
 /** The string env and apiKeyHelper of a Claude settings file; empty when missing or unreadable. */
 export async function readClaudeSettingsFile(path: string): Promise<ClaudeSettingsFile> {
   try {
-    const { buffer } = await readNodeFileWithinLimit(path, MAX_CLAUDE_CONFIG_BYTES, {
-      regularFileOnly: true
-    })
-    return parseClaudeSettings(buffer.toString('utf8'))
+    return parseClaudeSettings(await readFile(path, 'utf8'))
   } catch {
     return { env: {} }
   }
