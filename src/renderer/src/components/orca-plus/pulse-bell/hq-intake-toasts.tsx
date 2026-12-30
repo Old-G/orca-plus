@@ -1,6 +1,7 @@
 // Custom build (hq-slack-intake): a 👾-marked Slack message pops bottom-right as «To work» — who said
 // it and where, what it is in a line, the suggested project — and the owner sends it to a chat of
 // any project with a note, keeps it in Notes for later, or skips it.
+import { hqBellAnsweredByHand } from '../../../../../shared/hq-answered-by-hand'
 import { isIncomingReview } from '../../../../../shared/hq-incoming-review'
 import { hqIntakeShownWhole, sameHqIntakeContent } from '../../../../../shared/hq-intake-content'
 import { hqCaseAskedAt } from '../../../../../shared/hq-one-case-news'
@@ -415,6 +416,10 @@ export function syncHqIntakeToasts(items: readonly PulseInboxItem[]): void {
       continue
     }
     if ((memory.seen.get(item.id) ?? -Infinity) >= item.createdAt) {
+      continue
+    }
+    // Why not taken as seen: it pops once the person writes again.
+    if (!memory.shown.has(item.id) && hqBellAnsweredByHand(item)) {
       continue
     }
     // Why: one put off with Later was read; it waits in Notes and the bell, not on screen. One on screen

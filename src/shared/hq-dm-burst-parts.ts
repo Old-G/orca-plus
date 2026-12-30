@@ -18,6 +18,7 @@ export type HqDmBurstDraft = Pick<
   | 'dmParts'
   | 'dmSeenAt'
   | 'ownerSpoke'
+  | 'ownerAnswered'
   | 'lastAt'
 > & {
   /** The owner's own messages seen in this DM, with their thread root (null: top level); not drafts. */

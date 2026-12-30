@@ -295,7 +295,8 @@ describe('a card he answered by hand is a quiet line', () => {
       { waitingReview: [] },
       { aiVia: 'reply' },
       { notMine: [chat] },
-      { venue: 'channel' }
+      { venue: 'channel' },
+      { more: ['another line'] }
     ]) {
       expect(hqAnsweredByHand({ ...card, ...over } as HqIntake)).toBe(false)
     }

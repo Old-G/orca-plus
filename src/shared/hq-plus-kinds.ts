@@ -2,6 +2,7 @@
 // a report, something that came in from Slack / ClickUp / mail, or background news — and the badges
 // that say so. The same badge marks the row in the left column and its card in the feed.
 import { hqIsExternalChannel } from './hq-intake-external'
+import { hqAnsweredByHand } from './hq-answered-by-hand'
 import { HQ_JOURNAL_KIND } from './hq-journal'
 import { PULSE_BELL_KIND } from './pulse-bell'
 import { HQ_SLACK_REQUEST_BELL_KIND, readHqSlackRequestRef } from './hq-slack-request-bell'
@@ -72,6 +73,7 @@ const BG_TAG: Readonly<Record<string, string>> = {
 
 const MOVE: HqPlusBadge = { label: 'YOUR MOVE', tone: 'move' }
 const ROUTER: HqPlusBadge = { label: 'ROUTER', tone: 'router' }
+const ANSWERED: HqPlusBadge = { label: 'ANSWERED', tone: 'done' }
 const BACKGROUND: HqPlusBadge = { label: 'BACKGROUND', tone: 'bg' }
 const LEARNED: HqPlusBadge = { label: 'LEARNED', tone: 'done' }
 
@@ -144,11 +146,10 @@ export function hqPlusLook(item: HqPlusLogItem): HqPlusLook {
       if (hqIsExternalChannel(intake.channel)) {
         return look('inbox', [ROUTER, SOURCE_BADGE[intake.channel]], intake.channel)
       }
-      return look(
-        'inbox',
-        hqIntakeHasNoSlackMessage(intake) ? [ROUTER] : [ROUTER, SOURCE_BADGE.slack],
-        'slack'
-      )
+      const badges = hqIntakeHasNoSlackMessage(intake) ? [ROUTER] : [ROUTER, SOURCE_BADGE.slack]
+      return item.open && hqAnsweredByHand(intake)
+        ? look('inbox', [ANSWERED, ...badges], 'slack', true)
+        : look('inbox', badges, 'slack')
     }
     return look('inbox', [SOURCE_BADGE.slack], 'slack')
   }

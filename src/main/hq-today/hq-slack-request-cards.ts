@@ -37,8 +37,17 @@ export function hqDirectVersion(draft: HqIntakeDraft): string {
 }
 
 export function hqDirectCard(draft: HqIntakeDraft, prev?: HqIntake): HqIntake {
-  const { ownerReplies: _owner, talk: _talk, route: _route, noChat: _placement, ...message } = draft
+  const {
+    ownerReplies: _owner,
+    talk: _talk,
+    route: _route,
+    noChat: _placement,
+    ownerAnswered,
+    ...message
+  } = draft
   const same = prev && hqDirectVersion(prev) === hqDirectVersion(draft)
+  // Why: he answered the words as they stood; an edit or a new line opens the card again.
+  const answered = !prev || same ? (ownerAnswered ?? prev?.ownerAnswered) : undefined
   return {
     ...message,
     repoId: null,
@@ -50,7 +59,8 @@ export function hqDirectCard(draft: HqIntakeDraft, prev?: HqIntake): HqIntake {
     ...(same && prev.route ? { route: prev.route } : {}),
     ...(same && prev.noChat ? { noChat: prev.noChat } : {}),
     ...(prev?.notMine ? { notMine: prev.notMine } : {}),
-    ...(prev?.ownerSpoke ? { ownerSpoke: true as const } : {})
+    ...(prev?.ownerSpoke ? { ownerSpoke: true as const } : {}),
+    ...(answered ? { ownerAnswered: answered } : {})
   }
 }
 
