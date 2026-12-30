@@ -5,8 +5,10 @@
 // turn ends (what arrives meanwhile joins it); a message whose first line is NEEDS DECISION or
 // BLOCKED goes at once. C9: the batch used to wait a fixed 10 minutes and then for the turn's end,
 // so a DONE reached the Lead up to 20 minutes late, after the Lead had already moved on.
+// LB1 (owner 31.12): a batch no chat takes goes back to its senders. The owner gets a card only when a
+// receipt cannot be read, as sending anything then could repeat what a chat already has.
 import { reportUrgency } from '../../shared/hq-report-urgency'
-import { sendersOf, type HqLeadHeld } from './hq-lead-held'
+import { sendersOf, type HqLeadHeld, type HqLeadReturnReason } from './hq-lead-held'
 
 export { parseHqLeadHeld, type HqLeadHeld } from './hq-lead-held'
 
@@ -20,10 +22,25 @@ export const HQ_LEAD_BATCH_SETTLE_MS = 5_000
 export const HQ_LEAD_BATCH_BUSY_STEP_MS = 5_000
 /** Why: after a restart the chat host and its records come up a little after the main process. */
 export const HQ_LEAD_BATCH_START_DELAY_MS = 30_000
-/** Why: a Lead that took nothing for this many windows is gone; the owner is told instead. */
+/** Why: a Lead that took nothing for this many windows is gone; its messages go back to their senders. */
 export const HQ_LEAD_BATCH_MAX_TRIES = 3
 /** How many times a restored batch whose receipt cannot be read is checked before the owner gets it. */
 export const HQ_LEAD_BATCH_MAX_CHECKS = 20
+/** Why a cap: a status stuck on «working» must not keep messages where nobody sees them. */
+export const HQ_LEAD_BATCH_MAX_WAIT_MS = 24 * 60 * 60_000
+
+/**
+ * What came of one try: taken; not taken; `wait` — an open Lead in a turn, no failed try; `folder-gone` —
+ * the Lead can never start again (T38); `unverified` — the receipt cannot be read, so it may be taken.
+ */
+export type HqLeadFlush = boolean | 'wait' | 'folder-gone' | 'unverified'
+
+export type HqLeadGivenBack = {
+  /** Its senders surely did not take these; they may still go to a Lead or be offered again. */
+  refused: HqLeadHeld | null
+  /** These may be with their senders already, or are there without a journal row. */
+  unsettled: HqLeadHeld | null
+}
 
 /** A report the Lead must see at once: its first line starts with NEEDS DECISION or BLOCKED. */
 export function hqLeadUrgent(text: string): boolean {
@@ -51,14 +68,13 @@ export type HqLeadBatchDeps = {
   settleMs?: number
   /** True while the chat on the batch's thread is in a turn or waits on a prompt. */
   busy: (held: HqLeadHeld) => boolean
-  /** Delivers the joined prompt, bringing a closed chat back; false keeps the batch held;
-   *  `folder-gone` when the Lead can never start again and no chat continues it (T38). */
-  flush: (held: HqLeadHeld, prompt: string) => Promise<boolean | 'folder-gone'>
-  /** Custom build (T38): hands the messages back to their senders; returns those to try again. */
-  giveBack?: (held: HqLeadHeld) => Promise<HqLeadHeld | null>
+  /** Delivers the joined prompt to the open chat that has the Lead's work. */
+  flush: (held: HqLeadHeld, prompt: string) => Promise<HqLeadFlush>
+  /** Hands the messages back to their senders; with `last`, one that refuses again keeps only a journal row. */
+  giveBack: (held: HqLeadHeld, why: HqLeadReturnReason, last: boolean) => Promise<HqLeadGivenBack>
   /** Custom build (T38): the chat's folder was removed from Orca, so nothing may be held for it. */
   folderGone?: (sessionId: string) => boolean
-  /** The Lead took nothing for HQ_LEAD_BATCH_MAX_TRIES windows: tell the owner, the batch goes. */
+  /** Whether a chat has these messages cannot be told: the owner looks, the batch goes. */
   giveUp: (held: HqLeadHeld, prompt: string) => void
   load: () => Promise<HqLeadHeld[]>
   /**
@@ -112,7 +128,10 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
   const inFlight = new Set<HqLeadHeld>()
   // Restored batches whose receipt could not be read yet: kept apart and on disk, never merged.
   let unverified: HqLeadHeld[] = []
-  let checks = 0
+  const checks = new WeakMap<HqLeadHeld, number>()
+  let recheck: (() => void) | null = null
+  // On their way back to their senders, apart from what is still for the Lead.
+  const returning = new Set<HqLeadHeld>()
   let read = false
   const timers = new Map<string, () => void>()
   let started: (() => void) | null = null
@@ -122,7 +141,7 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
 
   let writes = Promise.resolve()
   const save = (): void => {
-    const snapshot = structuredClone([...held.values(), ...inFlight, ...unverified])
+    const snapshot = structuredClone([...held.values(), ...inFlight, ...unverified, ...returning])
     writes = writes
       .then(() => deps.save(snapshot))
       .catch((error: unknown) => deps.log(`could not save held messages: ${String(error)}`))
@@ -155,41 +174,106 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
     }
     held.delete(address)
     inFlight.add(batch)
-    let left: HqLeadHeld | null = batch
+    let result: HqLeadFlush = false
     try {
-      const result = await deps.flush(batch, hqLeadBatchPrompt(batch.prompts, batch.since))
-      if (result === 'folder-gone') {
-        deps.log(`the folder of the chat on ${address} is gone; its batch goes back`)
-        left = deps.giveBack ? await deps.giveBack(batch) : batch
-      } else if (result) {
-        left = null
-      }
+      result = await deps.flush(batch, hqLeadBatchPrompt(batch.prompts, batch.since))
     } catch (error) {
       deps.log(`batch for ${address} failed: ${String(error)}`)
     }
-    inFlight.delete(batch)
-    if (!left) {
+    if (result === true) {
+      inFlight.delete(batch)
       save()
       return
     }
-    const tries = batch.tries + 1
-    if (tries >= HQ_LEAD_BATCH_MAX_TRIES) {
-      try {
-        deps.giveUp({ ...left, tries }, hqLeadBatchPrompt(left.prompts, left.since))
-        deps.log(`batch for ${address} not taken ${tries} times; handed to the owner`)
-        save()
-        return
-      } catch (error) {
-        // Why: the batch is the only copy of the joined messages; it stays until someone sees it.
-        deps.log(`batch for ${address} could not reach the owner: ${String(error)}`)
-      }
+    const dueAt = deps.now() + windowMs
+    if (result === 'wait' && deps.now() < batch.since + HQ_LEAD_BATCH_MAX_WAIT_MS) {
+      restore({ ...batch, dueAt }, batch)
+      return
     }
-    deps.log(`batch for ${address} not taken; tries again in ${windowMs / 60_000} min`)
-    restore({ ...left, tries, dueAt: deps.now() + windowMs })
+    const tried = { ...batch, tries: batch.tries + 1, dueAt }
+    if (result === 'unverified') {
+      inFlight.delete(batch)
+      unverified.push(tried)
+      save()
+      armRecheck()
+      return
+    }
+    if (result !== 'folder-gone' && tried.tries < HQ_LEAD_BATCH_MAX_TRIES) {
+      deps.log(`batch for ${address} not taken; tries again in ${windowMs / 60_000} min`)
+      restore(tried, batch)
+      return
+    }
+    deps.log(`batch for ${address} has no chat to take it (${String(result)}); it goes back`)
+    inFlight.delete(batch)
+    const back: HqLeadHeld = {
+      ...tried,
+      returning: result === 'folder-gone' ? 'folder-gone' : 'not-taken'
+    }
+    returning.add(back)
+    save()
+    // Why before any sender is told: a restart must not hand a Lead what its sender has back.
+    await writes
+    await sendBack(back, true)
   }
 
-  const restore = (batch: HqLeadHeld): void => {
-    inFlight.delete(batch)
+  /** With `mayRetryLead`, what the senders surely refused waits for a Lead again. */
+  const sendBack = async (batch: HqLeadHeld, mayRetryLead = false): Promise<void> => {
+    const last = batch.tries >= HQ_LEAD_BATCH_MAX_TRIES * 2
+    const { refused, unsettled } = await deps
+      .giveBack(batch, batch.returning ?? 'not-taken', last)
+      .catch((error: unknown): HqLeadGivenBack => {
+        deps.log(`batch for ${batch.address} could not go back: ${String(error)}`)
+        return { refused: null, unsettled: batch }
+      })
+    returning.delete(batch)
+    if (unsettled && !(last && askOwner(unsettled))) {
+      keepReturning(unsettled)
+    }
+    if (refused && mayRetryLead) {
+      const { returning: _, ...again } = refused
+      restore(again)
+      return
+    }
+    if (refused) {
+      keepReturning(refused)
+    }
+    save()
+  }
+
+  const keepReturning = (batch: HqLeadHeld): void => {
+    returning.add(batch)
+    deps.schedule(
+      () => {
+        returning.delete(batch)
+        const next = { ...batch, tries: batch.tries + 1, dueAt: deps.now() + windowMs }
+        returning.add(next)
+        void sendBack(next)
+      },
+      Math.max(0, batch.dueAt - deps.now())
+    )
+  }
+
+  /** False when the card could not be written: the batch is then the only copy and stays. */
+  const askOwner = (batch: HqLeadHeld): boolean => {
+    try {
+      deps.giveUp(batch, hqLeadBatchPrompt(batch.prompts, batch.since))
+      deps.log(`receipt for ${batch.address} unreadable; batch handed to the owner`)
+      return true
+    } catch (error) {
+      deps.log(`batch for ${batch.address} could not reach the owner: ${String(error)}`)
+      return false
+    }
+  }
+
+  const armRecheck = (): void => {
+    recheck ??= deps.schedule(() => {
+      recheck = null
+      void recover()
+    }, HQ_LEAD_BATCH_START_DELAY_MS)
+  }
+
+  const restore = (batch: HqLeadHeld, sent: HqLeadHeld = batch): void => {
+    inFlight.delete(sent)
     const later = held.get(batch.address)
     const merged: HqLeadHeld = later
       ? {
@@ -211,7 +295,7 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
   // Why check all first: restore() writes the file; a write between lookups would drop the
   // batches not checked yet if Orca+ crashed meanwhile.
   const recover = async (): Promise<void> => {
-    const pending = unverified
+    const pending = [...unverified]
     const keep: HqLeadHeld[] = []
     const unknown: HqLeadHeld[] = []
     let dropped = false
@@ -231,22 +315,19 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
         unknown.push(batch)
       }
     }
-    checks += 1
-    if (unknown.length > 0 && checks >= HQ_LEAD_BATCH_MAX_CHECKS) {
-      for (const batch of unknown.splice(0)) {
-        // Why the owner: resending under a new id may repeat what the Lead took, and the old id is
-        // what cannot be verified; a person sees it once instead.
-        try {
-          deps.giveUp(batch, hqLeadBatchPrompt(batch.prompts, batch.since))
-          deps.log(`receipt for ${batch.address} unreadable; batch handed to the owner`)
-          dropped = true
-        } catch (error) {
-          deps.log(`batch for ${batch.address} could not reach the owner: ${String(error)}`)
-          unknown.push(batch)
-        }
+    const waiting = unknown.filter((batch) => {
+      const count = (checks.get(batch) ?? 0) + 1
+      checks.set(batch, count)
+      // Why the owner: resending under a new id may repeat what the Lead took, and the old id is
+      // what cannot be verified; a person sees it once instead.
+      if (count >= HQ_LEAD_BATCH_MAX_CHECKS && askOwner(batch)) {
+        dropped = true
+        return false
       }
-    }
-    unverified = unknown
+      return true
+    })
+    // Batches that joined while the receipts were read stay for the next check.
+    unverified = [...waiting, ...unverified.filter((batch) => !pending.includes(batch))]
     const earliest = deps.now() + HQ_LEAD_BATCH_START_DELAY_MS
     for (const batch of keep) {
       restore({ ...batch, dueAt: Math.max(batch.dueAt, earliest) })
@@ -255,7 +336,7 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
       save()
     }
     if (unverified.length > 0) {
-      deps.schedule(() => void recover(), HQ_LEAD_BATCH_START_DELAY_MS)
+      armRecheck()
     }
   }
 
@@ -308,15 +389,19 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
       }
     },
     undelivered: () => (read ? [...held.values(), ...inFlight, ...unverified] : null),
-    restore,
+    restore: (batch) => restore(batch),
     async start() {
       try {
         const saved = await deps.load().catch((error: unknown) => {
           deps.log(`could not read held messages: ${String(error)}`)
           return null
         })
-        unverified = saved ?? []
+        unverified = (saved ?? []).filter((batch) => !batch.returning)
         read = saved !== null
+        const earliest = deps.now() + HQ_LEAD_BATCH_START_DELAY_MS
+        for (const batch of (saved ?? []).filter((item) => item.returning)) {
+          keepReturning({ ...batch, dueAt: Math.max(batch.dueAt, earliest) })
+        }
         await recover()
       } finally {
         started?.()

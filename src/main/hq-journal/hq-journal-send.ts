@@ -19,7 +19,7 @@ import type { HqCallerScope } from './hq-journal-rooms'
 import type { HqThreads, HqThreadsDeps } from './hq-journal-threads'
 import { hqLeadBatchSession } from './hq-lead-delivery'
 import { hqLeadBatchPrompt, hqLeadUrgent } from './hq-lead-batch'
-import { hqLeadPassedOnLine, hqLeadSuccessorOf } from './hq-lead-successor'
+import { hqLeadPassedOnLine, hqOpenChatOf, hqRecipientOf } from './hq-lead-successor'
 import { createHqPhoneSend, hqPhoneUnsentRows } from './hq-phone-send'
 import {
   hqColdChat,
@@ -82,9 +82,13 @@ export function createHqSend(
     }
   }
 
+  // LB1: the same rule as a Lead's held messages — a closed end of the chain gives way to its last open chat.
+  const openChatOf = (id: string): string =>
+    hqOpenChatOf(deps, id) ?? deliverySession(deps.pulse, id)
+
   const liveDeps: HqSendLiveDeps = {
     getSession: (sessionId) => deps.pulse.getSession(sessionId),
-    liveSessionOf: (id) => deliverySession(deps.pulse, id),
+    liveSessionOf: openChatOf,
     openTabs: deps.openTabs
   }
 
@@ -157,22 +161,14 @@ export function createHqSend(
     const originalTarget = spot.target.sessionId
     const tookOver = ownerAimed
       ? null
-      : ((await hqLeadSuccessorOf(deps, spot.target, scope.sessionId)) ??
-        // Why again (Codex 22.12): the plan can name the Lead a chat was moved to by its chat after a handoff.
-        (movedTo
-          ? await hqLeadSuccessorOf(
-              deps,
-              { sessionId: deliverySession(deps.pulse, originalTarget) },
-              scope.sessionId
-            )
-          : null))
+      : (await hqRecipientOf(deps, originalTarget, scope.sessionId)).tookOver
     if (tookOver) {
       spot = await locate(tookOver.sessionId)
     }
     // Custom build (hq-handoff-parked, T7 25.11): a chat that handed off is parked — what is sent to it
     // goes to the chat that continues it, the end of its handoff chain. A brief, a plan or a Lead's
     // relay still names the old chat by its session id, and a closed one was even brought back for it.
-    const live = exact ? spot.target.sessionId : deliverySession(deps.pulse, spot.target.sessionId)
+    const live = exact ? spot.target.sessionId : openChatOf(spot.target.sessionId)
     const successor =
       !exact &&
       live !== spot.target.sessionId &&
@@ -232,7 +228,10 @@ export function createHqSend(
     // A reused address must never combine two different Leads' held messages.
     if (
       batch &&
-      !batch.accepts(address, (held) => hqLeadBatchSession(deps.pulse, held) === target.sessionId)
+      !batch.accepts(
+        address,
+        (held) => hqLeadBatchSession(deps.pulse, held, deps.openTabs) === target.sessionId
+      )
     ) {
       batch = null
     }

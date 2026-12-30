@@ -21,6 +21,7 @@ let threads: HqThreads
 let batch: HqLeadBatch
 let clock: number
 let delivered: { sessionId: string; prompt: string }[]
+let givenBack: string[]
 let busy: Set<string>
 let closed: Set<string>
 let saved: HqLeadHeld[]
@@ -85,6 +86,10 @@ function makeBatch(): HqLeadBatch {
   return createHqLeadBatch({
     busy: (held) => busy.has(hqLeadBatchSession(pulse, held)),
     flush: (held, prompt) => hqDeliverLeadBatch(deps, held, prompt),
+    giveBack: async (held) => {
+      givenBack.push(...held.prompts)
+      return { refused: null, unsettled: null }
+    },
     giveUp: (held, prompt) => hqLeadBatchGiveUp({ pulse, now: () => clock }, held, prompt),
     load: async () => saved,
     save: async (held) => {
@@ -106,6 +111,7 @@ beforeEach(async () => {
   db = new PulseDb(':memory:')
   clock = 1_000_000
   delivered = []
+  givenBack = []
   busy = new Set()
   closed = new Set()
   saved = []
@@ -328,7 +334,7 @@ describe('Lead batch', () => {
     expect(delivered[0].prompt).toContain('DONE · T1')
   })
 
-  it('keeps a batch the Lead could not take, tries again a window later, then tells the owner', async () => {
+  it('keeps a batch the Lead could not take, tries again a window later, then gives it back', async () => {
     await threads.send({ sessionId: 'claude_w1' }, { address: lead(), text: 'DONE · T1' })
     closed.add('claude_lead')
     await advance(HQ_LEAD_BATCH_SETTLE_MS)
@@ -337,15 +343,11 @@ describe('Lead batch', () => {
     await advance(HQ_LEAD_BATCH_WINDOW_MS * (HQ_LEAD_BATCH_MAX_TRIES - 1))
     expect(saved).toEqual([])
     expect(delivered).toEqual([])
-    const row = db.listJournal({ address: lead(), source: 'lead-batch', limit: 5 })
-    expect(row).toHaveLength(1)
-    expect(row[0]).toMatchObject({ kind: 'chat.report', needs: 'owner:reply', status: 'open' })
-    expect(row[0].body).toContain('DONE · T1')
-    // Why: the owner must see it — the feed shows an open owner's report as a card.
-    const card = hqPlusLog(row, [], 0).find((item) => item.id === row[0].id)
-    expect(card?.kind).toBe('card')
+    expect(givenBack).toHaveLength(1)
+    expect(givenBack[0]).toContain('DONE · T1')
     await advance(HQ_LEAD_BATCH_WINDOW_MS * 3)
-    expect(db.listJournal({ address: lead(), source: 'lead-batch', limit: 5 })).toHaveLength(1)
+    expect(givenBack).toHaveLength(1)
+    expect(db.listJournal({ source: 'lead-batch', limit: 5 })).toEqual([])
   })
 
   describe('lines about messages no Lead took', () => {
@@ -475,6 +477,7 @@ describe('Lead batch', () => {
     const restarted = createHqLeadBatch({
       busy: () => false,
       flush: async () => true,
+      giveBack: async () => ({ refused: null, unsettled: null }),
       giveUp: () => {},
       load: () =>
         new Promise((resolve) => {
@@ -512,6 +515,7 @@ describe('a batch on its way to the Lead', () => {
     const lead = createHqLeadBatch({
       busy: () => false,
       flush,
+      giveBack: async () => ({ refused: null, unsettled: null }),
       giveUp: () => {},
       load: async () => [],
       save: async (held) => {
@@ -580,7 +584,7 @@ it('never combines a held report with a different lead reusing the address', asy
   expect(delivered[1].prompt).toContain('DONE · original')
 })
 
-it('does not admit a delayed batch on a closed or replaced workspace', async () => {
+it('does not admit a delayed batch on a closed chat', async () => {
   const item: HqLeadHeld = {
     address: lead(),
     sessionId: 'claude_lead',
@@ -604,9 +608,6 @@ it('does not admit a delayed batch on a closed or replaced workspace', async () 
     sendHeld: async () => true
   }
   expect(await hqDeliverLeadBatch(deps, item, 'A', 'op')).toBe(false)
-  expect(
-    await hqDeliverLeadBatch({ ...deps, openTabs: () => new Set(['claude_lead']) }, item, 'A', 'op')
-  ).toBe(false)
 })
 
 it('B7: a batch admitted before a crash is dropped on restart, not merged with a newer one', async () => {
@@ -629,6 +630,7 @@ it('B7: a batch admitted before a crash is dropped on restart, not merged with a
       sent.push(prompt)
       return true
     },
+    giveBack: async () => ({ refused: null, unsettled: null }),
     giveUp: () => {},
     admitted: async (held) => held.since === admittedBatch.since,
     load: async () => disk,
@@ -671,6 +673,7 @@ it('B7: with no chat host yet, restored batches stay apart and unsent until rece
       sent.push(prompt)
       return true
     },
+    giveBack: async () => ({ refused: null, unsettled: null }),
     giveUp: () => {},
     admitted: async (held) => (hostUp ? held.since === first.since : null),
     load: async () => disk,

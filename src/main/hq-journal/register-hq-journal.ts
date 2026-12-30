@@ -222,7 +222,6 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
   const leadBatch = registerHqLeadBatch(app.getPath('userData'), {
     ...delivery,
     openTabs,
-    sameHost,
     enabled,
     successor: (id) => runtime.pulseChats().supervisorSuccessor(id)
   })

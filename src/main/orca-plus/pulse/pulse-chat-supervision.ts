@@ -3,7 +3,7 @@ import { HQ_JOURNAL_ALL_ROOMS, HQ_JOURNAL_UNASSIGNED } from '../../../shared/hq-
 import { hqSameChainAddress } from '../../../shared/hq-chat-chain'
 import type { HqChatRole } from '../../../shared/hq-chat-role'
 import type { PulseCore } from './pulse-core'
-import { liveChainOf, uniqueContinuation } from './pulse-chat-chain'
+import { liveChainOf, successorsOf, uniqueContinuation } from './pulse-chat-chain'
 import { newestHandover, roleOf } from './pulse-router-succession'
 
 export type ReportParent = { sessionId: string; at: number }
@@ -129,6 +129,29 @@ export function supervisorSuccessor(core: PulseCore, start: string): string | nu
     id = next
   }
   return null
+}
+
+/**
+ * LB1: every chat that had `start`'s work, in order, by recorded handoffs and Lead handovers alone. A chat
+ * with no row yet or in another room still counts: the record names it. Null when two chats continue one.
+ */
+export function recordedChain(core: PulseCore, start: string): string[] | null {
+  const chain = [start]
+  let thread = [start]
+  while (chain.length < 32) {
+    const heirs = successorsOf(core, chain.at(-1) ?? start).filter((id) => !chain.includes(id))
+    if (heirs.length > 1) {
+      return null
+    }
+    const handover = heirs[0] ? null : newestHandover(core, thread)?.next
+    const next = heirs[0] ?? handover
+    if (!next || chain.includes(next)) {
+      break
+    }
+    chain.push(next)
+    thread = handover ? [next] : [...thread, next]
+  }
+  return chain
 }
 
 function directParent(core: PulseCore, child: string): ReportParent | null {

@@ -68,6 +68,7 @@ export function guardedNativeDelivery(
         }
       })
       if (outcome.kind === 'refused') {
+        console.warn(`[${source}] ${sessionId} refused: ${outcome.refusal.code}`)
         return false
       }
       return { sessionId, at: Date.now(), kind: outcome.kind === 'queued' ? 'queued' : 'journaled' }
