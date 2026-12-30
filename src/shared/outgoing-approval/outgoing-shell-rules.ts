@@ -2,7 +2,7 @@
 // Everything else an agent runs — pushes, merges, deploys, API writes — passes (owner's call, 02.10.2026);
 // since 17.10 also /tmp cleanups over ssh, ssh control calls, loopback databases and lease pushes to a
 // feature branch (gate-narrow).
-import { MAX_OUTGOING_BODY_LENGTH, type OutgoingAction } from './outgoing-action'
+import { shownText, type OutgoingAction } from './outgoing-action'
 import { curlRewritesClickUpTaskText } from './outgoing-clickup-text-rules'
 import { isOwnerTelegramPreview } from './outgoing-owner-telegram-rules'
 import {
@@ -24,6 +24,7 @@ import {
 } from './outgoing-irreversible-rules'
 import { uploadsEnvFile } from './outgoing-remote-upload'
 import { APPROVALS_DB, writesApprovalsDb } from './outgoing-approvals-db'
+import { reachesOutgoingGate } from './outgoing-gate-words'
 import { envAccessRule } from './outgoing-remote-read'
 import { editsAgentSettings, SETTINGS_FILE } from './outgoing-settings-edit'
 import { withoutFileText, withoutMessageText } from './outgoing-file-text'
@@ -232,8 +233,7 @@ function actionFor(rule: ShellRule, command: string, normalized: string): Outgoi
     draftKind,
     hold: rule.hold,
     target: firstRemoteHost(normalized),
-    body: command.slice(0, MAX_OUTGOING_BODY_LENGTH),
-    editField: 'command'
+    ...shownText(command, 'command')
   }
 }
 
@@ -250,11 +250,16 @@ export function classifyShellCommandAll(
   const normalized = joinArgvLists(joinShellContinuations(judged))
   const shell = joinArgvLists(joinShellContinuations(withoutFileText(judged)))
   const fed = withFedScripts(shell, cwd)
-  return [
+  const held = [
     ...IRREVERSIBLE_RULES.filter((rule) => isHeld(rule, fed.text, cwd, fed.text)),
     ...[UNREAD_SCRIPT_RULE].filter((rule) => fed.unread && isHeld(rule, shell, cwd, shell)),
     ...SHELL_RULES.filter((rule) => isHeld(rule, normalized, cwd, judged))
-  ].map((rule) => actionFor(rule, command, normalized))
+  ]
+  // Why not for 'other': those only leave a line in the journal, and the hook never sent them all.
+  const reaches = held.some(({ hold }) => hold !== 'other') && reachesOutgoingGate(command)
+  return held
+    .filter(({ hold }) => hold === 'other' || reaches)
+    .map((rule) => actionFor(rule, command, normalized))
 }
 
 /** The rule that names the card: a message first, then what cannot be taken back. */

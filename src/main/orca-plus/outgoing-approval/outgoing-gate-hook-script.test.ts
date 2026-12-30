@@ -8,7 +8,8 @@ import { AgentHookServer } from '../../agent-hooks/server/agent-hook-server'
 import { PulseDb } from '../pulse/pulse-db'
 import { OutgoingApprovalGate } from './outgoing-approval-gate'
 import { createOutgoingGateRequestHandler } from './outgoing-gate-http'
-import { buildOutgoingGateScript, OUTGOING_GATE_BASH_PREFILTER } from './outgoing-gate-hook-script'
+import { OUTGOING_GATE_WORDS } from '../../../shared/outgoing-approval/outgoing-gate-words'
+import { buildOutgoingGateScript } from './outgoing-gate-hook-script'
 
 const posix = process.platform !== 'win32'
 const cleanups: (() => void)[] = []
@@ -92,7 +93,7 @@ function hookOutput(stdout: string) {
 
 describe('outgoing gate prefilter', () => {
   it.each(HELD_SHELL_COMMANDS)('lets the server see %s', (command) => {
-    expect(new RegExp(OUTGOING_GATE_BASH_PREFILTER).test(bashHook(command))).toBe(true)
+    expect(new RegExp(OUTGOING_GATE_WORDS).test(bashHook(command))).toBe(true)
   })
 
   it.each([
@@ -102,12 +103,12 @@ describe('outgoing gate prefilter', () => {
     'podman volume rm db',
     'MAIL_TO=x ./run'
   ])('lets the server see %s', (command) => {
-    expect(new RegExp(OUTGOING_GATE_BASH_PREFILTER, 'i').test(bashHook(command))).toBe(true)
+    expect(new RegExp(OUTGOING_GATE_WORDS, 'i').test(bashHook(command))).toBe(true)
   })
 
   it('stays quiet for an everyday command', () => {
-    expect(new RegExp(OUTGOING_GATE_BASH_PREFILTER).test(bashHook('ls -la src'))).toBe(false)
-    expect(new RegExp(OUTGOING_GATE_BASH_PREFILTER).test(bashHook('pnpm test'))).toBe(false)
+    expect(new RegExp(OUTGOING_GATE_WORDS).test(bashHook('ls -la src'))).toBe(false)
+    expect(new RegExp(OUTGOING_GATE_WORDS).test(bashHook('pnpm test'))).toBe(false)
   })
 })
 
@@ -131,6 +132,19 @@ describe.skipIf(!posix)('outgoing gate hook script', () => {
     const id = await waitForPending(gate)
     gate.decide(id, 'approved')
     expect(hookOutput((await running).stdout).permissionDecision).toBe('allow')
+  })
+
+  it('asks about a write to the approvals database and a tab after the command', async () => {
+    const { env, gate } = await startGate()
+    const script = writeScript()
+    for (const [at, command] of [
+      `sqlite3 orca-plus-pulse.db "DELETE FROM drafts"`,
+      'gh\trepo\tdelete acme/app --yes'
+    ].entries()) {
+      const running = runHook(script, bashHook(command, `toolu_w${at}`), env)
+      gate.decide(await waitForPending(gate), 'rejected')
+      expect(hookOutput((await running).stdout).permissionDecision).toBe('deny')
+    }
   })
 
   it('runs the edited command and denies a rejected one', async () => {

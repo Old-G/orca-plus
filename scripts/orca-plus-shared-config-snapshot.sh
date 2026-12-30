@@ -20,6 +20,8 @@ compare=$repo/scripts/orca-plus-shared-hooks-compare.ts
 bun=$repo/node_modules/.bin/bun
 [ -x "$bun" ] || bun=$(command -v bun || true)
 
+own_scripts=$repo/scripts/orca-plus-own-hook-scripts.ts
+
 own_hooks_only() { [ -n "$bun" ] && "$bun" --no-install "$compare" "$1" "$2"; }
 
 hash_all() {
@@ -50,9 +52,19 @@ case "$mode" in
   check)
     # Why: every Orca version rewrites its agent hook scripts at launch, so an upgrade changes them
     # legitimately; they count as intact while they still parse. It rewrites its own entries in the hook
-    # configs too. Everything else must be identical.
+    # configs too, and its approval scripts, which count only when they are what this version writes, byte
+    # for byte: they decide what an agent may send. Everything else must be identical.
     regenerated='^\.orca/agent-hooks/[^/]*-hook\.sh$'
     own_only=" "
+    for name in outgoing-gate.sh outgoing-sent.sh; do
+      file=.orca/agent-hooks/$name
+      [ -f "$HOME/$file" ] && [ ! -L "$HOME/$file" ] || continue
+      ! cmp -s "$dir/files/$file" "$HOME/$file" || continue
+      if [ -n "$bun" ] && "$bun" --no-install "$own_scripts" "$name" | cmp -s - "$HOME/$file"; then
+        own_only="$own_only$file "
+        echo "orca-plus-shared-config-snapshot: $file is what this version writes"
+      fi
+    done
     for file in .claude/settings.json .codex/hooks.json; do
       [ -f "$dir/files/$file" ] && [ -f "$HOME/$file" ] || continue
       ! cmp -s "$dir/files/$file" "$HOME/$file" || continue

@@ -2,6 +2,7 @@
 // so the same holds apply to what it is asked to run: deletes, merges, chat messages, task text rewrites.
 
 import type { OutgoingHoldClass } from './outgoing-action'
+import { namesAudience } from './outgoing-mcp-audience'
 
 // Why: a merge folds the source tasks into the target and removes them.
 const DESTRUCTIVE_OPERATORS = new Set(['delete', 'delete_many', 'merge'])
@@ -44,7 +45,11 @@ export function clickUpOperatorHold(
   }
   const writesMessage =
     operator.startsWith('create') || (/message/i.test(model) && operator.startsWith('update'))
-  if (/chat|message/i.test(model) && writesMessage) {
+  // People put into a new chat or its followers hear about it, like an invite.
+  if (
+    (/chat|message/i.test(model) && writesMessage) ||
+    (operator.startsWith('create') && namesAudience(input))
+  ) {
     return 'message'
   }
   return /task/i.test(model) && operator.startsWith('update') && namesTaskText(field(input, 'body'))

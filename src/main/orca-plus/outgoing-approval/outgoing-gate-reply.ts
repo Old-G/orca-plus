@@ -1,4 +1,7 @@
-import type { OutgoingDraftCall } from '../../../shared/outgoing-approval/outgoing-action'
+import {
+  MAX_OUTGOING_BODY_LENGTH,
+  type OutgoingDraftCall
+} from '../../../shared/outgoing-approval/outgoing-action'
 import { outgoingWaitingFollowUp } from '../../../shared/outgoing-approval/outgoing-waiting-prompt'
 import type { PulseDraft } from '../../../shared/pulse-types'
 import type { PulseDb } from '../pulse/pulse-db'
@@ -73,6 +76,15 @@ export function preToolUse(
   }
 }
 
+/** Why: a draft stored before the card said what it hides keeps a clipped text, which nobody edited. */
+function isClipped(original: unknown, body: string): boolean {
+  return (
+    typeof original === 'string' &&
+    original.length > MAX_OUTGOING_BODY_LENGTH &&
+    original.slice(0, MAX_OUTGOING_BODY_LENGTH) === body
+  )
+}
+
 /** The input the approved call runs with: the original, or with the edited text in its field. */
 export function approvedToolInput(
   draft: PulseDraft,
@@ -80,7 +92,7 @@ export function approvedToolInput(
   release: GateRelease = {}
 ): Record<string, unknown> | null {
   const input = { ...call.toolInput }
-  if (call.editField) {
+  if (call.editField && !isClipped(call.toolInput[call.editField], draft.body)) {
     input[call.editField] = draft.body
   }
   if (release.threadTs) {

@@ -1,15 +1,12 @@
 // Custom build (outgoing-approval): the PreToolUse hook that holds outgoing calls. POSIX sh only; a quick
 // local prefilter lets ordinary commands through in a few ms, the hook server decides the rest.
 
+import { OUTGOING_GATE_WORDS } from '../../../shared/outgoing-approval/outgoing-gate-words'
+
 export const OUTGOING_GATE_SCRIPT_FILE = 'outgoing-gate.sh'
 
 /** Endpoint file for sessions whose env has no terminal hook coordinates (native chat). */
 export const ORCA_OUTGOING_GATE_ENDPOINT_ENV = 'ORCA_OUTGOING_GATE_ENDPOINT'
-
-// Why: a superset of the shell rules (a test holds it to that), loose enough that a miss here cannot
-// wave a send through; anything it matches costs one loopback round trip.
-export const OUTGOING_GATE_BASH_PREFILTER =
-  'git|gh |glab|ssh|curl|wget|POST|PUT|PATCH|DELETE|\\.(post|put|patch|delete)|method|urlopen|psql|mysql|mongosh|scp|rsync|publish|kubectl|terraform|fly |aws |xh |http|sequelize|stripe|paypal|mail|slack|telegram|docker|podman|helm|vercel|flyctl|gcloud|rm |rmdir|unlink|send_message|chat_postMessage'
 
 const UNREACHABLE_REASON =
   'Orca+ is not reachable, so this outgoing action cannot be approved and was not sent. Try again once Orca+ is running, or ask the user.'
@@ -40,7 +37,7 @@ export function buildOutgoingGateScript(): string {
     "trap 'exit 1' HUP INT TERM",
     'cat > "$dir/in"',
     `if grep -Eq '"tool_name" *: *"Bash"' "$dir/in"; then`,
-    `  grep -Eiq '${OUTGOING_GATE_BASH_PREFILTER}' "$dir/in" || pass`,
+    `  grep -Eiq '${OUTGOING_GATE_WORDS}' "$dir/in" || pass`,
     `elif ! grep -Eq '"tool_name" *: *"mcp__' "$dir/in"; then`,
     '  pass',
     'fi',

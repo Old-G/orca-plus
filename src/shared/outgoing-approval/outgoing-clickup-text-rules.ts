@@ -33,7 +33,12 @@ export function curlRewritesClickUpTaskText(segment: string): boolean {
   return bodies.some((match) => match[1] === undefined || TASK_TEXT_IN_BODY.test(match[1]))
 }
 
-const COMMENT_TOOLS = new Set(['clickup_create_comment', 'clickup_create_task_comment'])
+const COMMENT_TOOLS = new Set([
+  'clickup_create_comment',
+  'clickup_create_task_comment',
+  'clickup_add_comment',
+  'clickup_update_comment'
+])
 const USER_MENTION = /#user_mention#\d+/
 
 /** Custom build (outgoing-footer): a ClickUp comment that @mentions, assigns or notifies someone is

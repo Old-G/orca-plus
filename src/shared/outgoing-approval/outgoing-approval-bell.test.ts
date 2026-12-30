@@ -43,6 +43,27 @@ function slackDraft(toolInput: Record<string, unknown>): PulseDraft {
 }
 
 describe('outgoingApprovalHead', () => {
+  it('names the files and the people the text above does not', () => {
+    const head = (input: Record<string, unknown>, editField: string | null = 'message') => {
+      const draft = slackDraft(input)
+      return outgoingApprovalHead({ ...draft, call: { ...draft.call!, editField } })
+    }
+    expect(
+      head({ channel_id: 'C0AAAAAAAAA', files: [{ id: 'F1', title: 'q4.pdf' }, { id: 'F2' }] })
+    ).toContain(' · files: F1 q4.pdf, F2 · from')
+    expect(head({ assignee: 7, notify_all: true })).toContain(' · assignee: 7 · notify all · from ')
+    expect(head({ body: { isPublic: true, content: 'Hi' } })).toContain(' · public · from ')
+    expect(head({ attendees: [{ email: 'ann@example.com' }] })).toContain(
+      ' · attendees: ann@example.com · from '
+    )
+    const many = Array.from({ length: 9 }, (_, at) => `F${at}`)
+    expect(head({ files: many })).toContain(` · files: ${many.join(', ')} · from `)
+    expect(head({ comment_id: '42', comment_text: 'x' })).toContain(' · comment id: 42 · from ')
+    expect(head({ message: 'x', isPublic: false, files: [] })).not.toMatch(/public|files/)
+    // The card shows the whole call then.
+    expect(head({ assignee: 7 }, null)).not.toContain('assignee')
+  })
+
   it('names the channel, the thread it answers and the chat that sends it', () => {
     const draft = slackDraft({ channel_id: 'C0AAAAAAAAA', thread_ts: '1.2', message: 'x' })
     expect(

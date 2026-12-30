@@ -178,6 +178,110 @@ describe('MCP call details', () => {
     expect(event([])).toBeNull()
   })
 
+  // GA2: who gets it stands in the call's fields, whatever the tool is named.
+  const HELD_BY_AUDIENCE: [string, Record<string, unknown>][] = [
+    ['Slack__slack_complete_file_upload', { files: [{ id: 'F1' }], channel_id: 'C012345678' }],
+    ['Slack__slack_create_conversation', { user_ids: ['U1', 'U2'], name: 'sync' }],
+    ['Slack__slack_add_list_comment', { list_id: 'F1', text: 'Ann, ready?' }],
+    ['Work__slack_complete_file_upload', { file_id: 'F1', channel_id: 'C012345678' }],
+    ['Work__slack_add_list_comment', { list_id: 'F1', text: 'Ann, ready?' }],
+    ['Slack__slack_update_list_comment', { list_id: 'F1', text: 'Ann, ready?' }],
+    [
+      'Zoho_Desk__createTicketComment',
+      { path_variables: { ticketId: '7' }, body: { isPublic: true, content: 'Hi' } }
+    ],
+    ['Zoho_Desk__updateTicketComment', { ticketId: '7', content: 'Hi', isPublic: true }],
+    [
+      'Google_Calendar__update_event',
+      { event: { id: '1', attendees: [{ email: 'ann@example.com' }] } }
+    ],
+    ['Google_Calendar__respond_to_event', { event_id: '1', response: 'accepted' }],
+    ['Google_Drive__share_file', { file_id: '1' }],
+    ['Google_Drive__request_access', { file_id: '1' }],
+    [
+      'ClickUp__clickup_update_comment',
+      { comment_id: '1', comment_text: '[@Ann](#user_mention#7), see' }
+    ],
+    ['ClickUp__clickup_add_comment', { task_id: '1', comment_text: 'See', assignee: 7 }],
+    [
+      'ClickUp__clickup_execute_operator',
+      { model: 'channel_follower', operator: 'create', parameters: { user_ids: [7] } }
+    ],
+    ['Team_Chat__publish', { channel: '#general', text: 'hi' }],
+    ['Team_Mail__create_message', { to: ['ann@example.com'], text: 'hi' }],
+    ['Team_Bot__create_poll', { chat_id: 42, question: 'ok?' }]
+  ]
+  const PASSED_TO_NOBODY: [string, Record<string, unknown>][] = [
+    ['Slack__slack_complete_file_upload', { files: [{ id: 'F1' }] }],
+    ['Slack__slack_send_message_draft', { channel_id: 'C012345678', message: 'hi' }],
+    ['Slack__slack_add_reaction', { channel_id: 'C012345678', emoji: 'eyes' }],
+    ['Slack__slack_pin_message', { channel_id: 'C012345678', message_ts: '1.2' }],
+    ['Slack__slack_mark_read', { channel_id: 'C012345678' }],
+    ['Work__slack_read_thread', { channel_id: 'C012345678', message_ts: '1.2' }],
+    ['Slack__slack_read_channel', { channel_id: 'C012345678' }],
+    ['ClickUp__clickup_react_to_chat_message', { channel_id: '1', message_id: '2' }],
+    [
+      'ClickUp__clickup_execute_operator',
+      { model: 'read_state', operator: 'update_many', parameters: { channel_ids: ['1'] } }
+    ],
+    ['ClickUp__clickup_create_task', { name: 'x', assignees: ['7'], watchers: ['8'] }],
+    ['ClickUp__clickup_update_comment', { comment_id: '1', comment_text: 'Done: …' }],
+    [
+      'Zoho_Desk__createTicketComment',
+      { path_variables: { ticketId: '7' }, body: { isPublic: false, content: 'x' } }
+    ],
+    ['Gmail__create_draft', { to: ['ann@example.com'], body: 'hi' }],
+    ['Gmail__update_draft', { to: ['ann@example.com'], body: 'hi' }],
+    ['Google_Calendar__suggest_time', { attendees: ['ann@example.com'] }],
+    ['Google_Calendar__create_event', { title: 'Focus', attendees: [] }],
+    ['Team_GA__channel_breakdown', { channel: 'organic' }],
+    ['Team_GA__run_report', { channel: 'Paid Search', to: '2026-12-01' }],
+    ['Team_Hub__move_page', { from: 'a/b', to: 'a/c' }]
+  ]
+
+  it.each(HELD_BY_AUDIENCE)('holds %s that names who gets it', (tool, input) => {
+    expect(classifyOutgoingToolCall(`mcp__claude_ai_${tool}`, input)).toMatchObject({
+      hold: 'message'
+    })
+  })
+
+  it.each(PASSED_TO_NOBODY)('passes %s that reaches nobody', (tool, input) => {
+    expect(classifyOutgoingToolCall(`mcp__claude_ai_${tool}`, input)).toBeNull()
+  })
+
+  it('judges what a gateway hands over by the tool it names', () => {
+    const call = (tool: string, args: Record<string, unknown>) =>
+      classifyOutgoingToolCall('mcp__gateway__call', { source: 'chat', tool, arguments: args })
+    expect(call('read_channel', { channel_id: 'C012345678' })).toBeNull()
+    expect(call('complete_upload', { channel_id: 'C012345678' })).toMatchObject({ hold: 'message' })
+  })
+
+  it('shows the words that go with a shared file, not its name', () => {
+    expect(
+      classifyOutgoingToolCall('mcp__claude_ai_Slack__slack_complete_file_upload', {
+        files: [{ id: 'F1' }],
+        title: 'report.pdf',
+        initial_comment: 'Ann, here it is',
+        channel_id: 'C012345678'
+      })
+    ).toMatchObject({ body: 'Ann, here it is', editField: 'initial_comment', target: 'C012345678' })
+  })
+
+  it('a call longer than the card says so and cannot be edited, so approving runs it whole', () => {
+    const tail = '; ssh host-a rm -rf /srv/app'
+    const long = [
+      classifyOutgoingToolCall('Bash', { command: 'echo x;'.repeat(3000) + tail }),
+      classifyOutgoingToolCall('mcp__claude_ai_Slack__slack_send_message', {
+        channel_id: 'C012345678',
+        message: 'x'.repeat(20_100)
+      })
+    ]
+    for (const action of long) {
+      expect(action?.editField).toBeNull()
+      expect(action?.body).toMatch(/\d+ more characters are not shown/)
+    }
+  })
+
   it('passes local, browser and private-doc servers', () => {
     expect(classifyOutgoingToolCall('mcp__ide__getDiagnostics', {})).toBeNull()
     expect(classifyOutgoingToolCall('mcp__claude-in-chrome__form_input', {})).toBeNull()

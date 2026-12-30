@@ -12,10 +12,6 @@ const SERVER_CALL = new RegExp(
   String.raw`(?:^|[\s;&|(\x60{"'/]|\$\()(?:${SSH_WORD}|kubectl(?=\s)|docker(?:-compose)?\s+(?:-{1,2}[\w-]+(?:=\S+)?\s+)*?(?:-H|--host|--context|-c)(?=[\s=]))`,
   'g'
 )
-// What runs in a container here; bounded, so a long line of engine names stays cheap to read. A call whose
-// options outrun the bound matches with no verb: its whole text says what it is.
-const CONTAINER_CALL =
-  /(?:^|[\s;&|(\x60{"'/])(?:docker|podman|nerdctl)(?:-compose)?\s(?:(?:[^\n;|&]{0,400}?\s)?(exec|run|create)(?=\s)|(?=[^\n;|&]{400}))/g
 // Why: every call is followed to its end; past this many the whole command counts as run on a server.
 export const MAX_CALLS = 100
 const ENGINE_ELSEWHERE = /\bDOCKER_(?:HOST|CONTEXT)=|\bdocker\s+context\s+use\b/
@@ -50,6 +46,41 @@ export function endOfCall(command: string, keys: string[], from: number): number
   return end
 }
 
+const CONTAINER_CALL = /(?<![\w.-])(?:docker|podman|nerdctl)(?:-compose)?\s/g
+// Why looked for in the whole call: options run long, and a quoted `&` or `;` ends nothing.
+const VERB_HEAD = /^[\s\S]*?\s(?:exec|run|create)(?=\s)/
+
+// More follows the closing quote (`'a'\''b'`, `"a" b`: ssh joins them), unless it only closes an outer quote.
+const JOINED = /^['"](?!["']?[ \t]*(?:\d?[\r\n;&|()<>]|$))/
+
+/** The engine call here; to the end of the text where quotes leave its own end unsure. */
+function callAt(shell: string, keys: string[], at: number): string {
+  const end = endOfCall(shell, keys, at)
+  const call = shell.slice(at, end)
+  const unsure = /\\["']/.test(call) || JOINED.test(shell.slice(end - 1))
+  return unsure ? shell.slice(at) : call
+}
+
+/** `head` runs from the engine's name to its verb: exec, run or create. */
+type ContainerCall = { at: number; head: string; call: string }
+
+/** Every call that runs something in a container; null when there are too many to follow. */
+export function containerCalls(
+  command: string,
+  keys: string[],
+  verbHead = VERB_HEAD
+): ContainerCall[] | null {
+  const found = [...command.matchAll(CONTAINER_CALL)]
+  if (found.length > MAX_CALLS) {
+    return null
+  }
+  return found.flatMap(({ index }) => {
+    const call = callAt(command, keys, index)
+    const head = verbHead.exec(call)?.[0]
+    return head ? [{ at: index, head, call }] : []
+  })
+}
+
 /** Where the call's text starts: what a pipe feeds it (`echo 'rm -r x' | ssh h sh`) runs there too. */
 function startOfCall(command: string, keys: string[], from: number): number {
   let start = from
@@ -80,21 +111,16 @@ export function serverPlaces(
   const calls = [...command.matchAll(SERVER_CALL)].map(
     (call) => call.index + call[0].search(/ssh|kubectl|docker/)
   )
-  const inside = containers
-    ? [...command.matchAll(CONTAINER_CALL)].map(({ index, 1: verb }) => ({ at: index + 1, verb }))
-    : []
+  const inside = containers ? containerCalls(command, keys) : []
   if (
     ENGINE_ELSEWHERE.test(command) ||
     calls.some((at) => keys[at]) ||
+    inside === null ||
     calls.length + inside.length > MAX_CALLS
   ) {
     return () => true
   }
-  const run = inside.filter(
-    ({ at, verb }) =>
-      verb || /\s(?:exec|run|create)\s/.test(command.slice(at, endOfCall(command, keys, at)))
-  )
-  const spans = [...calls, ...run.map(({ at }) => at)].map((at) => [
+  const spans = [...calls, ...inside.map(({ at }) => at)].map((at) => [
     startOfCall(command, keys, at),
     endOfCall(command, keys, at)
   ])

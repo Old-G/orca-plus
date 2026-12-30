@@ -3,6 +3,7 @@ import type { PulseBellInput } from '../pulse-bell'
 import type { PulseDraft } from '../pulse-types'
 import { clickUpChatInput } from './outgoing-clickup-operator-rules'
 import { readInputString } from './outgoing-action'
+import { namedBesides } from './outgoing-mcp-audience'
 import type { OutgoingTaskRef } from './outgoing-footer'
 
 export const OUTGOING_APPROVAL_BELL_KIND = 'outgoing-approval'
@@ -105,6 +106,8 @@ export function outgoingApprovalHead(
   return [
     [draft.title, target ? `→ ${target}` : null].filter(Boolean).join(' '),
     thread,
+    // Why only beside editable text: otherwise the card shows the whole call.
+    ...(draft.call?.editField ? namedBesides(draft.call.toolInput) : []),
     fromLabel(context.chatName ?? null, lastPathSegment(draft.call?.cwd))
   ]
     .filter(Boolean)

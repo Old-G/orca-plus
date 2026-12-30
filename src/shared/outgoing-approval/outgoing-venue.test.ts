@@ -105,6 +105,8 @@ describe('outgoing venue', () => {
       to: 'slack',
       task: null
     })
+    // An edit of a comment that is already there has nowhere to move.
+    expect(outgoingMove(draft('ClickUp', 'update comment', '1'), task)).toBeNull()
     expect(outgoingMove(draft('git', 'force or delete push', 'origin'), task)).toBeNull()
   })
 

@@ -40,6 +40,20 @@ export type OutgoingDraftCall = {
 
 export const MAX_OUTGOING_BODY_LENGTH = 20_000
 
+/** Why no edit past the limit: the card's text replaces the field, and would run without its end. */
+export function shownText(
+  text: string,
+  editField: string | null
+): Pick<OutgoingAction, 'body' | 'editField'> {
+  const hidden = text.length - MAX_OUTGOING_BODY_LENGTH
+  return hidden > 0
+    ? {
+        body: `${text.slice(0, MAX_OUTGOING_BODY_LENGTH)}\n[${hidden} more characters are not shown]`,
+        editField: null
+      }
+    : { body: text, editField }
+}
+
 export function readInputString(input: unknown, key: string): string | null {
   if (!input || typeof input !== 'object') {
     return null

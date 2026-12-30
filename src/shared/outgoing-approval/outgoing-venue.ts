@@ -32,7 +32,9 @@ function isSlackMessage(draft: PulseDraft): boolean {
 
 function isClickUpComment(draft: PulseDraft): boolean {
   const call = draft.call
-  return Boolean(call && /clickup/i.test(call.service) && /\bcomment\b/.test(call.operation))
+  return Boolean(
+    call && /clickup/i.test(call.service) && /\bcreate\b.*\bcomment\b/.test(call.operation)
+  )
 }
 
 export function outgoingMove(draft: PulseDraft, task: OutgoingTaskRef | null): OutgoingMove | null {

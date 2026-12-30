@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { holdOwnCall } from './outgoing-own-calls'
 import { PulseDb } from '../pulse/pulse-db'
 import { OutgoingApprovalGate, type GateReply } from './outgoing-approval-gate'
+import { approvedToolInput } from './outgoing-gate-reply'
 import { matchStandingRule } from '../../../shared/outgoing-approval/outgoing-standing-rules'
 
 const open: PulseDb[] = []
@@ -267,6 +268,18 @@ describe('OutgoingApprovalGate', () => {
     expect(output(await gate.wait(id)).updatedInput).toEqual({
       channel_id: 'D1',
       message: 'Привет! Напоминаю про макеты.'
+    })
+  })
+
+  it('runs a long call whole when its draft was stored with a clipped text to edit', () => {
+    const { gate, db } = setup()
+    const draft = db.getDraft(pendingId(gate.submit(slackHook())))!
+    const message = 'x'.repeat(20_100)
+    const call = { ...draft.call!, toolInput: { channel_id: 'D1', message } }
+    expect(approvedToolInput({ ...draft, body: message.slice(0, 20_000) }, call)).toBeNull()
+    expect(approvedToolInput({ ...draft, body: 'short' }, call)).toEqual({
+      channel_id: 'D1',
+      message: 'short'
     })
   })
 
