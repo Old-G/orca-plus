@@ -1,6 +1,8 @@
+import { execFileSync } from 'node:child_process'
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { inspect } from 'node:util'
 import { expect, it, vi } from 'vitest'
 import { indexAccountUsageObservations } from '../../../shared/agent-usage/rate-limits/account-usage-observations'
 import type { ProviderRateLimits } from '../../../shared/agent-usage/rate-limits/rate-limit-types'
@@ -542,6 +544,44 @@ it('any settings source that bills on its own, or cannot be read, keeps an accou
     }
   })
 })
+
+it('a settings file that does not parse keeps its key out of the log', async () => {
+  const ids = ['a', 'b']
+  await withClaudeAccounts(ids, ids, async ({ homeOf, settings }) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      await writeFile(
+        join(homeOf('b'), 'remote-settings.json'),
+        '{"env":{"ANTHROPIC_API_KEY": fixture-key-0001}}'
+      )
+      await expect(claudeHomeBillsApiKey(homeOf('b'), settings)).resolves.toBe(true)
+      expect(warn).toHaveBeenCalled()
+      expect(inspect(warn.mock.calls, { depth: null })).not.toMatch(/fixture|API_KEY/)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+})
+
+it.skipIf(process.platform === 'win32')(
+  'a settings source that is a pipe counts as billed at once, not after a writer comes',
+  async () => {
+    const ids = ['a', 'b']
+    await withClaudeAccounts(ids, ids, async ({ homeOf, settings, systemHome }) => {
+      const named = join(systemHome, '..', 'team.pipe')
+      execFileSync('mkfifo', [named])
+      const claude = `--settings ${named}`
+      await expect(
+        claudeHomeBillsApiKey(homeOf('b'), {
+          ...settings,
+          agentDefaultArgs: { ...settings.agentDefaultArgs, claude }
+        })
+      ).resolves.toBe(true)
+      execFileSync('mkfifo', [join(homeOf('b'), 'remote-settings.json')])
+      await expect(claudeHomeBillsApiKey(homeOf('b'), settings)).resolves.toBe(true)
+    })
+  }
+)
 
 it('a Windows --settings path with no drive names another file on another drive', () => {
   const fixed = (path: string) => isSameFileInEveryFolder(path, 'win32')
