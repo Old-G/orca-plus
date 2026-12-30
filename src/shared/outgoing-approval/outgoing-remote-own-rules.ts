@@ -11,7 +11,7 @@ import {
 } from './outgoing-remote-scope'
 import { bindingsIn, contextKeys, readWords, type Binding, type Word } from './outgoing-shell-words'
 
-let own: HqRemoteNoApprove = { hosts: [], rmPaths: [] }
+let own: Required<HqRemoteNoApprove> = { hosts: [], rmPaths: [], containers: [] }
 
 /** Patterns too broad to mean the agent's own things are dropped: autonomy.yaml is a plain file. */
 export function setRemoteNoApprove(config: HqRemoteNoApprove | null): void {
@@ -19,8 +19,23 @@ export function setRemoteNoApprove(config: HqRemoteNoApprove | null): void {
     hosts: (config?.hosts ?? []).filter((host) => /^[\w.-]{3,}$/.test(host)),
     rmPaths: (config?.rmPaths ?? []).filter(
       (path) => /^~?\/[^*]*\*?$/.test(path) && path.replace(/^~?\/|\*$/g, '') !== ''
-    )
+    ),
+    containers: (config?.containers ?? []).filter((name) => /^\*?[\w.-]{3,}\*?$/.test(name))
   }
+}
+
+/** A container of the agent's own probes, by its name in the same list. */
+export function isProbeContainer(name: string): boolean {
+  return own.containers.some((pattern) => {
+    const text = pattern.replace(/^\*|\*$/g, '')
+    return pattern.startsWith('*')
+      ? pattern.endsWith('*')
+        ? name.includes(text)
+        : name.endsWith(text)
+      : pattern.endsWith('*')
+        ? name.startsWith(text)
+        : name === text
+  })
 }
 
 const COPY_CALL = /(?:^|[\s;&|(\x60{"'/])(?:scp|rsync)\s[^\n;|&]*/g

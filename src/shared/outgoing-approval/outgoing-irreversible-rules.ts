@@ -15,6 +15,7 @@ import {
   START,
   writesServerDatabase
 } from './outgoing-shell-remote'
+import { runsWritingScript } from './outgoing-server-script'
 import { contextKeys } from './outgoing-shell-words'
 
 export type ShellRule = {
@@ -166,5 +167,13 @@ export const IRREVERSIBLE_RULES: ShellRule[] = [
     pattern: new RegExp(
       String.raw`${START}(?:kubectl(?=\s)[^\n;|&]*?\sdelete\s|(?:npm|pnpm|yarn)\s+unpublish\b|(?:helm|terraform|tofu|pulumi|fly(?:ctl)?|aws|gcloud|az|doctl|hcloud|heroku|vercel|netlify|wrangler|stripe)(?=\s)[^\n;|&]*?(?:[\s:]|\s--?)(?:delete[\w-]*|destroy|terminate[\w-]*|uninstall|purge|remove|rm|rb|refunds?|payouts?|transfers?)(?![\w-]))`
     )
+  },
+  {
+    // Owner 30.12: a script told to write in a working container changes prod; the list of hosts excuses none.
+    service: 'remote',
+    operation: 'run a script that writes in a working container',
+    hold: 'prod',
+    pattern: /^/,
+    holds: (_segment, shell) => runsWritingScript(shell)
   }
 ]
