@@ -360,35 +360,32 @@ const withSubagents = (width: number, shown: boolean) =>
             drafts={new Map()}
             subagents={
               shown
-                ? {
-                    bySession: new Map([
+                ? new Map([
+                    [
+                      'release',
+                      ['Read the logs', 'Measure', 'Draft', 'Check', 'Tests'].map((name, at) => ({
+                        id: name,
+                        session: 'release',
+                        name: at
+                          ? name
+                          : 'Read the logs of the last three releases and list errors',
+                        state: at === 3 ? ('needs' as const) : ('going' as const),
+                        startedAt: minutesAgo(at * 4 + 1)
+                      }))
+                    ],
+                    [
+                      'search',
                       [
-                        'release',
-                        ['Read the logs', 'Measure', 'Draft', 'Check', 'Tests'].map((name, at) => ({
-                          id: name,
-                          session: 'release',
-                          name: at
-                            ? name
-                            : 'Read the logs of the last three releases and list errors',
-                          state: at === 3 ? ('needs' as const) : ('going' as const),
-                          startedAt: minutesAgo(at * 4 + 1)
-                        }))
-                      ],
-                      [
-                        'search',
-                        [
-                          {
-                            id: 'q',
-                            session: 'search',
-                            name: 'Compare the queries',
-                            state: 'going' as const,
-                            startedAt: minutesAgo(75)
-                          }
-                        ]
+                        {
+                          id: 'q',
+                          session: 'search',
+                          name: 'Compare the queries',
+                          state: 'going' as const,
+                          startedAt: minutesAgo(75)
+                        }
                       ]
-                    ]),
-                    onOpen: () => {}
-                  }
+                    ]
+                  ])
                 : undefined
             }
             onPick={() => {}}
