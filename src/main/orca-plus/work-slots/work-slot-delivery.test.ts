@@ -10,6 +10,10 @@ import {
   hostTestAttachParams,
   HOST_TEST_SESSION as SESSION
 } from '../../native-chat/agent-session-wire/host/testing/structured-agent-session-host-test-data.test-fixture'
+import type {
+  AgentSessionStatusEvent,
+  AgentSessionStatusSummary
+} from '../../../shared/agent-session/agent-session-wire'
 import { awakeClock, createWorkSlots } from './work-slots'
 import type { WorkSlotRecord } from './work-slot-counter'
 
@@ -50,6 +54,39 @@ it('gives the slot back after a start that failed', async () => {
   await rig.host.send(REST_TEST_CALLER, restTestSend('hello'))
   await vi.waitFor(() => expect(rig.adapter.acquire).toHaveBeenCalled(), WAIT)
   await vi.waitFor(() => expect(log.map((r) => r.event)).toContain('free'), WAIT)
+  expect(workSlots.busy()).toBe(0)
+})
+
+it('counts a working row only while a live process vouches for it', () => {
+  const workSlots = createWorkSlots({ record: () => {}, automationChat: () => false })
+  let emit: (event: AgentSessionStatusEvent) => void = () => {}
+  stop = workSlots.watch({
+    subscribeStatus: (subscriber) => {
+      emit = subscriber.emit
+      return () => {}
+    }
+  })
+  const row = (fields: Partial<AgentSessionStatusSummary>) =>
+    emit({
+      type: 'status',
+      session: {
+        sessionId: SESSION,
+        workspaceId: 'w',
+        agent: 'claude',
+        status: 'working',
+        latestPrompt: '',
+        updatedAt: 0,
+        ...fields
+      } as AgentSessionStatusSummary
+    })
+  row({}) // The saved row of a closed chat.
+  expect(workSlots.busy()).toBe(0)
+  row({ hostExecutionOwned: true })
+  expect(workSlots.busy()).toBe(1)
+  row({ hostExecutionOwned: true, status: 'attention' }) // An open question.
+  expect(workSlots.busy()).toBe(0)
+  row({ hostExecutionOwned: true })
+  emit({ type: 'removed', sessionIds: [SESSION] })
   expect(workSlots.busy()).toBe(0)
 })
 
