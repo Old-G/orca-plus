@@ -203,6 +203,10 @@ describe('MCP call details', () => {
       { comment_id: '1', comment_text: '[@Ann](#user_mention#7), see' }
     ],
     ['ClickUp__clickup_add_comment', { task_id: '1', comment_text: 'See', assignee: 7 }],
+    [
+      'ClickUp__clickup_execute_operator',
+      { model: 'channel_follower', operator: 'create', parameters: { user_ids: [7] } }
+    ],
     ['Team_Chat__publish', { channel: '#general', text: 'hi' }],
     ['Team_Mail__create_message', { to: ['ann@example.com'], text: 'hi' }],
     ['Team_Bot__create_poll', { chat_id: 42, question: 'ok?' }]
@@ -216,6 +220,10 @@ describe('MCP call details', () => {
     ['Work__slack_read_thread', { channel_id: 'C012345678', message_ts: '1.2' }],
     ['Slack__slack_read_channel', { channel_id: 'C012345678' }],
     ['ClickUp__clickup_react_to_chat_message', { channel_id: '1', message_id: '2' }],
+    [
+      'ClickUp__clickup_execute_operator',
+      { model: 'read_state', operator: 'update_many', parameters: { channel_ids: ['1'] } }
+    ],
     ['ClickUp__clickup_create_task', { name: 'x', assignees: ['7'], watchers: ['8'] }],
     ['ClickUp__clickup_update_comment', { comment_id: '1', comment_text: 'Done: …' }],
     [

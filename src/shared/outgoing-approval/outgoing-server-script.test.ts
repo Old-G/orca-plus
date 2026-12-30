@@ -130,6 +130,7 @@ it.each([
   `ssh myserver 'docker compose exec -T app python -m tools.e2e_cleanup --ts 1.2 --apply 2>&1 | tail -5'`,
   `ssh myserver 'docker exec api python manage.py check --no-apply'`,
   `docker exec -e APPLY=1 api python x.py`,
+  `ssh myserver 'docker create -e APPLY=1 api python x.py'`,
   `docker ${LONG_OPTION} exec -e APPLY=1 api python x.py`,
   `ssh myserver 'docker ${LONG_OPTION} logs api'; APPLY=1 python x.py`,
   `podman exec -e APPLY=1 api python x.py`,
