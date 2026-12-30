@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { indexAccountUsageObservations } from '../../../shared/agent-usage/rate-limits/account-usage-observations'
 import type { ProviderRateLimits } from '../../../shared/agent-usage/rate-limits/rate-limit-types'
 import { getDefaultSettings } from '../../../shared/orca-profiles/constants'
@@ -14,7 +14,10 @@ import {
   activeCooldownKeys,
   clearFallbackCooldownsAfterReadings
 } from '../../../shared/settings/account-fallback-cooldowns'
-import { claudeHomeBillsApiKey } from '../../claude-accounts/claude-account-billing'
+import {
+  claudeHomeBillsApiKey,
+  isSameFileInEveryFolder
+} from '../../claude-accounts/claude-account-billing'
 import { claudeChatFolders } from '../../claude-limit-guard/claude-stopped-folders'
 import { resolveNextHostAccount, selectNextHostAccount } from './next-account-resolution'
 
@@ -458,4 +461,92 @@ it('a host with no window reads the project settings of the chats it would move'
     const elsewhere = { ...record, location: { ...record.location, wslDistro: 'Ubuntu' } }
     await expect(pick(async () => folder, elsewhere)).resolves.toBeUndefined()
   })
+})
+
+it('any settings source that bills on its own, or cannot be read, keeps an account out of a switch', async () => {
+  const ids = ['a', 'b']
+  await withClaudeAccounts(ids, ids, async ({ homeOf, settings, systemHome }) => {
+    const root = join(systemHome, '..')
+    const managed = join(root, 'managed')
+    const checkout = join(root, 'checkout')
+    const worktree = join(root, 'worktree')
+    const gitDir = join(checkout, '.git', 'worktrees', 'w')
+    for (const folder of [
+      join(managed, 'managed-settings.d'),
+      join(checkout, '.claude'),
+      join(worktree, '.claude'),
+      join(checkout, '.git', 'objects'),
+      gitDir
+    ]) {
+      await mkdir(folder, { recursive: true })
+    }
+    await writeFile(join(worktree, '.git'), `gitdir: ${gitDir}\n`)
+    await writeFile(join(checkout, '.git', 'HEAD'), 'ref: refs/heads/main\n')
+    await writeFile(join(gitDir, 'commondir'), '../..\n')
+    await writeFile(join(gitDir, 'gitdir'), `${join(worktree, '.git')}\n`)
+    vi.stubEnv('CLAUDE_CODE_MANAGED_SETTINGS_PATH', managed)
+    try {
+      const bills = (claude = '') =>
+        claudeHomeBillsApiKey(
+          homeOf('b'),
+          { ...settings, agentDefaultArgs: { ...settings.agentDefaultArgs, claude } },
+          async () => [worktree]
+        )
+      const bedrock = { env: { CLAUDE_CODE_USE_BEDROCK: '1' } }
+      // The file Claude may discard for a stronger policy hides nothing.
+      const main = join(managed, 'managed-settings.json')
+      await writeFile(main, '{"env":{"CLAUDE_CODE_USE_BEDROCK":"0"}}')
+      await expect(bills()).resolves.toBe(false)
+      // Orca drops a key declined in Claude only from the launch env, never from a file.
+      await writeFile(
+        claudeStateFile(homeOf('b'), root),
+        JSON.stringify({
+          oauthAccount: { emailAddress: 'b@example.test' },
+          customApiKeyResponses: { rejected: ['fixture-declined-key-0001'.slice(-20)] }
+        })
+      )
+      await expect(bills()).resolves.toBe(false)
+      const shapes = [
+        bedrock,
+        { settings: bedrock },
+        { Settings: bedrock },
+        { apiKeyHelper: 'print-key' },
+        { env: { ANTHROPIC_API_KEY: 'fixture-declined-key-0001' } },
+        { policyHelper: { path: '/w/helper' } },
+        { env: { ANTHROPIC_CUSTOM_HEADERS: 'Authorization: Bearer fixture-only' } }
+      ].map((shape) => JSON.stringify(shape))
+      for (const file of [
+        join(managed, 'managed-settings.d', '10-billing.json'),
+        join(homeOf('b'), 'remote-settings.json'),
+        join(homeOf('b'), 'settings.json'),
+        join(checkout, '.claude', 'settings.local.json'),
+        join(worktree, '.claude', 'settings.json')
+      ]) {
+        for (const text of [...shapes, '{ broken']) {
+          await writeFile(file, text)
+          await expect(bills(), `${file} ${text}`).resolves.toBe(true)
+        }
+        await writeFile(file, '{"env":{"ANTHROPIC_CUSTOM_HEADERS":"X-Trace: 1"}}')
+        await expect(bills(), file).resolves.toBe(false)
+      }
+      const named = join(root, 'team.json')
+      await writeFile(named, '{}')
+      await expect(bills(`--settings ${named}`)).resolves.toBe(false)
+      await writeFile(named, JSON.stringify(bedrock))
+      await expect(bills(`--settings ${named}`)).resolves.toBe(true)
+      // Every chat would read its own file, the idle ones too.
+      await writeFile(join(worktree, 'team.json'), '{}')
+      await expect(bills('--settings ./team.json')).resolves.toBe(true)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+})
+
+it('a Windows --settings path with no drive names another file on another drive', () => {
+  const fixed = (path: string) => isSameFileInEveryFolder(path, 'win32')
+  expect(['C:\\w\\team.json', '\\\\host\\w\\team.json'].map(fixed)).toEqual([true, true])
+  expect(['\\team.json', '/team.json', 'C:team.json', 'team.json'].map(fixed)).toEqual(
+    Array(4).fill(false)
+  )
 })
