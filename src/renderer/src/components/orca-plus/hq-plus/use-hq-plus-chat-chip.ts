@@ -1,5 +1,6 @@
 // Custom build (hq-plus-chats-by-project, hq-plus-work-view): what a chat is doing, as one coloured chip —
 // the same in the Chats column and the Work view; none once read.
+import { useAppStore } from '@/store'
 import type { HqChatItem } from '../hq/hq-chat-list'
 import { hqPlusChatState, type HqPlusChatChip } from './hq-plus-chat-state'
 import { useHqPlusLastReply } from './use-hq-plus-last-reply'
@@ -28,5 +29,6 @@ export function useHqPlusChatChip(
   const sessionId =
     item.kind === 'chat' && item.tab.contentType === 'agent-session' ? item.tab.entityId : null
   const reply = useHqPlusLastReply(sessionId, settled || readAlways, item.sortAt)
-  return { ...hqPlusChatState(item, now, reply), reply }
+  const ownerNames = useAppStore((state) => state.settings?.notifications?.ownerNames)
+  return { ...hqPlusChatState(item, now, reply, ownerNames), reply }
 }

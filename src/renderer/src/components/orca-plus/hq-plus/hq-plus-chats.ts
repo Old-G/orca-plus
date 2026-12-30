@@ -91,7 +91,7 @@ export function hqPlusTerminalTabMates(items: readonly HqChatItem[], item: HqCha
 
 /**
  * Custom build (hq-plus-waiting-after-read, owner 02.11): a finished chat the owner has not opened yet
- * says «done» whatever its last words are; they name its state once he has read it — opened in HQ+, or
+ * says «done» unless its last words ask him something (hq-plus-asks-owner); they name its state once he has read it — opened in HQ+, or
  * on screen in a focused Orca window, which is what marks a chat read.
  */
 export function hqPlusChatShowsLastWords(item: HqChatItem): boolean {
