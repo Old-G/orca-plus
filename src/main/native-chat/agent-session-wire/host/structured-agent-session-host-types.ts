@@ -1,3 +1,4 @@
+import type { StructuredAgentSessionWorkSlots } from '../delivery/structured-agent-session-delivery-loop-deps'
 import type { ReplayProgress } from '../startup/structured-agent-session-replay-progress'
 import type { ConfiguredPermissionModeReader } from '../operations/structured-agent-session-provider-handoff'
 import type { SupersededRunCheck } from '../recovery/superseded-scheduled-automation-sessions'
@@ -278,6 +279,8 @@ export type StructuredAgentSessionHostDeps = {
   hasOwedSwitchWork?: (record: AgentSessionRecord) => boolean
   /** Read-only custody for an agent's queued mail or Task; absent: always owed. */
   queuedAgentMessageOwed?: (sessionId: string, from: AgentMessageSource) => QueuedMessageOwed
+  /** Custom build (work-slots): told when delivery takes a chat's message and when it parks. */
+  workSlots?: StructuredAgentSessionWorkSlots
   /** A message the session took: one that opens its turn or joins its running one; must not throw. */
   onMessageAdmitted?: (message: AdmittedMessage) => void
   /** Advisory tab-hidden notice; failures are logged. */
