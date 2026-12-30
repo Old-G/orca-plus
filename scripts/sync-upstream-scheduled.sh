@@ -166,6 +166,10 @@ if [ "$code" = 0 ] && [ -f "$STATE_DIR/ci-run" ]; then
     rollback_local "$ci_run" "${ci_head:-}" "${ci_old:-}"
   fi
   log "GitHub run $ci_run: $CI_RESULT"
+  # Upstream's own checks came with the promoted merge; on the fork they only fail and mail the owner.
+  if [ "$CI_RESULT" = promoted ] || { [ "$CI_RESULT" = green ] && [ "${ci_promote:-true}" = true ]; }; then
+    bash "$ROOT/scripts/sync-upstream-workflows.sh" "$ci_repo" >>"$LOG" 2>&1 || true
+  fi
 fi
 
 case "$code" in

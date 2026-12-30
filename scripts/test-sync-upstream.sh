@@ -28,6 +28,7 @@
 #   T36 a second sync over a merge is another merge: no hash of ours changes
 #   T37 the fork's custom has a commit ours lacks → exit 5, nothing sent; merged in → sent
 #   T38 SYNC_UPSTREAM pins the upstream commit: a resend pulls in nothing newer
+#   T40 checks upstream brought are turned off by file name, ours stay, a refusing gh fails nothing
 #   T39 a merge in progress stops the wrapper and a new sync
 #   T27–T31 wrapper: a red run rolls local custom back (not if it moved or is open in another
 #       worktree), a lost run is not taken for red, a check-only green run does not claim publication
@@ -38,6 +39,12 @@ set -euo pipefail
 SYNC="$(cd "$(dirname "$0")" && pwd)/sync-upstream.sh"
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/sync-upstream-test.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT
+
+# No test may reach the real GitHub; those that need gh put their own stub in front.
+mkdir -p "$WORK/no-gh"
+printf '#!/bin/sh\nexit 1\n' >"$WORK/no-gh/gh"
+chmod +x "$WORK/no-gh/gh"
+export PATH="$WORK/no-gh:$PATH"
 
 PASS=0
 FAIL=0
@@ -220,7 +227,8 @@ g init -q -b custom "$S"
 S=$(cd "$S" && pwd) # Why: TMPDIR may end in "/"; the wrapper matches the dev process by its pwd path
 mkdir -p "$S/scripts"
 cp "$SCHED" "$S/scripts/"
-cp "$(dirname "$SCHED")/sync-upstream-agent-brief.md" "$(dirname "$SCHED")/sync-upstream-rollback.sh" "$S/scripts/"
+cp "$(dirname "$SCHED")/sync-upstream-agent-brief.md" "$(dirname "$SCHED")/sync-upstream-rollback.sh" \
+  "$(dirname "$SCHED")/sync-upstream-workflows.sh" "$S/scripts/"
 printf '#!/usr/bin/env bash\necho "stub sync $*"; mkdir -p .git/custom-sync; echo "## OK — stub" >.git/custom-sync/last-report.md; exit ${STUB_CODE:-0}\n' \
   >"$S/scripts/sync-upstream.sh"
 chmod +x "$S/scripts/"*.sh
@@ -605,6 +613,42 @@ STUB_WATCH_RC=0 STUB_CI_RUN="o/r 79 $MOVED $S_OLD false $S_OLD" wrap_run
 check "T29 green check-only run → no claim of publication" '[ "$RC" = 0 ] && ! tail -1 "$S/.git/custom-sync/scheduled.log" | grep -q "опубликован" && tail -1 "$S/.git/custom-sync/scheduled.log" | grep -q "только проверка"'
 STUB_WATCH_RC=0 STUB_CI_RUN="o/r 80 $MOVED $S_OLD true $S_OLD" wrap_run
 check "T29 green promoting run → published" 'tail -1 "$S/.git/custom-sync/scheduled.log" | grep -q "опубликован в custom"'
+check "T40 the wrapper turns upstream's checks off once promoted, a refusing gh fails nothing" '[ "$RC" = 0 ] && grep -q "Проверки upstream не выключены\|Проверки upstream: выключено" "$S/.git/custom-sync/scheduled.log"'
+
+echo "T40 checks upstream brought"
+mkdir -p "$WORK/gh-wf"
+cat >"$WORK/gh-wf/gh" <<'STUB'
+#!/usr/bin/env bash
+case "$1 $2" in
+  api*) [ "${STUB_LIST_RC:-0}" = 0 ] || exit 1
+    filter=""; while [ $# -gt 0 ]; do [ "$1" = --jq ] && filter=$2; shift; done
+    printf '%s' '{"workflows":[
+      {"id":1,"state":"active","path":".github/workflows/sync-verify.yml"},
+      {"id":2,"state":"active","path":".github/workflows/branch-check.yml"},
+      {"id":3,"state":"active","path":".github/workflows/hourly-upstream.yml"},
+      {"id":4,"state":"disabled_manually","path":".github/workflows/old-upstream.yml"},
+      {"id":5,"state":"active","path":"dynamic/dependabot/dependabot-updates"},
+      {"id":6,"state":"active","path":".github/workflows/wsl-upstream.yml"}]}' | jq -r "$filter" ;;
+  "workflow disable") echo "$3 $5" >>"$WF_LOG"; exit "${STUB_OFF_RC:-0}" ;;
+esac
+STUB
+chmod +x "$WORK/gh-wf/gh"
+export WF_LOG="$WORK/wf.log"
+wf_run() {
+  set +e
+  : >"$WF_LOG"
+  OUT=$(cd "$S" && PATH="$WORK/gh-wf:$PATH" bash scripts/sync-upstream-workflows.sh o/r 2>&1)
+  RC=$?
+  set -e
+}
+wf_run
+check "T40 only the new foreign checks go off, ours and built-in ones stay" '[ "$RC" = 0 ] && [ "$(cat "$WF_LOG")" = "$(printf "3 o/r\n6 o/r")" ] && printf "%s" "$OUT" | grep -q "выключено 2"'
+STUB_OFF_RC=1 wf_run
+check "T40 a refused switch-off is a line, not a failure" '[ "$RC" = 0 ] && printf "%s" "$OUT" | grep -q "Не выключилась проверка upstream: hourly-upstream.yml"'
+STUB_LIST_RC=1 wf_run
+check "T40 no list from GitHub → nothing touched, exit 0" '[ "$RC" = 0 ] && [ ! -s "$WF_LOG" ] && printf "%s" "$OUT" | grep -q "не выключены"'
+KEPT=$(sed -n '/^KEEP="/,/^"/p' "$S/scripts/sync-upstream-workflows.sh" | grep '\.yml$')
+check "T40 this checkout's own sync checks are on the keep list" 'printf "%s" "$KEPT" | grep -qx sync-verify.yml && printf "%s" "$KEPT" | grep -qx branch-check.yml'
 
 echo
 echo "passed: $PASS  failed: $FAIL"

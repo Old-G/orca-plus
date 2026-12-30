@@ -429,6 +429,7 @@ publish() {
   fi
   if git push --quiet --force-with-lease="$target" "$PUBLISH_REMOTE" "$head:$target" >>"$GIT_LOG" 2>&1; then
     say "## Опубликовано: $CUSTOM → $PUBLISH_REMOTE/$PUBLISH_BRANCH ($(short "$head"))"
+    turn_off_upstream_workflows
   else
     say "## ПУБЛИКАЦИЯ НЕ УДАЛАСЬ — $PUBLISH_REMOTE/$PUBLISH_BRANCH изменился с прошлого push или недоступен"
     say "Merge сделан и проверен локально. Разберись: git fetch $PUBLISH_REMOTE && git log $CUSTOM..$PUBLISH_REMOTE/$PUBLISH_BRANCH (лог: $GIT_LOG)"
@@ -461,11 +462,19 @@ reconcile_promoted_lease() {
       && [ "$r_expect" = "$seen" ]; then
       git update-ref "$tracking" "$remote_head" "$seen"
       say "$PUBLISH_REMOTE/$PUBLISH_BRANCH: прогон $r_run перевёл его на $(short "$remote_head") — lease обновлён"
+      turn_off_upstream_workflows
       return 0
     fi
   done <<CANDIDATES
 $candidates
 CANDIDATES
+}
+
+# Why here and not in the workflow: upstream's own checks show up on the fork only once its default
+# branch has moved, which happens after this script exits. So: after a direct push, on the next run
+# that sees the promotion, in the scheduled wrapper, and by hand from the wait line in the report.
+turn_off_upstream_workflows() {
+  bash "$SCRIPT_DIR/sync-upstream-workflows.sh" "$(publish_repo)" 2>&1 | tee -a "$REPORT" || true
 }
 
 record_promotion() { # repo run head expect
@@ -583,6 +592,7 @@ ci_verify() {
   if [ "$promote" = true ]; then
     say "После зелёного прогона workflow сам переведёт $PUBLISH_BRANCH $(short "$expect") → $(short "$head");"
     say "прежняя вершина останется веткой sync-backup/$TS. Красный прогон $PUBLISH_BRANCH не трогает."
+    say "После зелёного выключи проверки, которые привёз upstream: scripts/sync-upstream-workflows.sh"
   else
     say "Только проверка (SYNC_CI_PROMOTE=0): $PUBLISH_BRANCH не переводится."
   fi
