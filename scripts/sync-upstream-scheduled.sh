@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Scheduled entry point (launchd, daily): every SYNC_EVERY_DAYS days (default 3) runs
-# `sync-upstream.sh --unattended --ci-verify` when nobody is working in the repo: the rebase and the
+# `sync-upstream.sh --unattended --ci-verify` when nobody is working in the repo: the merge and the
 # guard run here, typecheck / build / tests run in the fork's Sync verify workflow, which promotes
-# the stack to custom when green. The wrapper waits for that run (`gh run watch`, no local load),
+# the result to custom when green. The wrapper waits for that run (`gh run watch`, no local load),
 # then posts one macOS notification. A stop (conflict, red checks, our changes missing) leaves
 # custom untouched (local custom goes back to its pre-sync head) and hands the sync to a Claude agent in Orca+ (SYNC_AGENT=0: notify only).
 # Why not local checks: the full suite took 55 minutes and froze the owner's laptop (22.11).
@@ -45,7 +45,7 @@ trap 'rmdir "$LOCK" 2>/dev/null' EXIT
 UPSTREAM_CHECK=${SYNC_UPSTREAM_CHECK-$HOME/.claude/skills/upstream-updates/run.sh}
 [ -x "$UPSTREAM_CHECK" ] && "$UPSTREAM_CHECK" || true
 
-# Why: the rebase rewrites files under a running dev build (HMR) and `build` replaces out/.
+# Why: the merge rewrites files under a running dev build (HMR) and `build` replaces out/.
 # Only the main process (`Electron .`): orphaned helpers of a killed build must not block syncs.
 if pgrep -f "$ROOT/out/electron-dev/.*/Contents/MacOS/Electron \." >/dev/null 2>&1; then
   skip "a dev build from this repo is running"
@@ -57,10 +57,13 @@ fi
 if [ -d "$GIT_DIR/rebase-merge" ] || [ -d "$GIT_DIR/rebase-apply" ]; then
   skip "a rebase is in progress"
 fi
+if [ -f "$GIT_DIR/MERGE_HEAD" ]; then
+  skip "a merge is in progress"
+fi
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   skip "uncommitted changes in the working tree"
 fi
-# Why: an agent in this checkout may be mid-edit with a clean tree; the rebase would pull files
+# Why: an agent in this checkout may be mid-edit with a clean tree; the merge would pull files
 # from under it. Without Orca+ (no CLI or not running) there is no agent to wait for.
 working_here=$(orca-plus worktree ps --json 2>/dev/null | ROOT="$ROOT" python3 -c '
 import json, os, sys
@@ -168,13 +171,13 @@ fi
 case "$code" in
   0)
     if [ "$CI_RESULT" = green ] && [ "${ci_promote:-true}" != true ]; then
-      notify "orca-custom sync" "Стек пересобран и проверен на GitHub (только проверка): custom не переведён."
+      notify "orca-custom sync" "Upstream влит и проверен на GitHub (только проверка): custom не переведён."
     elif [ "$CI_RESULT" = promoted ]; then
       notify "orca-custom sync" "custom переведён на проверенный стек, но прогон на GitHub завершился неуспешно после этого. Посмотри прогон."
     elif [ "$CI_RESULT" = green ]; then
-      notify "orca-custom sync" "Стек пересобран, проверен на GitHub и опубликован в custom. Перезапусти dev-сборку."
-    elif grep -q '^## OK — custom пересобран' "$report" 2>/dev/null; then
-      notify "orca-custom sync" "Стек пересобран на свежем upstream. Перезапусти dev-сборку."
+      notify "orca-custom sync" "Upstream влит, проверен на GitHub и опубликован в custom. Перезапусти dev-сборку."
+    elif grep -q '^## OK — custom обновлён' "$report" 2>/dev/null; then
+      notify "orca-custom sync" "Upstream влит в custom. Перезапусти dev-сборку."
     fi
     ;;
   1 | 2 | 5)
@@ -186,7 +189,7 @@ case "$code" in
     fi
     ;;
   6) notify "orca-custom sync" "Исход прогона на GitHub неизвестен, custom не откатан. Отчёт: .git/custom-sync/last-report.md" ;;
-  4) notify "orca-custom sync" "Стек пересобран, но push в форк отклонён — там чужие коммиты? Отчёт: .git/custom-sync/last-report.md" ;;
+  4) notify "orca-custom sync" "Upstream влит, но push в форк отклонён — там чужие коммиты? Отчёт: .git/custom-sync/last-report.md" ;;
   *) notify "orca-custom sync" "Синхронизация не запустилась (код $code). Отчёт: .git/custom-sync/last-report.md" ;;
 esac
 exit "$code"

@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
-# Sync our feature stack (`custom`) onto the latest upstream Orca.
+# Bring the latest upstream Orca into our branch (`custom`) with one ordinary merge commit.
 #
-#   fetch upstream → fast-forward the `main` mirror → rebase `custom` onto it
+#   fetch upstream → fast-forward the `main` mirror → merge it into `custom`
 #   → guard: nothing of ours went missing → install / typecheck / build / tests → report
 #   → (--publish) push `custom` to our fork
-#   → (--ci-verify) instead of local checks: push the stack to sync/<ts> on the fork and let the
+#   → (--ci-verify) instead of local checks: push the merge to sync/<ts> on the fork and let the
 #     `Sync verify` workflow check it there and promote it to `custom` when green
 #
-# Every commit on `custom` is one feature and carries a `Custom-Feature: <name>` trailer, so a
-# conflict can be reported per feature. git rerere replays conflict resolutions it has seen before;
-# only new conflicts stop the run. Reports and state live in .git/custom-sync/ (never committed).
+# Why a merge, not a rebase (owner, 31.12.2026): our commits keep their hashes, so open branches and
+# the ship history stay valid, and each conflict is resolved once. This script never rewrites
+# `custom`: its published head must stay an ancestor of whatever is sent.
+#
+# A conflict is reported per file, with our commits and upstream's that touched it. git rerere
+# replays conflict resolutions it has seen before; only new conflicts stop the run. Reports and
+# state live in .git/custom-sync/ (never committed).
 #
 # Must stay compatible with macOS /bin/bash 3.2 (launchd/cron): no associative arrays, no mapfile,
 # no empty-array expansion under `set -u`.
@@ -20,19 +24,20 @@ usage() {
 Usage: scripts/sync-upstream.sh [options]
 
   --continue      resume after resolving a conflict by hand (`git add` the files first)
-  --unattended    for scheduled runs: abort the rebase on conflict, roll back on failed checks
+  --unattended    for scheduled runs: abort the merge on conflict, roll back on failed checks
   --full-tests    run the whole vitest suite instead of tests related to our changes
-  --skip-checks   rebase only; no install / typecheck / build / tests
-  --publish       after a verified sync, force-push custom to the fork (lease-protected) and
+  --skip-checks   merge only; no install / typecheck / build / tests
+  --publish       after a verified sync, push custom to the fork (lease-protected) and
                   fast-forward the fork's mirror branch to upstream
-  --ci-verify     no local install / typecheck / build / tests: push the rebased stack to
+  --ci-verify     no local install / typecheck / build / tests: push the merge to
                   sync/<timestamp> on the fork and dispatch the `Sync verify` workflow, which runs
                   them on GitHub and promotes the stack to custom when green (default path:
                   the full suite froze the owner's laptop; local checks only when asked)
   -h, --help      this help
 
 Env overrides: SYNC_REMOTE (upstream), SYNC_REMOTE_BRANCH (main), SYNC_MIRROR (main),
-               SYNC_CUSTOM (custom), SYNC_CHECKS_CMD (replace all checks with one shell command),
+               SYNC_UPSTREAM (merge exactly this upstream commit, not the newest one: a resend after
+               a red run must not pull in more), SYNC_CUSTOM (custom), SYNC_CHECKS_CMD (replace all checks with one shell command),
                SYNC_GUARD_ACCEPT (a file explaining every line the guard reports, plus one
                `guard-accept <fingerprint>` line per guard report it accepts),
                SYNC_PUBLISH_REMOTE (origin), SYNC_PUBLISH_BRANCH (custom),
@@ -41,7 +46,8 @@ Env overrides: SYNC_REMOTE (upstream), SYNC_REMOTE_BRANCH (main), SYNC_MIRROR (m
 
 Exit codes: 0 ok · 1 conflict needs a human · 2 checks failed · 3 precondition / git failure
             4 synced and verified, but the push to the fork was refused
-            5 the guard found our changes missing after the rebase (not published)
+            5 the guard found our changes missing after the merge, or the fork has commits
+              ours lacks (not published)
             6 the stack is on GitHub, but whether a Sync verify run started is unknown
 EOF
 }
@@ -58,7 +64,6 @@ CI_WORKFLOW=${SYNC_CI_WORKFLOW:-sync-verify.yml}
 CI_PROMOTE=${SYNC_CI_PROMOTE:-1}
 
 MODE=start
-MANUAL_PENDING=0
 PUBLISH_BLOCKED=0
 UNATTENDED=0
 FULL_TESTS=0
@@ -92,7 +97,7 @@ cd "$ROOT"
 GIT_DIR=$(git rev-parse --absolute-git-dir)
 STATE_DIR="$GIT_DIR/custom-sync"
 STATE_FILE="$STATE_DIR/state"
-# Present while a rebased stack has unexplained guard findings; publishing waits for it to clear.
+# Present while a merged stack has unexplained guard findings; publishing waits for it to clear.
 GUARD_BLOCK="$STATE_DIR/guard-blocked"
 mkdir -p "$STATE_DIR/logs"
 
@@ -113,6 +118,7 @@ feature_of() {
 }
 
 rebase_in_progress() { [ -d "$GIT_DIR/rebase-merge" ] || [ -d "$GIT_DIR/rebase-apply" ]; }
+merge_in_progress() { [ -f "$GIT_DIR/MERGE_HEAD" ]; }
 
 finish() {
   local code=$1
@@ -152,37 +158,33 @@ restore_orig_branch() {
 
 rollback_hint() {
   say "Откат к состоянию до синхронизации:"
-  say "    git rebase --abort 2>/dev/null; git checkout $CUSTOM && git reset --hard $(short "$OLD_CUSTOM")"
+  say "    git merge --abort 2>/dev/null; git checkout $CUSTOM && git reset --hard $(short "$OLD_CUSTOM")"
   say "    (бэкап также в $BACKUP_REF)"
 }
 
 # --- conflict handling -------------------------------------------------------------------------
 
 conflict_stop() {
-  local files=$1 stopped subject feature file
-  stopped=$(git rev-parse --verify -q REBASE_HEAD || true)
+  local files=$1 file sha
   say ""
   say "## КОНФЛИКТ — нужна ручная правка"
-  if [ -n "$stopped" ]; then
-    subject=$(git log -1 --format=%s "$stopped")
-    feature=$(feature_of "$stopped")
-    say "Фича:   $feature"
-    say "Коммит: $(short "$stopped") $subject"
-  fi
-  say "Файлы с конфликтом и изменения upstream, которые их задели:"
+  say "Файлы с конфликтом, наши коммиты в них и изменения upstream, которые их задели:"
   for file in $files; do
     say "  - $file"
     # Why -n, not `| head`: under pipefail, head closing early kills git log with SIGPIPE and
-    # set -e exits before the --unattended abort below, leaving the rebase half-done.
+    # set -e exits before the --unattended abort below, leaving the merge half-done.
+    git log -n 5 --no-merges --format=%H "$OLD_BASE..$OLD_CUSTOM" -- "$file" | while read -r sha; do
+      say "        наш $(short "$sha") [$(feature_of "$sha")] $(git log -1 --format=%s "$sha")"
+    done
     git log -n 5 --no-merges --format='        upstream %h %s' "$OLD_BASE..$NEW_UPSTREAM" -- "$file" \
       | tee -a "$REPORT"
   done
   if [ "$UNATTENDED" = 1 ]; then
-    git rebase --abort >>"$GIT_LOG" 2>&1 || true
+    git merge --abort >>"$GIT_LOG" 2>&1 || true
     restore_orig_branch
     rm -f "$STATE_FILE"
     say ""
-    say "Режим --unattended: rebase отменён, $CUSTOM остался на $(short "$OLD_CUSTOM")."
+    say "Режим --unattended: merge отменён, $CUSTOM остался на $(short "$OLD_CUSTOM")."
     say "Запусти скрипт вручную, чтобы разрешить конфликт (rerere запомнит решение)."
   else
     say ""
@@ -195,38 +197,27 @@ conflict_stop() {
   finish 1
 }
 
-# Runs one rebase command, keeping its output: rerere reports replayed resolutions only there
-# ("Staged 'x' using previous resolution."), and `git rerere status` is empty once it has staged them.
-rebase_step() {
-  GIT_EDITOR=true git "$@" >"$STEP_OUT" 2>&1 || true
-  cat "$STEP_OUT" >>"$GIT_LOG"
-}
-
-drive_rebase() {
+# Commits the merge once nothing is unresolved. Runs after `git merge --no-commit` and on --continue;
+# a merge someone committed by hand meanwhile counts as done.
+finish_merge() {
   local unresolved markers replayed
-  while rebase_in_progress; do
+  if merge_in_progress; then
     unresolved=$(git diff --name-only --diff-filter=U)
-    if [ -n "$unresolved" ]; then
-      conflict_stop "$unresolved"
-    fi
+    [ -z "$unresolved" ] || conflict_stop "$unresolved"
     # rerere.autoupdate stages replayed resolutions; refuse to commit anything that still has markers.
     markers=$(git diff --cached --name-only -G'^(<<<<<<<|>>>>>>>)( |$)' || true)
-    if [ -n "$markers" ]; then
-      conflict_stop "$markers"
-    fi
-    if [ "$MANUAL_PENDING" = 1 ]; then
-      say "  ручное решение принято, rerere его запомнит (фича: $(feature_of REBASE_HEAD))"
-      MANUAL_PENDING=0
-    else
-      replayed=$(sed -nE "s/^(Staged|Resolved) '(.*)' using previous resolution.*/\2/p" "$STEP_OUT" | tr '\n' ' ')
-      if [ -n "$replayed" ]; then
-        say "  rerere применил сохранённое решение: $replayed(фича: $(feature_of REBASE_HEAD))"
-      fi
-    fi
-    rebase_step rebase --continue
-  done
-  if ! git merge-base --is-ancestor "$NEW_UPSTREAM" HEAD; then
-    fail 3 "rebase не завершился (см. $GIT_LOG)"
+    [ -z "$markers" ] || conflict_stop "$markers"
+    # rerere names replayed files only in the merge's own output; `git rerere status` is empty by now.
+    replayed=$(sed -nE "s/^(Staged|Resolved) '(.*)' using previous resolution.*/\2/p" "$STEP_OUT" | tr '\n' ' ')
+    [ -z "$replayed" ] || say "  rerere применил сохранённое решение: $replayed"
+    # Why --no-verify: the merge brings thousands of upstream files; the checks below judge it.
+    git commit --no-verify -q -m "Merge upstream Orca $(short "$NEW_UPSTREAM") into $PUBLISH_BRANCH" \
+      -m "$(git rev-list --count "$OLD_BASE..$NEW_UPSTREAM") upstream commits since $(short "$OLD_BASE")." \
+      >>"$GIT_LOG" 2>&1 || fail 3 "коммит merge не удался (см. $GIT_LOG)"
+  fi
+  if ! git merge-base --is-ancestor "$NEW_UPSTREAM" HEAD \
+    || ! git merge-base --is-ancestor "$OLD_CUSTOM" HEAD; then
+    fail 3 "merge не завершился: в HEAD нет upstream $(short "$NEW_UPSTREAM") или прежнего $CUSTOM $(short "$OLD_CUSTOM") (см. $GIT_LOG)"
   fi
 }
 
@@ -288,17 +279,19 @@ run_step() {
 
 tests_step() { bash "$ROOT/scripts/sync-upstream-tests.sh" "$STATE_DIR/logs/$TS" "$@"; }
 
-# Compares the old stack with the rebased one: every line a feature added must still be there.
+# Compares the old stack with the merged one: every line a feature added must still be there.
 # Returns 1 when something is missing and no SYNC_GUARD_ACCEPT file explains it.
 # Why the pending block: a guard report nobody accepted stays blocking until it is accepted, even
 # when a later comparison is clean (its old side may already lack the lost feature).
 run_guard() { # [new head, default HEAD]
-  local log="$STATE_DIR/logs/$TS-guard.md" code=0 new_head=${1:-HEAD} pending=""
+  local log="$STATE_DIR/logs/$TS-guard.md" code=0 new_head=${1:-HEAD} pending="" new_base
   [ -f "$GUARD_BLOCK" ] && pending=$(cat "$GUARD_BLOCK")
   say ""
-  say "## Сверка: наши изменения после rebase"
+  say "## Сверка: наши изменения после merge"
   ensure_toolchain
-  node "$SCRIPT_DIR/sync-upstream-guard.mjs" "$OLD_BASE" "$OLD_CUSTOM" "refs/heads/$MIRROR" "$new_head" \
+  # Why not the mirror itself: it may be ahead of the upstream commit SYNC_UPSTREAM pinned.
+  new_base=$(git merge-base "$new_head" "refs/heads/$MIRROR")
+  node "$SCRIPT_DIR/sync-upstream-guard.mjs" "$OLD_BASE" "$OLD_CUSTOM" "$new_base" "$new_head" \
     >"$log" 2>&1 || code=$?
   if [ "$code" = 0 ]; then
     say "  ✓ ничего нашего не пропало"
@@ -389,6 +382,19 @@ publish_mirror() {
   fi
 }
 
+# The merge flow never rewrites the published branch, so its head as we last saw it must be in what we
+# send; otherwise someone's merged work would drop out. A head we have not fetched fails the lease.
+published_is_kept() {
+  local published
+  published=$(git rev-parse -q --verify "refs/remotes/$PUBLISH_REMOTE/$PUBLISH_BRANCH" || true)
+  [ -n "$published" ] || return 0
+  git merge-base --is-ancestor "$published" "refs/heads/$CUSTOM" && return 0
+  say "В $PUBLISH_REMOTE/$PUBLISH_BRANCH есть коммиты, которых нет в $CUSTOM:"
+  git log -n 20 --format='  %h %s' "refs/heads/$CUSTOM..$published" | tee -a "$REPORT"
+  say "Влей их (git merge $PUBLISH_REMOTE/$PUBLISH_BRANCH) и запусти снова."
+  return 1
+}
+
 # Why no fetch before the push: the lease compares against what we last saw of the fork, so a
 # commit someone else pushed there makes the push fail instead of being overwritten.
 publish() {
@@ -405,6 +411,11 @@ publish() {
     say "Сверка прошлой синхронизации не принята ($(cat "$GUARD_BLOCK"))."
     guard_accepted "$(cat "$GUARD_BLOCK")" || PUBLISH_BLOCKED=1
   fi
+  if ! published_is_kept; then
+    PUBLISH_BLOCKED=1
+    say "## Не опубликовано: в $CUSTOM нет части $PUBLISH_REMOTE/$PUBLISH_BRANCH"
+    return 0
+  fi
   if [ "$PUBLISH_BLOCKED" = 1 ]; then
     say "## Не опубликовано: сверка нашла пропавшие изменения — объясни их в файле и запусти с SYNC_GUARD_ACCEPT=<файл>"
     return 0
@@ -418,7 +429,7 @@ publish() {
     say "## Опубликовано: $CUSTOM → $PUBLISH_REMOTE/$PUBLISH_BRANCH ($(short "$head"))"
   else
     say "## ПУБЛИКАЦИЯ НЕ УДАЛАСЬ — $PUBLISH_REMOTE/$PUBLISH_BRANCH изменился с прошлого push или недоступен"
-    say "Стек пересобран и проверен локально. Разберись: git fetch $PUBLISH_REMOTE && git log $CUSTOM..$PUBLISH_REMOTE/$PUBLISH_BRANCH (лог: $GIT_LOG)"
+    say "Merge сделан и проверен локально. Разберись: git fetch $PUBLISH_REMOTE && git log $CUSTOM..$PUBLISH_REMOTE/$PUBLISH_BRANCH (лог: $GIT_LOG)"
     finish 4
   fi
 }
@@ -462,7 +473,7 @@ record_promotion() { # repo run head expect
   tail -n 20 "$file" >"$file.tmp" && mv "$file.tmp" "$file"
 }
 
-# Why: a stack resent with nothing new upstream (fixups after a red run) skips the rebase and its
+# Why: a stack resent with nothing new upstream (fixes after a red run) skips the merge and its
 # guard; it must still keep every line of the stack the fork publishes before it goes to promotion.
 # Findings left from the sync's own guard stay blocked even when this comparison is clean: the
 # published stack may never have had the feature that went missing.
@@ -516,6 +527,11 @@ ci_verify() {
   if [ "$PUBLISH_BLOCKED" = 0 ] && [ -f "$GUARD_BLOCK" ]; then
     say "Сверка прошлой синхронизации не принята ($(cat "$GUARD_BLOCK"))."
     guard_accepted "$(cat "$GUARD_BLOCK")" || PUBLISH_BLOCKED=1
+  fi
+  if ! published_is_kept; then
+    PUBLISH_BLOCKED=1
+    say "## Не отправлено на проверку: в $CUSTOM нет части $PUBLISH_REMOTE/$PUBLISH_BRANCH"
+    return 0
   fi
   if [ "$PUBLISH_BLOCKED" = 1 ]; then
     say "## Не отправлено на проверку: сверка нашла пропавшие изменения — объясни их в файле и запусти с SYNC_GUARD_ACCEPT=<файл>"
@@ -574,7 +590,10 @@ fi
 
 if [ "$MODE" = start ]; then
   if rebase_in_progress; then
-    fail 3 "rebase уже идёт. Закончи его (scripts/sync-upstream.sh --continue) или отмени (git rebase --abort)."
+    fail 3 "идёт rebase. Закончи его или отмени (git rebase --abort): синхронизация делает merge."
+  fi
+  if merge_in_progress; then
+    fail 3 "merge уже идёт. Закончи его (scripts/sync-upstream.sh --continue) или отмени (git merge --abort)."
   fi
   if ! git diff --quiet || ! git diff --cached --quiet; then
     fail 3 "в рабочем дереве есть незакоммиченные изменения — закоммить или спрячь их (git stash)."
@@ -588,15 +607,22 @@ if [ "$MODE" = start ]; then
   git fetch --no-tags --quiet "$REMOTE" "+refs/heads/$REMOTE_BRANCH:$UPSTREAM_REF" >>"$GIT_LOG" 2>&1 \
     || fail 3 "git fetch $REMOTE не удался (см. $GIT_LOG)"
   NEW_UPSTREAM=$(git rev-parse "$UPSTREAM_REF")
+  if [ -n "${SYNC_UPSTREAM:-}" ]; then
+    NEW_UPSTREAM=$(git rev-parse --verify -q "$SYNC_UPSTREAM^{commit}") \
+      && git merge-base --is-ancestor "$NEW_UPSTREAM" "$UPSTREAM_REF" \
+      || fail 3 "SYNC_UPSTREAM=$SYNC_UPSTREAM — не коммит $REMOTE/$REMOTE_BRANCH"
+  fi
 
   # `main` is a pure mirror: refuse to overwrite local commits someone made on it by mistake.
   if git rev-parse --verify -q "refs/heads/$MIRROR" >/dev/null; then
-    if ! git merge-base --is-ancestor "refs/heads/$MIRROR" "$NEW_UPSTREAM"; then
+    if ! git merge-base --is-ancestor "refs/heads/$MIRROR" "$UPSTREAM_REF"; then
       say "В $MIRROR есть коммиты, которых нет в upstream:"
-      git log --format='  %h %s' "$NEW_UPSTREAM..refs/heads/$MIRROR" | tee -a "$REPORT"
+      git log --format='  %h %s' "$UPSTREAM_REF..refs/heads/$MIRROR" | tee -a "$REPORT"
       fail 3 "$MIRROR должен быть чистым зеркалом upstream. Перенеси эти коммиты в $CUSTOM."
     fi
-    if [ "$ORIG_BRANCH" = "$MIRROR" ]; then
+    if git merge-base --is-ancestor "$NEW_UPSTREAM" "refs/heads/$MIRROR"; then
+      : # the mirror is already there, or ahead of a pinned commit
+    elif [ "$ORIG_BRANCH" = "$MIRROR" ]; then
       git merge --ff-only -q "$NEW_UPSTREAM" >>"$GIT_LOG" 2>&1
     else
       git update-ref "refs/heads/$MIRROR" "$NEW_UPSTREAM"
@@ -630,22 +656,24 @@ if [ "$MODE" = start ]; then
   save_state
 
   say ""
-  say "## Rebase $CUSTOM → $MIRROR"
+  say "## Merge upstream $(short "$NEW_UPSTREAM") → $CUSTOM"
   git checkout -q "$CUSTOM"
-  rebase_step rebase "$MIRROR"
-  drive_rebase
+  # A conflict exits non-zero, also when rerere resolved every file; finish_merge looks at the index.
+  git merge --no-ff --no-commit "$NEW_UPSTREAM" >"$STEP_OUT" 2>&1 || true
+  cat "$STEP_OUT" >>"$GIT_LOG"
+  finish_merge
 else
   [ -f "$STATE_FILE" ] || fail 3 "нечего продолжать: нет сохранённого состояния в $STATE_FILE"
   # shellcheck disable=SC1090
   . "$STATE_FILE"
   say "Продолжение синхронизации (upstream $(short "$NEW_UPSTREAM"))"
   say ""
-  say "## Rebase $CUSTOM → $MIRROR (продолжение)"
-  if rebase_in_progress; then MANUAL_PENDING=1; fi
-  drive_rebase
+  say "## Merge upstream $(short "$NEW_UPSTREAM") → $CUSTOM (продолжение)"
+  if merge_in_progress; then say "  ручное решение принято, rerere его запомнит"; fi
+  finish_merge
 fi
 
-say "  ✓ rebase завершён"
+say "  ✓ merge завершён: $(short HEAD)"
 
 PRE_BLOCK=$(cat "$GUARD_BLOCK" 2>/dev/null || true)
 if ! run_guard; then
@@ -656,7 +684,7 @@ if ! run_guard; then
     git reset -q --hard "$OLD_CUSTOM"
     restore_orig_branch
     rm -f "$STATE_FILE"
-    fail 5 "После rebase пропали наши изменения (см. сверку выше). Режим --unattended: $CUSTOM откатан на $(short "$OLD_CUSTOM")."
+    fail 5 "После merge пропали наши изменения (см. сверку выше). Режим --unattended: $CUSTOM откатан на $(short "$OLD_CUSTOM")."
   fi
   PUBLISH_BLOCKED=1
 fi
@@ -673,11 +701,11 @@ elif ! run_checks; then
     git reset -q --hard "$OLD_CUSTOM"
     restore_orig_branch
     rm -f "$STATE_FILE"
-    fail 2 "Проверки упали после rebase. Режим --unattended: $CUSTOM откатан на $(short "$OLD_CUSTOM")."
+    fail 2 "Проверки упали после merge. Режим --unattended: $CUSTOM откатан на $(short "$OLD_CUSTOM")."
   fi
   rm -f "$STATE_FILE"
   say ""
-  say "## ПРОВЕРКИ УПАЛИ — rebase сделан, но сборка/тесты не прошли"
+  say "## ПРОВЕРКИ УПАЛИ — merge сделан, но сборка/тесты не прошли"
   rollback_hint
   finish 2
 fi
@@ -686,26 +714,13 @@ rm -f "$STATE_FILE"
 restore_orig_branch
 
 say ""
-say "## OK — $CUSTOM пересобран на upstream $(short "$NEW_UPSTREAM")"
-say "Стек фич (снизу вверх):"
-git log --reverse --format='%H' "refs/heads/$MIRROR..refs/heads/$CUSTOM" | while read -r sha; do
-  say "  $(short "$sha") [$(feature_of "$sha")] $(git log -1 --format=%s "$sha")"
-done
-DROPPED=$(
-  git log --format=%s "$OLD_BASE..$OLD_CUSTOM" | while read -r subj; do
-    # Why not grep -q: it exits on the first match, git log dies of SIGPIPE and pipefail reports a miss.
-    git log --format=%s "refs/heads/$MIRROR..refs/heads/$CUSTOM" | grep -xF "$subj" >/dev/null || echo "$subj"
-  done
-)
-if [ -n "$DROPPED" ]; then
-  say "Выпали из стека (изменения уже есть в upstream — вероятно, наш PR влит):"
-  printf '%s\n' "$DROPPED" | sed 's/^/  - /' | tee -a "$REPORT"
-fi
+say "## OK — $CUSTOM обновлён до upstream $(short "$NEW_UPSTREAM")"
+say "Наших коммитов сверх upstream: $(git rev-list --count "$NEW_UPSTREAM..refs/heads/$CUSTOM"). Прежние коммиты на месте, хэши те же."
 say "Бэкап прежнего $CUSTOM: $BACKUP_REF ($(short "$OLD_CUSTOM"))"
 publish
 ci_verify
 if [ "$PUBLISH_BLOCKED" = 1 ]; then
-  # Why: an earlier unaccepted report kept this rebased stack from being sent; unattended, it must
+  # Why: an earlier unaccepted report kept this merged stack from being sent; unattended, it must
   # not stay on local custom either.
   if [ "$UNATTENDED" = 1 ] && [ "$(git rev-parse "refs/heads/$CUSTOM")" != "$OLD_CUSTOM" ]; then
     if why=$(rollback_branch "$CUSTOM" "$(git rev-parse "refs/heads/$CUSTOM")" "$OLD_CUSTOM"); then
