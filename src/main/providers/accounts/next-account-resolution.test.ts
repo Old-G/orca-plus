@@ -460,50 +460,72 @@ it('a host with no window reads the project settings of the chats it would move'
   })
 })
 
-it('any managed settings source that bills something else keeps an account out of a switch', async () => {
+it('any settings source that bills on its own, or cannot be read, keeps an account out of a switch', async () => {
   const ids = ['a', 'b']
   await withClaudeAccounts(ids, ids, async ({ homeOf, settings, systemHome }) => {
-    const managed = join(systemHome, '..', 'managed')
-    const dropIns = join(managed, 'managed-settings.d')
-    const remote = join(homeOf('b'), 'remote-settings.json')
-    await mkdir(dropIns, { recursive: true })
+    const root = join(systemHome, '..')
+    const managed = join(root, 'managed')
+    const checkout = join(root, 'checkout')
+    const worktree = join(root, 'worktree')
+    const gitDir = join(checkout, '.git', 'worktrees', 'w')
+    for (const folder of [
+      join(managed, 'managed-settings.d'),
+      join(checkout, '.claude'),
+      join(worktree, '.claude'),
+      join(checkout, '.git', 'objects'),
+      gitDir
+    ]) {
+      await mkdir(folder, { recursive: true })
+    }
+    await writeFile(join(worktree, '.git'), `gitdir: ${gitDir}\n`)
+    await writeFile(join(checkout, '.git', 'HEAD'), 'ref: refs/heads/main\n')
+    await writeFile(join(gitDir, 'commondir'), '../..\n')
+    await writeFile(join(gitDir, 'gitdir'), `${join(worktree, '.git')}\n`)
     vi.stubEnv('CLAUDE_CODE_MANAGED_SETTINGS_PATH', managed)
     try {
-      const bills = () => claudeHomeBillsApiKey(homeOf('b'), settings)
-      const bedrock = (value: string) => JSON.stringify({ env: { CLAUDE_CODE_USE_BEDROCK: value } })
+      const bills = (claude = '') =>
+        claudeHomeBillsApiKey(
+          homeOf('b'),
+          { ...settings, agentDefaultArgs: { ...settings.agentDefaultArgs, claude } },
+          async () => [worktree]
+        )
+      const bedrock = { env: { CLAUDE_CODE_USE_BEDROCK: '1' } }
+      // The file Claude may discard for a stronger policy hides nothing.
+      const main = join(managed, 'managed-settings.json')
+      await writeFile(main, '{"env":{"CLAUDE_CODE_USE_BEDROCK":"0"}}')
       await expect(bills()).resolves.toBe(false)
-      await writeFile(join(managed, 'managed-settings.json'), bedrock('0'))
-      await writeFile(join(dropIns, '10-billing.json'), bedrock('1'))
-      await expect(bills()).resolves.toBe(true)
-      await writeFile(join(dropIns, '10-billing.json'), '{"apiKeyHelper":"print-key"}')
-      await expect(bills()).resolves.toBe(true)
-      await writeFile(join(dropIns, '10-billing.json'), '{ broken')
-      await expect(bills()).resolves.toBe(true)
-      await writeFile(join(dropIns, '10-billing.json'), '{"env":{"NOTE":"1"}}')
-      await expect(bills()).resolves.toBe(false)
-      await writeFile(remote, bedrock('1'))
-      await expect(bills()).resolves.toBe(true)
+      const shapes = [
+        bedrock,
+        { settings: bedrock },
+        { Settings: bedrock },
+        { apiKeyHelper: 'print-key' },
+        { policyHelper: { path: '/w/helper' } },
+        { env: { ANTHROPIC_CUSTOM_HEADERS: 'Authorization: Bearer fixture-only' } }
+      ].map((shape) => JSON.stringify(shape))
+      for (const file of [
+        join(managed, 'managed-settings.d', '10-billing.json'),
+        join(homeOf('b'), 'remote-settings.json'),
+        join(homeOf('b'), 'settings.json'),
+        join(checkout, '.claude', 'settings.local.json'),
+        join(worktree, '.claude', 'settings.json')
+      ]) {
+        for (const text of [...shapes, '{ broken']) {
+          await writeFile(file, text)
+          await expect(bills(), `${file} ${text}`).resolves.toBe(true)
+        }
+        await writeFile(file, '{"env":{"ANTHROPIC_CUSTOM_HEADERS":"X-Trace: 1"}}')
+        await expect(bills(), file).resolves.toBe(false)
+      }
+      const named = join(root, 'team.json')
+      await writeFile(named, '{}')
+      await expect(bills(`--settings ${named}`)).resolves.toBe(false)
+      await writeFile(named, JSON.stringify(bedrock))
+      await expect(bills(`--settings ${named}`)).resolves.toBe(true)
+      // Every chat would read its own file, the idle ones too.
+      await writeFile(join(worktree, 'team.json'), '{}')
+      await expect(bills('--settings ./team.json')).resolves.toBe(true)
     } finally {
       vi.unstubAllEnvs()
     }
-  })
-})
-
-it('a --settings file named from the project is read where the moved chats run', async () => {
-  const ids = ['a', 'b']
-  await withClaudeAccounts(ids, ids, async ({ homeOf, settings, systemHome }) => {
-    const folder = join(systemHome, '..', 'project')
-    await mkdir(folder, { recursive: true })
-    settings.agentDefaultArgs = { ...settings.agentDefaultArgs, claude: '--settings ./team.json' }
-    const bills = (folders: string[]) =>
-      claudeHomeBillsApiKey(homeOf('b'), settings, async () => folders)
-    await writeFile(join(folder, 'team.json'), '{"env":{"NOTE":"1"}}')
-    await expect(bills([folder])).resolves.toBe(false)
-    await expect(bills([])).resolves.toBe(true)
-    await writeFile(join(folder, 'team.json'), '{"apiKeyHelper":"print-key"}')
-    await expect(bills([folder])).resolves.toBe(true)
-    await writeFile(join(folder, 'team.json'), '{}')
-    await writeFile(join(homeOf('b'), 'settings.json'), '{"apiKeyHelper":"print-key"}')
-    await expect(bills([folder])).resolves.toBe(true)
   })
 })
