@@ -609,6 +609,18 @@ describe('an excuse covers only the steps in its own text', () => {
     expect(bash(command, MAIN)).toBe('card')
   })
 
+  it('no option proves that DatabaseSync only reads', () => {
+    const options = '{readOnly: true, ...{readOnly: false}}'
+    const write = `node -e "new DatabaseSync('${PULSE}', ${options}).exec(\\"UPDATE drafts SET a=1\\")"`
+    expect(bash(`sqlite3 -readonly '${PULSE}' "select 1"; ${write}`)).toBe('card')
+  })
+
+  it('a folder set by a sourced text moves the script fed to a server', () => {
+    setScriptReader((_cwd, path) => (path === 'fix.sh' ? 'echo ok' : null))
+    const setup = `source /dev/stdin <<'E'\ncd sub\nE`
+    expect(bash(`${setup}\nssh host-b 'bash -s' < fix.sh`)).toBe('card')
+  })
+
   it.each([
     `cd ${FEATURE} && ${PUSH}`,
     `(cd ${FEATURE} && ${PUSH})`,
@@ -647,7 +659,17 @@ describe('podman is read as docker', () => {
     expect(bash('git -C podman push --force')).toBe('card')
     setRemoteNoApprove({ hosts: ['docker'], rmPaths: ['~/work_*'] })
     expect(bash("ssh podman 'rm -rf ~/work_old'")).toBe('card')
+    setRemoteNoApprove({ hosts: ['host-a'], rmPaths: [], containers: ['docker'] })
+    expect(bash('podman exec -e APPLY=1 podman python x.py')).toBe('card')
   })
+
+  it.each(['podman exec -i app sh < wipe.sh', 'cat wipe.sh | nerdctl exec -i app sh'])(
+    'a script fed to a container is read: %s',
+    (command) => {
+      setScriptReader((_cwd, path) => (path === 'wipe.sh' ? 'rm -rf /data/app' : null))
+      expect(bash(command)).toBe('card')
+    }
+  )
 
   it.each([
     'podman system prune -af',
