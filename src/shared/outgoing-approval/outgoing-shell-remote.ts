@@ -2,7 +2,7 @@
 // (`holds…`) decides what the journal keeps; the short one below it, what nobody can take back.
 import { goesOnlyToOwnHosts, sendsToServer } from './outgoing-remote-own-rules'
 import { isExplicitSqlRead, writesFiles, writesRemoteEnv } from './outgoing-remote-read'
-import { serverText, SSH_WORD } from './outgoing-remote-scope'
+import { runsOnNamedEngine, serverText, SSH_WORD } from './outgoing-remote-scope'
 import { CLI_OPTIONS, SCHEMA_MIGRATION, writesSql } from './outgoing-remote-write'
 
 // Why: a command word starts the text or follows a separator, a subshell, whitespace, a quote
@@ -80,6 +80,7 @@ export function holdsRemoteWrite(segment: string, command: string, raw: string):
 export function callsServer(shell: string): boolean {
   return (
     REMOTE_DOCKER.test(shell) ||
+    runsOnNamedEngine(shell) ||
     [...shell.matchAll(new RegExp(REMOTE_CALL.source, 'g'))].some(({ index }) =>
       runsOnServer(/^[\s\S][^\n;|&]*/.exec(shell.slice(index))?.[0] ?? '', shell)
     )

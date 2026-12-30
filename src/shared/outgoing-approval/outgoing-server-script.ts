@@ -1,14 +1,12 @@
 // Custom build (GA1/AP4, owner 30.12: «да на все три»): a script run in a working container on a server with a
 // flag that says "write for real". Only the flag counts: calls that write in the script's text held 17 reads in 25 days.
 import { isProbeContainer } from './outgoing-remote-own-rules'
-import { containerCalls, serverPlaces } from './outgoing-remote-scope'
+import { containerCalls, NAMES_ENGINE, serverPlaces } from './outgoing-remote-scope'
 import { contextKeys } from './outgoing-shell-words'
 
 // Not `create`: it starts nothing.
-const RUNS_HEAD = /^[\s\S]*?\s(?:exec|run)(?=\s)/
+const RUNS = ['exec', 'run']
 const ENGINE = /docker|podman|nerdctl/
-// An option before the verb that names another machine, however its value is spelled.
-const ENGINE_ELSEWHERE = /\s(?:-H|-c|-r|--host|--context|--connection|--url|--remote)/
 const ENGINE_BY_ENV = /\bCONTAINER_(?:HOST|CONNECTION)=/
 const INTERPRETER =
   /(?:^|[\s;&|('"/])(?:(?:python[\d.]*|node|tsx|bun)|[\w./-]*\.(?:py|[cm]?[jt]s))(?=[\s'"\\]|$)/
@@ -31,9 +29,9 @@ const codeOf = (text: string): string => text.replace(NOT_RUN, '').replace(COMME
 
 const TAKES_VALUE = /^(?:-[dit]*[ewu]|--(?:env|env-file|workdir|user|detach-keys))$/
 
-/** Only `exec` names a container that surely is the one listed: a `run` or a compose service may be any. */
+/** Only `exec` names a container that surely is the one listed: a `run`, a compose service or a second verb may be any. */
 function runsInProbe(head: string, options: string): boolean {
-  if (/compose|\srun$/.test(head)) {
+  if (/compose|\srun$|\s(?:exec|run)\s/.test(head)) {
     return false
   }
   const words = options.match(/(?:"[^"]*"|'[^']*'|\\.|[^\s"'\\])+/g) ?? []
@@ -89,14 +87,14 @@ export function runsWritingScript(shell: string): boolean {
     return false
   }
   const keys = contextKeys(shell)
-  const found = containerCalls(shell, keys, RUNS_HEAD)
+  const found = containerCalls(shell, keys, RUNS)
   if (found === null) {
     return saysWrite(shell, shell)
   }
   const onServer = serverPlaces(shell, keys)
   const working = found.flatMap(({ at: index, head, call }) => {
     if (
-      !(onServer(index) || ENGINE_ELSEWHERE.test(head) || ENGINE_BY_ENV.test(shell)) ||
+      !(onServer(index) || NAMES_ENGINE.test(head) || ENGINE_BY_ENV.test(shell)) ||
       isScriptData(shell, keys, index)
     ) {
       return []

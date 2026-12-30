@@ -16,6 +16,7 @@ import { differsFromHeld } from './outgoing-gate-call'
 import { passesAutoApproved, type AutoApproveCheck } from './outgoing-auto-approve-journal'
 import {
   field,
+  isClipped,
   stringField,
   plainObject,
   preToolUse,
@@ -192,6 +193,12 @@ export class OutgoingApprovalGate {
     }
     if (outcome === 'edited' && !draft.call.editField) {
       throw new Error(`outgoing-approval: ${id} has no editable text`)
+    }
+    const seen = outcome === 'edited' ? (editedText ?? draft.body) : draft.body
+    if (outcome !== 'rejected' && isClipped(draft.call, seen)) {
+      throw new Error(
+        'This card shows only the start of the action. Reject it and let the agent send it again.'
+      )
     }
     const { draft: decided } = db.decideHeldDraft(
       id,

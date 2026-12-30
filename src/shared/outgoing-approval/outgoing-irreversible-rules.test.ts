@@ -53,6 +53,8 @@ const IRREVERSIBLE = [
   // Volumes, over ssh or by another Docker engine.
   `ssh host-a 'docker volume rm app_data'`,
   `docker --context prod compose down -v`,
+  `docker --config /w/x --context prod exec app alembic upgrade head`,
+  `podman --log-level debug --connection prod exec app alembic upgrade head`,
   `DOCKER_HOST=ssh://host-b docker compose down --volumes`,
   `ssh host-a 'docker logs app | grep -v INFO; docker rm -fv app'`,
   // Folders on a server that are neither temporary nor listed.

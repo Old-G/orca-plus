@@ -49,32 +49,37 @@ export async function claudeSettingsFileMatches(
   return text !== null && matches(text)
 }
 
-async function managedFilesMatch(matches: SettingsTest, env: NodeJS.ProcessEnv): Promise<boolean> {
+async function managedFileTexts(env: NodeJS.ProcessEnv): Promise<string[]> {
   const dropInDir = join(claudeManagedSettingsDir(env), 'managed-settings.d')
   const dropIns = (await absentAsNull(readdir(dropInDir))) ?? []
   const files = dropIns
     .filter((name) => name.endsWith('.json'))
     .map((name) => join(dropInDir, name))
-  const matched = await Promise.all(
-    [claudeManagedSettingsFile(env), ...files].map((file) =>
-      claudeSettingsFileMatches(file, matches)
-    )
+  const texts = await Promise.all(
+    [claudeManagedSettingsFile(env), ...files].map(readClaudeSettingsText)
   )
-  return matched.includes(true)
+  return texts.filter((text) => text !== null)
 }
 
-async function osPolicyMatches(matches: SettingsTest): Promise<boolean> {
+async function osPolicyTexts(): Promise<string[]> {
   if (process.platform === 'darwin') {
     const profiles = await Promise.all(claudeMacOsPolicyPlists().map(readClaudeMacOsPolicyPlist))
-    return profiles.some((json) => json !== null && matches(json))
+    return profiles.filter((json) => json !== null)
   }
   if (process.platform !== 'win32') {
-    return false
+    return []
   }
   const registry = loadWindowsNativeRegistry()
   return [registry.HK.LM, registry.HK.CU]
     .flatMap((root) => readClaudeWindowsPolicyValues(registry, root))
-    .some((value) => matches(z.string().parse(value)))
+    .map((value) => z.string().parse(value))
+}
+
+/** The settings text of every administrator source on this machine. Throws when one cannot be read. */
+export async function readClaudeManagedPolicyTexts(
+  env: NodeJS.ProcessEnv = process.env
+): Promise<string[]> {
+  return (await Promise.all([managedFileTexts(env), osPolicyTexts()])).flat()
 }
 
 /** Whether any administrator source on this machine matches. Throws when one cannot be read. */
@@ -82,6 +87,5 @@ export async function claudeManagedPolicyMatches(
   matches: SettingsTest,
   env: NodeJS.ProcessEnv = process.env
 ): Promise<boolean> {
-  const matched = await Promise.all([managedFilesMatch(matches, env), osPolicyMatches(matches)])
-  return matched.includes(true)
+  return (await readClaudeManagedPolicyTexts(env)).some(matches)
 }

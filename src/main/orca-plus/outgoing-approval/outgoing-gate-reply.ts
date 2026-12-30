@@ -76,8 +76,9 @@ export function preToolUse(
   }
 }
 
-/** Why: a draft stored before the card said what it hides keeps a clipped text, which nobody edited. */
-function isClipped(original: unknown, body: string): boolean {
+/** Why: a card stored before every text was shown whole keeps only its start. */
+export function isClipped(call: OutgoingDraftCall, body: string): boolean {
+  const original = call.editField ? call.toolInput[call.editField] : null
   return (
     typeof original === 'string' &&
     original.length > MAX_OUTGOING_BODY_LENGTH &&
@@ -92,7 +93,7 @@ export function approvedToolInput(
   release: GateRelease = {}
 ): Record<string, unknown> | null {
   const input = { ...call.toolInput }
-  if (call.editField && !isClipped(call.toolInput[call.editField], draft.body)) {
+  if (call.editField && !isClipped(call, draft.body)) {
     input[call.editField] = draft.body
   }
   if (release.threadTs) {

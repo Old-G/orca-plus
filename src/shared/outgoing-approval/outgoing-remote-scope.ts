@@ -47,8 +47,24 @@ export function endOfCall(command: string, keys: string[], from: number): number
 }
 
 const CONTAINER_CALL = /(?<![\w.-])(?:docker|podman|nerdctl)(?:-compose)?\s/g
-// Why looked for in the whole call: options run long, and a quoted `&` or `;` ends nothing.
-const VERB_HEAD = /^[\s\S]*?\s(?:exec|run|create)(?=\s)/
+const VERBS = ['exec', 'run', 'create']
+// One shell word; `'\''…'\''` and `\"…\"` are a quote inside an outer one.
+const WORD =
+  /(?:'\\''[\s\S]*?'\\''|\\(["'])[\s\S]*?\\\1|"(?:[^"\\]|\\[\s\S])*"|'[^']*'|\\[^\r\n]|[^\s"'\\])+/g
+
+/** The call up to its verb, which no option's value is; where that is unsure, up to the first word that reads as one. */
+function headOf(call: string, verbs: readonly string[]): string | undefined {
+  let before = ''
+  for (const { 0: word, index } of call.matchAll(WORD)) {
+    const end = index + word.length
+    // Why: `--config run` names a value, `-D run` a verb, and the option does not say which.
+    if (verbs.includes(word) && !/^-[^=]*$/.test(before) && /\s/.test(call[end] ?? '')) {
+      return call.slice(0, end)
+    }
+    before = word
+  }
+  return new RegExp(String.raw`^[\s\S]*?\s(?:${verbs.join('|')})(?=\s)`).exec(call)?.[0]
+}
 
 // More follows the closing quote (`'a'\''b'`, `"a" b`: ssh joins them), unless it only closes an outer quote.
 const JOINED = /^['"](?!["']?[ \t]*(?:\d?[\r\n;&|()<>]|$))/
@@ -68,7 +84,7 @@ type ContainerCall = { at: number; head: string; call: string }
 export function containerCalls(
   command: string,
   keys: string[],
-  verbHead = VERB_HEAD
+  verbs: readonly string[] = VERBS
 ): ContainerCall[] | null {
   const found = [...command.matchAll(CONTAINER_CALL)]
   if (found.length > MAX_CALLS) {
@@ -76,9 +92,21 @@ export function containerCalls(
   }
   return found.flatMap(({ index }) => {
     const call = callAt(command, keys, index)
-    const head = verbHead.exec(call)?.[0]
+    const head = headOf(call, verbs)
     return head ? [{ at: index, head, call }] : []
   })
+}
+
+/** An option before the verb that names another machine, however its value is spelled. */
+export const NAMES_ENGINE = /\s(?:-H|-c|-r|--host|--context|--connection|--url|--remote)/
+
+/** Something runs in a container on an engine an option names, whatever options stand before that one. */
+export function runsOnNamedEngine(command: string): boolean {
+  return (
+    /docker|podman|nerdctl/.test(command) &&
+    (containerCalls(command, contextKeys(command))?.some(({ head }) => NAMES_ENGINE.test(head)) ??
+      true)
+  )
 }
 
 /** Where the call's text starts: what a pipe feeds it (`echo 'rm -r x' | ssh h sh`) runs there too. */

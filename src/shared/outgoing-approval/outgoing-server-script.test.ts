@@ -92,6 +92,19 @@ const HELD = [
   `ssh myserver 'docker run --rm --name api-check --name api -e APPLY=1 api-image python x.py'`,
   `ssh myserver 'docker compose exec -T api-check python x.py --apply'`,
   `docker --config "/w/my cfg" --context prod exec -e APPLY=1 api python /tmp/x.py`,
+  // A verb inside an option's value starts nothing.
+  ...[
+    `--config "/w/my run x"`,
+    `--config '/w/my exec x'`,
+    `--config /w/my\\ run\\ x`,
+    `--config exec`,
+    `--config=" run "`,
+    `--config "a\\" exec b"`
+  ].map((option) => `podman ${option} --connection prod exec -e APPLY=1 api python x.py`),
+  `bash -c 'docker --config "/w/my run x" --context prod exec -e APPLY=1 api python x.py'`,
+  `bash -c "docker --config \\"/w/my run x\\" --context prod exec -e APPLY=1 api python x.py"`,
+  `bash -c 'docker --config '\\''/w/my run x'\\'' --context prod exec -e APPLY=1 api python x.py'`,
+  `ssh myserver 'docker -D run evil sh exec api-check python x.py --apply'`,
   `docker -Hssh://me@myserver exec -e APPLY=1 api python /tmp/x.py`,
   `ssh myserver 'docker exec api /app/fix.py --apply'`,
   `ssh myserver 'docker exec -i api python -' <<'EOF'\nrun("see #12", dry=False)\nEOF`,
@@ -137,6 +150,8 @@ it.each([
   `podman exec -e APPLY=1 api python x.py`,
   `ssh myserver 'docker exec -unode api-check python x.py --apply'`,
   `docker --config /w/cfg run -c 512 -e APPLY=1 api python x.py`,
+  `docker --config "/w/my run x" exec -e APPLY=1 api python x.py`,
+  `docker -D run --rm -e APPLY=1 api python x.py -c 1`,
   `ssh myserver 'docker exec -i api python -' <<'EOF'\n# e.g. timeout 60 docker exec -e APPLY=1 api python x.py\nprint(1)\nEOF`,
   `ssh myserver 'docker --label "a;b" exec -e APPLY=1 api-check python x.py'`,
   `ssh myserver 'docker ps; python3 report.py --apply'`,
