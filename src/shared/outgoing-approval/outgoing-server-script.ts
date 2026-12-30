@@ -4,6 +4,8 @@ import { isProbeContainer } from './outgoing-remote-own-rules'
 import { containerCalls, serverPlaces } from './outgoing-remote-scope'
 import { contextKeys } from './outgoing-shell-words'
 
+// Not `create`: it starts nothing.
+const RUNS_HEAD = /^[\s\S]*?\s(?:exec|run)(?=\s)/
 const ENGINE = /docker|podman|nerdctl/
 // An option before the verb that names another machine, however its value is spelled.
 const ENGINE_ELSEWHERE = /\s(?:-H|-c|-r|--host|--context|--connection|--url|--remote)/
@@ -87,14 +89,13 @@ export function runsWritingScript(shell: string): boolean {
     return false
   }
   const keys = contextKeys(shell)
-  const found = containerCalls(shell, keys)
+  const found = containerCalls(shell, keys, RUNS_HEAD)
   if (found === null) {
     return saysWrite(shell, shell)
   }
   const onServer = serverPlaces(shell, keys)
   const working = found.flatMap(({ at: index, head, call }) => {
     if (
-      head.endsWith('create') ||
       !(onServer(index) || ENGINE_ELSEWHERE.test(head) || ENGINE_BY_ENV.test(shell)) ||
       isScriptData(shell, keys, index)
     ) {

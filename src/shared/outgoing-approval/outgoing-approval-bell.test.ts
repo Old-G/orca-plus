@@ -56,6 +56,9 @@ describe('outgoingApprovalHead', () => {
     expect(head({ attendees: [{ email: 'ann@example.com' }] })).toContain(
       ' · attendees: ann@example.com · from '
     )
+    const many = Array.from({ length: 9 }, (_, at) => `F${at}`)
+    expect(head({ files: many })).toContain(` · files: ${many.join(', ')} · from `)
+    expect(head({ comment_id: '42', comment_text: 'x' })).toContain(' · comment id: 42 · from ')
     expect(head({ message: 'x', isPublic: false, files: [] })).not.toMatch(/public|files/)
     // The card shows the whole call then.
     expect(head({ assignee: 7 }, null)).not.toContain('assignee')

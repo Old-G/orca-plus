@@ -47,6 +47,7 @@ const HELD = [
   `ssh myserver 'docker compose --project-directory '"'"'/srv/a&b'"'"' exec app python x.py --apply'`,
   `ssh myserver 'docker compose -p '"$P"' exec app python x.py --apply'`,
   `ssh myserver "docker compose --label \\"{\\\\\\"a\\\\\\":\\\\\\"x&y\\\\\\"}\\" exec app python x.py --apply"`,
+  `ssh myserver 'docker compose -p create exec app python x.py --apply'`,
   `ssh myserver "docker exec api" python x.py --apply`,
   `ssh myserver 'docker compose -p '$(id -u)' exec app python x.py --apply'`,
   `ssh myserver 'docker compose -p '"$(cat "p q")"' exec app python x.py --apply'`,

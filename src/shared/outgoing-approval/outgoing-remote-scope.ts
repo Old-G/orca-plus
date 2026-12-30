@@ -65,14 +65,18 @@ function callAt(shell: string, keys: string[], at: number): string {
 type ContainerCall = { at: number; head: string; call: string }
 
 /** Every call that runs something in a container; null when there are too many to follow. */
-export function containerCalls(command: string, keys: string[]): ContainerCall[] | null {
+export function containerCalls(
+  command: string,
+  keys: string[],
+  verbHead = VERB_HEAD
+): ContainerCall[] | null {
   const found = [...command.matchAll(CONTAINER_CALL)]
   if (found.length > MAX_CALLS) {
     return null
   }
   return found.flatMap(({ index }) => {
     const call = callAt(command, keys, index)
-    const head = VERB_HEAD.exec(call)?.[0]
+    const head = verbHead.exec(call)?.[0]
     return head ? [{ at: index, head, call }] : []
   })
 }

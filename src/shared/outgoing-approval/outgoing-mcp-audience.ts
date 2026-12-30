@@ -34,15 +34,14 @@ export function namesAudience(input: unknown): boolean {
 }
 
 const NAMED_KEY =
-  /^(?:files?|file_?(?:ids?|name)|user_?ids|users|attendees|invitees|recipients?|cc|bcc|assignees?)$/i
-const SHOWN_NAMES = 5
+  /^(?:files?|file_?(?:ids?|name)|comment_?id|user_?ids|users|attendees|invitees|recipients?|cc|bcc|assignees?)$/i
 
 function nameOf(value: unknown): string {
   const named =
     value && typeof value === 'object'
       ? ['title', 'name', 'email', 'id'].map((key) => Reflect.get(value, key)).find(filled)
       : value
-  return String(named ?? '…').slice(0, 80)
+  return String(named ?? '…')
 }
 
 /** What goes with the text and whom it reaches besides the target: `files: q4.pdf`, `notify all`. */
@@ -58,10 +57,7 @@ export function namedBesides(input: unknown): string[] {
       return namedBesides(value)
     }
     const names = (Array.isArray(value) ? value : [value]).filter(filled).map(nameOf)
-    const more = names.length > SHOWN_NAMES ? ` +${names.length - SHOWN_NAMES}` : ''
-    return names.length > 0
-      ? [`${key.replaceAll('_', ' ')}: ${names.slice(0, SHOWN_NAMES).join(', ')}${more}`]
-      : []
+    return names.length > 0 ? [`${key.replaceAll('_', ' ')}: ${names.join(', ')}`] : []
   })
 }
 
