@@ -28,20 +28,21 @@ export class WorkSlotLimit {
     private readonly events: WorkSlotLimitEvents
   ) {}
 
-  start(id: string, source: WorkSlotStart, now: number): void {
+  /** `since`: when it really began, for a turn told apart only later. */
+  start(id: string, source: WorkSlotStart, now: number, since = now): void {
     this.advance(now)
     const known = this.chats.get(id)
     if (known) {
-      known.runningSince ??= now
+      known.runningSince ??= since
       this.ownerCame(id, source, now)
       return
     }
     const waits = source === 'queue' && (this.held() >= this.limit || this.waiting().length > 0)
     this.chats.set(id, {
-      since: now,
-      admittedAt: waits ? null : now,
+      since,
+      admittedAt: waits ? null : since,
       workMs: 0,
-      runningSince: now
+      runningSince: since
     })
     if (waits) {
       this.events.queued(id, this.waiting().length)

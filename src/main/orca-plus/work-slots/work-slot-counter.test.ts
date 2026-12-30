@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { WorkSlotCounter, type WorkSlotRecord } from './work-slot-counter'
+import { chatTag, WorkSlotCounter, type WorkSlotRecord } from './work-slot-counter'
 
 const MIN = 60_000
 
@@ -24,8 +24,21 @@ function counter(limit = 8) {
     working(id, true)
     slots.parked(id)
   }
+  const names = new Map(
+    [
+      'a',
+      'b',
+      'c',
+      'warm',
+      'self',
+      'mine',
+      ...Array.from({ length: 9 }, (_, i) => `c${i + 1}`)
+    ].map((id) => [chatTag(id), id])
+  )
   const waits = (mode: 'hard' | 'soft') =>
-    log.flatMap((r) => (r.event === 'wait' && r.mode === mode ? [[r.chat, r.waitMs, r.end]] : []))
+    log.flatMap((r) =>
+      r.event === 'wait' && r.mode === mode ? [[names.get(r.chat), r.waitMs, r.end]] : []
+    )
   return { slots, log, at, begin, working, waits }
 }
 
@@ -148,4 +161,25 @@ describe('who would wait under a limit', () => {
     at(1 * MIN, () => slots.granted('b', 'owner'))
     expect(waits('hard')).toEqual([['b', 1 * MIN, 'owner']])
   })
+
+  it('a warm chat whose status says working before its message is granted still waits', () => {
+    const { slots, at, begin, working, waits } = counter(1)
+    begin('a')
+    working('warm', true)
+    at(100, () => slots.granted('warm', 'queue'))
+    at(1 * MIN, () => working('a', false))
+    expect(waits('hard')).toEqual([['warm', 1 * MIN - 100, 'slot']])
+  })
+
+  it('a turn the agent opened holds its slot from its real start', () => {
+    const { at, begin, working, waits } = counter(1)
+    working('self', true)
+    at(1 * MIN, () => begin('b'))
+    at(2 * MIN, () => working('self', false))
+    expect(waits('hard')).toEqual([['b', 1 * MIN, 'slot']])
+  })
+})
+
+it('gives chats whose ids start alike different tags', () => {
+  expect(chatTag('bot-group-member-1')).not.toBe(chatTag('bot-group-member-2'))
 })

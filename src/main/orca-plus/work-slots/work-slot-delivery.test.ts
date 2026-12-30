@@ -15,7 +15,7 @@ import type {
   AgentSessionStatusSummary
 } from '../../../shared/agent-session/agent-session-wire'
 import type { AgentJournalMessageItem } from '../../../shared/agent-session/journal/agent-session-journal-types'
-import { noteLaunchBrief } from '../../native-chat/auto-effort/launch-briefs'
+import { noteOwnerOpening } from './owner-openings'
 import { awakeClock, createWorkSlots } from './work-slots'
 import type { WorkSlotRecord } from './work-slot-counter'
 
@@ -138,11 +138,15 @@ it('only a message the person wrote goes past the queue, whatever origin its sen
   expect(queues('typed', 'client', { typedBy: { by: 'host' } })).toBe(false)
   expect(queues('from-queue', 'host', { typedBy: { by: 'host' } })).toBe(false)
   expect(queues('phone', 'host', { typedBy: { by: 'device', deviceId: 'd' } })).toBe(false)
-  // A chat opened together with its text has no stamp on it.
+  // A chat opened together with its text has no stamp on it: the call that opened it says whose it is.
+  noteOwnerOpening('opened', () => ({ by: 'host' }))
   expect(queues('opened', 'client', {})).toBe(false)
 
-  noteLaunchBrief('launched', { blocks: [{ type: 'text', text: 'do it' }] as never })
+  noteOwnerOpening('launched', () => ({ by: 'agent' }))
   expect(queues('launched', 'client', {})).toBe(true)
+  noteOwnerOpening('by-teammate', () => ({ by: 'device', deviceId: 'd', own: false }))
+  expect(queues('by-teammate', 'client', {})).toBe(true)
+  expect(queues('unknown', 'client', {})).toBe(true)
   expect(queues('agent-cli', 'client', { typedBy: { by: 'agent' } })).toBe(true)
   expect(
     queues('teammate', 'client', { typedBy: { by: 'device', deviceId: 'd', own: false } })

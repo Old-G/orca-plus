@@ -7,7 +7,6 @@ import type {
   AgentJournalSubmission
 } from '../../../shared/agent-session/journal/agent-session-journal-types'
 import type { StructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-host'
-import { isLaunchBrief, textOfBlocks } from '../../native-chat/auto-effort/launch-briefs'
 import { createLocalFileSink, type LocalFileSink } from '../../observability/local-file-sink'
 import { getLogsDirectory } from '../../observability/logs-directory'
 import { chatRoleOfSession, isIntakeChat } from '../chat-roles/chat-role-env'
@@ -17,6 +16,7 @@ import {
   type WorkSlotChatKind,
   type WorkSlotRecord
 } from './work-slot-counter'
+import { openedByOwner, typedByOwner } from './owner-openings'
 
 const LIMIT = 8
 const TICK_MS = 30_000
@@ -53,7 +53,7 @@ function kindOf(sessionId: string, automationChat: (id: string) => boolean): Wor
   return isIntakeChat(sessionId) || automationChat(sessionId) ? 'auto' : 'own'
 }
 
-/** Whether the person wrote it, by the host's stamp, which a queued message keeps; `origin` does not say. */
+/** By the host's stamp, which a queued message keeps, never by `origin`; one without proof waits like any other. */
 function writtenByOwner(
   sessionId: string,
   origin: AgentJournalSubmission['origin'],
@@ -62,12 +62,7 @@ function writtenByOwner(
   if (body?.kind !== 'message' || body.from) {
     return false
   }
-  const { typedBy } = body
-  if (typedBy) {
-    return typedBy.by === 'host' || (typedBy.by === 'device' && typedBy.own !== false)
-  }
-  // A chat opened together with its text has no stamp; the launch noted the ones no person opened.
-  return origin === 'client' && !isLaunchBrief(sessionId, textOfBlocks(body))
+  return body.typedBy ? typedByOwner(body.typedBy) : origin === 'client' && openedByOwner(sessionId)
 }
 
 export function createWorkSlots(deps: {

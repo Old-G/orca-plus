@@ -16,6 +16,8 @@ import { agentSessionFingerprintConflict } from '../../../../../../shared/agent-
 import { AGENT_SESSION_CREATE_MESSAGE_RUNTIME_CAPABILITY } from '../../../../../../shared/agent-session/lifecycle/operations/agent-session-create-capabilities'
 import type { RpcContext } from '../../../core'
 import { isPersonRpcCaller } from '../../../callers/rpc-caller-identity'
+import { typedByOf } from '../../../callers/rpc-caller-typed-by'
+import { noteOwnerOpening } from '../../../../../orca-plus/work-slots/owner-openings'
 import {
   ensureStructuredHostInstalled as ensureHostInstalled,
   requireStructuredHost as requireHost,
@@ -159,6 +161,9 @@ async function resolveAndCommitStructuredAgentSessionCreate(
     // Nothing is created yet, so a close that came first refuses the create outright.
     if (structuredAgentSessionClosedBeforeCreate(params.envelope.sessionId)) {
       return { ok: false, refusal: structuredAgentSessionClosedBeforeCreateRefusal() }
+    }
+    if ('firstMessage' in params && params.firstMessage) {
+      noteOwnerOpening(params.envelope.sessionId, () => typedByOf(ctx))
     }
     const workspaceId = prepared.tab?.workspaceId
     const selects =
