@@ -211,11 +211,8 @@ beforeEach(async () => {
     enabled: () => true,
     scope: async (caller) => scopeOf(caller.sessionId),
     pulse: { ...pulse, liveSessionOf: (id: string) => db.chats.liveSessionOf(id) },
-    chats: {
-      links: () => db.chats.list(),
-      moveLead: (input) => db.chats.moveLead(input),
-      recordHandover: (input) => db.chats.recordHandover(input)
-    },
+    chats: { ...db.chats, links: () => db.chats.list() },
+    planChats: { plans: () => hqReadPlanTexts(hq), locks: () => db.chats.taskLocks() },
     live: async () => live(),
     deliver,
     leadBatch: batch,

@@ -1,7 +1,7 @@
 // Custom build (hq-fix-start-retry, owner 11.12): a «Codex: починить» chat whose Claude never started
 // (startFailed, no reply) is not a chat working on its findings. The next passes hand it the same task
 // again, a few times with a pause, then put a card before the owner instead of leaving the rows silent.
-import type { HqFixerStart } from './hq-fixer-start'
+import { hqNamesFinding, type HqFixerStart } from './hq-fixer-start'
 import type { HqJournalEntry, HqJournalInput } from '../../shared/hq-journal'
 import {
   HQ_ROUTING_KIND,
@@ -27,10 +27,16 @@ const GAVE_UP_KEY = 'routing:codex-fix-start-failed:'
 export type HqFixRetryTask = ({ prompt: string } | { skip: string }) & { release?: string[] }
 
 export type HqFixStartRetryDeps = {
-  list: (query: { kind: string; source: string; since: number; limit: number }) => HqJournalEntry[]
+  list: (query: {
+    kind: string
+    source: string
+    since?: number
+    address?: string
+    limit: number
+  }) => HqJournalEntry[]
   record: (inputs: HqJournalInput[]) => void
   findingsById: (ids: readonly string[]) => HqJournalEntry[]
-  fixerStart: (sessionId: string) => Promise<HqFixerStart | null>
+  fixerStart: (sessionId: string, findings?: readonly string[]) => Promise<HqFixerStart | null>
   redeliver: (sessionId: string, prompt: string) => Promise<boolean>
   /** The task for the chat now: today's level, the open findings. Null (with why) when it cannot be built. */
   buildPrompt?: (launch: HqJournalEntry, findings: HqJournalEntry[]) => Promise<HqFixRetryTask>
@@ -39,7 +45,7 @@ export type HqFixStartRetryDeps = {
   log: (message: string) => void
   /** Project autonomy now: a project whose fixing level fell to 0 is not handed the task again. */
   allowed?: (project: string) => boolean
-  /** Only fixing chats holding one of these findings (a Fix now on one report); all when absent. */
+  /** Only fixing chats holding one of these findings (a Fix now on one report), however old; all when absent. */
   scope?: ReadonlySet<string>
 }
 
@@ -80,12 +86,17 @@ export async function hqRetryStartFailed(
   /** The report's Fix now also lists chats whose start is not confirmed yet. */
   includePending = false
 ): Promise<HqRouteStartFailed[]> {
-  const rows = deps.list({
-    kind: HQ_ROUTING_KIND.action,
-    source: HQ_ROUTING_SOURCE,
-    since: now - LOOK_BACK_MS,
-    limit
-  })
+  const { scope } = deps
+  const query = { kind: HQ_ROUTING_KIND.action, source: HQ_ROUTING_SOURCE, limit }
+  const taken = scope
+    ? deps.findingsById([...scope]).filter((row) => row.status === 'open' && row.address)
+    : []
+  // Why by thread (Codex 31.12): past the look-back a chat left the list, and its report closed as if it had answered.
+  const rows = scope
+    ? [...new Set(taken.flatMap((row) => row.address ?? []))].flatMap((address) =>
+        deps.list({ ...query, address })
+      )
+    : deps.list({ ...query, since: now - LOOK_BACK_MS })
   const retries = new Map<string, number[]>()
   const gaveUp = new Set<string>()
   // Why (Codex 12.12): findings handed to a chat later ride on it too — its start decides theirs.
@@ -116,6 +127,7 @@ export async function hqRetryStartFailed(
     (entry) => entry.sessionId && entry.address && entry.dedupeKey?.startsWith(LAUNCH_KEY)
   )
   const out: HqRouteStartFailed[] = []
+  const held = new Set<string>()
   for (const launch of launches) {
     const sessionId = launch.sessionId ?? ''
     const ids = [
@@ -128,7 +140,7 @@ export async function hqRetryStartFailed(
         )
       )
     ]
-    if (deps.scope && !ids.some((id) => deps.scope?.has(id))) {
+    if (scope && !ids.some((id) => scope.has(id))) {
       continue
     }
     // Why: findings the chat (or the owner) already closed need no second start.
@@ -139,34 +151,35 @@ export async function hqRetryStartFailed(
     if (openFindings.length === 0) {
       continue
     }
-    const start = await deps.fixerStart(sessionId).catch(() => null)
+    const watched = openFindings.map((row) => row.id).filter((id) => !scope || scope.has(id))
+    if (watched.length === 0) {
+      continue
+    }
+    for (const id of watched) {
+      held.add(id)
+    }
+    const start = await deps
+      .fixerStart(sessionId, includePending ? watched : undefined)
+      .catch(() => null)
     if (start?.state === 'started') {
-      // Why (Codex 12.12): an earlier reply says nothing about a follow-up; it is seen once the agent wrote after it.
       if (includePending) {
-        // Why (Codex 12.12): an agent row from an earlier turn proves nothing; the follow-up that names
-        // the finding must be in the chat's journal with an agent row after it.
+        // Why (Codex 12.12, 31.12): one proof that a finding was begun — the turn of a message naming it has agent
+        // output. A chat that answered something else, or whose message was not found, leaves it unconfirmed.
         const messages = [
           ...(start.prompt !== null && start.firstAnswered !== undefined
             ? [{ text: start.prompt, answered: start.firstAnswered }]
             : []),
           ...(start.followUps ?? [])
         ]
-        const naming = (id: string) => messages.filter((m) => m.text.includes(`- ${id} ·`))
-        const answered = (id: string) => naming(id).some((m) => m.answered)
-        const later = (more.get(sessionId) ?? []).flatMap((group) => group.ids)
-        // Why only when the task is in the rows read: a chat long at work has pushed it off the page.
-        const task = ids.filter((id) => !later.includes(id) && naming(id).length > 0)
-        const unseen = [...later, ...task].filter((id) => !answered(id))
-        const stillOpen = deps
-          .findingsById(unseen)
-          .filter((finding) => finding.status === 'open')
-          .map((finding) => finding.id)
-        if (stillOpen.length > 0) {
+        const unseen = watched.filter(
+          (id) => !messages.some((m) => m.answered && hqNamesFinding(m.text, id))
+        )
+        if (unseen.length > 0) {
           out.push({
             project: launch.project ?? '',
             address: launch.address,
             sessionId,
-            findings: stillOpen,
+            findings: unseen,
             attempts: retries.get(sessionId)?.length ?? 0,
             state: 'unconfirmed',
             nextAt: null
@@ -303,6 +316,18 @@ export async function hqRetryStartFailed(
       attempts: attempt,
       state: 'retried',
       nextAt: now + HQ_FIX_START_GAP_MS
+    })
+  }
+  // Why: with no launch on record nothing says which chat to ask, so nothing says the work began.
+  for (const row of includePending ? taken.filter(({ id }) => !held.has(id)) : []) {
+    out.push({
+      project: row.project ?? '',
+      address: row.address,
+      sessionId: '',
+      findings: [row.id],
+      attempts: 0,
+      state: 'unconfirmed',
+      nextAt: null
     })
   }
   return out

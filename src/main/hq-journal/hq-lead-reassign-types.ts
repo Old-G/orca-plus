@@ -7,6 +7,7 @@ import type { HqCaller, HqCallerScope } from './hq-journal-rooms'
 import type { HqLeadBatch } from './hq-lead-batch'
 import type { HqPlanLead } from './hq-lead-plan-line'
 import type { HqOldLeadCloseDeps } from './hq-lead-reassign-close'
+import type { HqPlanChatSources } from './hq-lead-reassign-plan-chats'
 
 export type HqLeadReassignDeps = {
   enabled: () => boolean
@@ -25,7 +26,11 @@ export type HqLeadReassignDeps = {
     links: () => HqChatLinksResult
     moveLead: (input: HqLeadMoveInput) => void
     recordHandover: (input: HqLeadHandoverInput) => void
+    /** The Lead `chat` has now, when `lead` is one it was moved from; null otherwise. */
+    leadMoveOf: (chat: string, lead: string) => string | null
   }
+  /** FX2: what a plan assigns, read before `chats` counts as the old Lead's whole team. */
+  planChats: HqPlanChatSources
   /** The chats now; `tabOpen` tells an open chat from one in History. */
   live: () => Promise<HqLiveSession[]>
   /** The name of a chat too old for `live`. */

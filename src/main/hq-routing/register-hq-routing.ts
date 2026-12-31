@@ -92,7 +92,7 @@ export function registerHqRouting(
         .catch(() => null)
     },
     deliver: (sessionId, prompt) => deliverToNativeChat(sessionId, prompt, SENDER),
-    fixerStart: (sessionId) => readHqFixerStart(sessionId, START_PAGE),
+    fixerStart: (sessionId, findings) => readHqFixerStart(sessionId, START_PAGE, findings),
     // Why: a chat that ended on its start failure may hold no live lease; reopened, it takes the task as a send does.
     redeliver: async (sessionId, prompt) => {
       if (await deliverToNativeChat(sessionId, prompt, SENDER)) {

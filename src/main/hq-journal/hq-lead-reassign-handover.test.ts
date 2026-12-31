@@ -43,8 +43,10 @@ beforeEach(() => {
     chats: {
       links: () => db.chats.list(),
       moveLead: (input) => db.chats.moveLead(input),
-      recordHandover: (input) => db.chats.recordHandover(input)
+      recordHandover: (input) => db.chats.recordHandover(input),
+      leadMoveOf: (chat, lead) => db.chats.leadMoveOf(chat, lead)
     },
+    planChats: { plans: async () => [], locks: () => [] },
     live: async () => open,
     savedName: (id) => (id === 'w-old' ? 'SUB-LEAD · old' : null),
     deliver: async () => true,

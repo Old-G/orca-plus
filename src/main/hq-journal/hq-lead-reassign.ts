@@ -26,6 +26,7 @@ import {
 } from './hq-lead-reassign-checks'
 import { hqReassignIsOpen as isOpen } from './hq-lead-reassign-quiet'
 import { closeHqOldLeadTab } from './hq-lead-reassign-close'
+import { hqOpenChatsOnPlansOf } from './hq-lead-reassign-plan-chats'
 
 import type { HqLeadReassign, HqLeadReassignDeps } from './hq-lead-reassign-types'
 export type {
@@ -145,6 +146,46 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
     return { moved, kept }
   }
 
+  /** FX2: the open chats only a plan gives the old Lead, neither asked for nor under the chats that move. */
+  const leftOnPlans = async (
+    from: Spot,
+    fromLead: HqPlanLead,
+    to: Spot | null,
+    asked: ReadonlySet<string>,
+    live: Live
+  ): Promise<HqLeadReassignResult['kept']> => {
+    const parentOf = parents()
+    const onPlans = await hqOpenChatsOnPlansOf(deps.planChats, fromLead, live.values(), {
+      newestOf: (ref) => {
+        const newest = newestOn(ref.includes('/') ? ref : keyOf(ref))
+        return deps.pulse.liveSessionOf?.(newest) ?? newest
+      },
+      sessionsOn: (address) =>
+        deps.pulse.listSessionsByAddress(address).map((session) => session.sessionId)
+    })
+    return onPlans.flatMap((chat) => {
+      const key = keyOf(chat.sessionId)
+      const goes =
+        [from.sessionId, to?.sessionId].includes(chat.sessionId) ||
+        [from.key, ...(to ? [to.key] : []), ...asked].some(
+          (above) => key === above || (above !== from.key && under(parentOf, key, above))
+        ) ||
+        (to !== null && under(parentOf, to.key, key)) ||
+        // Why: a plan can lag behind an earlier move of this chat to another Lead.
+        deps.chats.leadMoveOf(key, from.key) !== null
+      return goes
+        ? []
+        : [
+            {
+              address: key.includes('/') ? key : null,
+              sessionId: chat.sessionId,
+              name: chat.name,
+              why: 'not asked for, on a plan of the old Lead'
+            }
+          ]
+    })
+  }
+
   /** The lead role a chat has, else the one its name announces. */
   const leadRoleOf = (chat: Spot): HqChatRole | null => {
     const role = deps.pulse.roleOf(chat.sessionId) ?? hqChatLeadRoleFromName(chat.name)
@@ -180,11 +221,22 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
       const { moved, kept } = sort(from, to, asked, live)
       // Why (C2, bug 4): `--chats` naming every chat the old Lead would hand over is the whole team too —
       // the old Lead's tab closes and the plans move, as without `--chats`.
-      const whole =
-        asked === null ||
-        (from !== null &&
-          sort(from, to, null, live).moved.length > 0 &&
-          sort(from, to, null, live).moved.every((chat) => asked.has(chat.key)))
+      const team = asked && from ? sort(from, to, null, live).moved : []
+      const linkedAll = team.length > 0 && team.every((chat) => asked?.has(chat.key))
+      const fromLead: HqPlanLead | null = from
+        ? {
+            address: from.address,
+            sessionIds: from.address
+              ? deps.pulse.listSessionsByAddress(from.address).map((session) => session.sessionId)
+              : [from.sessionId]
+          }
+        : null
+      const left =
+        linkedAll && asked && from && fromLead
+          ? await leftOnPlans(from, fromLead, to, asked, live)
+          : []
+      kept.push(...left)
+      const whole = asked === null || (linkedAll && left.length === 0)
       const only = !whole && request.plans?.length ? request.plans : null
       const at = deps.now()
       // Why whole team only: with --chats part of the team stays with the old Lead, which keeps working.
@@ -199,14 +251,6 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
           : request.dryRun
             ? 'would close'
             : undefined
-      const fromLead: HqPlanLead | null = from
-        ? {
-            address: from.address,
-            sessionIds: from.address
-              ? deps.pulse.listSessionsByAddress(from.address).map((session) => session.sessionId)
-              : [from.sessionId]
-          }
-        : null
       const rewrite = (dryRun: boolean): Promise<string[]> =>
         !fromLead || !to
           ? Promise.resolve([])

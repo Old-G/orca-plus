@@ -91,6 +91,7 @@ export type HqRouteHandled = {
 export type HqRouteStartFailed = {
   project: string
   address: string | null
+  /** Empty for findings whose fixing chat is not known. */
   sessionId: string
   findings: string[]
   /** Retries made so far. */

@@ -100,8 +100,9 @@ export type HqRoutingDeps = {
   freePercent: () => number | null
   /** Custom build (codex-fix-skip, owner 23.12): one pass's check whether a finding's code sits in an open MR (Fixer's). */
   findingOpenMrCheck: (options: { fetch: boolean }) => HqFindingOpenMrCheck
-  /** Custom build (hq-fix-start-retry): whether a fixing chat's Claude started; null when unreadable. */
-  fixerStart?: (sessionId: string) => Promise<HqFixerStart | null>
+  /** Custom build (hq-fix-start-retry): whether a fixing chat's Claude started; null when unreadable. With
+   *  `findings` it reads back to the messages that handed them over. */
+  fixerStart?: (sessionId: string, findings?: readonly string[]) => Promise<HqFixerStart | null>
   /** Hands a chat that never started its task again; defaults to `deliver`. */
   redeliver?: (sessionId: string, prompt: string) => Promise<boolean>
   now: () => number
@@ -614,7 +615,7 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
         let looks = 0;
         looks < START_LOOKS &&
         deps.now() - pressedAt < PRESS_LIMIT_MS &&
-        unanswered.some((item) => item.state === 'unconfirmed' && !item.failed);
+        unanswered.some((item) => item.state === 'unconfirmed' && !item.failed && item.sessionId);
         looks += 1
       ) {
         await sleep(START_LOOK_MS)

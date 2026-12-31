@@ -142,7 +142,10 @@ export function hqFixNowSummary(
   const unsettled = pending.length + opening.length > 0 || result.partial === true
   return {
     state: wrong ? 'failed' : unsettled ? 'starting' : 'done',
-    sessionId: [...working, ...pending][0]?.sessionId ?? withChat?.sessionId ?? null,
+    sessionId:
+      [...working, ...pending].find((item) => item.sessionId)?.sessionId ??
+      withChat?.sessionId ??
+      null,
     text: text.charAt(0).toUpperCase() + text.slice(1)
   }
 }
