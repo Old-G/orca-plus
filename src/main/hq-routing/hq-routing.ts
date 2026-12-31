@@ -42,6 +42,7 @@ import {
 } from './hq-routing-codex-fix'
 import { planHqReportFix } from './hq-routing-report-fix'
 import {
+  HQ_FIX_LAUNCH_KEY,
   HQ_FIX_MORE_KEY,
   HQ_FIX_START_RETRIES,
   hqRetryStartFailed,
@@ -162,7 +163,11 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
       oldestFirst: true,
       limit: HQ_JOURNAL_MAX_LIMIT
     })) {
-      if (row.project && row.sessionId && row.address) {
+      // Why these two (Codex 31.12): a retry of an old chat is dated today and gives it nothing new.
+      const handed = [HQ_FIX_LAUNCH_KEY, HQ_FIX_MORE_KEY].some((key) =>
+        row.dedupeKey?.startsWith(key)
+      )
+      if (handed && row.project && row.sessionId && row.address) {
         today.set(row.project, { sessionId: row.sessionId, address: row.address })
       }
     }

@@ -15,7 +15,8 @@ export const HQ_FIX_START_RETRIES = 3
 export const HQ_FIX_START_GAP_MS = 5 * 60_000
 /** Fixing chats opened this far back are watched; an older one that never started was seen by now. */
 const LOOK_BACK_MS = 2 * 24 * 60 * 60_000
-const LAUNCH_KEY = 'routing:codex-fix:'
+export const HQ_FIX_LAUNCH_KEY = 'routing:codex-fix:'
+const LAUNCH_KEY = HQ_FIX_LAUNCH_KEY
 const RETRY_KEY = 'routing:codex-fix-retry:'
 export const HQ_FIX_MORE_KEY = 'routing:codex-fix-more:'
 const MORE_KEY = HQ_FIX_MORE_KEY
@@ -75,6 +76,18 @@ function row(
     source: HQ_ROUTING_SOURCE,
     dedupeKey
   }
+}
+
+/** Why (Codex 12.12, 31.12): one proof that a finding was begun — the turn of a message naming it has agent output.
+ *  A chat that answered something else, or whose message was not found, leaves it unconfirmed. */
+function notBegun(start: HqFixerStart, ids: readonly string[]): string[] {
+  const messages = [
+    ...(start.prompt !== null && start.firstAnswered !== undefined
+      ? [{ text: start.prompt, answered: start.firstAnswered }]
+      : []),
+    ...(start.followUps ?? [])
+  ]
+  return ids.filter((id) => !messages.some((m) => m.answered && hqNamesFinding(m.text, id)))
 }
 
 /** The fixing chats that never started, each handed its task again when due; dry runs only look. */
@@ -163,17 +176,7 @@ export async function hqRetryStartFailed(
       .catch(() => null)
     if (start?.state === 'started') {
       if (includePending) {
-        // Why (Codex 12.12, 31.12): one proof that a finding was begun — the turn of a message naming it has agent
-        // output. A chat that answered something else, or whose message was not found, leaves it unconfirmed.
-        const messages = [
-          ...(start.prompt !== null && start.firstAnswered !== undefined
-            ? [{ text: start.prompt, answered: start.firstAnswered }]
-            : []),
-          ...(start.followUps ?? [])
-        ]
-        const unseen = watched.filter(
-          (id) => !messages.some((m) => m.answered && hqNamesFinding(m.text, id))
-        )
+        const unseen = notBegun(start, watched)
         if (unseen.length > 0) {
           out.push({
             project: launch.project ?? '',
@@ -285,10 +288,13 @@ export async function hqRetryStartFailed(
       continue
     }
     // Why (Codex 12.12): the build waited on reads; a chat that began meanwhile is not sent the task twice.
-    const again = (await deps.fixerStart(sessionId).catch(() => null))?.state
-    if (again !== 'failed') {
-      if (includePending && again !== 'started') {
-        out.push({ ...base, state: 'unconfirmed', nextAt: null })
+    const again = await deps
+      .fixerStart(sessionId, includePending ? watched : undefined)
+      .catch(() => null)
+    if (again?.state !== 'failed') {
+      const unseen = again?.state === 'started' ? notBegun(again, watched) : watched
+      if (includePending && unseen.length > 0) {
+        out.push({ ...base, findings: unseen, state: 'unconfirmed', nextAt: null })
       }
       continue
     }

@@ -26,7 +26,7 @@ import {
 } from './hq-lead-reassign-checks'
 import { hqReassignIsOpen as isOpen } from './hq-lead-reassign-quiet'
 import { closeHqOldLeadTab } from './hq-lead-reassign-close'
-import { hqOpenChatsOnPlansOf } from './hq-lead-reassign-plan-chats'
+import { hqOpenChatsOnPlansOf, type HqPlanText } from './hq-lead-reassign-plan-chats'
 
 import type { HqLeadReassign, HqLeadReassignDeps } from './hq-lead-reassign-types'
 export type {
@@ -146,16 +146,17 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
     return { moved, kept }
   }
 
-  /** FX2: the open chats only a plan gives the old Lead, neither asked for nor under the chats that move. */
-  const leftOnPlans = async (
+  /** FX2: the open chats only a plan gives the old Lead, neither moving nor under a chat that moves. */
+  const leftOnPlans = (
     from: Spot,
     fromLead: HqPlanLead,
     to: Spot | null,
-    asked: ReadonlySet<string>,
+    moved: readonly Spot[],
+    plans: readonly HqPlanText[],
     live: Live
-  ): Promise<HqLeadReassignResult['kept']> => {
+  ): HqLeadReassignResult['kept'] => {
     const parentOf = parents()
-    const onPlans = await hqOpenChatsOnPlansOf(deps.planChats, fromLead, live.values(), {
+    const onPlans = hqOpenChatsOnPlansOf(plans, deps.planChats.locks(), fromLead, live.values(), {
       newestOf: (ref) => {
         const newest = newestOn(ref.includes('/') ? ref : keyOf(ref))
         return deps.pulse.liveSessionOf?.(newest) ?? newest
@@ -167,10 +168,9 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
       const key = keyOf(chat.sessionId)
       const goes =
         [from.sessionId, to?.sessionId].includes(chat.sessionId) ||
-        [from.key, ...(to ? [to.key] : []), ...asked].some(
+        [from.key, ...(to ? [to.key] : []), ...moved.map((spot) => spot.key)].some(
           (above) => key === above || (above !== from.key && under(parentOf, key, above))
         ) ||
-        (to !== null && under(parentOf, to.key, key)) ||
         // Why: a plan can lag behind an earlier move of this chat to another Lead.
         deps.chats.leadMoveOf(key, from.key) !== null
       return goes
@@ -209,6 +209,15 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
       if (!toNone && !toRef) {
         throw new Error('Name the new Lead with --to <project>/<task>|<session id>.')
       }
+      // Why read first (Codex 31.12): from the check of who leads to the new links nothing may wait, or a second
+      // move of the same team passes the same check.
+      const plansNow =
+        !fromNone && request.chats?.length
+          ? await deps.planChats.plans().then(
+              (texts) => ({ texts }),
+              (error: unknown) => ({ error })
+            )
+          : null
       const live: Live = new Map((await deps.live()).map((chat) => [chat.sessionId, chat]))
       const from = fromNone ? null : locate(request.from ?? '', live)
       const to = toRef ? locate(toRef, live) : null
@@ -231,11 +240,14 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
               : [from.sessionId]
           }
         : null
+      if (linkedAll && plansNow && 'error' in plansNow) {
+        throw plansNow.error
+      }
       const left =
-        linkedAll && asked && from && fromLead
-          ? await leftOnPlans(from, fromLead, to, asked, live)
+        linkedAll && from && fromLead && plansNow && 'texts' in plansNow
+          ? leftOnPlans(from, fromLead, to, moved, plansNow.texts, live)
           : []
-      kept.push(...left)
+      kept.push(...left.filter((chat) => !kept.some((had) => had.sessionId === chat.sessionId)))
       const whole = asked === null || (linkedAll && left.length === 0)
       const only = !whole && request.plans?.length ? request.plans : null
       const at = deps.now()

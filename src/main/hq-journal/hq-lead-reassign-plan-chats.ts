@@ -1,7 +1,7 @@
 // Custom build (FX2): the open chats a Lead's plans give it. A chat launched by someone else hangs under no
 // Lead in HQ+, so only the plan says that it still works for this one.
 import { hqPlanRowDone } from '../../shared/hq-plan-rows'
-import { hqPlanTasks } from '../../shared/hq-plan-tasks'
+import { hqPlanTaskRows } from '../../shared/hq-plan-tasks'
 import type { HqLiveSession } from '../../shared/hq-sessions'
 import { hqChatRefs } from '../../shared/hq-work-plan'
 import { hqRewriteLeadLines, type HqPlanLead } from './hq-lead-plan-line'
@@ -9,9 +9,11 @@ import { hqReassignIsOpen } from './hq-lead-reassign-quiet'
 
 const SHORT_ID = 8
 
+export type HqPlanText = { file: string; text: string }
+
 export type HqPlanChatSources = {
   /** Every plan in HQ/runs; throws when one was not read. */
-  plans: () => Promise<readonly { file: string; text: string }[]>
+  plans: () => Promise<readonly HqPlanText[]>
   /** Which chat took which plan row (`plan` is the file name without `.md`). */
   locks: () => readonly { plan: string; row: string; sessionId: string }[]
 }
@@ -19,8 +21,9 @@ export type HqPlanChatSources = {
 const words = (cell: string): Set<string> => new Set(cell.split(/[^\p{L}\p{N}_./-]+/u))
 
 /** The open chats on an unfinished row of a plan that names `lead` as its Lead now. */
-export async function hqOpenChatsOnPlansOf(
-  sources: HqPlanChatSources,
+export function hqOpenChatsOnPlansOf(
+  plans: readonly HqPlanText[],
+  locks: ReturnType<HqPlanChatSources['locks']>,
   lead: HqPlanLead,
   live: Iterable<HqLiveSession>,
   chats: {
@@ -28,30 +31,30 @@ export async function hqOpenChatsOnPlansOf(
     newestOf: (ref: string) => string
     sessionsOn: (address: string) => readonly string[]
   }
-): Promise<HqLiveSession[]> {
+): HqLiveSession[] {
   const named: HqPlanLead = {
     address: lead.address,
     sessionIds: lead.sessionIds.flatMap((id) => [id, id.slice(0, SHORT_ID)])
   }
   // Why the rewrite's own rule: the plans a whole move would take over are the ones to look at.
-  const led = (await sources.plans()).filter(
+  const led = plans.filter(
     ({ text }) => hqRewriteLeadLines(text, named, { address: null, sessionId: '' }, 0) !== null
   )
   if (led.length === 0) {
     return []
   }
-  const locks = sources.locks()
   const onRow = new Set<string>()
   const cells: Set<string>[] = []
   for (const { file, text } of led) {
     const plan = file.replace(/\.md$/, '')
-    for (const row of hqPlanTasks(text)) {
+    // Why every row: an id done in one table can still be open in another.
+    for (const row of hqPlanTaskRows(text)) {
       if (hqPlanRowDone(row.status)) {
         continue
       }
       const { sessionRefs, addresses } = hqChatRefs(row.chat)
       // Why the first word: a plan may write «T1 (AC-1)» where the launch locked «T1».
-      const ids = [row.id, row.id.split(/\s/)[0]]
+      const ids = [row.id, row.id.split(/[\s(]/)[0]]
       const holders = locks.filter((lock) => lock.plan === plan && ids.includes(lock.row))
       for (const ref of [...sessionRefs, ...addresses, ...holders.map((lock) => lock.sessionId)]) {
         onRow.add(chats.newestOf(ref))

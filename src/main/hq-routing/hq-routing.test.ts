@@ -773,11 +773,12 @@ describe('HQ+ routing: Codex findings to a fixing chat', () => {
     expect(answered.handled).toHaveLength(1)
   })
 
-  it('a finding queued behind the turn of an old chat is not begun by the reply to its earlier task', async () => {
+  it('a finding queued behind the turn of today’s chat is not begun by the reply to its earlier task', async () => {
     clock = at(10, 0)
-    const old = { address: 'acme-api/fix-old', sessionId: 'claude_old' }
-    const action = (dedupeKey: string, ago: number) => ({
-      ...journalEntryAsInput(findings()[0], { status: 'done', needs: 'nobody', ...old }),
+    const action = (sessionId: string, dedupeKey: string, ago: number) => ({
+      ...journalEntryAsInput(findings()[0], { address: `acme-api/${sessionId}`, sessionId }),
+      status: 'done' as const,
+      needs: 'nobody',
       kind: 'routing.action',
       source: 'hq-routing',
       body: 'e-old',
@@ -785,8 +786,10 @@ describe('HQ+ routing: Codex findings to a fixing chat', () => {
       at: clock - ago
     })
     db.recordJournal([
-      action('routing:codex-fix:claude_old', 3 * 86_400_000),
-      action('routing:codex-fix-retry:claude_old:1', 3_600_000)
+      action('claude_old', 'routing:codex-fix:claude_old', 3 * 86_400_000),
+      action('claude_today', 'routing:codex-fix:claude_today', 7_200_000),
+      // Codex 31.12: a retry is dated today, whatever day its chat is from; it does not take new findings.
+      action('claude_old', 'routing:codex-fix-retry:claude_old:1', 3_600_000)
     ])
     const working = (answered: boolean): HqFixerStart => ({
       state: 'started',
@@ -795,18 +798,16 @@ describe('HQ+ routing: Codex findings to a fixing chat', () => {
       followUps: delivered.map((item) => ({ text: item.prompt, answered }))
     })
     onDeliver = () => {
-      starts.claude_old = working(false)
+      starts.claude_today = working(false)
     }
     const queued = await fixNow()
-    expect(delivered.map((item) => item.sessionId)).toEqual(['claude_old'])
+    expect(delivered.map((item) => item.sessionId)).toEqual(['claude_today'])
     expect(queued.working).toEqual([])
-    expect(queued.startFailed).toMatchObject([{ state: 'unconfirmed', sessionId: 'claude_old' }])
+    expect(queued.startFailed).toMatchObject([{ state: 'unconfirmed', sessionId: 'claude_today' }])
 
-    starts.claude_old = working(true)
+    starts.claude_today = working(true)
     const begun = await fixNow()
-    expect(begun.startFailed).toEqual([])
-    expect(begun.handled).toHaveLength(1)
-    expect(delivered).toHaveLength(1)
+    expect([begun.startFailed, begun.handled?.length, delivered.length]).toEqual([[], 1, 1])
   })
 
   it('Fix now says at once that the chat it opened did not start', async () => {

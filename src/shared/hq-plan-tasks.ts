@@ -32,6 +32,11 @@ function tasksOf(tables: ReturnType<typeof hqPlanTables>): HqPlanTask[] {
   )
 }
 
+/** Every row as the tables have it; an id in two tables comes twice. */
+export function hqPlanTaskRows(planText: string): HqPlanTask[] {
+  return tasksOf(hqPlanTables(planText))
+}
+
 /** The plan's rows after the closed ones moved out of it (`closedTexts`). A row in several is the last one's. */
 export function hqPlanTasks(planText: string, closedTexts: readonly string[] = []): HqPlanTask[] {
   const plan = hqPlanTables(planText)

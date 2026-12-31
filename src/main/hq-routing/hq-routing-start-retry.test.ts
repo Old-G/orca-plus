@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { agentJournalSubmissionKey } from '../../shared/agent-session/journal/agent-session-journal-item-key'
 import type {
   AgentJournalRenderItem,
@@ -328,6 +328,40 @@ describe('follow-up confirmation after a stop', () => {
       state: 'starting',
       sessionId: null
     })
+  })
+
+  it('an answer to something else while the retry was built does not begin the finding', async () => {
+    let built = false
+    const redeliver = vi.fn(async () => true)
+    const startFailed = await hqRetryStartFailed(
+      {
+        list: () => [entry({ dedupeKey: 'routing:codex-fix:s1', body: 'a', at: 1 })],
+        record: () => {},
+        findingsById: (ids) => ids.map((id) => entry({ id })),
+        fixerStart: async () =>
+          built
+            ? {
+                state: 'started',
+                prompt: '- a · task',
+                firstAnswered: false,
+                followUps: [{ text: 'hi', answered: true }]
+              }
+            : { state: 'failed', prompt: '- a · task' },
+        buildPrompt: async () => {
+          built = true
+          return { prompt: '- a · task' }
+        },
+        redeliver,
+        log: () => {},
+        scope: new Set(['a'])
+      },
+      10 * 60_000,
+      500,
+      false,
+      true
+    )
+    expect(redeliver).not.toHaveBeenCalled()
+    expect(startFailed).toMatchObject([{ findings: ['a'], state: 'unconfirmed', sessionId: 's1' }])
   })
 
   const reply = (sequence: number) =>
