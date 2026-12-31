@@ -4,7 +4,7 @@
 // no version bump, so the build before this one still opens the file.
 import { HQ_REASSIGN_NO_LEAD, type HqChatLink } from '../../../shared/hq-chat-links'
 import { leadHandoverChatEvent, leadMoveChatEvents } from './pulse-chat-events-writers'
-import { heldAddressBy, liveChainOf } from './pulse-chat-chain'
+import { liveChainOf, ownsAddress } from './pulse-chat-chain'
 import type { PulseCore } from './pulse-core'
 
 export const CHAT_LEAD_MOVES_TABLE = `
@@ -245,7 +245,7 @@ export function leadMoveOf(
 ): string | null {
   const own = core.db
     .prepare(
-      'SELECT from_lead, to_lead, at FROM chat_lead_moves WHERE chat = ? OR ' +
+      'SELECT from_lead, to_lead FROM chat_lead_moves WHERE chat = ? OR ' +
         'chat IN (SELECT session_id FROM sessions WHERE address = ?) ORDER BY at DESC'
     )
     .all(chat, chat)
@@ -253,24 +253,24 @@ export function leadMoveOf(
   const rows = from.length
     ? core.db
         .prepare(
-          `SELECT from_lead, to_lead, to_session_id, at FROM chat_lead_moves WHERE session_id IN (${from
+          `SELECT from_lead, to_lead, to_session_id FROM chat_lead_moves WHERE session_id IN (${from
             .map(() => '?')
             .join(', ')}) ORDER BY at DESC`
         )
         .all(...from)
     : own
-  // Why by time (HL1): a chat named by its session id can be a later one on the old Lead's address.
-  const names = (name: string, at: number): boolean =>
+  // Why (HL1): a chat named by its session id can be an unrelated one on the old Lead's address.
+  const names = (name: string): boolean =>
     name === lead ||
     (!!leadSession &&
       (name.includes('/')
-        ? heldAddressBy(core, leadSession, name, at)
+        ? ownsAddress(core, leadSession, name)
         : liveChainOf(core, name).includes(leadSession)))
   const now = rows[0] ? String(rows[0].to_lead) : null
-  if (!now || now === HQ_REASSIGN_NO_LEAD || names(now, Number(rows[0].at))) {
+  if (!now || now === HQ_REASSIGN_NO_LEAD || names(now)) {
     return null
   }
-  if (!rows.some((row) => names(String(row.from_lead), Number(row.at)))) {
+  if (!rows.some((row) => names(String(row.from_lead)))) {
     return null
   }
   return from.length ? String(rows[0].to_session_id || now) : now

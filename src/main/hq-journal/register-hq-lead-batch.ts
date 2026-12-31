@@ -19,7 +19,14 @@ import type { HqLeadBatch, HqLeadHeld } from './hq-lead-batch'
 /** The delivery receipt id of one batch exactly as it was saved and sent. */
 export function hqLeadBatchReceiptId(held: HqLeadHeld): string {
   const digest = createHash('sha256')
-    .update(JSON.stringify([held.sessionId, held.address, held.prompts]))
+    .update(
+      JSON.stringify([
+        held.sessionId,
+        held.address,
+        held.prompts,
+        ...(held.part ? [held.part] : [])
+      ])
+    )
     .digest('hex')
     .slice(0, 32)
   return `${String(held.since).padStart(13, '0')}-${digest}`

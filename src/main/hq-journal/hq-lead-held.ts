@@ -13,6 +13,8 @@ export type HqLeadHeld = {
   senders?: (string | null)[]
   since: number
   dueAt: number
+  /** HL1: the chat this part of a batch is for, once its messages go to different chats. */
+  part?: string
   /** Deliveries that failed so far. */
   tries: number
   /** LB1: on its way back to its senders, and why; some may have it already, so no Lead gets it. */

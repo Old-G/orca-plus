@@ -98,26 +98,31 @@ export function handoffsBehind(
   return [...steps].map(([sessionId, fromSessionId]) => ({ sessionId, fromSessionId }))
 }
 
-/** HL1: `sessionId`, or a chat it continues, was on `address` by `at`. A later chat that only got the same
- *  address did not lead that team. */
-export function heldAddressBy(
-  core: PulseCore,
-  sessionId: string,
-  address: string,
-  at: number
-): boolean {
-  return !!core.db
-    .prepare(
-      `WITH RECURSIVE back(id) AS (
-         SELECT ?
-         UNION SELECT s.parent_session_id FROM sessions s JOIN back ON s.session_id = back.id
-           WHERE s.parent_session_id IS NOT NULL
-         UNION SELECT j.ref_id FROM back CROSS JOIN journal j INDEXED BY journal_by_kind_session
-           ON j.kind = 'session.handoff' AND j.session_id = back.id WHERE j.ref_id IS NOT NULL
-       ) SELECT 1 FROM back JOIN sessions s ON s.session_id = back.id
-         WHERE s.address = ? AND s.opened_at <= ? LIMIT 1`
-    )
-    .get(sessionId, address, at)
+/** The first chat of the handoffs behind `sessionId`. */
+function firstOf(core: PulseCore, sessionId: string): string {
+  // Why INDEXED BY (T49): the UNION's order makes SQLite walk every handoff row by journal_by_ref.
+  const before = core.db.prepare(
+    `SELECT parent_session_id AS prev FROM sessions WHERE session_id = ? AND parent_session_id IS NOT NULL
+     UNION SELECT ref_id AS prev FROM journal INDEXED BY journal_by_kind_session
+       WHERE kind = 'session.handoff' AND session_id = ? AND ref_id IS NOT NULL`
+  )
+  const seen = [sessionId]
+  while (seen.length < MAX_HOPS) {
+    const prev = before.get(seen[0], seen[0])?.prev
+    if (typeof prev !== 'string' || seen.includes(prev)) {
+      break
+    }
+    seen.unshift(prev)
+  }
+  return seen[0]
+}
+
+/** HL1: what is recorded for `address` is about `sessionId`'s work: every chat on it is of one chain with
+ *  it. With unrelated chats on one address nothing says which of them was meant, so none is. */
+export function ownsAddress(core: PulseCore, sessionId: string, address: string): boolean {
+  const on = core.db.prepare('SELECT session_id FROM sessions WHERE address = ?').all(address)
+  const own = firstOf(core, sessionId)
+  return on.length > 0 && on.every((row) => firstOf(core, String(row.session_id)) === own)
 }
 
 /** Delivery cannot use the activity tie-breaker of the history view. */

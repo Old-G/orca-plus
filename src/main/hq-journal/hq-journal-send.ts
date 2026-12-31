@@ -163,9 +163,12 @@ export function createHqSend(
     const callerKey = scope.sessionId
       ? (deps.pulse.getSession(scope.sessionId)?.address ?? scope.sessionId)
       : null
-    const between = { from: scope.sessionId, to: spot.target.sessionId }
-    const movedTo =
-      callerKey && !exact ? (deps.pulse.leadMoveOf?.(callerKey, spot.to, between) ?? null) : null
+    const between = { from: scope.sessionId, to: spot.target.sessionId, lead: spot.to }
+    const movedLead = (): string | null =>
+      callerKey && !exact
+        ? (deps.pulse.leadMoveOf?.(callerKey, between.lead, between) ?? null)
+        : null
+    const movedTo = movedLead()
     if (movedTo) {
       spot = await locate(movedTo, liveDeps, scope.sessionId)
     }
@@ -190,7 +193,7 @@ export function createHqSend(
       ? allowed
       : () => {
           allowed?.()
-          if (choose()?.sessionId !== recipient) {
+          if (movedLead() !== movedTo || choose()?.sessionId !== recipient) {
             throw new HqRecipientChangedError()
           }
         }

@@ -82,7 +82,7 @@ export async function hqDeliverLeadBatch(
   for (let tries = 0; tries < HQ_RECIPIENT_TRIES; tries += 1) {
     const parts = byRecipient(deps, held, planned)
     if (parts.length > 1) {
-      return parts.map(({ part }) => part)
+      return parts.map(({ to, part }) => ({ ...part, part: to?.sessionId ?? 'none' }))
     }
     const to = parts[0]?.to
     if (!to) {
@@ -163,7 +163,7 @@ export function hqLeadBatchGiveUp(
   const sessionId = hqLeadBatchSession(deps, held)
   const session = deps.pulse.getSession(sessionId)
   const workspace = session?.workspace ?? HQ_JOURNAL_ALL_ROOMS
-  const dedupeKey = `${HQ_LEAD_BATCH_SOURCE}:${held.sessionId}:${held.address}:${held.since}`
+  const dedupeKey = `${HQ_LEAD_BATCH_SOURCE}:${held.sessionId}:${held.address}:${held.since}${held.part ? `:${held.part}` : ''}`
   // Why: a batch given up twice (a crash before the save) adds no row, so nothing would hold the texts.
   const known = deps.pulse.list({ dedupeKey, limit: 1 }).length > 0
   const older = known

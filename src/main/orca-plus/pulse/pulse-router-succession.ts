@@ -9,7 +9,7 @@ import {
 } from '../../../shared/hq-chat-role'
 import { HQ_JOURNAL_ALL_ROOMS } from '../../../shared/hq-journal'
 import { hqSessionClosed } from '../../../shared/hq-sessions'
-import { heldAddressBy, liveChainOf, liveSessionOf } from './pulse-chat-chain'
+import { liveChainOf, liveSessionOf, ownsAddress } from './pulse-chat-chain'
 import type { PulseCore } from './pulse-core'
 
 const MAX_HOPS = 32
@@ -87,9 +87,7 @@ function handoversOf(core: PulseCore, sessionId: string): Handover[] {
     )
     .all(sessionId, typeof address === 'string' && address ? address : sessionId, sessionId)
     .find(
-      (row) =>
-        String(row.from_lead) === sessionId ||
-        heldAddressBy(core, sessionId, String(address), Number(row.at))
+      (row) => String(row.from_lead) === sessionId || ownsAddress(core, sessionId, String(address))
     )
   return [
     ...(plan ? [{ next: String(plan.next), at: Number(plan.at), plan: true }] : []),

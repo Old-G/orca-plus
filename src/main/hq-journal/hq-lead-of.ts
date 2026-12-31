@@ -138,7 +138,8 @@ export type HqPlanHeir = (sessionId: string) => string | null
  * it keeps as «(was: …)». Null while a plan still names that chat as its Lead, or when plans name two.
  */
 export function createHqPlanHeirs(
-  deps: Omit<HqLeadOfDeps, 'openTabs' | 'reportParent'>
+  deps: Omit<HqLeadOfDeps, 'openTabs' | 'reportParent' | 'liveSessionOf'> &
+    Required<Pick<HqLeadOfDeps, 'liveSessionOf'>>
 ): () => Promise<HqPlanHeir> {
   return async () => {
     const refs = (await deps.plans()).flatMap((plan) =>
@@ -147,25 +148,24 @@ export function createHqPlanHeirs(
         .map((ref) => ({ plan, ref }))
     )
     return (sessionId) => {
-      const chat = deps.getSession(sessionId)
       const aliases = new Set(chatTokens(deps, sessionId))
       if (refs.some(({ ref }) => ref.current.some((word) => aliases.has(word)))) {
         return null
       }
+      const words = new Set([sessionId, sessionId.slice(0, SHORT_ID)])
+      const address = deps.getSession(sessionId)?.address
+      const on = address ? deps.listSessionsByAddress(address) : []
+      // Why: with unrelated chats on one address, nothing says which of them the plan means.
+      if (address && new Set(on.map((s) => deps.liveSessionOf?.(s.sessionId))).size === 1) {
+        words.add(address)
+      }
       const heirs = new Map<string, string>()
       for (const { plan, ref } of refs) {
-        const byId = ref.was.some(
-          (word) => word === sessionId || word === sessionId.slice(0, SHORT_ID)
-        )
-        if (!byId && !(chat?.address && ref.was.includes(chat.address))) {
-          continue
-        }
-        const lead = resolvePlanLead(deps, plan, ref.current, null)
-        const heir = lead?.handedOffFrom ?? lead?.sessionId
-        // Why: a later chat that only got the old Lead's address did not lead that plan.
-        const later = (chat?.openedAt ?? 0) > (deps.getSession(heir ?? '')?.openedAt ?? Infinity)
-        if (lead && heir && (byId || !later)) {
-          heirs.set(lead.sessionId, heir)
+        const lead = ref.was.some((word) => words.has(word))
+          ? resolvePlanLead(deps, plan, ref.current, null)
+          : null
+        if (lead) {
+          heirs.set(lead.sessionId, lead.handedOffFrom ?? lead.sessionId)
         }
       }
       return heirs.size === 1 ? ([...heirs.values()][0] ?? null) : null

@@ -67,6 +67,7 @@ beforeEach(() => {
     planHeirs: createHqPlanHeirs({
       plans: async () => plans,
       getSession: pulse.getSession,
+      liveSessionOf: (id) => db.chats.liveSessionOf(id),
       listSessionsByAddress: pulse.listSessionsByAddress
     }),
     sessionName: (id) => id,

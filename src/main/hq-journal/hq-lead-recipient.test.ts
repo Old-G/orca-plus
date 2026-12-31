@@ -9,7 +9,9 @@ import {
   type HqLeadBatchDeps,
   type HqLeadHeld
 } from './hq-lead-batch'
-import { hqDeliverLeadBatch } from './hq-lead-delivery'
+import { hqDeliverLeadBatch, hqLeadBatchGiveUp } from './hq-lead-delivery'
+import { parseHqLeadHeld } from './hq-lead-held'
+import { hqLeadBatchReceiptId } from './register-hq-lead-batch'
 import { hqGiveBackLeadBatch, partsOf } from './hq-lead-give-back'
 import { createHqPlanHeirs, type HqPlanText } from './hq-lead-of'
 import { HQ_RECIPIENT_TRIES } from './hq-lead-successor'
@@ -434,6 +436,85 @@ it('a stranger on the address a plan keeps as «was» is not its former Lead', a
   tabs.add('stranger')
   await threads.send({ sessionId: 'w1' }, { address: 'stranger', text: 'BLOCKED · x' })
   expect(sent).toEqual(['stranger'])
+})
+
+it('a plan that gives the work to a chat opened before the old Lead still moves it', async () => {
+  tabs.delete('old')
+  clock += 1
+  note('last', 'chat/lead-gamma')
+  tabs.add('last')
+  const text = `# LEAD\nLead chat: acme-api/one (w1) (was: chat/lead-gamma)\n`
+  plans = [{ file: 'a.md', mtimeMs: 1, text }]
+  note('w2', 'acme-api/two')
+  await threads.send({ sessionId: 'w2' }, { address: 'last', text: 'BLOCKED · x' })
+  expect(sent).toEqual(['w1'])
+})
+
+it('a chat opened before the handover that gets the old address later has no part in it', async () => {
+  note('early', 'chat/early')
+  tabs.add('early')
+  LEAD_IS['handed over']()
+  clock += 1
+  note('early', OLD)
+  await threads.send({ sessionId: 'w1' }, { address: 'early', text: 'BLOCKED · x' })
+  expect(sent).toEqual(['early'])
+})
+
+it('a chat moved to another Lead while its message goes reaches the new one, once', async () => {
+  atAdmission = () => {
+    atAdmission = null
+    LEAD_IS['without this chat, which moved']()
+  }
+  await threads.send({ sessionId: 'w1' }, { address: OLD, text: 'BLOCKED · x' })
+  expect(sent).toEqual(['next'])
+})
+
+it('messages for two chats are on disk apart, each under its own id, before either goes', async () => {
+  const one: HqLeadHeld = { ...saved('a'), prompts: ['same'], senders: ['x'], part: 'x' }
+  const two: HqLeadHeld = { ...saved('a'), prompts: ['same'], senders: ['y'], part: 'y' }
+  expect(hqLeadBatchReceiptId(one)).not.toBe(hqLeadBatchReceiptId(two))
+  expect(parseHqLeadHeld(JSON.stringify([one]))[0].part).toBe('x')
+  let onDisk: HqLeadHeld[] = []
+  let failing = false
+  const seen: number[] = []
+  const queue = queueOf({
+    flush: async (held) => {
+      if (!held.part) {
+        return [one, two]
+      }
+      seen.push(onDisk.filter((item) => item.part).length)
+      return true
+    },
+    save: async (held) => {
+      if (failing) {
+        throw new Error('disk full')
+      }
+      onDisk = held
+    }
+  })
+  await queue.start()
+  queue.hold('a', 'a', 'same')
+  failing = true
+  await runTimers()
+  expect(seen).toEqual([])
+  expect(queue.undelivered()?.flatMap((item) => item.prompts)).toEqual(['same'])
+  failing = false
+  await runTimers()
+  expect(seen).toEqual([2, 2])
+})
+
+it('two parts whose receipts cannot be read each leave the owner a card', () => {
+  for (const part of ['x', 'y']) {
+    const held = { ...saved(OLD), prompts: [`from ${part}`], part }
+    const pulse = {
+      getSession: (id: string) => db.getSession(id),
+      record: (inputs: Parameters<PulseDb['recordJournal']>[0]) => db.recordJournal(inputs),
+      list: (query: Parameters<PulseDb['listJournal']>[0]) => db.listJournal(query)
+    }
+    hqLeadBatchGiveUp({ pulse, now: () => clock }, held, held.prompts[0])
+  }
+  const text = db.listJournal({ address: OLD, source: 'lead-batch', status: 'open' })
+  expect(text.map((row) => row.body).join()).toMatch(/from x.*from y|from y.*from x/s)
 })
 
 it('a handover that lands as the chat takes the message sends it to the new Lead, once', async () => {

@@ -209,7 +209,14 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
       for (const part of result) {
         inFlight.add(part)
       }
-      save()
+      // Why before any part goes: after a crash each is known by its own receipt, not by the whole one's.
+      if (!(await save())) {
+        for (const part of result) {
+          inFlight.delete(part)
+        }
+        restore({ ...batch, dueAt: deps.now() + windowMs }, batch)
+        return
+      }
       await Promise.all(result.map(go))
       return
     }
@@ -314,6 +321,7 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
       ? {
           // Why its own sessionId stays: the chat first written to can outlive the one after it.
           ...batch,
+          part: undefined,
           prompts: [...batch.prompts, ...later.prompts],
           senders: [...sendersOf(batch), ...sendersOf(later)],
           since: Math.min(batch.since, later.since),

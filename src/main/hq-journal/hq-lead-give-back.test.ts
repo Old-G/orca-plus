@@ -144,16 +144,13 @@ async function startOrca(): Promise<void> {
     enabled: () => journalOn,
     planHeirs: createHqPlanHeirs({
       plans: async () => [],
-      openTabs: () => tabs,
       getSession: pulse.getSession,
+      liveSessionOf: (id) => db.chats.liveSessionOf(id),
       listSessionsByAddress: pulse.listSessionsByAddress,
       deliverySession: pulse.deliverySession
     })
   }
-  const leadBatch = registerHqLeadBatch(dir, {
-    ...delivery,
-    successor: (id) => db.chats.supervisorSuccessor(id)
-  })
+  const leadBatch = registerHqLeadBatch(dir, delivery)
   threads = createHqThreads({
     ...delivery,
     scope: async ({ sessionId }) =>
