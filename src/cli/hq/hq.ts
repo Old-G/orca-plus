@@ -98,6 +98,8 @@ function safeShipRange(since?: string, target?: string): ShipRange {
 // Custom build (hq-work-stages): what only `task-event stage` takes.
 const STAGE_FLAGS = ['stage', 'task', 'evidence', 'partial', 'report', 'ask'] as const
 
+const ROUTE_RUN_TIMEOUT_MS = 5 * 60_000
+
 export const HQ_HANDLERS: Record<string, CommandHandler> = {
   'hq events': async ({ flags, client, json }) => {
     const sinceFlag = getOptionalStringFlag(flags, 'since')
@@ -254,13 +256,18 @@ export const HQ_HANDLERS: Record<string, CommandHandler> = {
     if (since === null) {
       throw new Error(`--since takes 7d, 2w or an ISO date, got "${sinceFlag}"`)
     }
-    const result = await client.call<HqRouteResult>('hq.route', {
-      ...caller(),
-      run: flags.get('run') === true,
-      now: flags.get('now') === true,
-      since,
-      report: getOptionalStringFlag(flags, 'report')
-    })
+    const result = await client.call<HqRouteResult>(
+      'hq.route',
+      {
+        ...caller(),
+        run: flags.get('run') === true,
+        now: flags.get('now') === true,
+        since,
+        report: getOptionalStringFlag(flags, 'report')
+      },
+      // Why: a run opens chats (2 min each batch) and waits for their first answer before it replies.
+      flags.get('run') === true ? { timeoutMs: ROUTE_RUN_TIMEOUT_MS } : {}
+    )
     printResult(result, json, formatHqRoute)
   },
 

@@ -103,8 +103,10 @@ export function HqPlusCardHead({
   )
 }
 
-/** Why no tick on «… sending»: the chat has not taken it yet. */
-const ticked = (done: string): string => (done.startsWith('…') ? done : `✓ ${done}`)
+/** A line that opens so is under way: no tick when done, no red when it came back as an error. */
+export const HQ_PLUS_ON_ITS_WAY = '… '
+const onItsWay = (line: string): boolean => line.startsWith('…')
+const ticked = (done: string): string => (onItsWay(done) ? done : `✓ ${done}`)
 
 /** A card folded to two lines: what it is about, and what became of it; a click opens it. */
 export function HqPlusCardFold({
@@ -183,7 +185,7 @@ export function HqPlusCardShell({
       <HqPlusCardButtons buttons={buttons} />
       {composer}
       <HqPlusCardButtons buttons={trailing} />
-      {error ? <p className="hqp-error">{error}</p> : null}
+      {error ? <p className={onItsWay(error) ? 'hqp-note' : 'hqp-error'}>{error}</p> : null}
       {footer && (footer.left || footer.onCollapse || footer.right) ? (
         <div className="hqp-row-f">
           {footer.left}
