@@ -4,6 +4,7 @@
 import type { AgentJournalMessageItem } from '../../../shared/agent-session/journal/agent-session-journal-types'
 import type { PulseWaiting } from '../../../shared/pulse-types'
 import type { AgentSessionSendResult } from '../../../shared/agent-session/agent-session-wire'
+import type { AgentSessionRecord } from '../../../shared/agent-session/lifecycle/agent-session-record'
 import { getStructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import {
   sendAgentTurn,
@@ -11,6 +12,7 @@ import {
   type StructuredSessionTurnOutcome
 } from '../../runtime/orchestration/turn-delivery/send-agent-turn'
 import { mintAgentSessionOperationId } from '../../runtime/orchestration/mailbox/structured-pointer/structured-pointer-operation-id'
+import { isLeadSession } from '../chat-roles/chat-role-env'
 import { showNativeChatTab } from './native-chat-tab-reveal'
 import { chatFolderGone, chatFolderGoneError, turnFoundNoFolder } from './chat-folder-gone'
 import { writtenByOrcaPlus } from './message-at-next-step'
@@ -154,11 +156,33 @@ export async function hqPhoneSendDelivery(
   return sent === 'taken'
 }
 
-/** A chat at work reads our message in the turn it runs: behind it, 9 of the owner's 11 waited over an hour
- *  (31.12). Only Claude's: another agent may stop its answer for it. Only one with our head: any other
- *  text would cut Claude's running step. */
-function deliveryTo(agent: string, prompt: string): AgentTurnDelivery {
-  return agent === 'claude' && writtenByOrcaPlus(prompt) ? 'now' : 'queue'
+/** The owner's press on a Router card, told apart from what the router sends by itself. */
+export const HQ_ROUTER_OWNER_SENDER = 'hq-router-owner'
+
+/** Whose messages a chat at work reads in the turn it runs: other chats, the owner from HQ, people whose
+ *  answers it waits for. Behind the turn, 66 of 320 such messages took over an hour in three days (31.12).
+ *  The rest still get a turn of their own: the router reads the chat's reply to each send of its own, and
+ *  its «cancelled» must not come before what it cancels. */
+const JOINS_TURN: ReadonlySet<string> = new Set([
+  'hq-chat-send',
+  'hq-slack-intake',
+  HQ_ROUTER_OWNER_SENDER,
+  WAITING_REPLY_SENDER
+])
+
+/** Only Claude's: another agent may stop its answer for it. Only one with our head: any other text would cut
+ *  Claude's running step. Not a Lead's: it gets messages in batches, in the order they came. */
+function deliveryTo(
+  chat: Pick<AgentSessionRecord, 'sessionId' | 'provider'>,
+  sender: string,
+  prompt: string
+): AgentTurnDelivery {
+  return JOINS_TURN.has(sender) &&
+    chat.provider === 'claude' &&
+    writtenByOrcaPlus(prompt) &&
+    !isLeadSession(chat.sessionId)
+    ? 'now'
+    : 'queue'
 }
 
 export async function submitNativeTurn(
@@ -193,7 +217,7 @@ export async function submitNativeTurn(
       body,
       operationId,
       expectedRuntimeFence: record.lease.runtimeFence,
-      delivery: earlier ?? deliveryTo(record.provider, prompt),
+      delivery: earlier ?? deliveryTo(record, sender, prompt),
       ...(validate
         ? {
             beforeRun: validate,

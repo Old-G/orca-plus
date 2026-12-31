@@ -5,6 +5,8 @@ import {
 } from '../../../shared/agent-session/journal/agent-session-journal-types'
 import { agentJournalItemKey } from '../../../shared/agent-session/journal/agent-session-journal-item-key'
 import { guardedNativeDelivery } from '../../hq-journal/hq-guarded-native-delivery'
+import type { HqIntake } from '../../../shared/hq-slack-intake'
+import { runIntakeTurn } from '../../hq-today/hq-intake-turn'
 import { takenTurn } from '../../hq-today/hq-taken-words'
 import { setStructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import {
@@ -18,8 +20,12 @@ import {
 } from '../../native-chat/agent-session-wire/host/testing/structured-agent-session-queued-message-rig.test-fixture'
 import { eventually } from '../../native-chat/agent-session-wire/host/testing/structured-agent-session-queued-message-rig-provider.test-fixture'
 import { sendAgentTurn } from '../../runtime/orchestration/turn-delivery/send-agent-turn'
+import { bindChatRoleLookup } from '../chat-roles/chat-role-env'
+import { PulseCore } from '../pulse/pulse-core'
+import { intakeTurns } from '../pulse/pulse-intake-turns'
 import {
   deliverAcceptedToNativeChat,
+  deliverToNativeChat,
   hqChatSendDelivery,
   submitNativeTurn
 } from './deliver-waiting-reply'
@@ -33,8 +39,28 @@ const LETTER =
   'Orca+ \u00b7 a message from thread chat/ann:\nStop the rollout, I found a mistake in it'
 const EARLIER = 'Orca+ \u00b7 a message from thread chat/ben:\nThe build is green'
 
+const CARD: HqIntake = {
+  channel: 'DANN01',
+  ts: '1',
+  threadTs: null,
+  author: 'Ann',
+  authorSlackId: 'UANN',
+  venue: 'dm',
+  at: 2000,
+  text: 'Ready',
+  links: [],
+  files: [],
+  permalink: null,
+  via: 'mention',
+  directRequest: true,
+  project: null,
+  repoId: null,
+  summary: 'Choose a chat'
+}
+
 let rig: QueuedMessageTestRig | undefined
 afterEach(async () => {
+  bindChatRoleLookup(null)
   setStructuredAgentSessionHost(null)
   await rig?.dispose()
   rig = undefined
@@ -147,7 +173,7 @@ it('a retry of a message admitted before the update goes as the first try did, a
     kind: 'structured-session',
     host: current.host,
     sessionId: CHAT,
-    callerKey: `trusted-local:hq-router:${CHAT}`,
+    callerKey: `trusted-local:hq-chat-send:${CHAT}`,
     turn: {
       body: { kind: 'message', role: 'user', blocks: [{ type: 'text', text: LETTER }] },
       operationId,
@@ -156,8 +182,41 @@ it('a retry of a message admitted before the update goes as the first try did, a
     }
   })
   expect(first).toMatchObject({ kind: 'queued', queued: { state: 'waiting' } })
-  expect(await submitNativeTurn(CHAT, LETTER, 'hq-router', operationId)).toMatchObject(first)
+  expect(await submitNativeTurn(CHAT, LETTER, 'hq-chat-send', operationId)).toMatchObject(first)
   expect(await current.drafts()).toHaveLength(1)
+})
+
+it("the owner's press on a card joins the turn; the router's own send and its cancel wait, in order", async () => {
+  const current = await chatAtWork('claude')
+  const core = new PulseCore(':memory:')
+  const press = (ts: string, prompt: string, owner: boolean) =>
+    runIntakeTurn(
+      intakeTurns(() => core),
+      { card: { ...CARD, ts }, scope: 'work', owner, target: CHAT, prompt, validate: () => {} }
+    )
+  try {
+    const guess = 'Orca+ \u00b7 the router sent this to you by itself'
+    const cancel = 'Orca+ \u00b7 CANCELLED: do not carry it out'
+    expect(await press('1', guess, false)).toMatchObject({ state: 'pending' })
+    expect(await deliverToNativeChat(CHAT, cancel, 'hq-router')).toBe(true)
+    expect(await press('2', LETTER, true)).toMatchObject({ state: 'pending' })
+
+    await eventually(() => expect(heard(current)).toEqual(['work on this', LETTER]))
+    const { journal } = await current.host.conversation(CHAT)
+    const waiting = (await journal.queuedMessages.list()).map(({ body }) => body.blocks[0])
+    expect(waiting).toMatchObject([{ text: guess }, { text: cancel }])
+  } finally {
+    core.close()
+  }
+})
+
+it('a Lead gets messages after its turn, in the order they came: its reports come in batches', async () => {
+  bindChatRoleLookup(() => 'lead')
+  const current = await chatAtWork('claude')
+  expect(await hqChatSendDelivery(CHAT, LETTER)).toBe(true)
+  expect(await current.send('typed by the person').result).toMatchObject({ ok: true })
+  await eventually(() => expect(heard(current)).toEqual(['work on this', 'typed by the person']))
+  expect(await current.drafts()).toMatchObject([{ state: 'waiting' }])
 })
 
 it('reports for a Lead at work still come together, when its turn ends', async () => {
@@ -177,7 +236,7 @@ it('reports for a Lead at work still come together, when its turn ends', async (
 it('a message taken in the running turn counts as taken, and as it was sent', async () => {
   const current = await chatAtWork('claude')
   const operation = hostTestOperationId()
-  const delivered = deliverAcceptedToNativeChat(CHAT, LETTER, 'hq-router', operation)
+  const delivered = deliverAcceptedToNativeChat(CHAT, LETTER, 'hq-chat-send', operation)
   await eventually(() => expect(heard(current)).toEqual(['work on this', LETTER]))
   const { clientMessageId } = current.dispatch.mock.calls.at(-1)![0]
   await current.settleAccepted(clientMessageId, 'letter')
