@@ -270,3 +270,87 @@ it('a chat holding a row the plan does not list keeps the old Lead', async () =>
   expect(result.plans).toEqual([join(hq, 'runs', ASKED)])
   expect(tabsClosed).toEqual([])
 })
+
+// Codex 31.12: the open chats were listed before the plans were read, so one that opened meanwhile was not seen.
+it.each(['the plans', 'the open chats'])(
+  'a chat that opens while %s are read keeps the old Lead',
+  async (during) => {
+    closed.add('peer')
+    const open = () => {
+      closed.delete('peer')
+      db.chats.setTaskLock({ plan: OTHER.replace('.md', ''), row: 'T9', sessionId: 'peer', at: 3 })
+    }
+    const { live: readLive, planChats } = deps
+    const { plans } = planChats
+    if (during === 'the plans') {
+      planChats.plans = async () => {
+        const texts = await plans()
+        open()
+        return texts
+      }
+    } else {
+      deps.live = async () => {
+        const chats = await readLive()
+        open()
+        return chats
+      }
+    }
+    const result = await move(plan('—'))
+    expect(result.kept).toMatchObject([{ sessionId: 'peer' }])
+    expect(result.plans).toEqual([join(hq, 'runs', ASKED)])
+    expect(tabsClosed).toEqual([])
+  }
+)
+
+it('a part of the team moves even when the plans cannot be read', async () => {
+  db.chats.link({ sessionId: 'peer', parentSessionId: 'lead-a', via: 'launch', at: 2 })
+  deps.planChats.plans = () => Promise.reject(new Error('plans not read'))
+  expect((await move(plan('peer'))).moved).toHaveLength(1)
+})
+
+// Codex 31.12: A → B told B and waited for A's turn while B → A gave the team back; A's tab closed all the same.
+it.each(['the new Lead is told', 'the old Lead ends its turn', 'the tab is being closed'])(
+  'the old Lead keeps its tab when it takes the team back while %s',
+  async (during) => {
+    const service = createHqLeadReassign(deps)
+    let back: Promise<unknown> | null = null
+    const giveBack = () =>
+      (back ??= service.reassign({}, { from: 'hq/lead-b', to: 'hq/lead-a', keepOld: true }))
+    const readLive = deps.live
+    let midTurn = during === 'the old Lead ends its turn'
+    deps.live = async () =>
+      (await readLive()).map((chat) => (chat.sessionId === 'lead-a' ? { ...chat, midTurn } : chat))
+    const close = deps.closeOldLead!
+    if (during === 'the new Lead is told') {
+      deps.deliver = async (to) => {
+        if (to === 'lead-b') {
+          await giveBack()
+        }
+        return true
+      }
+    } else if (midTurn) {
+      close.wait = async () => {
+        await giveBack()
+        midTurn = false
+      }
+    } else {
+      // A close already under way ends first; the team then goes to a chat known to be closed.
+      const { closeChat } = close
+      close.closeChat = async (...args) => {
+        void giveBack()
+        await new Promise((resolve) => setTimeout(resolve, 10))
+        expect(db.chats.list().links).toMatchObject([{ parentSessionId: 'lead-b' }])
+        return closeChat(...args)
+      }
+    }
+    const result = await service.reassign({}, { from: 'hq/lead-a', to: 'hq/lead-b' })
+    await hqLastOldLeadClose()
+    await back
+    expect(db.chats.list().links).toMatchObject([{ parentSessionId: 'lead-a' }])
+    const closing = during === 'the tab is being closed'
+    expect(tabsClosed).toEqual(closing ? ['lead-a'] : [])
+    expect(result.oldLeadTab).toBe(
+      closing ? 'closed' : during === 'the new Lead is told' ? 'leads again' : 'after turn'
+    )
+  }
+)

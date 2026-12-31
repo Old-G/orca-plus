@@ -9,9 +9,11 @@ import { hqReassignIsOpen } from './hq-lead-reassign-quiet'
 
 const SHORT_ID = 8
 
+export type HqPlanTexts = readonly { file: string; text: string }[]
+
 export type HqPlanChatSources = {
   /** Every plan in HQ/runs; throws when one was not read. */
-  plans: () => Promise<readonly { file: string; text: string }[]>
+  plans: () => Promise<HqPlanTexts>
   /** Which chat took which plan row (`plan` is the file name without `.md`). */
   locks: () => readonly { plan: string; row: string; sessionId: string }[]
 }
@@ -20,8 +22,8 @@ const words = (cell: string): Set<string> => new Set(cell.split(/[^\p{L}\p{N}_./
 
 /** The open chats that a plan naming `lead` as its Lead now still holds: one on an unfinished row, or one that
  *  took a row the plan does not say is done. */
-export async function hqOpenChatsOnPlansOf(
-  sources: HqPlanChatSources,
+export function hqOpenChatsOnPlansOf(
+  sources: { plans: HqPlanTexts; locks: HqPlanChatSources['locks'] },
   lead: HqPlanLead,
   live: Iterable<HqLiveSession>,
   chats: {
@@ -29,13 +31,13 @@ export async function hqOpenChatsOnPlansOf(
     newestOf: (ref: string) => string
     sessionsOn: (address: string) => readonly string[]
   }
-): Promise<HqLiveSession[]> {
+): HqLiveSession[] {
   const named: HqPlanLead = {
     address: lead.address,
     sessionIds: lead.sessionIds.flatMap((id) => [id, id.slice(0, SHORT_ID)])
   }
   // Why the rewrite's own rule: the plans a whole move would take over are the ones to look at.
-  const led = (await sources.plans()).filter(
+  const led = sources.plans.filter(
     ({ text }) => hqRewriteLeadLines(text, named, { address: null, sessionId: '' }, 0) !== null
   )
   if (led.length === 0) {

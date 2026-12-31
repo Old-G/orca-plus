@@ -50,7 +50,7 @@ export type HqLeadReassignDeps = {
   now: () => number
   /** Custom build (hq-reassign-close, T4): closes the old Lead's tab after a whole team's move; absent —
    *  the tab is left (a host that cannot close tabs). */
-  closeOldLead?: Omit<HqOldLeadCloseDeps, 'live' | 'now'>
+  closeOldLead?: Omit<HqOldLeadCloseDeps, 'live' | 'now' | 'retired'>
 }
 
 export type HqLeadReassignRequest = {

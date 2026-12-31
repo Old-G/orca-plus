@@ -14,6 +14,8 @@ export type HqOldLeadCloseDeps = {
   live: () => Promise<HqLiveSession[]>
   /** False when the chat stayed open: something waits in it, its turn runs, or its tab could not be closed. */
   closeChat: (sessionId: string, worktreeId: string | null) => Promise<boolean>
+  /** False once the old Lead was given chats again: its tab stays. */
+  retired: () => boolean
   /** Custom build (hq-close-keeps-messages, T2c 22.12): what keeps it open — so many messages, 0 for its turn or
    *  its subagents, null when it could not be read; no answer when nothing does. */
   hold?: (sessionId: string) => Promise<{ waiting: number | null } | null>
@@ -47,10 +49,13 @@ export async function closeHqOldLeadTab(
     )
   // Why re-read: the reassign awaited moves, plan rewrites and notices; a turn may have started since.
   const fresh = (await read()) ?? old
+  if (!fresh.midTurn && (await close(fresh))) {
+    return { tab: 'closed', done: Promise.resolve() }
+  }
+  if (!deps.retired()) {
+    return { tab: 'leads again', done: Promise.resolve() }
+  }
   if (!fresh.midTurn) {
-    if (await close(fresh)) {
-      return { tab: 'closed', done: Promise.resolve() }
-    }
     const hold = await deps.hold?.(old.sessionId)
     // Why: a message waits for a person, and a tab that did not close is his too; the rest passes by itself.
     if (!hold || hold.waiting) {
@@ -67,6 +72,9 @@ export async function closeHqOldLeadTab(
     while (deps.now() < until) {
       await deps.wait(HQ_REASSIGN_CLOSE_POLL_MS)
       const now = await read()
+      if (!deps.retired()) {
+        return
+      }
       if (now === null) {
         continue
       }

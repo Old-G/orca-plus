@@ -26,7 +26,7 @@ import {
 } from './hq-lead-reassign-checks'
 import { hqReassignIsOpen as isOpen } from './hq-lead-reassign-quiet'
 import { closeHqOldLeadTab } from './hq-lead-reassign-close'
-import { hqOpenChatsOnPlansOf } from './hq-lead-reassign-plan-chats'
+import { hqOpenChatsOnPlansOf, type HqPlanTexts } from './hq-lead-reassign-plan-chats'
 
 import type { HqLeadReassign, HqLeadReassignDeps } from './hq-lead-reassign-types'
 export type {
@@ -42,6 +42,8 @@ type Live = ReadonlyMap<string, HqLiveSession>
 function strip(chat: HqLeadReassignChat): HqLeadReassignChat {
   return { address: chat.address, sessionId: chat.sessionId, name: chat.name }
 }
+
+const MAX_LIVE_READS = 5
 
 /** The watch of the last old Lead closing after its turn — tests await it. */
 let lastOldLeadClose: Promise<void> = Promise.resolve()
@@ -147,15 +149,17 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
   }
 
   /** FX2: the open chats only a plan gives the old Lead, neither moving nor under a chat that moves. */
-  const leftOnPlans = async (
+  const leftOnPlans = (
+    plans: HqPlanTexts,
     from: Spot,
     fromLead: HqPlanLead,
     to: Spot | null,
     moved: readonly Spot[],
     live: Live
-  ): Promise<HqLeadReassignResult['kept']> => {
+  ): HqLeadReassignResult['kept'] => {
     const parentOf = parents()
-    const onPlans = await hqOpenChatsOnPlansOf(deps.planChats, fromLead, live.values(), {
+    const sources = { plans, locks: deps.planChats.locks }
+    const onPlans = hqOpenChatsOnPlansOf(sources, fromLead, live.values(), {
       newestOf: (ref) => {
         const newest = newestOn(ref.includes('/') ? ref : keyOf(ref))
         return deps.pulse.liveSessionOf?.(newest) ?? newest
@@ -185,15 +189,52 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
     })
   }
 
+  /** The chats now, listed again when one took a row or got a Lead while they were read: the list misses it. */
+  const readLive = async (): Promise<Live> => {
+    const known = (): string => JSON.stringify([deps.planChats.locks(), [...parents()]])
+    for (let read = 0; read < MAX_LIVE_READS; read += 1) {
+      const before = known()
+      const chats = await deps.live()
+      if (known() === before) {
+        return new Map(chats.map((chat) => [chat.sessionId, chat]))
+      }
+    }
+    throw new Error('Chats keep opening right now, nothing was moved; run it again.')
+  }
+
+  /** Old Leads whose tab is still to close; one that is given chats again leaves it. */
+  const retiring = new Set<Spot>()
+
   /** The lead role a chat has, else the one its name announces. */
   const leadRoleOf = (chat: Spot): HqChatRole | null => {
     const role = deps.pulse.roleOf(chat.sessionId) ?? hqChatLeadRoleFromName(chat.name)
     return hqChatRoleLeads(role) ? role : null
   }
   const makeLead = (from: Spot | null, to: Spot, at: number): void => {
+    for (const old of retiring) {
+      if (old.key === to.key || old.sessionId === to.sessionId) {
+        retiring.delete(old)
+      }
+    }
     if (!hqChatRoleLeads(deps.pulse.roleOf(to.sessionId))) {
       const role = (from && leadRoleOf(from)) ?? 'lead'
       deps.pulse.setRole({ sessionId: to.sessionId, role, at })
+    }
+  }
+
+  // Why a queue (Codex 31.12): the links change before the plan is written, so a move that read the state between
+  // the two left the chats with one Lead and the plan with another.
+  let lastTurn: Promise<void> = Promise.resolve()
+  /** Runs `work` after the turn before it; its own turn ends when it calls `done` or settles. */
+  const inTurn = async <T>(work: (done: () => void) => Promise<T>): Promise<T> => {
+    const before = lastTurn
+    let done = (): void => {}
+    lastTurn = new Promise((resolve) => (done = resolve))
+    await before
+    try {
+      return await work(done)
+    } finally {
+      done()
     }
   }
 
@@ -212,7 +253,12 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
     if (!toNone && !toRef) {
       throw new Error('Name the new Lead with --to <project>/<task>|<session id>.')
     }
-    const live: Live = new Map((await deps.live()).map((chat) => [chat.sessionId, chat]))
+    // Why the plans first: a chat they name is open by the time the chats are listed. Not read matters only below.
+    const plansRead =
+      request.chats?.length && !fromNone
+        ? (await Promise.allSettled([deps.planChats.plans()]))[0]
+        : null
+    const live = await readLive()
     const from = fromNone ? null : locate(request.from ?? '', live)
     const to = toRef ? locate(toRef, live) : null
     if (from && to && from.key === to.key) {
@@ -234,8 +280,13 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
             : [from.sessionId]
         }
       : null
+    if (linkedAll && plansRead?.status === 'rejected') {
+      throw plansRead.reason
+    }
     const left =
-      linkedAll && from && fromLead ? await leftOnPlans(from, fromLead, to, moved, live) : []
+      linkedAll && from && fromLead && plansRead?.status === 'fulfilled'
+        ? leftOnPlans(plansRead.value, from, fromLead, to, moved, live)
+        : []
     kept.push(...left.filter((chat) => !kept.some((had) => had.sessionId === chat.sessionId)))
     const whole = asked === null || (linkedAll && left.length === 0)
     const only = !whole && request.plans?.length ? request.plans : null
@@ -316,6 +367,10 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
     }
     // Why: a team moved in part leaves the plan with the old Lead; the forward catches strays.
     const plans = await rewrite(false)
+    const closing = closesOld && !request.keepOld ? from : null
+    if (closing) {
+      retiring.add(closing)
+    }
     written()
     await deps.leadBatch?.ready
     // Why: what the old Lead had not read yet came from the chats that moved — the whole team.
@@ -357,14 +412,23 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
     if (rows.length > 0) {
       deps.pulse.record(rows)
     }
-    if (closesOld && !request.keepOld && oldLead && deps.closeOldLead) {
+    if (closing && oldLead && deps.closeOldLead) {
+      const { closeChat } = deps.closeOldLead
       const closed = await closeHqOldLeadTab(
-        { ...deps.closeOldLead, live: deps.live, now: deps.now },
+        {
+          ...deps.closeOldLead,
+          live: deps.live,
+          now: deps.now,
+          retired: () => retiring.has(closing),
+          // Why in the queue: a move giving the team back must not run while the tab closes.
+          closeChat: (...chat) =>
+            inTurn(async () => retiring.has(closing) && (await closeChat(...chat)))
+        },
         oldLead
       )
       oldLeadTab = closed.tab
       oldLeadWaiting = closed.waiting
-      lastOldLeadClose = closed.done
+      lastOldLeadClose = closed.done.finally(() => retiring.delete(closing))
     }
     return result({
       plans,
@@ -373,22 +437,8 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
     })
   }
 
-  // Why a queue (Codex 31.12): the links change before the plan is written, so a move that read the state between
-  // the two left the chats with one Lead and the plan with another.
-  let lastWritten: Promise<void> = Promise.resolve()
-
   return {
-    async reassign(caller, request) {
-      const before = lastWritten
-      let written = (): void => {}
-      lastWritten = new Promise((resolve) => (written = resolve))
-      await before
-      try {
-        return await move(caller, request, written)
-      } finally {
-        written()
-      }
-    }
+    reassign: (caller, request) => inTurn((written) => move(caller, request, written))
   }
 }
 
