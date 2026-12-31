@@ -549,7 +549,7 @@ it('a send to several with one stopped gives the card back in a minute and its b
   const answer: HqCardParts = {
     state: 'parts',
     parts: [
-      { slug: 'acme', name: 'ACME', state: 'stopped' },
+      { slug: 'acme', name: 'ACME', state: 'stopped', error: 'Pick a lead.' },
       { slug: 'docs', name: 'DOCS', state: 'waiting' }
     ]
   }
