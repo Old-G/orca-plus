@@ -9,6 +9,7 @@ import {
   type HqLeadBatchDeps,
   type HqLeadHeld
 } from './hq-lead-batch'
+import { createHqLeadReassign } from './hq-lead-reassign'
 import { hqDeliverLeadBatch, hqLeadBatchGiveUp } from './hq-lead-delivery'
 import { parseHqLeadHeld } from './hq-lead-held'
 import { hqLeadBatchReceiptId } from './register-hq-lead-batch'
@@ -413,6 +414,58 @@ it('an urgent message goes alone; those held keep their own chat, their order, a
   expect(sent).toEqual(['old', 'next'])
   expect(prompts[1]).toMatch(/first.*second/s)
   expect(batch.undelivered()).toEqual([])
+})
+
+it('a reassign of the whole team leaves held messages to the queue: each to its own chat, once', async () => {
+  openNext()
+  await threads.send({ sessionId: 'w1' }, { address: OLD, text: 'DONE · from w1' })
+  await threads.send({ sessionId: 'next' }, { address: OLD, text: 'DONE · from next' })
+  db.chats.link({ sessionId: 'w1', parentSessionId: 'old', via: 'launch', at: clock })
+  const chat = { workspace: 'acme', midTurn: false, tabOpen: true }
+  const reassign = createHqLeadReassign({
+    enabled: () => true,
+    scope: async () => ({ kind: 'overview', sessionId: null, worktreeId: null }),
+    pulse: {
+      getSession: (id) => db.getSession(id),
+      listSessionsByAddress: (address) => db.listSessionsByAddress(address),
+      record: (inputs) => db.recordJournal(inputs),
+      roleOf: (id) => db.chats.roleOf(id),
+      setRole: (input) => db.chats.setRole(input)
+    },
+    chats: {
+      links: () => db.chats.list(),
+      moveLead: (input) => db.chats.moveLead(input),
+      recordHandover: (input) => db.chats.recordHandover(input)
+    },
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: only what the move reads.
+    live: async () => ['old', 'next', 'w1'].map((sessionId) => ({ ...chat, sessionId })) as never,
+    deliver: async (_id, prompt) => Boolean(notices.push(prompt)),
+    rewritePlans: async () => [],
+    now: () => clock
+  })
+  const notices: string[] = []
+  const done = await reassign.reassign({}, { from: OLD, to: NEXT, keepOld: true })
+  expect(done.moved.map((moved) => moved.sessionId)).toEqual(['w1'])
+  expect(notices.join()).not.toContain('from w1')
+  await runTimers()
+  expect(sent.toSorted()).toEqual(['next', 'old'])
+  expect(prompts[sent.indexOf('next')]).toContain('from w1')
+  expect(prompts[sent.indexOf('old')]).toContain('from next')
+  expect(batch.undelivered()).toEqual([])
+})
+
+it('a chat whose state cannot be read right now does not leave its messages stuck', async () => {
+  const taken: string[] = []
+  const queue = queueOf({
+    busy: () => {
+      throw new Error('database is locked')
+    },
+    flush: async (held) => Boolean(taken.push(...held.prompts))
+  })
+  await queue.start()
+  queue.hold('a', 'a', 'one')
+  await runTimers(2)
+  expect(taken).toEqual(['one'])
 })
 
 it('a part that splits again never shares an id or a card with an earlier one', async () => {

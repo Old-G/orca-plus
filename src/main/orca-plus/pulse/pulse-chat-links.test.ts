@@ -561,7 +561,7 @@ describe('a recorded handover of a whole team (T12)', () => {
     const d = db()
     d.chats.moveLead(move('acme/w1', 'hq/a', 'hq/b', 1, false))
     expect(leads(d, ['hq/a'])).toEqual([])
-    expect(d.chats.leadMoveOf('acme/w1', 'hq/a')).toBe('b')
+    expect(d.chats.leadMoveOf('acme/w1', 'hq/a')).toBe('hq/b')
     d.chats.moveLead(move('acme/w2', 'hq/a', 'hq/b', 2))
     expect(leads(d, ['hq/a'])).toEqual(['hq/b'])
     d.chats.moveLead(move('acme/w2', 'hq/b', 'hq/a', 3))

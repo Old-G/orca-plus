@@ -170,6 +170,16 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
     timers.delete(address)
   }
 
+  /** Unreadable counts as free: the try itself then tells, and a failed one is tried again. */
+  const busy = (batch: HqLeadHeld): boolean => {
+    try {
+      return deps.busy(batch)
+    } catch (error) {
+      deps.log(`state of the chat for ${batch.address} not read: ${String(error)}`)
+      return false
+    }
+  }
+
   const fire = async (address: string): Promise<void> => {
     timers.delete(address)
     const batch = held.get(address)
@@ -182,7 +192,7 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
     }
     // Why the cap: a status stuck on «working» must not keep a report forever; past it the
     // message goes into the chat's own queue, which hands it over when the turn ends.
-    if (deps.busy(batch) && deps.now() < batch.since + windowMs) {
+    if (busy(batch) && deps.now() < batch.since + windowMs) {
       arm(address, HQ_LEAD_BATCH_BUSY_STEP_MS)
       return
     }

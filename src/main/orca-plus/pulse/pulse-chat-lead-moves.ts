@@ -270,7 +270,7 @@ export function leadMoveOf(
     : own
   // Why (HL1): a chat named by its session id can be an unrelated one on the old Lead's address.
   const names = (name: string): boolean =>
-    name === lead || (!!leadSession && namesChat(core, name, leadSession))
+    name === lead || namesChat(core, name, leadSession ?? leadKey(core, lead))
   const now = rows[0] ? String(rows[0].to_lead) : null
   if (!now || now === HQ_REASSIGN_NO_LEAD || names(now)) {
     return null
@@ -278,5 +278,5 @@ export function leadMoveOf(
   if (!rows.some((row) => names(String(row.from_lead)))) {
     return null
   }
-  return String(rows[0].to_session_id || now)
+  return leadSession || from.length ? String(rows[0].to_session_id || now) : now
 }

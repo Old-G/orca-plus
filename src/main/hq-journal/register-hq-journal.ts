@@ -276,7 +276,7 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
       live: async () => (await getHqSessions()?.live()) ?? [],
       savedName: (sessionId) => record(sessionId)?.conversationName?.trim() || null,
       deliver: delivery.deliver,
-      leadBatch,
+      // Why no `leadBatch` (HL1): held messages go by the queue's own rule, each to the chat it is for.
       rewritePlans: async (from, to, at, dryRun, only) => {
         const hqPath = store.getSettings().hqPath
         return hqPath ? hqRewritePlanLeads(hqPath, from, to, at, dryRun, only) : []
