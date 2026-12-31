@@ -76,7 +76,7 @@ import type { SendToProjectCard } from './hq-send-to-project'
 import { hqSendRefusal } from '../../shared/hq-send-to-project'
 import { cardToProjectActions } from './hq-card-to-project'
 import { provideHqCardParts, provideHqCardToProject } from './hq-card-to-project-registry'
-import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
+import { deliverCorrection } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { hqOwnerNames } from './hq-owner-names'
 import { getSlackReaderMetadata } from '../slack/slack-reader-token-store'
 import { hqSlackAccount } from './hq-waiting-message-card'
@@ -1188,7 +1188,7 @@ export function registerHqSlackIntake(
         readIntake,
         { ...closing, resolution: closing.resolution ?? (text(said) || null) },
         {
-          deliver: (chatId, prompt) => deliverToNativeChat(chatId, prompt, 'hq-router'),
+          deliver: deliverCorrection,
           close: (input) => closeHqIntake(deps, text(itemId), input)
         }
       )
@@ -1206,7 +1206,7 @@ export function registerHqSlackIntake(
       withdrawing.add(text(itemId))
       const result = intake
         ? await hqIntakeSentCancel(intake, {
-            deliver: (chatId, prompt) => deliverToNativeChat(chatId, prompt, 'hq-router'),
+            deliver: deliverCorrection,
             cancelOutcome: (logKey, at) => router.cancelAutoOutcome(logKey, at),
             now: Date.now()
           }).finally(() => withdrawing.delete(text(itemId)))
@@ -1248,7 +1248,7 @@ export function registerHqSlackIntake(
         )
       }
       void hqIntakeSentClose(intake, chat || 'new', {
-        deliver: (wrong, prompt) => deliverToNativeChat(wrong, prompt, 'hq-router'),
+        deliver: deliverCorrection,
         rewriteOutcome: (logKey, input) => router.rewriteAutoOutcome(logKey, input),
         now: Date.now()
       }).catch((error: unknown) => console.warn('[hq-router] sent card close not handled', error))

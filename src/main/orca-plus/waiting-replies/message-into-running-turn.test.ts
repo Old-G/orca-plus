@@ -25,6 +25,7 @@ import { PulseCore } from '../pulse/pulse-core'
 import { intakeTurns } from '../pulse/pulse-intake-turns'
 import {
   deliverAcceptedToNativeChat,
+  deliverCorrection,
   deliverToNativeChat,
   hqChatSendDelivery,
   submitNativeTurn
@@ -208,6 +209,29 @@ it("the owner's press on a card joins the turn; the router's own send and its ca
   } finally {
     core.close()
   }
+})
+
+it('an «ignore it» follows its message into the turn, or stays behind one kept for the end', async () => {
+  const ignore = 'Orca+ \u00b7 ignore the message the router sent you'
+  const current = await chatAtWork('claude')
+  question(current, false)
+  await current.host.flushStreamedEvents(CHAT)
+  expect(await hqChatSendDelivery(CHAT, LETTER)).toBe(true)
+  expect(await deliverCorrection(CHAT, ignore)).toBe(true)
+  question(current, true)
+  await current.host.flushStreamedEvents(CHAT)
+  await eventually(() => expect(heard(current)).toEqual(['work on this', LETTER]))
+  await current.settleAccepted(current.dispatch.mock.calls.at(-1)![0].clientMessageId, 'letter')
+  await eventually(() => expect(heard(current)).toEqual(['work on this', LETTER, ignore]))
+  await current.settleAccepted(current.dispatch.mock.calls.at(-1)![0].clientMessageId, 'ignore')
+
+  expect(await deliverToNativeChat(CHAT, EARLIER, 'hq-router')).toBe(true)
+  expect(await deliverCorrection(CHAT, ignore)).toBe(true)
+  expect(await hqChatSendDelivery(CHAT, LETTER)).toBe(true)
+  await eventually(() => expect(heard(current)).toHaveLength(4))
+  const { journal } = await current.host.conversation(CHAT)
+  const kept = (await journal.queuedMessages.list()).map(({ body }) => body.blocks[0])
+  expect(kept).toMatchObject([{ text: EARLIER }, { text: ignore }])
 })
 
 it('a Lead gets messages after its turn, in the order they came: its reports come in batches', async () => {

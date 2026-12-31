@@ -36,6 +36,12 @@ export async function deliverToNativeChat(
   return (await sendToChat(sessionId, prompt, sender, operationId, validate)) === 'taken'
 }
 
+/** The owner's «ignore it» about a message: at once, yet never ahead of one still kept for the turn's end. */
+export async function deliverCorrection(sessionId: string, prompt: string): Promise<boolean> {
+  const chat = await getStructuredAgentSessionHost()?.conversation(sessionId)
+  const kept = (await chat?.journal.queuedMessages.list())?.some((c) => c.deliveryMode === 'queue')
+  return deliverToNativeChat(sessionId, prompt, kept ? 'hq-router' : 'hq-chat-send')
+}
 async function sendToChat(
   sessionId: string,
   prompt: string,
