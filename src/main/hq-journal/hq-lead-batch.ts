@@ -224,7 +224,7 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
     }
     returning.add(back)
     // Why before any sender is told: a restart must not hand a Lead what its sender has back.
-    if (!(await save())) {
+    if (!(await save()) || deps.paused?.()) {
       returning.delete(back)
       restore({ ...batch, dueAt }, batch)
       return
@@ -242,7 +242,7 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
         return { refused: null, unsettled: batch }
       })
     returning.delete(batch)
-    if (unsettled && !(last && askOwner(unsettled))) {
+    if (unsettled && (deps.paused?.() || !(last && askOwner(unsettled)))) {
       keepReturning(unsettled)
     }
     if (refused && mayRetryLead) {
@@ -292,13 +292,13 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
     }, HQ_LEAD_BATCH_START_DELAY_MS)
   }
 
-  const restore = (batch: HqLeadHeld, sent: HqLeadHeld = batch): void => {
-    inFlight.delete(sent)
+  /** Back among the held ones; the caller saves. */
+  const putBack = (batch: HqLeadHeld): void => {
     const later = held.get(batch.address)
     const merged: HqLeadHeld = later
       ? {
+          // Why its own sessionId stays: the chat first written to can outlive the one after it.
           ...batch,
-          sessionId: later.sessionId,
           prompts: [...batch.prompts, ...later.prompts],
           senders: [...sendersOf(batch), ...sendersOf(later)],
           since: Math.min(batch.since, later.since),
@@ -308,12 +308,16 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
         }
       : batch
     held.set(batch.address, merged)
-    save()
     arm(batch.address, merged.dueAt - deps.now())
   }
 
-  // Why check all first: restore() writes the file; a write between lookups would drop the
-  // batches not checked yet if Orca+ crashed meanwhile.
+  const restore = (batch: HqLeadHeld, sent: HqLeadHeld = batch): void => {
+    inFlight.delete(sent)
+    putBack(batch)
+    save()
+  }
+
+  // Why one write after all are back: a write in between would drop the rest if Orca+ crashed then.
   const recover = async (): Promise<void> => {
     if (deps.paused?.()) {
       armRecheck()
@@ -339,6 +343,10 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
         unknown.push(batch)
       }
     }
+    if (deps.paused?.()) {
+      armRecheck()
+      return
+    }
     const waiting = unknown.filter((batch) => {
       const count = (checks.get(batch) ?? 0) + 1
       checks.set(batch, count)
@@ -354,9 +362,9 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
     unverified = [...waiting, ...unverified.filter((batch) => !pending.includes(batch))]
     const earliest = deps.now() + HQ_LEAD_BATCH_START_DELAY_MS
     for (const batch of keep) {
-      restore({ ...batch, dueAt: Math.max(batch.dueAt, earliest) })
+      putBack({ ...batch, dueAt: Math.max(batch.dueAt, earliest) })
     }
-    if (keep.length === 0 && dropped) {
+    if (keep.length > 0 || dropped) {
       save()
     }
     if (unverified.length > 0) {
@@ -382,7 +390,6 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
       if (known) {
         known.senders = [...sendersOf(known), sender]
         known.prompts.push(prompt)
-        known.sessionId = sessionId
         save()
         return { dueAt: known.dueAt }
       }

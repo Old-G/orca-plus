@@ -147,7 +147,6 @@ async function startOrca(): Promise<void> {
       getSession: pulse.getSession,
       listSessionsByAddress: pulse.listSessionsByAddress,
       deliverySession: pulse.deliverySession,
-      roleOf: pulse.roleOf,
       reassignedTo: (lead) => db.chats.leadsReassignedTo(lead)
     })
   }
@@ -364,9 +363,9 @@ it('a sender that cannot take a turn just now gets its message back later, the o
   gone.add(LEAD)
   refusing.add('w1')
   await advance(10_000)
-  const [left] = await expectTried(1)
+  // The file already says «tried» while the notices are on their way.
+  await eventually(onDisk, (held) => held[0]?.senders?.join() === 'w1')
   expect(textsTo('w2')).toHaveLength(1)
-  expect(left.senders).toEqual(['w1'])
   refusing.clear()
   await advance(HQ_LEAD_BATCH_WINDOW_MS)
   await expectOnDisk(0)

@@ -48,12 +48,13 @@ export type HqOpenChatDeps = Pick<HqThreadsDeps, 'openTabs'> & {
 /**
  * LB1: the chat that has `id`'s work now: the end of its handoffs, or, when that one is closed, the last
  * open chat its records name. With none open, the end as before; null when no single chat continues it.
+ * `byOwner`: a Lead handover moves the team, never what the owner writes to a chat.
  */
-export function hqOpenChatOf(deps: HqOpenChatDeps, id: string): string | null {
+export function hqOpenChatOf(deps: HqOpenChatDeps, id: string, byOwner = false): string | null {
   const { pulse } = deps
   const end = pulse.deliverySession ? pulse.deliverySession(id) : (pulse.liveSessionOf?.(id) ?? id)
   const open = deps.openTabs?.() ?? null
-  if (!open || (end && open.has(end))) {
+  if (byOwner || !open || (end && open.has(end))) {
     return end
   }
   return pulse.recordedChain?.(id)?.findLast((chat) => open.has(chat)) ?? end
@@ -61,20 +62,18 @@ export function hqOpenChatOf(deps: HqOpenChatDeps, id: string): string | null {
 
 /**
  * LB1: who gets a message for `target` — the Lead its plan names now, unless only `target`'s own chain is
- * open. `recordedOnly`: a chat known by its thread alone does not count, as it may be a stranger there.
+ * open. Records alone decide, for direct, urgent and held messages alike.
  */
 export async function hqRecipientOf(
   deps: Parameters<typeof hqLeadSuccessorOf>[0] & HqOpenChatDeps,
   target: string,
-  from: string | null,
-  recordedOnly = false
+  from: string | null
 ): Promise<{ sessionId: string | null; tookOver: HqLeadResult | null }> {
   const own = hqOpenChatOf(deps, target)
-  const successor =
+  const tookOver =
     (await hqLeadSuccessorOf(deps, { sessionId: target }, from)) ??
     // Why again (Codex 22.12): the plan can name the Lead by its chat after a handoff.
     (own && own !== target ? await hqLeadSuccessorOf(deps, { sessionId: own }, from) : null)
-  const tookOver = recordedOnly && successor?.byThreadOnly ? null : successor
   const next = tookOver && hqOpenChatOf(deps, tookOver.sessionId)
   const open = deps.openTabs?.()
   return next && (!open || open.has(next) || !own || !open.has(own))

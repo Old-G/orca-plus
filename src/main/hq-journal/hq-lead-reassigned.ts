@@ -1,5 +1,5 @@
 // Custom build (T12, 02.12): the Lead `orca hq reassign --from <old> --to <new>` named, for a message that
-// comes to the old Lead after the move (hq-lead-of's successor asks it before its launched-Lead guess).
+// comes to the old Lead after the move (hq-lead-of's successor asks it when no plan says who took over).
 import type { HqLeadResult } from '../../shared/hq-lead-of'
 import type { HqLeadSuccessorAsk, HqLeadSuccessorDeps, HqPlanText } from './hq-lead-of'
 import type { hqPlanLeadRefs } from './hq-lead-plan-line'
@@ -42,25 +42,10 @@ export function hqReassignedLead(
     const address = next.lead.includes('/') ? next.lead : null
     const onThread = address ? deps.listSessionsByAddress(address)[0]?.sessionId : undefined
     const start = next.sessionId || onThread || next.lead
-    let sessionId = deps.liveSessionOf?.(start) ?? start
-    let byThreadOnly = false
+    const sessionId = deps.liveSessionOf?.(start) ?? start
     const thread = deps.getSession(sessionId)?.address ?? address
-    // Why: a Lead relaunched on its thread without a recorded handoff; its one open chat leads now.
-    if (open && !open.has(sessionId) && thread) {
-      const ends = [
-        ...new Set(
-          deps
-            .listSessionsByAddress(thread)
-            .map((s) => deps.liveSessionOf?.(s.sessionId) ?? s.sessionId)
-        )
-      ].filter((id) => open.has(id))
-      if (ends.length === 1) {
-        sessionId = ends[0]
-        byThreadOnly = true
-      }
-    }
     const names = [...new Set([next.lead, ...namesOf(sessionId, thread)])]
-    return { lead: next.lead, sessionId, address: thread, names, plan: planOf(names), byThreadOnly }
+    return { lead: next.lead, sessionId, address: thread, names, plan: planOf(names) }
   }
   let names = namesOf(ask.sessionId, ask.address)
   const seen = new Set(names)
@@ -90,7 +75,6 @@ export function hqReassignedLead(
     plan: found.plan?.file ?? '',
     address: found.address,
     sessionId: found.sessionId,
-    open: open ? open.has(found.sessionId) : null,
-    ...(found.byThreadOnly ? { byThreadOnly: true } : {})
+    open: open ? open.has(found.sessionId) : null
   }
 }

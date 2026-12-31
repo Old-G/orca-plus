@@ -14,6 +14,4 @@ export type HqLeadResult = {
   open: boolean | null
   /** The chat the plan line names, when a handoff moved the Lead on to `sessionId`. */
   handedOffFrom?: string
-  /** No record names `sessionId`: it is only the one open chat on the Lead's thread. */
-  byThreadOnly?: true
 }

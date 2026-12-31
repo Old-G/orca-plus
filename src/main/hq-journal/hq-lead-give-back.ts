@@ -61,8 +61,13 @@ function noticeText(address: string, prompts: string[], why: HqLeadReturnReason)
 /** A row holds a limited body; a longer message takes several, so its end is not lost. */
 export function partsOf(prompt: string): { body: string; key: unknown[] }[] {
   const parts: { body: string; key: unknown[] }[] = []
-  for (let at = 0; at < prompt.length; at += HQ_JOURNAL_BODY_MAX) {
-    parts.push({ body: prompt.slice(at, at + HQ_JOURNAL_BODY_MAX), key: [prompt, at] })
+  for (let at = 0, end = 0; at < prompt.length; at = end) {
+    end = Math.min(at + HQ_JOURNAL_BODY_MAX, prompt.length)
+    // A cut in the middle of a two-unit character moves before it.
+    if (end < prompt.length && /[\uD800-\uDBFF]/.test(prompt[end - 1])) {
+      end -= 1
+    }
+    parts.push({ body: prompt.slice(at, end), key: [prompt, at] })
   }
   return parts
 }
@@ -119,9 +124,6 @@ async function returnToSender(
       return admitted.sessionId
     }
   }
-  if (deps.paused?.()) {
-    throw new SenderRefusedError('The HQ+ journal is off.')
-  }
   const now = current()
   if (now && deps.canTake(now) && (!last || deps.working(now))) {
     throw new SenderRefusedError(
@@ -150,6 +152,9 @@ export async function hqGiveBackLeadBatch(
   for (const [sender, prompts] of bySender) {
     try {
       const told = sender ? await returnToSender(deps, held, sender, prompts, why, last) : null
+      if (!told && deps.paused?.()) {
+        throw new SenderRefusedError('The HQ+ journal is off.')
+      }
       const outcome = told
         ? `returned to ${deps.pulse.getSession(told)?.address ?? told}`
         : 'its sender could not be told'

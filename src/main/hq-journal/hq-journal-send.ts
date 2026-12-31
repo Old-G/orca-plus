@@ -83,18 +83,18 @@ export function createHqSend(
   }
 
   // LB1: the same rule as a Lead's held messages — a closed end of the chain gives way to its last open chat.
-  const openChatOf = (id: string): string =>
-    hqOpenChatOf(deps, id) ?? deliverySession(deps.pulse, id)
+  const openChatOf = (id: string, byOwner: boolean): string =>
+    hqOpenChatOf(deps, id, byOwner) ?? deliverySession(deps.pulse, id)
 
-  const liveDeps: HqSendLiveDeps = {
+  const liveDepsFor = (byOwner: boolean): HqSendLiveDeps => ({
     getSession: (sessionId) => deps.pulse.getSession(sessionId),
-    liveSessionOf: openChatOf,
+    liveSessionOf: (id) => openChatOf(id, byOwner),
     openTabs: deps.openTabs
-  }
+  })
 
   /** The chat `to` names: a thread's open chat (else its newest), or a session id (a chat with no
    *  thread yet too). */
-  const locate = async (to: string) => {
+  const locate = async (to: string, liveDeps: HqSendLiveDeps) => {
     const byId = !to.includes('/')
     // Why: a chat in one long first turn has no address yet; its session id still reaches it.
     const known = byId ? deps.pulse.getSession(to) : null
@@ -141,7 +141,10 @@ export function createHqSend(
     const asked = exact
       ? message.address.trim()
       : await hqSendAddress(message.address.trim(), scope.sessionId, deps.leadOf)
-    let spot = await locate(asked)
+    // The owner typing from HQ+ goes where the owner aimed it: the old tab stays usable by hand.
+    const ownerAimed = (scope.kind === 'overview' && !scope.sessionId) || exact
+    const liveDeps = liveDepsFor(ownerAimed)
+    let spot = await locate(asked, liveDeps)
     // Custom build (hq-lead-reassign): a chat moved to another Lead reaches that Lead when it writes
     // to one it had before — a brief or a plan read before the change still names the old one.
     const callerKey = scope.sessionId
@@ -151,36 +154,29 @@ export function createHqSend(
     const movedTo =
       callerKey && !exact ? (deps.pulse.leadMoveOf?.(callerKey, spot.key, between) ?? null) : null
     if (movedTo) {
-      spot = await locate(movedTo)
+      spot = await locate(movedTo, liveDeps)
     }
     // Custom build (hq-lead-successor, R3a 29.11): a Lead whose plan now names another Lead passes on
     // what comes to it — a worker's report, a reply, a brief that still names the old address — to the
     // Lead now, so a handover does not depend on `orca hq reassign` or on the old Lead forwarding.
-    // The owner typing from HQ+ goes where the owner aimed it: the old tab stays usable by hand.
-    const ownerAimed = (scope.kind === 'overview' && !scope.sessionId) || exact
     const originalTarget = spot.target.sessionId
     const tookOver = ownerAimed
       ? null
       : (await hqRecipientOf(deps, originalTarget, scope.sessionId)).tookOver
     if (tookOver) {
-      spot = await locate(tookOver.sessionId)
+      spot = await locate(tookOver.sessionId, liveDeps)
     }
     // Custom build (hq-handoff-parked, T7 25.11): a chat that handed off is parked — what is sent to it
     // goes to the chat that continues it, the end of its handoff chain. A brief, a plan or a Lead's
     // relay still names the old chat by its session id, and a closed one was even brought back for it.
-    // Why not openChatOf for the owner: a Lead handover moves the team, never the owner's answer to its chat.
-    const live = exact
-      ? spot.target.sessionId
-      : ownerAimed
-        ? deliverySession(deps.pulse, spot.target.sessionId)
-        : openChatOf(spot.target.sessionId)
+    const live = exact ? spot.target.sessionId : openChatOf(spot.target.sessionId, ownerAimed)
     const successor =
       !exact &&
       live !== spot.target.sessionId &&
       live !== scope.sessionId &&
       spot.target.sessionId !== scope.sessionId
     if (successor) {
-      spot = await locate(live)
+      spot = await locate(live, liveDeps)
     }
     const { to, byId, known, placed, target } = spot
     // Custom build (HX T1, owner 10.12): a report or a message to a Lead always arrives — a closed Lead

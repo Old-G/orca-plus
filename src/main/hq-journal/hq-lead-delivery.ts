@@ -74,8 +74,7 @@ export async function hqDeliverLeadBatch(
   const { sessionId, tookOver } = await hqRecipientOf(
     deps,
     linked ? held.sessionId : onThread,
-    null,
-    true
+    null
   )
   if (!sessionId) {
     return refused('several chats continue its Lead')
