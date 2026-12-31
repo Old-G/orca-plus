@@ -1,10 +1,10 @@
 // Custom build (oge-actions): which of a folded card's messages a chat really took. A draft waiting in the
 // chat's queue can be edited, and it keeps its id: the receipt alone says «taken» for a line cut out of it.
-import { structuredAgentSessionMessageSendMutation } from '../../shared/agent-session/requests/structured-agent-session-send-mutation'
 import { hqDmParts } from '../../shared/hq-dm-burst-parts'
 import { quotable, readHqIntake, type HqIntake } from '../../shared/hq-slack-intake'
 import { journalSqlReads } from '../native-chat/agent-session-journal/journal-sql-reads'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
+import { tookTurnAsSent } from '../orca-plus/waiting-replies/native-turn-receipt'
 import { messageRef } from './oge-actions'
 
 /** Shorter words («yes») may be another message of the thread quoted in the same turn. */
@@ -67,17 +67,12 @@ export async function takenTurn(
     if (body?.kind !== 'message' || body.role !== 'user') {
       return null
     }
-    const { envelope } = structuredAgentSessionMessageSendMutation({
-      sessionId,
-      clientOperationId: operation,
-      expectedRuntimeFence: null,
-      body,
-      delivery: 'queue-if-active'
-    })
     const text = body.blocks
       .flatMap((block) => (block.type === 'text' ? [block.text] : []))
       .join('\n')
-    return { edited: receipt?.fingerprint === envelope.payloadFingerprint ? null : text }
+    return {
+      edited: tookTurnAsSent(sessionId, operation, body, receipt?.fingerprint) ? null : text
+    }
   } catch {
     return null
   }

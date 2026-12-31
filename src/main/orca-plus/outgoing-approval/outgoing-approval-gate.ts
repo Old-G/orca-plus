@@ -257,6 +257,11 @@ export class OutgoingApprovalGate {
     return this.pending().filter((draft) => !this.ruled.has(draft.id))
   }
 
+  /** Custom build (message-into-turn): whether a call of this chat waits for the owner now. */
+  holdsChat(agentSessionId: string): boolean {
+    return this.pending().some((draft) => draft.call?.agentSessionId === agentSessionId)
+  }
+
   pending(): PulseDraft[] {
     return this.deps
       .db()

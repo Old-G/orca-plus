@@ -36,7 +36,8 @@ beforeEach(() => {
           sessionId,
           location: { workspaceId: WORKTREE, executionHostId: 'local' },
           lease: { runtimeFence: fence }
-        })
+        }),
+        readCommandReceipt: async () => ({ verdict: 'absent' })
       },
       isWorkspaceGone: (workspaceId: string) => gone && workspaceId === WORKTREE
     },

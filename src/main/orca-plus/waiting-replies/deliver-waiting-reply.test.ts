@@ -7,7 +7,12 @@ vi.mock('../../runtime/orchestration/turn-delivery/send-agent-turn', () => ({
 }))
 vi.mock('../../native-chat/agent-session-wire/host/structured-agent-session-registry', () => ({
   getStructuredAgentSessionHost: () => ({
-    deps: { store: { getRecord: () => ({ lease: { runtimeFence: 1 } }) } },
+    deps: {
+      store: {
+        getRecord: () => ({ lease: { runtimeFence: 1 } }),
+        readCommandReceipt: async () => ({ verdict: 'absent' })
+      }
+    },
     waitForSendSettlement: (...args: unknown[]) => settle(...args)
   })
 }))

@@ -2,15 +2,13 @@ import type { PulseWaiting } from '../../shared/pulse-types'
 import type { CommandReceipt } from '../native-chat/agent-session-journal/writing/command-receipt-schema'
 import { reviewIdentity } from './hq-incoming-duplicate'
 import type { IncomingReviewResult } from '../../shared/hq-incoming-review'
-import {
-  agentSessionSendBodyFingerprint,
-  structuredAgentSessionMessageSendMutation
-} from '../../shared/agent-session/requests/structured-agent-session-send-mutation'
+import { agentSessionSendBodyFingerprint } from '../../shared/agent-session/requests/structured-agent-session-send-mutation'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import {
   readWaitingReplyReceipt,
   waitingReplyOperationId
 } from '../orca-plus/waiting-replies/waiting-reply-admission'
+import { tookTurnAsSent } from '../orca-plus/waiting-replies/native-turn-receipt'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { incomingHash } from './hq-incoming-hold'
 import { incomingInput, type IncomingInput } from './hq-incoming-input'
@@ -54,7 +52,7 @@ async function readLegacySettlement(
   if (value.submission.dispatchState !== 'accepted' || !receipt.fingerprint) {
     return 'unknown'
   }
-  // The original queue-if-active request, including its checkpoint, is bound by the command receipt.
+  // The original request, including its checkpoint, is bound by the command receipt.
   const body = await Promise.resolve()
     .then(() => host.journalReads(sessionId))
     .then((reads) => reads.submissionBody(operation, { family: true }))
@@ -67,14 +65,7 @@ async function readLegacySettlement(
   ) {
     return 'unknown'
   }
-  const envelope = structuredAgentSessionMessageSendMutation({
-    sessionId,
-    clientOperationId: operation,
-    expectedRuntimeFence: null,
-    body,
-    delivery: 'queue-if-active'
-  }).envelope
-  if (envelope.payloadFingerprint !== receipt.fingerprint) {
+  if (!tookTurnAsSent(sessionId, operation, body, receipt.fingerprint)) {
     return 'unknown'
   }
   const state = incomingDispatch(value, operation, [

@@ -12,7 +12,10 @@ import { hqDmParts, hqJoinDm } from '../../shared/hq-dm-burst'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import { mintAgentSessionOperationId } from '../runtime/orchestration/mailbox/structured-pointer/structured-pointer-operation-id'
-import { submitNativeTurn } from '../orca-plus/waiting-replies/deliver-waiting-reply'
+import {
+  HQ_ROUTER_OWNER_SENDER,
+  submitNativeTurn
+} from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import {
   turnEvents,
   type IntakeTurn,
@@ -78,7 +81,8 @@ type NativeTurns = {
     sessionId: string,
     prompt: string,
     operation: string,
-    validate: () => void
+    validate: () => void,
+    owner: boolean
   ) => Promise<AgentSessionSendResult | null | undefined>
 }
 
@@ -109,8 +113,9 @@ const native: NativeTurns = {
       ? null
       : undefined
   },
-  submit: async (chat, prompt, operation, validate) => {
-    const reply = await submitNativeTurn(chat, prompt, 'hq-router', operation, validate)
+  submit: async (chat, prompt, operation, validate, owner) => {
+    const sender = owner ? HQ_ROUTER_OWNER_SENDER : 'hq-router'
+    const reply = await submitNativeTurn(chat, prompt, sender, operation, validate)
     if (!reply || reply.kind === 'refused') {
       return null
     }
@@ -226,7 +231,7 @@ export async function runIntakeTurn(
       }
     }
     const reply = await host
-      .submit(where.sessionId, prompt, operation, current)
+      .submit(where.sessionId, prompt, operation, current, request.owner === true)
       .catch(() => (stopped === undefined ? undefined : null))
     const message = reply && 'queued' in reply ? reply.queued.messageId : reply?.clientMessageId
     if (message && message !== operation) {
