@@ -114,9 +114,9 @@ it('keeps the card away while the message waits in an open chat, for an hour at 
 })
 
 it.each([
-  // A card sent to several projects elsewhere: main holds it for them, and no chat has this message.
-  ['no chat is named', { ...pending, waitingFor: undefined }, 'No chat has taken the message yet'],
-  ['the chat is not open here', pending, 'No chat has taken the message yet']
+  // A card sent to several projects elsewhere: main holds it for them, and some may already have it.
+  ['no chat is named', { ...pending, waitingFor: undefined }, 'No confirmation yet.'],
+  ['the chat is not open here', pending, 'No confirmation yet.']
 ])('brings the card back after a minute when %s', async (_name, answer, said) => {
   sendToChat.mockResolvedValue(answer)
   const cardId = settle(`nobody ${_name}`)

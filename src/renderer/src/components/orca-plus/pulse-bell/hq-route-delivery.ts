@@ -116,8 +116,8 @@ function stillToTake(title: string | null): string {
         { name: title }
       )
     : translate(
-        'auto.hqRoute.nobodyTook',
-        'No chat has taken the message yet. Orca+ keeps checking; no second copy is sent.'
+        'auto.hqRoute.notConfirmed',
+        'No confirmation yet. Orca+ keeps checking; no second copy is sent.'
       )
 }
 

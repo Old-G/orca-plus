@@ -30,7 +30,7 @@ const toasts = vi.hoisted(() => ({
 }))
 vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), toasts) }))
 
-import { hqInboxCardId, isHqCardSettling } from './hq-card-settling'
+import { hqInboxCardId, isHqCardSettling, refuseSecondHqAnswer } from './hq-card-settling'
 import { HqPlusRouterCardView } from './HqPlusRouterCard'
 import { showHqIntakeCard } from '../pulse-bell/hq-intake-toasts'
 import { useAppStore } from '@/store'
@@ -543,6 +543,31 @@ it('a send to several says who has it and who waits', async () => {
   expect(toasts.info.mock.calls.map(([text]) => text)).toEqual([
     'Sent to: ACME. On its way to: DOCS.'
   ])
+})
+
+it('a send to several with one stopped gives the card back in a minute and its buttons in ten', async () => {
+  const answer: HqCardParts = {
+    state: 'parts',
+    parts: [
+      { slug: 'acme', name: 'ACME', state: 'stopped' },
+      { slug: 'docs', name: 'DOCS', state: 'waiting' }
+    ]
+  }
+  sendIntakeToProjects.mockResolvedValue(answer)
+  intakeCardParts.mockResolvedValue(answer)
+  await show()
+  press('several…')
+  press('→ ACME')
+  press('→ DOCS')
+  press('Send to 2 projects')
+  const card = hqInboxCardId(id)
+  await flush(59_000)
+  expect(isHqCardSettling(card)).toBe(true)
+  await flush(2_000)
+  expect(isHqCardSettling(card)).toBe(false)
+  expect(refuseSecondHqAnswer(card)).toBe(true)
+  await flush(10 * 60_000)
+  expect(refuseSecondHqAnswer(card)).toBe(false)
 })
 
 describe('the popup', () => {
