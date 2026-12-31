@@ -508,6 +508,46 @@ it.each<[string, HqCardParts | null, boolean]>([
   expect(!!screen.queryByText(hqSendToProjectStop('gone').error)).toBe(!off)
 })
 
+it('a send that waits on a busy lead says where it stands, and the card stays away', async () => {
+  sendIntakeToProject.mockResolvedValue(waiting)
+  await show()
+  press('→ ACME')
+  await flush(5 * 60_000)
+  expect(toasts.info.mock.calls).toEqual([
+    [waiting.note, { id: 'loading', duration: expect.any(Number) }]
+  ])
+  expect(isHqCardSettling(hqInboxCardId(id))).toBe(true)
+})
+
+it.each<[string, 'waiting' | 'stopped', string, boolean]>([
+  ['still on its way keeps the card away', 'waiting', 'Sent to: ACME. On its way to: DOCS.', true],
+  ['that stopped brings the card back at once', 'stopped', 'Not sent to: DOCS.', false]
+])('a send to several: a project %s', async (_name, docs, said, off) => {
+  const answer: HqCardParts = {
+    state: 'parts',
+    parts: [
+      { slug: 'acme', name: 'ACME', state: docs === 'stopped' ? 'waiting' : 'sent' },
+      docs === 'stopped'
+        ? { slug: 'docs', name: 'DOCS', state: docs, error: 'Several leads.' }
+        : { slug: 'docs', name: 'DOCS', state: docs }
+    ]
+  }
+  sendIntakeToProjects.mockResolvedValue(answer)
+  intakeCardParts.mockResolvedValue(answer)
+  await show()
+  press('several…')
+  press('→ ACME')
+  press('→ DOCS')
+  press('Send to 2 projects')
+  await flush(off ? 5 * 60_000 : 0)
+  expect(isHqCardSettling(hqInboxCardId(id))).toBe(off)
+  if (off) {
+    expect(toasts.info.mock.calls.map(([text]) => text)).toEqual([said])
+  } else {
+    expect(screen.queryByText(new RegExp(said))).toBeTruthy()
+  }
+})
+
 describe('the popup', () => {
   it('once out in parts, takes no new note: a repeat brings the first words', async () => {
     intakeCardParts.mockResolvedValue({

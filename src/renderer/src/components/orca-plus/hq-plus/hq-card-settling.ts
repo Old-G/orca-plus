@@ -28,6 +28,8 @@ const inFlight = new Set<string>()
 const overdue = new Map<string, { done: HqPlusDone }>()
 /** Answered for good: main took the decision, so no stale read brings the card back. */
 const final = new Set<string>()
+/** Per answer in flight: main still has it, so its wait starts anew. */
+const stillWaits = new Map<string, () => void>()
 const timers = new Map<string, ReturnType<typeof setTimeout>>()
 const listeners = new Set<() => void>()
 let screens = 0
@@ -103,6 +105,12 @@ function bringBackUnanswered(id: string, onOverdue?: () => void): void {
   }
 }
 
+/** Main has the message on record and only the chat is yet to take it. That is not «no answer», however long
+ *  the chat is busy: the card stays off the owner's eyes, or goes off again. For every check that finds so. */
+export function hqCardStillWaits(id: string): void {
+  stillWaits.get(id)?.()
+}
+
 /** Runs a card's answer. One that takes too long brings the card back, still locked, with the reason;
  *  a late success takes it off again. */
 export async function trackHqCard<T extends { ok: boolean }>(
@@ -112,22 +120,39 @@ export async function trackHqCard<T extends { ok: boolean }>(
 ): Promise<T> {
   inFlight.add(id)
   stopTimer(id)
-  const watchdog = setTimeout(() => bringBackUnanswered(id, onOverdue), HQ_ANSWER_WAIT_MS)
-  try {
-    const result = await action()
-    if (result.ok && decides) {
-      final.add(id)
-    }
+  let watchdog: ReturnType<typeof setTimeout> | undefined
+  const watch = (waitMs: number): void => {
+    clearTimeout(watchdog)
+    watchdog = setTimeout(() => bringBackUnanswered(id, onOverdue), waitMs)
+  }
+  const takeOffAgain = (): void => {
     const held = overdue.get(id)
-    if (result.ok && held) {
+    if (held) {
       put({
         settling: new Map(state.settling).set(id, held),
         errors: without(state.errors, id)
       })
     }
+  }
+  stillWaits.set(id, () => {
+    takeOffAgain()
+    overdue.delete(id)
+    // Why longer: a hidden window runs its timers once a minute, the checks among them.
+    watch(3 * HQ_ANSWER_WAIT_MS)
+  })
+  watch(HQ_ANSWER_WAIT_MS)
+  try {
+    const result = await action()
+    if (result.ok && decides) {
+      final.add(id)
+    }
+    if (result.ok) {
+      takeOffAgain()
+    }
     return result
   } finally {
     clearTimeout(watchdog)
+    stillWaits.delete(id)
     overdue.delete(id)
     inFlight.delete(id)
     if (state.settling.has(id) && !final.has(id)) {

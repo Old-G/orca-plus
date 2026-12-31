@@ -117,14 +117,13 @@ export async function sendHqPlusCardToProject(
   let result: HqSendToProjectResult
   try {
     result = (
-      await untilTaken(
-        project.name,
-        ask,
-        ({ state }) => state === 'waiting',
-        translate('auto.hqPlus.project.opening', 'Opening the lead of «{{name}}»…', {
+      await untilTaken(project.name, ask, ({ state }) => state === 'waiting', {
+        card: chosen.id,
+        stands: (one) => (one.state === 'waiting' ? one.note : ''),
+        saying: translate('auto.hqPlus.project.opening', 'Opening the lead of «{{name}}»…', {
           name: project.name
         })
-      )
+      })
     ).result
   } catch (error) {
     // Why: a lost answer says nothing of the message, which may have gone.

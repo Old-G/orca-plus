@@ -55,7 +55,15 @@ export async function sendHqPlusCardToProjects(
               projects.map(({ slug }) => slug),
               chosen
             ),
-      (one) => one.state === 'parts' && one.parts.some(({ state }) => state === 'waiting')
+      // Why not with a stopped one: that project waits for the owner's press, so the card is shown.
+      (one) =>
+        one.state === 'parts' &&
+        one.parts.some(({ state }) => state === 'waiting') &&
+        !one.parts.some(({ state }) => state === 'stopped'),
+      {
+        card: chosen.id,
+        stands: (one) => (one.state === 'parts' ? whereItStands(one.parts) : '')
+      }
     )
     if (result.state === 'sent') {
       const has = result.names?.join(', ')

@@ -3,12 +3,16 @@ import { toast } from 'sonner'
 import { translate } from '@/i18n/i18n'
 import { useAppStore } from '@/store'
 import { resolveAgentSessionTabTitle } from '../../tab-bar/model/tab-bar-item-model'
+import { hqCardStillWaits, hqInboxCardId } from '../hq-plus/hq-card-settling'
 
 // Why: a chat that was asleep took 73 s to take its turn (22.12).
 const DELIVERY_STEP_MS = 2_000
-const DELIVERY_WAIT_MS = 10 * 60_000
-// Why: a busy chat takes its mail when its turn ends, so the spinner would turn for minutes and read as
-// stuck; the owner then sent the same message a second way (31.12).
+// Why an hour: a busy chat takes its mail when its turn ends, and one message in seven waited over ten
+// minutes for that (31.12). Past the first minute there is no hurry to hear of it.
+const DELIVERY_WAIT_MS = 60 * 60_000
+const DELIVERY_SLOW_AFTER_MS = 60_000
+const DELIVERY_SLOW_STEP_MS = 15_000
+// Why: a spinner that turns for minutes reads as stuck; the owner sent the same message a second way.
 const DELIVERY_SPIN_MS = 6_000
 const DELIVERY_NOTE_MS = 7_000
 
@@ -102,35 +106,52 @@ export function intakeFailure(
   return NOT_SENT
 }
 
+/** Where a message to a chat stands once the wait outlasts the spinner; `waitingFor` is the chat that has it. */
+export function stillToTake(waitingFor: string | undefined): string {
+  return translate(
+    'auto.hqRoute.stillToTake',
+    '«{{name}}» has not taken the message yet, it may be busy. Orca+ keeps checking; no second copy is sent.',
+    { name: hqChatTitle(waitingFor) ?? translate('auto.hqRoute.theChat', 'The chat') }
+  )
+}
+
 /** Runs `ask` again while the chat has yet to take the turn; every repeat is a check, not a send. */
 export async function untilTaken<T>(
   name: string,
   ask: (check: boolean) => Promise<T>,
   pending: (result: T) => boolean,
-  saying = translate('auto.hqRoute.delivering', 'Delivering to «{{name}}»', { name })
+  {
+    card,
+    stands,
+    saying = translate('auto.hqRoute.delivering', 'Delivering to «{{name}}»', { name })
+  }: {
+    /** The inbox item whose card is off screen meanwhile; it stays so while the message waits. */
+    card: string | undefined
+    /** What the last check knows of the delivery, never a promise. */
+    stands: (result: T) => string
+    saying?: string
+  }
 ): Promise<{ result: T; waited: boolean }> {
   let result = await ask(false)
   if (!pending(result)) {
     return { result, waited: false }
   }
   const started = Date.now()
+  const passed = (): number => Date.now() - started
   const id = toast.loading(saying)
   let spinning = true
   try {
-    while (pending(result) && Date.now() - started < DELIVERY_WAIT_MS) {
-      await new Promise((resolve) => setTimeout(resolve, DELIVERY_STEP_MS))
+    while (pending(result) && passed() < DELIVERY_WAIT_MS) {
+      if (card) {
+        hqCardStillWaits(hqInboxCardId(card))
+      }
+      const step = passed() < DELIVERY_SLOW_AFTER_MS ? DELIVERY_STEP_MS : DELIVERY_SLOW_STEP_MS
+      await new Promise((resolve) => setTimeout(resolve, step))
       result = await ask(true)
-      if (spinning && pending(result) && Date.now() - started >= DELIVERY_SPIN_MS) {
+      if (spinning && pending(result) && passed() >= DELIVERY_SPIN_MS) {
         spinning = false
         // The same id: the spinner itself becomes a note that goes away; the checks go on unseen.
-        toast.info(
-          translate(
-            'auto.hqRoute.whenFree',
-            '«{{name}}» takes the message as soon as it is free. No need to send it again.',
-            { name }
-          ),
-          { id, duration: DELIVERY_NOTE_MS }
-        )
+        toast.info(stands(result), { id, duration: DELIVERY_NOTE_MS })
       }
     }
     return { result, waited: true }
