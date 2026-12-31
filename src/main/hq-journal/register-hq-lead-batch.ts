@@ -73,7 +73,7 @@ export function registerHqLeadBatch(
   const paused = (): boolean => delivery.enabled?.() === false
   const leadBatch = createHqLeadBatch({
     paused,
-    busy: (held) => working(hqLeadBatchSession(threadPulse, held, delivery.openTabs)),
+    busy: (held) => working(hqLeadBatchSession(delivery, held)),
     flush: async (held, prompt) => {
       const before = await admitted(held)
       if (before !== false) {
@@ -98,6 +98,7 @@ export function registerHqLeadBatch(
           ...native,
           pulse: threadPulse,
           openTabs: delivery.openTabs,
+          planHeirs: delivery.planHeirs,
           working,
           paused,
           // Unknown tabs count as open: trying again is safer than giving up on the sender.
@@ -111,7 +112,11 @@ export function registerHqLeadBatch(
     folderGone,
     admitted,
     giveUp: (held, prompt) =>
-      hqLeadBatchGiveUp({ pulse: threadPulse, now: Date.now }, held, prompt),
+      hqLeadBatchGiveUp(
+        { pulse: threadPulse, openTabs: delivery.openTabs, now: Date.now },
+        held,
+        prompt
+      ),
     load: async () => {
       const text = await readFile(leadBatchFile, 'utf8').catch((error: unknown) => {
         if ((error as NodeJS.ErrnoException | null)?.code === 'ENOENT') {
@@ -143,8 +148,7 @@ export function registerHqLeadBatch(
         (held) =>
           held.address === address ||
           held.sessionId === sessionId ||
-          hqLeadBatchSession(threadPulse, held, delivery.openTabs) === sessionId ||
-          delivery.successor?.(held.sessionId) === sessionId
+          hqLeadBatchSession(delivery, held) === sessionId
       ) ?? null
   void leadBatch.start()
   return leadBatch

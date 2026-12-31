@@ -17,9 +17,15 @@ import { HQ_SEND_TO_LEAD } from '../../shared/hq-lead-of'
 import { journalEntryAsInput } from './hq-journal-adapters'
 import type { HqCallerScope } from './hq-journal-rooms'
 import type { HqThreads, HqThreadsDeps } from './hq-journal-threads'
-import { hqLeadBatchSession } from './hq-lead-delivery'
 import { hqLeadBatchPrompt, hqLeadUrgent } from './hq-lead-batch'
-import { hqLeadPassedOnLine, hqOpenChatOf, hqRecipientOf } from './hq-lead-successor'
+import {
+  HQ_RECIPIENT_TRIES,
+  HqRecipientChangedError,
+  hqContinuationOf,
+  hqLeadPassedOnLine,
+  hqPlanHeirOf,
+  hqRecipientOf
+} from './hq-lead-successor'
 import { createHqPhoneSend, hqPhoneUnsentRows } from './hq-phone-send'
 import {
   hqColdChat,
@@ -56,7 +62,7 @@ export function hqRoomOf(scope: HqCallerScope): string {
   return scope.kind === 'room' ? scope.room : HQ_JOURNAL_ALL_ROOMS
 }
 
-export { hqLeadBatchSession, hqDeliverLeadBatch, hqLeadBatchGiveUp } from './hq-lead-delivery'
+export { hqDeliverLeadBatch, hqLeadBatchGiveUp } from './hq-lead-delivery'
 
 export function createHqSend(
   deps: HqThreadsDeps,
@@ -82,19 +88,27 @@ export function createHqSend(
     }
   }
 
-  // LB1: the same rule as a Lead's held messages — a closed end of the chain gives way to its last open chat.
-  const openChatOf = (id: string, byOwner: boolean): string =>
-    hqOpenChatOf(deps, id, byOwner) ?? deliverySession(deps.pulse, id)
+  const only = (sessionId: string | null | undefined): string => {
+    if (!sessionId) {
+      throw new Error('Two chats continue this one. Select the exact session.')
+    }
+    return sessionId
+  }
 
+  // What the owner writes to a chat stays with it and with the chat that continues it.
   const liveDepsFor = (byOwner: boolean): HqSendLiveDeps => ({
     getSession: (sessionId) => deps.pulse.getSession(sessionId),
-    liveSessionOf: (id) => openChatOf(id, byOwner),
+    liveSessionOf: (id) =>
+      byOwner ? deliverySession(deps.pulse, id) : only(hqContinuationOf(deps, id)),
     openTabs: deps.openTabs
   })
 
   /** The chat `to` names: a thread's open chat (else its newest), or a session id (a chat with no
    *  thread yet too). */
-  const locate = async (to: string, liveDeps: HqSendLiveDeps) => {
+  const locate = async (to: string, liveDeps: HqSendLiveDeps, from: string | null) => {
+    // Why: a chat that writes to its own address means the others on it.
+    const on = to.includes('/') ? deps.pulse.listSessionsByAddress(to) : []
+    const others = on.filter((session) => session.sessionId !== from)
     const byId = !to.includes('/')
     // Why: a chat in one long first turn has no address yet; its session id still reaches it.
     const known = byId ? deps.pulse.getSession(to) : null
@@ -107,17 +121,16 @@ export function createHqSend(
             project: placed?.kind === 'room' ? placed.project : 'hq',
             worktreeId: placed?.worktreeId ?? null
           })
-        : hqPickOnAddress(liveDeps, to, deps.pulse.listSessionsByAddress(to))
+        : hqPickOnAddress(liveDeps, to, others.length ? others : on)
     if (!target) {
       throw new HqNotDeliveredError(
         `No chat works on ${to}; \`orca hq sessions --json\` lists the chats — send to its sessionId.`
       )
     }
-    // Why: a Lead is named by its thread when it has one, as `orca hq reassign` wrote it.
-    return { to, byId, known, placed, target, key: (byId ? known?.address : to) ?? to }
+    return { to, byId, known, placed, target }
   }
 
-  return guardOwnerReplies(deps, async (scope, message, validate) => {
+  const sendOnce: Parameters<typeof guardOwnerReplies>[1] = async (scope, message, validate) => {
     const onClosed = message.onClosed ?? 'revive'
     // Why (Codex 19.12, P1): an owner's go-ahead answers the chat that asked, not whoever took its work.
     const exact = message.exact === true
@@ -132,7 +145,7 @@ export function createHqSend(
       message.phonePaired && deps.phoneSend
         ? createHqPhoneSend(deps.phoneSend, message.phonePaired)
         : null
-    const mayGo = phone
+    const allowed = phone
       ? () => {
           validate?.()
           phone.check()
@@ -144,7 +157,7 @@ export function createHqSend(
     // The owner typing from HQ+ goes where the owner aimed it: the old tab stays usable by hand.
     const ownerAimed = (scope.kind === 'overview' && !scope.sessionId) || exact
     const liveDeps = liveDepsFor(ownerAimed)
-    let spot = await locate(asked, liveDeps)
+    let spot = await locate(asked, liveDeps, scope.sessionId)
     // Custom build (hq-lead-reassign): a chat moved to another Lead reaches that Lead when it writes
     // to one it had before — a brief or a plan read before the change still names the old one.
     const callerKey = scope.sessionId
@@ -152,38 +165,41 @@ export function createHqSend(
       : null
     const between = { from: scope.sessionId, to: spot.target.sessionId }
     const movedTo =
-      callerKey && !exact ? (deps.pulse.leadMoveOf?.(callerKey, spot.key, between) ?? null) : null
+      callerKey && !exact ? (deps.pulse.leadMoveOf?.(callerKey, spot.to, between) ?? null) : null
     if (movedTo) {
-      spot = await locate(movedTo, liveDeps)
+      spot = await locate(movedTo, liveDeps, scope.sessionId)
     }
-    // Custom build (hq-lead-successor, R3a 29.11): a Lead whose plan now names another Lead passes on
-    // what comes to it — a worker's report, a reply, a brief that still names the old address — to the
-    // Lead now, so a handover does not depend on `orca hq reassign` or on the old Lead forwarding.
+    // HL1 (31.12): from here one rule says who gets it (hq-lead-successor): a Lead that handed over passes on
+    // what comes to it, and a chat that handed off is parked, its work going on in the next one.
     const originalTarget = spot.target.sessionId
-    const tookOver = ownerAimed
-      ? null
-      : (await hqRecipientOf(deps, originalTarget, scope.sessionId)).tookOver
-    if (tookOver) {
-      spot = await locate(tookOver.sessionId, liveDeps)
+    const planned = ownerAimed ? undefined : await hqPlanHeirOf(deps)
+    const choose = (): { sessionId: string; tookOver: boolean } | null =>
+      exact
+        ? { sessionId: originalTarget, tookOver: false }
+        : ownerAimed
+          ? { sessionId: deliverySession(deps.pulse, originalTarget), tookOver: false }
+          : hqRecipientOf(deps, originalTarget, scope.sessionId, planned)
+    const chosen = choose()
+    const recipient = only(chosen?.sessionId)
+    const tookOver = chosen?.tookOver === true
+    const successor = recipient !== originalTarget && !tookOver
+    if (recipient !== originalTarget) {
+      spot = await locate(recipient, liveDeps, scope.sessionId)
     }
-    // Custom build (hq-handoff-parked, T7 25.11): a chat that handed off is parked — what is sent to it
-    // goes to the chat that continues it, the end of its handoff chain. A brief, a plan or a Lead's
-    // relay still names the old chat by its session id, and a closed one was even brought back for it.
-    const live = exact ? spot.target.sessionId : openChatOf(spot.target.sessionId, ownerAimed)
-    const successor =
-      !exact &&
-      live !== spot.target.sessionId &&
-      live !== scope.sessionId &&
-      spot.target.sessionId !== scope.sessionId
-    if (successor) {
-      spot = await locate(live, liveDeps)
-    }
+    const mayGo = ownerAimed
+      ? allowed
+      : () => {
+          allowed?.()
+          if (choose()?.sessionId !== recipient) {
+            throw new HqRecipientChangedError()
+          }
+        }
     const { to, byId, known, placed, target } = spot
     // Custom build (HX T1, owner 10.12): a report or a message to a Lead always arrives — a closed Lead
     // is brought back (its successor was already picked above), never refused for want of `--revive`.
     const toLead =
       message.address.trim().toLowerCase() === HQ_SEND_TO_LEAD ||
-      tookOver !== null ||
+      tookOver ||
       isLead(target.sessionId)
     const closedMode: HqSendOnClosed = toLead ? 'revive' : onClosed
     // Why: a session id Orca+ never saw gets «No open chat <id>» below, not a closed chat of a guessed project.
@@ -233,7 +249,7 @@ export function createHqSend(
         address,
         (held) =>
           held.sessionId === target.sessionId &&
-          hqLeadBatchSession(deps.pulse, held, deps.openTabs) === target.sessionId
+          hqRecipientOf(deps, held.sessionId, null, planned)?.sessionId === target.sessionId
       )
     ) {
       batch = null
@@ -387,5 +403,22 @@ export function createHqSend(
     return held
       ? { entry, sessionId: target.sessionId, reopened, heldUntil: held.dueAt, ...forwarded }
       : { entry, sessionId: deliveredTo, reopened, ...forwarded }
+  }
+
+  return guardOwnerReplies(deps, async (scope, message, validate) => {
+    for (let tries = 1; ; tries += 1) {
+      try {
+        return await sendOnce(scope, message, validate)
+      } catch (error) {
+        if (!(error instanceof HqRecipientChangedError)) {
+          throw error
+        }
+        if (tries >= HQ_RECIPIENT_TRIES) {
+          throw new HqNotDeliveredError(
+            `The work of ${message.address} is being handed over. Not sent. Send again in a moment.`
+          )
+        }
+      }
+    }
   })
 }

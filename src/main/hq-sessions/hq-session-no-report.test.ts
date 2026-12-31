@@ -131,7 +131,7 @@ describe('the sweep closes a chat without a report to its Lead (C5)', () => {
         contextPct: null,
         parentSessionId: null,
         taskRef: null,
-        at: T0
+        at: T0 - 6 * HOUR
       }
     ])
     service = createHqSessions({

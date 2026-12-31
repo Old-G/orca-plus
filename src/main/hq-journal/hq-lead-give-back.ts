@@ -12,18 +12,16 @@ import {
 import type { HqThreadsDeps } from './hq-journal-threads'
 import type { HqLeadGivenBack, HqLeadHeld } from './hq-lead-batch'
 import type { HqLeadReturnReason } from './hq-lead-held'
-import { hqOpenChatOf } from './hq-lead-successor'
+import { hqPlanHeirOf, hqRecipientOf } from './hq-lead-successor'
 import { AGENT_SESSION_MAX_NEW_OPERATION_AGE_MS } from '../../shared/agent-session/lifecycle/operations/agent-session-host-authority'
 import type { RelayDeps } from './hq-parent-reports'
 
 const SOURCE = 'lead-give-back'
 
 type GiveBackDeps = Required<Pick<RelayDeps, 'receipt' | 'deliver'>> & {
-  pulse: Pick<
-    HqThreadsDeps['pulse'],
-    'getSession' | 'record' | 'deliverySession' | 'liveSessionOf' | 'recordedChain'
-  >
+  pulse: Pick<HqThreadsDeps['pulse'], 'getSession' | 'record' | 'workChain'>
   openTabs?: HqThreadsDeps['openTabs']
+  planHeirs?: HqThreadsDeps['planHeirs']
   /** The chat is open and its folder exists: a refusal is only for now. */
   canTake: (sessionId: string) => boolean
   /** The chat is in a turn or waits on a prompt. */
@@ -102,7 +100,8 @@ async function returnToSender(
     }
   }
   const id = ids.at(-1) ?? ''
-  const current = () => hqOpenChatOf(deps, sender)
+  const planned = await hqPlanHeirOf(deps)
+  const current = () => hqRecipientOf(deps, sender, null, planned)?.sessionId ?? null
   const target = current()
   if (!target) {
     return null

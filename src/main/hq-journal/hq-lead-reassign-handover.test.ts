@@ -79,7 +79,10 @@ const chat = (sessionId: string, name: string, tabOpen: boolean): HqLiveSession 
 })
 const move = async (from: string, to: string, dryRun = false) =>
   (await service.reassign({}, { from: `hq/${from}`, to: `hq/${to}`, dryRun })).handover
-const next = (lead: string) => db.chats.leadsReassignedTo([`hq/${lead}`])[0]?.lead
+const next = (lead: string) => {
+  const to = db.chats.workChain(lead)?.[1]?.[0]
+  return to && `hq/${to}`
+}
 
 it('records who leads after a Lead whose chats have all closed, and only after a Lead', async () => {
   expect(await move('lead-a', 'lead-b', true)).toBe(true)
@@ -112,12 +115,11 @@ it('a repeat keeps the later handover of a Lead recorded by its session id', asy
   await move('lead-b', 'lead-c')
   await move('lead-a', 'lead-b')
   expect(next('lead-b')).toBe('hq/lead-c')
-  expect(next('lead-a')).toBeUndefined()
+  expect(next('lead-a')).toBe('hq/lead-b')
 
   await move('lead-a', 'lead-c')
   await move('lead-a', 'lead-b')
   expect(next('lead-a')).toBe('hq/lead-b')
-  expect(db.chats.leadsReassignedTo(['lead-a'])).toEqual([])
 })
 
 it('records nothing while a chat of the old Lead stays open', async () => {

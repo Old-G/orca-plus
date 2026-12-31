@@ -9,7 +9,7 @@ import {
 } from '../../../shared/hq-chat-role'
 import { HQ_JOURNAL_ALL_ROOMS } from '../../../shared/hq-journal'
 import { hqSessionClosed } from '../../../shared/hq-sessions'
-import { liveChainOf, liveSessionOf } from './pulse-chat-chain'
+import { heldAddressBy, liveChainOf, liveSessionOf } from './pulse-chat-chain'
 import type { PulseCore } from './pulse-core'
 
 const MAX_HOPS = 32
@@ -63,6 +63,10 @@ function liveHandover(
   return planInForce ?? team
 }
 
+/** Whether `sessionId`'s work was ever handed over on record, also when it came back since. */
+export const handoverRecorded = (core: PulseCore, sessionId: string): boolean =>
+  handoversOf(core, sessionId).length > 0
+
 /** The newest plan handover and the newest whole-team handover out of `sessionId` (its id or address). */
 function handoversOf(core: PulseCore, sessionId: string): Handover[] {
   const address = core.db
@@ -78,10 +82,15 @@ function handoversOf(core: PulseCore, sessionId: string): Handover[] {
     .get(sessionId, PLAN_HANDOVER, sessionId, sessionId)
   const team = core.db
     .prepare(
-      `SELECT to_session_id AS next, at FROM lead_handovers
-         WHERE from_lead IN (?, ?) AND to_session_id != ? ORDER BY at DESC LIMIT 1`
+      `SELECT from_lead, to_session_id AS next, at FROM lead_handovers
+         WHERE from_lead IN (?, ?) AND to_session_id != ? ORDER BY at DESC`
     )
-    .get(sessionId, typeof address === 'string' && address ? address : sessionId, sessionId)
+    .all(sessionId, typeof address === 'string' && address ? address : sessionId, sessionId)
+    .find(
+      (row) =>
+        String(row.from_lead) === sessionId ||
+        heldAddressBy(core, sessionId, String(address), Number(row.at))
+    )
   return [
     ...(plan ? [{ next: String(plan.next), at: Number(plan.at), plan: true }] : []),
     ...(team ? [{ next: String(team.next), at: Number(team.at), plan: false }] : [])

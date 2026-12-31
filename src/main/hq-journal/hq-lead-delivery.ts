@@ -9,38 +9,31 @@ import {
 import { journalEntryAsInput } from './hq-journal-adapters'
 import type { HqThreadsDeps } from './hq-journal-threads'
 import type { HqLeadFlush, HqLeadHeld } from './hq-lead-batch'
-import { hqLeadPassedOnLine, hqOpenChatOf, hqRecipientOf } from './hq-lead-successor'
+import type { HqPlanHeir } from './hq-lead-of'
+import { sendersOf } from './hq-lead-held'
+import {
+  HQ_RECIPIENT_TRIES,
+  HqRecipientChangedError,
+  hqLeadPassedOnLine,
+  hqPlanHeirOf,
+  hqRecipientOf,
+  type HqRecipientDeps
+} from './hq-lead-successor'
 import { partsOf } from './hq-lead-give-back'
 import type { RelayDeps } from './hq-parent-reports'
 import type { HqDeliverDeps } from './hq-journal-send-live'
 
-type HqLeadPulse = Pick<
-  HqThreadsDeps['pulse'],
-  'getSession' | 'listSessionsByAddress' | 'liveSessionOf' | 'deliverySession' | 'recordedChain'
->
+type HqLeadPulse = Pick<HqThreadsDeps['pulse'], 'getSession' | 'workChain'>
 
-/** Custom build (hq-lead-batch): the chat on the Lead's thread now — a handoff's new chat takes it over.
- *  Custom build (hq-handoff-parked, T7): followed to the live end of the chain, so a successor that got
- *  another address (or none yet) still takes the batch instead of the parked chat. */
-export function hqLeadBatchSession(
-  pulse: HqLeadPulse,
-  held: HqLeadHeld,
-  openTabs?: HqThreadsDeps['openTabs']
-): string {
-  if (pulse.deliverySession || pulse.liveSessionOf) {
-    return hqOpenChatOf({ pulse, openTabs }, held.sessionId) ?? held.sessionId
-  }
-  const next = pulse
-    .listSessionsByAddress(held.address)
-    .filter((s) => s.parentSessionId === held.sessionId)
-  return next.length === 1 ? next[0].sessionId : held.sessionId
+/** The chat a held batch is for as far as the records tell without the plans. */
+export function hqLeadBatchSession(deps: HqRecipientDeps, held: HqLeadHeld): string {
+  return hqRecipientOf(deps, held.sessionId, null)?.sessionId ?? held.sessionId
 }
 
 export type BatchDelivery = HqDeliverDeps & { pulse: HqLeadPulse } & Pick<
     HqThreadsDeps,
-    'leadSuccessor' | 'openTabs'
-  > &
-  Pick<RelayDeps, 'successor'> & {
+    'planHeirs' | 'openTabs'
+  > & {
     enabled?: () => boolean
     sendHeld?: RelayDeps['deliver']
     /** Custom build (T38): the chat's folder was removed from Orca, so it can never start again. */
@@ -49,6 +42,27 @@ export type BatchDelivery = HqDeliverDeps & { pulse: HqLeadPulse } & Pick<
     working?: (sessionId: string) => boolean
     log?: (message: string) => void
   }
+
+/** The batch by who gets each message: a chat the work passed to since never gets its own words back. */
+function byRecipient(
+  deps: BatchDelivery,
+  held: HqLeadHeld,
+  planned: HqPlanHeir | undefined
+): { to: ReturnType<typeof hqRecipientOf>; part: HqLeadHeld }[] {
+  const parts = new Map<string | null, { to: ReturnType<typeof hqRecipientOf>; part: HqLeadHeld }>()
+  sendersOf(held).forEach((sender, index) => {
+    const to = hqRecipientOf(deps, held.sessionId, sender, planned)
+    const key = to?.sessionId ?? null
+    const known = parts.get(key)?.part
+    const part = {
+      ...held,
+      prompts: [...(known?.prompts ?? []), held.prompts[index]],
+      senders: [...(known?.senders ?? []), sender]
+    }
+    parts.set(key, { to, part })
+  })
+  return [...parts.values()]
+}
 
 /** Custom build (hq-lead-batch): a held batch goes to the chat that has the Lead's work now (hq-lead-successor). */
 export async function hqDeliverLeadBatch(
@@ -64,54 +78,59 @@ export async function hqDeliverLeadBatch(
   if (deps.enabled?.() === false) {
     return refused('HQ+ journal is off', 'wait')
   }
-  const linked = !!(deps.pulse.deliverySession || deps.pulse.liveSessionOf)
-  const onThread = linked
-    ? hqOpenChatOf(deps, held.sessionId)
-    : hqLeadBatchSession(deps.pulse, held)
-  if (!onThread) {
-    return refused('several chats continue it')
-  }
-  const { sessionId, tookOver } = await hqRecipientOf(
-    deps,
-    linked ? held.sessionId : onThread,
-    null
-  )
-  if (!sessionId) {
-    return refused('several chats continue its Lead')
-  }
-  if (deps.folderGone?.(sessionId)) {
-    return refused(`the folder of ${sessionId} is gone`, 'folder-gone')
-  }
-  const open = () => !deps.openTabs || deps.openTabs()?.has(sessionId) === true
-  if (!open()) {
-    return refused(`${sessionId} has no open tab`)
-  }
-  const passedOn =
-    tookOver !== null ||
-    (sessionId !== held.sessionId && deps.pulse.getSession(sessionId)?.address !== held.address)
-  const outgoing = passedOn ? [hqLeadPassedOnLine(held.address), prompt].join('\n') : prompt
-  if (!deps.sendHeld) {
-    return deps.deliver(sessionId, outgoing)
-  }
-  if (!operationId) {
-    return false
-  }
-  const taken = await deps.sendHeld(sessionId, outgoing, operationId, () => {
-    if (
-      deps.enabled?.() === false ||
-      !open() ||
-      hqOpenChatOf(deps, sessionId) !== sessionId ||
-      hqOpenChatOf(deps, held.sessionId) !== onThread
-    ) {
-      throw new Error('The supervising chat changed during batch admission.')
+  const planned = await hqPlanHeirOf(deps)
+  for (let tries = 0; tries < HQ_RECIPIENT_TRIES; tries += 1) {
+    const parts = byRecipient(deps, held, planned)
+    if (parts.length > 1) {
+      return parts.map(({ part }) => part)
     }
-  })
-  if (taken) {
-    return true
+    const to = parts[0]?.to
+    if (!to) {
+      return refused('several chats continue it')
+    }
+    const { sessionId } = to
+    if (deps.folderGone?.(sessionId)) {
+      return refused(`the folder of ${sessionId} is gone`, 'folder-gone')
+    }
+    const open = () => !deps.openTabs || deps.openTabs()?.has(sessionId) === true
+    if (!open()) {
+      return refused(`${sessionId} has no open tab`)
+    }
+    const passedOn =
+      to.tookOver ||
+      (sessionId !== held.sessionId && deps.pulse.getSession(sessionId)?.address !== held.address)
+    const outgoing = passedOn ? [hqLeadPassedOnLine(held.address), prompt].join('\n') : prompt
+    if (!deps.sendHeld) {
+      return deps.deliver(sessionId, outgoing)
+    }
+    if (!operationId) {
+      return false
+    }
+    let moved = false
+    const taken = await deps
+      .sendHeld(sessionId, outgoing, operationId, () => {
+        const now = byRecipient(deps, held, planned)
+        moved = now.length > 1 || now[0]?.to?.sessionId !== sessionId
+        if (moved || deps.enabled?.() === false || !open()) {
+          throw new HqRecipientChangedError('The supervising chat changed during batch admission.')
+        }
+      })
+      .catch((error: unknown) => {
+        if (moved && error instanceof HqRecipientChangedError) {
+          return false
+        }
+        throw error
+      })
+    if (taken) {
+      return true
+    }
+    if (!moved) {
+      return deps.working?.(sessionId)
+        ? refused(`${sessionId} is in a turn`, 'wait')
+        : refused(`${sessionId} refused it`)
+    }
   }
-  return deps.working?.(sessionId)
-    ? refused(`${sessionId} is in a turn`, 'wait')
-    : refused(`${sessionId} refused it`)
+  return refused('its chat changed on every try')
 }
 
 const heldCount = (title: string) => Number(/^Check (\d+) held/.exec(title)?.[1] ?? 1)
@@ -135,12 +154,13 @@ function linesToFold(open: readonly HqJournalEntry[], prompt: string): HqJournal
 export function hqLeadBatchGiveUp(
   deps: {
     pulse: HqLeadPulse & Pick<HqThreadsDeps['pulse'], 'record' | 'list'>
+    openTabs?: HqThreadsDeps['openTabs']
     now: () => number
   },
   held: HqLeadHeld,
   prompt: string
 ): void {
-  const sessionId = hqLeadBatchSession(deps.pulse, held)
+  const sessionId = hqLeadBatchSession(deps, held)
   const session = deps.pulse.getSession(sessionId)
   const workspace = session?.workspace ?? HQ_JOURNAL_ALL_ROOMS
   const dedupeKey = `${HQ_LEAD_BATCH_SOURCE}:${held.sessionId}:${held.address}:${held.since}`

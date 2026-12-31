@@ -4,7 +4,7 @@
 // no version bump, so the build before this one still opens the file.
 import { HQ_REASSIGN_NO_LEAD, type HqChatLink } from '../../../shared/hq-chat-links'
 import { leadHandoverChatEvent, leadMoveChatEvents } from './pulse-chat-events-writers'
-import { liveChainOf } from './pulse-chat-chain'
+import { heldAddressBy, liveChainOf } from './pulse-chat-chain'
 import type { PulseCore } from './pulse-core'
 
 export const CHAT_LEAD_MOVES_TABLE = `
@@ -235,7 +235,7 @@ export function moveChatLead(core: PulseCore, input: HqLeadMoveInput): void {
  *  by session id count too: a chat taken before it had a thread address keeps them. A chat never moved
  *  itself goes by `inherited` — the earlier chats of its task whose move gave it its Lead; it gets that
  *  Lead's session, since another chat can hold the address by now (Codex 22.12). `leadSession`: the chat the
- *  message is for, which can go on with a Lead the move names by its session id. */
+ *  message is for, by which a Lead is known when `lead` is a session id. */
 export function leadMoveOf(
   core: PulseCore,
   chat: string,
@@ -245,7 +245,7 @@ export function leadMoveOf(
 ): string | null {
   const own = core.db
     .prepare(
-      'SELECT from_lead, to_lead FROM chat_lead_moves WHERE chat = ? OR ' +
+      'SELECT from_lead, to_lead, at FROM chat_lead_moves WHERE chat = ? OR ' +
         'chat IN (SELECT session_id FROM sessions WHERE address = ?) ORDER BY at DESC'
     )
     .all(chat, chat)
@@ -253,50 +253,25 @@ export function leadMoveOf(
   const rows = from.length
     ? core.db
         .prepare(
-          `SELECT from_lead, to_lead, to_session_id FROM chat_lead_moves WHERE session_id IN (${from
+          `SELECT from_lead, to_lead, to_session_id, at FROM chat_lead_moves WHERE session_id IN (${from
             .map(() => '?')
             .join(', ')}) ORDER BY at DESC`
         )
         .all(...from)
     : own
-  const names = (name: string): boolean =>
+  // Why by time (HL1): a chat named by its session id can be a later one on the old Lead's address.
+  const names = (name: string, at: number): boolean =>
     name === lead ||
-    (!!leadSession && !name.includes('/') && liveChainOf(core, name).includes(leadSession))
+    (!!leadSession &&
+      (name.includes('/')
+        ? heldAddressBy(core, leadSession, name, at)
+        : liveChainOf(core, name).includes(leadSession)))
   const now = rows[0] ? String(rows[0].to_lead) : null
-  if (!now || now === HQ_REASSIGN_NO_LEAD || names(now)) {
+  if (!now || now === HQ_REASSIGN_NO_LEAD || names(now, Number(rows[0].at))) {
     return null
   }
-  if (!rows.some((row) => names(String(row.from_lead)))) {
+  if (!rows.some((row) => names(String(row.from_lead), Number(row.at)))) {
     return null
   }
   return from.length ? String(rows[0].to_session_id || now) : now
-}
-
-/** Custom build (T12, 02.12): the Leads `orca hq reassign` handed `leads` over to, newest first — one
- *  Lead, named by its thread address and every session id on it, since a row names it by either.
- *  Codex 02.12: only a whole team's move counts; a partial one (`--chats`) leaves the old Lead in charge,
- *  and its moved chats' own mail is forwarded by `leadMoveOf`. */
-export function leadsReassignedTo(
-  core: PulseCore,
-  leads: readonly string[]
-): { lead: string; sessionId: string }[] {
-  const names = [...new Set(leads.filter(Boolean))]
-  if (names.length === 0) {
-    return []
-  }
-  const rows = core.db
-    .prepare(
-      `SELECT to_lead, to_session_id FROM lead_handovers WHERE from_lead IN (${names
-        .map(() => '?')
-        .join(', ')}) ORDER BY at DESC`
-    )
-    .all(...names)
-  const out: { lead: string; sessionId: string }[] = []
-  for (const row of rows) {
-    const lead = String(row.to_lead)
-    if (!out.some((known) => known.lead === lead)) {
-      out.push({ lead, sessionId: String(row.to_session_id ?? '') })
-    }
-  }
-  return out
 }

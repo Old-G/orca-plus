@@ -4,7 +4,7 @@ import { hqSameChainAddress } from '../../../shared/hq-chat-chain'
 import type { HqChatRole } from '../../../shared/hq-chat-role'
 import type { PulseCore } from './pulse-core'
 import { liveChainOf, successorsOf, uniqueContinuation } from './pulse-chat-chain'
-import { newestHandover, roleOf } from './pulse-router-succession'
+import { handoverRecorded, newestHandover, roleOf } from './pulse-router-succession'
 
 export type ReportParent = { sessionId: string; at: number }
 const LEAD_ROLES = new Set(['lead', 'sublead'])
@@ -131,27 +131,54 @@ export function supervisorSuccessor(core: PulseCore, start: string): string | nu
   return null
 }
 
+/** The Lead a plan gives `thread`'s work to, unless a record already says who has it: a plan can be old. */
+function plannedHeir(
+  core: PulseCore,
+  thread: readonly string[],
+  seen: ReadonlySet<string>,
+  planned: (sessionId: string) => string | null
+): string | null {
+  if (thread.some((id) => handoverRecorded(core, id))) {
+    return null
+  }
+  const heir = thread.map(planned).findLast((id) => id !== null)
+  const after = heir ? newestHandover(core, liveChainOf(core, heir))?.next : null
+  return heir && !(after && seen.has(after)) ? heir : null
+}
+
 /**
- * LB1: every chat that had `start`'s work, in order, by recorded handoffs and Lead handovers alone. A chat
- * with no row yet or in another room still counts: the record names it. Null when two chats continue one.
+ * HL1: every chat that had `start`'s work, oldest first, in groups: `start` with the chats that continue it,
+ * then each Lead the work was handed to with those that continue that one. Null when two chats continue one.
+ * `planned` names the Lead a plan gives the work to; it is asked only where no handover was ever recorded.
  */
-export function recordedChain(core: PulseCore, start: string): string[] | null {
-  const chain = [start]
-  let thread = [start]
-  while (chain.length < 32) {
-    const heirs = successorsOf(core, chain.at(-1) ?? start).filter((id) => !chain.includes(id))
+export function workChain(
+  core: PulseCore,
+  start: string,
+  planned?: (sessionId: string) => string | null
+): string[][] | null {
+  const threads = [[start]]
+  const seen = new Set([start])
+  while (seen.size < 32) {
+    const thread = threads.at(-1) ?? []
+    const heirs = successorsOf(core, thread.at(-1) ?? start).filter((id) => !seen.has(id))
     if (heirs.length > 1) {
       return null
     }
-    const handover = heirs[0] ? null : newestHandover(core, thread)?.next
-    const next = heirs[0] ?? handover
-    if (!next || chain.includes(next)) {
+    const next =
+      heirs[0] ??
+      newestHandover(core, thread)?.next ??
+      (planned ? plannedHeir(core, thread, seen, planned) : null)
+    if (!next || seen.has(next)) {
       break
     }
-    chain.push(next)
-    thread = handover ? [next] : [...thread, next]
+    seen.add(next)
+    if (heirs[0]) {
+      thread.push(next)
+    } else {
+      threads.push([next])
+    }
   }
-  return chain
+  return threads
 }
 
 function directParent(core: PulseCore, child: string): ReportParent | null {

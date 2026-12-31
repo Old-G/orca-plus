@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import { createHqThreads, type HqThreads, type HqThreadsDeps } from './hq-journal-threads'
-import { createHqLeadOf, createHqLeadSuccessor, type HqPlanText } from './hq-lead-of'
+import { createHqLeadOf, createHqPlanHeirs, type HqPlanText } from './hq-lead-of'
 
 let db: PulseDb
 let threads: HqThreads
@@ -39,6 +39,7 @@ beforeEach(() => {
     listPeople: () => [],
     upsertPerson: (input) => db.upsertPerson(input),
     deliverySession: (id) => db.chats.deliverySession(id),
+    workChain: (id, planned) => db.chats.workChain(id, planned),
     linkChat: (input) => db.chats.link(input),
     roleOf: (id) => db.chats.roleOf(id),
     leadMoveOf: (chat, lead, between) => db.chats.leadMoveOf(chat, lead, between)
@@ -63,11 +64,10 @@ beforeEach(() => {
       reportParent: (id) => db.chats.reportParent(id),
       openTabs
     }),
-    leadSuccessor: createHqLeadSuccessor({
+    planHeirs: createHqPlanHeirs({
       plans: async () => plans,
       getSession: pulse.getSession,
-      listSessionsByAddress: pulse.listSessionsByAddress,
-      reassignedTo: (lead) => db.chats.leadsReassignedTo(lead)
+      listSessionsByAddress: pulse.listSessionsByAddress
     }),
     sessionName: (id) => id,
     sessionWorkspace: () => 'tree',

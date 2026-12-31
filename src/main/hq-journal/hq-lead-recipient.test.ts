@@ -11,7 +11,8 @@ import {
 } from './hq-lead-batch'
 import { hqDeliverLeadBatch } from './hq-lead-delivery'
 import { hqGiveBackLeadBatch, partsOf } from './hq-lead-give-back'
-import { createHqLeadSuccessor, type HqPlanText } from './hq-lead-of'
+import { createHqPlanHeirs, type HqPlanText } from './hq-lead-of'
+import { HQ_RECIPIENT_TRIES } from './hq-lead-successor'
 
 // Who gets a message: records decide for every kind of it, and the owner's stays in the chat it names.
 
@@ -28,6 +29,8 @@ let sent: string[]
 let prompts: string[]
 let timers: (() => void)[]
 let clock: number
+/** Runs once as a chat takes a message, before its last check. */
+let atAdmission: (() => void) | null
 
 function note(sessionId: string, address: string, parentSessionId: string | null = null): void {
   const row = { agent: null, workspace: 'acme', contextPct: null, taskRef: null }
@@ -75,6 +78,7 @@ beforeEach(async () => {
   sent = []
   prompts = []
   timers = []
+  atAdmission = null
   const pulse = {
     record: (inputs: Parameters<PulseDb['recordJournal']>[0]) => db.recordJournal(inputs),
     list: (query: Parameters<PulseDb['listJournal']>[0]) => db.listJournal(query),
@@ -86,8 +90,11 @@ beforeEach(async () => {
     upsertPerson: (input: Parameters<PulseDb['upsertPerson']>[0]) => db.upsertPerson(input),
     roleOf: (id: string) => db.chats.roleOf(id),
     isPinned: () => pinned,
+    leadMoveOf: (chat: string, lead: string, between?: { from: string | null; to: string }) =>
+      db.chats.leadMoveOf(chat, lead, between),
     deliverySession: (id: string) => db.chats.deliverySession(id),
-    recordedChain: (id: string) => db.chats.recordedChain(id)
+    workChain: (id: string, planned?: (chat: string) => string | null) =>
+      db.chats.workChain(id, planned)
   }
   const records = {
     plans: async () => plans,
@@ -95,32 +102,43 @@ beforeEach(async () => {
     getSession: pulse.getSession,
     listSessionsByAddress: pulse.listSessionsByAddress,
     deliverySession: pulse.deliverySession,
-    liveSessionOf: (id: string) => db.chats.liveSessionOf(id),
-    reassignedTo: (lead: readonly string[]) => db.chats.leadsReassignedTo(lead)
+    liveSessionOf: (id: string) => db.chats.liveSessionOf(id)
   }
-  const deliver = async (sessionId: string, prompt: string): Promise<boolean> => {
+  const deliver = async (
+    sessionId: string,
+    prompt: string,
+    validate?: () => void
+  ): Promise<boolean> => {
     if (!tabs.has(sessionId)) {
       return false
     }
+    atAdmission?.()
+    validate?.()
     sent.push(sessionId)
     prompts.push(prompt)
     return true
   }
   const delivery = {
     pulse,
-    leadSuccessor: createHqLeadSuccessor(records),
+    planHeirs: createHqPlanHeirs(records),
     openTabs: () => tabs,
     sessionWorkspace: (id: string) => db.getSession(id)?.worktreeId ?? null,
     deliver,
     reopen: (sessionId: string) => Boolean(tabs.add(sessionId)),
     wait: async () => {}
   }
+  const heldDelivery = {
+    ...delivery,
+    sendHeld: (id: string, prompt: string, _op: string, validate: () => void) =>
+      deliver(id, prompt, validate)
+  }
   batch = queueOf({
-    flush: (held, prompt) => hqDeliverLeadBatch(delivery, held, prompt),
+    flush: (held, prompt) => hqDeliverLeadBatch(heldDelivery, held, prompt, 'op'),
     giveBack: (held, why, last) =>
       hqGiveBackLeadBatch(
         {
           ...delivery,
+          deliver: heldDelivery.sendHeld,
           receipt: async () => null,
           canTake: (id) => tabs.has(id),
           working: () => false,
@@ -152,57 +170,320 @@ beforeEach(async () => {
 
 afterEach(() => db.close())
 
+const moveW1 = (whole: boolean): void =>
+  db.chats.moveLead({
+    chat: 'acme-api/one',
+    sessionId: 'w1',
+    fromLead: OLD,
+    toLead: NEXT,
+    toSessionId: 'next',
+    at: clock,
+    whole
+  })
+const openNext = (address = NEXT, parent: string | null = null): void => {
+  clock += 1
+  note('next', address, parent)
+  tabs.add('next')
+}
+
 const LEAD_IS = {
   open: () => {},
   closed: () => tabs.delete('old'),
-  'handed over': () => {
-    note('next', NEXT)
-    tabs.add('next')
-    db.chats.recordHandover({ fromLead: OLD, toLead: NEXT, toSessionId: 'next', at: clock })
+  continued: () => {
+    openNext(OLD, 'old')
     tabs.delete('old')
   },
+  'continued by a chat that closed': () => {
+    note('next', OLD, 'old')
+  },
+  'continued by two': () => {
+    openNext('chat/fork-1', 'old')
+    note('next-2', 'chat/fork-2', 'old')
+    tabs.add('next-2')
+    tabs.delete('old')
+  },
+  'handed over': () => {
+    openNext()
+    moveW1(true)
+    tabs.delete('old')
+  },
+  'handed over and still open': () => {
+    openNext()
+    moveW1(true)
+  },
+  'handed over to a Lead whose heir closed': () => {
+    openNext()
+    moveW1(true)
+    note('late', NEXT, 'next')
+  },
+  'handed over by a plan alone': () => {
+    openNext()
+    const text = `# LEAD · Acme\nLead chat: ${NEXT} (next) (was: ${OLD}, 01.12)\n`
+    plans = [{ file: 'acme.md', mtimeMs: 1, text }]
+    tabs.delete('old')
+  },
+  'without this chat, which moved': () => {
+    openNext()
+    moveW1(false)
+  },
+  'without another chat, which moved': () => {
+    openNext()
+    db.chats.moveLead({
+      chat: 'acme-api/two',
+      sessionId: 'w2',
+      fromLead: OLD,
+      toLead: NEXT,
+      toSessionId: 'next',
+      at: clock,
+      whole: false
+    })
+  },
+  'closed, its address with a stranger': () => {
+    tabs.delete('old')
+    openNext(OLD)
+  },
   'closed after it launched another Lead': () => {
-    note('next', NEXT)
-    tabs.add('next')
+    openNext()
     db.chats.link({ sessionId: 'next', parentSessionId: 'old', via: 'launch', at: clock })
     const text = `# LEAD · Beta\nLead chat: ${NEXT} (next)\nStarted by ${OLD}\n`
     plans = [{ file: 'beta.md', mtimeMs: 1, text }]
     tabs.delete('old')
   }
 }
+type LeadIs = keyof typeof LEAD_IS
 
-it.each([
-  ['agent', 'open', 'old', 'old', 'old'],
-  ['agent', 'closed', 'old', 'w1', 'old'],
-  ['agent', 'handed over', 'next', 'next', 'next'],
-  ['agent', 'closed after it launched another Lead', 'old', 'w1', 'old'],
-  ['owner', 'open', 'old', 'old', 'old'],
-  ['owner', 'closed', 'old', 'old', 'old'],
-  ['owner', 'handed over', 'old', 'old', 'old'],
-  ['owner', 'closed after it launched another Lead', 'old', 'old', 'old']
-] as const)(
-  'a message of the %s to a Lead that is %s: direct to %s, held to %s, urgent to %s',
-  async (from, state, direct, held, urgent) => {
-    const caller = { sessionId: from === 'agent' ? 'w1' : null }
-    const send = (text: string) => threads.send(caller, { address: OLD, text })
-    // Held while the Lead is open; its state changes before the queue goes out.
-    await send('DONE · held')
-    LEAD_IS[state]()
-    await runTimers(HQ_LEAD_BATCH_MAX_TRIES)
-    expect(sent.splice(0)).toEqual([held])
-    if (state.startsWith('closed')) {
-      tabs.delete('old')
+const WRITER = { agent: 'w1', owner: null, 'new Lead': 'next' }
+
+/** Every closed chat a message brought back is closed again before the next one. */
+async function got(tabsBefore: ReadonlySet<string>, run: () => Promise<unknown>): Promise<string> {
+  sent = []
+  const refused = await run().then(
+    () => false,
+    () => true
+  )
+  tabs = new Set(tabsBefore)
+  return refused ? 'refused' : sent.join(' ')
+}
+
+// HL1: who writes × what became of the Lead × how the message goes → who gets it.
+it.each<[keyof typeof WRITER, LeadIs, string, string]>([
+  ['agent', 'open', 'old', 'old'],
+  ['agent', 'closed', 'old', 'w1'],
+  ['agent', 'continued', 'next', 'next'],
+  ['agent', 'continued by a chat that closed', 'old', 'old'],
+  ['agent', 'continued by two', 'refused', 'w1'],
+  ['agent', 'handed over', 'next', 'next'],
+  ['agent', 'handed over and still open', 'next', 'next'],
+  ['agent', 'handed over to a Lead whose heir closed', 'next', 'next'],
+  ['agent', 'handed over by a plan alone', 'next', 'next'],
+  ['agent', 'without this chat, which moved', 'next', 'old'],
+  ['agent', 'without another chat, which moved', 'old', 'old'],
+  ['agent', 'closed, its address with a stranger', 'next', 'w1'],
+  ['agent', 'closed after it launched another Lead', 'old', 'w1'],
+  ['new Lead', 'handed over', 'old', 'next'],
+  ['new Lead', 'handed over and still open', 'old', 'old'],
+  ['new Lead', 'handed over to a Lead whose heir closed', 'old', 'old'],
+  ['new Lead', 'handed over by a plan alone', 'old', 'next']
+])('the %s writes to a Lead %s: now to %s, held to %s', async (who, state, now, held) => {
+  const send = (text: string) => threads.send({ sessionId: WRITER[who] }, { address: OLD, text })
+  await send('DONE · held')
+  LEAD_IS[state]()
+  const before = new Set(tabs)
+  expect(await got(before, () => runTimers(HQ_LEAD_BATCH_MAX_TRIES))).toBe(held)
+  expect(await got(before, () => send('BLOCKED · urgent'))).toBe(now)
+  pinned = true
+  expect(await got(before, () => send('DONE · direct'))).toBe(now)
+})
+
+it.each<[LeadIs, string]>([
+  ['open', 'old'],
+  ['closed', 'old'],
+  ['continued', 'next'],
+  ['continued by a chat that closed', 'next'],
+  ['continued by two', 'refused'],
+  ['handed over', 'old'],
+  ['handed over and still open', 'old'],
+  ['handed over by a plan alone', 'old'],
+  ['without another chat, which moved', 'old'],
+  ['closed, its address with a stranger', 'old']
+])('the owner writes to a Lead %s: it goes to %s, held by nobody', async (state, to) => {
+  LEAD_IS[state]()
+  const before = new Set(tabs)
+  for (const text of ['DONE · direct', 'BLOCKED · urgent']) {
+    const send = () => threads.send({ sessionId: null }, { address: 'old', text })
+    expect(await got(before, send)).toBe(to)
+  }
+  expect(batch.undelivered()).toEqual([])
+})
+
+it.each<[LeadIs, string]>([
+  ['open', 'old'],
+  ['closed', ''],
+  ['continued', 'next'],
+  ['continued by two', ''],
+  ['handed over', 'next'],
+  ['handed over to a Lead whose heir closed', 'next'],
+  ['handed over by a plan alone', 'next'],
+  ['closed, its address with a stranger', '']
+])('what a Lead %s wrote to a chat that closed comes back to «%s»', async (state, to) => {
+  note('boss', 'chat/lead-boss')
+  db.chats.setRole({ sessionId: 'boss', role: 'lead', at: clock })
+  tabs.add('boss')
+  await threads.send({ sessionId: 'old' }, { address: 'boss', text: 'DONE · held' })
+  tabs.delete('boss')
+  LEAD_IS[state]()
+  expect(await got(tabs, () => runTimers(HQ_LEAD_BATCH_MAX_TRIES))).toBe(to)
+  expect(db.listJournal({ address: 'chat/lead-boss', source: 'lead-give-back' })).toHaveLength(1)
+})
+
+it('a stranger on a former Lead’s address has nothing to do with that Lead’s handover', async () => {
+  LEAD_IS['handed over']()
+  clock += 1
+  note('stranger', OLD)
+  note('boss', 'chat/lead-boss')
+  db.chats.setRole({ sessionId: 'boss', role: 'lead', at: clock })
+  tabs.add('boss')
+  await threads.send({ sessionId: 'stranger' }, { address: 'boss', text: 'DONE · held' })
+  tabs.delete('boss')
+  await runTimers(HQ_LEAD_BATCH_MAX_TRIES)
+  expect(sent).toEqual([])
+  await threads.send({ sessionId: 'w1' }, { address: 'stranger', text: 'BLOCKED · x' })
+  expect(sent).toEqual(['stranger'])
+})
+
+it('the words of a chat that leads now never come to it with the others held for the old Lead', async () => {
+  openNext()
+  await threads.send({ sessionId: 'w1' }, { address: OLD, text: 'DONE · from w1' })
+  await threads.send({ sessionId: 'next' }, { address: OLD, text: 'DONE · from next' })
+  moveW1(true)
+  await runTimers()
+  expect(sent.toSorted()).toEqual(['next', 'old'])
+  expect(prompts[sent.indexOf('old')]).toContain('from next')
+  expect(prompts[sent.indexOf('next')]).not.toContain('from next')
+})
+
+it('a parked chat that writes to its own address reaches who has its work, not itself', async () => {
+  note('next', OLD, 'old')
+  clock += 1
+  note('late', 'chat/lead-late')
+  tabs.add('late')
+  db.chats.recordHandover({
+    fromLead: OLD,
+    toLead: 'chat/lead-late',
+    toSessionId: 'late',
+    at: clock
+  })
+  await threads.send({ sessionId: 'old' }, { address: OLD, text: 'BLOCKED · x' })
+  expect(sent).toEqual(['late'])
+})
+
+const planNames = (address: string, id: string): void => {
+  const text = `# LEAD\nLead chat: ${address} (${id}) (was: ${OLD})\n`
+  plans = [{ file: 'a.md', mtimeMs: 1, text }]
+}
+
+it('a record beats a plan that names another Lead', async () => {
+  LEAD_IS['handed over and still open']()
+  note('other', 'chat/lead-other')
+  tabs.add('other')
+  planNames('chat/lead-other', 'other')
+  await threads.send({ sessionId: 'w1' }, { address: 'old', text: 'BLOCKED · x' })
+  expect(sent).toEqual(['next'])
+})
+
+it.each(['whole team', 'one chat'])(
+  'a plan left behind does not move the work again once the %s came back',
+  async (what) => {
+    openNext()
+    planNames(NEXT, 'next')
+    if (what === 'whole team') {
+      moveW1(true)
+    } else {
+      const row = {
+        workspace: 'acme',
+        kind: 'session.plan',
+        project: 'chat',
+        address: OLD
+      } as const
+      const ref = { refKind: 'session', refId: 'next', personId: null, replyTo: null } as const
+      const dedupeKey = 'session.plan:lead-handover:old:next'
+      const rest = { needs: 'nobody', status: 'done', source: 'test', body: null } as const
+      db.recordJournal([
+        { ...row, ...ref, ...rest, at: clock, sessionId: 'old', title: 'Lead', dedupeKey }
+      ])
     }
-    await send('BLOCKED · urgent')
-    expect(sent.splice(0)).toEqual([urgent])
-    if (state.startsWith('closed')) {
-      tabs.delete('old')
-    }
-    pinned = true
-    await send('DONE · direct')
-    expect(sent).toEqual([direct])
+    clock += 1
+    db.chats.moveLead({
+      chat: 'acme-api/one',
+      sessionId: 'w1',
+      fromLead: NEXT,
+      toLead: OLD,
+      toSessionId: 'old',
+      at: clock,
+      whole: what === 'whole team'
+    })
+    await threads.send({ sessionId: 'w1' }, { address: 'old', text: 'BLOCKED · x' })
+    expect(sent).toEqual(['old'])
   }
 )
+
+it('a stranger on the address a plan keeps as «was» is not its former Lead', async () => {
+  LEAD_IS['handed over by a plan alone']()
+  clock += 1
+  note('stranger', OLD)
+  tabs.add('stranger')
+  await threads.send({ sessionId: 'w1' }, { address: 'stranger', text: 'BLOCKED · x' })
+  expect(sent).toEqual(['stranger'])
+})
+
+it('a handover that lands as the chat takes the message sends it to the new Lead, once', async () => {
+  const land = () => {
+    atAdmission = null
+    LEAD_IS['handed over and still open']()
+  }
+  await threads.send({ sessionId: 'w1' }, { address: OLD, text: 'DONE · held' })
+  atAdmission = land
+  await runTimers()
+  expect(sent).toEqual(['next'])
+})
+
+it('a direct message whose chat hands over meanwhile goes to the new Lead, once', async () => {
+  atAdmission = () => {
+    atAdmission = null
+    LEAD_IS['handed over and still open']()
+  }
+  await threads.send({ sessionId: 'w1' }, { address: 'old', text: 'BLOCKED · x' })
+  expect(sent).toEqual(['next'])
+})
+
+it('a chat that changes on every try ends the tries: the sender hears, nothing waits forever', async () => {
+  let hop = 0
+  const hand = () => {
+    const from = hop === 0 ? 'old' : `hop-${hop}`
+    hop += 1
+    clock += 1
+    note(`hop-${hop}`, `chat/hop-${hop}`)
+    tabs.add(`hop-${hop}`)
+    const to = { toLead: `hop-${hop}`, toSessionId: `hop-${hop}` }
+    db.chats.recordHandover({ fromLead: from, ...to, at: clock })
+  }
+  await threads.send({ sessionId: 'w1' }, { address: OLD, text: 'DONE · held' })
+  let asked = 0
+  atAdmission = () => {
+    asked += 1
+    if (asked <= HQ_LEAD_BATCH_MAX_TRIES * HQ_RECIPIENT_TRIES) {
+      hand()
+    }
+  }
+  await runTimers(HQ_LEAD_BATCH_MAX_TRIES)
+  expect(sent).toEqual(['w1'])
+  expect(batch.undelivered()).toEqual([])
+  sent = []
+  atAdmission = hand
+  const direct = threads.send({ sessionId: 'w1' }, { address: 'old', text: 'BLOCKED · x' })
+  await expect(direct).rejects.toThrow('Not sent')
+  expect(sent).toEqual([])
+})
 
 it('a report to the heir on the same thread never joins the queue of the chat before it', async () => {
   await threads.send({ sessionId: 'w1' }, { address: OLD, text: 'DONE · for old' })

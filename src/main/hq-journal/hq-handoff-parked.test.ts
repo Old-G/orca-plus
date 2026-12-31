@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import type { HqCallerScope } from './hq-journal-rooms'
-import { hqLeadBatchSession } from './hq-journal-send'
+import { hqLeadBatchSession } from './hq-lead-delivery'
 import { createHqThreads, type HqThreads } from './hq-journal-threads'
 
 let db: PulseDb
@@ -46,7 +46,8 @@ beforeEach(() => {
       roleOf: (id) => db.chats.roleOf(id),
       setRole: (input) => db.chats.setRole(input),
       deliverySession: (id) => db.chats.deliverySession(id),
-      liveSessionOf: (id) => db.chats.liveSessionOf(id)
+      liveSessionOf: (id) => db.chats.liveSessionOf(id),
+      workChain: (id, planned) => db.chats.workChain(id, planned)
     },
     sessionName: (id) => (id === 'claude_old' ? 'W · Payouts' : null),
     sessionWorkspace: () => 'r-api::/w/api',
@@ -167,14 +168,13 @@ describe('a chat that handed off is parked (hq-handoff-parked)', () => {
     db.noteSessions([{ ...db.getSession('claude_new')!, address: 'acme-api/other', at: clock }])
     const pulse = {
       getSession: (id: string) => db.getSession(id),
-      listSessionsByAddress: (addr: string) => db.listSessionsByAddress(addr),
-      liveSessionOf: (id: string) => db.chats.liveSessionOf(id)
+      workChain: (id: string) => db.chats.workChain(id)
     }
     const held = { address, sessionId: 'claude_old' } as Parameters<typeof hqLeadBatchSession>[1]
     expect(db.listSessionsByAddress(address).map((session) => session.sessionId)).toEqual([
       'claude_old'
     ])
-    expect(hqLeadBatchSession(pulse, held)).toBe('claude_new')
+    expect(hqLeadBatchSession({ pulse }, held)).toBe('claude_new')
   })
 
   it('keeps the worktree and project of a new chat Orca+ already knows', async () => {

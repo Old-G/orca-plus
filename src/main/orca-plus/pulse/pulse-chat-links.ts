@@ -15,7 +15,7 @@ import {
   reportParentOf,
   chatCoordinators,
   movedChatsOf,
-  recordedChain,
+  workChain,
   supervisorSuccessor
 } from './pulse-chat-supervision'
 import { isHqChatRole, type HqChatRole } from '../../../shared/hq-chat-role'
@@ -27,7 +27,6 @@ import {
 } from './pulse-chat-chain'
 import {
   leadMoveOf,
-  leadsReassignedTo,
   moveChatLead,
   recordLeadHandover,
   withLeadMoves,
@@ -323,7 +322,8 @@ export function pulseChats(core: () => PulseCore) {
     reportParent: (id: string) => reportParentOf(core(), id),
     coordinators: (sessions: readonly string[]) => chatCoordinators(core(), sessions),
     deliverySession: (id: string) => uniqueContinuation(core(), id),
-    recordedChain: (id: string) => recordedChain(core(), id),
+    workChain: (id: string, planned?: (sessionId: string) => string | null) =>
+      workChain(core(), id, planned),
     handoffsBehind: (ids: readonly string[]) => handoffsBehind(core(), ids),
     liveSessionOf: (sessionId: string): string => liveSessionOf(core(), sessionId),
     isOpen: (sessionId: string): boolean | null => chatOpen(core(), sessionId),
@@ -381,9 +381,6 @@ export function pulseChats(core: () => PulseCore) {
         lead,
         () => (between?.from ? movedChatsOf(core(), between.from) : []),
         between?.to
-      ),
-    /** Custom build (T12): the Leads a reassign moved this Lead's chats to, newest first. */
-    leadsReassignedTo: (leads: readonly string[]): { lead: string; sessionId: string }[] =>
-      leadsReassignedTo(core(), leads)
+      )
   }
 }

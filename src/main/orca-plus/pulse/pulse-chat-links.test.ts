@@ -533,7 +533,7 @@ describe('chat roles (hq-chat-roles)', () => {
   })
 })
 
-describe('leadsReassignedTo (T12)', () => {
+describe('a recorded handover of a whole team (T12)', () => {
   const move = (chat: string, fromLead: string, toLead: string, at: number, whole = true) => ({
     chat,
     sessionId: chat.split('/')[1],
@@ -543,15 +543,14 @@ describe('leadsReassignedTo (T12)', () => {
     at,
     whole
   })
-  const leads = (d: PulseDb, names: string[]) => d.chats.leadsReassignedTo(names).map((x) => x.lead)
+  const leads = (d: PulseDb, names: string[]) =>
+    names.flatMap((name) => d.chats.workChain(name)?.[1] ?? []).map((id) => `hq/${id}`)
 
   it('names the Lead a whole team moved to, the latest one, by any of the old Lead names', () => {
     const d = db()
     expect(leads(d, ['hq/a'])).toEqual([])
     d.chats.moveLead(move('acme/w1', 'hq/a', 'hq/b', 1))
-    expect(d.chats.leadsReassignedTo(['a-session', 'hq/a'])).toEqual([
-      { lead: 'hq/b', sessionId: 'b' }
-    ])
+    expect(leads(d, ['a-session', 'hq/a'])).toEqual(['hq/b'])
     d.chats.moveLead(move('acme/w2', 'hq/a', 'hq/c', 2))
     expect(leads(d, ['hq/a'])).toEqual(['hq/c'])
     expect(leads(d, [])).toEqual([])

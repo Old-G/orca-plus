@@ -31,9 +31,10 @@ export const HQ_LEAD_BATCH_MAX_WAIT_MS = 24 * 60 * 60_000
 
 /**
  * What came of one try: taken; not taken; `wait` — an open Lead in a turn, no failed try; `folder-gone` —
- * the Lead can never start again (T38); `unverified` — the receipt cannot be read, so it may be taken.
+ * the Lead can never start again (T38); `unverified` — the receipt cannot be read, so it may be taken;
+ * several batches — its messages are for different chats now, and each goes on its own.
  */
-export type HqLeadFlush = boolean | 'wait' | 'folder-gone' | 'unverified'
+export type HqLeadFlush = boolean | 'wait' | 'folder-gone' | 'unverified' | HqLeadHeld[]
 
 export type HqLeadGivenBack = {
   /** Its senders surely did not take these; they may still go to a Lead or be offered again. */
@@ -187,6 +188,11 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
     }
     held.delete(address)
     inFlight.add(batch)
+    await go(batch)
+  }
+
+  const go = async (batch: HqLeadHeld): Promise<void> => {
+    const { address } = batch
     let result: HqLeadFlush = false
     try {
       result = await deps.flush(batch, hqLeadBatchPrompt(batch.prompts, batch.since))
@@ -196,6 +202,15 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
     if (result === true) {
       inFlight.delete(batch)
       save()
+      return
+    }
+    if (Array.isArray(result)) {
+      inFlight.delete(batch)
+      for (const part of result) {
+        inFlight.add(part)
+      }
+      save()
+      await Promise.all(result.map(go))
       return
     }
     const dueAt = deps.now() + windowMs

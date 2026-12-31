@@ -3,7 +3,8 @@ import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import { hqPlusLog } from '../../shared/hq-plus-log'
 import type { HqCallerScope } from './hq-journal-rooms'
 import { createHqThreads, type HqThreads } from './hq-journal-threads'
-import { hqDeliverLeadBatch, hqLeadBatchGiveUp, hqLeadBatchSession } from './hq-journal-send'
+import { hqDeliverLeadBatch, hqLeadBatchGiveUp } from './hq-journal-send'
+import { hqLeadBatchSession } from './hq-lead-delivery'
 import {
   createHqLeadBatch,
   HQ_LEAD_BATCH_BUSY_STEP_MS,
@@ -72,7 +73,7 @@ const deliver = async (sessionId: string, prompt: string): Promise<boolean> => {
 function makeBatch(): HqLeadBatch {
   const pulse = {
     getSession: (id: string) => db.getSession(id),
-    listSessionsByAddress: (address: string) => db.listSessionsByAddress(address),
+    workChain: db.chats.workChain,
     record: (inputs: Parameters<PulseDb['recordJournal']>[0]) => db.recordJournal(inputs),
     list: (query: Parameters<PulseDb['listJournal']>[0]) => db.listJournal(query)
   }
@@ -84,7 +85,7 @@ function makeBatch(): HqLeadBatch {
     wait: async () => {}
   }
   return createHqLeadBatch({
-    busy: (held) => busy.has(hqLeadBatchSession(pulse, held)),
+    busy: (held) => busy.has(hqLeadBatchSession({ pulse }, held)),
     flush: (held, prompt) => hqDeliverLeadBatch(deps, held, prompt),
     giveBack: async (held) => {
       givenBack.push(...held.prompts)
@@ -129,6 +130,7 @@ beforeEach(async () => {
       getSession: (id) => db.getSession(id),
       noteSessions: (inputs) => db.noteSessions(inputs),
       listSessionsByAddress: (address) => db.listSessionsByAddress(address),
+      workChain: db.chats.workChain,
       getEntry: (id) => db.getJournalEntry(id),
       listPeople: () => db.listPeople(),
       upsertPerson: (input) => db.upsertPerson(input),
@@ -356,7 +358,6 @@ describe('Lead batch', () => {
         {
           pulse: {
             getSession: () => null,
-            listSessionsByAddress: () => [],
             record: (inputs) => db.recordJournal(inputs),
             list: (query) => db.listJournal(query)
           },
@@ -395,7 +396,6 @@ describe('Lead batch', () => {
         {
           pulse: {
             getSession: (id) => db.getSession(id),
-            listSessionsByAddress: (address) => db.listSessionsByAddress(address),
             record: (inputs) => db.recordJournal(inputs),
             list: (query) => db.listJournal(query)
           },
@@ -597,8 +597,7 @@ it('does not admit a delayed batch on a closed chat', async () => {
   }
   const pulse = {
     getSession: (id: string) => db.getSession(id),
-    listSessionsByAddress: (address: string) => db.listSessionsByAddress(address),
-    deliverySession: db.chats.deliverySession
+    workChain: db.chats.workChain
   }
   const deps = {
     pulse,

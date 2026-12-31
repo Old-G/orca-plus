@@ -23,7 +23,7 @@ import { hqRewritePlanLeads } from './hq-lead-plan-line'
 import { closeHqNativeChat } from '../ipc/claude-handoff'
 import { handoffOnScreen } from './hq-handoff-on-screen'
 import { hqChatHold } from '../hq-sessions/hq-chat-queue'
-import { createHqLeadOf, createHqLeadSuccessor, hqReadPlanTexts } from './hq-lead-of'
+import { createHqLeadOf, createHqPlanHeirs, hqReadPlanTexts } from './hq-lead-of'
 import { createHqTaskLock, provideHqTaskLock } from './hq-task-lock'
 import { appPlanMeeter, registerHqTaskEvents } from './register-hq-task-events'
 import { hqChatTabIds } from '../hq-sessions/hq-session-live'
@@ -199,13 +199,9 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
     liveSessionOf: threadPulse.liveSessionOf,
     openTabs
   }
-  const leadSuccessor = createHqLeadSuccessor({
-    ...leadLookup,
-    reassignedTo: (lead) => runtime.pulseChats().leadsReassignedTo(lead)
-  })
   const delivery = {
     pulse: threadPulse,
-    leadSuccessor,
+    planHeirs: createHqPlanHeirs(leadLookup),
     sessionWorkspace,
     sessionLocation: (id: string) => JSON.stringify(record(id)?.location) ?? null,
     deliver: hqChatSendDelivery,
@@ -216,8 +212,7 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
   const leadBatch = registerHqLeadBatch(app.getPath('userData'), {
     ...delivery,
     openTabs,
-    enabled,
-    successor: (id) => runtime.pulseChats().supervisorSuccessor(id)
+    enabled
   })
   provideHqThreads(
     createHqThreads({

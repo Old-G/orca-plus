@@ -1,9 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
-import type { HqSession } from '../../shared/hq-journal'
 import type { HqCallerScope } from './hq-journal-rooms'
 import { createHqThreads, type HqThreads } from './hq-journal-threads'
-import { hqDeliverLeadBatch, hqLeadBatchSession } from './hq-journal-send'
+import { hqDeliverLeadBatch } from './hq-journal-send'
 import { hqLeadPassedOnLine } from './hq-lead-successor'
 import {
   createHqLeadBatch,
@@ -11,7 +10,7 @@ import {
   HQ_LEAD_BATCH_WINDOW_MS,
   type HqLeadBatch
 } from './hq-lead-batch'
-import { createHqLeadSuccessor, type HqPlanText } from './hq-lead-of'
+import { createHqPlanHeirs, type HqPlanText } from './hq-lead-of'
 
 // Custom build (hq-lead-successor, R3a): what comes to a Lead whose plan names a new Lead goes there.
 
@@ -86,17 +85,18 @@ beforeEach(async () => {
   const pulse = {
     getSession: (id: string) => db.getSession(id),
     listSessionsByAddress: (address: string) => db.listSessionsByAddress(address),
+    workChain: (id: string, planned?: (chat: string) => string | null) =>
+      db.chats.workChain(id, planned),
     record: (inputs: Parameters<PulseDb['recordJournal']>[0]) => db.recordJournal(inputs)
   }
-  const leadSuccessor = createHqLeadSuccessor({
+  const planHeirs = createHqPlanHeirs({
     plans: async () => plans,
     getSession: pulse.getSession,
-    listSessionsByAddress: pulse.listSessionsByAddress,
-    reassignedTo: (lead) => db.chats.leadsReassignedTo(lead)
+    listSessionsByAddress: pulse.listSessionsByAddress
   })
   const delivery = {
     pulse,
-    leadSuccessor,
+    planHeirs,
     sessionWorkspace: () => null,
     deliver,
     reopen: () => false,
@@ -137,6 +137,7 @@ beforeEach(async () => {
       upsertPerson: (input) => db.upsertPerson(input),
       linkChat: (input) => db.chats.link(input),
       roleOf: (id) => db.chats.roleOf(id),
+      workChain: pulse.workChain,
       setRole: (input) => db.chats.setRole(input)
     },
     sessionName: (id) => NAMES[id] ?? null,
@@ -146,7 +147,7 @@ beforeEach(async () => {
     wait: async () => {},
     now: () => clock,
     leadBatch: batch,
-    leadSuccessor
+    planHeirs
   })
   for (const id of ['claude_lead', 'claude_lead2', 'claude_shtab']) {
     db.chats.setRole({ sessionId: id, role: 'lead', at: clock })
@@ -358,135 +359,11 @@ describe('a Lead address outlives the handover (hq-lead-successor, R3a)', () => 
       reopen: () => false,
       wait: async () => {},
       now: () => clock,
-      leadSuccessor: async () => {
+      planHeirs: async () => {
         throw new Error('HQ/runs not read')
       }
     })
     await broken.send({ sessionId: 'claude_w1' }, { address: OLD, text: 'DONE · T1' })
     expect(delivered.map((item) => item.sessionId)).toEqual(['claude_lead'])
-  })
-
-  it('hqLeadBatchSession alone still names the old thread (the successor is asked at delivery)', () => {
-    const held = {
-      address: OLD,
-      sessionId: 'claude_lead',
-      prompts: [],
-      since: 0,
-      dueAt: 0,
-      tries: 0
-    }
-    expect(
-      hqLeadBatchSession(
-        {
-          getSession: (id) => db.getSession(id),
-          listSessionsByAddress: (a) => db.listSessionsByAddress(a)
-        },
-        held
-      )
-    ).toBe('claude_lead')
-  })
-})
-
-describe('createHqLeadSuccessor', () => {
-  const S = (sessionId: string, address: string | null): HqSession => ({
-    sessionId,
-    address,
-    agent: 'claude',
-    worktreeId: null,
-    workspace: 'acme',
-    project: 'hq',
-    state: 'working',
-    contextPct: null,
-    openedAt: 0,
-    lastActivityAt: 0,
-    closedAt: null,
-    parentSessionId: null,
-    taskRef: null
-  })
-  const sessions = new Map([
-    ['ann_lead', S('ann_lead', 'hq/lead-ann')],
-    ['ann_lead2', S('ann_lead2', 'hq/lead-ann-2')],
-    ['bob_lead', S('bob_lead', 'hq/lead-bob')]
-  ])
-  const successor = (
-    texts: HqPlanText[],
-    extra: {
-      open?: string[]
-      reassignedTo?: (lead: readonly string[]) => { lead: string; sessionId: string }[]
-    } = {}
-  ) =>
-    createHqLeadSuccessor({
-      plans: async () => texts,
-      getSession: (id) => sessions.get(id) ?? null,
-      listSessionsByAddress: (address) =>
-        [...sessions.values()].filter((one) => one.address === address),
-      ...(extra.open ? { openTabs: () => new Set(extra.open) } : {}),
-      ...(extra.reassignedTo ? { reassignedTo: extra.reassignedTo } : {})
-    })
-  const ask = { sessionId: 'ann_lead', address: 'hq/lead-ann' }
-  const named = (file: string, line: string, body = ''): HqPlanText => ({
-    file,
-    mtimeMs: 1,
-    text: `# LEAD\n${line}\n${body}`
-  })
-
-  it('reads the «(was: …)» of a Lead line', async () => {
-    const found = await successor([
-      named('a.md', 'Lead chat: hq/lead-ann-2 (ann_lead2) (was: hq/lead-ann)')
-    ])(ask)
-    expect(found?.sessionId).toBe('ann_lead2')
-  })
-
-  it('is null while any plan names the old chat as its Lead now', async () => {
-    const found = await successor([
-      named('a.md', 'Lead chat: hq/lead-ann-2 (ann_lead2) (was: hq/lead-ann)'),
-      named('b.md', 'Lead chat: hq/lead-ann (ann_lead)')
-    ])(ask)
-    expect(found).toBeNull()
-  })
-
-  it('is null when plans name different successors and not exactly one is open', async () => {
-    const texts = [
-      named('a.md', 'Lead chat: hq/lead-ann-2 (ann_lead2) (was: hq/lead-ann)'),
-      named('b.md', 'Lead chat: hq/lead-bob (bob_lead) (was: hq/lead-ann)')
-    ]
-    await expect(successor(texts)(ask)).resolves.toBeNull()
-    const found = await successor(texts, { open: ['bob_lead'] })(ask)
-    expect(found?.sessionId).toBe('bob_lead')
-  })
-
-  it('a reassign follows a chain, and yields to a plan the old one still leads', async () => {
-    const texts = [
-      named('a.md', 'Lead chat: hq/lead-ann-2 (ann_lead2)'),
-      named('b.md', 'Lead chat: hq/lead-bob (bob_lead)', 'Started by hq/lead-ann')
-    ]
-    await expect(successor(texts)(ask)).resolves.toBeNull()
-    const moves: Record<string, { lead: string; sessionId: string }> = {
-      'hq/lead-ann': { lead: 'hq/lead-ann-2', sessionId: 'ann_lead2' }
-    }
-    const reassignedTo = (names: readonly string[]) =>
-      names.map((name) => moves[name]).filter(Boolean)
-    const found = await successor(texts, { reassignedTo })(ask)
-    expect(found).toMatchObject({ sessionId: 'ann_lead2', address: 'hq/lead-ann-2', plan: 'a.md' })
-    moves['ann_lead2'] = { lead: 'hq/lead-bob', sessionId: 'bob_lead' }
-    // ann_lead2 leads a.md: the chain stops there; leading nothing, it hands on to bob_lead.
-    expect((await successor(texts, { reassignedTo })(ask))?.sessionId).toBe('ann_lead2')
-    expect((await successor([texts[1]], { reassignedTo })(ask))?.sessionId).toBe('bob_lead')
-    const stillLeads = [...texts, named('c.md', 'Lead chat: hq/lead-ann (ann_lead)')]
-    await expect(successor(stillLeads, { reassignedTo })(ask)).resolves.toBeNull()
-  })
-
-  it('a plan «(was: …)» beats an older reassign; a chat that only shares the target’s thread is not it', async () => {
-    const reassignedTo = (names: readonly string[]) =>
-      names.includes('hq/lead-ann') ? [{ lead: 'hq/lead-ann-2', sessionId: 'ann_lead2' }] : []
-    const wasBob = [named('b.md', 'Lead chat: hq/lead-bob (bob_lead) (was: hq/lead-ann)')]
-    expect((await successor(wasBob, { reassignedTo })(ask))?.sessionId).toBe('bob_lead')
-    sessions.set('ann_lead2b', S('ann_lead2b', 'hq/lead-ann-2'))
-    try {
-      const found = await successor([], { reassignedTo, open: ['ann_lead2b'] })(ask)
-      expect(found?.sessionId).toBe('ann_lead2')
-    } finally {
-      sessions.delete('ann_lead2b')
-    }
   })
 })

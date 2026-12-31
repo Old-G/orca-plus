@@ -7,7 +7,6 @@ import { join } from 'node:path'
 import type { HqSession } from '../../shared/hq-journal'
 import type { HqLeadResult } from '../../shared/hq-lead-of'
 import { hqPlanLeadRefs } from './hq-lead-plan-line'
-import { hqReassignedLead } from './hq-lead-reassigned'
 
 export type HqPlanText = { file: string; text: string; mtimeMs: number }
 
@@ -131,75 +130,47 @@ function chatTokens(
   )
 }
 
-export type HqLeadSuccessorDeps = HqLeadOfDeps & {
-  /** Custom build (T12): the Leads `orca hq reassign` moved this Lead's chats to (by any of its names:
-   *  thread address, session ids), newest first. */
-  reassignedTo?: (lead: readonly string[]) => readonly { lead: string; sessionId: string }[]
-}
-
-/** A chat that once led a plan: its session (the one a message named) and its thread. */
-export type HqLeadSuccessorAsk = { sessionId: string; address: string | null }
+/** The chat a plan gives `sessionId`'s work to; null when no plan does. */
+export type HqPlanHeir = (sessionId: string) => string | null
 
 /**
- * Custom build (hq-lead-successor, R3a 29.11): the Lead that took over from `ask`'s chat, so a message on
- * the old Lead's address reaches the new one without `orca hq reassign`. The plan file decides, as for
- * `orca hq lead`: a plan whose `Lead chat:` line now names another chat and keeps the old one as
- * «(was: …)», else `orca hq reassign`. A Lead the old one only launched is no successor (LB1, 31.12).
- * Null — and the message goes as before — while any plan still names the old chat as its Lead, when no
- * record names a successor, or when plans name different ones and none of them alone is open.
+ * Custom build (hq-lead-successor, R3a 29.11): the Lead a plan's `Lead chat:` line names now, for the chat
+ * it keeps as «(was: …)». Null while a plan still names that chat as its Lead, or when plans name two.
  */
-export function createHqLeadSuccessor(
-  deps: HqLeadSuccessorDeps
-): (ask: HqLeadSuccessorAsk) => Promise<HqLeadResult | null> {
-  return async (ask) => {
-    const tokens = [ask.address, ask.sessionId, ask.sessionId.slice(0, SHORT_ID)].filter(
-      (token): token is string => Boolean(token)
+export function createHqPlanHeirs(
+  deps: Omit<HqLeadOfDeps, 'openTabs' | 'reportParent'>
+): () => Promise<HqPlanHeir> {
+  return async () => {
+    const refs = (await deps.plans()).flatMap((plan) =>
+      hqPlanLeadRefs(plan.file, plan.text)
+        .slice(0, 1)
+        .map((ref) => ({ plan, ref }))
     )
-    const self = new Set([ask.sessionId, deps.liveSessionOf?.(ask.sessionId) ?? ask.sessionId])
-    const plans = await deps.plans()
-    const open = deps.openTabs?.() ?? null
-    const refs = plans.map((plan) => ({ plan, ref: hqPlanLeadRefs(plan.file, plan.text)[0] }))
-    // Why every id of its thread: a plan may name the Lead by an earlier chat on the same address.
-    const aliases = new Set([...tokens, ...chatTokens(deps, ask.sessionId)])
-    // Why: a chat a plan names as its Lead now still leads; its messages stay with it.
-    if (refs.some(({ ref }) => ref?.current.some((word) => aliases.has(word)))) {
-      return null
-    }
-    const was: HqLeadResult[] = []
-    for (const { plan, ref } of refs) {
-      if (!ref) {
-        continue
+    return (sessionId) => {
+      const chat = deps.getSession(sessionId)
+      const aliases = new Set(chatTokens(deps, sessionId))
+      if (refs.some(({ ref }) => ref.current.some((word) => aliases.has(word)))) {
+        return null
       }
-      const lead = resolvePlanLead(deps, plan, ref.current, open)
-      if (!lead || self.has(lead.sessionId)) {
-        continue
+      const heirs = new Map<string, string>()
+      for (const { plan, ref } of refs) {
+        const byId = ref.was.some(
+          (word) => word === sessionId || word === sessionId.slice(0, SHORT_ID)
+        )
+        if (!byId && !(chat?.address && ref.was.includes(chat.address))) {
+          continue
+        }
+        const lead = resolvePlanLead(deps, plan, ref.current, null)
+        const heir = lead?.handedOffFrom ?? lead?.sessionId
+        // Why: a later chat that only got the old Lead's address did not lead that plan.
+        const later = (chat?.openedAt ?? 0) > (deps.getSession(heir ?? '')?.openedAt ?? Infinity)
+        if (lead && heir && (byId || !later)) {
+          heirs.set(lead.sessionId, heir)
+        }
       }
-      if (ref.was.some((word) => tokens.includes(word))) {
-        was.push(lead)
-      }
+      return heirs.size === 1 ? ([...heirs.values()][0] ?? null) : null
     }
-    // Why no fallback past a «was»: plans naming different successors are a conflict, not missing proof.
-    if (was.length > 0) {
-      return hqOneLead(was)
-    }
-    return hqReassignedLead(deps, ask, self, refs, open)
   }
-}
-
-function dedupe(leads: readonly HqLeadResult[]): HqLeadResult[] {
-  return leads.filter(
-    (lead, index) => leads.findIndex((other) => other.sessionId === lead.sessionId) === index
-  )
-}
-
-/** The one Lead of `found` (deduped), else the one of them open; null when none or still ambiguous. */
-function hqOneLead(found: readonly HqLeadResult[]): HqLeadResult | null {
-  const leads = dedupe(found)
-  if (leads.length <= 1) {
-    return leads[0] ?? null
-  }
-  const open = leads.filter((lead) => lead.open === true)
-  return open.length === 1 ? open[0] : null
 }
 
 /**

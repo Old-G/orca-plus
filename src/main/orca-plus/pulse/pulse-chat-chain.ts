@@ -98,6 +98,28 @@ export function handoffsBehind(
   return [...steps].map(([sessionId, fromSessionId]) => ({ sessionId, fromSessionId }))
 }
 
+/** HL1: `sessionId`, or a chat it continues, was on `address` by `at`. A later chat that only got the same
+ *  address did not lead that team. */
+export function heldAddressBy(
+  core: PulseCore,
+  sessionId: string,
+  address: string,
+  at: number
+): boolean {
+  return !!core.db
+    .prepare(
+      `WITH RECURSIVE back(id) AS (
+         SELECT ?
+         UNION SELECT s.parent_session_id FROM sessions s JOIN back ON s.session_id = back.id
+           WHERE s.parent_session_id IS NOT NULL
+         UNION SELECT j.ref_id FROM back CROSS JOIN journal j INDEXED BY journal_by_kind_session
+           ON j.kind = 'session.handoff' AND j.session_id = back.id WHERE j.ref_id IS NOT NULL
+       ) SELECT 1 FROM back JOIN sessions s ON s.session_id = back.id
+         WHERE s.address = ? AND s.opened_at <= ? LIMIT 1`
+    )
+    .get(sessionId, address, at)
+}
+
 /** Delivery cannot use the activity tie-breaker of the history view. */
 export function uniqueContinuation(core: PulseCore, start: string): string | null {
   const get = core.db.prepare('SELECT workspace FROM sessions WHERE session_id=?')

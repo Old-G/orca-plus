@@ -14,7 +14,7 @@ import {
   parseHqLeadHeld
 } from './hq-lead-batch'
 import type { HqLeadHeld } from './hq-lead-batch'
-import { createHqLeadSuccessor } from './hq-lead-of'
+import { createHqPlanHeirs } from './hq-lead-of'
 import { registerHqLeadBatch } from './register-hq-lead-batch'
 
 const LEAD = 'lead-1'
@@ -131,7 +131,8 @@ async function startOrca(): Promise<void> {
     upsertPerson: (input: Parameters<PulseDb['upsertPerson']>[0]) => db.upsertPerson(input),
     roleOf: (id: string) => db.chats.roleOf(id),
     deliverySession: (id: string) => db.chats.deliverySession(id),
-    recordedChain: (id: string) => db.chats.recordedChain(id)
+    workChain: (id: string, planned?: (chat: string) => string | null) =>
+      db.chats.workChain(id, planned)
   }
   const delivery = {
     pulse,
@@ -141,13 +142,12 @@ async function startOrca(): Promise<void> {
     wait: async () => {},
     openTabs: () => tabs,
     enabled: () => journalOn,
-    leadSuccessor: createHqLeadSuccessor({
+    planHeirs: createHqPlanHeirs({
       plans: async () => [],
       openTabs: () => tabs,
       getSession: pulse.getSession,
       listSessionsByAddress: pulse.listSessionsByAddress,
-      deliverySession: pulse.deliverySession,
-      reassignedTo: (lead) => db.chats.leadsReassignedTo(lead)
+      deliverySession: pulse.deliverySession
     })
   }
   const leadBatch = registerHqLeadBatch(dir, {
