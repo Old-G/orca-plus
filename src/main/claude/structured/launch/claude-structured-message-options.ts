@@ -19,6 +19,7 @@ import { grantClaudeAttachmentFolders } from '../permissions/claude-attachment-f
 import { claudeStartedUnechoedSend } from '../turns/claude-command-lifecycle'
 import { backgroundClaudeWorkForSteer } from '../turns/claude-steer-background-work'
 import { claudeExecutionObservations } from '../turns/claude-structured-execution-observations'
+import { readAtNextStep } from '../../../orca-plus/waiting-replies/message-at-next-step'
 import { dispatchClaudeTurn } from '../dispatch/claude-structured-dispatch'
 import {
   syncClaudeTurnBackgroundCompaction,
@@ -265,7 +266,9 @@ export async function dispatchClaudeMessage(
       input.onInputPreparation?.()
       let steers =
         session.translator?.openTurnHasInputWork === true &&
-        input.body.from?.orchestration?.message !== 'mail-notice'
+        input.body.from?.orchestration?.message !== 'mail-notice' &&
+        // Custom build (message-into-turn): nor do these cut the running step.
+        !readAtNextStep(input)
       if (steers) {
         await waitForPromiseWithSignal(
           backgroundClaudeWorkForSteer(session, input, logger),

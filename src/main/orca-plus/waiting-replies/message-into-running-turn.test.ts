@@ -24,7 +24,9 @@ import { deliverAcceptedToNativeChat, hqChatSendDelivery } from './deliver-waiti
 
 const TURN = { provider: 'codex', threadId: THREAD, turnId: 'long', ordinal: 0 } as const
 const QUESTION = { ...TURN, ordinal: 1 } as const
-const LETTER = 'Stop the rollout, Ann found a mistake in it'
+const LETTER =
+  'Orca+ \u00b7 a message from thread chat/ann:\nStop the rollout, I found a mistake in it'
+const EARLIER = 'Orca+ \u00b7 a message from thread chat/ben:\nThe build is green'
 
 let rig: QueuedMessageTestRig | undefined
 afterEach(async () => {
@@ -100,6 +102,25 @@ it('a chat that asks something gets the message once it is answered', async () =
   await current.host.flushStreamedEvents(CHAT)
   await eventually(() => expect(heard(current)).toEqual(['work on this', LETTER]))
   expect(working(current)).toBe('working')
+})
+
+it.each([
+  ['a text without our head, which would cut the step', 'Stop the rollout', 'inject'],
+  ['a message to an agent that takes input only by stopping its answer', EARLIER, 'queue']
+] as const)('%s waits for the end of the turn', async (_case, text, steering) => {
+  const current = await chatAtWork('claude')
+  current.adapter.steeringMode = () => steering
+  expect(await hqChatSendDelivery(CHAT, text)).toBe(true)
+  // A later message goes in, so the queue was looked through and this one was left where it is.
+  current.adapter.steeringMode = () => 'inject'
+  expect(await hqChatSendDelivery(CHAT, LETTER)).toBe(true)
+  await eventually(() => expect(heard(current)).toEqual(['work on this', LETTER]))
+  expect(await current.drafts()).toMatchObject([{ state: 'waiting' }])
+
+  await current.settleAccepted(current.dispatch.mock.calls.at(-1)![0].clientMessageId, 'letter')
+  turn(current, 'completed')
+  await current.host.flushStreamedEvents(CHAT)
+  await eventually(() => expect(heard(current)).toEqual(['work on this', LETTER, text]))
 })
 
 it('reports for a Lead at work still come together, when its turn ends', async () => {

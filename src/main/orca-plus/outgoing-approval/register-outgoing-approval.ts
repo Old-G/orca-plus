@@ -52,6 +52,7 @@ import type { OrcaPlusAutoApprove } from '../../../shared/outgoing-approval/outg
 import { createHeldRunNotices } from '../../automations/observation/automation-run-approval-hold'
 import { autoApproveBySettings } from './outgoing-auto-approve-journal'
 import { untaggedClickUpNudge } from './outgoing-untagged-nudge'
+import { bindChatsAtCard } from '../waiting-replies/message-at-next-step'
 
 const SWEEP_INTERVAL_MS = 30_000
 // Why: the card waits this long for names at most; the agent is held either way.
@@ -213,6 +214,7 @@ export function registerOutgoingApproval(
     autoApprove: autoApproveBySettings(readSettings, (call) => pulseDb().chatMovedMessage(call))
   })
   bindOwnCalls({ db: pulseDb, onChanged: describeThenSync })
+  bindChatsAtCard((sessionId) => gate.holdsChat(sessionId))
   // Custom build (hq-request-ledger): every message a call sent, held or not, into the ledger.
   const recordSent = async (report: Parameters<typeof recordOutgoingSent>[1]): Promise<void> => {
     await recordOutgoingSent(

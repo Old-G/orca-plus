@@ -4,6 +4,7 @@
 import type { AgentJournalMessageItem } from '../../../shared/agent-session/journal/agent-session-journal-types'
 import type { PulseWaiting } from '../../../shared/pulse-types'
 import type { AgentSessionSendResult } from '../../../shared/agent-session/agent-session-wire'
+import type { StructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-host'
 import { getStructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import {
   sendAgentTurn,
@@ -12,6 +13,7 @@ import {
 import { mintAgentSessionOperationId } from '../../runtime/orchestration/mailbox/structured-pointer/structured-pointer-operation-id'
 import { showNativeChatTab } from './native-chat-tab-reveal'
 import { chatFolderGone, chatFolderGoneError, turnFoundNoFolder } from './chat-folder-gone'
+import { writtenByOrcaPlus } from './message-at-next-step'
 import {
   admitWaitingReply,
   readWaitingReplyReceipt,
@@ -151,6 +153,19 @@ export async function hqPhoneSendDelivery(
   return sent === 'taken'
 }
 
+/** Whether a chat at work reads this in the turn it runs. Behind the turn it waits for hours: 9 of the
+ *  owner's 11 messages took over one (31.12). A text without our head would cut Claude's step, and an agent
+ *  that takes input only by stopping its answer would stop it: these still wait for the turn's end. */
+function joinsTurn(host: StructuredAgentSessionHost, sessionId: string, prompt: string): boolean {
+  const { store, adapter, agents } = host.deps
+  const agent = store.getRecord(sessionId)?.provider
+  return (
+    writtenByOrcaPlus(prompt) &&
+    agent !== undefined &&
+    (adapter.steeringMode?.(sessionId) ?? agents.capabilities(agent)?.steering) === 'inject'
+  )
+}
+
 export async function submitNativeTurn(
   sessionId: string,
   prompt: string,
@@ -179,9 +194,7 @@ export async function submitNativeTurn(
       body,
       operationId,
       expectedRuntimeFence: fence,
-      // Why not behind the turn: one lasts for hours, and 9 of the owner's 11 messages waited over an hour
-      // (31.12). A chat that asks something still gets it once answered: the host holds it.
-      delivery: 'now',
+      delivery: joinsTurn(host, sessionId, prompt) ? 'now' : 'queue',
       ...(validate
         ? {
             beforeRun: validate,
