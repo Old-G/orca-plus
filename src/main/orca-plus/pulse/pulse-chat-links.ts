@@ -15,7 +15,6 @@ import {
   reportParentOf,
   chatCoordinators,
   movedChatsOf,
-  recordedChain,
   supervisorSuccessor
 } from './pulse-chat-supervision'
 import { isHqChatRole, type HqChatRole } from '../../../shared/hq-chat-role'
@@ -323,7 +322,6 @@ export function pulseChats(core: () => PulseCore) {
     reportParent: (id: string) => reportParentOf(core(), id),
     coordinators: (sessions: readonly string[]) => chatCoordinators(core(), sessions),
     deliverySession: (id: string) => uniqueContinuation(core(), id),
-    recordedChain: (id: string) => recordedChain(core(), id),
     handoffsBehind: (ids: readonly string[]) => handoffsBehind(core(), ids),
     liveSessionOf: (sessionId: string): string => liveSessionOf(core(), sessionId),
     isOpen: (sessionId: string): boolean | null => chatOpen(core(), sessionId),

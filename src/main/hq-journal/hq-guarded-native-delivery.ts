@@ -4,8 +4,7 @@ import { chatFolderGone, chatFolderReachable } from '../orca-plus/waiting-replie
 import type { RelayDeps } from './hq-parent-reports'
 
 export function guardedNativeDelivery(
-  source: 'hq-worker-report' | 'hq-chat-send',
-  log: (message: string) => void = (message) => console.warn(`[${source}]`, message)
+  source: 'hq-worker-report' | 'hq-chat-send'
 ): Required<Pick<RelayDeps, 'receipt' | 'deliver'>> {
   const callerKey = (sessionId: string) => `trusted-local:${source}:${sessionId}`
   return {
@@ -69,7 +68,6 @@ export function guardedNativeDelivery(
         }
       })
       if (outcome.kind === 'refused') {
-        log(`${sessionId} refused: ${outcome.refusal.code}`)
         return false
       }
       return { sessionId, at: Date.now(), kind: outcome.kind === 'queued' ? 'queued' : 'journaled' }
