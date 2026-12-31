@@ -48,6 +48,10 @@ function quoted(text: string): string {
   return `"""\n${text.replaceAll('"""', '"​""')}\n"""`
 }
 
+// Why a new card: whom the text is for is the agent's reading, and only the owner can confirm it.
+const MOVED_CARD =
+  'Send it now, once: that call gets its own Approve card with the final text and addressee, and waits there for the user. The text:'
+
 /** What the agent is told instead of running the call: send the same text where the owner chose. */
 export function outgoingMoveReason(move: OutgoingMove, text: string): string {
   if (move.to === 'clickup') {
@@ -56,8 +60,8 @@ export function outgoingMoveReason(move: OutgoingMove, text: string): string {
       `The user chose to ask this in ClickUp task ${where} instead of Slack. Do not send the Slack message.`,
       `Post the text below as a comment on that task with clickup_create_comment (entity_id ${move.task.id})`,
       'and @mention the person it was for as [@Name](#user_mention#<their ClickUp user id from',
-      'clickup_resolve_assignees>). Change nothing else in the text. Orca+ lets that comment through',
-      'without a second Approve. The text:',
+      'clickup_resolve_assignees>). Change nothing else in the text.',
+      MOVED_CARD,
       quoted(text)
     ].join('\n')
   }
@@ -67,76 +71,10 @@ export function outgoingMoveReason(move: OutgoingMove, text: string): string {
   return [
     'The user chose to send this in Slack instead of a ClickUp comment. Do not post the comment.',
     `Send the text below as a Slack DM to the person it was for (their user id from slack_search_users).${about}`,
-    'Change nothing else in the text. Orca+ lets that message through without a second Approve. The text:',
+    'Change nothing else in the text.',
+    MOVED_CARD,
     quoted(text)
   ].join('\n')
-}
-
-export type MovedTextAllowance = {
-  /** ClickUp @mentions (`[@Name](#user_mention#id)`) the agent was told to add. */
-  mentions: boolean
-  /** Links the agent was told to add, such as the task link. */
-  links: readonly string[]
-}
-
-const MENTION_TARGET = /^#user_mention#\d+$/
-// Why: a moved message carries the approved words; a few more (a greeting, «по задаче») are fine.
-const EXTRA_WORDS_MIN = 6
-const EXTRA_WORDS_SHARE = 0.15
-
-/** Every URL and markdown link target in the text, trailing punctuation dropped. */
-function links(text: string): string[] {
-  const targets = [...text.matchAll(/\]\(([^)\s]*)\)/g)].map((match) => match[1])
-  const urls = [...text.matchAll(/https?:\/\/[^\s<>()[\]]+/g)].map((match) => match[0])
-  return [...targets, ...urls].map((link) => link.replace(/[.,;:!?]+$/, ''))
-}
-
-function words(text: string): string[] {
-  return text
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/https?:\/\/\S+/g, ' ')
-    .toLowerCase()
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter((word) => word.length > 1)
-}
-
-/**
- * True when a new call carries the moved text and nothing it was not approved with: nearly all its
- * words, a few extra at most, and no link but the approved text's own and the allowed ones.
- */
-export function carriesMovedText(
-  moved: string,
-  candidate: string,
-  allowed: MovedTextAllowance
-): boolean {
-  const approvedLinks = new Set(links(moved))
-  const strayLink = links(candidate).some(
-    (link) =>
-      !approvedLinks.has(link) &&
-      !allowed.links.includes(link) &&
-      !(allowed.mentions && MENTION_TARGET.test(link))
-  )
-  const want = words(moved)
-  if (strayLink || want.length === 0) {
-    return false
-  }
-  const pool = new Map<string, number>()
-  for (const word of words(candidate)) {
-    pool.set(word, (pool.get(word) ?? 0) + 1)
-  }
-  let found = 0
-  for (const word of want) {
-    const left = pool.get(word) ?? 0
-    if (left > 0) {
-      pool.set(word, left - 1)
-      found += 1
-    }
-  }
-  const extra = [...pool.values()].reduce((sum, left) => sum + left, 0)
-  return (
-    found / want.length >= 0.9 &&
-    extra <= Math.max(EXTRA_WORDS_MIN, Math.ceil(want.length * EXTRA_WORDS_SHARE))
-  )
 }
 
 function said(text: string | null): string {

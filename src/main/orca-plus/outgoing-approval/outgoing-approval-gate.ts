@@ -2,7 +2,11 @@
 // decides in the desktop bell or on an authorized phone. The agent hook cannot decide.
 import type { PhoneDecision } from '../pulse/pulse-decisions'
 import { classifyOutgoingToolCall } from '../../../shared/outgoing-approval/outgoing-action-classifier'
-import type { OutgoingDraftCall } from '../../../shared/outgoing-approval/outgoing-action'
+import { clickUpCommentAction } from '../../../shared/outgoing-approval/outgoing-clickup-any-comment'
+import type {
+  OutgoingAction,
+  OutgoingDraftCall
+} from '../../../shared/outgoing-approval/outgoing-action'
 import type { OutgoingSentContext } from '../../../shared/outgoing-approval/outgoing-sent-context'
 import type {
   OutgoingStandingRule,
@@ -100,11 +104,13 @@ export class OutgoingApprovalGate {
       return { state: 'final', output: preToolUse('deny', nudge) }
     }
     const cwd = stringField(hook, 'cwd')
-    const action = classifyOutgoingToolCall(toolName, toolInput, cwd)
+    const sessionId = stringField(hook, 'session_id')
+    const { agentSessionId } = submission
+    const movedComment = this.movedComment(toolName, toolInput, { agentSessionId, sessionId })
+    const action = classifyOutgoingToolCall(toolName, toolInput, cwd) ?? movedComment
     if (!action) {
       return { state: 'pass' }
     }
-    const sessionId = stringField(hook, 'session_id')
     const toolUseId = stringField(hook, 'tool_use_id')
     const call: OutgoingDraftCall = {
       agent: submission.agent,
@@ -114,7 +120,7 @@ export class OutgoingApprovalGate {
       sessionId,
       cwd,
       paneKey: submission.paneKey,
-      agentSessionId: submission.agentSessionId,
+      agentSessionId,
       service: action.service,
       operation: action.operation,
       editField: action.editField
@@ -136,16 +142,17 @@ export class OutgoingApprovalGate {
         output: preToolUse('deny', 'The action changed. Submit a new request for review.')
       }
     }
-    if (passesAutoApproved(this.deps.db(), this.deps.autoApprove, action, call, record, created)) {
+    // Why: a gateway call may hold the comment beside something the settings let through.
+    const autoApprove = movedComment ? undefined : this.deps.autoApprove
+    if (passesAutoApproved(this.deps.db(), autoApprove, action, call, record, created)) {
       return { state: 'pass' }
     }
     this.lastSeen.set(record.id, this.now())
     if (created) {
-      const rule = this.ruleFor({
-        ...action,
-        entityType: toolInput.entity_type,
-        threadTs: toolInput.thread_ts
-      })
+      const rule = this.ruleFor(
+        { ...action, entityType: toolInput.entity_type, threadTs: toolInput.thread_ts },
+        call
+      )
       if (rule) {
         this.ruled.set(record.id, rule)
       }
@@ -301,10 +308,31 @@ export class OutgoingApprovalGate {
     })
   }
 
-  /** A rule lookup that fails keeps the card: the owner decides as usual. */
-  private ruleFor(action: StandingRuleAction): OutgoingStandingRule | null {
+  /** The card of a ClickUp comment in a chat the owner moved a message of: it may be that message with
+   *  the tag forgotten. A lookup that fails gives the card. */
+  private movedComment(
+    toolName: string,
+    toolInput: Record<string, unknown>,
+    chat: Pick<OutgoingDraftCall, 'agentSessionId' | 'sessionId'>
+  ): OutgoingAction | null {
+    const action = clickUpCommentAction(toolName, toolInput)
     try {
-      return this.deps.standingRule?.(action) ?? null
+      return action && this.deps.db().chatMovedMessage(chat) ? action : null
+    } catch (error) {
+      console.warn('[outgoing-approval] move lookup failed; the comment gets its card:', error)
+      return action
+    }
+  }
+
+  /** A rule lookup that fails keeps the card: the owner decides as usual. */
+  private ruleFor(
+    action: StandingRuleAction,
+    call: OutgoingDraftCall
+  ): OutgoingStandingRule | null {
+    try {
+      const rule = this.deps.standingRule?.(action) ?? null
+      // Why: a rule names the task or channel; whom a moved message tags is the agent's pick.
+      return rule && !this.deps.db().chatMovedMessage(call) ? rule : null
     } catch (error) {
       console.warn(
         '[outgoing-approval] standing rule lookup failed; the call keeps its card:',

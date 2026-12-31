@@ -3,7 +3,6 @@ import { PulseDb } from '../pulse/pulse-db'
 import { answerBoardPhone, reviewFromPhone } from './board-review'
 import { OutgoingApprovalGate } from './outgoing-approval-gate'
 import { decideOutgoingCall, outgoingApprovalOptions } from './outgoing-approval-decide'
-import { MovedApprovals } from './outgoing-moved-approvals'
 import { NO_OUTGOING_APPROVAL_OPTIONS } from '../../../shared/outgoing-approval/outgoing-approval-options'
 import type { OutgoingApprovalContext } from '../../../shared/outgoing-approval/outgoing-approval-bell'
 import { MAX_OUTGOING_BODY_LENGTH } from '../../../shared/outgoing-approval/outgoing-action'
@@ -181,7 +180,6 @@ function desk(
     gate,
     context: (id: string) => contexts.get(id),
     workspaceOf: () => null,
-    moved: new MovedApprovals(),
     decisions: (limit: number) => db.listDecisions({ kind: 'approval', limit }),
     waitings: () => db.listWaitings(),
     workPlan: () => works,
@@ -323,7 +321,7 @@ describe('the phone decides what the Mac card shows', () => {
   })
 
   it('a move to the task sends nothing itself and is recorded once', async () => {
-    const { db, gate, deps, hold, preview, press } = desk()
+    const { db, gate, hold, preview, press } = desk()
     const id = hold()
     const shown = preview(id)
     const reply = { action: 'approve', choice: { moveTo: 'clickup' } }
@@ -340,7 +338,6 @@ describe('the phone decides what the Mac card shows', () => {
     expect(db.listDecisions({ kind: 'approval' })).toHaveLength(1)
     const comment = db.listDecisions({ kind: 'approval' })[0]
     expect(comment.sentContext).toMatchObject({ movedTo: 'clickup' })
-    expect(Reflect.get(deps.moved, 'moved')).toHaveLength(1)
   })
 
   it('«Always» is kept only where the card offers it: a plain approve to a named addressee', () => {

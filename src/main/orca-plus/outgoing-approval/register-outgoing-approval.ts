@@ -45,7 +45,6 @@ import {
   type OutgoingDecideDeps
 } from './outgoing-approval-decide'
 import { approveByStandingRule, standingRuleLookup } from './outgoing-standing-rule-flow'
-import { MovedApprovals } from './outgoing-moved-approvals'
 import { postApprovedAsOwner } from './outgoing-owner-post'
 import { createOutgoingWorkPlans } from './outgoing-work'
 import { hqRouterChats } from '../../hq-today/hq-router-chats'
@@ -99,7 +98,6 @@ export function registerOutgoingApproval(
     async () => (await getHqJournalService()?.sources()) ?? null
   )
   const contexts = new Map<string, OutgoingApprovalContext>()
-  const moved = new MovedApprovals()
   const peerName = (id: string): string | null => pulseDb().slackPeerName(id)
   const sources: OutgoingContextSources = {
     // Custom build (approve-slack-names): what Slack cannot name, the ledger may.
@@ -191,10 +189,6 @@ export function registerOutgoingApproval(
             if (named === UNNAMED) {
               gate.dropStandingRule(draft.id)
             }
-            // Custom build (outgoing-venue): the text the owner moved here was approved already.
-            if (moved.take(draft)) {
-              decide(draft.id, 'approved', undefined, {})
-            }
           }
           // Why: only a call named just now is known to have no task; one the slow sweep named
           // earlier may predate its chat's task, so it gets its card rather than hang without one.
@@ -216,7 +210,7 @@ export function registerOutgoingApproval(
     nudge: untaggedClickUpNudge(() => pulseDb().listPeople()),
     // Custom build (HX T2c): the owner's «Always for this» rules.
     standingRule: standingRuleLookup(pulseDb),
-    autoApprove: autoApproveBySettings(readSettings)
+    autoApprove: autoApproveBySettings(readSettings, (call) => pulseDb().chatMovedMessage(call))
   })
   bindOwnCalls({ db: pulseDb, onChanged: describeThenSync })
   // Custom build (hq-request-ledger): every message a call sent, held or not, into the ledger.
@@ -231,7 +225,6 @@ export function registerOutgoingApproval(
     context: (id) => contexts.get(id),
     workspaceOf,
     projectOf: projects.now,
-    moved,
     decisions: (limit) => pulseDb().listDecisions({ kind: 'approval', limit }),
     waitings: () => pulseDb().listWaitings(),
     workPlan: works.planOf,
@@ -276,7 +269,7 @@ export function registerOutgoingApproval(
     options: (draft) =>
       outgoingApprovalOptions(draft, decideDeps.context(draft.id) ?? {}, decideDeps),
     name: async (id) => {
-      // Why the last run's cards only: naming a new call here would skip its moved-text and rule checks.
+      // Why the last run's cards only: naming a new call here would skip its rule check.
       const draft = restored.has(id) && gate.pendingCards().find((held) => held.id === id)
       if (draft) {
         await contextOf(draft)

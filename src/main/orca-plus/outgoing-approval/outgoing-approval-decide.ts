@@ -10,7 +10,6 @@ import type {
 import type { OutgoingWorkPlan } from './outgoing-work'
 import type { PhoneDecision } from '../pulse/pulse-decisions'
 import { outgoingToPerson } from '../../../shared/outgoing-approval/outgoing-footer'
-import { parseClickUpTaskReference } from '../../../shared/clickup-task-reference'
 import { outgoingSentContext } from '../../../shared/outgoing-approval/outgoing-sent-context'
 import {
   outgoingMove,
@@ -29,7 +28,6 @@ import {
   type StandingRuleAction
 } from '../../../shared/outgoing-approval/outgoing-standing-rules'
 import { GATE_OWN_FINGERPRINT, type OutgoingApprovalGate } from './outgoing-approval-gate'
-import type { MovedApprovals } from './outgoing-moved-approvals'
 
 import { outgoingNoteReason, refuseClipped } from './outgoing-gate-reply'
 export { outgoingNoteReason } from './outgoing-gate-reply'
@@ -46,7 +44,6 @@ export type OutgoingDecideDeps = {
     sessionId: string | null
     cwd: string | null
   }) => string | null
-  moved: MovedApprovals
   decisions: (limit: number) => PulseDecision[]
   waitings: () => PulseWaiting[]
   now?: () => number
@@ -185,7 +182,10 @@ export function decideOutgoingCall(
   const work = chosenWork(plan, choice, id)
   const workId = work?.id ?? null
   const threadTs = move || recorded === 'rejected' ? null : (choice.threadTs ?? null)
-  const movedText = move && draft ? (editedText?.trim() ? editedText : draft.body) : null
+  const movedText = move && draft ? (editedText ?? (outcome === 'edited' ? '' : draft.body)) : null
+  if (movedText !== null && !movedText.trim()) {
+    throw new Error('There is no text to move. Write it, or cancel the edit.')
+  }
   if (draft?.call && movedText !== null) {
     refuseClipped(draft.call, movedText)
   }
@@ -240,22 +240,6 @@ export function decideOutgoingCall(
     offersStandingRule(draft)
   ) {
     saveStandingRule(deps, draft)
-  }
-  const agentSessionId = draft?.call?.agentSessionId
-  if (move && movedText !== null && agentSessionId) {
-    const taskUrl = move.task?.url ?? null
-    // Why: a comment may name the task by its custom id or by the id its link carries.
-    const linkedId = taskUrl ? parseClickUpTaskReference(taskUrl)?.id : null
-    deps.moved.add({
-      agentSessionId,
-      to: move.to,
-      text: movedText,
-      taskIds: move.to === 'clickup' ? [move.task.id, ...(linkedId ? [linkedId] : [])] : [],
-      allowed:
-        move.to === 'clickup'
-          ? { mentions: true, links: [] }
-          : { mentions: false, links: taskUrl ? [taskUrl] : [] }
-    })
   }
   return { decided, outcome: recorded }
 }

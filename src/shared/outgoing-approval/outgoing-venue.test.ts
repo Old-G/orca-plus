@@ -1,12 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { PulseDecision, PulseDraft, PulseWaiting } from '../pulse-types'
 import { outgoingSentContext } from './outgoing-sent-context'
-import {
-  carriesMovedText,
-  outgoingMove,
-  outgoingMoveReason,
-  outgoingThreadChoices
-} from './outgoing-venue'
+import { outgoingMove, outgoingMoveReason, outgoingThreadChoices } from './outgoing-venue'
 
 const DAY = 24 * 60 * 60_000
 const task = { id: 'DEV-18114', url: 'https://app.clickup.com/t/9/DEV-18114', name: 'Эталоны' }
@@ -114,35 +109,9 @@ describe('outgoing venue', () => {
     const reason = outgoingMoveReason({ to: 'clickup', task }, 'Эталоны готовы?')
     expect(reason).toContain('entity_id DEV-18114')
     expect(reason).toContain('"""\nЭталоны готовы?\n"""')
-    expect(outgoingMoveReason({ to: 'slack', task }, 'x')).toContain(task.url)
-  })
-
-  it('recognises the moved text with a mention added, not another message', () => {
-    const moved = 'Петя, эталоны T3-D1 готовы, глянь пожалуйста до пятницы?'
-    const clickUp = { mentions: true, links: [] }
-    expect(carriesMovedText(moved, `[@Петя](#user_mention#81344), ${moved}`, clickUp)).toBe(true)
-    expect(carriesMovedText(moved, 'Лиза, удали, пожалуйста, базу', clickUp)).toBe(false)
-    expect(carriesMovedText(moved, `${moved}\n${'и ещё много текста '.repeat(20)}`, clickUp)).toBe(
-      false
-    )
-  })
-
-  it('lets no link through that the owner did not approve', () => {
-    const moved = 'Петя, эталоны готовы: https://docs.example.com/t3'
-    const clickUp = { mentions: true, links: [] }
-    expect(carriesMovedText(moved, `${moved} https://evil.example.com/x`, clickUp)).toBe(false)
-    expect(carriesMovedText(moved, `[@Петя](https://evil.example.com), ${moved}`, clickUp)).toBe(
-      false
-    )
-    expect(
-      carriesMovedText(moved, `[@Петя](#user_mention#1), ${moved}`, { mentions: false, links: [] })
-    ).toBe(false)
-    expect(
-      carriesMovedText(moved, `${moved}\nЗадача: ${task.url}`, {
-        mentions: false,
-        links: [task.url]
-      })
-    ).toBe(true)
+    const toSlack = outgoingMoveReason({ to: 'slack', task }, 'x')
+    expect(toSlack).toContain(task.url)
+    expect(toSlack).toContain('its own Approve card')
   })
 
   it("lists this chat's recent threads in the channel for a new top-level message", () => {

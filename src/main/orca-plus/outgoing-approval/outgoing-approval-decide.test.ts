@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { approveByStandingRule } from './outgoing-standing-rule-flow'
+import { autoApproveBySettings } from './outgoing-auto-approve-journal'
+import { approveByStandingRule, standingRuleLookup } from './outgoing-standing-rule-flow'
 import { PulseDb } from '../pulse/pulse-db'
 import { OutgoingApprovalGate, type GateReply } from './outgoing-approval-gate'
 import {
@@ -7,7 +8,6 @@ import {
   outgoingApprovalOptions,
   standingRuleApplies
 } from './outgoing-approval-decide'
-import { MovedApprovals } from './outgoing-moved-approvals'
 
 const open: PulseDb[] = []
 
@@ -24,12 +24,10 @@ function setup() {
   const db = new PulseDb(':memory:')
   open.push(db)
   const gate = new OutgoingApprovalGate({ db: () => db, holdMs: 10 })
-  const moved = new MovedApprovals()
   const deps = {
     gate,
     context: () => ({ chatName: 'Ядро acme-agents', task }),
     workspaceOf: () => 'wt-1',
-    moved,
     decisions: (limit: number) => db.listDecisions({ kind: 'approval', limit }),
     waitings: () => db.listWaitings()
   }
@@ -52,7 +50,7 @@ function setup() {
     }
     return reply.id
   }
-  return { db, gate, moved, deps, submit }
+  return { db, gate, deps, submit }
 }
 
 function hookOutput(reply: GateReply) {
@@ -127,7 +125,7 @@ describe('decideOutgoingCall', () => {
     })
   })
 
-  it('moves a Slack message to the task, and lets the agent comment through once', async () => {
+  it('moves a Slack message to the task, and tells the agent its comment gets a card of its own', async () => {
     const { db, gate, deps, submit } = setup()
     const id = submit(
       'mcp__claude_ai_Slack__slack_send_message',
@@ -140,6 +138,8 @@ describe('decideOutgoingCall', () => {
     const told = hookOutput(await gate.wait(id))
     expect(told.permissionDecision).toBe('deny')
     expect(told.permissionDecisionReason).toContain('entity_id DEV-18114')
+    expect(told.permissionDecisionReason).toContain('its own Approve card')
+    expect(told.permissionDecisionReason).not.toContain('without a second')
     expect(db.listDecisions()[0]?.sentContext?.movedTo).toBe('clickup')
 
     const commentId = submit(
@@ -147,8 +147,27 @@ describe('decideOutgoingCall', () => {
       { entity_id: 'DEV-18114', comment_text: `[@Петя](#user_mention#81344), ${text}` },
       't2'
     )
-    const comment = gate.pending().find((held) => held.id === commentId)
-    expect(comment && deps.moved.take(comment)).toBe(true)
+    expect(gate.pendingCards().map((held) => held.id)).toEqual([commentId])
+  })
+
+  it('moves the edited text, and refuses to move an erased one', async () => {
+    const { db, gate, deps, submit } = setup()
+    const id = submit(
+      'mcp__claude_ai_Slack__slack_send_message',
+      { channel_id: 'C0AAAAAAAAA', message: text },
+      't1'
+    )
+    for (const erased of ['', ' \n', undefined]) {
+      expect(() => decideOutgoingCall(deps, id, 'edited', erased, { moveTo: 'clickup' })).toThrow(
+        'no text'
+      )
+    }
+    expect(gate.pendingCards().map((held) => held.id)).toEqual([id])
+    expect(db.listDecisions()).toEqual([])
+    decideOutgoingCall(deps, id, 'edited', 'Is it done?', { moveTo: 'clickup' })
+    const told = String(hookOutput(await gate.wait(id)).permissionDecisionReason)
+    expect(told).toContain('Is it done?')
+    expect(told).not.toContain(text)
   })
 
   it('moves a long message whole, and never one the card shows only the start of', async () => {
@@ -254,6 +273,161 @@ describe('decideOutgoingCall', () => {
     expect(() =>
       decideOutgoingCall(withWork, odd, 'approved', undefined, { workId: 'cccccccc-0000' })
     ).toThrow(/cannot be bound/)
+  })
+})
+
+describe('a message moved to the other service always gets a card', () => {
+  const SLACK = 'mcp__claude_ai_Slack__slack_send_message'
+  const COMMENT = 'mcp__claude_ai_ClickUp__clickup_create_comment'
+  const slack = { channel_id: 'D0AAAAAAAAA', message: text }
+  const comment = { entity_id: 'DEV-18114', comment_text: `[@Ann](#user_mention#81344), ${text}` }
+  type Chat = { agentSessionId: string | null; sessionId: string }
+  const ORCA_CHAT: Chat = { agentSessionId: 'chat-1', sessionId: 's1' }
+  const TERMINAL: Chat = { agentSessionId: null, sessionId: 's-terminal' }
+
+  function openGate(holdMessages: () => boolean) {
+    const db = new PulseDb(':memory:')
+    open.push(db)
+    let calls = 0
+    // Why a function: a second gate on the same database is Orca+ after a restart.
+    const start = () => {
+      const gate = new OutgoingApprovalGate({
+        db: () => db,
+        holdMs: 10,
+        standingRule: standingRuleLookup(() => db),
+        autoApprove: autoApproveBySettings(
+          () => ({ orcaPlusAutoApprove: { holdMessages: holdMessages() } }),
+          (call) => db.chatMovedMessage(call)
+        )
+      })
+      const send = (toolName: string, toolInput: Record<string, unknown>, chat = ORCA_CHAT) =>
+        gate.submit({
+          hook: {
+            session_id: chat.sessionId,
+            cwd: '/p/acme-agents',
+            hook_event_name: 'PreToolUse',
+            tool_name: toolName,
+            tool_input: toolInput,
+            tool_use_id: `call-${(calls += 1)}`
+          },
+          agent: 'claude',
+          paneKey: null,
+          agentSessionId: chat.agentSessionId
+        })
+      const move = (toolName: string, input: Record<string, unknown>, chat = ORCA_CHAT) => {
+        const held = send(toolName, input, chat)
+        if (held.state !== 'pending') {
+          throw new Error(`expected a card, got ${held.state}`)
+        }
+        const deps = {
+          gate,
+          context: () => ({ task }),
+          workspaceOf: () => null,
+          decisions: () => [],
+          waitings: () => []
+        }
+        const moveTo = toolName === SLACK ? 'clickup' : 'slack'
+        decideOutgoingCall(deps, held.id, 'approved', undefined, { moveTo })
+      }
+      return { gate, send, move }
+    }
+    return { db, start }
+  }
+
+  const alwaysForTask = {
+    service: 'ClickUp',
+    operation: 'create comment',
+    target: 'DEV-18114',
+    draftId: 'd0'
+  }
+
+  it.each([ORCA_CHAT, TERMINAL])('«Always for this» does not send it (%o)', (chat) => {
+    const { db, start } = openGate(() => true)
+    db.outgoingRules.add(alwaysForTask)
+    const { gate, send, move } = start()
+    move(SLACK, slack, chat)
+    send(COMMENT, comment, chat)
+    expect(gate.pendingCards()).toHaveLength(1)
+    const restarted = start()
+    // Why: an Orca chat keeps its id when Claude resumes it under a new session.
+    const resumed = chat.agentSessionId ? { ...chat, sessionId: 's-resumed' } : chat
+    restarted.send(COMMENT, comment, resumed)
+    expect(restarted.gate.pendingCards()).toHaveLength(2)
+  })
+
+  it('switched-off message cards do not send it, in either direction', () => {
+    for (const [from, input, to, moved] of [
+      [SLACK, slack, COMMENT, comment],
+      [COMMENT, comment, SLACK, slack]
+    ] as const) {
+      let hold = true
+      const { start } = openGate(() => hold)
+      const { send, move } = start()
+      move(from, input)
+      hold = false
+      expect(send(to, moved).state).toBe('pending')
+      expect(send('Bash', { command: 'gh pr merge 1' }).state).toBe('pass')
+    }
+  })
+
+  const untagged: [string, Record<string, unknown>][] = [
+    [COMMENT, { entity_id: 'DEV-18114', comment_text: text }],
+    ['mcp__clickup__clickup_create_task_comment', { task_id: 'DEV-18114', comment_text: text }],
+    [
+      'mcp__gateway__call',
+      { server: 'clickup', tool: 'clickup_create_comment', arguments: { comment_text: text } }
+    ]
+  ]
+
+  it.each(untagged)('a comment that tags nobody waits on a card too (%s %o)', (tool, input) => {
+    let hold = true
+    const { start } = openGate(() => hold)
+    const { gate, send, move } = start()
+    expect(send(tool, input).state).toBe('pass')
+    move(SLACK, slack)
+    expect(send(tool, input).state).toBe('pending')
+    hold = false
+    expect(send(tool, input).state).toBe('pending')
+    expect(gate.pendingCards()).toHaveLength(2)
+    expect(send(tool, input, { agentSessionId: 'chat-2', sessionId: 's2' }).state).toBe('pass')
+  })
+
+  it('shows that comment whole on its card, and what only reads or resolves still passes', () => {
+    const { start } = openGate(() => true)
+    const { gate, send, move } = start()
+    move(SLACK, slack)
+    send(...untagged[0])
+    expect(gate.pendingCards()[0]).toMatchObject({
+      kind: 'clickup-comment',
+      target: 'DEV-18114',
+      body: text,
+      call: { editField: 'comment_text', toolInput: untagged[0][1] }
+    })
+    for (const [tool, input] of [
+      ['mcp__clickup__clickup_get_task_comments', { task_id: 'DEV-18114' }],
+      ['mcp__clickup__clickup_update_comment', { comment_id: '1', resolved: true }]
+    ] as const) {
+      expect(send(tool, input).state).toBe('pass')
+    }
+  })
+
+  it('leaves the rule and the switch as they were in every other chat', () => {
+    let hold = true
+    const { db, start } = openGate(() => hold)
+    db.outgoingRules.add(alwaysForTask)
+    const { gate, send, move } = start()
+    move(SLACK, slack)
+    move(SLACK, slack, TERMINAL)
+    for (const other of [
+      { agentSessionId: 'chat-2', sessionId: 's2' },
+      { agentSessionId: null, sessionId: 's3' }
+    ]) {
+      send(COMMENT, comment, other)
+    }
+    expect(gate.pending()).toHaveLength(2)
+    expect(gate.pendingCards()).toEqual([])
+    hold = false
+    expect(send(COMMENT, comment, { agentSessionId: 'chat-2', sessionId: 's2' }).state).toBe('pass')
   })
 })
 
