@@ -29,9 +29,11 @@ let timers: (() => void)[]
 let clock: number
 
 function note(sessionId: string, address: string, parentSessionId: string | null = null): void {
-  const row = { agent: null, workspace: 'acme', state: 'done', contextPct: null, taskRef: null }
+  const row = { agent: null, workspace: 'acme', contextPct: null, taskRef: null }
   const place = { worktreeId: `r-acme::/w/${sessionId}`, project: address.split('/')[0] }
-  db.noteSessions([{ ...row, ...place, sessionId, address, parentSessionId, at: clock }])
+  db.noteSessions([
+    { ...row, ...place, state: 'done', sessionId, address, parentSessionId, at: clock }
+  ])
 }
 
 async function runTimers(rounds = 1): Promise<void> {
