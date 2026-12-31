@@ -17,7 +17,12 @@ import {
   type QueuedMessageTestRig
 } from '../../native-chat/agent-session-wire/host/testing/structured-agent-session-queued-message-rig.test-fixture'
 import { eventually } from '../../native-chat/agent-session-wire/host/testing/structured-agent-session-queued-message-rig-provider.test-fixture'
-import { deliverAcceptedToNativeChat, hqChatSendDelivery } from './deliver-waiting-reply'
+import { sendAgentTurn } from '../../runtime/orchestration/turn-delivery/send-agent-turn'
+import {
+  deliverAcceptedToNativeChat,
+  hqChatSendDelivery,
+  submitNativeTurn
+} from './deliver-waiting-reply'
 
 // Custom build (message-into-turn, owner 31.12): turns last for hours, and a message that waited for the
 // end of one was read hours late. Asked of the real host: it decides what a chat at work does with a send.
@@ -79,16 +84,22 @@ const heard = (current: QueuedMessageTestRig): string[] =>
   )
 const working = (current: QueuedMessageTestRig) => current.host.readStatusSummary(CHAT)?.status
 
-it.each(['claude', undefined] as const)(
-  'a chat at work gets a message in the turn it runs (%s)',
-  async (agent) => {
-    const current = await chatAtWork(agent)
-    expect(await hqChatSendDelivery(CHAT, LETTER)).toBe(true)
-    await eventually(() => expect(heard(current)).toEqual(['work on this', LETTER]))
-    expect(working(current)).toBe('working')
-    expect(await current.drafts()).toEqual([])
-  }
-)
+it('a chat at work gets a message in the turn it runs', async () => {
+  const current = await chatAtWork('claude')
+  expect(await hqChatSendDelivery(CHAT, LETTER)).toBe(true)
+  await eventually(() => expect(heard(current)).toEqual(['work on this', LETTER]))
+  expect(working(current)).toBe('working')
+  expect(await current.drafts()).toEqual([])
+})
+
+it('messages are read in the order they were sent, one step after another', async () => {
+  const current = await chatAtWork('claude')
+  expect(await hqChatSendDelivery(CHAT, EARLIER)).toBe(true)
+  expect(await hqChatSendDelivery(CHAT, LETTER)).toBe(true)
+  await eventually(() => expect(heard(current)).toEqual(['work on this', EARLIER]))
+  await current.settleAccepted(current.dispatch.mock.calls.at(-1)![0].clientMessageId, 'earlier')
+  await eventually(() => expect(heard(current)).toEqual(['work on this', EARLIER, LETTER]))
+})
 
 it('a chat that asks something gets the message once it is answered', async () => {
   const current = await chatAtWork('claude')
@@ -104,15 +115,10 @@ it('a chat that asks something gets the message once it is answered', async () =
   expect(working(current)).toBe('working')
 })
 
-it.each([
-  ['a text without our head, which would cut the step', 'Stop the rollout', 'inject'],
-  ['a message to an agent that takes input only by stopping its answer', EARLIER, 'queue']
-] as const)('%s waits for the end of the turn', async (_case, text, steering) => {
+it('a text without our head, which would cut the step, waits for the end of the turn', async () => {
   const current = await chatAtWork('claude')
-  current.adapter.steeringMode = () => steering
-  expect(await hqChatSendDelivery(CHAT, text)).toBe(true)
+  expect(await hqChatSendDelivery(CHAT, 'Stop the rollout')).toBe(true)
   // A later message goes in, so the queue was looked through and this one was left where it is.
-  current.adapter.steeringMode = () => 'inject'
   expect(await hqChatSendDelivery(CHAT, LETTER)).toBe(true)
   await eventually(() => expect(heard(current)).toEqual(['work on this', LETTER]))
   expect(await current.drafts()).toMatchObject([{ state: 'waiting' }])
@@ -120,7 +126,38 @@ it.each([
   await current.settleAccepted(current.dispatch.mock.calls.at(-1)![0].clientMessageId, 'letter')
   turn(current, 'completed')
   await current.host.flushStreamedEvents(CHAT)
-  await eventually(() => expect(heard(current)).toEqual(['work on this', LETTER, text]))
+  await eventually(() =>
+    expect(heard(current)).toEqual(['work on this', LETTER, 'Stop the rollout'])
+  )
+})
+
+it('a chat of another agent, which may stop its answer to listen, gets a message after the turn', async () => {
+  const current = await chatAtWork()
+  expect(await hqChatSendDelivery(CHAT, LETTER)).toBe(true)
+  // The person's own steer goes in, so the queue was looked through and the message was left where it is.
+  expect(await current.send('typed by the person').result).toMatchObject({ ok: true })
+  await eventually(() => expect(heard(current)).toEqual(['work on this', 'typed by the person']))
+  expect(await current.drafts()).toMatchObject([{ state: 'waiting' }])
+})
+
+it('a retry of a message admitted before the update goes as the first try did, and the host answers it', async () => {
+  const current = await chatAtWork('claude')
+  const operationId = hostTestOperationId()
+  const first = await sendAgentTurn({
+    kind: 'structured-session',
+    host: current.host,
+    sessionId: CHAT,
+    callerKey: `trusted-local:hq-router:${CHAT}`,
+    turn: {
+      body: { kind: 'message', role: 'user', blocks: [{ type: 'text', text: LETTER }] },
+      operationId,
+      expectedRuntimeFence: 1,
+      delivery: 'queue'
+    }
+  })
+  expect(first).toMatchObject({ kind: 'queued', queued: { state: 'waiting' } })
+  expect(await submitNativeTurn(CHAT, LETTER, 'hq-router', operationId)).toMatchObject(first)
+  expect(await current.drafts()).toHaveLength(1)
 })
 
 it('reports for a Lead at work still come together, when its turn ends', async () => {

@@ -4,16 +4,17 @@
 import type { AgentJournalMessageItem } from '../../../shared/agent-session/journal/agent-session-journal-types'
 import type { PulseWaiting } from '../../../shared/pulse-types'
 import type { AgentSessionSendResult } from '../../../shared/agent-session/agent-session-wire'
-import type { StructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-host'
 import { getStructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import {
   sendAgentTurn,
+  type AgentTurnDelivery,
   type StructuredSessionTurnOutcome
 } from '../../runtime/orchestration/turn-delivery/send-agent-turn'
 import { mintAgentSessionOperationId } from '../../runtime/orchestration/mailbox/structured-pointer/structured-pointer-operation-id'
 import { showNativeChatTab } from './native-chat-tab-reveal'
 import { chatFolderGone, chatFolderGoneError, turnFoundNoFolder } from './chat-folder-gone'
 import { writtenByOrcaPlus } from './message-at-next-step'
+import { earlierDelivery } from './native-turn-receipt'
 import {
   admitWaitingReply,
   readWaitingReplyReceipt,
@@ -153,17 +154,11 @@ export async function hqPhoneSendDelivery(
   return sent === 'taken'
 }
 
-/** Whether a chat at work reads this in the turn it runs. Behind the turn it waits for hours: 9 of the
- *  owner's 11 messages took over one (31.12). A text without our head would cut Claude's step, and an agent
- *  that takes input only by stopping its answer would stop it: these still wait for the turn's end. */
-function joinsTurn(host: StructuredAgentSessionHost, sessionId: string, prompt: string): boolean {
-  const { store, adapter, agents } = host.deps
-  const agent = store.getRecord(sessionId)?.provider
-  return (
-    writtenByOrcaPlus(prompt) &&
-    agent !== undefined &&
-    (adapter.steeringMode?.(sessionId) ?? agents.capabilities(agent)?.steering) === 'inject'
-  )
+/** A chat at work reads our message in the turn it runs: behind it, 9 of the owner's 11 waited over an hour
+ *  (31.12). Only Claude's: another agent may stop its answer for it. Only one with our head: any other
+ *  text would cut Claude's running step. */
+function deliveryTo(agent: string, prompt: string): AgentTurnDelivery {
+  return agent === 'claude' && writtenByOrcaPlus(prompt) ? 'now' : 'queue'
 }
 
 export async function submitNativeTurn(
@@ -175,15 +170,19 @@ export async function submitNativeTurn(
   enteringAdmission?: () => void
 ): Promise<StructuredSessionTurnOutcome | null> {
   const host = getStructuredAgentSessionHost()
-  const fence = host?.deps.store.getRecord(sessionId)?.lease.runtimeFence
-  // Why: a chat with no live lease cannot take input; the relay tries again once it is open.
-  if (!host || !fence) {
+  if (!host) {
     return null
   }
   const body: AgentJournalMessageItem = {
     kind: 'message',
     role: 'user',
     blocks: [{ type: 'text', text: prompt }]
+  }
+  const earlier = await earlierDelivery(host, sessionId, operationId, body)
+  const record = host.deps.store.getRecord(sessionId)
+  // Why: a chat with no live lease cannot take input; the relay tries again once it is open.
+  if (!record?.lease.runtimeFence) {
+    return null
   }
   const outcome = await sendAgentTurn({
     kind: 'structured-session',
@@ -193,8 +192,8 @@ export async function submitNativeTurn(
     turn: {
       body,
       operationId,
-      expectedRuntimeFence: fence,
-      delivery: joinsTurn(host, sessionId, prompt) ? 'now' : 'queue',
+      expectedRuntimeFence: record.lease.runtimeFence,
+      delivery: earlier ?? deliveryTo(record.provider, prompt),
       ...(validate
         ? {
             beforeRun: validate,

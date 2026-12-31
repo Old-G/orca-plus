@@ -33,7 +33,7 @@ export const HQ_CHAT_COMMAND_SPECS: CommandSpec[] = [
       '`lead` targets the same Lead or supervising chat as `orca hq lead`.',
       // Custom build (chat-send-live, A2)
       'An explicit send to a closed Lead tries to reopen the chat. When several chats share an address, specify the sessionId.',
-      'A chat in the middle of its turn gets the message in that turn, between two steps; one that waits for an answer, once it is answered.',
+      'A Claude chat at work reads the message in the turn it runs, once its current step ends or its question is answered; a Codex chat reads it after the turn.',
       '--reply-to quotes the journal entry it answers, so the other chat sees what it replies to.',
       // Custom build (owner 10.12)
       "--source <url> names the ClickUp comment, email, GitLab comment or Slack message the text passes on: the owner's Router shows «✓ went to <chat>» with it. Without it, chat-to-chat messages make no card."
