@@ -26,7 +26,7 @@ import {
 } from './hq-lead-reassign-checks'
 import { hqReassignIsOpen as isOpen } from './hq-lead-reassign-quiet'
 import { closeHqOldLeadTab } from './hq-lead-reassign-close'
-import { hqOpenChatsOnPlansOf, type HqPlanText } from './hq-lead-reassign-plan-chats'
+import { hqOpenChatsOnPlansOf } from './hq-lead-reassign-plan-chats'
 
 import type { HqLeadReassign, HqLeadReassignDeps } from './hq-lead-reassign-types'
 export type {
@@ -147,16 +147,15 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
   }
 
   /** FX2: the open chats only a plan gives the old Lead, neither moving nor under a chat that moves. */
-  const leftOnPlans = (
+  const leftOnPlans = async (
     from: Spot,
     fromLead: HqPlanLead,
     to: Spot | null,
     moved: readonly Spot[],
-    plans: readonly HqPlanText[],
     live: Live
-  ): HqLeadReassignResult['kept'] => {
+  ): Promise<HqLeadReassignResult['kept']> => {
     const parentOf = parents()
-    const onPlans = hqOpenChatsOnPlansOf(plans, deps.planChats.locks(), fromLead, live.values(), {
+    const onPlans = await hqOpenChatsOnPlansOf(deps.planChats, fromLead, live.values(), {
       newestOf: (ref) => {
         const newest = newestOn(ref.includes('/') ? ref : keyOf(ref))
         return deps.pulse.liveSessionOf?.(newest) ?? newest
@@ -198,189 +197,197 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
     }
   }
 
-  return {
-    async reassign(caller, request) {
-      if (!deps.enabled()) {
-        throw new Error('The HQ+ journal is off (Settings → Workspace → HQ+ journal).')
-      }
-      const scope = await deps.scope(caller)
-      const { fromNone, toNone } = hqReassignNoLeadSides(request)
-      const toRef = toNone ? null : request.to?.trim() || scope.sessionId
-      if (!toNone && !toRef) {
-        throw new Error('Name the new Lead with --to <project>/<task>|<session id>.')
-      }
-      // Why read first (Codex 31.12): from the check of who leads to the new links nothing may wait, or a second
-      // move of the same team passes the same check.
-      const plansNow =
-        !fromNone && request.chats?.length
-          ? await deps.planChats.plans().then(
-              (texts) => ({ texts }),
-              (error: unknown) => ({ error })
-            )
-          : null
-      const live: Live = new Map((await deps.live()).map((chat) => [chat.sessionId, chat]))
-      const from = fromNone ? null : locate(request.from ?? '', live)
-      const to = toRef ? locate(toRef, live) : null
-      if (from && to && from.key === to.key) {
-        throw new Error(`${refOf(to)} is that Lead already.`)
-      }
-      const asked = request.chats?.length
-        ? new Set(request.chats.map((ref) => locate(ref, live).key))
-        : null
-      const { moved, kept } = sort(from, to, asked, live)
-      // Why (C2, bug 4): `--chats` naming every chat the old Lead would hand over is the whole team too —
-      // the old Lead's tab closes and the plans move, as without `--chats`.
-      const team = asked && from ? sort(from, to, null, live).moved : []
-      const linkedAll = team.length > 0 && team.every((chat) => asked?.has(chat.key))
-      const fromLead: HqPlanLead | null = from
-        ? {
-            address: from.address,
-            sessionIds: from.address
-              ? deps.pulse.listSessionsByAddress(from.address).map((session) => session.sessionId)
-              : [from.sessionId]
-          }
-        : null
-      if (linkedAll && plansNow && 'error' in plansNow) {
-        throw plansNow.error
-      }
-      const left =
-        linkedAll && from && fromLead && plansNow && 'texts' in plansNow
-          ? leftOnPlans(from, fromLead, to, moved, plansNow.texts, live)
-          : []
-      kept.push(...left.filter((chat) => !kept.some((had) => had.sessionId === chat.sessionId)))
-      const whole = asked === null || (linkedAll && left.length === 0)
-      const only = !whole && request.plans?.length ? request.plans : null
-      const at = deps.now()
-      // Why whole team only: with --chats part of the team stays with the old Lead, which keeps working.
-      const oldLead = from ? live.get(from.sessionId) : undefined
-      const closesOld =
-        whole && to !== null && oldLead !== undefined && isOpen(oldLead) && !!deps.closeOldLead
-      let oldLeadWaiting: number | undefined
-      let oldLeadTab: HqLeadReassignResult['oldLeadTab'] = !closesOld
-        ? undefined
-        : request.keepOld
-          ? 'kept'
-          : request.dryRun
-            ? 'would close'
-            : undefined
-      const rewrite = (dryRun: boolean): Promise<string[]> =>
-        !fromLead || !to
-          ? Promise.resolve([])
-          : whole
-            ? deps.rewritePlans(fromLead, to, at, dryRun)
-            : only
-              ? deps.rewritePlans(fromLead, to, at, dryRun, only)
-              : Promise.resolve([])
-      const result = (done: Partial<HqLeadReassignResult>): HqLeadReassignResult => ({
-        dryRun: request.dryRun === true,
-        from: from ? strip(from) : null,
-        to: to ? strip(to) : null,
-        moved: moved.map(strip),
-        kept,
-        plans: done.plans ?? [],
-        heldHandedOver: done.heldHandedOver ?? 0,
-        toldNewLead: done.toldNewLead ?? false,
-        ...(done.handover ? { handover: done.handover } : {}),
-        ...(oldLeadTab ? { oldLeadTab } : {}),
-        ...(oldLeadWaiting ? { oldLeadWaiting } : {})
-      })
-      if (moved.length === 0) {
-        // Why: nothing moved, so the old Lead still leads; its tab is not touched.
-        oldLeadTab = undefined
-        // Why (22.12): a Lead whose chats all closed left no successor; one kept open still reports to it.
-        const stillLeads = kept.some(
-          (chat) => chat.sessionId !== to?.sessionId && isOpen(live.get(chat.sessionId))
-        )
-        // Why the plans too: one naming the old Lead outranks the record, and makes a chat with no role a Lead.
-        const named = asked === null && !stillLeads ? await rewrite(true) : null
-        if (!from || !to || !named || (!leadRoleOf(from) && named.length === 0)) {
-          return result({})
+  /** `written` is called once the links and the plans name the new Lead. */
+  const move = async (
+    caller: Parameters<HqLeadReassign['reassign']>[0],
+    request: Parameters<HqLeadReassign['reassign']>[1],
+    written: () => void
+  ): Promise<HqLeadReassignResult> => {
+    if (!deps.enabled()) {
+      throw new Error('The HQ+ journal is off (Settings → Workspace → HQ+ journal).')
+    }
+    const scope = await deps.scope(caller)
+    const { fromNone, toNone } = hqReassignNoLeadSides(request)
+    const toRef = toNone ? null : request.to?.trim() || scope.sessionId
+    if (!toNone && !toRef) {
+      throw new Error('Name the new Lead with --to <project>/<task>|<session id>.')
+    }
+    const live: Live = new Map((await deps.live()).map((chat) => [chat.sessionId, chat]))
+    const from = fromNone ? null : locate(request.from ?? '', live)
+    const to = toRef ? locate(toRef, live) : null
+    if (from && to && from.key === to.key) {
+      throw new Error(`${refOf(to)} is that Lead already.`)
+    }
+    const asked = request.chats?.length
+      ? new Set(request.chats.map((ref) => locate(ref, live).key))
+      : null
+    const { moved, kept } = sort(from, to, asked, live)
+    // Why (C2, bug 4): `--chats` naming every chat the old Lead would hand over is the whole team too —
+    // the old Lead's tab closes and the plans move, as without `--chats`.
+    const team = asked && from ? sort(from, to, null, live).moved : []
+    const linkedAll = team.length > 0 && team.every((chat) => asked?.has(chat.key))
+    const fromLead: HqPlanLead | null = from
+      ? {
+          address: from.address,
+          sessionIds: from.address
+            ? deps.pulse.listSessionsByAddress(from.address).map((session) => session.sessionId)
+            : [from.sessionId]
         }
-        if (!request.dryRun) {
-          deps.chats.recordHandover({
-            fromLead: from.key,
-            toLead: to.key,
-            toSessionId: to.sessionId,
-            at
-          })
-          makeLead(from, to, at)
-        }
-        return result({ handover: true, plans: request.dryRun ? named : await rewrite(false) })
+      : null
+    const left =
+      linkedAll && from && fromLead ? await leftOnPlans(from, fromLead, to, moved, live) : []
+    kept.push(...left.filter((chat) => !kept.some((had) => had.sessionId === chat.sessionId)))
+    const whole = asked === null || (linkedAll && left.length === 0)
+    const only = !whole && request.plans?.length ? request.plans : null
+    const at = deps.now()
+    // Why whole team only: with --chats part of the team stays with the old Lead, which keeps working.
+    const oldLead = from ? live.get(from.sessionId) : undefined
+    const closesOld =
+      whole && to !== null && oldLead !== undefined && isOpen(oldLead) && !!deps.closeOldLead
+    let oldLeadWaiting: number | undefined
+    let oldLeadTab: HqLeadReassignResult['oldLeadTab'] = !closesOld
+      ? undefined
+      : request.keepOld
+        ? 'kept'
+        : request.dryRun
+          ? 'would close'
+          : undefined
+    const rewrite = (dryRun: boolean): Promise<string[]> =>
+      !fromLead || !to
+        ? Promise.resolve([])
+        : whole
+          ? deps.rewritePlans(fromLead, to, at, dryRun)
+          : only
+            ? deps.rewritePlans(fromLead, to, at, dryRun, only)
+            : Promise.resolve([])
+    const result = (done: Partial<HqLeadReassignResult>): HqLeadReassignResult => ({
+      dryRun: request.dryRun === true,
+      from: from ? strip(from) : null,
+      to: to ? strip(to) : null,
+      moved: moved.map(strip),
+      kept,
+      plans: done.plans ?? [],
+      heldHandedOver: done.heldHandedOver ?? 0,
+      toldNewLead: done.toldNewLead ?? false,
+      ...(done.handover ? { handover: done.handover } : {}),
+      ...(oldLeadTab ? { oldLeadTab } : {}),
+      ...(oldLeadWaiting ? { oldLeadWaiting } : {})
+    })
+    if (moved.length === 0) {
+      // Why: nothing moved, so the old Lead still leads; its tab is not touched.
+      oldLeadTab = undefined
+      // Why (22.12): a Lead whose chats all closed left no successor; one kept open still reports to it.
+      const stillLeads = kept.some(
+        (chat) => chat.sessionId !== to?.sessionId && isOpen(live.get(chat.sessionId))
+      )
+      // Why the plans too: one naming the old Lead outranks the record, and makes a chat with no role a Lead.
+      const named = asked === null && !stillLeads ? await rewrite(true) : null
+      if (!from || !to || !named || (!leadRoleOf(from) && named.length === 0)) {
+        return result({})
       }
-      if (request.dryRun) {
-        return result({ plans: await rewrite(true) })
-      }
-
-      for (const chat of moved) {
-        deps.chats.moveLead({
-          chat: chat.key,
-          sessionId: chat.sessionId,
-          fromLead: from?.key ?? HQ_REASSIGN_NO_LEAD,
-          toLead: to?.key ?? HQ_REASSIGN_NO_LEAD,
-          toSessionId: to?.sessionId ?? '',
-          at,
-          whole
+      if (!request.dryRun) {
+        deps.chats.recordHandover({
+          fromLead: from.key,
+          toLead: to.key,
+          toSessionId: to.sessionId,
+          at
         })
-      }
-      if (to) {
         makeLead(from, to, at)
       }
-      // Why: a team moved in part leaves the plan with the old Lead; the forward catches strays.
-      const plans = await rewrite(false)
-      await deps.leadBatch?.ready
-      // Why: what the old Lead had not read yet came from the chats that moved — the whole team.
-      const held =
-        whole &&
-        from?.address &&
-        deps.leadBatch?.accepts(
-          from.address,
-          (item) =>
-            (deps.pulse.deliverySession
-              ? deps.pulse.deliverySession(item.sessionId)
-              : item.sessionId) === from.sessionId
-        )
-          ? deps.leadBatch.take(from.address)
-          : null
-      const by = scope.sessionId ? keyOf(scope.sessionId) : 'the owner'
-      const notices = hqReassignNotices({ from, to, moved, by, plans, whole, held })
+      return result({ handover: true, plans: request.dryRun ? named : await rewrite(false) })
+    }
+    if (request.dryRun) {
+      return result({ plans: await rewrite(true) })
+    }
 
-      const toldNewLead =
-        to && notices.lead !== null
-          ? await deps.deliver(to.sessionId, notices.lead).catch(() => false)
-          : false
-      if (held) {
-        if (toldNewLead) {
-          deps.leadBatch?.delivered(held)
-        } else {
-          deps.leadBatch?.restore(held)
-        }
-      }
+    for (const chat of moved) {
+      deps.chats.moveLead({
+        chat: chat.key,
+        sessionId: chat.sessionId,
+        fromLead: from?.key ?? HQ_REASSIGN_NO_LEAD,
+        toLead: to?.key ?? HQ_REASSIGN_NO_LEAD,
+        toSessionId: to?.sessionId ?? '',
+        at,
+        whole
+      })
+    }
+    if (to) {
+      makeLead(from, to, at)
+    }
+    // Why: a team moved in part leaves the plan with the old Lead; the forward catches strays.
+    const plans = await rewrite(false)
+    written()
+    await deps.leadBatch?.ready
+    // Why: what the old Lead had not read yet came from the chats that moved — the whole team.
+    const held =
+      whole &&
+      from?.address &&
+      deps.leadBatch?.accepts(
+        from.address,
+        (item) =>
+          (deps.pulse.deliverySession
+            ? deps.pulse.deliverySession(item.sessionId)
+            : item.sessionId) === from.sessionId
+      )
+        ? deps.leadBatch.take(from.address)
+        : null
+    const by = scope.sessionId ? keyOf(scope.sessionId) : 'the owner'
+    const notices = hqReassignNotices({ from, to, moved, by, plans, whole, held })
 
-      const rows = hqReassignRows({
-        from,
-        to,
-        moved,
-        notices,
-        sessionOf: (sessionId) => deps.pulse.getSession(sessionId),
-        at
-      })
-      if (rows.length > 0) {
-        deps.pulse.record(rows)
+    const toldNewLead =
+      to && notices.lead !== null
+        ? await deps.deliver(to.sessionId, notices.lead).catch(() => false)
+        : false
+    if (held) {
+      if (toldNewLead) {
+        deps.leadBatch?.delivered(held)
+      } else {
+        deps.leadBatch?.restore(held)
       }
-      if (closesOld && !request.keepOld && oldLead && deps.closeOldLead) {
-        const closed = await closeHqOldLeadTab(
-          { ...deps.closeOldLead, live: deps.live, now: deps.now },
-          oldLead
-        )
-        oldLeadTab = closed.tab
-        oldLeadWaiting = closed.waiting
-        lastOldLeadClose = closed.done
+    }
+
+    const rows = hqReassignRows({
+      from,
+      to,
+      moved,
+      notices,
+      sessionOf: (sessionId) => deps.pulse.getSession(sessionId),
+      at
+    })
+    if (rows.length > 0) {
+      deps.pulse.record(rows)
+    }
+    if (closesOld && !request.keepOld && oldLead && deps.closeOldLead) {
+      const closed = await closeHqOldLeadTab(
+        { ...deps.closeOldLead, live: deps.live, now: deps.now },
+        oldLead
+      )
+      oldLeadTab = closed.tab
+      oldLeadWaiting = closed.waiting
+      lastOldLeadClose = closed.done
+    }
+    return result({
+      plans,
+      heldHandedOver: held && toldNewLead ? held.prompts.length : 0,
+      toldNewLead
+    })
+  }
+
+  // Why a queue (Codex 31.12): the links change before the plan is written, so a move that read the state between
+  // the two left the chats with one Lead and the plan with another.
+  let lastWritten: Promise<void> = Promise.resolve()
+
+  return {
+    async reassign(caller, request) {
+      const before = lastWritten
+      let written = (): void => {}
+      lastWritten = new Promise((resolve) => (written = resolve))
+      await before
+      try {
+        return await move(caller, request, written)
+      } finally {
+        written()
       }
-      return result({
-        plans,
-        heldHandedOver: held && toldNewLead ? held.prompts.length : 0,
-        toldNewLead
-      })
     }
   }
 }

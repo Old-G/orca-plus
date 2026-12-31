@@ -225,24 +225,48 @@ it.each([
   expect(tabsClosed).toEqual([])
 })
 
-it('two moves of one team at once: the second is refused, plan and links name one Lead', async () => {
-  // Why the pause: both moves stand at the plan read together, whatever the disk does.
-  deps.planChats.plans = async () => {
-    await new Promise((resolve) => setTimeout(resolve, 20))
-    return hqReadPlanTexts(hq)
+// Codex 31.12: the plan is written after the chats moved, so a move between the two left them with two Leads.
+it.each([
+  ['the same old Lead: refused', 'hq/lead-a', 'rejected', 'lead-b'],
+  ['the new one: goes on from it', 'hq/lead-b', 'fulfilled', 'lead-c']
+])(
+  'a move waits until the one before wrote its plan, from %s',
+  async (_why, from, second, leads) => {
+    const rewrite = deps.rewritePlans
+    let write = () => {}
+    const written = new Promise<void>((resolve) => (write = resolve))
+    deps.rewritePlans = async (...args) => {
+      await written
+      return rewrite(...args)
+    }
+    const service = createHqLeadReassign(deps)
+    const move = (old: string, to: string) =>
+      service.reassign({}, { from: old, to, chats: ['worker'], keepOld: true })
+    const both = Promise.allSettled([move('hq/lead-a', 'hq/lead-b'), move(from, 'hq/lead-c')])
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    write()
+    expect((await both).map(({ status }) => status)).toEqual(['fulfilled', second])
+    expect(db.chats.list().links).toMatchObject([{ parentSessionId: leads }])
+    expect(readFileSync(join(hq, 'runs', ASKED), 'utf8')).toContain(`Lead chat: \`hq/${leads}\``)
   }
+)
+
+it('a move that failed does not hold the next one', async () => {
   const service = createHqLeadReassign(deps)
-  const to = (lead: string) =>
-    service.reassign({}, { from: 'hq/lead-a', to: lead, chats: ['worker'] })
-  const both = await Promise.allSettled([to('hq/lead-b'), to('hq/lead-c')])
+  const { plans } = deps.planChats
+  deps.planChats.plans = () => Promise.reject(new Error('plans not read'))
+  const request = { from: 'hq/lead-a', to: 'hq/lead-b', chats: ['worker'] }
+  const failed = service.reassign({}, request)
+  await expect(failed).rejects.toThrow('plans not read')
+  deps.planChats.plans = plans
+  expect((await service.reassign({}, request)).moved).toHaveLength(1)
   await hqLastOldLeadClose()
-  // Why the reason too: a second move let through also fails, but only on the plan file, after it took the chats.
-  expect(both).toMatchObject([
-    { status: 'fulfilled' },
-    { status: 'rejected', reason: { message: expect.stringContaining('is not a chat of') } }
-  ])
-  const [link] = db.chats.list().links
-  expect(readFileSync(join(hq, 'runs', ASKED), 'utf8')).toContain(
-    `Lead chat: \`hq/${link.parentSessionId}\``
-  )
+})
+
+it('a chat holding a row the plan does not list keeps the old Lead', async () => {
+  db.chats.setTaskLock({ plan: OTHER.replace('.md', ''), row: 'T77', sessionId: 'peer', at: 3 })
+  const result = await move(plan('—'))
+  expect(result.kept).toMatchObject([{ sessionId: 'peer' }])
+  expect(result.plans).toEqual([join(hq, 'runs', ASKED)])
+  expect(tabsClosed).toEqual([])
 })
