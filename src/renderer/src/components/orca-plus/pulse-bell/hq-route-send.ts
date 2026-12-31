@@ -19,7 +19,6 @@ import {
   alreadySending,
   changedWhileDelivering,
   intakeFailure,
-  stillToTake,
   untilTaken,
   type Sent
 } from './hq-route-delivery'
@@ -134,8 +133,7 @@ async function deliver(
           !!answer && 'status' in answer && answer.status === 'pending' && answer.canCheck === true,
         {
           card: chosen.id,
-          stands: (answer) =>
-            stillToTake(answer && 'waitingFor' in answer ? answer.waitingFor : undefined)
+          holder: (answer) => (answer && 'waitingFor' in answer ? answer.waitingFor : undefined)
         }
       )
       waited = asked.waited
@@ -258,7 +256,7 @@ async function deliver(
       !!chosen && !answer.ok && answer.intakeStatus === 'pending' && answer.canCheck === true,
     {
       card: chosen?.id,
-      stands: (answer) => stillToTake(answer.ok ? undefined : answer.waitingFor)
+      holder: (answer) => (answer.ok ? undefined : answer.waitingFor)
     }
   )
   waited = asked.waited

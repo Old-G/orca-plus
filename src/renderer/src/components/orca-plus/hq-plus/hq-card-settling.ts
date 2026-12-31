@@ -105,7 +105,7 @@ function bringBackUnanswered(id: string, onOverdue?: () => void): void {
   }
 }
 
-/** Main has the message on record and only the chat is yet to take it. That is not «no answer», however long
+/** Main names an open chat that has the message and is yet to take it. That is not «no answer», however long
  *  the chat is busy: the card stays off the owner's eyes, or goes off again. For every check that finds so. */
 export function hqCardStillWaits(id: string): void {
   stillWaits.get(id)?.()

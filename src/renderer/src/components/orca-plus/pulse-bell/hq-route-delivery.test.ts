@@ -14,7 +14,12 @@ const tabs = vi.hoisted(() => ({ open: {} as Record<string, unknown[]> }))
 vi.mock('@/store', () => ({
   useAppStore: { getState: () => ({ unifiedTabsByWorktree: tabs.open }) }
 }))
-import { hqInboxCardId, isHqCardSettling, settleHqCard } from '../hq-plus/hq-card-settling'
+import {
+  hqInboxCardId,
+  isHqCardSettling,
+  refuseSecondHqAnswer,
+  settleHqCard
+} from '../hq-plus/hq-card-settling'
 import { sendHqRoutePromptTo } from './hq-route-send'
 
 const target = { kind: 'chat', chat: { sessionId: 'lead', worktreeId: '', title: 'Lead' } } as const
@@ -27,6 +32,7 @@ const pending = {
   canCheck: true
 }
 const sendToChat = vi.fn()
+const tab = (entityId: string, label: string) => ({ contentType: 'agent-session', entityId, label })
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -61,7 +67,7 @@ it('waits for a sleeping chat without an error, sends once and says where it wen
 
 it('says what is known and stops spinning within seconds when the chat is busy', async () => {
   // An earlier press went to another chat: the note names the one that has the message.
-  tabs.open = { wt: [{ contentType: 'agent-session', entityId: 'other', label: 'Other chat' }] }
+  tabs.open = { wt: [tab('other', 'Other chat')] }
   sendToChat.mockResolvedValue({ ...pending, waitingFor: 'other' })
   const sent = sendHqRoutePromptTo(target, 'text', { ...card, id: 'busy' })
   await vi.advanceTimersByTimeAsync(5_000)
@@ -94,7 +100,8 @@ const settle = (id: string): string => {
   return cardId
 }
 
-it('keeps the card away while the message waits in the chat, for an hour at most', async () => {
+it('keeps the card away while the message waits in an open chat, for an hour at most', async () => {
+  tabs.open = { wt: [tab('lead', 'Lead')] }
   sendToChat.mockResolvedValue(pending)
   const cardId = settle('held')
   await vi.advanceTimersByTimeAsync(59 * 60_000)
@@ -106,7 +113,38 @@ it('keeps the card away while the message waits in the chat, for an hour at most
   expect(isHqCardSettling(cardId)).toBe(false)
 })
 
+it.each([
+  // A card sent to several projects elsewhere: main holds it for them, and no chat has this message.
+  ['no chat is named', { ...pending, waitingFor: undefined }, 'No chat has taken the message yet'],
+  ['the chat is not open here', pending, 'No chat has taken the message yet']
+])('brings the card back after a minute when %s', async (_name, answer, said) => {
+  sendToChat.mockResolvedValue(answer)
+  const cardId = settle(`nobody ${_name}`)
+  await vi.advanceTimersByTimeAsync(59_000)
+  expect(isHqCardSettling(cardId)).toBe(true)
+  expect(toast.info.mock.calls).toEqual([[expect.stringContaining(said), expect.anything()]])
+  await vi.advanceTimersByTimeAsync(2_000)
+  expect(isHqCardSettling(cardId)).toBe(false)
+  // The card is locked while the checks go on: ten minutes, not the hour of a named chat.
+  expect(refuseSecondHqAnswer(cardId)).toBe(true)
+  await vi.advanceTimersByTimeAsync(10 * 60_000)
+  expect(refuseSecondHqAnswer(cardId)).toBe(false)
+})
+
+it('brings the card back when the chat closes before it takes the message', async () => {
+  tabs.open = { wt: [tab('lead', 'Lead')] }
+  sendToChat.mockResolvedValue(pending)
+  const cardId = settle('closed')
+  await vi.advanceTimersByTimeAsync(20 * 60_000)
+  expect(isHqCardSettling(cardId)).toBe(true)
+  tabs.open = {}
+  await vi.advanceTimersByTimeAsync(20_000)
+  expect(isHqCardSettling(cardId)).toBe(false)
+  expect(refuseSecondHqAnswer(cardId)).toBe(false)
+})
+
 it('brings the card back when main falls silent, and takes it off again once main answers', async () => {
+  tabs.open = { wt: [tab('lead', 'Lead')] }
   const answer = (after: number) => () =>
     new Promise((resolve) => setTimeout(() => resolve(pending), after))
   sendToChat.mockResolvedValueOnce(pending).mockImplementationOnce(answer(5 * 60_000))

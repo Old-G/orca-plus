@@ -7,9 +7,10 @@ import { hqCardStillWaits, hqInboxCardId } from '../hq-plus/hq-card-settling'
 
 // Why: a chat that was asleep took 73 s to take its turn (22.12).
 const DELIVERY_STEP_MS = 2_000
-// Why an hour: a busy chat takes its mail when its turn ends, and one message in seven waited over ten
-// minutes for that (31.12). Past the first minute there is no hurry to hear of it.
-const DELIVERY_WAIT_MS = 60 * 60_000
+const DELIVERY_WAIT_MS = 10 * 60_000
+// Why longer: an open chat that has the message takes it when its turn ends, and one message in seven waited
+// over ten minutes for that (31.12). Past the first minute there is no hurry to hear of it.
+const DELIVERY_BUSY_WAIT_MS = 60 * 60_000
 const DELIVERY_SLOW_AFTER_MS = 60_000
 const DELIVERY_SLOW_STEP_MS = 15_000
 // Why: a spinner that turns for minutes reads as stuck; the owner sent the same message a second way.
@@ -106,13 +107,18 @@ export function intakeFailure(
   return NOT_SENT
 }
 
-/** Where a message to a chat stands once the wait outlasts the spinner; `waitingFor` is the chat that has it. */
-export function stillToTake(waitingFor: string | undefined): string {
-  return translate(
-    'auto.hqRoute.stillToTake',
-    '«{{name}}» has not taken the message yet, it may be busy. Orca+ keeps checking; no second copy is sent.',
-    { name: hqChatTitle(waitingFor) ?? translate('auto.hqRoute.theChat', 'The chat') }
-  )
+/** Where a message stands once the wait outlasts the spinner; `title` names the open chat that has it. */
+function stillToTake(title: string | null): string {
+  return title
+    ? translate(
+        'auto.hqRoute.stillToTake',
+        '«{{name}}» has not taken the message yet, it may be busy. Orca+ keeps checking; no second copy is sent.',
+        { name: title }
+      )
+    : translate(
+        'auto.hqRoute.nobodyTook',
+        'No chat has taken the message yet. Orca+ keeps checking; no second copy is sent.'
+      )
 }
 
 /** Runs `ask` again while the chat has yet to take the turn; every repeat is a check, not a send. */
@@ -122,13 +128,17 @@ export async function untilTaken<T>(
   pending: (result: T) => boolean,
   {
     card,
-    stands,
+    holder,
+    stands = (last) => stillToTake(hqChatTitle(holder(last))),
     saying = translate('auto.hqRoute.delivering', 'Delivering to «{{name}}»', { name })
   }: {
-    /** The inbox item whose card is off screen meanwhile; it stays so while the message waits. */
+    /** The inbox item whose card is off screen meanwhile. */
     card: string | undefined
+    /** The chat that has the message, by main's last word. While it is open here the card stays off screen;
+     *  without one the owner may have to act, so the card comes back as from any late answer. */
+    holder: (result: T) => string | undefined
     /** What the last check knows of the delivery, never a promise. */
-    stands: (result: T) => string
+    stands?: (result: T) => string
     saying?: string
   }
 ): Promise<{ result: T; waited: boolean }> {
@@ -138,11 +148,15 @@ export async function untilTaken<T>(
   }
   const started = Date.now()
   const passed = (): number => Date.now() - started
+  const inOpenChat = (): boolean => hqChatTitle(holder(result)) !== null
   const id = toast.loading(saying)
   let spinning = true
   try {
-    while (pending(result) && passed() < DELIVERY_WAIT_MS) {
-      if (card) {
+    while (
+      pending(result) &&
+      passed() < (inOpenChat() ? DELIVERY_BUSY_WAIT_MS : DELIVERY_WAIT_MS)
+    ) {
+      if (card && inOpenChat()) {
         hqCardStillWaits(hqInboxCardId(card))
       }
       const step = passed() < DELIVERY_SLOW_AFTER_MS ? DELIVERY_STEP_MS : DELIVERY_SLOW_STEP_MS

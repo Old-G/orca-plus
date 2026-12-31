@@ -509,7 +509,12 @@ it.each<[string, HqCardParts | null, boolean]>([
 })
 
 it('a send that waits on a busy lead says where it stands, and the card stays away', async () => {
-  sendIntakeToProject.mockResolvedValue(waiting)
+  useAppStore.setState({
+    unifiedTabsByWorktree: {
+      wt: [{ contentType: 'agent-session', entityId: 'lead-1', label: 'Lead' }]
+    } as never
+  })
+  sendIntakeToProject.mockResolvedValue({ ...waiting, waitingFor: 'lead-1' })
   await show()
   press('→ ACME')
   await flush(5 * 60_000)
@@ -519,17 +524,12 @@ it('a send that waits on a busy lead says where it stands, and the card stays aw
   expect(isHqCardSettling(hqInboxCardId(id))).toBe(true)
 })
 
-it.each<[string, 'waiting' | 'stopped', string, boolean]>([
-  ['still on its way keeps the card away', 'waiting', 'Sent to: ACME. On its way to: DOCS.', true],
-  ['that stopped brings the card back at once', 'stopped', 'Not sent to: DOCS.', false]
-])('a send to several: a project %s', async (_name, docs, said, off) => {
+it('a send to several says who has it and who waits', async () => {
   const answer: HqCardParts = {
     state: 'parts',
     parts: [
-      { slug: 'acme', name: 'ACME', state: docs === 'stopped' ? 'waiting' : 'sent' },
-      docs === 'stopped'
-        ? { slug: 'docs', name: 'DOCS', state: docs, error: 'Several leads.' }
-        : { slug: 'docs', name: 'DOCS', state: docs }
+      { slug: 'acme', name: 'ACME', state: 'sent' },
+      { slug: 'docs', name: 'DOCS', state: 'waiting' }
     ]
   }
   sendIntakeToProjects.mockResolvedValue(answer)
@@ -539,13 +539,10 @@ it.each<[string, 'waiting' | 'stopped', string, boolean]>([
   press('→ ACME')
   press('→ DOCS')
   press('Send to 2 projects')
-  await flush(off ? 5 * 60_000 : 0)
-  expect(isHqCardSettling(hqInboxCardId(id))).toBe(off)
-  if (off) {
-    expect(toasts.info.mock.calls.map(([text]) => text)).toEqual([said])
-  } else {
-    expect(screen.queryByText(new RegExp(said))).toBeTruthy()
-  }
+  await flush(20_000)
+  expect(toasts.info.mock.calls.map(([text]) => text)).toEqual([
+    'Sent to: ACME. On its way to: DOCS.'
+  ])
 })
 
 describe('the popup', () => {

@@ -119,6 +119,7 @@ export async function sendHqPlusCardToProject(
     result = (
       await untilTaken(project.name, ask, ({ state }) => state === 'waiting', {
         card: chosen.id,
+        holder: (one) => (one.state === 'waiting' ? one.waitingFor : undefined),
         stands: (one) => (one.state === 'waiting' ? one.note : ''),
         saying: translate('auto.hqPlus.project.opening', 'Opening the lead of «{{name}}»…', {
           name: project.name
