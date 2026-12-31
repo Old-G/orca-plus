@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto'
-import { writeHqLogFile } from '../hq-today/hq-router-log'
 import { chatFolderGone } from '../orca-plus/waiting-replies/chat-folder-gone'
 import { guardedNativeDelivery } from './hq-guarded-native-delivery'
 import { hqGiveBackLeadBatch } from './hq-lead-give-back'
@@ -42,74 +41,51 @@ export function registerHqLeadBatch(
   delivery: BatchDelivery & Pick<HqThreadsDeps, 'pulse'>
 ): HqLeadBatch {
   const threadPulse = delivery.pulse
+  const native = guardedNativeDelivery('hq-chat-send')
   const folderGone = (sessionId: string): boolean => {
     const host = getStructuredAgentSessionHost()
     return !!host && chatFolderGone(host, sessionId)
   }
   // Custom build (hq-lead-batch): a Lead's messages from other chats wait here for one turn.
   const leadBatchFile = join(userData, HQ_LEAD_BATCH_FILE)
-  const working = (sessionId: string): boolean => {
-    const status = getStructuredAgentSessionHost()?.readStatusSummary(sessionId)?.status
-    return status === 'working' || status === 'attention'
-  }
-  // Ids and reasons only, never a message's text.
-  const log = (message: string): void => {
-    console.warn('[hq-lead-batch]', message)
-    writeHqLogFile('hq-lead-batch.log', `${new Date().toISOString()} ${message}\n`)
-  }
-  const native = guardedNativeDelivery('hq-chat-send', log)
-  // null until the chat host is up: without it the receipt store cannot be read.
-  const admitted = async (held: HqLeadHeld): Promise<boolean | null> => {
-    if (!getStructuredAgentSessionHost()) {
-      return null
-    }
-    try {
-      return Boolean(await native.receipt(hqLeadBatchReceiptId(held)))
-    } catch (error) {
-      log(`receipt of batch ${held.since} for ${held.sessionId} not read: ${String(error)}`)
-      return null
-    }
-  }
-  const paused = (): boolean => delivery.enabled?.() === false
   const leadBatch = createHqLeadBatch({
-    paused,
-    busy: (held) => working(hqLeadBatchSession(threadPulse, held, delivery.openTabs)),
-    flush: async (held, prompt) => {
-      const before = await admitted(held)
-      if (before !== false) {
-        return before ?? 'unverified'
-      }
-      try {
-        return await hqDeliverLeadBatch(
-          { ...delivery, sendHeld: native.deliver, folderGone, working, log },
-          held,
-          prompt,
-          hqLeadBatchReceiptId(held)
-        )
-      } catch (error) {
-        // A send may fail after the chat took it; only the receipt tells.
-        log(`batch ${held.since} for ${held.sessionId} failed: ${String(error)}`)
-        return (await admitted(held)) ?? 'unverified'
-      }
+    busy: (held) => {
+      const status = getStructuredAgentSessionHost()?.readStatusSummary(
+        hqLeadBatchSession(threadPulse, held)
+      )?.status
+      return status === 'working' || status === 'attention'
     },
-    giveBack: (held, why, last) =>
+    flush: async (held, prompt) => {
+      const id = hqLeadBatchReceiptId(held)
+      if (await native.receipt(id)) {
+        return true
+      }
+      return hqDeliverLeadBatch(
+        { ...delivery, sendHeld: native.deliver, folderGone },
+        held,
+        prompt,
+        id
+      )
+    },
+    giveBack: (held) =>
       hqGiveBackLeadBatch(
         {
           ...native,
           pulse: threadPulse,
-          openTabs: delivery.openTabs,
-          working,
-          paused,
           // Unknown tabs count as open: trying again is safer than giving up on the sender.
           canTake: (id) => delivery.openTabs?.()?.has(id) !== false && !folderGone(id),
           now: Date.now
         },
-        held,
-        why,
-        last
+        held
       ),
     folderGone,
-    admitted,
+    // null until the chat host is up: without it the receipt store cannot be read.
+    admitted: async (held) => {
+      if (!getStructuredAgentSessionHost()) {
+        return null
+      }
+      return Boolean(await native.receipt(hqLeadBatchReceiptId(held)))
+    },
     giveUp: (held, prompt) =>
       hqLeadBatchGiveUp({ pulse: threadPulse, now: Date.now }, held, prompt),
     load: async () => {
@@ -134,7 +110,7 @@ export function registerHqLeadBatch(
       timer.unref?.()
       return () => clearTimeout(timer)
     },
-    log
+    log: (message) => console.warn('[hq-lead-batch]', message)
   })
   reportsHeld = ({ sessionId, address }) =>
     leadBatch
@@ -143,7 +119,7 @@ export function registerHqLeadBatch(
         (held) =>
           held.address === address ||
           held.sessionId === sessionId ||
-          hqLeadBatchSession(threadPulse, held, delivery.openTabs) === sessionId ||
+          hqLeadBatchSession(threadPulse, held) === sessionId ||
           delivery.successor?.(held.sessionId) === sessionId
       ) ?? null
   void leadBatch.start()

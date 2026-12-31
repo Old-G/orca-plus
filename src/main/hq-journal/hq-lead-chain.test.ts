@@ -67,6 +67,8 @@ beforeEach(() => {
       plans: async () => plans,
       getSession: pulse.getSession,
       listSessionsByAddress: pulse.listSessionsByAddress,
+      roleOf: (id) => db.chats.roleOf(id),
+      launchedBy: () => null,
       reassignedTo: (lead) => db.chats.leadsReassignedTo(lead)
     }),
     sessionName: (id) => id,
