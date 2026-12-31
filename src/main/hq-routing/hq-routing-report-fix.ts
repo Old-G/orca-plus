@@ -60,11 +60,17 @@ export function planHqReportFix(input: {
       if (!serious || (input.unstarted?.has(finding.id) && !input.settled.has(finding.id))) {
         continue
       }
+      const today = input.today.get(finding.project)
+      const holds =
+        finding.status === 'open' &&
+        !input.settled.has(finding.id) &&
+        today?.address === finding.address
       handled.push({
         project: finding.project,
         title: finding.title,
         address: finding.address,
-        commit: input.settled.get(finding.id) ?? null
+        commit: input.settled.get(finding.id) ?? null,
+        ...(today && holds ? { sessionId: today.sessionId } : {})
       })
       continue
     }

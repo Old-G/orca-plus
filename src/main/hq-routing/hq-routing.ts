@@ -21,7 +21,9 @@ import {
   HQ_ROUTING_KIND,
   HQ_ROUTING_SOURCE,
   type HqRouteAction,
-  type HqRouteResult
+  type HqRouteResult,
+  type HqRouteStartFailed,
+  type HqRouteWorking
 } from '../../shared/hq-routing'
 import { journalEntryAsInput } from '../hq-journal/hq-journal-adapters'
 import type { HqJournalPulse } from '../hq-journal/hq-journal-collect'
@@ -61,6 +63,10 @@ const RETRY_AFTER_MS = 60 * 60_000
 // Custom build (hq-fix-now-all): chats started at once by one pass, and how long one may take.
 const CARRY_AT_ONCE = 3
 const CARRY_TIMEOUT_MS = 2 * 60_000
+// Why: «Fix now» answers once the chat did, within the phone's 150 s wait for the press.
+const START_LOOK_MS = 2_000
+const START_LOOKS = 30
+const PRESS_LIMIT_MS = 130_000
 export const HQ_CODEX_FIX_CHAT_NAME = 'Codex: починить'
 
 export type HqRoutingDeps = {
@@ -99,6 +105,7 @@ export type HqRoutingDeps = {
   /** Hands a chat that never started its task again; defaults to `deliver`. */
   redeliver?: (sessionId: string, prompt: string) => Promise<boolean>
   now: () => number
+  sleep?: (ms: number) => Promise<void>
   log: (message: string) => void
 }
 
@@ -521,8 +528,14 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
       if (action.kind === 'open' && action.note) {
         deps.log(`routing: ${action.project}: ${action.note}`)
       }
+      const starting =
+        action.kind === 'open' || action.kind === 'continue' ? { starting: true as const } : {}
       if (lateWork.busy(action.project)) {
-        return Promise.resolve({ ...action, note: 'still starting from the last pass' })
+        return Promise.resolve({
+          ...action,
+          ...starting,
+          note: 'still starting from the last pass'
+        })
       }
       const findings = action.findings.flatMap((id) => byId.get(id) ?? [])
       const work = carryOut(hqPath, action, findings, placed, now, manual).catch(
@@ -534,10 +547,115 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
       )
       return lateWork.orAfter(action.project, work, CARRY_TIMEOUT_MS, () => ({
         ...action,
+        ...starting,
         note: 'still starting after 2 min'
       }))
     }
     return mapAtMost(actions, CARRY_AT_ONCE, one)
+  }
+
+  /** The report's own rows. Why (Codex 09.12): read by report, so newer reports never push its P1 rows past
+   *  the limit; a read still cut at the limit keeps the report open. */
+  const reportRows = (report: string): HqJournalEntry[] =>
+    deps.pulse.list({
+      kind: HQ_JOURNAL_KIND.reviewFinding,
+      refId: report,
+      limit: HQ_JOURNAL_MAX_LIMIT
+    })
+
+  /** Why (Codex 12.12): minor findings never hold a report open, so only a chat holding a P0–P2 is unconfirmed. */
+  const holdingReport = (
+    list: readonly HqRouteStartFailed[],
+    rows: readonly HqJournalEntry[]
+  ): HqRouteStartFailed[] => {
+    const ids = new Set(rows.map((row) => row.id))
+    const serious = new Set(
+      rows.filter((row) => (hqFindingLevel(row) ?? 9) <= HQ_FIX_MAX_LEVEL).map((row) => row.id)
+    )
+    return list.filter((item) =>
+      item.findings.some((id) => (item.state === 'unconfirmed' ? serious : ids).has(id))
+    )
+  }
+
+  /** Owner 31.12: «Fix now» said «not confirmed» of a chat already at work. It waits a while for the chats'
+   *  first answer, outside the pass's lock, and says which ones work. */
+  const confirmStarts = async (
+    report: string,
+    result: HqRouteResult,
+    pressedAt: number
+  ): Promise<HqRouteResult> => {
+    const { fixerStart } = deps
+    const hqPath = deps.hqPath()
+    const waitedFor = [
+      ...result.actions.filter((action) => !action.note && !action.starting),
+      ...(result.startFailed ?? [])
+    ].flatMap(({ project, address, sessionId, findings }) =>
+      sessionId ? [{ project, address, sessionId, findings }] : []
+    )
+    if (!fixerStart || !hqPath) {
+      return result
+    }
+    if (waitedFor.length === 0) {
+      return { ...result, working: [] }
+    }
+    const sleep =
+      deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
+    try {
+      const autonomy = await readAutonomy(join(hqPath, HQ_AUTONOMY_FILE))
+      const split = openMrSplitter(hqPath, autonomy, true)
+      const look = async (): Promise<HqRouteStartFailed[]> => {
+        const rows = reportRows(report)
+        const ids = new Set(rows.map((row) => row.id))
+        const { list } = await startFailed(deps.now(), true, autonomy, split, hqPath, ids)
+        return holdingReport(list, rows)
+      }
+      let unanswered = await look()
+      for (
+        let looks = 0;
+        looks < START_LOOKS &&
+        deps.now() - pressedAt < PRESS_LIMIT_MS &&
+        unanswered.some((item) => item.state === 'unconfirmed' && !item.failed);
+        looks += 1
+      ) {
+        await sleep(START_LOOK_MS)
+        unanswered = await look()
+      }
+      const listed = new Set(unanswered.map((item) => item.sessionId))
+      const working = new Map<string, HqRouteWorking>()
+      for (const chat of waitedFor) {
+        if (listed.has(chat.sessionId) || working.has(chat.sessionId)) {
+          continue
+        }
+        // Why asked again: a chat whose findings went back to routing leaves the list without a start.
+        if ((await fixerStart(chat.sessionId).catch(() => null))?.state === 'started') {
+          const { project, address, sessionId } = chat
+          working.set(sessionId, { project, address, sessionId })
+        }
+      }
+      // Why: a pass that ran meanwhile may have given a finding back; closing the report would lose it.
+      const loose = new Set(
+        hqAwaitingChat(reportRows(report))
+          .filter((row) => (hqFindingLevel(row) ?? 9) <= HQ_FIX_MAX_LEVEL)
+          .map((row) => row.id)
+      )
+      const returned = waitedFor.flatMap((chat): HqRouteStartFailed[] => {
+        const findings = chat.findings.filter((id) => loose.delete(id))
+        return findings.length > 0
+          ? [{ ...chat, findings, attempts: 0, state: 'returned', nextAt: null }]
+          : []
+      })
+      return {
+        ...result,
+        startFailed: [...unanswered, ...returned],
+        working: [...working.values()]
+      }
+    } catch (error) {
+      // Why: the chats are open whatever this look says.
+      deps.log(
+        `routing: starts not read: ${error instanceof Error ? error.message : String(error)}`
+      )
+      return result
+    }
   }
 
   // Custom build (hq-fix-now-p1-only, hq-fix-p2): the owner pressed «Fix now» on a report — its P0–P2 findings, now.
@@ -548,15 +666,7 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
   ): Promise<HqRouteResult> => {
     const now = deps.now()
     const autonomy = await readAutonomy(join(hqPath, HQ_AUTONOMY_FILE))
-    // Why (Codex 09.12): the report's own rows, so newer reports never push its P1 rows past the limit;
-    // a read still cut at the limit keeps the report open.
-    const readRows = (): HqJournalEntry[] =>
-      deps.pulse.list({
-        kind: HQ_JOURNAL_KIND.reviewFinding,
-        refId: report,
-        limit: HQ_JOURNAL_MAX_LIMIT
-      })
-    const listed = readRows()
+    const listed = reportRows(report)
     const partial = listed.length >= HQ_JOURNAL_MAX_LIMIT
     const ofReport = (row: HqJournalEntry): boolean => row.refId === report
     const ids = new Set(listed.filter(ofReport).map((row) => row.id))
@@ -572,7 +682,7 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
     const split = openMrSplitter(hqPath, autonomy, dryRun)
     const unstarted = await startFailed(now, dryRun, autonomy, split, hqPath, ids)
     // Why (Codex 23.12): read after the retry — a finding it gave back is no chat's any more.
-    const rows = readRows().filter(ofReport).toReversed()
+    const rows = reportRows(report).filter(ofReport).toReversed()
     const placed = await split(hqAwaitingChat(rows))
     const { actions, handled, minorLeft } = planHqReportFix({
       now,
@@ -584,13 +694,7 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
       outsideMr: new Set(placed.outside.keys()),
       unclearMr: placed.unclear
     })
-    // Why (Codex 12.12): minor findings never hold a report open, so only a chat holding a P0–P2 is unconfirmed.
-    const seriousIds = new Set(
-      rows.filter((row) => (hqFindingLevel(row) ?? 9) <= HQ_FIX_MAX_LEVEL).map((row) => row.id)
-    )
-    const startFailedRows = unstarted.list.filter((item) =>
-      item.findings.some((id) => (item.state === 'unconfirmed' ? seriousIds : ids).has(id))
-    )
+    const startFailedRows = holdingReport(unstarted.list, rows)
     if (dryRun) {
       return {
         dryRun,
@@ -675,22 +779,29 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
     return { dryRun, actions: done, startFailed: unstarted.list, problems }
   }
 
-  const run = (options: HqRouteOptions = {}): Promise<HqRouteResult> => {
+  const run = (
+    options: HqRouteOptions = {},
+    pressedAt: number = deps.now()
+  ): Promise<HqRouteResult> => {
     // Why: the timer and a manual run must not open two chats for one project.
     if (!running) {
-      running = runOnce(options).finally(() => {
+      const pass = runOnce(options).finally(() => {
         running = null
       })
-      return running
+      running = pass
+      const { report } = options
+      return report && !options.dryRun
+        ? pass.then((result) => confirmStarts(report, result, pressedAt))
+        : pass
     }
     if (options.dryRun) {
       return runOnce(options)
     }
     // Why: «Fix now» answers about its own report, not with the timer's result.
-    return options.report ? running.then(() => run(options)) : running
+    return options.report ? running.then(() => run(options, pressedAt)) : running
   }
 
-  return { run }
+  return { run: (options) => run(options) }
 }
 
 let provided: HqRoutingService | null = null
