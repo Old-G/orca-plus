@@ -284,8 +284,10 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
       chats: {
         links: () => runtime.pulseChats().list(),
         moveLead: (input) => runtime.pulseChats().moveLead(input),
-        recordHandover: (input) => runtime.pulseChats().recordHandover(input)
+        recordHandover: (input) => runtime.pulseChats().recordHandover(input),
+        leadMoveOf: (chat, lead) => runtime.pulseChats().leadMoveOf(chat, lead)
       },
+      planChats: { plans: leadLookup.plans, locks: () => runtime.pulseChats().taskLocks() },
       live: async () => (await getHqSessions()?.live()) ?? [],
       savedName: (sessionId) => record(sessionId)?.conversationName?.trim() || null,
       deliver: delivery.deliver,

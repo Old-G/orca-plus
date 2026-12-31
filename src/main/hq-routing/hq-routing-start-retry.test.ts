@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { agentJournalSubmissionKey } from '../../shared/agent-session/journal/agent-session-journal-item-key'
 import type {
   AgentJournalRenderItem,
@@ -6,6 +6,7 @@ import type {
   AgentJournalTurnItem
 } from '../../shared/agent-session/journal/agent-session-journal-types'
 import type { HqJournalEntry } from '../../shared/hq-journal'
+import { hqFixNowSummary } from '../../shared/hq-fix-now'
 import { HQ_FIX_MORE_KEY, hqFixerStartOf, hqRetryStartFailed } from './hq-routing-start-retry'
 
 const item = (sequence: number, body: unknown): AgentJournalRenderItem =>
@@ -180,7 +181,8 @@ describe('hqFixerStartOf', () => {
         {
           list: () => rows,
           record: () => {},
-          findingsById: (ids) => ids.map((id) => entry({ id, status: 'open', address: 'p/fix' })),
+          findingsById: (ids) =>
+            ids.map((id) => entry({ id, status: id === 'a' ? 'done' : 'open' })),
           fixerStart: async () => ({
             state: 'started',
             prompt: 'x',
@@ -268,7 +270,8 @@ describe('hqFixerStartOf', () => {
               entry({ dedupeKey: `${HQ_FIX_MORE_KEY}s1:3`, body: 'b', at: 3 })
             ],
             record: () => {},
-            findingsById: (ids) => ids.map((id) => entry({ id, status: 'open', address: 'p/fix' })),
+            findingsById: (ids) =>
+              ids.map((id) => entry({ id, status: id === 'a' ? 'done' : 'open' })),
             fixerStart: async () => hqFixerStartOf(items),
             redeliver: async () => true,
             log: () => {}
@@ -304,6 +307,63 @@ describe('hqFixerStartOf', () => {
 
 // Why (Codex P2 12.12): a follow-up is confirmed only by output in its own turn.
 describe('follow-up confirmation after a stop', () => {
+  it('a taken finding with no launch on record is unconfirmed and names no chat', async () => {
+    const startFailed = await hqRetryStartFailed(
+      {
+        list: () => [],
+        record: () => {},
+        findingsById: (ids) => ids.map((id) => entry({ id })),
+        fixerStart: async () => null,
+        redeliver: async () => true,
+        log: () => {},
+        scope: new Set(['a'])
+      },
+      100,
+      500,
+      true,
+      true
+    )
+    expect(startFailed).toMatchObject([{ findings: ['a'], state: 'unconfirmed', sessionId: '' }])
+    expect(hqFixNowSummary({ actions: [], startFailed })).toMatchObject({
+      state: 'starting',
+      sessionId: null
+    })
+  })
+
+  it('an answer to something else while the retry was built does not begin the finding', async () => {
+    let built = false
+    const redeliver = vi.fn(async () => true)
+    const startFailed = await hqRetryStartFailed(
+      {
+        list: () => [entry({ dedupeKey: 'routing:codex-fix:s1', body: 'a', at: 1 })],
+        record: () => {},
+        findingsById: (ids) => ids.map((id) => entry({ id })),
+        fixerStart: async () =>
+          built
+            ? {
+                state: 'started',
+                prompt: '- a · task',
+                firstAnswered: false,
+                followUps: [{ text: 'hi', answered: true }]
+              }
+            : { state: 'failed', prompt: '- a · task' },
+        buildPrompt: async () => {
+          built = true
+          return { prompt: '- a · task' }
+        },
+        redeliver,
+        log: () => {},
+        scope: new Set(['a'])
+      },
+      10 * 60_000,
+      500,
+      false,
+      true
+    )
+    expect(redeliver).not.toHaveBeenCalled()
+    expect(startFailed).toMatchObject([{ findings: ['a'], state: 'unconfirmed', sessionId: 's1' }])
+  })
+
   const reply = (sequence: number) =>
     item(sequence, { kind: 'message', role: 'assistant', blocks: [{ type: 'text', text: 'ok' }] })
   const entry = (over: Partial<HqJournalEntry>): HqJournalEntry =>
@@ -324,7 +384,7 @@ describe('follow-up confirmation after a stop', () => {
           entry({ dedupeKey: `${HQ_FIX_MORE_KEY}s1:2`, body: 'b', at: 2 })
         ],
         record: () => {},
-        findingsById: (ids) => ids.map((id) => entry({ id, status: 'open', address: 'p/fix' })),
+        findingsById: (ids) => ids.map((id) => entry({ id, status: id === 'a' ? 'done' : 'open' })),
         fixerStart: async () => hqFixerStartOf(items),
         redeliver: async () => true,
         log: () => {}

@@ -166,6 +166,12 @@ beforeEach(() => {
 
 afterEach(() => db.close())
 
+/** The chat answered the task it was handed last. */
+const onTask = (): HqFixerStart => ({
+  state: 'started',
+  prompt: delivered.at(-1)?.prompt ?? '',
+  firstAnswered: true
+})
 const findings = () => db.listJournal({ kind: HQ_JOURNAL_KIND.reviewFinding, oldestFirst: true })
 
 describe('HQ+ routing: Codex findings to a fixing chat', () => {
@@ -611,7 +617,7 @@ describe('HQ+ routing: Codex findings to a fixing chat', () => {
     starts.claude_fix1 = { state: 'pending', prompt: 'the original task' }
     clock = at(21, 50)
     expect((await routing.run()).startFailed).toEqual([])
-    starts.claude_fix1 = { state: 'started', prompt: 'the original task' }
+    starts.claude_fix1 = onTask()
     clock = at(22, 0)
     const report = await routing.run({ manual: true, report: `updates/${REPORT_NAME}` })
     expect(report.handled?.map((item) => item.title)).toEqual([
@@ -703,7 +709,7 @@ describe('HQ+ routing: Codex findings to a fixing chat', () => {
   it('Fix now waits for the chat it opened and says it works', async () => {
     clock = at(10, 0)
     whileWaiting = (nap) => {
-      starts.claude_fix1 = { state: nap < 3 ? 'pending' : 'started', prompt: 'x' }
+      starts.claude_fix1 = nap < 3 ? { state: 'pending', prompt: 'x' } : onTask()
     }
     const result = await fixNow()
     expect(naps).toBe(3)
@@ -717,7 +723,7 @@ describe('HQ+ routing: Codex findings to a fixing chat', () => {
     expect(first.working).toEqual([])
     expect(first.startFailed?.map((item) => item.state)).toEqual(['unconfirmed'])
     expect(naps).toBeLessThanOrEqual(30)
-    starts.claude_fix1 = { state: 'started', prompt: 'x' }
+    starts.claude_fix1 = onTask()
     const second = await fixNow()
     expect(launched).toHaveLength(1)
     expect(delivered).toHaveLength(1)
@@ -750,6 +756,60 @@ describe('HQ+ routing: Codex findings to a fixing chat', () => {
     expect((await fixNow()).startFailed).toEqual([])
   })
 
+  // Codex 31.12 (FX2): past the two-day look-back any chat counted as at work on the report's findings.
+  it('a fixing chat opened days ago that never answered keeps the report open', async () => {
+    clock = at(10, 0)
+    await fixNow()
+    starts.claude_fix1 = { state: 'pending', prompt: delivered[0].prompt }
+    clock += 3 * 86_400_000
+    const silent = await fixNow()
+    expect(silent.handled).toEqual([])
+    expect(silent.startFailed).toMatchObject([
+      { state: 'unconfirmed', sessionId: 'claude_fix1', findings: [findings()[0].id] }
+    ])
+    starts.claude_fix1 = onTask()
+    const answered = await fixNow()
+    expect(answered.startFailed).toEqual([])
+    expect(answered.handled).toHaveLength(1)
+  })
+
+  it('a finding queued behind the turn of today’s chat is not begun by the reply to its earlier task', async () => {
+    clock = at(10, 0)
+    const action = (sessionId: string, dedupeKey: string, ago: number) => ({
+      ...journalEntryAsInput(findings()[0], { address: `acme-api/${sessionId}`, sessionId }),
+      status: 'done' as const,
+      needs: 'nobody',
+      kind: 'routing.action',
+      source: 'hq-routing',
+      body: 'e-old',
+      dedupeKey,
+      at: clock - ago
+    })
+    db.recordJournal([
+      action('claude_old', 'routing:codex-fix:claude_old', 3 * 86_400_000),
+      action('claude_today', 'routing:codex-fix:claude_today', 7_200_000),
+      // Codex 31.12: a retry is dated today, whatever day its chat is from; it does not take new findings.
+      action('claude_old', 'routing:codex-fix-retry:claude_old:1', 3_600_000)
+    ])
+    const working = (answered: boolean): HqFixerStart => ({
+      state: 'started',
+      prompt: '- e-old · old',
+      firstAnswered: true,
+      followUps: delivered.map((item) => ({ text: item.prompt, answered }))
+    })
+    onDeliver = () => {
+      starts.claude_today = working(false)
+    }
+    const queued = await fixNow()
+    expect(delivered.map((item) => item.sessionId)).toEqual(['claude_today'])
+    expect(queued.working).toEqual([])
+    expect(queued.startFailed).toMatchObject([{ state: 'unconfirmed', sessionId: 'claude_today' }])
+
+    starts.claude_today = working(true)
+    const begun = await fixNow()
+    expect([begun.startFailed, begun.handled?.length, delivered.length]).toEqual([[], 1, 1])
+  })
+
   it('Fix now says at once that the chat it opened did not start', async () => {
     clock = at(10, 0)
     starts.claude_fix1 = { state: 'failed', prompt: 'x' }
@@ -779,7 +839,7 @@ describe('HQ+ routing: Codex findings to a fixing chat', () => {
       starts[sessionId] = { state: 'pending', prompt: 'x' }
     }
     whileWaiting = () => {
-      starts.claude_fix1 = { state: 'started', prompt: 'x' }
+      starts.claude_fix1 = onTask()
     }
     const result = await fixNow()
     expect(delivered).toHaveLength(2)
@@ -794,7 +854,7 @@ describe('HQ+ routing: Codex findings to a fixing chat', () => {
       if (nap === 1) {
         timerPass = routing.run()
       }
-      starts.claude_fix1 = { state: 'started', prompt: 'x' }
+      starts.claude_fix1 = onTask()
     }
     const result = await fixNow()
     expect(result.working).toHaveLength(1)

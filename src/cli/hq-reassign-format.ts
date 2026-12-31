@@ -28,6 +28,8 @@ function oldLeadTabLine(result: HqLeadReassignResult): string | null {
       return `Tab of ${old} closes once its turn and its subagents end and no message waits in it (Orca+ looks for 10 min, then leaves it open); History keeps it`
     case 'kept':
       return `Kept tab of ${old} open (--keep-old)`
+    case 'leads again':
+      return `Tab of ${old} stays open: it leads chats again`
     case 'not closed':
       return `Tab of ${old} stayed open${result.oldLeadWaiting ? `: ${result.oldLeadWaiting} unsent message(s) in it` : ', unsent messages may wait in it'}. Pass them on first (orca chat send ${ref(result.to)} "…"), then close it by hand`
     default:

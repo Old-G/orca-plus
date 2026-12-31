@@ -46,6 +46,11 @@ function isAgentOutput(body: AgentJournalRenderItem['body']): boolean {
   )
 }
 
+/** Whether a message hands over this finding: a task lists each one as `- <journal id> · <title>`. */
+export function hqNamesFinding(text: string, id: string): boolean {
+  return text.includes(`- ${id} ·`)
+}
+
 /** What links a turn to the messages it took, besides the rows themselves. */
 export type HqFixerTurnLinks = {
   /** Turn records' `userItemId`s the journal keeps under another id (a Claude echo's provider id). */

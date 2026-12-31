@@ -49,6 +49,30 @@ export async function readStructuredJournalPage(
   return page ? { items: page.items, hasOlder: page.hasOlder, submissions: page.submissions } : null
 }
 
+/** Custom build (FX2): one chat's items and sends, paged back until `filled` holds or `maxPages` were read. */
+export async function readStructuredJournalUntil(
+  sessionId: string,
+  maxPages: number,
+  filled: (items: readonly AgentJournalRenderItem[]) => boolean
+): Promise<StructuredJournalPage | null> {
+  let items: AgentJournalRenderItem[] = []
+  let submissions: AgentJournalSubmission[] = []
+  let before: AgentJournalCursor | undefined
+  for (let pages = 0; pages < maxPages; pages += 1) {
+    const page = await readSessionHistoryPage(sessionId, STRUCTURED_JOURNAL_PAGE_LIMIT, before)
+    if (!page) {
+      return before ? { items, submissions, hasOlder: true } : null
+    }
+    items = [...page.items, ...items]
+    submissions = [...(page.submissions ?? []), ...submissions]
+    if (!page.hasOlder || page.items.length === 0 || filled(items)) {
+      return { items, submissions, hasOlder: page.hasOlder }
+    }
+    before = page.window.nextCursor
+  }
+  return { items, submissions, hasOlder: true }
+}
+
 /** A lineage page: `sessionIds[i]` is the session `items[i]` was read from. */
 export type StructuredLineageJournalPage = StructuredJournalPage & {
   sessionIds: readonly string[]
