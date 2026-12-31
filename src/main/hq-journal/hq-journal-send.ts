@@ -17,13 +17,12 @@ import { HQ_SEND_TO_LEAD } from '../../shared/hq-lead-of'
 import { journalEntryAsInput } from './hq-journal-adapters'
 import type { HqCallerScope } from './hq-journal-rooms'
 import type { HqThreads, HqThreadsDeps } from './hq-journal-threads'
-import { hqLeadBatchPrompt, hqLeadUrgent } from './hq-lead-batch'
+import { hqLeadUrgent } from './hq-lead-batch'
 import {
   HQ_RECIPIENT_TRIES,
   HqRecipientChangedError,
   hqContinuationOf,
   hqLeadPassedOnLine,
-  hqPlanHeirOf,
   hqRecipientOf
 } from './hq-lead-successor'
 import { createHqPhoneSend, hqPhoneUnsentRows } from './hq-phone-send'
@@ -175,13 +174,12 @@ export function createHqSend(
     // HL1 (31.12): from here one rule says who gets it (hq-lead-successor): a Lead that handed over passes on
     // what comes to it, and a chat that handed off is parked, its work going on in the next one.
     const originalTarget = spot.target.sessionId
-    const planned = ownerAimed ? undefined : await hqPlanHeirOf(deps)
     const choose = (): { sessionId: string; tookOver: boolean } | null =>
       exact
         ? { sessionId: originalTarget, tookOver: false }
         : ownerAimed
           ? { sessionId: deliverySession(deps.pulse, originalTarget), tookOver: false }
-          : hqRecipientOf(deps, originalTarget, scope.sessionId, planned)
+          : hqRecipientOf(deps, originalTarget, scope.sessionId)
     const chosen = choose()
     const recipient = only(chosen?.sessionId)
     const tookOver = chosen?.tookOver === true
@@ -234,7 +232,7 @@ export function createHqSend(
     const passedOn = tookOver ? [hqLeadPassedOnLine(asked)] : []
     const prompt = [head, ...passedOn, '"""', message.text, '"""'].join('\n')
     // Custom build (hq-lead-batch): a Lead takes other chats' messages in one turn; the owner's
-    // own message from HQ+ and an urgent report go at once, with what was held.
+    // own message from HQ+ and an urgent report go at once and alone; what is held keeps its own way.
     // Custom build (hq-chat-pin): a pinned chat is never batched; anything held earlier goes on its timer.
     let batch =
       !validate &&
@@ -252,7 +250,7 @@ export function createHqSend(
         address,
         (held) =>
           held.sessionId === target.sessionId &&
-          hqRecipientOf(deps, held.sessionId, null, planned)?.sessionId === target.sessionId
+          hqRecipientOf(deps, held.sessionId, null)?.sessionId === target.sessionId
       )
     ) {
       batch = null
@@ -295,32 +293,20 @@ export function createHqSend(
     if (batch && hold) {
       held = batch.hold(address, target.sessionId, prompt, scope.sessionId)
     } else if (!cold) {
-      // Why not with a phone's: taking its message back would take other chats' reports too.
-      const prior = phone ? null : (batch?.take(address) ?? null)
-      const outgoing = prior ? hqLeadBatchPrompt([...prior.prompts, prompt], prior.since) : prompt
       const sent = await deliverOrReopen(
         phone ? { ...deps, deliver: phone.deliver } : deps,
         target,
-        outgoing,
+        prompt,
         closedMode === 'revive',
         mayGo,
         operationId
       ).catch((error: unknown) => {
-        if (prior) {
-          batch?.restore(prior)
-        }
         phone?.follow(unsent)
         throw error
       })
       reopened = sent.reopened
       worktreeId = sent.worktreeId
-      if (sent.taken && prior) {
-        batch?.delivered(prior)
-      }
       if (!sent.taken) {
-        if (prior) {
-          batch?.restore(prior)
-        }
         phone?.follow(unsent)
         throw new HqNotDeliveredError(
           byId && !known && !worktreeId

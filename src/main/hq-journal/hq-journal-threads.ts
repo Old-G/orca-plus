@@ -31,7 +31,7 @@ import type { HqLeadBatch } from './hq-lead-batch'
 import { createHqSend, HQ_JOURNAL_OFF as JOURNAL_OFF, hqRoomOf as roomOf } from './hq-journal-send'
 import type { HqSendOnClosed } from './hq-journal-send-live'
 import type { HqPhoneSendDeps } from './hq-phone-send'
-import type { HqLeadOfAsk, HqPlanHeir } from './hq-lead-of'
+import type { HqLeadOfAsk } from './hq-lead-of'
 import type { HqLeadResult } from '../../shared/hq-lead-of'
 
 export type HqThreadsDeps = {
@@ -43,7 +43,7 @@ export type HqThreadsDeps = {
   pulse: HqThreadsPulseBase & {
     deliverySession?: (id: string) => string | null
     /** HL1: the chats that had this one's work, in order and in groups; null when two chats continue one. */
-    workChain?: (id: string, planned?: HqPlanHeir) => string[][] | null
+    workChain?: (id: string) => string[][] | null
     listSessionsByAddress: (address: string) => HqSession[]
     getEntry: (id: string) => HqJournalEntry | null
     listPeople: () => PulsePerson[]
@@ -83,8 +83,6 @@ export type HqThreadsDeps = {
   openTabs?: () => ReadonlySet<string> | null
   /** Custom build (hq-lead-of, A1): the Lead of a chat's plan (`orca hq lead`, `orca chat send lead`). */
   leadOf?: (ask: HqLeadOfAsk) => Promise<HqLeadResult>
-  /** Custom build (hq-lead-successor, R3a): reads the plans; answers whose «(was: …)» a chat is. */
-  planHeirs?: () => Promise<HqPlanHeir>
   /** Custom build (hq-cold-handoff, L3): a new chat that took the message for a cold chat instead; null
    *  delivers it as before. */
   coldHandoff?: (request: {

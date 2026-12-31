@@ -322,8 +322,7 @@ export function pulseChats(core: () => PulseCore) {
     reportParent: (id: string) => reportParentOf(core(), id),
     coordinators: (sessions: readonly string[]) => chatCoordinators(core(), sessions),
     deliverySession: (id: string) => uniqueContinuation(core(), id),
-    workChain: (id: string, planned?: (sessionId: string) => string | null) =>
-      workChain(core(), id, planned),
+    workChain: (id: string) => workChain(core(), id),
     handoffsBehind: (ids: readonly string[]) => handoffsBehind(core(), ids),
     liveSessionOf: (sessionId: string): string => liveSessionOf(core(), sessionId),
     isOpen: (sessionId: string): boolean | null => chatOpen(core(), sessionId),

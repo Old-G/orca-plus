@@ -244,7 +244,7 @@ describe('Lead batch', () => {
     expect(delivered).toHaveLength(1)
   })
 
-  it('sends a BLOCKED at once, with what was held before it', async () => {
+  it('sends a BLOCKED at once and alone; what was held before it follows in order, once', async () => {
     await threads.send({ sessionId: 'claude_w1' }, { address: lead(), text: 'DONE · T1' })
     await threads.send({ sessionId: 'claude_w2' }, { address: lead(), text: 'DONE · T2' })
     const blocked = await threads.send(
@@ -253,13 +253,18 @@ describe('Lead batch', () => {
     )
     expect(blocked.heldUntil).toBeUndefined()
     expect(delivered).toHaveLength(1)
-    const prompt = delivered[0].prompt
-    expect(prompt).toContain('3 messages')
-    expect(prompt.indexOf('DONE · T1')).toBeLessThan(prompt.indexOf('DONE · T2'))
-    expect(prompt.indexOf('DONE · T2')).toBeLessThan(prompt.indexOf('BLOCKED · T3'))
-    // Why: the window's timer was the held batch's; nothing is left to go later.
-    await advance(HQ_LEAD_BATCH_WINDOW_MS * 2)
+    expect(delivered[0].prompt).toContain('BLOCKED · T3')
+    expect(delivered[0].prompt).not.toContain('DONE')
+    // The urgent one starts a turn; the held ones wait for its end, not for good.
+    busy.add('claude_lead')
+    await advance(HQ_LEAD_BATCH_SETTLE_MS)
     expect(delivered).toHaveLength(1)
+    busy.clear()
+    await advance(HQ_LEAD_BATCH_WINDOW_MS * 2)
+    expect(delivered).toHaveLength(2)
+    const { prompt } = delivered[1]
+    expect(prompt).toContain('2 messages')
+    expect(prompt.indexOf('DONE · T1')).toBeLessThan(prompt.indexOf('DONE · T2'))
   })
 
   it('sends a lone NEEDS DECISION as it is', async () => {
@@ -303,13 +308,15 @@ describe('Lead batch', () => {
     expect(delivered.map((item) => item.sessionId)).toEqual(['claude_plain', 'claude_w2'])
   })
 
-  it('never holds the owner typing in HQ+, and takes the held ones along', async () => {
+  it('never holds the owner typing in HQ+; the held ones follow', async () => {
     await threads.send({ sessionId: 'claude_w1' }, { address: lead(), text: 'DONE · T1' })
     const owner = await threads.send({}, { address: lead(), text: 'Ship T1.' })
     expect(owner.heldUntil).toBeUndefined()
     expect(delivered).toHaveLength(1)
-    expect(delivered[0].prompt).toContain('2 messages')
     expect(delivered[0].prompt).toContain('from thread HQ+')
+    expect(delivered[0].prompt).not.toContain('DONE')
+    await advance(HQ_LEAD_BATCH_SETTLE_MS)
+    expect(delivered[1].prompt).toContain('DONE · T1')
   })
 
   it('keeps holding while the Lead is in a turn; what comes meanwhile goes in the same message', async () => {

@@ -45,7 +45,8 @@ export function workChats(core: PulseCore, plan: HqWorkPlan): string[] {
   // A Lead handover names the next Lead by address; follow the chain (bounded: a loop stops on repeat).
   const seenAddresses = new Set<string>()
   const handover = core.db.prepare(
-    'SELECT to_lead, to_session_id FROM lead_handovers WHERE from_lead = ?'
+    'SELECT to_lead, to_session_id FROM lead_handovers WHERE from_lead = ? OR from_lead IN ' +
+      '(SELECT session_id FROM sessions WHERE address = ?) ORDER BY at DESC LIMIT 1'
   )
   for (let i = 0; i < addresses.length && i < 200; i++) {
     const address = addresses[i]
@@ -54,7 +55,7 @@ export function workChats(core: PulseCore, plan: HqWorkPlan): string[] {
     }
     seenAddresses.add(address)
     sessionsByAddress(core, address).forEach((id) => seeds.add(id))
-    const next = handover.get(address)
+    const next = handover.get(address, address)
     if (next) {
       seeds.add(text(next, 'to_session_id'))
       addresses.push(text(next, 'to_lead'))

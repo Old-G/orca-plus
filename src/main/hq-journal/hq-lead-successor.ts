@@ -2,7 +2,6 @@
 // HL1 (31.12): the one place that says who gets a message for a chat — direct, urgent, held or handed back.
 // It is asked when a message is sent and once more as the chat takes it, so keep it synchronous.
 import type { HqThreadsDeps } from './hq-journal-threads'
-import type { HqPlanHeir } from './hq-lead-of'
 
 /** How often a message picks its chat anew when a handover lands while it is being given out. */
 export const HQ_RECIPIENT_TRIES = 3
@@ -15,20 +14,12 @@ export function hqLeadPassedOnLine(oldLead: string): string {
 /** The chat was replaced between the choice and its taking the message: nothing was sent. */
 export class HqRecipientChangedError extends Error {}
 
-export type HqRecipientDeps = Pick<HqThreadsDeps, 'openTabs' | 'planHeirs'> & {
+export type HqRecipientDeps = Pick<HqThreadsDeps, 'openTabs'> & {
   pulse: Pick<HqThreadsDeps['pulse'], 'workChain'>
 }
 
-/** What the plans say now; plans that cannot be read say nothing. */
-export async function hqPlanHeirOf(deps: HqRecipientDeps): Promise<HqPlanHeir | undefined> {
-  return deps.planHeirs?.().catch((error: unknown) => {
-    console.warn('[hq-lead-successor] plans not read:', error)
-    return undefined
-  })
-}
-
-const chainOf = (deps: HqRecipientDeps, id: string, planned?: HqPlanHeir): string[][] | null =>
-  deps.pulse.workChain ? deps.pulse.workChain(id, planned) : [[id]]
+const chainOf = (deps: HqRecipientDeps, id: string): string[][] | null =>
+  deps.pulse.workChain ? deps.pulse.workChain(id) : [[id]]
 
 /** The last of `chats` with an open tab, else the last. */
 const lastOpen = (deps: HqRecipientDeps, chats: readonly string[]): string | null => {
@@ -49,10 +40,9 @@ export function hqContinuationOf(deps: HqRecipientDeps, id: string): string | nu
 export function hqRecipientOf(
   deps: HqRecipientDeps,
   target: string,
-  from: string | null,
-  planned?: HqPlanHeir
+  from: string | null
 ): { sessionId: string; tookOver: boolean } | null {
-  const threads = chainOf(deps, target, planned)
+  const threads = chainOf(deps, target)
   if (!threads) {
     return null
   }

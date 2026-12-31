@@ -13,7 +13,6 @@ import { hqDeliverLeadBatch, hqLeadBatchGiveUp } from './hq-lead-delivery'
 import { parseHqLeadHeld } from './hq-lead-held'
 import { hqLeadBatchReceiptId } from './register-hq-lead-batch'
 import { hqGiveBackLeadBatch, partsOf } from './hq-lead-give-back'
-import { createHqPlanHeirs, type HqPlanText } from './hq-lead-of'
 import { HQ_RECIPIENT_TRIES } from './hq-lead-successor'
 
 // Who gets a message: records decide for every kind of it, and the owner's stays in the chat it names.
@@ -25,7 +24,6 @@ let db: PulseDb
 let threads: HqThreads
 let batch: HqLeadBatch
 let tabs: Set<string>
-let plans: HqPlanText[]
 let pinned: boolean
 let sent: string[]
 let prompts: string[]
@@ -33,6 +31,7 @@ let timers: (() => void)[]
 let clock: number
 /** Runs once as a chat takes a message, before its last check. */
 let atAdmission: (() => void) | null
+let heldDeps: () => Parameters<typeof hqDeliverLeadBatch>[0]
 
 function note(sessionId: string, address: string, parentSessionId: string | null = null): void {
   const row = { agent: null, workspace: 'acme', contextPct: null, taskRef: null }
@@ -75,7 +74,6 @@ beforeEach(async () => {
   db = new PulseDb(':memory:')
   clock = 1_700_000_000_000
   tabs = new Set(['old', 'w1'])
-  plans = []
   pinned = false
   sent = []
   prompts = []
@@ -95,16 +93,7 @@ beforeEach(async () => {
     leadMoveOf: (chat: string, lead: string, between?: { from: string | null; to: string }) =>
       db.chats.leadMoveOf(chat, lead, between),
     deliverySession: (id: string) => db.chats.deliverySession(id),
-    workChain: (id: string, planned?: (chat: string) => string | null) =>
-      db.chats.workChain(id, planned)
-  }
-  const records = {
-    plans: async () => plans,
-    openTabs: () => tabs,
-    getSession: pulse.getSession,
-    listSessionsByAddress: pulse.listSessionsByAddress,
-    deliverySession: pulse.deliverySession,
-    liveSessionOf: (id: string) => db.chats.liveSessionOf(id)
+    workChain: (id: string) => db.chats.workChain(id)
   }
   const deliver = async (
     sessionId: string,
@@ -122,7 +111,6 @@ beforeEach(async () => {
   }
   const delivery = {
     pulse,
-    planHeirs: createHqPlanHeirs(records),
     openTabs: () => tabs,
     sessionWorkspace: (id: string) => db.getSession(id)?.worktreeId ?? null,
     deliver,
@@ -134,6 +122,7 @@ beforeEach(async () => {
     sendHeld: (id: string, prompt: string, _op: string, validate: () => void) =>
       deliver(id, prompt, validate)
   }
+  heldDeps = () => heldDelivery
   batch = queueOf({
     flush: (held, prompt) => hqDeliverLeadBatch(heldDelivery, held, prompt, 'op'),
     giveBack: (held, why, last) =>
@@ -218,10 +207,8 @@ const LEAD_IS = {
     moveW1(true)
     note('late', NEXT, 'next')
   },
-  'handed over by a plan alone': () => {
+  'followed by a Lead only its plan names': () => {
     openNext()
-    const text = `# LEAD · Acme\nLead chat: ${NEXT} (next) (was: ${OLD}, 01.12)\n`
-    plans = [{ file: 'acme.md', mtimeMs: 1, text }]
     tabs.delete('old')
   },
   'without this chat, which moved': () => {
@@ -247,8 +234,6 @@ const LEAD_IS = {
   'closed after it launched another Lead': () => {
     openNext()
     db.chats.link({ sessionId: 'next', parentSessionId: 'old', via: 'launch', at: clock })
-    const text = `# LEAD · Beta\nLead chat: ${NEXT} (next)\nStarted by ${OLD}\n`
-    plans = [{ file: 'beta.md', mtimeMs: 1, text }]
     tabs.delete('old')
   }
 }
@@ -277,7 +262,7 @@ it.each<[keyof typeof WRITER, LeadIs, string, string]>([
   ['agent', 'handed over', 'next', 'next'],
   ['agent', 'handed over and still open', 'next', 'next'],
   ['agent', 'handed over to a Lead whose heir closed', 'next', 'next'],
-  ['agent', 'handed over by a plan alone', 'next', 'next'],
+  ['agent', 'followed by a Lead only its plan names', 'old', 'w1'],
   ['agent', 'without this chat, which moved', 'next', 'old'],
   ['agent', 'without another chat, which moved', 'old', 'old'],
   ['agent', 'closed, its address with a stranger', 'next', 'w1'],
@@ -285,7 +270,7 @@ it.each<[keyof typeof WRITER, LeadIs, string, string]>([
   ['new Lead', 'handed over', 'old', 'next'],
   ['new Lead', 'handed over and still open', 'old', 'old'],
   ['new Lead', 'handed over to a Lead whose heir closed', 'old', 'old'],
-  ['new Lead', 'handed over by a plan alone', 'old', 'next']
+  ['new Lead', 'followed by a Lead only its plan names', 'old', 'next']
 ])('the %s writes to a Lead %s: now to %s, held to %s', async (who, state, now, held) => {
   const send = (text: string) => threads.send({ sessionId: WRITER[who] }, { address: OLD, text })
   await send('DONE · held')
@@ -305,7 +290,7 @@ it.each<[LeadIs, string]>([
   ['continued by two', 'refused'],
   ['handed over', 'old'],
   ['handed over and still open', 'old'],
-  ['handed over by a plan alone', 'old'],
+  ['followed by a Lead only its plan names', 'old'],
   ['without another chat, which moved', 'old'],
   ['closed, its address with a stranger', 'old']
 ])('the owner writes to a Lead %s: it goes to %s, held by nobody', async (state, to) => {
@@ -325,7 +310,7 @@ it.each<[LeadIs, string]>([
   ['continued by two', ''],
   ['handed over', 'next'],
   ['handed over to a Lead whose heir closed', 'next'],
-  ['handed over by a plan alone', 'next'],
+  ['followed by a Lead only its plan names', ''],
   ['closed, its address with a stranger', '']
 ])('what a Lead %s wrote to a chat that closed comes back to «%s»', async (state, to) => {
   note('boss', 'chat/lead-boss')
@@ -379,77 +364,6 @@ it('a parked chat that writes to its own address reaches who has its work, not i
   expect(sent).toEqual(['late'])
 })
 
-const planNames = (address: string, id: string): void => {
-  const text = `# LEAD\nLead chat: ${address} (${id}) (was: ${OLD})\n`
-  plans = [{ file: 'a.md', mtimeMs: 1, text }]
-}
-
-it('a record beats a plan that names another Lead', async () => {
-  LEAD_IS['handed over and still open']()
-  note('other', 'chat/lead-other')
-  tabs.add('other')
-  planNames('chat/lead-other', 'other')
-  await threads.send({ sessionId: 'w1' }, { address: 'old', text: 'BLOCKED · x' })
-  expect(sent).toEqual(['next'])
-})
-
-it.each(['whole team', 'one chat'])(
-  'a plan left behind does not move the work again once the %s came back',
-  async (what) => {
-    openNext()
-    planNames(NEXT, 'next')
-    if (what === 'whole team') {
-      moveW1(true)
-    } else {
-      const row = {
-        workspace: 'acme',
-        kind: 'session.plan',
-        project: 'chat',
-        address: OLD
-      } as const
-      const ref = { refKind: 'session', refId: 'next', personId: null, replyTo: null } as const
-      const dedupeKey = 'session.plan:lead-handover:old:next'
-      const rest = { needs: 'nobody', status: 'done', source: 'test', body: null } as const
-      db.recordJournal([
-        { ...row, ...ref, ...rest, at: clock, sessionId: 'old', title: 'Lead', dedupeKey }
-      ])
-    }
-    clock += 1
-    db.chats.moveLead({
-      chat: 'acme-api/one',
-      sessionId: 'w1',
-      fromLead: NEXT,
-      toLead: OLD,
-      toSessionId: 'old',
-      at: clock,
-      whole: what === 'whole team'
-    })
-    await threads.send({ sessionId: 'w1' }, { address: 'old', text: 'BLOCKED · x' })
-    expect(sent).toEqual(['old'])
-  }
-)
-
-it('a stranger on the address a plan keeps as «was» is not its former Lead', async () => {
-  LEAD_IS['handed over by a plan alone']()
-  clock += 1
-  note('stranger', OLD)
-  tabs.add('stranger')
-  await threads.send({ sessionId: 'w1' }, { address: 'stranger', text: 'BLOCKED · x' })
-  expect(sent).toEqual(['stranger'])
-})
-
-it('a plan that gives the work to a chat opened before the old Lead still moves it', async () => {
-  tabs.delete('old')
-  clock += 1
-  note('last', 'chat/lead-gamma')
-  tabs.add('last')
-  const text = `# LEAD\nLead chat: acme-api/one (w1) (was: chat/lead-gamma)\n`
-  plans = [{ file: 'a.md', mtimeMs: 1, text }]
-  note('w2', 'acme-api/two')
-  await threads.send({ sessionId: 'w2' }, { address: 'last', text: 'BLOCKED · x' })
-  expect(sent).toEqual(['w1'])
-})
-
 it('a chat opened before the handover that gets the old address later has no part in it', async () => {
   note('early', 'chat/early')
   tabs.add('early')
@@ -467,6 +381,46 @@ it('a chat moved to another Lead while its message goes reaches the new one, onc
   }
   await threads.send({ sessionId: 'w1' }, { address: OLD, text: 'BLOCKED · x' })
   expect(sent).toEqual(['next'])
+})
+
+it('a stranger on the old Lead’s address takes nothing from its handover, nor does its own', async () => {
+  await threads.send({ sessionId: 'w1' }, { address: OLD, text: 'DONE · held' })
+  LEAD_IS['handed over']()
+  clock += 1
+  note('stranger', OLD)
+  await runTimers()
+  expect(sent.splice(0)).toEqual(['next'])
+  note('heir', 'chat/lead-heir')
+  tabs.add('heir')
+  const to = { toLead: 'chat/lead-heir', toSessionId: 'heir' }
+  db.chats.recordHandover({ fromLead: OLD, ...to, at: clock + 1 })
+  await threads.send({ sessionId: 'w1' }, { address: 'old', text: 'BLOCKED · x' })
+  expect(sent).toEqual(['next'])
+})
+
+it('an urgent message goes alone; those held keep their own chat, their order, and come once', async () => {
+  await threads.send({ sessionId: 'w1' }, { address: OLD, text: 'DONE · first' })
+  await threads.send({ sessionId: 'w1' }, { address: OLD, text: 'DONE · second' })
+  openNext()
+  atAdmission = () => {
+    atAdmission = null
+    moveW1(true)
+  }
+  await threads.send({ sessionId: 'next' }, { address: 'old', text: 'BLOCKED · urgent' })
+  expect(sent).toEqual(['old'])
+  expect(prompts[0]).not.toMatch(/first|second/)
+  await runTimers(3)
+  expect(sent).toEqual(['old', 'next'])
+  expect(prompts[1]).toMatch(/first.*second/s)
+  expect(batch.undelivered()).toEqual([])
+})
+
+it('a part that splits again never shares an id or a card with an earlier one', async () => {
+  LEAD_IS['handed over and still open']()
+  const held = { ...saved(OLD), sessionId: 'old', part: 'next' }
+  const again = { ...held, prompts: ['w1', 'next'], senders: ['w1', 'next'] }
+  const parts = await hqDeliverLeadBatch(heldDeps(), again, 'x', 'op')
+  expect(Array.isArray(parts) && parts.map((item) => item.part)).toEqual(['next>next', 'next>old'])
 })
 
 it('messages for two chats are on disk apart, each under its own id, before either goes', async () => {

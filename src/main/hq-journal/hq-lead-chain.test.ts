@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import { createHqThreads, type HqThreads, type HqThreadsDeps } from './hq-journal-threads'
-import { createHqLeadOf, createHqPlanHeirs, type HqPlanText } from './hq-lead-of'
+import { createHqLeadOf, type HqPlanText } from './hq-lead-of'
 
 let db: PulseDb
 let threads: HqThreads
@@ -39,7 +39,7 @@ beforeEach(() => {
     listPeople: () => [],
     upsertPerson: (input) => db.upsertPerson(input),
     deliverySession: (id) => db.chats.deliverySession(id),
-    workChain: (id, planned) => db.chats.workChain(id, planned),
+    workChain: (id) => db.chats.workChain(id),
     linkChat: (input) => db.chats.link(input),
     roleOf: (id) => db.chats.roleOf(id),
     leadMoveOf: (chat, lead, between) => db.chats.leadMoveOf(chat, lead, between)
@@ -63,12 +63,6 @@ beforeEach(() => {
       deliverySession: pulse.deliverySession,
       reportParent: (id) => db.chats.reportParent(id),
       openTabs
-    }),
-    planHeirs: createHqPlanHeirs({
-      plans: async () => plans,
-      getSession: pulse.getSession,
-      liveSessionOf: (id) => db.chats.liveSessionOf(id),
-      listSessionsByAddress: pulse.listSessionsByAddress
     }),
     sessionName: (id) => id,
     sessionWorkspace: () => 'tree',
@@ -170,10 +164,7 @@ describe('`orca chat send lead` from a chain of chats on one task', () => {
     expect({ delivered, reopened }).toEqual({ delivered: ['next'], reopened: ['next'] })
   })
 
-  it.each([
-    ['the chat before its handoff', 'next'],
-    ['the chat after its handoff', 'next2']
-  ])('goes on to the Lead the plan names now; it was %s', async (_name, was) => {
+  it('goes on to the Lead that took over since, from the chat after a handoff', async () => {
     const move = { chat: ADDRESSES.one, sessionId: 'one', toLead: ADDRESSES.next, at: 50 }
     db.chats.moveLead({ ...move, fromLead: ADDRESSES.lead, toSessionId: 'next' })
     const next = db.getSession('next')!
@@ -184,13 +175,12 @@ describe('`orca chat send lead` from a chain of chats on one task', () => {
     ])
     open = new Set([...open, 'next2', 'last'])
     open.delete('next')
-    plans = [
-      {
-        file: '2026-01-05-t3.md',
-        text: `Lead chat: \`acme/lead-last\` (last) (was: ${was})\n\n| T3 | \`acme/w-t3\` |\n`,
-        mtimeMs: 1
-      }
-    ]
+    db.chats.recordHandover({
+      fromLead: ADDRESSES.next,
+      toLead: 'acme/lead-last',
+      toSessionId: 'last',
+      at: 80
+    })
     await threads.send({ sessionId: 'three' }, { address: ADDRESSES.lead, text: 'DONE · T3' })
     expect({ delivered, reopened }).toEqual({ delivered: ['last'], reopened: [] })
   })

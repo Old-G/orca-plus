@@ -130,49 +130,6 @@ function chatTokens(
   )
 }
 
-/** The chat a plan gives `sessionId`'s work to; null when no plan does. */
-export type HqPlanHeir = (sessionId: string) => string | null
-
-/**
- * Custom build (hq-lead-successor, R3a 29.11): the Lead a plan's `Lead chat:` line names now, for the chat
- * it keeps as «(was: …)». Null while a plan still names that chat as its Lead, or when plans name two.
- */
-export function createHqPlanHeirs(
-  deps: Omit<HqLeadOfDeps, 'openTabs' | 'reportParent' | 'liveSessionOf'> &
-    Required<Pick<HqLeadOfDeps, 'liveSessionOf'>>
-): () => Promise<HqPlanHeir> {
-  return async () => {
-    const refs = (await deps.plans()).flatMap((plan) =>
-      hqPlanLeadRefs(plan.file, plan.text)
-        .slice(0, 1)
-        .map((ref) => ({ plan, ref }))
-    )
-    return (sessionId) => {
-      const aliases = new Set(chatTokens(deps, sessionId))
-      if (refs.some(({ ref }) => ref.current.some((word) => aliases.has(word)))) {
-        return null
-      }
-      const words = new Set([sessionId, sessionId.slice(0, SHORT_ID)])
-      const address = deps.getSession(sessionId)?.address
-      const on = address ? deps.listSessionsByAddress(address) : []
-      // Why: with unrelated chats on one address, nothing says which of them the plan means.
-      if (address && new Set(on.map((s) => deps.liveSessionOf?.(s.sessionId))).size === 1) {
-        words.add(address)
-      }
-      const heirs = new Map<string, string>()
-      for (const { plan, ref } of refs) {
-        const lead = ref.was.some((word) => words.has(word))
-          ? resolvePlanLead(deps, plan, ref.current, null)
-          : null
-        if (lead) {
-          heirs.set(lead.sessionId, lead.handedOffFrom ?? lead.sessionId)
-        }
-      }
-      return heirs.size === 1 ? ([...heirs.values()][0] ?? null) : null
-    }
-  }
-}
-
 /**
  * Custom build (hq-board-own-plan, C2 bug 5): the plan file whose `Lead chat:` line names this chat as the
  * Lead now — `orca hq board` in a Lead's chat reads its own plan, not the plan of the Lead above it.

@@ -105,7 +105,6 @@ export function registerHqLeadBatch(
           ...native,
           pulse: threadPulse,
           openTabs: delivery.openTabs,
-          planHeirs: delivery.planHeirs,
           working,
           paused,
           // Unknown tabs count as open: trying again is safer than giving up on the sender.

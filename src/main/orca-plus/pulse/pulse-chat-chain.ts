@@ -98,31 +98,40 @@ export function handoffsBehind(
   return [...steps].map(([sessionId, fromSessionId]) => ({ sessionId, fromSessionId }))
 }
 
-/** The first chat of the handoffs behind `sessionId`. */
-function firstOf(core: PulseCore, sessionId: string): string {
+/** `sessionId` and the chats it continues, back to the first. */
+export function lineOf(core: PulseCore, sessionId: string): string[] {
   // Why INDEXED BY (T49): the UNION's order makes SQLite walk every handoff row by journal_by_ref.
   const before = core.db.prepare(
     `SELECT parent_session_id AS prev FROM sessions WHERE session_id = ? AND parent_session_id IS NOT NULL
      UNION SELECT ref_id AS prev FROM journal INDEXED BY journal_by_kind_session
        WHERE kind = 'session.handoff' AND session_id = ? AND ref_id IS NOT NULL`
   )
-  const seen = [sessionId]
-  while (seen.length < MAX_HOPS) {
-    const prev = before.get(seen[0], seen[0])?.prev
-    if (typeof prev !== 'string' || seen.includes(prev)) {
+  const line = [sessionId]
+  while (line.length < MAX_HOPS) {
+    const prev = before.get(line.at(-1) ?? '', line.at(-1) ?? '')?.prev
+    if (typeof prev !== 'string' || line.includes(prev)) {
       break
     }
-    seen.unshift(prev)
+    line.push(prev)
   }
-  return seen[0]
+  return line
 }
 
-/** HL1: what is recorded for `address` is about `sessionId`'s work: every chat on it is of one chain with
- *  it. With unrelated chats on one address nothing says which of them was meant, so none is. */
-export function ownsAddress(core: PulseCore, sessionId: string, address: string): boolean {
-  const on = core.db.prepare('SELECT session_id FROM sessions WHERE address = ?').all(address)
-  const own = firstOf(core, sessionId)
-  return on.length > 0 && on.every((row) => firstOf(core, String(row.session_id)) === own)
+/**
+ * HL1: what is recorded under `name` is about `sessionId`'s work. A session id names its chat and those before
+ * and after it. An address (rows written before 31.12) names a chat only while all chats on it are of one line.
+ */
+export function namesChat(core: PulseCore, name: string, sessionId: string): boolean {
+  if (name === sessionId) {
+    return true
+  }
+  const line = lineOf(core, sessionId)
+  if (!name.includes('/')) {
+    return line.includes(name) || lineOf(core, name).includes(sessionId)
+  }
+  const on = core.db.prepare('SELECT session_id FROM sessions WHERE address = ?').all(name)
+  const first = line.at(-1)
+  return on.length > 0 && on.every((row) => lineOf(core, String(row.session_id)).at(-1) === first)
 }
 
 /** Delivery cannot use the activity tie-breaker of the history view. */

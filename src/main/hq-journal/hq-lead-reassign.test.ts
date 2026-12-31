@@ -794,9 +794,9 @@ describe('orca hq reassign', () => {
 
       await reassign.reassign({}, { from: 'hq/lead-billing', to: 'hq/lead-ops' })
       expect(parentOf('b1d0c0de-s3')).toBe('claude_l3')
-      expect(db.chats.leadMoveOf('acme-ai/support-bot-fixes', 'hq/lead-billing')).toBe(
-        'hq/lead-ops'
-      )
+      const between = { from: null, to: 'claude_l2' }
+      const chat = 'acme-ai/support-bot-fixes'
+      expect(db.chats.leadMoveOf(chat, 'hq/lead-billing', between)).toBe('claude_l3')
 
       await reassign.reassign({}, { from: 'hq/lead-ops', to: 'none', chats: ['b1d0c0de-s3'] })
       expect(parentOf('b1d0c0de-s3')).toBeUndefined()

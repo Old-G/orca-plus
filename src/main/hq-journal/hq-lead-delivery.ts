@@ -9,13 +9,11 @@ import {
 import { journalEntryAsInput } from './hq-journal-adapters'
 import type { HqThreadsDeps } from './hq-journal-threads'
 import type { HqLeadFlush, HqLeadHeld } from './hq-lead-batch'
-import type { HqPlanHeir } from './hq-lead-of'
 import { sendersOf } from './hq-lead-held'
 import {
   HQ_RECIPIENT_TRIES,
   HqRecipientChangedError,
   hqLeadPassedOnLine,
-  hqPlanHeirOf,
   hqRecipientOf,
   type HqRecipientDeps
 } from './hq-lead-successor'
@@ -32,7 +30,7 @@ export function hqLeadBatchSession(deps: HqRecipientDeps, held: HqLeadHeld): str
 
 export type BatchDelivery = HqDeliverDeps & { pulse: HqLeadPulse } & Pick<
     HqThreadsDeps,
-    'planHeirs' | 'openTabs'
+    'openTabs'
   > & {
     enabled?: () => boolean
     sendHeld?: RelayDeps['deliver']
@@ -46,12 +44,11 @@ export type BatchDelivery = HqDeliverDeps & { pulse: HqLeadPulse } & Pick<
 /** The batch by who gets each message: a chat the work passed to since never gets its own words back. */
 function byRecipient(
   deps: BatchDelivery,
-  held: HqLeadHeld,
-  planned: HqPlanHeir | undefined
+  held: HqLeadHeld
 ): { to: ReturnType<typeof hqRecipientOf>; part: HqLeadHeld }[] {
   const parts = new Map<string | null, { to: ReturnType<typeof hqRecipientOf>; part: HqLeadHeld }>()
   sendersOf(held).forEach((sender, index) => {
-    const to = hqRecipientOf(deps, held.sessionId, sender, planned)
+    const to = hqRecipientOf(deps, held.sessionId, sender)
     const key = to?.sessionId ?? null
     const known = parts.get(key)?.part
     const part = {
@@ -78,11 +75,13 @@ export async function hqDeliverLeadBatch(
   if (deps.enabled?.() === false) {
     return refused('HQ+ journal is off', 'wait')
   }
-  const planned = await hqPlanHeirOf(deps)
   for (let tries = 0; tries < HQ_RECIPIENT_TRIES; tries += 1) {
-    const parts = byRecipient(deps, held, planned)
+    const parts = byRecipient(deps, held)
     if (parts.length > 1) {
-      return parts.map(({ to, part }) => ({ ...part, part: to?.sessionId ?? 'none' }))
+      return parts.map(({ to, part }) => ({
+        ...part,
+        part: [held.part, to?.sessionId ?? 'none'].filter(Boolean).join('>')
+      }))
     }
     const to = parts[0]?.to
     if (!to) {
@@ -109,7 +108,7 @@ export async function hqDeliverLeadBatch(
     let moved = false
     const taken = await deps
       .sendHeld(sessionId, outgoing, operationId, () => {
-        const now = byRecipient(deps, held, planned)
+        const now = byRecipient(deps, held)
         moved = now.length > 1 || now[0]?.to?.sessionId !== sessionId
         if (moved || deps.enabled?.() === false || !open()) {
           throw new HqRecipientChangedError('The supervising chat changed during batch admission.')

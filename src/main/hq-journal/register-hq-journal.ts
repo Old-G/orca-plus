@@ -23,7 +23,7 @@ import { hqRewritePlanLeads } from './hq-lead-plan-line'
 import { closeHqNativeChat } from '../ipc/claude-handoff'
 import { handoffOnScreen } from './hq-handoff-on-screen'
 import { hqChatHold } from '../hq-sessions/hq-chat-queue'
-import { createHqLeadOf, createHqPlanHeirs, hqReadPlanTexts } from './hq-lead-of'
+import { createHqLeadOf, hqReadPlanTexts } from './hq-lead-of'
 import { createHqTaskLock, provideHqTaskLock } from './hq-task-lock'
 import { appPlanMeeter, registerHqTaskEvents } from './register-hq-task-events'
 import { hqChatTabIds } from '../hq-sessions/hq-session-live'
@@ -201,7 +201,6 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
   }
   const delivery = {
     pulse: threadPulse,
-    planHeirs: createHqPlanHeirs(leadLookup),
     sessionWorkspace,
     sessionLocation: (id: string) => JSON.stringify(record(id)?.location) ?? null,
     deliver: hqChatSendDelivery,

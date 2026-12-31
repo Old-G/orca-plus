@@ -12,7 +12,7 @@ import {
 import type { HqThreadsDeps } from './hq-journal-threads'
 import type { HqLeadGivenBack, HqLeadHeld } from './hq-lead-batch'
 import type { HqLeadReturnReason } from './hq-lead-held'
-import { hqPlanHeirOf, hqRecipientOf } from './hq-lead-successor'
+import { hqRecipientOf } from './hq-lead-successor'
 import { AGENT_SESSION_MAX_NEW_OPERATION_AGE_MS } from '../../shared/agent-session/lifecycle/operations/agent-session-host-authority'
 import type { RelayDeps } from './hq-parent-reports'
 
@@ -21,7 +21,6 @@ const SOURCE = 'lead-give-back'
 type GiveBackDeps = Required<Pick<RelayDeps, 'receipt' | 'deliver'>> & {
   pulse: Pick<HqThreadsDeps['pulse'], 'getSession' | 'record' | 'workChain'>
   openTabs?: HqThreadsDeps['openTabs']
-  planHeirs?: HqThreadsDeps['planHeirs']
   /** The chat is open and its folder exists: a refusal is only for now. */
   canTake: (sessionId: string) => boolean
   /** The chat is in a turn or waits on a prompt. */
@@ -39,11 +38,13 @@ class SenderRefusedError extends Error {}
 
 const WHY: Record<HqLeadReturnReason, { notice: string; row: string }> = {
   'folder-gone': {
-    notice: 'The folder that chat ran in no longer exists, and no chat continues it.',
+    notice:
+      'The folder that chat ran in no longer exists, and no record names a chat that took it over.',
     row: 'its folder no longer exists'
   },
   'not-taken': {
-    notice: 'That chat is closed or did not take it, and no open chat continues its work.',
+    notice:
+      'That chat is closed or did not take it, and no record names an open chat that took over its work.',
     row: 'it is closed or did not take it'
   }
 }
@@ -100,8 +101,7 @@ async function returnToSender(
     }
   }
   const id = ids.at(-1) ?? ''
-  const planned = await hqPlanHeirOf(deps)
-  const current = () => hqRecipientOf(deps, sender, null, planned)?.sessionId ?? null
+  const current = () => hqRecipientOf(deps, sender, null)?.sessionId ?? null
   const target = current()
   if (!target) {
     return null

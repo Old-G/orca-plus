@@ -47,7 +47,7 @@ beforeEach(() => {
       setRole: (input) => db.chats.setRole(input),
       deliverySession: (id) => db.chats.deliverySession(id),
       liveSessionOf: (id) => db.chats.liveSessionOf(id),
-      workChain: (id, planned) => db.chats.workChain(id, planned)
+      workChain: (id) => db.chats.workChain(id)
     },
     sessionName: (id) => (id === 'claude_old' ? 'W · Payouts' : null),
     sessionWorkspace: () => 'r-api::/w/api',

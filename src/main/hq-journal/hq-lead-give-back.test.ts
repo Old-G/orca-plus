@@ -14,7 +14,6 @@ import {
   parseHqLeadHeld
 } from './hq-lead-batch'
 import type { HqLeadHeld } from './hq-lead-batch'
-import { createHqPlanHeirs } from './hq-lead-of'
 import { registerHqLeadBatch } from './register-hq-lead-batch'
 
 const LEAD = 'lead-1'
@@ -81,9 +80,13 @@ async function eventually<T>(read: () => Promise<T> | T, done: (value: T) => boo
 const expectOnDisk = (prompts: number): Promise<HqLeadHeld[]> =>
   eventually(onDisk, (held) => held.flatMap((item) => item.prompts).length === prompts)
 
-/** The queue tried, failed and holds the messages for its next try. */
-const expectTried = (tries: number): Promise<HqLeadHeld[]> =>
-  eventually(onDisk, (held) => held.length === 1 && held[0].tries === tries)
+/** The queue tried, failed and holds the messages for its next try. While they are on their way back the
+ *  file already has that count, but no timer is set yet. */
+const expectTried = (tries: number, onTheWay = false): Promise<HqLeadHeld[]> =>
+  eventually(
+    onDisk,
+    (held) => held.length === 1 && held[0].tries === tries && !!held[0].returning === onTheWay
+  )
 
 const textsTo = (sessionId: string) =>
   sent.filter((item) => item.sessionId === sessionId).map((item) => item.text)
@@ -131,8 +134,7 @@ async function startOrca(): Promise<void> {
     upsertPerson: (input: Parameters<PulseDb['upsertPerson']>[0]) => db.upsertPerson(input),
     roleOf: (id: string) => db.chats.roleOf(id),
     deliverySession: (id: string) => db.chats.deliverySession(id),
-    workChain: (id: string, planned?: (chat: string) => string | null) =>
-      db.chats.workChain(id, planned)
+    workChain: (id: string) => db.chats.workChain(id)
   }
   const delivery = {
     pulse,
@@ -141,14 +143,7 @@ async function startOrca(): Promise<void> {
     reopen: () => false,
     wait: async () => {},
     openTabs: () => tabs,
-    enabled: () => journalOn,
-    planHeirs: createHqPlanHeirs({
-      plans: async () => [],
-      getSession: pulse.getSession,
-      liveSessionOf: (id) => db.chats.liveSessionOf(id),
-      listSessionsByAddress: pulse.listSessionsByAddress,
-      deliverySession: pulse.deliverySession
-    })
+    enabled: () => journalOn
   }
   const leadBatch = registerHqLeadBatch(dir, delivery)
   threads = createHqThreads({
@@ -446,7 +441,7 @@ it('a queue that could not be handed back is kept, and its sender still hears on
   gone.add(LEAD)
   failWrites = true
   await advance(10_000)
-  await expectTried(1)
+  await expectTried(1, true)
   failWrites = false
   await advance(HQ_LEAD_BATCH_WINDOW_MS)
   await expectOnDisk(0)

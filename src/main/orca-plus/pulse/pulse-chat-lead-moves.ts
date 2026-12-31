@@ -4,8 +4,9 @@
 // no version bump, so the build before this one still opens the file.
 import { HQ_REASSIGN_NO_LEAD, type HqChatLink } from '../../../shared/hq-chat-links'
 import { leadHandoverChatEvent, leadMoveChatEvents } from './pulse-chat-events-writers'
-import { liveChainOf, ownsAddress } from './pulse-chat-chain'
+import { liveChainOf, liveSessionOf, namesChat } from './pulse-chat-chain'
 import type { PulseCore } from './pulse-core'
+import { listSessionsByAddress } from './pulse-sessions'
 
 export const CHAT_LEAD_MOVES_TABLE = `
 CREATE TABLE IF NOT EXISTS chat_lead_moves (
@@ -114,20 +115,41 @@ const leadNames = (col: string): string =>
   `(?, ?) OR ${col} IN (SELECT session_id FROM sessions WHERE address = ?) OR ${col} IN ` +
   '(SELECT address FROM sessions WHERE session_id = ? AND address IS NOT NULL)'
 
+/**
+ * HL1 (31.12): the name a Lead's rows are kept under from now on: its session id. Another chat can get its
+ * address later, and must neither take these rows nor replace them. An address no chat has stays as it is.
+ */
+function leadKey(core: PulseCore, lead: string): string {
+  const on = lead.includes('/') ? listSessionsByAddress(core, lead)[0]?.sessionId : undefined
+  return on ? liveSessionOf(core, on) : lead
+}
+
+/** The rows of `table` that tell where `lead` (`sessionId`) handed its work or a chat, newest first. */
+function rowsFrom(core: PulseCore, table: string, lead: string, sessionId: string) {
+  return core.db
+    .prepare(`SELECT * FROM ${table} WHERE from_lead IN ${leadNames('from_lead')} ORDER BY at DESC`)
+    .all(lead, sessionId, lead, sessionId)
+    .filter((row) => {
+      const name = String(row.from_lead)
+      return namesChat(core, name, sessionId) || (name === lead && leadKey(core, lead) === lead)
+    })
+}
+
 function dropHandoversOf(core: PulseCore, lead: string, sessionId: string): void {
-  core.db
-    .prepare(`DELETE FROM lead_handovers WHERE from_lead IN ${leadNames('from_lead')}`)
-    .run(lead, sessionId, lead, sessionId)
+  const drop = core.db.prepare('DELETE FROM lead_handovers WHERE from_lead = ?')
+  for (const row of rowsFrom(core, 'lead_handovers', lead, sessionId)) {
+    drop.run(String(row.from_lead))
+  }
 }
 
 function insertHandover(core: PulseCore, input: HqLeadHandoverInput): void {
+  const from = leadKey(core, input.fromLead)
+  dropHandoversOf(core, input.fromLead, from)
   core.db
     .prepare(
-      'INSERT INTO lead_handovers (from_lead, to_lead, to_session_id, at) VALUES (?, ?, ?, ?) ' +
-        'ON CONFLICT(from_lead) DO UPDATE SET to_lead = excluded.to_lead, ' +
-        'to_session_id = excluded.to_session_id, at = excluded.at'
+      'INSERT INTO lead_handovers (from_lead, to_lead, to_session_id, at) VALUES (?, ?, ?, ?)'
     )
-    .run(input.fromLead, input.toLead, input.toSessionId, input.at)
+    .run(from, input.toLead, input.toSessionId, input.at)
 }
 
 /** Custom build (22.12): a Lead with no open chat left hands over too. A repeat changes nothing: the
@@ -136,12 +158,7 @@ export function recordLeadHandover(core: PulseCore, input: HqLeadHandoverInput):
   const { fromLead, toLead, toSessionId } = input
   // Why every name: a row written before a Lead had a thread address keeps its session id, and only the
   // newest of them holds.
-  const last = core.db
-    .prepare(
-      `SELECT to_lead, to_session_id FROM lead_handovers WHERE from_lead IN ${leadNames('from_lead')} ` +
-        'ORDER BY at DESC LIMIT 1'
-    )
-    .get(fromLead, fromLead, fromLead, fromLead)
+  const last = rowsFrom(core, 'lead_handovers', fromLead, leadKey(core, fromLead))[0]
   const repeat =
     !!last &&
     (String(last.to_lead) === toLead ||
@@ -151,7 +168,6 @@ export function recordLeadHandover(core: PulseCore, input: HqLeadHandoverInput):
   }
   core.transaction(() => {
     dropHandoversOf(core, input.toLead, input.toSessionId)
-    dropHandoversOf(core, fromLead, fromLead)
     insertHandover(core, input)
   })
   leadHandoverChatEvent(core, input)
@@ -176,22 +192,14 @@ export function moveChatLead(core: PulseCore, input: HqLeadMoveInput): void {
     // address is keyed by its session id). A single chat that was never its own (`--from none`, another
     // Lead's) leaves the handover alone, or mail to it would stop at a Lead whose team still reports
     // elsewhere. A whole team always clears it: the new handover must not close a cycle (A → B, B → A).
-    const returns = core.db
-      .prepare(
-        `SELECT 1 FROM chat_lead_moves WHERE (chat IN (?, ?) OR session_id = ? OR chat IN ` +
-          `(SELECT session_id FROM sessions WHERE address = ?)) AND (from_lead IN ` +
-          `${leadNames('from_lead')}) LIMIT 1`
-      )
-      .get(
-        chat,
-        input.sessionId,
-        input.sessionId,
-        chat,
-        toLead,
-        input.toSessionId,
-        toLead,
-        input.toSessionId
-      )
+    const returns = rowsFrom(core, 'chat_lead_moves', toLead, input.toSessionId).some(
+      (row) =>
+        [chat, input.sessionId].includes(String(row.chat)) ||
+        row.session_id === input.sessionId ||
+        !!core.db
+          .prepare('SELECT 1 FROM sessions WHERE session_id = ? AND address = ?')
+          .get(String(row.chat), chat)
+    )
     if (returns || input.whole) {
       dropHandoversOf(core, toLead, input.toSessionId)
     }
@@ -220,10 +228,11 @@ export function moveChatLead(core: PulseCore, input: HqLeadMoveInput): void {
         'UPDATE chat_lead_moves SET to_lead = ?, session_id = ?, to_session_id = ?, at = ? WHERE chat = ?'
       )
       .run(toLead, input.sessionId, input.toSessionId, input.at, chat)
-    core.db
-      .prepare('DELETE FROM chat_lead_moves WHERE chat = ? AND from_lead = ?')
-      .run(chat, toLead)
-    insert.run(chat, fromLead, toLead, input.sessionId, input.toSessionId, input.at)
+    const drop = core.db.prepare('DELETE FROM chat_lead_moves WHERE chat = ? AND from_lead = ?')
+    for (const row of rowsFrom(core, 'chat_lead_moves', toLead, input.toSessionId)) {
+      drop.run(chat, String(row.from_lead))
+    }
+    insert.run(chat, leadKey(core, fromLead), toLead, input.sessionId, input.toSessionId, input.at)
   })
   const handover =
     !!input.whole && fromLead !== HQ_REASSIGN_NO_LEAD && toLead !== HQ_REASSIGN_NO_LEAD
@@ -245,7 +254,7 @@ export function leadMoveOf(
 ): string | null {
   const own = core.db
     .prepare(
-      'SELECT from_lead, to_lead FROM chat_lead_moves WHERE chat = ? OR ' +
+      'SELECT from_lead, to_lead, to_session_id FROM chat_lead_moves WHERE chat = ? OR ' +
         'chat IN (SELECT session_id FROM sessions WHERE address = ?) ORDER BY at DESC'
     )
     .all(chat, chat)
@@ -261,11 +270,7 @@ export function leadMoveOf(
     : own
   // Why (HL1): a chat named by its session id can be an unrelated one on the old Lead's address.
   const names = (name: string): boolean =>
-    name === lead ||
-    (!!leadSession &&
-      (name.includes('/')
-        ? ownsAddress(core, leadSession, name)
-        : liveChainOf(core, name).includes(leadSession)))
+    name === lead || (!!leadSession && namesChat(core, name, leadSession))
   const now = rows[0] ? String(rows[0].to_lead) : null
   if (!now || now === HQ_REASSIGN_NO_LEAD || names(now)) {
     return null
@@ -273,5 +278,5 @@ export function leadMoveOf(
   if (!rows.some((row) => names(String(row.from_lead)))) {
     return null
   }
-  return from.length ? String(rows[0].to_session_id || now) : now
+  return String(rows[0].to_session_id || now)
 }
