@@ -145,11 +145,18 @@ export async function hqRetryStartFailed(
       if (includePending) {
         // Why (Codex 12.12): an agent row from an earlier turn proves nothing; the follow-up that names
         // the finding must be in the chat's journal with an agent row after it.
-        const answered = (id: string) =>
-          (start.followUps ?? []).some((f) => f.answered && f.text.includes(`- ${id} ·`))
-        const unseen = (more.get(sessionId) ?? [])
-          .flatMap((group) => group.ids)
-          .filter((id) => !answered(id))
+        const messages = [
+          ...(start.prompt !== null && start.firstAnswered !== undefined
+            ? [{ text: start.prompt, answered: start.firstAnswered }]
+            : []),
+          ...(start.followUps ?? [])
+        ]
+        const naming = (id: string) => messages.filter((m) => m.text.includes(`- ${id} ·`))
+        const answered = (id: string) => naming(id).some((m) => m.answered)
+        const later = (more.get(sessionId) ?? []).flatMap((group) => group.ids)
+        // Why only when the task is in the rows read: a chat long at work has pushed it off the page.
+        const task = ids.filter((id) => !later.includes(id) && naming(id).length > 0)
+        const unseen = [...later, ...task].filter((id) => !answered(id))
         const stillOpen = deps
           .findingsById(unseen)
           .filter((finding) => finding.status === 'open')
@@ -179,7 +186,8 @@ export async function hqRetryStartFailed(
           findings: ids,
           attempts: retries.get(sessionId)?.length ?? 0,
           state: 'unconfirmed',
-          nextAt: null
+          nextAt: null,
+          ...(start?.state === 'failed' ? { failed: true } : {})
         })
       }
       continue

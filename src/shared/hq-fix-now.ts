@@ -1,11 +1,40 @@
 // Custom build (hq-fix-now-all, hq-fix-now-p1-only): the line «Fix now» leaves under a Codex report — which
-// chats it opened, which projects wait, which findings a chat already had and how many minor ones it left,
-// so it never just says «nothing».
+// chats work, which have not answered yet, which did not start, which findings a chat already had and how
+// many minor ones it left, so it never just says «nothing».
 import { HQ_AUTONOMY_REFUSED_NOTE } from './hq-autonomy'
-import type { HqRouteHandled, HqRouteResult } from './hq-routing'
+import type { HqRouteAction, HqRouteHandled, HqRouteResult, HqRouteStartFailed } from './hq-routing'
 
-/** The bell's done action of a report «Fix now» took; the rest of it is the result line. */
-export const HQ_FIX_NOW_DONE_PREFIX = 'fix-now:'
+/** The bell's done action of a report «Fix now» took; the rest of it is the chat and the result line. */
+const DONE_PREFIX = 'fix-now:'
+const DONE_CHAT = /^@(\S+) /
+
+/** `done`: every P0–P2 is with a chat that answered; `starting`: a chat is on its way, nothing went wrong;
+ *  `failed`: something did not start or waits on the owner. Only `done` closes the report. */
+export type HqFixNowSummary = {
+  state: 'done' | 'starting' | 'failed'
+  text: string
+  /** The chat the card links to. */
+  sessionId: string | null
+}
+
+export function hqFixNowDoneAction({
+  sessionId,
+  text
+}: Pick<HqFixNowSummary, 'sessionId' | 'text'>): string {
+  return `${DONE_PREFIX}${sessionId ? `@${sessionId} ` : ''}${text}`
+}
+
+/** What a done action says, when «Fix now» wrote it; lines from before 31.12 name no chat. */
+export function hqFixNowDone(
+  action: string | null
+): Pick<HqFixNowSummary, 'sessionId' | 'text'> | null {
+  if (!action?.startsWith(DONE_PREFIX)) {
+    return null
+  }
+  const rest = action.slice(DONE_PREFIX.length)
+  const chat = DONE_CHAT.exec(rest)
+  return { sessionId: chat?.[1] ?? null, text: chat ? rest.slice(chat[0].length) : rest }
+}
 
 const LEVEL = /^\[(P\d)\]/
 
@@ -15,115 +44,105 @@ function handledLabel(item: HqRouteHandled): string {
   return `${item.project}${level ? ` ${level}` : ''}${by ? ` (${by})` : ''}`
 }
 
-function chats(count: number): string {
-  return count === 1 ? '1 fixing chat' : `${count} fixing chats`
+const names = (list: readonly { project: string }[]): string =>
+  [...new Set(list.map((item) => item.project))].join(', ')
+
+const notes = (list: readonly HqRouteAction[]): string =>
+  list.map((action) => `${action.project}${action.note ? ` (${action.note})` : ''}`).join(', ')
+
+const chats = (count: number): string => (count === 1 ? 'fixing chat' : `${count} fixing chats`)
+
+function whyNotStarted(item: HqRouteStartFailed): string {
+  switch (item.state) {
+    case 'unconfirmed':
+      return 'autonomy 0, the task is not sent again'
+    case 'gave_up':
+      return 'no retries left, open it and send the task again'
+    case 'returned':
+      return 'press Fix now again'
+    case 'retried':
+      return 'the task was sent again'
+    default:
+      return 'the router sends the task again'
+  }
 }
 
-function minor(count: number): string {
-  return `minor left: ${count} (fixed only on your request)`
+function notStartedParts(list: readonly HqRouteStartFailed[]): string[] {
+  return [...new Set(list.map(whyNotStarted))].map((why) => {
+    const items = list.filter((item) => whyNotStarted(item) === why)
+    return `${chats(items.length)} did not start: ${names(items)} — ${why}`
+  })
 }
 
-/**
- * `ok`: some chat took findings; `complete`: no P0–P2 is left waiting or failed to start. Minor findings
- * (P2/P3) never hold the report open — the owner asks for them in a chat (owner 09.12).
- */
+/** Minor findings (P3) never hold the report open — the owner asks for them in a chat (owner 09.12). */
 export function hqFixNowSummary(
-  result: Pick<HqRouteResult, 'actions' | 'handled' | 'minorLeft' | 'partial' | 'startFailed'>
-): FixNowSummary {
-  const summary = summarize(result)
-  // Why (Codex 12.12): a fixing chat that never started still holds its P0–P2 findings — the report stays open.
-  const unstarted = result.startFailed ?? []
-  if (unstarted.length > 0) {
-    const resent = unstarted.filter((item) => item.state === 'retried').length
-    const unconfirmed = unstarted.filter((item) => item.state === 'unconfirmed').length
-    const waiting = unstarted.filter(
-      (item) => item.state === 'waiting' || item.state === 'due'
-    ).length
-    const note = [
-      resent > 0 ? `${resent} fixing chat(s) did not start — the task was sent again` : null,
-      unconfirmed > 0
-        ? `${unconfirmed} fixing chat(s) have not shown a start yet — press Fix now again`
-        : null,
-      waiting > 0
-        ? `${waiting} fixing chat(s) did not start — the router sends the task again`
-        : null
-    ]
-      .filter((part): part is string => part !== null)
-      .join(' · ')
-    const base =
-      result.actions.length === 0 && (result.handled ?? []).length === 0 ? '' : `${summary.text} · `
-    return { ...summary, complete: false, text: `${base}${note}` }
-  }
-  // Why (Codex 09.12): a read cut at the journal's limit may have missed P0–P2 rows, so the report stays open.
-  return result.partial === true
-    ? {
-        ...summary,
-        complete: false,
-        text: `${summary.text} · the journal read was cut — press Fix now again`
-      }
-    : summary
-}
-
-type FixNowSummary = { ok: boolean; complete: boolean; text: string }
-
-function summarize(
-  result: Pick<HqRouteResult, 'actions' | 'handled' | 'minorLeft'>
-): FixNowSummary {
-  const handled = result.handled ?? []
-  const minorLeft = result.minorLeft ?? 0
-  const opened = result.actions.filter((action) => action.kind === 'open' && action.sessionId)
-  const failed = result.actions.filter((action) => action.kind === 'open' && !action.sessionId)
-  const continued = result.actions.filter((action) => action.kind === 'continue')
-  const suggested = result.actions.filter((action) => action.kind === 'suggest')
-  const waiting = result.actions.filter((action) => action.kind === 'wait')
-  const names = (list: typeof result.actions): string =>
-    list.map((action) => action.project).join(', ')
-  const notes = (list: typeof result.actions): string =>
-    list.map((action) => `${action.project}${action.note ? ` (${action.note})` : ''}`).join(', ')
-  if (result.actions.length === 0) {
-    if (handled.length > 0) {
-      const taken = `All P0–P2 findings already handled — ${handled.map(handledLabel).join(', ')}`
-      return {
-        ok: true,
-        complete: true,
-        text: minorLeft > 0 ? `${taken} · ${minor(minorLeft)}` : taken
-      }
-    }
-    return minorLeft > 0
-      ? {
-          ok: true,
-          complete: true,
-          text: `No P0–P2 — ${minorLeft === 1 ? '1 minor finding' : `${minorLeft} minor findings`} left, fixed only on your request`
-        }
-      : { ok: false, complete: false, text: 'This report has no findings in the journal.' }
-  }
+  result: Pick<
+    HqRouteResult,
+    'actions' | 'handled' | 'minorLeft' | 'partial' | 'startFailed' | 'working'
+  >
+): HqFixNowSummary {
+  const { actions, handled = [], minorLeft = 0, startFailed = [], working = [] } = result
+  const carried = actions.filter((action) => action.kind === 'open' || action.kind === 'continue')
+  const opening = carried.filter((action) => action.starting)
+  const isLaunched = (action: HqRouteAction): boolean =>
+    Boolean(action.sessionId) && !action.note && !action.starting
+  // Why the note too: a chat that failed to stand in for today's keeps that chat's id beside the reason.
+  const failed = carried.filter((action) => !action.starting && !isLaunched(action))
+  const unanswered = startFailed.filter((item) => item.state === 'unconfirmed' && !item.failed)
+  const notStarted = startFailed.filter((item) => !unanswered.includes(item))
+  const known = new Set([...working, ...startFailed].map((item) => item.sessionId))
+  const pending = [
+    ...unanswered,
+    // Why: a host older than `working` never looked, so the chat is opened and no more is known.
+    ...carried.filter((action) => isLaunched(action) && !known.has(action.sessionId ?? ''))
+  ]
+  const suggested = actions.filter((action) => action.kind === 'suggest')
+  const waiting = actions.filter((action) => action.kind === 'wait')
+  const withChat = handled.find((item) => item.sessionId)
+  const onlyHandled =
+    handled.length > 0 && actions.length + startFailed.length + working.length === 0
+  const minor = `minor left: ${minorLeft} (fixed only on your request)`
   const parts = [
-    opened.length > 0
-      ? `Opened ${chats(opened.length)}: ${names(opened)} (start not confirmed yet — press Fix now again)`
+    working.length > 0
+      ? `${chats(working.length)} ${working.length === 1 ? 'is' : 'are'} working: ${names(working)}`
       : null,
-    continued.length > 0
-      ? `handed to today’s chat: ${names(continued)} (start not confirmed yet — press Fix now again)`
+    pending.length > 0
+      ? `${chats(pending.length)} opened, no answer from ${pending.length === 1 ? 'it' : 'them'} yet: ${names(pending)}`
+      : null,
+    opening.length > 0
+      ? `${chats(opening.length)} ${opening.length === 1 ? 'is' : 'are'} still opening: ${names(opening)}`
       : null,
     suggested.length > 0 ? `asks you first: ${notes(suggested)}` : null,
     waiting.length > 0 ? `waits: ${notes(waiting)}` : null,
-    failed.length > 0 ? `did not start: ${notes(failed)}` : null,
-    handled.length > 0 ? `already handled: ${handled.map(handledLabel).join(', ')}` : null,
-    minorLeft > 0 ? minor(minorLeft) : null
+    failed.length > 0 ? `did not start: ${notes(failed)} — press Fix now again` : null,
+    ...notStartedParts(notStarted),
+    handled.length > 0
+      ? `${onlyHandled ? (withChat ? 'the fixing chat already has them —' : 'All P0–P2 findings already handled —') : 'already handled:'} ${handled.map(handledLabel).join(', ')}`
+      : null
   ].filter((part): part is string => part !== null)
-  const text = parts.join(' · ')
+  const empty = parts.length === 0
+  if (minorLeft > 0) {
+    parts.push(
+      empty
+        ? `No P0–P2 — ${minorLeft === 1 ? '1 minor finding' : `${minorLeft} minor findings`} left, fixed only on your request`
+        : minor
+    )
+  }
+  if (result.partial) {
+    // Why (Codex 09.12): a read cut at the journal's limit may have missed P0–P2 rows, so the report stays open.
+    parts.push('the journal read was cut — press Fix now again')
+  }
+  const text = parts.join(' · ') || 'This report has no findings in the journal.'
+  // Why `refused` (r2): a busy project's note replaces the refusal's; an older host sends only the note.
+  const refused = suggested.some(
+    (action) => action.refused ?? action.note === HQ_AUTONOMY_REFUSED_NOTE
+  )
+  const wrong =
+    parts.length === 0 || failed.length + notStarted.length + waiting.length > 0 || refused
+  const unsettled = pending.length + opening.length > 0 || result.partial === true
   return {
-    ok: opened.length + continued.length + suggested.length > 0,
-    // Why (Codex 12.12): a chat opened just now has not shown its start yet; the next «Fix now» confirms it.
-    // Why (Codex 05.12, round 17): a refused autonomy.yaml is fixed and retried, so the report stays open.
-    complete:
-      opened.length === 0 &&
-      // Why (Codex 12.12): a chat handed more findings may still be starting — the next click confirms it.
-      continued.length === 0 &&
-      waiting.length === 0 &&
-      failed.length === 0 &&
-      // Why `refused` (r2): a busy project's note replaces the refusal's.
-      // and an older host sends no `refused`, only the note (paired clients).
-      !suggested.some((action) => action.refused ?? action.note === HQ_AUTONOMY_REFUSED_NOTE),
+    state: wrong ? 'failed' : unsettled ? 'starting' : 'done',
+    sessionId: [...working, ...pending][0]?.sessionId ?? withChat?.sessionId ?? null,
     text: text.charAt(0).toUpperCase() + text.slice(1)
   }
 }

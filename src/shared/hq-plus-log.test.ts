@@ -751,6 +751,15 @@ describe('hqPlusWithLiveChats', () => {
     ])
   })
 
+  // Owner 31.12: a report «Fix now» took opens its chat, and the chat keeps its own live card.
+  it('a report names the chat «Fix now» opened without hiding that chat', () => {
+    const doneAction = 'fix-now:@s9 Fixing chat is working: kite'
+    const report = bell({ kind: 'hq-report', refId: 'updates/r.md', doneAt: NOW, doneAction })
+    const log = hqPlusLog([], [report], NOW - HOUR)
+    expect(log).toMatchObject([{ kind: 'card', type: 'report', sessionId: 's9' }])
+    expect(hqPlusWithLiveChats(log, [live]).map((item) => item.id)).toContain('live:s9')
+  })
+
   it('lets the journal rows carry the card once the chat has one', () => {
     const turn = row({ sessionId: 's9', at: NOW - 5_000, title: 'Took it' })
     const feed = hqPlusFoldChats(hqPlusWithLiveChats(hqPlusLog([turn], [], NOW - HOUR), [live]))

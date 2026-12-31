@@ -87,6 +87,7 @@ export const PHONE_SENDS_REFUSED_OFFLINE: ReadonlySet<string> = new Set(
     'speech.models': 'delete download',
     settings: 'updateTerminalQuickCommands',
     terminal: 'clearBuffer close rename send setAutoRestoreFit',
+    threads: 'change',
     ui: 'mutateOrcaHookTrust setWorkspaceNotificationMuted',
     updater: 'download install',
     webhooks: 'delete pause rotate',
@@ -119,6 +120,7 @@ export const PHONE_SENDS_THAT_MAY_WAIT: ReadonlyMap<string, string> = new Map([
     'bots.upNext': 'seen',
     hq: 'askSeen stoppedSeen',
     hqProjects: 'markPinnedSeen',
+    mobileAnnouncements: 'seen',
     pulse: 'markInboxRead'
   }),
   ...waits('opens a screen, which fills once the link is back', {

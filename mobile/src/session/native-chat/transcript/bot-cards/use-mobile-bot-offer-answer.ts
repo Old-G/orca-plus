@@ -22,7 +22,7 @@ import {
 import { botOfferAnswerSend } from './mobile-bot-card-operations'
 import { sendFailureText } from '../../../../transport/rpc/phone-send-policy'
 
-export type MobileBotOfferAnswer = {
+type MobileBotOfferAnswer = {
   /** The bot is read, so its answers are known; until then the card's actions wait. */
   ready: boolean
   dismissed: boolean

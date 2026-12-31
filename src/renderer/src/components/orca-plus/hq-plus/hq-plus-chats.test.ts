@@ -195,7 +195,28 @@ describe('what a chat says about closing', () => {
   })
 
   it('claims neither when the auto-close rule would hold the chat open', () => {
-    expect(label('tab-read', 'Выкатить сейчас?\nЧат можно закрывать')).toBeNull()
+    expect(label('tab-read', 'Выкатить сейчас? Могу сегодня.\nЧат можно закрывать')).toBeNull()
+  })
+
+  // Custom build (hq-plus-asks-owner, owner 31.12): the owner sees where he is waited for without opening it.
+  it('says «waits on you» when the last answer asks the owner, read or not', () => {
+    for (const reply of [
+      'Готово.\nВыкатить сейчас?\nЧат можно закрывать',
+      'NEEDS DECISION: SQLite или Markdown',
+      'Готово.\nНе закрывай: жду твоего решения'
+    ]) {
+      expect(label('tab-unread', reply)).toBe('waits on you')
+      expect(label('tab-read', reply)).toBe('waits on you')
+      expect(label('tab-busy', reply)).toBe('working')
+      expect(label('tab-stopped', reply)).not.toBe('waits on you')
+    }
+  })
+
+  it('keeps an unread chat that waits for someone else «done», unless that name means the owner', () => {
+    const unread = items.find((item) => item.key.includes('tab-unread'))!
+    const reply = 'Готово.\nНе закрывай: жду Ann'
+    expect(label('tab-unread', reply)).toBe('done')
+    expect(hqPlusChatState(unread, now, reply, ['Ann']).chip?.label).toBe('waits on you')
   })
 
   it('leaves unread, working, new and stopped chats as they were', () => {

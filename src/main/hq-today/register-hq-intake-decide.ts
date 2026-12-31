@@ -70,7 +70,8 @@ export function hqIntakeDecider(
           {
             settings: store.getSettings(),
             cwd: hqPath,
-            getAgentEnvResolvers: () => runtime.getCommitMessageAgentEnvironmentResolvers()
+            getAgentEnvResolvers: () =>
+              runtime.parts.host.accounts.getCommitMessageAgentEnvironment()
           }
         )
       }

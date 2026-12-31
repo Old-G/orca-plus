@@ -83,9 +83,9 @@ const LIGHTWEIGHT_WORKER_CLOSURE_BUDGETS: Readonly<
   'utility-worker-host-entry': 64 * 1024,
   'worker-thread-child-process-entry': 128 * 1024,
   'workspace-space-scan-worker-entry': 264 * 1024,
-  'worktree-stat-worker-entry': 256 * 1024,
   'page-metadata-worker-entry': 256 * 1024,
   'port-scan-command-worker-entry': 256 * 1024,
+  'browser-extension-manifest-worker-entry': 256 * 1024,
   'cdp-screenshot-stitch-worker-entry': 256 * 1024
 }
 
@@ -134,12 +134,12 @@ const ZOD_ISOLATED_CLOSURE_BUDGETS: Readonly<
     number
   >
 > = {
-  'runtime-environment-store-worker-entry': 1650 * 1024,
-  'bots-db-worker-entry': 1700 * 1024,
-  'foreign-sqlite-reader-entry': 1900 * 1024,
-  'journal-sql-worker-entry': 2850 * 1024,
-  // Main was 350 bytes under the limit; profile reopen and ZCode history import add shared code.
-  'journal-sql-reader-entry': 2750 * 1024,
+  // About 180 KB of room each: less than node-worker-zodfree, so an import that brings that chunk back fails.
+  'runtime-environment-store-worker-entry': 1250 * 1024,
+  'bots-db-worker-entry': 1350 * 1024,
+  'foreign-sqlite-reader-entry': 1600 * 1024,
+  'journal-sql-worker-entry': 2650 * 1024,
+  'journal-sql-reader-entry': 2600 * 1024,
   // Own node-cli-profile-startup chunk keeps unrelated CLI startup code out (~2,170 KiB closure).
   'orca-profiles/profile-index-store': 2400 * 1024
 }
@@ -164,8 +164,9 @@ const ORCA_PLUS_WORKER_CLOSURE_ALLOWANCE = 16 * 1024
 // the zod-desktop chunk the journal reader loads; upstream reaches that parser only on demand.
 const ORCA_PLUS_WORKER_CLOSURE_EXTRA: Readonly<Record<string, number>> = {
   'journal-sql-reader-entry': 96 * 1024,
-  // 29.12 sync: upstream's own growth plus the chat titles and automated sessions it reads (+822 bytes).
-  'session-scanner-service-entry': 8 * 1024
+  // Upstream's own growth plus the chat titles and automated sessions it reads (29.12 sync: +822 bytes,
+  // 31.12 sync: 1,084,600 bytes in all).
+  'session-scanner-service-entry': 24 * 1024
 }
 
 function orcaPlusWorkerClosureBudget(workerName: string, budgetBytes: number): number {

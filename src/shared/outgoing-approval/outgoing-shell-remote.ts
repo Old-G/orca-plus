@@ -2,7 +2,7 @@
 // (`holds…`) decides what the journal keeps; the short one below it, what nobody can take back.
 import { goesOnlyToOwnHosts, sendsToServer } from './outgoing-remote-own-rules'
 import { isExplicitSqlRead, writesFiles, writesRemoteEnv } from './outgoing-remote-read'
-import { serverText, SSH_WORD } from './outgoing-remote-scope'
+import { namesOtherEngine, serverText, SSH_WORD } from './outgoing-remote-scope'
 import { CLI_OPTIONS, SCHEMA_MIGRATION, writesSql } from './outgoing-remote-write'
 
 // Why: a command word starts the text or follows a separator, a subshell, whitespace, a quote
@@ -14,8 +14,7 @@ export const REMOTE_CALL = new RegExp(
   String.raw`${START}(?:${SSH_WORD}|psql|mysql|mariadb|mongosh?|redis-cli|pg_restore|mongorestore|dropdb|dropuser|kubectl\s+${CLI_OPTIONS}(?:exec|run|debug|create\s+${CLI_OPTIONS}(?:job|cronjob|deployment|deploy)))\s`
 )
 // Why: a Docker context, `-H` or DOCKER_HOST runs the call on another machine without any ssh in the text.
-const REMOTE_DOCKER =
-  /\bdocker(?:-compose)?\s+(?:-{1,2}[\w-]+(?:=\S+)?\s+)*?(?:-H|--host|--context|-c)[=\s]|\bDOCKER_(?:HOST|CONTEXT)=/
+const REMOTE_DOCKER = /\bdocker(?:-compose)?\s+(?:-{1,2}[\w-]+(?:=\S+)?\s+)*?(?:-H|-c)[=\s]/
 
 // Why: run on another machine or database, these cannot be taken back.
 const REMOTE_DESTRUCTION =
@@ -79,6 +78,7 @@ export function holdsRemoteWrite(segment: string, command: string, raw: string):
 /** Any call of the command runs on a server. */
 export function callsServer(shell: string): boolean {
   return (
+    namesOtherEngine(shell) ||
     REMOTE_DOCKER.test(shell) ||
     [...shell.matchAll(new RegExp(REMOTE_CALL.source, 'g'))].some(({ index }) =>
       runsOnServer(/^[\s\S][^\n;|&]*/.exec(shell.slice(index))?.[0] ?? '', shell)

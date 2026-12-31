@@ -66,7 +66,7 @@ export function hqReplyJudges(
         {
           settings: store.getSettings(),
           cwd: hqPath,
-          getAgentEnvResolvers: () => runtime.getCommitMessageAgentEnvironmentResolvers()
+          getAgentEnvResolvers: () => runtime.parts.host.accounts.getCommitMessageAgentEnvironment()
         }
       )
       return result.ok ? parseHqReplyRelevance(result.text) : true
@@ -82,7 +82,7 @@ export function hqReplyJudges(
         {
           settings: store.getSettings(),
           cwd: hqPath,
-          getAgentEnvResolvers: () => runtime.getCommitMessageAgentEnvironmentResolvers()
+          getAgentEnvResolvers: () => runtime.parts.host.accounts.getCommitMessageAgentEnvironment()
         }
       )
       return result.ok ? parseHqReplyPick(result.text, questions.length) : null

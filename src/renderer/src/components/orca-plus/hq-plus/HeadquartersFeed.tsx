@@ -39,6 +39,7 @@ import {
   type HeadquartersIcons
 } from '../../../../../shared/hq-plus-views/HeadquartersFilters'
 import { HeadquartersProjects } from '../../../../../shared/hq-plus-views/HeadquartersOverview'
+import type { HeadquartersSubagentsView } from '../../../../../shared/hq-plus-views/HeadquartersSubagents'
 import {
   HeadquartersBar,
   HeadquartersEmpty,
@@ -125,6 +126,7 @@ export function HeadquartersFeed({
   cards,
   current,
   drafts,
+  subagents,
   onPick,
   collapsed,
   onMenu,
@@ -134,6 +136,8 @@ export function HeadquartersFeed({
   cards: HeadquartersCard[]
   current: string | null
   drafts: ReadonlyMap<string, string>
+  /** Custom build (feed-subagents) */
+  subagents?: HeadquartersSubagentsView['bySession']
   onPick: (card: HeadquartersCard, trigger: HTMLButtonElement) => void
   collapsed: boolean
   onMenu?: () => void
@@ -308,6 +312,13 @@ export function HeadquartersFeed({
             section={section}
             current={current}
             drafts={drafts}
+            subagents={
+              subagents && {
+                bySession: subagents,
+                more: (n) =>
+                  translate('auto.headquartersOverview.moreSubagents', '{{n}} more', { n })
+              }
+            }
             onPick={onPick}
             now={now}
             words={words}

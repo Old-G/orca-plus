@@ -77,10 +77,14 @@ export function hqPlusWithLiveChats(
   items: readonly HqPlusLogItem[],
   live: readonly HqPlusLiveChat[]
 ): HqPlusLogItem[] {
-  // Why: only a turn or a card shows the chat; the owner's message or a background row of it does not.
+  // Why: only a turn or a card shows the chat; the owner's message, a background row of it or the report
+  // it fixes does not.
   const known = new Set(
     items.flatMap((item) =>
-      item.sessionId && (item.kind === 'card' || chatFoldKey(item) !== null) ? [item.sessionId] : []
+      item.sessionId &&
+      ((item.kind === 'card' && item.type !== 'report') || chatFoldKey(item) !== null)
+        ? [item.sessionId]
+        : []
     )
   )
   const added: HqPlusLogItem[] = live

@@ -16,6 +16,7 @@ import { differsFromHeld } from './outgoing-gate-call'
 import { passesAutoApproved, type AutoApproveCheck } from './outgoing-auto-approve-journal'
 import {
   field,
+  refuseClipped,
   stringField,
   plainObject,
   preToolUse,
@@ -192,6 +193,9 @@ export class OutgoingApprovalGate {
     }
     if (outcome === 'edited' && !draft.call.editField) {
       throw new Error(`outgoing-approval: ${id} has no editable text`)
+    }
+    if (outcome !== 'rejected') {
+      refuseClipped(draft.call, outcome === 'edited' ? (editedText ?? draft.body) : draft.body)
     }
     const { draft: decided } = db.decideHeldDraft(
       id,

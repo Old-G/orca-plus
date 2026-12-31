@@ -39,6 +39,7 @@ import { NativeChatPaneMenuItems } from './NativeChatPaneMenuItems'
 import { NativeChatStructuredPaneMenuItems } from './NativeChatStructuredPaneMenuItems'
 import type { NativeChatComposerHandle } from '@/store/native-chat/mounted-composers/native-chat-composer-handle'
 import { NativeChatContinueNewMenuItem } from '../../usage/NativeChatContinueNew'
+import { isPaneHeaderButtonsTarget } from '@/components/pane-header/PaneHeaderButtons'
 import { AgentSessionContextCopyMenuItem } from '@/components/terminal-pane/clipboard/AgentSessionContextCopyMenuItem'
 import {
   noNativeChatContextMenuTarget,
@@ -88,7 +89,7 @@ export type UseNativeChatContextMenuArgs = {
   resolveOrcaSessionId?: () => Promise<string | null>
 } & NativeChatContextMenuTargetArgs
 
-export type NativeChatContextMenuTargetArgs = {
+type NativeChatContextMenuTargetArgs = {
   messageListRef?: RefObject<Partial<
     Pick<NativeChatMessageListHandle, 'messageCopyText' | 'messageReplyBot'>
   > | null>
@@ -189,6 +190,9 @@ export function useNativeChatContextMenu({
 
   const onContextMenuCapture = useCallback(
     (event: React.MouseEvent<HTMLElement>) => {
+      if (isPaneHeaderButtonsTarget(event.target)) {
+        return
+      }
       event.stopPropagation()
       if (opensNativeEditableMenu(event.target)) {
         // A cancelled event opens no native menu that could consume the hint.

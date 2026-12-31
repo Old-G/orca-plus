@@ -7,6 +7,7 @@ export type IntegrationCredentialService =
   | 'Google'
   | 'Telegram'
   | 'Lark'
+  | 'chat app'
   | 'ClickUp'
   | 'Slack'
   // Custom build (hq-space-keys): a workspace's own token, of any kind.
@@ -28,6 +29,7 @@ export function isIntegrationCredentialDecryptionError(error: unknown): boolean 
     message.includes(credentialDecryptionMessage('Google')) ||
     message.includes(credentialDecryptionMessage('Telegram')) ||
     message.includes(credentialDecryptionMessage('Lark')) ||
+    message.includes(credentialDecryptionMessage('chat app')) ||
     message.includes(credentialDecryptionMessage('ClickUp')) ||
     message.includes(credentialDecryptionMessage('Slack'))
   )

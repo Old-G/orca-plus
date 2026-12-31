@@ -71,6 +71,7 @@ async function optionsFor(appliedModel: string) {
     child: { fence: 1 },
     params: { provider: 'claude' },
     journal: {
+      physicalCursor: () => ({ epoch: 'saved', sequence: 0 }),
       threadGoal: () => null,
       visitItems: () => {},
       wroteBeforeOpen: () => false,

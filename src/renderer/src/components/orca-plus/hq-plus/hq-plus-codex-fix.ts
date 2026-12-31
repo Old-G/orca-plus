@@ -1,9 +1,10 @@
 // Custom build (hq-fix-now-all, hq-fix-now-p1-only): «Fix now» under a Codex report — its P0/P1 findings
 // go to fixing chats; the card keeps the result line.
 import type { HqPlusCard } from '../../../../../shared/hq-plus-log'
-import { HQ_FIX_NOW_DONE_PREFIX, hqFixNowSummary } from '../../../../../shared/hq-fix-now'
+import { hqFixNowDoneAction, hqFixNowSummary } from '../../../../../shared/hq-fix-now'
 import { hqResultField } from '../../../../../shared/hq-plus-rpc-readers'
 import { type HqPlusResult, hqPlusReportOf, markHqPlusDone } from './hq-plus-actions'
+import { HQ_PLUS_ON_ITS_WAY } from '../../../../../shared/hq-plus-views/HqPlusCardShell'
 import { hqPlusCall } from './use-hq-plus-data'
 
 const FIX_WINDOW_MS = 36 * 60 * 60_000
@@ -37,15 +38,21 @@ export async function runHqPlusCodexFix(
   const handled = hqResultField(ran.result, 'handled')
   const minorLeft = hqResultField(ran.result, 'minorLeft')
   const startFailed = hqResultField(ran.result, 'startFailed')
+  const working = hqResultField(ran.result, 'working')
   const summary = hqFixNowSummary({
     actions: Array.isArray(actions) ? actions : [],
     handled: Array.isArray(handled) ? handled : [],
     minorLeft: typeof minorLeft === 'number' ? minorLeft : 0,
     partial: hqResultField(ran.result, 'partial') === true,
-    startFailed: Array.isArray(startFailed) ? startFailed : []
+    startFailed: Array.isArray(startFailed) ? startFailed : [],
+    ...(Array.isArray(working) ? { working } : {})
   })
   // Why: closing the report would hide findings no chat took up — a project waiting or not started.
-  return summary.ok && summary.complete
-    ? markHqPlusDone(card, `${HQ_FIX_NOW_DONE_PREFIX}${summary.text}`)
-    : { ok: false, message: summary.text }
+  if (summary.state === 'done') {
+    return markHqPlusDone(card, hqFixNowDoneAction(summary))
+  }
+  return {
+    ok: false,
+    message: summary.state === 'starting' ? `${HQ_PLUS_ON_ITS_WAY}${summary.text}` : summary.text
+  }
 }

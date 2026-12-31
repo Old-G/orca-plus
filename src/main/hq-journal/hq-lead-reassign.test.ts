@@ -559,6 +559,22 @@ describe('orca hq reassign', () => {
     expect(batch.take('hq/lead-payouts')).toBeNull()
   })
 
+  it('mail held for the old Lead follows a whole team, a peer’s too, and stays when part of it stays (TR1)', async () => {
+    // Why the Lead writes first: its message to a peer does not count the peer into the team.
+    await threads.send({ sessionId: 'claude_l1' }, { address: 'hq/notes', text: 'Please wait.' })
+    await threads.send({ sessionId: 'claude_hq' }, { address: 'hq/lead-payouts', text: 'Waiting.' })
+    const move = (chats: string[]) =>
+      reassign.reassign({ sessionId: 'claude_l2' }, { from: 'hq/lead-payouts', chats })
+
+    expect((await move(['claude_w1'])).heldHandedOver).toBe(0)
+    expect(to('claude_l2').some((entry) => entry.prompt.includes('Waiting.'))).toBe(false)
+
+    const rest = await move(['claude_w2'])
+    expect(rest.moved.map((entry) => entry.sessionId)).toEqual(['claude_w2'])
+    expect(rest.heldHandedOver).toBe(1)
+    expect(to('claude_l2').at(-1)?.prompt).toContain('Waiting.')
+  })
+
   it('moves only the chats asked for, and leaves the plan and the held messages', async () => {
     await threads.send(
       { sessionId: 'claude_w1' },

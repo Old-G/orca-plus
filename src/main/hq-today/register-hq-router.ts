@@ -528,7 +528,8 @@ export function hqRouterIntakeDeps(
               {
                 settings: store.getSettings(),
                 cwd: hqPath,
-                getAgentEnvResolvers: () => runtime.getCommitMessageAgentEnvironmentResolvers()
+                getAgentEnvResolvers: () =>
+                  runtime.parts.host.accounts.getCommitMessageAgentEnvironment()
               }
             )
           : { ok: false, error: 'The source room changed.' }

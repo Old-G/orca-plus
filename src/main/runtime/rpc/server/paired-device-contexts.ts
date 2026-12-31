@@ -35,6 +35,7 @@ export type PairedDeviceContext = Pick<
   RpcDispatchStreamingOptions,
   | 'pairedDeviceHeldByOneClient'
   | 'pressedPhone'
+  | 'pairedDeviceSince'
   | 'updateClientCapabilities'
   | 'deviceSelf'
   | 'renewPhonePass'
@@ -92,6 +93,12 @@ export class PairedDeviceContexts {
                 phonePaired(this.host.identity.deviceRegistry, device.deviceId, device.pairedAt)
             }
           : undefined,
+      // A phone that moved to a device key got a new row then; the one it came from has the real date.
+      pairedDeviceSince: () =>
+        (device.forkedFrom === undefined
+          ? undefined
+          : this.host.identity.deviceRegistry?.getDevice(device.forkedFrom)?.pairedAt) ??
+        device.pairedAt,
       updateClientCapabilities:
         authenticatedSocket && device.scope === 'mobile'
           ? (next) => {

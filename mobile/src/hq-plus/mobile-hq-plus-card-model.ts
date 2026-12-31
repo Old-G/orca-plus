@@ -14,7 +14,7 @@ import {
 } from '../../../src/shared/hq-plus-card-words'
 import type { HqPlusLook } from '../../../src/shared/hq-plus-kinds'
 import { hqSourceService, type HqSourceService } from '../../../src/shared/hq-source-link'
-import { HQ_FIX_NOW_DONE_PREFIX } from '../../../src/shared/hq-fix-now'
+import { hqFixNowDone } from '../../../src/shared/hq-fix-now'
 import { HQ_REPORT_FOLDERS } from '../../../src/shared/hq-reports'
 import { hqPlusLedgerOnly } from '../../../src/shared/hq-plus-ledger-cards'
 import { clock } from './hqp-clock'
@@ -49,8 +49,9 @@ export function hqpDoneLabel(done: HqPlusDone): string {
             ? 'dropped'
             : 'closed'
   }
-  if (done.action?.startsWith(HQ_FIX_NOW_DONE_PREFIX)) {
-    return done.action.slice(HQ_FIX_NOW_DONE_PREFIX.length)
+  const fixNow = hqFixNowDone(done.action)
+  if (fixNow) {
+    return fixNow.text
   }
   const label = (done.action ? DONE_ACTION[done.action] : undefined) ?? 'decided'
   return done.at ? `${label} · ${clock(done.at)}` : label

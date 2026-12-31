@@ -32,7 +32,6 @@ export type PreparedLoadedProfileSettings = {
     GlobalSettings,
     'uiLanguage' | 'uiLanguagePortugueseMigrationApplied'
   >
-  migratedExperimentalActivity: GlobalSettings['experimentalActivity']
   migratedAutoRenameBranchFromWork: Pick<
     GlobalSettings,
     'autoRenameBranchFromWork' | 'autoRenameBranchFromWorkDefaultedOn'
@@ -255,11 +254,6 @@ export function prepareLoadedProfileSettings(
   }
   return {
     migratedPortugueseUiLanguage,
-    // Preserve the pre-graduation Agents-tab rollout boundary.
-    migratedExperimentalActivity:
-      settings?.experimentalActivityDefaultedOffForAllUsers === true
-        ? (settings.experimentalActivity ?? false)
-        : false,
     // Migrate default-on once so subsequent opt-outs survive.
     migratedAutoRenameBranchFromWork: normalizeAutoRenameBranchFromWorkDefaultOn(settings),
     migratedPluginSystemEnabled: normalizePluginSystemEnabledDefaultOn(settings),

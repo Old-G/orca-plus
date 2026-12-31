@@ -48,6 +48,7 @@ import {
 import { HeadquartersWorkBar } from '../../../../../shared/hq-plus-views/HeadquartersCheckpoint'
 import { WorkCheckpoint } from './HeadquartersCheckpoint'
 import { clearEndedLine } from './headquarters-selection'
+import { headquartersSubagents } from './headquarters-subagents'
 import { useDirectChat } from './use-direct-chat'
 
 import '../../../../../shared/hq-plus-views/hq-plus.css'
@@ -135,6 +136,7 @@ export function HeadquartersScreen({
         : [],
     [snapshot, room, chats, sources, spaces.spaces, slugOf]
   )
+  const subagents = useMemo(() => headquartersSubagents(chats), [chats])
   const [selection, setSelection] = useState<HeadquartersSelection | null>(null)
   const [focus, setFocus] = useState(false)
   const [menuCollapsed, setMenuCollapsed] = useState<boolean | null>(null)
@@ -235,6 +237,7 @@ export function HeadquartersScreen({
             cards={cards}
             current={selected?.workId ?? null}
             drafts={drafts}
+            subagents={subagents}
             onPick={(card, trigger) => {
               opener.current = trigger
               choose(card)

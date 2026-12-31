@@ -36,7 +36,8 @@ export const CHAT_EVENT_KINDS = [
   'route_fix',
   // The owner opened HQ's line about a chat that closed or stopped (hq-stopped-line).
   'line_seen',
-  // T23: the window started the chat with a prompt; `byOwner` false — the router or a night run did.
+  // T23: the window started the chat with a prompt; `byOwner` false — the router, a night run
+  // or another chat's dispatch did.
   'opened'
 ] as const
 export type ChatEventKind = (typeof CHAT_EVENT_KINDS)[number]
@@ -340,11 +341,13 @@ export function pulseChatEvents(core: () => PulseCore) {
   return {
     append: (event: ChatEventInput): void => appendChatEvent(core(), event),
     of: (sessionId: string, limit?: number) => chatEventsOf(core(), sessionId, limit),
-    opened: (sessionId: string, byOwner: boolean, at: number): void =>
+    /** `askedBy` — the chat whose dispatch opened it (TR1). */
+    opened: (sessionId: string, byOwner: boolean, at: number, askedBy?: string): void =>
       appendChatEvent(core(), {
         kind: 'opened',
         at,
         sessionId,
+        otherSessionId: askedBy,
         detail: { byOwner },
         dedupe: `opened:${sessionId}`
       }),

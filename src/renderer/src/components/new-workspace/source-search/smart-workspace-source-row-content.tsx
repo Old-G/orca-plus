@@ -11,7 +11,7 @@ import {
 import { getStateTone } from '@/components/github/review-state-presentation'
 import { getWorkItemStateIcon } from '@/components/github/work-item-state-badge'
 import { cn } from '@/lib/class-names'
-import { getClosedIssueReason } from '../../../../../shared/github/work-items/work-item-types'
+import { getClosedIssueReason } from '#shared/github/work-items/work-item-types'
 import { LinearIcon } from '@/components/icons/LinearIcon'
 import { JiraIcon } from '@/components/icons/JiraIcon'
 import { ClickUpIcon } from '@/components/icons/ClickUpIcon'
@@ -20,8 +20,8 @@ import { i18n } from '@/i18n/i18n'
 import { formatUiShortTimeAgo } from '@/i18n/short-time-ago'
 import { useIntlLocale, useTranslate } from '@/i18n/use-translate'
 import { useNowSnapshot } from '@/lib/window-activity/use-now'
-import { branchRefLabel } from '../../../../../shared/git/refs/branch-ref-label'
-import type { JiraSite } from '../../../../../shared/jira/jira-types'
+import { branchRefLabel } from '#shared/git/refs/branch-ref-label'
+import type { JiraSite } from '#shared/jira/jira-types'
 import type {
   RowEntry,
   SmartWorkspaceNameSelection

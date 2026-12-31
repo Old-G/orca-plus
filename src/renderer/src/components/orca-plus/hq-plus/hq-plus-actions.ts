@@ -91,9 +91,7 @@ async function sendThroughRuntime(pane: PulseBellPaneRef, prompt: string): Promi
     { kind: 'local' },
     { handle, executionHostId: hostId },
     prompt,
-    {
-      allowLegacyFallback: false
-    }
+    {}
   ).catch(() => ({ status: 'status-unavailable' as const }))
   switch (sent.status) {
     case 'sent':

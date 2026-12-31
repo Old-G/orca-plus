@@ -47,6 +47,12 @@ export const CommandsParams = lazyZodSchema(() =>
 export const RevealParams = lazyZodSchema(() =>
   OptionsParams.extend({
     botLinkTarget: BotLinkOpenTargetSchema.optional(),
+    tabPlacement: z
+      .strictObject({
+        groupId: Identifier('Invalid group id'),
+        bestEffort: z.literal(true).optional()
+      })
+      .optional(),
     navigation: z.literal('caller').optional(),
     // Custom build (T6, owner 03.12): false — bring the chat back to the list without selecting it.
     activate: z.literal(false).optional()
