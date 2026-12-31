@@ -1,11 +1,11 @@
 // Custom build (hq-plus-chat-tree, owner 04.11): which chat started which — the facts HQ+'s «By work»
-// tree is drawn from. A link is written when a chat runs `orca agent launch` or `orca chat send`; a
+// tree is drawn from. A link is written when a chat runs `orca agent launch`, never by `orca chat send`; a
 // handoff is the same chat going on, so it is a continuation, never a child.
 
 export const HQ_CHAT_LINK_VIA = ['launch', 'send'] as const
 export type HqChatLinkVia = (typeof HQ_CHAT_LINK_VIA)[number]
 
-/** `sessionId` was started, or handed work, by `parentSessionId`. */
+/** `sessionId` was started by `parentSessionId`; as `send`, moved under it by a reassign with no launch. */
 export type HqChatLink = {
   sessionId: string
   parentSessionId: string

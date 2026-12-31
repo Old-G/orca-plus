@@ -51,6 +51,8 @@ export type HqSessionsDeps = {
     getSession: (sessionId: string) => HqSession | null
     /** Custom build (hq-chat-roles): a chat that could not be prepared gives its thread back. */
     releaseAddress: (sessionId: string, address: string, at: number) => boolean
+    /** TR1: a chat's dispatch, not the owner, opened this chat; it makes neither a Lead nor a handoff. */
+    openedByChat?: (sessionId: string, askedBy: string, at: number) => void
   }
   /** HX T1 (owner 10.12): why a chat may not close now (its subagents still run); the host's roster when absent. */
   subagentsHold?: (sessionId: string) => string | null

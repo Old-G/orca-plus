@@ -171,23 +171,17 @@ describe('HQ+ threads', () => {
     expect(fromOwner.entry.title).toBe('From HQ+: Thanks.')
   })
 
-  it('makes the chat that hands work its parent in «By work»; the owner typing in HQ+ makes none', async () => {
+  it('a message to a chat makes no parent of its sender and stays in the history as a relay (TR1)', async () => {
     const web = await threads.report({ sessionId: 'claude_web' }, { done: 'Checkout fixed' })
     const api = await threads.report({ sessionId: 'claude_api' }, { done: 'Limits read' })
     await threads.send({}, { address: api.address, text: 'Thanks.' })
     expect(db.chats.list().links).toEqual([])
 
     await threads.send({ sessionId: 'claude_hq' }, { address: web.address, text: 'Add a line.' })
-    // Why: the first fact wins, and the parent answering back makes no loop.
-    await threads.send({ sessionId: 'claude_api' }, { address: web.address, text: 'Ready.' })
-    open.add('claude_hq')
-    await threads.send({ sessionId: 'claude_web' }, { address: 'claude_hq', text: 'Done.' })
-    expect(db.chats.list().links).toEqual([
-      expect.objectContaining({
-        sessionId: 'claude_web',
-        parentSessionId: 'claude_hq',
-        via: 'send'
-      })
+    // Why (TR1): one chat writing to another leads nobody, whoever writes first.
+    expect(db.chats.list().links).toEqual([])
+    expect(db.chatEvents.of('claude_web')).toEqual([
+      expect.objectContaining({ kind: 'relay', otherSessionId: 'claude_hq' })
     ])
   })
 
