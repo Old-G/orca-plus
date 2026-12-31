@@ -30,7 +30,7 @@ const toasts = vi.hoisted(() => ({
 }))
 vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), toasts) }))
 
-import { hqInboxCardId, isHqCardSettling } from './hq-card-settling'
+import { hqInboxCardId, isHqCardSettling, refuseSecondHqAnswer } from './hq-card-settling'
 import { HqPlusRouterCardView } from './HqPlusRouterCard'
 import { showHqIntakeCard } from '../pulse-bell/hq-intake-toasts'
 import { useAppStore } from '@/store'
@@ -506,6 +506,68 @@ it.each<[string, HqCardParts | null, boolean]>([
   expect(toasts.dismiss).toHaveBeenCalledWith('loading')
   expect(isHqCardSettling(hqInboxCardId(id))).toBe(off)
   expect(!!screen.queryByText(hqSendToProjectStop('gone').error)).toBe(!off)
+})
+
+it('a send that waits on a busy lead says where it stands, and the card stays away', async () => {
+  useAppStore.setState({
+    unifiedTabsByWorktree: {
+      wt: [{ contentType: 'agent-session', entityId: 'lead-1', label: 'Lead' }]
+    } as never
+  })
+  sendIntakeToProject.mockResolvedValue({ ...waiting, waitingFor: 'lead-1' })
+  await show()
+  press('→ ACME')
+  await flush(5 * 60_000)
+  expect(toasts.info.mock.calls).toEqual([
+    [waiting.note, { id: 'loading', duration: expect.any(Number) }]
+  ])
+  expect(isHqCardSettling(hqInboxCardId(id))).toBe(true)
+})
+
+it('a send to several says who has it and who waits', async () => {
+  const answer: HqCardParts = {
+    state: 'parts',
+    parts: [
+      { slug: 'acme', name: 'ACME', state: 'sent' },
+      { slug: 'docs', name: 'DOCS', state: 'waiting' }
+    ]
+  }
+  sendIntakeToProjects.mockResolvedValue(answer)
+  intakeCardParts.mockResolvedValue(answer)
+  await show()
+  press('several…')
+  press('→ ACME')
+  press('→ DOCS')
+  press('Send to 2 projects')
+  await flush(20_000)
+  expect(toasts.info.mock.calls.map(([text]) => text)).toEqual([
+    'Sent to: ACME. On its way to: DOCS.'
+  ])
+})
+
+it('a send to several with one stopped gives the card back in a minute and its buttons in ten', async () => {
+  const answer: HqCardParts = {
+    state: 'parts',
+    parts: [
+      { slug: 'acme', name: 'ACME', state: 'stopped', error: 'Pick a lead.' },
+      { slug: 'docs', name: 'DOCS', state: 'waiting' }
+    ]
+  }
+  sendIntakeToProjects.mockResolvedValue(answer)
+  intakeCardParts.mockResolvedValue(answer)
+  await show()
+  press('several…')
+  press('→ ACME')
+  press('→ DOCS')
+  press('Send to 2 projects')
+  const card = hqInboxCardId(id)
+  await flush(59_000)
+  expect(isHqCardSettling(card)).toBe(true)
+  await flush(2_000)
+  expect(isHqCardSettling(card)).toBe(false)
+  expect(refuseSecondHqAnswer(card)).toBe(true)
+  await flush(10 * 60_000)
+  expect(refuseSecondHqAnswer(card)).toBe(false)
 })
 
 describe('the popup', () => {

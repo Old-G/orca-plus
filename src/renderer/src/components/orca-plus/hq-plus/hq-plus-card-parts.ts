@@ -55,7 +55,13 @@ export async function sendHqPlusCardToProjects(
               projects.map(({ slug }) => slug),
               chosen
             ),
-      (one) => one.state === 'parts' && one.parts.some(({ state }) => state === 'waiting')
+      (one) => one.state === 'parts' && one.parts.some(({ state }) => state === 'waiting'),
+      {
+        card: chosen.id,
+        // Why nobody: one of the projects may have stopped and wait for the owner's press.
+        holder: () => undefined,
+        stands: (one) => (one.state === 'parts' ? whereItStands(one.parts) : '')
+      }
     )
     if (result.state === 'sent') {
       const has = result.names?.join(', ')
