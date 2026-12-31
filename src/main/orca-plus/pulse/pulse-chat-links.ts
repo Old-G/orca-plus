@@ -1,6 +1,7 @@
 /* eslint-disable max-lines -- Why: the chat links and their lookups live together; split when it next grows */
-// Custom build (hq-plus-chat-tree, owner 04.11): which chat started or handed work to which. One parent
-// per chat, the first fact wins; a link that would close a loop — the parent already under the child,
+// Custom build (hq-plus-chat-tree, owner 04.11): which chat started which. A message makes no parent (TR1,
+// owner 31.12): older builds kept one as a `send` row, and no reader takes those. One parent per chat, the
+// first fact wins; a link that would close a loop — the parent already under the child,
 // or the two being one chat across a handoff — is not written.
 import { boardLeadTitles } from './pulse-board-titles'
 import type { BoardLabels } from '../../hq-today/hq-board-labels'
@@ -57,7 +58,7 @@ function ancestorsOf(core: PulseCore, sessionId: string): Set<string> {
     const current = queue.shift() as string
     const rows = core.db
       .prepare(
-        `SELECT parent_session_id AS up FROM chat_links WHERE session_id = ?
+        `SELECT parent_session_id AS up FROM chat_links WHERE session_id = ? AND via = 'launch'
          UNION
          SELECT parent_session_id AS up FROM sessions
            WHERE session_id = ? AND parent_session_id IS NOT NULL`
@@ -74,7 +75,8 @@ function ancestorsOf(core: PulseCore, sessionId: string): Set<string> {
   return seen
 }
 
-/** Records that `parentSessionId` started or handed work to `sessionId`; false when nothing was written. */
+/** Records that `parentSessionId` started `sessionId`; false when no link was written. A message (`send`)
+ *  only leaves the history its relay: the first one to a chat with no link. */
 export function linkChat(
   core: PulseCore,
   input: {
@@ -94,19 +96,34 @@ export function linkChat(
   ) {
     return false
   }
+  if (input.via === 'send') {
+    const linked = core.db.prepare('SELECT 1 FROM chat_links WHERE session_id = ?').get(sessionId)
+    if (!linked) {
+      appendChatEvent(core, {
+        kind: 'relay',
+        at: input.at,
+        sessionId,
+        otherSessionId: parentSessionId,
+        dedupe: `relay:${sessionId}`
+      })
+    }
+    return false
+  }
+  // Why the update: a message an older build recorded first must not keep out the launch.
   const result = core.db
     .prepare(
-      'INSERT INTO chat_links (session_id, parent_session_id, via, at) VALUES (?, ?, ?, ?) ' +
-        'ON CONFLICT(session_id) DO NOTHING'
+      "INSERT INTO chat_links (session_id, parent_session_id, via, at) VALUES (?, ?, 'launch', ?) " +
+        'ON CONFLICT(session_id) DO UPDATE SET parent_session_id = excluded.parent_session_id, ' +
+        "via = excluded.via, at = excluded.at WHERE chat_links.via = 'send'"
     )
-    .run(sessionId, parentSessionId, input.via, input.at)
+    .run(sessionId, parentSessionId, input.at)
   if (result.changes > 0) {
     appendChatEvent(core, {
-      kind: input.via === 'send' ? 'relay' : 'launch',
+      kind: 'launch',
       at: input.at,
       sessionId,
       otherSessionId: parentSessionId,
-      dedupe: `link:${sessionId}`
+      dedupe: `launch:${sessionId}`
     })
   }
   return result.changes > 0
@@ -115,13 +132,14 @@ export function linkChat(
 function storedLinks(core: PulseCore): HqChatLink[] {
   return core.db
     .prepare(
-      'SELECT session_id, parent_session_id, via, at FROM chat_links ORDER BY at DESC LIMIT ?'
+      "SELECT session_id, parent_session_id, at FROM chat_links WHERE via = 'launch' " +
+        'ORDER BY at DESC LIMIT ?'
     )
     .all(MAX_ROWS)
     .map((row) => ({
       sessionId: String(row.session_id),
       parentSessionId: String(row.parent_session_id),
-      via: row.via === 'send' ? 'send' : 'launch',
+      via: 'launch',
       at: Number(row.at)
     }))
 }
@@ -131,7 +149,7 @@ export function listChatLinks(
   core: PulseCore,
   leadTitleRoom?: string | null,
   board?: BoardLabels,
-  /** Without the journal scan behind the older `send` links. */
+  /** With the chats a Lead move speaks for. */
   storedOnly = false
 ): HqChatLinksResult {
   const links = storedLinks(core)
@@ -147,14 +165,14 @@ export function listChatLinks(
     }))
   const moved = new Set<string>()
   return {
-    links: withLeadMoves(core, storedOnly ? links : [...links, ...sentBefore(core, links)], moved),
+    links: withLeadMoves(core, links, moved),
     continues,
     ...(storedOnly ? { moved: [...moved] } : {}),
     ...(leadTitleRoom !== undefined ? listChatTitles(core, leadTitleRoom, board) : {})
   }
 }
 
-/** A room's names alone, without the journal scan behind the links. */
+/** A room's names alone. */
 export function listChatTitles(
   core: PulseCore,
   leadTitleRoom: string | null,
@@ -167,9 +185,8 @@ export function listChatTitles(
   }
 }
 
-/** Custom build (hq-sweep-main-stall, P2 28.11): the launch links of `listChatLinks`, in its order,
- *  without the journal scan behind its `send` links (1.6 s on a cold 480 MB file) — those are never
- *  `launch`, and a Lead move keeps `launch` only from the stored links it replaces. */
+/** The launch links of `listChatLinks`, in its order, with the ones a handoff inherits. A Lead move keeps
+ *  `launch` only from the stored links it replaces. */
 export function listChatLaunchLinks(core: PulseCore): HqChatLink[] {
   const launches = withLeadMoves(core, storedLinks(core)).filter((link) => link.via === 'launch')
   return [...launches, ...inheritedLaunches(core, launches)]
@@ -217,59 +234,6 @@ function inheritedLaunches(core: PulseCore, launches: readonly HqChatLink[]): Hq
       }
       current = upOf.get(current)
     }
-  }
-  return out
-}
-
-// Why: the journal's `orca chat send` rows name the sending chat's thread in their title — written by
-// hq-journal-send as «From <project>/<task>: …» — so chats that handed work before links were written
-// still hang under the chat that sent it (owner 05.11: the tree was empty).
-const SENT_FROM = /^From ([^\s/:]+\/[^\s:]+): /
-
-function sentBefore(core: PulseCore, known: readonly HqChatLink[]): HqChatLink[] {
-  const parentOf = new Map(known.map((link) => [link.sessionId, link.parentSessionId]))
-  // Why: an answer sent back up to the parent is no new link; the first fact wins, no loops.
-  const above = (from: string, target: string): boolean => {
-    let current: string | undefined = from
-    for (let hop = 0; current && hop < MAX_HOPS; hop += 1) {
-      if (current === target) {
-        return true
-      }
-      current = parentOf.get(current)
-    }
-    return false
-  }
-  const rows = core.db
-    .prepare(
-      `SELECT j.session_id AS child, j.title AS title, j.at AS at FROM journal j
-         WHERE j.source = 'chat-send' AND j.session_id IS NOT NULL ORDER BY j.at ASC LIMIT ?`
-    )
-    .all(MAX_ROWS)
-  const out: HqChatLink[] = []
-  for (const row of rows) {
-    const child = String(row.child)
-    const address = SENT_FROM.exec(String(row.title))?.[1]
-    if (!address || parentOf.has(child)) {
-      continue
-    }
-    // Why: the chat working on that thread when it sent — the latest one opened by then.
-    const sender = core.db
-      .prepare(
-        'SELECT session_id FROM sessions WHERE address = ? AND opened_at <= ? ' +
-          'ORDER BY opened_at DESC LIMIT 1'
-      )
-      .get(address, Number(row.at))
-    const parent = sender ? String(sender.session_id) : null
-    if (!parent || above(parent, child)) {
-      continue
-    }
-    parentOf.set(child, parent)
-    out.push({
-      sessionId: child,
-      parentSessionId: parent,
-      via: 'send',
-      at: Number(row.at)
-    })
   }
   return out
 }
@@ -371,14 +335,16 @@ export function pulseChats(core: () => PulseCore) {
     ): HqChatLinksResult => listChatLinks(core(), leadTitleRoom, board, storedOnly),
     titles: (leadTitleRoom: string | null, board?: BoardLabels) =>
       listChatTitles(core(), leadTitleRoom, board),
-    /** Custom build (quiet-notifications): another agent launched or fed this chat. */
+    /** Custom build (quiet-notifications): another agent launched this chat, or its dispatch opened it.
+     *  Why the asking chat: what the router or a night run opened still rings. */
     isAgentOpened: (sessionId: string): boolean =>
       !!core()
         .db.prepare(
-          'SELECT 1 AS one FROM chat_links WHERE session_id = ? UNION ALL ' +
-            'SELECT 1 FROM sessions WHERE session_id = ? AND parent_session_id IS NOT NULL'
+          "SELECT 1 AS one FROM chat_links WHERE session_id = ? AND via = 'launch' UNION ALL " +
+            'SELECT 1 FROM sessions WHERE session_id = ? AND parent_session_id IS NOT NULL UNION ALL ' +
+            "SELECT 1 FROM chat_events WHERE session_id = ? AND kind = 'opened' AND other_session_id IS NOT NULL"
         )
-        .get(sessionId, sessionId),
+        .get(sessionId, sessionId, sessionId),
     launchLinks: (): HqChatLink[] => listChatLaunchLinks(core()),
     recordedLaunches: (): HqChatLink[] => listRecordedLaunches(core()),
     setRole: (input: Parameters<typeof setChatRole>[1]): void => setChatRole(core(), input),

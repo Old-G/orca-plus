@@ -227,16 +227,5 @@ export function leadOfChat(core: PulseCore, sessionId: string): string | null {
     const id = String(moved.to_session_id ?? '')
     return id && !core.db.prepare('SELECT 1 FROM sessions WHERE session_id = ?').get(id) ? id : null
   }
-  const links = core.db
-    .prepare(
-      `SELECT parent_session_id, via FROM chat_links WHERE session_id IN (${marks}) ORDER BY at DESC`
-    )
-    .all(...chain)
-  if (links.some((link) => link.via === 'launch')) {
-    return null
-  }
-  const lead = links
-    .map((link) => String(link.parent_session_id))
-    .find((id) => LEAD_ROLES.has(roleOf(core, id) ?? ''))
-  return lead ? supervisorSuccessor(core, lead) : null
+  return null
 }

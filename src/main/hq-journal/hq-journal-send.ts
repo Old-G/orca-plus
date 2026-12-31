@@ -363,8 +363,7 @@ export function createHqSend(
       },
       ...(ownerAnswers ? [journalEntryAsInput(quoted, { status: 'done' })] : [])
     ])
-    // Custom build (hq-plus-chat-tree): a chat that hands another chat work is its parent in HQ+'s
-    // «By work» tree, unless it already has one; the owner typing in HQ+ is no chat.
+    // Why: the history keeps who wrote first; a message makes the sender no parent (TR1).
     if (!cold && scope.sessionId && scope.sessionId !== target.sessionId) {
       deps.pulse.linkChat?.({
         sessionId: target.sessionId,

@@ -226,7 +226,8 @@ export async function sweepHqSessions(
           journal,
           deps.dispatcherCaller(),
           action.decision,
-          entry.body ?? ''
+          entry.body ?? '',
+          entry.refKind === 'session' ? entry.refId : null
         )
         deps.pulse.record([journalEntryAsInput(entry, { status: 'done' })])
       }

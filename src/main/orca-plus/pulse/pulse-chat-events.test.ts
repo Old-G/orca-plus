@@ -190,6 +190,18 @@ describe('chat events: live writers', () => {
     ])
   })
 
+  it('keeps the first message to a chat nobody launched, and the launch that comes after it (TR1)', () => {
+    const c = core()
+    linkChat(c, { sessionId: 'W1', parentSessionId: 'P1', via: 'send', at: 1 })
+    linkChat(c, { sessionId: 'W1', parentSessionId: 'P2', via: 'send', at: 2 })
+    linkChat(c, { sessionId: 'W1', parentSessionId: 'L1', via: 'launch', at: 3 })
+    linkChat(c, { sessionId: 'W1', parentSessionId: 'P3', via: 'send', at: 4 })
+    expect(chatEventsOf(c, 'W1').map((e) => [e.kind, e.otherSessionId])).toEqual([
+      ['relay', 'P1'],
+      ['launch', 'L1']
+    ])
+  })
+
   it('a chat goes back through its handoffs to the one that started the work; a launch is not one (T23)', () => {
     const c = core()
     const handoff = (sessionId: string, otherSessionId: string, at: number) =>
