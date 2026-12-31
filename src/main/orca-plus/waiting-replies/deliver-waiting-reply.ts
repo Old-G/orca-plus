@@ -1,5 +1,5 @@
 // Custom build (hq-waiting-replies): hands a person's answer to the native chat that waits for it,
-// through the composer's own send (queued while a turn runs). Never typed into a terminal: once its
+// through the composer's own send (into the turn it runs). Never typed into a terminal: once its
 // agent exits, the pane is a shell and someone else's words would run as commands.
 import type { AgentJournalMessageItem } from '../../../shared/agent-session/journal/agent-session-journal-types'
 import type { PulseWaiting } from '../../../shared/pulse-types'
@@ -179,7 +179,9 @@ export async function submitNativeTurn(
       body,
       operationId,
       expectedRuntimeFence: fence,
-      delivery: 'queue',
+      // Why not behind the turn: one lasts for hours, and 9 of the owner's 11 messages waited over an hour
+      // (31.12). A chat that asks something still gets it once answered: the host holds it.
+      delivery: 'now',
       ...(validate
         ? {
             beforeRun: validate,
