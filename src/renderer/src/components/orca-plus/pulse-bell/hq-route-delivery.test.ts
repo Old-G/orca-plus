@@ -51,6 +51,28 @@ it('waits for a sleeping chat without an error, sends once and says where it wen
   expect(toast.error).not.toHaveBeenCalled()
   expect(toast.dismiss).toHaveBeenCalledWith('wait')
   expect(toast.success).toHaveBeenCalledTimes(1)
+  expect(toast.info).not.toHaveBeenCalled()
+})
+
+it('stops spinning within seconds when the chat is busy, and still says when it took the message', async () => {
+  sendToChat.mockResolvedValue(pending)
+  const sent = sendHqRoutePromptTo(target, 'text', { ...card, id: 'busy' })
+  await vi.advanceTimersByTimeAsync(5_000)
+  expect(toast.info).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(3 * 60_000)
+
+  // The same notice, not a second one, and it goes away by itself.
+  expect(toast.loading).toHaveBeenCalledTimes(1)
+  expect(toast.info.mock.calls).toEqual([
+    [expect.stringContaining('«Lead»'), { id: 'wait', duration: expect.any(Number) }]
+  ])
+  expect(toast.success).not.toHaveBeenCalled()
+
+  sendToChat.mockResolvedValue({ ok: true, deliveredTo: 'lead' })
+  await vi.advanceTimersByTimeAsync(2_000)
+  expect(await sent).toEqual({ sent: true, sessionId: 'lead' })
+  expect(toast.success).toHaveBeenCalledTimes(1)
+  expect(sendToChat.mock.calls.slice(1).every(([, , chosen]) => chosen.check)).toBe(true)
 })
 
 it('stops at a refusal and never sends again by itself', async () => {

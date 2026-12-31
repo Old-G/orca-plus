@@ -7,6 +7,10 @@ import { resolveAgentSessionTabTitle } from '../../tab-bar/model/tab-bar-item-mo
 // Why: a chat that was asleep took 73 s to take its turn (22.12).
 const DELIVERY_STEP_MS = 2_000
 const DELIVERY_WAIT_MS = 10 * 60_000
+// Why: a busy chat takes its mail when its turn ends, so the spinner would turn for minutes and read as
+// stuck; the owner then sent the same message a second way (31.12).
+const DELIVERY_SPIN_MS = 6_000
+const DELIVERY_NOTE_MS = 7_000
 
 /** The open chat's tab title, for naming the chat a card waits on. */
 export function hqChatTitle(sessionId: string | undefined): string | null {
@@ -109,12 +113,25 @@ export async function untilTaken<T>(
   if (!pending(result)) {
     return { result, waited: false }
   }
-  const until = Date.now() + DELIVERY_WAIT_MS
+  const started = Date.now()
   const id = toast.loading(saying)
+  let spinning = true
   try {
-    while (pending(result) && Date.now() < until) {
+    while (pending(result) && Date.now() - started < DELIVERY_WAIT_MS) {
       await new Promise((resolve) => setTimeout(resolve, DELIVERY_STEP_MS))
       result = await ask(true)
+      if (spinning && pending(result) && Date.now() - started >= DELIVERY_SPIN_MS) {
+        spinning = false
+        // The same id: the spinner itself becomes a note that goes away; the checks go on unseen.
+        toast.info(
+          translate(
+            'auto.hqRoute.whenFree',
+            '«{{name}}» takes the message as soon as it is free. No need to send it again.',
+            { name }
+          ),
+          { id, duration: DELIVERY_NOTE_MS }
+        )
+      }
     }
     return { result, waited: true }
   } finally {
