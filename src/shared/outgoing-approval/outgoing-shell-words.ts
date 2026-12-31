@@ -145,7 +145,8 @@ export function readWords(text: string, from: number): Word[] | null {
 
 let lastKeys: { text: string; keys: string[] } | null = null
 
-function keysOf(text: string): string[] {
+/** `contextKeys` of the text last asked about, kept: many rules read the same command. */
+export function keysOf(text: string): string[] {
   if (lastKeys?.text !== text) {
     lastKeys = { text, keys: contextKeys(text) }
   }

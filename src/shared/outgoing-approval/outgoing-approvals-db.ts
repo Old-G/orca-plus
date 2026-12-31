@@ -1,12 +1,16 @@
 // Custom build (approve-short-list, lead 22.12): a write to the database that keeps the owner's own answers;
 // it could approve anything.
 import { withoutProvenReads } from './outgoing-approvals-read'
+import { textsApart } from './outgoing-own-text'
 import { writesSql } from './outgoing-remote-write'
 import { runsUnseenSql } from './outgoing-shell-remote'
 
 // Why anchored: one look at the whole command, however many times it names the database.
 export const APPROVALS_DB = /^[\s\S]*?orca-plus-pulse\.db/
-const OPENS_DATABASE = /\bsqlite3[ \t][^\n;|&]*|\bconnect\([^\n]*/g
+// Why to the call's own bracket: a label in the SQL after it opens nothing.
+const OPENS_DATABASE = /\bsqlite3[ \t][^\n;|&]*|\bconnect\((?:[^()\n]|\([^()\n]*\))*/g
+// Why never a read: its options can undo each other, so no text of them proves it.
+const NODE_OPENS = /\bDatabaseSync\(/
 const READ_ONLY = /mode=ro\b|immutable=1|-readonly\b/
 const COPIES = String.raw`(?:\b(?:cp|mv|ln|rm|dd|rsync|truncate)\s|>)`
 const DOT_COPIES = String.raw`\.(?:ba|sa|cl)[a-z]*(?=\s)`
@@ -29,10 +33,25 @@ function replacesApprovalsDbByName(command: string): boolean {
 
 /** Why each call (review 22.12): one read-only label excused the next call, which wrote. */
 function onlyReadsDatabases(command: string): boolean {
-  const calls = command.match(OPENS_DATABASE) ?? []
-  return calls.length > 0 && calls.every((call) => READ_ONLY.test(call))
+  const isLabelled = (text: string): boolean => {
+    const calls = text.match(OPENS_DATABASE) ?? []
+    return !NODE_OPENS.test(text) && calls.length > 0 && calls.every((call) => READ_ONLY.test(call))
+  }
+  if (!isLabelled(command)) {
+    return false
+  }
+  // A label in one text says nothing of a step in another that also has the database's name.
+  const { own, heredocs } = textsApart(command)
+  const isShared = isLabelled(own)
+  return (
+    isShared ||
+    ![own, ...heredocs].some(
+      (text) => (NAMES_DB.test(own) || NAMES_DB.test(text)) && mayWrite(text) && !isLabelled(text)
+    )
+  )
 }
 
+const NAMES_DB = /orca-plus-pulse\.db/
 const mayWrite = (text: string): boolean => writesSql(text) || runsUnseenSql(text)
 
 /**

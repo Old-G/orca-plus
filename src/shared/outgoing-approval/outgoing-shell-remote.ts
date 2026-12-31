@@ -1,9 +1,11 @@
 // Custom build (outgoing-approval): when a shell call deletes or writes on a server. The wide reading
 // (`holds…`) decides what the journal keeps; the short one below it, what nobody can take back.
+import { isWithin, textsApart } from './outgoing-own-text'
 import { goesOnlyToOwnHosts, sendsToServer } from './outgoing-remote-own-rules'
 import { isExplicitSqlRead, writesFiles, writesRemoteEnv } from './outgoing-remote-read'
 import { namesOtherEngine, serverText, SSH_WORD } from './outgoing-remote-scope'
 import { CLI_OPTIONS, SCHEMA_MIGRATION, writesSql } from './outgoing-remote-write'
+import { keysOf } from './outgoing-shell-words'
 
 // Why: a command word starts the text or follows a separator, a subshell, whitespace, a quote
 // (`bash -c "git push"`) or a path (`/usr/bin/ssh`).
@@ -13,12 +15,10 @@ export const START = String.raw`(?:^|[\s;&|(\x60{"'/]|\$\()`
 export const REMOTE_CALL = new RegExp(
   String.raw`${START}(?:${SSH_WORD}|psql|mysql|mariadb|mongosh?|redis-cli|pg_restore|mongorestore|dropdb|dropuser|kubectl\s+${CLI_OPTIONS}(?:exec|run|debug|create\s+${CLI_OPTIONS}(?:job|cronjob|deployment|deploy)))\s`
 )
-// Why: a Docker context, `-H` or DOCKER_HOST runs the call on another machine without any ssh in the text.
-const REMOTE_DOCKER = /\bdocker(?:-compose)?\s+(?:-{1,2}[\w-]+(?:=\S+)?\s+)*?(?:-H|-c)[=\s]/
 
 // Why: run on another machine or database, these cannot be taken back.
 const REMOTE_DESTRUCTION =
-  /\brm\s+(?:--?[\w-]+\s+)*?(?:-[a-z]*[rf]|--recursive|--force)|\b(?:DROP\s+(?:TABLE|DATABASE|SCHEMA)|TRUNCATE|DELETE\s+FROM)\b|\bdocker\s+(?:volume\s+rm|system\s+prune|(?:container\s+)?rm\s+(?:--?[\w-]+\s+)*?(?:-[a-z]*f|--force))\b|\bdropDatabase\s*\(/i
+  /\brm\s+(?:--?[\w-]+\s+)*?(?:-[a-z]*[rf]|--recursive|--force)|\b(?:DROP\s+(?:TABLE|DATABASE|SCHEMA)|TRUNCATE|DELETE\s+FROM)\b|\b(?:docker|podman(?:-remote)?|nerdctl)\s+(?:volume\s+rm|system\s+prune|(?:container\s+)?rm\s+(?:--?[\w-]+\s+)*?(?:-[a-z]*f|--force))\b|\bdropDatabase\s*\(/i
 // What a database client drops or overwrites without a word of SQL.
 const DROPS_DATA =
   /\bdropDatabase\s*\(|\b(?:pg_restore|mongorestore|dropdb|dropuser)\b|\bflush(?:all|db)\b|\bredis-cli\b[^\n;|&]*\s(?:(?:get)?del|unlink|(?:get|m)?set(?:ex|nx|range)?|getex|append|(?:in|de)cr\w*|p?expire\w*|rename(?:nx)?|restore|[lr](?:push|pop)x?|l(?:rem|set|trim|insert|move)|[sz](?:add|rem\w*|pop\w*|move)|h(?:m?set(?:nx)?|del|incrby\w*)|x(?:add|del|trim)|eval\w*|shutdown|swapdb)\b/i
@@ -79,7 +79,6 @@ export function holdsRemoteWrite(segment: string, command: string, raw: string):
 export function callsServer(shell: string): boolean {
   return (
     namesOtherEngine(shell) ||
-    REMOTE_DOCKER.test(shell) ||
     [...shell.matchAll(new RegExp(REMOTE_CALL.source, 'g'))].some(({ index }) =>
       runsOnServer(/^[\s\S][^\n;|&]*/.exec(shell.slice(index))?.[0] ?? '', shell)
     )
@@ -133,7 +132,11 @@ export function runsUnseenSql(command: string): boolean {
   }
   if (
     [...shell.matchAll(SQL_HIDDEN)].some(
-      ([, name]) => !name || !new RegExp(`\\b${name}(?:=(?!["']?\\$)| in )`).test(shell)
+      ({ 1: name, index }) =>
+        !name ||
+        ![...shell.matchAll(new RegExp(`\\b${name}(?:=(?!["']?\\$)| in )`, 'g'))].some((set) =>
+          isWithin(keysOf(shell), index, set.index)
+        )
     )
   ) {
     return true
@@ -151,13 +154,28 @@ export function runsUnseenSql(command: string): boolean {
 const REMOTE_DB =
   /\w:\/\/[^\s'"@/]*@(?!127\.)[\w-]+\.[\w.-]|host\s*=\s*\\?["']?(?!127\.|0\.0|host\.docker\.)[\w-]+\.[\w.-]|\.env\.prod/i
 
+/** SQL that writes, unless a search in the same text only looks for it. */
+function namesSqlWrite(shell: string): boolean {
+  if (!writesSql(shell)) {
+    return false
+  }
+  if (!SEARCHES.test(shell) || RUNS_SQL.test(shell)) {
+    return true
+  }
+  const { own, heredocs } = textsApart(shell)
+  return (
+    !SEARCHES.test(own) &&
+    [own, ...heredocs].some((text) => !SEARCHES.test(text) && writesSql(text))
+  )
+}
+
 /** A server's database is written by any client: SQL, a migration, or a drop without SQL. */
 export function writesServerDatabase(shell: string): boolean {
   return (
     (callsServer(shell) || REMOTE_DB.test(shell)) &&
     !isExplicitSqlRead(shell) &&
     (SCHEMA_MIGRATION.test(shell) ||
-      ((!SEARCHES.test(shell) || RUNS_SQL.test(shell)) && writesSql(shell)) ||
+      namesSqlWrite(shell) ||
       DROPS_DATA.test(shell) ||
       (MONGO.test(shell) && MONGO_WRITE.test(shell)) ||
       runsUnseenSql(shell))
@@ -167,7 +185,7 @@ export function writesServerDatabase(shell: string): boolean {
 // Why wider than a file write (review r2, 22.12): on a host off the list a checkout, an unpacked archive or a
 // stopped service is a change too. What this misses still passes, as everything unknown does.
 const CHANGES_MACHINE =
-  /\bgit\s(?:[^\n;|&]*?\s)?(?:reset|clean|checkout|switch|restore|pull|merge|rebase|stash|apply)(?![\w-])|\bdocker\b[^\n;|&]*?\s(?:up|down|rm|rmi|stop|kill|build|load|prune|cp)\b|\b(?:systemctl|service|launchctl)\s(?![^\n;|&]*\b(?:status|is-\w+|show|cat|list[\w-]*)\b)|\btar\s+-?-?[a-z]*x|(?<![\w./-])(?:unzip|mkdir|chmod|chown|touch|user(?:add|del|mod)|passwd|reboot|shutdown|p?kill|killall|make)\s|\b(?:apt(?:-get)?|yum|dnf|apk|brew|pip3?|npm|pnpm|yarn|bun|snap)\s(?:[^\n;|&]*?\s)?(?:install|ci|add|remove|upgrade|run|purge|uninstall)\b/
+  /\bgit\s(?:[^\n;|&]*?\s)?(?:reset|clean|checkout|switch|restore|pull|merge|rebase|stash|apply)(?![\w-])|\b(?:docker|podman(?:-remote)?|nerdctl)\b[^\n;|&]*?\s(?:up|down|rm|rmi|stop|kill|build|load|prune|cp)\b|\b(?:systemctl|service|launchctl)\s(?![^\n;|&]*\b(?:status|is-\w+|show|cat|list[\w-]*)\b)|\btar\s+-?-?[a-z]*x|(?<![\w./-])(?:unzip|mkdir|chmod|chown|touch|user(?:add|del|mod)|passwd|reboot|shutdown|p?kill|killall|make)\s|\b(?:apt(?:-get)?|yum|dnf|apk|brew|pip3?|npm|pnpm|yarn|bun|snap)\s(?:[^\n;|&]*?\s)?(?:install|ci|add|remove|upgrade|run|purge|uninstall)\b/
 
 // Why any pipe: what `… | ssh h` reads lands on that server.
 const PIPED_TO_SERVER = /\|\s*(?:[^\s|]*\/)?ssh\s/

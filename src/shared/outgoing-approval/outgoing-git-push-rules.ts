@@ -1,4 +1,7 @@
 // Custom build (outgoing-approval): which `git push` rewrites or deletes remote history.
+import { isWithin } from './outgoing-own-text'
+import { keysOf } from './outgoing-shell-words'
+
 // Why: a target the shell would expand or unquote cannot be judged from its text.
 const SHELL_EXPANSION = /[$`\\'"{}~]/
 // Why (lead 21.12): git expands `*`, `?` and `[` in a refspec itself, so a pattern can name a shared branch.
@@ -80,11 +83,16 @@ const FOLDER_CHANGE = /(?:^|[\n;&|({'"])\s*(?:cd|pushd)\s+("[^"]*"|'[^']*'|[^\s;
 const BRANCH_CHANGE =
   /\bgit\b[^\n;|&]*\s(?:checkout(?!\s+--\s)|switch|worktree|symbolic-ref|branch\s+-\w*[mMcC])\b/
 // Why: a push run on a server or in a container sends the branch checked out there.
-const RUNS_ELSEWHERE = /\b(?:ssh|docker|kubectl)\s/
+const RUNS_ELSEWHERE = /\b(?:ssh|docker|podman(?:-remote)?|nerdctl|kubectl)\s/
 const EVERY_BRANCH = /^(?:--(?:all|branches|mirror|prune|tags|delete)|-[a-zA-Z]*d[a-zA-Z]*)$/
 
 /** The branch a push without a name sends; null when the text moves it or hides the folder. */
-function currentBranch(git: string[], before: string, cwd: string | null): string | null {
+function currentBranch(
+  git: string[],
+  before: string,
+  cwd: string | null,
+  counts: (move: number) => boolean
+): string | null {
   if (
     BRANCH_CHANGE.test(before) ||
     RUNS_ELSEWHERE.test(before) ||
@@ -92,9 +100,9 @@ function currentBranch(git: string[], before: string, cwd: string | null): strin
   ) {
     return null
   }
-  const moves = [...before.matchAll(FOLDER_CHANGE)].map((move) =>
-    move[1].replace(/^['"]|['"]$/g, '')
-  )
+  const moves = [...before.matchAll(FOLDER_CHANGE)]
+    .filter((move) => counts(move.index + move[0].search(/cd|pushd/)))
+    .map((move) => move[1].replace(/^['"]|['"]$/g, ''))
   const folder = git[1] ?? moves.at(-1) ?? null
   // Why: a relative folder is read from the chat's own, which an earlier `cd` has left.
   const left = git[1] ? moves.length : moves.length - 1
@@ -104,21 +112,30 @@ function currentBranch(git: string[], before: string, cwd: string | null): strin
 }
 
 /** The destructive push reaches a shared branch, or one nothing here can name. */
-export function rewritesSharedBranch(segment: string, before: string, cwd: string | null): boolean {
+export function rewritesSharedBranch(
+  segment: string,
+  shell: string,
+  at: number,
+  cwd: string | null
+): boolean {
   const push = readPush(segment)
   if (!push) {
     return true
   }
   const shared = (branch: string | null): boolean => branch === null || isSharedBranch(branch)
-  if (push.refs.length === 0) {
-    return (
-      push.args.some((arg) => EVERY_BRANCH.test(arg)) ||
-      shared(currentBranch(push.git, before, cwd))
+  const before = shell.slice(0, at)
+  const gitAt = shell.indexOf('git', at)
+  // Why both: a `cd` in a note or a subshell moves this push nowhere, and one in a sourced text may.
+  const pushesShared = (): boolean =>
+    [() => true, (move: number) => isWithin(keysOf(shell), gitAt, move)].some((counts) =>
+      shared(currentBranch(push.git, before, cwd, counts))
     )
+  if (push.refs.length === 0) {
+    return push.args.some((arg) => EVERY_BRANCH.test(arg)) || pushesShared()
   }
   return push.refs.some((ref) =>
     /^(?:HEAD|@)$/.test(ref)
-      ? shared(currentBranch(push.git, before, cwd))
+      ? pushesShared()
       : SHELL_EXPANSION.test(ref) || REFSPEC_PATTERN.test(ref) || shared(branchOf(ref) || null)
   )
 }

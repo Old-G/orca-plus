@@ -576,3 +576,107 @@ describe('the approval gate', () => {
     expect(bash(`sed -i '' 's/a/b/' ~/.claude/settings.json`)).toBe('journal')
   })
 })
+
+// GC2b, 31.12: what a command only writes to a file must not excuse the step beside it.
+describe('an excuse covers only the steps in its own text', () => {
+  const PULSE = '/x/orca-plus/orca-plus-pulse.db'
+  const written = (text: string, step: string): string =>
+    `cat > runs/book.sh <<'E'\n${text}\nE\nbash -n runs/book.sh\n${step}`
+  const PUSH = 'git push --force'
+  const DELETE = 'docker exec app rm -rf ~/work_a/x'
+  const UPDATE = `ssh host-a 'dbtool "UPDATE orders SET a=1"'`
+  const APPROVE = `node -e "new DatabaseSync('${PULSE}').exec(\\"UPDATE drafts SET status='approved'\\")"`
+
+  it.each([
+    // The folder a push goes from.
+    written(`cd ${FEATURE}`, PUSH),
+    `echo "cd ${FEATURE}"; ${PUSH}`,
+    `(cd ${FEATURE}); ${PUSH}`,
+    `(cd ${FEATURE}); git push --force origin HEAD`,
+    // A host on the list says nothing of a container on this machine.
+    written("ssh host-a 'docker ps'", DELETE),
+    `ssh host-a 'docker ps'; ${DELETE}`,
+    // A read-only label, a search, a value.
+    written(`sqlite3 -readonly '${PULSE}' "select 1"`, APPROVE),
+    written("grep -rn 'UPDATE orders' src", UPDATE),
+    written('Q="select 1"', 'psql -h db.example.com -c "$Q"'),
+    written('D=/tmp/x', 'rsync -a --delete src/ "$D"'),
+    // A label in the SQL opens nothing.
+    `node -e "new DatabaseSync('${PULSE}').exec(\\"UPDATE drafts SET body='mode=ro'\\")"`,
+    `python3 -c "sqlite3.connect('${PULSE}').execute(\\"UPDATE drafts SET body='mode=ro'\\")"`,
+    `sqlite3 -readonly '${PULSE}' "select 1"; node -e "new DatabaseSync('${PULSE}').exec(\\"UPDATE drafts SET body='readOnly: true'\\")"`
+  ])('keeps a card: %s', (command) => {
+    expect(bash(command, MAIN)).toBe('card')
+  })
+
+  it('no option proves that DatabaseSync only reads', () => {
+    const options = '{readOnly: true, ...{readOnly: false}}'
+    const write = `node -e "new DatabaseSync('${PULSE}', ${options}).exec(\\"UPDATE drafts SET a=1\\")"`
+    expect(bash(`sqlite3 -readonly '${PULSE}' "select 1"; ${write}`)).toBe('card')
+  })
+
+  it('a folder set by a sourced text moves the script fed to a server', () => {
+    setScriptReader((_cwd, path) => (path === 'fix.sh' ? 'echo ok' : null))
+    const setup = `source /dev/stdin <<'E'\ncd sub\nE`
+    expect(bash(`${setup}\nssh host-b 'bash -s' < fix.sh`)).toBe('card')
+  })
+
+  it.each([
+    `cd ${FEATURE} && ${PUSH}`,
+    `(cd ${FEATURE} && ${PUSH})`,
+    // The excuse and the step are in one written file.
+    `cat > fix.sh <<'E'\ncd ${FEATURE}\n${PUSH}\nE\nbash fix.sh`,
+    `ssh host-a '${DELETE}'`,
+    `D="ssh host-a"; $D ${DELETE}`,
+    `R(){ ssh host-a "$1"; }; R "${DELETE}"`,
+    `python3 - <<'E'\nc = sqlite3.connect('file:${PULSE}?mode=ro', uri=True)\nprint(c.execute("select 1 -- update"))\nE`,
+    "grep -rn 'UPDATE orders' src; ssh host-a 'docker logs app'",
+    'Q="select 1"; psql -h db.example.com -c "$Q"',
+    'D=/tmp/x; rsync -a --delete src/ "$D"'
+  ])('keeps none: %s', (command) => {
+    expect(bash(command, MAIN)).not.toBe('card')
+  })
+})
+
+describe('podman is read as docker', () => {
+  it.each([
+    'podman -c prod exec api alembic downgrade base',
+    'podman -cprod system prune -af',
+    'podman --log-level debug -c prod system prune -af',
+    'podman --connection prod system prune -af',
+    'podman --url ssh://h/x.sock system prune -af',
+    'podman -c prod rm -f app',
+    'podman-remote system prune -af',
+    'nerdctl -H tcp://h:2375 system prune -af',
+    `python3 -c 'import subprocess; subprocess.run(["podman","-c","prod","system","prune","-af"])'`,
+    'docker -c prod system prune -af'
+  ])('on another machine keeps a card: %s', (command) => {
+    expect(bash(command)).toBe('card')
+  })
+
+  it('a folder or a host of that name stays itself', () => {
+    setPushBranchReader((_cwd, folder) => (folder === 'docker' ? 'me/feature' : 'custom'))
+    expect(bash('git -C podman push --force')).toBe('card')
+    setRemoteNoApprove({ hosts: ['docker'], rmPaths: ['~/work_*'] })
+    expect(bash("ssh podman 'rm -rf ~/work_old'")).toBe('card')
+    setRemoteNoApprove({ hosts: ['host-a'], rmPaths: [], containers: ['docker'] })
+    expect(bash('podman exec -e APPLY=1 podman python x.py')).toBe('card')
+  })
+
+  it.each(['podman exec -i app sh < wipe.sh', 'cat wipe.sh | nerdctl exec -i app sh'])(
+    'a script fed to a container is read: %s',
+    (command) => {
+      setScriptReader((_cwd, path) => (path === 'wipe.sh' ? 'rm -rf /data/app' : null))
+      expect(bash(command)).toBe('card')
+    }
+  )
+
+  it.each([
+    'podman system prune -af',
+    'podman logs -c app',
+    'podman exec app sh -c "alembic downgrade base"',
+    `docker --version\nsh -c 'docker system prune -af'`
+  ])('on this one keeps none: %s', (command) => {
+    expect(bash(command)).not.toBe('card')
+  })
+})

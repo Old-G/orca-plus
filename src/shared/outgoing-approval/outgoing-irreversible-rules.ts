@@ -6,6 +6,7 @@ import type { OutgoingHoldClass } from './outgoing-action'
 import { isDestructiveGitPush, rewritesSharedBranch } from './outgoing-git-push-rules'
 import { deletesWholeRepo, dropsDockerVolumes } from './outgoing-hold-class'
 import { namesLocalPlaces } from './outgoing-local-places'
+import { seenFrom } from './outgoing-own-text'
 import { goesOnlyToOwnHosts, removesServerData } from './outgoing-remote-own-rules'
 import { serverPlaces } from './outgoing-remote-scope'
 import { REMOTE_DB_URL_RULE } from './outgoing-remote-write'
@@ -48,6 +49,7 @@ export function rsyncDeletesElsewhere(call: string, shell: string, at: number): 
   return (
     /:|\s-e\b/.test(call) ||
     !namesLocalPlaces(call, shell) ||
+    !namesLocalPlaces(call, seenFrom(shell, at)) ||
     serverPlaces(shell, contextKeys(shell))(at)
   )
 }
@@ -72,7 +74,7 @@ export const IRREVERSIBLE_RULES: ShellRule[] = [
     hold: 'prod',
     pattern: GIT_PUSH,
     holds: (segment, shell, cwd, at) =>
-      isDestructiveGitPush(segment) && rewritesSharedBranch(segment, shell.slice(0, at), cwd)
+      isDestructiveGitPush(segment) && rewritesSharedBranch(segment, shell, at, cwd)
   },
   {
     service: 'GitHub',
