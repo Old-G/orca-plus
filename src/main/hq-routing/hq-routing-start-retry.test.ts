@@ -44,6 +44,17 @@ const startFailed = (sequence: number) =>
   })
 
 describe('hqFixerStartOf', () => {
+  it('the task is answered only by its own turn, not by the reply to a later message', () => {
+    const agent = item(5, {
+      kind: 'message',
+      role: 'assistant',
+      blocks: [{ type: 'text', text: 'x' }]
+    })
+    const rows = [prompt(1, 'the task'), opened(2, 1), prompt(3, 'unrelated'), opened(4, 3)]
+    expect(hqFixerStartOf([...rows, inTurn(agent, 4)]).firstAnswered).toBe(false)
+    expect(hqFixerStartOf([...rows, inTurn(agent, 2)]).firstAnswered).toBe(true)
+  })
+
   it('a follow-up is answered only by an agent row after that very message', () => {
     const agent = (sequence: number) =>
       item(sequence, {

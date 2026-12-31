@@ -70,6 +70,8 @@ export type HqRouteAction = {
   refused?: boolean
   /** Custom build (codex-fix-skip, owner 23.12): it waits because Orca+ cannot tell whether the code is in an open MR. */
   unclearMr?: boolean
+  /** The launch outlived the pass and still runs; not a failure (owner 31.12). */
+  starting?: true
 }
 
 /** Custom build (hq-fix-now-all): a finding «Fix now» left alone — a chat already has it. */
@@ -80,6 +82,8 @@ export type HqRouteHandled = {
   address: string | null
   /** The commit it was closed with, when the chat named one. */
   commit: string | null
+  /** The chat still holding it, for the card's link; absent once closed or when the chat is not today's. */
+  sessionId?: string
 }
 
 /** Custom build (hq-fix-start-retry, owner 11.12): a fixing chat whose Claude never started, and what the router
@@ -91,10 +95,16 @@ export type HqRouteStartFailed = {
   findings: string[]
   /** Retries made so far. */
   attempts: number
-  state: 'retried' | 'waiting' | 'due' | 'gave_up' | 'unconfirmed'
+  /** `returned`: while «Fix now» waited, the pass took these findings back; no chat has them. */
+  state: 'retried' | 'waiting' | 'due' | 'gave_up' | 'unconfirmed' | 'returned'
   /** When the next retry may go; null once it gave up. */
   nextAt: number | null
+  /** `unconfirmed` whose start did fail: its project fell to level 0, so the task is not sent again. */
+  failed?: true
 }
+
+/** A fixing chat seen answering its task. */
+export type HqRouteWorking = { project: string; address: string | null; sessionId: string }
 
 export type HqRouteResult = {
   dryRun: boolean
@@ -109,6 +119,8 @@ export type HqRouteResult = {
   replies?: HqReplyRouteAction[]
   /** Custom build (hq-fix-start-retry): fixing chats that never started; their findings are not handled. */
   startFailed?: HqRouteStartFailed[]
+  /** With a report given: the chats this press opened or waited for that answered. Absent from an older host. */
+  working?: HqRouteWorking[]
   problems: string[]
 }
 

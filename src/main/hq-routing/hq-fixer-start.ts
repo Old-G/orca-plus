@@ -15,6 +15,8 @@ export type HqFixerStart = {
   lastAgentAt?: number | null
   /** Why (Codex 12.12): later user messages, each answered only by agent output in its own journal turn. */
   followUps?: { text: string; answered: boolean }[]
+  /** The first message, answered the same way: a reply to another message is no start on the task. */
+  firstAnswered?: boolean
 }
 
 function failureKind(body: AgentJournalRenderItem['body']): string | null {
@@ -83,6 +85,7 @@ export function hqFixerStartOf(
   let failedSinceLastPrompt = false
   let lastAgentAt: number | null = null
   const followUps: { text: string; answered: boolean }[] = []
+  let first: { text: string; answered: boolean } | null = null
   /** Follow-ups by item id, with the running turn the provider took them into as a steer (null when none). */
   const byItem = new Map<
     string,
@@ -95,16 +98,17 @@ export function hqFixerStartOf(
         .filter(isTextBlock)
         .map((block) => block.text)
         .join('\n')
-      if (prompt === null) {
+      const followUp = { text, answered: false }
+      if (first === null) {
         prompt = text
+        first = followUp
       } else {
-        const followUp = { text, answered: false }
         followUps.push(followUp)
-        byItem.set(item.itemId, {
-          followUp,
-          joined: steeredInto.get(item.itemId) ?? null
-        })
       }
+      byItem.set(item.itemId, {
+        followUp,
+        joined: steeredInto.get(item.itemId) ?? null
+      })
       failedSinceLastPrompt = false
       continue
     }
@@ -132,7 +136,7 @@ export function hqFixerStartOf(
     }
   }
   if (lastAgentAt !== null) {
-    return { state: 'started', prompt, lastAgentAt, followUps }
+    return { state: 'started', prompt, lastAgentAt, followUps, firstAnswered: first?.answered }
   }
   return { state: failedSinceLastPrompt ? 'failed' : 'pending', prompt, lastAgentAt }
 }
