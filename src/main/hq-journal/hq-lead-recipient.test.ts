@@ -25,6 +25,7 @@ let tabs: Set<string>
 let plans: HqPlanText[]
 let pinned: boolean
 let sent: string[]
+let prompts: string[]
 let timers: (() => void)[]
 let clock: number
 
@@ -72,6 +73,7 @@ beforeEach(async () => {
   plans = []
   pinned = false
   sent = []
+  prompts = []
   timers = []
   const pulse = {
     record: (inputs: Parameters<PulseDb['recordJournal']>[0]) => db.recordJournal(inputs),
@@ -93,13 +95,15 @@ beforeEach(async () => {
     getSession: pulse.getSession,
     listSessionsByAddress: pulse.listSessionsByAddress,
     deliverySession: pulse.deliverySession,
+    liveSessionOf: (id: string) => db.chats.liveSessionOf(id),
     reassignedTo: (lead: readonly string[]) => db.chats.leadsReassignedTo(lead)
   }
-  const deliver = async (sessionId: string): Promise<boolean> => {
+  const deliver = async (sessionId: string, prompt: string): Promise<boolean> => {
     if (!tabs.has(sessionId)) {
       return false
     }
     sent.push(sessionId)
+    prompts.push(prompt)
     return true
   }
   const delivery = {
@@ -200,14 +204,27 @@ it.each([
   }
 )
 
-it('a report added after a handoff leaves the queue with the first chat, which can outlive its heir', async () => {
-  await threads.send({ sessionId: 'w1' }, { address: OLD, text: 'DONE · one' })
+it('a report to the heir on the same thread never joins the queue of the chat before it', async () => {
+  await threads.send({ sessionId: 'w1' }, { address: OLD, text: 'DONE · for old' })
   note('next', OLD, 'old')
   tabs.add('next')
-  await threads.send({ sessionId: 'w1' }, { address: 'next', text: 'DONE · two' })
+  await threads.send({ sessionId: 'w1' }, { address: 'next', text: 'DONE · for next' })
   tabs.delete('next')
   await runTimers(HQ_LEAD_BATCH_MAX_TRIES)
-  expect(sent).toEqual(['old'])
+  expect(sent).toEqual(['next', 'old'])
+  expect(prompts.map((text) => text.match(/for (old|next)/g))).toEqual([['for next'], ['for old']])
+})
+
+it('a new Lead that two open chats continue is no successor: the held message goes back', async () => {
+  await threads.send({ sessionId: 'w1' }, { address: OLD, text: 'DONE · held' })
+  LEAD_IS['handed over']()
+  tabs.delete('next')
+  for (const fork of ['fork-1', 'fork-2']) {
+    note(fork, `chat/${fork}`, 'next')
+    tabs.add(fork)
+  }
+  await runTimers(HQ_LEAD_BATCH_MAX_TRIES)
+  expect(sent).toEqual(['w1'])
 })
 
 const saved = (address: string): HqLeadHeld => ({

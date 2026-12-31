@@ -226,12 +226,14 @@ export function createHqSend(
         ? deps.leadBatch
         : null
     await batch?.ready
-    // A reused address must never combine two different Leads' held messages.
+    // A reused address must never combine two Leads' held messages: one's can outlive the other's chat.
     if (
       batch &&
       !batch.accepts(
         address,
-        (held) => hqLeadBatchSession(deps.pulse, held, deps.openTabs) === target.sessionId
+        (held) =>
+          held.sessionId === target.sessionId &&
+          hqLeadBatchSession(deps.pulse, held, deps.openTabs) === target.sessionId
       )
     ) {
       batch = null

@@ -45,7 +45,7 @@ export function hqReassignedLead(
     const sessionId = deps.liveSessionOf?.(start) ?? start
     const thread = deps.getSession(sessionId)?.address ?? address
     const names = [...new Set([next.lead, ...namesOf(sessionId, thread)])]
-    return { lead: next.lead, sessionId, address: thread, names, plan: planOf(names) }
+    return { lead: next.lead, start, sessionId, address: thread, names, plan: planOf(names) }
   }
   let names = namesOf(ask.sessionId, ask.address)
   const seen = new Set(names)
@@ -58,6 +58,10 @@ export function hqReassignedLead(
     const pick = candidates.find((lead) => lead.plan) ?? candidates[0]
     if (!pick) {
       break
+    }
+    // Why: of two chats that continue it, activity alone would choose; no record says which one leads.
+    if (deps.deliverySession?.(pick.start) === null) {
+      return null
     }
     found = pick
     if (pick.plan) {
