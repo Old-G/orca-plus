@@ -42,8 +42,6 @@ export type HqThreadsDeps = {
   scope: (caller: HqCaller) => Promise<HqCallerScope>
   pulse: HqThreadsPulseBase & {
     deliverySession?: (id: string) => string | null
-    /** LB1: every chat that had this one's work, in order; null when two chats continue one. */
-    recordedChain?: (id: string) => string[] | null
     listSessionsByAddress: (address: string) => HqSession[]
     getEntry: (id: string) => HqJournalEntry | null
     listPeople: () => PulsePerson[]

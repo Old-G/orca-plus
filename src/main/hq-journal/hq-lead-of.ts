@@ -132,6 +132,10 @@ function chatTokens(
 }
 
 export type HqLeadSuccessorDeps = HqLeadOfDeps & {
+  /** The chat that launched a chat, by its «launch» link; null when none is known. */
+  launchedBy?: (sessionId: string) => string | null
+  /** The chat's role; only a Lead or sub-Lead is handed over, so a plain launcher is never redirected. */
+  roleOf?: (sessionId: string) => string | null
   /** Custom build (T12): the Leads `orca hq reassign` moved this Lead's chats to (by any of its names:
    *  thread address, session ids), newest first. */
   reassignedTo?: (lead: readonly string[]) => readonly { lead: string; sessionId: string }[]
@@ -144,9 +148,9 @@ export type HqLeadSuccessorAsk = { sessionId: string; address: string | null }
  * Custom build (hq-lead-successor, R3a 29.11): the Lead that took over from `ask`'s chat, so a message on
  * the old Lead's address reaches the new one without `orca hq reassign`. The plan file decides, as for
  * `orca hq lead`: a plan whose `Lead chat:` line now names another chat and keeps the old one as
- * «(was: …)», else `orca hq reassign`. A Lead the old one only launched is no successor (LB1, 31.12).
- * Null — and the message goes as before — while any plan still names the old chat as its Lead, when no
- * record names a successor, or when plans name different ones and none of them alone is open.
+ * «(was: …)», or names a Lead the old one launched while the plan still mentions it. Null — and the
+ * message goes as before — while any plan still names the old chat as its Lead, when no plan names a
+ * successor, or when plans name different ones and none of them alone is open.
  */
 export function createHqLeadSuccessor(
   deps: HqLeadSuccessorDeps
@@ -166,6 +170,7 @@ export function createHqLeadSuccessor(
       return null
     }
     const was: HqLeadResult[] = []
+    const launched: HqLeadResult[] = []
     for (const { plan, ref } of refs) {
       if (!ref) {
         continue
@@ -176,13 +181,22 @@ export function createHqLeadSuccessor(
       }
       if (ref.was.some((word) => tokens.includes(word))) {
         was.push(lead)
+      } else if (
+        ['lead', 'sublead'].includes(deps.roleOf?.(ask.sessionId) ?? '') &&
+        tokens.some((token) => holds(plan.text, token)) &&
+        deps.launchedBy?.(lead.handedOffFrom ?? lead.sessionId) === ask.sessionId
+      ) {
+        launched.push(lead)
       }
     }
+    // Why this order (T12, 02.12): a plan that keeps the old Lead as «(was: …)» says who took over; so
+    // does `orca hq reassign --from <old> --to <new>`; a Lead the old one launched is only a guess — on
+    // 02.12 it took the Штаб for the successor and gave the Штаб its own letter back.
     // Why no fallback past a «was»: plans naming different successors are a conflict, not missing proof.
     if (was.length > 0) {
       return hqOneLead(was)
     }
-    return hqReassignedLead(deps, ask, self, refs, open)
+    return hqReassignedLead(deps, ask, self, refs, open) ?? hqOneLead(launched)
   }
 }
 

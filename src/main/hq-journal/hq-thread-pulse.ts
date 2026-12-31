@@ -17,7 +17,6 @@ export function hqThreadPulse(runtime: OrcaRuntimeService) {
     isPinned: (sessionId) => runtime.pulseChats().isPinned(sessionId),
     leadMoveOf: (chat, lead, between) => runtime.pulseChats().leadMoveOf(chat, lead, between),
     deliverySession: (id) => runtime.pulseChats().deliverySession(id),
-    recordedChain: (id) => runtime.pulseChats().recordedChain(id),
     liveSessionOf: (sessionId) => runtime.pulseLiveSessionOf(sessionId)
   } satisfies HqThreadsDeps['pulse']
 }

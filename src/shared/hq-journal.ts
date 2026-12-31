@@ -233,8 +233,8 @@ export function hqJournalTitle(value: string): string {
 }
 
 export function hqJournalBody(value: string | null | undefined): string | null {
-  // Why not trimmed: a long message is kept in parts, and a cut can fall on a space.
-  return value?.trim() ? value.slice(0, HQ_JOURNAL_BODY_MAX) : null
+  const text = value?.trim()
+  return text ? text.slice(0, HQ_JOURNAL_BODY_MAX) : null
 }
 
 // Custom build (hq-plus-ask): «what did we decide about X» finds its rows by words.
