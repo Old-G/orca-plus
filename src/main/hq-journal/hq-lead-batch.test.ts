@@ -456,7 +456,7 @@ describe('Lead batch', () => {
     expect(prompt.indexOf('DONE · T1')).toBeLessThan(prompt.indexOf('DONE · T3'))
   })
 
-  it('follows a handoff: the held ones go to the new chat on the thread, an urgent one takes them', async () => {
+  it('follows a handoff: an urgent one goes to the new chat at once, the held ones after it, each once', async () => {
     await threads.send({ sessionId: 'claude_w1' }, { address: lead(), text: 'DONE · T1' })
     const address = lead()
     clock += 1_000
@@ -464,10 +464,12 @@ describe('Lead batch', () => {
     expect(db.chats.roleOf('claude_lead2')).toBe('lead')
     expect(db.listSessionsByAddress(address)[0]?.sessionId).toBe('claude_lead2')
     await threads.send({ sessionId: 'claude_w2' }, { address, text: 'BLOCKED · T2' })
-    expect(delivered).toHaveLength(1)
-    expect(delivered[0].sessionId).toBe('claude_lead2')
-    expect(delivered[0].prompt).toContain('DONE · T1')
-    expect(delivered[0].prompt).toContain('BLOCKED · T2')
+    await advance(HQ_LEAD_BATCH_SETTLE_MS)
+    expect(delivered.map((item) => item.sessionId)).toEqual(['claude_lead2', 'claude_lead2'])
+    expect(delivered.map((item) => item.prompt.match(/DONE · T1|BLOCKED · T2/g))).toEqual([
+      ['BLOCKED · T2'],
+      ['DONE · T1']
+    ])
   })
 
   it('waits for the saved batches before an urgent message, so none is left behind', async () => {
