@@ -47,6 +47,7 @@ async function setUp(over: Partial<HqThreadsDeps> = {}) {
     busy: () => false,
     flush: async (_held, prompt) => hqChatSendDelivery(CHAT, prompt),
     giveUp: () => {},
+    giveBack: async () => ({ refused: null, unsettled: null }),
     load: async () => [],
     save: async () => {},
     now: Date.now,

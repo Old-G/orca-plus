@@ -1,4 +1,7 @@
 // Custom build (hq-lead-batch): the messages held for one Lead, as the queue keeps and saves them.
+/** The Lead's folder was removed from Orca, or no open chat took the messages. */
+export type HqLeadReturnReason = 'folder-gone' | 'not-taken'
+
 export type HqLeadHeld = {
   /** The Lead's thread, the batch's key: a handoff's new chat takes it over, and the batch with it. */
   address: string
@@ -12,6 +15,8 @@ export type HqLeadHeld = {
   dueAt: number
   /** Deliveries that failed so far. */
   tries: number
+  /** LB1: on its way back to its senders, and why; some may have it already, so no Lead gets it. */
+  returning?: HqLeadReturnReason
 }
 
 export function parseHqLeadHeld(text: string): HqLeadHeld[] {
@@ -37,9 +42,10 @@ export function parseHqLeadHeld(text: string): HqLeadHeld[] {
         typeof item.since === 'number' &&
         typeof item.dueAt === 'number'
     )
-    .map(({ senders, ...item }) => ({
+    .map(({ senders, returning, ...item }) => ({
       ...item,
       ...(isSendersOf(senders, item.prompts) ? { senders } : {}),
+      ...(returning === 'folder-gone' || returning === 'not-taken' ? { returning } : {}),
       tries: typeof item.tries === 'number' ? item.tries : 0
     }))
 }

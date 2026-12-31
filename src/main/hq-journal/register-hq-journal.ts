@@ -201,13 +201,7 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
   }
   const leadSuccessor = createHqLeadSuccessor({
     ...leadLookup,
-    roleOf: (sessionId) => threadPulse.roleOf?.(sessionId) ?? null,
-    reassignedTo: (lead) => runtime.pulseChats().leadsReassignedTo(lead),
-    launchedBy: (sessionId) =>
-      runtime
-        .pulseChats()
-        .launchLinks()
-        .find((link) => link.sessionId === sessionId)?.parentSessionId ?? null
+    reassignedTo: (lead) => runtime.pulseChats().leadsReassignedTo(lead)
   })
   const delivery = {
     pulse: threadPulse,
@@ -222,7 +216,6 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
   const leadBatch = registerHqLeadBatch(app.getPath('userData'), {
     ...delivery,
     openTabs,
-    sameHost,
     enabled,
     successor: (id) => runtime.pulseChats().supervisorSuccessor(id)
   })

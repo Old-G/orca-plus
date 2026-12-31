@@ -7,8 +7,14 @@ import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import { hqChatSendDelivery } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { createHqThreads, type HqThreads } from './hq-journal-threads'
 import { isHqNotDelivered } from './hq-journal-send'
-import { HQ_LEAD_BATCH_FILE, HQ_LEAD_BATCH_WINDOW_MS, parseHqLeadHeld } from './hq-lead-batch'
+import {
+  HQ_LEAD_BATCH_FILE,
+  HQ_LEAD_BATCH_MAX_TRIES,
+  HQ_LEAD_BATCH_WINDOW_MS,
+  parseHqLeadHeld
+} from './hq-lead-batch'
 import type { HqLeadHeld } from './hq-lead-batch'
+import { createHqLeadSuccessor } from './hq-lead-of'
 import { registerHqLeadBatch } from './register-hq-lead-batch'
 
 const LEAD = 'lead-1'
@@ -35,6 +41,13 @@ let failWrites: boolean
 let refusing: Set<string>
 /** Whether a session's folder can be read on disk now. */
 let unplugged: Set<string>
+let working: Set<string>
+/** Chats whose send fails right after the chat took the message. */
+let failAfter: Set<string>
+let receiptsUnreadable: boolean
+let journalOn: boolean
+/** Sends wait for it, as for a slow host. */
+let holdSend: Promise<void> | null
 
 const workspaceOf = (sessionId: string) => `r-acme::/w/${sessionId}`
 
@@ -98,7 +111,10 @@ function note(sessionId: string, address: string, parentSessionId: string | null
 
 /** Starts Orca+'s queue as the app does; called again it stands for a restart. */
 async function startOrca(): Promise<void> {
+  // clearAllTimers also turns the fake clock back.
+  const now = Date.now()
   vi.clearAllTimers()
+  vi.setSystemTime(now)
   const pulse = {
     record: (inputs: Parameters<PulseDb['recordJournal']>[0]) => {
       if (failWrites) {
@@ -114,7 +130,8 @@ async function startOrca(): Promise<void> {
     listPeople: () => db.listPeople(),
     upsertPerson: (input: Parameters<PulseDb['upsertPerson']>[0]) => db.upsertPerson(input),
     roleOf: (id: string) => db.chats.roleOf(id),
-    deliverySession: (id: string) => db.chats.deliverySession(id)
+    deliverySession: (id: string) => db.chats.deliverySession(id),
+    recordedChain: (id: string) => db.chats.recordedChain(id)
   }
   const delivery = {
     pulse,
@@ -123,7 +140,15 @@ async function startOrca(): Promise<void> {
     reopen: () => false,
     wait: async () => {},
     openTabs: () => tabs,
-    enabled: () => true
+    enabled: () => journalOn,
+    leadSuccessor: createHqLeadSuccessor({
+      plans: async () => [],
+      openTabs: () => tabs,
+      getSession: pulse.getSession,
+      listSessionsByAddress: pulse.listSessionsByAddress,
+      deliverySession: pulse.deliverySession,
+      reassignedTo: (lead) => db.chats.leadsReassignedTo(lead)
+    })
   }
   const leadBatch = registerHqLeadBatch(dir, {
     ...delivery,
@@ -131,13 +156,10 @@ async function startOrca(): Promise<void> {
   })
   threads = createHqThreads({
     ...delivery,
-    scope: async ({ sessionId }) => ({
-      kind: 'room',
-      room: 'acme',
-      project: 'acme-api',
-      sessionId: sessionId ?? null,
-      worktreeId: null
-    }),
+    scope: async ({ sessionId }) =>
+      sessionId
+        ? { kind: 'room', room: 'acme', project: 'acme-api', sessionId, worktreeId: null }
+        : { kind: 'overview', sessionId: null, worktreeId: null },
     sessionName: () => null,
     now: Date.now,
     leadBatch
@@ -158,6 +180,11 @@ beforeEach(async () => {
   failWrites = false
   refusing = new Set()
   unplugged = new Set()
+  working = new Set()
+  failAfter = new Set()
+  receiptsUnreadable = false
+  journalOn = true
+  holdSend = null
   await mkdir(join(dir, 'w'))
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: serves every host read the queue makes.
   setStructuredAgentSessionHost({
@@ -170,6 +197,9 @@ beforeEach(async () => {
         }),
         readCommandReceipt: async (_scope: object, operationId: string) => {
           const known = receipts.get(operationId)
+          if (receiptsUnreadable) {
+            return { verdict: 'unreadable' }
+          }
           return known
             ? {
                 verdict: 'readable',
@@ -193,7 +223,7 @@ beforeEach(async () => {
     },
     reads: { agentRunning: (sessionId: string) => running.has(sessionId) },
     tabs: { isSessionTabVisible: (sessionId: string) => tabs.has(sessionId) },
-    readStatusSummary: () => null,
+    readStatusSummary: (id: string) => (working.has(id) ? { status: 'working' } : null),
     send: async (
       caller: { callerKey: string },
       message: {
@@ -203,15 +233,22 @@ beforeEach(async () => {
         admitting?: () => void
       }
     ) => {
+      await holdSend
       message.beforeRun?.()
       message.admitting?.()
       const { sessionId, clientOperationId } = message.envelope
       if (refusing.has(sessionId)) {
         return { ok: false, refusal: { code: 'agent_session_busy' } }
       }
+      if (Date.now() - Number(clientOperationId.slice(0, 13)) > 24 * HOUR) {
+        return { ok: false, refusal: { code: 'agent_session_operation_expired' } }
+      }
       if (!receipts.has(clientOperationId)) {
         receipts.set(clientOperationId, { sessionId, callerKey: caller.callerKey })
         sent.push({ sessionId, text: message.body.blocks[0].text })
+      }
+      if (failAfter.has(sessionId)) {
+        throw new Error('The link to the chat broke.')
       }
       return {
         ok: true,
@@ -326,9 +363,9 @@ it('a sender that cannot take a turn just now gets its message back later, the o
   gone.add(LEAD)
   refusing.add('w1')
   await advance(10_000)
-  const [left] = await expectTried(1)
+  // The file already says «tried» while the notices are on their way.
+  await eventually(onDisk, (held) => held[0]?.senders?.join() === 'w1')
   expect(textsTo('w2')).toHaveLength(1)
-  expect(left.senders).toEqual(['w1'])
   refusing.clear()
   await advance(HQ_LEAD_BATCH_WINDOW_MS)
   await expectOnDisk(0)
@@ -353,21 +390,20 @@ it('a message already given back goes neither to a later successor nor to the ow
   expect(textsTo('lead-2')[0]).not.toContain('DONE · two')
 })
 
-it('a sender that never takes its message back leaves it on the owner card', async () => {
+it('a sender that never takes its message back leaves it in the journal, not on an owner card', async () => {
   await report('w2', `DONE · two ${'x'.repeat(5_000)}`)
   await report('w1', 'DONE · one')
   gone.add(LEAD)
   refusing.add('w1')
   await advance(10_000)
-  await expectTried(1)
-  await advance(HQ_LEAD_BATCH_WINDOW_MS)
-  await expectTried(2)
-  await advance(HQ_LEAD_BATCH_WINDOW_MS)
+  for (let tries = 1; tries < HQ_LEAD_BATCH_MAX_TRIES * 2; tries += 1) {
+    await expectTried(tries)
+    await advance(HQ_LEAD_BATCH_WINDOW_MS)
+  }
   await expectOnDisk(0)
-  const cards = db.listJournal({ status: 'open', source: 'lead-batch' })
-  expect(cards).toHaveLength(1)
-  expect(cards[0].body).toContain('DONE · one')
-  expect(cards[0].body).not.toContain('DONE · two')
+  expect(textsTo('w1')).toEqual([])
+  expect(notDelivered().filter((row) => row.body?.includes('DONE · one'))).toHaveLength(1)
+  expect(cards()).toEqual([])
 })
 
 it('the journal keeps the whole text of a long message nobody could be given back', async () => {
@@ -420,4 +456,323 @@ it('a queue that could not be handed back is kept, and its sender still hears on
   expect(textsTo('w1')).toHaveLength(1)
   expect(notDelivered()).toHaveLength(1)
   await expectOnDisk(0)
+})
+
+const cards = () => db.listJournal({ status: 'open', source: 'lead-batch' })
+
+/** Every try the queue makes, and the notices after them. */
+async function throughAllTries(): Promise<void> {
+  await advance(10_000)
+  for (let window = 1; window < HQ_LEAD_BATCH_MAX_TRIES; window += 1) {
+    await expectTried(window)
+    await advance(HQ_LEAD_BATCH_WINDOW_MS)
+  }
+}
+
+it('a closed Lead nobody continues: each open sender gets its own back once, the owner no card', async () => {
+  await report('w1', 'DONE · one')
+  await report('w2', 'DONE · two')
+  tabs.delete(LEAD)
+  tabs.delete('w2')
+  await throughAllTries()
+  await expectOnDisk(0)
+  await advance(HOUR)
+  expect(textsTo('w1')).toHaveLength(1)
+  expect(textsTo('w1')[0]).toContain('DONE · one')
+  expect(textsTo('w1')[0]).toContain('closed')
+  expect(textsTo('w1')[0]).not.toContain('folder')
+  expect(sent).toHaveLength(1)
+  expect(notDelivered().map((row) => [row.status, row.needs])).toEqual([
+    ['dropped', 'nobody'],
+    ['dropped', 'nobody']
+  ])
+  expect(notDelivered().some((row) => row.body?.includes('DONE · two'))).toBe(true)
+  expect(cards()).toEqual([])
+})
+
+it('a sender that handed its work on: the notice goes to the open chat that has it', async () => {
+  await report('w1', 'DONE · one')
+  note('w1-next', 'acme-api/one', 'w1')
+  tabs.add('w1-next')
+  tabs.delete(LEAD)
+  await throughAllTries()
+  await expectOnDisk(0)
+  expect(sent.map((item) => item.sessionId)).toEqual(['w1-next'])
+})
+
+it('a Lead that handed off to a chat in another folder: that chat gets the queue in its first turn', async () => {
+  await report('w1', 'DONE · one')
+  // As the handoff writes it: until the new chat's first report its row still names the old folder.
+  tabs.add('lead-2')
+  expect(threads.handoff(LEAD, 'lead-2')).toBe(true)
+  tabs.delete(LEAD)
+  await advance(10_000)
+  await expectOnDisk(0)
+  expect(sent.map((item) => item.sessionId)).toEqual(['lead-2'])
+})
+
+it('a recorded handover to a chat with no row yet is followed', async () => {
+  await report('w1', 'DONE · one')
+  tabs.add('lead-2')
+  db.chats.recordHandover({
+    fromLead: LEAD_ADDRESS,
+    toLead: 'chat/lead-beta',
+    toSessionId: 'lead-2',
+    at: Date.now()
+  })
+  tabs.delete(LEAD)
+  await advance(10_000)
+  await expectOnDisk(0)
+  expect(sent.map((item) => item.sessionId)).toEqual(['lead-2'])
+})
+
+it('a recorded handover to a chat in another room is followed', async () => {
+  await report('w2', 'DONE · two')
+  tabs.add('lead-2')
+  db.noteSessions([
+    {
+      ...db.getSession(LEAD)!,
+      sessionId: 'lead-2',
+      address: null,
+      workspace: 'beta',
+      at: Date.now()
+    }
+  ])
+  handOverTo('chat/lead-beta', 'lead-2')
+  tabs.delete(LEAD)
+  await advance(10_000)
+  await expectOnDisk(0)
+  expect(sent.map((item) => item.sessionId)).toEqual(['lead-2'])
+})
+
+it('a chat that handed off and went on by itself, its heir closed, gets held and direct messages', async () => {
+  await report('w1', 'DONE · one')
+  note('lead-2', LEAD_ADDRESS, LEAD)
+  await advance(10_000)
+  await expectOnDisk(0)
+  await threads.send({ sessionId: 'w1' }, { address: LEAD, text: 'BLOCKED · by id' })
+  await threads.send({ sessionId: 'w1' }, { address: LEAD_ADDRESS, text: 'BLOCKED · by thread' })
+  expect(sent.map((item) => item.sessionId)).toEqual([LEAD, LEAD, LEAD])
+})
+
+it('an open Lead that refuses while it works keeps its queue until the turn ends', async () => {
+  await report('w1', 'DONE · one')
+  refusing.add(LEAD)
+  working.add(LEAD)
+  for (let window = 0; window < HQ_LEAD_BATCH_MAX_TRIES * 3; window += 1) {
+    await advance(HQ_LEAD_BATCH_WINDOW_MS)
+    await new Promise((resolve) => realSetTimeout(resolve, 20))
+  }
+  expect(sent).toEqual([])
+  await expectOnDisk(1)
+  refusing.clear()
+  working.clear()
+  await advance(HQ_LEAD_BATCH_WINDOW_MS)
+  await expectOnDisk(0)
+  expect(sent.map((item) => item.sessionId)).toEqual([LEAD])
+})
+
+it('a send that failed after the Lead took it is neither repeated nor given back', async () => {
+  await report('w1', 'DONE · one')
+  failAfter.add(LEAD)
+  await advance(10_000)
+  await expectOnDisk(0)
+  await advance(HOUR)
+  expect(sent.map((item) => item.sessionId)).toEqual([LEAD])
+  expect(notDelivered()).toEqual([])
+})
+
+it('an unreadable receipt sends nothing anywhere and asks the owner', async () => {
+  await report('w1', 'DONE · one')
+  failAfter.add(LEAD)
+  receiptsUnreadable = true
+  tabs.add('lead-2')
+  for (let i = 0; i < 40; i += 1) {
+    await advance(30_000)
+  }
+  await expectOnDisk(0)
+  expect(sent).toEqual([])
+  expect(cards()).toHaveLength(1)
+  expect(cards()[0].body).toContain('DONE · one')
+})
+
+it('a queue a day old still goes back to its sender', async () => {
+  await report('w1', 'DONE · one')
+  const held = await expectOnDisk(1)
+  const DAY = 24 * HOUR
+  await writeFile(
+    join(dir, HQ_LEAD_BATCH_FILE),
+    JSON.stringify(held.map((item) => ({ ...item, since: item.since - 2 * DAY })))
+  )
+  tabs.delete(LEAD)
+  await startOrca()
+  await advance(HOUR)
+  await expectOnDisk(0)
+  expect(textsTo('w1')).toHaveLength(1)
+  expect(cards()).toEqual([])
+})
+
+it('a restart halfway through a return keeps it a return, though a successor is there by then', async () => {
+  await report('w1', 'DONE · one')
+  tabs.delete(LEAD)
+  failWrites = true
+  await throughAllTries()
+  await eventually(onDisk, (held) => held[0]?.returning === 'not-taken' && sent.length === 1)
+  note('lead-2', LEAD_ADDRESS, LEAD)
+  tabs.add('lead-2')
+  failWrites = false
+  await startOrca()
+  await advance(HOUR)
+  await expectOnDisk(0)
+  expect(sent.map((item) => item.sessionId)).toEqual(['w1'])
+  expect(notDelivered()).toHaveLength(1)
+})
+
+it('a return that failed after the sender took it is settled: no Lead gets the message later', async () => {
+  await report('w1', 'DONE · one')
+  tabs.delete(LEAD)
+  failAfter.add('w1')
+  await throughAllTries()
+  await expectOnDisk(0)
+  tabs.add(LEAD)
+  await advance(HOUR)
+  expect(sent.map((item) => item.sessionId)).toEqual(['w1'])
+  expect(notDelivered()).toHaveLength(1)
+})
+
+const handOverTo = (toLead: string, toSessionId: string) =>
+  db.chats.recordHandover({ fromLead: LEAD_ADDRESS, toLead, toSessionId, at: Date.now() })
+
+it("the owner's answer to a closed Lead's question never goes to the Lead after it", async () => {
+  db.recordJournal([
+    {
+      workspace: 'acme',
+      kind: 'chat.report',
+      at: Date.now(),
+      project: 'chat',
+      address: LEAD_ADDRESS,
+      sessionId: LEAD,
+      personId: null,
+      title: 'Which plan?',
+      body: null,
+      needs: 'owner:reply',
+      status: 'open',
+      replyTo: null,
+      refKind: 'session',
+      refId: LEAD,
+      source: 'report',
+      dedupeKey: 'question-1'
+    }
+  ])
+  const [question] = db.listJournal({ address: LEAD_ADDRESS })
+  tabs.add('lead-2')
+  handOverTo('chat/lead-beta', 'lead-2')
+  tabs.delete(LEAD)
+  const answer = { address: LEAD, text: 'The first', replyTo: question.id }
+  await threads.send({ sessionId: null }, answer)
+  expect(sent.map((item) => item.sessionId)).toEqual([LEAD])
+})
+
+it('a chat that only reuses the next Lead’s address gets nothing held for the old one', async () => {
+  await report('w1', 'DONE · one')
+  note('lead-2', 'chat/lead-beta')
+  handOverTo('chat/lead-beta', 'lead-2')
+  note('stranger', 'chat/lead-beta')
+  tabs.add('stranger')
+  tabs.delete(LEAD)
+  await throughAllTries()
+  await expectOnDisk(0)
+  expect(sent.map((item) => item.sessionId)).toEqual(['w1'])
+})
+
+it('messages a sender refuses to take back never join the queue of a stranger on that address', async () => {
+  await report('w1', 'DONE · one')
+  tabs.delete(LEAD)
+  refusing.add('w1')
+  await advance(10_000)
+  await expectTried(1)
+  await advance(HQ_LEAD_BATCH_WINDOW_MS)
+  await expectTried(2)
+  // The return waits on the disk of the sender's chat; meanwhile another Lead opens on the address.
+  let free: () => void = () => {}
+  holdSend = new Promise((resolve) => (free = resolve))
+  await advance(HQ_LEAD_BATCH_WINDOW_MS)
+  await eventually(onDisk, (held) => held[0]?.returning === 'not-taken')
+  note('stranger', LEAD_ADDRESS)
+  db.chats.setRole({ sessionId: 'stranger', role: 'lead', at: Date.now() })
+  tabs.add('stranger')
+  const two = threads.send({ sessionId: 'w2' }, { address: 'stranger', text: 'DONE · two' })
+  await settle()
+  free()
+  await two
+  await advance(HOUR)
+  expect(textsTo('stranger').join()).toContain('DONE · two')
+  expect(textsTo('stranger').join()).not.toContain('DONE · one')
+})
+
+it('no sender is told while the queue cannot save that its messages go back', async () => {
+  await report('w1', 'DONE · one')
+  tabs.delete(LEAD)
+  await advance(10_000)
+  await expectTried(1)
+  await advance(HQ_LEAD_BATCH_WINDOW_MS)
+  await expectTried(2)
+  const blocked = join(dir, `${HQ_LEAD_BATCH_FILE}.tmp`)
+  await mkdir(blocked)
+  await advance(HQ_LEAD_BATCH_WINDOW_MS)
+  await new Promise((resolve) => realSetTimeout(resolve, 50))
+  expect(sent).toEqual([])
+  await rm(blocked, { recursive: true })
+  await advance(HQ_LEAD_BATCH_WINDOW_MS)
+  await expectOnDisk(0)
+  expect(sent.map((item) => item.sessionId)).toEqual(['w1'])
+})
+
+it('the owner can read the whole of a long message whose receipt is unreadable', async () => {
+  await report('w1', `DONE · start ${'x'.repeat(9_000)} the end`)
+  receiptsUnreadable = true
+  for (let i = 0; i < 40; i += 1) {
+    await advance(30_000)
+  }
+  await expectOnDisk(0)
+  expect(cards()).toHaveLength(1)
+  const rows = db.listJournal({ address: LEAD_ADDRESS, source: 'lead-batch' })
+  expect(rows.some((row) => row.body?.includes('the end'))).toBe(true)
+  expect(
+    rows.map((row) => row.body?.match(/x/g)?.length ?? 0).reduce((a, b) => a + b)
+  ).toBeGreaterThan(9_000)
+})
+
+async function throughHours(hours: number): Promise<void> {
+  for (let i = 0; i < hours; i += 1) {
+    await advance(HOUR)
+    await new Promise((resolve) => realSetTimeout(resolve, 5))
+  }
+}
+
+it('nothing goes to a Lead, a sender or the journal while the HQ+ journal is off', async () => {
+  await report('w1', 'DONE · one')
+  tabs.delete(LEAD)
+  journalOn = false
+  await throughHours(27)
+  expect(sent).toEqual([])
+  expect((await expectOnDisk(1))[0].tries).toBe(0)
+  journalOn = true
+  failWrites = true
+  await throughHours(2)
+  await eventually(onDisk, (held) => held[0]?.returning === 'not-taken' && sent.length === 1)
+  journalOn = false
+  failWrites = false
+  // The last write of the queue file is real disk time.
+  await new Promise((resolve) => realSetTimeout(resolve, 100))
+  const { tries } = (await expectOnDisk(1))[0]
+  await startOrca()
+  await throughHours(3)
+  expect(notDelivered()).toEqual([])
+  expect((await expectOnDisk(1))[0].tries).toBe(tries)
+  journalOn = true
+  await advance(HOUR)
+  await expectOnDisk(0)
+  expect(sent.map((item) => item.sessionId)).toEqual(['w1'])
+  expect(notDelivered()).toHaveLength(1)
 })
