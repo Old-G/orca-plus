@@ -22,6 +22,7 @@ const OPERATION_LOG_NAME = Object.freeze({
   'hq-in-work': 'hq-in-work',
   'hq-ledger-draft': 'hq-ledger-draft',
   'hq-ledger-promises': 'hq-ledger-promises',
+  'hq-approve-judge': 'hq-approve-judge',
   'hq-reply-routing': 'hq-reply-routing'
 } as const) satisfies Readonly<Record<TextGenerationOperation, string>>
 

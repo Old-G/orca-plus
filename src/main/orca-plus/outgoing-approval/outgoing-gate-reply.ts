@@ -11,7 +11,8 @@ export type GateHookOutput = { hookSpecificOutput: Record<string, unknown> }
 export type GateReply =
   | { state: 'pass' }
   | { state: 'pending'; id: string }
-  | { state: 'final'; output: GateHookOutput }
+  // An empty output: the hook has nothing to say, the agent's own permission mode decides as for any call.
+  | { state: 'final'; output: GateHookOutput | Record<string, never> }
 
 /** What the owner's answer adds to the call it releases. */
 export type GateRelease = {

@@ -51,6 +51,7 @@ import { hqRouterChats } from '../../hq-today/hq-router-chats'
 import type { OrcaPlusAutoApprove } from '../../../shared/outgoing-approval/outgoing-auto-approve'
 import { createHeldRunNotices } from '../../automations/observation/automation-run-approval-hold'
 import { autoApproveBySettings } from './outgoing-auto-approve-journal'
+import { createOutgoingJudge, type JudgeText } from './outgoing-judge'
 import { untaggedClickUpNudge } from './outgoing-untagged-nudge'
 import { bindChatsAtCard } from '../waiting-replies/message-at-next-step'
 
@@ -86,7 +87,9 @@ export function onOutgoingApprovalDecided(listener: DecidedListener): () => void
 
 export function registerOutgoingApproval(
   runtime: OrcaRuntimeService,
-  readSettings: () => { orcaPlusAutoApprove?: Partial<OrcaPlusAutoApprove> | null } = () => ({})
+  readSettings: () => { orcaPlusAutoApprove?: Partial<OrcaPlusAutoApprove> | null } = () => ({}),
+  /** Custom build (approve-judge): one short run of a small model; without it every held call gets a card. */
+  judgeText?: JudgeText
 ): void {
   let db: PulseDb | null = null
   const pulseDb = (): PulseDb =>
@@ -211,7 +214,8 @@ export function registerOutgoingApproval(
     nudge: untaggedClickUpNudge(() => pulseDb().listPeople()),
     // Custom build (HX T2c): the owner's «Always for this» rules.
     standingRule: standingRuleLookup(pulseDb),
-    autoApprove: autoApproveBySettings(readSettings, (call) => pulseDb().chatMovedMessage(call))
+    autoApprove: autoApproveBySettings(readSettings, (call) => pulseDb().chatMovedMessage(call)),
+    ...(judgeText ? { judge: createOutgoingJudge(judgeText, readSettings) } : {})
   })
   bindOwnCalls({ db: pulseDb, onChanged: describeThenSync })
   bindChatsAtCard((sessionId) => gate.holdsChat(sessionId))

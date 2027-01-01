@@ -61,6 +61,20 @@ export function OrcaPlusAutoApproveSetting({
             checked={current.holdProd}
             onToggle={() => toggle('holdProd')}
           />
+          {current.holdProd ? (
+            <NotificationSettingToggle
+              label={translate(
+                'auto.orcaPlus.autoApprove.judgeProd.title',
+                'Let a small model pass harmless ones'
+              )}
+              description={translate(
+                'auto.orcaPlus.autoApprove.judgeProd.description',
+                'Haiku reads each held command first. What it sees is harmless runs without a card and is kept in HQ; any doubt or failure gives the card.'
+              )}
+              checked={current.judgeProd}
+              onToggle={() => toggle('judgeProd')}
+            />
+          ) : null}
         </div>
       ) : null}
     </div>

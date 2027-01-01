@@ -17,7 +17,13 @@ import type { PulseDb } from '../pulse/pulse-db'
 import type { DraftOwnerPost } from '../pulse/pulse-drafts'
 
 import { differsFromHeld } from './outgoing-gate-call'
-import { passesAutoApproved, type AutoApproveCheck } from './outgoing-auto-approve-journal'
+import {
+  journalAutoApproved,
+  passesAutoApproved,
+  wasAutoApproved,
+  type AutoApproveCheck
+} from './outgoing-auto-approve-journal'
+import type { OutgoingJudge } from './outgoing-judge'
 import {
   field,
   refuseClipped,
@@ -56,6 +62,8 @@ type GateDeps = {
   standingRule?: (action: StandingRuleAction) => OutgoingStandingRule | null
   /** Custom build (auto-approve, owner 21.12): true lets the call pass with no card, kept in the journal. */
   autoApprove?: AutoApproveCheck
+  /** Custom build (approve-judge, owner 01.01): reads a held call before its card; null → card at once. */
+  judge?: OutgoingJudge
 }
 
 const DEFAULT_HOLD_MS = 25_000
@@ -81,6 +89,9 @@ export class OutgoingApprovalGate {
   // Custom build (HX T2c): held calls an «Always for this» rule approves once they are named — no card
   // in the bell meanwhile; a call whose auto-approve fails is dropped from here and gets its card.
   private readonly ruled = new Map<string, OutgoingStandingRule>()
+
+  // Custom build (approve-judge): held calls a model is reading now; no card in the bell meanwhile.
+  private readonly judging = new Set<string>()
 
   constructor(private readonly deps: GateDeps) {
     this.now = deps.now ?? Date.now
@@ -155,6 +166,8 @@ export class OutgoingApprovalGate {
       )
       if (rule) {
         this.ruled.set(record.id, rule)
+      } else if (!movedComment) {
+        this.startJudging(record.id, call)
       }
       this.deps.onChanged?.()
     }
@@ -179,6 +192,12 @@ export class OutgoingApprovalGate {
       await this.waitForChange(id)
       draft = db.getDraft(id) ?? draft
       this.lastSeen.set(id, this.now())
+    }
+    // Why not `allow`: the owner approved nothing here. The draft stays approved, so the same call asked
+    // again passes as any auto-approved one.
+    if (draft.status === 'approved' && wasAutoApproved(db, id)) {
+      this.lastSeen.delete(id)
+      return { state: 'final', output: {} }
     }
     return this.replyFor(draft)
   }
@@ -252,9 +271,9 @@ export class OutgoingApprovalGate {
     }
   }
 
-  /** Held calls that show a card: pending ones no standing rule is about to approve. */
+  /** Held calls that show a card: pending ones no standing rule is about to approve and no model reads. */
   pendingCards(): PulseDraft[] {
-    return this.pending().filter((draft) => !this.ruled.has(draft.id))
+    return this.pending().filter(({ id }) => !this.ruled.has(id) && !this.judging.has(id))
   }
 
   /** Custom build (message-into-turn): whether a call of this chat waits for the owner now. */
@@ -267,6 +286,40 @@ export class OutgoingApprovalGate {
       .db()
       .listDrafts('pending')
       .filter((draft) => draft.source === GATE_DRAFT_SOURCE && draft.call)
+  }
+
+  /** Custom build (approve-judge): only a clear pass on a call still held lets it go; all else shows the card. */
+  private startJudging(id: string, call: OutgoingDraftCall): void {
+    let reading: ReturnType<OutgoingJudge>
+    try {
+      reading = this.deps.judge?.(call) ?? null
+    } catch (error) {
+      console.warn('[outgoing-approval] judge failed; the call gets its card:', error)
+      return
+    }
+    if (!reading) {
+      return
+    }
+    this.judging.add(id)
+    const startedAt = this.now()
+    void reading
+      .catch((error: unknown) => {
+        console.warn('[outgoing-approval] judge failed; the call gets its card:', error)
+        return { pass: false, why: 'failed' }
+      })
+      .then(({ pass, why }) => {
+        const draft = pass ? this.deps.db().getDraft(id) : null
+        // A call no longer pending is refused there.
+        const passed = draft !== null && journalAutoApproved(this.deps.db(), draft, why)
+        console.info(
+          `[outgoing-approval] judge ${id}: ${passed ? 'pass' : 'card'} in ${this.now() - startedAt} ms`
+        )
+      })
+      .catch((error: unknown) => console.warn('[outgoing-approval] judge not applied:', error))
+      .finally(() => {
+        this.judging.delete(id)
+        this.release(id)
+      })
   }
 
   /** Drops pending calls whose hook stopped asking — the agent was interrupted or its session ended. */

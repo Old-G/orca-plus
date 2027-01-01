@@ -10,12 +10,15 @@ export type OrcaPlusAutoApprove = {
   agentActions: boolean
   holdMessages: boolean
   holdProd: boolean
+  /** Custom build (approve-judge, owner 01.01): a small model reads a held command before its card. */
+  judgeProd: boolean
 }
 
 export const DEFAULT_ORCA_PLUS_AUTO_APPROVE: OrcaPlusAutoApprove = {
   agentActions: true,
   holdMessages: true,
-  holdProd: true
+  holdProd: true,
+  judgeProd: true
 }
 
 export function orcaPlusAutoApprove(settings: {
@@ -27,7 +30,8 @@ export function orcaPlusAutoApprove(settings: {
   return {
     agentActions: pick('agentActions'),
     holdMessages: pick('holdMessages'),
-    holdProd: pick('holdProd')
+    holdProd: pick('holdProd'),
+    judgeProd: pick('judgeProd')
   }
 }
 
@@ -36,7 +40,7 @@ export function mergeOrcaPlusAutoApprove(
   stored: Partial<OrcaPlusAutoApprove> | null | undefined,
   patch: Partial<OrcaPlusAutoApprove> | null | undefined
 ): Partial<OrcaPlusAutoApprove> {
-  const keys = ['agentActions', 'holdMessages', 'holdProd'] as const
+  const keys = ['agentActions', 'holdMessages', 'holdProd', 'judgeProd'] as const
   const merged: Partial<OrcaPlusAutoApprove> = {}
   for (const key of keys) {
     const value = typeof patch?.[key] === 'boolean' ? patch[key] : stored?.[key]

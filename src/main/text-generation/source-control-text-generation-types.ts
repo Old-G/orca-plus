@@ -75,6 +75,8 @@ export type TextGenerationOperation =
   | 'hq-in-work'
   | 'hq-ledger-draft'
   | 'hq-ledger-promises'
+  // Custom build (approve-judge): whether a command the Approve gate holds is harmless.
+  | 'hq-approve-judge'
   // Custom build (hq-plus-person-replies): whether a person's answer may go to the asking chat by itself.
   | 'hq-reply-routing'
 
