@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runProcess } from '@orca/process-host'
 import { HELD_SHELL_COMMANDS } from '../../../shared/outgoing-approval/__fixtures__/outgoing-shell-commands'
 import { AgentHookServer } from '../../agent-hooks/server/agent-hook-server'
@@ -132,6 +132,26 @@ describe.skipIf(!posix)('outgoing gate hook script', () => {
     const id = await waitForPending(gate)
     gate.decide(id, 'approved')
     expect(hookOutput((await running).stdout).permissionDecision).toBe('allow')
+  })
+
+  it('names the login the chat runs on, and never its key', async () => {
+    const { env, gate } = await startGate()
+    const submit = vi.spyOn(gate, 'submit')
+    const script = writeScript()
+    const runs: [Record<string, string>, unknown][] = [
+      [{}, { configDir: null, ownAuth: true }],
+      [{ CLAUDE_CONFIG_DIR: '/Users/me/Работа' }, { configDir: '/Users/me/Работа', ownAuth: true }],
+      [{ ANTHROPIC_BASE_URL: 'https://gateway.example.com' }, { configDir: null, ownAuth: false }],
+      [{ ANTHROPIC_API_KEY: 'example-key' }, { configDir: null, ownAuth: false }]
+    ]
+    for (const [at, [chat, run]] of runs.entries()) {
+      const hook = bashHook('git push --force origin main', `toolu_r${at}`)
+      const running = runHook(script, hook, { ...env, ...chat, HOME: '/Users/me' })
+      gate.decide(await waitForPending(gate), 'rejected')
+      await running
+      expect(submit.mock.lastCall?.[0].claudeRun).toEqual({ home: '/Users/me', ...Object(run) })
+      expect(JSON.stringify(submit.mock.lastCall)).not.toContain('example-key')
+    }
   })
 
   it('asks about a write to the approvals database and a tab after the command', async () => {

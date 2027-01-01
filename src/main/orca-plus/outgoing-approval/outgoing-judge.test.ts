@@ -15,6 +15,8 @@ afterEach(() => {
 const PASS = { ok: true as const, text: 'Deletes its own probe folder.\nPASS' }
 const OWN_FOLDER = "ssh host-a 'rm -rf ~/t1-eval'"
 
+const CHAT_RUN = { home: '/Users/me', configDir: '/Users/me/work', ownAuth: true }
+
 function bash(command: string, toolUseId = 'toolu_1') {
   return {
     hook: {
@@ -27,7 +29,8 @@ function bash(command: string, toolUseId = 'toolu_1') {
     },
     agent: 'claude',
     paneKey: 'tab-1:leaf-1',
-    agentSessionId: 'chat-1'
+    agentSessionId: 'chat-1',
+    claudeRun: CHAT_RUN
   }
 }
 
@@ -160,6 +163,10 @@ describe('a model reads a held command before its card', () => {
       'a script told to write in a container',
       `ssh host-a 'docker exec -e APPLY=1 api python fix.py'`
     ],
+    ['a rewrite of a release branch', 'git push --force origin release/1.2'],
+    ['a shared branch deleted', `${OWN_FOLDER}; git push origin --delete main`],
+    ['a shared branch beside a feature one', 'git push -f origin feat/a release/1.2'],
+    ['a push that names no branch', 'cd "$DIR" && git push --force-with-lease'],
     ['a deploy taken down', 'kubectl delete deployment api'],
     ['a delete by API', 'curl -X DELETE https://api.example.com/v1/users/1'],
     ['a command too long to read', `${OWN_FOLDER} # ${'x'.repeat(41_000)}`]
@@ -183,12 +190,51 @@ describe('a model reads a held command before its card', () => {
     ],
     ['a login flag', `${OWN_FOLDER}; curl -u ann:example https://example.com`],
     ['a password flag', "sshpass -p example ssh host-a 'rm -rf ~/t1-eval'"],
-    ['a database client flag', `${OWN_FOLDER}; mysql -u ann -pexample app`]
+    ['a database client flag', `${OWN_FOLDER}; mysql -u ann -pexample app`],
+    ['a MariaDB flag', `${OWN_FOLDER}; mariadb-dump -u ann -pexample app`],
+    ['a Redis flag', "ssh host-a 'redis-cli -a example flushall'"],
+    ['a Redis flag on the next line', 'ssh host-a "redis-cli -h db \\\n  -a example flushall"'],
+    ['a long Redis flag', "ssh host-a 'redis-cli --pass example flushall'"],
+    ['a Valkey flag', "ssh host-a 'valkey-cli -a example flushall'"],
+    ['a Redis login variable', "ssh host-a 'REDISCLI_AUTH=example redis-cli flushall'"],
+    ['a Redis login command', "ssh host-a 'redis-cli' <<'EOF'\nAUTH example\nFLUSHALL\nEOF"],
+    [
+      'a flag in a list of arguments',
+      `python3 -c 'run(["ssh", "host-a", "redis-cli", "-a", "example", "flushall"])'; ${OWN_FOLDER}`
+    ],
+    ['a long password flag', `${OWN_FOLDER}; mongosh --password example db.example.com`],
+    ['a short password flag', `${OWN_FOLDER}; mongosh -u ann -p example db.example.com`],
+    ['a registry login', `${OWN_FOLDER}; docker login -u ann -p example`],
+    ['a token flag', `${OWN_FOLDER}; npx tool --api-token example`],
+    [
+      'a password in SQL',
+      `ssh host-a "psql -c \\"ALTER USER ann PASSWORD 'example'\\""; ${OWN_FOLDER}`
+    ]
   ])('keeps the card and sends nothing when the command holds %s', (_what, command) => {
     const { gate, asked } = setup(async () => PASS)
     const id = pendingId(gate.submit(bash(command)))
     expect(cards(gate)).toEqual([id])
     expect(asked).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    "ssh host-a 'redis-cli -n 2 del probe:1'",
+    `${OWN_FOLDER}; docker run --rm -p 80:80 nginx; ls -a`,
+    `${OWN_FOLDER}; git log --author ann`
+  ])('still asks the model about %s', async (command) => {
+    const { gate, asked } = setup(async () => PASS)
+    await gate.wait(pendingId(gate.submit(bash(command))))
+    expect(asked).toHaveBeenCalledTimes(2)
+  })
+
+  it('hands the model run the account of the chat, and keeps the card when the chat named none', () => {
+    const { gate, asked } = setup(async () => PASS)
+    gate.submit(bash(OWN_FOLDER))
+    expect(asked).toHaveBeenCalledWith(expect.any(String), CHAT_RUN)
+    asked.mockClear()
+    const id = pendingId(gate.submit({ ...bash(OWN_FOLDER, 'toolu_2'), claudeRun: null }))
+    expect(asked).not.toHaveBeenCalled()
+    expect(cards(gate)).toContain(id)
   })
 
   it('never asks the model about a connector call', () => {

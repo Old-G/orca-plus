@@ -8,7 +8,7 @@ import { generateHqText } from './hq-task-questions'
 const JUDGE_MODEL = 'haiku'
 
 export function outgoingJudgeText(store: Store, runtime: OrcaRuntimeService): JudgeText {
-  return (prompt) => {
+  return (prompt, run) => {
     const settings = store.getSettings()
     return generateHqText(
       prompt,
@@ -22,6 +22,7 @@ export function outgoingJudgeText(store: Store, runtime: OrcaRuntimeService): Ju
       {
         settings,
         cwd: settings.hqPath || homedir(),
+        onlyAs: run,
         getAgentEnvResolvers: () => runtime.parts.host.accounts.getCommitMessageAgentEnvironment()
       }
     )

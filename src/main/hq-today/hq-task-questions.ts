@@ -18,6 +18,7 @@ import {
   refusedNoSessionPersistence,
   withoutNoSessionPersistence
 } from '../text-generation/failures/no-session-persistence'
+import { isSameClaudeRun, type ClaudeRun } from '../orca-plus/outgoing-approval/outgoing-claude-run'
 import { HQ_LEAN_ARGS, HQ_LEAN_OPERATIONS, shouldRetryLeanRunInFull } from './hq-background-lean'
 
 const FALLBACK_MODEL = 'sonnet'
@@ -48,6 +49,8 @@ export function hqTaskQuestionsParams(
 export type HqTextGenerationDeps = {
   settings: GlobalSettings
   cwd: string
+  /** Custom build (approve-judge): run only on this Claude login and endpoint, else answer nothing. */
+  onlyAs?: ClaudeRun
   getAgentEnvResolvers: () => CommitMessageAgentEnvironmentResolvers | undefined
 }
 
@@ -94,6 +97,10 @@ export async function generateHqText(
   )
   if (!target) {
     return { ok: false, error: 'Could not prepare the Claude environment.' }
+  }
+  // Why no command of the user's own: a wrapper may pick another account.
+  if (deps.onlyAs && (params.agentCommandOverride || !isSameClaudeRun(target.env, deps.onlyAs))) {
+    return { ok: false, error: 'The chat runs on another Claude account or endpoint.' }
   }
   const run = (agentArgs: string | undefined) =>
     runGenerationRequest({

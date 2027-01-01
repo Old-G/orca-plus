@@ -1,6 +1,7 @@
 // Custom build (outgoing-approval): the hook server's /outgoing-gate/* routes. Replies are line-based so a
 // POSIX sh hook can read them without a JSON parser: `pass`, `pending <id>`, or `final` + hook JSON.
 import type { IncomingHttpHeaders } from 'node:http'
+import { readClaudeRun } from './outgoing-claude-run'
 import type { GateReply, OutgoingApprovalGate } from './outgoing-approval-gate'
 
 export const OUTGOING_GATE_PATH_PREFIX = '/outgoing-gate/'
@@ -32,7 +33,7 @@ export function formatGateReply(reply: GateReply): string {
 }
 
 function header(headers: IncomingHttpHeaders, name: string): string | null {
-  const value = headers[name]
+  const value = headers[name.toLowerCase()]
   const first = Array.isArray(value) ? value[0] : value
   return first?.trim() ? first.trim() : null
 }
@@ -75,7 +76,8 @@ export function createOutgoingGateRequestHandler(
             hook: body,
             agent: header(headers, 'x-orca-agent') ?? 'claude',
             paneKey: header(headers, 'x-orca-pane-key'),
-            agentSessionId: header(headers, 'x-orca-agent-session-id')
+            agentSessionId: header(headers, 'x-orca-agent-session-id'),
+            claudeRun: readClaudeRun((name) => header(headers, name))
           })
         )
       }

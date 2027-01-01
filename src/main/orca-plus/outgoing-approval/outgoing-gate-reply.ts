@@ -5,6 +5,7 @@ import {
 import { outgoingWaitingFollowUp } from '../../../shared/outgoing-approval/outgoing-waiting-prompt'
 import type { PulseDraft } from '../../../shared/pulse-types'
 import type { PulseDb } from '../pulse/pulse-db'
+import type { ClaudeRun } from './outgoing-claude-run'
 
 export type GateHookOutput = { hookSpecificOutput: Record<string, unknown> }
 
@@ -33,6 +34,8 @@ export type GateSubmission = {
   agent: string
   paneKey: string | null
   agentSessionId: string | null
+  /** Custom build (approve-judge): the chat's Claude login; absent when its hook named none. */
+  claudeRun?: ClaudeRun | null
 }
 
 const REJECTED_REASON =

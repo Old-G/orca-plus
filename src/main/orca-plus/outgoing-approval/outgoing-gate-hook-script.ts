@@ -2,6 +2,7 @@
 // local prefilter lets ordinary commands through in a few ms, the hook server decides the rest.
 
 import { OUTGOING_GATE_WORDS } from '../../../shared/outgoing-approval/outgoing-gate-words'
+import { CLAUDE_AUTH_ENV, CLAUDE_RUN_HEADERS } from './outgoing-claude-run'
 
 export const OUTGOING_GATE_SCRIPT_FILE = 'outgoing-gate.sh'
 
@@ -41,6 +42,9 @@ export function buildOutgoingGateScript(): string {
     `elif ! grep -Eq '"tool_name" *: *"mcp__' "$dir/in"; then`,
     '  pass',
     'fi',
+    '# Which login this chat runs on: names and folders only, never a key.',
+    'auth=own',
+    `env | grep -Eq '^(${CLAUDE_AUTH_ENV})=' && auth=other`,
     'load() {',
     '  if [ -n "$endpoint" ] && [ -r "$endpoint" ]; then',
     '    . "$endpoint" 2>/dev/null || :',
@@ -52,6 +56,9 @@ export function buildOutgoingGateScript(): string {
     '    -H "X-Orca-Agent-Hook-Token: ${ORCA_AGENT_HOOK_TOKEN-}" \\',
     '    -H "X-Orca-Pane-Key: ${ORCA_PANE_KEY-}" \\',
     '    -H "X-Orca-Agent-Session-Id: ${ORCA_AGENT_SESSION_ID-}" \\',
+    `    -H "${CLAUDE_RUN_HEADERS.home}: \${HOME-}" \\`,
+    `    -H "${CLAUDE_RUN_HEADERS.configDir}: \${CLAUDE_CONFIG_DIR-}" \\`,
+    `    -H "${CLAUDE_RUN_HEADERS.auth}: $auth" \\`,
     '    --data-binary "@$2" "http://127.0.0.1:${ORCA_AGENT_HOOK_PORT:-0}/outgoing-gate/$1" 2>/dev/null',
     '}',
     'reply() {',

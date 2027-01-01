@@ -18,20 +18,23 @@ import {
   redactShortPasswordAssignments
 } from '../../../shared/observability/credential-assignment-redaction'
 import { redactProviderTokens } from '../../../shared/observability/redactor'
+import type { ClaudeRun } from './outgoing-claude-run'
 
 export type JudgeVerdict = { pass: boolean; why: string }
+/** Answers only on the login and endpoint of `run`, the chat's own. */
 export type JudgeText = (
-  prompt: string
+  prompt: string,
+  run: ClaudeRun
 ) => Promise<{ ok: true; text: string } | { ok: false; error: string }>
 
 // Why a list: messages, money, access to a server, a script told to write in a working container and whatever
-// rule comes next are the owner's alone; a model never sees them.
+// rule comes next are the owner's alone; a model never sees them. A held push is here for none: its rule holds
+// only a shared branch or one nothing can name.
 const JUDGED = new Set([
   'remote · delete on a server or database',
   'remote · write to a server database or config',
   'remote · write to a server off the list',
   'remote · run an unread script on a server',
-  'git · force or delete push',
   'Orca+ · write to the approvals database'
 ])
 const MAX_COMMAND = 40_000
@@ -62,14 +65,35 @@ Unsure means ask.
 
 Write one or two short sentences: what reaches a server or shared place. Then the verdict alone on the last line: PASS or ASK.`
 
-// What the shared redactor does not know: a password in any address, `-u name:word`, sshpass, `mysql -pword`.
+// What the shared redactor does not know: a password in any address, `-u name:word`, sshpass.
 const INLINE_LOGIN =
-  /\b[a-z][\w+.-]*:\/\/[^\s/@:]*:[^\s/@]+@|\s(?:-u|--user)[ =]?["']?(?!\d+:\d+\b)[\w.@-]+:[^\s/]|\bsshpass\b|\bmysql\w*\b[^\n|;&]*\s-p[^\s]/i
+  /\b[a-z][\w+.-]*:\/\/[^\s/@:]*:[^\s/@]+@|\s(?:-u|--user)[ =]?["']?(?!\d+:\d+\b)[\w.@-]+:[^\s/]|\bsshpass\b/i
+
+// The rest of one call, past a continued line.
+const CALL = String.raw`\b(?:\\\r?\n|[^\n|;&])*`
+// Between a flag and its value, in a shell line or a list of arguments.
+const GAP = String.raw`["',\s=]+`
+const PASSWORD_ARGUMENTS = [
+  // `--password word`, `--api-token word`: the shared redactor reads only `name=word`.
+  String.raw`["'\s]--?[\w-]*(?:pass|passwd|password|passphrase|pwd|token|secret|api-?key|auth)${GAP}[^\s"',-]`,
+  String.raw`\b(?:mysql|mariadb)[\w-]*${CALL}["'\s]-p[^\s"',]`,
+  String.raw`\b(?:mongo\w*|cqlsh|sqlcmd|bcp|login)${CALL}["'\s]-p["',\s=]*[^\s"',]`,
+  String.raw`\bldap\w+${CALL}["'\s]-w${GAP}\S`,
+  String.raw`\b(?:redis|valkey|keydb)-cli${CALL}["'\s]-a${GAP}\S`,
+  String.raw`\b\w+_AUTH(?:_CONFIG)?=\S`,
+  String.raw`\b(?:requirepass|masterauth)${GAP}\S`,
+  String.raw`\b(?:password|identified\s+(?:with\s+\w+\s+)?by)\s+\\*["']`
+].map((source) => new RegExp(source, 'i'))
+// Redis takes its password as a command too, on any later line.
+const REDIS_CLIENT = /\b(?:redis|valkey|keydb)-cli\b/i
+const REDIS_LOGIN = /\bauth["',\s]+\S/i
 
 /** Why not sent with the secret cut out: the model would judge a command it has not seen whole. */
 function holdsSecret(command: string): boolean {
   return (
     INLINE_LOGIN.test(command) ||
+    PASSWORD_ARGUMENTS.some((argument) => argument.test(command)) ||
+    (REDIS_CLIENT.test(command) && REDIS_LOGIN.test(command)) ||
     redactProviderTokens(command) !== command ||
     redactCredentialAssignments(command) !== command ||
     redactShortPasswordAssignments(command) !== command
@@ -112,7 +136,10 @@ export function readVerdict(text: string): JudgeVerdict {
   }
 }
 
-export type OutgoingJudge = (call: OutgoingDraftCall) => Promise<JudgeVerdict> | null
+export type OutgoingJudge = (
+  call: OutgoingDraftCall,
+  run: ClaudeRun | null
+) => Promise<JudgeVerdict> | null
 
 // Why twice: on a borderline command one reading in three let through what the other two stopped.
 const READINGS = 2
@@ -127,9 +154,9 @@ export function createOutgoingJudge(
     const { agentActions, judgeProd } = orcaPlusAutoApprove(readSettings())
     return agentActions && judgeProd
   }
-  return (call) => {
+  return (call, run) => {
     const command = commandOf(call)
-    if (!command || !isOn() || !mayJudge(call)) {
+    if (!command || !run?.ownAuth || !isOn() || !mayJudge(call)) {
       return null
     }
     let timer: NodeJS.Timeout | undefined
@@ -137,7 +164,7 @@ export function createOutgoingJudge(
       timer = setTimeout(() => resolve({ pass: false, why: 'no answer in time' }), timeoutMs)
     })
     const readOnce = async (): Promise<JudgeVerdict> => {
-      const result = await ask(judgePrompt(command, call.cwd, randomBytes(6).toString('hex')))
+      const result = await ask(judgePrompt(command, call.cwd, randomBytes(6).toString('hex')), run)
       return result.ok
         ? readVerdict(result.text)
         : { pass: false, why: `no answer: ${result.error}`.slice(0, MAX_WHY) }
