@@ -403,6 +403,12 @@ test('any failed removal keeps the backup ref and the copy, and names them', () 
     assert.match(result.err, /kept: refs\/orca-plus-sweep/)
     assert.match(readFileSync(join(dir, 'sweep.log'), 'utf8'), /"event":"failed".*"backup":/)
     assert.equal(readdirSync(join(dir, 'attic')).length > 0, true)
+    // The job is hourly: a worktree Orca keeps refusing must not add a copy every hour.
+    const copies = readdirSync(dirname(result.copy)).length
+    const again = run([whole], { extra: { refuse: true } }).results[0].result
+    assert.match(again.err, /tried today/)
+    assert.equal(readdirSync(dirname(result.copy)).length, copies)
+    assert.ok(existsSync(whole))
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

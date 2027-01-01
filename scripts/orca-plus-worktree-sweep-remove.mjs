@@ -140,6 +140,10 @@ function removeLocked(row, ctx) {
     row.branch ?? `detached-${basename(row.path)}`,
     row.head
   )
+  // Why once a day: an hourly job would pack a new copy of a worktree Orca keeps refusing, every hour.
+  if (git(row.mainPath, 'rev-parse', '-q', '--verify', name).ok) {
+    return { ok: false, step: 'backup ref', err: `tried today already, its copy is kept: ${name}` }
+  }
   // Why created, never moved (`''` = must not exist): a backup ref already there is another removal's, so
   // this one takes its own name and a failure here drops only its own (Codex P1 24.11, third review).
   const create = (ref) => (git(row.mainPath, 'update-ref', ref, row.head, '').ok ? ref : null)
