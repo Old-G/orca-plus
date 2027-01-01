@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -539,6 +540,38 @@ describe('chat delete', () => {
 
     expect(await forgetting).toBe(false)
     expect(store.getRecord('session-alpha')).not.toBeNull()
+  })
+
+  it('deletes nothing when its rule file changes after the last check, before the writer commits', async () => {
+    const store = await open()
+    const owned = await establishOwner(store)
+    await store.evictProvenDeadOwner({
+      sessionId: 'session-alpha',
+      expectedFence: 1,
+      probe: { outcome: 'pid-absent' },
+      now: owned.lease.leaseDeadlineAt + 60 * 60 * 1000
+    })
+    const ruleFile = join(directory, 'rule.json')
+    writeFileSync(ruleFile, '{"enabled":true}')
+    const forget = (conversations: () => []) =>
+      store.forgetChat({
+        chatId: 'session-alpha',
+        sessionIds: ['session-alpha'],
+        conversations,
+        stillWanted: () => true,
+        ruleFile
+      })
+
+    expect(
+      await forget(() => {
+        writeFileSync(ruleFile, '{"enabled":true,"archiveIndex":"/x/_archived.json"}')
+        return []
+      })
+    ).toBe(false)
+    expect(store.getRecord('session-alpha')).not.toBeNull()
+
+    expect(await forget(() => [])).toBe(true)
+    expect(store.getRecord('session-alpha')).toBeNull()
   })
 
   it("never reuses a deleted chat's id, even after the store reopens", async () => {

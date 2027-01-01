@@ -109,6 +109,9 @@ export class PersonChatTabs {
   open(list: PersonWorkspaceKey, chat: PersonChatOpen): Promise<void> {
     this.host.restoring()
     this.hydrate(list)
+    if (!this.holds(list, chat.sessionId)) {
+      recordReopened(chat.sessionId)
+    }
     this.closedBeforeHydration.get(list)?.delete(chat.sessionId)
     const saved = this.host.saveChanges(list, [
       {
@@ -287,6 +290,20 @@ export class PersonChatTabs {
         )?.id ?? null
     )
   }
+}
+
+/** As the owner's open does; a failed write never stops the tab from opening. */
+function recordReopened(sessionId: string): void {
+  const deps = getStructuredAgentSessionHost()?.deps
+  void deps?.store
+    .recordSessionReopened(sessionId, deps.now?.() ?? Date.now())
+    .catch((error: unknown) =>
+      deps.logger.warn('recording a chat reopened by a teammate failed', {
+        scope: 'tab-visibility-open',
+        sessionId,
+        error
+      })
+    )
 }
 
 /** The workspace a chat runs in, by its record. */

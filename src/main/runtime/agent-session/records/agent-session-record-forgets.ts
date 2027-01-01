@@ -5,6 +5,7 @@ import { DeletedChats, type DeletedChat } from '../../../native-chat/chat-deleti
 import type { AgentSessionChatForget, AgentSessionIdleForget } from './agent-session-record-forget'
 import type { AgentSessionStoreTransactions } from './agent-session-store-transactions'
 import type { AgentSessionRecordTabs } from './agent-session-record-tabs'
+import { readAgentSessionForgetRule } from './agent-session-forget-rule'
 
 /** Every deleted chat's tombstone, read once as the store opens. */
 export async function readDeletedChats(
@@ -23,6 +24,8 @@ export type AgentSessionChatDeletion = Omit<AgentSessionChatForget, 'conversatio
   conversations: () => AgentSessionChatForget['conversations']
   /** Asked when the write is admitted, after every wait; false deletes nothing. */
   stillWanted?: () => boolean
+  /** The settings file `stillWanted` reads: the writer deletes nothing once it differs or is gone. */
+  ruleFile?: string
 }
 
 export class AgentSessionRecordForgets {
@@ -103,17 +106,21 @@ export class AgentSessionRecordForgets {
   private async commitChatForget({
     conversations,
     stillWanted,
+    ruleFile,
     ...forget
   }: AgentSessionChatDeletion): Promise<boolean> {
     let deleted: AgentSessionChatForget = { ...forget, conversations: [] }
     const forgotten = await this.transactions.commandIfNeeded(() => {
-      if (stillWanted?.() === false) {
+      // Read before the check, so a change between the two is refused by one of them.
+      const rule = ruleFile === undefined ? undefined : readAgentSessionForgetRule(ruleFile)
+      if (rule === null || stillWanted?.() === false) {
         return null
       }
       deleted = { ...forget, conversations: conversations() }
       return {
         kind: 'forget-chat',
         ...deleted,
+        ...(rule ? { rule } : {}),
         legacyTabIds: this.transactions.legacySessionTabIds
       }
     })

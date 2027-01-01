@@ -116,7 +116,8 @@ function commitChatDeletion(
   host: ChatHost,
   chatId: string,
   records: readonly AgentSessionRecord[],
-  ifStill?: () => boolean
+  ifStill?: () => boolean,
+  ruleFile?: string
 ): Promise<Commit> {
   const sessionIds = records.map((record) => record.sessionId)
   return inLanes(host, sessionIds, async (): Promise<Commit> => {
@@ -140,14 +141,16 @@ function commitChatDeletion(
         stillWanted: () => {
           changed = ifStill !== undefined && !ifStill()
           return !changed
-        }
+        },
+        ...(ruleFile === undefined ? {} : { ruleFile })
       })
       .catch((error: unknown) => {
         console.warn('[chat-delete] the chat store refused the delete', error)
         return false
       })
     if (!forgotten) {
-      return changed ? 'changed' : 'refused'
+      // Asked once more: the writer itself refuses when the rule file changed.
+      return changed || ifStill?.() === false ? 'changed' : 'refused'
     }
     // Lists, usage-limit stops and phones read the status feed, which would keep the rows.
     host.mutations.removeStatus(
@@ -255,19 +258,22 @@ export async function deleteOrcaChat(
 }
 
 /** Deletes a chat no one asked to delete just now: only while it is closed and `ifStill` holds, asked
- *  again inside its lanes right before the commit. */
+ *  again inside its lanes right before the commit; the writer then checks `ruleFile`, the settings
+ *  `ifStill` reads, in the commit itself. */
 export function deleteOrcaChatIfStill(
   runtime: OrcaRuntimeService,
   sessionId: string,
-  ifStill: () => boolean
+  ifStill: () => boolean,
+  ruleFile?: string
 ): Promise<OrcaChatUnattendedDeleteResult> {
-  return deleteChat(runtime, sessionId, ifStill)
+  return deleteChat(runtime, sessionId, ifStill, ruleFile)
 }
 
 async function deleteChat(
   runtime: OrcaRuntimeService,
   sessionId: string,
-  ifStill?: () => boolean
+  ifStill?: () => boolean,
+  ruleFile?: string
 ): Promise<OrcaChatUnattendedDeleteResult> {
   await runtime.parts.chatHost.ensureStructuredAgentSessionHost()
   const host = getStructuredAgentSessionHost()
@@ -302,7 +308,7 @@ async function deleteChat(
     committed =
       stopped === 'changed'
         ? 'changed'
-        : await commitChatDeletion(host, chat.root, chat.records, ifStill)
+        : await commitChatDeletion(host, chat.root, chat.records, ifStill, ruleFile)
     // Reopened: only the user's Delete stops it again.
     if (committed === 'reopened' && ifStill) {
       committed = 'changed'

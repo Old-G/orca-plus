@@ -163,7 +163,7 @@ export type AgentSessionRecord = AgentSessionProviderSwitchFields & {
   providerConversationTitle?: AgentSessionProviderConversationTitle
   /** When the user's Sleep stopped this chat; the next admitted send clears it. */
   sleptAt?: number
-  /** When the chat last got a tab after having none; restarts quiet-chat close and keeps a finished
+  /** When the chat last got a tab after having none, in the host's list or a teammate's; restarts quiet-chat close and keeps a finished
    *  task chat open. */
   reopenedAt?: number
   /** Latest turn edge for lists that must not open conversation history. */

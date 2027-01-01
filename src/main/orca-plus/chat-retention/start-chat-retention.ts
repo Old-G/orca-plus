@@ -9,7 +9,11 @@ import { getStructuredAgentSessionHost } from '../../native-chat/agent-session-w
 import { keptProviderRelay } from '../../provider-relay/app-provider-relays'
 import { hqChatSessionOf } from '../../hq-sessions/hq-session-live'
 import { chatPulseHold, chatQuestionHold } from './chat-pulse-hold'
-import { chatRetentionSwitch, loadChatArchiveCheck } from './chat-retention-config'
+import {
+  chatRetentionSettingsPath,
+  chatRetentionSwitch,
+  loadChatArchiveCheck
+} from './chat-retention-config'
 import { runChatRetention, type ChatRetentionReads } from './chat-retention-run'
 import { chatRuns, retentionChats, type ChatRetentionChat } from './chat-retention-selection'
 import type { JournalChatRetentionHead } from '../../native-chat/agent-session-journal/chat-reads/journal-chat-retention-read'
@@ -124,7 +128,8 @@ export function startChatRetention(store: Store, runtime: OrcaRuntimeService): (
     }
     running = true
     try {
-      const settings = chatRetentionSwitch(app.getPath('userData'))
+      const userData = app.getPath('userData')
+      const settings = chatRetentionSwitch(userData)
       const done = await runChatRetention({
         now: Date.now,
         pause: (deleted) =>
@@ -136,7 +141,8 @@ export function startChatRetention(store: Store, runtime: OrcaRuntimeService): (
             ? 'pinned'
             : (chatPulseHold(runtime, new Set(chat.sessionIds)) ??
               chatQuestionHold(runtime.parts.orchestration, chat.sessionIds)),
-        remove: (sessionId, ifStill) => deleteOrcaChatIfStill(runtime, sessionId, ifStill),
+        remove: (sessionId, ifStill) =>
+          deleteOrcaChatIfStill(runtime, sessionId, ifStill, chatRetentionSettingsPath(userData)),
         runs: runtime.pulseChatRetention()
       })
       if (done) {

@@ -12,11 +12,14 @@ export type ChatRetentionSettings = {
   archiveIndex: string | null
 }
 
+export const chatRetentionSettingsPath = (userData: string): string =>
+  join(userData, CHAT_RETENTION_SETTINGS_FILE)
+
 /** Throws on a file it cannot understand, so a typo never deletes what it meant to keep. */
 export function readChatRetentionSettings(userData: string): ChatRetentionSettings {
   let text: string
   try {
-    text = readFileSync(join(userData, CHAT_RETENTION_SETTINGS_FILE), 'utf8')
+    text = readFileSync(chatRetentionSettingsPath(userData), 'utf8')
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
       return { enabled: false, archiveIndex: null }

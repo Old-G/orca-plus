@@ -99,6 +99,10 @@ export class AgentSessionRecordTabs {
       .then((tab) => options.capture?.(tab))
   }
 
+  /** A chat got a tab in a teammate's own list, which the host's tab table never holds. */
+  recordSessionReopened = (sessionId: string, now: number): Promise<void> =>
+    this.transactions.command({ kind: 'reopened', sessionId, now })
+
   /** Publish the complete tab index in one write; a partial index would drop remaining chats on restart. */
   showSessionTabs(sessionIds: readonly string[]): Promise<void> {
     return this.transactions.command({

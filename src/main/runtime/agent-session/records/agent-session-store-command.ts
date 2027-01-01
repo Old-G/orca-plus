@@ -58,6 +58,10 @@ import {
   type AgentSessionWorkspaceRekeyApplied
 } from './agent-session-workspace-rekey'
 import type { AgentSessionStoreState } from './agent-session-store-state'
+import {
+  agentSessionForgetRuleStands,
+  type AgentSessionForgetRule
+} from './agent-session-forget-rule'
 
 export type AgentSessionStoreCommand =
   | { kind: 'chat-move'; move: ChatMoveCommand }
@@ -94,6 +98,7 @@ export type AgentSessionStoreCommand =
       background?: true
       now?: number
     }
+  | { kind: 'reopened'; sessionId: string; now: number }
   | { kind: 'tabs-background-backfill'; sessionIds: readonly string[] }
   | { kind: 'permission-backfill'; fullAccess: ReadonlyMap<string, boolean> }
   | ({
@@ -102,7 +107,11 @@ export type AgentSessionStoreCommand =
       /** Holds no tab and isn't open in the background: the writer then never loads the tab index. */
       tabless?: boolean
     } & AgentSessionIdleForget)
-  | ({ kind: 'forget-chat'; legacyTabIds: readonly string[] } & AgentSessionChatForget)
+  | ({
+      kind: 'forget-chat'
+      legacyTabIds: readonly string[]
+      rule?: AgentSessionForgetRule
+    } & AgentSessionChatForget)
 
 type AgentSessionStoreCommandResultMap = {
   'chat-move': MoveResult
@@ -196,6 +205,8 @@ export function agentSessionStoreCommandSelection(command: AgentSessionStoreComm
       }
     case 'tab-visibility':
       return { recordIds: [command.sessionId], legacyRecordIds: command.legacyTabIds, tabs: true }
+    case 'reopened':
+      return { recordIds: [command.sessionId] }
     case 'tabs-background-backfill':
       return { recordIds: [...command.sessionIds], tabs: true }
     case 'permission-backfill':
@@ -212,6 +223,13 @@ export function agentSessionStoreCommandSelection(command: AgentSessionStoreComm
         legacyRecordIds: command.legacyTabIds,
         tabs: true
       }
+  }
+}
+
+function recordReopened(state: AgentSessionStoreState, sessionId: string, now: number): void {
+  const record = state.records.get(sessionId)
+  if (record) {
+    state.records.set(sessionId, { ...record, reopenedAt: now })
   }
 }
 
@@ -289,19 +307,21 @@ export function applyAgentSessionStoreCommand(
       // Every reopen as a tab is recorded, even seconds after the last: finished-task close keeps a
       // chat reopened after its newest item closed, and quiet-chat close restarts from it.
       if (command.visible && retired === null && command.now !== undefined) {
-        const record = state.records.get(command.sessionId)
-        if (record) {
-          state.records.set(command.sessionId, { ...record, reopenedAt: command.now })
-        }
+        recordReopened(state, command.sessionId, command.now)
       }
       return command.visible ? (state.sessionTabs?.tabIdFor(command.sessionId) ?? null) : retired
     }
+    case 'reopened':
+      return recordReopened(state, command.sessionId, command.now)
     case 'tabs-background-backfill':
       return backfillAgentSessionBackground(state, command.sessionIds)
     case 'forget-idle':
       return forgetIdleAgentSessionRecord(state, command, command.legacyTabIds)
     case 'forget-chat':
-      return forgetAgentSessionChat(state, command, command.legacyTabIds)
+      return (
+        (!command.rule || agentSessionForgetRuleStands(command.rule)) &&
+        forgetAgentSessionChat(state, command, command.legacyTabIds)
+      )
     case 'permission-backfill':
       applyAgentSessionPermissionBackfill(state.records, command.fullAccess)
       return undefined
