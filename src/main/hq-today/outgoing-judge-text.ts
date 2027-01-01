@@ -4,7 +4,7 @@ import { join, sep } from 'node:path'
 import type { JudgeText } from '../orca-plus/outgoing-approval/outgoing-judge'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
-import { generateHqText } from './hq-task-questions'
+import { generateHqText, hqTaskQuestionsParams } from './hq-task-questions'
 
 const JUDGE_MODEL = 'haiku'
 
@@ -18,6 +18,10 @@ export function outgoingJudgeText(store: Store, runtime: OrcaRuntimeService): Ju
       return { ok: false, error: 'the chat runs on another Claude account' }
     }
     const settings = store.getSettings()
+    // Why: the owner's own launch command may set another account after this check.
+    if (hqTaskQuestionsParams(settings).agentCommandOverride) {
+      return { ok: false, error: 'Claude starts by a command of the owner' }
+    }
     return generateHqText(
       prompt,
       // Why no transcript: a held command may carry a secret.

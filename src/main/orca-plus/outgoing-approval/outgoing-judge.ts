@@ -64,15 +64,24 @@ Unsure means ask.
 
 Write one or two short sentences: what reaches a server or shared place. Then the verdict alone on the last line: PASS or ASK.`
 
-// What the shared redactor does not know: a password in any address, `-u name:word`, sshpass,
-// `mysql -pword`, any Redis call, a flag or a variable named for a password.
+// What the shared redactor does not know: a password in any address, `-u name:word`, a variable or a long flag
+// named for a password.
 const INLINE_LOGIN =
-  /\b[a-z][\w+.-]*:\/\/[^\s/@:]*:[^\s/@]+@|\s(?:-u|--user)[ =]?["']?(?!\d+:\d+\b)[\w.@-]+:[^\s/]|\bsshpass\b|\bmysql\w*\b[^\n|;&]*\s-p[^\s]|\bredis-cli\b|\brediss?:\/\/|\w_?AUTH=|\s--?[\w-]*(?:pass|passwd|password|token|secret)[\s=]/i
+  /\b[a-z][\w+.-]*:\/\/[^\s/@:]*:[^\s/@]+@|\s(?:-u|--user)[ =]?["']?(?!\d+:\d+\b)[\w.@-]+:[^\s/]|\brediss?:\/\/|\w_?AUTH=|\s--?[\w-]*(?:pass|passwd|password|token|secret)[\s=]/i
+// Why by name, whatever the arguments: these take a password in the command itself (`-p`, `-a`, `-w`, a bare
+// word), and its spellings (quoted, on the next line) are not a closed list.
+const TAKES_PASSWORD =
+  /\b(?:sshpass|mysql\w*|mariadb[\w-]*|(?:redis|valkey|keydb)-cli|mongo\w*|cqlsh|sqlcmd|sqlplus|ldap\w+|smbclient|lftp)\b|\b(?:docker|podman|buildah|skopeo|crane|oras|helm|az|vault)\b[^;|&]*\blogin\b/i
+// A database account is the owner's to change, and the statement holds its password.
+const DATABASE_ACCOUNT =
+  /\b(?:create|alter)\s+(?:user|role|login)\b|\bidentified\b|\bset\s+password\b/i
 
 /** Why not sent with the secret cut out: the model would judge a command it has not seen whole. */
 function holdsSecret(command: string): boolean {
   return (
     INLINE_LOGIN.test(command) ||
+    TAKES_PASSWORD.test(command) ||
+    DATABASE_ACCOUNT.test(command) ||
     redactProviderTokens(command) !== command ||
     redactCredentialAssignments(command) !== command ||
     redactShortPasswordAssignments(command) !== command
