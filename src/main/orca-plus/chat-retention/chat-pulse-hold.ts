@@ -1,5 +1,8 @@
-// Custom build: what pulse still holds a chat for — shared by the worktree sweep and chat-retention.
+// Custom build: what still holds a chat — pulse (shared by the worktree sweep and chat-retention)
+// and, for chat-retention, a question out to a paired computer.
+import { ORCA_SESSION_ADDRESS_PREFIX } from '../../../shared/agent-session/identity/orca-session-address-prefix'
 import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
+import type { RuntimeOrchestrationPart } from '../../runtime/orchestration/runtime-orchestration-part'
 
 export type ChatPulseHold = 'draft' | 'report' | 'waiting' | 'work'
 
@@ -47,4 +50,20 @@ export function chatPulseHold(
   return runtime.pulseListWorks().some((work) => work.state !== 'done' && work.chats.some(belongs))
     ? 'work'
     : null
+}
+
+/** Deleting a chat withdraws its open question on the other computer; a failed read throws. */
+export function chatQuestionHold(
+  orchestration: Pick<RuntimeOrchestrationPart, 'getExistingOrchestrationDbForReceipts'>,
+  sessionIds: readonly string[]
+): 'question' | null {
+  const askers = sessionIds.map((id) => `${ORCA_SESSION_ADDRESS_PREFIX}${id}`)
+  const open = orchestration
+    .getExistingOrchestrationDbForReceipts()
+    ?.db.prepare(
+      `SELECT 1 FROM peer_questions_out
+       WHERE awaiting = 1 AND asker IN (SELECT value FROM json_each(?)) LIMIT 1`
+    )
+    .get(JSON.stringify(askers))
+  return open === undefined ? null : 'question'
 }

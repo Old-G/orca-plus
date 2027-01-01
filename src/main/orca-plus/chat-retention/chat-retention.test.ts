@@ -6,7 +6,12 @@ import Database from '../../sqlite/sync-database'
 import { migrateJournalDomainSchema } from '../../native-chat/agent-session-journal/database/journal-domain-schema'
 import { readJournalSqlDatabase } from '../../native-chat/agent-session-journal/chat-reads/journal-sql-database-read'
 import { PulseDb, pulseDbPath } from '../pulse/pulse-db'
-import { chatPulseHold } from './chat-pulse-hold'
+import { OrchestrationDb } from '../../runtime/orchestration/db/orchestration-db'
+import {
+  recordPeerQuestionOut,
+  settlePeerQuestionsOut
+} from '../../runtime/orchestration/federation/peer-mail/peer-questions-out'
+import { chatPulseHold, chatQuestionHold } from './chat-pulse-hold'
 import { loadChatArchiveCheck, readChatRetentionSettings } from './chat-retention-config'
 import { runChatRetention, type ChatRetentionDeps } from './chat-retention-run'
 import {
@@ -109,8 +114,10 @@ describe('a run', () => {
       now: () => now,
       pause: async () => {},
       enabled: () => true,
-      open: async () => async (only) =>
-        ids.filter((id) => only?.includes(id) ?? true).map((id) => chat(id)),
+      open: async () => ({
+        scan: async (only) => ids.filter((id) => only?.includes(id) ?? true).map((id) => chat(id)),
+        reread: (only) => only.map((id) => chat(id))
+      }),
       hold: () => null,
       remove: async (id) => {
         removed.push(id)
@@ -155,16 +162,54 @@ describe('a run', () => {
     expect((await runChatRetention(h.deps))?.deleted).toBe(5)
   })
 
+  const reads = (
+    scan: (only: readonly string[] | null) => ReturnType<typeof chat>[],
+    reread = (only: readonly string[]) => only.map((id) => chat(id))
+  ): ChatRetentionDeps['open'] => {
+    return async () => ({ scan: async (only) => scan(only), reread })
+  }
+
   it('reads each chat again before deleting it', async () => {
     const h = harness(['a', 'b'], {
-      open: async () => async (only) =>
+      open: reads((only) =>
         only?.[0] === 'a'
           ? [chat('a', { tab: () => true })]
           : (only ?? ['a', 'b']).map((id) => chat(id))
+      )
     })
     await runChatRetention(h.deps)
     expect(h.removed).toEqual(['b'])
     expect(h.runs[0]!.kept).toEqual({ tab: 1 })
+  })
+
+  it('hands the delete a check of the chat as it is by then', async () => {
+    let open = false
+    let pinned = false
+    let enabled = true
+    const seen: boolean[] = []
+    const h = harness(['a'], {
+      enabled: () => enabled,
+      hold: () => (pinned ? 'pinned' : null),
+      open: reads(
+        () => [chat('a')],
+        () => [chat('a', { tab: () => open })]
+      ),
+      remove: async (_id, ifStill) => {
+        seen.push(ifStill())
+        open = true
+        seen.push(ifStill())
+        open = false
+        pinned = true
+        seen.push(ifStill())
+        pinned = false
+        enabled = false
+        seen.push(ifStill())
+        return { outcome: 'changed' }
+      }
+    })
+    await runChatRetention(h.deps)
+    expect(seen).toEqual([true, false, false, false])
+    expect(h.runs[0]).toMatchObject({ deleted: 0, kept: { changed: 1 }, stopped: null })
   })
 
   it('counts a refusal and goes on, but unavailable ends the run', async () => {
@@ -204,12 +249,15 @@ describe('a run', () => {
     [
       'the second read',
       {
-        open: async () => async (only: readonly string[] | null) => {
-          if (only) {
-            throw new Error('no journal')
-          }
-          return [chat('a')]
-        }
+        open: async () => ({
+          scan: async (only: readonly string[] | null) => {
+            if (only) {
+              throw new Error('no journal')
+            }
+            return [chat('a')]
+          },
+          reread: () => []
+        })
       }
     ]
   ])('keeps everything when %s fails', async (_name, over) => {
@@ -297,6 +345,32 @@ describe('what pulse holds a chat for', () => {
   })
 })
 
+describe('a question out to a paired computer', () => {
+  const sessions = ['a', 'b']
+
+  it('holds the chat until it is answered, and a failed read is not «none»', () => {
+    const db = new OrchestrationDb(':memory:')
+    const runtime = { getExistingOrchestrationDbForReceipts: () => db }
+    expect(chatQuestionHold(runtime, sessions)).toBeNull()
+    recordPeerQuestionOut(db, {
+      messageId: 'm1',
+      conversationId: 'c1',
+      environmentId: 'env',
+      peerFingerprint: 'fp',
+      asker: 'orca_session_id:b'
+    })
+    expect(chatQuestionHold(runtime, sessions)).toBe('question')
+    expect(chatQuestionHold(runtime, ['other'])).toBeNull()
+    settlePeerQuestionsOut(db, 'c1', { replyTo: 'm1', threadId: null })
+    expect(chatQuestionHold(runtime, sessions)).toBeNull()
+    db.close()
+    expect(() => chatQuestionHold(runtime, sessions)).toThrow()
+    expect(
+      chatQuestionHold({ getExistingOrchestrationDbForReceipts: () => null }, sessions)
+    ).toBeNull()
+  })
+})
+
 describe('settings and the external archive', () => {
   let dir = ''
   afterEach(() => rm(dir, { recursive: true, force: true }))
@@ -328,6 +402,10 @@ describe('settings and the external archive', () => {
     const state = { epoch: 'e1', lastSequence: 7 }
     const empty = { epoch: 'e1', lastSequence: 0 }
     expect(loadChatArchiveCheck(null)('a', state)).toBe(true)
+    // A chat an older Orca saved and this one has not copied in yet: its history is unknown.
+    const unconverted = { epoch: null, lastSequence: 0 }
+    expect(loadChatArchiveCheck(null)('a', unconverted)).toBe(false)
+    expect(loadChatArchiveCheck(null)('a', undefined)).toBe(false)
     expect(loadChatArchiveCheck(index)('a', state)).toBe(false)
     await writeFile(index, '{"a":"e1:7","b":"e1:6"}')
     const archived = loadChatArchiveCheck(index)
@@ -336,6 +414,7 @@ describe('settings and the external archive', () => {
     expect(archived('c', state)).toBe(false)
     // Nothing to archive yet; a chat with no journal head at all is not proven.
     expect(archived('c', empty)).toBe(true)
+    expect(archived('c', unconverted)).toBe(false)
     expect(archived('a', undefined)).toBe(false)
     await writeFile(index, 'not json')
     expect(loadChatArchiveCheck(index)('a', state)).toBe(false)

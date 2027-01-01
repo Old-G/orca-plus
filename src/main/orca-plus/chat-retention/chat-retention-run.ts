@@ -1,6 +1,6 @@
 // Custom build (chat-retention): one run. Each chat is read again right before it goes, and it goes
 // only through the user's own Delete chat. A read that fails deletes nothing more.
-import type { OrcaChatDeleteResult } from '../../../shared/agent-session/chat-deletion/orca-chat-delete'
+import type { OrcaChatUnattendedDeleteResult } from '../../native-chat/chat-deletion/orca-chat-delete'
 import type { ChatPulseHold } from './chat-pulse-hold'
 import { chatKeptBecause, type ChatRetentionChat } from './chat-retention-selection'
 
@@ -17,10 +17,12 @@ export type ChatRetentionRun = {
   stopped: string | null
 }
 
-/** Every chat, or the chat holding exactly these sessions. */
-export type ChatRetentionScan = (
-  sessionIds: readonly string[] | null
-) => Promise<ChatRetentionChat[]>
+export type ChatRetentionReads = {
+  /** Every chat, or the chat holding exactly these sessions. */
+  scan: (sessionIds: readonly string[] | null) => Promise<ChatRetentionChat[]>
+  /** These sessions as they are now, on the journal heads the last scan read. */
+  reread: (sessionIds: readonly string[]) => ChatRetentionChat[]
+}
 
 export type ChatRetentionDeps = {
   now: () => number
@@ -29,9 +31,9 @@ export type ChatRetentionDeps = {
   /** The kill switch, asked before every chat. */
   enabled: () => boolean
   /** Reads what one run needs once. */
-  open: () => Promise<ChatRetentionScan>
-  hold: (chat: ChatRetentionChat) => 'pinned' | ChatPulseHold | null
-  remove: (sessionId: string) => Promise<OrcaChatDeleteResult>
+  open: () => Promise<ChatRetentionReads>
+  hold: (chat: ChatRetentionChat) => 'pinned' | ChatPulseHold | 'question' | null
+  remove: (sessionId: string, ifStill: () => boolean) => Promise<OrcaChatUnattendedDeleteResult>
   runs: {
     hasDeleted: () => boolean
     record: (run: ChatRetentionRun) => void
@@ -50,7 +52,7 @@ export async function runChatRetention(deps: ChatRetentionDeps): Promise<ChatRet
     }
     // Why not «a run happened»: the small first run is the trial, and it must delete to count.
     const limit = deps.runs.hasDeleted() ? RUN_CHATS : FIRST_RUN_CHATS
-    const scan = await deps.open()
+    const { scan, reread } = await deps.open()
     const old: ChatRetentionChat[] = []
     for (const chat of await scan(null)) {
       const reason = chatKeptBecause(chat, run.at)
@@ -66,16 +68,23 @@ export async function runChatRetention(deps: ChatRetentionDeps): Promise<ChatRet
         break
       }
       const [fresh] = await scan(chat.sessionIds)
-      // No await from here to the delete: what is checked is what goes.
       const reason = fresh ? (chatKeptBecause(fresh, deps.now()) ?? deps.hold(fresh)) : 'changed'
       if (reason || !fresh) {
         count(run.kept, reason ?? 'changed')
         await deps.pause(false)
         continue
       }
-      const result = await deps.remove(fresh.sessionIds[0]!)
+      // Asked again by the delete, right before it commits.
+      const result = await deps.remove(fresh.sessionIds[0]!, () => {
+        const [now] = reread(fresh.sessionIds)
+        return (
+          deps.enabled() && !!now && !chatKeptBecause(now, deps.now()) && deps.hold(now) === null
+        )
+      })
       if (result.outcome === 'deleted') {
         run.deleted++
+      } else if (result.outcome === 'changed') {
+        count(run.kept, 'changed')
       } else {
         count(run.refused, result.reason)
         if (result.reason === 'unavailable') {

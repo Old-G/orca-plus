@@ -43,10 +43,12 @@ export type ChatArchiveCheck = (
   head: { epoch: string | null; lastSequence: number } | undefined
 ) => boolean
 
-/** With no index every chat passes; with one that can't be read, none does. */
+/** A chat not copied in from an older Orca never passes: its history and queue are still unknown.
+ *  Of the rest, with no index every chat passes; with one that can't be read, none does. */
 export function loadChatArchiveCheck(archiveIndex: string | null): ChatArchiveCheck {
+  const converted: ChatArchiveCheck = (_sessionId, head) => typeof head?.epoch === 'string'
   if (!archiveIndex) {
-    return () => true
+    return converted
   }
   let marks: Record<string, unknown> = {}
   try {
@@ -57,6 +59,6 @@ export function loadChatArchiveCheck(archiveIndex: string | null): ChatArchiveCh
     return () => false
   }
   return (sessionId, head) =>
-    head !== undefined &&
-    (head.lastSequence === 0 || marks[sessionId] === `${head.epoch}:${head.lastSequence}`)
+    converted(sessionId, head) &&
+    (head!.lastSequence === 0 || marks[sessionId] === `${head!.epoch}:${head!.lastSequence}`)
 }

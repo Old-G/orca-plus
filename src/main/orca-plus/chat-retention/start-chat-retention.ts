@@ -4,14 +4,15 @@ import { app } from 'electron'
 import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
 import type { Store } from '../../persistence/loading-store/store'
 import { createChatOrcaSessionIdResolver } from '../../runtime/orchestration/addressing/session-lineage/canonical-orca-session-id'
-import { deleteOrcaChat } from '../../native-chat/chat-deletion/orca-chat-delete'
+import { deleteOrcaChatIfStill } from '../../native-chat/chat-deletion/orca-chat-delete'
 import { getStructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import { keptProviderRelay } from '../../provider-relay/app-provider-relays'
 import { hqChatSessionOf } from '../../hq-sessions/hq-session-live'
-import { chatPulseHold } from './chat-pulse-hold'
+import { chatPulseHold, chatQuestionHold } from './chat-pulse-hold'
 import { loadChatArchiveCheck, readChatRetentionSettings } from './chat-retention-config'
-import { runChatRetention, type ChatRetentionScan } from './chat-retention-run'
-import { chatRuns, retentionChats } from './chat-retention-selection'
+import { runChatRetention, type ChatRetentionReads } from './chat-retention-run'
+import { chatRuns, retentionChats, type ChatRetentionChat } from './chat-retention-selection'
+import type { JournalChatRetentionHead } from '../../native-chat/agent-session-journal/chat-reads/journal-chat-retention-read'
 
 const FIRST_AFTER_MS = 10 * 60_000
 const EVERY_MS = 60 * 60_000
@@ -48,7 +49,7 @@ function automationChats(store: Store): Set<string> {
   ])
 }
 
-async function openScan(store: Store, runtime: OrcaRuntimeService): Promise<ChatRetentionScan> {
+async function openReads(store: Store, runtime: OrcaRuntimeService): Promise<ChatRetentionReads> {
   const settings = readChatRetentionSettings(app.getPath('userData'))
   const archived = loadChatArchiveCheck(settings.archiveIndex)
   await runtime.parts.chatHost.ensureStructuredAgentSessionHost()
@@ -57,15 +58,8 @@ async function openScan(store: Store, runtime: OrcaRuntimeService): Promise<Chat
     throw new Error('the chat store is not writable')
   }
   const records = host.deps.store
-  return async (sessionIds) => {
-    const read = await host.deps.journalDatabase.readers.database({
-      kind: 'chat-retention',
-      sessionIds
-    })
-    if (read.kind !== 'chat-retention') {
-      throw new Error('journal reader returned no chat heads')
-    }
-    const heads = new Map(read.chats)
+  let heads = new Map<string, JournalChatRetentionHead>()
+  const chatsOf = (sessionIds: readonly string[] | null): ChatRetentionChat[] => {
     const tabs = savedTabChats(store)
     const automations = automationChats(store)
     const starting = new Set(host.startingSessionIds())
@@ -97,6 +91,20 @@ async function openScan(store: Store, runtime: OrcaRuntimeService): Promise<Chat
       }
     )
   }
+  return {
+    scan: async (sessionIds) => {
+      const read = await host.deps.journalDatabase.readers.database({
+        kind: 'chat-retention',
+        sessionIds
+      })
+      if (read.kind !== 'chat-retention') {
+        throw new Error('journal reader returned no chat heads')
+      }
+      heads = new Map(read.chats)
+      return chatsOf(sessionIds)
+    },
+    reread: chatsOf
+  }
 }
 
 export function startChatRetention(store: Store, runtime: OrcaRuntimeService): () => void {
@@ -116,12 +124,13 @@ export function startChatRetention(store: Store, runtime: OrcaRuntimeService): (
         pause: (deleted) =>
           new Promise((resolve) => setTimeout(resolve, deleted ? AFTER_DELETE_MS : 0)),
         enabled: () => readChatRetentionSettings(app.getPath('userData')).enabled,
-        open: () => openScan(store, runtime),
+        open: () => openReads(store, runtime),
         hold: (chat) =>
           chat.sessionIds.some((id) => runtime.pulseChats().isPinned(id))
             ? 'pinned'
-            : chatPulseHold(runtime, new Set(chat.sessionIds)),
-        remove: (sessionId) => deleteOrcaChat(runtime, sessionId),
+            : (chatPulseHold(runtime, new Set(chat.sessionIds)) ??
+              chatQuestionHold(runtime.parts.orchestration, chat.sessionIds)),
+        remove: (sessionId, ifStill) => deleteOrcaChatIfStill(runtime, sessionId, ifStill),
         runs: runtime.pulseChatRetention()
       })
       if (done) {

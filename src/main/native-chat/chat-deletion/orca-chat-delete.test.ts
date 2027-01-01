@@ -11,7 +11,7 @@ import {
   type QueuedMessageTestRig
 } from '../agent-session-wire/host/testing/structured-agent-session-queued-message-rig.test-fixture'
 import { eventually } from '../agent-session-wire/host/testing/structured-agent-session-queued-message-rig-provider.test-fixture'
-import { deleteOrcaChat } from './orca-chat-delete'
+import { deleteOrcaChat, deleteOrcaChatIfStill } from './orca-chat-delete'
 
 let rig: QueuedMessageTestRig | undefined
 afterEach(async () => {
@@ -97,3 +97,70 @@ it.each(['the stop', 'the store'])(
     expect(dispatch).toHaveBeenCalledTimes(1)
   }
 )
+
+it('an unattended delete leaves an open chat running and saved', async () => {
+  const { host, store, drafts, queuePause, closeSession } = await chatWithQueuedFollowUp()
+  const queued = await drafts()
+
+  expect(await deleteOrcaChatIfStill(deletingRuntime(), SESSION, () => true)).toEqual({
+    outcome: 'changed'
+  })
+
+  expect(closeSession).not.toHaveBeenCalled()
+  expect(host.hasSession(SESSION)).toBe(true)
+  expect(store.getRecord(SESSION)).not.toBeNull()
+  expect(await drafts()).toEqual(queued)
+  expect(await queuePause()).toBeNull()
+})
+
+it('an unattended delete touches nothing of a chat loaded just after it looked', async () => {
+  const { host, queuePause, closeSession } = await chatWithQueuedFollowUp()
+  vi.spyOn(host.tabs, 'isSessionTabVisible').mockReturnValue(false)
+  vi.spyOn(host, 'hasSession').mockReturnValueOnce(false)
+
+  expect(await deleteOrcaChatIfStill(deletingRuntime(), SESSION, () => true)).toEqual({
+    outcome: 'changed'
+  })
+
+  expect(closeSession).not.toHaveBeenCalled()
+  expect(await queuePause()).toBeNull()
+})
+
+it('an unattended delete gives up on a chat reopened before its commit, with no second try', async () => {
+  const { host, store } = await chatWithQueuedFollowUp()
+  vi.spyOn(host.tabs, 'isSessionTabVisible').mockReturnValue(false)
+  // Closed when looked at, open as the delete takes the chat's lane, closed again after.
+  vi.spyOn(host, 'hasSession')
+    .mockReturnValue(false)
+    .mockReturnValueOnce(false)
+    .mockReturnValueOnce(false)
+    .mockReturnValueOnce(true)
+  const forget = vi.spyOn(store, 'forgetChat').mockResolvedValue(true)
+
+  expect(await deleteOrcaChatIfStill(deletingRuntime(), SESSION, () => true)).toEqual({
+    outcome: 'changed'
+  })
+
+  expect(forget).not.toHaveBeenCalled()
+})
+
+it('an unattended delete asks again inside the lanes, right before the commit', async () => {
+  const { host, store } = await chatWithQueuedFollowUp()
+  vi.spyOn(host.tabs, 'isSessionTabVisible').mockReturnValue(false)
+  vi.spyOn(host, 'hasSession').mockReturnValue(false)
+  const forget = vi.spyOn(store, 'forgetChat').mockResolvedValue(true)
+  const ifStill = vi
+    .fn(() => true)
+    .mockReturnValueOnce(true)
+    .mockReturnValueOnce(false)
+
+  expect(await deleteOrcaChatIfStill(deletingRuntime(), SESSION, ifStill)).toEqual({
+    outcome: 'changed'
+  })
+  expect(forget).not.toHaveBeenCalled()
+
+  expect(await deleteOrcaChatIfStill(deletingRuntime(), SESSION, ifStill)).toEqual({
+    outcome: 'deleted'
+  })
+  expect(forget).toHaveBeenCalledTimes(1)
+})
