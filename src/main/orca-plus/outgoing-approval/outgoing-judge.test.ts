@@ -15,7 +15,12 @@ afterEach(() => {
 const PASS = { ok: true as const, text: 'Deletes its own probe folder.\nPASS' }
 const OWN_FOLDER = "ssh host-a 'rm -rf ~/t1-eval'"
 
-const CHAT_RUN = { home: '/Users/me', configDir: '/Users/me/work', ownAuth: true }
+const CHAT_RUN = {
+  home: '/Users/me',
+  configDir: '/Users/me/work',
+  projectDir: '/repo',
+  ownAuth: true
+}
 
 function bash(command: string, toolUseId = 'toolu_1') {
   return {
@@ -191,6 +196,8 @@ describe('a model reads a held command before its card', () => {
     ['a login flag', `${OWN_FOLDER}; curl -u ann:example https://example.com`],
     ['a password flag', "sshpass -p example ssh host-a 'rm -rf ~/t1-eval'"],
     ['a database client flag', `${OWN_FOLDER}; mysql -u ann -pexample app`],
+    ['a quoted database client flag', `${OWN_FOLDER}; mysql -u ann -p'example' app`],
+    ['a quoted MariaDB flag', `${OWN_FOLDER}; mariadb -u ann -p"example" app`],
     ['a MariaDB flag', `${OWN_FOLDER}; mariadb-dump -u ann -pexample app`],
     ['a Redis flag', "ssh host-a 'redis-cli -a example flushall'"],
     ['a Redis flag on the next line', 'ssh host-a "redis-cli -h db \\\n  -a example flushall"'],

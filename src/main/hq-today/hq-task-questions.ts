@@ -99,7 +99,10 @@ export async function generateHqText(
     return { ok: false, error: 'Could not prepare the Claude environment.' }
   }
   // Why no command of the user's own: a wrapper may pick another account.
-  if (deps.onlyAs && (params.agentCommandOverride || !isSameClaudeRun(target.env, deps.onlyAs))) {
+  if (
+    deps.onlyAs &&
+    (params.agentCommandOverride || !(await isSameClaudeRun(target.env, target.cwd, deps.onlyAs)))
+  ) {
     return { ok: false, error: 'The chat runs on another Claude account or endpoint.' }
   }
   const run = (agentArgs: string | undefined) =>

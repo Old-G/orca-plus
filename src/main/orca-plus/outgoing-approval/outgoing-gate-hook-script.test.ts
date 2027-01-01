@@ -140,16 +140,30 @@ describe.skipIf(!posix)('outgoing gate hook script', () => {
     const script = writeScript()
     const runs: [Record<string, string>, unknown][] = [
       [{}, { configDir: null, ownAuth: true }],
-      [{ CLAUDE_CONFIG_DIR: '/Users/me/Работа' }, { configDir: '/Users/me/Работа', ownAuth: true }],
+      [
+        { CLAUDE_CONFIG_DIR: '/Users/me/Работа ' },
+        { configDir: '/Users/me/Работа ', ownAuth: true }
+      ],
+      [{ CLAUDE_CONFIG_DIR: 'work' }, null],
+      [{ CLAUDE_CONFIG_DIR: '' }, null],
+      [{ CLAUDE_PROJECT_DIR: '' }, null],
+      [{ CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD: '1' }, { configDir: null, ownAuth: false }],
       [{ ANTHROPIC_BASE_URL: 'https://gateway.example.com' }, { configDir: null, ownAuth: false }],
       [{ ANTHROPIC_API_KEY: 'example-key' }, { configDir: null, ownAuth: false }]
     ]
     for (const [at, [chat, run]] of runs.entries()) {
       const hook = bashHook('git push --force origin main', `toolu_r${at}`)
-      const running = runHook(script, hook, { ...env, ...chat, HOME: '/Users/me' })
+      const running = runHook(script, hook, {
+        ...env,
+        HOME: '/Users/me',
+        CLAUDE_PROJECT_DIR: '/repo',
+        ...chat
+      })
       gate.decide(await waitForPending(gate), 'rejected')
       await running
-      expect(submit.mock.lastCall?.[0].claudeRun).toEqual({ home: '/Users/me', ...Object(run) })
+      expect(submit.mock.lastCall?.[0].claudeRun).toEqual(
+        run && { home: '/Users/me', projectDir: '/repo', ...Object(run) }
+      )
       expect(JSON.stringify(submit.mock.lastCall)).not.toContain('example-key')
     }
   })

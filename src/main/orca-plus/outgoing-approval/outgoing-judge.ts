@@ -76,7 +76,7 @@ const GAP = String.raw`["',\s=]+`
 const PASSWORD_ARGUMENTS = [
   // `--password word`, `--api-token word`: the shared redactor reads only `name=word`.
   String.raw`["'\s]--?[\w-]*(?:pass|passwd|password|passphrase|pwd|token|secret|api-?key|auth)${GAP}[^\s"',-]`,
-  String.raw`\b(?:mysql|mariadb)[\w-]*${CALL}["'\s]-p[^\s"',]`,
+  String.raw`\b(?:mysql|mariadb)[\w-]*${CALL}["'\s]-p\S`,
   String.raw`\b(?:mongo\w*|cqlsh|sqlcmd|bcp|login)${CALL}["'\s]-p["',\s=]*[^\s"',]`,
   String.raw`\bldap\w+${CALL}["'\s]-w${GAP}\S`,
   String.raw`\b(?:redis|valkey|keydb)-cli${CALL}["'\s]-a${GAP}\S`,
