@@ -1,5 +1,4 @@
-import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { statSync } from 'node:fs'
 import { isDeepStrictEqual } from 'node:util'
 import type Database from '../../../sqlite/sync-database'
 import {
@@ -7,8 +6,8 @@ import {
   type JournalChatRetentionHead
 } from '../../../native-chat/agent-session-journal/chat-reads/journal-chat-retention-read'
 
-/** A file as it was read; no digest when it could not be. */
-export type AgentSessionProofFile = { file: string; digest: string | null }
+/** Which version of a file was read; none when it was not there. */
+export type AgentSessionProofFile = { file: string; version: string | null }
 
 /** What an unattended delete was allowed by: the files it read and each chat's journal head. */
 export type AgentSessionForgetProof = {
@@ -18,15 +17,17 @@ export type AgentSessionForgetProof = {
 
 export function readAgentSessionProofFile(file: string): AgentSessionProofFile {
   try {
-    return { file, digest: createHash('sha256').update(readFileSync(file)).digest('hex') }
+    // Not its contents: the writer asks this while every chat's writes wait.
+    const { ino, size, mtimeNs } = statSync(file, { bigint: true })
+    return { file, version: `${ino}:${size}:${mtimeNs}` }
   } catch {
-    return { file, digest: null }
+    return { file, version: null }
   }
 }
 
 export const agentSessionProofFilesStand = (files: readonly AgentSessionProofFile[]): boolean =>
   files.every(
-    ({ file, digest }) => digest !== null && readAgentSessionProofFile(file).digest === digest
+    ({ file, version }) => version !== null && readAgentSessionProofFile(file).version === version
   )
 
 /** Asked inside the deletion's transaction: the request may have waited since the last check. */

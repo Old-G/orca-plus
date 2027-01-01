@@ -52,7 +52,8 @@ export function chatRetentionSwitch(userData: string): {
   // Before they are read for use, so a change in between is never taken for what was read.
   const settings = readAgentSessionProofFile(join(userData, CHAT_RETENTION_SETTINGS_FILE))
   const { enabled, archiveIndex } = readChatRetentionSettings(userData)
-  const files = [settings, ...(archiveIndex ? [readAgentSessionProofFile(archiveIndex)] : [])]
+  const files =
+    enabled && archiveIndex ? [readAgentSessionProofFile(archiveIndex), settings] : [settings]
   return { enabled: () => enabled && agentSessionProofFilesStand(files), archiveIndex, files }
 }
 

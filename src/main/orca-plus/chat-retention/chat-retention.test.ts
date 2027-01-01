@@ -422,6 +422,8 @@ describe('settings and the external archive', () => {
     expect(last.enabled()).toBe(true)
     await writeFile(file, JSON.stringify({ enabled: false, archiveIndex: index }))
     expect(last.enabled()).toBe(false)
+    // Turned off, a run never touches the archive, which may be on a dead mount.
+    expect(chatRetentionSwitch(dir).files.map((read) => read.file)).toEqual([file])
   })
 
   it('passes a chat only when the archive holds its current mark', async () => {

@@ -561,7 +561,6 @@ describe('chat delete', () => {
     )
     const index = join(directory, '_archived.json')
     writeFileSync(index, '{"session-alpha":"e1:7"}')
-    const files = [readAgentSessionProofFile(index)]
     const forget = (lastSequence: number, conversations: () => [] = () => []) =>
       store.forgetChat({
         chatId: 'session-alpha',
@@ -569,7 +568,7 @@ describe('chat delete', () => {
         conversations,
         stillWanted: () => true,
         proof: {
-          files,
+          files: [readAgentSessionProofFile(index)],
           heads: [
             ['session-alpha', { epoch: 'e1', lastSequence, lastActivityAt: 50, queued: false }]
           ]
