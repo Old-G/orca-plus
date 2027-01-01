@@ -27,7 +27,7 @@ const HOLDS = [
   ],
   [
     'an open question to the owner',
-    "SELECT session_id AS session FROM journal WHERE kind = 'chat.report' AND status = 'open' AND needs IN ('owner', 'owner:reply')"
+    "SELECT session_id AS session FROM journal WHERE kind = 'chat.report' AND status = 'open' AND (needs = 'owner' OR needs LIKE 'owner:%')"
   ],
   [
     'a report not yet delivered',

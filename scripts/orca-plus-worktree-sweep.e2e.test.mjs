@@ -449,10 +449,12 @@ test('a chat that still waits keeps its worktree, merged or not; an unread datab
       'planned',
       'answered',
       'unsent',
-      'asleep'
+      'asleep',
+      'approving'
     ]
     const paths = names.map((name) => add(name))
-    const [waits, drafted, asked, undelivered, planned, answered, unsent, asleep] = paths
+    const [waits, drafted, asked, undelivered, planned, answered, unsent, asleep, approving] =
+      paths
     ageWorktrees(main)
     const ids = paths.map((path, i) => `('s-${names[i]}', 'r1::${path}')`).join(',')
     pulse(
@@ -460,7 +462,9 @@ test('a chat that still waits keeps its worktree, merged or not; an unread datab
       `INSERT INTO sessions VALUES ${ids};
        INSERT INTO waitings VALUES (NULL, 'r1::${waits}', 'open'), ('s-answered', NULL, 'resolved');
        INSERT INTO drafts VALUES ('{"agentSessionId":"s-drafted"}', 'pending'), ('not json', 'pending');
-       INSERT INTO journal VALUES ('chat.report', 'open', 'owner', 's-asked', NULL),
+       INSERT INTO journal VALUES ('chat.report', 'open', 'owner:decide', 's-asked', NULL),
+         ('chat.report', 'open', 'owner:approve', 's-approving', NULL),
+         ('chat.report', 'done', 'owner:decide', 's-answered', NULL),
          ('chat.report-delivery', 'open', 'nobody', 's-lead', 's-undelivered'),
          ('chat.report', 'open', 'owner:reply', 's-unsent', NULL);
        INSERT INTO works VALUES ('{"chats":["s-planned"]}', 'going', NULL),
@@ -473,6 +477,7 @@ test('a chat that still waits keeps its worktree, merged or not; an unread datab
     assert.deepEqual(reasons(result, waits), ['its chat has an open waiting'])
     assert.deepEqual(reasons(result, drafted), ['its chat has a draft or approval pending'])
     assert.deepEqual(reasons(result, asked), ['its chat has an open question to the owner'])
+    assert.deepEqual(reasons(result, approving), ['its chat has an open question to the owner'])
     assert.deepEqual(reasons(result, undelivered), ['its chat has a report not yet delivered'])
     assert.deepEqual(reasons(result, planned), ['its chat has an unfinished plan'])
     assert.equal(existsSync(answered), false)
