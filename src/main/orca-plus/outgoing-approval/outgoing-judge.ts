@@ -65,9 +65,10 @@ Unsure means ask.
 Write one or two short sentences: what reaches a server or shared place. Then the verdict alone on the last line: PASS or ASK.`
 
 // What the shared redactor does not know: a password in any address, `-u name:word`, sshpass,
-// `mysql -pword`, any Redis call, a flag or a variable named for a password.
+// `mysql -pword`, a flag or a variable named for a password. Any call of a client that takes its password by a
+// short flag of its own (`-a`, `-p`, `-w`) counts: the client is known, its spellings are not.
 const INLINE_LOGIN =
-  /\b[a-z][\w+.-]*:\/\/[^\s/@:]*:[^\s/@]+@|\s(?:-u|--user)[ =]?["']?(?!\d+:\d+\b)[\w.@-]+:[^\s/]|\bsshpass\b|\bmysql\w*\b[^\n|;&]*\s-p[^\s]|\bredis-cli\b|\brediss?:\/\/|\w_?AUTH=|\s--?[\w-]*(?:pass|passwd|password|token|secret)[\s=]/i
+  /\b[a-z][\w+.-]*:\/\/[^\s/@:]*:[^\s/@]+@|\s(?:-u|--user)[ =]?["']?(?!\d+:\d+\b)[\w.@-]+:[^\s/]|\bsshpass\b|\b(?:mysql|mariadb)[\w-]*\b[^\n|;&]*\s-p[^\s]|\b(?:(?:redis|valkey|keydb)-cli|mongo\w*|cqlsh|sqlcmd|ldap\w+)\b|\brediss?:\/\/|\w_?AUTH=|\s--?[\w-]*(?:pass|passwd|password|token|secret)[\s=]/i
 
 /** Why not sent with the secret cut out: the model would judge a command it has not seen whole. */
 function holdsSecret(command: string): boolean {

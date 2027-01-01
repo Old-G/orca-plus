@@ -198,6 +198,10 @@ describe('a model reads a held command before its card', () => {
     ['a password flag', "sshpass -p example ssh host-a 'rm -rf ~/t1-eval'"],
     ['a database client flag', `${OWN_FOLDER}; mysql -u ann -pexample app`],
     ['a Redis login', "ssh host-a 'redis-cli -a example del probe'"],
+    ['a Valkey login', "ssh host-a 'rm -rf ~/t1-eval; valkey-cli -a example del probe'"],
+    ['a MongoDB login', "ssh host-a 'rm -rf ~/t1-eval; mongosh -u ann -p example app'"],
+    ['a MariaDB login', "ssh host-a 'rm -rf ~/t1-eval; mariadb -u ann -pexample app'"],
+    ['a directory login', "ssh host-a 'rm -rf ~/t1-eval; ldapsearch -w example'"],
     ['a Redis login in a variable', "ssh host-a 'REDISCLI_AUTH=example rm -rf ~/t1-eval'"],
     ['a flag named for a password', "ssh host-a 'rm -rf ~/t1-eval; tool --db-pass example'"]
   ])('keeps the card and sends nothing when the command holds %s', (_what, command) => {
