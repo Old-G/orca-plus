@@ -13,6 +13,11 @@ import {
   type OrcaPlusAutoApprove
 } from '../../../shared/outgoing-approval/outgoing-auto-approve'
 import { classifyShellCommandAll } from '../../../shared/outgoing-approval/outgoing-shell-rules'
+import {
+  redactCredentialAssignments,
+  redactShortPasswordAssignments
+} from '../../../shared/observability/credential-assignment-redaction'
+import { redactProviderTokens } from '../../../shared/observability/redactor'
 
 export type JudgeVerdict = { pass: boolean; why: string }
 export type JudgeText = (
@@ -57,7 +62,21 @@ Unsure means ask.
 
 Write one or two short sentences: what reaches a server or shared place. Then the verdict alone on the last line: PASS or ASK.`
 
-// Why only Claude's: a command may hold a secret, and Claude wrote this one, so its provider has seen it.
+// What the shared redactor does not know: a password in any address, `-u name:word`, sshpass, `mysql -pword`.
+const INLINE_LOGIN =
+  /\b[a-z][\w+.-]*:\/\/[^\s/@:]*:[^\s/@]+@|\s(?:-u|--user)[ =]?["']?(?!\d+:\d+\b)[\w.@-]+:[^\s/]|\bsshpass\b|\bmysql\w*\b[^\n|;&]*\s-p[^\s]/i
+
+/** Why not sent with the secret cut out: the model would judge a command it has not seen whole. */
+function holdsSecret(command: string): boolean {
+  return (
+    INLINE_LOGIN.test(command) ||
+    redactProviderTokens(command) !== command ||
+    redactCredentialAssignments(command) !== command ||
+    redactShortPasswordAssignments(command) !== command
+  )
+}
+
+// Why only Claude's: it wrote the command, so what the check for secrets misses is not new to its provider.
 function commandOf(call: OutgoingDraftCall): string | null {
   return call.toolName === 'Bash' && call.agent === 'claude'
     ? readInputString(call.toolInput, 'command')
@@ -67,7 +86,7 @@ function commandOf(call: OutgoingDraftCall): string | null {
 /** Every rule that gives this call a card is one a model may answer for. */
 export function mayJudge(call: OutgoingDraftCall): boolean {
   const command = commandOf(call)
-  if (!command || command.length > MAX_COMMAND) {
+  if (!command || command.length > MAX_COMMAND || holdsSecret(command)) {
     return false
   }
   const held = classifyShellCommandAll(command, call.cwd).filter(

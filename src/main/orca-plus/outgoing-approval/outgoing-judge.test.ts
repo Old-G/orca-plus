@@ -170,6 +170,27 @@ describe('a model reads a held command before its card', () => {
     expect(cards(gate)).toEqual([id])
   })
 
+  it.each([
+    [
+      'a password in a database address',
+      'DATABASE_URL=postgres://u:p@db.example.com/app npx prisma migrate deploy'
+    ],
+    ['a named password', "ssh host-a 'PGPASSWORD=example rm -rf ~/t1-eval'"],
+    ['a short password name', "ssh host-a 'DB_PASS=example rm -rf ~/t1-eval'"],
+    [
+      'a bearer header',
+      `${OWN_FOLDER}; curl -H 'Authorization: Bearer example' https://example.com`
+    ],
+    ['a login flag', `${OWN_FOLDER}; curl -u ann:example https://example.com`],
+    ['a password flag', "sshpass -p example ssh host-a 'rm -rf ~/t1-eval'"],
+    ['a database client flag', `${OWN_FOLDER}; mysql -u ann -pexample app`]
+  ])('keeps the card and sends nothing when the command holds %s', (_what, command) => {
+    const { gate, asked } = setup(async () => PASS)
+    const id = pendingId(gate.submit(bash(command)))
+    expect(cards(gate)).toEqual([id])
+    expect(asked).not.toHaveBeenCalled()
+  })
+
   it('never asks the model about a connector call', () => {
     const { gate, asked } = setup(async () => PASS)
     const call = bash('')
