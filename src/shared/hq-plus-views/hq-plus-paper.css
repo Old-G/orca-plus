@@ -11,6 +11,7 @@ html.light .hq-plus-pop {
   --hqp-soft-2: rgba(16, 42, 56, 0.08);
   --hqp-line: rgba(16, 42, 56, 0.16);
   --hqp-line-2: rgba(16, 42, 56, 0.4);
+  --hqp-ring: var(--hqp-ice);
   --hqp-ice: #00657b;
   --hqp-ice-ink: #ffffff;
   --hqp-fg: #0c1418;

@@ -123,7 +123,7 @@ html .hq-plus.hqp-phone-rows::before {
   opacity: 1;
 }
 .hqp-phone-rows .hqw-board .hqw-search:focus-visible {
-  border-color: var(--hqp-ice);
+  border-color: var(--hqp-ring);
 }
 
 /* A finger has no hover to read a cut line by. */

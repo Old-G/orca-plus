@@ -11,6 +11,7 @@ html[data-hqp-palette='midnight']:not(.light):not(.graphite-light) .hq-plus-pop 
   --hqp-soft-2: rgba(232, 234, 240, 0.08);
   --hqp-line: #303642;
   --hqp-line-2: #4b5465;
+  --hqp-ring: var(--hqp-ice);
   --hqp-ice: #8fe9ff;
   --hqp-ice-ink: #04131b;
   --hqp-fg: #e8eaf0;
@@ -57,6 +58,7 @@ html.light[data-hqp-palette='midnight'] .hq-plus-pop {
   --hqp-soft-2: rgba(24, 27, 34, 0.08);
   --hqp-line: #d6dae3;
   --hqp-line-2: #a9b1c1;
+  --hqp-ring: var(--hqp-ice);
   --hqp-ice: #00657b;
   --hqp-ice-ink: #ffffff;
   --hqp-fg: #181b22;
