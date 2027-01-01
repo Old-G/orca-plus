@@ -7,6 +7,7 @@ import { app } from 'electron'
 import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
 import type { Store } from '../../persistence/loading-store/store'
 import { getStructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-registry'
+import { chatPulseHold } from '../chat-retention/chat-pulse-hold'
 import {
   CHAT_CLOSE_SWEEP_DELAY_MS,
   countOpenTabs,
@@ -90,49 +91,7 @@ export function registerChatCloseWorktreeSweep(store: Store, runtime: OrcaRuntim
     needed: (session, worktree) => {
       const ids = new Set(runtime.pulseListWorktreeSessions(worktree, 0).map((s) => s.sessionId))
       ids.add(session)
-      const belongs = (id: string) => ids.has(id)
-      if (
-        runtime
-          .pulseListDrafts('pending')
-          .some((d) => d.call?.agentSessionId && belongs(d.call.agentSessionId))
-      ) {
-        return true
-      }
-      for (const sessionId of ids) {
-        if (
-          runtime.pulseListJournal({
-            sessionId,
-            status: 'open',
-            kind: 'chat.report-delivery',
-            limit: 1
-          }).length ||
-          runtime.pulseListJournal({
-            sessionId,
-            status: 'open',
-            kind: 'chat.report',
-            needs: 'owner',
-            limit: 1
-          }).length ||
-          runtime.pulseListJournal({
-            refId: sessionId,
-            status: 'open',
-            kind: 'chat.report-delivery',
-            limit: 1
-          }).length
-        ) {
-          return true
-        }
-      }
-      if (
-        runtime
-          .pulseListWaitings({ status: 'open' })
-          .some((w) => w.worktreeId === worktree || (w.agentSessionId && belongs(w.agentSessionId)))
-      ) {
-        return true
-      }
-      return runtime
-        .pulseListWorks()
-        .some((work) => work.state !== 'done' && work.chats.some(belongs))
+      return chatPulseHold(runtime, ids, worktree) !== null
     },
     openTabs: (worktreeId, closedTabIds) =>
       countOpenTabs(store.getWorkspaceSession(), worktreeId, closedTabIds),

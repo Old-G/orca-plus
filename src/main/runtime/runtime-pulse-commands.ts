@@ -223,6 +223,11 @@ export class RuntimePulseCommands {
     return this.db().retention
   }
 
+  /** Custom build (chat-retention): main's retention timer only; no RPC method reaches it. */
+  pulseChatRetention(): PulseDb['chatRetention'] {
+    return this.db().chatRetention
+  }
+
   /** Custom build (hq-feed): what the feed collector found; old rows go after FEED_KEEP_MS. */
   pulseUpsertFeed(items: readonly HqFeedItem[]): number {
     const db = this.db()

@@ -64,6 +64,7 @@ import {
 import type { HqLedgerSignal } from '../../../shared/hq-ledger'
 import { PulseCore, type PulseClock } from './pulse-core'
 import { pulseRetention } from './pulse-retention'
+import { pulseChatRetentionRuns } from './pulse-chat-retention-runs'
 import {
   decideDraft,
   chatMovedMessage,
@@ -184,6 +185,8 @@ export class PulseDb {
   readonly ownerAsksSeen = pulseOwnerAsksSeen(() => this.core)
   /** Custom build (T10 pulse-retention): 30 days kept; the first prune backs up, then VACUUM. */
   readonly retention = pulseRetention(() => this.core)
+  /** Custom build (chat-retention): the log of the 14-day chat deletion. */
+  readonly chatRetention = pulseChatRetentionRuns(() => this.core)
   // Custom build (pulse-read-cache): main polls inbox/journal every minute; reread only after a write.
   private readonly cachedReads = pulseCachedReads(() => this.core)
   // Router v4 T1: `orca hq route explain` — one 👾's chain, read only.

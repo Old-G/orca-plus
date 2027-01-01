@@ -106,13 +106,17 @@ function inLanes<T>(
   return first === undefined ? work() : host.serialize(first, () => inLanes(host, rest, work))
 }
 
-type Commit = 'forgotten' | 'reopened' | 'refused' | 'worker'
+type Commit = 'forgotten' | 'reopened' | 'changed' | 'refused' | 'worker'
+
+/** An unattended delete that found its chat opened or changed: nothing was stopped or deleted. */
+export type OrcaChatUnattendedDeleteResult = OrcaChatDeleteResult | { outcome: 'changed' }
 
 /** Inside every lane nothing can load the chat or start a turn: forget the lineage in one commit. */
 function commitChatDeletion(
   host: ChatHost,
   chatId: string,
-  records: readonly AgentSessionRecord[]
+  records: readonly AgentSessionRecord[],
+  ifStill?: () => boolean
 ): Promise<Commit> {
   const sessionIds = records.map((record) => record.sessionId)
   return inLanes(host, sessionIds, async (): Promise<Commit> => {
@@ -123,6 +127,9 @@ function commitChatDeletion(
     const current = sessionIds.flatMap((id) => host.deps.store.getRecord(id) ?? [])
     if (ownsOpenDispatch(host, current)) {
       return 'worker'
+    }
+    if (ifStill && !ifStill()) {
+      return 'changed'
     }
     const forgotten = await host.deps.store
       .forgetChat({
@@ -157,24 +164,34 @@ async function holdQueuedFollowUpsForDelete(host: ChatHost, sessionId: string): 
 }
 
 /** Stops each session of the chat, holding queued follow-ups first and covering unopened kept Codex runs,
- *  and closes its tab in every person's list on every client: a deleted chat can't stay open anywhere. */
+ *  and closes its tab in every person's list on every client: a deleted chat can't stay open anywhere.
+ *  An unattended delete stops no open chat: it finds one and gives up. */
 async function stopChat(
   runtime: OrcaRuntimeService,
   host: ChatHost,
-  records: readonly AgentSessionRecord[]
-): Promise<boolean> {
-  for (const { sessionId } of records) {
+  records: readonly AgentSessionRecord[],
+  ifStill?: () => boolean
+): Promise<'stopped' | 'failed' | 'changed'> {
+  const isOpen = (sessionId: string): boolean =>
+    host.hasSession(sessionId) ||
+    host.tabs.isSessionTabVisible(sessionId) ||
+    runtime.parts.chats.chatTabPeople(sessionId).length > 1
+  if (ifStill && (records.some(({ sessionId }) => isOpen(sessionId)) || !ifStill())) {
+    return 'changed'
+  }
+  // An unattended delete holds no queue: a chat loaded since the check above is someone's again.
+  for (const { sessionId } of ifStill ? [] : records) {
     if (host.hasSession(sessionId) && !host.deps.store.chatMove(sessionId)) {
       await holdQueuedFollowUpsForDelete(host, sessionId)
     }
   }
   for (const record of records) {
     const { sessionId } = record
-    if (
-      host.hasSession(sessionId) ||
-      host.tabs.isSessionTabVisible(sessionId) ||
-      runtime.parts.chats.chatTabPeople(sessionId).length > 1
-    ) {
+    if (isOpen(sessionId)) {
+      // Opened while an earlier session of the chat was being stopped.
+      if (ifStill) {
+        return 'changed'
+      }
       if (record.provider === 'codex') {
         const rootThreadIds = codexRootThreadIds(host.deps.store.getRecord(sessionId) ?? record)
         await host.serialize(sessionId, async () => {
@@ -189,7 +206,7 @@ async function stopChat(
       })
       if (!closed.stopped) {
         console.warn('[chat-delete] could not stop the chat', closed.reason)
-        return false
+        return 'failed'
       }
     }
     if (record.provider === 'codex') {
@@ -199,11 +216,11 @@ async function stopChat(
         !(await stopKeptAgent(current))
       ) {
         console.warn('[chat-delete] could not stop a kept Codex chat', sessionId)
-        return false
+        return 'failed'
       }
     }
   }
-  return true
+  return 'stopped'
 }
 
 /** A teammate's Home deletes like any chat; its pointer goes too, by the whole /clear chain read
@@ -227,6 +244,26 @@ export async function deleteOrcaChat(
   runtime: OrcaRuntimeService,
   sessionId: string
 ): Promise<OrcaChatDeleteResult> {
+  const result = await deleteChat(runtime, sessionId)
+  // Only an unattended delete gives up on a change.
+  return result.outcome === 'changed' ? { outcome: 'refused', reason: 'unavailable' } : result
+}
+
+/** Deletes a chat no one asked to delete just now: only while it is closed and `ifStill` holds, asked
+ *  again inside its lanes right before the commit. */
+export function deleteOrcaChatIfStill(
+  runtime: OrcaRuntimeService,
+  sessionId: string,
+  ifStill: () => boolean
+): Promise<OrcaChatUnattendedDeleteResult> {
+  return deleteChat(runtime, sessionId, ifStill)
+}
+
+async function deleteChat(
+  runtime: OrcaRuntimeService,
+  sessionId: string,
+  ifStill?: () => boolean
+): Promise<OrcaChatUnattendedDeleteResult> {
   await runtime.parts.chatHost.ensureStructuredAgentSessionHost()
   const host = getStructuredAgentSessionHost()
   if (!host || host.deps.store.readOnly) {
@@ -253,10 +290,21 @@ export async function deleteOrcaChat(
   }
   let committed: Commit = 'reopened'
   for (let attempt = 0; attempt < STOP_ATTEMPTS && committed === 'reopened'; attempt++) {
-    if (!(await stopChat(runtime, host, chat.records))) {
+    const stopped = await stopChat(runtime, host, chat.records, ifStill)
+    if (stopped === 'failed') {
       return { outcome: 'refused', reason: 'unavailable' }
     }
-    committed = await commitChatDeletion(host, chat.root, chat.records)
+    committed =
+      stopped === 'changed'
+        ? 'changed'
+        : await commitChatDeletion(host, chat.root, chat.records, ifStill)
+    // Reopened: only the user's Delete stops it again.
+    if (committed === 'reopened' && ifStill) {
+      committed = 'changed'
+    }
+  }
+  if (committed === 'changed') {
+    return { outcome: 'changed' }
   }
   if (committed !== 'forgotten') {
     return { outcome: 'refused', reason: committed === 'worker' ? 'workers' : 'unavailable' }

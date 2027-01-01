@@ -24,6 +24,7 @@ import type {
 } from '../../../../shared/bots/turns/bot-memory-source'
 import type { JournalLastAnswer } from '../journal-chat-lookups'
 import type { JournalOwnerAsksRead } from '../journal-owner-asks'
+import type { JournalChatRetentionHead } from './journal-chat-retention-read'
 
 export type JournalSqlStoredRecords = Omit<LoadedAgentSessionStoreState, 'sessionTabs'> & {
   sessionTabs: [tabId: string, sessionId: string][] | null
@@ -57,6 +58,7 @@ export type JournalSqlDatabaseRead =
   | { kind: 'legacy-absorbed' }
   | { kind: 'forgotten-chats'; after: string | null }
   | { kind: 'deleted-chats' }
+  | { kind: 'chat-retention'; sessionIds: readonly string[] | null }
   | {
       kind: 'connector-replies'
       sessionId?: string
@@ -123,6 +125,7 @@ export type JournalSqlDatabaseReadResult =
   | { kind: 'session-attachments'; uploadIds: string[] }
   | { kind: 'forgotten-chats'; sessionIds: string[] }
   | { kind: 'deleted-chats'; chats: DeletedChat[] }
+  | { kind: 'chat-retention'; chats: [sessionId: string, head: JournalChatRetentionHead][] }
   | { kind: 'connector-replies'; rows: JournalConnectorReplyRow[] }
   | { kind: 'connector-reply-unsent'; unsent: boolean }
   | { kind: 'connector-delivery-taken'; taken: boolean }
