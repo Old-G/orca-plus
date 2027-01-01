@@ -1,5 +1,5 @@
 // Custom build (hq-plus-phone-colours): HQ+'s colours on the phone, value for value the Mac's --hqp-*
-// tokens: the two palettes the Mac offers (src/shared/hq-plus-palette.ts), each in dark and light.
+// tokens: the palettes the Mac offers (src/shared/hq-plus-palette.ts), each in dark and light.
 // hq-plus-phone-palette.test.ts reads the Mac's CSS, so a colour changed there and not here fails.
 import { hexToRgb } from '../../../src/shared/color/rgba-contrast'
 import type { HqPlusPalette } from '../../../src/shared/hq-plus-palette'
@@ -115,14 +115,69 @@ const classicLight: HqpMacPalette = {
   router: '#0b7a62'
 }
 
+const midnightDark: HqpMacPalette = {
+  bg: '#101216',
+  bg2: '#13161b',
+  card: '#161920',
+  soft: 'rgba(232, 234, 240, 0.04)',
+  soft2: 'rgba(232, 234, 240, 0.08)',
+  line: '#303642',
+  line2: '#4b5465',
+  ice: '#8fe9ff',
+  ink: '#04131b',
+  fg: '#e8eaf0',
+  mute: '#a7adbb',
+  faint: '#8a92a4',
+  amber: '#ffc35a',
+  amberInk: '#1d1300',
+  red: '#ff6b62',
+  redInk: '#2a0705',
+  rose: '#ff6b62',
+  green: '#5fe0a0',
+  violet: '#b9a2ff',
+  blue: '#6b96ff',
+  yellow: '#f2e15c',
+  slack: '#8a92a4',
+  gmail: '#8a92a4',
+  router: '#8a92a4'
+}
+
+const midnightLight: HqpMacPalette = {
+  bg: '#f4f5f8',
+  bg2: '#eaedf2',
+  card: '#ffffff',
+  soft: 'rgba(24, 27, 34, 0.04)',
+  soft2: 'rgba(24, 27, 34, 0.08)',
+  line: '#d6dae3',
+  line2: '#a9b1c1',
+  ice: '#00657b',
+  ink: '#ffffff',
+  fg: '#181b22',
+  mute: '#4a5162',
+  faint: '#5d6577',
+  amber: '#844b00',
+  amberInk: '#ffffff',
+  red: '#ad2016',
+  redInk: '#ffffff',
+  rose: '#ad2016',
+  green: '#0a6a3c',
+  violet: '#5636c0',
+  blue: '#2450cf',
+  yellow: '#6a5800',
+  slack: '#5d6577',
+  gmail: '#5d6577',
+  router: '#5d6577'
+}
+
 export const HQP_MAC_PALETTES: Readonly<
   Record<HqPlusPalette, Readonly<Record<MobileColorScheme, HqpMacPalette>>>
 > = {
   classic: { dark: classicDark, light: classicLight },
-  graphite: { dark: graphiteDark, light: graphiteLight }
+  graphite: { dark: graphiteDark, light: graphiteLight },
+  midnight: { dark: midnightDark, light: midnightLight }
 }
 
-/** In light both palettes fill the badges that name a state; in dark they stay outlined, as on the Mac. */
+/** In light Classic and Graphite fill the badges that name a state; in dark, and in Midnight, they stay outlined, as on the Mac. */
 export const HQP_PAPER_BADGES = {
   done: { fill: '#0d853b', ink: '#ffffff' },
   waits: { fill: '#c94a06', ink: '#ffffff' },
@@ -166,7 +221,7 @@ export function hqpBadgeColors(
   scheme: MobileColorScheme,
   tone: BadgeTone
 ): BadgeColors {
-  if (scheme === 'light' && tone in HQP_PAPER_BADGES) {
+  if (scheme === 'light' && palette !== 'midnight' && tone in HQP_PAPER_BADGES) {
     const { fill, ink } = HQP_PAPER_BADGES[tone as keyof typeof HQP_PAPER_BADGES]
     return { fg: ink, edge: fill, fill }
   }

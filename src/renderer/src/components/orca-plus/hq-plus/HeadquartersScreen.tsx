@@ -55,6 +55,7 @@ import '../../../../../shared/hq-plus-views/hq-plus.css'
 import './hq-plus-map.css'
 import '../../../../../shared/hq-plus-views/hq-plus-paper.css'
 import '../../../../../shared/hq-plus-views/hq-plus-palette.css'
+import '../../../../../shared/hq-plus-views/hq-plus-midnight.css'
 import '../../../../../shared/hq-plus-views/hq-plus-calm.css'
 import './hq-plus-graphite-light.css'
 

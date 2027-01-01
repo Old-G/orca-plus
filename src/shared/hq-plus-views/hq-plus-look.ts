@@ -13,15 +13,15 @@ export function hqPlusClasses(...parts: (string | false | null | undefined)[]): 
 }
 
 /** Custom build (hq-palette): the palette goes on <html>, not on the root, because menus portal out of the
- *  HQ+ root. Classic leaves no attribute at all, so nothing in hq-plus-palette.css matches. */
+ *  HQ+ root. Classic leaves no attribute at all, so nothing in hq-plus-palette.css or hq-plus-midnight.css matches. */
 export function applyHqPlusPalette(
   root: Pick<Element, 'setAttribute' | 'removeAttribute'>,
   palette: HqPlusPalette
 ): void {
-  if (palette === 'graphite') {
-    root.setAttribute(HQ_PLUS_PALETTE_ATTRIBUTE, palette)
-  } else {
+  if (palette === 'classic') {
     root.removeAttribute(HQ_PLUS_PALETTE_ATTRIBUTE)
+  } else {
+    root.setAttribute(HQ_PLUS_PALETTE_ATTRIBUTE, palette)
   }
 }
 

@@ -13,4 +13,8 @@ describe('hqPlusPalette', () => {
   it('reads graphite', () => {
     expect(hqPlusPalette({ hqPlusPalette: 'graphite' })).toBe('graphite')
   })
+
+  it('reads midnight', () => {
+    expect(hqPlusPalette({ hqPlusPalette: 'midnight' })).toBe('midnight')
+  })
 })

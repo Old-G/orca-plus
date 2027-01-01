@@ -17,6 +17,8 @@ describe('applyHqPlusPalette', () => {
     const root = fakeRoot()
     applyHqPlusPalette(root, 'graphite')
     expect(root.attrs.get('data-hqp-palette')).toBe('graphite')
+    applyHqPlusPalette(root, 'midnight')
+    expect(root.attrs.get('data-hqp-palette')).toBe('midnight')
     applyHqPlusPalette(root, 'classic')
     expect(root.attrs.has('data-hqp-palette')).toBe(false)
   })

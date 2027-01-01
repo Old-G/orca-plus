@@ -1,0 +1,213 @@
+/* Custom build (hq-midnight, owner 02.01): «Midnight» — the grounds and text of the Orca Midnight theme with
+   HQ+'s own colours for buttons and states; project squares and lines go pale. The light half is ours.
+   Off unless Settings → Appearance → «HQ+ palette» is Midnight. Dark stands aside for «Graphite light»,
+   which paints HQ+ itself. hq-plus-phone-palette.ts repeats the tokens for the phone; its test compares. */
+html[data-hqp-palette='midnight']:not(.light):not(.graphite-light) .hq-plus,
+html[data-hqp-palette='midnight']:not(.light):not(.graphite-light) .hq-plus-pop {
+  --hqp-bg: #101216;
+  --hqp-bg-2: #13161b;
+  --hqp-card: #161920;
+  --hqp-soft: rgba(232, 234, 240, 0.04);
+  --hqp-soft-2: rgba(232, 234, 240, 0.08);
+  --hqp-line: #303642;
+  --hqp-line-2: #4b5465;
+  --hqp-ice: #8fe9ff;
+  --hqp-ice-ink: #04131b;
+  --hqp-fg: #e8eaf0;
+  --hqp-hi: #e8eaf0;
+  --hqp-mute: #a7adbb;
+  --hqp-faint: #8a92a4;
+  --hqp-amber: #ffc35a;
+  --hqp-amber-ink: #1d1300;
+  --hqp-red: #ff6b62;
+  --hqp-red-ink: #2a0705;
+  --hqp-rose: #ff6b62;
+  --hqp-green: #5fe0a0;
+  --hqp-violet: #b9a2ff;
+  --hqp-blue: #6b96ff;
+  --hqp-yellow: #f2e15c;
+  --hqp-src-slack: var(--hqp-faint);
+  --hqp-src-gmail: var(--hqp-faint);
+  --hqp-src-router: var(--hqp-faint);
+  --hqp-rel: var(--hqp-faint);
+  --hqp-axis: var(--hqp-faint);
+  --hqp-node: var(--hqp-card);
+  --hqp-edge: var(--hqp-line);
+  --hqp-edge-move: var(--hqp-line);
+  --hqp-edge-ap: var(--hqp-line);
+  --hqp-edge-report: var(--hqp-line);
+  --hqp-open-move: linear-gradient(var(--hqp-card), var(--hqp-card));
+  --hqp-open-ap: linear-gradient(var(--hqp-card), var(--hqp-card));
+  --hqp-open-report: linear-gradient(var(--hqp-card), var(--hqp-card));
+  --hqp-raise: #1b1e26;
+  --hqp-hover: #252a34;
+  --hqp-track-0: #a394d6;
+  --hqp-track-1: #93bf8e;
+  --hqp-track-2: #d19a7a;
+  --hqp-track-3: #6fb5b3;
+  --hqp-track-4: #7ca3dc;
+}
+
+html.light[data-hqp-palette='midnight'] .hq-plus,
+html.light[data-hqp-palette='midnight'] .hq-plus-pop {
+  --hqp-bg: #f4f5f8;
+  --hqp-bg-2: #eaedf2;
+  --hqp-card: #ffffff;
+  --hqp-soft: rgba(24, 27, 34, 0.04);
+  --hqp-soft-2: rgba(24, 27, 34, 0.08);
+  --hqp-line: #d6dae3;
+  --hqp-line-2: #a9b1c1;
+  --hqp-ice: #00657b;
+  --hqp-ice-ink: #ffffff;
+  --hqp-fg: #181b22;
+  --hqp-hi: #181b22;
+  --hqp-mute: #4a5162;
+  --hqp-faint: #5d6577;
+  --hqp-amber: #844b00;
+  --hqp-amber-ink: #ffffff;
+  --hqp-red: #ad2016;
+  --hqp-red-ink: #ffffff;
+  --hqp-rose: #ad2016;
+  --hqp-green: #0a6a3c;
+  --hqp-violet: #5636c0;
+  --hqp-blue: #2450cf;
+  --hqp-yellow: #6a5800;
+  --hqp-src-slack: var(--hqp-faint);
+  --hqp-src-gmail: var(--hqp-faint);
+  --hqp-src-router: var(--hqp-faint);
+  --hqp-rel: var(--hqp-faint);
+  --hqp-axis: var(--hqp-faint);
+  --hqp-node: var(--hqp-card);
+  --hqp-edge: var(--hqp-line);
+  --hqp-edge-move: var(--hqp-line);
+  --hqp-edge-ap: var(--hqp-line);
+  --hqp-edge-report: var(--hqp-line);
+  --hqp-open-move: linear-gradient(var(--hqp-card), var(--hqp-card));
+  --hqp-open-ap: linear-gradient(var(--hqp-card), var(--hqp-card));
+  --hqp-open-report: linear-gradient(var(--hqp-card), var(--hqp-card));
+  --hqp-raise: #ffffff;
+  --hqp-hover: #e1e5ed;
+  --hqp-track-0: #7867b8;
+  --hqp-track-1: #4f8a59;
+  --hqp-track-2: #b5714c;
+  --hqp-track-3: #3f8785;
+  --hqp-track-4: #4b76bd;
+}
+
+/* Headquarters and the chats inside HQ+ paint from the app's tokens */
+html[data-hqp-palette='midnight']:not(.light):not(.graphite-light) .hq-plus,
+html[data-hqp-palette='midnight']:not(.light):not(.graphite-light) .hq-plus-pop,
+html.light[data-hqp-palette='midnight'] .hq-plus,
+html.light[data-hqp-palette='midnight'] .hq-plus-pop {
+  --background: var(--hqp-bg);
+  --foreground: var(--hqp-fg);
+  --card: var(--hqp-card);
+  --card-foreground: var(--hqp-fg);
+  --popover: var(--hqp-raise);
+  --popover-foreground: var(--hqp-fg);
+  --primary: var(--hqp-ice);
+  --primary-foreground: var(--hqp-ice-ink);
+  --secondary: var(--hqp-hover);
+  --secondary-foreground: var(--hqp-fg);
+  --muted: var(--hqp-hover);
+  --muted-foreground: var(--hqp-mute);
+  --accent: var(--hqp-hover);
+  --accent-foreground: var(--hqp-fg);
+  --border: var(--hqp-line);
+  --input: var(--hqp-line-2);
+  --ring: var(--hqp-ice);
+  --destructive: var(--hqp-red);
+}
+
+/* Headquarters' own state colours, the overview only: a chat beside it keeps its colours */
+html[data-hqp-palette='midnight']:not(.light):not(.graphite-light) .hq-plus .hqp-overview,
+html.light[data-hqp-palette='midnight'] .hq-plus .hqp-overview {
+  --color-teal-200: var(--hqp-ice);
+  --color-teal-300: var(--hqp-ice);
+  --color-teal-500: var(--hqp-ice);
+  --color-teal-600: var(--hqp-ice);
+  --color-teal-700: var(--hqp-ice);
+  --color-teal-800: var(--hqp-ice);
+  --color-teal-950: var(--hqp-ice-ink);
+  --color-amber-300: var(--hqp-amber);
+  --color-amber-500: var(--hqp-amber);
+  --color-amber-800: var(--hqp-amber);
+  --color-blue-300: var(--hqp-blue);
+  --color-blue-700: var(--hqp-blue);
+}
+/* dark amber at 10% is mud on a light ground */
+html.light[data-hqp-palette='midnight'] .hq-plus .hqp-overview {
+  --color-amber-500: oklch(from var(--hqp-amber) 0.76 calc(c * 1.2) h);
+}
+
+html[data-hqp-palette='midnight']:not(.light):not(.graphite-light) .hq-plus .hqp-tile,
+html.light[data-hqp-palette='midnight'] .hq-plus .hqp-tile {
+  background: color-mix(in oklab, var(--hqp-room, var(--hqp-ice)) 24%, var(--hqp-card));
+  color: color-mix(in oklab, var(--hqp-room, var(--hqp-ice)) 38%, var(--hqp-fg));
+}
+html[data-hqp-palette='midnight']:not(.light):not(.graphite-light) .hq-plus .hqg-project,
+html.light[data-hqp-palette='midnight'] .hq-plus .hqg-project {
+  --hqg-line: var(--hqp-track-0);
+}
+html[data-hqp-palette='midnight']:not(.light):not(.graphite-light)
+  .hq-plus
+  .hqg-project[data-line='1'],
+html.light[data-hqp-palette='midnight'] .hq-plus .hqg-project[data-line='1'] {
+  --hqg-line: var(--hqp-track-1);
+}
+html[data-hqp-palette='midnight']:not(.light):not(.graphite-light)
+  .hq-plus
+  .hqg-project[data-line='2'],
+html.light[data-hqp-palette='midnight'] .hq-plus .hqg-project[data-line='2'] {
+  --hqg-line: var(--hqp-track-2);
+}
+html[data-hqp-palette='midnight']:not(.light):not(.graphite-light)
+  .hq-plus
+  .hqg-project[data-line='3'],
+html.light[data-hqp-palette='midnight'] .hq-plus .hqg-project[data-line='3'] {
+  --hqg-line: var(--hqp-track-3);
+}
+html[data-hqp-palette='midnight']:not(.light):not(.graphite-light)
+  .hq-plus
+  .hqg-project[data-line='4'],
+html.light[data-hqp-palette='midnight'] .hq-plus .hqg-project[data-line='4'] {
+  --hqg-line: var(--hqp-track-4);
+}
+
+/* wells and switches with a colour of their own */
+html[data-hqp-palette='midnight']:not(.light):not(.graphite-light) .hq-plus .hqp-reply,
+html.light[data-hqp-palette='midnight'] .hq-plus .hqp-reply,
+html[data-hqp-palette='midnight']:not(.light):not(.graphite-light) .hq-plus .hqp-kv div,
+html.light[data-hqp-palette='midnight'] .hq-plus .hqp-kv div {
+  background: var(--hqp-bg);
+}
+html[data-hqp-palette='midnight']:not(.light):not(.graphite-light) .hq-plus .hqm-seg,
+html.light[data-hqp-palette='midnight'] .hq-plus .hqm-seg {
+  background: var(--hqp-bg-2);
+}
+html[data-hqp-palette='midnight']:not(.light):not(.graphite-light)
+  .hq-plus
+  .hqm-seg
+  button[aria-pressed='true'],
+html.light[data-hqp-palette='midnight'] .hq-plus .hqm-seg button[aria-pressed='true'] {
+  background: var(--hqp-hover);
+  box-shadow: none;
+}
+
+/* light: a state is a tint with a coloured word, not a solid fill */
+html.light[data-hqp-palette='midnight']
+  .hq-plus
+  .hqp-badge:is(
+    [data-tone='done'],
+    [data-tone='waits'],
+    [data-tone='move'],
+    [data-tone='approve'],
+    [data-tone='working']
+  ) {
+  --hqp-badge-fill: color-mix(in srgb, var(--hqp-b) 10%, transparent);
+  --hqp-badge-ink: var(--hqp-b);
+  border-color: color-mix(in srgb, var(--hqp-b) 55%, transparent);
+}
+html.light[data-hqp-palette='midnight'] .hq-plus .hqp-badge[data-tone='working']::before {
+  background: var(--hqp-b);
+}

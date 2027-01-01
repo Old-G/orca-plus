@@ -149,9 +149,9 @@ export type CustomBuildSettings = ClaudeSubscriptionSettings &
     orcaPlusQuietHours?: OrcaPlusQuietHours | null
     /** Custom build (auto-approve, owner 21.12): agent actions pass without an Approve card; unset = on. */
     orcaPlusAutoApprove?: Partial<OrcaPlusAutoApprove> | null
-    /** Custom build (hq-palette): HQ+'s colours — `classic` (the old ice-blue / Paper) or `graphite`
-     *  («Графит» dark, «Бумага» light). Unset = classic. */
-    hqPlusPalette?: 'classic' | 'graphite'
+    /** Custom build (hq-palette): HQ+'s colours — `classic` (the old ice-blue / Paper), `graphite`
+     *  («Графит» dark, «Бумага» light) or `midnight`. Unset = classic. */
+    hqPlusPalette?: 'classic' | 'graphite' | 'midnight'
     /** Custom build (graphite-light, owner 10.12): «Графит светлый» — Dark painted in mid greys (main.css
      *  `.graphite-light`). Only takes effect while the theme is dark; unset or false = stock themes. */
     orcaPlusGraphiteLight?: boolean

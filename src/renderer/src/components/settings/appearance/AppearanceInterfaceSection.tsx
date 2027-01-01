@@ -106,8 +106,8 @@ export function AppearanceInterfaceSection({
       {/* Custom build (hq-palette): HQ+'s palette, classic by default. */}
       <SearchableSetting
         title="HQ+ palette"
-        description="Classic, or Graphite and Paper: a quieter palette for HQ+."
-        keywords={['hq', 'palette', 'colors', 'graphite', 'paper', 'theme']}
+        description="Classic, Graphite and Paper, or Midnight: the colours of HQ+."
+        keywords={['hq', 'palette', 'colors', 'graphite', 'paper', 'midnight', 'theme']}
       >
         <HqPlusPaletteSetting settings={settings} updateSettings={updateSettings} />
       </SearchableSetting>
