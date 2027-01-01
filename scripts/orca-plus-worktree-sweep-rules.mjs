@@ -106,7 +106,7 @@ export function keepReasons(ev) {
   }
   if (ev.dirtyCount === null) {
     reasons.push('git status unreadable')
-  } else if (ev.dirtyCount > 0) {
+  } else if (ev.dirtyCount > 0 && !isStale(ev)) {
     reasons.push(`${ev.dirtyCount} uncommitted file(s)`)
   } else if (ev.hiddenCount === null) {
     reasons.push('git index unreadable')
@@ -114,8 +114,10 @@ export function keepReasons(ev) {
     reasons.push(
       `${ev.hiddenCount} tracked file(s) hidden from git status (assume-unchanged, skip-worktree)`
     )
-  } else if (!ev.landedIn) {
+  } else if (!ev.landedIn && !isStale(ev)) {
     reasons.push('has work not in the base branch')
+  } else if (ev.unsaved) {
+    reasons.push(`uncommitted work cannot be saved: ${ev.unsaved}`)
   } else if (ev.nestedCheckout) {
     reasons.push(`holds another checkout: ${ev.nestedCheckout}`)
   } else if (ev.ignoredUnreadable) {
@@ -127,6 +129,48 @@ export function keepReasons(ev) {
 }
 
 export const OUTSIDE_ROOT = 'outside --root'
+
+/**
+ * Nothing moved in it for `staleMs` — Orca, git's HEAD and the changed files themselves (owner 01.01):
+ * then unlanded commits and uncommitted files no longer keep it, as both are saved first.
+ */
+export function isStale({ staleMs, idleMs, changedIdleMs }) {
+  return (
+    !!staleMs &&
+    idleMs !== null &&
+    idleMs >= staleMs &&
+    (changedIdleMs === undefined || changedIdleMs === null || changedIdleMs >= staleMs)
+  )
+}
+
+/** Proof for a stale worktree whose commits are nowhere else: they stay on its branch or in the backup ref. */
+export function staleProof(idleMs, branch) {
+  const kept = branch ? 'branch kept' : 'tip in the backup ref'
+  return `idle ${Math.floor(idleMs / DAY_MS)} d, not in base (${kept})`
+}
+
+export function isStaleProof(landedIn) {
+  return typeof landedIn === 'string' && landedIn.startsWith('idle ')
+}
+
+/** A removal on this proof leaves the local branch. */
+export function keepsBranch(landedIn) {
+  return isPushedOnly(landedIn) || isStaleProof(landedIn)
+}
+
+// Why by name: such a file goes to the owner-only copy in the attic, never into git's objects.
+const SECRET_NAME =
+  /^(\.env(\..+)?|.+\.env|\.envrc|\.npmrc|\.netrc|id_(rsa|dsa|ecdsa|ed25519).*|.+\.(pem|key|p12|pfx|keystore|jks)|.*(secret|credential|service[-_]?account|token)s?[^/]*\.(json|ya?ml|toml|txt|ini))$/i
+
+export function isSecretName(path) {
+  const name = basename(path)
+  return SECRET_NAME.test(name) && !/\.(example|sample|template|dist)$/i.test(name)
+}
+
+/** An untracked path that is a cache itself or lies in one. */
+export function isCachePath(path) {
+  return path.split('/').filter(Boolean).some(isRegenerableName)
+}
 
 /**
  * Proof for a branch the server holds with nothing unpushed (`upstream`, else null): its work is saved, so
@@ -240,11 +284,15 @@ export function isCacheName(name) {
   return CACHE_NAMES.has(name) || CACHE_SUFFIXES.some((suffix) => name.endsWith(suffix))
 }
 
-/** `git status --porcelain -z --ignored`: changed paths, ignored ones that are not caches, and the caches. */
+/**
+ * `git status --porcelain -z --ignored`: changed paths, ignored ones that are not caches, and the caches;
+ * `loose` are the caches git does not ignore (a `.venv` link under a `.venv/` rule), removed by the sweep.
+ */
 export function parseStatusZ(text) {
   const dirty = []
   const ignored = []
   const caches = []
+  const loose = []
   const parts = text.split('\0')
   for (let i = 0; i < parts.length; i += 1) {
     const entry = parts[i]
@@ -256,6 +304,9 @@ export function parseStatusZ(text) {
     if (code === '!!') {
       const bucket = isCacheName(basename(path)) ? caches : ignored
       bucket.push(path)
+    } else if (code === '??' && isRegenerableName(basename(path))) {
+      caches.push(path)
+      loose.push(path)
     } else {
       dirty.push(path)
       // A rename or copy carries its old path as the next field.
@@ -264,7 +315,7 @@ export function parseStatusZ(text) {
       }
     }
   }
-  return { dirty, ignored, caches }
+  return { dirty, ignored, caches, loose }
 }
 
 /** `lsof -F pcn -d cwd`: each process with its working folder. */

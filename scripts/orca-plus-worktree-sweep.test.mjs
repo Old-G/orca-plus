@@ -24,7 +24,12 @@ import {
   formatBytes,
   isBackupExpired,
   isCacheName,
+  isCachePath,
+  isSecretName,
+  isStale,
   keepReasons,
+  keepsBranch,
+  staleProof,
   pushedProof,
   lastReflogAt,
   missingFromListing,
@@ -102,6 +107,69 @@ test('each guard alone keeps it', () => {
   ]
   for (const [patch, reason] of cases) {
     assert.deepEqual(keepReasons({ ...finished, ...patch }), [reason], JSON.stringify(patch))
+  }
+})
+
+test('stale for 7 days: unlanded commits and uncommitted files no longer keep it (owner 01.01)', () => {
+  const week = 7 * 24 * HOUR
+  const stale = { ...finished, staleMs: week, idleMs: 8 * 24 * HOUR, changedIdleMs: null }
+  assert.equal(isStale(stale), true)
+  assert.deepEqual(keepReasons({ ...stale, landedIn: null }), [])
+  assert.deepEqual(keepReasons({ ...stale, dirtyCount: 3, changedIdleMs: week }), [])
+  assert.deepEqual(keepReasons({ ...stale, dirtyCount: 3, changedIdleMs: HOUR }), [
+    '3 uncommitted file(s)'
+  ])
+  assert.deepEqual(keepReasons({ ...stale, dirtyCount: 1, idleMs: 24 * HOUR }), [
+    '1 uncommitted file(s)'
+  ])
+  assert.deepEqual(keepReasons({ ...stale, landedIn: null, idleMs: null }), [
+    'has work not in the base branch'
+  ])
+  // Every other check still holds.
+  for (const [patch, reason] of [
+    [{ locked: true }, 'locked'],
+    [{ liveAgent: true }, 'an agent is still working'],
+    [{ hasSubmodules: true }, 'has submodules'],
+    [{ hiddenCount: 1 }, /hidden from git status/],
+    [{ dirtyCount: null }, 'git status unreadable'],
+    [
+      { dirtyCount: 1, unsaved: 'unfinished merge (unmerged files)' },
+      /cannot be saved: unfinished/
+    ],
+    [{ copyTooBig: 'over 1.0 GB' }, /too big/]
+  ]) {
+    const [got] = keepReasons({ ...stale, landedIn: null, ...patch })
+    assert.match(got, typeof reason === 'string' ? new RegExp(`^${reason}$`) : reason)
+  }
+  const proof = staleProof(8 * 24 * HOUR, 'feat/x')
+  assert.equal(proof, 'idle 8 d, not in base (branch kept)')
+  assert.equal(keepsBranch(proof), true)
+  assert.equal(keepsBranch('main (merged)'), false)
+})
+
+test('a .venv link git does not ignore is a cache, an edited .venv file is not', () => {
+  const text = ['?? .venv', '?? src/node_modules/', '?? notes.md', ' M .venv', ''].join('\0')
+  const { dirty, loose, caches } = parseStatusZ(text)
+  assert.deepEqual(dirty, ['notes.md', '.venv'])
+  assert.deepEqual(loose, ['.venv', 'src/node_modules/'])
+  assert.deepEqual(caches, loose)
+  assert.equal(isCachePath('new/__pycache__/a.pyc'), true)
+  assert.equal(isCachePath('build/export.csv'), false)
+})
+
+test('likely secrets by name', () => {
+  for (const name of [
+    '.env',
+    'a/.env.local',
+    'prod.env',
+    'id_rsa',
+    'k.pem',
+    'client_secret.json'
+  ]) {
+    assert.equal(isSecretName(name), true, name)
+  }
+  for (const name of ['.env.example', 'env.ts', 'tokenizer.py', 'secrets.md']) {
+    assert.equal(isSecretName(name), false, name)
   }
 })
 
@@ -235,7 +303,7 @@ test('status -z: edits keep it, ignored caches are not copied, other ignored fil
   const { dirty, ignored } = parseStatusZ(text)
   assert.deepEqual(dirty, ['src/a.ts', 'new.ts', 'notes.md'])
   assert.deepEqual(ignored, ['state/', '.env', 'with space/out.json'])
-  assert.deepEqual(parseStatusZ(''), { dirty: [], ignored: [], caches: [] })
+  assert.deepEqual(parseStatusZ(''), { dirty: [], ignored: [], caches: [], loose: [] })
   assert.equal(isCacheName('node_modules'), true)
   assert.equal(isCacheName('pkg.egg-info'), true)
   assert.equal(isCacheName('state'), false)

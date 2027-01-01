@@ -5,6 +5,7 @@ import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'n
 import { join } from 'node:path'
 import {
   isPushedOnly,
+  keepsBranch,
   lastReflogAt,
   parseWorktreePorcelain,
   pushedProof
@@ -337,8 +338,10 @@ export function repoBusy(mainPath) {
  * does, so a later branch of the same name does not push where this one did. True when none is left.
  */
 export function deleteBranch(row) {
-  // Why: a branch only proven pushed is not in the base yet, so it stays, as `orca worktree rm` leaves it (owner 19.12).
-  if (isPushedOnly(row.landedIn)) {
+  // Why: a branch only proven pushed, or stale and unlanded, is not in the base, so it stays (owner 19.12, 01.01).
+  if (row.branch && keepsBranch(row.landedIn)) {
+    // Orca may have taken it for merged and deleted it: put it back at the tip (`''` = only if absent).
+    git(row.mainPath, 'update-ref', `refs/heads/${row.branch}`, row.head, '')
     return false
   }
   if (!row.branch || !verified(row.mainPath, `refs/heads/${row.branch}`)) {

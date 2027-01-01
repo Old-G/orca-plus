@@ -133,6 +133,7 @@ export function parseArgs(argv) {
     json: false,
     root: null,
     idleHours: 1,
+    staleDays: 7,
     repos: [],
     worktrees: [],
     closedChat: false,
@@ -151,6 +152,8 @@ export function parseArgs(argv) {
       opts.root = real(scopeValue(argv, ++i, arg))
     } else if (arg === '--idle-hours') {
       opts.idleHours = Number(argv[++i])
+    } else if (arg === '--stale-days') {
+      opts.staleDays = Number(argv[++i])
     } else if (arg === '--repo') {
       opts.repos.push(real(scopeValue(argv, ++i, arg)))
     } else if (arg === '--worktree') {
@@ -183,6 +186,9 @@ export function parseArgs(argv) {
   }
   if (!Number.isFinite(opts.idleHours) || opts.idleHours <= 0) {
     throw new Error('--idle-hours must be > 0')
+  }
+  if (!Number.isFinite(opts.staleDays) || opts.staleDays <= 0) {
+    throw new Error('--stale-days must be > 0')
   }
   if (!Number.isFinite(opts.maxCopyBytes) || opts.maxCopyBytes <= 0) {
     throw new Error('--max-copy-mb must be > 0')
