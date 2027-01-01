@@ -131,18 +131,23 @@ function commitChatDeletion(
     if (ifStill && !ifStill()) {
       return 'changed'
     }
+    let changed = false
     const forgotten = await host.deps.store
       .forgetChat({
         chatId,
         sessionIds,
-        conversations: () => conversationsHeldOnlyBy(host.deps.store, sessionIds)
+        conversations: () => conversationsHeldOnlyBy(host.deps.store, sessionIds),
+        stillWanted: () => {
+          changed = ifStill !== undefined && !ifStill()
+          return !changed
+        }
       })
       .catch((error: unknown) => {
         console.warn('[chat-delete] the chat store refused the delete', error)
         return false
       })
     if (!forgotten) {
-      return 'refused'
+      return changed ? 'changed' : 'refused'
     }
     // Lists, usage-limit stops and phones read the status feed, which would keep the rows.
     host.mutations.removeStatus(
