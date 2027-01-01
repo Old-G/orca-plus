@@ -13,6 +13,7 @@ import type {
   StandingRuleAction
 } from '../../../shared/outgoing-approval/outgoing-standing-rules'
 import type { PulseApprovalOutcome, PulseDraft } from '../../../shared/pulse-types'
+import { callsBeingRead } from './calls-being-read'
 import type { PulseDb } from '../pulse/pulse-db'
 import type { DraftOwnerPost } from '../pulse/pulse-drafts'
 
@@ -89,9 +90,6 @@ export class OutgoingApprovalGate {
   // Custom build (HX T2c): held calls an «Always for this» rule approves once they are named — no card
   // in the bell meanwhile; a call whose auto-approve fails is dropped from here and gets its card.
   private readonly ruled = new Map<string, OutgoingStandingRule>()
-
-  // Custom build (approve-judge): held calls a model is reading now; no card in the bell meanwhile.
-  private readonly judging = new Set<string>()
 
   constructor(private readonly deps: GateDeps) {
     this.now = deps.now ?? Date.now
@@ -273,7 +271,7 @@ export class OutgoingApprovalGate {
 
   /** Held calls that show a card: pending ones no standing rule is about to approve and no model reads. */
   pendingCards(): PulseDraft[] {
-    return this.pending().filter(({ id }) => !this.ruled.has(id) && !this.judging.has(id))
+    return this.pending().filter(({ id }) => !this.ruled.has(id) && !callsBeingRead.has(id))
   }
 
   /** Custom build (message-into-turn): whether a call of this chat waits for the owner now. */
@@ -300,7 +298,7 @@ export class OutgoingApprovalGate {
     if (!reading) {
       return
     }
-    this.judging.add(id)
+    callsBeingRead.add(id)
     const startedAt = this.now()
     void reading
       .catch((error: unknown) => {
@@ -317,7 +315,7 @@ export class OutgoingApprovalGate {
       })
       .catch((error: unknown) => console.warn('[outgoing-approval] judge not applied:', error))
       .finally(() => {
-        this.judging.delete(id)
+        callsBeingRead.delete(id)
         this.release(id)
       })
   }

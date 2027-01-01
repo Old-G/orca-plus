@@ -50,6 +50,8 @@ export function buildOutgoingGateScript(): string {
     `  curl -sS -o "$dir/out" -w '%{http_code}' --max-time 60 -X POST \\`,
     `    -H 'Content-Type: application/json' \\`,
     '    -H "X-Orca-Agent-Hook-Token: ${ORCA_AGENT_HOOK_TOKEN-}" \\',
+    // Why: this script holds Codex's calls too; its hook names the agent, a Claude hook names none.
+    '    -H "X-Orca-Agent: ${ORCA_GATE_AGENT-}" \\',
     '    -H "X-Orca-Pane-Key: ${ORCA_PANE_KEY-}" \\',
     '    -H "X-Orca-Agent-Session-Id: ${ORCA_AGENT_SESSION_ID-}" \\',
     '    --data-binary "@$2" "http://127.0.0.1:${ORCA_AGENT_HOOK_PORT:-0}/outgoing-gate/$1" 2>/dev/null',
