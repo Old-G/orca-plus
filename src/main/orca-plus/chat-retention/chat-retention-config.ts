@@ -6,7 +6,7 @@ import { join } from 'node:path'
 export const CHAT_RETENTION_SETTINGS_FILE = 'orca-plus-chat-retention.json'
 
 export type ChatRetentionSettings = {
-  /** False turns the deletion off. */
+  /** Off until the file says true: deleting chats is for good. */
   enabled: boolean
   /** Absolute path of a JSON file mapping session id to `<epoch>:<last_sequence>` archived. */
   archiveIndex: string | null
@@ -19,7 +19,7 @@ export function readChatRetentionSettings(userData: string): ChatRetentionSettin
     text = readFileSync(join(userData, CHAT_RETENTION_SETTINGS_FILE), 'utf8')
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-      return { enabled: true, archiveIndex: null }
+      return { enabled: false, archiveIndex: null }
     }
     throw error
   }
@@ -27,7 +27,7 @@ export function readChatRetentionSettings(userData: string): ChatRetentionSettin
   if (typeof saved !== 'object' || saved === null || Array.isArray(saved)) {
     throw new Error(`${CHAT_RETENTION_SETTINGS_FILE} is not an object`)
   }
-  const { enabled = true, archiveIndex = null, ...unknown } = saved as Record<string, unknown>
+  const { enabled = false, archiveIndex = null, ...unknown } = saved as Record<string, unknown>
   if (
     typeof enabled !== 'boolean' ||
     !(archiveIndex === null || (typeof archiveIndex === 'string' && archiveIndex)) ||

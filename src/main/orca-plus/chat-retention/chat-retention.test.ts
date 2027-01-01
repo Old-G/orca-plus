@@ -300,13 +300,13 @@ describe('settings and the external archive', () => {
   let dir = ''
   afterEach(() => rm(dir, { recursive: true, force: true }))
 
-  it('is on with no file, off when told, and throws on a file it cannot understand', async () => {
+  it('is off until the file turns it on, and throws on a file it cannot understand', async () => {
     dir = await mkdtemp(join(tmpdir(), 'orca-chat-retention-'))
-    expect(readChatRetentionSettings(dir)).toEqual({ enabled: true, archiveIndex: null })
+    expect(readChatRetentionSettings(dir)).toEqual({ enabled: false, archiveIndex: null })
     const file = join(dir, 'orca-plus-chat-retention.json')
-    await writeFile(file, '{"enabled":false,"archiveIndex":"/x/_archived.json"}')
+    await writeFile(file, '{"enabled":true,"archiveIndex":"/x/_archived.json"}')
     expect(readChatRetentionSettings(dir)).toEqual({
-      enabled: false,
+      enabled: true,
       archiveIndex: '/x/_archived.json'
     })
     for (const bad of [
