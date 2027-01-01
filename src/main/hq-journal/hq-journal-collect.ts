@@ -1,6 +1,7 @@
 // Custom build (hq-plus-journal): one pass over everything the journal follows — waitings and
 // answers, Approve's drafts and decisions, finished agent turns, Codex review reports — as the rows
 // and session sightings they mean now, each placed in its room.
+import { callsBeingRead } from '../orca-plus/outgoing-approval/calls-being-read'
 import { permissionJournal } from './hq-journal-permission'
 import {
   HQ_JOURNAL_KIND,
@@ -176,6 +177,10 @@ export async function collectHqJournal(
     const delivery = answers.get(draft.id)?.sentContext?.permissionDelivery
     // Custom build (auto-approve): an auto-approved call is one audit row (its result), not a closed request.
     if (answers.get(draft.id)?.source === 'auto') {
+      continue
+    }
+    // Custom build (approve-judge): a model still reads this call, so it is not a question to the owner yet.
+    if (draft.status === 'pending' && callsBeingRead.has(draft.id)) {
       continue
     }
     // Why changedSince: a draft decided before the mark may have its decision outside this read.

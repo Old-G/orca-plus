@@ -134,6 +134,21 @@ describe.skipIf(!posix)('outgoing gate hook script', () => {
     expect(hookOutput((await running).stdout).permissionDecision).toBe('allow')
   })
 
+  it.each([
+    [{}, 'claude'],
+    [{ ORCA_GATE_AGENT: 'codex' }, 'codex']
+  ])('tells the server whose call it is: %j', async (named, agent) => {
+    const { env, gate } = await startGate()
+    const running = runHook(writeScript(), bashHook('git push --force origin main'), {
+      ...env,
+      ...named
+    })
+    const id = await waitForPending(gate)
+    expect(gate.pending()[0].call?.agent).toBe(agent)
+    gate.decide(id, 'rejected')
+    await running
+  })
+
   it('asks about a write to the approvals database and a tab after the command', async () => {
     const { env, gate } = await startGate()
     const script = writeScript()

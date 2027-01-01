@@ -8,6 +8,7 @@ import { chatPaneKey } from '../../shared/agent-session/view/chat-pane-address'
 import { readOutgoingSentContext } from '../../shared/outgoing-approval/outgoing-sent-context'
 import { HQ_PERMISSION_RESEND_SOURCE } from '../../shared/pulse-permission'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
+import { OutgoingApprovalGate } from '../orca-plus/outgoing-approval/outgoing-approval-gate'
 import {
   HQ_BELL_FULL_MS,
   HQ_BELL_MARK_SLACK_MS,
@@ -457,6 +458,44 @@ describe('HQ+ journal', () => {
     }
     expect(JSON.stringify(await service.events({ sessionId: 'claude_hq' }))).not.toContain(words)
   })
+
+  it.each([
+    ['lets it through', true, 0],
+    ['leaves it to the owner', false, 1]
+  ])(
+    'a held command a model reads is no question in the feed; then the model %s',
+    async (_what, pass, asked) => {
+      let answer = (_verdict: { pass: boolean; why: string }): void => {}
+      const gate = new OutgoingApprovalGate({
+        db: () => db,
+        judge: () => new Promise((resolve) => (answer = resolve))
+      })
+      const command = "ssh host-a 'rm -rf ~/t1-eval'"
+      const held = gate.submit({
+        hook: {
+          session_id: 's1',
+          cwd: '/Users/me/wt/api',
+          hook_event_name: 'PreToolUse',
+          tool_name: 'Bash',
+          tool_input: { command },
+          tool_use_id: 'toolu_1'
+        },
+        agent: 'claude',
+        paneKey: null,
+        agentSessionId: 'claude_api'
+      })
+      const questions = () =>
+        db
+          .listJournal({ kind: 'approve.request' })
+          .filter(({ body, status }) => body === command && status === 'open')
+      await service.sync()
+      expect(questions()).toEqual([])
+      answer({ pass, why: 'read' })
+      await gate.wait(held.state === 'pending' ? held.id : '')
+      await service.sync()
+      expect(questions()).toHaveLength(asked)
+    }
+  )
 
   it('no reader of events gets the note of an answer a phone could not deliver; the retry card keeps it', async () => {
     const note = 'Only after the payroll run'
