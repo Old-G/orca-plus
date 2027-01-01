@@ -167,7 +167,7 @@ export class OutgoingApprovalGate {
       if (rule) {
         this.ruled.set(record.id, rule)
       } else if (!movedComment) {
-        this.startJudging(record.id, call)
+        this.startJudging(record.id, call, stringField(hook, 'transcript_path'))
       }
       this.deps.onChanged?.()
     }
@@ -289,10 +289,10 @@ export class OutgoingApprovalGate {
   }
 
   /** Custom build (approve-judge): only a clear pass on a call still held lets it go; all else shows the card. */
-  private startJudging(id: string, call: OutgoingDraftCall): void {
+  private startJudging(id: string, call: OutgoingDraftCall, transcript: string | null): void {
     let reading: ReturnType<OutgoingJudge>
     try {
-      reading = this.deps.judge?.(call) ?? null
+      reading = this.deps.judge?.(call, transcript) ?? null
     } catch (error) {
       console.warn('[outgoing-approval] judge failed; the call gets its card:', error)
       return

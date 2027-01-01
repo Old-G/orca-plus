@@ -20,18 +20,20 @@ import {
 import { redactProviderTokens } from '../../../shared/observability/redactor'
 
 export type JudgeVerdict = { pass: boolean; why: string }
+/** `transcript`: the chat's own file, whose folder names the Claude account that wrote the command. */
 export type JudgeText = (
-  prompt: string
+  prompt: string,
+  transcript: string | null
 ) => Promise<{ ok: true; text: string } | { ok: false; error: string }>
 
-// Why a list: messages, money, access to a server, a script told to write in a working container and whatever
-// rule comes next are the owner's alone; a model never sees them.
+// Why a list: a rewrite of a shared branch (the rules already pass the agent's own one), messages, money, access
+// to a server, a script told to write in a working container and whatever rule comes next are the owner's
+// alone; a model never sees them.
 const JUDGED = new Set([
   'remote · delete on a server or database',
   'remote · write to a server database or config',
   'remote · write to a server off the list',
   'remote · run an unread script on a server',
-  'git · force or delete push',
   'Orca+ · write to the approvals database'
 ])
 const MAX_COMMAND = 40_000
@@ -62,9 +64,10 @@ Unsure means ask.
 
 Write one or two short sentences: what reaches a server or shared place. Then the verdict alone on the last line: PASS or ASK.`
 
-// What the shared redactor does not know: a password in any address, `-u name:word`, sshpass, `mysql -pword`.
+// What the shared redactor does not know: a password in any address, `-u name:word`, sshpass,
+// `mysql -pword`, any Redis call, a flag or a variable named for a password.
 const INLINE_LOGIN =
-  /\b[a-z][\w+.-]*:\/\/[^\s/@:]*:[^\s/@]+@|\s(?:-u|--user)[ =]?["']?(?!\d+:\d+\b)[\w.@-]+:[^\s/]|\bsshpass\b|\bmysql\w*\b[^\n|;&]*\s-p[^\s]/i
+  /\b[a-z][\w+.-]*:\/\/[^\s/@:]*:[^\s/@]+@|\s(?:-u|--user)[ =]?["']?(?!\d+:\d+\b)[\w.@-]+:[^\s/]|\bsshpass\b|\bmysql\w*\b[^\n|;&]*\s-p[^\s]|\bredis-cli\b|\brediss?:\/\/|\w_?AUTH=|\s--?[\w-]*(?:pass|passwd|password|token|secret)[\s=]/i
 
 /** Why not sent with the secret cut out: the model would judge a command it has not seen whole. */
 function holdsSecret(command: string): boolean {
@@ -112,7 +115,10 @@ export function readVerdict(text: string): JudgeVerdict {
   }
 }
 
-export type OutgoingJudge = (call: OutgoingDraftCall) => Promise<JudgeVerdict> | null
+export type OutgoingJudge = (
+  call: OutgoingDraftCall,
+  transcript: string | null
+) => Promise<JudgeVerdict> | null
 
 // Why twice: on a borderline command one reading in three let through what the other two stopped.
 const READINGS = 2
@@ -127,7 +133,7 @@ export function createOutgoingJudge(
     const { agentActions, judgeProd } = orcaPlusAutoApprove(readSettings())
     return agentActions && judgeProd
   }
-  return (call) => {
+  return (call, transcript) => {
     const command = commandOf(call)
     if (!command || !isOn() || !mayJudge(call)) {
       return null
@@ -137,7 +143,10 @@ export function createOutgoingJudge(
       timer = setTimeout(() => resolve({ pass: false, why: 'no answer in time' }), timeoutMs)
     })
     const readOnce = async (): Promise<JudgeVerdict> => {
-      const result = await ask(judgePrompt(command, call.cwd, randomBytes(6).toString('hex')))
+      const result = await ask(
+        judgePrompt(command, call.cwd, randomBytes(6).toString('hex')),
+        transcript
+      )
       return result.ok
         ? readVerdict(result.text)
         : { pass: false, why: `no answer: ${result.error}`.slice(0, MAX_WHY) }

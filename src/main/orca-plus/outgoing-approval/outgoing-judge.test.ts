@@ -116,6 +116,17 @@ describe('a model reads a held command before its card', () => {
     expect(asked).toHaveBeenCalledTimes(2)
   })
 
+  it("tells the model's run which chat file the command came from", async () => {
+    const { gate, asked } = setup(async () => PASS)
+    const call = bash(OWN_FOLDER)
+    const hook = { ...call.hook, transcript_path: '/home/me/.claude/projects/p/1.jsonl' }
+    await gate.wait(pendingId(gate.submit({ ...call, hook })))
+    expect(asked.mock.calls.map(([, transcript]) => transcript)).toEqual([
+      hook.transcript_path,
+      hook.transcript_path
+    ])
+  })
+
   it("never hands another agent's command to the model", () => {
     const { gate, asked } = setup(async () => PASS)
     const id = pendingId(gate.submit({ ...bash(OWN_FOLDER), agent: 'codex' }))
@@ -161,6 +172,8 @@ describe('a model reads a held command before its card', () => {
       `ssh host-a 'docker exec -e APPLY=1 api python fix.py'`
     ],
     ['a deploy taken down', 'kubectl delete deployment api'],
+    ['a rewrite of a shared branch', 'git push --force-with-lease origin release/2'],
+    ['a rewrite beside a clean-up', `${OWN_FOLDER}; git push -f origin custom`],
     ['a delete by API', 'curl -X DELETE https://api.example.com/v1/users/1'],
     ['a command too long to read', `${OWN_FOLDER} # ${'x'.repeat(41_000)}`]
   ])('never asks the model about %s', (_name, command) => {
@@ -183,7 +196,10 @@ describe('a model reads a held command before its card', () => {
     ],
     ['a login flag', `${OWN_FOLDER}; curl -u ann:example https://example.com`],
     ['a password flag', "sshpass -p example ssh host-a 'rm -rf ~/t1-eval'"],
-    ['a database client flag', `${OWN_FOLDER}; mysql -u ann -pexample app`]
+    ['a database client flag', `${OWN_FOLDER}; mysql -u ann -pexample app`],
+    ['a Redis login', "ssh host-a 'redis-cli -a example del probe'"],
+    ['a Redis login in a variable', "ssh host-a 'REDISCLI_AUTH=example rm -rf ~/t1-eval'"],
+    ['a flag named for a password', "ssh host-a 'rm -rf ~/t1-eval; tool --db-pass example'"]
   ])('keeps the card and sends nothing when the command holds %s', (_what, command) => {
     const { gate, asked } = setup(async () => PASS)
     const id = pendingId(gate.submit(bash(command)))
