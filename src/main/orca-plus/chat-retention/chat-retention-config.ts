@@ -1,0 +1,62 @@
+// Custom build (chat-retention): `orca-plus-chat-retention.json` in the profile, which an app opened
+// from Finder reads where it reads no shell environment; and the external archive's index.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+export const CHAT_RETENTION_SETTINGS_FILE = 'orca-plus-chat-retention.json'
+
+export type ChatRetentionSettings = {
+  /** False turns the deletion off. */
+  enabled: boolean
+  /** Absolute path of a JSON file mapping session id to `<epoch>:<last_sequence>` archived. */
+  archiveIndex: string | null
+}
+
+/** Throws on a file it cannot understand, so a typo never deletes what it meant to keep. */
+export function readChatRetentionSettings(userData: string): ChatRetentionSettings {
+  let text: string
+  try {
+    text = readFileSync(join(userData, CHAT_RETENTION_SETTINGS_FILE), 'utf8')
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return { enabled: true, archiveIndex: null }
+    }
+    throw error
+  }
+  const saved: unknown = JSON.parse(text)
+  if (typeof saved !== 'object' || saved === null || Array.isArray(saved)) {
+    throw new Error(`${CHAT_RETENTION_SETTINGS_FILE} is not an object`)
+  }
+  const { enabled = true, archiveIndex = null, ...unknown } = saved as Record<string, unknown>
+  if (
+    typeof enabled !== 'boolean' ||
+    !(archiveIndex === null || (typeof archiveIndex === 'string' && archiveIndex)) ||
+    Object.keys(unknown).length > 0
+  ) {
+    throw new Error(`${CHAT_RETENTION_SETTINGS_FILE} has a setting this build does not know`)
+  }
+  return { enabled, archiveIndex }
+}
+
+export type ChatArchiveCheck = (
+  sessionId: string,
+  head: { epoch: string | null; lastSequence: number } | undefined
+) => boolean
+
+/** With no index every chat passes; with one that can't be read, none does. */
+export function loadChatArchiveCheck(archiveIndex: string | null): ChatArchiveCheck {
+  if (!archiveIndex) {
+    return () => true
+  }
+  let marks: Record<string, unknown> = {}
+  try {
+    const saved: unknown = JSON.parse(readFileSync(archiveIndex, 'utf8'))
+    marks = typeof saved === 'object' && saved !== null ? (saved as Record<string, unknown>) : {}
+  } catch (error) {
+    console.warn('[chat-retention] the archive index cannot be read, keeping every chat', error)
+    return () => false
+  }
+  return (sessionId, head) =>
+    head !== undefined &&
+    (head.lastSequence === 0 || marks[sessionId] === `${head.epoch}:${head.lastSequence}`)
+}

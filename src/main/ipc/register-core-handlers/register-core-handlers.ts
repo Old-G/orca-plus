@@ -40,6 +40,7 @@ import { registerThemeAuto } from '../../orca-plus/theme-auto/theme-auto'
 import { registerHqJournal } from '../../hq-journal/register-hq-journal'
 import { registerSecretPut } from '../../secret-put/register-secret-put'
 import { registerChatCloseWorktreeSweep } from '../../orca-plus/worktree-sweep/register-chat-close-worktree-sweep'
+import { startChatRetention } from '../../orca-plus/chat-retention/start-chat-retention'
 import { registerHqRouting } from '../../hq-routing/register-hq-routing'
 import { registerOutgoingApproval } from '../../orca-plus/outgoing-approval/register-outgoing-approval'
 import { outgoingJudgeText } from '../../hq-today/outgoing-judge-text'
@@ -212,6 +213,8 @@ export async function registerCoreHandlers({
     registerSecretPut(store)
     // Custom build (worktree-sweep): a closed chat's merged worktree is removed with it.
     registerChatCloseWorktreeSweep(store, runtime)
+    // Custom build (chat-retention): a chat silent for 14 days is deleted.
+    startChatRetention(store, runtime)
     registerHqRouting(store, runtime, rateLimits)
     startHqMorningBriefing({
       now: Date.now,

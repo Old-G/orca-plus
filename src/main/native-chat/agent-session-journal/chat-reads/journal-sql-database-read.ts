@@ -16,6 +16,7 @@ import { JOURNAL_LEGACY_REVISIONS_KEPT } from '../database/journal-legacy-reconc
 import { readMeta } from '../database/journal-legacy-reconcile-marks'
 import { readAutomationQueueCards, readMessageChats } from './journal-message-chats'
 import { readDeletedChats } from '../maintenance/journal-deleted-chats'
+import { readJournalChatRetention } from './journal-chat-retention-read'
 import {
   hasJournalConnectorDelivery,
   hasUnsentJournalConnectorReply,
@@ -221,6 +222,8 @@ function read(
       }
     case 'deleted-chats':
       return { kind: 'deleted-chats', chats: readDeletedChats(db) }
+    case 'chat-retention':
+      return { kind: 'chat-retention', chats: readJournalChatRetention(db, operation.sessionIds) }
     case 'message-chats':
       return {
         kind: 'message-chats',
