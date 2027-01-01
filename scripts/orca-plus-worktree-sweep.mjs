@@ -10,7 +10,7 @@
 //              the repo, in <repo>/.claude/worktrees, in ~/orca/workspaces, anywhere git has one)
 //            --worktree <path> (repeatable: only these) · --closed-chat (with --worktree: the chat working in it
 //              was just closed, so no --idle-hours wait; everything else still holds)
-//            --stale-days <n> (default 7, see below)
+//            --stale-days <n> (default 7, see below) · --pulse-db <file>
 //            --max-copy-mb <n> (default 1024, see below) · --attic <dir> · --log <file> (where copies and the log go)
 //
 // A worktree goes only when all of this holds:
@@ -18,16 +18,17 @@
 //   - no agent in it is still working, no terminal is live in it, and no process has its folder as cwd;
 //   - nothing happened in it for --idle-hours (Orca's activity stamp and git's own index/HEAD files);
 //   - no tab is open in it in Orca (nightly; after a chat close Orca+ checks the tabs itself);
+//   - no chat of it waits in orca-plus-pulse.db (waiting, draft or approval, question, report, plan);
+//     an unread database keeps everything;
+//   - it is no part of a multi-checkout Task Folder;
 //   - it holds no other checkout (a nested worktree or clone would go with it);
 //   - `git status` is empty — no edits, no untracked files — and no tracked file is hidden from it
 //     (assume-unchanged, skip-worktree);
 //   - every change on its branch is already in the project's base branch (see landedIn()), or — with --fetch —
 //     its branch on origin holds HEAD (pushedProof(); its local branch stays). Run hourly, so it goes at once.
-// One untouched for --stale-days (Orca, HEAD and the changed files' own times) goes without the last two:
-// an unlanded branch stays, and uncommitted files are first saved as a commit under
-// refs/orca-plus-sweep/<YYYYMMDD>/<branch>-<sha12>-uncommitted (90 days, and so is the attic copy holding secrets; the log and the report say how to
-// bring them back), untracked likely secrets (.env and the like) only in the attic copy. Every check above
-// still holds, and files that cannot be saved byte for byte, or over --max-copy-mb, keep it.
+// A clean one untouched for --stale-days goes without that last proof: its local branch stays, a detached
+// HEAD is held by the backup ref. A removal that fails keeps the ref and the copy unless the worktree is
+// provably whole.
 // Right before the removal all of it is read again — HEAD, branch, status, ignored files, processes and
 // Orca's view — and a worktree that moved meanwhile stays; its branch goes only at the tip that was backed up.
 // Before a branch is deleted its tip is kept as refs/orca-plus-sweep/<YYYYMMDD>/<branch>-<sha12> for 30 days,
@@ -64,7 +65,6 @@ import {
   checkoutInside,
   formatBytes,
   isBackupExpired,
-  isCopyExpired,
   isStale,
   keepReasons,
   parseWorktreePorcelain,
@@ -77,7 +77,7 @@ import {
   inspectIgnored,
   readStatus
 } from './orca-plus-worktree-sweep-files.mjs'
-import { readChanges } from './orca-plus-worktree-sweep-snapshot.mjs'
+import { readPulse } from './orca-plus-worktree-sweep-pulse.mjs'
 import {
   closesSince,
   isoWeek,
@@ -89,7 +89,7 @@ import { removeOne } from './orca-plus-worktree-sweep-remove.mjs'
 import {
   parseArgs,
   checkoutKey,
-  orcaEvidence,
+  appEvidence,
   readOrcaPatiently,
   reportNoOrca,
   readProcesses
@@ -128,22 +128,8 @@ function gitEvidence(ev, path, mainPath, branch, ctx) {
   }
   const status = readStatus(path)
   ev.dirtyCount = status ? status.dirty.length : null
-  if (ev.dirtyCount === null) {
+  if (ev.dirtyCount !== 0) {
     return
-  }
-  const max = ctx.opts.maxCopyBytes
-  if (ev.dirtyCount > 0) {
-    // Why the idle test first: a worktree in use is not walked file by file.
-    if (!isStale(ev)) {
-      return
-    }
-    const changes = readChanges(path, max)
-    ev.changedIdleMs = changes.newestMtime ? ctx.now - changes.newestMtime : null
-    ev.unsaved = changes.why
-    ev.changes = changes
-    if (!isStale(ev)) {
-      return
-    }
   }
   const hidden = hiddenTracked(path)
   ev.hiddenCount = hidden ? hidden.length : null
@@ -160,6 +146,7 @@ function gitEvidence(ev, path, mainPath, branch, ctx) {
   ev.landedIn ||= ctx.opts.fetch ? serverProof(path, mainPath, branch) : null
   ev.landedIn ||= isStale(ev) ? staleProof(ev.idleMs, branch) : null
   if (ev.landedIn) {
+    const max = ctx.opts.maxCopyBytes
     const manifest = inspectIgnored(path, status, max, { deep: true })
     ev.nestedCheckout = manifest.nested
     ev.ignoredUnreadable = manifest.unreadable
@@ -210,7 +197,7 @@ function gatherRepo(mainPath, ctx) {
       bare: wt.bare,
       underRoot,
       locked: wt.locked,
-      ...orcaEvidence(known, opts),
+      ...appEvidence(path, known, orca, ctx.pulse, opts),
       // Why: a shell in Terminal.app, a Claude subagent or a run outside Orca is invisible to `orca worktree ps`.
       liveProcess: procs ? processInside(procs, path) : null,
       processesUnread: procs === null,
@@ -219,9 +206,6 @@ function gatherRepo(mainPath, ctx) {
       minIdleMs: opts.closedChat ? 0 : opts.idleHours * HOUR_MS,
       idleMs: null,
       staleMs: opts.staleDays * DAY_MS,
-      changedIdleMs: null,
-      unsaved: null,
-      changes: null,
       dirtyCount: null,
       hiddenCount: null,
       landedIn: null,
@@ -260,8 +244,6 @@ function gatherRepo(mainPath, ctx) {
       orcaActivityAt: known?.lastActivityAt ?? 0,
       orcaOpenTab: known?.openTab ?? false,
       landedIn: ev.landedIn,
-      // Set only for a stale worktree with uncommitted files: how many are saved before it goes.
-      uncommitted: ev.changes ? ev.dirtyCount : 0,
       reasons,
       remove: reasons.length === 0
     })
@@ -305,26 +287,15 @@ function strayFolders(root, knownPaths) {
   return out
 }
 
-/** Copies go with their backup refs: after 30 days, those of saved uncommitted work after 90. */
+/** Copies older than the backup refs' 30 days go with them. */
 function pruneAttic(attic, now, log) {
   if (!existsSync(attic)) {
     return
   }
   for (const day of readdirSync(attic)) {
-    if (!/^\d{8}$/.test(day)) {
-      continue
-    }
-    const dir = join(attic, day)
-    const files = readdirSync(dir)
-    const expired = files.filter((file) => isCopyExpired(day, file, now))
-    if (expired.length === files.length && isCopyExpired(day, '', now)) {
-      rmSync(dir, { recursive: true, force: true })
-      log({ event: 'copies-expired', dir })
-      continue
-    }
-    for (const file of expired) {
-      rmSync(join(dir, file), { recursive: true, force: true })
-      log({ event: 'copies-expired', file: join(dir, file) })
+    if (/^\d{8}$/.test(day) && isBackupExpired(`${BACKUP_REF_PREFIX}${day}/x`, now)) {
+      rmSync(join(attic, day), { recursive: true, force: true })
+      log({ event: 'copies-expired', dir: join(attic, day) })
     }
   }
 }
@@ -363,11 +334,7 @@ function writeReport(opts, now, rows, results, logFile) {
   const onClose = closesSince(logFile)
   const night = renderNight({
     now,
-    removed: removed.map((r) => ({
-      repo: r.repo,
-      name: displayName(r),
-      restore: r.result.restore
-    })),
+    removed: removed.map((r) => ({ repo: r.repo, name: displayName(r) })),
     kept: kept.map((r) => ({ repo: r.repo, name: displayName(r), reason: r.reasons[0] })),
     onClose,
     copies: removed.filter((r) => r.result.copy).length,
@@ -419,7 +386,8 @@ function sweep(opts, now, log, logFile) {
     log,
     procs: readProcesses(),
     fetched: new Set(),
-    checkouts: allCheckouts(orca)
+    checkouts: allCheckouts(orca),
+    pulse: readPulse(opts.pulseDb)
   }
   const rows = repos.flatMap((repo) => gatherRepo(repo, ctx))
   const workspaces = opts.root ?? real(join(homedir(), 'orca', 'workspaces'))
@@ -437,7 +405,9 @@ function sweep(opts, now, log, logFile) {
           repo: row.repo,
           path: row.path,
           step: result.step,
-          err: result.err
+          err: result.err,
+          backup: result.backup,
+          copy: result.copy
         })
       }
       results.push({ ...row, result })
@@ -542,11 +512,8 @@ async function main() {
     const res = results.find((x) => x.path === r.path)?.result
     const tail = res && !res.ok ? `  FAILED at ${res.step}: ${res.err}` : ''
     console.log(
-      `  - ${r.repo} · ${displayName(r)} [${r.branch ?? 'detached'}] → ${r.landedIn}${r.uncommitted ? `; ${r.uncommitted} uncommitted file(s) saved first` : ''}${tail}`
+      `  - ${r.repo} · ${displayName(r)} [${r.branch ?? 'detached'}] → ${r.landedIn}${tail}`
     )
-    if (res?.restore) {
-      console.log(`    restore: ${res.restore}`)
-    }
   }
   console.log(`Stays: ${stays.length}`)
   for (const r of stays) {

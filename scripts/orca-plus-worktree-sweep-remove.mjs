@@ -1,5 +1,5 @@
 // Custom build (worktree-sweep): the removal of one worktree for scripts/orca-plus-worktree-sweep.mjs —
-// read again, backed up, copied, cleared of saved work, removed, its branch deleted or kept.
+// read again, backed up, copied, removed, its branch deleted or kept.
 import { existsSync, rmSync } from 'node:fs'
 import { basename } from 'node:path'
 import {
@@ -14,18 +14,13 @@ import {
   hiddenTracked,
   inspectIgnored,
   lockCheckout,
-  readStatus
+  readStatus,
+  unlinkCacheLinks
 } from './orca-plus-worktree-sweep-files.mjs'
-import {
-  clearWorktree,
-  putBack,
-  readChanges,
-  restoreHint,
-  saveChanges
-} from './orca-plus-worktree-sweep-snapshot.mjs'
+import { readPulse } from './orca-plus-worktree-sweep-pulse.mjs'
 import {
   checkoutKey,
-  orcaEvidence,
+  appEvidence,
   readOrca,
   removeCheckout,
   readProcesses
@@ -42,9 +37,9 @@ import {
  * Reads the worktree again right before it goes. With `live`, the slow checks first (no checkout in the caches,
  * a pushed branch still HEAD on origin), then no process in it and Orca's view unchanged; last, so removal follows
  * at once, the same HEAD and branch, nothing uncommitted or hidden, the ignored files still copyable — and with
- * `sig`, the very ones just copied. Returns `{ manifest, changes, loose }`, or `{ why }` when it must stay.
+ * `sig`, the very ones just copied. Returns `{ manifest, links }`, or `{ why }` when it must stay.
  */
-function recheck(row, ctx, { live, sig, changesSig }) {
+function recheck(row, ctx, { live, sig }) {
   if (live) {
     const seen = readStatus(row.path)
     const deep = seen && inspectIgnored(row.path, seen, ctx.opts.maxCopyBytes, { deep: true })
@@ -79,7 +74,7 @@ function recheck(row, ctx, { live, sig, changesSig }) {
       return { why: 'workspace or base changed since the check' }
     }
     const reasons = keepReasons({
-      ...orcaEvidence(known, ctx.opts),
+      ...appEvidence(row.path, known, orca, readPulse(ctx.opts.pulseDb), ctx.opts),
       underRoot: true,
       minIdleMs: 0,
       idleMs: null,
@@ -106,15 +101,8 @@ function recheck(row, ctx, { live, sig, changesSig }) {
     return { why: 'base changed since the check' }
   }
   const status = readStatus(row.path)
-  if (!status || (status.dirty.length > 0 && !row.uncommitted)) {
+  if (!status || status.dirty.length > 0) {
     return { why: 'uncommitted files appeared' }
-  }
-  const changes = row.uncommitted ? readChanges(row.path, ctx.opts.maxCopyBytes) : null
-  if (changes?.why) {
-    return { why: `uncommitted work cannot be saved: ${changes.why}` }
-  }
-  if (changes && changesSig !== undefined && changes.sig !== changesSig) {
-    return { why: 'uncommitted files changed while they were saved' }
   }
   const hidden = hiddenTracked(row.path)
   if (!hidden || hidden.length > 0) {
@@ -127,7 +115,17 @@ function recheck(row, ctx, { live, sig, changesSig }) {
   if (sig !== undefined && manifest.sig !== sig) {
     return { why: 'its ignored files changed while they were copied' }
   }
-  return { manifest, changes, loose: status.loose }
+  return { manifest, links: status.links }
+}
+
+/** Still all there: the same HEAD, no tracked file gone or changed, the same ignored files. */
+function isWhole(row, sig, ctx) {
+  const head = git(row.path, 'rev-parse', 'HEAD')
+  const status = head.ok && head.out === row.head ? readStatus(row.path) : null
+  if (!status || status.dirty.length > 0) {
+    return false
+  }
+  return inspectIgnored(row.path, status, ctx.opts.maxCopyBytes, { deep: false }).sig === sig
 }
 
 export function removeOne(row, ctx) {
@@ -148,26 +146,20 @@ function removeLocked(row, ctx) {
   if (before.why) {
     return { ok: false, step: 'check before removal', err: before.why }
   }
-  const { changes } = before
-  const saved = changes ? saveChanges(row.path, row.head, changes) : null
-  if (saved && !saved.ok) {
-    return { ok: false, step: 'save of uncommitted files', err: saved.err }
-  }
-  const tip = saved?.commit ?? row.head
-  const name = `${backupRefName(
+  const name = backupRefName(
     dayStamp(now),
     row.branch ?? `detached-${basename(row.path)}`,
     row.head
-  )}${saved ? '-uncommitted' : ''}`
+  )
   // Why created, never moved (`''` = must not exist): a backup ref already there is another removal's, so
   // this one takes its own name and a failure here drops only its own (Codex P1 24.11, third review).
-  const create = (ref) => (git(row.mainPath, 'update-ref', ref, tip, '').ok ? ref : null)
+  const create = (ref) => (git(row.mainPath, 'update-ref', ref, row.head, '').ok ? ref : null)
   const backup = create(name) ?? create(`${name}-${now}-${process.pid}`)
   if (!backup) {
     return { ok: false, step: 'backup ref', err: `git update-ref ${name} failed` }
   }
   const undo = (copy) => {
-    git(row.mainPath, 'update-ref', '-d', backup, tip)
+    git(row.mainPath, 'update-ref', '-d', backup, row.head)
     if (copy) {
       rmSync(copy, { force: true })
     }
@@ -176,55 +168,40 @@ function removeLocked(row, ctx) {
     repo: row.repo,
     wtPath: row.path,
     head: row.head,
-    paths: [...before.manifest.paths, ...(changes?.secrets ?? [])],
+    paths: before.manifest.paths,
     now,
-    attic: opts.attic,
-    // Untracked secrets are in no git object: this copy is their only one.
-    saved: (changes?.secrets.length ?? 0) > 0
+    attic: opts.attic
   })
   if (!copied.ok) {
     undo(null)
     return { ok: false, step: 'copy of ignored files', err: copied.err }
   }
   // Why again after the copy: an agent may have committed, a tab opened or a process written meanwhile.
-  const after = recheck(row, ctx, {
-    live: true,
-    sig: before.manifest.sig,
-    changesSig: changes?.sig
-  })
+  const after = recheck(row, ctx, { live: true, sig: before.manifest.sig })
   if (after.why) {
     undo(copied.copy)
     return { ok: false, step: 'check before removal', err: after.why }
   }
-  const links = []
-  let removed
-  try {
-    clearWorktree(row.path, {
-      loose: after.loose,
-      changes: after.changes,
-      copied: after.manifest.paths,
-      links
-    })
-    // Why no --delete-branch: Orca would delete the branch wherever it points by then; deleteBranch() checks.
-    removed = removeCheckout(row)
-  } catch (error) {
-    removed = { ok: false, err: error.message }
-  }
+  const relink = unlinkCacheLinks(row.path, after.links)
+  // Why no --delete-branch: Orca would delete the branch wherever it points by then; deleteBranch() checks.
+  const removed = removeCheckout(row)
   if (!removed.ok || existsSync(row.path)) {
     const err = removed.err || removed.out || 'folder still there'
-    if (existsSync(row.path)) {
-      putBack(row.path, { links, commit: saved?.commit, changes, copy: saved && copied.copy })
-    }
-    // Why the ref and copy stay for saved work: what was put back is not proven whole.
-    if (!saved) {
+    // Why: Orca can delete the folder and then fail; the ref and copy go only when nothing is missing.
+    if (isWhole(row, before.manifest.sig, ctx)) {
+      relink()
       undo(copied.copy)
+      return { ok: false, step: 'remove', err }
     }
-    return { ok: false, step: 'remove', err }
+    relink()
+    if (isStaleProof(row.landedIn)) {
+      deleteBranch(row)
+    }
+    const kept = [backup, copied.copy].filter(Boolean).join(', ')
+    return { ok: false, step: 'remove', err: `${err} (kept: ${kept})`, backup, copy: copied.copy }
   }
   // Why: landedIn() proved the work is in the base; Orca keeps a branch it cannot prove merged (a rebased base).
-  // A pushed or stale one is kept (keepsBranch).
   const branchDeleted = deleteBranch(row)
-  const restoreWith = saved ? restoreHint(row.mainPath, backup, copied.copy) : undefined
   log({
     event: 'removed',
     repo: row.repo,
@@ -235,8 +212,7 @@ function removeLocked(row, ctx) {
     backup,
     copy: copied.copy,
     branchDeleted,
-    ...(saved ? { uncommitted: row.uncommitted, restore: restoreWith } : {}),
     trigger: opts.closedChat ? 'chat-close' : 'sweep'
   })
-  return { ok: true, backup, copy: copied.copy, branchDeleted, restore: restoreWith }
+  return { ok: true, backup, copy: copied.copy, branchDeleted }
 }

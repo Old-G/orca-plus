@@ -5,10 +5,6 @@ import { basename, sep } from 'node:path'
 
 export const BACKUP_REF_PREFIX = 'refs/orca-plus-sweep/'
 export const BACKUP_KEEP_DAYS = 30
-// Why longer: saved uncommitted work may be its only copy, and it costs next to nothing (owner 01.01).
-export const SAVED_KEEP_DAYS = 90
-const SAVED_REF = /-[0-9a-f]{12}-uncommitted(-\d+-\d+)?$/
-const SAVED_COPY = /-[0-9a-f]{8}-uncommitted(-\d+-\d+)?\.tar\.gz$/
 export const HOUR_MS = 3_600_000
 export const DAY_MS = 24 * HOUR_MS
 /** Parses `git worktree list --porcelain`. */
@@ -95,6 +91,16 @@ export function keepReasons(ev) {
   if (ev.holdsCheckout) {
     reasons.push(`holds another checkout: ${ev.holdsCheckout}`)
   }
+  if (ev.inTaskFolder) {
+    // Why: Orca's removal takes the sibling checkouts along, and only this one was looked at.
+    reasons.push('part of a multi-checkout Task Folder')
+  }
+  if (ev.pulseUnread) {
+    reasons.push('pulse database unread')
+  }
+  if (ev.pulseHold) {
+    reasons.push(`its chat has ${ev.pulseHold}`)
+  }
   if (ev.liveProcess) {
     reasons.push(`a process works in it: ${ev.liveProcess}`)
   }
@@ -110,7 +116,7 @@ export function keepReasons(ev) {
   }
   if (ev.dirtyCount === null) {
     reasons.push('git status unreadable')
-  } else if (ev.dirtyCount > 0 && !isStale(ev)) {
+  } else if (ev.dirtyCount > 0) {
     reasons.push(`${ev.dirtyCount} uncommitted file(s)`)
   } else if (ev.hiddenCount === null) {
     reasons.push('git index unreadable')
@@ -120,8 +126,6 @@ export function keepReasons(ev) {
     )
   } else if (!ev.landedIn && !isStale(ev)) {
     reasons.push('has work not in the base branch')
-  } else if (ev.unsaved) {
-    reasons.push(`uncommitted work cannot be saved: ${ev.unsaved}`)
   } else if (ev.nestedCheckout) {
     reasons.push(`holds another checkout: ${ev.nestedCheckout}`)
   } else if (ev.ignoredUnreadable) {
@@ -134,17 +138,9 @@ export function keepReasons(ev) {
 
 export const OUTSIDE_ROOT = 'outside --root'
 
-/**
- * Nothing moved in it for `staleMs` — Orca, git's HEAD and the changed files themselves (owner 01.01):
- * then unlanded commits and uncommitted files no longer keep it, as both are saved first.
- */
-export function isStale({ staleMs, idleMs, changedIdleMs }) {
-  return (
-    !!staleMs &&
-    idleMs !== null &&
-    idleMs >= staleMs &&
-    (changedIdleMs === undefined || changedIdleMs === null || changedIdleMs >= staleMs)
-  )
+/** Nothing moved in it for `staleMs` (owner 01.01): then unlanded commits of a clean one no longer keep it. */
+export function isStale({ staleMs, idleMs }) {
+  return !!staleMs && idleMs !== null && idleMs >= staleMs
 }
 
 /** Proof for a stale worktree whose commits are nowhere else: they stay on its branch or in the backup ref. */
@@ -160,20 +156,6 @@ export function isStaleProof(landedIn) {
 /** A removal on this proof leaves the local branch. */
 export function keepsBranch(landedIn) {
   return isPushedOnly(landedIn) || isStaleProof(landedIn)
-}
-
-// Why by name: such a file goes to the owner-only copy in the attic, never into git's objects.
-const SECRET_NAME =
-  /^(\.env(\..+)?|.+\.env|\.envrc|\.npmrc|\.netrc|id_(rsa|dsa|ecdsa|ed25519).*|.+\.(pem|key|p12|pfx|keystore|jks)|.*(secret|credential|service[-_]?account|token)s?[^/]*\.(json|ya?ml|toml|txt|ini))$/i
-
-export function isSecretName(path) {
-  const name = basename(path)
-  return SECRET_NAME.test(name) && !/\.(example|sample|template|dist)$/i.test(name)
-}
-
-/** An untracked path that is a cache itself or lies in one. */
-export function isCachePath(path) {
-  return path.split('/').filter(Boolean).some(isRegenerableName)
 }
 
 /**
@@ -195,20 +177,13 @@ export function backupRefDay(ref) {
   return m ? m[1] : null
 }
 
-/** `day` (`YYYYMMDD`) is more than `keepDays` before `now`. */
-function dayPast(day, keepDays, now) {
-  const at = Date.UTC(Number(day.slice(0, 4)), Number(day.slice(4, 6)) - 1, Number(day.slice(6, 8)))
-  return now - at > keepDays * DAY_MS
-}
-
 export function isBackupExpired(ref, now) {
   const day = backupRefDay(ref)
-  return !!day && dayPast(day, SAVED_REF.test(ref) ? SAVED_KEEP_DAYS : BACKUP_KEEP_DAYS, now)
-}
-
-/** A file in the attic's folder of `day`. */
-export function isCopyExpired(day, file, now) {
-  return dayPast(day, SAVED_COPY.test(file) ? SAVED_KEEP_DAYS : BACKUP_KEEP_DAYS, now)
+  if (!day) {
+    return false
+  }
+  const at = Date.UTC(Number(day.slice(0, 4)), Number(day.slice(4, 6)) - 1, Number(day.slice(6, 8)))
+  return now - at > BACKUP_KEEP_DAYS * 24 * HOUR_MS
 }
 
 /**
@@ -297,13 +272,13 @@ export function isCacheName(name) {
 
 /**
  * `git status --porcelain -z --ignored`: changed paths, ignored ones that are not caches, and the caches;
- * `loose` are the caches git does not ignore (a `.venv` link under a `.venv/` rule), removed by the sweep.
+ * `links` are the untracked entries `isCacheLink` calls a cache symlink, which do not count as changes.
  */
-export function parseStatusZ(text) {
+export function parseStatusZ(text, isCacheLink = () => false) {
+  const links = []
   const dirty = []
   const ignored = []
   const caches = []
-  const loose = []
   const parts = text.split('\0')
   for (let i = 0; i < parts.length; i += 1) {
     const entry = parts[i]
@@ -315,9 +290,8 @@ export function parseStatusZ(text) {
     if (code === '!!') {
       const bucket = isCacheName(basename(path)) ? caches : ignored
       bucket.push(path)
-    } else if (code === '??' && isRegenerableName(basename(path))) {
-      caches.push(path)
-      loose.push(path)
+    } else if (code === '??' && isCacheLink(path)) {
+      links.push(path)
     } else {
       dirty.push(path)
       // A rename or copy carries its old path as the next field.
@@ -326,7 +300,7 @@ export function parseStatusZ(text) {
       }
     }
   }
-  return { dirty, ignored, caches, loose }
+  return { dirty, ignored, caches, links }
 }
 
 /** `lsof -F pcn -d cwd`: each process with its working folder. */

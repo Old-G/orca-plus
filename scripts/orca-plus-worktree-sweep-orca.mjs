@@ -3,9 +3,10 @@
 // through its CLI), and which processes work where (lsof).
 import { existsSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import { createHash } from 'node:crypto'
 import { git, isMainCheckout, real, run } from './orca-plus-worktree-sweep-git.mjs'
+import { defaultPulseDb } from './orca-plus-worktree-sweep-pulse.mjs'
 import { parseLsofCwd } from './orca-plus-worktree-sweep-rules.mjs'
 
 // Why a named CLI: Orca+ runs this from the app and names its bundled `orca`, so the answer comes from the
@@ -63,6 +64,7 @@ export function readOrca(withRepos = true) {
     byPath.set(path, entry)
     byId.set(w.id, entry)
   }
+  const taskFolders = taskFolderPaths(list.worktrees.filter((w) => isLocal(w.hostId)))
   // Why by id on this host, not by path: an SSH row with the same path would overwrite the local row's
   // liveness (Codex P1 24.11). Two rows of one id or path add up: any live one keeps it.
   for (const row of ps.worktrees) {
@@ -89,7 +91,31 @@ export function readOrca(withRepos = true) {
     .filter((r) => (r.kind ?? 'git') === 'git' && !r.connectionId && isLocal(r.executionHostId))
     .map((r) => real(r.path))
     .filter((path) => existsSync(path) && isMainCheckout(path))
-  return { byPath, repos: [...new Set(repos)] }
+  return { byPath, repos: [...new Set(repos)], taskFolders }
+}
+
+/** Anchors, member checkouts and roots of the Task Folders that hold more than one checkout. */
+function taskFolderPaths(worktrees) {
+  const paths = new Set()
+  for (const w of worktrees) {
+    const others = (w.taskFolderMembers ?? []).filter(
+      (m) =>
+        m.checkoutPath && m.checkoutPath !== m.sourcePath && real(m.checkoutPath) !== real(w.path)
+    )
+    if (others.length === 0) {
+      continue
+    }
+    for (const path of [w.path, w.taskFolderRoot, ...others.map((m) => m.checkoutPath)]) {
+      if (path) {
+        paths.add(real(path))
+      }
+    }
+  }
+  return paths
+}
+
+export function inTaskFolder(orca, path) {
+  return [...orca.taskFolders].some((held) => path === held || path.startsWith(held + sep))
 }
 
 /** What Orca says keeps a worktree (see keepReasons); `known` is its entry in readOrca().byPath. */
@@ -108,6 +134,14 @@ export function orcaEvidence(known, opts) {
     openTab: (!opts.closedChat || !!opts.afterMerge) && (known?.openTab ?? false)
   }
 }
+
+/** What keeps a worktree besides git and processes: Orca, its Task Folders and the chats waiting in it. */
+export const appEvidence = (path, known, orca, pulse, opts) => ({
+  ...orcaEvidence(known, opts),
+  inTaskFolder: inTaskFolder(orca, path),
+  pulseUnread: pulse === null,
+  pulseHold: pulse?.get(path) ?? null
+})
 
 /** Every running process with its working folder; null when lsof cannot tell (then nothing goes). */
 export function readProcesses() {
@@ -134,6 +168,7 @@ export function parseArgs(argv) {
     root: null,
     idleHours: 1,
     staleDays: 7,
+    pulseDb: defaultPulseDb(),
     repos: [],
     worktrees: [],
     closedChat: false,
@@ -154,6 +189,8 @@ export function parseArgs(argv) {
       opts.idleHours = Number(argv[++i])
     } else if (arg === '--stale-days') {
       opts.staleDays = Number(argv[++i])
+    } else if (arg === '--pulse-db') {
+      opts.pulseDb = scopeValue(argv, ++i, arg)
     } else if (arg === '--repo') {
       opts.repos.push(real(scopeValue(argv, ++i, arg)))
     } else if (arg === '--worktree') {

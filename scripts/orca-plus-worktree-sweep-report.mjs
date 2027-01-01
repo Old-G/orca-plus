@@ -23,9 +23,6 @@ export function reasonGroup(reason) {
   if (/uncommitted file/.test(reason)) {
     return 'uncommitted files'
   }
-  if (reason.startsWith('uncommitted work cannot be saved')) {
-    return 'uncommitted work cannot be saved'
-  }
   if (reason.startsWith('a process works in it')) {
     return 'a process works in it'
   }
@@ -74,14 +71,6 @@ export function renderNight({ now, removed, kept, onClose, copies, attic }) {
     }
     for (const [repo, names] of [...byRepo].sort((a, b) => b[1].length - a[1].length)) {
       lines.push(`- ${repo} (${names.length}): ${names.join(', ')}`)
-    }
-    lines.push('')
-  }
-  const saved = removed.filter((row) => row.restore)
-  if (saved.length > 0) {
-    lines.push('Uncommitted files saved for 90 days; bring them back with:')
-    for (const row of saved) {
-      lines.push(`- ${row.repo} · ${row.name}: \`${row.restore}\``)
     }
     lines.push('')
   }
@@ -183,7 +172,7 @@ export function closesSince(logFile) {
     }
     const name = `${entry.repo} · ${basename(entry.path ?? '')}`
     if (entry.event === 'removed') {
-      removed.push(entry.restore ? `${name}, uncommitted saved: ${entry.backup}` : name)
+      removed.push(name)
     } else if (entry.event === 'kept') {
       kept.push(`${name}: ${entry.reasons?.[0] ?? 'kept'}`)
     } else if (entry.event === 'failed') {

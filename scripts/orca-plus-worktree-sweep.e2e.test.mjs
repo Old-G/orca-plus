@@ -10,16 +10,16 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
-  readlinkSync,
+  readdirSync,
   realpathSync,
   rmSync,
   symlinkSync,
   utimesSync,
-  lutimesSync,
   writeFileSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
 
 const SCRIPT = join(import.meta.dirname, 'orca-plus-worktree-sweep.mjs')
@@ -49,7 +49,10 @@ else if (verb === 'worktree ps') {
   if (fixture.hooks?.['ps:' + n]) execSync(fixture.hooks['ps:' + n])
   out({ worktrees: fixture.ps })
 } else if (verb === 'worktree rm') {
-  if (fixture.refuse) process.exit(1)
+  if (fixture.refuse) {
+    if (fixture.damage) execSync(fixture.damage)
+    process.exit(1)
+  }
   const id = args[args.indexOf('--worktree') + 1].slice(3)
   const row = fixture.list.find((w) => w.id === id)
   execSync('git -C ' + JSON.stringify(fixture.main) + ' worktree remove ' + JSON.stringify(row.path))
@@ -94,6 +97,21 @@ function ageWorktrees(main) {
   }
 }
 
+/** The tables of Orca+'s pulse database the sweep reads, with `sql` filling them. */
+function pulse(dir, sql = '') {
+  const file = join(dir, 'pulse.db')
+  const db = new DatabaseSync(file)
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS sessions (session_id TEXT, worktree_id TEXT);
+    CREATE TABLE IF NOT EXISTS waitings (agent_session_id TEXT, worktree_id TEXT, status TEXT);
+    CREATE TABLE IF NOT EXISTS drafts (payload TEXT, status TEXT);
+    CREATE TABLE IF NOT EXISTS journal (kind TEXT, status TEXT, needs TEXT, session_id TEXT, ref_id TEXT);
+    CREATE TABLE IF NOT EXISTS works (card TEXT, state TEXT, gone_at INTEGER);
+    ${sql}`)
+  db.close()
+  return file
+}
+
 function stub(dir, fixture) {
   const path = join(dir, 'orca-stub.mjs')
   writeFileSync(path, STUB)
@@ -116,6 +134,8 @@ function sweep(dir, orca, args) {
       join(dir, 'attic'),
       '--log',
       join(dir, 'sweep.log'),
+      '--pulse-db',
+      existsSync(join(dir, 'pulse.db')) ? join(dir, 'pulse.db') : pulse(dir),
       ...args
     ],
     {
@@ -289,146 +309,66 @@ test('a late merge permits removal only for the same inactive checkout that was 
   }
 })
 
-/** Every time stamp git's idle check and the changed files carry, set `days` back. */
-function age(main, worktree, days, files = []) {
+/** Git's activity stamps of one worktree set `days` back. */
+function age(main, worktree, days) {
   const at = new Date(Date.now() - days * 86_400_000)
   const admin = join(main, '.git', 'worktrees', basename(worktree))
   const reflog = join(admin, 'logs', 'HEAD')
   const stamp = String(Math.floor(at.getTime() / 1000))
   writeFileSync(reflog, readFileSync(reflog, 'utf8').replaceAll(/> \d+ /g, `> ${stamp} `))
   utimesSync(join(admin, 'HEAD'), at, at)
-  for (const file of files) {
-    lutimesSync(join(worktree, file), at, at)
-  }
-  // A deletion is timed by the folder it left.
-  utimesSync(worktree, at, at)
 }
 
-/** A worktree with every kind of uncommitted change. */
-function dirty(wt) {
-  write(join(wt, 'docs', 'index.md'), '# Acme\r\nedited, no newline')
-  write(join(wt, 'staged.txt'), 'staged version\n')
-  git(wt, 'add', 'staged.txt')
-  write(join(wt, 'staged.txt'), 'later edit\n')
-  rmSync(join(wt, 'build', 'keep.txt'))
-  write(join(wt, 'new dir', 'blob.bin'), Buffer.from([0, 255, 13, 10, 7]))
-  write(join(wt, 'new dir', '__pycache__', 'a.pyc'), 'cache')
-  write(join(wt, 'new dir', 'export.csv'), 'ignored,1\n')
-  write(join(wt, '.env'), 'KEY=not-for-git\n')
-  symlinkSync('/nowhere/at/all', join(wt, 'link'))
-  return [
-    'docs/index.md',
-    'docs',
-    'staged.txt',
-    'build',
-    'new dir/blob.bin',
-    'new dir',
-    '.env',
-    'link'
-  ]
-}
-
-function staleScratch() {
+/** A repo that ignores `.venv/` and `node_modules/` as folders, so a link of that name stays untracked. */
+function linkScratch() {
   const s = scratch()
-  const venv = join(s.dir, 'venv')
-  write(join(venv, 'keep'), 'the shared venv\n')
-  write(join(s.main, '.gitignore'), '*.csv\nstate/\n.claude/worktrees/\n.venv/\n')
-  git(s.main, 'commit', '-q', '-am', 'acme: ignore the venv folder')
-  const run = (paths, extra = {}) => {
-    const rows = paths.map((path, i) => row(`id-${i}`, path))
+  const shared = join(s.dir, 'shared-venv')
+  write(join(shared, 'keep'), 'the shared venv\n')
+  write(join(s.main, '.gitignore'), '*.csv\nstate/\n.claude/worktrees/\n.venv/\nnode_modules/\n')
+  git(s.main, 'commit', '-q', '-am', 'acme: ignore the cache folders')
+  const run = (paths, { list = {}, extra = {}, args = [] } = {}) => {
     const orca = stub(s.dir, {
       main: s.main,
       repos: [{ id: 'r1', path: s.main, kind: 'git' }],
-      list: [row('id-main', s.main, { isMainWorktree: true }), ...rows],
-      ps: [psRow('id-main', s.main), ...paths.map((path, i) => psRow(`id-${i}`, path))],
+      list: [
+        row('id-main', s.main, { isMainWorktree: true }),
+        ...paths.map((path) => row(`id-${basename(path)}`, path, list[basename(path)]))
+      ],
+      ps: [psRow('id-main', s.main), ...paths.map((p) => psRow(`id-${basename(p)}`, p))],
       ...extra
     })
-    return sweep(s.dir, orca, [])
+    return sweep(s.dir, orca, args)
   }
-  return { ...s, venv, run }
+  const reasons = (result, path) => result.rows.find((r) => r.path === path).reasons
+  return { ...s, shared, run, reasons }
 }
 
-test('a .venv link does not keep a merged worktree, and its target stays', () => {
-  const { dir, main, add, venv, run } = staleScratch()
+test('only an untracked .venv or node_modules symlink is a cache; real files stay', () => {
+  const { dir, main, add, shared, run, reasons } = linkScratch()
   try {
-    const wt = add('linked')
-    symlinkSync(venv, join(wt, '.venv'))
+    const linked = add('linked')
+    symlinkSync(shared, join(linked, '.venv'))
+    symlinkSync(shared, join(linked, 'node_modules'))
+    const folder = add('folder')
+    write(join(folder, 'docs', '.venv'), 'a real file\n')
+    const source = add('source')
+    write(join(source, 'venv', 'module.py'), 'x = 1\n')
+    const other = add('other')
+    symlinkSync(shared, join(other, 'vendor'))
     ageWorktrees(main)
-    const result = run([wt])
-    assert.equal(result.results[0]?.result.ok, true, JSON.stringify(result.rows[0].reasons))
-    assert.equal(existsSync(wt), false)
-    assert.equal(readFileSync(join(venv, 'keep'), 'utf8'), 'the shared venv\n')
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
-})
-
-test('stale: uncommitted files are saved and come back byte for byte; a fresh one stays', () => {
-  const { dir, main, add, venv, run } = staleScratch()
-  try {
-    const old = add('old')
-    const oldFiles = dirty(old)
-    symlinkSync(venv, join(old, '.venv'))
-    age(main, old, 8, oldFiles)
-    const fresh = add('fresh')
-    age(main, fresh, 1, dirty(fresh))
-    const edited = add('edited')
-    dirty(edited)
-    age(main, edited, 8)
-    const result = run([old, fresh, edited])
-    const reasons = (path) => result.rows.find((r) => r.path === path).reasons
-    assert.match(reasons(fresh)[0], /uncommitted/)
-    assert.match(reasons(edited)[0], /uncommitted/, 'its files changed today')
-    const done = result.results.find((r) => r.path === old)?.result
-    assert.equal(done?.ok, true, JSON.stringify([reasons(old), done]))
-    assert.equal(existsSync(old), false)
-    assert.match(done.backup, /\/old-[0-9a-f]{12}-uncommitted$/)
-    assert.match(done.restore, /worktree add <dir> refs\/orca-plus-sweep\//)
-    assert.equal(readFileSync(join(venv, 'keep'), 'utf8'), 'the shared venv\n')
-    assert.doesNotMatch(git(main, 'ls-tree', '-r', '--name-only', done.backup), /\.env|pycache/)
-    assert.equal(git(main, 'show', `${done.backup}^2:staged.txt`), 'staged version')
-
-    const back = join(dir, 'back')
-    git(main, 'worktree', 'add', '-q', back, done.backup)
-    git(back, 'reset', '-q', 'HEAD^1')
-    execFileSync('tar', ['-xzf', done.copy, '-C', back])
-    for (const file of [
-      'docs/index.md',
-      'staged.txt',
-      'new dir/blob.bin',
-      'new dir/export.csv',
-      '.env'
-    ]) {
-      assert.deepEqual(readFileSync(join(back, file)), readFileSync(join(fresh, file)), file)
+    const result = run([linked, folder, source, other])
+    assert.equal(existsSync(linked), false, JSON.stringify(reasons(result, linked)))
+    for (const kept of [folder, source, other]) {
+      assert.deepEqual(reasons(result, kept), ['1 uncommitted file(s)'], kept)
     }
-    assert.equal(existsSync(join(back, 'build', 'keep.txt')), false)
-    assert.equal(readlinkSync(join(back, 'link')), '/nowhere/at/all')
+    assert.equal(readFileSync(join(shared, 'keep'), 'utf8'), 'the shared venv\n')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
 })
 
-test('stale: a refused removal puts everything back', () => {
-  const { dir, main, add, venv, run } = staleScratch()
-  try {
-    const wt = add('refused')
-    const files = dirty(wt)
-    symlinkSync(venv, join(wt, '.venv'))
-    age(main, wt, 8, files)
-    const before = git(wt, 'status', '--porcelain', '-uall')
-    const result = run([wt], { refuse: true })
-    assert.equal(result.results[0].result.step, 'remove')
-    assert.equal(git(wt, 'status', '--porcelain', '-uall'), before.replace(/\n.*pycache.*$/m, ''))
-    assert.equal(readFileSync(join(wt, '.env'), 'utf8'), 'KEY=not-for-git\n')
-    assert.ok(lstatSync(join(wt, '.venv')).isSymbolicLink())
-    assert.ok(git(main, 'for-each-ref', 'refs/orca-plus-sweep'), 'the saved commit stays')
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
-})
-
-test('stale: unlanded commits go, the branch stays; a detached HEAD gets a backup ref', () => {
-  const { dir, main, add, run } = staleScratch()
+test('idle 8 days: unlanded commits go, the branch stays; a detached HEAD gets a backup ref', () => {
+  const { dir, main, add, run } = linkScratch()
   try {
     const work = add('unpushed')
     git(work, 'commit', '-q', '--allow-empty', '-m', 'acme: never pushed')
@@ -448,36 +388,87 @@ test('stale: unlanded commits go, the branch stays; a detached HEAD gets a backu
   }
 })
 
-test('a full run expires copies and refs after 30 days, saved uncommitted work after 90', () => {
-  const { dir, main } = scratch()
+test('a refused removal puts the link back and drops the copies only of an untouched worktree', () => {
+  const { dir, main, add, shared, run } = linkScratch()
   try {
-    const day = (ago) => {
-      const d = new Date(Date.now() - ago * 86_400_000)
-      return d.toISOString().slice(0, 10).replaceAll('-', '')
+    const whole = add('whole')
+    symlinkSync(shared, join(whole, '.venv'))
+    write(join(whole, 'state', 'run.json'), '{}\n')
+    ageWorktrees(main)
+    const clean = run([whole], { extra: { refuse: true } })
+    assert.equal(clean.results[0].result.step, 'remove')
+    assert.ok(lstatSync(join(whole, '.venv')).isSymbolicLink())
+    assert.equal(git(main, 'for-each-ref', 'refs/orca-plus-sweep'), '')
+
+    for (const damage of [
+      `rm ${JSON.stringify(join(whole, 'state', 'run.json'))}`,
+      `rm -rf ${JSON.stringify(whole)}`
+    ]) {
+      write(join(whole, 'state', 'run.json'), '{}\n')
+      const result = run([whole], { extra: { refuse: true, damage } }).results[0].result
+      assert.equal(result.ok, false)
+      assert.ok(existsSync(result.copy), damage)
+      assert.ok(git(main, 'rev-parse', result.backup), damage)
+      assert.match(result.err, /kept: .*refs\/orca-plus-sweep/)
     }
-    const plain = 'acme--wt-aaaaaaaaaaaa-0123abcd.tar.gz'
-    const saved = 'acme--wt-aaaaaaaaaaaa-0123abcd-uncommitted.tar.gz'
-    for (const ago of [40, 100]) {
-      write(join(dir, 'attic', day(ago), plain), 'x')
-      write(join(dir, 'attic', day(ago), saved), 'x')
-      for (const suffix of ['', '-uncommitted']) {
-        git(main, 'update-ref', `refs/orca-plus-sweep/${day(ago)}/wt-aaaaaaaaaaaa${suffix}`, 'main')
-      }
-    }
-    const orca = stub(dir, {
-      main,
-      repos: [{ id: 'r1', path: main, kind: 'git' }],
-      list: [row('id-main', main, { isMainWorktree: true })],
-      ps: [psRow('id-main', main)]
+    assert.ok(readdirSync(join(dir, 'attic')).length > 0)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('the anchor and the members of a multi-checkout Task Folder stay', () => {
+  const { dir, main, add, run, reasons } = linkScratch()
+  try {
+    const anchor = add('anchor')
+    const member = add('member')
+    const alone = add('alone')
+    ageWorktrees(main)
+    const members = [
+      { checkoutPath: anchor, sourcePath: main },
+      { checkoutPath: member, sourcePath: join(dir, 'other-repo') }
+    ]
+    const result = run([anchor, member, alone], {
+      list: { anchor: { taskFolderMembers: members } }
     })
-    sweep(dir, orca, [])
-    assert.deepEqual(
-      git(main, 'for-each-ref', '--format=%(refname)', 'refs/orca-plus-sweep'),
-      `refs/orca-plus-sweep/${day(40)}/wt-aaaaaaaaaaaa-uncommitted`
+    for (const kept of [anchor, member]) {
+      assert.deepEqual(reasons(result, kept), ['part of a multi-checkout Task Folder'], kept)
+    }
+    assert.equal(existsSync(alone), false)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a chat that still waits keeps its worktree, merged or not; an unread database keeps all', () => {
+  const { dir, main, add, run, reasons } = linkScratch()
+  try {
+    const names = ['waits', 'drafted', 'asked', 'undelivered', 'planned', 'answered']
+    const paths = names.map((name) => add(name))
+    const [waits, drafted, asked, undelivered, planned, answered] = paths
+    ageWorktrees(main)
+    const sessions = paths.map((path, i) => `('s-${names[i]}', 'r1::${path}')`).join(',')
+    pulse(
+      dir,
+      `INSERT INTO sessions VALUES ${sessions};
+       INSERT INTO waitings VALUES (NULL, 'r1::${waits}', 'open'), ('s-answered', NULL, 'resolved');
+       INSERT INTO drafts VALUES ('{"agentSessionId":"s-drafted"}', 'pending'), ('not json', 'pending');
+       INSERT INTO journal VALUES ('chat.report', 'open', 'owner', 's-asked', NULL),
+         ('chat.report-delivery', 'open', 'nobody', 's-lead', 's-undelivered');
+       INSERT INTO works VALUES ('{"chats":["s-planned"]}', 'going', NULL),
+         ('{"chats":["s-answered"]}', 'done', NULL);`
     )
-    assert.equal(existsSync(join(dir, 'attic', day(40), saved)), true)
-    assert.equal(existsSync(join(dir, 'attic', day(40), plain)), false)
-    assert.equal(existsSync(join(dir, 'attic', day(100))), false)
+    const result = run(paths)
+    assert.deepEqual(reasons(result, waits), ['its chat has an open waiting'])
+    assert.deepEqual(reasons(result, drafted), ['its chat has a draft or approval pending'])
+    assert.deepEqual(reasons(result, asked), ['its chat has an open question to the owner'])
+    assert.deepEqual(reasons(result, undelivered), ['its chat has a report not yet delivered'])
+    assert.deepEqual(reasons(result, planned), ['its chat has an unfinished plan'])
+    assert.equal(existsSync(answered), false)
+
+    const unread = run([waits, drafted], { args: ['--pulse-db', join(dir, 'missing.db')] })
+    assert.deepEqual(reasons(unread, drafted), ['pulse database unread'])
+    assert.equal(existsSync(drafted), true)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
