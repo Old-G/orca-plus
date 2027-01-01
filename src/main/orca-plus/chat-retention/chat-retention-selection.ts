@@ -7,7 +7,7 @@ export const CHAT_RETENTION_KEEP_MS = 14 * 86_400_000
 
 export type ChatRetentionRecord = Pick<
   AgentSessionRecord,
-  'sessionId' | 'createdAt' | 'updatedAt' | 'lastTurn' | 'conversationCommand'
+  'sessionId' | 'createdAt' | 'updatedAt' | 'reopenedAt' | 'lastTurn' | 'conversationCommand'
 >
 
 /** What the host knows of one session. */
@@ -72,6 +72,7 @@ export function retentionChats(
           facts.journalActivityAt(record.sessionId),
           record.lastTurn?.at ?? 0,
           record.updatedAt,
+          record.reopenedAt ?? 0,
           record.createdAt
         ])
       ),

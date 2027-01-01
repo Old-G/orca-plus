@@ -519,6 +519,28 @@ describe('host and workspace isolation', () => {
 })
 
 describe('chat delete', () => {
+  it('deletes nothing when it is no longer wanted once the write is admitted', async () => {
+    const store = await open()
+    const owned = await establishOwner(store)
+    await store.evictProvenDeadOwner({
+      sessionId: 'session-alpha',
+      expectedFence: 1,
+      probe: { outcome: 'pid-absent' },
+      now: owned.lease.leaseDeadlineAt + 60 * 60 * 1000
+    })
+    let wanted = true
+    const forgetting = store.forgetChat({
+      chatId: 'session-alpha',
+      sessionIds: ['session-alpha'],
+      conversations: () => [],
+      stillWanted: () => wanted
+    })
+    wanted = false
+
+    expect(await forgetting).toBe(false)
+    expect(store.getRecord('session-alpha')).not.toBeNull()
+  })
+
   it("never reuses a deleted chat's id, even after the store reopens", async () => {
     const store = await open()
     const owned = await establishOwner(store)

@@ -9,7 +9,7 @@ import { getStructuredAgentSessionHost } from '../../native-chat/agent-session-w
 import { keptProviderRelay } from '../../provider-relay/app-provider-relays'
 import { hqChatSessionOf } from '../../hq-sessions/hq-session-live'
 import { chatPulseHold, chatQuestionHold } from './chat-pulse-hold'
-import { loadChatArchiveCheck, readChatRetentionSettings } from './chat-retention-config'
+import { chatRetentionSwitch, loadChatArchiveCheck } from './chat-retention-config'
 import { runChatRetention, type ChatRetentionReads } from './chat-retention-run'
 import { chatRuns, retentionChats, type ChatRetentionChat } from './chat-retention-selection'
 import type { JournalChatRetentionHead } from '../../native-chat/agent-session-journal/chat-reads/journal-chat-retention-read'
@@ -49,9 +49,12 @@ function automationChats(store: Store): Set<string> {
   ])
 }
 
-async function openReads(store: Store, runtime: OrcaRuntimeService): Promise<ChatRetentionReads> {
-  const settings = readChatRetentionSettings(app.getPath('userData'))
-  const archived = loadChatArchiveCheck(settings.archiveIndex)
+async function openReads(
+  store: Store,
+  runtime: OrcaRuntimeService,
+  archiveIndex: string | null
+): Promise<ChatRetentionReads> {
+  const archived = loadChatArchiveCheck(archiveIndex)
   await runtime.parts.chatHost.ensureStructuredAgentSessionHost()
   const host = getStructuredAgentSessionHost()
   if (!host || host.deps.store.readOnly) {
@@ -121,12 +124,13 @@ export function startChatRetention(store: Store, runtime: OrcaRuntimeService): (
     }
     running = true
     try {
+      const settings = chatRetentionSwitch(app.getPath('userData'))
       const done = await runChatRetention({
         now: Date.now,
         pause: (deleted) =>
           new Promise((resolve) => setTimeout(resolve, deleted ? AFTER_DELETE_MS : 0)),
-        enabled: () => readChatRetentionSettings(app.getPath('userData')).enabled,
-        open: () => openReads(store, runtime),
+        enabled: settings.enabled,
+        open: () => openReads(store, runtime, settings.archiveIndex()),
         hold: (chat) =>
           chat.sessionIds.some((id) => runtime.pulseChats().isPinned(id))
             ? 'pinned'

@@ -38,6 +38,21 @@ export function readChatRetentionSettings(userData: string): ChatRetentionSettin
   return { enabled, archiveIndex }
 }
 
+/** One run's settings: the archive rule is fixed when the run starts, and the run goes off when it changes. */
+export function chatRetentionSwitch(userData: string): {
+  enabled: () => boolean
+  archiveIndex: () => string | null
+} {
+  const started = readChatRetentionSettings(userData)
+  return {
+    enabled: () => {
+      const now = readChatRetentionSettings(userData)
+      return now.enabled && now.archiveIndex === started.archiveIndex
+    },
+    archiveIndex: () => started.archiveIndex
+  }
+}
+
 export type ChatArchiveCheck = (
   sessionId: string,
   head: { epoch: string | null; lastSequence: number } | undefined
