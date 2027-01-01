@@ -61,8 +61,8 @@ const cards = (gate: OutgoingApprovalGate) => gate.pendingCards().map(({ id }) =
 /** Settles the run the model is given by hand. */
 function byHand() {
   let answer: (value: Awaited<ReturnType<JudgeText>>) => void = () => {}
-  const ask: JudgeText = () => new Promise((resolve) => (answer = resolve))
-  return { ask, answer: (value: Awaited<ReturnType<JudgeText>>) => answer(value) }
+  const text = new Promise<Awaited<ReturnType<JudgeText>>>((resolve) => (answer = resolve))
+  return { ask: () => text, answer: (value: Awaited<ReturnType<JudgeText>>) => answer(value) }
 }
 
 describe('a model reads a held command before its card', () => {
@@ -104,6 +104,23 @@ describe('a model reads a held command before its card', () => {
     expect(await gate.wait(id)).toMatchObject({
       output: { hookSpecificOutput: { permissionDecision: 'deny' } }
     })
+  })
+
+  it.each([0, 1])('shows the card when reading %i of two says ASK', async (stops) => {
+    let reading = 0
+    const { gate, asked } = setup(async () =>
+      reading++ === stops ? { ok: true, text: 'Removes rollback copies.\nASK' } : PASS
+    )
+    const id = pendingId(gate.submit(bash(OWN_FOLDER)))
+    await vi.waitFor(() => expect(cards(gate)).toEqual([id]))
+    expect(asked).toHaveBeenCalledTimes(2)
+  })
+
+  it("never hands another agent's command to the model", () => {
+    const { gate, asked } = setup(async () => PASS)
+    const id = pendingId(gate.submit({ ...bash(OWN_FOLDER), agent: 'codex' }))
+    expect(asked).not.toHaveBeenCalled()
+    expect(cards(gate)).toEqual([id])
   })
 
   it('shows the card when the model is silent, and a late PASS changes nothing', async () => {
