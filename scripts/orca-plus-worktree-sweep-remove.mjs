@@ -14,8 +14,7 @@ import {
   hiddenTracked,
   inspectIgnored,
   lockCheckout,
-  readStatus,
-  unlinkCacheLinks
+  readStatus
 } from './orca-plus-worktree-sweep-files.mjs'
 import { readPulse } from './orca-plus-worktree-sweep-pulse.mjs'
 import {
@@ -37,7 +36,7 @@ import {
  * Reads the worktree again right before it goes. With `live`, the slow checks first (no checkout in the caches,
  * a pushed branch still HEAD on origin), then no process in it and Orca's view unchanged; last, so removal follows
  * at once, the same HEAD and branch, nothing uncommitted or hidden, the ignored files still copyable — and with
- * `sig`, the very ones just copied. Returns `{ manifest, links }`, or `{ why }` when it must stay.
+ * `sig`, the very ones just copied. Returns `{ manifest }`, or `{ why }` when it must stay.
  */
 function recheck(row, ctx, { live, sig }) {
   if (live) {
@@ -115,17 +114,7 @@ function recheck(row, ctx, { live, sig }) {
   if (sig !== undefined && manifest.sig !== sig) {
     return { why: 'its ignored files changed while they were copied' }
   }
-  return { manifest, links: status.links }
-}
-
-/** Still all there: the same HEAD, no tracked file gone or changed, the same ignored files. */
-function isWhole(row, sig, ctx) {
-  const head = git(row.path, 'rev-parse', 'HEAD')
-  const status = head.ok && head.out === row.head ? readStatus(row.path) : null
-  if (!status || status.dirty.length > 0) {
-    return false
-  }
-  return inspectIgnored(row.path, status, ctx.opts.maxCopyBytes, { deep: false }).sig === sig
+  return { manifest }
 }
 
 export function removeOne(row, ctx) {
@@ -182,23 +171,13 @@ function removeLocked(row, ctx) {
     undo(copied.copy)
     return { ok: false, step: 'check before removal', err: after.why }
   }
-  const relink = unlinkCacheLinks(row.path, after.links)
   // Why no --delete-branch: Orca would delete the branch wherever it points by then; deleteBranch() checks.
   const removed = removeCheckout(row)
   if (!removed.ok || existsSync(row.path)) {
-    const err = removed.err || removed.out || 'folder still there'
-    // Why: Orca can delete the folder and then fail; the ref and copy go only when nothing is missing.
-    if (isWhole(row, before.manifest.sig, ctx)) {
-      relink()
-      undo(copied.copy)
-      return { ok: false, step: 'remove', err }
-    }
-    relink()
-    if (isStaleProof(row.landedIn)) {
-      deleteBranch(row)
-    }
+    // Why the ref and copy stay: Orca can delete the folder and then fail, or finish after a timeout.
     const kept = [backup, copied.copy].filter(Boolean).join(', ')
-    return { ok: false, step: 'remove', err: `${err} (kept: ${kept})`, backup, copy: copied.copy }
+    const err = `${removed.err || removed.out || 'folder still there'} (kept: ${kept})`
+    return { ok: false, step: 'remove', err, backup, copy: copied.copy }
   }
   // Why: landedIn() proved the work is in the base; Orca keeps a branch it cannot prove merged (a rebased base).
   const branchDeleted = deleteBranch(row)

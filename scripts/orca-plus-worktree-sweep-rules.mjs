@@ -96,7 +96,7 @@ export function keepReasons(ev) {
     reasons.push('part of a multi-checkout Task Folder')
   }
   if (ev.pulseUnread) {
-    reasons.push('pulse database unread')
+    reasons.push('pulse or session database unread')
   }
   if (ev.pulseHold) {
     reasons.push(`its chat has ${ev.pulseHold}`)
@@ -143,10 +143,9 @@ export function isStale({ staleMs, idleMs }) {
   return !!staleMs && idleMs !== null && idleMs >= staleMs
 }
 
-/** Proof for a stale worktree whose commits are nowhere else: they stay on its branch or in the backup ref. */
-export function staleProof(idleMs, branch) {
-  const kept = branch ? 'branch kept' : 'tip in the backup ref'
-  return `idle ${Math.floor(idleMs / DAY_MS)} d, not in base (${kept})`
+/** Proof for a stale branch whose commits are nowhere else: they stay on it. */
+export function staleProof(idleMs) {
+  return `idle ${Math.floor(idleMs / DAY_MS)} d, not in base (branch kept)`
 }
 
 export function isStaleProof(landedIn) {
@@ -270,12 +269,8 @@ export function isCacheName(name) {
   return CACHE_NAMES.has(name) || CACHE_SUFFIXES.some((suffix) => name.endsWith(suffix))
 }
 
-/**
- * `git status --porcelain -z --ignored`: changed paths, ignored ones that are not caches, and the caches;
- * `links` are the untracked entries `isCacheLink` calls a cache symlink, which do not count as changes.
- */
-export function parseStatusZ(text, isCacheLink = () => false) {
-  const links = []
+/** `git status --porcelain -z --ignored`: changed paths, ignored ones that are not caches, and the caches. */
+export function parseStatusZ(text) {
   const dirty = []
   const ignored = []
   const caches = []
@@ -290,8 +285,6 @@ export function parseStatusZ(text, isCacheLink = () => false) {
     if (code === '!!') {
       const bucket = isCacheName(basename(path)) ? caches : ignored
       bucket.push(path)
-    } else if (code === '??' && isCacheLink(path)) {
-      links.push(path)
     } else {
       dirty.push(path)
       // A rename or copy carries its old path as the next field.
@@ -300,7 +293,7 @@ export function parseStatusZ(text, isCacheLink = () => false) {
       }
     }
   }
-  return { dirty, ignored, caches, links }
+  return { dirty, ignored, caches }
 }
 
 /** `lsof -F pcn -d cwd`: each process with its working folder. */

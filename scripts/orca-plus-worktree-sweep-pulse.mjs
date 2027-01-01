@@ -1,19 +1,17 @@
-// Custom build (worktree-sweep): which worktrees a chat still waits in, for
-// scripts/orca-plus-worktree-sweep.mjs — read-only from orca-plus-pulse.db, the same things the chat-close
-// sweep asks the app (register-chat-close-worktree-sweep.ts `needed`).
+// Custom build (worktree-sweep): which worktrees a chat still needs, for
+// scripts/orca-plus-worktree-sweep.mjs, read-only: what the chat-close sweep asks the app
+// (register-chat-close-worktree-sweep.ts `needed`) from orca-plus-pulse.db, and the persisted chat tabs,
+// sleeping ones too, from agent-session-domain.db beside it.
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { real } from './orca-plus-worktree-sweep-git.mjs'
 
-/** The pulse database of the app that runs the sweep, else of the installed Orca+. */
-export function defaultPulseDb(env = process.env, platform = process.platform) {
-  const appData =
-    platform === 'darwin'
-      ? join(homedir(), 'Library', 'Application Support')
-      : (env.APPDATA ?? env.XDG_CONFIG_HOME ?? join(homedir(), '.config'))
+// Why only this variable: the packaged CLI (resources/darwin/bin/orca) picks its app by it; a stock Orca
+// terminal exports ORCA_USER_DATA_PATH, which names another profile.
+export function defaultPulseDb(env = process.env) {
   const userData =
-    env.ORCA_USER_DATA_PATH || env.ORCA_PLUS_USER_DATA_PATH || join(appData, 'orca-plus')
+    env.ORCA_PLUS_USER_DATA_PATH || join(homedir(), 'Library', 'Application Support', 'orca-plus')
   return join(userData, 'orca-plus-pulse.db')
 }
 
@@ -29,7 +27,7 @@ const HOLDS = [
   ],
   [
     'an open question to the owner',
-    "SELECT session_id AS session FROM journal WHERE kind = 'chat.report' AND status = 'open' AND needs = 'owner'"
+    "SELECT session_id AS session FROM journal WHERE kind = 'chat.report' AND status = 'open' AND needs IN ('owner', 'owner:reply')"
   ],
   [
     'a report not yet delivered',
@@ -47,35 +45,54 @@ const pathOf = (worktreeId) => {
   return at === -1 ? null : real(worktreeId.slice(at + 2))
 }
 
-/** Worktree path → why a chat of it still waits; null when the database cannot be read (then nothing goes). */
+const OPEN_TABS =
+  "SELECT json_extract(r.record_json, '$.location.workspaceId') AS worktree FROM agent_session_tabs t JOIN agent_session_records r ON r.session_id = t.session_id WHERE json_valid(r.record_json)"
+
+/** `read` on the database at `file`, opened read-only; throws when it cannot be. */
+function query(sqlite, file, read) {
+  const db = new sqlite.DatabaseSync(file, { readOnly: true })
+  try {
+    db.exec('PRAGMA busy_timeout = 10000')
+    return read((sql) => db.prepare(sql).all())
+  } finally {
+    db.close()
+  }
+}
+
+/** Worktree path → why a chat still needs it; null when a database cannot be read (then nothing goes). */
 export function readPulse(file) {
   // Why not a static import: a Node without node:sqlite must keep everything, not fail to start.
   const sqlite = process.getBuiltinModule?.('node:sqlite')
-  if (!sqlite || !existsSync(file)) {
+  const domain = join(dirname(file), 'agent-session-domain.db')
+  if (!sqlite || !existsSync(file) || !existsSync(domain)) {
     return null
   }
-  let db = null
-  try {
-    db = new sqlite.DatabaseSync(file, { readOnly: true })
-    db.exec('PRAGMA busy_timeout = 10000')
-    const sessions = new Map()
-    for (const row of db.prepare('SELECT session_id, worktree_id FROM sessions').all()) {
-      sessions.set(row.session_id, pathOf(row.worktree_id))
+  const holds = new Map()
+  const hold = (path, why) => {
+    if (path && !holds.has(path)) {
+      holds.set(path, why)
     }
-    const holds = new Map()
-    for (const [why, sql] of HOLDS) {
-      for (const row of db.prepare(sql).all()) {
-        for (const path of [pathOf(row.worktree), sessions.get(row.session)]) {
-          if (path && !holds.has(path)) {
-            holds.set(path, why)
-          }
+  }
+  try {
+    query(sqlite, file, (all) => {
+      const sessions = new Map()
+      for (const row of all('SELECT session_id, worktree_id FROM sessions')) {
+        sessions.set(row.session_id, pathOf(row.worktree_id))
+      }
+      for (const [why, sql] of HOLDS) {
+        for (const row of all(sql)) {
+          hold(pathOf(row.worktree), why)
+          hold(sessions.get(row.session), why)
         }
       }
-    }
-    return holds
+    })
+    query(sqlite, domain, (all) => {
+      for (const row of all(OPEN_TABS)) {
+        hold(pathOf(row.worktree), 'a tab still open')
+      }
+    })
   } catch {
     return null
-  } finally {
-    db?.close()
   }
+  return holds
 }

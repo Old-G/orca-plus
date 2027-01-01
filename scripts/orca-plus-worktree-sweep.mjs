@@ -18,17 +18,16 @@
 //   - no agent in it is still working, no terminal is live in it, and no process has its folder as cwd;
 //   - nothing happened in it for --idle-hours (Orca's activity stamp and git's own index/HEAD files);
 //   - no tab is open in it in Orca (nightly; after a chat close Orca+ checks the tabs itself);
-//   - no chat of it waits in orca-plus-pulse.db (waiting, draft or approval, question, report, plan);
-//     an unread database keeps everything;
+//   - no chat of it waits in orca-plus-pulse.db (waiting, draft or approval, question, report, plan) and
+//     none has a tab still open, asleep or not (agent-session-domain.db); an unread one keeps everything;
 //   - it is no part of a multi-checkout Task Folder;
 //   - it holds no other checkout (a nested worktree or clone would go with it);
 //   - `git status` is empty — no edits, no untracked files — and no tracked file is hidden from it
 //     (assume-unchanged, skip-worktree);
 //   - every change on its branch is already in the project's base branch (see landedIn()), or — with --fetch —
 //     its branch on origin holds HEAD (pushedProof(); its local branch stays). Run hourly, so it goes at once.
-// A clean one untouched for --stale-days goes without that last proof: its local branch stays, a detached
-// HEAD is held by the backup ref. A removal that fails keeps the ref and the copy unless the worktree is
-// provably whole.
+// A clean one on a branch, untouched for --stale-days, goes without that last proof: its local branch
+// stays. A removal that fails keeps the backup ref and the copy.
 // Right before the removal all of it is read again — HEAD, branch, status, ignored files, processes and
 // Orca's view — and a worktree that moved meanwhile stays; its branch goes only at the tip that was backed up.
 // Before a branch is deleted its tip is kept as refs/orca-plus-sweep/<YYYYMMDD>/<branch>-<sha12> for 30 days,
@@ -144,7 +143,7 @@ function gitEvidence(ev, path, mainPath, branch, ctx) {
   }
   // Why --fetch gates it: network, like the fetch (a squash merge leaves no trace); owner 19.12: pushed goes too.
   ev.landedIn ||= ctx.opts.fetch ? serverProof(path, mainPath, branch) : null
-  ev.landedIn ||= isStale(ev) ? staleProof(ev.idleMs, branch) : null
+  ev.landedIn ||= isStale(ev) ? staleProof(ev.idleMs) : null
   if (ev.landedIn) {
     const max = ctx.opts.maxCopyBytes
     const manifest = inspectIgnored(path, status, max, { deep: true })
@@ -205,7 +204,8 @@ function gatherRepo(mainPath, ctx) {
       holdsCheckout: checkoutInside(ctx.checkouts, path),
       minIdleMs: opts.closedChat ? 0 : opts.idleHours * HOUR_MS,
       idleMs: null,
-      staleMs: opts.staleDays * DAY_MS,
+      // Why a branch only: a detached HEAD's commits would hang on a backup ref that expires.
+      staleMs: wt.branch ? opts.staleDays * DAY_MS : null,
       dirtyCount: null,
       hiddenCount: null,
       landedIn: null,

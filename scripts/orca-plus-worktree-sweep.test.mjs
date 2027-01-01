@@ -12,7 +12,7 @@ import {
   statSync,
   writeFileSync
 } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import {
@@ -36,6 +36,7 @@ import {
   parseWorktreePorcelain,
   processInside
 } from './orca-plus-worktree-sweep-rules.mjs'
+import { defaultPulseDb } from './orca-plus-worktree-sweep-pulse.mjs'
 import {
   closesSince,
   isoWeek,
@@ -115,7 +116,7 @@ test('idle for 7 days: unlanded commits no longer keep a clean worktree (owner 0
   for (const idleMs of [6 * 24 * HOUR, null]) {
     assert.deepEqual(keepReasons({ ...stale, idleMs }), ['has work not in the base branch'])
   }
-  const proof = staleProof(8 * 24 * HOUR, 'feat/x')
+  const proof = staleProof(8 * 24 * HOUR)
   assert.equal(proof, 'idle 8 d, not in base (branch kept)')
   assert.equal(keepsBranch(proof), true)
   assert.equal(keepsBranch('main (merged)'), false)
@@ -124,18 +125,24 @@ test('idle for 7 days: unlanded commits no longer keep a clean worktree (owner 0
 test('a chat that still waits, a Task Folder and an unread pulse database keep a worktree', () => {
   for (const [patch, reason] of [
     [{ pulseHold: 'an open waiting' }, 'its chat has an open waiting'],
-    [{ pulseUnread: true }, 'pulse database unread'],
+    [{ pulseUnread: true }, 'pulse or session database unread'],
     [{ inTaskFolder: true }, 'part of a multi-checkout Task Folder']
   ]) {
     assert.deepEqual(keepReasons({ ...finished, ...patch }), [reason])
   }
 })
 
-test('only an untracked cache symlink leaves the dirty list', () => {
-  const text = ['?? .venv', '?? web/node_modules', '?? node_modules/', ' M .venv', ''].join('\0')
-  const { dirty, links } = parseStatusZ(text, (path) => !path.endsWith('/'))
-  assert.deepEqual(links, ['.venv', 'web/node_modules'])
-  assert.deepEqual(dirty, ['node_modules/', '.venv'])
+test('the pulse database is the one the packaged CLI would use', () => {
+  const installed = join(homedir(), 'Library', 'Application Support', 'orca-plus')
+  assert.equal(defaultPulseDb({}), join(installed, 'orca-plus-pulse.db'))
+  assert.equal(
+    defaultPulseDb({ ORCA_USER_DATA_PATH: '/stock' }),
+    join(installed, 'orca-plus-pulse.db')
+  )
+  assert.equal(
+    defaultPulseDb({ ORCA_PLUS_USER_DATA_PATH: '/plus', ORCA_USER_DATA_PATH: '/stock' }),
+    join('/plus', 'orca-plus-pulse.db')
+  )
 })
 
 test('git findings are not reported once a cheap guard already keeps it (they were never read)', () => {
@@ -268,7 +275,7 @@ test('status -z: edits keep it, ignored caches are not copied, other ignored fil
   const { dirty, ignored } = parseStatusZ(text)
   assert.deepEqual(dirty, ['src/a.ts', 'new.ts', 'notes.md'])
   assert.deepEqual(ignored, ['state/', '.env', 'with space/out.json'])
-  assert.deepEqual(parseStatusZ(''), { dirty: [], ignored: [], caches: [], links: [] })
+  assert.deepEqual(parseStatusZ(''), { dirty: [], ignored: [], caches: [] })
   assert.equal(isCacheName('node_modules'), true)
   assert.equal(isCacheName('pkg.egg-info'), true)
   assert.equal(isCacheName('state'), false)

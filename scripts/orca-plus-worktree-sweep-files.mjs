@@ -10,11 +10,8 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
-  readlinkSync,
   renameSync,
   rmSync,
-  symlinkSync,
-  unlinkSync,
   writeFileSync
 } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
@@ -230,37 +227,6 @@ function processAlive(pid) {
   }
 }
 
-// Why a link only: a `.venv/` ignore rule does not match it; anything real, or under `venv/`, may be work.
-const LINK_NAMES = new Set(['.venv', 'node_modules'])
-
-function isCacheLink(wtPath, path) {
-  const parts = path.split('/')
-  const name = parts.pop()
-  if (!LINK_NAMES.has(name) || parts.some((part) => part === 'venv' || part === '.venv')) {
-    return false
-  }
-  try {
-    return lstatSync(join(wtPath, path)).isSymbolicLink()
-  } catch {
-    return false
-  }
-}
-
-/** Removes the cache links (never following one), so git lets the folder go; returns what restores them. */
-export function unlinkCacheLinks(wtPath, links) {
-  const removed = links.map((path) => [readlinkSync(join(wtPath, path)), join(wtPath, path)])
-  for (const [, path] of removed) {
-    unlinkSync(path)
-  }
-  return () => {
-    for (const [target, path] of removed) {
-      if (existsSync(dirname(path)) && !lstatSync(path, { throwIfNoEntry: false })) {
-        symlinkSync(target, path)
-      }
-    }
-  }
-}
-
 /** `git status` of the worktree: changed paths, ignored ones beyond caches, the caches; null when unread. */
 export function readStatus(wtPath) {
   const status = gitRaw(
@@ -271,7 +237,7 @@ export function readStatus(wtPath) {
     '--ignored=traditional',
     '--untracked-files=normal'
   )
-  return status.ok ? parseStatusZ(status.out, (path) => isCacheLink(wtPath, path)) : null
+  return status.ok ? parseStatusZ(status.out) : null
 }
 
 /**
