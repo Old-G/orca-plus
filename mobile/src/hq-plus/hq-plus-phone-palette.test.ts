@@ -15,7 +15,7 @@ import {
 } from './hq-plus-phone-palette'
 
 const MAC_DIR = join(__dirname, '../../../src/shared/hq-plus-views')
-const css = ['hq-plus.css', 'hq-plus-paper.css', 'hq-plus-palette.css']
+const css = ['hq-plus.css', 'hq-plus-paper.css', 'hq-plus-palette.css', 'hq-plus-midnight.css']
   .map((file) => readFileSync(join(MAC_DIR, file), 'utf8'))
   .join('\n')
   .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -38,6 +38,13 @@ const MAC_SELECTORS: Record<HqPlusPalette, Record<MobileColorScheme, string[]>> 
   graphite: {
     dark: ['.hq-plus', "html[data-hqp-palette='graphite']:not(.light) .hq-plus"],
     light: ['.hq-plus', 'html.light .hq-plus', "html.light[data-hqp-palette='graphite'] .hq-plus"]
+  },
+  midnight: {
+    dark: [
+      '.hq-plus',
+      "html[data-hqp-palette='midnight']:not(.light):not(.graphite-light) .hq-plus"
+    ],
+    light: ['.hq-plus', 'html.light .hq-plus', "html.light[data-hqp-palette='midnight'] .hq-plus"]
   }
 }
 

@@ -17,6 +17,8 @@ describe('applyHqPlusPalette', () => {
     const root = fakeRoot()
     applyHqPlusPalette(root, 'graphite')
     expect(root.attrs.get('data-hqp-palette')).toBe('graphite')
+    applyHqPlusPalette(root, 'midnight')
+    expect(root.attrs.get('data-hqp-palette')).toBe('midnight')
     applyHqPlusPalette(root, 'classic')
     expect(root.attrs.has('data-hqp-palette')).toBe(false)
   })
@@ -58,5 +60,38 @@ describe('hq-plus-palette.css', () => {
     const names = blocks.map((b) => [...b.matchAll(/(--hqp-[a-z0-9-]+):/g)].map((m) => m[1]).sort())
     expect(names).toHaveLength(2)
     expect(names[1]).toEqual(expect.arrayContaining(names[0]!.filter((n) => n !== '--hqp-hi')))
+  })
+})
+
+describe('hq-plus-midnight.css', () => {
+  const css = readFileSync(
+    join(__dirname, '../../../../../shared/hq-plus-views/hq-plus-midnight.css'),
+    'utf8'
+  ).replace(/\/\*[\s\S]*?\*\//g, '')
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector = '', body = '']) => ({
+    selector: selector.trim().replace(/\s+/g, ' '),
+    names: [...body.matchAll(/^\s*(--[a-z0-9-]+):/gm)].map((m) => m[1]!)
+  }))
+
+  it('midnight leaves classic, graphite and Graphite light alone', () => {
+    for (const { selector } of rules) {
+      for (const one of selector.split(/,\s*(?![^(]*\))/)) {
+        expect(one.trim()).toMatch(
+          /^html(\.light\[data-hqp-palette='midnight'\]|\[data-hqp-palette='midnight'\]:not\(\.light\):not\(\.graphite-light\)) \.hq-plus/
+        )
+      }
+    }
+  })
+
+  it('midnight recolours states in the overview only, not in a chat beside it', () => {
+    const recolouring = rules.filter(({ names }) => names.some((n) => n.startsWith('--color-')))
+    expect(recolouring.length).toBeGreaterThan(0)
+    expect(recolouring.every(({ selector }) => selector.includes('.hqp-overview'))).toBe(true)
+  })
+
+  it('midnight declares no token twice in one rule', () => {
+    for (const { names } of rules) {
+      expect(names).toEqual([...new Set(names)])
+    }
   })
 })

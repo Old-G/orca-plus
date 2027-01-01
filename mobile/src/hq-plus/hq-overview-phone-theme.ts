@@ -69,7 +69,8 @@ function overviewOf(palette: HqPlusPalette, scheme: MobileColorScheme): Overview
 
 const palettes = {
   classic: { dark: overviewOf('classic', 'dark'), light: overviewOf('classic', 'light') },
-  graphite: { dark: overviewOf('graphite', 'dark'), light: overviewOf('graphite', 'light') }
+  graphite: { dark: overviewOf('graphite', 'dark'), light: overviewOf('graphite', 'light') },
+  midnight: { dark: overviewOf('midnight', 'dark'), light: overviewOf('midnight', 'light') }
 }
 
 export function overviewPalette(

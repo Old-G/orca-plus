@@ -7,6 +7,7 @@ import { WorkCheckpoint } from './HeadquartersCheckpoint'
 import '../../../../../shared/hq-plus-views/hq-plus.css'
 import '../../../../../shared/hq-plus-views/hq-plus-paper.css'
 import '../../../../../shared/hq-plus-views/hq-plus-palette.css'
+import '../../../../../shared/hq-plus-views/hq-plus-midnight.css'
 import '../../../../../shared/hq-plus-views/hq-plus-calm.css'
 
 const card: HeadquartersCard = {

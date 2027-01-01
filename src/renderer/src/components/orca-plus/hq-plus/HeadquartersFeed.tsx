@@ -256,7 +256,7 @@ export function HeadquartersFeed({
           resize={nav}
         />
       )}
-      <main className="flex min-w-0 flex-1 flex-col">
+      <main className="hqp-overview flex min-w-0 flex-1 flex-col">
         {collapsed && (
           <nav aria-label="Headquarters" className="scrollbar-sleek flex overflow-x-auto p-1">
             {controls}

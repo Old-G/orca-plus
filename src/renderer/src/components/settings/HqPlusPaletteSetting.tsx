@@ -19,7 +19,7 @@ export function HqPlusPaletteSetting({
       label={title}
       description={translate(
         'auto.orcaPlus.palette.description',
-        'Classic is the ice-blue look HQ+ always had. Graphite (dark) and Paper (light) is a quieter one: neutral greys with four colours that mean something. Dark or light stays in the HQ+ theme menu.'
+        'Classic is the ice-blue look HQ+ always had. Graphite (dark) and Paper (light) is a quieter one: neutral greys with four colours that mean something. Midnight is blue-grey, with the Classic colours for buttons and states. Dark or light stays in the HQ+ theme menu.'
       )}
       control={
         <SettingsSegmentedControl<HqPlusPalette>
@@ -31,7 +31,8 @@ export function HqPlusPaletteSetting({
             {
               value: 'graphite',
               label: translate('auto.orcaPlus.palette.graphite', 'Graphite & Paper')
-            }
+            },
+            { value: 'midnight', label: translate('auto.orcaPlus.palette.midnight', 'Midnight') }
           ]}
         />
       }

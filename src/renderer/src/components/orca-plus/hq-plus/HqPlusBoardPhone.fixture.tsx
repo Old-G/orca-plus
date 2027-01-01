@@ -13,6 +13,7 @@ import '../../../../../shared/hq-plus-views/hq-plus-work.css'
 import '../../../../../shared/hq-plus-views/hq-plus-board.css'
 import '../../../../../shared/hq-plus-views/hq-plus-paper.css'
 import '../../../../../shared/hq-plus-views/hq-plus-palette.css'
+import '../../../../../shared/hq-plus-views/hq-plus-midnight.css'
 import '../../../../../shared/hq-plus-views/hq-plus-calm.css'
 import './hq-plus-graphite-light.css'
 
@@ -89,6 +90,7 @@ export const mac = board('classic', 'full')
 export const macClassicCalm = board('classic', 'calm')
 export const macGraphiteFull = board('graphite', 'full')
 export const macGraphiteCalm = board('graphite', 'calm')
+export const macMidnightCalm = board('midnight', 'calm')
 /** The phone's width: what the phone's rows are compared with. */
 export const macNarrow = board('classic', 'full', 390)
 /** Two unread chats: one missed the check it promised, one still waits. */
