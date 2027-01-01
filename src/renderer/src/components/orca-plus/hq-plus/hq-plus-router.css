@@ -221,5 +221,5 @@
 }
 .hqr-compose textarea:focus-visible {
   outline: none;
-  border-color: var(--hqp-ice);
+  border-color: var(--hqp-ring);
 }
