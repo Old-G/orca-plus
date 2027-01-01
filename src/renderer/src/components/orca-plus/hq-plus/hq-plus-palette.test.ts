@@ -69,7 +69,7 @@ describe('hq-plus-midnight.css', () => {
     'utf8'
   ).replace(/\/\*[\s\S]*?\*\//g, '')
   const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector = '', body = '']) => ({
-    selector: selector.trim(),
+    selector: selector.trim().replace(/\s+/g, ' '),
     names: [...body.matchAll(/^\s*(--[a-z0-9-]+):/gm)].map((m) => m[1]!)
   }))
 
