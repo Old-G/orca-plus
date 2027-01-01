@@ -70,6 +70,7 @@ describe('which chats are old enough to delete', () => {
     expect(verdict({}, record('a', { updatedAt: fresh }))).toBe('fresh')
     expect(verdict({}, record('a', { createdAt: fresh }))).toBe('fresh')
     expect(verdict({}, record('a', { reopenedAt: fresh }))).toBe('fresh')
+    expect(verdict({}, record('a', { teammateReopenedAt: fresh }))).toBe('fresh')
     expect(verdict({ journalActivityAt: () => NOW - CHAT_RETENTION_KEEP_MS - 1 })).toBeNull()
   })
 

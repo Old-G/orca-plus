@@ -129,14 +129,16 @@ it('records when a teammate reopens a chat, and leaves the owner’s tab as it w
   const { host, store } = rig
   setStructuredAgentSessionHost(host)
   await host.tabs.setSessionTabVisibility(SESSION, false)
-  const reopenedAt = () => store.getRecord(SESSION)?.reopenedAt
-  const before = reopenedAt() ?? 0
+  const reopenedAt = () => store.getRecord(SESSION)?.teammateReopenedAt
+  const ownerReopenedAt = store.getRecord(SESSION)?.reopenedAt
   const h = harness()
   const openChat = () => h.tabs.open(LIST, { sessionId: SESSION, agent: 'claude', activate: true })
 
   void openChat()
-  await eventually(() => expect(reopenedAt()).toBeGreaterThan(before))
+  await eventually(() => expect(reopenedAt()).toBeGreaterThan(0))
   expect(store.isSessionTabVisible(SESSION)).toBe(false)
+  // HQ reads this one as the owner's own visit.
+  expect(store.getRecord(SESSION)?.reopenedAt).toBe(ownerReopenedAt)
 
   // Selecting a tab they already hold is no reopening.
   const first = reopenedAt()

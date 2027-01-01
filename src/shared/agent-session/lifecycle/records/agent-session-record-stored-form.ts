@@ -98,6 +98,7 @@ export function decodePersistedAgentSessionRecord<L extends PersistedAgentSessio
   const {
     sleptAt,
     reopenedAt,
+    teammateReopenedAt,
     lastTurn,
     instructionsKey,
     openedInstructionsKey,
@@ -110,6 +111,10 @@ export function decodePersistedAgentSessionRecord<L extends PersistedAgentSessio
   const validSleep = typeof sleptAt === 'number' && Number.isFinite(sleptAt) && sleptAt > 0
   const validReopen =
     typeof reopenedAt === 'number' && Number.isFinite(reopenedAt) && reopenedAt > 0
+  const validTeammateReopen =
+    typeof teammateReopenedAt === 'number' &&
+    Number.isFinite(teammateReopenedAt) &&
+    teammateReopenedAt > 0
   const validKey = isKey(instructionsKey)
   const validOpenedKey = isKey(openedInstructionsKey)
   const botContextKeys = decodeBotContextKeys(rawContextKeys)
@@ -119,6 +124,7 @@ export function decodePersistedAgentSessionRecord<L extends PersistedAgentSessio
       ...rest,
       ...(validSleep ? { sleptAt } : {}),
       ...(validReopen ? { reopenedAt } : {}),
+      ...(validTeammateReopen ? { teammateReopenedAt } : {}),
       ...(validKey ? { instructionsKey } : {}),
       ...(validOpenedKey ? { openedInstructionsKey } : {}),
       ...(botContextKeys ? { botContextKeys } : {}),
@@ -131,6 +137,7 @@ export function decodePersistedAgentSessionRecord<L extends PersistedAgentSessio
       leaseCarriesLegacyHandoffValues(record.lease) ||
       (sleptAt !== undefined && !validSleep) ||
       (reopenedAt !== undefined && !validReopen) ||
+      (teammateReopenedAt !== undefined && !validTeammateReopen) ||
       (instructionsKey !== undefined && !validKey) ||
       (openedInstructionsKey !== undefined && !validOpenedKey) ||
       (rawContextKeys !== undefined && botContextKeys === undefined) ||

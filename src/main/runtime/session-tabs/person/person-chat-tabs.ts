@@ -110,7 +110,7 @@ export class PersonChatTabs {
     this.host.restoring()
     this.hydrate(list)
     if (!this.holds(list, chat.sessionId)) {
-      recordReopened(chat.sessionId)
+      recordTeammateReopened(chat.sessionId)
     }
     this.closedBeforeHydration.get(list)?.delete(chat.sessionId)
     const saved = this.host.saveChanges(list, [
@@ -292,11 +292,11 @@ export class PersonChatTabs {
   }
 }
 
-/** As the owner's open does; a failed write never stops the tab from opening. */
-function recordReopened(sessionId: string): void {
+/** Chat cleanup counts it as use; a failed write never stops the tab from opening. */
+function recordTeammateReopened(sessionId: string): void {
   const deps = getStructuredAgentSessionHost()?.deps
   void deps?.store
-    .recordSessionReopened(sessionId, deps.now?.() ?? Date.now())
+    .recordTeammateReopened(sessionId, deps.now?.() ?? Date.now())
     .catch((error: unknown) =>
       deps.logger.warn('recording a chat reopened by a teammate failed', {
         scope: 'tab-visibility-open',
