@@ -32,7 +32,8 @@ export const HQ_LEAN_OPERATIONS: ReadonlySet<string> = new Set([
   'hq-slack-intake',
   'hq-mr-watch',
   'hq-in-work',
-  'hq-ledger-promises'
+  'hq-ledger-promises',
+  'hq-approve-judge'
 ])
 
 // Commander's refusal of a flag an older CLI does not know.

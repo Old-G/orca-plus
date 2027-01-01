@@ -46,6 +46,8 @@ export type OutgoingSentContext = {
   standingRuleId?: string | null
   /** Custom build (auto-approve, owner 21.12): the gate let it pass without a card. */
   autoApproved?: boolean
+  /** Custom build (approve-judge): what the model that let it pass said of it. */
+  judgedWhy?: string | null
   /** Custom build (agent-permission): whether the asking chat has the owner's answer yet; «failed» waits
    *  for the owner to send it again. */
   permissionDelivery?: 'pending' | 'failed' | 'delivered'
@@ -172,6 +174,7 @@ export function readOutgoingSentContext(value: unknown): OutgoingSentContext | n
     ...(field('workId') ? { workId: field('workId') } : {}),
     ...(field('standingRuleId') ? { standingRuleId: field('standingRuleId') } : {}),
     ...(Reflect.get(value, 'autoApproved') === true ? { autoApproved: true } : {}),
+    ...(field('judgedWhy') ? { judgedWhy: field('judgedWhy') } : {}),
     ...(deliveryState === 'pending' || deliveryState === 'failed' || deliveryState === 'delivered'
       ? { permissionDelivery: deliveryState }
       : {}),

@@ -69,6 +69,7 @@ export async function generateHqText(
       | 'hq-in-work'
       | 'hq-ledger-draft'
       | 'hq-ledger-promises'
+      | 'hq-approve-judge'
     /** Custom build (hq-clickup-triage): a cheaper model than the one set for HQ text. */
     model?: string
     /** Custom build (google-disconnect-forget): the input is Google user data — never run it with a

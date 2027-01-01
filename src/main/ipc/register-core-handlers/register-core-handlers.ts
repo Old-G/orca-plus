@@ -42,6 +42,7 @@ import { registerSecretPut } from '../../secret-put/register-secret-put'
 import { registerChatCloseWorktreeSweep } from '../../orca-plus/worktree-sweep/register-chat-close-worktree-sweep'
 import { registerHqRouting } from '../../hq-routing/register-hq-routing'
 import { registerOutgoingApproval } from '../../orca-plus/outgoing-approval/register-outgoing-approval'
+import { outgoingJudgeText } from '../../hq-today/outgoing-judge-text'
 import { registerWebPush } from '../../orca-plus/web-push/register-web-push'
 import { registerLazyCrashReportingHandlers } from '../crash-reporting/lazy-crash-reporting-handlers'
 import { registerLazyRateLimitHandlers } from '../lazy-rate-limits-handlers'
@@ -218,7 +219,7 @@ export async function registerCoreHandlers({
       addInboxItem: (input) => void runtime.pulseAddInboxItem(input),
       markInboxDone: (id, action) => void runtime.pulseMarkInboxDone(id, action)
     })
-    registerOutgoingApproval(runtime, () => store.getSettings())
+    registerOutgoingApproval(runtime, () => store.getSettings(), outgoingJudgeText(store, runtime))
     registerWebPush(runtime, () => store.getSettings())
     if (crashReports) {
       registerLazyCrashReportingHandlers(crashReports)

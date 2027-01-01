@@ -24414,6 +24414,10 @@
         "holdProd": {
           "title": "Keep irreversible prod on a card",
           "description": "Held server database writes and migrations, server, volume and database deletes, deploy destroy."
+        },
+        "judgeProd": {
+          "title": "Let a small model pass harmless ones",
+          "description": "Haiku reads each held command first. What it sees is harmless runs without a card and is kept in HQ; any doubt or failure gives the card."
         }
       }
     },

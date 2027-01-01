@@ -44,18 +44,20 @@ export function passesAutoApproved(
   return autoApproveCheck(check, action, call) && journalAutoApproved(db, record)
 }
 
-function wasAutoApproved(db: PulseDb, draftId: string): boolean {
+export function wasAutoApproved(db: PulseDb, draftId: string): boolean {
   return db.listDecisions({ kind: 'approval', draftId }).some((d) => d.source === 'auto')
 }
 
-function journalAutoApproved(db: PulseDb, record: PulseDraft): boolean {
+/** `judgedWhy`: the model that read it said why it may pass. */
+export function journalAutoApproved(db: PulseDb, record: PulseDraft, judgedWhy?: string): boolean {
   if (record.status !== 'pending') {
     return false
   }
   try {
     db.decideDraft(record.id, 'approved', undefined, {
       ...outgoingSentContext(record),
-      autoApproved: true
+      autoApproved: true,
+      ...(judgedWhy ? { judgedWhy } : {})
     })
     return true
   } catch (error) {
