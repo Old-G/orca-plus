@@ -11,7 +11,7 @@ import { hqChatSessionOf } from '../../hq-sessions/hq-session-live'
 import { chatPulseHold } from './chat-pulse-hold'
 import { loadChatArchiveCheck, readChatRetentionSettings } from './chat-retention-config'
 import { runChatRetention, type ChatRetentionScan } from './chat-retention-run'
-import { retentionChats } from './chat-retention-selection'
+import { chatRuns, retentionChats } from './chat-retention-selection'
 
 const FIRST_AFTER_MS = 10 * 60_000
 const EVERY_MS = 60 * 60_000
@@ -84,12 +84,11 @@ async function openScan(store: Store, runtime: OrcaRuntimeService): Promise<Chat
           runtime.parts.chats.chatTabPeople(id).length > 1,
         running: (id) => {
           const lease = records.getRecord(id)?.lease
-          return (
-            host.hasSession(id) ||
-            starting.has(id) ||
-            keptProviderRelay(id) !== null ||
-            (lease?.claimStatus === 'live' && lease.ownerProcess !== null)
-          )
+          return chatRuns({
+            loaded: host.hasSession(id) || starting.has(id),
+            relay: keptProviderRelay(id),
+            leased: lease?.claimStatus === 'live' && lease.ownerProcess !== null
+          })
         },
         automation: (id) => automations.has(id),
         archived: (id) => archived(id, heads.get(id)),

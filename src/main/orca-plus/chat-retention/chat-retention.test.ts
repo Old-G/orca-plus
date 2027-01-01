@@ -12,6 +12,7 @@ import { runChatRetention, type ChatRetentionDeps } from './chat-retention-run'
 import {
   CHAT_RETENTION_KEEP_MS,
   chatKeptBecause,
+  chatRuns,
   retentionChats,
   type ChatRetentionFacts,
   type ChatRetentionRecord
@@ -377,4 +378,16 @@ it('keeps its runs in the pulse database and remembers that one deleted', async 
   expect(db.chatRetention.hasDeleted()).toBe(true)
   db.close()
   await rm(dir, { recursive: true, force: true })
+})
+
+describe('a chat at work', () => {
+  const idle = { loaded: false, relay: undefined, leased: false }
+  it('is not one without a relay, a loaded session or a live lease', () => {
+    expect(chatRuns(idle)).toBe(false)
+  })
+  it('is one with any of them', () => {
+    for (const seen of [{ loaded: true }, { leased: true }, { relay: {} }]) {
+      expect(chatRuns({ ...idle, ...seen }), JSON.stringify(seen)).toBe(true)
+    }
+  })
 })

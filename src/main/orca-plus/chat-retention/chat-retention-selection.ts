@@ -111,3 +111,8 @@ export function chatKeptBecause(chat: ChatRetentionChat, now: number): ChatReten
   }
   return chat.archived ? null : 'archive'
 }
+
+/** An agent is at work in the chat, or may be; a chat without a kept relay has `relay` undefined. */
+export function chatRuns(seen: { loaded: boolean; relay: unknown; leased: boolean }): boolean {
+  return seen.loaded || seen.relay !== undefined || seen.leased
+}
