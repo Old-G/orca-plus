@@ -275,7 +275,13 @@ export function archiveManifest({ repo, wtPath, head, paths, now, attic }) {
   }
   // Why: run state and .env copies can hold secrets; the copy is the owner's alone.
   chmodSync(part, 0o600)
-  const listed = run('tar', ['-tzf', part], { timeout: 600_000, killSignal: 'SIGKILL', raw: true })
+  // Why LC_ALL=C: one listing whatever the caller's locale; missingFromListing reads its escapes.
+  const listed = run('tar', ['-tzf', part], {
+    timeout: 600_000,
+    killSignal: 'SIGKILL',
+    raw: true,
+    env: { LC_ALL: 'C' }
+  })
   const missing = listed.ok ? missingFromListing(paths, listed.out) : paths
   if (missing.length > 0) {
     rmSync(part, { force: true })

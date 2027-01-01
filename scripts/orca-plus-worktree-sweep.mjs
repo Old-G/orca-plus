@@ -10,6 +10,7 @@
 //              the repo, in <repo>/.claude/worktrees, in ~/orca/workspaces, anywhere git has one)
 //            --worktree <path> (repeatable: only these) · --closed-chat (with --worktree: the chat working in it
 //              was just closed, so no --idle-hours wait; everything else still holds)
+//            --stale-days <n> (default 0 = off, see below) · --pulse-db <file>
 //            --max-copy-mb <n> (default 1024, see below) · --attic <dir> · --log <file> (where copies and the log go)
 //
 // A worktree goes only when all of this holds:
@@ -17,11 +18,17 @@
 //   - no agent in it is still working, no terminal is live in it, and no process has its folder as cwd;
 //   - nothing happened in it for --idle-hours (Orca's activity stamp and git's own index/HEAD files);
 //   - no tab is open in it in Orca (nightly; after a chat close Orca+ checks the tabs itself);
+//   - no chat of it waits in orca-plus-pulse.db (waiting, draft or approval, question, report, plan) and
+//     none has a tab still open, asleep or not (agent-session-domain.db); an unread one keeps everything;
+//   - it is no part of a multi-checkout Task Folder;
 //   - it holds no other checkout (a nested worktree or clone would go with it);
 //   - `git status` is empty — no edits, no untracked files — and no tracked file is hidden from it
 //     (assume-unchanged, skip-worktree);
 //   - every change on its branch is already in the project's base branch (see landedIn()), or — with --fetch —
 //     its branch on origin holds HEAD (pushedProof(); its local branch stays). Run hourly, so it goes at once.
+// By hand only: nothing proves an unlanded one is not needed. With --stale-days a clean one on a branch
+// untouched that long goes without that last proof: its local branch
+// stays. A removal that fails keeps the backup ref and the copy.
 // Right before the removal all of it is read again — HEAD, branch, status, ignored files, processes and
 // Orca's view — and a worktree that moved meanwhile stays; its branch goes only at the tip that was backed up.
 // Before a branch is deleted its tip is kept as refs/orca-plus-sweep/<YYYYMMDD>/<branch>-<sha12> for 30 days,
@@ -52,25 +59,25 @@ import { homedir } from 'node:os'
 import { basename, dirname, join, relative, sep } from 'node:path'
 import {
   BACKUP_REF_PREFIX,
+  DAY_MS,
   HOUR_MS,
   OUTSIDE_ROOT,
-  backupRefName,
   checkoutInside,
-  dayStamp,
   formatBytes,
   isBackupExpired,
+  isStale,
   keepReasons,
   parseWorktreePorcelain,
-  processInside
+  processInside,
+  staleProof
 } from './orca-plus-worktree-sweep-rules.mjs'
 import {
   MAX_COPY_FILES,
-  archiveManifest,
   hiddenTracked,
   inspectIgnored,
-  lockCheckout,
   readStatus
 } from './orca-plus-worktree-sweep-files.mjs'
+import { readPulse } from './orca-plus-worktree-sweep-pulse.mjs'
 import {
   closesSince,
   isoWeek,
@@ -78,26 +85,22 @@ import {
   reportDue,
   renderNight
 } from './orca-plus-worktree-sweep-report.mjs'
+import { removeOne } from './orca-plus-worktree-sweep-remove.mjs'
 import {
   parseArgs,
   checkoutKey,
-  orcaEvidence,
-  readOrca,
+  appEvidence,
   readOrcaPatiently,
   reportNoOrca,
-  removeCheckout,
   readProcesses
 } from './orca-plus-worktree-sweep-orca.mjs'
 import {
-  deleteBranch,
   fetchOnce,
   git,
   gitTouchedAt,
   isMainCheckout,
-  isServerProof,
   landedIn,
   mainCheckoutOf,
-  pushedGone,
   serverProof,
   real,
   repoBusy
@@ -141,6 +144,7 @@ function gitEvidence(ev, path, mainPath, branch, ctx) {
   }
   // Why --fetch gates it: network, like the fetch (a squash merge leaves no trace); owner 19.12: pushed goes too.
   ev.landedIn ||= ctx.opts.fetch ? serverProof(path, mainPath, branch) : null
+  ev.landedIn ||= isStale(ev) ? staleProof(ev.idleMs) : null
   if (ev.landedIn) {
     const max = ctx.opts.maxCopyBytes
     const manifest = inspectIgnored(path, status, max, { deep: true })
@@ -193,7 +197,7 @@ function gatherRepo(mainPath, ctx) {
       bare: wt.bare,
       underRoot,
       locked: wt.locked,
-      ...orcaEvidence(known, opts),
+      ...appEvidence(path, known, orca, ctx.pulse, opts),
       // Why: a shell in Terminal.app, a Claude subagent or a run outside Orca is invisible to `orca worktree ps`.
       liveProcess: procs ? processInside(procs, path) : null,
       processesUnread: procs === null,
@@ -201,6 +205,8 @@ function gatherRepo(mainPath, ctx) {
       holdsCheckout: checkoutInside(ctx.checkouts, path),
       minIdleMs: opts.closedChat ? 0 : opts.idleHours * HOUR_MS,
       idleMs: null,
+      // Why a branch only: a detached HEAD's commits would hang on a backup ref that expires.
+      staleMs: wt.branch ? opts.staleDays * DAY_MS : null,
       dirtyCount: null,
       hiddenCount: null,
       landedIn: null,
@@ -280,165 +286,6 @@ function strayFolders(root, knownPaths) {
     }
   }
   return out
-}
-
-/**
- * Reads the worktree again right before it goes. With `live`, the slow checks first (no checkout in the caches,
- * a pushed branch still HEAD on origin), then no process in it and Orca's view unchanged; last, so removal follows
- * at once, the same HEAD and branch, nothing uncommitted or hidden, the ignored files still copyable — and with
- * `sig`, the very ones just copied. Returns `{ manifest }`, or `{ why }` when it must stay.
- */
-function recheck(row, ctx, { live, sig }) {
-  if (live) {
-    const seen = readStatus(row.path)
-    const deep = seen && inspectIgnored(row.path, seen, ctx.opts.maxCopyBytes, { deep: true })
-    if (!deep || deep.over || deep.nested || deep.unreadable) {
-      return { why: 'its ignored files changed: too big, unreadable or a checkout inside' }
-    }
-    const gone = pushedGone(row)
-    const procs = readProcesses()
-    const proc = procs ? processInside(procs, row.path) : 'running processes unread (lsof)'
-    if (gone || proc) {
-      return { why: gone ?? `a process works in it: ${proc}` }
-    }
-    const orca = readOrca(false)
-    if (!orca) {
-      return { why: 'Orca is not answering' }
-    }
-    const known = orca.byPath.get(row.path)
-    if (
-      ctx.opts.afterMerge &&
-      checkoutKey(row.path, row.mainPath, row.head, row.branch, known) !== ctx.opts.afterMerge
-    ) {
-      return { why: 'the closed workspace changed' }
-    }
-    if ((known?.lastActivityAt ?? 0) > row.orcaActivityAt) {
-      return { why: 'active in Orca since the check' }
-    }
-    // Why: a chat close does not count the tabs (Orca+ did), but one opened since then keeps it (Codex P2 24.11).
-    if (known?.openTab && !row.orcaOpenTab) {
-      return { why: 'a tab opened in it in Orca since the check' }
-    }
-    if ((known?.id ?? null) !== row.orcaId) {
-      return { why: 'workspace or base changed since the check' }
-    }
-    const reasons = keepReasons({
-      ...orcaEvidence(known, ctx.opts),
-      underRoot: true,
-      minIdleMs: 0,
-      idleMs: null,
-      dirtyCount: 0,
-      hiddenCount: 0,
-      landedIn: row.landedIn
-    })
-    if (reasons[0]) {
-      return { why: reasons[0] }
-    }
-  }
-  const head = git(row.path, 'rev-parse', 'HEAD')
-  if (!head.ok || head.out !== row.head) {
-    return { why: 'HEAD moved since the check' }
-  }
-  const ref = git(row.path, 'symbolic-ref', '-q', 'HEAD')
-  if ((ref.ok ? ref.out.replace(/^refs\/heads\//, '') : null) !== row.branch) {
-    return { why: 'its branch changed since the check' }
-  }
-  // Why: a server proof holds for this HEAD (checked above); a pushed one was rechecked by pushedGone.
-  if (!isServerProof(row.landedIn) && !landedIn(row.path, row.mainPath, row.branch)) {
-    return { why: 'base changed since the check' }
-  }
-  const status = readStatus(row.path)
-  if (!status || status.dirty.length > 0) {
-    return { why: 'uncommitted files appeared' }
-  }
-  const hidden = hiddenTracked(row.path)
-  if (!hidden || hidden.length > 0) {
-    return { why: 'tracked files hidden from git status' }
-  }
-  const manifest = inspectIgnored(row.path, status, ctx.opts.maxCopyBytes, { deep: false })
-  if (manifest.over || manifest.nested || manifest.unreadable) {
-    return { why: 'its ignored files changed: too big, unreadable or a checkout inside' }
-  }
-  if (sig !== undefined && manifest.sig !== sig) {
-    return { why: 'its ignored files changed while they were copied' }
-  }
-  return { manifest }
-}
-
-function removeOne(row, ctx) {
-  const release = lockCheckout(ctx.opts.attic, row.path)
-  if (!release) {
-    return { ok: false, step: 'lock', err: 'another sweep is removing it' }
-  }
-  try {
-    return removeLocked(row, ctx)
-  } finally {
-    release()
-  }
-}
-
-function removeLocked(row, ctx) {
-  const { now, log, opts } = ctx
-  const before = recheck(row, ctx, { live: false })
-  if (before.why) {
-    return { ok: false, step: 'check before removal', err: before.why }
-  }
-  const name = backupRefName(
-    dayStamp(now),
-    row.branch ?? `detached-${basename(row.path)}`,
-    row.head
-  )
-  // Why created, never moved (`''` = must not exist): a backup ref already there is another removal's, so
-  // this one takes its own name and a failure here drops only its own (Codex P1 24.11, third review).
-  const create = (ref) => (git(row.mainPath, 'update-ref', ref, row.head, '').ok ? ref : null)
-  const backup = create(name) ?? create(`${name}-${now}-${process.pid}`)
-  if (!backup) {
-    return { ok: false, step: 'backup ref', err: `git update-ref ${name} failed` }
-  }
-  const undo = (copy) => {
-    git(row.mainPath, 'update-ref', '-d', backup, row.head)
-    if (copy) {
-      rmSync(copy, { force: true })
-    }
-  }
-  const copied = archiveManifest({
-    repo: row.repo,
-    wtPath: row.path,
-    head: row.head,
-    paths: before.manifest.paths,
-    now,
-    attic: opts.attic
-  })
-  if (!copied.ok) {
-    undo(null)
-    return { ok: false, step: 'copy of ignored files', err: copied.err }
-  }
-  // Why again after the copy: an agent may have committed, a tab opened or a process written meanwhile.
-  const after = recheck(row, ctx, { live: true, sig: before.manifest.sig })
-  if (after.why) {
-    undo(copied.copy)
-    return { ok: false, step: 'check before removal', err: after.why }
-  }
-  // Why no --delete-branch: Orca would delete the branch wherever it points by then; deleteBranch() checks.
-  const removed = removeCheckout(row)
-  if (!removed.ok || existsSync(row.path)) {
-    return { ok: false, step: 'remove', err: removed.err || removed.out || 'folder still there' }
-  }
-  // Why: landedIn() proved the work is in the base; Orca keeps a branch it cannot prove merged (a rebased base).
-  const branchDeleted = deleteBranch(row)
-  log({
-    event: 'removed',
-    repo: row.repo,
-    path: row.path,
-    branch: row.branch,
-    head: row.head,
-    landedIn: row.landedIn,
-    backup,
-    copy: copied.copy,
-    branchDeleted,
-    trigger: opts.closedChat ? 'chat-close' : 'sweep'
-  })
-  return { ok: true, backup, copy: copied.copy, branchDeleted }
 }
 
 /** Copies older than the backup refs' 30 days go with them. */
@@ -540,7 +387,8 @@ function sweep(opts, now, log, logFile) {
     log,
     procs: readProcesses(),
     fetched: new Set(),
-    checkouts: allCheckouts(orca)
+    checkouts: allCheckouts(orca),
+    pulse: readPulse(opts.pulseDb)
   }
   const rows = repos.flatMap((repo) => gatherRepo(repo, ctx))
   const workspaces = opts.root ?? real(join(homedir(), 'orca', 'workspaces'))
@@ -558,7 +406,9 @@ function sweep(opts, now, log, logFile) {
           repo: row.repo,
           path: row.path,
           step: result.step,
-          err: result.err
+          err: result.err,
+          backup: result.backup,
+          copy: result.copy
         })
       }
       results.push({ ...row, result })

@@ -91,6 +91,16 @@ export function keepReasons(ev) {
   if (ev.holdsCheckout) {
     reasons.push(`holds another checkout: ${ev.holdsCheckout}`)
   }
+  if (ev.inTaskFolder) {
+    // Why: Orca's removal takes the sibling checkouts along, and only this one was looked at.
+    reasons.push('part of a multi-checkout Task Folder')
+  }
+  if (ev.pulseUnread) {
+    reasons.push('pulse or session database unread')
+  }
+  if (ev.pulseHold) {
+    reasons.push(`its chat has ${ev.pulseHold}`)
+  }
   if (ev.liveProcess) {
     reasons.push(`a process works in it: ${ev.liveProcess}`)
   }
@@ -114,7 +124,7 @@ export function keepReasons(ev) {
     reasons.push(
       `${ev.hiddenCount} tracked file(s) hidden from git status (assume-unchanged, skip-worktree)`
     )
-  } else if (!ev.landedIn) {
+  } else if (!ev.landedIn && !isStale(ev)) {
     reasons.push('has work not in the base branch')
   } else if (ev.nestedCheckout) {
     reasons.push(`holds another checkout: ${ev.nestedCheckout}`)
@@ -127,6 +137,25 @@ export function keepReasons(ev) {
 }
 
 export const OUTSIDE_ROOT = 'outside --root'
+
+/** Nothing moved in it for `staleMs` (owner 01.01): then unlanded commits of a clean one no longer keep it. */
+export function isStale({ staleMs, idleMs }) {
+  return !!staleMs && idleMs !== null && idleMs >= staleMs
+}
+
+/** Proof for a stale branch whose commits are nowhere else: they stay on it. */
+export function staleProof(idleMs) {
+  return `idle ${Math.floor(idleMs / DAY_MS)} d, not in base (branch kept)`
+}
+
+export function isStaleProof(landedIn) {
+  return typeof landedIn === 'string' && landedIn.startsWith('idle ')
+}
+
+/** A removal on this proof leaves the local branch. */
+export function keepsBranch(landedIn) {
+  return isPushedOnly(landedIn) || isStaleProof(landedIn)
+}
 
 /**
  * Proof for a branch the server holds with nothing unpushed (`upstream`, else null): its work is saved, so
@@ -309,13 +338,32 @@ export function copyFileName(repo, path, head) {
   return `${safe(repo)}--${safe(basename(path))}-${String(head).slice(0, 12)}-${where}.tar.gz`
 }
 
-/** Manifest paths a `tar -t` listing lacks (tar writes a folder as `dir/`). */
+const TAR_ESCAPES = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13, '\\': 92 }
+
+// Why: in the C locale (a launchd job has no LANG) tar lists a non-ASCII byte as `\320` and `\` as `\\`.
+function unquoteTar(line) {
+  if (!line.includes('\\')) {
+    return line
+  }
+  const parts = []
+  for (const [, octal, escaped, plain] of line.matchAll(/\\([0-7]{3})|\\(.)|([^\\]+)/gsu)) {
+    if (plain) {
+      parts.push(Buffer.from(plain))
+    } else {
+      const byte = octal ? Number.parseInt(octal, 8) : TAR_ESCAPES[escaped]
+      parts.push(byte === undefined ? Buffer.from(`\\${escaped}`) : Buffer.from([byte]))
+    }
+  }
+  return Buffer.concat(parts).toString('utf8')
+}
+
+/** Manifest paths a C-locale `tar -t` listing lacks (tar writes a folder as `dir/`). */
 export function missingFromListing(paths, listing) {
   const listed = new Set(
     listing
       .split('\n')
       .filter(Boolean)
-      .map((line) => line.replace(/^\.\//, '').replace(/\/+$/, ''))
+      .map((line) => unquoteTar(line).replace(/^\.\//, '').replace(/\/+$/, ''))
   )
   return paths.filter((path) => !listed.has(path))
 }

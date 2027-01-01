@@ -3,17 +3,19 @@
 // five ~13 GB copies left 13 GB free: ship chats made their own in mktemp folders and nobody removed them.
 //
 //   node scripts/orca-plus-rollback-copies.mjs            dry run: which copies would go and why the rest stay
-//   node scripts/orca-plus-rollback-copies.mjs --apply    remove the backups older than the newest complete one
+//   node scripts/orca-plus-rollback-copies.mjs --apply    remove the older backups, and the newest once aged
 //   node scripts/orca-plus-rollback-copies.mjs --mark <dir>  call an existing backup complete (once, after a look)
 //   options: --keep <dir> (keep this complete copy: the backup a verified ship just made)
-//            --in-ship (the caller holds ~/.orca-plus-ship.lock) · --json · --home <dir>
+//            --in-ship (the caller holds ~/.orca-plus-ship.lock) · --max-age-days <n> · --json · --home <dir>
 //
 // A copy is a folder in home named orca-plus-backup-<YYYYMMDD>-<HHMMSS> (made by orca-plus-ship.sh) or
 // .orca-*rollback* (made by hand). Hand-made folders are only listed, never removed (owner 21.12): they may hold
 // the only copy of a patch or a note. A ship copy goes only when it holds nothing but the ship's backup layout
 // around a real profile (`Local State` file with an `agent-sessions` folder or an `agent-session-domain.db` file),
 // and only once a newer ship copy is usable: COMPLETE_MARK (written after a verified ship), that layout and the old
-// app (`Orca Plus.app.old`). Copies made after the kept one stay. --apply and --mark without --in-ship run under
+// app (`Orca Plus.app.old`). Copies made after the kept one stay. That newest complete copy goes too once its
+// COMPLETE_MARK is --max-age-days old (default 3, owner 01.01), unless a ship calls (--in-ship) or --keep names
+// one: a running ship's copy never goes by age. --apply and --mark without --in-ship run under
 // the ship lock (macOS lockf), so a ship cannot start mid-prune and a running ship stops the prune. Symlinks are
 // never followed or removed.
 import {
@@ -33,6 +35,8 @@ const SHIP_COPY = /^orca-plus-backup-\d{8}-\d{6}$/
 const HAND_COPY = /^\.orca-.*rollback/
 export const COMPLETE_MARK = '.orca-plus-rollback-complete'
 const PROFILE_DEPTH = 3
+export const MAX_AGE_DAYS = 3
+const DAY_MS = 24 * 3600_000
 // What orca-plus-ship.sh puts in a backup.
 const SHIP_LAYOUT = new Set([
   'profile',
@@ -153,7 +157,8 @@ export function listCopies(home) {
         removable: SHIP_COPY.test(e.name) && isShipBackup(path),
         oldApp: hasOldApp(path),
         readable: isReadableProfile(join(path, 'profile')),
-        complete: isFile(join(path, COMPLETE_MARK))
+        complete: isFile(join(path, COMPLETE_MARK)),
+        completeAt: lstatOrNull(join(path, COMPLETE_MARK))?.mtimeMs ?? null
       })
     } catch {
       // Why: a copy removed between the listing and the stat is simply gone.
@@ -164,7 +169,8 @@ export function listCopies(home) {
 
 const usable = (c) => c.removable && c.complete && c.oldApp && c.readable
 
-export function planPrune({ home, keep = null }) {
+/** `maxAgeDays`: the newest complete copy goes too once verified that long ago; null never by age. */
+export function planPrune({ home, keep = null, maxAgeDays = null }) {
   const copies = listCopies(home)
   let anchor
   if (keep) {
@@ -183,12 +189,17 @@ export function planPrune({ home, keep = null }) {
   if (!anchor) {
     return { copies, anchor: null, remove: [] }
   }
+  const aged = maxAgeDays !== null && Date.now() - anchor.completeAt >= maxAgeDays * DAY_MS
   return {
     copies,
     anchor,
-    remove: copies.filter((c) => c !== anchor && c.born < anchor.born && c.removable)
+    remove: copies.filter((c) => (c === anchor ? aged : c.born < anchor.born && c.removable))
   }
 }
+
+/** The copy that stays, or null when even the newest complete one goes by age. */
+const keptNewest = ({ anchor, remove }) =>
+  anchor && !remove.some((c) => c.path === anchor.path) ? anchor.path : null
 
 function emptyResult(extra) {
   return {
@@ -208,7 +219,7 @@ function underShipLock(home, extra) {
   if (process.platform !== 'darwin' || !existsSync(LOCKF)) {
     return emptyResult({ skipped: 'the ship lock needs macOS lockf' })
   }
-  const args = [import.meta.filename, '--in-ship', '--json', '--home', resolve(home), ...extra]
+  const args = [import.meta.filename, '--under-lock', '--json', '--home', resolve(home), ...extra]
   const env = process.versions.electron
     ? { ...process.env, ELECTRON_RUN_AS_NODE: '1' }
     : process.env
@@ -235,19 +246,27 @@ export function pruneRollbackCopies({
   apply = false,
   keep = null,
   inShip = false,
+  // Set only by the child underShipLock starts: the lock is held, and it is not a ship calling.
+  underLock = false,
+  maxAgeDays = MAX_AGE_DAYS,
   log = () => {}
 } = {}) {
-  if (apply && !inShip) {
-    const result = underShipLock(home, ['--apply', ...(keep ? ['--keep', resolve(keep)] : [])])
+  if (apply && !inShip && !underLock) {
+    const result = underShipLock(home, [
+      '--apply',
+      '--max-age-days',
+      String(maxAgeDays),
+      ...(keep ? ['--keep', resolve(keep)] : [])
+    ])
     for (const path of result.removed) {
-      log({ event: 'rollback-copy-removed', path, keptNewest: result.anchor?.path })
+      log({ event: 'rollback-copy-removed', path, keptNewest: keptNewest(result) })
     }
     for (const f of result.failed) {
       log({ event: 'rollback-copy-failed', path: f.path, err: f.err })
     }
     return result
   }
-  const plan = planPrune({ home, keep })
+  const plan = planPrune({ home, keep, maxAgeDays: inShip || keep ? null : maxAgeDays })
   const removed = []
   const failed = []
   if (apply) {
@@ -259,7 +278,7 @@ export function pruneRollbackCopies({
         }
         rmSync(copy.path, { recursive: true, force: true })
         removed.push(copy.path)
-        log({ event: 'rollback-copy-removed', path: copy.path, keptNewest: plan.anchor.path })
+        log({ event: 'rollback-copy-removed', path: copy.path, keptNewest: keptNewest(plan) })
       } catch (error) {
         failed.push({ path: copy.path, err: error.message })
         log({ event: 'rollback-copy-failed', path: copy.path, err: error.message })
@@ -270,8 +289,8 @@ export function pruneRollbackCopies({
 }
 
 // Bootstrap: backups made before the mark existed get it once a person checked them (Codex P2 21.12).
-export function markComplete({ home = homedir(), dir, inShip = false }) {
-  if (!inShip) {
+export function markComplete({ home = homedir(), dir, inShip = false, underLock = false }) {
+  if (!inShip && !underLock) {
     return underShipLock(home, ['--mark', resolve(dir)])
   }
   const copy = listCopies(home).find((c) => c.path === resolve(dir))
@@ -300,13 +319,14 @@ export function describe(result, apply) {
   const local = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 60_000)
   const at = (c) => local(c.born).toISOString().slice(0, 16).replace('T', ' ')
   const anchorPath = result.anchor?.path
+  const staying = keptNewest(result)
   const willGo = new Set(result.remove.map((c) => c.path))
   const lines = [
     `Rollback copies: ${result.copies.length}, ${apply ? 'removed' : 'would remove'} ${apply ? result.removed.length : result.remove.length}`
   ]
   for (const c of result.copies) {
     let verdict
-    if (c.path === anchorPath) {
+    if (c.path === staying) {
       verdict = 'keep (the newest complete)'
     } else if (willGo.has(c.path)) {
       verdict = !apply
@@ -344,13 +364,26 @@ function value(argv, i, name) {
 }
 
 function parseArgs(argv) {
-  const opts = { apply: false, keep: null, mark: null, inShip: false, json: false, home: homedir() }
+  const opts = {
+    apply: false,
+    keep: null,
+    mark: null,
+    inShip: false,
+    underLock: false,
+    maxAgeDays: MAX_AGE_DAYS,
+    json: false,
+    home: homedir()
+  }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (a === '--apply') {
       opts.apply = true
     } else if (a === '--in-ship') {
       opts.inShip = true
+    } else if (a === '--under-lock') {
+      opts.underLock = true
+    } else if (a === '--max-age-days') {
+      opts.maxAgeDays = Number(value(argv, ++i, a))
     } else if (a === '--json') {
       opts.json = true
     } else if (a === '--keep') {
@@ -362,6 +395,9 @@ function parseArgs(argv) {
     } else {
       throw new Error(`unknown option ${a}`)
     }
+  }
+  if (!Number.isFinite(opts.maxAgeDays) || opts.maxAgeDays <= 0) {
+    throw new Error('--max-age-days must be > 0')
   }
   return opts
 }
