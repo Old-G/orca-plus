@@ -13,10 +13,11 @@
   --hqp-card: #0b1823;
   --hqp-soft: rgba(143, 233, 255, 0.05);
   --hqp-soft-2: rgba(143, 233, 255, 0.09);
-  --hqp-line: rgba(143, 233, 255, 0.14);
-  --hqp-line-2: rgba(143, 233, 255, 0.38);
+  --hqp-line: rgba(255, 255, 255, 0.13);
+  --hqp-line-2: rgba(255, 255, 255, 0.34);
+  --hqp-ring: #e9eff2;
   --hqp-ice: #8fe9ff;
-  --hqp-flash: 0 0 0 3px color-mix(in srgb, var(--hqp-ice) 35%, transparent);
+  --hqp-flash: 0 0 0 3px color-mix(in srgb, var(--hqp-ring) 35%, transparent);
   --hqp-ice-ink: #04131b;
   --hqp-fg: #eaf7fb;
   --hqp-mute: #a3c1cc;
@@ -32,26 +33,26 @@
   --hqp-node: #0b1a26;
   --hqp-edge: linear-gradient(
     135deg,
-    rgba(143, 233, 255, 0.55),
+    rgba(255, 255, 255, 0.55),
     rgba(185, 162, 255, 0.3) 45%,
-    rgba(143, 233, 255, 0.08)
+    rgba(255, 255, 255, 0.08)
   );
   --hqp-edge-move: linear-gradient(
     135deg,
     rgba(255, 195, 90, 0.85),
     rgba(255, 195, 90, 0.25) 50%,
-    rgba(143, 233, 255, 0.12)
+    rgba(255, 255, 255, 0.12)
   );
   --hqp-edge-ap: linear-gradient(
     135deg,
     rgba(255, 107, 98, 0.85),
     rgba(255, 179, 173, 0.3) 50%,
-    rgba(143, 233, 255, 0.1)
+    rgba(255, 255, 255, 0.1)
   );
   --hqp-edge-report: linear-gradient(
     135deg,
     rgba(185, 162, 255, 0.85),
-    rgba(143, 233, 255, 0.3) 50%,
+    rgba(255, 255, 255, 0.3) 50%,
     rgba(185, 162, 255, 0.1)
   );
   /* Custom build (paper-theme): literals that were spread over the file, as tokens Paper redefines. */
@@ -115,7 +116,7 @@
   cursor: pointer;
 }
 .hq-plus :focus-visible {
-  outline: 2px solid var(--hqp-ice);
+  outline: 2px solid var(--hqp-ring);
   outline-offset: 2px;
 }
 .hqp-hl {
@@ -220,7 +221,7 @@
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  border: 1.5px solid var(--hqp-ice);
+  border: 1.5px solid var(--hqp-ring);
   box-shadow: 0 0 12px color-mix(in srgb, var(--hqp-ice) 50%, transparent);
   display: grid;
   place-items: center;
@@ -511,7 +512,7 @@
 }
 .hqp-card[data-flash='true'] {
   box-shadow:
-    0 0 0 3px color-mix(in srgb, var(--hqp-ice) 35%, transparent),
+    0 0 0 3px color-mix(in srgb, var(--hqp-ring) 35%, transparent),
     0 10px 30px color-mix(in srgb, var(--hqp-shade) 25%, transparent);
 }
 .hqp-cb {
@@ -609,7 +610,7 @@
   padding: 5px 5px 5px 12px;
 }
 .hqp-reply:focus-within {
-  border-color: var(--hqp-ice);
+  border-color: var(--hqp-ring);
 }
 .hqp-reply input {
   flex: 1;
@@ -956,7 +957,7 @@
     transform: translateY(-1px);
     box-shadow:
       0 14px 36px color-mix(in srgb, var(--hqp-shade) 32%, transparent),
-      0 0 0 1px color-mix(in srgb, var(--hqp-ice) 6%, transparent);
+      0 0 0 1px color-mix(in srgb, var(--hqp-ring) 6%, transparent);
   }
   .hqp-cb,
   .hqp-cc {
@@ -983,9 +984,9 @@
   }
   @keyframes hqp-flash {
     25% {
-      border-color: var(--hqp-ice);
+      border-color: var(--hqp-ring);
       box-shadow:
-        0 0 0 2px color-mix(in srgb, var(--hqp-ice) 35%, transparent),
+        0 0 0 2px color-mix(in srgb, var(--hqp-ring) 35%, transparent),
         0 0 22px color-mix(in srgb, var(--hqp-ice) 25%, transparent);
     }
   }
@@ -996,7 +997,7 @@
   @keyframes hqp-row-flash {
     20% {
       background: color-mix(in srgb, var(--hqp-ice) 18%, transparent);
-      box-shadow: inset 0 0 0 2px var(--hqp-ice);
+      box-shadow: inset 0 0 0 2px var(--hqp-ring);
     }
   }
   .hqp-log > * {
@@ -1234,7 +1235,7 @@
   color: var(--hqp-amber);
 }
 .hqp-txt-l[data-label='next'] .hqp-txt-k {
-  border-color: color-mix(in srgb, var(--hqp-ice) 40%, transparent);
+  border-color: color-mix(in srgb, var(--hqp-ring) 40%, transparent);
   color: var(--hqp-ice);
 }
 .hqp-txt-l[data-label] + .hqp-txt-l[data-label] {
@@ -1256,7 +1257,7 @@
   overflow-wrap: anywhere;
 }
 .hqp-chatc[data-flash='true'] {
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--hqp-ice) 35%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--hqp-ring) 35%, transparent);
 }
 /* background: a plain grey line */
 .hqp-bgl {
@@ -1473,9 +1474,9 @@
 /* Custom build (hq-plus-picked-chat): the chat open on the right stands out in the feed — an ice frame
    and a bolder head — so the eye finds it among the other chats. */
 .hqp-chatc[data-picked='true'] {
-  border-color: var(--hqp-ice);
+  border-color: var(--hqp-ring);
   box-shadow:
-    0 0 0 1px var(--hqp-ice),
+    0 0 0 1px var(--hqp-ring),
     0 0 22px color-mix(in srgb, var(--hqp-ice) 22%, transparent);
 }
 .hqp-chatc[data-picked='true'] .hqp-row-h strong,
@@ -1837,7 +1838,7 @@ button.hqp-wf[aria-expanded='true'] span:first-child {
 }
 .hqp-m[data-selected='true'] > :last-child,
 .hqp-bgl[data-selected='true'] {
-  outline: 2px solid var(--hqp-ice);
+  outline: 2px solid var(--hqp-ring);
   /* Custom build (hq-plus-ui-v5): drawn inside the row, so the feed's edge never clips it. */
   outline-offset: -1px;
   border-radius: 12px;
@@ -1845,9 +1846,9 @@ button.hqp-wf[aria-expanded='true'] span:first-child {
 /* Custom build (hq-plus-ui-v5): a chat card shows selection on its own border — one line, no ring. */
 .hqp-m[data-selected='true'] > .hqp-chatc {
   outline: none;
-  border-color: var(--hqp-ice);
+  border-color: var(--hqp-ring);
   box-shadow:
-    0 0 0 1px var(--hqp-ice),
+    0 0 0 1px var(--hqp-ring),
     0 0 22px color-mix(in srgb, var(--hqp-ice) 22%, transparent);
 }
 .hqp-day {
@@ -2249,7 +2250,7 @@ button.hqp-wf[aria-expanded='true'] span:first-child {
 }
 .hqp-take-l textarea:focus-visible {
   box-shadow: none;
-  border-color: var(--hqp-ice);
+  border-color: var(--hqp-ring);
 }
 
 /* Custom build (hq-plus-ui-v5): «To work» on the right. */
@@ -2311,7 +2312,7 @@ button.hqp-wf[aria-expanded='true'] span:first-child {
   outline: none;
 }
 .hqp-m[data-selected='true'] .hqp-card {
-  outline: 2px solid var(--hqp-ice);
+  outline: 2px solid var(--hqp-ring);
   outline-offset: -1px;
   box-shadow: 0 0 22px color-mix(in srgb, var(--hqp-ice) 22%, transparent);
 }
@@ -2427,8 +2428,9 @@ button.hqp-wf[aria-expanded='true'] span:first-child {
 .hq-plus-pop {
   --hqp-card: #0b1823;
   --hqp-soft-2: rgba(143, 233, 255, 0.09);
-  --hqp-line: rgba(143, 233, 255, 0.14);
-  --hqp-line-2: rgba(143, 233, 255, 0.38);
+  --hqp-line: rgba(255, 255, 255, 0.13);
+  --hqp-line-2: rgba(255, 255, 255, 0.34);
+  --hqp-ring: #e9eff2;
   --hqp-ice: #8fe9ff;
   --hqp-ice-ink: #04131b;
   --hqp-fg: #eaf7fb;
@@ -2496,7 +2498,7 @@ button.hqp-wf[aria-expanded='true'] span:first-child {
   font-size: 14px;
 }
 .hqp-roomform-in:focus-visible {
-  outline: 2px solid var(--hqp-ice);
+  outline: 2px solid var(--hqp-ring);
   outline-offset: 1px;
 }
 .hqp-roomform-hint {
@@ -2663,7 +2665,7 @@ button.hqp-wf[aria-expanded='true'] span:first-child {
 /* Custom build (hq-closed-loop): without motion the shown chat's edge still marks it for a moment */
 @media (prefers-reduced-motion: reduce) {
   .hqp-pv.hqp-flash > .hqp-chat {
-    border-color: var(--hqp-ice);
+    border-color: var(--hqp-ring);
   }
 }
 /* Why: title and buttons share one row, so a long title shrinks instead of running under them. */
@@ -2677,7 +2679,7 @@ button.hqp-wf[aria-expanded='true'] span:first-child {
 }
 .hqp-pc:focus-visible,
 .hqp-newchat-opt:focus-visible {
-  outline: 2px solid var(--hqp-ice);
+  outline: 2px solid var(--hqp-ring);
   outline-offset: 1px;
 }
 .hqp-pc {
@@ -2700,7 +2702,7 @@ button.hqp-wf[aria-expanded='true'] span:first-child {
 .hqp-pc[aria-current='true'] {
   background: var(--hqp-soft-2);
   /* Custom build (hq-plus-side-follow, owner 13.11): the chat open on the right reads at a glance. */
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hqp-ice) 55%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hqp-ring) 55%, transparent);
 }
 .hqp-pc .hqp-tile {
   grid-row: 1 / 3;
@@ -2755,7 +2757,7 @@ button.hqp-wf[aria-expanded='true'] span:first-child {
   color: var(--hqp-ice-ink);
   font-weight: 600;
   background: var(--hqp-ice);
-  border-color: var(--hqp-ice);
+  border-color: var(--hqp-ring);
 }
 .hqp-newchat {
   display: grid;
@@ -2884,7 +2886,7 @@ button.hqp-wf[aria-expanded='true'] span:first-child {
   box-shadow: none;
 }
 .hqp-card[data-flash='true'] {
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--hqp-ice) 35%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--hqp-ring) 35%, transparent);
 }
 .hqp-card:not([data-open='true']) {
   background: transparent;
@@ -3027,7 +3029,7 @@ button.hqp-chat-name[data-opens='true']:hover {
   border-left: 3px solid color-mix(in srgb, var(--hqp-green) 55%, transparent);
 }
 .hqp-msg[data-out='true'] {
-  border-left-color: color-mix(in srgb, var(--hqp-ice) 45%, transparent);
+  border-left-color: color-mix(in srgb, var(--hqp-ring) 45%, transparent);
 }
 .hqp-msg .who {
   display: flex;

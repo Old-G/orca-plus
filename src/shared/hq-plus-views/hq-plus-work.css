@@ -182,7 +182,7 @@ button.hqw-tr:hover {
 }
 button.hqw-tr:focus-visible,
 .hqw-closed-row:focus-visible {
-  outline: 2px solid var(--hqp-ice);
+  outline: 2px solid var(--hqp-ring);
   outline-offset: -2px;
 }
 .hqw-tr[aria-current='true'] {

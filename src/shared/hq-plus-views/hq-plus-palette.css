@@ -15,6 +15,7 @@ html[data-hqp-palette='graphite']:not(.light) .hq-plus-pop {
   --hqp-soft-2: rgba(255, 255, 255, 0.08);
   --hqp-line: rgba(255, 255, 255, 0.09);
   --hqp-line-2: rgba(255, 255, 255, 0.22);
+  --hqp-ring: var(--hqp-ice);
   --hqp-ice: #7fc8dc;
   --hqp-ice-ink: #0b1418;
   --hqp-fg: #e6eaed;
@@ -53,6 +54,7 @@ html.light[data-hqp-palette='graphite'] .hq-plus-pop {
   --hqp-soft-2: rgba(16, 42, 56, 0.08);
   --hqp-line: rgba(16, 42, 56, 0.13);
   --hqp-line-2: rgba(16, 42, 56, 0.32);
+  --hqp-ring: var(--hqp-ice);
   --hqp-ice: #0b6276;
   --hqp-ice-ink: #ffffff;
   --hqp-fg: #141a1d;
