@@ -74,6 +74,8 @@ async function openReads(store: Store, runtime: OrcaRuntimeService): Promise<Cha
         tab: (id) =>
           tabs.has(id) ||
           records.isSessionTabVisible(id) ||
+          // Open with no tab: a bot's side chat waits for its thread.
+          records.isSessionInBackground(id) ||
           // The owner is always listed; more means a teammate's tab holds it.
           runtime.parts.chats.chatTabPeople(id).length > 1,
         running: (id) => {
