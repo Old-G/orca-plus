@@ -10,7 +10,7 @@
 //              the repo, in <repo>/.claude/worktrees, in ~/orca/workspaces, anywhere git has one)
 //            --worktree <path> (repeatable: only these) · --closed-chat (with --worktree: the chat working in it
 //              was just closed, so no --idle-hours wait; everything else still holds)
-//            --stale-days <n> (default 7, see below) · --pulse-db <file>
+//            --stale-days <n> (default 0 = off, see below) · --pulse-db <file>
 //            --max-copy-mb <n> (default 1024, see below) · --attic <dir> · --log <file> (where copies and the log go)
 //
 // A worktree goes only when all of this holds:
@@ -26,7 +26,8 @@
 //     (assume-unchanged, skip-worktree);
 //   - every change on its branch is already in the project's base branch (see landedIn()), or — with --fetch —
 //     its branch on origin holds HEAD (pushedProof(); its local branch stays). Run hourly, so it goes at once.
-// A clean one on a branch, untouched for --stale-days, goes without that last proof: its local branch
+// By hand only: nothing proves an unlanded one is not needed. With --stale-days a clean one on a branch
+// untouched that long goes without that last proof: its local branch
 // stays. A removal that fails keeps the backup ref and the copy.
 // Right before the removal all of it is read again — HEAD, branch, status, ignored files, processes and
 // Orca's view — and a worktree that moved meanwhile stays; its branch goes only at the tip that was backed up.

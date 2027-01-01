@@ -370,7 +370,7 @@ test('an ignored .venv link goes with a merged worktree, and its target stays', 
   }
 })
 
-test('idle 8 days: unlanded commits go and the branch stays; a detached HEAD stays', () => {
+test('idle 8 days: unlanded commits stay by default; asked with --stale-days they go, the branch stays', () => {
   const { dir, main, add, run, reasons } = linkScratch()
   try {
     const work = add('unpushed')
@@ -381,7 +381,8 @@ test('idle 8 days: unlanded commits go and the branch stays; a detached HEAD sta
     const tip = git(work, 'rev-parse', 'HEAD')
     age(main, work, 8)
     age(main, loose, 8)
-    const result = run([work, loose])
+    assert.deepEqual(reasons(run([work]), work), ['has work not in the base branch'])
+    const result = run([work, loose], { args: ['--stale-days', '7'] })
     assert.equal(existsSync(work), false, JSON.stringify(reasons(result, work)))
     assert.equal(git(main, 'rev-parse', 'unpushed'), tip)
     assert.deepEqual(reasons(result, loose), ['has work not in the base branch'])
