@@ -12,7 +12,11 @@ import {
   settlePeerQuestionsOut
 } from '../../runtime/orchestration/federation/peer-mail/peer-questions-out'
 import { chatPulseHold, chatQuestionHold } from './chat-pulse-hold'
-import { loadChatArchiveCheck, readChatRetentionSettings } from './chat-retention-config'
+import {
+  chatRetentionSwitch,
+  loadChatArchiveCheck,
+  readChatRetentionSettings
+} from './chat-retention-config'
 import { runChatRetention, type ChatRetentionDeps } from './chat-retention-run'
 import {
   CHAT_RETENTION_KEEP_MS,
@@ -59,12 +63,13 @@ describe('which chats are old enough to delete', () => {
     expect(verdict({})).toBeNull()
   })
 
-  it('counts the newest of journal activity, last turn, update and creation', () => {
+  it('counts the newest of journal activity, last turn, update, reopening and creation', () => {
     const fresh = NOW - CHAT_RETENTION_KEEP_MS + 1
     expect(verdict({ journalActivityAt: () => fresh })).toBe('fresh')
     expect(verdict({}, record('a', { lastTurn: { state: 'settled', at: fresh } }))).toBe('fresh')
     expect(verdict({}, record('a', { updatedAt: fresh }))).toBe('fresh')
     expect(verdict({}, record('a', { createdAt: fresh }))).toBe('fresh')
+    expect(verdict({}, record('a', { reopenedAt: fresh }))).toBe('fresh')
     expect(verdict({ journalActivityAt: () => NOW - CHAT_RETENTION_KEEP_MS - 1 })).toBeNull()
   })
 
@@ -394,6 +399,22 @@ describe('settings and the external archive', () => {
       await writeFile(file, bad)
       expect(() => readChatRetentionSettings(dir), bad).toThrow()
     }
+  })
+
+  it('a run goes off when the archive it must wait for changes midway', async () => {
+    dir = await mkdtemp(join(tmpdir(), 'orca-chat-retention-'))
+    const file = join(dir, 'orca-plus-chat-retention.json')
+    await writeFile(file, '{"enabled":true}')
+    const run = chatRetentionSwitch(dir)
+    expect(run.enabled()).toBe(true)
+    expect(run.archiveIndex()).toBeNull()
+    await writeFile(file, '{"enabled":true,"archiveIndex":"/x/_archived.json"}')
+    expect(run.enabled()).toBe(false)
+    const next = chatRetentionSwitch(dir)
+    expect(next.enabled()).toBe(true)
+    expect(next.archiveIndex()).toBe('/x/_archived.json')
+    await writeFile(file, '{"enabled":false,"archiveIndex":"/x/_archived.json"}')
+    expect(next.enabled()).toBe(false)
   })
 
   it('passes a chat only when the archive holds its current mark', async () => {
