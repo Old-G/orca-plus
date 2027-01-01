@@ -1,3 +1,4 @@
+import { agentSessionForgetProofStands } from '../../../runtime/agent-session/records/agent-session-forget-proof'
 import { applyChatMove } from '../forks/journal-chat-move'
 import { movedRecord } from '../../../runtime/agent-session/records/agent-session-move'
 import { journalForkAttachmentHeld, journalForkStageHeld } from '../forks/journal-fork-stage-state'
@@ -73,6 +74,15 @@ export function resolveJournalWriterStoreMutation(
       value,
       changed: !!writes.move || mutation.command.move.action === 'cancel'
     }
+  }
+  if (
+    mutation.kind === 'command' &&
+    mutation.command.kind === 'forget-chat' &&
+    mutation.command.proof &&
+    !agentSessionForgetProofStands(db, mutation.command.sessionIds, mutation.command.proof)
+  ) {
+    const writes = emptyJournalWriterStoreRows()
+    return { writes, acknowledged: writes, value: false, changed: false }
   }
   const state: AgentSessionStoreState = {
     records: new Map(),

@@ -2,6 +2,11 @@
 // from Finder reads where it reads no shell environment; and the external archive's index.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import {
+  agentSessionProofFilesStand,
+  readAgentSessionProofFile,
+  type AgentSessionProofFile
+} from '../../runtime/agent-session/records/agent-session-forget-proof'
 
 export const CHAT_RETENTION_SETTINGS_FILE = 'orca-plus-chat-retention.json'
 
@@ -12,14 +17,11 @@ export type ChatRetentionSettings = {
   archiveIndex: string | null
 }
 
-export const chatRetentionSettingsPath = (userData: string): string =>
-  join(userData, CHAT_RETENTION_SETTINGS_FILE)
-
 /** Throws on a file it cannot understand, so a typo never deletes what it meant to keep. */
 export function readChatRetentionSettings(userData: string): ChatRetentionSettings {
   let text: string
   try {
-    text = readFileSync(chatRetentionSettingsPath(userData), 'utf8')
+    text = readFileSync(join(userData, CHAT_RETENTION_SETTINGS_FILE), 'utf8')
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
       return { enabled: false, archiveIndex: null }
@@ -41,19 +43,17 @@ export function readChatRetentionSettings(userData: string): ChatRetentionSettin
   return { enabled, archiveIndex }
 }
 
-/** One run's settings: the archive rule is fixed when the run starts, and the run goes off when it changes. */
+/** One run's settings: its files are fixed when the run starts, and the run goes off once either changes. */
 export function chatRetentionSwitch(userData: string): {
   enabled: () => boolean
-  archiveIndex: () => string | null
+  archiveIndex: string | null
+  files: readonly AgentSessionProofFile[]
 } {
-  const started = readChatRetentionSettings(userData)
-  return {
-    enabled: () => {
-      const now = readChatRetentionSettings(userData)
-      return now.enabled && now.archiveIndex === started.archiveIndex
-    },
-    archiveIndex: () => started.archiveIndex
-  }
+  // Before they are read for use, so a change in between is never taken for what was read.
+  const settings = readAgentSessionProofFile(join(userData, CHAT_RETENTION_SETTINGS_FILE))
+  const { enabled, archiveIndex } = readChatRetentionSettings(userData)
+  const files = [settings, ...(archiveIndex ? [readAgentSessionProofFile(archiveIndex)] : [])]
+  return { enabled: () => enabled && agentSessionProofFilesStand(files), archiveIndex, files }
 }
 
 export type ChatArchiveCheck = (

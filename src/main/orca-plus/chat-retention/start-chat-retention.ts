@@ -9,11 +9,7 @@ import { getStructuredAgentSessionHost } from '../../native-chat/agent-session-w
 import { keptProviderRelay } from '../../provider-relay/app-provider-relays'
 import { hqChatSessionOf } from '../../hq-sessions/hq-session-live'
 import { chatPulseHold, chatQuestionHold } from './chat-pulse-hold'
-import {
-  chatRetentionSettingsPath,
-  chatRetentionSwitch,
-  loadChatArchiveCheck
-} from './chat-retention-config'
+import { chatRetentionSwitch, loadChatArchiveCheck } from './chat-retention-config'
 import { runChatRetention, type ChatRetentionReads } from './chat-retention-run'
 import { chatRuns, retentionChats, type ChatRetentionChat } from './chat-retention-selection'
 import type { JournalChatRetentionHead } from '../../native-chat/agent-session-journal/chat-reads/journal-chat-retention-read'
@@ -53,11 +49,13 @@ function automationChats(store: Store): Set<string> {
   ])
 }
 
+type HeadsOf = (sessionIds: readonly string[]) => [string, JournalChatRetentionHead][]
+
 async function openReads(
   store: Store,
   runtime: OrcaRuntimeService,
   archiveIndex: string | null
-): Promise<ChatRetentionReads> {
+): Promise<ChatRetentionReads & { headsOf: HeadsOf }> {
   const archived = loadChatArchiveCheck(archiveIndex)
   await runtime.parts.chatHost.ensureStructuredAgentSessionHost()
   const host = getStructuredAgentSessionHost()
@@ -112,7 +110,12 @@ async function openReads(
       heads = new Map(read.chats)
       return chatsOf(sessionIds)
     },
-    reread: chatsOf
+    reread: chatsOf,
+    headsOf: (sessionIds) =>
+      sessionIds.flatMap((id) => {
+        const head = heads.get(id)
+        return head ? [[id, head]] : []
+      })
   }
 }
 
@@ -128,21 +131,28 @@ export function startChatRetention(store: Store, runtime: OrcaRuntimeService): (
     }
     running = true
     try {
-      const userData = app.getPath('userData')
-      const settings = chatRetentionSwitch(userData)
+      const settings = chatRetentionSwitch(app.getPath('userData'))
+      let headsOf: HeadsOf = () => []
       const done = await runChatRetention({
         now: Date.now,
         pause: (deleted) =>
           new Promise((resolve) => setTimeout(resolve, deleted ? AFTER_DELETE_MS : 0)),
         enabled: settings.enabled,
-        open: () => openReads(store, runtime, settings.archiveIndex()),
+        open: async () => {
+          const reads = await openReads(store, runtime, settings.archiveIndex)
+          headsOf = reads.headsOf
+          return reads
+        },
         hold: (chat) =>
           chat.sessionIds.some((id) => runtime.pulseChats().isPinned(id))
             ? 'pinned'
             : (chatPulseHold(runtime, new Set(chat.sessionIds)) ??
               chatQuestionHold(runtime.parts.orchestration, chat.sessionIds)),
         remove: (sessionId, ifStill) =>
-          deleteOrcaChatIfStill(runtime, sessionId, ifStill, chatRetentionSettingsPath(userData)),
+          deleteOrcaChatIfStill(runtime, sessionId, ifStill, (sessionIds) => ({
+            files: settings.files,
+            heads: headsOf(sessionIds)
+          })),
         runs: runtime.pulseChatRetention()
       })
       if (done) {

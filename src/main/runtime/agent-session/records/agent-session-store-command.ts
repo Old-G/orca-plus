@@ -58,10 +58,7 @@ import {
   type AgentSessionWorkspaceRekeyApplied
 } from './agent-session-workspace-rekey'
 import type { AgentSessionStoreState } from './agent-session-store-state'
-import {
-  agentSessionForgetRuleStands,
-  type AgentSessionForgetRule
-} from './agent-session-forget-rule'
+import type { AgentSessionForgetProof } from './agent-session-forget-proof'
 
 export type AgentSessionStoreCommand =
   | { kind: 'chat-move'; move: ChatMoveCommand }
@@ -110,7 +107,8 @@ export type AgentSessionStoreCommand =
   | ({
       kind: 'forget-chat'
       legacyTabIds: readonly string[]
-      rule?: AgentSessionForgetRule
+      /** Checked by the writer, which has the journal. */
+      proof?: AgentSessionForgetProof
     } & AgentSessionChatForget)
 
 type AgentSessionStoreCommandResultMap = {
@@ -319,10 +317,7 @@ export function applyAgentSessionStoreCommand(
     case 'forget-idle':
       return forgetIdleAgentSessionRecord(state, command, command.legacyTabIds)
     case 'forget-chat':
-      return (
-        (!command.rule || agentSessionForgetRuleStands(command.rule)) &&
-        forgetAgentSessionChat(state, command, command.legacyTabIds)
-      )
+      return forgetAgentSessionChat(state, command, command.legacyTabIds)
     case 'permission-backfill':
       applyAgentSessionPermissionBackfill(state.records, command.fullAccess)
       return undefined

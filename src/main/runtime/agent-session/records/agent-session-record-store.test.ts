@@ -21,6 +21,7 @@ import {
   readPersistedTestAgentSessionStore,
   withTestAgentSessionDatabase
 } from './agent-session-record-store-persistence.test-fixture'
+import { readAgentSessionProofFile } from './agent-session-forget-proof'
 import type { AgentSessionReserveRequest } from '../ownership/agent-session-reservation-admission'
 import {
   claudeProviderHandle,
@@ -542,7 +543,7 @@ describe('chat delete', () => {
     expect(store.getRecord('session-alpha')).not.toBeNull()
   })
 
-  it('deletes nothing when its rule file changes after the last check, before the writer commits', async () => {
+  it('deletes nothing when its proof changes after the last check, before the writer commits', async () => {
     const store = await open()
     const owned = await establishOwner(store)
     await store.evictProvenDeadOwner({
@@ -551,26 +552,42 @@ describe('chat delete', () => {
       probe: { outcome: 'pid-absent' },
       now: owned.lease.leaseDeadlineAt + 60 * 60 * 1000
     })
-    const ruleFile = join(directory, 'rule.json')
-    writeFileSync(ruleFile, '{"enabled":true}')
-    const forget = (conversations: () => []) =>
+    await withTestAgentSessionDatabase(directory, (db) =>
+      db
+        .prepare(
+          'INSERT INTO journal_chat_state(session_id,workspace_id,epoch,last_sequence,last_activity_at) VALUES(?,?,?,?,?)'
+        )
+        .run('session-alpha', NATIVE.workspaceId, 'e1', 7, 50)
+    )
+    const index = join(directory, '_archived.json')
+    writeFileSync(index, '{"session-alpha":"e1:7"}')
+    const files = [readAgentSessionProofFile(index)]
+    const forget = (lastSequence: number, conversations: () => [] = () => []) =>
       store.forgetChat({
         chatId: 'session-alpha',
         sessionIds: ['session-alpha'],
         conversations,
         stillWanted: () => true,
-        ruleFile
+        proof: {
+          files,
+          heads: [
+            ['session-alpha', { epoch: 'e1', lastSequence, lastActivityAt: 50, queued: false }]
+          ]
+        }
       })
 
     expect(
-      await forget(() => {
-        writeFileSync(ruleFile, '{"enabled":true,"archiveIndex":"/x/_archived.json"}')
+      await forget(7, () => {
+        writeFileSync(index, '{}')
         return []
       })
     ).toBe(false)
+    writeFileSync(index, '{"session-alpha":"e1:7"}')
+    // The journal went on after the chat was archived.
+    expect(await forget(6)).toBe(false)
     expect(store.getRecord('session-alpha')).not.toBeNull()
 
-    expect(await forget(() => [])).toBe(true)
+    expect(await forget(7)).toBe(true)
     expect(store.getRecord('session-alpha')).toBeNull()
   })
 
