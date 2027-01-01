@@ -140,6 +140,53 @@ test('an unusable copy never lets older ones go; --mark designates a checked one
     assert.equal(pruneRollbackCopies({ home, inShip: true }).anchor.path, first)
   }))
 
+/** A complete ship copy verified `days` ago. */
+function verified(home, stamp, days) {
+  const dir = shipCopy(home, stamp)
+  age(dir, days * 24)
+  const t = new Date(now - days * 24 * 3600_000)
+  utimesSync(join(dir, COMPLETE_MARK), t, t)
+  return dir
+}
+const planned = (home, extra = {}) =>
+  pruneRollbackCopies({ home, ...extra }).remove.map((c) => c.path)
+
+test('the one complete copy goes once it is 3 days old; a ship keeps it (owner 01.01)', () =>
+  withHome((home) => {
+    const copy = verified(home, '20261220-100000', 2)
+    assert.deepEqual(planned(home), [])
+    assert.deepEqual(planned(home, { maxAgeDays: 1 }), [copy])
+    rmSync(copy, { recursive: true })
+    const old = verified(home, '20261218-100000', 4)
+    assert.deepEqual(planned(home), [old])
+    assert.deepEqual(planned(home, { inShip: true }), [])
+    assert.deepEqual(planned(home, { keep: old }), [])
+  }))
+
+test('age takes no hand-made folder or odd copy, and a newer unfinished copy changes nothing', () =>
+  withHome((home) => {
+    const old = verified(home, '20261218-100000', 4)
+    const hand = join(home, '.orca-rollback-x')
+    profileAt(hand)
+    age(hand, 500)
+    const odd = shipCopy(home, '20261219-100000')
+    writeFileSync(join(odd, 'notes.txt'), 'mine')
+    const unfinished = shipCopy(home, '20261221-090000', { done: false })
+    age(unfinished, 1)
+    assert.deepEqual(planned(home), [old])
+  }))
+
+test(
+  'the hourly apply removes an aged copy under the ship lock',
+  { skip: process.platform !== 'darwin' },
+  () =>
+    withHome((home) => {
+      const old = verified(home, '20261218-100000', 4)
+      assert.deepEqual(pruneRollbackCopies({ home, apply: true }).removed, [old])
+      assert.equal(existsSync(old), false)
+    })
+)
+
 test(
   'apply outside a ship takes the ship lock and backs off while a ship holds it',
   { skip: process.platform !== 'darwin' },

@@ -5,6 +5,10 @@ import { basename, sep } from 'node:path'
 
 export const BACKUP_REF_PREFIX = 'refs/orca-plus-sweep/'
 export const BACKUP_KEEP_DAYS = 30
+// Why longer: saved uncommitted work may be its only copy, and it costs next to nothing (owner 01.01).
+export const SAVED_KEEP_DAYS = 90
+const SAVED_REF = /-[0-9a-f]{12}-uncommitted(-\d+-\d+)?$/
+const SAVED_COPY = /-[0-9a-f]{8}-uncommitted(-\d+-\d+)?\.tar\.gz$/
 export const HOUR_MS = 3_600_000
 export const DAY_MS = 24 * HOUR_MS
 /** Parses `git worktree list --porcelain`. */
@@ -191,13 +195,20 @@ export function backupRefDay(ref) {
   return m ? m[1] : null
 }
 
+/** `day` (`YYYYMMDD`) is more than `keepDays` before `now`. */
+function dayPast(day, keepDays, now) {
+  const at = Date.UTC(Number(day.slice(0, 4)), Number(day.slice(4, 6)) - 1, Number(day.slice(6, 8)))
+  return now - at > keepDays * DAY_MS
+}
+
 export function isBackupExpired(ref, now) {
   const day = backupRefDay(ref)
-  if (!day) {
-    return false
-  }
-  const at = Date.UTC(Number(day.slice(0, 4)), Number(day.slice(4, 6)) - 1, Number(day.slice(6, 8)))
-  return now - at > BACKUP_KEEP_DAYS * 24 * HOUR_MS
+  return !!day && dayPast(day, SAVED_REF.test(ref) ? SAVED_KEEP_DAYS : BACKUP_KEEP_DAYS, now)
+}
+
+/** A file in the attic's folder of `day`. */
+export function isCopyExpired(day, file, now) {
+  return dayPast(day, SAVED_COPY.test(file) ? SAVED_KEEP_DAYS : BACKUP_KEEP_DAYS, now)
 }
 
 /**
@@ -360,13 +371,32 @@ export function copyFileName(repo, path, head) {
   return `${safe(repo)}--${safe(basename(path))}-${String(head).slice(0, 12)}-${where}.tar.gz`
 }
 
-/** Manifest paths a `tar -t` listing lacks (tar writes a folder as `dir/`). */
+const TAR_ESCAPES = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13, '\\': 92 }
+
+// Why: in the C locale (a launchd job has no LANG) tar lists a non-ASCII byte as `\320` and `\` as `\\`.
+function unquoteTar(line) {
+  if (!line.includes('\\')) {
+    return line
+  }
+  const parts = []
+  for (const [, octal, escaped, plain] of line.matchAll(/\\([0-7]{3})|\\(.)|([^\\]+)/gsu)) {
+    if (plain) {
+      parts.push(Buffer.from(plain))
+    } else {
+      const byte = octal ? Number.parseInt(octal, 8) : TAR_ESCAPES[escaped]
+      parts.push(byte === undefined ? Buffer.from(`\\${escaped}`) : Buffer.from([byte]))
+    }
+  }
+  return Buffer.concat(parts).toString('utf8')
+}
+
+/** Manifest paths a C-locale `tar -t` listing lacks (tar writes a folder as `dir/`). */
 export function missingFromListing(paths, listing) {
   const listed = new Set(
     listing
       .split('\n')
       .filter(Boolean)
-      .map((line) => line.replace(/^\.\//, '').replace(/\/+$/, ''))
+      .map((line) => unquoteTar(line).replace(/^\.\//, '').replace(/\/+$/, ''))
   )
   return paths.filter((path) => !listed.has(path))
 }

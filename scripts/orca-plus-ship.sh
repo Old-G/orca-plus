@@ -16,7 +16,8 @@
 # Runs itself under nohup once it quits Orca+, so it survives being started from an Orca+
 # terminal. Log: $TMPDIR/orca-plus-ship.log (previous run: .log.1). Backup: ~/orca-plus-backup-<date>-<time>
 # (a ship keeps one older backup while it runs; a verified ship keeps only its own). The only rollback copy:
-# never copy the profile elsewhere; scripts/orca-plus-rollback-copies.mjs removes older ones, hourly too.
+# never copy the profile elsewhere; scripts/orca-plus-rollback-copies.mjs removes older ones, hourly too, and
+# the hourly run removes the only one as well once it is 3 days old (owner 01.01).
 set -euo pipefail
 
 dry=0
@@ -303,7 +304,7 @@ print(json.dumps({'agentSessionId': os.environ['SESSION'] or None, 'sha': os.env
 # Why: each backup is a full profile plus the old app (~13 GB); unpruned, 40 of them ate 57 GB.
 # Pruning only after a verified ship let failed ships pile up, so the start prunes too.
 # Custom build (rollback-copies): one copy per machine, hand-made ~/.orca-*rollback* ones included (owner 21.12);
-# with a path it keeps that copy, without one the newest. Not fatal: a ship with a full disk fails at the backup.
+# with a path it keeps that copy, without one the newest; a ship (--in-ship) removes none by age. Not fatal: a ship with a full disk fails at the backup.
 prune_backups() {
   local args=(--in-ship)
   [ "$dry" = 0 ] && args+=(--apply)

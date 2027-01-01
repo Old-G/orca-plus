@@ -178,7 +178,9 @@ function removeLocked(row, ctx) {
     head: row.head,
     paths: [...before.manifest.paths, ...(changes?.secrets ?? [])],
     now,
-    attic: opts.attic
+    attic: opts.attic,
+    // Untracked secrets are in no git object: this copy is their only one.
+    saved: (changes?.secrets.length ?? 0) > 0
   })
   if (!copied.ok) {
     undo(null)

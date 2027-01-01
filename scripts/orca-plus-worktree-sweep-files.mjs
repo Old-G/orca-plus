@@ -255,13 +255,15 @@ export function hiddenTracked(wtPath) {
  * same path and tip the same day gets its own name: the copy is linked in, which never replaces a file
  * there, so no copy ever replaces another, not even one a sweep running alongside just wrote (Codex P1 24.11).
  */
-export function archiveManifest({ repo, wtPath, head, paths, now, attic }) {
+export function archiveManifest({ repo, wtPath, head, paths, now, attic, saved = false }) {
   if (paths.length === 0) {
     return { ok: true, copy: null }
   }
   const dir = join(attic, dayStamp(now))
   mkdirSync(dir, { recursive: true, mode: 0o700 })
-  const name = join(dir, copyFileName(repo, wtPath, head))
+  const file = copyFileName(repo, wtPath, head)
+  // The name tells the prune to keep it longer (isCopyExpired).
+  const name = join(dir, saved ? file.replace(/\.tar\.gz$/, '-uncommitted.tar.gz') : file)
   const part = `${name}.${now}-${process.pid}.part`
   // Why --no-recursion: the manifest already names every path, so a folder brings no cache along.
   const packed = run('tar', ['-czf', part, '-C', wtPath, '--no-recursion', '--null', '-T', '-'], {
@@ -275,7 +277,13 @@ export function archiveManifest({ repo, wtPath, head, paths, now, attic }) {
   }
   // Why: run state and .env copies can hold secrets; the copy is the owner's alone.
   chmodSync(part, 0o600)
-  const listed = run('tar', ['-tzf', part], { timeout: 600_000, killSignal: 'SIGKILL', raw: true })
+  // Why LC_ALL=C: one listing whatever the caller's locale; missingFromListing reads its escapes.
+  const listed = run('tar', ['-tzf', part], {
+    timeout: 600_000,
+    killSignal: 'SIGKILL',
+    raw: true,
+    env: { LC_ALL: 'C' }
+  })
   const missing = listed.ok ? missingFromListing(paths, listed.out) : paths
   if (missing.length > 0) {
     rmSync(part, { force: true })

@@ -447,3 +447,38 @@ test('stale: unlanded commits go, the branch stays; a detached HEAD gets a backu
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('a full run expires copies and refs after 30 days, saved uncommitted work after 90', () => {
+  const { dir, main } = scratch()
+  try {
+    const day = (ago) => {
+      const d = new Date(Date.now() - ago * 86_400_000)
+      return d.toISOString().slice(0, 10).replaceAll('-', '')
+    }
+    const plain = 'acme--wt-aaaaaaaaaaaa-0123abcd.tar.gz'
+    const saved = 'acme--wt-aaaaaaaaaaaa-0123abcd-uncommitted.tar.gz'
+    for (const ago of [40, 100]) {
+      write(join(dir, 'attic', day(ago), plain), 'x')
+      write(join(dir, 'attic', day(ago), saved), 'x')
+      for (const suffix of ['', '-uncommitted']) {
+        git(main, 'update-ref', `refs/orca-plus-sweep/${day(ago)}/wt-aaaaaaaaaaaa${suffix}`, 'main')
+      }
+    }
+    const orca = stub(dir, {
+      main,
+      repos: [{ id: 'r1', path: main, kind: 'git' }],
+      list: [row('id-main', main, { isMainWorktree: true })],
+      ps: [psRow('id-main', main)]
+    })
+    sweep(dir, orca, [])
+    assert.deepEqual(
+      git(main, 'for-each-ref', '--format=%(refname)', 'refs/orca-plus-sweep'),
+      `refs/orca-plus-sweep/${day(40)}/wt-aaaaaaaaaaaa-uncommitted`
+    )
+    assert.equal(existsSync(join(dir, 'attic', day(40), saved)), true)
+    assert.equal(existsSync(join(dir, 'attic', day(40), plain)), false)
+    assert.equal(existsSync(join(dir, 'attic', day(100))), false)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

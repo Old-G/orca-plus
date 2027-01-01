@@ -79,7 +79,7 @@ export function renderNight({ now, removed, kept, onClose, copies, attic }) {
   }
   const saved = removed.filter((row) => row.restore)
   if (saved.length > 0) {
-    lines.push('Uncommitted files saved for 30 days; bring them back with:')
+    lines.push('Uncommitted files saved for 90 days; bring them back with:')
     for (const row of saved) {
       lines.push(`- ${row.repo} · ${row.name}: \`${row.restore}\``)
     }

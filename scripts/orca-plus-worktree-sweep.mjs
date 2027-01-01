@@ -25,7 +25,7 @@
 //     its branch on origin holds HEAD (pushedProof(); its local branch stays). Run hourly, so it goes at once.
 // One untouched for --stale-days (Orca, HEAD and the changed files' own times) goes without the last two:
 // an unlanded branch stays, and uncommitted files are first saved as a commit under
-// refs/orca-plus-sweep/<YYYYMMDD>/<branch>-<sha12>-uncommitted (30 days; the log and the report say how to
+// refs/orca-plus-sweep/<YYYYMMDD>/<branch>-<sha12>-uncommitted (90 days, and so is the attic copy holding secrets; the log and the report say how to
 // bring them back), untracked likely secrets (.env and the like) only in the attic copy. Every check above
 // still holds, and files that cannot be saved byte for byte, or over --max-copy-mb, keep it.
 // Right before the removal all of it is read again — HEAD, branch, status, ignored files, processes and
@@ -64,6 +64,7 @@ import {
   checkoutInside,
   formatBytes,
   isBackupExpired,
+  isCopyExpired,
   isStale,
   keepReasons,
   parseWorktreePorcelain,
@@ -304,15 +305,26 @@ function strayFolders(root, knownPaths) {
   return out
 }
 
-/** Copies older than the backup refs' 30 days go with them. */
+/** Copies go with their backup refs: after 30 days, those of saved uncommitted work after 90. */
 function pruneAttic(attic, now, log) {
   if (!existsSync(attic)) {
     return
   }
   for (const day of readdirSync(attic)) {
-    if (/^\d{8}$/.test(day) && isBackupExpired(`${BACKUP_REF_PREFIX}${day}/x`, now)) {
-      rmSync(join(attic, day), { recursive: true, force: true })
-      log({ event: 'copies-expired', dir: join(attic, day) })
+    if (!/^\d{8}$/.test(day)) {
+      continue
+    }
+    const dir = join(attic, day)
+    const files = readdirSync(dir)
+    const expired = files.filter((file) => isCopyExpired(day, file, now))
+    if (expired.length === files.length && isCopyExpired(day, '', now)) {
+      rmSync(dir, { recursive: true, force: true })
+      log({ event: 'copies-expired', dir })
+      continue
+    }
+    for (const file of expired) {
+      rmSync(join(dir, file), { recursive: true, force: true })
+      log({ event: 'copies-expired', file: join(dir, file) })
     }
   }
 }
