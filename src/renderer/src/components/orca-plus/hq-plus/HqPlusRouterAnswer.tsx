@@ -133,26 +133,30 @@ export function HqPlusRouterAnswerView({
             {translate('auto.hqPlus.router.pass', 'Pass to chat')}
           </button>
         ) : null}
-        {repo ? (
-          <button type="button" className="hqp-opt" onClick={() => startNew(repo)}>
-            {translate('auto.hqPlus.router.newIn', 'New chat in {{project}}', {
-              project: repo.name
-            })}
-          </button>
-        ) : null}
-        <button
-          type="button"
-          className="hqp-opt"
-          data-main={reply.sessionId ? undefined : 'true'}
-          onClick={() => onTake(item)}
-        >
-          {reply.sessionId
-            ? translate('auto.hqPlus.router.other', 'Other chat…')
-            : translate('auto.hqPlus.router.pick', 'Pick a chat')}
-        </button>
+        {routeOnly && !reply.sessionId && (
+          <p className="hqr-why">
+            Нет подтверждённого чата. Проверьте доставку в общем Router HQ+.
+          </p>
+        )}
         {!routeOnly && (
           <>
-            {' '}
+            {repo ? (
+              <button type="button" className="hqp-opt" onClick={() => startNew(repo)}>
+                {translate('auto.hqPlus.router.newIn', 'New chat in {{project}}', {
+                  project: repo.name
+                })}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="hqp-opt"
+              data-main={reply.sessionId ? undefined : 'true'}
+              onClick={() => onTake(item)}
+            >
+              {reply.sessionId
+                ? translate('auto.hqPlus.router.other', 'Other chat…')
+                : translate('auto.hqPlus.router.pick', 'Pick a chat')}
+            </button>
             {reply.sessionId ? (
               <button type="button" className="hqp-opt" disabled={chat.opening} onClick={chat.open}>
                 {translate('auto.hqPlus.router.openAsker', 'Open chat')}

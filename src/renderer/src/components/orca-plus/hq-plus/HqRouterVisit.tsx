@@ -47,11 +47,15 @@ async function read(visit: Visit) {
 function Card({ visit }: { visit: Visit }) {
   const [card, setCard] = useState<HqPlusRouterEntry | null>(null)
   const [pick, setPick] = useState(false)
-  const [expired, setExpired] = useState(false)
+  const [missing, setExpired] = useState(false)
+  const expired = missing || !!visit.stale
   const { settling } = useHqCardSettling()
   const now = useNow(60_000)
   const reload = useRef<() => void>(() => {})
   useEffect(() => {
+    if (visit.stale) {
+      return
+    }
     const watcher = followRoute(
       () => read(visit),
       (fresh) => {

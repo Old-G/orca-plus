@@ -51,6 +51,7 @@ const answer = {
   refId: JSON.stringify({
     byHand: true,
     waitingId: 'example',
+    sessionId: 'stock',
     author: 'Ann',
     question: 'Какой период выгрузить?',
     reply: 'За вчера, 42 строки.',
@@ -121,8 +122,10 @@ function router(second: PulseInboxItem, gone = false, preview = false, draft = f
       for (let i = 0; i < 500; i++) {
         await paint()
         if (draft && frame.querySelector('.hqr-card')) {
-          const pick = frame.querySelector<HTMLButtonElement>('.hqr-acts button[data-main]')
-          if (pick?.textContent !== 'Pick a chat') {
+          const pick = Array.from(
+            frame.querySelectorAll<HTMLButtonElement>('.hqr-acts button')
+          ).find((button) => button.textContent === 'Other chat…')
+          if (!pick) {
             throw new Error('Picker unavailable')
           }
           pick.click()
@@ -160,4 +163,4 @@ export const removed = defineFixture(router(selected, true))
 
 export const preview = defineFixture(router(selected, false, true))
 
-export const pendingDraft = defineFixture(router(answer, false, false, true))
+export const pendingDraft = defineFixture(router(selected, false, false, true))

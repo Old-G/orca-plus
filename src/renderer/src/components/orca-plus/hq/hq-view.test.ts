@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const state = vi.hoisted(() => {
   const value: {
+    repos: { id: string }[]
     notify: () => void
     activeOrcaProfileId: string | null
     settings: { hqActiveSpace: string | null; activeRuntimeEnvironmentId: string | null }
@@ -12,6 +13,7 @@ const state = vi.hoisted(() => {
     setActiveView: (view: string) => void
     setSidebarOpen: (open: boolean) => void
   } = {
+    repos: [],
     notify: () => {},
     activeOrcaProfileId: null,
     settings: { hqActiveSpace: null, activeRuntimeEnvironmentId: null },
@@ -149,5 +151,28 @@ describe('the HQ view', () => {
     openHqScreen()
     expect(currentRouterVisit()).toBeNull()
     closeHqScreen()
+  })
+
+  it('locks the same visit on a catalog change so the picker can expose unsent edits for copying', () => {
+    state.activeView = 'og'
+    const target = {
+      id: 'sample',
+      refId: 'version',
+      kind: 'hq-intake',
+      createdAt: 1,
+      title: 'Export',
+      body: null,
+      room: null,
+      project: null
+    }
+    openSelectedRoute(target, routerScope(useAppStore.getState()))
+    state.repos = [{ id: 'new' }]
+    state.notify()
+    expect(currentRouterVisit()).toMatchObject({ target, stale: true })
+    state.repos = []
+    state.notify()
+    expect(currentRouterVisit()).toMatchObject({ target, stale: true })
+    state.setActiveView('terminal')
+    expect(currentRouterVisit()).toBeNull()
   })
 })

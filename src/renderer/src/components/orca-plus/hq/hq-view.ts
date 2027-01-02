@@ -28,7 +28,7 @@ export function isHqBoardRequest(tab: string | null): boolean {
   return tab !== null && BOARD_REQUEST[tab] !== undefined
 }
 
-type Visit = { target: RouterTarget; scope: string } | 'expired' | null
+type Visit = { target: RouterTarget; scope: string; stale?: true } | 'expired' | null
 let visit: Visit = null
 let release: (() => void) | undefined
 const listeners = new Set<() => void>()
@@ -68,12 +68,7 @@ export function routerScope({
   if (!settings || settings.activeRuntimeEnvironmentId || isWebClientLocation()) {
     return null
   }
-  return JSON.stringify([
-    activeOrcaProfileId,
-    settings.hqPath,
-    settings.hqActiveSpace,
-    hqRouterModeOf(settings)
-  ])
+  return JSON.stringify([activeOrcaProfileId, settings.hqPath, settings.hqActiveSpace])
 }
 
 export function openSelectedRoute(target: RouterTarget, scope: string | null) {
@@ -91,6 +86,7 @@ export function openSelectedRoute(target: RouterTarget, scope: string | null) {
   setVisit({ target, scope })
   const membership = (s: AppState) =>
     JSON.stringify([
+      s.settings && hqRouterModeOf(s.settings),
       s.repos?.map((r) => [r.id, r.executionHostId, r.connectionId, r.projectGroupId]),
       s.projectGroups?.map((g) => [g.id, g.parentGroupId])
     ])
@@ -101,8 +97,10 @@ export function openSelectedRoute(target: RouterTarget, scope: string | null) {
       const current = useAppStore.getState()
       if (current.activeView !== 'hq') {
         setVisit(null)
-      } else if (routerScope(current) !== scope || membership(current) !== original) {
+      } else if (routerScope(current) !== scope) {
         setVisit('expired')
+      } else if (visit && visit !== 'expired' && !visit.stale && membership(current) !== original) {
+        setVisit({ ...visit, stale: true })
       }
     }
   )
