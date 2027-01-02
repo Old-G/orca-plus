@@ -99,18 +99,7 @@ export type TaskPageData = {
   openJiraSourceContext?: TaskSourceContext | null
 }
 
-export type UiViewHistory =
-  | 'terminal'
-  | 'hq'
-  | 'settings'
-  | 'tasks'
-  | 'activity'
-  | 'automations'
-  | 'space'
-  | 'skills'
-  | 'plugins'
-  | 'artifacts'
-  | 'mobile'
+export type UiViewHistory = TopLevelView
 
 export type DiffNotesSendMenuOpenRequest = {
   worktreeId: string

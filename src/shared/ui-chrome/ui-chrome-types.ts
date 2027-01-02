@@ -133,6 +133,7 @@ export type TopLevelView =
   | 'terminal'
   // Custom build (hq): Orca+'s Штаб screen.
   | 'hq'
+  | 'og'
   | 'settings'
   | 'tasks'
   | 'activity'

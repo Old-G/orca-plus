@@ -9,7 +9,7 @@ import { hqPlusLayout, revealBoard, setHqPlusLayout } from '../hq-plus/hq-plus-l
 // Why: below this width the sidebar would leave HQ a sliver; on a phone it gives way to HQ.
 const NARROW_WEB_QUERY = '(max-width: 767px)'
 
-let viewBeforeHq: TopLevelView | null = null
+let viewBeforePlus: TopLevelView | null = null
 let requestedTab: string | null = null
 const tabListeners = new Set<(tab: string) => void>()
 
@@ -40,15 +40,20 @@ export function openHqScreen(tab?: string, target?: HqCardTarget): void {
       listener(tab)
     }
   }
+  showPlus('hq')
+}
+
+export function showPlus(view: 'hq' | 'og'): void {
   const { activeView, setActiveView, setSidebarOpen } = useAppStore.getState()
   if (isWebClientLocation() && window.matchMedia?.(NARROW_WEB_QUERY).matches) {
     setSidebarOpen(false)
   }
-  if (activeView === 'hq') {
-    return
+  if (activeView !== 'hq' && activeView !== 'og') {
+    viewBeforePlus = activeView
   }
-  viewBeforeHq = activeView
-  setActiveView('hq')
+  if (activeView !== view) {
+    setActiveView(view)
+  }
 }
 
 /** The tab a caller asked HQ to open on, once; null when nobody asked. */
@@ -67,10 +72,14 @@ export function onHqTabRequested(listener: (tab: string) => void): () => void {
 
 /** Back to where HQ was opened from; the workbench after a restart restored HQ itself. */
 export function closeHqScreen(): void {
+  leavePlus('hq')
+}
+
+export function leavePlus(view: 'hq' | 'og'): void {
   const { activeView, setActiveView } = useAppStore.getState()
-  if (activeView !== 'hq') {
+  if (activeView !== view) {
     return
   }
-  setActiveView(viewBeforeHq ?? 'terminal')
-  viewBeforeHq = null
+  setActiveView(viewBeforePlus ?? 'terminal')
+  viewBeforePlus = null
 }

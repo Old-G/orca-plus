@@ -51,6 +51,7 @@ import type { FloatingWorkspacePanelState } from '../components/floating-termina
 const MemoFloatingTerminalToggleButton = memo(FloatingTerminalToggleButton)
 
 const Landing = lazy(() => import('../components/onboarding/landing/Landing'))
+const OgPlusScreen = lazy(() => import('../components/orca-plus/og-plus/OgPlusScreen'))
 const HqScreen = lazy(() => import('../components/orca-plus/hq/HqScreen'))
 const WorktreeCreationPanel = lazy(
   () => import('../components/worktree-creation/WorktreeCreationPanel')
@@ -184,6 +185,7 @@ function ActivePage({
   return (
     <>
       {activeView === 'hq' ? <HqScreen /> : null}
+      {activeView === 'og' ? <OgPlusScreen /> : null}
       {activeView === 'settings' ? <Settings /> : null}
       {activeView === 'skills' ? <SkillsPageRoute /> : null}
       {activeView === 'artifacts' ? <ArtifactsPage /> : null}
