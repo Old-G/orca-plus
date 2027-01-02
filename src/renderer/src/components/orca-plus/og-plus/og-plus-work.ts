@@ -64,13 +64,13 @@ export function ogWorkProjects(
   function singleProject(cell?: string | null, assigned?: string | null): string | null {
     // Progress takes the first match. Reject mixed cells and ambiguous aliases before using it.
     const text = (cell ?? '').replaceAll('`', '').trim()
-    const main = text.replace(/\([^()]*\)/gu, '')
+    const main = text.split('(', 1)[0].trim()
     if (/[,;+|&→]| [/—–-] | и /u.test(main)) {
       return null
     }
-    const match = hqKnownProject(text, known)
+    const match = hqKnownProject(main, known)
     if (!match) {
-      return assigned ? singleProject(assigned) : null
+      return assigned && (!text || text.toLowerCase() === 'all') ? singleProject(assigned) : null
     }
     const parts = text.split(/[()\\/,;+|&→]| [/—–-] | и /u)
     const ambiguous = parts.some((part) => {
@@ -128,13 +128,13 @@ export function ogWorkProjects(
         ) {
           continue
         }
-        const quiet = work.stateWhy === HQ_WORK_STANDS && !!current
+        const quiet = work.stateWhy === HQ_WORK_STANDS
         closed ||= !!work.pathTaken || (work.state === 'done' && !quiet)
       } else {
         const chat = task.chat ? own.get(task.chat) : null
-        const owners = [chat?.repoId, source?.chatRepoId].filter((id) => !!id)
-        const matches = owners.length
-          ? owners.every((id) => id === repo.id)
+        const owner = source?.chatRepoId ?? chat?.repoId
+        const matches = owner
+          ? owner === repo.id
           : singleProject(source?.chatProject, chat?.project) === repo.id
         if (!task.stage || !matches) {
           continue

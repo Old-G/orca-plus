@@ -261,3 +261,53 @@ it('never exposes helper proof under a conflicting host or a second explicit roo
   const twin = { ...shop, id: 'remote', displayName: 'Remote', connectionId: 'ssh' }
   expect(ogWorkProjects({ ...catalog, repos: [shop, twin] }, facts, 10)).toEqual([])
 })
+
+it('never substitutes a worker or a parenthetical reference for a missing named project', () => {
+  for (const name of ['missing', 'missing (shop)']) {
+    const work = plan('stock', name)
+    work.tasks[0].chatProject = 'shop'
+    expect(
+      ogWorkProjects(catalog, { works: [work], tasks: [record('stock', 1, 'works')] }, 10)
+    ).toEqual([])
+  }
+})
+
+it('ignores separators inside a nested annotation without ignoring a second known repo', () => {
+  const work = plan('stock', 'shop (read, verify only (CSV))')
+  expect(
+    ogWorkProjects(catalog, { works: [work], tasks: [record('stock', 1, 'works')] }, 10)[0]
+      ?.works?.[0].steps[0].group
+  ).toBe('owner')
+})
+
+it('retains a tracked stalled row with no recorded stage', () => {
+  const work = plan('tracked')
+  work.tasks[0].kept = true
+  work.state = 'done'
+  work.stateWhy = HQ_WORK_STANDS
+  expect(
+    ogWorkProjects(catalog, { works: [work], tasks: [] }, 10)[0]?.works?.[0].steps[0]
+  ).toMatchObject({ stage: null, stalled: true })
+})
+
+it('uses the reporting repo after a handoff to a different project', () => {
+  const first = { ...record('chat:first', 2, 'works'), chatRepoId: 'shop' }
+  first.task = first.current.task = ''
+  const successor = {
+    first: 'first',
+    last: 'second',
+    chats: ['first', 'second'],
+    repoId: 'billing',
+    title: 'Export',
+    project: 'billing',
+    planned: false,
+    closed: false
+  }
+  const scoped = {
+    ...catalog,
+    repos: [shop, { id: 'billing', displayName: 'Billing', path: '/repo/billing' }]
+  }
+  const result = ogWorkProjects(scoped, { works: [], tasks: [first], chats: [successor] }, 10)
+  expect(result[0]?.id).toBe('shop')
+  expect(result[0]?.works?.[0].steps[0].group).toBe('owner')
+})

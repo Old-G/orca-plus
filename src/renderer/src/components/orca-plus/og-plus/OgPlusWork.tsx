@@ -12,7 +12,7 @@ const stages = {
 
 function Stage({ step }: { step: OgWork['steps'][number] }) {
   const owner = step.group === 'owner'
-  const stuck = step.group === 'stuck'
+  const stuck = step.stalled || step.group === 'stuck'
   return (
     <div className="space-y-1.5 text-sm">
       <div className="flex flex-wrap items-center gap-2 text-xs">
