@@ -1,6 +1,13 @@
 import { getIntlLocale } from '@/i18n/i18n'
 import { hqPlusFeedRows } from '../../../../../shared/hq-plus-conversations'
 import { hqPlusInRoom } from '../../../../../shared/hq-plus-feed-filter'
+import {
+  HQ_JOURNAL_KIND,
+  HQ_JOURNAL_REPORT_SOURCE,
+  type HqJournalEntry
+} from '../../../../../shared/hq-journal'
+import { parseHqPlusReport } from '../../../../../shared/hq-plus-screen'
+import { hqPlusChatTree } from '../hq-plus/hq-plus-chat-tree'
 import { HQ_PLUS_ANY_ROOM } from '../../../../../shared/hq-plus-log'
 import type { HqProjectPage } from '../../../../../shared/hq-project-pages'
 import type { HqSpace } from '../../../../../shared/hq-spaces'
@@ -28,12 +35,41 @@ export type OgRow = {
   related?: OgRow[]
   counts?: Record<string, number>
   questions?: string[]
+  helpers?: OgRow[]
+  next?: string | null
+  userMessage?: string
+  agentMessage?: string
 }
 
-type Source = Pick<HqPlusData, 'feed' | 'people' | 'waits' | 'sessions' | 'stats'>
+type Source = Pick<HqPlusData, 'feed' | 'people' | 'waits' | 'sessions' | 'stats'> &
+  Partial<Pick<HqPlusData, 'chatLinks'>>
 const states = { needs: 'Нужен ответ', working: 'В работе', done: 'Готово', quiet: 'Открыт' }
 const latest = (a: OgRow, b: OgRow) => b.at - a.at
 const join = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join('\n\n')
+
+function groupChats(rows: OgRow[], links: Source['chatLinks']) {
+  if (!links?.links.length) {
+    return rows
+  }
+  const byItem = new Map(rows.flatMap((row) => (row.chat ? [[row.chat, row] as const] : [])))
+  const folded = new Set<OgRow>()
+  const tree = hqPlusChatTree([...byItem.keys()], links)
+  let parent: OgRow | undefined
+  for (const { item, depth, earlier } of tree) {
+    if (item.kind !== 'chat' || earlier) {
+      continue
+    }
+    const row = byItem.get(item)
+    if (!depth) {
+      parent = row
+    } else if (row && parent && row.project === parent.project) {
+      const helpers = (parent.helpers ??= [])
+      helpers.push(row)
+      folded.add(row)
+    }
+  }
+  return rows.filter((row) => !folded.has(row))
+}
 
 export function ogRows(
   data: Source,
@@ -50,7 +86,21 @@ export function ogRows(
   const visible = (project: string | null, repo?: string | null) =>
     !room || ((repo && byRepo.get(repo)) || (project && byProject.get(project))) === room
   const live = new Map(sessions?.sessions.map((s) => [s.sessionId, s]))
-  const chats: OgRow[] = []
+  const reports = new Map<string, HqJournalEntry>()
+  for (const entry of feed?.entries ?? []) {
+    if (
+      entry.kind !== HQ_JOURNAL_KIND.chatReport ||
+      !entry.sessionId ||
+      (room && room !== entry.workspace)
+    ) {
+      continue
+    }
+    const prior = reports.get(entry.sessionId)
+    if (!prior || entry.at > prior.at) {
+      reports.set(entry.sessionId, entry)
+    }
+  }
+  const open: OgRow[] = []
   const bySession = new Map<string, OgRow>()
   for (const item of items) {
     if (
@@ -68,25 +118,35 @@ export function ogRows(
     if (!visible(project, item.repoId) || (match && (!match.tabOpen || match.state === 'closed'))) {
       continue
     }
-    const row = {
+    const report = reports.get(tab.entityId)
+    const explicit =
+      report?.source === HQ_JOURNAL_REPORT_SOURCE ? parseHqPlusReport(report.body) : null
+    const agentMessage =
+      card?.lastAgentMessage ||
+      (report?.source === 'chat-finished' ? report.body : null) ||
+      undefined
+    const next =
+      card?.askSummary ||
+      (report?.status === 'open' && explicit?.ask) ||
+      explicit?.next ||
+      match?.statusLine?.text
+    const row: OgRow = {
       id: item.key,
+      next,
+      agentMessage,
+      userMessage: card?.lastUserMessage,
       project,
       chat: item,
       at: match?.lastActivityAt ?? item.sortAt,
       title: tab.customLabel || match?.name || card?.conversationName || tab.label,
       badge: states[item.group],
       address: match?.address,
-      body:
-        match?.statusLine?.text ||
-        card?.askSummary ||
-        card?.lastAgentMessage ||
-        card?.lastUserMessage ||
-        card?.task
+      body: next || agentMessage || card?.lastUserMessage || card?.task
     }
     bySession.set(tab.entityId, row)
-    chats.push(row)
+    open.push(row)
   }
-  chats.sort(latest)
+  const chats = groupChats(open.sort(latest), data.chatLinks)
   const names = new Map(people.map((p) => [p.id, p.name]))
   const waiting: OgRow[] = []
   const promises: OgRow[] = []
@@ -97,6 +157,10 @@ export function ogRows(
     const list = w.direction === 'on-me' ? promises : waiting
     const chat = w.agentSessionId ? bySession.get(w.agentSessionId) : null
     if (chat && (!w.worktreeId || w.worktreeId === chat.chat?.worktreeId)) {
+      if (!chat.next && w.nextAction) {
+        chat.next = w.nextAction
+        chat.body = w.nextAction
+      }
       chat.questions = [...(chat.questions ?? []), w.title]
     }
     list.push({
