@@ -6,7 +6,8 @@ import { useAppStore } from '@/store'
 import { isTabClosePending } from '@/runtime/workspace-layout/intents/layout-owner-pending-tabs'
 import { findChatTabOnHost } from '@/runtime/native-chat/session-ownership/structured-agent-session-owner'
 import { openHqChatInProject } from '../hq/hq-chat-actions'
-import { openHqScreen } from '../hq/hq-view'
+import { useAppStoreFields } from '@/store/use-app-store-keys'
+import { openHqScreen, openSelectedRoute, routerScope } from '../hq/hq-view'
 import { OgPlusWork } from './OgPlusWork'
 
 function showChat(chat: NonNullable<OgRow['chat']>) {
@@ -35,7 +36,8 @@ export function OgPlusDetail({
   workMessage: string | null
 }) {
   const { chat, related, inboxId, noteId } = row
-  const { userMessage, agentMessage } = row
+  const { userMessage, agentMessage, routeTarget } = row
+  const scope = useAppStoreFields(['settings', 'activeOrcaProfileId'], routerScope)
   return (
     <div className="og-detail">
       <div className="flex items-center justify-between gap-2">
@@ -160,6 +162,18 @@ export function OgPlusDetail({
             </button>
           ))}
         </details>
+      )}
+      {routeTarget && (
+        <Button
+          variant="outline"
+          onClick={() => {
+            if (!openSelectedRoute(routeTarget, scope)) {
+              toast.error('Карточка недоступна. Обновите список.')
+            }
+          }}
+        >
+          Открыть в Router HQ+ <ArrowRight />
+        </Button>
       )}
       {inboxId && (
         <Button

@@ -1,3 +1,4 @@
+import { selectedRoute, followRoute } from '../hq-plus/hq-router-visit'
 import { buildHqChatList } from '../hq/hq-chat-list'
 import { expect, it } from 'vitest'
 import type { PulseInboxItem } from '../../../../../shared/pulse-types'
@@ -212,4 +213,151 @@ it('keeps reports scoped to the selected room and session and discards an obsole
   expect(read().next).toBe('Verify stock')
   entries.push({ ...report, id: 'latest', at: 4, body: 'Done: Verified' })
   expect(read().next).toBeFalsy()
+})
+
+it('carries the selected router version even when the manual feed excludes it', () => {
+  const first = request('store')
+  const second = request('billing')
+  const feed = { entries: [], sessions: [], inbox: [first, second], now: 1 }
+  const data = { feed, waits: [], people: [], sessions: null, stats: null }
+  const rows = ogRows(data, [], [], null, true)
+  expect(rows.router[1].routeTarget).toMatchObject({ id: second.id, refId: second.refId })
+  expect(rows.decide).toHaveLength(0)
+})
+
+it('opens only the second exact live route and refuses changed, closed, missing or duplicate versions', () => {
+  const first = request('store')
+  const second = request('billing')
+  const target = { ...second, room: 'finance', project: 'billing' }
+  const scope = {
+    room: 'finance',
+    manual: true,
+    spaces: [{ slug: 'finance', projects: ['billing'], repoIds: [] }],
+    repos: []
+  }
+  const read = (...rest: PulseInboxItem[]) => selectedRoute(target, [first, ...rest], scope)
+  expect(read(second)?.item.id).toBe('billing')
+  expect(read({ ...second, refId: first.refId })).toBeNull()
+  expect(read({ ...second, doneAt: 5 })).toBeNull()
+  expect(read({ ...second, body: 'changed' })).toBeNull()
+  expect(read()).toBeNull()
+  expect(read(second, second)).toBeNull()
+  expect(selectedRoute(target, [second], { ...scope, room: 'elsewhere' })).toBeNull()
+  expect(selectedRoute(target, [second], { ...scope, spaces: [] })).toBeNull()
+})
+
+it('preserves a waiting answer only while its original reference is still eligible', () => {
+  const answer = {
+    ...request('store'),
+    kind: 'hq-waiting-reply',
+    refId: JSON.stringify({
+      waitingId: 'sample',
+      replyTs: '1.0',
+      project: 'store',
+      reply: 'Approved'
+    })
+  }
+  const target = { ...answer, room: null, project: 'store' }
+  const scope = { room: null, manual: true, spaces: [], repos: [] }
+  expect(selectedRoute(target, [request('other'), answer], scope)).toMatchObject({
+    reply: { reply: 'Approved' }
+  })
+  expect(selectedRoute(target, [answer], { ...scope, manual: false })).toBeNull()
+  expect(
+    selectedRoute(
+      target,
+      [{ ...answer, refId: answer.refId.replace('Approved', 'Changed') }],
+      scope
+    )
+  ).toBeNull()
+})
+
+it('never restores a stale read after removal between the click and loading, or after leaving', async () => {
+  const item = request('store')
+  const target = { ...item, project: 'store', room: null }
+  const card = selectedRoute(target, [item], { room: null, manual: true, spaces: [], repos: [] })
+  expect(card).not.toBeNull()
+  const seen: (string | null)[] = []
+  const slow = Promise.withResolvers<typeof card>()
+  let first = true
+  const watcher = followRoute(
+    () => {
+      const read = first ? slow.promise : Promise.resolve(null)
+      first = false
+      return read
+    },
+    (value) => seen.push(value?.item.id ?? null)
+  )
+  const pending = watcher.refresh()
+  await watcher.refresh()
+  slow.resolve(card)
+  await pending
+  expect(seen).toEqual([null])
+  const other = followRoute(
+    async () => card,
+    (value) => seen.push(value?.item.id ?? null)
+  )
+  const late = other.refresh()
+  other.stop()
+  await late
+  expect(seen).toEqual([null])
+})
+
+it('rejects remote or ambiguous repository authority and never transfers to the route destination room', () => {
+  const item = request('store')
+  const route = {
+    ...item,
+    refId: JSON.stringify({
+      channel: 'sample',
+      ts: '1',
+      pasted: true,
+      project: 'store',
+      repoId: 'store'
+    })
+  }
+  const target = { ...route, room: 'sales', project: 'store' }
+  const scope = {
+    room: 'sales',
+    manual: true,
+    spaces: [{ slug: 'sales', projects: ['store'], repoIds: [] }],
+    repos: [{ id: 'store' }]
+  }
+  expect(selectedRoute(target, [route], scope)?.item.id).toBe('store')
+  expect(
+    selectedRoute(target, [route], {
+      ...scope,
+      repos: [{ id: 'store', executionHostId: 'runtime:other' }]
+    })
+  ).toBeNull()
+  expect(
+    selectedRoute(target, [route], { ...scope, repos: [{ id: 'store' }, { id: 'store' }] })
+  ).toBeNull()
+  expect(
+    selectedRoute(target, [route], {
+      ...scope,
+      spaces: [...scope.spaces, { slug: 'new', projects: [], repoIds: ['store'] }]
+    })
+  ).toBeNull()
+})
+
+it('refuses intake already assigned or in delivery before exposing any focused action', () => {
+  const base = request('store')
+  for (const extra of [
+    { sent: { chat: 'first', title: 'First', at: 1 } },
+    { taken: { chat: 'next', title: 'Next', at: 1, report: null } },
+    { deliveryPending: true }
+  ]) {
+    const item = {
+      ...base,
+      refId: JSON.stringify({ channel: 'sample', ts: '1', pasted: true, text: 'Export', ...extra })
+    }
+    expect(
+      selectedRoute({ ...item, room: null, project: 'store' }, [item], {
+        room: null,
+        manual: true,
+        spaces: [],
+        repos: []
+      })
+    ).toBeNull()
+  }
 })

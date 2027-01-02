@@ -1,14 +1,16 @@
 // Custom build (headquarters): keep the classic layout engines off the Lite path.
 import { lazy, Suspense, useEffect, useState } from 'react'
 import type { HqPlusScreen } from '../hq-plus/HqPlusScreen'
-import { useAppStore } from '@/store'
+import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { Button } from '@/components/ui/button'
 import { useHqWebSettings } from './use-hq-web-settings'
 import { useHqSpaces } from './use-hq-spaces'
+import { useRouterVisit } from './hq-view'
 import { useRequestedHqCard } from './hq-card-request'
 import { useHqPlusLayout } from '../hq-plus/hq-plus-layout'
 import { useHqPlusData } from '../hq-plus/use-hq-plus-data'
 
+const RouterVisit = lazy(() => import('../hq-plus/HqRouterVisit'))
 const loadClassic = () =>
   import('../hq-plus/HqPlusScreen').then((m) => ({ default: m.HqPlusScreen }))
 const Classic = lazy(loadClassic)
@@ -28,14 +30,19 @@ function BoardPending() {
 }
 
 export default function HqScreen(): React.JSX.Element {
+  const visit = useRouterVisit()
+  return visit ? <RouterVisit visit={visit} /> : <StandardHq />
+}
+
+function StandardHq() {
   useHqWebSettings()
-  const path = useAppStore((s) => s.settings?.hqPath)
+  const path = useAppStoreKey('settings', (settings) => settings?.hqPath)
   return <HqLayouts key={path ?? ''} />
 }
 
 function HqLayouts() {
   const spaces = useHqSpaces()
-  const room = useAppStore((s) => s.settings?.hqActiveSpace ?? null)
+  const room = useAppStoreKey('settings', (settings) => settings?.hqActiveSpace ?? null)
   const layout = useHqPlusLayout()
   const [loaded, setLoaded] = useState<typeof HqPlusScreen | null>(null)
   // Keep the last delta and tree while in Headquarters, without mounting the dock or polling.
