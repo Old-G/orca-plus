@@ -88,15 +88,21 @@ function Example({ second }: { second: PulseInboxItem }) {
     </div>
   )
 }
-function router(second: PulseInboxItem, gone = false, preview = false) {
+function router(second: PulseInboxItem, gone = false, preview = false, draft = false) {
+  const watches = new Set<() => void>()
+  let removed = false
   return {
     width: 1150,
     store: { activeView: 'og' as const },
     setup: () => {
+      removed = gone
       Object.assign(window.api, {
         pulseBell: {
-          list: async () => (gone ? [first] : [first, second]),
-          onChanged: () => () => {}
+          list: async () => (removed ? [first] : [first, second]),
+          onChanged: (fn: () => void) => {
+            watches.add(fn)
+            return () => watches.delete(fn)
+          }
         }
       })
       Object.assign(window.api.runtime, { call: async () => ({ ok: true, result: {} }) })
@@ -114,6 +120,32 @@ function router(second: PulseInboxItem, gone = false, preview = false) {
       frame.querySelector<HTMLButtonElement>('.og-detail button')!.click()
       for (let i = 0; i < 500; i++) {
         await paint()
+        if (draft && frame.querySelector('.hqr-card')) {
+          const pick = frame.querySelector<HTMLButtonElement>('.hqr-acts button[data-main]')
+          if (pick?.textContent !== 'Pick a chat') {
+            throw new Error('Picker unavailable')
+          }
+          pick.click()
+          for (let j = 0; j < 100; j++) {
+            await paint()
+            const field = frame.querySelector<HTMLTextAreaElement>('.hqp-take textarea')
+            if (!field) {
+              continue
+            }
+            const prototype = Object.getPrototypeOf(field)
+            Object.getOwnPropertyDescriptor(prototype, 'value')?.set?.call(
+              field,
+              'Уточнить период перед сверкой'
+            )
+            field.dispatchEvent(new Event('input', { bubbles: true }))
+            await paint()
+            removed = true
+            watches.forEach((fn) => fn())
+            await paint()
+            return
+          }
+          throw new Error('Picker failed to load')
+        }
         if (frame.querySelector('.hqr-card') || frame.textContent?.includes('больше недоступна')) {
           return
         }
@@ -127,3 +159,5 @@ export const waiting = defineFixture(router(answer))
 export const removed = defineFixture(router(selected, true))
 
 export const preview = defineFixture(router(selected, false, true))
+
+export const pendingDraft = defineFixture(router(answer, false, false, true))

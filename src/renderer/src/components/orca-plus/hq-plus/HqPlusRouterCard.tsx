@@ -109,11 +109,13 @@ export function HqPlusRouterCardView({
   card,
   now,
   onTake,
+  routeOnly = false,
   badges
 }: {
   card: HqPlusRouterCard
   now: number
   onTake: (item: PulseInboxItem) => void
+  routeOnly?: boolean
   badges?: readonly HqPlusBadge[]
 }): React.JSX.Element {
   const close = window.api.pulseBell.closeIntake
@@ -347,30 +349,35 @@ export function HqPlusRouterCardView({
               {translate('auto.hqPlus.router.other', 'Other chat…')}
             </button>
           ) : null}
-          <span className="hqp-spacer" />
-          <button
-            type="button"
-            className="hqp-opt"
-            data-ghost="true"
-            disabled={closing}
-            onClick={() => closeCard('skipped', 'Skipped in the router', null)}
-          >
-            {translate('auto.hqIntake.skip', 'Skip')}
-          </button>
-          <button
-            type="button"
-            className="hqp-opt"
-            data-ghost="true"
-            disabled={cardChat.pending}
-            aria-busy={cardChat.pending}
-            title={translate(
-              'auto.hqPlus.cardChat.hint',
-              'Opens this card’s chat, or starts one about it; decides nothing'
-            )}
-            onClick={cardChat.open}
-          >
-            {translate('auto.hqPlus.toChat', 'To chat')}
-          </button>
+          {!routeOnly && (
+            <>
+              {' '}
+              <span className="hqp-spacer" />
+              <button
+                type="button"
+                className="hqp-opt"
+                data-ghost="true"
+                disabled={closing}
+                onClick={() => closeCard('skipped', 'Skipped in the router', null)}
+              >
+                {translate('auto.hqIntake.skip', 'Skip')}
+              </button>
+              <button
+                type="button"
+                className="hqp-opt"
+                data-ghost="true"
+                disabled={cardChat.pending}
+                aria-busy={cardChat.pending}
+                title={translate(
+                  'auto.hqPlus.cardChat.hint',
+                  'Opens this card’s chat, or starts one about it; decides nothing'
+                )}
+                onClick={cardChat.open}
+              >
+                {translate('auto.hqPlus.toChat', 'To chat')}
+              </button>
+            </>
+          )}
         </div>
       )}
       {failure ? <p className="hqp-error">{failure}</p> : null}

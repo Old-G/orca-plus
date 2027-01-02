@@ -339,3 +339,25 @@ it('rejects remote or ambiguous repository authority and never transfers to the 
     })
   ).toBeNull()
 })
+
+it('refuses intake already assigned or in delivery before exposing any focused action', () => {
+  const base = request('store')
+  for (const extra of [
+    { sent: { chat: 'first', title: 'First', at: 1 } },
+    { taken: { chat: 'next', title: 'Next', at: 1, report: null } },
+    { deliveryPending: true }
+  ]) {
+    const item = {
+      ...base,
+      refId: JSON.stringify({ channel: 'sample', ts: '1', pasted: true, text: 'Export', ...extra })
+    }
+    expect(
+      selectedRoute({ ...item, room: null, project: 'store' }, [item], {
+        room: null,
+        manual: true,
+        spaces: [],
+        repos: []
+      })
+    ).toBeNull()
+  }
+})

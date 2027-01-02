@@ -47,6 +47,9 @@ export function selectedRoute(
     return null
   }
   const intake = 'intake' in entry ? entry.intake : null
+  if (intake?.sent || intake?.taken || intake?.deliveryPending) {
+    return null
+  }
   const workspace = 'reply' in entry ? entry.reply.worktreeId : intake?.route?.worktreeId
   const ids = new Set(
     [intake?.repoId, intake?.route?.repoId, workspace && getRepoIdFromWorktreeId(workspace)].filter(

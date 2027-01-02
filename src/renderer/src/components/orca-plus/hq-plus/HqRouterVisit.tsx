@@ -47,6 +47,7 @@ async function read(visit: Visit) {
 function Card({ visit }: { visit: Visit }) {
   const [card, setCard] = useState<HqPlusRouterEntry | null>(null)
   const [pick, setPick] = useState(false)
+  const [expired, setExpired] = useState(false)
   const { settling } = useHqCardSettling()
   const now = useNow(60_000)
   const reload = useRef<() => void>(() => {})
@@ -55,7 +56,7 @@ function Card({ visit }: { visit: Visit }) {
       () => read(visit),
       (fresh) => {
         if (!fresh) {
-          expireRouterVisit(visit)
+          setExpired(true)
           return
         }
         // A verified unchanged item keeps the native picker's draft.
@@ -80,16 +81,26 @@ function Card({ visit }: { visit: Visit }) {
       window.clearInterval(timer)
     }
   }, [visit])
+  useEffect(() => {
+    if (expired && !pick) {
+      expireRouterVisit(visit)
+    }
+  }, [expired, pick, visit])
+  if (expired && !pick) {
+    return null
+  }
   if (!card) {
     return <p role="status">Проверяем карточку…</p>
   }
-  if (settling.has(hqInboxCardId(card.item.id))) {
+  const pending = settling.has(hqInboxCardId(card.item.id))
+  if (!pick && pending) {
     return <p role="status">Карточка обрабатывается</p>
   }
   if (pick) {
     return (
       <HqPlusTakePanel
         item={card.item}
+        expired={expired || pending}
         onCancel={() => setPick(false)}
         onSent={() => {
           setPick(false)
@@ -101,9 +112,9 @@ function Card({ visit }: { visit: Visit }) {
   }
   const onTake = () => setPick(true)
   return 'reply' in card ? (
-    <HqPlusRouterAnswerView card={card} now={now} onTake={onTake} />
+    <HqPlusRouterAnswerView routeOnly card={card} now={now} onTake={onTake} />
   ) : (
-    <HqPlusRouterCardView card={card} now={now} onTake={onTake} />
+    <HqPlusRouterCardView routeOnly card={card} now={now} onTake={onTake} />
   )
 }
 

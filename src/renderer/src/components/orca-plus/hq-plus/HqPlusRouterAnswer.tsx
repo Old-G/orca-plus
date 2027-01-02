@@ -38,9 +38,11 @@ function placeOf(reply: HqWaitingReplyRef): {
 export function HqPlusRouterAnswerView({
   card,
   now,
+  routeOnly = false,
   onTake
 }: {
   card: HqPlusRouterAnswer
+  routeOnly?: boolean
   now: number
   /** The full picker: another chat, another project, a note. */
   onTake: (item: PulseInboxItem) => void
@@ -148,20 +150,25 @@ export function HqPlusRouterAnswerView({
             ? translate('auto.hqPlus.router.other', 'Other chat…')
             : translate('auto.hqPlus.router.pick', 'Pick a chat')}
         </button>
-        {reply.sessionId ? (
-          <button type="button" className="hqp-opt" disabled={chat.opening} onClick={chat.open}>
-            {translate('auto.hqPlus.router.openAsker', 'Open chat')}
-          </button>
-        ) : null}
-        <span className="hqp-spacer" />
-        <button
-          type="button"
-          className="hqp-opt"
-          data-ghost="true"
-          onClick={() => press(HQ_WAITING_REPLY_ACTION.skip)}
-        >
-          {translate('auto.hqIntake.skip', 'Skip')}
-        </button>
+        {!routeOnly && (
+          <>
+            {' '}
+            {reply.sessionId ? (
+              <button type="button" className="hqp-opt" disabled={chat.opening} onClick={chat.open}>
+                {translate('auto.hqPlus.router.openAsker', 'Open chat')}
+              </button>
+            ) : null}
+            <span className="hqp-spacer" />
+            <button
+              type="button"
+              className="hqp-opt"
+              data-ghost="true"
+              onClick={() => press(HQ_WAITING_REPLY_ACTION.skip)}
+            >
+              {translate('auto.hqIntake.skip', 'Skip')}
+            </button>
+          </>
+        )}
       </div>
       <HqPlusRouterOpenNote outcome={chat.outcome} />
       {failure ? <p className="hqp-error">{failure}</p> : null}

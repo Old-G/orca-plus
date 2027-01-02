@@ -47,9 +47,11 @@ export function HqPlusTakePanel({
   item,
   onSent,
   onChanged,
+  expired = false,
   onCancel
 }: {
   item: PulseInboxItem
+  expired?: boolean
   /** The click: the send is on its way, to this chat when it goes to one that already exists. What it
    *  returns is called with the chat that took the request, once that chat has it. */
   onSent: (sessionId: string | null) => ((takenBy: string | null) => void) | undefined
@@ -154,6 +156,21 @@ export function HqPlusTakePanel({
     }
   }, [item])
 
+  if (expired) {
+    return (
+      <div className="space-y-3">
+        <p role="status">Карточка больше недоступна. Скопируйте свои правки перед выходом.</p>
+        {request && request !== 'loading' && text !== request.text && (
+          <Textarea aria-label="Изменённый текст" readOnly value={text} />
+        )}
+        {note && <Textarea aria-label="Заметка" readOnly value={note} />}
+        {why && <Textarea aria-label="Причина" readOnly value={why} />}
+        <button type="button" className="hqp-opt" onClick={onCancel}>
+          Закрыть
+        </button>
+      </div>
+    )
+  }
   if (request === 'loading') {
     return (
       <p className="hqp-empty">{translate('auto.hqPlus.take.loading', 'Reading the request…')}</p>
