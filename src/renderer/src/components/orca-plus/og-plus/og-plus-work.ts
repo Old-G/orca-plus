@@ -7,6 +7,7 @@ import {
   hqProjectNames,
   type HqProgressKnownProject
 } from '../../../../../shared/hq-progress-project'
+import { HQ_WORK_STANDS } from '../../../../../shared/hq-work-plan'
 import type { HqSpace } from '../../../../../shared/hq-spaces'
 import type { OgRow } from './og-plus-data'
 
@@ -60,20 +61,23 @@ export function ogWorkProjects(
       : []
   })
   const known = hqProjectNames([...repos, ...aliases])
-  const singleProject = (cell: string) => {
-    // Progress takes the first match. A project summary needs one unambiguous match.
-    const text = cell.replaceAll('`', '').trim()
-    if (/[,;+|&→]| [/—–-] | и /u.test(text)) {
+  function singleProject(cell?: string | null, assigned?: string | null): string | null {
+    // Progress takes the first match. Reject mixed cells and ambiguous aliases before using it.
+    const text = (cell ?? '').replaceAll('`', '').trim()
+    const main = text.replace(/\([^()]*\)/gu, '')
+    if (/[,;+|&→]| [/—–-] | и /u.test(main)) {
       return null
     }
-    const parts = text.split(/[()/\\]/u).map(normalize)
-    const matched = hqKnownProject(text, known)
-    if (!matched || names.get(parts[0]) !== matched.repoId) {
-      return null
+    const match = hqKnownProject(text, known)
+    if (!match) {
+      return assigned ? singleProject(assigned) : null
     }
-    return parts.some((part) => names.has(part) && names.get(part) !== matched.repoId)
-      ? null
-      : matched.repoId
+    const parts = text.split(/[()\\/,;+|&→]| [/—–-] | и /u)
+    const ambiguous = parts.some((part) => {
+      const id = names.get(normalize(part))
+      return id !== undefined && id !== match.repoId
+    })
+    return ambiguous ? null : match.repoId
   }
   const progress = buildHqProgress({
     works: facts.works,
@@ -85,7 +89,7 @@ export function ogWorkProjects(
   })
   const plans = new Map(facts.works.map((work) => [work.key, work]))
   const own = new Map(facts.chats?.map((chat) => [chat.last, chat]))
-  const records = new Map(facts.tasks.map((state) => [state.current.id, state.current]))
+  const records = new Map(facts.tasks.map((state) => [state.current.id, state]))
   const result: OgRow[] = []
   for (const project of progress.projects) {
     const repo = repos.find((r) => r.id === project.repoId)
@@ -96,11 +100,12 @@ export function ogWorkProjects(
     if (names.get(normalize(slug)) !== repo.id) {
       continue
     }
-    const rooms = spaces.filter(
-      (space) =>
-        space.repoIds.includes(repo.id) ||
-        space.projects.some((name) => names.get(normalize(name)) === repo.id)
-    )
+    const assigned = spaces.filter((space) => space.repoIds.includes(repo.id))
+    const rooms = assigned.length
+      ? assigned
+      : spaces.filter((space) =>
+          space.projects.some((name) => names.get(normalize(name)) === repo.id)
+        )
     if (room && (rooms.length !== 1 || rooms[0].slug !== room)) {
       continue
     }
@@ -110,32 +115,32 @@ export function ogWorkProjects(
       if (task.stage === 'accepted') {
         continue
       }
-      let closed = task.closedInPlan
+      const source = task.press.seen === null ? undefined : records.get(task.press.seen)
+      const current = source?.current
       const work = plans.get(task.work)
+      let closed = task.closedInPlan
       if (work) {
         const row = work.tasks.find((t) => t.id === task.row)
-        const name = row?.project?.trim() || row?.chatProject
         if (
-          !name ||
-          singleProject(name) !== repo.id ||
-          (task.press.workId && work.workId && task.press.workId !== work.workId) ||
-          work.pathTaken
+          !row ||
+          singleProject(row.project, row.chatProject) !== repo.id ||
+          (source?.workId && work.workId && source.workId !== work.workId)
         ) {
           continue
         }
-        closed ||= work.state === 'done'
+        const quiet = work.stateWhy === HQ_WORK_STANDS && !!current
+        closed ||= !!work.pathTaken || (work.state === 'done' && !quiet)
       } else {
         const chat = task.chat ? own.get(task.chat) : null
-        if (
-          !task.stage ||
-          !chat ||
-          (chat.repoId ?? names.get(normalize(chat.project ?? ''))) !== repo.id
-        ) {
+        const owners = [chat?.repoId, source?.chatRepoId].filter((id) => !!id)
+        const matches = owners.length
+          ? owners.every((id) => id === repo.id)
+          : singleProject(source?.chatProject, chat?.project) === repo.id
+        if (!task.stage || !matches) {
           continue
         }
-        closed ||= chat.closed
+        closed ||= !chat || chat.closed
       }
-      const current = records.get(task.press.seen ?? -1)
       const title =
         task.title && /\p{L}/u.test(task.title) && task.title !== task.row ? task.title : null
       if (closed || !title) {

@@ -1,3 +1,4 @@
+import { HQ_WORK_STANDS } from '../../../../../shared/hq-work-plan'
 import { expect, it } from 'vitest'
 import type {
   HqProgressFacts,
@@ -189,4 +190,74 @@ it('recognizes a single annotated project but rejects a second project in the sa
   expect(read('shop (billing)')).toEqual([])
   expect(read('shop/billing')).toEqual([])
   expect(read('shop + billing')).toEqual([])
+})
+
+it('retains owner decisions by work and repo identity without an open plan path or owner chat', () => {
+  const old = { ...plan('prior'), workId: 'first', pathTaken: true as const }
+  const reported = { ...record('prior', 1, 'works'), workId: 'first' }
+  const helper = { ...record('chat:helper', 2, 'works'), chatRepoId: 'shop' }
+  helper.task = helper.current.task = ''
+  const [row] = ogWorkProjects(catalog, { works: [old], tasks: [reported, helper] }, 10)
+  expect(row?.reviews?.map((review) => review.evidence)).toEqual(['Counts match', 'Counts match'])
+  expect(row.works).toEqual([])
+  expect(
+    ogWorkProjects(catalog, { works: [{ ...old, workId: 'replacement' }], tasks: [reported] }, 10)
+  ).toEqual([])
+})
+
+it('handles notes and an assigned chat as project evidence while excluding conflicting claims', () => {
+  const read = (cell: string) => {
+    const work = plan('stock', cell)
+    work.tasks[0].chatProject = 'shop'
+    return ogWorkProjects(catalog, { works: [work], tasks: [record('stock', 1, 'works')] }, 10)
+  }
+  expect(read('shop (read, verify only)')).toHaveLength(1)
+  expect(read('all')).toHaveLength(1)
+  expect(read('shop + another')).toEqual([])
+})
+
+it('preserves a stalled check with a remaining step without showing dormant plans as open', () => {
+  const idle = { ...plan('quiet'), state: 'done' as const, stateWhy: HQ_WORK_STANDS }
+  const rows = ogWorkProjects(
+    catalog,
+    { works: [idle], tasks: [record('quiet', 1, 'checking', 'Compare totals')] },
+    8 * 86400000
+  )
+  expect(rows[0]?.works?.[0].steps[0]).toMatchObject({ group: 'stuck', partial: 'Compare totals' })
+  expect(ogWorkProjects(catalog, { works: [idle], tasks: [] }, 8 * 86400000)).toEqual([])
+})
+
+it('uses explicit room ownership ahead of an alias in a different room', () => {
+  const spaces = [...catalog.spaces, { slug: 'another', repoIds: [], projects: ['shop'] }]
+  const scope = { ...catalog, pages: [], spaces }
+  expect(ogWorkProjects(scope, facts, 10)).toHaveLength(1)
+  expect(ogWorkProjects({ ...scope, room: 'another' }, facts, 10)).toEqual([])
+})
+
+it('never exposes helper proof under a conflicting host or a second explicit room', () => {
+  const helper = { ...record('chat:helper', 9, 'works'), chatRepoId: 'remote', chatProject: 'shop' }
+  helper.task = helper.current.task = ''
+  expect(
+    ogWorkProjects(
+      {
+        ...catalog,
+        repos: [
+          shop,
+          {
+            ...shop,
+            id: 'remote',
+            displayName: 'Remote',
+            path: '/repo/remote',
+            connectionId: 'ssh'
+          }
+        ]
+      },
+      { works: [], tasks: [helper] },
+      10
+    )
+  ).toEqual([])
+  const spaces = [...catalog.spaces, { slug: 'elsewhere', repoIds: ['shop'], projects: [] }]
+  expect(ogWorkProjects({ ...catalog, spaces }, facts, 10)).toEqual([])
+  const twin = { ...shop, id: 'remote', displayName: 'Remote', connectionId: 'ssh' }
+  expect(ogWorkProjects({ ...catalog, repos: [shop, twin] }, facts, 10)).toEqual([])
 })
