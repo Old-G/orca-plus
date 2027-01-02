@@ -57,6 +57,7 @@ const dateOptions: Intl.DateTimeFormatOptions = {
 
 export default function OgPlusScreen() {
   const settings = useAppStoreKey('settings')
+  const profile = useAppStoreKey('activeOrcaProfileId')
   if (!settings) {
     return null
   }
@@ -69,7 +70,7 @@ export default function OgPlusScreen() {
       </div>
     )
   }
-  return <LocalPage key={JSON.stringify([settings.hqPath, room])} room={room} />
+  return <LocalPage key={JSON.stringify([profile, settings.hqPath, room])} room={room} />
 }
 
 function LocalPage({ room }: { room: string | null }) {

@@ -1,3 +1,4 @@
+import type { RouterTarget } from '../hq-plus/hq-router-visit'
 import type { OgWork } from './og-plus-work'
 import { getIntlLocale } from '@/i18n/i18n'
 import { hqPlusFeedRows } from '../../../../../shared/hq-plus-conversations'
@@ -31,6 +32,7 @@ export type OgRow = {
   address?: string | null
   why?: string | null
   chat?: Extract<HqChatItem, { kind: 'chat' }>
+  routeTarget?: RouterTarget
   inboxId?: string
   noteId?: string
   related?: OgRow[]
@@ -210,7 +212,9 @@ export function ogRows(
       (target && (delivered ? delivered.chat : route?.targetTitle)) ||
       (intake?.noChat?.pick === 'hq' && 'Диспетчер HQ+') ||
       (fresh ? 'Новый чат' : 'Выбрать чат в HQ+')
+    const { id, kind, refId, createdAt, title, body, engine } = item
     router.push({
+      routeTarget: { id, kind, refId, createdAt, title, body, engine, room, project },
       id: item.id,
       at: item.createdAt,
       project,
