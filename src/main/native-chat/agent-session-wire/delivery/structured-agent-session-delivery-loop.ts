@@ -75,7 +75,10 @@ export class StructuredAgentSessionDeliveryLoop {
     }
     const ids = [...this.running.keys()]
     this.running.clear()
-    ids.forEach((id) => this.deps.activityChanged?.(id))
+    ids.forEach((id) => {
+      this.deps.activityChanged?.(id)
+      this.deps.workSlots?.parked(id)
+    })
     this.deps.deliveryOrder.dispose()
   }
 
@@ -205,6 +208,7 @@ export class StructuredAgentSessionDeliveryLoop {
       return this.stop(sessionId)
     }
     followRestartSelection(session, oldest)
+    this.deps.workSlots?.granted(sessionId)
     if (this.deps.startFlights?.get(sessionId)) {
       return { start: await progress.claim(sessionId, this.deps, oldest) }
     }
@@ -432,6 +436,7 @@ export class StructuredAgentSessionDeliveryLoop {
     this.running.delete(sessionId)
     this.deps.activityChanged?.(sessionId)
     this.deps.deliveryOrder.parkSends(sessionId)
+    this.deps.workSlots?.parked(sessionId)
     this.deps.onParked?.(sessionId)
     return 'stop'
   }

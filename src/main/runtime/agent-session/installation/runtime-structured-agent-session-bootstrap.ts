@@ -1,3 +1,4 @@
+import { createWorkSlots, writeWorkSlotRecord } from '../../../orca-plus/work-slots/work-slots'
 import {
   openCodeProfileStatus,
   replacementOpenCodeHome
@@ -131,6 +132,8 @@ export async function ensureRuntimeStructuredAgentSessionHost(
   request?: StructuredAgentSessionHostRequest
 ): Promise<void> {
   let installs = false
+  // Custom build (work-slots): built with the install, so a joined install never counts twice.
+  let workSlots: ReturnType<typeof createWorkSlots> | undefined
   // Built only when this call installs: deps run install-time work such as each bot's tool-secret sweep.
   await installStructuredAgentSessionHost(() => {
     installs = true
@@ -164,7 +167,16 @@ export async function ensureRuntimeStructuredAgentSessionHost(
       onNamed: namingDeps.onNamed,
       warn: (message, error) => console.warn(message, error)
     })
+    workSlots = createWorkSlots({
+      record: writeWorkSlotRecord,
+      automationChat: (sessionId) =>
+        context
+          .requireStore()
+          .listAutomationRuns()
+          .some((run) => run.chatSessionId === sessionId)
+    })
     return {
+      workSlots: workSlots.delivery,
       legacySessionTabIds: context.legacySessionTabIds,
       teammateHomeBots: context.teammateHomeBots,
       hostId: LOCAL_EXECUTION_HOST_ID,
@@ -298,6 +310,7 @@ export async function ensureRuntimeStructuredAgentSessionHost(
           null && acpAutoVersionFallbackAllowed(agent, installed, minimum)
     }
   }, request).then(async (host) => {
+    workSlots?.watch(host)
     await context.backfillBotBackgroundChats()
     if (installs) {
       // Claude can clean up within seconds of a wake, before the first scheduled sweep.

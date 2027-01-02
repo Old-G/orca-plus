@@ -187,6 +187,7 @@ export function createStructuredAgentSessionConversationDelivery(input: {
     activityChanged: (id) => sessions.get(id)?.workChanged?.(),
     onWake: notifyReplacementWaiters,
     onParked: offAccount.retryIfPending,
+    ...(deps.workSlots ? { workSlots: deps.workSlots } : {}),
     sessions,
     adapter: deps.adapter,
     agents: deps.agents,

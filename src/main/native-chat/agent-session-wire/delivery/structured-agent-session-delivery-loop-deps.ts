@@ -31,6 +31,8 @@ export type StructuredAgentSessionDeliveryLoopDeps = {
   activityChanged: (sessionId: string) => void
   onWake: (sessionId: string) => void
   onParked: (sessionId: string) => void
+  /** Custom build (work-slots): counts chats at work; must not throw. */
+  workSlots?: StructuredAgentSessionWorkSlots
   deliveryOrder: StructuredAgentSessionDeliveryOrder
   sessions: ReadonlyMap<string, StructuredAgentSessionHostSession>
   adapter: StructuredAgentSessionAdapter
@@ -115,6 +117,11 @@ export type StructuredAgentSessionDeliveryLoopDeps = {
     signal?: AbortSignal,
     skipSnapshot?: boolean
   ) => Promise<void>
+}
+
+export type StructuredAgentSessionWorkSlots = {
+  granted: (sessionId: string) => void
+  parked: (sessionId: string) => void
 }
 
 export type LaunchToolsRefresh = 'due' | 'not-due' | 'pending'
