@@ -68,7 +68,7 @@ export function routerScope({
   if (!settings || settings.activeRuntimeEnvironmentId || isWebClientLocation()) {
     return null
   }
-  return JSON.stringify([activeOrcaProfileId, settings.hqPath, settings.hqActiveSpace])
+  return JSON.stringify([activeOrcaProfileId, settings.hqPath])
 }
 
 export function openSelectedRoute(target: RouterTarget, scope: string | null) {
@@ -86,6 +86,7 @@ export function openSelectedRoute(target: RouterTarget, scope: string | null) {
   setVisit({ target, scope })
   const membership = (s: AppState) =>
     JSON.stringify([
+      s.settings?.hqActiveSpace,
       s.settings && hqRouterModeOf(s.settings),
       s.repos?.map((r) => [r.id, r.executionHostId, r.connectionId, r.projectGroupId]),
       s.projectGroups?.map((g) => [g.id, g.parentGroupId])

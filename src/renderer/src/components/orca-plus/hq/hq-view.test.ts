@@ -175,4 +175,34 @@ describe('the HQ view', () => {
     state.setActiveView('terminal')
     expect(currentRouterVisit()).toBeNull()
   })
+
+  it('disables delivery on a room broadcast but preserves the picker until a profile switch or exit', () => {
+    state.activeView = 'og'
+    const target = {
+      id: 'incoming',
+      refId: 'sample',
+      kind: 'hq-intake',
+      createdAt: 1,
+      title: 'Request',
+      body: null,
+      room: null,
+      project: null
+    }
+    const scope = routerScope(useAppStore.getState())
+    state.settings.hqActiveSpace = 'other'
+    expect(openSelectedRoute(target, scope)).toBe(false)
+    state.settings.hqActiveSpace = null
+    expect(openSelectedRoute(target, scope)).toBe(true)
+    state.settings.hqActiveSpace = 'other'
+    state.notify()
+    expect(currentRouterVisit()).toMatchObject({ stale: true })
+    state.settings.hqActiveSpace = null
+    state.notify()
+    expect(currentRouterVisit()).toMatchObject({ stale: true })
+    state.activeOrcaProfileId = 'another'
+    state.notify()
+    expect(currentRouterVisit()).toBe('expired')
+    state.setActiveView('terminal')
+    expect(currentRouterVisit()).toBeNull()
+  })
 })
