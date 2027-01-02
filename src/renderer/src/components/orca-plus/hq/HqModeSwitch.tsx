@@ -2,7 +2,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { translate } from '@/i18n/i18n'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { switchHqToCode } from './hq-chat-actions'
-import { leavePlus, openHqScreen, showPlus } from './hq-view'
+import { leavePlus, showPlus } from './hq-view'
 import { useHqPopupsGoToFeed } from '../hq-plus/hq-plus-popups'
 import { usePulseBellInbox } from '../pulse-bell/use-pulse-bell-inbox'
 import { hqBellAnsweredByHand } from '../../../../../shared/hq-answered-by-hand'
@@ -34,9 +34,9 @@ export function HqModeSwitch(): React.JSX.Element {
         aria-label={translate('auto.hq.mode.label', 'Mode')}
         onValueChange={(value) => {
           if (value === 'hqplus') {
-            openHqScreen()
+            void showPlus('hq')
           } else if (value === 'og') {
-            showPlus('og')
+            void showPlus('og')
           } else if (value === 'code' && view === 'og') {
             leavePlus('og')
           } else if (value === 'code') {

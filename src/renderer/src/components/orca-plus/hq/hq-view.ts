@@ -2,6 +2,7 @@
 // optionally on a given tab.
 import type { TopLevelView } from '../../../../../shared/ui-chrome/ui-chrome-types'
 import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
+import { leaveSettingsThen } from '@/components/settings/page/settings-leave-guard'
 import { useAppStore } from '@/store'
 import { requestHqCard, type HqCardTarget } from './hq-card-request'
 import { hqPlusLayout, revealBoard, setHqPlusLayout } from '../hq-plus/hq-plus-layout'
@@ -40,10 +41,17 @@ export function openHqScreen(tab?: string, target?: HqCardTarget): void {
       listener(tab)
     }
   }
-  showPlus('hq')
+  enterPlus('hq')
 }
 
-export function showPlus(view: 'hq' | 'og'): void {
+export function showPlus(view: 'hq' | 'og'): Promise<void> {
+  return leaveSettingsThen(
+    () => useAppStore.getState().activeView === 'settings',
+    () => (view === 'hq' ? openHqScreen() : enterPlus(view))
+  )
+}
+
+function enterPlus(view: 'hq' | 'og'): void {
   const { activeView, setActiveView, setSidebarOpen } = useAppStore.getState()
   if (isWebClientLocation() && window.matchMedia?.(NARROW_WEB_QUERY).matches) {
     setSidebarOpen(false)
