@@ -1,9 +1,9 @@
+import { OgPlusDetail } from './OgPlusDetail'
 import { uiDateTimeFormat } from '@/i18n/ui-intl-formatters'
 import { useMemo, useState } from 'react'
 import {
   Activity,
   ArrowLeft,
-  ArrowRight,
   Clock,
   Folder,
   History,
@@ -14,22 +14,18 @@ import {
   Search,
   Shuffle
 } from 'lucide-react'
-import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
-import { useAppStore } from '@/store'
-import { isTabClosePending } from '@/runtime/workspace-layout/intents/layout-owner-pending-tabs'
-import { findChatTabOnHost } from '@/runtime/native-chat/session-ownership/structured-agent-session-owner'
-import { openHqChatInProject } from '../hq/hq-chat-actions'
 import { useHqChatList } from '../hq/use-hq-chat-list'
 import { hqProjectInitials } from '../hq/hq-chat-list'
 import { useHqProjectPages } from '../hq/use-hq-project-pages'
 import { useHqSpaces } from '../hq/use-hq-spaces'
-import { openHqScreen } from '../hq/hq-view'
 import { useHqPlusRootClass } from '../hq-plus/hq-plus-theme'
 import { useHqPlusOpenChats } from '../hq-plus/hq-plus-close-chat'
+import { useHqProgress } from '../hq-plus/use-hq-progress'
+import { combineProjects, ogWorkProjects, type OgCatalog } from './og-plus-work'
 import { useHqPlusData } from '../hq-plus/use-hq-plus-data'
 import { useHqRouterSide } from '../hq-plus/HqPlusRouterMode'
 import { ogRows, type OgRow } from './og-plus-data'
@@ -81,6 +77,11 @@ function LocalPage({ room }: { room: string | null }) {
   const open = useHqPlusOpenChats(useHqChatList().items)
   const side = useHqRouterSide()
   const pages = useHqProjectPages()
+  const repos = useAppStoreKey('repos')
+  const catalog = useMemo(
+    () => ({ repos, spaces, room, pages: pages.status === 'ready' ? pages.pages : [] }),
+    [repos, spaces, room, pages]
+  )
   const data = useHqPlusData(undefined, room)
   const { feed, sessions, waits, people, stats, chatLinks } = data
   const rows = useMemo(
@@ -106,6 +107,7 @@ function LocalPage({ room }: { room: string | null }) {
   return (
     <OgPage
       rows={rows}
+      catalog={catalog}
       scope={active?.name ?? 'Все комнаты'}
       state={state}
       status={[
@@ -131,23 +133,8 @@ function LocalPage({ room }: { room: string | null }) {
   )
 }
 
-function showChat(chat: NonNullable<OgRow['chat']>) {
-  const state = useAppStore.getState()
-  const tab = findChatTabOnHost(state, chat.worktreeId, chat.tab.entityId, 'local')
-  if (
-    state.activeView !== 'og' ||
-    state.settings?.activeRuntimeEnvironmentId ||
-    !tab ||
-    tab.executionHostId !== chat.tab.executionHostId ||
-    tab.id !== chat.tab.id ||
-    isTabClosePending(tab.id) ||
-    !openHqChatInProject({ ...chat, tab })
-  ) {
-    toast.error('Чат больше недоступен')
-  }
-}
-
 type PageProps = {
+  catalog?: OgCatalog
   rows: ReturnType<typeof ogRows>
   status: OgRow[]
   scope: string
@@ -155,14 +142,31 @@ type PageProps = {
   reload: () => void
 }
 
-export function OgPage({ rows, status, scope, state, reload }: PageProps) {
+export function OgPage({ rows, status, scope, state, reload, catalog }: PageProps) {
   const root = useHqPlusRootClass('og-page')
   const [section, setSection] = useState<Section>('chats')
   const [filterId, setProject] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [choice, setChoice] = useState<string | null>(null)
-  const project = rows.projects.some((p) => p.id === filterId) ? filterId : null
-  const lists = { ...rows, status }
+  const reading = section === 'projects' && !!catalog
+  const { facts, error, readAt, refresh } = useHqProgress(reading)
+  const work = useMemo(
+    () =>
+      reading && catalog && facts && readAt && !error ? ogWorkProjects(catalog, facts, readAt) : [],
+    [catalog, facts, readAt, error, reading]
+  )
+  const projects = useMemo(() => combineProjects(rows.projects, work), [rows.projects, work])
+  const message = reading
+    ? error
+      ? 'Не удалось загрузить дела'
+      : !facts
+        ? 'Загружаем дела…'
+        : !work.length
+          ? 'Открытых дел нет'
+          : null
+    : null
+  const project = projects.some((p) => p.id === filterId) ? filterId : null
+  const lists = { ...rows, projects, status }
   const term = query.trim().toLowerCase()
   const candidates =
     section === 'chats' && term
@@ -179,7 +183,9 @@ export function OgPage({ rows, status, scope, state, reload }: PageProps) {
           row.body,
           row.badge,
           row.userMessage,
-          row.agentMessage
+          row.agentMessage,
+          ...(row.works?.flatMap((work) => [work.title, ...work.steps.map((step) => step.title)]) ??
+            [])
         ].some((v) => v?.toLowerCase().includes(term)))
   )
   const parent =
@@ -243,7 +249,7 @@ export function OgPage({ rows, status, scope, state, reload }: PageProps) {
               <Folder className="size-4" />
               Все проекты
             </button>
-            {rows.projects.map((p) => (
+            {projects.map((p) => (
               <button
                 type="button"
                 key={p.id}
@@ -289,7 +295,7 @@ export function OgPage({ rows, status, scope, state, reload }: PageProps) {
                   className="max-w-2/5 rounded-md border bg-(--hqp-bg-2) px-2 text-xs"
                 >
                   <option value="">Все проекты</option>
-                  {rows.projects.map((p) => (
+                  {projects.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.title}
                     </option>
@@ -299,7 +305,19 @@ export function OgPage({ rows, status, scope, state, reload }: PageProps) {
             </div>
           </header>
           <div className="scrollbar-sleek min-h-0 overflow-y-auto p-3" key={section + query}>
-            {!list.length && <p className="p-3">{term ? 'Ничего не найдено' : 'Нет записей'}</p>}
+            {message && (
+              <div className="p-3" role="status">
+                {message}
+                {error && (
+                  <Button variant="ghost" size="sm" onClick={() => void refresh()}>
+                    Повторить
+                  </Button>
+                )}
+              </div>
+            )}
+            {!list.length && !message && (
+              <p className="p-3">{term ? 'Ничего не найдено' : 'Нет записей'}</p>
+            )}
             {Array.from(groups, ([name, entries]) => (
               <div key={name}>
                 <div className="hqp-hl flex items-center gap-2 p-2">
@@ -347,7 +365,16 @@ export function OgPage({ rows, status, scope, state, reload }: PageProps) {
               Назад
             </button>
             <small>{state}</small>
-            <Button variant="ghost" size="sm" onClick={reload}>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                reload()
+                if (reading) {
+                  void refresh()
+                }
+              }}
+            >
               <RefreshCw />
               Обновить
             </Button>
@@ -357,139 +384,9 @@ export function OgPage({ rows, status, scope, state, reload }: PageProps) {
               <ArrowLeft />К основному чату
             </Button>
           )}
-          {selected && <Detail row={selected} inspect={inspect} />}
+          {selected && <OgPlusDetail row={selected} inspect={inspect} workMessage={message} />}
         </article>
       </div>
-    </div>
-  )
-}
-
-function Detail({ row, inspect }: { row: OgRow; inspect: (item: OgRow) => void }) {
-  const [expanded, setExpanded] = useState(false)
-  const { chat, related, inboxId, noteId } = row
-  const { userMessage, agentMessage } = row
-  return (
-    <div className="og-detail">
-      <div className="flex items-center justify-between gap-2">
-        <span className="hqp-hl">
-          {row.project} {chat?.agentType}
-        </span>
-        <span className="og-count">{row.badge}</span>
-      </div>
-      <h2>{row.title}</h2>
-      {chat && (
-        <>
-          <div className="og-box">
-            <div className="hqp-hl">Следующий шаг</div>
-            <strong className="block">
-              {row.next ||
-                (chat.group === 'working'
-                  ? 'Дождаться ответа агента'
-                  : 'Уточнить следующий шаг в чате')}
-            </strong>
-          </div>
-          <Button variant="outline" onClick={() => showChat(chat)}>
-            Перейти в чат <ArrowRight />
-          </Button>
-          {row.helpers && (
-            <details className="og-box">
-              <summary className="cursor-pointer">
-                Помощники · {row.helpers.length}
-                {row.helpers.some((h) => h.chat?.group === 'needs') && ' · Нужен ответ'}
-              </summary>
-              {row.helpers.map((helper) => (
-                <button
-                  type="button"
-                  className="og-box block w-full"
-                  key={helper.id}
-                  onClick={() => inspect(helper)}
-                >
-                  <small>{helper.badge}</small>
-                  <strong className="block">{helper.title}</strong>
-                </button>
-              ))}
-            </details>
-          )}
-          {(userMessage || agentMessage) && (
-            <div className="og-box">
-              <div className="hqp-hl">Последние реплики</div>
-              {userMessage && (
-                <p className="scrollbar-sleek max-h-48 overflow-y-auto whitespace-pre-wrap">
-                  <strong>Запрос</strong>
-                  <br />
-                  {userMessage}
-                </p>
-              )}
-              {agentMessage && (
-                <p className="scrollbar-sleek max-h-48 overflow-y-auto whitespace-pre-wrap">
-                  <strong>{chat.agentType}</strong>
-                  <br />
-                  {agentMessage}
-                </p>
-              )}
-            </div>
-          )}
-        </>
-      )}
-      {row.counts && (
-        <div className="grid grid-cols-2 gap-2">
-          {Object.entries(row.counts).map(([title, n]) => (
-            <div className="og-box" key={title}>
-              <strong className="block text-2xl">{n}</strong>
-              <small>{title}</small>
-            </div>
-          ))}
-        </div>
-      )}
-      {row.questions?.map((question) => (
-        <div className="og-box" key={question}>
-          <div className="hqp-hl">Вопрос</div>
-          {question}
-        </div>
-      ))}
-      {row.body && !row.counts && !chat && <p className="whitespace-pre-wrap">{row.body}</p>}
-      {row.address && (
-        <div className="og-box">
-          <div className="hqp-hl">Адрес</div>
-          <strong>{row.address}</strong>
-        </div>
-      )}
-      {row.why && (
-        <div>
-          <h3>Почему сюда</h3>
-          {row.why}
-        </div>
-      )}
-      {related && (
-        <>
-          <h3>Работы и вопросы · {related.length}</h3>
-          {related.slice(0, expanded ? related.length : 5).map((item) => (
-            <button className="og-box" type="button" key={item.id} onClick={() => inspect(item)}>
-              <small>{item.badge}</small>
-              <strong className="line-clamp-2">{item.title}</strong>
-              <small className="line-clamp-2">{item.body || item.address}</small>
-            </button>
-          ))}
-          {related.length > 5 && (
-            <Button variant="outline" onClick={() => setExpanded(!expanded)}>
-              {expanded ? 'Свернуть' : `Показать все · ${related.length}`}
-            </Button>
-          )}
-        </>
-      )}
-      {inboxId && (
-        <Button
-          variant="outline"
-          onClick={() => openHqScreen('today', { inbox: (item) => item.id === inboxId })}
-        >
-          Открыть в HQ+ <ArrowRight />
-        </Button>
-      )}
-      {noteId && (
-        <Button variant="outline" onClick={() => openHqScreen('waiting', { noteId })}>
-          Открыть в HQ+ <ArrowRight />
-        </Button>
-      )}
     </div>
   )
 }

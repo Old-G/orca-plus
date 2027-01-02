@@ -1,3 +1,4 @@
+import type { OgWork } from './og-plus-work'
 import { getIntlLocale } from '@/i18n/i18n'
 import { hqPlusFeedRows } from '../../../../../shared/hq-plus-conversations'
 import { hqPlusInRoom } from '../../../../../shared/hq-plus-feed-filter'
@@ -33,6 +34,7 @@ export type OgRow = {
   inboxId?: string
   noteId?: string
   related?: OgRow[]
+  works?: OgWork[]
   counts?: Record<string, number>
   questions?: string[]
   helpers?: OgRow[]
