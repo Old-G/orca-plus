@@ -11,6 +11,7 @@ import {
 import { isPluginPanelTabKey } from '../../plugins/frames/plugin-tab-key'
 import {
   STATIC_RIGHT_SIDEBAR_TABS,
+  TOP_LEVEL_VIEWS,
   type StaticRightSidebarTab
 } from '../../ui-chrome/ui-chrome-types'
 import { isFeatureInteractionId } from '../../feature-education/interactions/feature-interactions'
@@ -104,21 +105,8 @@ export const FeatureInteractionIdParam = lazyZodSchema(() =>
 
 export const TopLevelViewSchema = lazyZodSchema(() =>
   z
-    .enum([
-      'terminal',
-      'hq',
-      'settings',
-      'tasks',
-      'activity',
-      'automations',
-      'space',
-      'skills',
-      'plugins',
-      // Bot templates was a view before it became a dialog; an older peer can still send it.
-      'botTemplates',
-      'artifacts',
-      'mobile'
-    ])
+    // An older peer can still send the retired Bot templates page.
+    .enum([...TOP_LEVEL_VIEWS, 'botTemplates'] as const)
     .transform((view) => (view === 'botTemplates' ? 'terminal' : view))
 )
 

@@ -1,5 +1,6 @@
 import { getIntlLocale } from '@/i18n/i18n'
 import { hqPlusFeedRows } from '../../../../../shared/hq-plus-conversations'
+import { hqPlusInRoom } from '../../../../../shared/hq-plus-feed-filter'
 import { HQ_PLUS_ANY_ROOM } from '../../../../../shared/hq-plus-log'
 import type { HqProjectPage } from '../../../../../shared/hq-project-pages'
 import type { HqSpace } from '../../../../../shared/hq-spaces'
@@ -166,7 +167,11 @@ export function ogRows(
   const decide: OgRow[] = []
   const history: OgRow[] = []
   for (const log of feed ? hqPlusFeedRows(feed, 0, { chatQuestions: 'card' }) : []) {
-    if (room && (log.room === HQ_PLUS_ANY_ROOM ? !visible(log.project) : log.room !== room)) {
+    const placed =
+      log.room === HQ_PLUS_ANY_ROOM && log.project
+        ? { ...log, room: byProject.get(log.project) ?? log.room }
+        : log
+    if (!hqPlusInRoom(placed, room)) {
       continue
     }
     const card = log.kind === 'card' ? log : null
@@ -180,7 +185,13 @@ export function ogRows(
       at: log.at,
       address: log.address,
       inboxId: card?.open ? card.inbox?.id : undefined,
-      title: log.kind === 'me' ? log.text : log.title,
+      // A decision can repeat another draft's body without naming its draft id.
+      title:
+        log.kind === 'me'
+          ? log.text
+          : card?.type === 'approve'
+            ? (card.entry?.title ?? card.inbox?.title ?? log.title)
+            : log.title,
       badge: card?.type ?? (log.kind === 'me' ? 'Вы' : 'Журнал'),
       body: log.kind === 'me' ? null : log.body
     })
