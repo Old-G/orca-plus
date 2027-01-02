@@ -24,8 +24,15 @@ import {
 import type { PulseInboxItem } from '../../shared/pulse-types'
 import { hqCaseAskedAt } from '../../shared/hq-one-case-news'
 import { OGE_FOLDS } from './oge-folds'
+import { keepNewOgeRef, type OgeViewPolicy } from './oge-routing-policy'
 
 type Card = { item: PulseInboxItem; intake: HqIntake }
+type PolicyDecision = { revision: string; createdAt: number }
+
+const policyDecisions = new WeakMap<PulseInboxItem, PolicyDecision>()
+
+export const ogePolicyDecision = (item: PulseInboxItem): PolicyDecision | undefined =>
+  policyDecisions.get(item)
 
 /** GitLab and ClickUp; a letter, a note and pasted text are not in OGE's talks. */
 const isComment = ({ channel }: HqIntake): boolean =>
@@ -187,7 +194,8 @@ function drawn(
   pile: Card[],
   hints: OgeHints,
   talk: OgeTalk | null,
-  isOpen: OgeChatOpen
+  isOpen: OgeChatOpen,
+  policy: OgeViewPolicy | null
 ): PulseInboxItem {
   const head = pile[0].item
   const hint = hintOf(pile, hints)
@@ -213,6 +221,14 @@ function drawn(
       lastAt: Math.max(...pile.flatMap((card) => [card.item.createdAt, card.intake.lastAt ?? 0]))
     }
   }
+  if (policy && pile.length === 1 && route && hint && chatOpen === true) {
+    const refId = keepNewOgeRef(head, intake, hint, policy)
+    if (refId) {
+      item.refId = refId
+      policyDecisions.set(item, { revision: policy.revision, createdAt: head.createdAt })
+      return item
+    }
+  }
   if (pile.length === 1 && !route) {
     return item
   }
@@ -233,7 +249,8 @@ export function ogeView(
   rows: PulseInboxItem[],
   answer: OgeAnswer | null,
   open: readonly PulseInboxItem[] = rows,
-  isOpen: OgeChatOpen = () => null
+  isOpen: OgeChatOpen = () => null,
+  policy: OgeViewPolicy | null = null
 ): { rows: PulseInboxItem[]; why: OgeWhy | null } {
   if (!answer?.ok) {
     return { rows, why: answer?.why ?? null }
@@ -249,7 +266,7 @@ export function ogeView(
   const seenAs = new Map<string, PulseInboxItem>()
   for (const cards of byKey.values()) {
     for (const pile of piles(cards, answer.hints)) {
-      const item = drawn(pile, answer.hints, talks.get(pile[0].item.id) ?? null, isOpen)
+      const item = drawn(pile, answer.hints, talks.get(pile[0].item.id) ?? null, isOpen, policy)
       pile.forEach((card) => seenAs.set(card.item.id, item))
     }
   }

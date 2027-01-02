@@ -16,11 +16,17 @@ import type { PulseInboxItem } from '../../shared/pulse-types'
 import type { RouterEngineEntry } from '../orca-plus/pulse/pulse-router-engine-log'
 import { protectIncoming } from './hq-incoming-hold'
 import { hqRouterLogKey } from './hq-intake-close-route'
-import { ogeAnswerForLog, ogeAnswerNow, ogeViewWasOn } from './oge-view-source'
+import { OGE_KEEP_NEW_REASON } from './oge-routing-policy'
+import { ogePolicyDecision } from './oge-view'
+import { ogeAnswerForLog, ogeAnswerNow, ogeViewPolicyNow, ogeViewWasOn } from './oge-view-source'
 
 const KEPT = 300
 
-export type ShownCard = OgeCardEngine & { refId: string | null; route: string | null }
+export type ShownCard = OgeCardEngine & {
+  refId: string | null
+  route: string | null
+  policy?: ReturnType<typeof ogePolicyDecision>
+}
 export type ShownRow = { id: string; refId: string | null; intake: HqIntake }
 type ReadItem = (id: string) => PulseInboxItem | null
 
@@ -28,11 +34,17 @@ const byRef = new Map<string, ShownCard>()
 
 /** Every read the owner's screens draw from passes here; the push count does not: nobody sees its rows. */
 export function rememberShown(rows: readonly PulseInboxItem[]): void {
-  for (const { id, kind, refId, engine } of rows) {
+  for (const row of rows) {
+    const { id, kind, refId, engine } = row
     const key = `${id}\0${refId}`
     if (engine) {
       byRef.delete(key)
-      byRef.set(key, { ...engine, refId, route: readHqIntake(refId)?.route?.target ?? null })
+      byRef.set(key, {
+        ...engine,
+        refId,
+        route: readHqIntake(refId)?.route?.target ?? null,
+        policy: ogePolicyDecision(row)
+      })
       if (byRef.size > KEPT) {
         byRef.delete(byRef.keys().next().value!)
       }
@@ -176,6 +188,16 @@ export async function engineEntry(input: {
   const foldSize = shown?.members.length ?? 1
   const byOge = !!shown && (foldSize > 1 || shown.route !== orcaTarget)
   const fallbackWhy = (): string | null => {
+    if (
+      shown?.policy &&
+      !byOge &&
+      item.doneAt === null &&
+      shown.policy.revision === ogeViewPolicyNow(at)?.revision &&
+      shown.policy.createdAt === item.createdAt &&
+      shown.members.some(({ id, refId }) => id === item.id && refId === item.refId)
+    ) {
+      return OGE_KEEP_NEW_REASON
+    }
     if (byOge || !answer) {
       return null
     }
