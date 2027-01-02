@@ -35,6 +35,7 @@ export type OgRow = {
   noteId?: string
   related?: OgRow[]
   works?: OgWork[]
+  reviews?: { key: string; title: string; evidence: string | null }[]
   counts?: Record<string, number>
   questions?: string[]
   helpers?: OgRow[]

@@ -99,10 +99,22 @@ export function OgPlusDetail({
           )}
         </>
       )}
-      {row.works ? (
+      {!!row.reviews?.length && (
+        <div className="space-y-2">
+          <h3>Отчёты к решению · {row.reviews.length}</h3>
+          {row.reviews.map((report) => (
+            <div key={report.key} className="og-box">
+              <strong>{report.title}</strong>
+              {report.evidence && <p>Проверка · {report.evidence}</p>}
+              <small>Ожидает принятия в HQ+</small>
+            </div>
+          ))}
+        </div>
+      )}
+      {row.works?.length ? (
         <OgPlusWork works={row.works} />
       ) : (
-        related && <p>{workMessage ?? 'Открытых дел нет'}</p>
+        related && !row.reviews?.length && <p>{workMessage ?? 'Открытых дел нет'}</p>
       )}
       {row.questions?.map((question) => (
         <div className="og-box" key={question}>

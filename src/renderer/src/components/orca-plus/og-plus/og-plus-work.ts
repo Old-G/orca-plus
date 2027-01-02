@@ -3,6 +3,7 @@ import { isWslUncPath } from '#shared/file-access/wsl-paths'
 import type { HqProgressFacts, HqProgressTask } from '../../../../../shared/hq-progress'
 import { buildHqProgress } from '../../../../../shared/hq-progress-build'
 import {
+  hqKnownProject,
   hqProjectNames,
   type HqProgressKnownProject
 } from '../../../../../shared/hq-progress-project'
@@ -58,6 +59,22 @@ export function ogWorkProjects(
       ? [{ ...repo, displayName: page.slug }]
       : []
   })
+  const known = hqProjectNames([...repos, ...aliases])
+  const singleProject = (cell: string) => {
+    // Progress takes the first match. A project summary needs one unambiguous match.
+    const text = cell.replaceAll('`', '').trim()
+    if (/[,;+|&→]| [/—–-] | и /u.test(text)) {
+      return null
+    }
+    const parts = text.split(/[()/\\]/u).map(normalize)
+    const matched = hqKnownProject(text, known)
+    if (!matched || names.get(parts[0]) !== matched.repoId) {
+      return null
+    }
+    return parts.some((part) => names.has(part) && names.get(part) !== matched.repoId)
+      ? null
+      : matched.repoId
+  }
   const progress = buildHqProgress({
     works: facts.works,
     stages: facts.tasks,
@@ -88,42 +105,49 @@ export function ogWorkProjects(
       continue
     }
     const works = new Map<string, OgWork>()
+    const reviews: NonNullable<OgRow['reviews']> = []
     for (const task of project.tasks) {
-      const title = task.title
-      if (
-        !title ||
-        !/\p{L}/u.test(title) ||
-        title === task.row ||
-        task.closedInPlan ||
-        task.stage === 'accepted'
-      ) {
+      if (task.stage === 'accepted') {
         continue
       }
+      let closed = task.closedInPlan
       const work = plans.get(task.work)
       if (work) {
         const row = work.tasks.find((t) => t.id === task.row)
         const name = row?.project?.trim() || row?.chatProject
         if (
           !name ||
-          names.get(normalize(name)) !== repo.id ||
+          singleProject(name) !== repo.id ||
           (task.press.workId && work.workId && task.press.workId !== work.workId) ||
-          work.state === 'done' ||
           work.pathTaken
         ) {
           continue
         }
+        closed ||= work.state === 'done'
       } else {
         const chat = task.chat ? own.get(task.chat) : null
         if (
           !task.stage ||
           !chat ||
-          chat.closed ||
           (chat.repoId ?? names.get(normalize(chat.project ?? ''))) !== repo.id
         ) {
           continue
         }
+        closed ||= chat.closed
       }
       const current = records.get(task.press.seen ?? -1)
+      const title =
+        task.title && /\p{L}/u.test(task.title) && task.title !== task.row ? task.title : null
+      if (closed || !title) {
+        if (task.group === 'owner') {
+          reviews.push({
+            key: task.key,
+            title: title ?? 'Отчёт без названия',
+            evidence: current?.evidence ?? null
+          })
+        }
+        continue
+      }
       const group: OgWork = works.get(task.work) ?? {
         key: task.work,
         title: work?.title && work.title !== work.key ? work.title : title,
@@ -142,7 +166,7 @@ export function ogWorkProjects(
       })
       works.set(task.work, group)
     }
-    if (!works.size) {
+    if (!works.size && !reviews.length) {
       continue
     }
     result.push({
@@ -150,7 +174,8 @@ export function ogWorkProjects(
       project: slug,
       title: slug,
       at: 0,
-      badge: `Дела · ${works.size}`,
+      badge: reviews.length ? `К решению · ${reviews.length}` : `Дела · ${works.size}`,
+      reviews,
       works: [...works.values()]
     })
   }
@@ -162,7 +187,7 @@ export function combineProjects(projects: OgRow[], work: OgRow[]): OgRow[] {
   const active = work.map((row) => {
     const existing = remaining.get(row.id)
     remaining.delete(row.id)
-    return { ...existing, ...row, body: row.works?.[0].title }
+    return { ...existing, ...row, body: row.reviews?.[0]?.title ?? row.works?.[0]?.title }
   })
   return [...active, ...remaining.values()]
 }

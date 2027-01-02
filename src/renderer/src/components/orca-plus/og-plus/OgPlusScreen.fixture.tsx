@@ -145,9 +145,10 @@ const workTitles = [
   'Обновить каталог',
   'Подготовить отчёт',
   'Проверить скидки',
-  'Проверить резерв'
+  'Проверить резерв',
+  'Сверить накладные'
 ]
-const stages = ['works', 'checking', 'doing', 'checking', 'plan', null, 'doing']
+const stages = ['works', 'checking', 'doing', 'checking', 'plan', null, 'doing', 'works']
 const workFacts = {
   works: workTitles.map((title, i) => ({
     key: String(i),
@@ -161,10 +162,10 @@ const workFacts = {
       {
         id: 'T1',
         task: title,
-        project: i === 6 ? 'Склад' : 'Магазин',
+        project: i >= 6 ? 'Склад' : 'Магазин',
         sessionId: null,
         status: i === 5 ? 'Собрать список акций' : '',
-        done: false
+        done: i === 7
       }
     ]
   })),
@@ -173,7 +174,7 @@ const workFacts = {
       return []
     }
     const work = String(i)
-    const report = i === 0 ? 'summary' : null
+    const report = i === 0 || i === 7 ? 'summary' : null
     const current = {
       id: i + 1,
       stage,
@@ -183,7 +184,8 @@ const workFacts = {
       sessionId: null,
       at: Date.now() - i * 1000,
       partial: i === 1 ? 'Сравнить возвраты за два дня' : null,
-      evidence: i === 0 ? 'Все 42 строки совпали с выгрузкой' : null,
+      evidence:
+        i === 0 ? 'Все 42 строки совпали с выгрузкой' : i === 7 ? 'Все накладные найдены' : null,
       note: i === 3 ? 'Сверить новые цены с прайсом' : null,
       report,
       ask: null

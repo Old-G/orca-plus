@@ -147,3 +147,46 @@ it('uses the unique HQ slug even when the repository folder has another name', (
   const rows = ogWorkProjects({ ...catalog, repos: [renamed] }, facts, 10)
   expect(rows.map((row) => row.id)).toEqual(['shop'])
 })
+
+it('keeps pending decisions separate when the plan and chat have closed', () => {
+  const archived = plan('archived')
+  archived.state = 'done'
+  archived.tasks[0].done = true
+  const chat = {
+    first: 'order',
+    last: 'order',
+    chats: ['order'],
+    repoId: 'shop',
+    title: 'Export',
+    project: 'shop',
+    planned: false,
+    closed: true
+  }
+  const closed = record('chat:order', 2, 'works')
+  closed.task = closed.current.task = ''
+  const [pending] = ogWorkProjects(
+    catalog,
+    { works: [archived], tasks: [record('archived', 1, 'works'), closed], chats: [chat] },
+    10
+  )
+  expect(pending?.reviews?.map((row) => row.title)).toEqual(['Export', 'Inventory'])
+  expect(pending.works).toEqual([])
+  expect(
+    ogWorkProjects(catalog, { works: [archived], tasks: [record('archived', 3, 'accepted')] }, 10)
+  ).toEqual([])
+})
+
+it('recognizes a single annotated project but rejects a second project in the same cell', () => {
+  const other = { id: 'billing', displayName: 'Billing', path: '/repo/billing' }
+  const read = (name: string) =>
+    ogWorkProjects(
+      { ...catalog, room: null, repos: [shop, other] },
+      { works: [plan('stock', name)], tasks: [record('stock', 1, 'works')] },
+      10
+    )
+  expect(read('Shop (read)')[0]?.works?.[0].steps[0].group).toBe('owner')
+  expect(read('`shop`/exports')).toHaveLength(1)
+  expect(read('shop (billing)')).toEqual([])
+  expect(read('shop/billing')).toEqual([])
+  expect(read('shop + billing')).toEqual([])
+})

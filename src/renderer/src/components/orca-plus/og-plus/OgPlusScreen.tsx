@@ -184,6 +184,7 @@ export function OgPage({ rows, status, scope, state, reload, catalog }: PageProp
           row.badge,
           row.userMessage,
           row.agentMessage,
+          ...(row.reviews?.map((review) => review.title) ?? []),
           ...(row.works?.flatMap((work) => [work.title, ...work.steps.map((step) => step.title)]) ??
             [])
         ].some((v) => v?.toLowerCase().includes(term)))
