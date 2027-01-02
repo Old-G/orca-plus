@@ -42,7 +42,7 @@ import type {
 } from '../../shared/pulse-types'
 import { findPersonByName } from '../../shared/hq-pulse-snapshot'
 import { ogeView } from '../hq-today/oge-view'
-import { ogeAnswerNow } from '../hq-today/oge-view-source'
+import { ogeAnswerNow, ogeViewPolicyNow } from '../hq-today/oge-view-source'
 import {
   logEngineAction,
   rememberShown,
@@ -160,7 +160,8 @@ export class RuntimePulseCommands {
       return rows
     }
     const open = narrowed ? this.db().listInbox({ kind: HQ_INTAKE_KIND }) : rows
-    return ogeView(rows, answer, open, (chat) => this.pulseChats().isOpen(chat)).rows
+    return ogeView(rows, answer, open, (chat) => this.pulseChats().isOpen(chat), ogeViewPolicyNow())
+      .rows
   }
 
   /** listDrafts off main; same rows as `pulseListDrafts`. */

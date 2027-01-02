@@ -4,6 +4,8 @@ import {
   registerHqRouterMode
 } from '../../hq-today/register-hq-router-mode'
 import { watchOgeView } from '../../hq-today/oge-view-source'
+import { localOgeRoutingPolicyFile } from '../../hq-today/oge-routing-policy'
+import { getActiveTeamRules } from '../../orca-profiles/cloud-auth/active-team-capabilities'
 import { bindScoutReader } from '../../hq-today/hq-incoming-slack-refresh'
 import { registerIncomingReview } from '../../hq-today/hq-incoming-service'
 import { holdWaiting } from '../../hq-today/hq-incoming-hold'
@@ -263,12 +265,35 @@ export function registerPulseBell(
   // Before any reader starts: they and every send ask it.
   registerHqRouterMode(store)
   // Custom build (oge-view): OGE's answer changes the cards without a write to the inbox.
+  const policy =
+    process.platform === 'darwin'
+      ? {
+          file: localOgeRoutingPolicyFile(),
+          profileId: () => {
+            const served = runtime.parts.host.inputs.servedOrcaProfileId
+            return !store.isWritesFrozen() && getActiveTeamRules()?.profile.id === served
+              ? served
+              : null
+          }
+        }
+      : undefined
   const ogeWatch = watchOgeView(
     () => store.getSettings(),
     () => broadcastChanged({ entities: ['inbox'] }),
     undefined,
-    (chat) => runtime.pulseChats().isOpen(chat)
+    (chat) => runtime.pulseChats().isOpen(chat),
+    policy
   )
+  store.parts.preferences.onSettingsApplied((before, after) => {
+    if (
+      (before.hqRouterMode !== after.hqRouterMode ||
+        before.hqRouterEngine !== after.hqRouterEngine ||
+        before.hqPath !== after.hqPath) &&
+      ogeWatch.invalidatePolicy()
+    ) {
+      broadcastChanged({ entities: ['inbox'] })
+    }
+  })
   registerHqRouterEngine(store, ogeWatch)
   // Custom build (hq-mail-intake): GitLab and ClickUp emails join the requests and close waitings.
   registerHqMailIntake(store, runtime)
