@@ -132,14 +132,85 @@ const shell = {
     Object.assign(window.api, { pulseBell: { list: async () => [], onChanged: () => () => {} } })
   }
 }
-const example = () => (
+const catalog = {
+  repos: ['Магазин', 'Склад'].map((id) => ({ id, displayName: id, path: `/example/${id}` })),
+  spaces: [],
+  room: null,
+  pages: []
+}
+const workTitles = [
+  'Сверить остатки',
+  'Проверить возвраты',
+  'Уточнить срок доставки',
+  'Обновить каталог',
+  'Подготовить отчёт',
+  'Проверить скидки',
+  'Проверить резерв',
+  'Сверить накладные'
+]
+const stages = ['works', 'checking', 'doing', 'checking', 'plan', null, 'doing', 'works']
+const workFacts = {
+  works: workTitles.map((title, i) => ({
+    key: String(i),
+    title,
+    planPath: '',
+    state: 'going',
+    stateWhy: '',
+    chats: [],
+    leads: [],
+    tasks: [
+      {
+        id: 'T1',
+        task: title,
+        project: i >= 6 ? 'Склад' : 'Магазин',
+        sessionId: null,
+        status: i === 5 ? 'Собрать список акций' : '',
+        done: i === 7
+      }
+    ]
+  })),
+  tasks: stages.flatMap((stage, i) => {
+    if (!stage) {
+      return []
+    }
+    const work = String(i)
+    const report = i === 0 || i === 7 ? 'summary' : null
+    const current = {
+      id: i + 1,
+      stage,
+      work,
+      task: 'T1',
+      by: 'agent',
+      sessionId: null,
+      at: Date.now() - i * 1000,
+      partial: i === 1 ? 'Сравнить возвраты за два дня' : null,
+      evidence:
+        i === 0 ? 'Все 42 строки совпали с выгрузкой' : i === 7 ? 'Все накладные найдены' : null,
+      note: i === 3 ? 'Сверить новые цены с прайсом' : null,
+      report,
+      ask: null
+    }
+    return [{ work, task: 'T1', current, stages: [current], report, ask: null }]
+  })
+}
+const projectShell = {
+  ...shell,
+  setup: () => {
+    shell.setup()
+    Object.assign(window.api.runtime, { call: async () => ({ ok: true, result: workFacts }) })
+  },
+  width: 1220,
+  render: () => example(true)
+}
+const example = (showWork = false) => (
   <>
     <div className="flex items-center gap-3 p-2">
       <strong>Orca+</strong>
       <HqModeSwitch />
     </div>
-    <div style={{ height: 760 }}>
+    <div style={{ height: showWork ? 810 : 760 }}>
       <OgPage
+        catalog={showWork ? catalog : undefined}
         rows={{ chats, projects, router, decide: [], waiting: [], promises: [], history: [] }}
         status={[]}
         scope="Все комнаты"
@@ -151,9 +222,7 @@ const example = () => (
 )
 export const feed = defineFixture({ ...shell, width: 1240, render: example })
 export const project = defineFixture({
-  width: 1024,
-  ...shell,
-  render: example,
+  ...projectShell,
   interact: (frame) => {
     frame.querySelectorAll<HTMLButtonElement>('nav button')[1]?.click()
   }
@@ -187,16 +256,25 @@ export const modes = defineFixture({
   }
 })
 
-export const expanded = defineFixture({
-  width: 1024,
-  ...shell,
-  render: example,
-  interact: async (frame) => {
-    frame.querySelectorAll<HTMLButtonElement>('nav button')[1].click()
+async function workButton(frame: HTMLElement) {
+  frame.querySelectorAll<HTMLButtonElement>('nav button')[1].click()
+  for (let i = 0; i < 60; i++) {
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
-    const button = frame.querySelector<HTMLButtonElement>('.og-detail button:last-child')
-    button?.click()
-    button?.scrollIntoView({ block: 'end' })
+    const button = frame.querySelector<HTMLButtonElement>('.og-detail button[aria-expanded]')
+    if (button) {
+      return button
+    }
+  }
+  throw new Error('Project work not ready')
+}
+
+export const expanded = defineFixture({
+  ...projectShell,
+  interact: async (frame) => {
+    const button = await workButton(frame)
+    button.click()
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+    frame.querySelector<HTMLElement>('.og-detail details')?.scrollIntoView({ block: 'end' })
   }
 })
 
@@ -208,5 +286,27 @@ export const helper = defineFixture({
     frame.querySelector('summary')?.click()
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
     frame.querySelector<HTMLButtonElement>('details button')?.click()
+  }
+})
+
+export const withoutChat = defineFixture({
+  ...projectShell,
+  interact: async (frame) => {
+    await workButton(frame)
+    Array.from(frame.querySelectorAll<HTMLButtonElement>('.og-item'))
+      .find((button) => button.textContent?.includes('Склад'))
+      ?.click()
+  }
+})
+export const workReadFailed = defineFixture({
+  ...projectShell,
+  setup: () => {
+    shell.setup()
+    Object.assign(window.api.runtime, {
+      call: async () => ({ ok: false, error: { message: 'Unavailable' } })
+    })
+  },
+  interact: (frame) => {
+    frame.querySelectorAll<HTMLButtonElement>('nav button')[1].click()
   }
 })
