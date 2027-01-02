@@ -166,6 +166,8 @@ export type AgentSessionRecord = AgentSessionProviderSwitchFields & {
   /** When the chat last got a tab after having none; restarts quiet-chat close and keeps a finished
    *  task chat open. */
   reopenedAt?: number
+  /** The same in a teammate's own list. Apart from `reopenedAt`, which also says the owner saw the chat. */
+  teammateReopenedAt?: number
   /** Latest turn edge for lists that must not open conversation history. */
   lastTurn?: AgentSessionLastTurn
   launchArgs?: AgentSessionLaunchArgs

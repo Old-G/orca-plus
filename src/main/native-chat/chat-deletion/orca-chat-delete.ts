@@ -17,6 +17,7 @@ import type { Bot } from '../../../shared/bot-types'
 import { withoutBotHome } from '../../../shared/bots/chats/bot-home-of'
 import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
 import type { DeletedChatConversation } from './deleted-chats'
+import type { AgentSessionForgetProof } from '../../runtime/agent-session/records/agent-session-forget-proof'
 import { structuredAgentRuntimeMetadata } from '../../runtime/agent-session/installation/structured-agent-runtime-metadata'
 import { getStructuredAgentSessionHost } from '../agent-session-wire/host/structured-agent-session-registry'
 import { historyRowOwners } from '../../ai-vault/structured-sessions/history-row-ownership-lookup'
@@ -106,6 +107,8 @@ function inLanes<T>(
   return first === undefined ? work() : host.serialize(first, () => inLanes(host, rest, work))
 }
 
+type ForgetProofOf = (sessionIds: readonly string[]) => AgentSessionForgetProof
+
 type Commit = 'forgotten' | 'reopened' | 'changed' | 'refused' | 'worker'
 
 /** An unattended delete that found its chat opened or changed: nothing was stopped or deleted. */
@@ -116,7 +119,8 @@ function commitChatDeletion(
   host: ChatHost,
   chatId: string,
   records: readonly AgentSessionRecord[],
-  ifStill?: () => boolean
+  ifStill?: () => boolean,
+  proofOf?: ForgetProofOf
 ): Promise<Commit> {
   const sessionIds = records.map((record) => record.sessionId)
   return inLanes(host, sessionIds, async (): Promise<Commit> => {
@@ -140,14 +144,16 @@ function commitChatDeletion(
         stillWanted: () => {
           changed = ifStill !== undefined && !ifStill()
           return !changed
-        }
+        },
+        ...(proofOf ? { proof: proofOf(sessionIds) } : {})
       })
       .catch((error: unknown) => {
         console.warn('[chat-delete] the chat store refused the delete', error)
         return false
       })
     if (!forgotten) {
-      return changed ? 'changed' : 'refused'
+      // Asked once more: the writer itself refuses when the proof no longer stands.
+      return changed || ifStill?.() === false ? 'changed' : 'refused'
     }
     // Lists, usage-limit stops and phones read the status feed, which would keep the rows.
     host.mutations.removeStatus(
@@ -255,19 +261,22 @@ export async function deleteOrcaChat(
 }
 
 /** Deletes a chat no one asked to delete just now: only while it is closed and `ifStill` holds, asked
- *  again inside its lanes right before the commit. */
+ *  again inside its lanes right before the commit; the writer then checks the proof `ifStill`
+ *  was read from in the commit itself. */
 export function deleteOrcaChatIfStill(
   runtime: OrcaRuntimeService,
   sessionId: string,
-  ifStill: () => boolean
+  ifStill: () => boolean,
+  proofOf?: ForgetProofOf
 ): Promise<OrcaChatUnattendedDeleteResult> {
-  return deleteChat(runtime, sessionId, ifStill)
+  return deleteChat(runtime, sessionId, ifStill, proofOf)
 }
 
 async function deleteChat(
   runtime: OrcaRuntimeService,
   sessionId: string,
-  ifStill?: () => boolean
+  ifStill?: () => boolean,
+  proofOf?: ForgetProofOf
 ): Promise<OrcaChatUnattendedDeleteResult> {
   await runtime.parts.chatHost.ensureStructuredAgentSessionHost()
   const host = getStructuredAgentSessionHost()
@@ -302,7 +311,7 @@ async function deleteChat(
     committed =
       stopped === 'changed'
         ? 'changed'
-        : await commitChatDeletion(host, chat.root, chat.records, ifStill)
+        : await commitChatDeletion(host, chat.root, chat.records, ifStill, proofOf)
     // Reopened: only the user's Delete stops it again.
     if (committed === 'reopened' && ifStill) {
       committed = 'changed'

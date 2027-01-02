@@ -5,6 +5,7 @@ import { DeletedChats, type DeletedChat } from '../../../native-chat/chat-deleti
 import type { AgentSessionChatForget, AgentSessionIdleForget } from './agent-session-record-forget'
 import type { AgentSessionStoreTransactions } from './agent-session-store-transactions'
 import type { AgentSessionRecordTabs } from './agent-session-record-tabs'
+import type { AgentSessionForgetProof } from './agent-session-forget-proof'
 
 /** Every deleted chat's tombstone, read once as the store opens. */
 export async function readDeletedChats(
@@ -23,6 +24,8 @@ export type AgentSessionChatDeletion = Omit<AgentSessionChatForget, 'conversatio
   conversations: () => AgentSessionChatForget['conversations']
   /** Asked when the write is admitted, after every wait; false deletes nothing. */
   stillWanted?: () => boolean
+  /** The writer deletes nothing unless all of it still stands as it commits. */
+  proof?: AgentSessionForgetProof
 }
 
 export class AgentSessionRecordForgets {
@@ -103,6 +106,7 @@ export class AgentSessionRecordForgets {
   private async commitChatForget({
     conversations,
     stillWanted,
+    proof,
     ...forget
   }: AgentSessionChatDeletion): Promise<boolean> {
     let deleted: AgentSessionChatForget = { ...forget, conversations: [] }
@@ -114,6 +118,7 @@ export class AgentSessionRecordForgets {
       return {
         kind: 'forget-chat',
         ...deleted,
+        ...(proof ? { proof } : {}),
         legacyTabIds: this.transactions.legacySessionTabIds
       }
     })

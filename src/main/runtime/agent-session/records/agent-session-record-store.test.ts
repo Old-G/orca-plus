@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -20,6 +21,7 @@ import {
   readPersistedTestAgentSessionStore,
   withTestAgentSessionDatabase
 } from './agent-session-record-store-persistence.test-fixture'
+import { readAgentSessionProofFile } from './agent-session-forget-proof'
 import type { AgentSessionReserveRequest } from '../ownership/agent-session-reservation-admission'
 import {
   claudeProviderHandle,
@@ -539,6 +541,53 @@ describe('chat delete', () => {
 
     expect(await forgetting).toBe(false)
     expect(store.getRecord('session-alpha')).not.toBeNull()
+  })
+
+  it('deletes nothing when its proof changes after the last check, before the writer commits', async () => {
+    const store = await open()
+    const owned = await establishOwner(store)
+    await store.evictProvenDeadOwner({
+      sessionId: 'session-alpha',
+      expectedFence: 1,
+      probe: { outcome: 'pid-absent' },
+      now: owned.lease.leaseDeadlineAt + 60 * 60 * 1000
+    })
+    await withTestAgentSessionDatabase(directory, (db) =>
+      db
+        .prepare(
+          'INSERT INTO journal_chat_state(session_id,workspace_id,epoch,last_sequence,last_activity_at) VALUES(?,?,?,?,?)'
+        )
+        .run('session-alpha', NATIVE.workspaceId, 'e1', 7, 50)
+    )
+    const index = join(directory, '_archived.json')
+    writeFileSync(index, '{"session-alpha":"e1:7"}')
+    const forget = (lastSequence: number, conversations: () => [] = () => []) =>
+      store.forgetChat({
+        chatId: 'session-alpha',
+        sessionIds: ['session-alpha'],
+        conversations,
+        stillWanted: () => true,
+        proof: {
+          files: [readAgentSessionProofFile(index)],
+          heads: [
+            ['session-alpha', { epoch: 'e1', lastSequence, lastActivityAt: 50, queued: false }]
+          ]
+        }
+      })
+
+    expect(
+      await forget(7, () => {
+        writeFileSync(index, '{}')
+        return []
+      })
+    ).toBe(false)
+    writeFileSync(index, '{"session-alpha":"e1:7"}')
+    // The journal went on after the chat was archived.
+    expect(await forget(6)).toBe(false)
+    expect(store.getRecord('session-alpha')).not.toBeNull()
+
+    expect(await forget(7)).toBe(true)
+    expect(store.getRecord('session-alpha')).toBeNull()
   })
 
   it("never reuses a deleted chat's id, even after the store reopens", async () => {

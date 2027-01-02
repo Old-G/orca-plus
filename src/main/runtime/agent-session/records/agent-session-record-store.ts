@@ -313,6 +313,8 @@ export class AgentSessionRecordStore {
     this.tabs.backfillBackgroundSessions(...args)
   setSessionTabVisibility: Tabs['setSessionTabVisibility'] = (...args) =>
     this.tabs.setSessionTabVisibility(...args)
+  recordTeammateReopened: Tabs['recordTeammateReopened'] = (...args) =>
+    this.tabs.recordTeammateReopened(...args)
   showSessionTabs: Tabs['showSessionTabs'] = (...args) => this.tabs.showSessionTabs(...args)
   hideSessionTabs: Tabs['hideSessionTabs'] = (...args) => this.tabs.hideSessionTabs(...args)
 

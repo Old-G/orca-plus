@@ -70,6 +70,7 @@ describe('which chats are old enough to delete', () => {
     expect(verdict({}, record('a', { updatedAt: fresh }))).toBe('fresh')
     expect(verdict({}, record('a', { createdAt: fresh }))).toBe('fresh')
     expect(verdict({}, record('a', { reopenedAt: fresh }))).toBe('fresh')
+    expect(verdict({}, record('a', { teammateReopenedAt: fresh }))).toBe('fresh')
     expect(verdict({ journalActivityAt: () => NOW - CHAT_RETENTION_KEEP_MS - 1 })).toBeNull()
   })
 
@@ -401,20 +402,28 @@ describe('settings and the external archive', () => {
     }
   })
 
-  it('a run goes off when the archive it must wait for changes midway', async () => {
+  it('a run goes off when its settings or its archive change midway', async () => {
     dir = await mkdtemp(join(tmpdir(), 'orca-chat-retention-'))
     const file = join(dir, 'orca-plus-chat-retention.json')
+    const index = join(dir, '_archived.json')
+    await writeFile(index, '{"a":"e1:7"}')
     await writeFile(file, '{"enabled":true}')
     const run = chatRetentionSwitch(dir)
     expect(run.enabled()).toBe(true)
-    expect(run.archiveIndex()).toBeNull()
-    await writeFile(file, '{"enabled":true,"archiveIndex":"/x/_archived.json"}')
+    expect(run.archiveIndex).toBeNull()
+    await writeFile(file, JSON.stringify({ enabled: true, archiveIndex: index }))
     expect(run.enabled()).toBe(false)
     const next = chatRetentionSwitch(dir)
     expect(next.enabled()).toBe(true)
-    expect(next.archiveIndex()).toBe('/x/_archived.json')
-    await writeFile(file, '{"enabled":false,"archiveIndex":"/x/_archived.json"}')
+    expect(next.archiveIndex).toBe(index)
+    await writeFile(index, '{}')
     expect(next.enabled()).toBe(false)
+    const last = chatRetentionSwitch(dir)
+    expect(last.enabled()).toBe(true)
+    await writeFile(file, JSON.stringify({ enabled: false, archiveIndex: index }))
+    expect(last.enabled()).toBe(false)
+    // Turned off, a run never touches the archive, which may be on a dead mount.
+    expect(chatRetentionSwitch(dir).files.map((read) => read.file)).toEqual([file])
   })
 
   it('passes a chat only when the archive holds its current mark', async () => {

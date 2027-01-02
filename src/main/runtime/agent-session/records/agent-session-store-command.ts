@@ -58,6 +58,7 @@ import {
   type AgentSessionWorkspaceRekeyApplied
 } from './agent-session-workspace-rekey'
 import type { AgentSessionStoreState } from './agent-session-store-state'
+import type { AgentSessionForgetProof } from './agent-session-forget-proof'
 
 export type AgentSessionStoreCommand =
   | { kind: 'chat-move'; move: ChatMoveCommand }
@@ -94,6 +95,7 @@ export type AgentSessionStoreCommand =
       background?: true
       now?: number
     }
+  | { kind: 'teammate-reopened'; sessionId: string; now: number }
   | { kind: 'tabs-background-backfill'; sessionIds: readonly string[] }
   | { kind: 'permission-backfill'; fullAccess: ReadonlyMap<string, boolean> }
   | ({
@@ -102,7 +104,12 @@ export type AgentSessionStoreCommand =
       /** Holds no tab and isn't open in the background: the writer then never loads the tab index. */
       tabless?: boolean
     } & AgentSessionIdleForget)
-  | ({ kind: 'forget-chat'; legacyTabIds: readonly string[] } & AgentSessionChatForget)
+  | ({
+      kind: 'forget-chat'
+      legacyTabIds: readonly string[]
+      /** Checked by the writer, which has the journal. */
+      proof?: AgentSessionForgetProof
+    } & AgentSessionChatForget)
 
 type AgentSessionStoreCommandResultMap = {
   'chat-move': MoveResult
@@ -196,6 +203,8 @@ export function agentSessionStoreCommandSelection(command: AgentSessionStoreComm
       }
     case 'tab-visibility':
       return { recordIds: [command.sessionId], legacyRecordIds: command.legacyTabIds, tabs: true }
+    case 'teammate-reopened':
+      return { recordIds: [command.sessionId] }
     case 'tabs-background-backfill':
       return { recordIds: [...command.sessionIds], tabs: true }
     case 'permission-backfill':
@@ -295,6 +304,13 @@ export function applyAgentSessionStoreCommand(
         }
       }
       return command.visible ? (state.sessionTabs?.tabIdFor(command.sessionId) ?? null) : retired
+    }
+    case 'teammate-reopened': {
+      const record = state.records.get(command.sessionId)
+      if (record) {
+        state.records.set(command.sessionId, { ...record, teammateReopenedAt: command.now })
+      }
+      return
     }
     case 'tabs-background-backfill':
       return backfillAgentSessionBackground(state, command.sessionIds)
