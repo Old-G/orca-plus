@@ -129,16 +129,18 @@ export type ManualRepoOrderEntry = {
 }
 
 /** The active top-level section shown in the main content area. */
-export type TopLevelView =
-  | 'terminal'
-  // Custom build (hq): Orca+'s Штаб screen.
-  | 'hq'
-  | 'settings'
-  | 'tasks'
-  | 'activity'
-  | 'automations'
-  | 'space'
-  | 'skills'
-  | 'plugins'
-  | 'artifacts'
-  | 'mobile'
+export const TOP_LEVEL_VIEWS = [
+  'terminal',
+  'hq',
+  'og',
+  'settings',
+  'tasks',
+  'activity',
+  'automations',
+  'space',
+  'skills',
+  'plugins',
+  'artifacts',
+  'mobile'
+] as const
+export type TopLevelView = (typeof TOP_LEVEL_VIEWS)[number]

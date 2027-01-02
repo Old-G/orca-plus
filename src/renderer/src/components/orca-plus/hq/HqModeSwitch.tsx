@@ -1,11 +1,8 @@
-// Custom build (hq-chats): «HQ | Code» in the titlebar — HQ keeps the chat it
-// showed, and Code opens that chat's project with the chat in front.
-// Custom build (hq-plus-ui): «HQ+ | Code» — the classic HQ was removed (B4, 29.11).
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { translate } from '@/i18n/i18n'
-import { useAppStore } from '@/store'
+import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { switchHqToCode } from './hq-chat-actions'
-import { openHqScreen } from './hq-view'
+import { leavePlus, showPlus } from './hq-view'
 import { useHqPopupsGoToFeed } from '../hq-plus/hq-plus-popups'
 import { usePulseBellInbox } from '../pulse-bell/use-pulse-bell-inbox'
 import { hqBellAnsweredByHand } from '../../../../../shared/hq-answered-by-hand'
@@ -15,7 +12,8 @@ import { HQ_PLUS_CARD_KINDS } from '../../../../../shared/hq-plus-log'
 const NO_DRAG: React.CSSProperties & { WebkitAppRegion: string } = { WebkitAppRegion: 'no-drag' }
 
 export function HqModeSwitch(): React.JSX.Element {
-  const inHq = useAppStore((state) => state.activeView === 'hq')
+  const view = useAppStoreKey('activeView')
+  const inHq = view === 'hq'
   // Custom build (hq-plus-ui): popups land in HQ+, so its tab quietly counts what is new there.
   const toFeed = useHqPopupsGoToFeed()
   const inbox = usePulseBellInbox()
@@ -32,11 +30,15 @@ export function HqModeSwitch(): React.JSX.Element {
         type="single"
         variant="outline"
         size="sm"
-        value={inHq ? 'hqplus' : 'code'}
+        value={inHq ? 'hqplus' : view === 'og' ? 'og' : 'code'}
         aria-label={translate('auto.hq.mode.label', 'Mode')}
         onValueChange={(value) => {
           if (value === 'hqplus') {
-            openHqScreen()
+            void showPlus('hq')
+          } else if (value === 'og') {
+            void showPlus('og')
+          } else if (value === 'code' && view === 'og') {
+            leavePlus('og')
           } else if (value === 'code') {
             switchHqToCode()
           }
@@ -57,6 +59,7 @@ export function HqModeSwitch(): React.JSX.Element {
             </span>
           ) : null}
         </ToggleGroupItem>
+        <ToggleGroupItem value="og">OG+</ToggleGroupItem>
         <ToggleGroupItem value="code">{translate('auto.hq.mode.code', 'Code')}</ToggleGroupItem>
       </ToggleGroup>
     </div>

@@ -27,7 +27,7 @@ type RailNavigationStore = {
 }
 
 const CLOSE_PAGE: Record<
-  Exclude<UISlice['activeView'], 'terminal' | 'hq'>,
+  Exclude<UISlice['activeView'], 'terminal' | 'hq' | 'og'>,
   keyof PageCloseActions
 > = {
   tasks: 'closeTaskPage',
@@ -66,7 +66,7 @@ export function returnToTerminalView(store: RailNavigationStore): void {
   while (view !== 'terminal' && !closed.has(view)) {
     closed.add(view)
     // Custom build (hq-screen): HQ has no store close action; the rail leaves it for the terminal.
-    if (view === 'hq') {
+    if (view === 'hq' || view === 'og') {
       getState().setActiveView('terminal')
     } else {
       getState()[CLOSE_PAGE[view]]()

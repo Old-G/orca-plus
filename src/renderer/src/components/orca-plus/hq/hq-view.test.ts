@@ -25,7 +25,8 @@ vi.mock('@/app-shell/platform/web-client-location', () => ({
   isWebClientLocation: () => state.web
 }))
 
-import { closeHqScreen, openHqScreen } from './hq-view'
+import { registerSettingsLeaveGuard } from '@/components/settings/page/settings-leave-guard'
+import { closeHqScreen, openHqScreen, showPlus, leavePlus } from './hq-view'
 
 describe('the HQ view', () => {
   beforeEach(() => {
@@ -55,5 +56,24 @@ describe('the HQ view', () => {
     state.web = true
     openHqScreen()
     expect(state.sidebarOpen).toBe(false)
+  })
+
+  it('keeps the settings draft on cancel and returns to settings after an approved switch', async () => {
+    state.activeView = 'settings'
+    let discard = false
+    const unregister = registerSettingsLeaveGuard(async () => discard)
+    try {
+      await showPlus('og')
+      expect(state.activeView).toBe('settings')
+      await showPlus('hq')
+      expect(state.activeView).toBe('settings')
+      discard = true
+      await showPlus('og')
+      expect(state.activeView).toBe('og')
+      leavePlus('og')
+      expect(state.activeView).toBe('settings')
+    } finally {
+      unregister()
+    }
   })
 })
