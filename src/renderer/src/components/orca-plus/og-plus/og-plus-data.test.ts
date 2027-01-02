@@ -58,8 +58,8 @@ it('isolates router messages and summaries during a room change, including unkno
   expect(read('removed').router).toEqual([])
 })
 
-it('keeps a mirrored remote session out of local chat previews and projects', () => {
-  const tabs = buildHqChatList(
+function chat(session: string, remote = false) {
+  return buildHqChatList(
     {
       workspaces: [
         {
@@ -76,8 +76,8 @@ it('keeps a mirrored remote session out of local chat previews and projects', ()
     },
     [
       {
-        id: 'chat',
-        entityId: 'sample',
+        id: session,
+        entityId: session,
         worktreeId: 'inventory',
         groupId: 'main',
         label: 'Export',
@@ -87,10 +87,14 @@ it('keeps a mirrored remote session out of local chat previews and projects', ()
         color: null,
         sortOrder: 0,
         createdAt: 1,
-        executionHostId: 'runtime:elsewhere'
+        executionHostId: remote ? 'runtime:elsewhere' : 'local'
       }
     ]
   )
+}
+
+it('keeps a mirrored remote session out of local chat previews and projects', () => {
+  const tabs = chat('sample', true)
   const data = { feed: null, waits: [], people: [], sessions: null, stats: null }
   expect(tabs).toHaveLength(1)
   expect(ogRows(data, tabs, [], null, false).chats).toEqual([])
@@ -147,4 +151,65 @@ it('never attributes a decision with identical text to a different draft', () =>
     false
   )
   expect(rows.history.map((row) => row.title)).toEqual(['Billing update', 'Store update'])
+})
+
+const linked = {
+  feed: null,
+  waits: [],
+  people: [],
+  sessions: null,
+  stats: null,
+  chatLinks: {
+    links: [{ sessionId: 'helper', parentSessionId: 'lead', via: 'launch' as const, at: 1 }],
+    continues: []
+  }
+}
+
+it('keeps the helper reachable by its own tab when the parent disappears between reads', () => {
+  const helper = chat('helper')
+  const rows = ogRows(linked, [...chat('lead'), ...helper], [], null, false)
+  expect(rows.chats.map((row) => row.chat?.tab.id)).toEqual(['lead'])
+  expect(rows.chats[0].helpers?.map((row) => row.chat?.tab.id)).toEqual(['helper'])
+  expect(rows.projects[0].related?.map((row) => row.chat?.tab.id)).toEqual(['lead'])
+  const after = ogRows(linked, helper, [], null, false)
+  expect(after.chats.map((row) => row.chat?.tab.id)).toEqual(['helper'])
+})
+
+it('keeps reports scoped to the selected room and session and discards an obsolete next step', () => {
+  const report = {
+    id: 'r',
+    at: 1,
+    workspace: 'shop',
+    kind: 'chat.report',
+    project: 'store',
+    address: null,
+    sessionId: 'lead',
+    personId: null,
+    title: 'Report',
+    body: 'Next: Verify stock',
+    needs: 'nobody',
+    status: 'done' as const,
+    replyTo: null,
+    refKind: null,
+    refId: null,
+    links: [],
+    source: 'chat-report',
+    dedupeKey: null
+  }
+  const entries = [
+    report,
+    { ...report, id: 'other', workspace: 'other', at: 2, body: 'Next: Private' },
+    { ...report, id: 'another', sessionId: 'another', at: 3, body: 'Next: Unrelated' }
+  ]
+  const read = () =>
+    ogRows(
+      { ...linked, feed: { entries, sessions: [], inbox: [], now: 5 } },
+      chat('lead'),
+      [{ slug: 'shop', name: 'Shop', repoIds: ['store'], projects: ['store'], color: 'gray' }],
+      'shop',
+      false
+    ).chats[0]
+  expect(read().next).toBe('Verify stock')
+  entries.push({ ...report, id: 'latest', at: 4, body: 'Done: Verified' })
+  expect(read().next).toBeFalsy()
 })

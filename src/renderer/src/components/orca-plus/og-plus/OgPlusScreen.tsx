@@ -82,18 +82,18 @@ function LocalPage({ room }: { room: string | null }) {
   const side = useHqRouterSide()
   const pages = useHqProjectPages()
   const data = useHqPlusData(undefined, room)
-  const { feed, sessions, waits, people, stats } = data
+  const { feed, sessions, waits, people, stats, chatLinks } = data
   const rows = useMemo(
     () =>
       ogRows(
-        { feed, sessions, waits, people, stats },
+        { feed, sessions, waits, people, stats, chatLinks },
         open,
         spaces,
         room,
         side === 'manual',
         pages.status === 'ready' ? pages.pages : []
       ),
-    [feed, sessions, waits, people, stats, open, spaces, room, side, pages]
+    [feed, sessions, waits, people, stats, chatLinks, open, spaces, room, side, pages]
   )
   if (room && !active) {
     return <div className="p-6">Комната недоступна. Выберите комнату в HQ+.</div>
@@ -164,15 +164,33 @@ export function OgPage({ rows, status, scope, state, reload }: PageProps) {
   const project = rows.projects.some((p) => p.id === filterId) ? filterId : null
   const lists = { ...rows, status }
   const term = query.trim().toLowerCase()
-  const list = lists[section].filter(
+  const candidates =
+    section === 'chats' && term
+      ? rows.chats.flatMap((row) => [row, ...(row.helpers ?? [])])
+      : lists[section]
+  const list = candidates.filter(
     (row) =>
       (!project || row.project?.toLowerCase() === project) &&
       (!term ||
-        [row.title, row.project, row.address, row.body, row.badge].some((v) =>
-          v?.toLowerCase().includes(term)
-        ))
+        [
+          row.title,
+          row.project,
+          row.address,
+          row.body,
+          row.badge,
+          row.userMessage,
+          row.agentMessage
+        ].some((v) => v?.toLowerCase().includes(term)))
   )
-  const selected = choice === null ? list[0] : list.find((row) => row.id === choice)
+  const parent =
+    section === 'chats' && choice
+      ? list.find((row) => row.helpers?.some((child) => child.id === choice))
+      : undefined
+  const selected =
+    choice === null
+      ? list[0]
+      : (list.find((row) => row.id === choice) ??
+        parent?.helpers?.find((child) => child.id === choice))
   const groups = new Map<string, OgRow[]>()
   for (const row of list) {
     const label = section === 'chats' ? (row.project ?? 'Чаты') : sections[section][0]
@@ -187,6 +205,10 @@ export function OgPage({ rows, status, scope, state, reload }: PageProps) {
     setChoice(id)
   }
   function inspect(row: OgRow) {
+    if (row.chat && section === 'chats') {
+      setChoice(row.id)
+      return
+    }
     const next = keys.find((key) => lists[key].includes(row))
     if (next) {
       navigate(next, null, row.id)
@@ -290,7 +312,7 @@ export function OgPage({ rows, status, scope, state, reload }: PageProps) {
                     key={row.id}
                     type="button"
                     className="og-item"
-                    aria-pressed={row === selected}
+                    aria-pressed={row === (parent ?? selected)}
                     onClick={() => setChoice(row.id)}
                   >
                     <span className="og-mark">{hqProjectInitials(row.project || row.title)}</span>
@@ -299,6 +321,7 @@ export function OgPage({ rows, status, scope, state, reload }: PageProps) {
                       <small>
                         {[
                           row.chat?.agentType || row.project,
+                          row.helpers && `Помощники · ${row.helpers.length}`,
                           row.at ? uiDateTimeFormat(dateOptions).format(row.at) : null
                         ]
                           .filter(Boolean)
@@ -329,6 +352,11 @@ export function OgPage({ rows, status, scope, state, reload }: PageProps) {
               Обновить
             </Button>
           </header>
+          {parent && (
+            <Button className="m-3" variant="ghost" onClick={() => setChoice(parent.id)}>
+              <ArrowLeft />К основному чату
+            </Button>
+          )}
           {selected && <Detail row={selected} inspect={inspect} />}
         </article>
       </div>
@@ -339,7 +367,7 @@ export function OgPage({ rows, status, scope, state, reload }: PageProps) {
 function Detail({ row, inspect }: { row: OgRow; inspect: (item: OgRow) => void }) {
   const [expanded, setExpanded] = useState(false)
   const { chat, related, inboxId, noteId } = row
-  const card = chat?.card
+  const { userMessage, agentMessage } = row
   return (
     <div className="og-detail">
       <div className="flex items-center justify-between gap-2">
@@ -349,6 +377,60 @@ function Detail({ row, inspect }: { row: OgRow; inspect: (item: OgRow) => void }
         <span className="og-count">{row.badge}</span>
       </div>
       <h2>{row.title}</h2>
+      {chat && (
+        <>
+          <div className="og-box">
+            <div className="hqp-hl">Следующий шаг</div>
+            <strong className="block">
+              {row.next ||
+                (chat.group === 'working'
+                  ? 'Дождаться ответа агента'
+                  : 'Уточнить следующий шаг в чате')}
+            </strong>
+          </div>
+          <Button variant="outline" onClick={() => showChat(chat)}>
+            Перейти в чат <ArrowRight />
+          </Button>
+          {row.helpers && (
+            <details className="og-box">
+              <summary className="cursor-pointer">
+                Помощники · {row.helpers.length}
+                {row.helpers.some((h) => h.chat?.group === 'needs') && ' · Нужен ответ'}
+              </summary>
+              {row.helpers.map((helper) => (
+                <button
+                  type="button"
+                  className="og-box block w-full"
+                  key={helper.id}
+                  onClick={() => inspect(helper)}
+                >
+                  <small>{helper.badge}</small>
+                  <strong className="block">{helper.title}</strong>
+                </button>
+              ))}
+            </details>
+          )}
+          {(userMessage || agentMessage) && (
+            <div className="og-box">
+              <div className="hqp-hl">Последние реплики</div>
+              {userMessage && (
+                <p className="scrollbar-sleek max-h-48 overflow-y-auto whitespace-pre-wrap">
+                  <strong>Запрос</strong>
+                  <br />
+                  {userMessage}
+                </p>
+              )}
+              {agentMessage && (
+                <p className="scrollbar-sleek max-h-48 overflow-y-auto whitespace-pre-wrap">
+                  <strong>{chat.agentType}</strong>
+                  <br />
+                  {agentMessage}
+                </p>
+              )}
+            </div>
+          )}
+        </>
+      )}
       {row.counts && (
         <div className="grid grid-cols-2 gap-2">
           {Object.entries(row.counts).map(([title, n]) => (
@@ -365,7 +447,7 @@ function Detail({ row, inspect }: { row: OgRow; inspect: (item: OgRow) => void }
           {question}
         </div>
       ))}
-      {row.body && !row.counts && <p className="whitespace-pre-wrap">{row.body}</p>}
+      {row.body && !row.counts && !chat && <p className="whitespace-pre-wrap">{row.body}</p>}
       {row.address && (
         <div className="og-box">
           <div className="hqp-hl">Адрес</div>
@@ -394,30 +476,6 @@ function Detail({ row, inspect }: { row: OgRow; inspect: (item: OgRow) => void }
             </Button>
           )}
         </>
-      )}
-      {(card?.lastUserMessage || card?.lastAgentMessage) && (
-        <details className="og-box">
-          <summary className="cursor-pointer">Последние реплики</summary>
-          {card.lastUserMessage && (
-            <p className="mt-3 whitespace-pre-wrap">
-              <strong>Вы</strong>
-              <br />
-              {card.lastUserMessage}
-            </p>
-          )}
-          {card.lastAgentMessage && (
-            <p className="mt-3 whitespace-pre-wrap">
-              <strong>{chat?.agentType}</strong>
-              <br />
-              {card.lastAgentMessage}
-            </p>
-          )}
-        </details>
-      )}
-      {chat && (
-        <Button variant="outline" onClick={() => showChat(chat)}>
-          Перейти в чат <ArrowRight />
-        </Button>
       )}
       {inboxId && (
         <Button
